@@ -292,7 +292,7 @@ describe("SpriteAnimation editor", () => {
     render(<SpriteAnimationPreview payload={payload as unknown as Record<string, unknown>} />);
     const position = screen.getByTestId("sprite-animation-position");
     expect(position.className).toContain("whitespace-nowrap");
-    expect(position.textContent).toBe("Frame 1/1 · 0/100 ms");
+    expect(position.textContent).toBe("Frame 1/1, 0/100 ms");
   });
 
   it("marks the frames that fire Animation Events on the frame strip", () => {

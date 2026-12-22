@@ -54,7 +54,7 @@ describe("FeatureTestCheckResume", () => {
     awaitSecondPass();
     harness.value.openListedProject.mockReturnValue(new Promise(() => {}));
     render(<FeatureTestCheckResume />);
-    expect(await screen.findByText("Feature Test Check · Reopening Feature Test for the Breakdown's second pass")).toBeTruthy();
+    expect(await screen.findByText("Feature Test Check: Reopening Feature Test for the Breakdown's second pass")).toBeTruthy();
     expect(harness.value.openListedProject).toHaveBeenCalledTimes(1);
     expect(harness.value.openListedProject.mock.calls[0]![0]).toMatchObject({ id: "opfs-ft" });
 
@@ -69,7 +69,7 @@ describe("FeatureTestCheckResume", () => {
     harness.value.openListedProject.mockRejectedValue(new Error("folder access denied"));
     render(<FeatureTestCheckResume />);
     expect(await screen.findByText(
-      "Feature Test Check · The Breakdown's second pass did not run: Feature Test did not reopen (folder access denied). Its report is in Run Feature Test Check.",
+      "Feature Test Check: The Breakdown's second pass did not run: Feature Test did not reopen (folder access denied). Its report is in Run Feature Test Check.",
     )).toBeTruthy();
     expect(preserveDrawingBufferSetting()).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));

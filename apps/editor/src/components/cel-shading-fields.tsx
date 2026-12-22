@@ -151,7 +151,7 @@ export function CelShadingFields({ project, overrides, onChange, hideTitle = fal
           const overridden = scene && Object.hasOwn(overrides, key);
           // A scene row shows the project value it inherits or overrides.
           const status = scene
-            ? `${overridden ? "Scene Override · Project" : "Project Setting"}: ${key === "lightMixing" ? lightMixingLabels[project[key]] : isSwitch(key) ? project[key] ? "On" : "Off" : key === "outlineColor" ? colorToHex(project[key]) : project[key]}.`
+            ? `${overridden ? "Scene Override. Project" : "Project Setting"}: ${key === "lightMixing" ? lightMixingLabels[project[key]] : isSwitch(key) ? project[key] ? "On" : "Off" : key === "outlineColor" ? colorToHex(project[key]) : project[key]}.`
             : "";
           const describedBy = [hint ? `${id}-description` : "", status ? `${id}-status` : ""].filter(Boolean).join(" ") || undefined;
           const fieldLabel = <FieldLabel htmlFor={id}>{label}</FieldLabel>;

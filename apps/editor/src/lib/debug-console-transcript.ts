@@ -4,6 +4,8 @@ export type DebugConsoleTranscriptEntry = {
   timestamp: number;
   text: string;
   severity: string;
+  /** The text a copy holds, where the row's icon says part of it. */
+  copyText?: string;
   testId?: string;
 };
 
@@ -26,7 +28,8 @@ function transcriptEntryForLog(
     row = {
       id: `log-${log.id}`,
       timestamp: log.timestamp,
-      text: `[${log.severity}] ${log.message}`,
+      text: log.message,
+      copyText: `[${log.severity}] ${log.message}`,
       severity: log.severity,
       testId: `debug-console-log-${log.id}`,
     };

@@ -58,7 +58,7 @@ describe("audioRoutingRows", () => {
     const details = (rows: ReturnType<typeof audioRoutingRows>) => Object.fromEntries(rows.map((row) => [row.name, row.detail]));
     expect(details(audioRoutingRows(withSounds, { guid: "World", payload }, mixer))).toEqual({
       Master: "Volume 1",
-      World: "Volume 0.35 · Environment Reverb · Muffle Through Walls",
+      World: "Volume 0.35, Environment Reverb, Muffle Through Walls",
       Boot: "Near",
       Lost: "Missing Sound Attenuation",
       Wind: "2D",

@@ -69,7 +69,7 @@ const LockRow = memo(function LockRow({
           <span className="truncate text-xs text-muted-foreground">{folder}</span>
         </span>
         <span className="truncate text-xs text-muted-foreground">
-          {lock.ownerName} · {age}{lock.branch ? ` · On ${lock.branch}` : ""}
+          {lock.ownerName}, {age}{lock.branch ? `, on ${lock.branch}` : ""}
         </span>
       </div>
       {pushed !== null ? (

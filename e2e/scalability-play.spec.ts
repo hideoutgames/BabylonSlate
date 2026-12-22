@@ -6,7 +6,7 @@ import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal
 import type { EngineHandle } from "../packages/render/src/create-engine";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
+import { clickPlayAndWaitForOverlay, openPlayTool } from "./play";
 import { scalabilityGraphDefinitions } from "./scalability-graph-fixture";
 import { renderingEvidence } from "./rendering-evidence";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
@@ -94,13 +94,12 @@ test("saved Class scalability graphs compile and run with confirmed events in ed
     quality: normalizeRenderingQuality({ resolution: { scale: 0.8 }, postprocessing: { antiAliasing: "fxaa" } }),
     shadows: normalizeShadowSettings({ enabled: false }),
   } });
-  await showOverlayButtons(page, ["console"]);
   await openMainScene(page);
   const editorSize = await page.getByTestId("viewport-canvas").evaluate((canvas: HTMLCanvasElement) => [canvas.width, canvas.height]);
   await clickPlayAndWaitForOverlay(page);
   // Published on the first presented frame, which on software GL waits for the GPU's first draw (its program links).
   await expect.poll(async () => (await read(page)).scalability?.effective?.frameCap, { timeout: APPLY_TIMEOUT_MS }).toBe(30);
-  await page.getByTestId("play-console-open").click();
+  await openPlayTool(page, "console");
   const command = async (name: string) => {
     await page.getByTestId("debug-console-input").fill(name);
     const submitted = performance.now();
@@ -126,9 +125,9 @@ test("saved Class scalability graphs compile and run with confirmed events in ed
   expect(custom.scalability?.effective).toMatchObject({ frameCap: 24, render: { cel: { shadowBands: 6 }, quality: { lighting: { maxLocalLights: 3 }, textures: { anisotropy: 2 }, geometry: { autoLod: false, lodDistanceScale: 2 }, postprocessing: { resolutionScale: 0.5, antiAliasingQuality: "low" } }, antiAliasing: { method: "off" }, occlusionCulling: false, shadows: { filter: "pcf", softness: 0.08, autoBias: false, fadeFraction: 0.2 }, effects: { vignette: { color: [0.2, 0.1, 0.3] } } } });
   expect(custom.tasks.some((name) => /FXAA/.test(name))).toBe(false);
   const transcript = page.getByTestId("debug-console-transcript");
-  await expect(transcript.getByText(`[log] ${custom.scalability!.revision}`, { exact: true })).toHaveCount(2);
+  await expect(transcript.getByText(String(custom.scalability!.revision), { exact: true })).toHaveCount(2);
   expect(custom.scalability?.effective?.render.cel).toMatchObject({ outlinesEnabled: true, outlineColor: [0.1875, 0.75, 0.375], outlineWidth: 4 });
-  await expect(transcript.getByText("[log] 0.1875", { exact: true })).toHaveCount(2);
+  await expect(transcript.getByText("0.1875", { exact: true })).toHaveCount(2);
   await command("qual_outline_roundtrip");
   expect((await read(page)).scalability?.revision).toBe(custom.scalability!.revision);
   await command("qual_invalid");

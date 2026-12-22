@@ -760,11 +760,40 @@
   box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
 }
 
-/* The touch layout gives islands that live over a running game (Play,
- * Preview Build) full touch targets, unlike the dense editor viewport islands. */
+/* The touch layout gives tool islands over a live preview (Simulate's transform tools, Camera Shake, Particles)
+ * larger buttons than the dense editor viewport islands. */
 :where(.touch-ui) .toolbar-island-touch button {
   min-width: 40px;
   min-height: 40px;
+}
+
+/* The bar over a running game (Play, Simulate, Preview Build): small, so it covers little of the game, with
+ * neutral toggles. In the touch layout each button's press area reaches past the bar. */
+.toolbar-island-play button {
+  position: relative;
+}
+
+.toolbar-island.toolbar-island-play button[aria-pressed="true"],
+.toolbar-island.toolbar-island-play button[aria-pressed="true"]:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--foreground) 16%, transparent);
+  color: var(--foreground);
+}
+
+:where(.touch-ui) .toolbar-island-play button {
+  min-width: var(--touch-control);
+  min-height: var(--touch-control);
+}
+
+:where(.touch-ui) .toolbar-island-play button::after {
+  position: absolute;
+  inset: calc((var(--touch-control) - var(--touch-target)) / 2) -1px;
+  content: "";
+}
+
+.toolbar-island button.play-recording,
+.toolbar-island button.play-recording:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--destructive) 18%, transparent);
+  color: color-mix(in oklch, var(--destructive) 85%, var(--foreground));
 }
 
 /* In-game developer readouts (stats, light and audio debug, log tail): one
@@ -792,4 +821,11 @@
 
 .toolbar-island button.play-stop {
   color: color-mix(in oklch, var(--destructive) 85%, var(--foreground));
+}
+
+/* A paused game: what carries on is the one filled button. */
+.toolbar-island.toolbar-island-play button.play-resume,
+.toolbar-island.toolbar-island-play button.play-resume[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--primary);
+  color: var(--primary-foreground);
 }

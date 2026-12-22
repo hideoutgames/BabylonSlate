@@ -49,7 +49,7 @@ describe("the project's assets", () => {
 
   it("counts them by type", () => {
     expect(placeAssetTypes(items).map(({ label, count }) => `${label} ${count}`)).toEqual(["Classes 1", "Models 2", "Particle Systems 1"]);
-    expect(placeAssetDetail(items[3]!)).toBe("Particle System · plugins / Effects");
+    expect(placeAssetDetail(items[3]!)).toBe("Particle System in plugins / Effects");
   });
 });
 

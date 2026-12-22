@@ -2,7 +2,7 @@ import { PHONE_LAYOUT_QUERY, useTouchUi } from "@haptic/editor-kit";
 import { isMobilePlatform } from "@haptic/vfs";
 import { useCallback, useSyncExternalStore } from "react";
 
-function useMediaQuery(query: string): boolean {
+export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(
     (onChange: () => void) => {
       if (typeof window.matchMedia !== "function") return () => {};

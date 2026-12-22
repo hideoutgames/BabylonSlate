@@ -879,7 +879,7 @@ export function ParticleEmitterEditor({
                 countNoun={{ one: "burst", other: "bursts" }}
                 renderItemHeader={({ index }) => (
                   <span className="px-1 text-xs font-medium text-muted-foreground">
-                    {`Burst ${index + 1}${boundTo("spawn.burstScale") ? ` · Count Bound to ${boundTo("spawn.burstScale")!.parameterName}` : ""}`}
+                    {`Burst ${index + 1}${boundTo("spawn.burstScale") ? ` (Count Bound to ${boundTo("spawn.burstScale")!.parameterName})` : ""}`}
                   </span>
                 )}
                 renderItem={({ item, index }) => (

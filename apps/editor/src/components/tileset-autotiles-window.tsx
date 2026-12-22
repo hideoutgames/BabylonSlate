@@ -862,7 +862,7 @@ export function TilesetAutotiles({
             title={
               <span data-testid="tileset-autotiles-pieces-title">
                 {autotile.name}
-                {border !== undefined ? <span className="font-medium text-muted-foreground"> · Next to {terrainName(border)}</span> : null}
+                {border !== undefined ? <span className="font-medium text-muted-foreground"> next to {terrainName(border)}</span> : null}
               </span>
             }
           >
@@ -901,7 +901,7 @@ export function TilesetAutotiles({
                   {selectedTileId !== null
                     ? `Tile ${selectedTileId}`
                     : standInTileId !== null
-                      ? `No tile · painting uses Tile ${standInTileId} instead`
+                      ? `No tile, so painting uses Tile ${standInTileId}`
                       : "No tile"}
                 </span>
                 <span className="flex-1" />
@@ -962,7 +962,7 @@ export function TilesetAutotiles({
                       )}
                       <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums" data-testid={`tileset-autotiles-group-${group.id}-count`}>
                         {done} of {group.masks.length}
-                        {group.optional ? " · Optional" : ""}
+                        {group.optional ? " (Optional)" : ""}
                       </span>
                       <span className="flex-1" />
                       <BlockToggle
@@ -1536,7 +1536,7 @@ function BlockOutline({ tileset, group, anchor }: { tileset: TilesetPayload; gro
           fontSize: "calc(11px / var(--atlas-zoom, 1))",
         }}
       >
-        {group.title} · {pieces === 1 ? "1 piece" : `${pieces} pieces`}
+        {group.title}, {pieces === 1 ? "1 piece" : `${pieces} pieces`}
       </span>
     </div>
   );

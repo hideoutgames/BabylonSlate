@@ -31,6 +31,7 @@ import {
   pixelMatchedCameras,
   type ExtensionGameLibrary,
 } from "@haptic/core";
+import type { TracePayload } from "@haptic/debugger";
 import type { SessionReportEntry } from "@haptic/runtime";
 import { BREAKPOINT_PAUSE_CODE, type ScriptBundleEntry, type SessionPauseCause } from "@haptic/bridge";
 import type { Diagnostic } from "@haptic/scripting";
@@ -257,15 +258,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     setPreviewBuild,
     playFromScene,
     setPlayFromScene,
-    overlayStats,
-    overlayConsole,
-    overlayInspector,
-    overlayProfiler,
     pauseOnPlay,
-    setOverlayStats,
-    setOverlayConsole,
-    setOverlayInspector,
-    setOverlayProfiler,
     setPauseOnPlay,
     postProcessingEnabled,
     hardwareScalingLevel,
@@ -376,7 +369,10 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     lockAuthoringWrites,
     onSessionDiagnostic,
     openDocument,
+    saveRecordedTrace,
     openRecordedTrace,
+    listRecentTraces,
+    openTraceDocument,
     registerBeforeTransition,
     saveAll,
     setActiveDocument,
@@ -1255,6 +1251,19 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     });
     return () => diagnosticResults.setSourceOpener(null);
   }, [diagnosticResults, openSessionSource]);
+  useEffect(() => {
+    if (!diagnosticResults) return;
+    diagnosticResults.traces = { list: listRecentTraces, open: openTraceDocument };
+    return () => { diagnosticResults.traces = null; };
+  }, [diagnosticResults, listRecentTraces, openTraceDocument]);
+  /** Each trace is kept as its recording ends, so a session can record several; the last one opens when it stops. */
+  const { tracesKept } = appSettings;
+  const keepTrace = useCallback((trace: TracePayload) => {
+    void saveRecordedTrace(trace, { keep: tracesKept }).then(
+      () => diagnosticResults?.noteTraceSaved(),
+      (error: unknown) => appendLog(`The trace could not be saved: ${error instanceof Error ? error.message : String(error)}`),
+    );
+  }, [appendLog, diagnosticResults, saveRecordedTrace, tracesKept]);
   const value = useMemo<PlayContextValue>(
     () => ({
       sessionState,
@@ -1273,15 +1282,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       setPreviewBuild,
       playFromScene,
       setPlayFromScene,
-      overlayStats,
-      overlayConsole,
-      overlayInspector,
-      overlayProfiler,
       pauseOnPlay,
-      setOverlayStats,
-      setOverlayConsole,
-      setOverlayInspector,
-      setOverlayProfiler,
       setPauseOnPlay,
       launchPlay,
       registerSharedEngine,
@@ -1313,15 +1314,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       setPreviewBuild,
       playFromScene,
       setPlayFromScene,
-      overlayStats,
-      overlayConsole,
-      overlayInspector,
-      overlayProfiler,
       pauseOnPlay,
-      setOverlayStats,
-      setOverlayConsole,
-      setOverlayInspector,
-      setOverlayProfiler,
       setPauseOnPlay,
       launchPlay,
       registerSharedEngine,
@@ -1401,6 +1394,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             // A breakpoint stop opens its node like an error does, but is not an error.
             onPlayBreak={setPlayBreak}
             onPausedAt={onPausedAt}
+            onTrace={keepTrace}
             audioProjectSettings={projectDocument?.settings.audio}
             inputAssets={playInputAssets}
             focusNavigation={projectDocument?.settings.focusNavigation}
@@ -1571,11 +1565,9 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             error={previewError}
             onClose={closePreview}
             registerBeforeStop={registerPreviewBeforeStop}
-            onTrace={(trace) => void openRecordedTrace(trace, { keep: appSettings.tracesKept })}
+            onTrace={keepTrace}
+            onLastTrace={(trace) => void openRecordedTrace(trace, { keep: appSettings.tracesKept })}
             onOutputLog={appendLog}
-            showStats={overlayStats}
-            showConsole={overlayConsole}
-            showProfiler={overlayProfiler}
           />
         ) : null}
         <PreviewSessionReport

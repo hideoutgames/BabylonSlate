@@ -46,7 +46,7 @@ function TraceSession({
   }));
   const [log, setLog] = useState<TraceLogState>({
     query: "",
-    severity: "all",
+    filter: "all",
     selected: null,
   });
   const [windowSize, setWindowSize] = useState<number | null>(null);

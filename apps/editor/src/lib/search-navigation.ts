@@ -100,7 +100,7 @@ export function visualForSearchEntry(entry: SearchEntry): TypeVisual {
     });
   }
   if (entry.kind === "actor") {
-    const classId = entry.description?.split(" · ")[0];
+    const classId = entry.description?.split(", ")[0];
     return resolveActorTypeVisual({ classId });
   }
   if (entry.kind === "component") {

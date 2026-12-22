@@ -93,7 +93,7 @@ function placeAssetTypeName(item: PlaceActorItem): string {
 
 /** An asset's type and folder, in one line. */
 export function placeAssetDetail(item: PlaceActorItem): string {
-  return `${placeAssetTypeName(item)} · ${folderLabel(assetFolder(item))}`;
+  return `${placeAssetTypeName(item)} in ${folderLabel(assetFolder(item))}`;
 }
 
 /** The asset types among `items`, with how many there are of each. */

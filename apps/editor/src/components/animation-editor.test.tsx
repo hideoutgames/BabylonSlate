@@ -162,22 +162,22 @@ describe("AnimationPreview playback", () => {
         materialSlots={[]}
       />,
     );
-    expect(position()).toBe("Frame 1/1 · 0/2000 ms");
+    expect(position()).toBe("Frame 1/1, 0/2000 ms");
     flush(0);
     flush(50);
-    expect(position()).toBe("Frame 1/1 · 50/2000 ms");
+    expect(position()).toBe("Frame 1/1, 50/2000 ms");
     fireEvent.click(screen.getByTestId("animation-preview-pause"));
     flush(50);
-    expect(position()).toBe("Frame 1/1 · 50/2000 ms");
+    expect(position()).toBe("Frame 1/1, 50/2000 ms");
     // Scrubbing moves the playhead and stays paused.
     fireEvent.click(screen.getByTestId("animation-preview-play"));
     // jsdom never measures the track, so Base UI keeps the thumb (and its name) hidden.
     const scrubber = within(screen.getByTestId("animation-preview-scrubber")).getByRole("slider", { hidden: true });
     fireEvent.keyDown(scrubber, { key: "End" });
-    expect(position()).toBe("Frame 1/1 · 2000/2000 ms");
+    expect(position()).toBe("Frame 1/1, 2000/2000 ms");
     expect(screen.getByTestId("animation-preview-play")).toBeTruthy();
     fireEvent.click(screen.getByTestId("animation-preview-restart"));
-    expect(position()).toBe("Frame 1/1 · 0/2000 ms");
+    expect(position()).toBe("Frame 1/1, 0/2000 ms");
   });
 
   it("stops a clip on its end with Loop off", () => {
@@ -193,7 +193,7 @@ describe("AnimationPreview playback", () => {
     flush(0);
     flush(100);
     flush(100);
-    expect(position()).toBe("Frame 1/1 · 150/150 ms");
+    expect(position()).toBe("Frame 1/1, 150/150 ms");
     expect(screen.getByTestId("animation-preview-play")).toBeTruthy();
   });
 
@@ -209,7 +209,7 @@ describe("AnimationPreview playback", () => {
     );
     flush(0);
     flush(50);
-    expect(position()).toBe("Frame 1/1 · 0/1000 ms");
+    expect(position()).toBe("Frame 1/1, 0/1000 ms");
   });
 
   it("resumes where it stopped, without the time it was hidden", () => {
@@ -229,7 +229,7 @@ describe("AnimationPreview playback", () => {
     flush(5000);
     view.rerender(at(true));
     flush(30);
-    expect(position()).toBe("Frame 1/1 · 70/1000 ms");
+    expect(position()).toBe("Frame 1/1, 70/1000 ms");
   });
 });
 

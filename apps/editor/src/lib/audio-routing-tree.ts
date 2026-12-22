@@ -55,7 +55,7 @@ export function audioRoutingRows(
     // A channel the mixer does not list plays at full volume.
     ...(mixer ? [`Volume ${Number((mixer.channels.find((row) => row.channelGuid === guid)?.volume ?? 1).toFixed(2))}`] : []),
     ...channels.get(guid)!.payload.effects.filter((effect) => effect.enabled).map((effect) => EFFECT_LABELS[effect.kind]),
-  ].join(" · ");
+  ].join(", ");
   const nameOf = new Map(entries.map((entry) => [entry.header.guid, entry.header.name]));
   const sounds = entries
     .filter((entry) => entry.header.type === "Audio")

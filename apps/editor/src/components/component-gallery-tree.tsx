@@ -213,7 +213,7 @@ export function GalleryTreeExample({ touch = false }: { touch?: boolean }) {
   return (
     <div className="h-[25rem] min-w-0 overflow-hidden rounded-lg border border-border">
       <PanelFrame
-        title={touch ? "Tree View · Touch" : "Tree View · Compact"}
+        title={touch ? "Tree View (Touch)" : "Tree View (Compact)"}
         data-testid={touch ? "gallery-tree-view-touch" : "gallery-tree-view"}
       >
         <TreeView

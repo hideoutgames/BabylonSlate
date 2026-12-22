@@ -92,7 +92,7 @@ export function EnvironmentLightingFields({
           // A scene row shows the project value it inherits or overrides, as its control shows it.
           const projectValue = defaults[key];
           const shown = typeof projectValue === "boolean" ? (projectValue ? "On" : "Off") : String(projectValue);
-          const status = scene ? `${overridden ? "Scene Override · Project" : "Project Setting"}: ${shown}.` : "";
+          const status = scene ? `${overridden ? "Scene Override. Project" : "Project Setting"}: ${shown}.` : "";
           const describedBy = status ? `${id}-description ${id}-status` : `${id}-description`;
           return (
             <SettingsField key={key} name={label} disabled={disabled}

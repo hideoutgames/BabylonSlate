@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openMainScene, openTestProject } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
+import { clickPlayAndWaitForOverlay, openPlayTool } from "./play";
 
 async function playTickIndex(
   page: import("@playwright/test").Page,
@@ -17,7 +17,7 @@ async function runPlayConsole(
   page: import("@playwright/test").Page,
   line: string,
 ) {
-  await page.getByTestId("play-console-open").click();
+  await openPlayTool(page, "console");
   await expect(page.getByTestId("debug-console")).toBeVisible();
   await page.getByTestId("debug-console-input").fill(line);
   await page.getByTestId("debug-console-submit").click();
@@ -40,7 +40,6 @@ test.describe("P8 Trace document tab", () => {
   }, testInfo) => {
     test.setTimeout(90_000);
     await openTestProject(page);
-    await showOverlayButtons(page, ["console"]);
     await openMainScene(page);
     await clickPlayAndWaitForOverlay(page);
     await expect(page.getByTestId("play-trace-playback")).toHaveCount(0);
@@ -103,27 +102,21 @@ test.describe("P8 Trace document tab", () => {
     ).toBeVisible();
     await expect(page.getByTestId("trace-value-detail")).toBeInViewport();
 
-    const before = await page
-      .getByTestId("trace-playback-snapshot")
-      .textContent();
-    // Long recordings group graph bars by peak tick; select an exact frame
-    // through the frame input so this check does not depend on bucket size.
-    const frameInput = page.getByTestId("trace-playback-frame");
-    await frameInput.fill("0");
-    await frameInput.blur();
-    await expect(frameInput).toHaveValue("0");
-    await expect(page.getByTestId("trace-playback-snapshot")).not.toHaveText(
-      before ?? "",
-    );
-    const tick = await page
-      .getByTestId("trace-playback-snapshot")
-      .getAttribute("data-tick");
-    await expect(page.getByTestId("trace-frame-summary")).toContainText(
-      `Tick ${tick}`,
-    );
-    await frameInput.fill("0.5");
-    await frameInput.blur();
-    await expect(frameInput).toHaveValue("0");
+    // It opens at the last tick. Long recordings group graph bars by peak tick; the tick field picks an
+    // exact one, so this check does not depend on bucket size.
+    const snapshot = page.getByTestId("trace-playback-snapshot");
+    const tickField = page.getByTestId("trace-playback-frame");
+    const last = Number(await tickField.inputValue());
+    await expect(snapshot).toHaveAttribute("data-tick", String(last));
+    // A number before the recording goes to its first tick.
+    await tickField.fill("0");
+    await tickField.blur();
+    await expect(tickField).not.toHaveValue(String(last));
+    const first = Number(await tickField.inputValue());
+    expect(first).toBeLessThan(last);
+    await expect(snapshot).toHaveAttribute("data-tick", String(first));
+    await expect(page.getByTestId("trace-playback-time")).toHaveText(/^\d+\.\d\d \/ \d+\.\d\d s$/);
+    await expect(page.getByTestId("trace-frame-summary")).toContainText(/Script.*Physics.*of \d+\.\d\d ms/);
     for (const dark of [false, true]) {
       await page.evaluate(
         (enabled) => document.documentElement.classList.toggle("dark", enabled),

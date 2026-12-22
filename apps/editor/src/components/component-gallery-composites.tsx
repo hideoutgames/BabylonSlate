@@ -755,7 +755,7 @@ export function GalleryComposites() {
             {
               id: "interface:g:Apply Damage",
               name: "Apply Damage",
-              description: "Interface · Damageable",
+              description: "Interface: Damageable",
               overwritten: false,
               kind: "interface",
             },

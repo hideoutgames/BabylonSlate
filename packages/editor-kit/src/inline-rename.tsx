@@ -165,7 +165,7 @@ export function EditableName({ value, onRename, validate, editing: controlled, o
   return <><span
     ref={textRef}
     tabIndex={disabled ? undefined : 0}
-    title={disabled ? value : `${value || "Unnamed"} · Double-click to rename`}
+    title={disabled ? value : `${value || "Unnamed"} (double-click to rename)`}
     aria-label={label ? `${label}: ${value}` : undefined}
     data-testid={testId}
     data-editable-name=""

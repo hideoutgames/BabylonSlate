@@ -223,7 +223,7 @@ export function ShadowSettingsFields({
           const shown = choices ? choices[String(inheritedValue)] ?? String(inheritedValue)
             : typeof inheritedValue === "boolean" ? (inheritedValue ? "On" : "Off") : String(inheritedValue);
           const status = [
-            scene ? `${overridden ? `Scene Override · ${owner}` : `${owner} Setting`}: ${shown}.` : "",
+            scene ? `${overridden ? `Scene Override. ${owner}` : `${owner} Setting`}: ${shown}.` : "",
             key === "localLightMode" && effective.localLightMode === "auto"
               ? `Current Auto Budget: ${SHADOW_CAPACITY_PROFILES[effective.profile].autoLocalLights} local shadow lights.`
               : "",

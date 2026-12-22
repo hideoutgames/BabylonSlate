@@ -1186,7 +1186,7 @@ function transitionPropertyRows(
     title: titleFromSource
       ? transitionLabel(machine, transition)
       : `To ${target}`,
-    summary: `${transition.blendSeconds} s · ${reverse ? "Both Ways" : "One Way"}`,
+    summary: `${transition.blendSeconds} s, ${reverse ? "Both Ways" : "One Way"}`,
     rows: [
       {
         id: `${transition.id}-blendSeconds`,

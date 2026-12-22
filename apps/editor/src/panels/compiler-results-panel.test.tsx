@@ -303,11 +303,11 @@ describe("CompilerResultsPanel", () => {
     const locations = screen.getAllByTestId("compiler-result-row").map((row) => row.textContent);
     // Rows are grouped by graph: the Event Graph's, the Jump function's, the Scene's script, then Arena's.
     expect(locations).toEqual([
-      expect.stringMatching(/type\.mismatch·Hero › Event Tick › Delta Seconds$/),
-      expect.stringMatching(/graph\.missing_exec·Hero$/),
-      expect.stringMatching(/graph\.missing_exec·Hero › Log$/),
-      expect.stringMatching(/pin\.missing_input·Main › Log$/),
-      expect.stringMatching(/graph\.missing_exec·Arena › Event Tick$/),
+      expect.stringMatching(/type\.mismatch Hero › Event Tick › Delta Seconds$/),
+      expect.stringMatching(/graph\.missing_exec Hero$/),
+      expect.stringMatching(/graph\.missing_exec Hero › Log$/),
+      expect.stringMatching(/pin\.missing_input Main › Log$/),
+      expect.stringMatching(/graph\.missing_exec Arena › Event Tick$/),
     ]);
     expect(locations.join("\n")).not.toMatch(/tick|inner|deleted|far|undefined/);
     fireEvent.click(screen.getAllByTestId("compiler-result-row")[0]!);

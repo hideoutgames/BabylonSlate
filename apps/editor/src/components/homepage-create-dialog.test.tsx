@@ -140,7 +140,7 @@ describe("Project Composer", () => {
     expect(screen.queryByTestId("create-project-remote")).toBeNull();
     fireEvent.change(screen.getByTestId("create-project-name"), { target: { value: "Forest Run" } });
     fireEvent.click(screen.getByTestId("create-project-hosting-remote"));
-    expect((await screen.findByTestId("create-project-remote-host")).textContent).toContain("GitHub · ada");
+    expect((await screen.findByTestId("create-project-remote-host")).textContent).toContain("GitHub (ada)");
     await waitFor(() => expect(screen.getByTestId("create-project-remote-owner").textContent).toContain("test-user"));
     const repositoryName = screen.getByTestId("create-project-remote-name") as HTMLInputElement;
     expect(repositoryName.value).toBe("forest-run");

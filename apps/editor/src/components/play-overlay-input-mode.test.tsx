@@ -10,6 +10,7 @@ import { BreakpointStoreProvider } from "../context/breakpoints-context";
 import { SimulationControlsProvider, useSimulationControls, type SimulationControls } from "../context/simulation-controls-context";
 import { BreakpointStore } from "../services/breakpoint-store";
 import { PLAY_BREAK_RESUME_FALLBACK_MS } from "../lib/play-break-resume";
+import { playTools } from "../lib/play-tools";
 import { Dialog, DialogContent, DialogTitle } from "@haptic/ui/components/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@haptic/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
@@ -29,6 +30,7 @@ vi.mock("@haptic/vfs", async (importOriginal) => ({
 vi.mock("@haptic/render/lifecycle-pause", () => ({ attachLifecyclePause: () => () => {} }));
 
 beforeEach(() => {
+  playTools.reset();
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   const setInterval = window.setInterval.bind(window);
   vi.spyOn(window, "setInterval").mockImplementation((handler, delay, ...args) =>
@@ -191,7 +193,7 @@ it("keeps Simulation input through viewport presses, the debug toolbar and the c
   // The debug toolbar does what its buttons say.
   await press(screen.getByTestId("play-stats-toggle"));
   expect(screen.getByTestId("play-stats-toggle").getAttribute("aria-pressed")).toBe("true");
-  await press(screen.getByTestId("play-console-open"));
+  await press(screen.getByTestId("play-tools-open"));
   const consoleInput = await screen.findByTestId("debug-console-input");
   // Tab completes and Escape closes in the console; neither is the game's keyboard, and Escape there does not stop.
   await act(async () => { fireEvent.keyDown(consoleInput, { key: "Tab" }); });
@@ -204,7 +206,7 @@ it("keeps Simulation input through viewport presses, the debug toolbar and the c
   await act(async () => { controls!.setInputMode("edit"); });
   expect(controls!.inputMode).toBe("edit");
   await press(screen.getByTestId("play-stats-toggle"));
-  await press(screen.getByTestId("play-console-open"));
+  await press(screen.getByTestId("play-tools-open"));
   await press(screen.getByTestId("play-canvas"));
   await act(async () => { controls!.setInputMode("game"); });
   expect(setInputMode.mock.calls).toEqual([["edit"], ["game"]]);
@@ -212,7 +214,7 @@ it("keeps Simulation input through viewport presses, the debug toolbar and the c
   expect(ownerStop).not.toHaveBeenCalled();
 
   // With the console open, its Escape closes it and Play continues; the next Escape stops.
-  await press(screen.getByTestId("play-console-open"));
+  await press(screen.getByTestId("play-tools-open"));
   await act(async () => { fireEvent.keyDown(await screen.findByTestId("debug-console-input"), { key: "Escape" }); });
   await waitFor(() => expect(screen.queryByTestId("debug-console")).toBeNull());
   expect(ownerStop).not.toHaveBeenCalled();
@@ -371,6 +373,21 @@ it("answers a Simulation the console paused or resumed with one press of Resume 
   await act(async () => { options.onSessionPaused?.(false); });
   await act(async () => { controls.current!.togglePause(); });
   expect(setPauseReason.mock.calls).toEqual([["user", false], ["user", true]]);
+});
+
+it.each([
+  ["play", "over the whole screen", true, false],
+  ["play", "beside the game", false, false],
+  ["simulate", "over the whole screen", true, false],
+  ["simulate", "beside the game", false, true],
+] as const)("a stop in %s with the console open %s leaves the graph it opens uncovered", async (mode, _where, fullScreen, stays) => {
+  const { options, breakpointAt } = await startStoppablePlay(mode);
+  act(() => playTools.restore({ fullScreen, height: 0.5 }));
+  await act(async () => { fireEvent.click(screen.getByTestId("play-tools-open")); });
+  expect(await screen.findByTestId("debug-console")).toBeTruthy();
+  await act(async () => { options.onSessionPaused?.(true, breakpointAt("print")); });
+  if (stays) expect(screen.getByTestId("debug-console")).toBeTruthy();
+  else await waitFor(() => expect(screen.queryByTestId("debug-console")).toBeNull());
 });
 
 it("stops editor Play at a breakpoint behind the editor, and Resume returns to the game after a tick that does not stop", async () => {

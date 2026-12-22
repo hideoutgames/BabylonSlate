@@ -1,4 +1,4 @@
-import { formatValue, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, parseMapDefaultEntries } from "@haptic/core";
+import { formatValue, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, parseMapDefaultEntries, quaternionToEulerDegrees } from "@haptic/core";
 import { normalizeRangeFieldValue } from "@haptic/editor-kit";
 import type {
   ColorValue,
@@ -221,7 +221,7 @@ function toRow(source: PlayInspectRowSource): PropertyRow {
       return {
         ...base,
         kind: "text",
-        value: textFrom(source.value),
+        value: source.value === null || source.value === undefined ? "None" : textFrom(source.value),
         onChange: noop,
       };
   }
@@ -266,24 +266,25 @@ export function playInspectPropertyRows(
   });
 }
 
+/** What the object is; its name heads the rows. */
 export function playInspectIdentityRows(node: {
   id: string;
-  label: string;
   classId: string;
 }): PropertyRow[] {
   return playInspectPropertyRows([
-    { id: "name", label: "Name", value: node.label },
     { id: "class", label: "Class", value: node.classId },
     { id: "guid", label: "GUID", value: node.id },
   ]);
 }
 
+/** The live transform as the scene's Inspector shows one, its rotation in degrees. */
 export function playInspectTransformRows(transform: {
   position: readonly number[];
   rotation: readonly number[];
   scale: readonly number[];
 }): PropertyRow[] {
-  return playInspectPropertyRows([
+  const [x = 0, y = 0, z = 0, w = 1] = transform.rotation;
+  const rows = playInspectPropertyRows([
     {
       id: "position",
       label: "Position",
@@ -293,8 +294,9 @@ export function playInspectTransformRows(transform: {
     {
       id: "rotation",
       label: "Rotation",
-      value: [...transform.rotation],
-      type: "vec4",
+      // Rounded, so a quarter turn reads 90° and not 90.00000250447816°.
+      value: quaternionToEulerDegrees([x, y, z, w]).map((degrees) => Math.round(degrees * 100) / 100 || 0),
+      type: "vec3",
     },
     {
       id: "scale",
@@ -303,6 +305,7 @@ export function playInspectTransformRows(transform: {
       type: "vec3",
     },
   ]);
+  return rows.map((row) => (row.id === "rotation" && row.kind === "vector3" ? { ...row, unit: "°" } : row));
 }
 
 export function playInspectVariableRows(

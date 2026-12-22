@@ -4,6 +4,7 @@ import { PanelFrame, SearchInput, TreeView, TypeVisualIcon, resolveTypeVisual, t
 import { Button } from "@haptic/ui/components/button";
 import { runtimeIdentityKey } from "@haptic/bridge";
 import { useSimulationInspection } from "../context/simulation-inspection-context";
+import { inspectNodeName } from "../lib/play-inspect-tree";
 import type { SimulationInspectionStore } from "../services/simulation-inspection-store";
 
 export function SimulationOutliner({ store, panel }: { store: SimulationInspectionStore; panel: IDockviewPanelProps }) {
@@ -26,8 +27,9 @@ export function SimulationOutliner({ store, panel }: { store: SimulationInspecti
       seen.add(key);
       const row = byId.get(key)!;
       const descendants = children.get(key) ?? [];
-      if (!query || `${row.name} ${row.classId}`.toLocaleLowerCase().includes(query)) result.push({
-        id: key, label: row.name || row.classId, depth: query ? 0 : depth,
+      const label = inspectNodeName({ label: row.name || row.classId, classId: row.classId });
+      if (!query || `${label} ${row.classId}`.toLocaleLowerCase().includes(query)) result.push({
+        id: key, label, depth: query ? 0 : depth,
         hasChildren: !query && descendants.length > 0, expanded: !collapsed.has(key),
         icon: <TypeVisualIcon visual={resolveTypeVisual({ classId: row.classId, parentClass: row.kind === "actor" ? "Actor" : "ActorComponent" })} />,
       });

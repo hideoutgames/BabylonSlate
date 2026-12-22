@@ -49,6 +49,6 @@ export function debugInstanceNames(instances: readonly DebugInstance[]): Map<str
   for (const instance of instances) counts.set(base(instance), (counts.get(base(instance)) ?? 0) + 1);
   return new Map(instances.map((instance) => [
     instance.id,
-    counts.get(base(instance)) === 1 ? base(instance) : `${base(instance)} · ${instance.id.slice(0, 8)}`,
+    counts.get(base(instance)) === 1 ? base(instance) : `${base(instance)} (${instance.id.slice(0, 8)})`,
   ]));
 }

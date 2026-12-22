@@ -4,18 +4,30 @@ Play mode has tools to pause and step the game, watch performance, inspect live 
 
 ## The Play toolbar
 
-While the game runs, the toolbar at the top right of the game view has these buttons. Hover or long-press one to see its name.
+While the game runs, a small toolbar at the top right of the game view has these buttons. Hover or long-press one to see its name.
 
 | Control | Use |
 | --- | --- |
 | **Pause** / **Resume** | Freezes and continues game time, physics and sound. |
-| **Step** | While paused, advances the game by one tick. |
-| **Stats** | Shows or hides frame rate, frame time, and script and physics time per tick. Stats start hidden each time you play; the `showfps` [console](console.md) command does the same as the button. |
-| **Console** | Opens the [console](console.md) for commands. |
-| **Inspector** | Opens a read-only view of the live game. |
-| **Profiler**, **Capture Frame** | Record performance. See [Profiler](profiler.md). |
-| **Recording** | Shows while a performance recording runs. **Stop Recording** stops it and shows its **Summary**. |
+| **Step One Tick** | While paused, advances the game by one tick. |
+| **Stats** | Shows or hides [Stats](#stats). They start hidden each time you play; the `showfps` [console](console.md) command does the same as the button. |
+| **Debug Tools** | Opens the [debug tools](#the-debug-tools): the console, the Inspector and the Profiler. |
+| A red button with a time | Shows while the [Profiler](profiler.md) records. It stops the recording or the trace and opens the result. |
 | **Stop** | Ends Play and returns to the editor, which loads its open Scenes again: Play releases them while it runs to leave the device's graphics memory to the game. |
+
+## The debug tools
+
+**Debug Tools** opens a panel with a tab for each tool, starting with the one you used last:
+
+- **Console** shows the game's log and runs [commands](console.md).
+- **Inspector** shows the live game's objects and their values ([Inspector](#inspector)).
+- **Profiler** records performance, single frames and traces ([Profiler](profiler.md)).
+
+The panel fills the screen. Its **Half Height** button makes it cover the lower half only, so you see the game and its toolbar above it: press the game to give it the keyboard back and play on, and drag the panel's top edge to set another height. **Full Screen** fills the screen again. The panel opens the way you left it, the next time you play too.
+
+The game keeps running behind the panel. Over the whole screen the panel has its own **Pause** and **Step One Tick**, since it covers the toolbar. Close it with **Close** or <kbd>Esc</kbd>. When a [breakpoint](#breakpoints) or an error stops the game, the panel makes way for the graph the editor opens.
+
+Simulate offers the **Console** alone, as the editor has its own [Inspector for a Simulation](#simulation-inspector). A Preview Build offers the **Console** and the **Profiler**.
 
 ## Stop with Esc
 
@@ -23,23 +35,22 @@ Press <kbd>Esc</kbd> to stop **Play** or a Simulation. It does what **Stop** doe
 
 When something open uses <kbd>Esc</kbd>, it takes the press, and the next press stops:
 
-- An open menu, list, dialog or window closes. (A tooltip closes too, but the same press still stops.) In the [console](console.md), <kbd>Esc</kbd> closes the console.
+- An open menu, list, dialog or window closes. (A tooltip closes too, but the same press still stops.) In the [debug tools](#the-debug-tools), <kbd>Esc</kbd> closes their panel.
 - A text field you are typing in keeps <kbd>Esc</kbd>, for example to cancel a rename. This includes a game's [Text Input](../components/2d-text-input.md) and [Numeric Input](../components/2d-numeric-input.md).
 - An open [Dropdown](../components/2d-dropdown.md) list in the game closes.
 
 <kbd>Esc</kbd> is reserved by the editor while you play there: the game does not receive it, so an <kbd>Esc</kbd> binding in an [Input Action](../assets/input-action.md) or a key event for it does nothing in **Play** or **Simulate**. Packaged games and [Preview Build](../publishing/preview-build.md), which runs the packaged game, give <kbd>Esc</kbd> to the game like any other key; stop a preview with its **Stop** button.
 
-## Choose the tools before you play
+## Choose how to play
 
-The **Debug** menu next to **Play** decides which controls appear. **Overlays** adds a button to the Play toolbar; it does not open the tool itself. Set it before pressing Play: the menu is out of reach while the game covers the editor.
+The **Debug** menu next to **Play** sets how the game starts. Set it before pressing Play: the menu is out of reach while the game covers the editor.
 
 | Item | Default |
 | --- | --- |
 | **Play Mode** | **Play**. **Preview Build** plays a packaged build instead ([Preview Build](../publishing/preview-build.md)); **Simulate** runs the open scene inside the editor viewport. The **Play** button shows the mode you chose, and Haptic remembers it. |
 | **Start in Open Scene** | On. Starts from the open scene; off starts from the project's Startup Scene. Simulate always uses the open scene. |
-| **Start Paused** | Off. Starts the game paused, ready for **Step**. |
-| **Overlays** > **Stats** | On: the **Stats** button is in the Play toolbar. |
-| **Overlays** > **Console**, **Inspector**, **Profiler** | Off |
+| **Start Paused** | Off. Starts the game paused, ready for **Step One Tick**. |
+| **Profiler…** | Opens the [Profiler](profiler.md) without a game, to look at recordings you kept or saved. |
 | **Recent Traces** | Opens one of the project's kept [traces](profiler.md#trace-recording) again. |
 | **Run Git Benchmark…** | iPad, iPhone and Android, with **Engine Settings > Debugger > Debug Mode** on. Times Git on this device against a repository you can push to and shows the results to copy. It pushes a new `haptic-benchmark-…` branch there as your signed-in account; delete it afterwards. |
 
@@ -111,7 +122,7 @@ Breakpoints are kept with the project on this device, not in its assets. Setting
 - **Condition** (Class graph nodes only): one comparison on one of the node's pins, such as **Health** **≤** `0`. Pick an output, or an input that has a wire; an input without one always holds the same value. Numbers compare with `=`, `≠`, `<`, `≤`, `>` and `≥`, true/false and text values with `=` and `≠`, and object pins with **Is Valid** and **Is Not Valid**, which treat a destroyed object as not valid. A run of the node counts once, the first time the node reads (or produces) a value that meets the condition, whichever object runs it. Vectors, structures, arrays and wildcard pins can't have a condition.
 - **Stop Only on Hit**: the breakpoint stops only on that run, counting the runs that meet its condition (or every run without one), for every object. With **Stop Only on Hit** at `3`, it stops on the third run and not again.
 
-Counting starts with each Simulation or Play, and starts over when you change the breakpoint or switch it off and on. If another breakpoint already stopped the tick in which the counted run happens, the Simulation stops at that one instead. The **Breakpoints** window shows each breakpoint's settings next to its node, such as **Counter ≥ 2 · Hit 3**.
+Counting starts with each Simulation or Play, and starts over when you change the breakpoint or switch it off and on. If another breakpoint already stopped the tick in which the counted run happens, the Simulation stops at that one instead. The **Breakpoints** window shows each breakpoint's settings next to its node, such as **Counter ≥ 2, Hit 3**.
 
 ### Stop in Play
 
@@ -188,7 +199,7 @@ While a Simulation, or Play stopped in the editor, is paused, the toolbar's debu
 - **Step Back** goes to the node that ran before. From the live view it starts at the last node of the latest tick, and it crosses into earlier ticks, as far back as the last 8.
 - **Step Forward** goes to the node that ran next. At the newest one it runs the game for one more tick and stops at that tick's first node.
 
-Between the two buttons the toolbar names the tick and the step, such as **Tick 120 · Step 4 of 17**, and shows **Past** while you look at an earlier step. At each step the graph opens at the node, a function's graph too, and lights the path that tick took up to it. Pin tips and pin watches show the values they had at that step. Stepping back only reviews what was recorded; it never rewinds the game.
+Between the two buttons the toolbar names the tick and the step, such as **Tick 120, Step 4 of 17**, and shows **Past** while you look at an earlier step. At each step the graph opens at the node, a function's graph too, and lights the path that tick took up to it. Pin tips and pin watches show the values they had at that step. Stepping back only reviews what was recorded; it never rewinds the game.
 
 A tick keeps its first 200 steps. When it ran more, its last recorded step says **Later Steps Not Recorded**. The toolbar says **Nothing Recorded Yet** until the object has run a tick while being watched. After a breakpoint stop, the tick it stopped in is already recorded, even for an object **Debug Instance** was not following; that recording covers the graphs of the asset the breakpoint is in. Resuming, or a tick that runs some other way, returns to the live view.
 
@@ -198,19 +209,54 @@ The graphs stay read-only: watching never changes your assets or the running gam
 
 ## Stats
 
-Stats shows **fps** (frames drawn per second), the frame time, and the **Script** and **Physics** time per tick, where a tick is one game frame: its logic once and the physics steps that fell in it (physics steps at the **Physics Rate**, whatever the frame rate). Times are averaged over the ticks since Stats last updated (it updates five times a second). A frame's budget is the time between the game's frames less 1 ms: 15.67 ms at 60 frames a second, 10.11 ms at 90, 7.33 ms at 120 and 5.94 ms at 144. With a frame cap, the game runs on whole refreshes of the display, so a cap of 60 on a 144 Hz display runs at 48 frames a second and gets 19.83 ms. Until the display's rate is measured, in the first moments of Play, the budget assumes 60 frames a second. When script and physics together take longer, Stats marks them in red and names the budget, such as **Over 7.33 ms Budget**. `stat unit` adds **Frame** (script and physics against the budget), **Frames** (game frames per second), **Steps** (physics steps per second, the Physics Rate while frames keep up), **Step** (physics time per step) and splits the tick into its phases: **Game** (the Game Instance), **Subsystems**, **Actors**, **Components**, **Objects** (ticking created objects), **Physics**, **Post-Physics**, **Systems** (Delays, Behaviour Trees, Animation Graphs and crowds) and **GC** (collecting created objects, on the ticks it runs). The phases and **Publish** are averaged the same way, and `stat draws`' **cpu** is the average over the last 30 frames drawn. Averaging keeps the fractions of a millisecond on a device whose clock counts only whole milliseconds, such as Safari and the iPad app. Add more rows with the `stat unit`, `stat memory`, `stat draws` and `stat threads` [console commands](console.md). Play, Simulation, Preview Build and exported games that include the debugger show the same rows.
+Stats is a small card in the corner of the game. Play, Simulate, Preview Build and exported games that include the debugger show the same one, and it updates five times a second.
 
-`stat memory` shows the memory the device reports, **objects** (how many objects made by [Create Object](../scripting/class/create-object.md) are alive) and **gc** (how long the last collection took). In the desktop app that is the **renderer** process of the window and the **gpu proc** process, which holds the game's textures and buffers. In the iOS and Android apps, **app** is the app's own process only: the system runs the web page in a separate process the app cannot measure. **headroom** (iOS) is what the app may still allocate before iOS closes it, and **free** is the device's available memory.
+- The frame rate, with the time between frames beside it. The rate turns yellow when the game runs slower than the rate it is paced at, and red when it falls well below it.
+- A graph of the last ticks, with **Script** and **Physics** stacked, against a dashed line for the [frame budget](#frame-budget). A tick over the budget is red.
+- Six numbers that say where the time goes:
 
-`stat draws` also shows **passes**: the last frame's draw calls split by what drew them, listing only the parts that drew. **objects** is the main scene pass, **geometry** the extra scene pass ambient occlusion, reflections, volumetric lighting and screen-space shadows read, **shadows** the shadow maps, **captures** Render Target Captures, **mirrors** Mirror surfaces, **probes** Reflection Probes, **water** the water's own passes (its scene copy, reflections and waves), **outlines** the outline effect, **post** post-processing, **layers** Scene Layers, **cull** the visibility cull and occlusion culling, **readiness** the frame's readiness checks, **particles** particle animation, **observers** the Scene's before-render updates and **other** everything else; the last four draw nothing and show only in the Feature Test report's per-pass times. A capture, mirror, probe, water reflection or Scene Layer counts everything it draws, its own shadow maps included. The parts add up to **draws**.
+| Number | Shows |
+| --- | --- |
+| **Script**, **Physics** | Their time per tick. A tick is one game frame: its logic once and the physics steps that fell in it. Both turn red when together they take more than the budget. |
+| **Render** | The time the editor or browser needs to prepare and send a frame to the GPU, averaged over the last 30 frames drawn. |
+| **GPU** | The GPU's own time, where the browser can measure it. |
+| **Draws** | The last frame's draw calls. |
+| **Memory** | What the game's textures and geometry take. |
 
-With `stat draws`, Play, Preview Build and exported games also show **first draws**: how many shaders the game drew for the first time after the scene appeared, how many of those were prepared while the scene loaded, and the longest frame that drew one. Drawing a shader for the first time can make that frame much longer on some devices, so the row is highlighted once such a frame took more than 100 ms. Frames drawn while a scene loads are not counted.
+In Play and Simulate, the arrow on the card shows and hides the details, one card for each part. The `stat unit`, `stat memory`, `stat draws` and `stat threads` [console commands](console.md) show one part each, in Preview Build and exported games too.
+
+### Frame budget
+
+A frame's budget is the time between the game's frames less 1 ms: 15.67 ms at 60 frames a second, 10.11 ms at 90, 7.33 ms at 120 and 5.94 ms at 144. With a frame cap, the game runs on whole refreshes of the display, so a cap of 60 on a 144 Hz display runs at 48 frames a second and gets 19.83 ms. Until the display's rate is measured, in the first moments of Play, the budget assumes 60 frames a second.
+
+### Timing
+
+**Timing** (`stat unit`) starts with the **Budget**: what script and physics take of it, or **Over Budget** in red. **Frames** counts game frames per second, **Steps** physics steps per second (the **Physics Rate** while frames keep up) and **Step Time** the physics time per step. The other rows split the script time into the tick's phases: **Game** (the Game Instance), **Subsystems**, **Actors**, **Components**, **Objects** (ticking created objects), **Post-Physics**, **Systems** (Delays, Behaviour Trees, Animation Graphs and crowds) and **GC** (collecting created objects, on the ticks it runs). **Snapshot** is the time to hand the game's state to the view.
+
+All times are averages over the ticks since Stats last updated. That keeps the fractions of a millisecond on a device whose clock counts only whole milliseconds, such as Safari and the iPad app.
+
+### Memory
+
+**Memory** (`stat memory`) shows the game's **Textures** and **Geometry**, **Objects** (how many objects made by [Create Object](../scripting/class/create-object.md) are alive), **GC** (how long the last collection took) and what the device reports:
+
+- In the desktop app, **Renderer** is the window's process and **GPU Process** the one that holds the game's textures and buffers.
+- In the iOS and Android apps, **App** is the app's own process only: the system runs the web page in a separate process the app cannot measure. **Headroom** (iOS) is what the app may still allocate before iOS closes it, and **Free** is the device's available memory.
+
+### Rendering
+
+**Rendering** (`stat draws`) shows draw calls, meshes, textures, the CPU and GPU time of a frame, the draw calls into shadow maps and the resolution the game world draws at.
+
+**Passes** splits the last frame's draw calls by what drew them, listing only the parts that drew. **Objects** is the main scene pass, **Geometry** the extra scene pass ambient occlusion, reflections, volumetric lighting and screen-space shadows read, **Shadows** the shadow maps, **Captures** Render Target Captures, **Mirrors** Mirror surfaces, **Probes** Reflection Probes, **Water** the water's own passes (its scene copy, reflections and waves), **Outlines** the outline effect, **Post** post-processing, **Layers** Scene Layers and **Other** everything else. A capture, mirror, probe, water reflection or Scene Layer counts everything it draws, its own shadow maps included. The parts add up to the draw calls.
+
+**First Draws** counts the shaders the game drew for the first time after the scene appeared, how many of those were prepared while the scene loaded, and the longest frame that drew one. Drawing a shader for the first time can make that frame much longer on some devices, so the row is highlighted once such a frame took more than 100 ms. Frames drawn while a scene loads are not counted.
+
+### Threads
+
+**Threads** (`stat threads`) shows the messages per second between the game and the view, the live actors and the tick count.
 
 ## Inspector
 
-The Play **Inspector** lists the Game Instance, subsystems, actors and their components. Select one to see its **Identity**, **Transform** and **Variables**. Values are read-only.
-
-The Inspector floats over the game without dimming it, so the Play toolbar, including **Stop**, stays usable. Close it with <kbd>Esc</kbd>, **Close** or the **Inspector** button.
+The Play **Inspector**, one of the [debug tools](#the-debug-tools), lists the Game Instance, subsystems, actors and their components. Select one to see its **Transform**, **Identity** and **Variables**. Values follow the running game and are read-only; the panel's title line names the tick they are from. Pause the game to read values that keep changing.
 
 For a selected actor you can also:
 

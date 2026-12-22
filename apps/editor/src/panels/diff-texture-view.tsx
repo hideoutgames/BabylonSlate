@@ -151,7 +151,7 @@ export function TextureDiffView({ diff, view, baseLabel, compareLabel, toolbar }
     </>
   );
   const size = (row: string) => view.rows.find((entry) => entry.id === row);
-  const detail = (side: "base" | "compare") => [size("size")?.[side], size("fileSize")?.[side]].filter(Boolean).join(" · ");
+  const detail = (side: "base" | "compare") => [size("size")?.[side], size("fileSize")?.[side]].filter(Boolean).join(", ");
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -160,7 +160,7 @@ export function TextureDiffView({ diff, view, baseLabel, compareLabel, toolbar }
         <div className="flex min-h-64 min-w-64 flex-[2] flex-col gap-2">
           {mode === "side-by-side" ? (
             <div className="flex min-h-0 flex-1 flex-wrap gap-2">
-              <Well title="Base" detail={`${baseLabel} · ${detail("base")}`}><Raster bitmap={bitmaps.base} channel={channel} testId="diff-texture-base" /></Well>
+              <Well title="Base" detail={`${baseLabel}: ${detail("base")}`}><Raster bitmap={bitmaps.base} channel={channel} testId="diff-texture-base" /></Well>
               <Well title={compareLabel} detail={detail("compare")}><Raster bitmap={bitmaps.compare} channel={channel} testId="diff-texture-compare" /></Well>
             </div>
           ) : mode === "swipe" ? (

@@ -275,7 +275,7 @@ export function ProjectPluginsSettings() {
                   </div>
                   <p className="text-sm text-muted-foreground">
                     v{plugin.settings.version}
-                    {status !== "ok" ? ` · ${status}` : ""}
+                    {status !== "ok" ? ` (${status})` : ""}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

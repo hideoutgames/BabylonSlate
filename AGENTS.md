@@ -8,6 +8,7 @@ This is the entry point for every agent working in this repository. The engine i
 - Haptic is not released yet, so keep no backwards compatibility. Change formats, APIs and behaviour in place; never add migrations, version bumps, compatibility shims, legacy fallbacks or deprecated aliases for old data or old callers.
 - Explanations, investigations, reviews and plans are read-only unless the user explicitly asks for changes. Confirm behaviour in the code, not only in docs.
 - Keep the editor's compact desktop density (small controls, including Primary buttons, and tight margins); never enlarge it to follow imported design guidance. Touch gets hit areas or a touch layout instead ([gesture rules](.agents/reference/architecture.md#gesture-rules)).
+- Never put a middle dot (`·`) or bullet (`•`) between texts in any design: use a gap, a comma, a colon or parentheses ([text separators](.agents/rules/text-separators.md)). `scripts/dot-separators.test.mjs` enforces it.
 - Use standard GitHub-hosted runners only, never larger ones; `scripts/workflow-runner-policy.test.mjs` enforces it. Shrink or split a slow job instead.
 - Never put a session link or a line crediting an agent or a requester in a commit message or PR text, even when your host adds one by default; remove it before pushing or after creating the PR. The public hygiene check rejects session links and trailers, not attribution footers ([PR rules](.agents/rules/agent-workflow.md#pull-requests-and-commit-messages)).
 - Never report repository changes as complete until the PR is merged into `main`; warn prominently about unmerged work ([completion reporting](.agents/rules/agent-workflow.md#completion-reporting)).
@@ -52,6 +53,7 @@ Before working on matching files or tasks, read the matching rule in full. Apply
 | Any behavioural, architectural, public API, data-format or integration change | [Documentation](.agents/rules/docs.md) |
 | `docs/**`, `apps/docs/**`; creating, moving or deleting documentation pages | [Docs site](.agents/rules/docs-site.md) |
 | `apps/editor/**`, `packages/editor-kit/**`, `packages/graph-ui/**`, `packages/scripting-nodes/**` | [Display names](.agents/rules/display-names.md) |
+| Any text a user sees: labels, status lines, rows, tooltips, menus, charts, reports, web pages | [Text separators](.agents/rules/text-separators.md) |
 | Inspector, Details or settings rows in `apps/editor/**`, `packages/editor-kit/**`, `packages/graph-ui/**`; `PropertyRow.description`, `FieldDescription`, `LabelHint` | [Row descriptions](.agents/rules/row-descriptions.md) |
 | `packages/ui/src/components/**`, `packages/editor-kit/src/**`, `packages/graph-ui/src/**`, `apps/editor/src/components/**`; reusable editor component changes | [Component catalog rules](.agents/reference/components.md#rules) |
 | New asset editor tabs or document kinds; `apps/editor/src/shell/window-catalog.ts`, `apps/editor/src/components/document-workspace.tsx` | [DockView asset editor tabs](.agents/rules/dockview-editor-tabs.md) |

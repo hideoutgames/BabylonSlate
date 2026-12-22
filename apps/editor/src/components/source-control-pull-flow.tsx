@@ -200,7 +200,7 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
                 {/* Wide enough to read what happened to it; a phone puts the choice on the next line. */}
                 <div className="flex min-w-44 flex-1 flex-col">
                   <span className="truncate">{row.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">{row.folder} · {sideLabel(row)}</span>
+                  <span className="truncate text-xs text-muted-foreground">{row.folder}, {sideLabel(row)}</span>
                 </div>
                 {onCompare ? (
                   <Button variant="outline" size="sm" disabled={busy} data-testid={`source-control-conflict-compare-${row.id}`} onClick={() => compare(row)}>

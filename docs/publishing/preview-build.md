@@ -22,16 +22,15 @@ The game starts from the open scene while **Start in Open Scene** is on, and fro
 
 ## While it runs
 
-The toolbar over the game shows the controls you enabled under **Debug > Overlays**. Hover or long-press a button to see its name.
+A small toolbar over the game has these buttons. Hover or long-press one to see its name.
 
 | Control | Use |
 | --- | --- |
-| **Profiler**, **Capture Frame** | Record performance. See [Profiler](../debugging/profiler.md). |
-| **Stats** | Frame rate and timings. |
-| **Console** | Runs [console commands](../debugging/console.md), including debug-only ones. |
+| **Stats** | Frame rate and timings. See [Stats](../debugging/index.md#stats). |
+| **Debug Tools** | Opens the [console](../debugging/console.md), which runs debug-only commands too, and the [Profiler](../debugging/profiler.md). |
 | **Stop** | Ends the preview and returns to the editor, which loads its open Scenes again. <kbd>Esc</kbd> does not stop a preview: like a packaged game, the preview gives it to the game. |
 
-There are no Pause, Step or Inspector buttons. Use the `pause`, `resume` and `step` commands in the console instead.
+There is no Pause or Step button and no Inspector. Use the `pause`, `resume` and `step` commands in the console instead.
 
 If the game stops with an error while it runs, the preview shows the same error screen and **Copy Error Details** button as a packaged game ([When the game stops with an error](index.md#when-the-game-stops-with-an-error)).
 

@@ -232,7 +232,7 @@ export function SimulationToolbarControls({
             />
           }
         >
-          {paused ? <PlayIcon fill="currentColor" /> : <PauseIcon />}
+          {paused ? <PlayIcon fill="currentColor" /> : <PauseIcon fill="currentColor" />}
         </TooltipTrigger>
         <TooltipContent>{paused ? "Resume" : "Pause"}</TooltipContent>
       </Tooltip>

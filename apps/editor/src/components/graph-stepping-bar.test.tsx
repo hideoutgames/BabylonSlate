@@ -43,10 +43,10 @@ describe("GraphSteppingBar", () => {
     const { onFocus } = renderBar();
     expect(position()).toBe("Latest Tick");
     fireEvent.click(screen.getByRole("button", { name: "Step Back" }));
-    expect(position()).toBe("Tick 7 · Step 2 of 2");
+    expect(position()).toBe("Tick 7, Step 2 of 2");
     expect(screen.queryByText("Past")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Step Back" }));
-    expect(position()).toBe("Tick 7 · Step 1 of 2");
+    expect(position()).toBe("Tick 7, Step 1 of 2");
     expect(screen.getByText("Past")).toBeTruthy();
     expect(onFocus.mock.calls.map(([step]) => step.nodeId)).toEqual(["b", "a"]);
     fireEvent.click(screen.getByRole("button", { name: "Step Forward" }));
@@ -64,7 +64,7 @@ describe("GraphSteppingBar", () => {
     act(() => store.receiveTrace(tick(1)));
     fireEvent.click(screen.getByRole("button", { name: "Step Back" }));
     fireEvent.click(screen.getByRole("button", { name: "Step Back" }));
-    expect(position()).toBe("Tick 1 · Step 1 of 2");
+    expect(position()).toBe("Tick 1, Step 1 of 2");
     expect(screen.getByRole("button", { name: "Step Back" }).hasAttribute("disabled")).toBe(true);
   });
 
@@ -74,7 +74,7 @@ describe("GraphSteppingBar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Step Forward Into the Next Tick" }));
     expect(controls.step).toHaveBeenCalledOnce();
     act(() => store.receiveTrace(tick(8, true)));
-    expect(position()).toBe("Tick 8 · Step 1 of 2");
+    expect(position()).toBe("Tick 8, Step 1 of 2");
     expect(onFocus).toHaveBeenLastCalledWith(expect.objectContaining({ tickIndex: 8, nodeId: "a" }));
     // Tick 8's visits stopped at the runtime's limit: its last recorded visit says so.
     expect(screen.queryByText("Later Steps Not Recorded")).toBeNull();

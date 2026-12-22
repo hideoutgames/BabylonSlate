@@ -982,7 +982,7 @@ export function CurveEditor({
           ))}
         </ToggleGroup>
       ) : null}
-      {multi && isWindow ? <Separator orientation="vertical" className="mx-0.5 h-4 self-center" /> : null}
+      {multi && isWindow ? <Separator orientation="vertical" className="mx-0.5 h-4 data-vertical:self-center" /> : null}
       <Button type="button" variant="outline" size="xs" className={cn(!isWindow && "pointer-coarse:min-h-[var(--touch-control)]")} disabled={!canAdd}
         onClick={() => { if (insertion) insertKey(insertion.time); }} data-testid={`${testId}-add`}>
         <PlusIcon data-icon="inline-start" aria-hidden="true" />
@@ -1155,12 +1155,12 @@ export function CurveEditor({
         <div ref={canvasRef} className="relative min-w-0 flex-1 overflow-hidden">
           {keys.length > 1 && beforeZonePx > ZONE_LABEL_MIN_PX && !constraints.fixedTime ? (
             <span className="pointer-events-none absolute top-1 left-1.5 z-[1] text-[10px] text-muted-foreground" data-testid={`${testId}-zone-before`}>
-              {`Before · ${EXTRAPOLATION_LABELS[beforeMode]}`}
+              {`Before: ${EXTRAPOLATION_LABELS[beforeMode]}`}
             </span>
           ) : null}
           {keys.length > 1 && afterZonePx > ZONE_LABEL_MIN_PX && !constraints.fixedTime ? (
             <span className="pointer-events-none absolute top-1 right-1.5 z-[1] text-[10px] text-muted-foreground" data-testid={`${testId}-zone-after`}>
-              {`After · ${EXTRAPOLATION_LABELS[afterMode]}`}
+              {`After: ${EXTRAPOLATION_LABELS[afterMode]}`}
             </span>
           ) : null}
           <div
@@ -1394,9 +1394,9 @@ export function CurveEditor({
           </div>
           {selectedKey ? (
             <>
-              <Separator orientation="vertical" className="h-4 self-center" />
+              <Separator orientation="vertical" className="h-4 data-vertical:self-center" />
               <KeyBarField label="Time" width="w-20">{timeField}</KeyBarField>
-              <Separator orientation="vertical" className="h-4 self-center" />
+              <Separator orientation="vertical" className="h-4 data-vertical:self-center" />
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 {kind === "color" ? (
                   <div className="w-40">
@@ -1417,7 +1417,7 @@ export function CurveEditor({
               </div>
               {interpolationSelect ? (
                 <>
-                  <Separator orientation="vertical" className="h-4 self-center" />
+                  <Separator orientation="vertical" className="h-4 data-vertical:self-center" />
                   <KeyBarField label="Interpolation" width="w-32">{interpolationSelect}</KeyBarField>
                 </>
               ) : null}

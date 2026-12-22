@@ -4,13 +4,17 @@ The console runs commands that change quality, control time, show debug views an
 
 ## Open the console
 
-- **Play:** turn on **Debug > Overlays > Console** before you play, then tap **Console** in the Play toolbar.
-- **Preview Build:** with the same Debug menu item on, tap **Console** over the game.
+- **Play** and **Preview Build:** tap **Debug Tools** in the toolbar over the game and choose the **Console** tab.
+- **Simulate:** tap **Console** in the viewport's top right corner.
 - **Any graph:** [Execute Console Command](../scripting/class/execute-console-command.md) runs a command line and returns its **Success** and **Output**.
 
 Exported games have no console window. They still run commands from **Execute Console Command**.
 
-The game keeps running while the console is open, and pressing the game does not close it: use <kbd>Esc</kbd> or **Close**. The command field is ready to type in when the console opens. On touch devices it opens without the on-screen keyboard; tap the field to type. As you type, a list suggests commands, arguments and values: use the arrow keys to choose, <kbd>Tab</kbd> or a tap to complete, and <kbd>Enter</kbd> to run. With no suggestions showing, the arrow keys step through earlier commands. **Clear** empties the transcript and **Copy Transcript** copies it.
+The console fills the screen, or covers the lower half beside the game ([The debug tools](index.md#the-debug-tools)). The game keeps running while it is open, and pressing the game does not close it: use <kbd>Esc</kbd> or **Close**.
+
+It lists the game's log, prints and your commands in the order they came. Errors and warnings are colored and marked with an icon, and the buttons at the top count them: tap one to see only the errors or only the warnings. **Copy Transcript** copies the lines that show and **Clear** empties the list.
+
+The command field is ready to type in when the console opens. On touch devices it opens without the on-screen keyboard; tap the field to type. As you type, a list suggests commands, arguments and values: use the arrow keys to choose, <kbd>Tab</kbd> or a tap to complete, and <kbd>Enter</kbd> or **Run** to run. With no suggestions showing, the arrow keys step through earlier commands.
 
 ## Command syntax
 
@@ -50,10 +54,10 @@ The game keeps running while the console is open, and pressing the game does not
 | `freecam` | `on`/`off` | Flies a separate camera while the game keeps running. It starts at the view you see, with the same position, look direction and lens, without camera shake and with the horizon level. Pointer, touch and WASD move the camera, and an on-screen fly stick appears; a gamepad still controls the game. `off`, `possess` or `changescene` return to the game camera. | Yes |
 | `possess` | actor name or GUID | Views the game through that actor's camera. | Yes |
 | `showfps` | `on`/`off` | Shows or hides Stats. | Yes |
-| `stat unit` | `on`/`off` | Adds the tick total against the frame budget, game frames and physics steps per second, the time per physics step, the time of each tick phase, the publish time and a history graph to Stats. | Yes |
-| `stat memory` | `on`/`off` | Adds memory use, the number of created objects and the time of the last collection to Stats. | Yes |
-| `stat draws` | `on`/`off` | Adds draw calls (and which passes drew them), meshes, textures, render timings and first shader draws to Stats. | Yes |
-| `stat threads` | `on`/`off` | Adds message traffic, actor count and tick count (game frames run since Play started) to Stats. | Yes |
+| `stat unit` | `on`/`off` | Shows [Timing](index.md#timing) in Stats: each part of a tick against the frame budget, and game frames and physics steps per second. | Yes |
+| `stat memory` | `on`/`off` | Shows [Memory](index.md#memory) in Stats: textures, geometry, created objects and what the device reports. | Yes |
+| `stat draws` | `on`/`off` | Shows [Rendering](index.md#rendering) in Stats: draw calls and the passes that drew them, meshes, textures, render times and first shader draws. | Yes |
+| `stat threads` | `on`/`off` | Shows [Threads](index.md#threads) in Stats: message traffic, actor count and tick count (game frames run since Play started). | Yes |
 | `lightsdebug` | `on`/`off` | Shows which lights illuminate and which cast shadows. | Yes |
 | `showocclusion` | `on`/`off` | Shows what occlusion culling sees: solid shapes, light when near and dark when far, and how many objects it skips. | Yes |
 | `freezeocclusion` | `on`/`off` | Keeps skipping what the current view hides while you move the camera, to check what occlusion culling skips. | Yes |
@@ -86,11 +90,11 @@ The game keeps running while the console is open, and pressing the game does not
 | `inspect` | actor name or GUID | Prints an actor's position and variables. The name must match exactly and belong to one actor; otherwise the command fails. With no argument it uses the actor selected in the Play Inspector, and fails when none is selected. | Yes |
 | `destroyactor` | actor name or GUID | Destroys an actor for this session. | Yes |
 | `dumplog` |  | Prints the session log. | Yes |
-| `snapshot start` |  | Starts a trace recording. See [Profiler](profiler.md#trace-recording). | Yes |
-| `snapshot stop` |  | Stops the trace recording. | Yes |
-| `profile start` |  | Starts a performance recording, like **Record Performance** in the [Profiler](profiler.md#record-performance). Console window only. |  |
+| `snapshot start` |  | Starts a trace, like **Record** in the Profiler's [Traces](profiler.md#trace-recording). | Yes |
+| `snapshot stop` |  | Stops the trace and keeps it. | Yes |
+| `profile start` |  | Starts a performance recording, like **Record** in the [Profiler](profiler.md#record-performance). Console window only. |  |
 | `profile stop` |  | Stops the performance recording and opens its **Summary**. Console window only. |  |
-| `capture frame` |  | Captures the render stages of the next frame, like **Capture Frame**. Console window only. |  |
+| `capture frame` |  | Captures the render stages of the next frame, like **Capture** in the Profiler's [Frame](profiler.md#capture-a-frame) view. Console window only. |  |
 
 **Console window only** commands work when you type them in the console window during Play or Preview Build. The editor runs them, so **Execute Console Command** and exported games do not have them.
 

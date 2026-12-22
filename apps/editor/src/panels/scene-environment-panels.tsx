@@ -101,7 +101,7 @@ function EnvironmentOutliner({ classId }: { classId: string }) {
       <ToolbarStrip data-testid={landscape ? "landscape-outliner-toolbar" : "foliage-outliner-toolbar"}>
         {landscape
           ? <Button size="sm" variant="ghost" disabled={!scene} onClick={createLandscape}><PlusIcon data-icon="inline-start" />Create Landscape</Button>
-          : <span className="min-w-0 flex-1 truncate px-1 text-xs text-muted-foreground" data-testid="foliage-outliner-count">{plural(entries.length, "Stroke")}{entries.length ? ` · ${plural(entries.reduce((sum, entry) => sum + foliageInstances(entry.component), 0), "Instance")}` : ""}</span>}
+          : <span className="min-w-0 flex-1 truncate px-1 text-xs text-muted-foreground" data-testid="foliage-outliner-count">{plural(entries.length, "Stroke")}{entries.length ? `, ${plural(entries.reduce((sum, entry) => sum + foliageInstances(entry.component), 0), "Instance")}` : ""}</span>}
         {landscape && <span className="flex-1" />}
         <IconActionButton label="Frame" variant="ghost" disabled={!selection} onClick={() => { if (selection) frameActor(selection.actor.id); }}><ScanIcon /></IconActionButton>
         <IconActionButton label="Delete Component" variant="ghost" disabled={!selection || selection.actor.locked} onClick={deleteSelection}><Trash2Icon /></IconActionButton>
@@ -111,7 +111,7 @@ function EnvironmentOutliner({ classId }: { classId: string }) {
           rowHeight={touchRows ? 44 : undefined}
           nodes={entries.map(({ actor, component, id }) => ({
             id, depth: 0, hasChildren: false, expanded: false, muted: actor.locked || !actor.visible, icon: <Icon />,
-            label: `${actor.name}${actor.components.filter((c) => c.classId === classId).length > 1 ? ` · ${component.id}` : ""}`,
+            label: `${actor.name}${actor.components.filter((c) => c.classId === classId).length > 1 ? ` (${component.id})` : ""}`,
             preview: <span className="text-xs text-muted-foreground tabular-nums">{summary(component)}</span>,
           }))}
           selectedId={selection?.id}

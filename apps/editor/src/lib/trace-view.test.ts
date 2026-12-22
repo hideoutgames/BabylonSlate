@@ -5,6 +5,7 @@ import {
   collectTraceLogWindow,
   frameTickMs,
   filterTraceLogs,
+  traceLoss,
 } from "./trace-view";
 
 const payload: TracePayload = {
@@ -97,11 +98,22 @@ describe("trace view helpers", () => {
       category: "game",
     });
     expect(
-      filterTraceLogs(lines, "game", "log").map((line) => line.text),
+      filterTraceLogs(lines, "game", "all").map((line) => line.text),
     ).toEqual(["first", "second"]);
     expect(
-      filterTraceLogs(lines, "a", "print").map((line) => line.key),
+      filterTraceLogs(lines, "print-a", "all").map((line) => line.key),
     ).toEqual(["a"]);
+    const mixed = [{ ...lines[0]!, severity: "error" }, { ...lines[0]!, severity: "warn" }, lines[0]!];
+    expect(filterTraceLogs(mixed, "", "errors")).toEqual([mixed[0]]);
+    expect(filterTraceLogs(mixed, "", "warnings")).toEqual([mixed[1]]);
+  });
+
+  it("says what a memory budget did not keep, and nothing for a whole trace", () => {
+    const kept = (retention: object) => traceLoss({ ...payload, retention: { ...payload.retention, complete: false, ...retention } });
+    expect(kept({ droppedFrames: 12 })).toBe("First 12 ticks not kept");
+    expect(kept({ droppedFrames: 1 })).toBe("First 1 tick not kept");
+    expect(kept({ droppedFrames: 0 })).toBe("Incomplete");
+    expect(kept({ complete: true, droppedFrames: 0 })).toBeNull();
   });
 
   it("rejects malformed frame content instead of crashing a dock", () => {

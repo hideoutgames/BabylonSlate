@@ -131,6 +131,7 @@ import { useExtensionAssetTypes } from "./use-extension-asset-types";
 
 /** The Settings and Debug menus describe nothing in particular to extension commands. */
 const noMenuContext = () => ({});
+import { useDiagnosticResultsStore } from "../context/diagnostic-results-context";
 import { useMaterialRenderControl } from "../context/material-render-control-context";
 import {
   playChromeLaunchAriaLabel,
@@ -374,6 +375,7 @@ export function EditorChromeBar({
   const { graphsNeedCompile } = useCompileState();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { control: materialRenderControl } = useMaterialRenderControl();
+  const diagnosticResults = useDiagnosticResultsStore();
 
   const {
     requestPlay,
@@ -385,15 +387,7 @@ export function EditorChromeBar({
     setPreviewBuild,
     playFromScene,
     setPlayFromScene,
-    overlayStats,
-    overlayConsole,
-    overlayInspector,
-    overlayProfiler,
     pauseOnPlay,
-    setOverlayStats,
-    setOverlayConsole,
-    setOverlayInspector,
-    setOverlayProfiler,
     setPauseOnPlay,
     requestSimulate,
     simulationUnavailableReason,
@@ -619,19 +613,15 @@ export function EditorChromeBar({
           if (next !== "simulate") setPreviewBuild(next === "preview");
         }}
         simulateUnavailableReason={simulationUnavailableReason}
-        overlayStats={overlayStats}
-        overlayConsole={overlayConsole}
-        overlayInspector={overlayInspector}
-        overlayProfiler={overlayProfiler}
         pauseOnPlay={pauseOnPlay}
         playFromScene={playFromScene}
         sessionLocked={playing || preparing}
-        onOverlayStatsChange={setOverlayStats}
-        onOverlayConsoleChange={setOverlayConsole}
-        onOverlayInspectorChange={setOverlayInspector}
-        onOverlayProfilerChange={setOverlayProfiler}
         onPauseOnPlayChange={setPauseOnPlay}
         onPlayFromSceneChange={setPlayFromScene}
+        onOpenProfiler={diagnosticResults ? () => {
+          setToolsOpen(false);
+          diagnosticResults.open(diagnosticResults.getSnapshot().view);
+        } : undefined}
         onRunFeatureTestCheck={featureTestCheck ? () => {
           setToolsOpen(false);
           setFeatureTestCheckOpen(true);

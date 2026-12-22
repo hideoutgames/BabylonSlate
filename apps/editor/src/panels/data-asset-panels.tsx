@@ -465,7 +465,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
 }
 
 function definitionSource(state: TreeState, entry: DataTreeEntry): string {
-  if (entry.definitionGuid !== undefined) return entry.definitionGuid === null ? "No Definition · Branch Override" : "Entry Override";
+  if (entry.definitionGuid !== undefined) return entry.definitionGuid === null ? "No Definition (Branch Override)" : "Entry Override";
   let ancestor = entry.parentId ? state.index?.byId.get(entry.parentId) : undefined;
   while (ancestor) {
     if (ancestor.definitionGuid !== undefined) return `Inherited From ${state.index?.pathById.get(ancestor.id)}`;
@@ -557,7 +557,7 @@ export function DataTreeValidationPanel(_props: IDockviewPanelProps) {
     else state.documents.activateDockPanel("data-tree-hierarchy");
   };
   return <PanelFrame data-testid="data-tree-validation-panel">
-    <div className="sticky top-0 z-10 flex h-7 items-center border-b border-border bg-panel-header px-2 text-xs text-muted-foreground">{errors} Errors · {validation.length - errors} Warnings</div>
+    <div className="sticky top-0 z-10 flex h-7 items-center border-b border-border bg-panel-header px-2 text-xs text-muted-foreground">{errors} Errors, {validation.length - errors} Warnings</div>
     {validation.length === 0 ? <DataEmpty title="No Issues">The hierarchy and typed entries are valid.</DataEmpty> : <WindowedList itemCount={validation.length} rowHeight={44}>{(position) => {
       const issue = validation[position]!;
       return <div className={cn("h-full", position % 2 === 1 && "bg-list-stripe")}><DiagnosticResultRow severity={issue.severity} message={issue.message} location={diagnosticLocation(issue.entryId ? index?.pathById.get(issue.entryId) : "Tree", issue.path ? humanizePropertyLabel(issue.path) : undefined)} selected={focusRequest?.entryId === issue.entryId && focusRequest?.path === issue.path} onSelect={() => openIssue(issue)} onOpen={() => openIssue(issue)} testId="data-validation-issue" /></div>;

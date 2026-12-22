@@ -1820,7 +1820,7 @@ describe("Profile", { timeout: 120_000 }, () => {
     expect(from).toBeGreaterThan(-1);
     const row = trail.slice(from + 1, trail.indexOf("progress main: measuring light baseline 15", from));
     // Each of the step's commands, as it ran: the page that dies after one leaves it, and how much memory was left.
-    const commands = row.slice(0, 7).map((mark) => /^main: ran (.+) · app headroom (\d+) MB · textures (\d+) MB$/.exec(mark));
+    const commands = row.slice(0, 7).map((mark) => /^main: ran (.+), app headroom (\d+) MB, textures (\d+) MB$/.exec(mark));
     expect(commands.map((match) => match?.[1])).toEqual([
       "shadowdebug passes off", "quality postprocessing ambientOcclusion off", "quality postprocessing reflections off",
       "quality postprocessing volumetricLighting off", "quality shadows screen off", "rendertargets off", "quality geometry mirrors environment",
@@ -1831,15 +1831,15 @@ describe("Profile", { timeout: 120_000 }, () => {
     expect(headroom.slice(1).map((value, index) => headroom[index]! - value)).toEqual([1, 1, 1, 1, 1, 1]);
     expect(textures.slice(1).map((value, index) => value - textures[index]!)).toEqual([1, 1, 1, 1, 1, 1]);
     // Then the end of the wait for draws and of the settle, each with the memory then.
-    expect(row[7]).toMatch(/^main: waited for draws: steady · app headroom \d+ MB · textures \d+ MB$/);
-    expect(row[8]).toMatch(/^main: settled: quiet after \d+ s · app headroom \d+ MB · textures \d+ MB$/);
+    expect(row[7]).toMatch(/^main: waited for draws: steady, app headroom \d+ MB, textures \d+ MB$/);
+    expect(row[8]).toMatch(/^main: settled: quiet after \d+ s, app headroom \d+ MB, textures \d+ MB$/);
     // Its undo: `quality reset`, the held resolution and the step's own restores.
-    expect(row.slice(9).map((mark) => mark.replace(/ · .*$/, ""))).toEqual([
+    expect(row.slice(9).map((mark) => mark.replace(/, .*$/, ""))).toEqual([
       "main: ran quality reset", "main: ran quality resolution scale 1", "main: ran shadowdebug passes on", "main: ran rendertargets on",
     ]);
     // The warm-up's waits are marked too.
     const warmup = trail.indexOf("progress main: warming up (1)");
-    expect(trail.slice(warmup + 1, warmup + 3).map((mark) => mark.replace(/ · .*$/, ""))).toEqual([
+    expect(trail.slice(warmup + 1, warmup + 3).map((mark) => mark.replace(/, .*$/, ""))).toEqual([
       "main: waited for draws: steady", expect.stringMatching(/^main: settled: quiet after \d+ s$/),
     ]);
   });
@@ -1852,7 +1852,7 @@ describe("Profile", { timeout: 120_000 }, () => {
       deps: { ...editor.deps, hostMemory: async () => ({ deviceAvailableBytes: 512 * 1048576, appAvailableBytes: null }), markTrail: (stage) => trail.push(stage) },
     });
     expect(trail).toContain("main: ran shadowdebug sunpasses off");
-    expect(trail.every((mark) => !mark.includes(" · "))).toBe(true);
+    expect(trail.every((mark) => !mark.includes(", "))).toBe(true);
   });
 
   it("samples a step that raises the hold rate past the margin once the wait's bound passes, says so, and goes on", async () => {

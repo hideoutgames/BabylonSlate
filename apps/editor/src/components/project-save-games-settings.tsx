@@ -32,7 +32,7 @@ function resultValue<T>(result: SaveGameResult<T>): T {
 function displayValue(value: SaveGameValue): string {
   if (value === null) return "None";
   if (Array.isArray(value)) return value.map(displayValue).join(", ") || "Empty Array";
-  if (typeof value === "object") return Object.entries(value).map(([key, entry]) => `${key}: ${displayValue(entry)}`).join(" · ");
+  if (typeof value === "object") return Object.entries(value).map(([key, entry]) => `${key}: ${displayValue(entry)}`).join(", ");
   return String(value);
 }
 
@@ -175,7 +175,7 @@ export function ProjectSaveGamesSettings() {
       </div>
       {!saves.length ? <Empty><EmptyHeader><EmptyTitle>{service ? "No Preview Saves" : "Choose a Save Definition"}</EmptyTitle><EmptyDescription>{service ? "Save from Play or import a save to inspect it here." : "Select the project's default Save Game asset to inspect or import saves. Reset remains available without a definition."}</EmptyDescription></EmptyHeader></Empty> : saves.map((save) => <Field key={`${save.profile}:${save.slot}`} aria-label={`Save ${save.slot}`} className="rounded-md border border-border p-3">
         <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{save.slot}</span><Badge variant="outline">{save.status === "ok" ? save.recovered ? "Recovered" : "Valid" : save.status === "corrupt" ? "Corrupt" : "Incompatible"}</Badge></div>
-        <FieldDescription>{save.createdAt ? `${new Date(save.createdAt).toLocaleString()} · Schema ${save.schemaVersion} · Generation ${save.sequence}` : save.error?.message}</FieldDescription>
+        <FieldDescription>{save.createdAt ? `${new Date(save.createdAt).toLocaleString()}, schema ${save.schemaVersion}, generation ${save.sequence}` : save.error?.message}</FieldDescription>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={disabled || save.status !== "ok"} aria-label={`Inspect ${save.slot}`} onClick={() => void run(async () => {
             if (!service) return;

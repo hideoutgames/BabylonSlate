@@ -47,7 +47,7 @@ const previewMode = new URLSearchParams(window.location.search).get("preview") =
 const previewHosted = previewMode && window.parent !== window;
 /** Runtime console events mirrored into the Preview host's console. */
 const PREVIEW_CONSOLE_EVENTS: ReadonlySet<string> = new Set([
-  "log", "print", "diagnostic", "setBehaviourTreeDebug", "behaviourTreeSnapshot", "trace", "setShowFps", "setStat", "sessionEnded",
+  "log", "print", "diagnostic", "setBehaviourTreeDebug", "behaviourTreeSnapshot", "traceStarted", "trace", "setShowFps", "setStat", "sessionEnded",
 ]);
 const startupAbort = new AbortController();
 /** The build identity a boot failure reports, once the download has read it. */

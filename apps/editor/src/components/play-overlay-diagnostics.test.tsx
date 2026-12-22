@@ -12,7 +12,7 @@ vi.mock("../context/play-context", () => ({
   usePlay: () => {
     // The overlay root is the only caller in its tree, so this counts its renders.
     overlayRenders.count += 1;
-    return { overlayStats: true };
+    return {};
   },
 }));
 const { overlayRenders } = vi.hoisted(() => ({ overlayRenders: { count: 0 } }));
@@ -178,14 +178,17 @@ it("leaves the e2e data attributes out and skips their reads outside a test buil
   for (const read of Object.values(testHooks)) expect(read).not.toHaveBeenCalled();
 });
 
-it("updates the Stats HUD state only while it is visible, yet keeps the FeatureTest FPS probe current", async () => {
+it("keeps the FeatureTest probe current while Stats is hidden, without drawing it", async () => {
   const onRender = vi.fn();
   const { callbacks } = await openPlay(onRender, false);
   const stats = (fps: number) => ({ fps, scriptMs: 1, physicsMs: 2, publishMs: 3, frameId: 1 });
+  const renders = overlayRenders.count;
   onRender.mockClear();
   act(() => callbacks.onStats?.(stats(58)));
-  expect(onRender).not.toHaveBeenCalled();
   expect(playProbes.get(PLAY_PROBE_KEY)?.runtimeFps()).toBe(58);
+  expect(screen.getByTestId("play-fps").dataset.fps).toBe("0");
+  expect(overlayRenders.count).toBe(renders);
+  expect(onRender).not.toHaveBeenCalled();
 
   act(() => callbacks.onStatHighlight?.("draws", true));
   act(() => callbacks.onStats?.(stats(61)));

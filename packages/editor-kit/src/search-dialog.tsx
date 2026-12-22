@@ -388,7 +388,7 @@ export function SearchDialog({
                       role="option"
                       tabIndex={-1}
                       aria-selected={index === activeIndex}
-                      title={item.group ? `${item.label} · ${item.group}` : undefined}
+                      title={item.group ? `${item.label} (${item.group})` : undefined}
                       data-pinned={item.pinned ? "true" : undefined}
                       className={cn(
                         buttonVariants({ variant: "ghost", size: "touch" }),

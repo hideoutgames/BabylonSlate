@@ -118,7 +118,7 @@ describe("GitBenchmarkDialog", () => {
     expect(harness.runnerLoads).toBe(1);
     expect(harness.run).toHaveBeenCalledWith({ repositoryUrl: "https://github.com/acme/game.git", branch: "develop", blobs: 2, blobMiB: 8 });
     expect(screen.getByTestId("git-benchmark-progress").textContent).toContain("Running…");
-    expect(screen.getByText("https://github.com/acme/game.git · develop")).toBeTruthy();
+    expect(screen.getByText("https://github.com/acme/game.git (develop)")).toBeTruthy();
 
     // A run cannot be cancelled: closing hides it, and reopening shows it still running, not a fresh form.
     rerender(<GitBenchmarkDialog open={false} onOpenChange={vi.fn()} />);
@@ -137,13 +137,13 @@ describe("GitBenchmarkDialog", () => {
     expect(gate.textContent).toContain("It read 0 files.");
     const summary = screen.getByTestId("git-benchmark-summary").textContent;
     expect(summary).toContain("Files2400");
-    expect(summary).toContain("Clone12.4 s · 0.0 MiB sent, 85.0 MiB received");
+    expect(summary).toContain("Clone12.4 s, 0.0 MiB sent, 85.0 MiB received");
     expect(summary).toContain("Status640 ms");
-    expect(summary).toContain("LFS Upload9.3 s · 3 objects, 96.0 MiB");
+    expect(summary).toContain("LFS Upload9.3 s, 3 objects, 96.0 MiB");
     expect(summary).toContain("LFS TransferNative, between file and network");
     const memory = screen.getByTestId("git-benchmark-memory").textContent;
-    expect(memory).toContain("Clone300.0 MiB app · 2048.0 MiB left");
-    expect(memory).toContain("LFS Upload410.0 MiB app · 1900.0 MiB left");
+    expect(memory).toContain("Clone300.0 MiB app, 2048.0 MiB left");
+    expect(memory).toContain("LFS Upload410.0 MiB app, 1900.0 MiB left");
     expect(memory).not.toContain("Status");
 
     fireEvent.click(screen.getByTestId("git-benchmark-copy"));

@@ -32,7 +32,7 @@ describe("describeBreakpointSettings", () => {
   it("names the pin, the comparison and the hit", () => {
     expect(describeBreakpointSettings({
       condition: { pinId: "lastIndex", direction: "in", op: "<=", value: 0 }, hitCount: 3,
-    }, "Last Index")).toBe("Last Index ≤ 0 · Hit 3");
+    }, "Last Index")).toBe("Last Index ≤ 0, Hit 3");
     expect(describeBreakpointSettings({ condition: { pinId: "label", direction: "out", op: "!=", value: "Idle" } }, "Label"))
       .toBe("Label ≠ \"Idle\"");
     expect(describeBreakpointSettings({ condition: { pinId: "target", direction: "in", op: "isNotValid" } }, "Target"))

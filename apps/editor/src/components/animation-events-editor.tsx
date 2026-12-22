@@ -43,7 +43,7 @@ function emptyAction(kind: AnimationEventActionKind | "none"): AnimationEventAct
 function eventSummary(event: EditableAnimationEvent): string {
   if (event.timeMs === undefined) return event.action ? ACTION_OPTIONS.find((option) => option.value === event.action!.kind)!.label : "";
   const at = `${Math.round(event.timeMs)} ms`;
-  return event.durationMs && event.durationMs > 0 ? `${at} · ${Math.round(event.durationMs)} ms` : at;
+  return event.durationMs && event.durationMs > 0 ? `${at} for ${Math.round(event.durationMs)} ms` : at;
 }
 
 /**

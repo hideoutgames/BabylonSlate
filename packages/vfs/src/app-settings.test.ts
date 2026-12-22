@@ -18,10 +18,10 @@ describe("app settings", () => {
   it("migrates local diagnostic preferences without changing an explicit trace budget or arming collection", () => {
     const settings = engineSettingsSchema.parse({
       traceByteBudget: 201_326_592,
-      debuggerDefaults: { overlayConsole: false, pauseOnPlay: true, recordingActive: true },
+      debuggerDefaults: { playFromScene: false, pauseOnPlay: true, recordingActive: true },
     });
     expect(settings.traceByteBudget).toBe(201_326_592);
-    expect(settings.debuggerDefaults).toMatchObject({ overlayConsole: false, pauseOnPlay: true });
+    expect(settings.debuggerDefaults).toMatchObject({ playFromScene: false, pauseOnPlay: true });
     expect(settings.debuggerDefaults).not.toHaveProperty("recordingActive");
     const bounded = engineSettingsSchema.parse({ debuggerDefaults: {
       profileDurationSeconds: 80, profileByteBudget: 1,
@@ -71,16 +71,26 @@ describe("app settings", () => {
     expect((await store.load()).readOnlyPinDefaults).toBe(false);
   });
 
+  it("opens the debug tools over the whole screen until it is told otherwise, and replaces a height it cannot read", () => {
+    const tools = (debuggerDefaults: object) => {
+      const { toolsFullScreen, toolsHeight } = engineSettingsSchema.parse({ debuggerDefaults }).debuggerDefaults;
+      return { toolsFullScreen, toolsHeight };
+    };
+    expect(tools({})).toEqual({ toolsFullScreen: true, toolsHeight: 0.5 });
+    expect(tools({ toolsFullScreen: false, toolsHeight: 0.7 })).toEqual({ toolsFullScreen: false, toolsHeight: 0.7 });
+    expect(tools({ toolsHeight: 4 }).toolsHeight).toBe(0.5);
+  });
+
   it("adds the trace budget when loading legacy preferences without losing existing settings", async () => {
     localStorage.setItem("haptic:engine-settings", JSON.stringify({
       undoHistoryLength: 75,
-      debuggerDefaults: { overlayConsole: false },
+      debuggerDefaults: { playFromScene: false },
     }));
     const settings = await new WebAppSettingsStore().load();
     expect(settings.traceByteBudget).toBe(134_217_728);
     expect(settings.undoByteBudget).toBe(16_777_216);
     expect(settings.undoHistoryLength).toBe(75);
-    expect(settings.debuggerDefaults.overlayConsole).toBe(false);
+    expect(settings.debuggerDefaults.playFromScene).toBe(false);
   });
 
   it("keeps the newest thousand linked Scale keys and drops unreadable lists", () => {
@@ -402,10 +412,10 @@ describe("app settings", () => {
       templatesFolder: "/Templates",
       defaultProjectLocation: "/Projects",
       undoHistoryLength: 100,
-      debuggerDefaults: { showFps: true, logLevel: "debug", overlayConsole: false },
+      debuggerDefaults: { showFps: true, logLevel: "debug", playFromScene: false },
     });
     expect(parsed.undoHistoryLength).toBe(100);
-    expect(parsed.debuggerDefaults.overlayConsole).toBe(false);
+    expect(parsed.debuggerDefaults.playFromScene).toBe(false);
   });
 
   it("serializes debugger, viewport, appearance, and recent updates", async () => {
@@ -413,7 +423,7 @@ describe("app settings", () => {
     const stores = Array.from({ length: 4 }, () => new WebAppSettingsStore());
     await Promise.all([
       stores[0]!.update((settings) => {
-        settings.debuggerDefaults.overlayConsole = false;
+        settings.debuggerDefaults.playFromScene = false;
       }),
       stores[1]!.update((settings) => {
         settings.viewportFlySpeed = 18;
@@ -434,7 +444,7 @@ describe("app settings", () => {
       }),
     ]);
     const settings = await new WebAppSettingsStore().load();
-    expect(settings.debuggerDefaults.overlayConsole).toBe(false);
+    expect(settings.debuggerDefaults.playFromScene).toBe(false);
     expect([settings.viewportFlySpeed, settings.viewportGridSize]).toEqual([
       18, 2,
     ]);

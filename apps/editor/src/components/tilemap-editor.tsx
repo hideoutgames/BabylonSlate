@@ -837,7 +837,7 @@ export function TilemapPalette({
             <div role="group" aria-label="Autotiles" className="flex flex-col gap-1 px-2 pb-3">
               {autotiles.map(({ ref, tileset, terrainId, name, fill, covered, total }) => {
                 const brush = { guid: ref.guid, terrainId };
-                const label = severalTilesets ? `${name} · ${tilesetName(ref.guid)}` : name;
+                const label = severalTilesets ? `${name} (${tilesetName(ref.guid)})` : name;
                 if (fill === 0) {
                   return (
                     <Button
@@ -1868,12 +1868,12 @@ export function TilemapPaint({
                 ? `${
                     assets.find((asset) => asset.guid === terrainBrush.brush.guid)?.name ??
                     "Tileset"
-                  } · ${terrainBrush.terrain.name}`
+                  }: ${terrainBrush.terrain.name}`
                 : decoded
                   ? `${
                       assets.find((asset) => asset.guid === decoded.guid)?.name ??
                       "Tileset"
-                    } · Tile ${localTileId}`
+                    }: Tile ${localTileId}`
                   : `GID ${selectedGid}`}
             </span>
           )}

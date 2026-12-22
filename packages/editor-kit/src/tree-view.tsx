@@ -1013,7 +1013,7 @@ export function TreeView({
                   <span
                     id={`${rowId(node.id)}-label`}
                     data-tree-label={node.renamable ? "" : undefined}
-                    title={node.renamable ? `${node.label} · Double-click to rename` : undefined}
+                    title={node.renamable ? `${node.label} (double-click to rename)` : undefined}
                     className={cn(
                       "relative min-w-0 truncate",
                       node.renamable ? "shrink" : "flex-1",

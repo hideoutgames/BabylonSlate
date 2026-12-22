@@ -2,8 +2,13 @@ import {
   isStatGroup,
   nextStatGroups,
   STAT_GROUP_LABELS,
+  STATS_GRAPH,
+  STATS_GRAPH_WIDTH,
+  statsGraphPaths,
   statsHudModel,
+  withGraphSample,
   type StatGroup,
+  type StatsGraphSample,
   type StatsHudMetric,
   type StatsHudRendering,
 } from "@haptic/debugger";
@@ -144,11 +149,16 @@ export function applyPlayerFpsSample(
   };
 }
 
-const HUD_STYLE = "display:inline-flex;flex-direction:column;gap:2px;max-width:calc(100vw - 16px);padding:4px 8px;border-radius:2px;background:rgba(20,20,20,0.72);backdrop-filter:blur(4px);color:#eee;font:11px/16px ui-monospace,SFMono-Regular,Menlo,monospace;";
+const HUD_STYLE = "display:flex;flex-flow:column wrap;align-content:flex-start;gap:6px;max-height:calc(100dvh - 24px);";
+const CARD = "box-sizing:border-box;width:240px;max-width:calc(100vw - 16px);padding:6px 10px;border:1px solid rgba(255,255,255,0.1);border-radius:8px;background:rgba(16,16,16,0.85);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:#eee;font:11px/16px system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;";
+const GRID = "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;";
 const MUTED = "color:rgba(238,238,238,0.6);";
 const WARN = "color:#f87171;";
 
-/** Preview/export Stats, matching Play: FPS and tick timings, plus `stat <group>` rows. */
+const PACE_COLORS = { "on-time": "inherit", slow: "#fbbf24", late: "#f87171" } as const;
+const GRAPH_COLORS = { script: "#6d9df5", physics: "#c4568c", over: "#f87171" } as const;
+
+/** Preview/export Stats, matching Play: the frame rate, the tick against its budget, and `stat <group>` sections. */
 export function mountPlayerHud(
   element: HTMLElement,
   options: { bundleDebugger: boolean; visible?: boolean },
@@ -170,41 +180,72 @@ export function mountPlayerHud(
   element.replaceChildren(panel);
   let groups: readonly StatGroup[] = [];
   let latest: PlayerHudStats = { ticks: 0, fps: 0, scriptMs: 0, physicsMs: 0, draws: 0, liveActors: 0, snapshotCapacity: 0 };
-  const history: number[] = [];
-  const metric = ({ id, label, text, warn }: StatsHudMetric) => {
-    const span = doc.createElement("span");
-    span.style.whiteSpace = "nowrap";
-    span.dataset.metric = id;
+  let history: readonly StatsGraphSample[] = [];
+  /** A name with its number at the end of its half of the line, or of the whole line. */
+  const metric = ({ id, label, text, warn, span }: StatsHudMetric) => {
+    const line = doc.createElement("div");
+    line.style.cssText = `display:flex;min-width:0;column-gap:6px;${span ? "grid-column:span 2;" : ""}${span === "text" ? "flex-direction:column;white-space:normal;" : "align-items:baseline;justify-content:space-between;"}${warn ? WARN : ""}`;
+    line.dataset.metric = id;
     if (label) {
       const name = doc.createElement("span");
-      name.style.cssText = MUTED;
-      name.textContent = `${label} `;
-      span.append(name);
-    }
-    const value = doc.createElement("span");
-    if (warn) value.style.cssText = WARN;
-    value.textContent = text;
-    span.append(value);
-    return span;
-  };
-  const row = (group: StatGroup | null, parts: HTMLElement[]) => {
-    const line = doc.createElement("div");
-    line.style.cssText = "display:flex;flex-wrap:wrap;align-items:baseline;column-gap:12px;";
-    if (group) {
-      line.dataset.stat = group;
-      const name = doc.createElement("span");
-      name.style.cssText = `${MUTED}width:56px;flex-shrink:0;`;
-      name.textContent = STAT_GROUP_LABELS[group];
+      name.style.cssText = `overflow:hidden;text-overflow:ellipsis;${warn ? "" : MUTED}`;
+      const swatch = id === "script-ms" ? GRAPH_COLORS.script : id === "physics-ms" ? GRAPH_COLORS.physics : null;
+      if (swatch) {
+        const mark = doc.createElement("span");
+        mark.style.cssText = `display:inline-block;width:6px;height:6px;margin-right:4px;border-radius:1px;vertical-align:middle;background:${swatch};`;
+        name.append(mark);
+      }
+      name.append(label);
       line.append(name);
     }
-    line.append(...parts);
+    const value = doc.createElement("span");
+    value.style.cssText = span === "text" ? "" : "flex-shrink:0;";
+    value.textContent = text;
+    line.append(value);
     return line;
   };
-  const unavailable = () => {
-    const span = doc.createElement("span");
-    span.style.cssText = MUTED;
-    span.textContent = "unavailable";
-    return span;
+  const section = (group: StatGroup, metrics: readonly StatsHudMetric[]) => {
+    const block = doc.createElement("div");
+    block.dataset.stat = group;
+    block.style.cssText = CARD;
+    const name = doc.createElement("div");
+    name.style.cssText = "font-weight:600;";
+    name.textContent = STAT_GROUP_LABELS[group];
+    block.append(name);
+    if (metrics.length) {
+      const grid = doc.createElement("div");
+      grid.style.cssText = GRID;
+      grid.append(...metrics.map(metric));
+      block.append(grid);
+    } else {
+      const none = doc.createElement("div");
+      none.style.cssText = MUTED;
+      none.textContent = "Unavailable";
+      block.append(none);
+    }
+    return block;
+  };
+  /** Every recent tick against the dashed budget line, newest at the right. */
+  const graph = (budgetMs: number) => {
+    const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", `0 0 ${STATS_GRAPH_WIDTH} ${STATS_GRAPH.height}`);
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.style.cssText = "display:block;width:100%;height:24px;margin:4px 0;";
+    svg.dataset.stat = "graph";
+    const paths = statsGraphPaths(history, budgetMs);
+    for (const key of ["script", "physics", "over"] as const) {
+      const path = doc.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", paths[key]);
+      path.setAttribute("fill", GRAPH_COLORS[key]);
+      svg.append(path);
+    }
+    const budget = doc.createElementNS("http://www.w3.org/2000/svg", "line");
+    for (const [name, value] of Object.entries({
+      x1: 0, x2: STATS_GRAPH_WIDTH, y1: STATS_GRAPH.budgetY, y2: STATS_GRAPH.budgetY,
+      stroke: "rgba(255,255,255,0.35)", "stroke-dasharray": "3 3", "vector-effect": "non-scaling-stroke",
+    })) budget.setAttribute(name, String(value));
+    svg.append(budget);
+    return svg;
   };
   // A hidden panel keeps sampling but builds nothing until it is shown.
   const render = () => {
@@ -219,33 +260,31 @@ export function mountPlayerHud(
     element.dataset.ticks = String(stats.ticks);
     element.dataset.groups = groups.join(" ");
     element.dataset.budgetMs = model.budgetMs.toFixed(2);
+    const header = doc.createElement("div");
+    header.style.cssText = "display:flex;align-items:baseline;justify-content:space-between;column-gap:12px;";
     const fps = doc.createElement("span");
-    fps.style.whiteSpace = "nowrap";
-    const fpsValue = doc.createElement("span");
-    fpsValue.style.cssText = "font-size:12px;font-weight:600;";
-    fpsValue.textContent = stats.fps.toFixed(0);
-    fps.append(fpsValue, doc.createTextNode(" fps"));
     fps.dataset.stat = "fps";
-    const lines: HTMLElement[] = [row(null, [fps, ...model.frame.map(metric)])];
-    for (const { group, metrics } of model.rows) {
-      if (group === "unit") {
-        const graph = doc.createElement("span");
-        graph.style.cssText = "display:flex;align-items:flex-end;gap:1px;height:20px;padding-left:68px;";
-        for (const total of history) {
-          const bar = doc.createElement("span");
-          bar.style.cssText = `width:2px;height:${Math.max(8, Math.min(100, (total / model.budgetMs) * 100))}%;background:${total > model.budgetMs ? "#f87171" : "rgba(238,238,238,0.55)"};`;
-          graph.append(bar);
-        }
-        lines.push(graph);
-      }
-      lines.push(row(group, metrics.length ? metrics.map(metric) : [unavailable()]));
-    }
-    panel.replaceChildren(...lines);
+    const fpsValue = doc.createElement("span");
+    fpsValue.style.cssText = `margin-right:4px;font-size:16px;line-height:20px;font-weight:600;color:${PACE_COLORS[model.pace]};`;
+    fpsValue.textContent = stats.fps.toFixed(0);
+    const fpsUnit = doc.createElement("span");
+    fpsUnit.style.cssText = MUTED;
+    fpsUnit.textContent = "FPS";
+    fps.append(fpsValue, fpsUnit);
+    const [frameTime, ...numbers] = model.frame;
+    header.append(fps, ...(frameTime ? [metric(frameTime)] : []));
+    const key = doc.createElement("div");
+    key.dataset.stat = "numbers";
+    key.style.cssText = GRID;
+    key.append(...numbers.map(metric));
+    const main = doc.createElement("div");
+    main.style.cssText = CARD;
+    main.append(header, graph(model.budgetMs), key);
+    panel.replaceChildren(main, ...model.rows.map(({ group, metrics }) => section(group, metrics)));
   };
   const setStats = (stats: PlayerHudStats) => {
     latest = stats;
-    history.push(stats.scriptMs + stats.physicsMs);
-    if (history.length > 40) history.shift();
+    history = withGraphSample(history, { scriptMs: stats.scriptMs, physicsMs: stats.physicsMs });
     render();
   };
   render();

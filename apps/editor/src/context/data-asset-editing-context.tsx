@@ -233,7 +233,7 @@ function useDataTreeState() {
       const next = reconcileDataEntry({ ...entry, values }, guid, definition.fields, schemas, { initializeMissingFields: false }).entry;
       if (options.validate) {
         const issue = validateDataEntry(next, guid, schemas, { assetTypeForGuid: (assetGuid) => byGuid.get(assetGuid)?.header.type }).find((item) => item.severity === "error");
-        if (issue) throw new Error(`${currentIndex.pathById.get(entry.id)}${issue.path ? ` · ${issue.path}` : ""}: ${issue.message}`);
+        if (issue) throw new Error(`${currentIndex.pathById.get(entry.id)}${issue.path ? `, ${issue.path}` : ""}: ${issue.message}`);
       }
       changed.set(entry.id, next);
     }

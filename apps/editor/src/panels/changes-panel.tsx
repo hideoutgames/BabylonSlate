@@ -116,7 +116,7 @@ function IncomingRow({ commit, now }: { commit: CommitInfo; now: number }) {
       <GitCommitHorizontalIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="truncate">{subject}</span>
       <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">
-        {commit.author.name} · {agoLabel(commit.timestamp * 1000, now)}
+        {commit.author.name}, {agoLabel(commit.timestamp * 1000, now)}
       </span>
     </li>
   );

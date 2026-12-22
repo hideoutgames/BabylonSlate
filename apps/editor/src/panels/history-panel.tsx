@@ -123,7 +123,7 @@ function CommitDetails({ commit, asset, lookup, now }: { commit: CommitInfo; ass
         {body ? <SelectableText className="whitespace-pre-wrap text-xs text-muted-foreground">{body}</SelectableText> : null}
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span className="truncate" title={new Date(commit.timestamp * 1000).toLocaleString()}>
-            {commit.author.name} · {agoLabel(commit.timestamp * 1000, now)}
+            {commit.author.name}, {agoLabel(commit.timestamp * 1000, now)}
           </span>
           <SelectableText className="font-mono">{shortId(commit.id)}</SelectableText>
           <IconActionButton label={copied === commit.id ? "Copied" : "Copy Commit Id"} size="icon-xs" variant="ghost" data-testid="history-copy-id" onClick={() => void copy()}>
@@ -292,7 +292,7 @@ export function HistoryPanelContents() {
                             <HistoryRow
                               id={entry.id}
                               subject={subjectOf(entry)}
-                              detail={`${entry.author.name} · ${agoLabel(entry.timestamp * 1000, now)}`}
+                              detail={`${entry.author.name}, ${agoLabel(entry.timestamp * 1000, now)}`}
                               hash={shortId(entry.id)}
                               first={first}
                               last={last}

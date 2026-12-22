@@ -282,19 +282,18 @@ export function EngineSettingsForm({
             <>
               <FieldDescription>
                 <SelectableText>
-                  Version {identity.applicationVersion} ·{" "}
-                  {identity.channel === "test" ? "Test" : "Release"}
+                  Version {identity.applicationVersion} ({identity.channel === "test" ? "Test" : "Release"})
                 </SelectableText>
               </FieldDescription>
               <FieldDescription>
                 <SelectableText>
-                  Package {identity.packageVersion} · Apple Build{" "}
-                  {identity.appleBuildNumber} · Android {identity.androidVersionCode}
+                  Package {identity.packageVersion}, Apple Build{" "}
+                  {identity.appleBuildNumber}, Android {identity.androidVersionCode}
                 </SelectableText>
               </FieldDescription>
               <FieldDescription>
                 <SelectableText>
-                  Run {identity.runNumber} · Attempt {identity.runAttempt}
+                  Run {identity.runNumber}, Attempt {identity.runAttempt}
                 </SelectableText>
               </FieldDescription>
               <FieldDescription>

@@ -23,7 +23,7 @@ import { beginPlayStopTimings, markPlayBootPhase, snapshotPlayBootTimings, type 
 import { clipText } from "../lib/diagnostic-info";
 import { formatRuntimeLogLine } from "../lib/output-log-line";
 import { formatSceneLoadReport, hostMemoryLine, textureMemoryLine, worldLoadLine } from "../lib/scene-load-report";
-import { nextStatGroups, type StatGroup } from "@haptic/debugger";
+import { nextStatGroups, STAT_GROUPS, type StatGroup, type TracePayload } from "@haptic/debugger";
 import type { GameSceneLoadingState, SpawnableLight } from "@haptic/render";
 import type { RenderDiagnostics } from "@haptic/render";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -76,12 +76,14 @@ import { DebugBehaviourTreeDialog } from "./debug-behaviour-tree-dialog";
 import type { DebugBehaviourTree } from "@haptic/bridge";
 import { ConnectedDebugInspectDialog } from "./debug-inspect-dialog";
 import { PlayOverlayChrome } from "./play-overlay-chrome";
+import { playTools } from "../lib/play-tools";
+import { usePlayToolPanel } from "../lib/use-play-tool-panel";
 import { PlayFreeCamJoystick } from "./play-freecam-joystick";
 import { StatsHud, type StatsHudProps } from "./stats-hud";
 import { useLiveValue, useLiveValueOwner, type LiveValue } from "../lib/live-value";
 import { useBreakpointStore } from "../context/breakpoints-context";
 import { playConsoleCommands } from "../lib/play-console";
-import { nextPlayInspectorOpen, profileDefaultsFromSettings } from "../lib/play-debugger-defaults";
+import { profileDefaultsFromSettings } from "../lib/play-debugger-defaults";
 import { runProfilerConsoleCommand, withProfilerHelp } from "../lib/profiler-console";
 import { BREAKPOINT_PAUSE_CODE, type ScriptBundleEntry, type SessionPauseCause } from "@haptic/bridge";
 import { applyPlayPreviewCanvasLayout, playOverlayContainer } from "../lib/play-preview-aspect";
@@ -249,6 +251,8 @@ export interface PlayOverlayProps {
   pauseOnErrors?: boolean;
   /** The session paused itself, on an error or at a breakpoint: show where. */
   onPausedAt?: (cause: SessionPauseCause) => void;
+  /** A trace recording ended while the game runs. */
+  onTrace?: (trace: TracePayload) => void;
   /**
    * Editor Play stopped at a breakpoint or an error and hid its view behind the editor (the cause),
    * or returned to the game (null). The session stays, paused, while hidden.
@@ -298,13 +302,14 @@ function patchHudReadout(hud: LiveValue<PlayHudReadout>, patch: Partial<PlayHudR
  * The Stats HUD fed from live values: stats ticks and polls render it alone,
  * not the Play overlay around it.
  */
-function LiveStatsHud({ hud, rendering, groups, visible }: {
+function LiveStatsHud({ hud, rendering, ...card }: {
   hud: LiveValue<PlayHudReadout>;
   rendering: LiveValue<RenderDiagnostics | undefined>;
   groups: readonly StatGroup[];
+  onDetailsToggle: (open: boolean) => void;
   visible: boolean;
 }) {
-  return <StatsHud {...useLiveValue(hud)} rendering={useLiveValue(rendering)} groups={groups} visible={visible} />;
+  return <StatsHud {...useLiveValue(hud)} rendering={useLiveValue(rendering)} {...card} />;
 }
 
 function LightsDebugReadout({ rendering }: { rendering: LiveValue<RenderDiagnostics | undefined> }) {
@@ -328,7 +333,7 @@ function OcclusionDebugReadout({ rendering, canvasRef }: {
       {occlusion ? <canvas ref={canvasRef} className="block h-32 w-64 [image-rendering:pixelated]" /> : null}
       <SelectableText>
         {occlusion
-          ? `occlusion culled ${occlusion.culled}/${occlusion.tested} · ${occlusion.occluders} occluders${occlusion.idle ? " · idle" : ""}`
+          ? `occlusion culled ${occlusion.culled}/${occlusion.tested}, ${occlusion.occluders} occluders${occlusion.idle ? ", idle" : ""}`
           : "occlusion culling off"}
       </SelectableText>
     </div>
@@ -505,11 +510,11 @@ function PlayOverlayView({
   pauseOnPlay = false,
   pauseOnErrors = false,
   onPausedAt,
+  onTrace,
   onPlayBreak,
   onClose,
 }: PlayOverlayProps) {
-  const { appendLog, overlayStats, overlayConsole, overlayInspector, overlayProfiler } =
-    usePlay();
+  const { appendLog } = usePlay();
   const simulating = sessionTicket?.mode === "simulate";
   const inspectionStore = useSimulationInspectionStore();
   const graphDebug = useGraphDebugStore();
@@ -553,10 +558,24 @@ function PlayOverlayView({
   const [audioQueued, setAudioQueued] = useState(0);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [audioDebugShown, setAudioDebugShown] = useState(false);
-  const [consoleOpen, setConsoleOpen] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [freeCamEnabled, setFreeCamEnabled] = useState(false);
   const [paused, setPaused] = useState(pauseOnPlay);
+  /** What the tools' panel pauses and steps with, where it covers the toolbar. */
+  const panelPause = useMemo(() => ({
+    toggle: () => pauseRef.current("user", !userPausedRef.current),
+    step: () => (simulating ? stepRef.current() : sessionRef.current?.step()),
+  }), [simulating]);
+  // Simulate's world has its own Inspector in the editor, and nothing records it.
+  const { tool, toggle: toggleTools, hide: hideTools, close: closeTool } = usePlayToolPanel({
+    inspector: !simulating,
+    profiler: !simulating && diagnosticStore !== null,
+    diagnostics: diagnosticStore,
+    gameView: canvasRef,
+    paused,
+    pause: panelPause,
+  });
+  const consoleOpen = tool === "console";
+  const inspectorOpen = tool === "inspector";
   /** The breakpoint the session stopped at, until it resumes or stops elsewhere. */
   const [stoppedAt, setStoppedAt] = useState<SessionPauseCause | null>(null);
   /** Editor Play stopped at a breakpoint or an error: its view hides until Resume. */
@@ -580,13 +599,16 @@ function PlayOverlayView({
   const inputModeRef = useRef<"game" | "edit">("game");
   const inputSequenceRef = useRef(0);
   const [statsOpen, setStatsOpen] = useState(false);
-  const statsVisible = statsOpen && overlayStats;
-  const statsVisibleRef = useRef(false);
-  statsVisibleRef.current = statsVisible;
+  const statsOpenRef = useRef(false);
+  statsOpenRef.current = statsOpen;
   const [lightsDebug, setLightsDebug] = useState(false);
   const [occlusionShown, setOcclusionShown] = useState(false);
   const occlusionCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [statGroups, setStatGroups] = useState<readonly StatGroup[]>([]);
+  /** Through the game, as typed in the Console, so both agree on which sections show. */
+  const toggleStatDetails = useCallback((open: boolean) => {
+    for (const group of STAT_GROUPS) void sessionRef.current?.executeConsoleCommand(`stat ${group} ${open ? "on" : "off"}`);
+  }, []);
   const inspectSelectionRef = useRef<string | null>(null);
   const hostMemoryInFlight = useRef(false);
   const userPausedRef = useRef(pauseOnPlay);
@@ -980,6 +1002,8 @@ function PlayOverlayView({
   const initialPauseOnErrorsRef = useRef(pauseOnErrors);
   const onPausedAtRef = useRef(onPausedAt);
   onPausedAtRef.current = onPausedAt;
+  const onTraceRef = useRef(onTrace);
+  onTraceRef.current = onTrace;
   const initialInfiniteLoopDetectionRef = useRef(infiniteLoopDetection);
   const initialLoopCountRef = useRef(loopCount);
   const initialInputAssetsRef = useRef(inputAssets);
@@ -1000,15 +1024,11 @@ function PlayOverlayView({
   // Polled snapshots go to a store the console and inspector read themselves,
   // so each poll re-renders them, not this overlay.
   const inspectStore = useInspectWorldPoll(
-    consoleOpen || nextPlayInspectorOpen(inspectorOpen, overlayInspector),
+    consoleOpen || inspectorOpen,
     () =>
       sessionRef.current?.inspectWorld() ??
       Promise.resolve({ tickIndex: 0, nodes: [] }),
   );
-
-  useEffect(() => {
-    setInspectorOpen((open) => nextPlayInspectorOpen(open, overlayInspector));
-  }, [overlayInspector]);
 
   useEffect(() => {
     const overlay = overlayRef.current;
@@ -1202,6 +1222,8 @@ function PlayOverlayView({
             } else setStoppedAt(null);
             // Play hides its view and shows the editor at the stop; the session stays, paused.
             if (!simulating) setPlayBreak(cause);
+            // The debug tools' panel goes with the view, and never covers the graph the editor opens.
+            if (!simulating || playTools.getSnapshot().fullScreen) hideTools();
             // The runtime paused itself on an error or at a breakpoint: take the user pause through
             // the session boundary so Resume and Step treat it like Pause, then show where it stopped.
             pauseRef.current("user", true);
@@ -1220,7 +1242,7 @@ function PlayOverlayView({
           onStats: (stats) => {
             // The FeatureTest probe reads the latest FPS even while the Stats HUD is hidden.
             if (stats.fps > 0) runtimeFpsRef.current = stats.fps;
-            if (statsVisibleRef.current) {
+            if (statsOpenRef.current) {
               hudReadout.set({
                 ...hudReadout.get(),
                 fps: stats.fps, scriptMs: stats.scriptMs, physicsMs: stats.physicsMs, publishMs: stats.publishMs,
@@ -1240,13 +1262,18 @@ function PlayOverlayView({
           },
           onBehaviourTreeDebug: (enabled) => {
             setTreeOpen(enabled);
-            if (enabled) setConsoleOpen(false);
+            if (enabled) closeTool("console");
           },
           onBehaviourTreeSnapshot: setTrees,
           // The store reads these off the render path; Play observes nothing until it stops.
           onBtState: (state) => graphDebug?.receiveBtState(state),
           onDebugRoster: (roster) => graphDebug?.receiveRoster(roster),
           onExecutionTrace: (trace) => graphDebug?.receiveTrace(trace),
+          onTraceStarted: () => diagnosticLease?.publishTraceStarted(),
+          onTrace: (trace) => {
+            diagnosticLease?.publishTraceEnded();
+            onTraceRef.current?.(trace);
+          },
           onDebugVariables: (report) => graphDebug?.receiveVariables(report),
           onRenderOutputChanged: (settings) => {
             runtimeRenderRef.current = settings;
@@ -1288,6 +1315,10 @@ function PlayOverlayView({
       if (simulationSession && sessionOwner && sessionTicket) {
         sessionOwner.setBeforeStop(sessionTicket, () => simulationSession.resolveStop(() => session.captureSimulationScene()));
       }
+      const recorderCommand = async (line: string) => {
+        const result = await session.executeConsoleCommand(line);
+        if (!result.success) throw new Error(result.output);
+      };
       diagnosticLease = diagnosticStore?.bindSession({
         mode: simulating ? "simulate" : "play",
         startProfile: async options => {
@@ -1296,7 +1327,8 @@ function PlayOverlayView({
         },
         stopProfile: () => session.diagnostics.stopProfile(),
         captureFrame: () => session.diagnostics.captureFrame(),
-        stopSession: () => sessionOwner && sessionTicket ? sessionOwner.stop(sessionTicket) : finishSessionRef.current(),
+        startTrace: () => recorderCommand("snapshot start"),
+        stopTrace: () => recorderCommand("snapshot stop"),
       });
       diagnosticDetachRef.current = diagnosticLease?.release ?? null;
       if (simulating && inspectionStore) {
@@ -1403,14 +1435,14 @@ function PlayOverlayView({
           const occlusion = current.handle.occlusionOverlay();
           update("occlusion", occlusion !== null, setOcclusionShown);
           if (occlusion?.buffer && occlusionCanvasRef.current) drawOcclusionOverlay(occlusionCanvasRef.current, occlusion.buffer);
-          if (statsVisibleRef.current || lights || occlusion) renderingReadout.set(current.handle.renderDiagnostics());
+          if (statsOpenRef.current || lights || occlusion) renderingReadout.set(current.handle.renderDiagnostics());
           if (testMode) {
             update("passes", current.handle.postProcessPassCount(), setPostProcessPasses);
             update("materials", current.handle.assignedMaterialGuids().join(","), setAssignedMaterials);
           }
           update("freeCam", current.handle.isFreeCamEnabled(), setFreeCamEnabled);
           // Only the Stats HUD shows these; skip their reads while it is hidden.
-          if (statsVisibleRef.current) {
+          if (statsOpenRef.current) {
             if (!hostMemoryInFlight.current) {
               hostMemoryInFlight.current = true;
               void getHostMemoryStats()
@@ -1455,7 +1487,7 @@ function PlayOverlayView({
     });
     return () => { cancelled = true; disposePresentation?.(); };
   }, [sharedEngine, injectFixtureThrow, pushLog, appendLog, sessionOwner, sessionTicket, simulating, simulationSaveStorage, simulationAssetGuids, inspectionStore, graphDebug, breakpointStore, simulationSession, diagnosticStore, testMode,
-    hudReadout, renderingReadout, moveXReadout, actorGuidsReadout, actorYsReadout, onSceneLoading, breakResume]);
+    hudReadout, renderingReadout, moveXReadout, actorGuidsReadout, actorYsReadout, onSceneLoading, breakResume, closeTool, hideTools]);
 
   useEffect(() => {
     if (!isTestModeEnabled()) return;
@@ -1630,8 +1662,8 @@ function PlayOverlayView({
       elapsedMs: performance.now() - playStartedRef.current,
       gpu: rendering?.adapter ?? null,
       details: [
-        `Play: ${session ? `${session.runtimeMode} runtime · tick ${session.lastTickIndex()} · models loaded ${session.modelLoadCount()}` : "session not started"}`,
-        ...(rendering ? [`Render: ${rendering.width}x${rendering.height} · draws ${rendering.drawCalls} · meshes ${rendering.resources.meshes} · textures ${rendering.resources.textures}${rendering.qualityLimits.length ? ` · limits ${clipText(rendering.qualityLimits.join("; "), 200)}` : ""}`] : []),
+        `Play: ${session ? `${session.runtimeMode} runtime, tick ${session.lastTickIndex()}, models loaded ${session.modelLoadCount()}` : "session not started"}`,
+        ...(rendering ? [`Render: ${rendering.width}x${rendering.height}, draws ${rendering.drawCalls}, meshes ${rendering.resources.meshes}, textures ${rendering.resources.textures}${rendering.qualityLimits.length ? `, limits ${clipText(rendering.qualityLimits.join("; "), 200)}` : ""}`] : []),
         ...(rendering?.worldLoad ? [worldLoadLine(rendering.worldLoad)] : []),
         ...(rendering?.textureMemory ? [textureMemoryLine(rendering.textureMemory)] : []),
         ...(() => { const memory = latestHostMemoryStats(); return memory ? [hostMemoryLine(memory.stats, performance.now() - memory.at)] : []; })(),
@@ -1693,17 +1725,12 @@ function PlayOverlayView({
       <PlayOverlayChrome
         paused={paused}
         statsOpen={statsOpen}
-        inspectorOpen={inspectorOpen}
-        showStats={overlayStats}
-        showConsole={overlayConsole}
-        showInspector={overlayInspector && !simulating}
-        showProfiler={overlayProfiler}
+        tool={tool}
         pausePending={pausePending}
         simulating={simulating}
         onPauseToggle={() => pauseRef.current("user", !userPausedRef.current)}
         onStatsToggle={() => setStatsOpen((open) => !open)}
-        onConsoleOpen={() => setConsoleOpen(true)}
-        onInspectorToggle={() => setInspectorOpen((open) => !open)}
+        onToolsToggle={toggleTools}
         onStep={simulating ? undefined : () => sessionRef.current?.step()}
         onClose={() => finishSessionRef.current()}
         stats={
@@ -1711,7 +1738,8 @@ function PlayOverlayView({
             hud={hudReadout}
             rendering={renderingReadout}
             groups={statGroups}
-            visible={statsVisible}
+            onDetailsToggle={toggleStatDetails}
+            visible={statsOpen}
           />
         }
         extras={
@@ -1761,7 +1789,7 @@ function PlayOverlayView({
       {audioDebugShown ? <AudioDebugReadout running={!playBreak} /> : null}
       <PlayDebugConsole
         open={consoleOpen}
-        onOpenChange={setConsoleOpen}
+        onOpenChange={(open) => { if (!open) closeTool("console"); }}
         commands={commands}
         logFeed={logFeed}
         inspectStore={inspectStore}
@@ -1797,8 +1825,8 @@ function PlayOverlayView({
         trees={trees}
       />
       <ConnectedDebugInspectDialog
-        open={nextPlayInspectorOpen(inspectorOpen, overlayInspector)}
-        onOpenChange={setInspectorOpen}
+        open={inspectorOpen}
+        onOpenChange={(open) => { if (!open) closeTool("inspector"); }}
         store={inspectStore}
         onExecute={(line) => sessionRef.current?.executeConsoleCommand(line)
           ?? Promise.resolve({ success: false, output: "Not Playing" })}

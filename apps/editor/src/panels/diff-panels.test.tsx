@@ -263,7 +263,7 @@ describe("Source Control diff windows", () => {
     const intensity = screen.getByTestId("diff-row-properties.intensity");
     expect(intensity.dataset.changed).toBe("true");
     expect(intensity.textContent).toBe("Intensity23.2");
-    expect(screen.getByTestId("diff-properties").textContent).toContain("Base (main · ");
+    expect(screen.getByTestId("diff-properties").textContent).toContain("Base (main (");
     expect(screen.getByTestId("diff-properties").textContent).toContain("Working Copy");
     expect(screen.getByTestId("diff-row-properties.mobility").dataset.changed).toBeUndefined();
     // Groups that did not change start closed; their heading opens them.
@@ -293,7 +293,7 @@ describe("Source Control diff windows", () => {
     renderTab();
     fireEvent.click(await screen.findByTestId(`changes-open-${PATH}`));
     await screen.findByTestId("diff-actors-tree");
-    expect(screen.getByTestId("diff-base").textContent).toContain(`main · ${service.getSnapshot().head!.slice(0, 7)}`);
+    expect(screen.getByTestId("diff-base").textContent).toContain(`main (${service.getSnapshot().head!.slice(0, 7)})`);
     expect(screen.getByTestId("diff-compare").textContent).toContain("Working Copy");
     expect((screen.getByTestId("diff-revert") as HTMLButtonElement).disabled).toBe(false);
 

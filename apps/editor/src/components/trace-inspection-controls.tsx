@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { Button } from "@haptic/ui/components/button";
 import {
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
 } from "@haptic/ui/components/empty";
-import { useTraceTouch } from "../lib/use-trace-touch";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import { IconActionButton } from "./icon-action-button";
 
 export function TraceEmptyState({
   title,
@@ -25,38 +25,23 @@ export function TraceEmptyState({
   );
 }
 
-export function TraceCopyButton({
-  text,
-  label,
-}: {
-  text: string;
-  label: string;
-}) {
-  const touch = useTraceTouch();
-  const [result, setResult] = useState<{
-    text: string;
-    message: string;
-  } | null>(null);
+/** Copies `text`; its icon and label say how that went until the text changes. */
+export function TraceCopyButton({ text, label }: { text: string; label: string }) {
+  const [result, setResult] = useState<{ text: string; message: string } | null>(null);
+  const message = result?.text === text ? result.message : null;
   return (
-    <div className="flex items-center gap-1">
-      <Button
-        variant="outline"
-        size={touch ? "touch" : "sm"}
-        onClick={() => {
-          void navigator.clipboard?.writeText(text).then(
-            () => setResult({ text, message: "Copied" }),
-            () =>
-              setResult({ text, message: "Copy Failed — Select Text to Copy" }),
-          );
-          if (!navigator.clipboard)
-            setResult({ text, message: "Select Text to Copy" });
-        }}
-      >
-        {label}
-      </Button>
-      <span role="status" className="text-xs text-muted-foreground">
-        {result?.text === text ? result.message : ""}
-      </span>
-    </div>
+    <IconActionButton
+      label={message ?? label}
+      variant="ghost"
+      size="icon-sm"
+      className="shrink-0 pointer-coarse:size-[var(--touch-control)]"
+      onClick={() => {
+        const done = (outcome: string) => setResult({ text, message: outcome });
+        if (navigator.clipboard) void navigator.clipboard.writeText(text).then(() => done("Copied"), () => done("Copy Failed — Select Text to Copy"));
+        else done("Select Text to Copy");
+      }}
+    >
+      {message === "Copied" ? <CheckIcon /> : <CopyIcon />}
+    </IconActionButton>
   );
 }

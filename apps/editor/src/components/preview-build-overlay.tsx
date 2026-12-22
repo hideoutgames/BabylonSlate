@@ -1,4 +1,3 @@
-import { ActivityIcon, CameraIcon, SquareIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   DebugBehaviourTree,
@@ -26,17 +25,18 @@ import {
 import { DebugConsole } from "./debug-console";
 import { useDebugConsoleLogs, useShownDebugConsoleLogs } from "../lib/use-debug-console-logs";
 import { DebugBehaviourTreeDialog } from "./debug-behaviour-tree-dialog";
-import { Separator } from "@haptic/ui/components/separator";
-import { PlayChromeTool, ProfilerRecordingChip } from "./play-overlay-chrome";
+import { PlayToolbar } from "./play-overlay-chrome";
 import {
   Alert,
   AlertDescription,
   AlertTitle,
 } from "@haptic/ui/components/alert";
-import { SelectableText, TablerGaugeIcon, TablerTerminalIcon } from "@haptic/editor-kit";
+import { SelectableText } from "@haptic/editor-kit";
 import { useDiagnosticResultsStore } from "../context/diagnostic-results-context";
 import { useAppSettings } from "../context/app-settings-context";
 import { profileDefaultsFromSettings } from "../lib/play-debugger-defaults";
+import { usePlayTools } from "../lib/play-tools";
+import { usePlayToolPanel } from "../lib/use-play-tool-panel";
 import { PROFILER_CONSOLE_COMMANDS, runProfilerConsoleCommand, withProfilerHelp } from "../lib/profiler-console";
 import { createPreviewDiagnostics } from "../services/preview-diagnostics";
 import { formatRuntimeLogLine } from "../lib/output-log-line";
@@ -54,17 +54,16 @@ export type PreviewBuildOverlayProps = {
   onClose: () => void;
   /** Called after this iframe presentation has unmounted. */
   onDetached?: () => void;
+  /** A trace recording ended. */
   onTrace?: (trace: TracePayload) => void;
+  /** The session's last trace, once it ends. */
+  onLastTrace?: (trace: TracePayload) => void;
   /** Receives each runtime log (Log nodes included) as an Output Log line. */
   onOutputLog?: (line: string) => void;
   /** The shared session owner invokes this before closing or replacing Preview. */
   registerBeforeStop?: (finalize: () => Promise<void>) => () => void;
   /** Boot failure reported by the player, so the black canvas is explained. */
   error?: string | null;
-  /** Debug-menu overlay buttons, shared with Play. */
-  showStats?: boolean;
-  showConsole?: boolean;
-  showProfiler?: boolean;
 };
 
 export function PreviewBuildOverlay({
@@ -73,20 +72,29 @@ export function PreviewBuildOverlay({
   onClose,
   onDetached,
   onTrace,
+  onLastTrace,
   onOutputLog,
   registerBeforeStop,
   error = null,
-  showStats = true,
-  showConsole = true,
-  showProfiler = false,
 }: PreviewBuildOverlayProps) {
   const onDetachedRef = useRef(onDetached);
   onDetachedRef.current = onDetached;
   useEffect(() => () => { onDetachedRef.current?.(); }, []);
   useEffect(() => { if (error) recordErrorScreen("Preview Build Failed to Start", error); }, [error]);
+  const onTraceRef = useRef(onTrace);
+  onTraceRef.current = onTrace;
   const onOutputLogRef = useRef(onOutputLog);
   onOutputLogRef.current = onOutputLog;
-  const [consoleOpen, setConsoleOpen] = useState(false);
+  const diagnosticResults = useDiagnosticResultsStore();
+  const { tools } = usePlayTools();
+  // A player that failed to start cannot be recorded; its console still shows what it logged.
+  const { tool, toggle: toggleTools, close: closeTool } = usePlayToolPanel({
+    inspector: false,
+    profiler: diagnosticResults !== null && !error,
+    diagnostics: diagnosticResults,
+    gameView: iframeRef,
+  });
+  const consoleOpen = tool === "console";
   // The player starts with Stats hidden; console commands report changes back.
   const [statsOpen, setStatsOpen] = useState(false);
   const logFeed = useDebugConsoleLogs();
@@ -103,8 +111,13 @@ export function PreviewBuildOverlay({
   const ready = useRef(false);
   const [stopping, setStopping] = useState(false);
   const stoppingRef = useRef(false);
-  const diagnosticResults = useDiagnosticResultsStore();
-  const diagnosticOwner = useRef<{ adapter: ReturnType<typeof createPreviewDiagnostics>; release(): void; reportError(reason: string): void } | null>(null);
+  const diagnosticOwner = useRef<{
+    adapter: ReturnType<typeof createPreviewDiagnostics>;
+    release(): void;
+    reportError(reason: string): void;
+    publishTraceStarted(): void;
+    publishTraceEnded(): void;
+  } | null>(null);
   const finishRef = useRef<() => void | Promise<void>>(() => undefined);
   const beforeStopRef = useRef<() => Promise<void>>(async () => undefined);
   const finalization = useRef<Promise<void> | null>(null);
@@ -159,6 +172,11 @@ export function PreviewBuildOverlay({
         origin,
       );
     });
+  const recorderCommandRef = useRef<(line: string) => Promise<void>>(async () => undefined);
+  recorderCommandRef.current = async (line) => {
+    const result = await execute(line);
+    if (!result.success) throw new Error(result.output);
+  };
   // Profiler commands run here, where the Profiler records; every other line goes to the player.
   const { settings: appSettings } = useAppSettings();
   const runConsoleLine = async (line: string) =>
@@ -180,7 +198,7 @@ export function PreviewBuildOverlay({
       }
       try {
         if (ready.current && !error) await execute("snapshot stop", 2000);
-        if (lastTrace.current) onTrace?.(lastTrace.current);
+        if (lastTrace.current) onLastTrace?.(lastTrace.current);
       } catch (failure) { pushLog("error", failure instanceof Error ? failure.message : String(failure)); }
     })();
     return finalization.current;
@@ -217,9 +235,13 @@ export function PreviewBuildOverlay({
         if (stoppingRef.current) return Promise.reject(new Error("Preview Build is stopping."));
         return adapter.captureFrame();
       },
-      stopSession: () => finishRef.current(),
+      startTrace: () => recorderCommandRef.current("snapshot start"),
+      stopTrace: () => recorderCommandRef.current("snapshot stop"),
     });
-    const owner = { adapter, release: lease.release, reportError: lease.publishError };
+    const owner = {
+      adapter, release: lease.release, reportError: lease.publishError,
+      publishTraceStarted: lease.publishTraceStarted, publishTraceEnded: lease.publishTraceEnded,
+    };
     diagnosticOwner.current = owner;
     return () => {
       if (diagnosticOwner.current === owner) diagnosticOwner.current = null;
@@ -294,13 +316,18 @@ export function PreviewBuildOverlay({
       if (command?.type === "sessionEnded") void finishRef.current();
       if (command?.type === "setBehaviourTreeDebug") {
         setTreeOpen(command.enabled === true);
-        if (command.enabled) setConsoleOpen(false);
+        if (command.enabled) closeTool("console");
       }
       if (command?.type === "behaviourTreeSnapshot") setTrees(command.trees);
       if (command?.type === "setShowFps") setStatsOpen(command.enabled === true);
       if (command?.type === "setStat" && command.enabled === true) setStatsOpen(true);
-      if (command?.type === "trace")
-        lastTrace.current = command.payload as TracePayload;
+      if (command?.type === "traceStarted") diagnosticOwner.current?.publishTraceStarted();
+      if (command?.type === "trace") {
+        const trace = command.payload as TracePayload;
+        lastTrace.current = trace;
+        diagnosticOwner.current?.publishTraceEnded();
+        onTraceRef.current?.(trace);
+      }
     };
     window.addEventListener("message", receive);
     return () => {
@@ -311,7 +338,7 @@ export function PreviewBuildOverlay({
       }
       requests.clear();
     };
-  }, [iframeRef, origin, pushLog]);
+  }, [closeTool, iframeRef, origin, pushLog]);
   useEffect(() => {
     if (!consoleOpen) return;
     const refresh = () =>
@@ -351,47 +378,29 @@ export function PreviewBuildOverlay({
           </Alert>
         </div>
       ) : null}
-      <div className="safe-overlay-chrome pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-start justify-end gap-2">
-        <div className="pointer-events-auto empty:hidden"><ProfilerRecordingChip testId="preview-build-profiler-recording" /></div>
-        <div className="toolbar-island toolbar-island-touch pointer-events-auto" role="toolbar" aria-label="Preview Build Controls">
-          {showStats ? (
-            <PlayChromeTool
-              label="Stats"
-              pressed={statsOpen}
-              data-testid="preview-build-stats-toggle"
-              disabled={stopping || !!error}
-              onClick={() => {
-                const next = !statsOpen;
-                setStatsOpen(next);
-                void execute(`showfps ${next ? "on" : "off"}`);
-              }}
-            >
-              <ActivityIcon />
-            </PlayChromeTool>
-          ) : null}
-          {showConsole ? (
-            <PlayChromeTool label="Console" data-testid="preview-build-console-open" disabled={stopping} onClick={() => setConsoleOpen(true)}>
-              <TablerTerminalIcon />
-            </PlayChromeTool>
-          ) : null}
-          {showProfiler && diagnosticResults ? <>
-            {showStats || showConsole ? <Separator orientation="vertical" /> : null}
-            <PlayChromeTool label="Profiler" data-testid="preview-build-profiler-open" disabled={stopping || !!error} onClick={() => diagnosticResults.open("summary")}>
-              <TablerGaugeIcon />
-            </PlayChromeTool>
-            <PlayChromeTool label="Capture Frame" data-testid="preview-build-capture-frame" disabled={stopping || !!error} onClick={() => void diagnosticResults.captureFrame()}>
-              <CameraIcon />
-            </PlayChromeTool>
-          </> : null}
-          {showStats || showConsole || (showProfiler && diagnosticResults) ? <Separator orientation="vertical" /> : null}
-          <PlayChromeTool label="Stop" data-testid="preview-build-close" className="play-stop" disabled={stopping} onClick={finish}>
-            <SquareIcon fill="currentColor" />
-          </PlayChromeTool>
-        </div>
+      <div className="safe-overlay-chrome pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-end">
+        <PlayToolbar
+          aria-label="Preview Build Controls"
+          testIdPrefix="preview-build"
+          stopTestId="preview-build-close"
+          tools={tools}
+          tool={tool}
+          onToolsToggle={toggleTools}
+          toolsDisabled={stopping}
+          statsOpen={statsOpen}
+          statsDisabled={stopping || !!error}
+          onStatsToggle={() => {
+            const next = !statsOpen;
+            setStatsOpen(next);
+            void execute(`showfps ${next ? "on" : "off"}`);
+          }}
+          stopDisabled={stopping}
+          onStop={() => void finish()}
+        />
       </div>
       <DebugConsole
         open={consoleOpen}
-        onOpenChange={setConsoleOpen}
+        onOpenChange={(open) => { if (!open) closeTool("console"); }}
         commands={commands}
         completionContext={completionContext}
         logs={logs}

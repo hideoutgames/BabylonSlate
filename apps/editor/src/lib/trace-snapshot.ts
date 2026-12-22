@@ -1,5 +1,6 @@
 import type { TraceFrame } from "@haptic/debugger";
 import { humanizePropertyLabel } from "@haptic/editor-kit";
+import { inspectNodeName } from "./play-inspect-tree";
 
 type ParsedTraceSnapshot =
   { status: "ready"; value: unknown } | { status: "missing" | "invalid" };
@@ -49,14 +50,20 @@ export function exactTraceValue(value: unknown): string {
   return JSON.stringify(value, null, 2) ?? "Not Recorded";
 }
 
+/** Short lists of plain values (a position, a color) read as their values. */
+const SHORT_LIST = 4;
+
+/** A value in a few words for a row: numbers rounded, short lists written out, and an object by nothing, as its row opens. */
 export function traceValuePreview(value: unknown): string {
-  if (Array.isArray(value))
-    return value.length ? `${value.length} Items` : "[]";
-  if (record(value)) {
-    const count = Object.keys(value).length;
-    return count ? `${count} Properties` : "{}";
+  if (value === undefined) return "Not Recorded";
+  if (value === null) return "None";
+  if (typeof value === "number") return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(3)));
+  if (Array.isArray(value)) {
+    if (!value.length) return "None";
+    return value.length <= SHORT_LIST && value.every(isJsonPrimitive) ? value.map(traceValuePreview).join(", ") : String(value.length);
   }
-  const text = exactTraceValue(value);
+  if (record(value)) return Object.keys(value).length ? "" : "None";
+  const text = String(value);
   return text.length > 100 ? `${text.slice(0, 100)}…` : text;
 }
 
@@ -105,25 +112,11 @@ function collectionEntries(value: unknown[], collection: string) {
   }));
 }
 
-function objectLabel(
-  value: Record<string, unknown>,
-  fallback: string,
-  collection: string,
-): string {
-  const name =
-    record(value.variables) && typeof value.variables.name === "string"
-      ? value.variables.name
-      : null;
+/** An object's name as the Play Inspector gives it: its own, or its class's. */
+function objectLabel(value: Record<string, unknown>, fallback: string): string {
   const classId = typeof value.classId === "string" ? value.classId : fallback;
-  // A subsystem is the only instance of its class and its guid is derived
-  // from the class id, so a guid prefix adds nothing.
-  const guid =
-    collection !== "subsystems" && typeof value.guid === "string"
-      ? value.guid.slice(0, 8)
-      : "";
-  return [name, classId, guid]
-    .filter((entry, i, entries) => entry && entries.indexOf(entry) === i)
-    .join(" · ");
+  const name = record(value.variables) && typeof value.variables.name === "string" ? value.variables.name : "";
+  return inspectNodeName({ label: name || classId, classId });
 }
 
 function isEntityCollection(path: string): boolean {
@@ -172,7 +165,7 @@ function traceNames(snapshot: unknown): TraceNames {
   if (record(snapshot) && Array.isArray(snapshot.actors)) {
     for (const actor of snapshot.actors) {
       if (!record(actor) || typeof actor.guid !== "string") continue;
-      const name = objectLabel(actor, actor.guid, "actors");
+      const name = objectLabel(actor, actor.guid);
       actors.set(actor.guid, name);
       // A component is named for its actor.
       if (Array.isArray(actor.components))
@@ -196,20 +189,31 @@ function frameStateLabel(
   names: () => TraceNames,
 ): string | null {
   if (path === "/bt")
-    return `Slot ${String(value.slotId ?? index)} · ${String(value.status ?? "Unknown")}`;
+    return `Slot ${String(value.slotId ?? index)}: ${String(value.status ?? "Unknown")}`;
   if (path === "/audio/voices") {
     const voice = String(value.voiceId ?? index);
     const emitter = names().actor(value.emitterActorGuid);
-    return emitter ? `${voice} · ${emitter}` : voice;
+    return emitter ? `${voice} (${emitter})` : voice;
   }
   if (path === "/sprites")
-    return `${names().actor(value.actorGuid) ?? String(value.actorGuid ?? index)} · ${String(value.clipName ?? "")}`;
+    return `${names().actor(value.actorGuid) ?? String(value.actorGuid ?? index)}: ${String(value.clipName ?? "")}`;
   if (path === "/animGraphs") {
     const guid = String(value.componentGuid ?? index);
-    const owner = names().component(value.componentGuid);
-    return owner ? `${owner} · ${guid.slice(0, 8)}` : guid;
+    return names().component(value.componentGuid) ?? guid;
   }
   return null;
+}
+
+/** Objects that share a name are told apart by the start of their guid. */
+function withDistinctLabels(nodes: TraceValueNode[]): TraceValueNode[] {
+  const counts = new Map<string, number>();
+  for (const node of nodes) counts.set(node.label, (counts.get(node.label) ?? 0) + 1);
+  for (const node of nodes) {
+    if (counts.get(node.label)! < 2 || !record(node.value)) continue;
+    const guid = node.value.guid ?? node.value.componentGuid;
+    if (typeof guid === "string") node.label = `${node.label} (${guid.slice(0, 8)})`;
+  }
+  return nodes;
 }
 
 /** Whether a value has fields or items to list under it. */
@@ -253,7 +257,7 @@ function childNodes(
 ): TraceValueNode[] {
   if (Array.isArray(value)) {
     const entityCollection = isEntityCollection(path);
-    return collectionEntries(value, entityCollection ? key : "").map(
+    return withDistinctLabels(collectionEntries(value, entityCollection ? key : "").map(
       (entry) => {
         const child = buildNode(
           entry.value,
@@ -268,7 +272,7 @@ function childNodes(
           GUID_COLLECTIONS.has(key) &&
           record(entry.value)
         )
-          child.label = objectLabel(entry.value, child.label, key);
+          child.label = objectLabel(entry.value, child.label);
         const stateLabel = record(entry.value)
           ? frameStateLabel(path, entry.value, entry.index, names)
           : null;
@@ -282,7 +286,7 @@ function childNodes(
           child.label = ["X", "Y", "Z", "W"][entry.index]!;
         return child;
       },
-    );
+    ));
   }
   if (!record(value)) return [];
   const nodes: TraceValueNode[] = [];
@@ -360,14 +364,9 @@ export function traceSnapshotRoots(
         buildNode(parsed.value, "Snapshot", "/snapshot", "/snapshot", namesOf),
       );
   }
-  for (const key of ["inputEvents", "bt"] as const) {
-    // Absent and empty are deliberately different in older recordings.
-    roots.push(buildNode(frame[key], key, `/${key}`, `/${key}`, namesOf));
-  }
-  // Older recordings may have none to show.
-  for (const key of ["audio", "sprites", "animGraphs"] as const) {
-    if (frame[key] !== undefined)
-      roots.push(buildNode(frame[key], key, `/${key}`, `/${key}`, namesOf));
+  // State the tick has none of would only be a row that says so.
+  for (const key of ["inputEvents", "bt", "audio", "sprites", "animGraphs"] as const) {
+    if (hasEntries(frame[key])) roots.push(buildNode(frame[key], key, `/${key}`, `/${key}`, namesOf));
   }
   return roots;
 }
@@ -443,6 +442,19 @@ export function findTraceNode(
       pending.push(...node.children);
   }
   return undefined;
+}
+
+/** The names on the way to a value, a list's own left out: `Mannequin`, `Position`, `X`. */
+export function traceTrail(roots: TraceValueNode[], id: string): string[] | null {
+  const trail: string[] = [];
+  let nodes = roots;
+  for (;;) {
+    const next: TraceValueNode | undefined = nodes.find((node) => node.id === id || id.startsWith(`${node.id}/`));
+    if (!next) return null;
+    if (next.id === id || trail.length || !Array.isArray(next.value)) trail.push(next.label);
+    if (next.id === id) return trail;
+    nodes = next.children;
+  }
 }
 
 type TraceChange = {

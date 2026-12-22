@@ -140,7 +140,7 @@ export function particleModuleSummary(
       );
     case "scale":
       return muted(
-        `X ${particleScalarSummary(initialize.scale.x)} · Y ${particleScalarSummary(initialize.scale.y)}`,
+        `X ${particleScalarSummary(initialize.scale.x)}, Y ${particleScalarSummary(initialize.scale.y)}`,
       );
     case "rotation":
       return muted(
@@ -167,7 +167,7 @@ export function particleModuleSummary(
       );
     case "render":
       return muted(
-        `${PARTICLE_BLEND_MODE_LABELS[render.blendMode]} · ${PARTICLE_BILLBOARD_LABELS[render.billboard]}`,
+        `${PARTICLE_BLEND_MODE_LABELS[render.blendMode]}, ${PARTICLE_BILLBOARD_LABELS[render.billboard]}`,
       );
     case "parameters": {
       const names = [...new Set(payload.bindings.map((binding) => binding.parameterName))];

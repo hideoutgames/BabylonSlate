@@ -17,28 +17,17 @@ export async function waitForPlayOverlay(page: Page): Promise<void> {
 }
 
 /**
- * Turn on Debug-menu overlay buttons beyond the default Stats before Play or
- * Preview Build. The choice persists in Engine Settings for the session.
+ * Open a debug tool over the running game, or switch the open panel to it. It opens over the lower half, so the game and
+ * its toolbar stay in reach; `fullScreen` leaves it as the editor opens it.
  */
-export async function showOverlayButtons(
-  page: Page,
-  buttons: readonly ("console" | "inspector" | "profiler")[],
-): Promise<void> {
-  const trigger = page.getByTestId("debug-menu");
-  const submenu = page.getByTestId("play-overlays-submenu");
-  for (const button of buttons) {
-    const item = page.getByTestId(`overlay-${button}-toggle`);
-    // Overlays live in the Debug menu's Overlays submenu.
-    if (!(await item.isVisible())) {
-      if (!(await submenu.isVisible())) await trigger.click();
-      await submenu.click();
-    }
-    if ((await item.getAttribute("aria-checked")) !== "true") await item.click();
-    await expect(item).toHaveAttribute("aria-checked", "true");
-  }
-  // Escape closes the submenu, then the Debug menu.
-  for (let step = 0; step < 3 && (await submenu.isVisible()); step += 1) await page.keyboard.press("Escape");
-  await expect(submenu).toBeHidden();
+export async function openPlayTool(page: Page, tool: "console" | "inspector" | "profiler", { fullScreen = false } = {}): Promise<void> {
+  const panel = page.locator("[data-tool]");
+  if (!(await panel.isVisible())) await page.getByTestId(/^(?:play|preview-build)-tools-open$/).click();
+  await expect(panel).toBeVisible();
+  if ((await panel.getAttribute("data-tool")) !== tool) await page.getByTestId(`play-panel-tab-${tool}`).click();
+  await expect(page.locator(`[data-tool="${tool}"]`)).toBeVisible();
+  const half = page.getByRole("button", { name: "Half Height" });
+  if (!fullScreen && (await half.isVisible())) await half.click();
 }
 
 /**
@@ -74,7 +63,7 @@ export async function startSimulation(page: Page): Promise<void> {
 
 /** Run a command in the Play overlay's console and close the console. */
 export async function runConsoleCommand(page: Page, command: string): Promise<void> {
-  await page.getByTestId("play-console-open").click();
+  await openPlayTool(page, "console");
   await page.getByTestId("debug-console-input").fill(command);
   await page.getByTestId("debug-console-submit").click();
   await page.keyboard.press("Escape");

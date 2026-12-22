@@ -20,7 +20,7 @@ import { usePhoneLayout } from "../shell/use-platform-layout";
 import { useSourceControlDiff, useSourceControlDiffState } from "./source-control-actions";
 
 function commitLabel(commit: CommitInfo): string {
-  return `${shortId(commit.id)} · ${commit.message.split("\n")[0]!.trim()}`;
+  return `${shortId(commit.id)}  ${commit.message.split("\n")[0]!.trim()}`;
 }
 
 function RefPicker({ title, value, onChange, path, testId }: { title: string; value: DiffRef; onChange: (ref: DiffRef) => void; path: string; testId: string }) {
@@ -55,7 +55,7 @@ function RefPicker({ title, value, onChange, path, testId }: { title: string; va
       <DropdownMenuContent align="start" className="max-w-96">
         <DropdownMenuGroup>
           {item(WORKING_COPY, "Working Copy")}
-          {item(HEAD, `HEAD · ${refLabel(HEAD, snapshot)}`, snapshot.head === null)}
+          {item(HEAD, `HEAD: ${refLabel(HEAD, snapshot)}`, snapshot.head === null)}
           {item(REMOTE, refLabel(REMOTE, snapshot), snapshot.remoteHead === null)}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />

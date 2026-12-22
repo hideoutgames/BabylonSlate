@@ -59,9 +59,9 @@ function describeDrawState(gl: WebGL2RenderingContext, native: Map<string, Nativ
   try {
     const ext = (call("getSupportedExtensions") as string[] | null) ?? [];
     const has = (name: string) => (ext.includes(name) ? "yes" : "no");
-    lines.push(`extensions: EXT_color_buffer_float ${has("EXT_color_buffer_float")} · EXT_float_blend ${has("EXT_float_blend")} · OES_draw_buffers_indexed ${has("OES_draw_buffers_indexed")}`);
+    lines.push(`extensions: EXT_color_buffer_float ${has("EXT_color_buffer_float")}, EXT_float_blend ${has("EXT_float_blend")}, OES_draw_buffers_indexed ${has("OES_draw_buffers_indexed")}`);
     const blend = call("isEnabled", gl.BLEND) as boolean;
-    lines.push(`blend ${blend ? "on" : "off"} · depth test ${(call("isEnabled", gl.DEPTH_TEST) as boolean) ? "on" : "off"} · stencil test ${(call("isEnabled", gl.STENCIL_TEST) as boolean) ? "on" : "off"} · drawBuffers(${lastDrawBuffers.get(gl) ?? "never called"})`);
+    lines.push(`blend ${blend ? "on" : "off"}, depth test ${(call("isEnabled", gl.DEPTH_TEST) as boolean) ? "on" : "off"}, stencil test ${(call("isEnabled", gl.STENCIL_TEST) as boolean) ? "on" : "off"}, drawBuffers(${lastDrawBuffers.get(gl) ?? "never called"})`);
     const framebuffer = call("getParameter", gl.DRAW_FRAMEBUFFER_BINDING);
     if (!framebuffer) {
       lines.push("draw framebuffer: default canvas");

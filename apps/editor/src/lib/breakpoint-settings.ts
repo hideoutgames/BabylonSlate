@@ -70,5 +70,5 @@ export function describeBreakpointSettings({ condition, hitCount }: BreakpointSe
       : `${name} ${op} ${operandText(condition.value)}`);
   }
   if (hitCount !== undefined) parts.push(`Hit ${hitCount}`);
-  return parts.length > 0 ? parts.join(" · ") : null;
+  return parts.length > 0 ? parts.join(", ") : null;
 }

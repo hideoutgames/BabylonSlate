@@ -43,7 +43,7 @@ function CloneProgress({ received }: { received: TransferBytes }) {
   const bytes = useTransferBytes(received);
   return (
     <div role="status" className="flex flex-col gap-1 text-xs text-muted-foreground" data-testid="clone-progress">
-      <span>Cloning{bytes > 0 ? ` · ${bytesLabel(bytes)} received` : "…"}</span>
+      <span>Cloning{bytes > 0 ? `: ${bytesLabel(bytes)} received` : "…"}</span>
       <Progress value={null} aria-label="Cloning" />
     </div>
   );

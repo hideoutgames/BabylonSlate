@@ -213,8 +213,8 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
                 label: "Value",
                 value: asset.valueType,
                 options: [
-                  { value: "1d", label: "1D · Number" },
-                  { value: "2d", label: "2D · X and Y" },
+                  { value: "1d", label: "1D Number" },
+                  { value: "2d", label: "2D X and Y" },
                 ],
                 onChange: (value) =>
                   commit({ ...asset, valueType: value === "2d" ? "2d" : "1d" }),
@@ -301,7 +301,7 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
                     }}
                   >
                     {listening === binding.id
-                      ? "Press a Key · Esc Cancels"
+                      ? "Press a Key (Esc Cancels)"
                       : "Listen"}
                   </Button>
                 )}
@@ -310,7 +310,6 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
                     {asset.valueType === "2d"
                       ? (binding.component ?? "x").toUpperCase()
                       : "Value"}{" "}
-                    ·{" "}
                     {(binding.digitalValue ?? binding.scale ?? 1) < 0
                       ? "Negative"
                       : "Positive"}
@@ -397,8 +396,8 @@ export function InputBindingDetailsPanel(_props: IDockviewPanelProps) {
         label: "Direction",
         value: binding.component ?? "x",
         options: [
-          { value: "x", label: "X · Horizontal" },
-          { value: "y", label: "Y · Vertical" },
+          { value: "x", label: "X (Horizontal)" },
+          { value: "y", label: "Y (Vertical)" },
         ],
         onChange: (value) =>
           patch(binding.id, { component: value === "y" ? "y" : "x" }),

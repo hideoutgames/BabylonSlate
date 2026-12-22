@@ -181,5 +181,5 @@ export default function NewProjectRepositoryFields({
 /** `GitHub · ada`, or the host alone for a token without an account name. */
 function hostAccountLabel(credential: { origin: string; account?: string }): string {
   const host = signInPromptFor(credential.origin).label;
-  return credential.account ? `${host} · ${credential.account}` : host;
+  return credential.account ? `${host} (${credential.account})` : host;
 }

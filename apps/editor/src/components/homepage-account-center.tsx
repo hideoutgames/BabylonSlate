@@ -250,7 +250,7 @@ function SubscriptionSection({
               ? "Free on Mac, Windows and Linux."
               : [billing.status, billing.renewsAt && `Renews ${dateFormat.format(billing.renewsAt)}`]
                   .filter(Boolean)
-                  .join(" · ")}
+                  .join(". ")}
           </p>
         </div>
         <div className="homepage-account-center-actions">

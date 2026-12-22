@@ -683,7 +683,7 @@ describe("AnimGraphEditor", () => {
     fireEvent.click(screen.getByTestId("anim-graph-transition-idle-to-run-toggle"));
     expect(screen.queryByTestId("property-idle-to-run-blendSeconds")).toBeNull();
     expect(screen.queryByTestId("anim-graph-open-rule-idle-to-run")).toBeNull();
-    expect(screen.getByTestId("anim-graph-transition-idle-to-run-summary").textContent).toBe("0.25 s · One Way");
+    expect(screen.getByTestId("anim-graph-transition-idle-to-run-summary").textContent).toBe("0.25 s, One Way");
     fireEvent.click(screen.getByTestId("anim-graph-transition-idle-to-run-toggle"));
     expect(screen.getByTestId("property-idle-to-run-blendSeconds")).toBeTruthy();
   });

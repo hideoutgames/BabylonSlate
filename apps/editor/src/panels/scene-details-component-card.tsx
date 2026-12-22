@@ -53,7 +53,7 @@ function ComponentCardName({ title, onRename }: { title: string; onRename: () =>
   return (
     <span
       className="truncate"
-      title={`${title} · Double-click to rename`}
+      title={`${title} (double-click to rename)`}
       data-component-name=""
       onDoubleClick={(event) => {
         event.stopPropagation();

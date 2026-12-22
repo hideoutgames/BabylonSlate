@@ -9,7 +9,7 @@ import { createDefaultMigrationRegistry } from "../packages/assets/src/migration
 import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
+import { clickPlayAndWaitForOverlay, openPlayTool } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 import { colourAt as canvasColourAt, isColour, layerPoint } from "./canvas-pixels";
 import { GAIN_GUID, PANEL_COMPONENT_ID, PANEL_STEPS_GRAPH } from "./scene-layer-post-process-panel-graph";
@@ -183,12 +183,11 @@ test("leaving out the Scene Layers' already-cleared depth-stencil clears changes
   }, { dependencies: LAYERS.map((_, index) => layerGuid(index)) }));
 
   await openMinimalTestProject(page, files);
-  await showOverlayButtons(page, ["console"]);
   await openMainScene(page);
   await clickPlayAndWaitForOverlay(page);
   await expect(page.getByTestId("print-overlay")).toContainText("Panel ready", { timeout: 60_000 });
   const canvas = page.getByTestId("play-canvas");
-  await page.getByTestId("play-console-open").click();
+  await openPlayTool(page, "console");
   const command = async (line: string) => {
     await page.getByTestId("debug-console-input").fill(line);
     await page.getByTestId("debug-console-submit").click();
@@ -265,7 +264,7 @@ test("leaving out the Scene Layers' already-cleared depth-stencil clears changes
     await canvas.focus();
     await page.keyboard.press("KeyN");
     await expect(page.getByTestId("print-overlay")).toContainText(text, { timeout: 30_000 });
-    await page.getByTestId("play-console-open").click();
+    await openPlayTool(page, "console");
   };
   // A Post-Processing Panel with the Gain pass: its content draws into its own target, its result into the layer.
   await step("Material set");

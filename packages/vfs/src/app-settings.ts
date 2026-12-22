@@ -462,10 +462,9 @@ export const engineSettingsSchema = z.object({
       /** Play starts Simulate; Preview Build is ignored while this is set. */
       simulate: z.boolean().default(false),
       playFromScene: z.boolean().default(true),
-      overlayStats: z.boolean().default(true),
-      overlayConsole: z.boolean().default(false),
-      overlayInspector: z.boolean().default(false),
-      overlayProfiler: z.boolean().default(false),
+      /** The debug tools' panel stands over the whole screen; off, over `toolsHeight` of it. */
+      toolsFullScreen: z.boolean().default(true),
+      toolsHeight: z.number().min(0.2).max(0.88).catch(0.5).default(0.5),
       pauseOnPlay: z.boolean().default(false),
       keepSimulationChanges: z.boolean().default(false),
       /** Simulation pauses the first time each node reports an error. */
@@ -484,10 +483,8 @@ export const engineSettingsSchema = z.object({
       previewBuild: false,
       simulate: false,
       playFromScene: true,
-      overlayStats: true,
-      overlayConsole: false,
-      overlayInspector: false,
-      overlayProfiler: false,
+      toolsFullScreen: true,
+      toolsHeight: 0.5,
       pauseOnPlay: false,
       keepSimulationChanges: false,
       pauseSimulationOnErrors: true,

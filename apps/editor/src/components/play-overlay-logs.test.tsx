@@ -64,12 +64,12 @@ it("keeps a burst of Play prints in the Debug Console in arrival order, keeping 
       callbacks.onPrint?.({ message: `line ${index}`, key: "status", duration: 1, color: "#ffffff" });
     }
   });
-  fireEvent.click(screen.getByTestId("play-console-open"));
+  fireEvent.click(screen.getByTestId("play-tools-open"));
   const transcript = await screen.findByTestId("debug-console-transcript");
   await waitFor(() => {
     const rows = transcript.querySelectorAll('[data-testid^="debug-console-log-"]');
     expect(Array.from(rows, (row) => row.textContent)).toEqual(
-      Array.from({ length: 500 }, (_, index) => `[print] line ${index + 100}`),
+      Array.from({ length: 500 }, (_, index) => `line ${index + 100}`),
     );
   });
 });
@@ -100,7 +100,7 @@ it("sends runtime logs to the Output Log with their category and severity", asyn
 it("puts Play warnings and errors in the Debug Console, not on the Play view", async () => {
   const callbacks = await openPlay();
   act(() => callbacks.onLog?.("Audio clip missing", "warning"));
-  fireEvent.click(screen.getByTestId("play-console-open"));
+  fireEvent.click(screen.getByTestId("play-tools-open"));
   const transcript = await screen.findByTestId("debug-console-transcript");
   await waitFor(() => expect(transcript.textContent).toContain("Audio clip missing"));
   expect(screen.queryByTestId("play-log-tail")).toBeNull();
@@ -118,16 +118,16 @@ it("keeps a logging game from re-rendering the Play overlay, and its closed Debu
   expect(renders.commits).toBe(before.commits);
   expect(renders.overlay).toBe(before.overlay);
 
-  fireEvent.click(screen.getByTestId("play-console-open"));
+  fireEvent.click(screen.getByTestId("play-tools-open"));
   const transcript = await screen.findByTestId("debug-console-transcript");
   const logRows = () =>
     Array.from(transcript.querySelectorAll('[data-testid^="debug-console-log-"]'), (row) => row.textContent);
-  expect(logRows()).toEqual(Array.from({ length: 50 }, (_, index) => `[info] line ${index}`));
+  expect(logRows()).toEqual(Array.from({ length: 50 }, (_, index) => `line ${index}`));
 
   // While it is open, new lines re-render the console alone.
   const open = renders.overlay;
   act(() => callbacks.onLog?.("after opening", "warning"));
-  await waitFor(() => expect(logRows().at(-1)).toBe("[warning] after opening"));
+  await waitFor(() => expect(logRows().at(-1)).toBe("Warning:after opening"));
   expect(renders.overlay).toBe(open);
 });
 
@@ -136,7 +136,7 @@ it("skips the hidden Stats HUD when the overlay renders for its own state", asyn
   await act(async () => {});
   const overlayRenders = renders.overlay;
   const hudRenders = vi.mocked(statsHudModel).mock.calls.length;
-  fireEvent.click(screen.getByTestId("play-console-open"));
+  fireEvent.click(screen.getByTestId("play-tools-open"));
   await screen.findByTestId("debug-console-transcript");
   expect(renders.overlay).toBeGreaterThan(overlayRenders);
   expect(vi.mocked(statsHudModel).mock.calls.length).toBe(hudRenders);

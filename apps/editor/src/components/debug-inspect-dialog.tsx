@@ -12,22 +12,19 @@ import {
   type TreeViewNode,
 } from "@haptic/editor-kit";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@haptic/ui/components/dialog";
-import {
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
 } from "@haptic/ui/components/empty";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
+import { cn } from "@haptic/ui/lib/utils";
 import { Button } from "@haptic/ui/components/button";
+import { Trash2Icon, VideoIcon } from "lucide-react";
 import type { CommandResult } from "@haptic/debugger";
 import {
   flattenInspectTree,
+  inspectNodeName,
   nextInspectSelection,
 } from "../lib/play-inspect-tree";
 import type { InspectWorldStore } from "../lib/inspect-world-store";
@@ -38,6 +35,7 @@ import {
   playInspectTransformRows,
   playInspectVariableRows,
 } from "../lib/play-inspect-rows";
+import { PlayToolPanel } from "./play-tool-panel";
 
 export type DebugInspectDialogProps = {
   open: boolean;
@@ -113,7 +111,7 @@ function inspectTreeNodes(
   const searching = search.trim().length > 0;
   return flattenInspectTree(nodes, expandedIds, search).map((row) => ({
     id: row.id,
-    label: row.label,
+    label: inspectNodeName(row),
     depth: row.depth,
     hasChildren: row.hasChildren,
     expanded: searching ? true : expandedIds.has(row.id),
@@ -136,7 +134,17 @@ function inspectDetails(nodes: DebugInspectNode[], selectedId: string | null): I
   };
 }
 
-/** Play inspector: live values and session-only actor debug actions. */
+/** Live values are text to read: a line each beside their label at any width, without the box a field has. */
+const PLAIN_VALUES = [
+  "[--label-column:6.5rem] @3xl/play-panel:[--label-column:8rem]",
+  "[&_[data-slot=field][data-orientation=horizontal]]:grid-cols-[var(--label-column)_minmax(0,1fr)]! [&_[data-slot=field]]:py-0",
+  "[&_:is(input,textarea,[role=combobox])]:h-6! [&_:is(input,textarea,[role=combobox])]:min-h-0! [&_:is(input,textarea,[role=combobox])]:text-sm!",
+  "[&_:is(input,textarea,[role=combobox])]:border-transparent! [&_:is(input,textarea,[role=combobox])]:bg-transparent!",
+  // Text starts where a checkbox and an axis letter do.
+  "[&_:is(input,textarea,[role=combobox])]:px-0! [&_[data-numeric-scrub]]:w-3! [&_[data-numeric-scrub]]:min-h-0! [&_.numeric-drag-field]:min-h-6!",
+].join(" ");
+
+/** The Play Inspector: the live world as a tree, the chosen object's values, and session-only actor actions. */
 export function DebugInspectDialog({
   open,
   onOpenChange,
@@ -187,126 +195,112 @@ export function DebugInspectDialog({
     onSelectedIdChange?.(effectiveId);
   }, [effectiveId, onSelectedIdChange]);
 
+  const action = "pointer-coarse:min-h-[var(--touch-control)]";
   return (
-    // Like the console, the inspector leaves the game running and the Play toolbar (Stop,
-    // Pause) reachable: no backdrop, no focus trap, and only Escape or Close dismisses it.
-    // Its height keeps clear of the toolbar row above it.
-    <Dialog open={open} onOpenChange={onOpenChange} modal={false} disablePointerDismissal>
-      <DialogContent
-        data-testid="debug-inspect"
-        initialFocus={bodyRef}
-        showOverlay={false}
-        className="h-[min(calc(100dvh-var(--safe-top)-var(--safe-bottom)-9rem),52rem)] w-[min(96vw,64rem)] max-w-none sm:max-w-none"
-        bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
-      >
-        <DialogHeader className="shrink-0 flex-row items-center justify-between gap-2 border-b px-3 py-3 pr-14">
-          <DialogTitle>Inspector</DialogTitle>
-          <p
-            className="text-sm text-muted-foreground"
-            data-testid="debug-inspect-tick"
-            data-tick={String(snapshot.tickIndex)}
-          >
-            <SelectableText>Tick {snapshot.tickIndex}</SelectableText>
-          </p>
-        </DialogHeader>
-        <div ref={bodyRef} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none sm:flex-row">
-          <div className="flex h-40 min-h-0 min-w-0 shrink-0 flex-col border-b sm:h-auto sm:w-[min(32%,18rem)] sm:border-r sm:border-b-0">
-            <div className="shrink-0 border-b p-2">
-              <SearchInput
-                value={search}
-                onChange={setSearch}
-                placeholder="Search"
-                autoFocus={false}
-                className="min-h-[var(--chrome-row,28px)]"
-                data-testid="debug-inspect-search"
-              />
-            </div>
-            <div className="min-h-0 flex-1">
-              <TreeView
-                nodes={treeNodes}
-                selectedId={effectiveId}
-                onSelect={setSelectedId}
-                onToggleExpanded={(id) => {
-                  setCollapsedIds((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(id)) {
-                      next.delete(id);
-                    } else {
-                      next.add(id);
-                    }
-                    return next;
-                  });
-                }}
-                emptyLabel="No Actors"
-                data-testid="debug-inspect-tree"
-              />
-            </div>
+    <PlayToolPanel
+      tool="inspector"
+      open={open}
+      onOpenChange={onOpenChange}
+      data-testid="debug-inspect"
+      initialFocus={bodyRef}
+      status={(
+        <span data-testid="debug-inspect-tick" data-tick={String(snapshot.tickIndex)} className="tabular-nums">Tick {snapshot.tickIndex}</span>
+      )}
+    >
+      <div ref={bodyRef} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col border-t border-border outline-none sm:flex-row">
+        <div className="flex h-[45%] min-h-0 min-w-0 shrink-0 flex-col border-b border-border sm:h-auto sm:w-[min(36%,20rem)] sm:border-r sm:border-b-0">
+          <div className="shrink-0 px-2 py-1">
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder="Search"
+              autoFocus={false}
+              className="min-h-[var(--chrome-row,28px)]"
+              data-testid="debug-inspect-search"
+            />
           </div>
-          <ScrollArea className="min-h-0 min-w-0 flex-1">
-            {selected ? (
-              <div className="flex min-w-0 flex-col gap-3 p-2" data-testid="debug-inspect-details">
-                {onExecute && selected.kind === "actor" ? (
-                  <div className="flex flex-wrap gap-2">
-                    {selectedHasCamera ? (
-                      <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={actionPending}
-                        onClick={() => void executeAction("possess")}>
-                        Use Camera
-                      </Button>
-                    ) : null}
-                    <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={actionPending}
-                      onClick={() => void executeAction("destroyactor")}>
-                      Destroy Actor
+          <div className="min-h-0 flex-1">
+            <TreeView
+              nodes={treeNodes}
+              selectedId={effectiveId}
+              onSelect={setSelectedId}
+              onToggleExpanded={(id) => {
+                setCollapsedIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(id)) {
+                    next.delete(id);
+                  } else {
+                    next.add(id);
+                  }
+                  return next;
+                });
+              }}
+              emptyLabel="No Actors"
+              data-testid="debug-inspect-tree"
+            />
+          </div>
+        </div>
+        {selected ? (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="flex min-h-[calc(var(--touch-control,28px)+8px)] shrink-0 items-center gap-2 px-2 py-1">
+              <h2 className="truncate text-sm font-semibold">{inspectNodeName(selected)}</h2>
+              {onExecute && selected.kind === "actor" ? (
+                <div className="ml-auto flex shrink-0 gap-1">
+                  {selectedHasCamera ? (
+                    <Button size="sm" variant="outline" className={action} disabled={actionPending}
+                      onClick={() => void executeAction("possess")}>
+                      <VideoIcon data-icon="inline-start" />
+                      Use Camera
                     </Button>
-                  </div>
-                ) : null}
+                  ) : null}
+                  <Button size="sm" variant="outline" className={action} disabled={actionPending}
+                    onClick={() => void executeAction("destroyactor")}>
+                    <Trash2Icon data-icon="inline-start" />
+                    Destroy Actor
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+            <ScrollArea className="min-h-0 flex-1">
+              {/* Live values to read, not to edit: their fields drop the box an editable one has. */}
+              <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-6 px-2 pb-2 @5xl/play-panel:grid-cols-2", PLAIN_VALUES)} data-testid="debug-inspect-details">
                 <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.playInspector}>
-                <PropertyGrid
-                  title="Identity"
-                  readOnly
-                  orientation="horizontal"
-                  rows={playInspectIdentityRows(selected)}
-                />
-                {selected.transform ? (
-                  <PropertyGrid
-                    title="Transform"
-                    readOnly
-                    orientation="horizontal"
-                    rows={playInspectTransformRows(selected.transform)}
-                  />
-                ) : null}
-                {/* A component's variables are its settings, documented as in the Inspector; others are the Play Inspector's. */}
-                <DocumentationOwnerContext.Provider value={selected.kind === "component" ? { kind: "component", classId: selected.classId } : GUIDE_OWNERS.playInspector}>
-                <PropertyGrid
-                  title="Variables"
-                  readOnly
-                  orientation="horizontal"
-                  rows={playInspectVariableRows(
-                    selected.variables,
-                    selected.variableTypes,
-                  )}
-                />
-                </DocumentationOwnerContext.Provider>
+                  <div className="flex min-w-0 flex-col">
+                    {selected.transform ? (
+                      <PropertyGrid title="Transform" readOnly orientation="horizontal" rows={playInspectTransformRows(selected.transform)} />
+                    ) : null}
+                    <PropertyGrid title="Identity" readOnly orientation="horizontal" rows={playInspectIdentityRows(selected)} />
+                  </div>
+                  {/* A component's variables are its settings, documented as in the Inspector; others are the Play Inspector's. */}
+                  <DocumentationOwnerContext.Provider value={selected.kind === "component" ? { kind: "component", classId: selected.classId } : GUIDE_OWNERS.playInspector}>
+                    <PropertyGrid
+                      title="Variables"
+                      readOnly
+                      orientation="horizontal"
+                      rows={playInspectVariableRows(selected.variables, selected.variableTypes)}
+                    />
+                  </DocumentationOwnerContext.Provider>
                 </DocumentationOwnerContext.Provider>
               </div>
-            ) : (
-              <Empty data-testid="debug-inspect-empty">
-                <EmptyHeader>
-                  <EmptyTitle>No Selection</EmptyTitle>
-                  <EmptyDescription>
-                    Select an actor or component to inspect live values.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            )}
-          </ScrollArea>
-        </div>
-        {actionResult ? (
-          <p role="status" className="shrink-0 border-t px-4 py-2 text-sm text-muted-foreground">
-            <SelectableText>{actionResult}</SelectableText>
-          </p>
-        ) : null}
-      </DialogContent>
-    </Dialog>
+            </ScrollArea>
+          </div>
+        ) : (
+          <Empty className="min-h-0 flex-1" data-testid="debug-inspect-empty">
+            <EmptyHeader>
+              <EmptyTitle>No Selection</EmptyTitle>
+              <EmptyDescription>
+                Select an actor or component to see its live values.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+      </div>
+      {actionResult ? (
+        <p role="status" className="shrink-0 border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
+          <SelectableText>{actionResult}</SelectableText>
+        </p>
+      ) : null}
+    </PlayToolPanel>
   );
 }
 

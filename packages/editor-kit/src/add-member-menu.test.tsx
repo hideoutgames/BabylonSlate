@@ -3,8 +3,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ADD_MEMBER_EMPTY_ID, AddMemberMenu } from "./add-member-menu";
 
 const items = [
-  { id: "a", name: "Apply Damage", description: "Interface · Damageable", overwritten: false, kind: "interface" },
-  { id: "b", name: "Tick", description: "Parent · Actor", overwritten: true, kind: "parent" },
+  { id: "a", name: "Apply Damage", description: "Interface: Damageable", overwritten: false, kind: "interface" },
+  { id: "b", name: "Tick", description: "Parent: Actor", overwritten: true, kind: "parent" },
 ];
 
 function renderMenu(onCreateEmpty = vi.fn(), onPick = vi.fn()) {

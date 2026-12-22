@@ -3,7 +3,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import { lookAtRotation, normalizeRenderingQuality, type SerializedScene } from "../packages/core/src/index";
 import type { RenderShadingSettings, ShadowDiagnostics } from "../packages/render/src/index";
 import { openMainScene, waitForEditorInteractive } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot, showOverlayButtons } from "./play";
+import { clickPlayAndWaitForOverlay, openPlayTool, waitForPreviewBuildBoot } from "./play";
 import { setPreviewScene } from "./preview-parity";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 import { captureMannequinPixels, mannequinContactCoverage, mannequinShadowMetrics, mannequinShadowSamples, posedMannequin, type MannequinGeometry } from "./mannequin-shadow-pixels";
@@ -52,7 +52,6 @@ test("Basic 3D mannequin preserves real materials, contacts and animation in Pla
   await page.getByTestId("create-project-name").fill("TestProject");
   await page.getByTestId("create-project-submit").click();
   await waitForEditorInteractive(page);
-  await showOverlayButtons(page, ["console"]);
   await openMainScene(page);
   const scene = await page.evaluate(() => (window as unknown as { __hapticTest: { activeSceneContent(): SerializedScene } }).__hapticTest.activeSceneContent());
   const camera = scene.actors.find(actor => actor.id === scene.settings.defaultCameraActorId)!;
@@ -84,8 +83,7 @@ test("Basic 3D mannequin preserves real materials, contacts and animation in Pla
     const canvas = host === "play" ? page.getByTestId("play-canvas") : page.frameLocator('[data-testid="preview-build-iframe"]').getByTestId("player-canvas");
     await expect.poll(async () => (await diagnostics(canvas, host))?.models.filter(mesh => geometry.some(part => part.name === mesh.name)).length, { timeout: 30_000 }).toBe(6);
     const dilation = async (value: 0 | 1) => {
-      if (host === "play") await page.getByTestId("play-console-open").click();
-      else await page.getByRole("button", { name: "Console", exact: true }).click();
+      await openPlayTool(page, "console");
       await page.getByTestId("debug-console-input").fill(`slomo ${value}`);
       await page.getByTestId("debug-console-submit").click();
       await expect(page.getByTestId("debug-console-transcript")).toContainText(`slomo ${value}`);

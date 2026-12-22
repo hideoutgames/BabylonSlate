@@ -81,9 +81,9 @@ function readout(shape: Collision2DShape, pixels: Collision2DPixels | null | und
   const unit = pixels ? " px" : "";
   switch (shape.kind) {
     case "box":
-      return `${px(shape.x, pixels?.width)}, ${px(shape.y, pixels?.height)} · ${px(shape.width, pixels?.width)} × ${px(shape.height, pixels?.height)}${unit}`;
+      return `${px(shape.x, pixels?.width)}, ${px(shape.y, pixels?.height)}: ${px(shape.width, pixels?.width)} × ${px(shape.height, pixels?.height)}${unit}`;
     case "circle":
-      return `${px(shape.x, pixels?.width)}, ${px(shape.y, pixels?.height)} · r ${px(shape.radius, pixels?.width)}${unit}`;
+      return `${px(shape.x, pixels?.width)}, ${px(shape.y, pixels?.height)}: r ${px(shape.radius, pixels?.width)}${unit}`;
     default:
       return `${shape.points.length} points`;
   }

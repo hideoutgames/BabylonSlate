@@ -71,15 +71,15 @@ describe("formatFeatureTestCheckReport", () => {
     };
     const lines = formatFeatureTestCheckReport(report, environment).split("\n");
     expect(lines.slice(1, 3)).toEqual([
-      "Result: 1/2 scenes passed · took 95.0 s",
+      "Result: 1/2 scenes passed; took 95.0 s",
       "App: 1.2.3",
     ]);
-    expect(lines).toContain("GPU: Apple Inc. · Apple GPU");
+    expect(lines).toContain("GPU: Apple Inc.; Apple GPU");
     expect(lines).toContain("[FAIL] main");
     expect(lines).toContain("  ! Play did not finish loading in 120 s (stuck at Loading Models 45%).");
     expect(lines).toContain("  Play: timeout after 120.0 s at Loading Models 45%");
     expect(lines).toContain("    [error] Material FT_Glass failed to compile");
-    expect(lines).toContain("  > ft_stats: ok in 1.2 s · FeatureTest score 0, spinners 4, spawned 0");
+    expect(lines).toContain("  > ft_stats: ok in 1.2 s; FeatureTest score 0, spinners 4, spawned 0");
     // What drew the frame, the most first, and what the Engine compiled for it.
     expect(lines).toContain("  Draws per pass: layers 30, objects 10, post 2");
     // Its main-thread time by pass, right below: the most first, one decimal, a pass under 0.05 ms left out.
@@ -91,25 +91,25 @@ describe("formatFeatureTestCheckReport", () => {
     untimedPlay.snapshot!.rendering = { ...untimedPlay.snapshot!.rendering!, drawPassMs: { objects: 0, mirrors: 0 } } as RenderDiagnostics;
     expect(formatFeatureTestCheckReport(untimed, environment).split("\n").some((line) => line.startsWith("  CPU per pass"))).toBe(false);
     // The layers' visuals: 130 of the 181 drew in 9 batches; the 51 others took a draw each, by reason, the most first.
-    expect(lines).toContain("  Scene Layers: 181 visuals in 60 draws · 130 in 9 batches · alone: 30 another Material, 14 nothing else drew the same, 4 mirrored, 2 other, 1 only draw of its pass");
-    expect(lines).toContain("  Programs: 120 on the Engine · 35 never drawn · 70 shaders, at most 6 programs of one · by first pass: objects 50, shadows 20, layers 15 · Material builds 48 on 30 programs (18 adopted one, 2 rebuilt unchanged)");
+    expect(lines).toContain("  Scene Layers: 181 visuals in 60 draws; 130 in 9 batches; alone: 30 another Material, 14 nothing else drew the same, 4 mirrored, 2 other, 1 only draw of its pass");
+    expect(lines).toContain("  Programs: 120 on the Engine; 35 never drawn; 70 shaders, at most 6 programs of one; by first pass: objects 50, shadows 20, layers 15; Material builds 48 on 30 programs (18 adopted one, 2 rebuilt unchanged)");
     // What the further programs are for: the geometry pass's defines (two more with PREPASS) split 30 shaders, instancing 4.
     // 12 of a frame's 40 ms remain without its draws: 30%. Over 400 draw calls that is 30 µs each, and 70 µs for the draw.
-    expect(lines).toContain("  CPU without draws: 12.0 ms of 40.0 ms a frame (30%); draws, clears and uniform uploads take the rest · per draw call 30 µs without and 70 µs for the draw");
+    expect(lines).toContain("  CPU without draws: 12.0 ms of 40.0 ms a frame (30%); draws, clears and uniform uploads take the rest; per draw call 30 µs without and 70 µs for the draw");
     // With the frame-end fence off, and where the frame's main-thread time went inside WebGL: a group without a call left out.
     expect(lines).toContain("  CPU with no frame-end fence: 31.5 ms of 40.0 ms (framesinflight off for 4 reads, then restored)");
-    expect(lines).toContain("  WebGL calls: 17.3 ms a frame in WebGL of 40.2 ms cpu (3 windows, 41 frames each) · fenceSync 6.50 (1.0) · checkFramebufferStatus 1.25 (4.5) · draws 5.00 (400) · uniforms 2.50 (1800) · other 2.00 (2600)");
+    expect(lines).toContain("  WebGL calls: 17.3 ms a frame in WebGL of 40.2 ms cpu (3 windows, 41 frames each); fenceSync 6.50 (1.0); checkFramebufferStatus 1.25 (4.5); draws 5.00 (400); uniforms 2.50 (1800); other 2.00 (2600)");
     // The share of frames by display intervals.
-    expect(lines.find((line) => line.startsWith("  Play: loaded in 3.0 s"))).toContain(" · intervals 1/2/3/4+: 100/0/0/0% ");
+    expect(lines.find((line) => line.startsWith("  Play: loaded in 3.0 s"))).toContain("; intervals 1/2/3/4+: 100/0/0/0% ");
     // The eight that split most shaders are named and the rest counted.
-    expect(lines).toContain("  Shaders split by define: PREPASS (+2) 30 · INSTANCES 4 · A 1 · B 1 · C 1 · D 1 · E 1 · F 1 · 2 more");
+    expect(lines).toContain("  Shaders split by define: PREPASS (+2) 30; INSTANCES 4; A 1; B 1; C 1; D 1; E 1; F 1; 2 more");
     // The passes that made the first draws, the most first.
-    expect(lines).toContain("  First draws after load: 7 (5 compiled by the load, of 140 it compiled) in 4 frames · 2 over 100 ms · worst 180 ms · most 3 in a frame · by pass: shadows 4, objects 2, outlines 1");
-    expect(lines).toContain("  Long frames after load: 6 over 100 ms · longest 240 ms (engine 32 ms, 0 first draws, 0 compiles), 180 ms (engine 170 ms, 3 first draws: shadows 2, objects 1, 1 compile), 150 ms (engine 140 ms, 1 first draw: outlines 1, 2 compiles), 130 ms (engine 20 ms, 0 first draws, 0 compiles)");
+    expect(lines).toContain("  First draws after load: 7 (5 compiled by the load, of 140 it compiled) in 4 frames; 2 over 100 ms; worst 180 ms; most 3 in a frame; by pass: shadows 4, objects 2, outlines 1");
+    expect(lines).toContain("  Long frames after load: 6 over 100 ms; longest 240 ms (engine 32 ms, 0 first draws, 0 compiles), 180 ms (engine 170 ms, 3 first draws: shadows 2, objects 1, 1 compile), 150 ms (engine 140 ms, 1 first draw: outlines 1, 2 compiles), 130 ms (engine 20 ms, 0 first draws, 0 compiles)");
     // 4200 ms over 140 checks, and over the 280 frames drawn.
-    expect(lines).toContain("  Readiness probes: 140 in 280 drawn frames · 30.0 ms each · 15.0 ms per drawn frame");
+    expect(lines).toContain("  Readiness probes: 140 in 280 drawn frames; 30.0 ms each; 15.0 ms per drawn frame");
     // Holds by reason, the most first.
-    expect(lines).toContain("  Presentation: drawn 280 · held 4 (3 Scene is not ready to render; 1 FrameGraph is not ready) · skipped 16 (frames in flight) · context losses 0 · image near-black 0%, 3%, no frame");
+    expect(lines).toContain("  Presentation: drawn 280; held 4 (3 Scene is not ready to render; 1 FrameGraph is not ready); skipped 16 (frames in flight); context losses 0; image near-black 0%, 3%, no frame");
     expect(lines).toContain("  TypeError: x is undefined");
   });
 
@@ -133,8 +133,8 @@ describe("formatFeatureTestCheckReport", () => {
     };
     const lines = formatFeatureTestCheckReport(report, environment).split("\n");
     expect(lines).toContain("  Readiness probes: none in 300 drawn frames");
-    expect(lines).toContain("  First draws after load, before the sweep: 3 (0 compiled by the load, of 90 it compiled) in 3 frames · 0 over 100 ms · worst 40 ms · most 1 in a frame · by pass: objects 3");
-    expect(lines).toContain("  First draws in the whole session, the sweep's quality changes included: 40 (0 compiled by the load, of 90 it compiled) in 40 frames · 0 over 100 ms · worst 40 ms · most 1 in a frame · by pass: objects 20, shadows 12, post 8");
+    expect(lines).toContain("  First draws after load, before the sweep: 3 (0 compiled by the load, of 90 it compiled) in 3 frames; 0 over 100 ms; worst 40 ms; most 1 in a frame; by pass: objects 3");
+    expect(lines).toContain("  First draws in the whole session, the sweep's quality changes included: 40 (0 compiled by the load, of 90 it compiled) in 40 frames; 0 over 100 ms; worst 40 ms; most 1 in a frame; by pass: objects 20, shadows 12, post 8");
     expect(lines).toContain("  Long frames after load, before the sweep: 0 over 100 ms");
   });
 
@@ -159,7 +159,7 @@ describe("formatFeatureTestCheckReport", () => {
     // Equal counts are named alphabetically; failed, other and outline fall past the sixth.
     // 30 of the probes asked only the meshes their causes named; a verification run found two of those wrong.
     // The last probe that failed names the first three things it found unready.
-    expect(lines).toContain("  Readiness probes: 40 in 400 drawn frames (30 asked only the changed meshes) · 20.0 ms each · 2.0 ms per drawn frame · causes: mesh added 20, particle bind 12, swap recheck 9, membership count 5, shadow map 5, stream admission 4 · 2 of those DISAGREED with a probe of every mesh · the last failed one waited for mesh \"crate\" (Material \"wood\"): pbr #4 linking; task \"Forward objects\"; texture \"sky\"");
+    expect(lines).toContain("  Readiness probes: 40 in 400 drawn frames (30 asked only the changed meshes); 20.0 ms each; 2.0 ms per drawn frame; causes: mesh added 20, particle bind 12, swap recheck 9, membership count 5, shadow map 5, stream admission 4; 2 of those DISAGREED with a probe of every mesh; the last failed one waited for mesh \"crate\" (Material \"wood\"): pbr #4 linking; task \"Forward objects\"; texture \"sky\"");
   });
 
   it("recommends the highest quality tier every benchmarked scene holds at 60 and 30 fps", () => {
@@ -190,8 +190,8 @@ describe("formatFeatureTestCheckReport", () => {
       ],
     };
     const lines = formatFeatureTestCheckReport(report, environment).split("\n");
-    expect(lines).toContain("Benchmark: highest tier every benchmarked scene holds at 60 fps: low · at 30 fps: medium (2/2 scenes benchmarked)");
-    expect(lines).toContain("  Highest tier at 60 fps: high · at 30 fps: ultra");
+    expect(lines).toContain("Benchmark: highest tier every benchmarked scene holds at 60 fps: low; at 30 fps: medium (2/2 scenes benchmarked)");
+    expect(lines).toContain("  Highest tier at 60 fps: high; at 30 fps: ultra");
     // The passes some profile drew in, in the frame's order; a profile that drew none in a pass shows 0.
     const table = lines.indexOf("  Draws per pass (median per frame):");
     expect(lines.slice(table + 1, table + 12)).toEqual([
@@ -208,7 +208,7 @@ describe("formatFeatureTestCheckReport", () => {
       "    high              4.5     1.2      0.6      0.3",
       "    ultra             4.5     1.2      0.6      0.3",
     ]);
-    expect(lines).toContain("  Programs after each profile: low 280 (90 never drawn) · medium 290 (92 never drawn) · high 310 (95 never drawn) · ultra 320 (96 never drawn)");
+    expect(lines).toContain("  Programs after each profile: low 280 (90 never drawn); medium 290 (92 never drawn); high 310 (95 never drawn); ultra 320 (96 never drawn)");
     // The heavy scene's samples attribute no draws and report no programs.
     expect(lines.filter((line) => line === "  Draws per pass: unreported")).toHaveLength(1);
     // Nor time them: no CPU table.
@@ -258,9 +258,9 @@ describe("formatFeatureTestCheckReport", () => {
     // Mean frame time against the baselines around the step; vsync shares; GPU-bound well past the CPU cost.
     expect(row("water reflections sky")).toMatch(/^ {4}water reflections sky 33 {3}30\.0ms {2}38ms {3}10\/80\/5\/5 {7}- {13}-10\.0ms -25%\* {5}14\.2ms {2}gpu {3}575 \(544-605\) water\.reflections=sky$/);
     // What its commands compiled before the window, apart from the window's own frames.
-    expect(row("water detail low")).toContain("switch: 74 first drawn (6 long), programs +74, 37.4 s · water.shadingDetail=low · UNEXPECTED: water.reflections=sky");
+    expect(row("water detail low")).toContain("switch: 74 first drawn (6 long), programs +74, 37.4 s; water.shadingDetail=low; UNEXPECTED: water.reflections=sky");
     expect(row("water detail medium")).toContain("vsync");
-    expect(row("water detail medium")).toContain("COMPILING: 3 first drawn, 1 compiling · no setting changed");
+    expect(row("water detail medium")).toContain("COMPILING: 3 first drawn, 1 compiling; no setting changed");
     expect(row("baseline 2")).toContain("+4.0ms +11%*");
     expect(row("baseline 2")).toContain("NOT RESTORED: post.enabled=false");
     // A later baseline whose restore linked a program again is not to trust; the first's and a +0 one's are.
@@ -344,14 +344,14 @@ describe("formatFeatureTestCheckReport", () => {
       ],
     };
     const lines = formatFeatureTestCheckReport(report, environment).split("\n");
-    expect(lines.slice(1, 3)).toEqual(["Result: 3/3 scenes passed · NON-ADDITIVE · SATURATED · took 600.0 s", "WARM DEVICE: previous run ended 4 min ago"]);
-    const header = lines.indexOf("Breakdown: remove-one · base medium · preserveDrawingBuffer A/B: pass 1 on, pass 2 off (stored setting; each pass's live value below)");
+    expect(lines.slice(1, 3)).toEqual(["Result: 3/3 scenes passed; NON-ADDITIVE; SATURATED; took 600.0 s", "WARM DEVICE: previous run ended 4 min ago"]);
+    const header = lines.indexOf("Breakdown: remove-one; base medium; preserveDrawingBuffer A/B: pass 1 on, pass 2 off (stored setting; each pass's live value below)");
     expect(lines.slice(header + 1, header + 3)).toEqual([
       // On: the median of 20 and 22; off: of 18, 19 and 19.
       "preserveDrawingBuffer on vs off, median baseline gpu busy: FT_World 21.0 vs 19.0 ms (off -2.0 ms, -10%)",
       restored,
     ]);
-    expect(lines.filter((line) => line.startsWith("Pass "))).toEqual(["Pass 1 of 2 · preserveDrawingBuffer on (live)", "Pass 2 of 2 · preserveDrawingBuffer off (live)"]);
+    expect(lines.filter((line) => line.startsWith("Pass "))).toEqual(["Pass 1 of 2; preserveDrawingBuffer on (live)", "Pass 2 of 2; preserveDrawingBuffer off (live)"]);
     // Each scene names its own live value, with the base on the next line.
     const preserveLines = lines.flatMap((line, index) => line.startsWith("  preserveDrawingBuffer: ") ? [[line, lines[index + 1]]] : []);
     expect(preserveLines).toEqual([
@@ -368,9 +368,9 @@ describe("formatFeatureTestCheckReport", () => {
     const occlusion = lines.find((line) => line.startsWith("    rooms occlusion off "))!;
     expect(occlusion).toContain("+0.0ms +0%*");
     expect(occlusion).toMatch(/575 {11}geometry\.occlusion=false$/);
-    expect(lines.find((line) => line.startsWith("    rooms baseline 1 "))).toMatch(/occlusion culled 212\/480 · 1520 tris · 0\.42 ms$/);
+    expect(lines.find((line) => line.startsWith("    rooms baseline 1 "))).toMatch(/occlusion culled 212\/480; 1520 tris; 0\.42 ms$/);
     // Backing off while it culled nothing: idle on most readings.
-    expect(lines.find((line) => line.startsWith("    rooms baseline 2 "))).toMatch(/occlusion culled 0\/280 · 156 tris · 0\.00 ms · idle 94%$/);
+    expect(lines.find((line) => line.startsWith("    rooms baseline 2 "))).toMatch(/occlusion culled 0\/280; 156 tris; 0\.00 ms; idle 94%$/);
   });
 
   it("states a warm device and the verdicts only when they apply", () => {
@@ -379,7 +379,7 @@ describe("formatFeatureTestCheckReport", () => {
       breakdown: { method: "remove-one", tier: "medium", ab: true, warmMinutes: null, passes: [{ preserveDrawingBuffer: true }], notes: ["The preserveDrawingBuffer A/B ran one pass: the first was cancelled."] },
     };
     const lines = formatFeatureTestCheckReport(report, environment).split("\n");
-    expect(lines[1]).toBe("Result: 0/0 scenes passed · took 1.0 s");
+    expect(lines[1]).toBe("Result: 0/0 scenes passed; took 1.0 s");
     expect(lines.some((line) => line.startsWith("WARM DEVICE"))).toBe(false);
     expect(lines).toContain("The preserveDrawingBuffer A/B ran one pass: the first was cancelled.");
     expect(lines.some((line) => line.startsWith("preserveDrawingBuffer on vs off"))).toBe(false);
@@ -426,8 +426,8 @@ describe("formatFeatureTestCheckReport", () => {
     };
     const lines = formatFeatureTestCheckReport(report, environment).split("\n");
     const row = (label: string) => lines.find((line) => line.startsWith(`    ${label} `))!;
-    expect(lines[1]).toBe("Result: 1/1 scenes passed · OVER CAP · took 300.0 s");
-    expect(lines).toContain("Breakdown: add-one · base low at resolution 0.5 · preserveDrawingBuffer on (stored setting; no A/B)");
+    expect(lines[1]).toBe("Result: 1/1 scenes passed; OVER CAP; took 300.0 s");
+    expect(lines).toContain("Breakdown: add-one; base low at resolution 0.5; preserveDrawingBuffer on (stored setting; no A/B)");
     expect(lines).toContain("  Base: low at resolution 0.5");
     // The first warm-up window against the last, the steady one the steps start from.
     expect(lines).toContain("  Warm-up drift: first window 20.0 ms, steady 12.4 ms (-38%) over 3 windows (gpu busy)");
@@ -435,11 +435,11 @@ describe("formatFeatureTestCheckReport", () => {
     expect(lines.some((line) => line.startsWith("  NON-ADDITIVE"))).toBe(false);
     expect(row("post-processing")).toMatch(/\+3\.0ms \+25% .*post\.enabled=true$/);
     // 19 against 12 and 12 is +7; the stack alone cost +3.
-    expect(row("AO")).toMatch(/\+7\.0ms \+58% .*post\.enabled=true, post\.ambientOcclusion=true · own \+4\.0ms beyond post-processing$/);
+    expect(row("AO")).toMatch(/\+7\.0ms \+58% .*post\.enabled=true, post\.ambientOcclusion=true; own \+4\.0ms beyond post-processing$/);
     expect(row("water detail medium")).toMatch(/^ {4}water detail medium +- +- +- +- +- +- +- +- +- +skipped \(already water\.shadingDetail medium\)$/);
     expect(row("MSAA 4x")).toContain("OVER 30 ms: the GPU may have changed speed");
     // A water detail step names the FFT grid it ran.
-    expect(row("water detail high")).toMatch(/water\.shadingDetail=high · fft 256x3 · OVER 30 ms/);
+    expect(row("water detail high")).toMatch(/water\.shadingDetail=high; fft 256x3; OVER 30 ms/);
   });
 
   it("reports a Profile: rows at fixed views with their gpu busy change, the drift of the control view, and per view the steps ranked with their A B A values", () => {
@@ -489,13 +489,13 @@ describe("formatFeatureTestCheckReport", () => {
     const row = (label: string) => lines.find((line) => line.startsWith(`    ${label} `))!;
     expect(lines[0]).toMatch(/^Haptic Feature Test Check \(Profile\)/);
     // The render loop's own count and the game's tick rate, which the loop does not set.
-    expect(lines).toContain("  Play: loaded in 2.0 s · no frames sampled · render loop 22 fps (last second) · game 60 ticks/s");
+    expect(lines).toContain("  Play: loaded in 2.0 s; no frames sampled; render loop 22 fps (last second); game 60 ticks/s");
     expect(lines).toContain("  Restored: every setting as before the first step");
     expect(lines).toContain("  Resolution held: scale 0.75 (level 1.33) for every row, the session's own scale; Play was at scaling level 1.25 before");
     // The control view's visits, unchanged, at their times into the sweep, and its change over the run.
     // Each visit's cpu also scaled to the run's fastest synthetic CPU load (6.0 ms): the drift's 6.6 ms gives 12 x 6 / 6.6.
-    expect(lines).toContain("  Drift (heavy view, revisited unchanged; at m:ss into the sweep, gpu busy / cpu ms (cpu normalised to the run's fastest synthetic CPU load)): warm-up 1 0:00 44.0/11.0 (-) · warm-up 2 0:10 42.0/10.0 (-) · heavy baseline 1 1:00 40.0/10.0 (10.0) · heavy baseline 2 1:20 42.0/11.0 (11.0) · heavy baseline 3 1:40 40.0/10.0 (10.0) · heavy drift 5:00 46.0/12.0 (10.9)");
-    expect(lines).toContain("  Drift first to last visit: gpu busy +2.0ms +5% · cpu +1.0ms +9% · cpu normalised +0.9ms +9% (what remains once the CPU's own speed is taken out is ours); discount a step's change by the drift around it");
+    expect(lines).toContain("  Drift (heavy view, revisited unchanged; at m:ss into the sweep, gpu busy / cpu ms (cpu normalised to the run's fastest synthetic CPU load)): warm-up 1 0:00 44.0/11.0 (-); warm-up 2 0:10 42.0/10.0 (-); heavy baseline 1 1:00 40.0/10.0 (10.0); heavy baseline 2 1:20 42.0/11.0 (11.0); heavy baseline 3 1:40 40.0/10.0 (10.0); heavy drift 5:00 46.0/12.0 (10.9)");
+    expect(lines).toContain("  Drift first to last visit: gpu busy +2.0ms +5%; cpu +1.0ms +9%; cpu normalised +0.9ms +9% (what remains once the CPU's own speed is taken out is ours); discount a step's change by the drift around it");
     // The synthetic CPU load from the first row that ran it (6.0 ms) to the last (6.6 ms).
     expect(lines).toContain("  CPU synthetic load first to last: +10% (6.0 > 6.6 ms, fastest repeat of the fixed load after each row's window)");
     // Its column: the fastest and median repeat; none on a warm-up window.
@@ -503,14 +503,14 @@ describe("formatFeatureTestCheckReport", () => {
     expect(row("warm-up 1")).toContain("11.0ms  -          44.0 (50)");
     // 7.2 ms is more than 15% slower than the fastest: CPU SLOW; the drift's 6.6 ms (10%) is not.
     expect(row("heavy shadow passes off")).toContain("9.0ms   7.2/7.4    36.0 (42)");
-    expect(row("heavy shadow passes off")).toContain("  CPU SLOW · shadows.debug=passes");
+    expect(row("heavy shadow passes off")).toContain("  CPU SLOW; shadows.debug=passes");
     expect(row("heavy drift")).not.toContain("CPU SLOW");
     // Against (20 + 24) / 2 in gpu busy; the baselines' spread is past the change.
     // Each row's world size and level beside the backbuffer the layers and the output draw into.
-    expect(row("light world hidden")).toMatch(/-3\.0ms -14% {5}\+0\.0ms \+0% {6}885x591@1\.33 \/ 2360x1576 {2}post\.enabled=false · overlaps · UNSETTLED: its baselines differ by 4\.0 ms, more than its change/);
+    expect(row("light world hidden")).toMatch(/-3\.0ms -14% {5}\+0\.0ms \+0% {6}885x591@1\.33 \/ 2360x1576 {2}post\.enabled=false; overlaps; UNSETTLED: its baselines differ by 4\.0 ms, more than its change/);
     // A shadow step's atlas and maps.
-    expect(row("heavy world drawn once")).toMatch(/-7\.0ms -17% .*shadows=off · overlaps · no shadow atlas$/);
-    expect(row("heavy shadow passes off")).toMatch(/-5\.0ms -12% .*shadows\.debug=passes · overlaps · atlas 8192 · maps 2048x4, 2048x6$/);
+    expect(row("heavy world drawn once")).toMatch(/-7\.0ms -17% .*shadows=off; overlaps; no shadow atlas$/);
+    expect(row("heavy shadow passes off")).toMatch(/-5\.0ms -12% .*shadows\.debug=passes; overlaps; atlas 8192; maps 2048x4, 2048x6$/);
     // A baseline's change is against its view's first: drift.
     expect(row("heavy drift")).toMatch(/\+6\.0ms \+15% {5}\+2\.0ms \+20%/);
     const ranking = lines.findIndex((line) => line.startsWith("  Ranked by change at each view against baselines at its own GPU speed"));
@@ -520,10 +520,10 @@ describe("formatFeatureTestCheckReport", () => {
     expect(lines).toContain("  Not ranked, straddling a state change: none");
     expect(lines.slice(ranking + 1, ranking + 6)).toEqual([
       "    light:",
-      "      1. [FAST] light world hidden: -3.0ms -14% (20.0 > 19.0 > 24.0) · cpu +0.0ms +0% · overlaps · UNSETTLED",
+      "      1. [FAST] light world hidden: -3.0ms -14% (20.0 > 19.0 > 24.0); cpu +0.0ms +0%; overlaps; UNSETTLED",
       "    heavy:",
-      "      1. [FAST] heavy world drawn once: -7.0ms -17% (40.0 > 34.0 > 42.0) · cpu -1.5ms -14% · overlaps",
-      "      2. [FAST] [CPU SLOW] heavy shadow passes off: -5.0ms -12% (42.0 > 36.0 > 40.0) · cpu -1.5ms -14% · overlaps",
+      "      1. [FAST] heavy world drawn once: -7.0ms -17% (40.0 > 34.0 > 42.0); cpu -1.5ms -14%; overlaps",
+      "      2. [FAST] [CPU SLOW] heavy shadow passes off: -5.0ms -12% (42.0 > 36.0 > 40.0); cpu -1.5ms -14%; overlaps",
     ]);
   });
 
@@ -552,14 +552,14 @@ describe("formatFeatureTestCheckReport", () => {
     };
     const lines = formatFeatureTestCheckReport(report, environment).split("\n");
     // Per second over the window: 2 frames of three intervals in 5 s, 28 of four or more.
-    expect(lines).toContain("  Long frames: 3x 0.4/s (render 0.4) · 4+x 5.6/s (timer 250 0.6, none of ours 5.0)");
+    expect(lines).toContain("  Long frames: 3x 0.4/s (render 0.4); 4+x 5.6/s (timer 250 0.6, none of ours 5.0)");
     expect(lines.find((line) => line.startsWith("  (long frames = "))).toMatch(/Safari's clock steps in about 1 ms/);
     const header = lines.findIndex((line) => line.startsWith("  Long frames per row ("));
     expect(lines[header]).toMatch(/samplers off = the row sampled with the GPU busy probe not polling/);
     // Only the rows that measured them.
     expect(lines.slice(header + 1, header + 3)).toEqual([
-      "    light baseline 1            3x 0/s · 4+x 6.0/s (port 1.0, none of ours 5.0)",
-      "    light samplers off          3x 1.0/s (DOM commit 1.0) · 4+x 6.0/s (none of ours 6.0)",
+      "    light baseline 1            3x 0/s; 4+x 6.0/s (port 1.0, none of ours 5.0)",
+      "    light samplers off          3x 1.0/s (DOM commit 1.0); 4+x 6.0/s (none of ours 6.0)",
     ]);
     expect(lines[header + 3]).not.toMatch(/light baseline 2/);
   });
@@ -655,15 +655,15 @@ describe("formatFeatureTestCheckReport", () => {
     const ranking = lines.findIndex((entry) => entry.startsWith("  Ranked by change"));
     expect(lines.slice(ranking + 1, ranking + 4)).toEqual([
       "    heavy:",
-      "      1. heavy world drawn once: -5.5ms -28% s (20.0 > 14.5 > 20.0) · norm -5.5ms -28% · cpu +0.0ms +0% · overlaps",
-      "      2. heavy geometry effects off: -1.0ms -3% (33.0 > 32.0 > 33.0) · cpu +0.0ms +0% · overlaps",
+      "      1. heavy world drawn once: -5.5ms -28% s (20.0 > 14.5 > 20.0); norm -5.5ms -28%; cpu +0.0ms +0%; overlaps",
+      "      2. heavy geometry effects off: -1.0ms -3% (33.0 > 32.0 > 33.0); cpu +0.0ms +0%; overlaps",
     ]);
     // Each row's intervals, and each serial-probed row's submission by stage, in stage order.
     expect(line("    heavy baseline 1 ")).toContain(" 0/0/100/0% ");
     const submission = lines.findIndex((entry) => entry.startsWith("  Serial submission by stage"));
     expect(lines.slice(submission + 1, submission + 3)).toEqual([
-      `    ${"heavy baseline 1".padEnd(28)}other 0.5 · shadows 2.5 · main 1.0`,
-      `    ${"heavy world drawn once".padEnd(28)}other 0.5 · shadows 0.0 · main 1.0`,
+      `    ${"heavy baseline 1".padEnd(28)}other 0.5; shadows 2.5; main 1.0`,
+      `    ${"heavy world drawn once".padEnd(28)}other 0.5; shadows 0.0; main 1.0`,
     ]);
 
   });
@@ -687,7 +687,7 @@ describe("formatFeatureTestCheckReport", () => {
       }],
     };
     const lines = formatFeatureTestCheckReport(report, environment).split("\n");
-    expect(lines.some((line) => line.startsWith("  Render: draws 575 (544-605) · meshes 80"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("  Render: draws 575 (544-605); meshes 80"))).toBe(true);
     expect(lines.some((line) => line.includes("14.2 (13.1-16.0)ms  -                   575 (544-605) 1180x788@1.00"))).toBe(true);
   });
 
@@ -710,9 +710,9 @@ describe("formatFeatureTestCheckReport", () => {
       };
       return formatFeatureTestCheckReport(report, environment).split("\n").filter((line) => line.startsWith("  Scene Layers:"));
     };
-    expect(layers({ visuals: 4, draws: 1, batches: 1, batched: 4, alone })).toEqual(["  Scene Layers: 4 visuals in 1 draw · 4 in 1 batch"]);
+    expect(layers({ visuals: 4, draws: 1, batches: 1, batched: 4, alone })).toEqual(["  Scene Layers: 4 visuals in 1 draw; 4 in 1 batch"]);
     expect(layers({ visuals: 1, draws: 1, batches: 0, batched: 0, alone: { ...alone, vertexColor: 1 } }))
-      .toEqual(["  Scene Layers: 1 visual in 1 draw · 0 in 0 batches · alone: 1 vertex colours"]);
+      .toEqual(["  Scene Layers: 1 visual in 1 draw; 0 in 0 batches; alone: 1 vertex colours"]);
     // A view that reports none, or whose layers drew nothing, has no line.
     expect(layers(undefined)).toEqual([]);
     expect(layers({ visuals: 0, draws: 0, batches: 0, batched: 0, alone })).toEqual([]);
@@ -737,9 +737,9 @@ describe("formatFeatureTestCheckReport", () => {
       return formatFeatureTestCheckReport(report, environment).split("\n").filter((line) => line.startsWith("  Scene Layer work:"));
     };
     expect(work({ scenes: 3, ms: 3.25, batchMs: 1.25, clears: 3, depthClears: 3, targetSwitches: 0, uploads: 0, beforeWorld: { ms: 0.5, uploads: 2, targetSwitches: 2 }, backbuffer: { clears: 3, depthClears: 3, elided: 1 } }))
-      .toEqual(["  Scene Layer work: 3 scenes in 3.25 ms (1.25 in batched passes, 2.00 per-Scene work) · 3 clears (3 of depth) · 0 target switches · 0 uploads · before the world: 0.50 ms, 2 uploads, 2 target switches · backbuffer: 3 depth-stencil clears, 1 left out as already cleared"]);
+      .toEqual(["  Scene Layer work: 3 scenes in 3.25 ms (1.25 in batched passes, 2.00 per-Scene work); 3 clears (3 of depth); 0 target switches; 0 uploads; before the world: 0.50 ms, 2 uploads, 2 target switches; backbuffer: 3 depth-stencil clears, 1 left out as already cleared"]);
     expect(work({ scenes: 1, ms: 1, batchMs: 0.5, clears: 1, depthClears: 1, targetSwitches: 1, uploads: 1, beforeWorld: { ms: 0, uploads: 0, targetSwitches: 0 }, backbuffer: { clears: 1, depthClears: 1, elided: 0 } }))
-      .toEqual(["  Scene Layer work: 1 scene in 1.00 ms (0.50 in batched passes, 0.50 per-Scene work) · 1 clear (1 of depth) · 1 target switch · 1 upload · before the world: 0.00 ms, 0 uploads, 0 target switches · backbuffer: 1 depth-stencil clear, 0 left out as already cleared"]);
+      .toEqual(["  Scene Layer work: 1 scene in 1.00 ms (0.50 in batched passes, 0.50 per-Scene work); 1 clear (1 of depth); 1 target switch; 1 upload; before the world: 0.00 ms, 0 uploads, 0 target switches; backbuffer: 1 depth-stencil clear, 0 left out as already cleared"]);
     // A view that reports none, or whose layers rendered nothing, has no line.
     expect(work(undefined)).toEqual([]);
     expect(work({ scenes: 0, ms: 0, batchMs: 0, clears: 0, depthClears: 0, targetSwitches: 0, uploads: 0, beforeWorld: { ms: 0, uploads: 0, targetSwitches: 0 }, backbuffer: { clears: 0, depthClears: 0, elided: 0 } })).toEqual([]);
@@ -764,9 +764,9 @@ describe("formatFeatureTestCheckReport", () => {
       return formatFeatureTestCheckReport(report, environment).split("\n").filter((line) => line.startsWith("  Shadow casters:"));
     };
     const stats = { casters: 209, draws: 240, parts: 31, vertices: 90_000, indices: 300_000, calls: 40, drawn: 500, lateUploads: 0 };
-    expect(casters(stats)).toEqual(["  Shadow casters: 209 drawn from the shared buffer in 31 parts · 12.5 caster draws a draw"]);
+    expect(casters(stats)).toEqual(["  Shadow casters: 209 drawn from the shared buffer in 31 parts; 12.5 caster draws a draw"]);
     // Before any map drew there is no ratio; rows uploaded inside the stage are counted.
-    expect(casters({ ...stats, parts: 1, calls: 0, drawn: 0, lateUploads: 3 })).toEqual(["  Shadow casters: 209 drawn from the shared buffer in 1 part · 3 late row uploads"]);
+    expect(casters({ ...stats, parts: 1, calls: 0, drawn: 0, lateUploads: 3 })).toEqual(["  Shadow casters: 209 drawn from the shared buffer in 1 part; 3 late row uploads"]);
     // A view that retains none and a Scene without such casters have no line.
     expect(casters(null)).toEqual([]);
     expect(casters({ ...stats, casters: 0 })).toEqual([]);
@@ -786,7 +786,7 @@ describe("formatFeatureTestCheckReport", () => {
       }],
     };
     const lines = formatFeatureTestCheckReport(report, environment).split("\n");
-    expect(lines).toContain("GPU: apple · apple-a16");
+    expect(lines).toContain("GPU: apple; apple-a16");
     expect(lines).toContain("  Editor: failed after 15.3 s at Presenting First Frame");
     expect(lines.slice(lines.indexOf("  Editor error:") + 1, lines.indexOf("  Editor error:") + 2)).toEqual([
       "    Error: The scene did not present a frame before the loading deadline. Ready: true; draws: 3; rendered: true; GPU pending: true; copied: false.",

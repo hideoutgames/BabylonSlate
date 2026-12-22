@@ -149,7 +149,7 @@ export function DebugBehaviourTreeDialog({
                         node.decorators.map((item) => (
                           <p key={item.id} className="mt-1 text-muted-foreground">
                             <SelectableText>
-                              Decorator: {humanizePropertyLabel(item.classId)} ·{" "}
+                              Decorator: {humanizePropertyLabel(item.classId)},{" "}
                               {humanizePropertyLabel(
                                 tree.lastResults[item.id] ?? "idle",
                               )}
@@ -160,7 +160,7 @@ export function DebugBehaviourTreeDialog({
                         node.services.map((item) => (
                           <p key={item.id} className="mt-1 text-muted-foreground">
                             <SelectableText>
-                              Service: {humanizePropertyLabel(item.classId)} ·{" "}
+                              Service: {humanizePropertyLabel(item.classId)},{" "}
                               {humanizePropertyLabel(
                                 tree.lastResults[item.id] ?? "idle",
                               )}
@@ -178,9 +178,8 @@ export function DebugBehaviourTreeDialog({
                     {tree.stack.map((entry, index) => (
                       <li key={`${index}-${entry.nodeId}`}>
                         <SelectableText>
-                          {index + 1}. {names.get(entry.nodeId) ?? entry.nodeId}{" "}
-                          · Child {entry.childIndex + 1} ·{" "}
-                          {entry.opened ? "Open" : "Closed"}
+                          {index + 1}. {names.get(entry.nodeId) ?? entry.nodeId}, Child{" "}
+                          {entry.childIndex + 1} ({entry.opened ? "Open" : "Closed"})
                         </SelectableText>
                       </li>
                     ))}

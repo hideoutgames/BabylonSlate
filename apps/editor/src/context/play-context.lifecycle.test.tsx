@@ -2,6 +2,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createDefaultScene, createEmptyProject } from "@haptic/core";
 import { PlayProvider, usePlay } from "./play-context";
+import type { TracePayload } from "@haptic/debugger";
 import type { PlaySessionResult } from "../services/play-session";
 import type { GameSessionOwner, GameSessionTicket } from "../services/game-session-owner";
 import type { SimulationViewport } from "../services/simulation-viewport";
@@ -25,15 +26,17 @@ const host = vi.hoisted(() => {
     validation: { setDiagnostics: () => {}, setFocusDiagnostic: () => {} },
     settings: {
       // Engine Settings' Drop Editor World During Simulation and Play is the only setting these tests change.
-      settings: { debuggerDefaults: { overlayStats: false }, dropEditorWorldDuringPlay: false },
+      settings: { debuggerDefaults: {}, dropEditorWorldDuringPlay: false },
       updateDebuggerDefaults: async () => {},
     },
     /** Content preparation, released by the test. */
     acquired: null as null | { resolve: () => void; reject: (error: Error) => void },
     events: [] as string[],
+    traces: { save: vi.fn(async () => null), open: vi.fn(async () => {}) },
     overlay: null as null | {
       sessionOwner: GameSessionOwner<PlaySessionResult>;
       sessionTicket: GameSessionTicket;
+      onTrace: (trace: TracePayload) => void;
       onClose: (result: PlaySessionResult, ticket?: GameSessionTicket) => void;
     },
   };
@@ -48,6 +51,8 @@ vi.mock("./document-context", async () => {
     assetRegistry: host.registry,
     projectGuid: "project-guid",
     onSessionDiagnostic: () => () => {},
+    saveRecordedTrace: host.traces.save,
+    openRecordedTrace: host.traces.open,
   }));
 });
 vi.mock("./validation-context", () => ({ useValidation: () => host.validation }));
@@ -120,6 +125,8 @@ beforeEach(() => {
   host.acquired = null;
   host.events = [];
   host.overlay = null;
+  host.traces.save.mockClear();
+  host.traces.open.mockClear();
 });
 afterEach(cleanup);
 
@@ -251,4 +258,18 @@ it("readies the next session's worker on idle time once a project is open and ag
   expect(host.events).not.toContain("dispose worker");
   view.unmount();
   expect(host.events.at(-1)).toBe("dispose worker");
+});
+
+it("saves each trace as its recording ends, and opens the last one once the game stops", async () => {
+  const trace = (seed: number) => ({ seed, frames: [] }) as unknown as TracePayload;
+  const [first, last] = [trace(1), trace(2)];
+  const { controls, view } = await renderPlay();
+  await presentPlay(controls, view, { ...playResult(Promise.resolve(true), Promise.resolve()), lastTrace: Promise.resolve(last) });
+  await act(async () => { host.overlay!.onTrace(first); });
+  await act(async () => { host.overlay!.onTrace(last); });
+  expect(host.traces.save.mock.calls.map(([saved]: unknown[]) => saved)).toEqual([first, last]);
+  expect(host.traces.open).not.toHaveBeenCalled();
+  await act(async () => { await controls.current.sessionOwner.stop(); });
+  await waitFor(() => expect(host.traces.open).toHaveBeenCalledOnce());
+  expect(host.traces.open.mock.calls.map(([opened]: unknown[]) => opened)).toEqual([last]);
 });

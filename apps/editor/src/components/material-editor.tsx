@@ -827,7 +827,7 @@ export function MaterialPreviewSurface({
         >
           <EyeIcon className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 truncate">
-            Previewing Node: <span className="font-semibold">{previewedNode.output ? `${previewedNode.title} · ${previewedNode.output}` : previewedNode.title}</span>
+            Previewing Node: <span className="font-semibold">{previewedNode.output ? `${previewedNode.title}: ${previewedNode.output}` : previewedNode.title}</span>
           </span>
           <Button
             type="button"
@@ -1079,7 +1079,7 @@ function MaterialCostSummary() {
       data-testid="material-cost"
       data-cost-class={costClass}
     >
-      {cost.operations} operations · {cost.textureSamples} texture samples ·{" "}
+      {cost.operations} operations, {cost.textureSamples} texture samples,{" "}
       {costClass === "cheap" ? "renders automatically" : "press Render"}
     </p>
   );

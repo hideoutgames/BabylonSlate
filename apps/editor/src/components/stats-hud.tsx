@@ -1,8 +1,20 @@
-import { Fragment, memo, useEffect, useRef, useState } from "react";
-import { STAT_GROUP_LABELS, statsHudModel, type StatGroup, type StatsHudMetric } from "@haptic/debugger";
+import { memo, useEffect, useRef, useState } from "react";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import {
+  STAT_GROUP_LABELS,
+  STATS_GRAPH,
+  STATS_GRAPH_INTERVAL_MS,
+  STATS_GRAPH_WIDTH,
+  statsGraphPaths,
+  statsHudModel,
+  withGraphSample,
+  type StatGroup,
+  type StatsGraphSample,
+  type StatsHudMetric,
+} from "@haptic/debugger";
 import type { HostMemoryStats } from "@haptic/vfs";
 import { drawCallCeilingWarning, geometryByteCeilingWarning, type RenderDiagnostics } from "@haptic/render";
-import { SelectableText } from "@haptic/editor-kit";
+import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
 
 export type StatsHudProps = {
@@ -33,16 +45,13 @@ export type StatsHudProps = {
   ticks?: number;
   collectableObjects?: number;
   garbageCollectionMs?: number;
-  /** Optional rows enabled with `stat <group>`, in display order. */
+  /** Optional sections enabled with `stat <group>`, in display order. */
   groups?: readonly StatGroup[];
-  /** False while a parent keeps the HUD mounted but hidden; the `stat unit` graph stops sampling. */
+  /** Shows or hides every section; without it only `stat <group>` does. */
+  onDetailsToggle?: (open: boolean) => void;
+  /** False while a parent keeps the card mounted but hidden; its graph stops sampling. */
   visible?: boolean;
 };
-
-type Sample = { scriptMs: number; physicsMs: number };
-
-const SAMPLE_MS = 200;
-const SAMPLE_COUNT = 40;
 
 /** Test ids the e2e suites read; every other metric is `stats-hud-<id>`. */
 const METRIC_TEST_IDS: Readonly<Record<string, string>> = {
@@ -60,147 +69,133 @@ const METRIC_RAW_ATTRIBUTES: Readonly<Record<string, `data-${string}`>> = {
   draws: "data-draws",
 };
 
+/** What each of the graph's colors stands for. */
+const METRIC_SWATCH: Readonly<Record<string, string>> = { "script-ms": "bg-trace-script", "physics-ms": "bg-tick-physics" };
+
+/** A name with its number at the end of its half of the line, or of the whole line. */
 function Metric({ metric }: { metric: StatsHudMetric }) {
   const rawAttribute = METRIC_RAW_ATTRIBUTES[metric.id];
+  const swatch = METRIC_SWATCH[metric.id];
   return (
-    <span
+    <div
       data-testid={METRIC_TEST_IDS[metric.id] ?? `stats-hud-${metric.id}`}
-      className={cn("whitespace-nowrap", metric.warn && "text-destructive")}
+      className={cn("flex min-w-0 gap-x-1.5", metric.span && "col-span-2", metric.span === "text" ? "flex-col" : "items-baseline justify-between")}
       {...(rawAttribute && metric.raw !== undefined ? { [rawAttribute]: String(metric.raw) } : {})}
     >
-      <SelectableText>
-        {metric.label ? <span className="text-muted-foreground">{metric.label} </span> : null}
-        {metric.text}
-      </SelectableText>
-    </span>
-  );
-}
-
-function GroupRow({ group, metrics }: { group: StatGroup; metrics: readonly StatsHudMetric[] }) {
-  return (
-    <div className="flex items-baseline gap-3" data-testid={`stats-hud-group-${group}`}>
-      <span className="w-14 shrink-0 text-muted-foreground">{STAT_GROUP_LABELS[group]}</span>
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
-        {metrics.length
-          ? metrics.map((metric) => <Metric key={metric.id} metric={metric} />)
-          : <span className="text-muted-foreground">unavailable</span>}
-      </div>
+      {metric.label ? (
+        <span className={cn("truncate", metric.warn ? "text-destructive" : "text-muted-foreground")}>
+          {swatch ? <span className={cn("mr-1 inline-block size-1.5 rounded-[1px] align-middle", swatch)} aria-hidden="true" /> : null}
+          {metric.label}
+        </span>
+      ) : null}
+      <span className={cn("shrink-0", metric.span === "text" && "shrink whitespace-normal", metric.warn && "text-destructive")}>{metric.text}</span>
     </div>
   );
 }
 
+const CARD = "w-60 max-w-full shrink-0 rounded-lg border border-foreground/10 bg-sidebar/85 px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-foreground tabular-nums shadow-md backdrop-blur-lg";
+const GRID = "grid grid-cols-2 gap-x-3";
+
+/** Every recent tick against the dashed budget line, newest at the right. */
+function BudgetGraph({ samples, budgetMs }: { samples: readonly StatsGraphSample[]; budgetMs: number }) {
+  const paths = statsGraphPaths(samples, budgetMs);
+  return (
+    <svg
+      viewBox={`0 0 ${STATS_GRAPH_WIDTH} ${STATS_GRAPH.height}`}
+      preserveAspectRatio="none"
+      className="my-1 block h-6 w-full"
+      data-testid="stats-hud-graph"
+      data-samples={samples.length}
+      aria-hidden="true"
+    >
+      <path d={paths.script} className="fill-trace-script" />
+      <path d={paths.physics} className="fill-tick-physics" />
+      <path d={paths.over} className="fill-destructive" data-over={paths.over ? "" : undefined} />
+      <line x1={0} x2={STATS_GRAPH_WIDTH} y1={STATS_GRAPH.budgetY} y2={STATS_GRAPH.budgetY} strokeDasharray="3 3" className="stroke-foreground/35" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+const PACE_TONE = { "on-time": "text-foreground", slow: "text-(--warning)", late: "text-destructive" } as const;
+
 /**
- * Play Stats: FPS and tick timings, plus rows the `stat` console commands add.
- * Memoized: the Play overlay keeps it mounted while hidden and sets its
- * values only while it shows, so overlay renders that change none skip it.
+ * Play Stats: a small card with the frame rate, the last ticks against their budget and the six numbers that say where
+ * the time goes. Its button, or `stat <group>` in the Console, adds a card for each section under it; the cards fill
+ * the height they have, then a next column where there is room. They take no press but the button's, so the game plays
+ * on underneath. Memoized: the Play overlay keeps this mounted while hidden and sets its values only while it shows,
+ * so overlay renders that change none skip it.
  */
 export const StatsHud = memo(function StatsHud({
-  fps,
-  scriptMs,
-  physicsMs,
-  frameIntervalMs,
-  framesPerSecond,
-  physicsStepsPerSecond,
-  physicsStepMs,
-  publishMs,
-  phaseMs,
-  memoryBytes,
-  hostMemory,
-  geometryBytes,
-  meshCount,
-  textureCount,
-  draws,
-  rendering,
-  bridgeMessagesPerSec,
-  liveActors,
-  snapshotCapacity,
-  ticks,
-  collectableObjects,
-  garbageCollectionMs,
   groups = [],
+  onDetailsToggle,
   visible = true,
+  hostMemory,
+  ...input
 }: StatsHudProps) {
-  const latest = useRef({ scriptMs, physicsMs });
+  const { fps, scriptMs, physicsMs, geometryBytes, draws } = input;
+  const latest = useRef<StatsGraphSample>({ scriptMs, physicsMs });
   latest.current = { scriptMs, physicsMs };
-  const [samples, setSamples] = useState<Sample[]>([{ scriptMs, physicsMs }]);
-  const showUnit = groups.includes("unit");
+  const [samples, setSamples] = useState<readonly StatsGraphSample[]>([{ scriptMs, physicsMs }]);
 
   useEffect(() => {
-    if (!showUnit || !visible) return;
-    const id = window.setInterval(() => {
-      setSamples((prev) => {
-        const next = [...prev, latest.current];
-        return next.length > SAMPLE_COUNT ? next.slice(-SAMPLE_COUNT) : next;
-      });
-    }, SAMPLE_MS);
+    if (!visible) return;
+    const id = window.setInterval(() => setSamples((previous) => withGraphSample(previous, latest.current)), STATS_GRAPH_INTERVAL_MS);
     return () => window.clearInterval(id);
-  }, [showUnit, visible]);
+  }, [visible]);
 
   const model = statsHudModel({
-    fps,
-    scriptMs,
-    physicsMs,
-    frameIntervalMs,
-    framesPerSecond,
-    physicsStepsPerSecond,
-    physicsStepMs,
-    publishMs,
-    phaseMs,
-    memoryBytes,
+    ...input,
     jsHeapBytes: hostMemory?.jsHeapBytes,
     appFootprintBytes: hostMemory?.appFootprintBytes,
     appAvailableBytes: hostMemory?.appAvailableBytes,
     systemAvailableBytes: hostMemory?.systemAvailableBytes,
     rendererProcessBytes: hostMemory?.rendererProcessBytes,
     gpuProcessBytes: hostMemory?.gpuProcessBytes,
-    geometryBytes,
     geometryHigh: geometryBytes != null && geometryByteCeilingWarning(geometryBytes) !== null,
-    draws,
     drawsHigh: draws != null && drawCallCeilingWarning(draws) !== null,
-    meshCount,
-    textureCount,
-    rendering,
-    bridgeMessagesPerSec,
-    liveActors,
-    snapshotCapacity,
-    ticks,
-    collectableObjects,
-    garbageCollectionMs,
   }, groups);
+  const [frameTime, ...numbers] = model.frame;
+  const detailed = groups.length > 0;
 
   return (
     <div
-      className="play-debug-readout pointer-events-none inline-flex max-w-full flex-col gap-0.5"
+      className="pointer-events-none flex h-full flex-col flex-wrap content-start gap-1.5 @max-2xl/play-bar:flex-nowrap @max-2xl/play-bar:overflow-hidden"
       data-testid="stats-hud"
       data-groups={groups.join(" ")}
       data-budget-ms={model.budgetMs.toFixed(2)}
     >
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <span data-testid="play-fps" data-fps={String(fps)} className="whitespace-nowrap">
-          <SelectableText>
-            <span className="text-xs font-semibold">{fps}</span> fps
-          </SelectableText>
-        </span>
-        {model.frame.map((metric) => <Metric key={metric.id} metric={metric} />)}
+      <div className={CARD}>
+        <div className="flex items-baseline gap-2">
+          <span data-testid="play-fps" data-fps={String(fps)}>
+            <span className={cn("mr-1 text-base leading-5 font-semibold", PACE_TONE[model.pace])}>{fps}</span>
+            <span className="text-muted-foreground">FPS</span>
+          </span>
+          <span className="ml-auto text-muted-foreground">{frameTime ? <Metric metric={frameTime} /> : null}</span>
+          {onDetailsToggle ? (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="pointer-events-auto relative -mr-1.5 size-5 self-center text-muted-foreground pointer-coarse:after:absolute pointer-coarse:after:-inset-3"
+              aria-label={detailed ? "Hide Details" : "Show Details"}
+              aria-expanded={detailed}
+              data-testid="stats-hud-details"
+              onClick={() => onDetailsToggle(!detailed)}
+            >
+              {detailed ? <ChevronUpIcon /> : <ChevronDownIcon />}
+            </Button>
+          ) : null}
+        </div>
+        <BudgetGraph samples={samples} budgetMs={model.budgetMs} />
+        <div className={GRID} data-testid="stats-hud-numbers">{numbers.map((metric) => <Metric key={metric.id} metric={metric} />)}</div>
       </div>
-      {model.rows.map(({ group, metrics }) => group === "unit" ? (
-        <Fragment key={group}>
-          {/* Tick history on its own line above the Unit row, aligned with the values. */}
-          <div className="flex h-5 items-end gap-px pl-[4.25rem]" data-testid="stats-hud-graph" aria-hidden>
-            {samples.map((sample, index) => {
-              const total = sample.scriptMs + sample.physicsMs;
-              return (
-                <span
-                  key={index}
-                  className={cn("w-0.5", total > model.budgetMs ? "bg-destructive" : "bg-muted-foreground")}
-                  style={{ height: `${Math.max(8, Math.min(100, (total / model.budgetMs) * 100))}%` }}
-                />
-              );
-            })}
-          </div>
-          <GroupRow group={group} metrics={metrics} />
-        </Fragment>
-      ) : <GroupRow key={group} group={group} metrics={metrics} />)}
+      {model.rows.map(({ group, metrics }) => (
+        <section key={group} className={CARD} aria-label={STAT_GROUP_LABELS[group]} data-testid={`stats-hud-group-${group}`}>
+          <h3 className="font-semibold">{STAT_GROUP_LABELS[group]}</h3>
+          {metrics.length
+            ? <div className={GRID}>{metrics.map((metric) => <Metric key={metric.id} metric={metric} />)}</div>
+            : <p className="text-muted-foreground">Unavailable</p>}
+        </section>
+      ))}
     </div>
   );
 });

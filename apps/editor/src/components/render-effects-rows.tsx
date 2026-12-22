@@ -71,7 +71,7 @@ export function EffectRow({
     );
   }
   const overridden = scope.scene.overridden(path);
-  const status = `${overridden ? "Scene Override · Project" : "Project Setting"}: ${display(readEffect(scope.scene.project, path))}.`;
+  const status = `${overridden ? "Scene Override. Project" : "Project Setting"}: ${display(readEffect(scope.scene.project, path))}.`;
   return (
     <Field className={cn("settings-field", dependent && "settings-field-dependent")} data-disabled={!overridden || undefined}>
       <div className="flex items-center justify-between gap-2">

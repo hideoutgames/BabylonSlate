@@ -168,10 +168,10 @@ describe("LocksPanelContents", () => {
       await service.configure({ settings: MANUAL_SOURCE_CONTROL, projectKey: "proj", platform: "electron", testMode: true, hosts: await signedInHosts(), fake });
       await service.refresh();
       render(<LiveLocks service={service} />);
-      expect(screen.getByTestId("locks-row-assets/theirs.hasset").textContent).toContain("Bob · Just Now");
+      expect(screen.getByTestId("locks-row-assets/theirs.hasset").textContent).toContain("Bob, Just Now");
       vi.setSystemTime(new Date("2026-08-15T12:05:00Z"));
       await act(() => service.refresh());
-      expect(screen.getByTestId("locks-row-assets/theirs.hasset").textContent).toContain("Bob · 5 Min Ago");
+      expect(screen.getByTestId("locks-row-assets/theirs.hasset").textContent).toContain("Bob, 5 Min Ago");
     } finally {
       service.dispose();
       vi.useRealTimers();
@@ -214,7 +214,7 @@ describe("LocksPanelContents", () => {
       service.setCheckedOutBranch("feature");
       await service.refresh();
       render(<LiveLocks service={service} />);
-      expect(screen.getByTestId("locks-row-main:assets/hero.hasset").textContent).toContain("On main");
+      expect(screen.getByTestId("locks-row-main:assets/hero.hasset").textContent).toContain("Ada, Unknown Age, on main");
       await act(async () => {
         fireEvent.click(screen.getByTestId("locks-release-main:assets/hero.hasset"));
       });

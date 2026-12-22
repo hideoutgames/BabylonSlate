@@ -677,10 +677,8 @@
   align-items: center;
   gap: 6px;
 }
-.homepage-project-card:not([data-layout="list"]) .homepage-project-meta > [data-slot="card-description"] + .homepage-project-badges::before {
-  content: "·";
-  color: var(--muted-foreground);
-  font-size: 11px;
+.homepage-project-card:not([data-layout="list"]) .homepage-project-meta > [data-slot="card-description"] + .homepage-project-badges {
+  margin-inline-start: 6px;
 }
 .homepage-project-card .homepage-project-badges [data-slot="badge"] {
   height: auto;
