@@ -167,7 +167,7 @@ describe("Water material nodes", () => {
     expect(fragment).toMatch(/swnRLiftA = 60\.0 \* \(0\.03 - swnR\.y\)/);
     // What it refracts was fogged by what lies below: it comes undone of the Material's own fog, by the same factor.
     expect(fragment).toMatch(/swnFogKeep = max\(sceneFogKeep\([^;]*\), 0\.01\);/);
-    expect(fragment).toMatch(/= \(\w+ - sceneFogColor\.rgb \* \(1\.0 - swnFogKeep\)\) \/ swnFogKeep;/);
+    expect(fragment).toMatch(/= \(\w+ - sceneFogTint\(swnFogAt\) \* \(1\.0 - swnFogKeep\)\) \/ swnFogKeep;/);
     // Its Roughness is built-in water's slope-variance roughness, which drops away under the haze.
     expect(fragment).toMatch(/\w+ = swnShade;/);
     expect(fragment).toMatch(/swnShadeVar = \(max\([^;]*\* \(1\.0 - 0\.97 \* swHaze\);/);

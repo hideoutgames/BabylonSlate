@@ -20,6 +20,7 @@ import {
   overlayButtonCurrentMaterial,
   isDefaultSpriteLook,
   parseSpriteLook,
+  parseSkyboxProperties,
 } from "@haptic/core";
 import type { TilemapPayload } from "@haptic/assets";
 import { parseColliderProperties } from "@haptic/physics";
@@ -58,7 +59,7 @@ import { backgroundBlurSettingsOf, createBackgroundBlurMesh } from "./overlay-ba
 import { createPainter2DMesh } from "./painter2d-mesh";
 import { parentStreamingComponentOf, stringProp, type SceneActorSource } from "./scene-visual-classify";
 import { sceneShadowController } from "./shadow-controller";
-import { createSkyboxMeshForFaces } from "./skybox";
+import { createSkyboxMeshFor } from "./skybox";
 import { applyComponentSorting } from "./sorting";
 import { createSplineMesh } from "./spline-mesh";
 import { createEditorSpringArmMesh } from "./spring-arm";
@@ -336,13 +337,7 @@ function createComponentMesh(
     return createEditorBillboard(scene, name, "audio");
   }
   if (component.classId === "SkyboxComponent") {
-    return createSkyboxMeshForFaces(
-      scene,
-      name,
-      component.properties.faces,
-      component.properties.size,
-      assets,
-    );
+    return createSkyboxMeshFor(scene, name, parseSkyboxProperties(component.properties), assets);
   }
   if (component.classId === "LayerComponent") return createEditorLayerComponentMesh(scene, name, component.properties, assets);
   if (component.classId === "Text3DComponent") {

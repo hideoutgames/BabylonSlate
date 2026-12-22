@@ -8,7 +8,34 @@ import { isRevealPending } from "./reveal-pending";
 /** Screen rectangle (NDC) and view-depth span of one mesh's world bounds. */
 type ScreenBounds = { minX: number; maxX: number; minY: number; maxY: number; near: number; far: number; front: number; behind: number };
 
+/** The part of the screen a group's strokes can reach, in NDC: they are looked for nowhere else (`bindStroke`). */
+export type StrokeArea = { minX: number; maxX: number; minY: number; maxY: number };
+
 const EPSILON = 1e-6;
+
+/** The whole screen: for a frame drawn without a cull. */
+export function wholeStrokeArea(area: StrokeArea): void {
+  area.minX = area.minY = -1;
+  area.maxX = area.maxY = 1;
+}
+
+/** No pixel at all, for members to widen (`widenStrokeArea`). Finite: a shader takes it. */
+function emptyStrokeArea(area: StrokeArea): void {
+  area.minX = area.minY = 1;
+  area.maxX = area.maxY = -1;
+}
+
+/**
+ * Widens `area` by a member that can show, measured into `measured`: its bounds and its stroke. By the whole screen for
+ * one that crosses the camera plane, or that its bounds say nothing of (`cannotShow`).
+ */
+function widenStrokeArea(area: StrokeArea, mesh: AbstractMesh, measured: ScreenBounds, padX: number, padY: number): void {
+  if (measured.behind || !measured.front || mesh.alwaysSelectAsActiveMesh || mesh.infiniteDistance) { wholeStrokeArea(area); return; }
+  area.minX = Math.max(-1, Math.min(area.minX, measured.minX - padX));
+  area.maxX = Math.min(1, Math.max(area.maxX, measured.maxX + padX));
+  area.minY = Math.max(-1, Math.min(area.minY, measured.minY - padY));
+  area.maxY = Math.min(1, Math.max(area.maxY, measured.maxY + padY));
+}
 
 function measure(mesh: AbstractMesh, viewProjection: ArrayLike<number>, view: ArrayLike<number>, handedness: number, out: ScreenBounds): void {
   out.minX = out.minY = out.near = Infinity;
@@ -77,14 +104,16 @@ function writesDepthWith(material: Material | null | undefined, mesh: AbstractMe
 
 /**
  * A through or selection group's members worth drawing this frame: those that can show, their stroke (`paddingPx`,
- * the group's widest) included (`cannotShow`). `out` and `scratch` as for `cullStrictOccluders`.
+ * the group's widest) included (`cannotShow`), and in `area` where on the screen that stroke can be. `out` and
+ * `scratch` as for `cullStrictOccluders`.
  */
 export function cullOutlineMembers(
   members: readonly AbstractMesh[], camera: Camera, widthPx: number, heightPx: number, paddingPx: number,
-  out: AbstractMesh[] = [], scratch: AbstractMesh[] = [],
+  out: AbstractMesh[] = [], scratch: AbstractMesh[] = [], area?: StrokeArea,
 ): AbstractMesh[] {
   const fresh = scratch;
   fresh.length = 0;
+  if (area) emptyStrokeArea(area);
   const view = camera.getViewMatrix().m;
   camera.getProjectionMatrix();
   const viewProjection = camera.getTransformationMatrix().m;
@@ -92,7 +121,9 @@ export function cullOutlineMembers(
   const padX = (2 * paddingPx) / Math.max(1, widthPx), padY = (2 * paddingPx) / Math.max(1, heightPx);
   for (const mesh of members) {
     measure(mesh, viewProjection, view, handedness, bounds);
-    if (!cannotShow(mesh, bounds, padX, padY)) fresh.push(mesh);
+    if (cannotShow(mesh, bounds, padX, padY)) continue;
+    fresh.push(mesh);
+    if (area) widenStrokeArea(area, mesh, bounds, padX, padY);
   }
   return commit(fresh, out);
 }
@@ -146,7 +177,7 @@ export function cullStrictOccluders(
  * the occluders' to the rest. With `strokes`, a frame in which no member that can show strokes (`strokes` false for
  * each) walks no occluder: the list is the members that can show, and `outcome.strokes` is false, since such a mask
  * holds no identity the composition draws a stroke from, whatever the occluders. Otherwise `outcome.strokes` is true and
- * the list is `cullStrictOccluders`'s.
+ * the list is `cullStrictOccluders`'s. `outcome.area` is where on the screen the members' strokes can be.
  */
 export function cullPartitionedStrictOccluders(
   candidates: StrictCandidates,
@@ -158,10 +189,11 @@ export function cullPartitionedStrictOccluders(
   scratch: AbstractMesh[] = [],
   occludes?: (mesh: AbstractMesh) => boolean,
   strokes?: (mesh: AbstractMesh) => boolean,
-  outcome?: { strokes: boolean },
+  outcome?: { strokes: boolean; area: StrokeArea },
 ): AbstractMesh[] {
   const fresh = scratch;
   fresh.length = 0;
+  if (outcome) emptyStrokeArea(outcome.area);
   // getTransformationMatrix only multiplies the cached view and projection.
   const view = camera.getViewMatrix().m;
   camera.getProjectionMatrix();
@@ -176,6 +208,7 @@ export function cullPartitionedStrictOccluders(
     measure(mesh, viewProjection, view, handedness, bounds);
     if (cannotShow(mesh, bounds, padX, padY)) continue;
     fresh.push(mesh);
+    if (outcome) widenStrokeArea(outcome.area, mesh, bounds, padX, padY);
     if (!stroked && strokes!(mesh)) stroked = true;
     if (!bounds.front) continue;
     far = Math.max(far, bounds.far);

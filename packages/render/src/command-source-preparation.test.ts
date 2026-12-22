@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseSkyboxProperties } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { CommandSourcePreparation, commandSourceGuids } from "./command-source-preparation";
 
@@ -199,7 +200,7 @@ describe("cold command source preparation", () => {
     expect(peak).toBe(1);
     expect(commandSourceGuids({ ...mesh("model"), text3d: {
       text: "Label", size: 1, color: [1, 1, 1], alignment: "left", fontAssetGuid: "font",
-    }, skybox: { size: 10, faces: { px: "texture", py: null, pz: null, nx: null, ny: null, nz: null } } })).toEqual(["font", "model", "texture"]);
+    }, skybox: parseSkyboxProperties({ sky: "cubemap", faces: { px: "texture" } }) })).toEqual(["font", "model", "texture"]);
     preparation.dispose();
   });
 

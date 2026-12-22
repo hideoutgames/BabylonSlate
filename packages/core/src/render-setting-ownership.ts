@@ -127,6 +127,7 @@ export const SCENE_RENDER_SETTING_OWNERS = {
   effectsOverrides: "independent",
   environmentColor: "independent",
   fogEnabled: "independent",
+  fogMatchesSky: "independent",
   fogMode: "independent",
   fogColor: "independent",
   fogDensity: "independent",

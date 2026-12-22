@@ -11,6 +11,7 @@ import {
   eulerDegreesToQuaternion,
   identitySerializedTransform,
   PRIMITIVE_MESH_DIMENSIONS,
+  SKYBOX_FACE_KEYS,
   UNITS_PER_METRE,
   type AssetDocumentKind,
   type ProjectSettings,
@@ -415,6 +416,13 @@ function emptyAssets(): FeatureTestAssets {
 export function requireRef(value: string | null | undefined, label: string): string {
   if (!value) throw new Error(`FeatureTest is missing ${label}; check the scaffold area order.`);
   return value;
+}
+
+/** The six sky face Textures the imports made, each one there. */
+export function importedSkyFaces(ctx: FeatureTestContext): SkyboxFaces {
+  const faces = { ...ctx.assets.textures.skyFaces };
+  for (const key of SKYBOX_FACE_KEYS) requireRef(faces[key], `the ${key} sky face Texture`);
+  return faces;
 }
 
 export function createFeatureTestContext(options: {

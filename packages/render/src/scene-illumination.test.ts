@@ -594,6 +594,7 @@ describe("syncAuthoredIllumination", () => {
       sceneWith([], {
         environmentColor: [0.1, 0.2, 0.3],
         fogEnabled: true,
+        fogMode: "linear",
         fogColor: [0.4, 0.5, 0.6],
         fogStart: 2,
         fogEnd: 40,

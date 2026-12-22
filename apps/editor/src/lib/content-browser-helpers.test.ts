@@ -1277,7 +1277,7 @@ describe("content-browser-helpers", () => {
     expect(scene.actors).toEqual([]);
     expect(scene.folders).toEqual([]);
     expect(scene.settings).toMatchObject({
-      environmentSource: "none",
+      environmentSource: "skybox",
       environmentColor: [0, 0, 0],
       defaultCameraActorId: null,
     });

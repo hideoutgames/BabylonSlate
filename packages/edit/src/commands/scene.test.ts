@@ -615,7 +615,7 @@ describe("diffSceneCommands", () => {
     const before = baseScene();
     const after = structuredClone(before);
     after.viewportMode = "2d";
-    after.settings.fogEnabled = true;
+    after.settings.fogEnabled = !before.settings.fogEnabled;
     const types = diffSceneCommands(before, after).map(
       (command) => command.type,
     );

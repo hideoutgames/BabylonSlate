@@ -9,7 +9,7 @@ Lights, environment lighting and the light budget decide how lit surfaces look i
 
 You can also select an actor and use **Add Component > Rendering** to add **Light**, **Rectangular Area Light** or **Hemispheric Fill Light**. For 2D games, **Place Actors > Lights** also has **2D Point Light** and **2D Global Light** ([2D Light](../components/light-2d.md)).
 
-A **Basic 3D** project's scene already contains a warm **Directional Light** with **Cast Shadows** on, a Skybox that also provides [environment lighting](#environment-lighting), and a Camera. The light starts about 45° above the horizon and to the left of the camera, so surfaces facing the camera are well lit and their shadows stay crisp. A PBR scene with no lights and no environment lighting renders dark, including meshes with no Material, which draw a [grey checker](models.md#materials) only while a light reaches them. A new Scene and a **Blank** project's first scene are empty, so add a light before you place meshes.
+A **Basic 3D** project's scene already contains a warm **Directional Light** with **Cast Shadows** on, a Skybox that also provides [environment lighting](#environment-lighting), and a Camera. The light starts about 45° above the horizon and to the left of the camera, so surfaces facing the camera are well lit and their shadows stay crisp. A **Directional Light** you place from **Place Actors** starts as the same sun. A PBR scene with no lights and no environment lighting renders dark, including meshes with no Material, which draw a [grey checker](models.md#materials) only while a light reaches them. A new Scene and a **Blank** project's first scene are empty: place a **Directional Light** and a [Skybox](../components/skybox.md) for daylight before you place meshes.
 
 ## Light types
 
@@ -32,8 +32,8 @@ Only one directional light lights a scene at a time: the first enabled one in th
 
 | Setting | Description |
 | --- | --- |
-| **Color**, **Intensity** | New lights use white at intensity 1. **Light Kind** switches between Point, Spot and Directional. |
-| **Cast Shadows** | Off for new lights. See [Shadows](shadows.md). |
+| **Color**, **Intensity** | New lights use white at intensity 1; a placed Directional Light starts warm at intensity 4, as bright as daylight. **Light Kind** switches between Point, Spot and Directional. |
+| **Cast Shadows** | Off for new lights, on for a placed Directional Light. See [Shadows](shadows.md). |
 | **Shadow Priority** | Which lights keep their shadows when the shadow budget is full. |
 | **Range** | Point and spot only, in centimetres. Default 1000 (10 m). Light falls off with the square of the distance and fades to nothing at Range, on every surface in PBR and CEL. |
 | **Inner Angle**, **Outer Angle** | Spot only, in degrees. Defaults 30 and 45. |
@@ -67,10 +67,10 @@ Image-based lighting lights and reflects surfaces with the colors around them. O
 | Environment Source | Lights the scene from |
 | --- | --- |
 | **None** | Nothing. Only lights reach surfaces. |
-| **Skybox** | The scene's Skybox. A **Basic 3D** project's scene starts here. |
+| **Skybox** | The scene's Skybox. New 3D scenes start here. |
 | **Texture** | A prefiltered environment cube you pick in **Environment Texture**. |
 
-With **Skybox**, lighting follows the sky as you change its faces or rotate its actor, and nothing needs importing. Keep one visible Skybox per scene: when several are visible, only one of them lights it, and a scene with no visible Skybox has no image-based lighting. Sky images have a limited brightness range, so the sun in them lights surfaces only softly; keep a **Directional Light** for sunlight and shadows.
+With **Skybox**, lighting follows the sky, and nothing needs importing: an **Atmosphere** as its sun moves, a **Cubemap** as you change its faces or rotate its actor. Keep one visible Skybox per scene: when several are visible, only one of them lights it, and a scene with no visible Skybox has no image-based lighting. The sky gives no direct sunlight, so keep a **Directional Light** for sunlight and shadows.
 
 For **Texture**, import a prefiltered environment cube as a `.env` or `.dds` file, or an equirectangular `.hdr` panorama, which Haptic prefilters on import. See [Importing](../editor/importing.md#environment-cubes). It usually gives sharper, brighter reflections than a Skybox.
 
@@ -102,14 +102,16 @@ When **Render Mode** is **CEL**, **Project Settings > Rendering > CEL Shading** 
 | --- | --- | --- |
 | **Shadow Bands** | 3 | Number of light and shade levels, 2 to 8. |
 | **Shadow Threshold** | 0.5 | Higher values extend the shaded region. |
-| **Shadow Strength** | 0.65 | Darkness of the deepest shade and cast shadows. |
+| **Shadow Strength** | 0.65 | Darkness of the deepest shade and cast shadows. When a sky lights the scene, shade leans towards that sky's color, by **Light Color Influence**. |
 | **Specular**, **Specular Strength**, **Specular Size** | On, 0.2, 0.2 | Stylised highlights from point, spot, directional and area lights; a Hemispheric Fill Light gives none. Strength 0 also turns them off. **Specular Size** is roughly the highlight's radius as a share of a sphere's radius. Highlights fade out as a Material's **Roughness** rises from 0.5 to 1; a fully rough Material shows none. |
 | **Light Color Influence** | 1 | How much light color tints surfaces. 0 uses neutral light. |
 | **Light Mixing** | Strongest Light | **Strongest Light** keeps the dominant light's color, **Additive** sums lights, **Blend** mixes colors at the strongest light's brightness. |
-| **Outlines**, **Outline Color**, **Outline Width** | On, near black, 1 px | Silhouette outlines on eligible geometry. |
+| **Outlines**, **Outline Color**, **Outline Width** | On, near black, 1.5 px | Silhouette outlines on eligible geometry. |
 | **Outline Distance Fade**, **Outline Fade Start**, **Outline Fade End** | Off, 5,000, 10,000 | Shrinks outlines with camera distance. Distances from the camera, in world units (centimetres): the default fade runs from 50 m to 100 m. |
 
-Bands, cast shadow edges and highlights are hard steps, each edge anti-aliased to one pixel at any distance. Cast shadows always use the cheapest filter in CEL, whatever the shadow quality, since their edge is sharpened anyway.
+A strong light does not flatten the bands: they follow how directly a surface faces it, and at the defaults every surface within 60° of facing a light of intensity 1.5 or more is fully lit. A weaker light reaches fewer bands.
+
+Bands, cast shadow edges and highlights are hard steps, each edge anti-aliased to one pixel at any distance. Outlines follow slanted and curved silhouettes with smooth edges, whatever the anti-aliasing method. Cast shadows always use the cheapest filter in CEL, whatever the shadow quality, since their edge is sharpened anyway.
 
 A highlight shows only where its own light reaches the first lit band, so it follows the light's range, a spot light's cone and cast shadows. It takes the light's color, through **Light Color Influence**, but not its intensity: a brighter light does not give a brighter or larger highlight. The brightest highlight wins where two overlap.
 

@@ -1591,7 +1591,7 @@ describe("p7-play-scene-load", () => {
     runtime.stop();
   });
 
-  it("emits assignMesh meshKind skybox with size and faces", async () => {
+  it("emits assignMesh meshKind skybox with the sky it draws", async () => {
     const commands: CommandMessage[] = [];
     const runtime = createRuntimeFromLoad(
       {
@@ -1623,6 +1623,8 @@ describe("p7-play-scene-load", () => {
         meshAssetGuid: null,
         meshKind: "skybox",
         skybox: {
+          sky: "atmosphere",
+          atmosphere: { haze: 1, clouds: 1, groundColor: [0.25, 0.3, 0.37] },
           size: 100000,
           faces: {
             px: null,

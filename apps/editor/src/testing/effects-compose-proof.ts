@@ -197,8 +197,10 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
       observers.push(() => last.onAfterTaskExecute.remove(observer));
     }
     if (reflections) {
-      const observer = spatial.geometry.onAfterTaskExecute.add(() => { reflectivity = read(spatial.geometry.geometryReflectivityTexture); });
-      observers.push(() => spatial.geometry.onAfterTaskExecute.remove(observer));
+      const { geometry } = spatial;
+      if (!geometry) throw new Error(`${variant}: the view has no spatial geometry pass`);
+      const observer = geometry.onAfterTaskExecute.add(() => { reflectivity = read(geometry.geometryReflectivityTexture); });
+      observers.push(() => geometry.onAfterTaskExecute.remove(observer));
     }
     const shadows = spatial.screenShadows;
     if (shadows) {

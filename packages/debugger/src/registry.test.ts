@@ -503,7 +503,7 @@ describe("createCommandRegistry", () => {
       success: true,
       output: "framecap 60",
     });
-    expect(registry.execute("quality shadows", host).output).toContain('"distance":250');
+    expect(registry.execute("quality shadows", host).output).toContain('"distance":150');
     expect(host.calls).toEqual([]);
   });
 

@@ -100,7 +100,8 @@ export function planSceneEffects(
   const fogVolumesPresent = inputs.fogVolumesPresent === true;
   const sceneLinear =
     mode === "pbr" && effects.colorPipeline.mode === "sceneLinear";
-  const bloom = effects.bloom.enabled ? effects.bloom : null;
+  // Display-space colour is never brighter than white, so a Threshold of 1 or more leaves nothing to glow.
+  const bloom = effects.bloom.enabled && (sceneLinear || effects.bloom.threshold < 1) ? effects.bloom : null;
   const vignette = effects.vignette.enabled ? effects.vignette : null;
   const colorGrading = effects.colorGrading.enabled ? inputs.colorGradingTexture ?? null : null;
   // The display stage is required to convert linear HDR scene color, and is
@@ -232,6 +233,11 @@ export function sceneEffectsImageProcessingConfiguration(
     : ImageProcessingConfiguration.TONEMAPPING_STANDARD;
   config.exposure = linear ? effects.exposure : 1;
   config.contrast = linear ? effects.contrast : 1;
+  // A gradient (a sky, fog) spans many pixels per step of eight-bit colour: noise of a step hides the bands.
+  if (linear) {
+    config.ditheringEnabled = true;
+    config.ditheringIntensity = 1 / 255;
+  }
   if (linear && effects.whiteBalance.enabled) {
     config.whiteBalanceEnabled = true;
     config.temperature = effects.whiteBalance.temperature;

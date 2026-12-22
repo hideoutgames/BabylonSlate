@@ -1,7 +1,7 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { SpatialEffectsGraph } from "./spatial-effects-graph";
-import { hasSpatialEffects, reserveSpatialEffects, spatialEffectsUnsupported } from "./spatial-effects";
+import { hasSpatialEffects, occludesFromSceneDepth, reserveSpatialEffects, spatialEffectsUnsupported } from "./spatial-effects";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphTask } from "@babylonjs/core/FrameGraph/frameGraphTask";
@@ -56,6 +56,8 @@ export interface SceneEffectsGraphOptions {
    * (`SpatialEffectsGraph.seeded`), the graph's own or, with an authored stack, that chain's (`authoredDepthTexture`).
    */
   geometryOverSceneDepth?: { authoredDepthTexture?: FrameGraphTextureHandle };
+  /** The scene depth of the authored stack this chain follows, which occlusion alone reads (`occludesFromSceneDepth`). */
+  authoredDepthTexture?: FrameGraphTextureHandle;
   /** The view's output colour. When the chain's last own stage is one of its post processes at the output size,
    * followed by nothing or only the outlines' in-place composition, that stage renders straight into it
    * (`rendersToOutput`), so the caller needs no output copy. */
@@ -65,8 +67,8 @@ export interface SceneEffectsGraphOptions {
 /**
  * Settings-driven Display Color stage and display-space effects as FrameGraph
  * tasks: [authored stack output | own scene color] → spatial effects → bloom's
- * blurs → [outline masks] → Display Color (bloom's merge, then image processing,
- * then the outline stroke, in one pass) → [the outlines' own composition, without
+ * blurs → [outline masks] → Display Color (occlusion where it is the only spatial
+ * effect, bloom's merge, image processing, then the outline stroke, in one pass) → [the outlines' own composition, without
  * a Display Color pass] → FXAA → FSR 1 upscale and sharpen → the view's output,
  * written by the last own stage itself when it can, else by the caller's single
  * output copy. Every stage before the upscale runs at the internal render size.
@@ -144,15 +146,20 @@ export class SceneEffectsGraph {
       if (hasSpatialEffects(plan) && !spatialEffectsUnsupported(graph.scene)) {
         const camera = options.camera ?? graph.scene.activeCamera;
         if (!camera) throw new Error("Spatial effects require a camera.");
+        // Occlusion alone reads the depth the objects pass wrote, and where a Display Color pass follows, that pass
+        // applies it: neither a geometry pass nor a full-size compose.
+        const occlusionDepth = occludesFromSceneDepth(plan) && !graph.engine.useReverseDepthBuffer
+          ? this.depthTexture ?? options.authoredDepthTexture : undefined;
+        const occlude = occlusionDepth === undefined ? undefined : { depth: occlusionDepth, composedElsewhere: plan.sceneLinear };
         const lease = reserveSpatialEffects(graph.scene, plan, options.width, options.height,
-          this.sceneColorTexture !== null ? samples : 1);
+          this.sceneColorTexture !== null ? samples : 1, occlude !== undefined, occlude?.composedElsewhere);
         if (lease) {
           this.spatial = new SpatialEffectsGraph(graph, camera, plan, source, options.width, options.height, lease,
             this.sceneColorTexture !== null && this.depthTexture !== null ? [
               { handle: this.sceneColorTexture, category: "sceneColor", samples },
               { handle: this.depthTexture, category: "depth", samples },
             ] : [],
-            options.geometryOverSceneDepth ? this.depthTexture ?? options.geometryOverSceneDepth.authoredDepthTexture : undefined);
+            options.geometryOverSceneDepth ? this.depthTexture ?? options.geometryOverSceneDepth.authoredDepthTexture : undefined, occlude);
           for (const task of this.spatial.tasks) {
             this.tasks.push(task);
             this.externalTasks.add(task);
@@ -195,8 +202,10 @@ export class SceneEffectsGraph {
               fromLinearSpace: plan.imageProcessing.sceneLinear,
             } : null,
             outline: this.outlines !== undefined,
+            occlusion: this.spatial?.occlusion !== undefined,
           },
         );
+        stage.occlusion = this.spatial?.occlusion;
         stage.sourceTexture = source;
         stage.bloomTexture = bloom?.outputTexture;
         stage.outlines = this.outlines;

@@ -1,3 +1,4 @@
+import { enableHeadlessCubeTargets } from "./shadow-test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
@@ -26,13 +27,8 @@ describe("environment-prefilter handover parking and shader retention", () => {
       textureHalfFloatRender: true,
       textureFloatRender: true,
     });
-    // The installed NullEngine builds a cube target's texture but never attaches it, and has no GL for wrap updates.
-    const createCube = engine.createRenderTargetCubeTexture.bind(engine);
-    engine.createRenderTargetCubeTexture = (...args) => {
-      const target = createCube(...args);
-      target.setTexture(engine.getLoadedTexturesCache().at(-1)!);
-      return target;
-    };
+    enableHeadlessCubeTargets(engine);
+    // NullEngine has no GL for wrap updates.
     vi.spyOn(engine, "updateTextureWrappingMode").mockImplementation(() => {});
     const internal = engine.createTexture("source-sky", false, false, null);
     internal.isCube = true;
@@ -44,6 +40,15 @@ describe("environment-prefilter handover parking and shader retention", () => {
     const createTargetSpy = vi.spyOn(engine, "createRenderTargetCubeTexture");
     return { engine, source, createTargetSpy };
   }
+
+  it("frees a released filtered cube at once when its source is gone, as a moving sun's skies are", async () => {
+    const { engine, source } = setupEngine();
+    const filtered = retainFilteredEnvironment(engine, source)!;
+    await filtered.ready;
+    source._texture!._hardwareTexture = null;
+    filtered.release();
+    expect(parkedFilteredEnvironmentTextures(engine)).toEqual([]);
+  });
 
   it("parks a released filtered cube across Scene transitions, reuses it on re-acquire, and drops it after the park timeout", async () => {
     const { engine, source, createTargetSpy } = setupEngine();

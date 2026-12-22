@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { browserDeviceFacts, devicePlatformFromUserAgent, normalizeGameEnvironment } from "./game-environment";
+import { browserDeviceFacts, devicePlatformFromUserAgent, isMobileGpuDevice, normalizeGameEnvironment } from "./game-environment";
 
 describe("game environment", () => {
   it.each([
@@ -28,4 +28,16 @@ describe("game environment", () => {
     expect(normalizeGameEnvironment(null))
       .toEqual({ platform: "Other", touchDevice: false, inEditor: false, developmentBuild: true });
   });
+});
+
+const MAC_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0.1 Safari/605.1.15";
+
+it.each([
+  ["iPadOS Safari, which reports a Mac", MAC_AGENT, 5, true],
+  ["iPhone", "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", 5, true],
+  ["Android", "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36", 5, true],
+  ["a Mac without touch", MAC_AGENT, 0, false],
+  ["Windows with a touch screen", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", 10, false],
+])("tells a phone or tablet from a desktop: %s", (_name, userAgent, maxTouchPoints, mobile) => {
+  expect(isMobileGpuDevice({ userAgent, maxTouchPoints })).toBe(mobile);
 });

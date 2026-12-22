@@ -122,6 +122,12 @@ function disposeWithScene(scene: Scene, target: RenderTargetTexture, forget: () 
 }
 
 /**
+ * A shadow read takes one bilinear comparison where it asks for it. Babylon's default of 4 would spread a plain read
+ * along the receiver's slope, over texels its bias knows nothing of, for several times the reads.
+ */
+const ATLAS_ANISOTROPY = 1;
+
+/**
  * A depth-only render target of `edge` texels in pages of `page` (a depth texture array, one layer per page) whose
  * depth texture compares, as the light block samples it. The texture is its depth attachment: without
  * `generateDepthBuffer: false` Babylon's WebGL depth texture also allocates an unused depth renderbuffer of the same
@@ -130,6 +136,7 @@ function disposeWithScene(scene: Scene, target: RenderTargetTexture, forget: () 
 function depthTarget(name: string, edge: number, page: number, scene: Scene): RenderTargetTexture {
   const target = new RenderTargetTexture(name, { width: page, height: page, layers: (edge / page) ** 2 }, scene,
     { generateMipMaps: false, doNotChangeAspectRatio: true, noColorAttachment: true, generateDepthBuffer: false });
+  target.anisotropicFilteringLevel = ATLAS_ANISOTROPY;
   const reverse = scene.getEngine().useReverseDepthBuffer;
   target.createDepthStencilTexture(reverse ? Constants.GREATER : Constants.LESS, true, false, 1, Constants.TEXTUREFORMAT_DEPTH32_FLOAT, name);
   return target;
@@ -241,6 +248,7 @@ function takeAtlasTarget(scene: Scene, edge: number, page: number): RenderTarget
   const internals = target as unknown as TargetInternals;
   internals._renderTarget = kept.wrapper;
   internals._texture = kept.wrapper.texture;
+  target.anisotropicFilteringLevel = ATLAS_ANISOTROPY;
   return target;
 }
 

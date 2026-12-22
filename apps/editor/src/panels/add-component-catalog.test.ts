@@ -162,6 +162,10 @@ describe("Add Component catalog", () => {
       enabled: true,
     });
     expect(defaultPropertiesFor("SkyboxComponent")).toEqual({
+      sky: "atmosphere",
+      haze: 1,
+      clouds: 1,
+      groundColor: [0.25, 0.3, 0.37],
       size: 100000,
       faces: {
         px: null,
