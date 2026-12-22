@@ -5,6 +5,7 @@ import type {
   RevoluteImpulseJoint,
   QueryFilterFlags,
   PhysicsHooks,
+  TempContactManifold,
 } from "@dimforge/rapier2d-deterministic-compat";
 import type { PhysicsBackend } from "./backend";
 import type {
@@ -109,6 +110,12 @@ type RapierApi = {
       halfExtents: { x: number; y: number },
       callback: (collider: RapierCollider) => boolean,
     ): void;
+    /** `flipped`: the manifold's first shape is `collider2`'s, so its normal points at `collider1`. */
+    contactPair(
+      collider1: RapierCollider,
+      collider2: RapierCollider,
+      callback: (manifold: TempContactManifold, flipped: boolean) => void,
+    ): void;
   };
   RigidBodyDesc: {
     fixed(): RapierBodyDesc;
@@ -211,7 +218,6 @@ type RapierRigidBody = {
 type RapierCollider = {
   handle: number;
   parent(): RapierRigidBody | null;
-  translation(): { x: number; y: number };
   setSensor(isSensor: boolean): void;
   setFriction(friction: number): void;
   setRestitution(restitution: number): void;
@@ -302,12 +308,17 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private customHookColliders = 0;
   private disposed = false;
   private queriesDirty = false;
+  /** Whether the last step simulated time: while none passes (time dilation 0) touching pairs do not hit again. */
+  private timePassed = true;
 
   private constructor(RAPIER: RapierApi, gravity: Vec3) {
     this.RAPIER = RAPIER;
     this.world = new RAPIER.World({ x: gravity.x, y: gravity.y });
     // Rapier's tolerances assume metres; every Haptic world measures in centimetres (a Scene Layer's in design pixels).
     this.world.lengthUnit = UNITS_PER_METRE;
+    // Rapier 0.21 panics, and the world is lost, when a body leaves between a zero-length step (`flushSceneQueries`)
+    // and the world's first step that simulates time, so an empty world takes that step here.
+    this.world.step();
     this.eventQueue = new RAPIER.EventQueue(true);
     // Rapier interaction groups only contain 16 membership bits; authored
     // Haptic masks have 32. Hooks retain all bits for contacts and sensors.
@@ -831,19 +842,36 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   pollContacts(): PhysicsContactEvent[] {
     const events = [...this.pendingContacts];
     this.pendingContacts.length = 0;
+    if (!this.timePassed) return events;
     for (const pair of this.blockingPairs.values()) {
       if (!pair) continue;
       if (!this.isActorReporting(pair.actorAId) && !this.isActorReporting(pair.actorBId)) continue;
-      const a = this.colliderTranslation(pair.colliderAId);
-      const b = this.colliderTranslation(pair.colliderBId);
-      events.push({
-        kind: "hit",
-        ...pair,
-        location: contactLocation(a, b),
-        normal: contactNormal(a, b),
-      });
+      const contact = this.deepestContact(pair);
+      if (contact) events.push({ kind: "hit", ...pair, ...contact });
     }
     return events;
+  }
+
+  /** Where a touching pair touches deepest and the normal there from A to B; null once the pair has no contact point. */
+  private deepestContact(pair: ContactPair): { location: Vec3; normal: Vec3 } | null {
+    const a = this.colliders.get(pair.colliderAId)?.collider;
+    const b = this.colliders.get(pair.colliderBId)?.collider;
+    let contact: { location: Vec3; normal: Vec3 } | null = null;
+    if (!a || !b) return contact;
+    let distance = Infinity;
+    // A chain has a manifold per segment, and a flat side two contact points.
+    this.world.contactPair(a, b, (manifold, flipped) => {
+      for (let i = 0; i < manifold.numSolverContacts(); i++) {
+        const gap = manifold.solverContactDist(i);
+        const point = gap < distance ? manifold.solverContactPoint(i) : null;
+        if (!point) continue;
+        distance = gap;
+        const normal = manifold.normal();
+        const sign = flipped ? -1 : 1;
+        contact = { location: { x: point.x, y: point.y, z: 0 }, normal: { x: sign * normal.x, y: sign * normal.y, z: 0 } };
+      }
+    });
+    return contact;
   }
 
   get idle(): boolean {
@@ -854,7 +882,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     this.world.timestep = dt;
     if (this.customHookColliders > 0) this.world.step(this.eventQueue, this.collisionHooks);
     else this.world.step(this.eventQueue);
-    this.queriesDirty = false;
+    this.timePassed = dt > 0;
+    // A step of no length can leave the query tree detached, which only `flushSceneQueries` mends.
+    this.queriesDirty = !this.timePassed;
     for (const record of this.dynamicBodies) {
       const sleeping = record.body.isSleeping();
       if (sleeping && record.wasSleeping) {
@@ -1205,7 +1235,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     else this.world.step(this.eventQueue);
     // Rapier 0.21 returns from a zero-length step without re-attaching a tree
     // optimization it deferred, which hides every collider from queries. The
-    // next step re-attaches it and, with nothing changed, defers nothing.
+    // next step re-attaches it and, with nothing changed, defers nothing. A
+    // step clears the events of the one before, so they are drained first.
+    this.drainCollisionEvents();
     if (this.colliders.size > 0 && !this.queryTreeHasLeaves()) {
       if (hooks) this.world.step(this.eventQueue, hooks);
       else this.world.step(this.eventQueue);
@@ -1235,13 +1267,14 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
 
   /** Native exits cannot resolve an old handle after its collider is removed. */
   private retireColliderContacts(colliderId: string): void {
+    /** Overlaps whose Begin was never polled: they end unheard too. */
+    const unheard = new Set<string>();
     for (let i = this.pendingContacts.length - 1; i >= 0; i--) {
       const event = this.pendingContacts[i]!;
-      if (
-        event.kind !== "overlapEnd" &&
-        (event.colliderAId === colliderId || event.colliderBId === colliderId)
-      )
-        this.pendingContacts.splice(i, 1);
+      if (event.kind === "overlapEnd" || (event.colliderAId !== colliderId && event.colliderBId !== colliderId)) continue;
+      if (event.kind === "overlapBegin")
+        unheard.add(contactKey(event.actorAId, event.colliderAId ?? "", event.actorBId, event.colliderBId ?? ""));
+      this.pendingContacts.splice(i, 1);
     }
     for (const [key, pair] of this.blockingPairs) {
       if (pair && (pair.colliderAId === colliderId || pair.colliderBId === colliderId))
@@ -1250,7 +1283,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     for (const [key, pair] of this.triggerPairs) {
       if (!pair || (pair.colliderAId !== colliderId && pair.colliderBId !== colliderId)) continue;
       this.triggerPairs.delete(key);
-      this.pendingContacts.push({ kind: "overlapEnd", ...pair });
+      this.refreshingTriggerKeys.delete(key);
+      if (!unheard.has(key)) this.pendingContacts.push({ kind: "overlapEnd", ...pair });
     }
   }
 
@@ -1353,34 +1387,6 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     if (started) this.blockingPairs.set(key, contactPair(actorAId, idA, actorBId, idB));
     else this.blockingPairs.delete(key);
   }
-
-  private colliderTranslation(colliderId: string): { x: number; y: number } {
-    const record = this.colliders.get(colliderId);
-    if (!record) return { x: 0, y: 0 };
-    return record.collider.translation();
-  }
-}
-
-function contactLocation(
-  a: { x: number; y: number },
-  b: { x: number; y: number },
-): { x: number; y: number; z: number } {
-  return {
-    x: (a.x + b.x) * 0.5,
-    y: (a.y + b.y) * 0.5,
-    z: 0,
-  };
-}
-
-function contactNormal(
-  a: { x: number; y: number },
-  b: { x: number; y: number },
-): { x: number; y: number; z: number } {
-  const x = b.x - a.x;
-  const y = b.y - a.y;
-  const length = Math.hypot(x, y);
-  if (length < 1e-8) return { x: 0, y: 1, z: 0 };
-  return { x: x / length, y: y / length, z: 0 };
 }
 
 function flatPoints(points: readonly { x: number; y: number }[]): Float32Array {

@@ -187,14 +187,21 @@ export function applyWorldVisualGroup(
     getChildMeshes: () => Array<{ name: string; parent: unknown; renderingGroupId: number; metadata?: unknown }>;
   },
   actor: { components: ReadonlyArray<{ id?: string; classId: string }> },
+  isOtherActor: (node: { name: string }) => boolean = () => false,
 ): void {
   if (usesSpriteOrTilemapSorting(actor)) return;
+  const underOtherActor = (child: GroupedMesh) => {
+    for (let node: GroupedMesh | null = child; node && node !== mesh; node = (node.parent as GroupedMesh | null) ?? null)
+      if (isOtherActor(node)) return true;
+    return false;
+  };
   const groupOf = overlayVisualGroup(mesh, actor);
   if (!isEditorHelperBillboard(mesh)) {
     mesh.renderingGroupId = groupOf(mesh);
   }
   for (const child of mesh.getChildMeshes()) {
-    if (isEditorHelperBillboard(child)) continue;
+    // A child actor keeps the group its own components give it.
+    if (isEditorHelperBillboard(child) || underOtherActor(child)) continue;
     const group = groupOf(child);
     // A pool member draws in its group's rendering group (its own setter warns and does nothing).
     if (child instanceof InstancedMesh) setMeshRenderingGroup(child, group);

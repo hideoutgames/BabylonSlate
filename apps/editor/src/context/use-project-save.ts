@@ -242,7 +242,7 @@ export function useProjectSave({
           // snapshot's path behind; writing it would bring the file back.
           // `markAllClean` skips the same documents, so a moved one stays dirty.
           const live = documentService.getDocument(doc.id);
-          if (!live || live.ref.path !== doc.ref.path) continue;
+          if (!live || live.ref.path !== doc.ref.path || projectService.assetMovedFrom(doc.ref.path)) continue;
           if (
             isAssetDocumentKind(doc.ref.kind) &&
             doc.ref.kind !== "trace" &&
@@ -551,16 +551,22 @@ export function useProjectSave({
     }
   }), [hasUnsavedWork, projectService, scheduleDebouncedSave]);
 
-  /**
-   * Writes `project.json` now, in the project write queue: a Save All already
-   * running finishes first instead of overwriting it with its older document.
-   */
-  const saveProjectNow = useCallback((next: ProjectDocument) => enqueueProjectWrite(async () => {
+  /** Writes `project.json` from an operation already in the project write queue, where `saveProjectNow` would wait for itself. */
+  const writeProjectInQueue = useCallback(async (next: ProjectDocument) => {
     const projectSave = projectSaveState.current.capture(next);
     await projectService.saveProject(next, documentService.buildLayouts());
     await refreshMtimeSnapshotAfterEditorSave(captureMtimeSnapshot);
     projectSaveState.current.complete(projectSave);
-  }), [captureMtimeSnapshot, documentService, enqueueProjectWrite, projectService, projectSaveState]);
+  }, [captureMtimeSnapshot, documentService, projectService, projectSaveState]);
+
+  /**
+   * Writes `project.json` now, in the project write queue: a Save All already
+   * running finishes first instead of overwriting it with its older document.
+   */
+  const saveProjectNow = useCallback(
+    (next: ProjectDocument) => enqueueProjectWrite(() => writeProjectInQueue(next)),
+    [enqueueProjectWrite, writeProjectInQueue],
+  );
 
   /**
    * Writes `layout.json` when a remembered editor camera changed since it was last written, in the project write
@@ -589,20 +595,17 @@ export function useProjectSave({
   const actions = useMemo(
     (): Pick<
       DocumentActions,
-      | "saveProject"
       | "saveAll"
       | "setAutoSavePaused"
       | "dismissSaveFailed"
       | "writeEditorCameras"
     > => ({
-      saveProject,
       saveAll,
       setAutoSavePaused,
       dismissSaveFailed,
       writeEditorCameras,
     }),
     [
-      saveProject,
       saveAll,
       setAutoSavePaused,
       dismissSaveFailed,
@@ -621,6 +624,7 @@ export function useProjectSave({
     resumeAfterRecovery,
     saveAll,
     saveProjectNow,
+    writeProjectInQueue,
     resumeAfterFolderBack,
     actions,
   };

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { identityTransform, UNITS_PER_METRE, type Transform } from "@haptic/core";
+import { identityTransform, parseMovementProperties, UNITS_PER_METRE, type Transform } from "@haptic/core";
 import { ClassRegistry, World } from "@haptic/object-model";
 import {
   createPhysicsBackend,
@@ -210,4 +210,45 @@ describe("static bodies follow their actor", () => {
       sync.dispose();
     }
   });
+});
+
+describe("the depth (Z-Order) of actors a 2D world moves", () => {
+  const at = (x: number, z: number): Partial<Transform> => ({ position: { x, y: 0, z } });
+  const kinematicBody: Components[number] = ["RigidBodyComponent", { motionType: "kinematic", mass: 1, gravityScale: 0 }];
+
+  it.each([["rapier", nativeBackend], ["software", async (_kind: "2d", gravity: number) => createSoftwarePhysicsBackend("2d", { x: 0, y: gravity, z: 0 })]] as const)(
+    "stays as authored through %s steps, Movement and Move Character, under a parent too", async (_name, create) => {
+      const { world, spawn } = createWorld();
+      const falling: Components[number] = ["RigidBodyComponent", { motionType: "dynamic", mass: 1, gravityScale: 1 }];
+      const crate = spawn("crate", at(0, -5), [falling, box("2d", 20)]);
+      const lift = spawn("lift", at(200, -6), [kinematicBody, box("2d", 20)]);
+      const hero = spawn("hero", at(400, -10), [["MovementComponent", {}]]);
+      const pawn = spawn("pawn", at(800, 4), [kinematicBody, box("2d", 20)]);
+      const group = spawn("group", at(1200, -3));
+      const child = spawn("child", at(0, -2), [falling, box("2d", 20)], "group");
+      const targets = vi.fn();
+      const backend: PhysicsBackend = await create("2d", -981);
+      const target = backend.setBodyTargetTransform.bind(backend);
+      backend.setBodyTargetTransform = (id, pose) => { targets(id); target(id, pose); };
+      const sync = new PhysicsWorldSync(backend);
+      try {
+        for (let tick = 0; tick < 10; tick++) {
+          lift.transform.position.x += 1;
+          sync.step(1 / 60, world, undefined, undefined, () => sync.moveMovement(hero, { x: 2, y: 0, z: 0 }, 1 / 60, parseMovementProperties()));
+          sync.moveCharacter(pawn, { x: 2, y: 0, z: 0 }, 1 / 60);
+        }
+        expect([crate, lift, hero, pawn, group, child].map((actor) => actor.transform.position.z)).toEqual([-5, -6, -10, 4, -3, -2]);
+        expect(crate.transform.position.y).toBeLessThan(-5);
+        expect(child.transform.position.y).toBeLessThan(-5);
+        expect(hero.transform.position.x).toBeGreaterThan(410);
+        // A lift that stopped settles for one step and is then left alone, whatever its depth.
+        for (let tick = 0; tick < 3; tick++) sync.step(1 / 60, world);
+        targets.mockClear();
+        for (let tick = 0; tick < 5; tick++) sync.step(1 / 60, world);
+        expect(targets.mock.calls.filter(([id]) => id === "body:lift")).toEqual([]);
+        expect(lift.transform.position.z).toBe(-6);
+      } finally {
+        sync.dispose();
+      }
+    });
 });

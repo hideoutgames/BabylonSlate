@@ -23,7 +23,7 @@ import {
 } from "./texture-compression";
 import type { AreaEmissionProgress } from "./area-emission";
 import { buildClassAliasIndex, resolveDependenciesWithClassAliases, type ClassAliasIndex } from "./catalog-class-dependencies";
-import { createAssetUnlocked, detachFromExistingAsset, importFile, type ImportFileExtras } from "./registry-import";
+import { createAssetUnlocked, detachFromExistingAsset, importFile, linkImportedAssets, type CreateAssetOptions, type ImportFileExtras, type ImportLinks } from "./registry-import";
 import { withoutFontMsdfAtlas } from "./font-payload";
 import { FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID } from "./importers/font";
 import { copyFolder, duplicateAssetUnlocked, remapFolderCopyReferences } from "./registry-copy";
@@ -59,6 +59,7 @@ import {
 } from "./registry-types";
 
 export { FOLDER_MARKER_NAME, RegistryGenerationClock } from "./registry-types";
+export { createImportLinks, type ImportLinks } from "./registry-import";
 export type {
   AreaEmissionProcessor,
   AssetCopyOptions,
@@ -689,7 +690,7 @@ export class AssetRegistry {
     rootId: string,
     relativePath: string,
     result: ImportResult,
-    options: { pending?: boolean } = {},
+    options: CreateAssetOptions = {},
   ): Promise<IndexedAsset> {
     return this.withCreationWrite(() => createAssetUnlocked(this.host, rootId, relativePath, result, options));
   }
@@ -884,6 +885,11 @@ export class AssetRegistry {
     return importFile(this.host, rootId, folderRelative, fileName, bytes, extras);
   }
 
+  /** Points the assets of files imported with the same `links` at each other, once every file is in. */
+  linkImportedAssets(links: ImportLinks): Promise<void> {
+    return linkImportedAssets(this.host, links);
+  }
+
   /**
    * Removes a Font's MSDF atlas: its `msdf-atlas` and `msdf-atlas-png` chunks and the representation flags they set,
    * in the header and a saved document chunk. Its source and facetype stay.
@@ -1044,8 +1050,11 @@ export class AssetRegistry {
     return next;
   }
 
-  /** Fence leaf writes before enumerating a tree; later writes enter after relocation. */
-  private withFolderWrite<T>(work: () => Promise<T>): Promise<T> {
+  /**
+   * Fence leaf writes before enumerating a tree; later writes enter after relocation. Save All writes the
+   * unsaved assets under it too: an asset deleted or moved while its file is written would come back there.
+   */
+  withFolderWrite<T>(work: () => Promise<T>): Promise<T> {
     const pending = [this.folderWriteChain, ...this.textureWriteChain.values(), ...this.creationWrites];
     const next = Promise.all(pending).then(work);
     this.folderWriteChain = next.then(() => undefined, () => undefined);

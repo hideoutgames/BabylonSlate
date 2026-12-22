@@ -57,6 +57,19 @@ describe("EngineSettingsForm build identity", () => {
   });
 });
 
+describe("EngineSettingsForm undo", () => {
+  it.each([["setting-undo-length", "100", { undoHistoryLength: 100 }], ["setting-undo-memory-mb", "128", { undoByteBudget: 128 * 1024 * 1024 }]])(
+    "saves %s once typing ends, since a lower limit on the way would drop undo steps", (testId, typed, saved) => {
+      const onChange = vi.fn();
+      const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={onChange} categoryId="undo" />);
+      const input = view.getByTestId(testId);
+      for (let length = 1; length <= typed.length; length += 1) fireEvent.change(input, { target: { value: typed.slice(0, length) } });
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.blur(input);
+      expect(onChange.mock.calls).toEqual([[saved]]);
+    });
+});
+
 function LiveGraphSettings() {
   const { settings, updateSettings } = useAppSettings();
   return <EngineSettingsForm settings={settings} categoryId="graph"

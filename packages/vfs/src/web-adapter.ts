@@ -9,10 +9,10 @@ import type {
   StorageWriteOptions,
   StorageWriteResult,
 } from "@haptic/core";
-import { createOpfsFileOps, navigatorOpfsRoot, OpfsFailure, opfsRevision, splitOpfsPath, type OpfsFileOps, type OpfsRangeRead } from "./opfs-file-ops";
+import { createOpfsFileOps, navigatorOpfsRoot, OpfsFailure, opfsRevision, type OpfsFileOps, type OpfsRangeRead } from "./opfs-file-ops";
 import { opfsWorkerSupported, sharedOpfsWorkerOps } from "./opfs-worker-client";
 import { isTestModeEnabled, TEST_PROJECT_NAME } from "./test-mode";
-import { byName } from "./project-path";
+import { byName, projectRelativePath } from "./project-path";
 
 const META_KEY = "haptic:opfs-meta";
 /**
@@ -364,13 +364,13 @@ export class OpfsStorageAdapter implements ProjectStorage {
 
   /** The write counter key of `path`; an invalid path fails here, before any file operation. */
   private revisionKey(folder: ProjectFolderHandle, path: string): string {
-    return `${folder.id}/${splitOpfsPath(path).join("/")}`;
+    return `${folder.id}/${projectRelativePath(path, true)}`;
   }
 
   /** Run a file operation on the bound project, mapping its failure to the storage port's error. */
   private async run<T>(path: string, work: (dirName: string) => Promise<T>): Promise<T> {
     const folder = this.assertFolder();
-    splitOpfsPath(path);
+    projectRelativePath(path, true);
     const dirName = await directoryName(folder.id);
     try { return await work(dirName); }
     catch (error) { throw error instanceof OpfsFailure ? storageError(error, folder) : error; }

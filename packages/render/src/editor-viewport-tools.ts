@@ -336,6 +336,13 @@ export function createEditorViewportTools({
       if (attached instanceof Mesh) freezeStaticActorWorldMatrix(attached);
       options.onGizmoDragEnd?.();
       slotDrag = null;
+      // Committed: a later drag or read starts from the scale the text has then.
+      for (const root of roots) {
+        const metadata = editorSync.meshForActor(root)?.metadata as { text2dPendingWrap?: unknown; text2dDragStartScale?: unknown } | null | undefined;
+        if (!metadata) continue;
+        delete metadata.text2dPendingWrap;
+        delete metadata.text2dDragStartScale;
+      }
     },
   });
   gizmosRef.host = gizmos;

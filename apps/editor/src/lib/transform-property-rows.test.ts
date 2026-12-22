@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { identitySerializedTransform } from "@haptic/core";
+import { createActor, eulerDegreesToQuaternion, identitySerializedTransform, type SerializedTransform } from "@haptic/core";
+import { selectionTransformPropertyRows } from "./selection-transform-property-rows";
 import { spatialTransformPropertyRows } from "./transform-property-rows";
 
 describe("spatialTransformPropertyRows", () => {
@@ -79,5 +80,64 @@ describe("spatialTransformPropertyRows", () => {
     expect(rows.find((row) => row.id === "mesh-scale")).toMatchObject({
       defaultValue: [4, 4, 4],
     });
+  });
+
+  /** Applies typed values one after another, as the Inspector does: each goes into the angles the row shows then. */
+  function rotate(mode: "3d" | "2d", field: string, from: SerializedTransform, axis: number, values: readonly number[]) {
+    let transform = from;
+    const row = (owner = field) => {
+      const found = spatialTransformPropertyRows("actor", mode, transform, (next) => { transform = structuredClone(next); }, { rotation: { field: owner } })
+        .find((entry) => entry.id === "actor-rotation");
+      if (found?.kind !== "vector3") throw new Error("Missing Rotation row");
+      return found;
+    };
+    for (const value of values) {
+      const next = [...row().value] as [number, number, number];
+      next[axis] = value;
+      row().onChange(next);
+    }
+    return { transform, shown: row().value, shownFor: (owner: string) => row(owner).value };
+  }
+  const turned = (angles: [number, number, number]) => ({ ...identitySerializedTransform(), rotation: eulerDegreesToQuaternion(angles) });
+
+  it.each([
+    ["180 typed for X", 0, [1, 18, 180], [0, 0, 0], [180, 0, 0]],
+    ["X scrubbed past 90", 0, [85, 90, 95, 120], [80, 0, 0], [120, 0, 0]],
+    ["30 typed for Z at X 90", 2, [3, 30], [90, 0, 0], [90, 0, 30]],
+  ] as const)("turns only the edited axis and goes on showing it: %s", (_name, axis, values, from, wanted) => {
+    const result = rotate("3d", "door", turned([...from]), axis, values);
+    const expected = eulerDegreesToQuaternion([...wanted]);
+    result.transform.rotation.forEach((value, index) => expect(value).toBeCloseTo(expected[index]!, 6));
+    expect(result.shown.map((value) => Math.round(value))).toEqual(wanted);
+  });
+
+  it("shows the rotation's own angles for another object and after a gizmo or Undo", () => {
+    const { transform, shownFor } = rotate("3d", "door", identitySerializedTransform(), 0, [180]);
+    expect(shownFor("door")).toEqual([180, 0, 0]);
+    expect(shownFor("window").map((value) => Math.abs(Math.round(value)))).toEqual([0, 180, 180]);
+    const angles = (current: SerializedTransform) => {
+      const row = spatialTransformPropertyRows("actor", "3d", current, vi.fn(), { rotation: { field: "door" } }).find((entry) => entry.id === "actor-rotation");
+      return row?.kind === "vector3" ? row.value.map((value) => Math.round(value)) : null;
+    };
+    expect(angles(turned([0, 45, 0]))).toEqual([0, 45, 0]);
+    expect(angles(identitySerializedTransform())).toEqual([0, 0, 0]);
+    expect(angles(transform)).toEqual([180, 0, 0]);
+  });
+
+  it("turns each actor of a selection on the typed axis and reads equal rotations as equal", () => {
+    // Two copies of a wall turned by typing 180 for X, selected together.
+    rotate("3d", "wall", identitySerializedTransform(), 0, [180]);
+    let actors = ["wall", "copy"].map((id) => ({ ...createActor(id, id), transform: turned([180, 0, 0]) }));
+    const row = () => {
+      const found = selectionTransformPropertyRows(actors, "3d", (update) => { actors = actors.map(update); }).find((entry) => entry.id === "actor-rotation");
+      if (found?.kind !== "vector3") throw new Error("Missing Rotation row");
+      return found;
+    };
+    expect(row().mixed).toBe(false);
+    for (const value of [1, 12, 120]) row().onAxisChange!(0, value);
+    const expected = eulerDegreesToQuaternion([120, row().value[1]!, row().value[2]!]);
+    for (const actor of actors) actor.transform.rotation.forEach((value, index) => expect(value).toBeCloseTo(expected[index]!, 6));
+    expect(row().value[0]).toBe(120);
+    expect(row().mixed).toBe(false);
   });
 });

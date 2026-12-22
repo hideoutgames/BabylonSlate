@@ -131,8 +131,9 @@ function parseHexChannel(hex: string, start: number, count: number): number | nu
 export function parseRichTextColor(value: string): Rgb | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
-  const named = NAMED_COLORS[trimmed.toLowerCase()];
-  if (named) return [...named] as Rgb;
+  const name = trimmed.toLowerCase();
+  // An own entry only: players type these, and a throw here (`constructor`) would stop every frame that shows the text.
+  if (Object.hasOwn(NAMED_COLORS, name)) return [...NAMED_COLORS[name]!] as Rgb;
   const hex = trimmed.startsWith("#") ? trimmed.slice(1) : trimmed;
   if (!/^[0-9a-fA-F]+$/.test(hex)) return null;
   if (hex.length === 3 || hex.length === 4) {

@@ -33,7 +33,7 @@ Select a Landscape in **Landscape Outliner**, then use **Landscape Settings**.
 | --- | --- |
 | Name | The actor's name. |
 | Size | Width and depth in centimetres, 100 to 409,600 (1 m to 4,096 m). Default 6400. |
-| Cells | Cells along each side, 4 to 256. Changing it resamples the height and paint data. |
+| Cells | Cells along each side, 4 to 256. Finishing a change resamples the height and paint data; fewer cells keep less detail. |
 | Landscape Collisions | Makes the terrain solid in Play. Off by default. 3D physics only. |
 | Landscape Material | A Material with the Landscape domain. Empty uses the default. |
 

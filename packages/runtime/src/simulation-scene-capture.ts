@@ -1,4 +1,4 @@
-import { normalizeScene, variableOverrideKey, parseFoliageProperties, parseLandscapeProperties, serializeFoliageProperties, serializeLandscapeProperties } from "@haptic/core";
+import { humanizePropertyLabel, normalizeScene, variableOverrideKey, parseFoliageProperties, parseLandscapeProperties, serializeFoliageProperties, serializeLandscapeProperties } from "@haptic/core";
 import type { MaterialParameterValue, SceneSettings, SerializedActor, SerializedComponent, SerializedScene, SerializedTransform, Transform } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, classVariableValuesByName, engineScriptApiFor, sceneActorProvenance, sceneComponentProvenance, type VariableDef, type World } from "@haptic/object-model";
 import { defaultComponentAuthoringProperties } from "./component-authoring";
@@ -49,6 +49,56 @@ class CaptureFailure extends Error {
 
 function fail(code: CaptureFailure["code"], path: string, reason: string): never { throw new CaptureFailure(code, path, reason); }
 
+/** The component fields a capture reads from the live component. Every other one is authored only, so it is copied. */
+const CAPTURED_COMPONENT_FIELDS: ReadonlySet<string> = new Set(["id", "classId", "properties", "variables", "parentId", "transform",
+  "sourceId", "overrideKeys", "materialInstance"] satisfies Array<keyof SerializedComponent>);
+
+function authoredOnlyFields(source: SerializedComponent | undefined): Partial<SerializedComponent> {
+  return Object.fromEntries(Object.entries(source ?? {}).filter(([key]) => !CAPTURED_COMPONENT_FIELDS.has(key)));
+}
+
+/** A component as the editor shows it: its display name, else its class. */
+function componentLabel(component: { name?: string; classId: string }): string {
+  return component.name ?? humanizePropertyLabel(component.classId.replace(/Component$/, ""));
+}
+
+/** A property as the editor shows it: a Class variable as typed, an engine property by its script name, else its key in words. */
+function propertyLabel(world: World, classId: string, property: string): string {
+  const { classRegistry } = world;
+  if (classRegistry.inheritedVariables(classId).some((variable) => variable.name === property)) return property;
+  for (const id of classRegistry.ancestry(classId)) {
+    const variable = engineScriptApiFor(id)?.variables?.find((entry) => entry.propertyKey === property);
+    if (variable) return variable.name;
+  }
+  return humanizePropertyLabel(property);
+}
+
+/** What is being captured, so a refusal says what to change. */
+interface CaptureSubject { actor: string; classId: string; component?: { name?: string; classId: string }; property?: string }
+
+function subjectLabel(world: World, { actor, classId, component, property }: CaptureSubject): string {
+  return [actor, component && componentLabel(component), property && propertyLabel(world, classId, property)].filter(Boolean).join(" > ");
+}
+
+/** The subject at a captured scene's `path`. */
+function subjectAt(scene: SerializedScene, path: string): CaptureSubject | null {
+  const [, actorIndex, componentIndex, property] = /^scene\.actors\.(\d+)(?:\.components\.(\d+))?(?:\.properties\.([^.]+))?/.exec(path) ?? [];
+  const actor = actorIndex === undefined ? undefined : scene.actors[Number(actorIndex)];
+  if (!actor) return null;
+  const component = componentIndex === undefined ? undefined : actor.components[Number(componentIndex)];
+  return { actor: actor.name, classId: (component ?? actor).classId, component, property };
+}
+
+const VECTOR_AXES = ["x", "y", "z", "w"] as const;
+
+/** A Vector or Color a script set, as the number array the document stores where its value or default is one. */
+function authoredForm(value: unknown, authored: unknown): unknown {
+  if (!Array.isArray(authored) || authored.length < 2 || !authored.every((entry) => typeof entry === "number")) return value;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  const channels = VECTOR_AXES.slice(0, authored.length).map((axis) => (value as Record<string, unknown>)[axis]);
+  return channels.length === authored.length && channels.every((channel) => typeof channel === "number") ? channels : value;
+}
+
 /** UTF-8 JSON string cost without creating another large string or byte buffer. */
 function stringBytes(value: string): number {
   let bytes = 2;
@@ -94,6 +144,7 @@ function same(left: unknown, right: unknown): boolean {
 /** One quiescent, bounded traversal of authorable state; never mutates the world or baseline. */
 export function captureSimulationScene(input: SimulationSceneCaptureInput): SimulationSceneCaptureResult {
   const identity = { ...input.identity };
+  let subject: CaptureSubject | null = null;
   try {
     if (!input.quiescent || input.renderRevision !== identity.commandRevision) fail("boundary", "scene", "The runtime and renderer have not acknowledged the same final boundary.");
     for (const key of ["sceneAssetGuid", "sceneInstanceId", "sceneLoadId"] as const) {
@@ -154,9 +205,11 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
         if (!Number.isFinite(value)) fail("value", path, "An authorable number is not finite.");
         budget.add(String(value).length, path); return Object.is(value, -0) ? 0 : value;
       }
+      // A reference to a destroyed object counts as empty everywhere in the game.
+      if (value instanceof EngineObject && value.destroyed) { budget.add(4, path); return null; }
       if (value instanceof Actor || value instanceof ActorComponent) {
         const reference = references.get(value);
-        if (!reference || value.destroyed) fail("reference", path, "An authorable value references a destroyed or independently owned object.");
+        if (!reference) fail("reference", path, "It refers to an object that is not in the Scene.");
         budget.add(stringBytes(reference.actorId) + (reference.componentId ? stringBytes(reference.componentId) : 0) + 64, path);
         return { $sceneValue: "reference", ...reference };
       }
@@ -213,7 +266,7 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
           return typed(value[index], { ...field, container: "single" }, `${path}[${index}]`, depth + 1);
         });
       }
-      if (value !== null && value !== undefined) {
+      if (value !== null && value !== undefined && !(value instanceof EngineObject && value.destroyed)) {
         if (field.type === "struct" || field.type === "tagContainer" || field.type === "struct:engine:TagContainer") {
           if (typeof value !== "object" || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype || Object.getOwnPropertySymbols(value).length) fail("value", path, "A reflected Structure must contain plain authorable fields.");
           const schema = field.type === "tagContainer" || field.type === "struct:engine:TagContainer" || field.typeClassId === "engine:TagContainer"
@@ -243,7 +296,7 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
         if (field.type === "asset" && typeof value === "string" && value && !input.assetExists(value)) fail("resource", path, `Asset ${value} is not available to the authored scene.`);
         if (field.type === "class" && typeof value === "string" && value && !input.world.classRegistry.has(value)) fail("resource", path, `Class ${value} has no authored schema.`);
         if (field.type === "object" && field.typeClassId && value instanceof EngineObject && !input.world.classRegistry.isA(value.classId, field.typeClassId)) fail("reference", path, "The object reference has the wrong Class.");
-        if (field.type === "object" && !(value instanceof Actor) && !(value instanceof ActorComponent)) fail("resource", path, "Only scene Actor and Component object references can be retained.");
+        if (field.type === "object" && !(value instanceof Actor) && !(value instanceof ActorComponent)) fail("resource", path, "It holds an object that exists only while the game runs. A Scene can keep references to its actors and components only.");
       }
       return encode(value, path);
     };
@@ -295,12 +348,13 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
       const inheritedDefaults = new Set(input.world.classRegistry.inheritedVariables(object.classId).map(variable => variable.name));
       for (const [name, field] of fields) {
         if (!object.variables.has(name)) continue;
-        const current = object.getVariable(name);
-        const value = typed(current, field, `${path}.${name}`);
+        if (subject) subject.property = name;
+        const value = typed(authoredForm(object.getVariable(name), field.defaultValue), field, `${path}.${name}`);
         if (!Object.hasOwn(base, name) && field.defaultValue !== undefined && same(value, field.defaultValue)
           && (object instanceof Actor || inheritedDefaults.has(name))) continue;
         Object.defineProperty(result, name, { value, enumerable: true, configurable: true, writable: true });
       }
+      if (subject) subject.property = undefined;
       return remapProperties(result, object instanceof Actor ? object : (object as ActorComponent).owner!);
     };
     // The document keys Class variables' values by member id: what the object holds by name moves to `variables`, and a
@@ -337,14 +391,17 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
     for (const actor of live) {
       const id = references.get(actor)!.actorId, before = beforeById.get(id);
       const templates = input.prefabComponents(actor.classId);
+      const runtimeName = actor.getVariable("name");
+      const actorLabel = typeof runtimeName === "string" ? runtimeName : before?.name ?? actor.classId;
       const components: SerializedComponent[] = [];
       const sourceIds = new Set<string>();
       for (const component of actor.components) {
         if (component.destroyed) continue;
         const componentId = references.get(component)!.componentId!;
         const previous = before?.components.find((entry) => entry.id === componentId);
-        if (component.classId === "DynamicRuntimeMeshComponent") fail("resource", `${id}.${componentId}`, "Dynamic Runtime Mesh geometry has no authored resource representation.");
         const template = component.sourceId ? templates.find((entry) => entry.id === component.sourceId) : undefined;
+        subject = { actor: actorLabel, classId: component.classId, component: previous ?? template ?? component };
+        if (component.classId === "DynamicRuntimeMeshComponent") fail("resource", `${id}.${componentId}`, "Dynamic Runtime Mesh geometry has no authored resource representation.");
         if (component.sourceId && !previous && !template) fail("reference", componentId, "The source prefab component is unavailable for instance override capture.");
         const componentValues = classValues(component, previous);
         const captured = component.classId === "LandscapeComponent"
@@ -353,6 +410,7 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
           ? { properties: { ...serializeFoliageProperties(parseFoliageProperties(Object.fromEntries(component.variables))) }, variables: {} }
           : splitValues(properties(component, componentValues.base, defaultComponentAuthoringProperties(component.classId, input.baseline.settings.physicsWorld, input.baseline.viewportMode), `${id}.${componentId}`), componentValues.defs, previous?.variables);
         const row: SerializedComponent = {
+          ...authoredOnlyFields(previous ?? template),
           id: componentId, classId: component.classId,
           properties: captured.properties,
           ...(Object.keys(captured.variables).length ? { variables: captured.variables } : {}),
@@ -381,6 +439,7 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
         }
         const material = component.getVariable("materialGuid");
         if (typeof material === "string" && material) {
+          subject.property = "materialGuid";
           if (!input.assetExists(material)) fail("resource", componentId, `Material asset ${material} is unavailable.`);
           const overrides = input.materialOverrides(component);
           if (overrides === null) fail("resource", componentId, "The effective material parameter state cannot be captured.");
@@ -398,10 +457,10 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
         if (source && !sourceIds.has(source)) suppressed.add(source);
       }
       for (const sourceId of sourceIds) suppressed.delete(sourceId);
+      subject = { actor: actorLabel, classId: actor.classId };
       const actorValues = classValues(actor, before);
       const actorCaptured = splitValues(properties(actor, actorValues.base, {}, `${id}.properties`), actorValues.defs, before?.variables);
       const actorProperties = actorCaptured.properties;
-      const runtimeName = actor.getVariable("name");
       if (!before && runtimeName !== undefined && typeof runtimeName !== "string") fail("value", `${id}.name`, "Actor name is not a string.");
       const visible = actor.getVariable("visible");
       if (visible !== undefined && typeof visible !== "boolean") fail("value", `${id}.visible`, "Actor visibility is not a Bool.");
@@ -415,6 +474,7 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
         ...(before?.prefabGuid ? { prefabGuid: before.prefabGuid } : {}),
       });
     }
+    subject = null;
     const scene: SerializedScene = {
       name: input.baseline.name, viewportMode: input.baseline.viewportMode,
       settings: encode(input.sceneSettings, "scene.settings") as SceneSettings,
@@ -470,12 +530,16 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
         preserves(entry, (normalized as Record<string, unknown>)[key], `${path}.${key}`);
       }
     };
-    preserves(scene, canonical, "scene");
+    try { preserves(scene, canonical, "scene"); }
+    catch (error) {
+      if (error instanceof CaptureFailure) subject = subjectAt(scene, error.path);
+      throw error;
+    }
     measured.bytes = 0; measured.nodes = 0;
     measure(canonical, "scene");
     return { ok: true, scene: canonical, identity, byteSize: measured.bytes };
   } catch (error) {
-    if (error instanceof CaptureFailure) return { ok: false, code: error.code, reason: error.message, path: error.path, identity };
+    if (error instanceof CaptureFailure) return { ok: false, code: error.code, reason: subject ? `${subjectLabel(input.world, subject)}: ${error.message}` : error.message, path: error.path, identity };
     return { ok: false, code: "value", reason: error instanceof Error ? error.message : "Scene capture failed.", path: "scene", identity };
   }
 }

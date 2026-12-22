@@ -39,7 +39,7 @@ Each Sprite and Tilemap has a **Shading Mode**:
 | Pixel-Perfect Mode | Draws the 2D editor view at your screen's own pixels, with every texture pixel on whole screen pixels. Play and exported games snap the game camera to the pixel grid. |
 | Nearest Texture Filtering | Samples every Material texture with nearest-neighbour filtering, in 3D too. Only available while **Pixel-Perfect Mode** is on. |
 
-**Project Settings > Game > Sorting Layers** lists the named draw layers, ordered back to front. Default **Background**, **Default**, **Foreground** and **UI**.
+**Project Settings > Game > Sorting Layers** lists the named draw layers, ordered back to front. Default **Background**, **Default**, **Foreground** and **UI**. A new name applies when you press <kbd>Enter</kbd> or leave the field; a blank name, or one another layer has, is ignored.
 
 Sprites, tiles and 2D images always sample their textures with nearest-neighbour filtering, so pixel art stays crisp. Materials blend neighbouring texels unless a [Texture Sample](../scripting/material/texture-sample.md)'s **Filter** is **Nearest**.
 

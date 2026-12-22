@@ -1837,6 +1837,65 @@ describe("SceneLayer runtime compositor", () => {
     ).toBe(false);
   });
 
+  it("plays each copy of a Scene Layer's Audio component as a voice of its own", () => {
+    const commands: CommandMessage[] = [];
+    const hud: SerializedSceneLayer = { ...createDefaultSceneLayer(), actors: [createActor("jukebox", "Jukebox", {
+      classId: "SceneLayerActor", components: [{ id: "music", classId: "AudioComponent", properties: { audioAssetGuid: "song", playOnStart: true } }],
+    })] };
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command),
+    });
+    runtime.realizePlayWorld();
+    runtime.start();
+    const layers = [runtime.createSceneLayer("hud", 0)!, runtime.createSceneLayer("hud", 1)!];
+    runtime.tick();
+    const plays = commands.flatMap((command) => command.type === "playSound" ? [command] : []);
+    const voiceOf = (layer: (typeof layers)[number]) => plays.find((command) => command.emitterActorGuid === inLayer(layer, "jukebox"))?.voiceId;
+    expect(voiceOf(layers[0]!)).toBeTruthy();
+    expect(voiceOf(layers[1]!)).toBeTruthy();
+    expect(voiceOf(layers[0]!)).not.toBe(voiceOf(layers[1]!));
+    runtime.removeSceneLayer(layers[0]!.guid);
+    runtime.tick();
+    expect(commands.flatMap((command) => command.type === "stopSound" ? [command.voiceId] : [])).toEqual([voiceOf(layers[0]!)]);
+  });
+
+  it("clicks a child button that draws nothing through its parent's visual, never one with a visual of its own", () => {
+    const commands: CommandMessage[] = [];
+    const panel = { id: "bg", classId: "2DPanelComponent", properties: {} };
+    const button = { id: "btn", classId: "2DButtonComponent", properties: {} };
+    const hud: SerializedSceneLayer = {
+      ...createDefaultSceneLayer(),
+      actors: [
+        createActor("dialog", "Dialog", { classId: "SceneLayerActor", components: [panel] }),
+        createActor("ok", "OK", { classId: "SceneLayerActor", parentId: "dialog", components: [panel, button] }),
+        createActor("card", "Card", { classId: "SceneLayerActor", components: [panel] }),
+        createActor("card-hit", "Card Hit", { classId: "SceneLayerActor", parentId: "card", components: [button] }),
+      ],
+    };
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud },
+      onCommand: (command) => commands.push(command),
+    });
+    runtime.realizePlayWorld();
+    const layer = runtime.createSceneLayer("hud", 0);
+    const assigned = (id: string) => commands.find((command) => command.type === "assignMesh" && command.actorGuid === inLayer(layer, id));
+    expect(assigned("dialog")).toMatchObject({ hasButton: false });
+    expect(assigned("ok")).toMatchObject({ hasButton: true, buttonComponentId: "btn" });
+    expect(assigned("card")).toMatchObject({ hasButton: true, buttonComponentId: "btn" });
+
+    const pressed = (id: string) => {
+      const actor = runtime.getWorld().findActor(inLayer(layer, id))!;
+      return actor.components.find((entry) => entry.classId === "2DButtonComponent")!.getVariable("pressed") === true;
+    };
+    const press = (id: string) => runtime.applySceneLayerPointer({
+      type: "sceneLayerPointer", layerId: layer!.guid, actorGuid: inLayer(layer, id), event: "onPressStart",
+    } as Parameters<typeof runtime.applySceneLayerPointer>[0]);
+    press("dialog");
+    expect(pressed("ok")).toBe(false);
+    press("card");
+    expect(pressed("card-hit")).toBe(true);
+  });
+
   it("uses 2D Text as the 2DButton sibling visual and stamps overlay HitTest", () => {
     const commands: CommandMessage[] = [];
     const hud: SerializedSceneLayer = {

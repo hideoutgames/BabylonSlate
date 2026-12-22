@@ -34,7 +34,7 @@ import {
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import { Joystick2DVectors, type Joystick2DAxisSource } from "./joystick2d-runtime";
 import type { OwnerAdmission } from "./owner-admission";
-import { liveOverlayButtons, overlayButtonChildren, type RenderCommandEmitter } from "./render-command-emitter";
+import { liveOverlayButtons, overlayButtonHelpers, type RenderCommandEmitter } from "./render-command-emitter";
 import { SceneLayerActorSwitchers } from "./scene-layer-actor-switcher";
 import { SceneLayerButtonStates } from "./scene-layer-button-states";
 import { SceneLayerFocusNavigation } from "./scene-layer-focus";
@@ -680,7 +680,7 @@ function resolveOverlayPointerButton(
     if (requested && !button) return null;
     return { owner: actor, button };
   }
-  const children = overlayButtonChildren(world, actor);
+  const children = overlayButtonHelpers(world, actor);
   if (requested) {
     for (const child of children) {
       const button = findOverlayButton(liveOverlayButtons(child), requested);

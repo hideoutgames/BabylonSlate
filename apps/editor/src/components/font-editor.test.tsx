@@ -137,6 +137,7 @@ const generated = (report = REPORT) => ({ json: new Uint8Array([0x7b, 0x7d]), pn
 const PATH = "assets/Display.font.hasset";
 const payload = () => (fontHarness.content ?? createFontPayload("Display")) as unknown as Record<string, unknown>;
 const commit = (next: Record<string, unknown>) => void applyAssetDocumentChange("font:assets/Display.font.hasset", next, undefined);
+const followFile = (rewrite: (current: Record<string, unknown>) => Record<string, unknown>) => commit(rewrite(payload()));
 
 describe("Font editor", () => {
   it("reports an unavailable font source instead of claiming the preview is ready", async () => {
@@ -178,7 +179,7 @@ describe("Font editor", () => {
     }
   });
   it("picks Font fallbacks instead of typing guids", async () => {
-    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} onFileRewrite={followFile} />);
     fireEvent.click(screen.getByTestId("font-fallbacks-add"));
     expect(await screen.findByTestId("search-item-font-2")).toBeTruthy();
     expect(screen.queryByTestId("search-item-font-1")).toBeNull();
@@ -198,7 +199,7 @@ describe("Font editor", () => {
       { name: "Display.json", bytes: new TextEncoder().encode('{"pages":["Display.png"],"chars":[],"common":{}}') },
       { name: "Display.png", bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) },
     ]);
-    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} onFileRewrite={followFile} />);
     fireEvent.click(screen.getByTestId("font-import-msdf"));
     await vi.waitFor(() => expect(applyAssetDocumentChange).toHaveBeenCalled());
     expect(fontHarness.importFile).toHaveBeenCalledWith(
@@ -224,7 +225,7 @@ describe("Font editor", () => {
       representations: { source: true },
     }) as unknown as Record<string, unknown>;
     fontHarness.generate.mockResolvedValueOnce(generated());
-    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} onFileRewrite={followFile} />);
     expect(screen.getByTestId("font-generate-msdf").textContent).toBe("Generate MSDF Atlas");
     fireEvent.click(screen.getByTestId("font-generate-msdf"));
     const dialog = await screen.findByTestId("msdf-atlas-dialog");
@@ -255,7 +256,7 @@ describe("Font editor", () => {
   it("lists the characters a generated atlas skipped", async () => {
     fontHarness.content = createFontPayload("Display", { representations: { source: true } }) as unknown as Record<string, unknown>;
     fontHarness.generate.mockResolvedValueOnce(generated({ ...REPORT, missing: ["Ж", "И"] }));
-    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} onFileRewrite={followFile} />);
     fireEvent.click(screen.getByTestId("font-generate-msdf"));
     fireEvent.click(within(await screen.findByTestId("msdf-atlas-dialog")).getByTestId("msdf-atlas-generate"));
     const outcome = await screen.findByTestId("msdf-atlas-outcome");
@@ -266,7 +267,7 @@ describe("Font editor", () => {
     fontHarness.generate.mockResolvedValueOnce(generated());
     // A write that can still fail in a writable root.
     fontHarness.importFile.mockRejectedValueOnce(new Error("The disk is full."));
-    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} onFileRewrite={followFile} />);
     fireEvent.click(screen.getByTestId("font-generate-msdf"));
     fireEvent.click(within(await screen.findByTestId("msdf-atlas-dialog")).getByTestId("msdf-atlas-generate"));
     const outcome = within(await screen.findByRole("alertdialog", { name: "MSDF Atlas Not Generated" }));
@@ -279,7 +280,7 @@ describe("Font editor", () => {
     fontHarness.content = createFontPayload("Display", { representations: { source: true } }) as unknown as Record<string, unknown>;
     fontHarness.generate.mockImplementationOnce((_bytes: unknown, _request: unknown, context: { signal: AbortSignal }) =>
       new Promise((_resolve, reject) => context.signal.addEventListener("abort", () => reject(context.signal.reason))));
-    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} onFileRewrite={followFile} />);
     fireEvent.click(screen.getByTestId("font-generate-msdf"));
     fireEvent.click(within(await screen.findByTestId("msdf-atlas-dialog")).getByTestId("msdf-atlas-generate"));
     fireEvent.click(await screen.findByTestId("importing-cancel"));
@@ -290,7 +291,7 @@ describe("Font editor", () => {
   });
   it("offers Regenerate and Remove for a Font with an atlas, and Remove clears both MSDF flags", async () => {
     fontHarness.content = createFontPayload("Display", { representations: { source: true, msdfJson: true, msdfPng: true } }) as unknown as Record<string, unknown>;
-    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} onFileRewrite={followFile} />);
     expect(screen.getByTestId("font-generate-msdf").textContent).toBe("Regenerate MSDF Atlas");
     fireEvent.click(screen.getByTestId("font-remove-msdf"));
     fireEvent.click(await screen.findByTestId("font-remove-msdf-confirm-action"));
@@ -305,7 +306,7 @@ describe("Font editor", () => {
   it("disables every MSDF atlas action for a Font in a read-only root and says why", () => {
     fontHarness.content = createFontPayload("Display", { representations: { source: true, msdfJson: true, msdfPng: true } }) as unknown as Record<string, unknown>;
     fontHarness.root = { id: "plugin:c0ffee00-0002-4000-8000-000000000001", kind: "plugin", label: "Engine Content", pathPrefix: "engine-content/assets", readOnly: true };
-    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} onFileRewrite={followFile} />);
     for (const id of ["font-generate-msdf", "font-import-msdf", "font-remove-msdf"]) {
       expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(true);
     }
@@ -315,12 +316,12 @@ describe("Font editor", () => {
   });
   it("never offers a generated atlas for a pixel font or a Font without a source", () => {
     fontHarness.content = createFontPayload("Display", { pixelSize: 12, representations: { source: true } }) as unknown as Record<string, unknown>;
-    const { unmount } = render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    const { unmount } = render(<FontInspector path={PATH} payload={payload()} onChange={commit} onFileRewrite={followFile} />);
     expect(screen.queryByTestId("font-generate-msdf")).toBeNull();
     expect(screen.getByTestId("font-import-msdf")).toBeTruthy();
     unmount();
     fontHarness.content = createFontPayload("Display", { representations: { msdfJson: true } }) as unknown as Record<string, unknown>;
-    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} onFileRewrite={followFile} />);
     expect(screen.queryByTestId("font-generate-msdf")).toBeNull();
   });
   it("previews a pixel font at whole Scales instead of free sizes", () => {

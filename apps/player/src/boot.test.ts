@@ -763,6 +763,23 @@ describe("player startup and Stop ownership", () => {
     await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "retry", success: true, progress: 1 } }));
     expect(state()).toBe("ready");
   });
+  it("keeps an asset a live actor holds ready while a second preload prepares it, and when that one fails", async () => {
+    const { game, canvas, handle } = await fixture(false, undefined, true);
+    sessions.push(startPlayer({ game, canvas }));
+    const worker = TestWorker.instances[0]!;
+    const preload = (preloadId: string) =>
+      worker.command({ channel: "command", payload: { type: "assetPreload", preloadId, ownerId: preloadId, assetGuids: ["jump"], priority: "preload" } });
+    preload("first");
+    await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "first", success: true, progress: 1 } }));
+    let fail!: (error: Error) => void;
+    handle.acquireSceneSources.mockImplementationOnce(() => new Promise<() => void>((_resolve, reject) => { fail = reject; }));
+    preload("second");
+    await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
+    expect(publishedState(worker, "jump")).toBe("ready");
+    fail(new Error("Device lost."));
+    await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "second", success: false, error: "Device lost." } }));
+    expect(publishedState(worker, "jump")).toBe("ready");
+  });
   it.each(["command source", "audio"] as const)("publishes the ready state when a %s load completes", async (path) => {
     const { game, canvas, handle } = await fixture(false, undefined, true);
     sessions.push(startPlayer({ game, canvas }));

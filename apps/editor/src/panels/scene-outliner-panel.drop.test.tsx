@@ -116,17 +116,17 @@ describe("SceneOutlinerPanel viewport drop", () => {
     const next = applySceneChange.mock.calls[0]?.[1] as SerializedScene;
     const copy = next.actors.find((actor) => actor.name === "Actor Copy");
     expect(copy).toMatchObject({
-      id: "actor-2",
       parentId: null,
       transform: { position: [4, 5, 6] },
     });
+    const id = copy!.id;
     expect(next.actors.some((actor) => actor.id === "actor-1")).toBe(true);
-    expect(applySceneChange.mock.calls[0]?.[2]).toEqual({ mergeKey: "place:actor-2" });
+    expect(applySceneChange.mock.calls[0]?.[2]).toEqual({ mergeKey: `place:${id}` });
     expect(viewportDropApi.restOnSurface).toHaveBeenCalledWith(
-      [{ actorId: "actor-2", point: [4, 5, 6], normal: [0, 1, 0] }],
-      "place:actor-2",
+      [{ actorId: id, point: [4, 5, 6], normal: [0, 1, 0] }],
+      `place:${id}`,
     );
-    expect(selectActor).toHaveBeenCalledWith("actor-2");
+    expect(selectActor).toHaveBeenCalledWith(id);
   });
 
   it("leaves a copy at the end of the trace when it hit nothing", () => {
@@ -134,7 +134,7 @@ describe("SceneOutlinerPanel viewport drop", () => {
     renderOutliner(createDefaultScene());
     dragRowOutside(screen.getByTestId(`tree-row-${actorRowId("actor-1")}`));
     const next = applySceneChange.mock.calls[0]?.[1] as SerializedScene;
-    expect(next.actors.find((actor) => actor.id === "actor-2")?.transform.position).toEqual([0, 0, -25]);
+    expect(next.actors.find((actor) => actor.name === "Actor Copy")?.transform.position).toEqual([0, 0, -25]);
     expect(viewportDropApi.restOnSurface).not.toHaveBeenCalled();
   });
 

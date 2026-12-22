@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { useExecuteScriptReview } from "./execute-script-import-dialog";
 import type { ExecuteScriptAsset } from "@haptic/core";
 import {
+  createImportLinks,
   describeSkippedZipEntries,
   embedGltfImportBatch,
   executeScriptInImportFile,
@@ -359,6 +360,7 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                 ? await createAppSettingsStore().load()
                 : { modelImportDefaultScale: undefined, hdrImportFaceSize: undefined, fontImportGenerateMsdf: false };
               const createdFonts: string[] = [];
+              const links = createImportLinks(queue.map(({ file }) => file.name));
               for (let index = 0; index < queue.length; index += 1) {
                 signal.throwIfAborted();
                 const { group, file, path } = queue[index]!;
@@ -377,6 +379,7 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                       nearestTextures,
                       sidecars: file.sidecars,
                       allowExecuteScript: confirmedFiles.has(file.bytes),
+                      links,
                       signal,
                       onProgress: (fraction) => updateImportProgress(signal, { fraction }),
                     },
@@ -399,6 +402,14 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                   errors.push(`${path}: ${errorMessage(err)}`);
                 }
                 updateImportProgress(signal, { completed: index + 1, fraction: null });
+              }
+              signal.throwIfAborted();
+              if (links.copies.length > 0) {
+                try {
+                  await assetRegistry.linkImportedAssets(links);
+                } catch (err) {
+                  errors.push(errorMessage(err));
+                }
               }
               if (fontImportGenerateMsdf && createdFonts.length > 0) {
                 const importedMsdfFamilies = new Set(queue

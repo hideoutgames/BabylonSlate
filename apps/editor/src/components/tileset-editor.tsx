@@ -434,6 +434,8 @@ export function TilesetEditor({
       kind: "number",
       label: "Margin",
       value: tileset.margin,
+      // Fewer tiles fit a wider margin or spacing, and those past the last lose what was set on them.
+      commitOnEnd: true,
       onChange: (value) => commit({ ...tileset, margin: value }, "margin"),
     },
     {
@@ -441,6 +443,7 @@ export function TilesetEditor({
       kind: "number",
       label: "Spacing",
       value: tileset.spacing,
+      commitOnEnd: true,
       onChange: (value) => commit({ ...tileset, spacing: value }, "spacing"),
     },
   ];

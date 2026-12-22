@@ -72,7 +72,7 @@ export const navigationNodes: NodeDefinition[] = [
       const destination = ctx.input("destination");
       // Result reads None until On Finished runs, so the instant output never sees an outcome.
       ctx.emit(`${result} = "None";`);
-      if (!ctx.runOutputIf || !ctx.forkOutputIf || !ctx.hasOutputConsumer?.("onFinished")) {
+      if (!ctx.runOutputIf || !ctx.forkOutputIf || !ctx.joinOutput || !ctx.hasOutputConsumer?.("onFinished")) {
         ctx.emit(`ctx.moveTo(${target}, ${destination});`);
         return;
       }
@@ -80,10 +80,10 @@ export const navigationNodes: NodeDefinition[] = [
       const handle = `__move_${ctx.node.id.replace(/[^A-Za-z0-9_$]/g, "_")}`;
       ctx.emit(`const ${handle} = ctx.moveTo(${target}, ${destination}, true);`);
       // On Finished waits on its own for the move's end (never in this tick), while the first output runs now and
-      // whatever it waits for does not hold On Finished back. The entry ends once both have.
-      const finished = ctx.forkOutputIf(`((${result} = (yield ctx.waitMoveTo(${handle}))), true)`, "onFinished");
+      // whatever it waits for does not hold On Finished back. The entry ends once both have. None: the actor left.
+      const finished = ctx.forkOutputIf(`(${result} = (yield ctx.waitMoveTo(${handle}))) !== "None"`, "onFinished");
       ctx.runOutputIf("true", "execOut");
-      ctx.emit(`yield ${finished};`);
+      ctx.joinOutput(finished);
     },
   },
   {

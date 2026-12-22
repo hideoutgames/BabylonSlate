@@ -259,7 +259,7 @@ export class RemoveNodeCommand implements EditCommand<SerializedGraph> {
 }
 
 /** A Class field each `SetGraphFieldCommand` replaces whole. */
-type GraphSnapshotField = "members" | "components" | "actorDefaults" | "gameInstanceDefaults" | "overlayDesign";
+type GraphSnapshotField = "members" | "components" | "actorDefaults" | "classDefaults" | "gameInstanceDefaults" | "overlayDesign";
 
 /**
  * Replaces one Class field whole. `mergeKey` (from `changedPathsMergeKey`: the
@@ -355,6 +355,14 @@ export class SetGraphActorDefaultsCommand extends SetGraphFieldCommand<"actorDef
   protected get field() { return "actorDefaults" as const; }
   protected create(from: SerializedGraph["actorDefaults"], to: SerializedGraph["actorDefaults"], mergeKey?: string): this {
     return new SetGraphActorDefaultsCommand(from, to, mergeKey) as this;
+  }
+}
+
+export class SetGraphClassDefaultsCommand extends SetGraphFieldCommand<"classDefaults"> {
+  readonly type = "graph.setClassDefaults";
+  protected get field() { return "classDefaults" as const; }
+  protected create(from: SerializedGraph["classDefaults"], to: SerializedGraph["classDefaults"], mergeKey?: string): this {
+    return new SetGraphClassDefaultsCommand(from, to, mergeKey) as this;
   }
 }
 
@@ -532,6 +540,16 @@ export function createSetGraphActorDefaultsCommandFromJson(
   return new SetGraphActorDefaultsCommand(
     payload.from as SerializedGraph["actorDefaults"],
     payload.to as SerializedGraph["actorDefaults"],
+    payload.mergeKey ? String(payload.mergeKey) : undefined,
+  );
+}
+
+export function createSetGraphClassDefaultsCommandFromJson(
+  payload: Record<string, unknown>,
+): SetGraphClassDefaultsCommand {
+  return new SetGraphClassDefaultsCommand(
+    payload.from as SerializedGraph["classDefaults"],
+    payload.to as SerializedGraph["classDefaults"],
     payload.mergeKey ? String(payload.mergeKey) : undefined,
   );
 }

@@ -59,7 +59,7 @@ On a map with a size, tiles moved or pasted past its edge are cut off: while you
 
 To grow a map in one direction and move what you painted:
 
-1. Set **Map Width** and **Map Height** in the **Inspector**. The map grows to the right and up from cell 0, 0.
+1. Set **Map Width** and **Map Height** in the **Inspector**. The map grows to the right and up from cell 0, 0. A new size applies when you press <kbd>Enter</kbd>, leave the field or let go of its drag handle; a smaller one removes the tiles outside it.
 2. Pick **Select**, turn on **All Layers** and tap **Select All**. Show any hidden layer first, or its tiles stay where they are.
 3. Drag the selection, or nudge it with the arrow keys (<kbd>Shift</kbd> moves eight cells), to where you want it.
 

@@ -862,17 +862,18 @@ describe("PrefabEditingContext selection", () => {
     fireEvent.click(screen.getByTestId("duplicate"));
     expect(applyGraphChange).toHaveBeenCalledTimes(1);
     const components = applyGraphChange.mock.calls[0]![1].components!;
+    const [copyId, armCopyId] = [components[2]!.id, components[3]!.id];
     expect(components.map((component) => [component.id, component.name ?? null, component.parentId ?? null])).toEqual([
       ["body", null, null],
       ["arm", "Arm", "body"],
-      ["prefab-component-4", "Mesh_2", null],
-      ["prefab-component-5", "Arm_1", "prefab-component-4"],
+      [copyId, "Mesh_2", null],
+      [armCopyId, "Arm_1", copyId],
       ["other", null, null],
     ]);
-    expect(components[3]!.properties).toEqual({ meshKind: "sphere", targetComponentId: "prefab-component-4" });
+    expect(components[3]!.properties).toEqual({ meshKind: "sphere", targetComponentId: copyId });
     expect(components[2]!.properties).toEqual(components[0]!.properties);
     expect(components[2]!.properties).not.toBe(components[0]!.properties);
-    expect(screen.getByTestId("selected").textContent).toBe("prefab-component-4");
+    expect(screen.getByTestId("selected").textContent).toBe(copyId);
   });
 
   it("selects the component that was just added", () => {
@@ -883,8 +884,11 @@ describe("PrefabEditingContext selection", () => {
     );
     fireEvent.click(screen.getByTestId("add-model-mesh"));
     const primary = screen.getByTestId("prefab-primary-id").textContent ?? "";
-    expect(primary).toMatch(/^prefab-component-/);
+    expect(applyGraphChange.mock.lastCall![1].components!.at(-1)!.id).toBe(primary);
     expect(screen.getByTestId("prefab-selected-ids").textContent).toBe(primary);
+    // The Class holds the components it had before, as after a delete: a component added now gets an id of its own.
+    fireEvent.click(screen.getByTestId("add-model-mesh"));
+    expect(applyGraphChange.mock.lastCall![1].components!.at(-1)!.id).not.toBe(primary);
   });
 });
 

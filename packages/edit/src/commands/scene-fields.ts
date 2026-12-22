@@ -1,4 +1,5 @@
-import type { SerializedGraph, SerializedScene, SerializedTransform } from "@haptic/core";
+import type { SerializedActor, SerializedGraph, SerializedScene, SerializedTransform } from "@haptic/core";
+import { sameSnapshot } from "../changed-paths";
 import type { EditCommand } from "../command";
 import { snapshotBytes } from "../snapshot-bytes";
 import { replaceActor, replaceComponent } from "./scene-actor";
@@ -55,6 +56,70 @@ export class SetActorPropertiesCommand implements EditCommand<SerializedScene> {
     merged.#fromBytes = this.#fromBytes;
     merged.#toBytes = next.#toBytes;
     return merged;
+  }
+}
+
+/** The actor fields no other command writes: `SetActorFieldCommand` replaces them whole. */
+export type ActorField = Exclude<keyof SerializedActor,
+  | "id" | "name" | "classId" | "parentId" | "folderId" | "transform" | "visible" | "locked" | "components" | "properties"
+  | "suppressedComponentSourceIds">;
+
+/** Sets one optional actor field (Class variable values, Scene Layer layout) whole; `undefined` removes it. */
+export class SetActorFieldCommand implements EditCommand<SerializedScene> {
+  readonly type = "scene.setActorField";
+  readonly mergeKey: string;
+  #fromBytes?: number;
+  #toBytes?: number;
+  /**
+   * Retained snapshot cost. Each side is measured on first read and memoised,
+   * and inverting or coalescing carries the measured sides.
+   */
+  get byteSize(): number {
+    this.#fromBytes ??= this.from === undefined ? 0 : snapshotBytes(this.from);
+    this.#toBytes ??= this.to === undefined ? 0 : snapshotBytes(this.to);
+    return this.#fromBytes + this.#toBytes;
+  }
+  readonly actorId: string;
+  readonly field: ActorField;
+  readonly from: SerializedActor[ActorField];
+  readonly to: SerializedActor[ActorField];
+
+  constructor(actorId: string, field: ActorField, from: SerializedActor[ActorField], to: SerializedActor[ActorField]) {
+    this.actorId = actorId;
+    this.field = field;
+    this.from = from;
+    this.to = to;
+    this.mergeKey = `actorField:${actorId}:${field}`;
+  }
+
+  apply(doc: SerializedScene): SerializedScene {
+    return replaceActor(doc, this.actorId, (actor) => {
+      if (this.to !== undefined) return { ...actor, [this.field]: structuredClone(this.to) };
+      const next = { ...actor };
+      delete next[this.field];
+      return next;
+    });
+  }
+
+  invert(): SetActorFieldCommand {
+    const inverse = new SetActorFieldCommand(this.actorId, this.field, this.to, this.from);
+    inverse.#fromBytes = this.#toBytes;
+    inverse.#toBytes = this.#fromBytes;
+    return inverse;
+  }
+
+  /** A gesture keeps only its first `from` and its latest `to`. */
+  coalesce(next: EditCommand<SerializedScene>): SetActorFieldCommand | undefined {
+    if (!(next instanceof SetActorFieldCommand) || next.mergeKey !== this.mergeKey) return undefined;
+    const merged = new SetActorFieldCommand(this.actorId, this.field, this.from, next.to);
+    merged.#fromBytes = this.#fromBytes;
+    merged.#toBytes = next.#toBytes;
+    return merged;
+  }
+
+  /** The gesture ended where it began. */
+  unchanged(): boolean {
+    return sameSnapshot(this.from, this.to);
   }
 }
 
@@ -291,6 +356,11 @@ const optionalRecord = (value: unknown) =>
 
 export function createSetActorPropertiesCommandFromJson(payload: Record<string, unknown>): SetActorPropertiesCommand {
   return new SetActorPropertiesCommand(String(payload.actorId), optionalRecord(payload.from), optionalRecord(payload.to));
+}
+
+export function createSetActorFieldCommandFromJson(payload: Record<string, unknown>): SetActorFieldCommand {
+  return new SetActorFieldCommand(String(payload.actorId), String(payload.field) as ActorField,
+    payload.from as SerializedActor[ActorField], payload.to as SerializedActor[ActorField]);
 }
 
 export function createSetActorClassCommandFromJson(payload: Record<string, unknown>): SetActorClassCommand {

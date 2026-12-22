@@ -62,6 +62,8 @@ To work with several projects at once, choose **Select** beside **Sort** and **V
 
 If anything is unsaved, **Unsaved Documents** lists it. Choose **Save All**, **Discard** or **Cancel**.
 
+In the desktop app, closing the window or quitting with unsaved changes asks first. **Discard Changes** closes without saving them; **Cancel** goes back to your project so you can save.
+
 ## Feature Test
 
 Feature Test is a developer starter that places every engine feature in a few scenes. It is useful for checking how a device performs.

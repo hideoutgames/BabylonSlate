@@ -76,6 +76,7 @@
 | `function.missing_exec_pins` | A function that is not Pure lacks an execution input or output. Add it back, or turn on **Pure**. |
 | `function.pure_exec_pins` | A Pure function has an execution pin on only one of its Input and Output nodes. Add the other, or remove this one. |
 | `function.pure_latent` | A Pure function holds a node that waits. Remove the node, or turn off **Pure**. |
+| `function.name_collision` | Two functions of the Class have names that differ only in spaces or symbols, such as **Do Thing** and **Do_Thing**. Rename one of them. |
 | `function.call_parent_invalid` | **Call Parent** is outside an override of that function. Delete it. |
 | `delegate.missing_member` | **Create Event** names a function or custom event that no longer exists, or none. Choose another one. |
 | `delegate.signature_mismatch` | The inputs of the function or event a **Create Event** or Delegate copies have changed. Choose it again. |

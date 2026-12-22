@@ -52,6 +52,21 @@ describe("private OPFS saved games", () => {
     expect(await reopened.read(key.replace("/default/", "/Default/"))).toBe("capital");
   });
 
+  it("saves under the longest names a profile and slot may have, also after a Schema Version raise", async () => {
+    vi.stubGlobal("navigator", { locks: lockManager() });
+    const root = createMemoryOpfsRoot();
+    // 20 Cyrillic letters are 120 URI-encoded characters, the most the service takes.
+    const address = { profile: "Я".repeat(20), slot: "я".repeat(20) };
+    const service = (schemaVersion: number) => new SaveGameService({
+      projectId: "3f1c2a52-0000-4000-8000-000000000002", storage: new WebSaveGameStorage(async () => root),
+      definition: { id: "definition", schemaVersion, fields: [] },
+    });
+    expect(await service(1).saveGame(address)).toMatchObject({ ok: true });
+    // The first save of a newer schema also archives the older one, under a longer file name.
+    expect(await service(2).saveGame(address)).toMatchObject({ ok: true });
+    expect(await service(2).listSaves({ profile: address.profile })).toMatchObject({ ok: true, value: [{ ...address, sequence: 2, schemaVersion: 2 }] });
+  });
+
   it("aborts interrupted and quota-failed writes without replacing committed bytes", async () => {
     const root = createMemoryOpfsRoot();
     const storage = new WebSaveGameStorage(async () => root);

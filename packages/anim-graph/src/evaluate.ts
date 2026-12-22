@@ -473,8 +473,20 @@ function syncGroupPhase(ctx: EvalContext, group: string, cycleMs: number, weight
   return entry.phase;
 }
 
-/** A member's clock moved to its Sync Group's phase, or kept (and starting the group) when the group is new. */
-function syncedClock(ctx: EvalContext, node: GraphNode, clock: Clock, cycleMs: number, weight: number): Clock {
+/**
+ * A member's clock moved to its Sync Group's phase, or kept (and starting the group) when the group is new. The phase
+ * also decides when the member came round since `previous` (undefined for one that just joined): its own clock runs at
+ * another rate, over its own `durationMs`.
+ */
+function syncedClock(
+  ctx: EvalContext,
+  node: GraphNode,
+  previous: AnimPlayerClock | undefined,
+  clock: Clock,
+  durationMs: number,
+  cycleMs: number,
+  weight: number,
+): Clock {
   const group = poseSyncGroup(node);
   if (!group) return clock;
   const phase = syncGroupPhase(ctx, group, cycleMs, weight);
@@ -482,7 +494,13 @@ function syncedClock(ctx: EvalContext, node: GraphNode, clock: Clock, cycleMs: n
     ctx.syncGroups.set(group, { phase: clock.normalised, leaderWeight: weight, leaderCycleMs: cycleMs });
     return clock;
   }
-  return { ...clock, normalised: phase, timeMs: phase * (cycleMs > 0 ? cycleMs : 1) };
+  const justLooped = previous !== undefined && phase + 1e-9 < previous.normalised;
+  return { ...clock, normalised: phase, timeMs: phase * durationMs, loopCount: (previous?.loopCount ?? 0) + (justLooped ? 1 : 0), justLooped };
+}
+
+/** Whether a node just started playing in a Sync Group that was already running: it played nothing before its phase. */
+function joinsSyncGroup(ctx: EvalContext, node: GraphNode, kept: AnimPlayerClock | undefined): boolean {
+  return kept === undefined && ctx.previousSyncGroups[poseSyncGroup(node)] !== undefined;
 }
 
 interface BlendSpaceTick {
@@ -1054,7 +1072,7 @@ function visitPoseGraph(
       const advanced = advanceClock(previous, timing.playRate > 0 ? dtSeconds * 1000 * timing.playRate : 0, timing.durationMs, timing.loop);
       // A looping player in a Sync Group runs at the group's phase.
       const clock = timing.loop
-        ? syncedClock(ctx, node, advanced, timing.durationMs / Math.max(0.001, timing.playRate), weight)
+        ? syncedClock(ctx, node, kept, advanced, timing.durationMs, timing.durationMs / Math.max(0.001, timing.playRate), weight)
         : advanced;
       ctx.players[key] = { timeMs: clock.timeMs, loopCount: clock.loopCount, normalised: clock.normalised };
       const clip = poseClipData(node);
@@ -1063,7 +1081,7 @@ function visitPoseGraph(
         // A player starting over counts an event exactly at its start.
         if (!kept) pending.push({ restart: key });
         sources.push({ key, weight });
-        const sweep = animClipSweep(previous, clock, timing.loop, !kept);
+        const sweep = animClipSweep(timing.loop && joinsSyncGroup(ctx, node, kept) ? clock : previous, clock, timing.loop, !kept);
         sweepEvents(pending, poseClipEvents(node), sweep, timing.durationMs, clip.assetGuid, stateId, weight, key);
         addRootMotion(motion, poseClipRootMotion(node), sweep, weight, masks, additive);
       }
@@ -1078,18 +1096,20 @@ function visitPoseGraph(
       const clock = syncedClock(
         ctx,
         node,
+        kept,
         advanceClock(
           { ...prior, timeMs: prior.normalised * tick.cycleMs },
           playRate > 0 ? dtSeconds * 1000 * playRate : 0,
           tick.cycleMs,
           true,
         ),
+        tick.cycleMs,
         tick.cycleMs / Math.max(0.001, playRate),
         weight,
       );
       ctx.players[key] = { timeMs: clock.timeMs, loopCount: clock.loopCount, normalised: clock.normalised };
       if (!kept) pending.push({ restart: key });
-      const sweep = animClipSweep(prior, clock, true, !kept);
+      const sweep = animClipSweep(joinsSyncGroup(ctx, node, kept) ? clock : prior, clock, true, !kept);
       // A sample's events, at their positions in its own pass, which the shared phase runs through.
       const sampleEvents = (position: number, sampleWeight: number) => {
         const sample = tick.samples[position];

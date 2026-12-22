@@ -3,6 +3,7 @@ import {
   isFocusTargetClass,
   normalizeMaterialInstanceOverrides,
   overlaySlotParentClassUsesPadding,
+  type ClassVariableValues,
   type MaterialInstanceOverrides,
   type SerializedComponent,
 } from "@haptic/core";
@@ -12,6 +13,7 @@ import { patchInspectorComponentProperty } from "./mesh-material-properties";
 export interface CopiedComponent {
   classId: string;
   properties: Record<string, unknown>;
+  variables?: ClassVariableValues;
   materialInstance?: MaterialInstanceOverrides;
 }
 
@@ -53,18 +55,19 @@ export function componentLayoutKeys(classId: string): readonly string[] {
 }
 
 /** The part of `component` the card menu's Copy takes. */
-export function copyComponentData(component: Pick<SerializedComponent, "classId" | "properties" | "materialInstance">): CopiedComponent {
+export function copyComponentData(component: Pick<SerializedComponent, "classId" | "properties" | "variables" | "materialInstance">): CopiedComponent {
   const materialInstance = normalizeMaterialInstanceOverrides(component.materialInstance);
   return {
     classId: component.classId,
     properties: structuredClone(component.properties),
+    ...(component.variables ? { variables: structuredClone(component.variables) } : {}),
     ...(materialInstance ? { materialInstance: structuredClone(materialInstance) } : {}),
   };
 }
 
 /**
- * `target` with `copied`'s data: its properties become the copy's (keys the copy lacks are removed) and its Material
- * Instance overrides the copy's. The target keeps its identity, name, category, hierarchy, prefab link, overrides,
+ * `target` with `copied`'s data: its properties and Class variable values become the copy's (keys the copy lacks are
+ * removed) and its Material Instance overrides the copy's. The target keeps its identity, name, category, hierarchy, prefab link, overrides,
  * transform, what its Layout section shows (`componentLayoutKeys`) and every property that references other objects of its
  * document (`componentReferenceKeys`). A copy of another class leaves `target` as it is.
  */
@@ -76,6 +79,8 @@ export function pasteComponentData<T extends SerializedComponent>(target: T, cop
     else delete properties[key];
   }
   const next: T = { ...target, properties };
+  if (copied.variables) next.variables = structuredClone(copied.variables);
+  else delete next.variables;
   if (copied.materialInstance) next.materialInstance = structuredClone(copied.materialInstance);
   else delete next.materialInstance;
   // A Deformer stores its normalized cage, as an edit of any of its fields writes it.

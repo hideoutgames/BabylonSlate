@@ -1058,9 +1058,13 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       return !!light && light.getVariable("enabled") !== false;
     },
     getLightColor: (target) => {
-      const color = lightComponentOf(target)?.getVariable("color");
-      const channel = (index: number) => Array.isArray(color) && Number.isFinite(Number(color[index])) ? Number(color[index]) : 1;
-      return { x: channel(0), y: channel(1), z: channel(2), w: 1 };
+      // Authored as an array; Set Color on the component leaves a Color.
+      const color = lightComponentOf(target)?.getVariable("color") as Readonly<Record<string, unknown>> | null | undefined;
+      const channel = (index: number, axis: string) => {
+        const value = Number(color?.[index] ?? color?.[axis]);
+        return Number.isFinite(value) ? value : 1;
+      };
+      return { x: channel(0, "x"), y: channel(1, "y"), z: channel(2, "z"), w: 1 };
     },
     getLightIntensity: (target) => {
       const light = lightComponentOf(target);

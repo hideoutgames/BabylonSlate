@@ -235,4 +235,21 @@ describe("NumberField", () => {
     expect(onKeyDown).toHaveBeenCalledOnce();
     expect(onEnter).not.toHaveBeenCalled();
   });
+
+  it("sends a commitOnEnd value once, when the edit ends, and nothing on Escape", () => {
+    const onChange = vi.fn();
+    render(<NumberField value={50} commitOnEnd onChange={onChange} data-testid="field" />);
+    const input = screen.getByTestId("field") as HTMLInputElement;
+    const type = () => {
+      input.focus();
+      for (const value of ["1", "10", "100"]) fireEvent.change(input, { target: { value } });
+    };
+    type();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input.value).toBe("50");
+    expect(onChange).not.toHaveBeenCalled();
+    type();
+    fireEvent.blur(input);
+    expect(onChange.mock.calls).toEqual([[100]]);
+  });
 });

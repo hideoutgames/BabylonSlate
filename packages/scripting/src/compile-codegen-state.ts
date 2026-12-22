@@ -32,10 +32,16 @@ export type BodyLine = {
 };
 /** A line that starts an epoch inline: `fragment` becomes `plain` when the entry reads no memo. */
 export type EpochFragment = { line: BodyLine; fragment: string; plain: string };
-export type ExecScope = { label: string; opening: BodyLine; repeats: boolean };
+/** `fork`: how many forks deep the scope opened (`ForkFrame`). */
+export type ExecScope = { label: string; opening: BodyLine; repeats: boolean; fork: number };
 export type ExecPath = Map<string, ExecScope>;
 /** A loop a Break can leave; `label` is set by the first Break that uses it. */
-export type LoopFrame = { label?: string; opening: BodyLine };
+export type LoopFrame = { label?: string; opening: BodyLine; fork: number };
+/**
+ * A chain that waits on its own (`forkOutputIf`) is a function inside the entry's. What leaves it for the code around it
+ * (a wire back to a node there, a Break, a function Output) is returned to where that code waits for it, and done there.
+ */
+export type ForkFrame = { jumps: Map<string, { keyword: "continue" | "break"; label: string; fork: number }>; returns: boolean };
 
 /**
  * Follows exec wires into their chains. compile-exec-chain passes its own, so
@@ -80,6 +86,8 @@ export type CodegenState = {
   readonly fannedOutContainers: ReadonlySet<string>;
   readonly body: BodyLine[];
   readonly loopStack: LoopFrame[];
+  /** The forks open around what is being emitted, innermost last. */
+  readonly forks: ForkFrame[];
   nextLabel: number;
   /**
    * Whether the compile skips the node (`isSkippedNode`): disabled, an auto-disabled event, or
@@ -194,6 +202,7 @@ export function createCodegenState(
     fannedOutContainers,
     body: [],
     loopStack: [],
+    forks: [],
     nextLabel: 0,
     shouldStrip,
     instrumentLoops: options.instrumentInfiniteLoops === true,
@@ -262,32 +271,32 @@ const NON_ESCAPING_CONTAINER_CONSUMERS: Readonly<Record<string, ReadonlySet<stri
 const FRESH_CONTAINER_PRODUCERS: ReadonlySet<string> = new Set([
   "array.make",
   "array.slice",
-  "array.filter",
   "map.make",
   "map.keys",
   "map.values",
   "actor.getAllOfClass",
-  "actor.getAllWithTag",
   "string.split",
 ]);
 
-/** Exec nodes that can invoke user script code or mutate variables indirectly. */
-const OPAQUE_LOOP_BODY_NODES: ReadonlySet<string> = new Set([
-  "functions.call",
-  "flow.event.call",
-  "flow.event.callParent",
-  "interface.call",
-  "dispatcher.call",
-  "dispatcher.bind",
-  "debug.executeScript",
-  "actor.spawn",
-  "actor.destroy",
-  "component.add",
-  "component.destroy",
-  "scene.load",
-  "scene.open",
-  "sceneLayer.add",
-  "sceneLayer.remove",
+/**
+ * Exec nodes that run no script code before they return, so all they can change is the variable they name. A loop body
+ * with any other node (a call, a spawn whose Begin Play runs, a dispatcher) iterates a copy of its container: a node
+ * missing here costs that copy, while one listed wrongly would let the loop skip or repeat items.
+ */
+export const ENGINE_ONLY_LOOP_BODY_NODES: ReadonlySet<string> = new Set([
+  "flow.branch", "flow.sequence", "flow.break", "flow.flipFlop", "flow.doOnce", "flow.doN", "flow.gate",
+  "flow.switchInt", "flow.switchString", "flow.forLoop", "flow.whileLoop", "flow.forEach", "flow.forEachMap",
+  "flow.function.output", "enum.switch", "enum.forEach", "tags.switch",
+  "variables.set", "variables.setByRef", "variables.getValidated", "struct.setMembers",
+  "array.addUnique", "array.append", "array.appendArray", "array.clear", "array.insert", "array.removeIndex",
+  "array.removeItem", "array.resize", "array.reverse", "array.set", "array.sort", "array.swap",
+  "map.clear", "map.remove", "map.set",
+  "debug.log", "debug.print", "debug.printString",
+  "transform.set", "transform.setLocation", "transform.setRotation", "transform.setScale",
+  "transform.addLocalOffset", "transform.addLocalRotation", "transform.addWorldOffset", "transform.addWorldRotation",
+  "physics.addForce", "physics.addImpulse", "physics.addTorque",
+  "audio.play", "audio.playAtLocation", "light.setColor", "light.setEnabled", "light.setIntensity",
+  "sprite.setFlip", "sprite.setTint", "tilemap.setTile", "tilemap.clearTile",
 ]);
 
 function variableStoreKey(node: GraphNode): string {
@@ -351,7 +360,7 @@ export function isLoopBodyReadOnlyFor(
     }
     const def = s.options.registry.get(node.typeId);
     if (!def || def.latent === true) return false;
-    if (OPAQUE_LOOP_BODY_NODES.has(node.typeId)) return false;
+    if (!ENGINE_ONLY_LOOP_BODY_NODES.has(node.typeId)) return false;
     // A container mutator (Append Array Item, Set Map Value…) changes the variable wired to it in place.
     if (writesWiredReference(s.index, node, s.options)) return false;
     if (someDataDependency(s.dataIndex, dataInputSources(s.dataIndex, node), runsScriptCode, dataVisited)) return false;
@@ -389,9 +398,9 @@ function variableIdentityKey(node: GraphNode): string | undefined {
   return `self:${propertyKey}`;
 }
 
-/** A data dependency that can run script code when it is read: a Pure Call or Execute Script. */
+/** A data dependency that can run script code when it is read: a Pure Call, of a parent's function too, or Execute Script. */
 function runsScriptCode(dep: GraphNode): boolean {
-  return dep.typeId === "debug.executeScript" || dep.typeId === "functions.call";
+  return dep.typeId === "debug.executeScript" || dep.typeId === "functions.call" || dep.typeId === "functions.callParent";
 }
 
 /** Source node ids wired into `node`'s data input pins, except `skipPinId`. */
@@ -519,8 +528,20 @@ function sharedPureOutputs(graph: LogicGraph, index: GraphIndex, options: Compil
 }
 
 /** Resets the per-entry fields before an entry point is emitted. */
+/** `continue label;` or `break label;`, to a scope opened `fork` forks deep: out of this chain's own forks, by their return. */
+export function emitJump(s: CodegenState, keyword: "continue" | "break", label: string, fork: number, anchor: Parameters<typeof emitBody>[2]): void {
+  const jump = `${keyword} ${label}`;
+  if (fork === s.forks.length) {
+    emitBody(s, `  ${jump};`, anchor);
+    return;
+  }
+  s.forks.at(-1)!.jumps.set(jump, { keyword, label, fork });
+  emitBody(s, `  return ${JSON.stringify(jump)};`, anchor);
+}
+
 export function beginEntry(s: CodegenState): void {
   s.body.length = 0;
+  s.forks.length = 0;
   s.outputDecls.clear();
   s.exprCache.clear();
   s.unboxedCache.clear();

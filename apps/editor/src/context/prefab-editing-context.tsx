@@ -13,6 +13,7 @@ import type { OpenDocument } from "../services/document-service";
 import {
   identitySerializedTransform,
   isIdentityRootScale,
+  newGuid,
   normalizeRootScale,
   setSceneStreamingTarget,
   type RootScale,
@@ -36,7 +37,6 @@ import {
   applyPrefabPivotDelta,
   componentSubtreeIds,
   mergePrefabComponents,
-  nextPrefabComponentId,
   prefabComponentsFromGraph,
   PREFAB_ROOT_ID,
   reparentPrefabComponents,
@@ -359,7 +359,8 @@ export function PrefabEditingProvider({
 
   const addComponent = useCallback(
     (selection: AddComponentSelection) => {
-      const id = nextPrefabComponentId(components);
+      // Never the id of a deleted component: placed copies and child Classes keep what they changed or removed by id.
+      const id = newGuid();
       const selectedComponent =
         selectedId && selectedId !== PREFAB_ROOT_ID
           ? components.find((component) => component.id === selectedId)
@@ -459,7 +460,7 @@ export function PrefabEditingProvider({
 
   const wrapComponents = useCallback(
     (componentIds: readonly string[], classId: string) => {
-      const containerId = nextPrefabComponentId(components);
+      const containerId = newGuid();
       const next = wrapComponentViews(components, componentIds, classId, containerId);
       if (!next) return;
       upsertLocalFromViews(next);

@@ -8,7 +8,7 @@ import { projectContentRoot, type ContentRoot } from "./content-root";
 import { encodeGlbJsonBin } from "./importers/glb-parse";
 import { buildMinimalGlbFixture } from "./test-support/glb-fixtures";
 import { EncodeQueue } from "./encode-queue";
-import { AssetRegistry, RegistryGenerationClock } from "./registry";
+import { AssetRegistry, createImportLinks, RegistryGenerationClock } from "./registry";
 import { ThumbnailDecodeLru } from "./thumbnails";
 import { SourceRevisionChangedError, type ProjectStorageReader, type StorageReadOptions } from "@haptic/core";
 import { createFontPayload } from "./font-payload";
@@ -880,6 +880,79 @@ describe("AssetRegistry", () => {
     expect(created).toHaveLength(1);
     expect(created[0]!.header.guid).not.toBe("shared-guid");
     expect(registry.getByGuid("shared-guid")?.header.name).toBe("Existing");
+  });
+
+  it("points Classes imported together at each other when the project has another Class by one's name", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets", true);
+    const graph = (payload: object) => ({ members: [], nodes: [], edges: [], ...payload });
+    const file = (name: string, guid: string, payload: object, parentClass = "Actor") =>
+      encodeAssetDocument({ type: "Class", name, guid, version: 1, payload: graph(payload) }, { parentClass });
+    await storage.writeBinary("assets/Enemy.class.hasset", await file("Enemy", "own-enemy", {}));
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    // From another project, whose Enemy is another Class: one that spawns it, itself, and a child of it.
+    const files: Array<[string, Uint8Array]> = [
+      ["Spawner.class.hasset", await file("Spawner", "spawner", { nodes: [{ id: "spawn", type: "actor.spawn", position: { x: 0, y: 0 }, data: { "default:classId": "Enemy" } }] })],
+      ["Enemy.class.hasset", await file("Enemy", "enemy", {
+        members: [{ id: "fn-heal", kind: "function", name: "Heal", pins: [] }, { id: "var-target", kind: "variable", name: "Target", typeId: "object", typeClassId: "Enemy" }],
+        nodes: [{ id: "call", type: "functions.call", position: { x: 0, y: 0 }, data: { memberId: "fn-heal", functionName: "Heal", classId: "Enemy", implicitSelf: true } }],
+      })],
+      ["Boss.class.hasset", await file("Boss", "boss", {}, "Enemy")],
+    ];
+    const links = createImportLinks(files.map(([name]) => name));
+    for (const [name, bytes] of files) await registry.importFile("project", "", name, bytes, { links });
+    await registry.linkImportedAssets(links);
+
+    const document = async (guid: string) => (await decodeAssetDocument(await storage.readBinary(registry.getByGuid(guid)!.path))).payload as {
+      members: Array<Record<string, unknown>>; nodes: Array<{ data: Record<string, unknown> }>;
+    };
+    expect(registry.getByGuid("enemy")!.path).toBe("assets/Enemy_2.hasset");
+    expect((await document("spawner")).nodes[0]!.data).toEqual({ "default:classId": "Enemy_2" });
+    const enemy = await document("enemy");
+    expect(enemy.members[1]!.typeClassId).toBe("Enemy_2");
+    // Members keep their ids: the project has no other Class with them.
+    expect(enemy.nodes[0]!.data).toMatchObject({ classId: "Enemy_2", memberId: "fn-heal" });
+    expect(registry.getByGuid("boss")!.header.parentClass).toBe("Enemy_2");
+    for (const guid of ["spawner", "enemy", "boss"]) expect(registry.getByGuid(guid)!.header.dependencies, guid).not.toContain("own-enemy");
+    // Its own call and variable type name it too; nothing names the project's Enemy.
+    expect(registry.showReferences("enemy").inbound).toEqual(["boss", "enemy", "spawner"]);
+    expect(registry.showReferences("own-enemy").inbound).toEqual([]);
+  });
+
+  it("imports copies of the project's own assets with member ids of their own, which the others follow", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets", true);
+    const team = { kind: "enum", guid: "team", name: "Team", members: [{ id: "m-red", name: "Red", value: 0 }, { id: "m-blue", name: "Blue", value: 1 }] };
+    const hero = {
+      members: [{ id: "var-side", kind: "variable", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-blue" }, { id: "fn-heal", kind: "function", name: "Heal", pins: [] }],
+      nodes: [], edges: [],
+    };
+    const caller = { members: [], edges: [], nodes: [{ id: "call", type: "functions.call", position: { x: 0, y: 0 }, data: { memberId: "fn-heal", functionName: "Heal", classId: "Hero" } }] };
+    const files: Array<[string, Uint8Array]> = [
+      ["Caller.class.hasset", await encodeAssetDocument({ type: "Class", name: "Caller", guid: "caller", version: 1, payload: caller }, { parentClass: "Actor", dependencies: ["hero"] })],
+      ["Hero.class.hasset", await encodeAssetDocument({ type: "Class", name: "Hero", guid: "hero", version: 1, payload: hero }, { parentClass: "Actor", dependencies: ["team"] })],
+      ["Team.hasset", await encodeAssetDocument({ type: "Enum", name: "Team", guid: "team", version: 1, payload: team })],
+    ];
+    for (const [name, bytes] of files) await storage.writeBinary(`assets/${name}`, bytes);
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const links = createImportLinks(files.map(([name]) => name));
+    const guids: string[] = [];
+    for (const [name, bytes] of files) guids.push((await registry.importFile("project", "", name, bytes, { links }))[0]!.header.guid);
+    await registry.linkImportedAssets(links);
+
+    const document = async <T,>(guid: string) => (await decodeAssetDocument(await storage.readBinary(registry.getByGuid(guid)!.path))).payload as T;
+    const [callerCopy, heroCopy, teamCopy] = guids as [string, string, string];
+    const members = (await document<typeof hero>(heroCopy)).members;
+    const blue = (await document<typeof team>(teamCopy)).members[1]!.id;
+    expect(blue).not.toBe("m-blue");
+    expect(members[0]).toMatchObject({ typeClassId: teamCopy, defaultValue: blue });
+    expect(members[1]!.id).not.toBe("fn-heal");
+    expect((await document<typeof caller>(callerCopy)).nodes[0]!.data).toMatchObject({ classId: "Hero_2", memberId: members[1]!.id });
+    // The project's own keep theirs.
+    expect((await document<typeof caller>("caller")).nodes[0]!.data).toMatchObject({ classId: "Hero", memberId: "fn-heal" });
+    expect((await document<typeof hero>("hero")).members[0]).toMatchObject({ typeClassId: "team", defaultValue: "m-blue" });
   });
 
   it("deletes assets and updates inbound references", async () => {

@@ -9,6 +9,7 @@ import {
   RemoveNodeCommand,
   SetGraphMembersCommand,
   SetGraphActorDefaultsCommand,
+  SetGraphClassDefaultsCommand,
   SetGraphGameInstanceDefaultsCommand,
   SetGraphOverlayDesignCommand,
   SetGraphComponentsCommand,
@@ -93,6 +94,30 @@ describe("diffGraphCommands", () => {
     expect(command).toBeInstanceOf(SetGraphActorDefaultsCommand);
     expect(command.apply(before).actorDefaults).toEqual(after.actorDefaults);
     expect(command.invert().apply(after)).not.toHaveProperty("actorDefaults");
+  });
+
+  it("makes a drag of one Class Default one undo step, from the inherited value to the last sample", () => {
+    const before = oneNodeGraph();
+    const drag = (from: SerializedGraph, samples: Array<Record<string, unknown>>, session: EditSession) =>
+      samples.reduce((doc, classDefaults) =>
+        session.applyBatch("graph", doc, diffGraphCommands(doc, { ...doc, classDefaults }))!.doc, from);
+    const session = new EditSession();
+    // The first sample writes the whole inherited vector, the next ones a single axis.
+    let doc = drag(before, [{ offset: { x: 1, y: 2, z: 3 } }, { offset: { x: 5, y: 2, z: 3 } }, { offset: { x: 9, y: 2, z: 3 } }], session);
+    expect(doc.classDefaults).toEqual({ offset: { x: 9, y: 2, z: 3 } });
+    expect(session.getStack("graph").undoDepth).toBe(1);
+    // Another variable is another step, even in one gesture.
+    doc = drag(doc, [{ offset: { x: 9, y: 2, z: 3 }, speed: 4 }], session);
+    expect(session.getStack("graph").undoDepth).toBe(2);
+    doc = session.undo("graph", doc)!.doc;
+    expect(doc.classDefaults).toEqual({ offset: { x: 9, y: 2, z: 3 } });
+    expect(session.undo("graph", doc)!.doc).not.toHaveProperty("classDefaults");
+
+    const [command] = diffGraphCommands(before, { ...before, classDefaults: { speed: 4 } }) as [SetGraphClassDefaultsCommand];
+    const revived = reviveCommand(JSON.parse(JSON.stringify(commandToJournalPayload(command))) as { type: string });
+    expect(revived).toBeInstanceOf(SetGraphClassDefaultsCommand);
+    expect((revived!.apply(before) as SerializedGraph).classDefaults).toEqual({ speed: 4 });
+    expect(revived!.mergeKey).toBe(command.mergeKey);
   });
 
   it("emits an undoable SetGraphGameInstanceDefaultsCommand when Game Instance Defaults change", () => {

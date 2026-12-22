@@ -4,6 +4,8 @@ import {
   createDefaultTransitionRuleGraph,
   createStateGraph,
   evaluateAnimGraph,
+  resolveAnimGraphClips,
+  type AnimClipCatalogEntry,
   type AnimEvalState,
   type AnimGraphDocument,
   type AnimGraphInputs,
@@ -29,6 +31,27 @@ function walkRun(group: string | undefined, runLoops = true): AnimGraphDocument 
       transitions: [{ id: "walk-to-run", fromStateId: "walk", toStateId: "run", blendSeconds: 0.4, priority: 0, ruleGraph: createDefaultTransitionRuleGraph() }],
     },
   };
+}
+
+/** The clip `id` with a footstep a quarter in, travelling 100 a pass. */
+const stride = (id: string, durationMs: number): AnimClipCatalogEntry => ({
+  guid: id, type: "Animation", name: id, clipName: id, durationMs,
+  events: [{ name: `${id}Step`, timeMs: durationMs / 4, durationMs: 0, triggerWeight: 0, action: null }],
+  rootMotion: { bone: "hips", track: { durationMs, stepMs: durationMs, x: [0, 0], z: [0, 100], yaw: [0, 0] } },
+} as unknown as AnimClipCatalogEntry);
+
+/** What `seconds` at 60 Hz fires by event name, its travel, and the furthest one tick moves. */
+function play(doc: AnimGraphDocument, seconds: number, enterAt = -1) {
+  let current: AnimEvalState | null = null;
+  const fired: Record<string, number> = {};
+  let travel = 0, furthest = 0;
+  for (let tick = 0; tick < Math.round(seconds * 60); tick += 1) {
+    current = evaluateAnimGraph(doc, current, 1 / 60, go(tick === enterAt));
+    for (const event of current.events ?? []) fired[event.name] = (fired[event.name] ?? 0) + 1;
+    travel += current.rootMotion?.z ?? 0;
+    furthest = Math.max(furthest, current.rootMotion?.z ?? 0);
+  }
+  return { fired, travel, furthest };
 }
 
 const go = (on: boolean): AnimGraphInputs => ({ decideTransition: () => ({ enter: on, exit: true }) });
@@ -69,5 +92,29 @@ describe("Sync Groups", () => {
     expect(entered.syncGroups).toBeUndefined();
     const { entered: oneShot } = walkThenRun(walkRun("Locomotion", false));
     expect(timeOf(oneShot, "run")).toBe(0);
+  });
+
+  it.each([[1, 4, 400], [0.5, 2, 200], [2, 8, 800]])("at Play Rate %s fires a member's event %i times and travels %i in four passes' time", (playRate, steps, travel) => {
+    const walk = state("walk", 1000, "Locomotion");
+    walk.stateGraph.nodes = walk.stateGraph.nodes.map((node) => (node.id === "player" ? { ...node, data: { ...node.data, "default:playRate": playRate } } : node));
+    const doc = { ...createDefaultAnimGraph("Loco"), stateMachine: { entryStateId: "walk", states: [walk], transitions: [] } };
+    const played = play(resolveAnimGraphClips(doc, [stride("walk", 1000)]), 4);
+    expect(played.fired).toEqual({ walkStep: steps });
+    expect(played.travel).toBeCloseTo(travel, 0);
+  });
+
+  it("carries the stride through a crossfade between clips of different lengths, wherever it starts", () => {
+    const doc = resolveAnimGraphClips(walkRun("Locomotion"), [stride("walk", 1000), stride("run", 500)]);
+    // Run, the faster clip, passes in 30 ticks: 100 / 30 a tick, whichever leads.
+    for (let enterAt = 1; enterAt <= 60; enterAt += 1) expect(play(doc, 2, enterAt).furthest).toBeCloseTo(3.333, 2);
+  });
+
+  it("plays nothing from before the phase a member joins at", () => {
+    // Half a cycle in, past both footsteps.
+    const { entered } = walkThenRun(resolveAnimGraphClips(walkRun("Locomotion"), [stride("walk", 1000), stride("run", 500)]));
+    expect(entered.stateId).toBe("run");
+    expect(entered.events ?? []).toEqual([]);
+    // Walk's tenth of a pass alone.
+    expect(entered.rootMotion?.z ?? 0).toBeLessThanOrEqual(10.001);
   });
 });

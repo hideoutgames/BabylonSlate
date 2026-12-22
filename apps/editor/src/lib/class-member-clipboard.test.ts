@@ -448,6 +448,15 @@ describe("pasteClassMembers variables", () => {
       ...(components ? { components } : {}),
     });
 
+    it("keep the component's Class variable values and Material Instance", () => {
+      const values = {
+        variables: { "member-max": 250 },
+        materialInstance: { materialGuid: "surface", parameters: { Gain: { kind: "float" as const, value: 0.4 } } },
+      };
+      const clip = copy([componentRow(MESH)], { ...source(), components: [{ ...structuredClone(MESH), ...values }] });
+      expect(paste(clip, targetWith([])).graph.components![0]).toMatchObject(values);
+    });
+
     it("add a copy of the component to the Class, with its type and settings, and a name free in the Class", () => {
       const clip = copy([componentRow(MESH)], source());
       const target = targetWith([{ id: "prefab-mesh", classId: "MeshComponent", properties: {} }]);
@@ -456,7 +465,7 @@ describe("pasteClassMembers variables", () => {
       expect(result.graph.components).toEqual([
         target.components![0],
         {
-          id: "prefab-component-2",
+          id: "new-1",
           classId: "MeshComponent",
           name: "Mesh_1",
           properties: MESH.properties,
@@ -465,7 +474,7 @@ describe("pasteClassMembers variables", () => {
         },
       ]);
       expect(result.pasted).toEqual([
-        { kind: "variable", id: "component:prefab-component-2", name: "Mesh_1", componentId: "prefab-component-2" },
+        { kind: "variable", id: "component:new-1", name: "Mesh_1", componentId: "new-1" },
       ]);
       // No variable row is stored: the component is the variable.
       expect(result.graph.members).toEqual([]);
@@ -477,9 +486,9 @@ describe("pasteClassMembers variables", () => {
       const first = paste(clip, targetWith([]));
       expect(first.graph.components).toEqual([expect.not.objectContaining({ name: expect.anything() })]);
       expect(first.pasted[0]!.name).toBe("Mesh");
-      const second = paste(clip, first.graph, { takenNames: { variable: ["Mesh", "Mesh_1"], function: [] } });
+      const second = paste(clip, first.graph, { takenNames: { variable: ["Mesh", "Mesh_1"], function: [] }, idFactory: sequence("again-") });
       expect(second.pasted[0]!.name).toBe("Mesh_2");
-      expect(second.graph.components!.map((component) => component.id)).toEqual(["prefab-component-1", "prefab-component-2"]);
+      expect(second.graph.components!.map((component) => component.id)).toEqual(["new-1", "again-1"]);
     });
 
     it("attach to the Class root, and to the copy of their parent when it was pasted too", () => {
@@ -494,15 +503,11 @@ describe("pasteClassMembers variables", () => {
       expect(alone.graph.components![0]).toMatchObject({ parentId: null, properties: { targetComponentId: "prefab-mesh" } });
     });
 
-    it("add no box to a Class that never authored components, and take no id a parent uses", () => {
+    it("add no box to a Class that never authored components", () => {
       const clip = copy([componentRow(ARM)], source());
       const fresh = paste(clip, targetWith());
-      expect(fresh.graph.components!.map((component) => component.id)).toEqual(["prefab-component-1"]);
-      expect(fresh.pasted[0]!.componentId).toBe("prefab-component-1");
-
-      const parent: SerializedGraph = { nodes: [], edges: [], components: [{ id: "prefab-component-1", classId: "MeshComponent", properties: {} }] };
-      const inheriting = paste(clip, targetWith(), { ancestors: [{ classId: "Base", graph: parent }] });
-      expect(inheriting.graph.components!.map((component) => component.id)).toEqual(["prefab-component-2"]);
+      expect(fresh.graph.components!.map((component) => component.id)).toEqual(["new-1"]);
+      expect(fresh.pasted[0]!.componentId).toBe("new-1");
     });
 
     it("are left out of a Class that cannot have that component", () => {

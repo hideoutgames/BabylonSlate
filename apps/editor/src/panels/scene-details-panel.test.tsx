@@ -745,7 +745,7 @@ describe("shared actor Details", () => {
     expect(harness.applySceneChange).toHaveBeenCalledTimes(2);
     const added = harness.applySceneChange.mock.calls[1]![1];
     expect(added.actors.map((actor) => actor.components.at(-1)?.properties.assetGuid)).toEqual(["mesh-1", "mesh-1", undefined]);
-    expect(added.actors.slice(0, 2).map((actor) => actor.components.at(-1)!.id)).toEqual(["a-component-2", "b-component-2"]);
+    expect(new Set(["mesh-a", "mesh-b", ...added.actors.slice(0, 2).map((actor) => actor.components.at(-1)!.id)]).size).toBe(4);
   });
 });
 
