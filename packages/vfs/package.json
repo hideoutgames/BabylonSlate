@@ -15,6 +15,7 @@
     "./fake-documents-fs": "./src/test-support/fake-documents-fs.ts",
     "./save-game-node": "./src/save-game-node.ts",
     "./library-folders": "./src/library-folders.ts",
+    "./electron-call": "./src/electron-call.ts",
     "./ipc-bytes": "./src/ipc-bytes.ts",
     "./save-game-storage": "./src/save-game-storage.ts",
     "./device-memory": "./src/device-memory.ts",
@@ -31,7 +32,7 @@
     "@capacitor/filesystem": "^8.1.2",
     "@capacitor/preferences": "^8.0.0",
     "@capacitor/status-bar": "^8.0.3",
-    "@revenuecat/purchases-capacitor": "13.7.0",
+    "@revenuecat/purchases-capacitor": "13.8.0",
     "@revenuecat/purchases-js": "1.84.1",
     "zod": "^4.6.7"
   },

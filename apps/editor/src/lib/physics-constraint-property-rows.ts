@@ -93,8 +93,8 @@ export function physicsConstraintPropertyRows(
       value: parsed.collideConnected, defaultValue: false,
       onChange: (value) => update("collideConnected", value),
     },
-    vectorRow("anchorA", "Local Anchor", "Connection point in this body's local coordinates, in scene units."),
-    vectorRow("anchorB", "Target Local Anchor", "Connection point in the target body's local coordinates, in scene units."),
+    vectorRow("anchorA", "Local Anchor", "Connection point in this body's local coordinates, in world units."),
+    vectorRow("anchorB", "Target Local Anchor", "Connection point in the target body's local coordinates, in world units."),
   ];
   if (parsed.kind === "fixed") {
     for (const key of ["frameA", "frameB"] as const) {

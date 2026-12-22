@@ -1,4 +1,4 @@
-import type { CommandMessage, DebugNavAgent } from "@haptic/bridge";
+import type { CommandMessage, DebugNavAgent, DebugNavBlocker } from "@haptic/bridge";
 import { createSeededRng, eulerDegreesToQuaternion, UNITS_PER_METRE, type Quat, type Rng, type Transform } from "@haptic/core";
 import { writeObservedPose, writeObservedPosition, type Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { parseRigidBodyProperties, type PhysicsWorldKind } from "@haptic/physics";
@@ -17,7 +17,10 @@ import {
   worldToRecast,
   type NavigationBackend,
   type NavMeshBlockerProperties,
+  type NavMeshPlane,
   type NavObstacleKind,
+  type NavObstacleRefusal,
+  type NavObstacleRefused,
   type NavPoint,
 } from "@haptic/navigation";
 import {
@@ -35,7 +38,7 @@ import { componentOwners } from "./world-component-index";
 
 interface RuntimeNavigationHost {
   world(): World;
-  /** The main Scene's physics world kind; 2D maps XY to Recast XZ. */
+  /** The main Scene's physics world kind: a 3D one steers dynamic bodies. The navmesh's plane comes from its bake. */
   worldKind(): PhysicsWorldKind;
   /** Main-Scene physics, which steers dynamic agents by velocity. */
   physics(): PhysicsWorldSync;
@@ -45,7 +48,11 @@ interface RuntimeNavigationHost {
   actorName(actor: Actor): string;
   emit(command: CommandMessage): void;
   /** A Session Report warning about `actor`, grouped under the asset that holds it. */
-  warnActor(actor: Actor, code: MoveFailure, message: string): void;
+  warnActor(actor: Actor, code: MoveFailure | ObstacleFailure, message: string): void;
+  /** A Session Report warning about the Scene in play. */
+  warnScene(code: ObstacleFailure, message: string): void;
+  /** A Session Report warning: Scene `sceneGuid`'s stored navmesh cannot be imported, so it plays without navigation. */
+  navMeshUnreadable(sceneGuid: string, cause: unknown): void;
   /** The World clock's tick, so a move never finishes in the tick that started it. */
   tickIndex(): number;
   /** The session's random seed; Get Random Point in Radius draws from its own stream of it. */
@@ -63,14 +70,26 @@ interface MoveRequest {
   readonly actorGuid: string;
   /** The tick that started it: its On Finished runs in a later one. */
   readonly tick: number;
-  /** The projected destination (Recast space) arrival is measured against. */
-  target: NavPoint | null;
-  /** No route reaches the destination: the move fails once the agent stops at the end of its partial path. */
-  unreachable: boolean;
   result: Exclude<MoveToResult, "None"> | null;
-  /** The agent has moved since the request, so a later stop is the end of its path. */
-  moved: boolean;
   waits: Array<{ resolve: (result: MoveToResult) => void; waiter: string | null }>;
+}
+
+/** An actor's way to its projected destination (Recast space), which arrival is measured against. */
+interface AgentWalk extends NavPoint {
+  /** Whether a route led there when it was last checked; without one the agent stops at the end of its partial path. */
+  reachable: boolean;
+  /** The agent stopped short without a route. */
+  stranded: boolean;
+  /** The navmesh revision its route was last checked at. */
+  revision: number;
+  /** The agent has moved toward it, so a later stop is the end of its path. */
+  moved: boolean;
+  /** Ticks it has stood still in a row. */
+  still: number;
+  /** It arrived, or its tracked move Failed: the agent does not set out for it again. */
+  ended: boolean;
+  /** A Behaviour Tree task walks it and decides itself when it arrived. */
+  task: boolean;
 }
 
 /** Why a Move to request produces no path; each is a `nav.*` Session Report warning code. */
@@ -89,6 +108,24 @@ const MOVE_FAILURE_MESSAGES: Record<MoveFailure, (name: string) => string> = {
   "nav.agent_off_navmesh": (name) => `Move to: "${name}" does not move because it is not standing on the NavMesh.`,
   "nav.unreachable": (name) =>
     `Move to: "${name}" cannot reach its destination: no route on the NavMesh leads there, so it walks only as close as it can.`,
+};
+
+/** Why an obstacle cannot be carved in full, and so is not carved at all; each is a Session Report warning code. */
+export type ObstacleFailure =
+  | "nav.no_dynamic_obstacles"
+  | "nav.too_many_obstacles"
+  | "nav.obstacle_overlap"
+  | "nav.obstacle_size"
+  | "nav.blocker_on_agent";
+
+/** A bake without obstacles is reported for its Scene instead (`warnNoObstacles`). */
+const OBSTACLE_FAILURES: Record<Exclude<NavObstacleRefusal, "no-tile-cache">, { code: ObstacleFailure; reason: string }> = {
+  full: {
+    code: "nav.too_many_obstacles",
+    reason: "the NavMesh has no room left for all of it. Use fewer or smaller obstacles, or a larger Cell Size.",
+  },
+  layers: { code: "nav.obstacle_overlap", reason: "more than 8 floors or ramps pass each other at one height there." },
+  size: { code: "nav.obstacle_size", reason: "its position and size must be finite numbers, and its size more than 0." },
 };
 
 export function navPointFromUnknown(value: unknown): NavPoint | null {
@@ -120,15 +157,23 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private readonly navAgentByActor = new Map<string, string>();
   /** A Rotate to Face heading the next crowd tick applies to an idle agent. */
   private readonly navFacingRequests = new Map<string, number>();
-  /** Dynamic unwalkable blocker obstacles, removed when their blocker no longer applies. */
-  private readonly navObstacleByActor = new Map<string, { actor: Actor; id: string; kind: NavMeshBlockerProperties["kind"] }>();
+  /** Every live Dynamic Unwalkable blocker by actor guid, carved or not, whatever brought it into the World (`syncObstacles`). */
+  private readonly dynamicBlockers = new Map<string, DynamicBlocker>();
+  private readonly dynamicBlockerActors: Actor[] = [];
+  private blockerPass = 0;
   /** Blockers whose cost volume is applied, keyed like the volume by actor guid. */
   private readonly navCostVolumes = new Map<string, AppliedCostVolume>();
   /** NavMeshBlocker settings, re-parsed only when one of the component's variables is written. */
   private readonly blockerSettings = new ParsedComponentProperties(parseNavMeshBlockerProperties);
-  private readonly navTargetByActor = new Map<string, NavPoint>();
-  /** `actorGuid:code` of each failed Move to already reported this session. */
-  private readonly warnedMoveBlocks = new Set<string>();
+  /** Where each agent goes, or went last. */
+  private readonly navTargetByActor = new Map<string, AgentWalk>();
+  /** Scenes whose stored navmesh could not be imported, reported once a session. */
+  private readonly unreadableNavMeshes = new Set<string>();
+  /**
+   * `actorGuid:code` of each failed Move to and uncarved blocker already reported this session, `sceneGuid:code` for a
+   * bake without obstacles and `:code` for a script's obstacle.
+   */
+  private readonly warned = new Set<string>();
   /** Each actor's last route check (`checkRoute`): the destination, over which backend and navmesh revision. */
   private readonly routeChecks = new Map<string, {
     nav: NavigationBackend; revision: number; x: number; y: number; z: number; reachable: boolean;
@@ -138,8 +183,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** The request each actor is still carrying out. */
   private readonly activeMoves = new Map<string, MoveRequest>();
   private nextMoveHandle = 1;
-  /** Whether the last `setAgentTarget` found no route to its destination (`checkRoute`). */
-  private lastTargetUnreachable = false;
+  /** The backend and navmesh revision agents off the navmesh were last given a place at (`returnAgentsToGround`). */
+  private groundChecked: { nav: NavigationBackend; revision: number } | null = null;
   /** Advances whenever an agent is added or removed. */
   private agentChanges = 0;
   /** When the last registration pass left no owner waiting: the structure, agent changes and backend it saw. */
@@ -155,6 +200,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private readonly navParentWorld = new Map<string, Transform>();
   private readonly navAgentPoses = new WorldTransformComposer();
   private readonly navCostVolumePoses = new WorldTransformComposer();
+  private readonly navObstaclePoses = new WorldTransformComposer();
   /** The crowd tick's frame index, which `navFrameLookup` resolves through. */
   private navFrameIndex: ReadonlyMap<string, Actor> = NO_ACTORS;
   private readonly navFrameLookup = (guid: string): Actor | undefined => this.navFrameActor(this.navFrameIndex, guid);
@@ -162,6 +208,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private readonly dynamicRigidBodies = new WeakMap<ActorComponent, { motionType: unknown; dynamic: boolean }>();
   /** Nav Agent → its parsed `height`; re-parsed only when that variable changes. */
   private readonly navAgentHeights = new WeakMap<ActorComponent, { height: unknown; value: number }>();
+  private showNav = false;
+  /** The Dynamic blockers the view last got, and when (`emitNavBlockers`). */
+  private shownNavBlockers = "";
+  private lastNavBlockersMs = -Infinity;
   private showPathfinding = false;
   private showNavAgent = false;
   private lastNavigationDebugMs = -Infinity;
@@ -176,6 +226,16 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** A navmesh is loaded for the current Scene. */
   get active(): boolean {
     return this.nav !== null;
+  }
+
+  /** The plane the loaded navmesh was baked on (`NavigationBackend.plane`), which every conversion here follows. */
+  private get plane(): NavMeshPlane {
+    return this.nav?.plane ?? "xz";
+  }
+
+  /** The plane `actorGuid` walks and turns on as a crowd agent, or null when it is none. */
+  agentPlane(actorGuid: string): NavMeshPlane | null {
+    return this.nav && this.navAgentByActor.has(actorGuid) ? this.nav.plane : null;
   }
 
   /** Replace the baked navmesh catalog (keyed by canonical Scene guid). */
@@ -203,27 +263,47 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /** Import a navmesh for the current Scene into the existing (or a new) backend. */
   importNavMesh(sceneGuid: string, bytes: Uint8Array): void {
-    this.nav ??= createNavigationBackend();
-    this.nav.importNavMesh(bytes);
+    const nav = this.nav ?? createNavigationBackend();
+    if (!this.importInto(nav, sceneGuid, bytes)) return;
+    this.nav = nav;
     this.navSceneGuid = sceneGuid;
     this.releaseSteering();
     this.clearAgents();
     this.forgetBlockers();
   }
 
+  /**
+   * Whether `nav` took a Scene's stored navmesh. Bytes that cannot be imported are reported and dropped, so the Scene
+   * plays on as one without a bake; `nav` is then left as it was, or disposed when it is not the one in use.
+   */
+  private importInto(nav: NavigationBackend, sceneGuid: string, bytes: Uint8Array): boolean {
+    try {
+      nav.importNavMesh(bytes);
+      return true;
+    } catch (error) {
+      if (nav !== this.nav) nav.dispose();
+      this.sceneNavmeshBytes.delete(sceneGuid);
+      if (!this.unreadableNavMeshes.has(sceneGuid)) this.host.navMeshUnreadable(sceneGuid, error);
+      this.unreadableNavMeshes.add(sceneGuid);
+      return false;
+    }
+  }
+
   /** Select the realizing Scene's baked navmesh, or none, before its actors spawn. */
   prepareScene(sceneGuid: string, refresh: boolean): void {
+    // The view hides the navmesh when a Scene loads.
+    this.showNav = false;
     const bytes = this.sceneNavmeshBytes.get(sceneGuid);
-    if (bytes && (refresh || this.navSceneGuid !== sceneGuid)) {
-      const nav = createNavigationBackend();
-      try { nav.importNavMesh(bytes); } catch (error) { nav.dispose(); throw error; }
+    if (bytes && !refresh && this.navSceneGuid === sceneGuid) return;
+    const next = bytes ? createNavigationBackend() : null;
+    if (next && this.importInto(next, sceneGuid, bytes!)) {
       this.releaseSteering();
       this.clearAgents();
       this.forgetBlockers();
       this.nav?.dispose();
-      this.nav = nav;
+      this.nav = next;
       this.navSceneGuid = sceneGuid;
-    } else if (!bytes) {
+    } else {
       this.releaseSteering();
       this.clearAgents();
       this.forgetBlockers();
@@ -244,17 +324,17 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.nav?.dispose();
     this.nav = null;
     this.sceneNavmeshBytes.clear();
-    this.warnedMoveBlocks.clear();
+    this.warned.clear();
+    this.unreadableNavMeshes.clear();
     this.routeChecks.clear();
     this.moveRequests.clear();
     this.activeMoves.clear();
     if (this.showPathfinding || this.showNavAgent) {
-      this.host.emit({ type: "debugNavigation", agents: [], world: this.host.worldKind() });
+      this.host.emit({ type: "debugNavigation", agents: [], plane: this.plane });
     }
   }
 
   setAgentTarget(actorGuid: string, target: NavPoint): boolean {
-    this.lastTargetUnreachable = false;
     const actor = this.host.world().findActor(actorGuid);
     if (!actor || actor.destroyed) return false;
     // A new destination, from a graph or a Behaviour Tree, supersedes the move the actor was carrying out.
@@ -272,8 +352,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (!this.navAgentByActor.has(actorGuid)) {
       this.registerAgent(actor);
     }
-    const agentId = this.navAgentByActor.get(actorGuid);
     const dynamic = this.isDynamicNavActor(actor);
+    if (!dynamic) this.returnToGround(nav, actor);
+    const agentId = this.navAgentByActor.get(actorGuid);
     if (!agentId && !dynamic) return false;
     // Detour places a crowd agent off the mesh as invalid, and an invalid agent never moves. A physical
     // agent's pose follows its body instead, which may still fall onto the mesh.
@@ -282,10 +363,13 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       return false;
     }
     if (agentId && !nav.setAgentTarget(agentId, destination)) return false;
-    if (agentId) this.lastTargetUnreachable = !this.checkRoute(nav, actor, agentId, destination);
+    const reachable = !agentId || this.checkRoute(nav, actor, agentId, destination);
     // A falling actor may not be close enough to a polygon yet. Keep its
     // request until physics brings it within reach of the mesh.
-    this.navTargetByActor.set(actorGuid, { ...destination });
+    this.navTargetByActor.set(actorGuid, {
+      x: destination.x, y: destination.y, z: destination.z,
+      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: false,
+    });
     this.emitDebug(true);
     return true;
   }
@@ -307,15 +391,19 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    * in a loop does not flood the Session Report.
    */
   private warnMove(actor: Actor, code: MoveFailure): void {
-    const key = `${actor.guid}:${code}`;
-    if (this.warnedMoveBlocks.has(key)) return;
-    this.warnedMoveBlocks.add(key);
-    this.host.warnActor(actor, code, MOVE_FAILURE_MESSAGES[code](this.host.actorName(actor)));
+    if (this.warnsFirst(`${actor.guid}:${code}`)) this.host.warnActor(actor, code, MOVE_FAILURE_MESSAGES[code](this.host.actorName(actor)));
+  }
+
+  private warnsFirst(key: string): boolean {
+    if (this.warned.has(key)) return false;
+    this.warned.add(key);
+    return true;
   }
 
   /**
    * Whether a route leads from the agent to `destination`; warns once when none does (another
-   * island of the NavMesh), and the crowd still walks it as close as it can get. Asked once per
+   * island of the NavMesh, or a blocker closed the way or the destination itself), and the crowd still walks it as
+   * close as it can get. Asked once per
    * destination, backend and navmesh revision, so a Move to repeated every tick pays for one path query.
    */
   private checkRoute(nav: NavigationBackend, actor: Actor, agentId: string, destination: NavPoint): boolean {
@@ -325,7 +413,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       last.x === destination.x && last.y === destination.y && last.z === destination.z) return last.reachable;
     const start = nav.agentPosition(agentId);
     if (!start) return true;
-    const reachable = nav.findPath(start, destination).length > 0;
+    // A route ends at the ground nearest to the destination, which may be too far from it to arrive.
+    const end = nav.findPath(start, destination).at(-1);
+    const reachable = !!end && Math.hypot(end.x - destination.x, end.z - destination.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS;
     this.routeChecks.set(actor.guid, { nav, revision, x: destination.x, y: destination.y, z: destination.z, reachable });
     if (!reachable) this.warnMove(actor, "nav.unreachable");
     return reachable;
@@ -342,16 +432,11 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       if (actorGuid !== null) this.setAgentTarget(actorGuid, destination);
       return 0;
     }
-    const request: MoveRequest | null = track ? {
-      actorGuid: actorGuid ?? "", tick: this.host.tickIndex(), target: null, unreachable: false, result: null, moved: false, waits: [],
-    } : null;
+    const request: MoveRequest | null = track ? { actorGuid: actorGuid ?? "", tick: this.host.tickIndex(), result: null, waits: [] } : null;
     const to = { ...destination };
     const start = () => {
       const started = actorGuid !== null && this.setAgentTarget(actorGuid, to);
       if (!request) return;
-      const target = started && actorGuid ? this.navTargetByActor.get(actorGuid) : undefined;
-      request.target = target ? { ...target } : null;
-      request.unreachable = started && this.lastTargetUnreachable;
       if (started && actorGuid) this.activeMoves.set(actorGuid, request);
       else request.result = "Failed";
     };
@@ -389,7 +474,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    */
   private dropMoves(actorGuid: string): void {
     this.activeMoves.delete(actorGuid);
-    for (const [handle, request] of this.moveRequests) {
+    // A copy: a loop that goes on may send the departed actor again at once, which is a request for the next tick.
+    for (const [handle, request] of [...this.moveRequests]) {
       if (request.actorGuid !== actorGuid) continue;
       this.moveRequests.delete(handle);
       for (const { resolve, waiter } of request.waits.splice(0)) if (waiter !== actorGuid) resolve("None");
@@ -397,17 +483,21 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   /**
-   * Once per tick, after the crowd step: a tracked move whose agent arrived within the accept radius
-   * succeeds, and one with no route fails once its agent stops short. Then every move that ended in an
+   * Once per tick, after the crowd step: a walk whose agent arrived within the accept radius succeeds, and one with no
+   * route fails once its agent stops short, which its tracked move reports. Then every move that ended in an
    * earlier tick hands its result to its On Finished.
    */
   settleMoves(): void {
+    const { nav } = this;
+    if (nav) for (const [actorGuid, walk] of this.navTargetByActor) {
+      const outcome = walk.ended ? null : this.walkOutcome(nav, actorGuid, walk);
+      if (!outcome) continue;
+      // Without an On Finished to tell, a stranded agent goes on should a way open later.
+      walk.ended = !walk.task && (outcome === "Success" || this.activeMoves.has(actorGuid));
+      this.endMove(actorGuid, outcome);
+    }
     if (this.moveRequests.size === 0) return;
     const tick = this.host.tickIndex();
-    for (const [actorGuid, request] of this.activeMoves) {
-      const outcome = this.moveOutcome(actorGuid, request, tick);
-      if (outcome) this.endMove(actorGuid, outcome);
-    }
     for (const [handle, request] of this.moveRequests) {
       if (request.result === null || request.tick >= tick) continue;
       this.moveRequests.delete(handle);
@@ -416,51 +506,67 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     }
   }
 
-  private moveOutcome(actorGuid: string, request: MoveRequest, tick: number): "Success" | "Failed" | null {
-    const nav = this.nav;
+  private walkOutcome(nav: NavigationBackend, actorGuid: string, walk: AgentWalk): "Success" | "Failed" | null {
     const agentId = this.navAgentByActor.get(actorGuid);
-    if (!nav || !agentId || !request.target) return null;
-    const position = nav.agentPosition(agentId);
-    if (!position) return null;
-    const distance = Math.hypot(position.x - request.target.x, position.z - request.target.z);
-    if (distance <= DEFAULT_MOVE_TO_ACCEPT_RADIUS) return "Success";
-    if (!request.unreachable) return null;
-    const velocity = nav.agentVelocity(agentId);
-    const speed = velocity ? Math.hypot(velocity.x, velocity.z) : 0;
-    if (speed > MOVE_STOPPED_SPEED) {
-      request.moved = true;
+    const actor = this.host.world().findActor(actorGuid);
+    const position = this.navAgentPoint;
+    if (!agentId || !actor || !nav.agentPositionInto(agentId, position)) return null;
+    if (Math.hypot(position.x - walk.x, position.z - walk.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS) return "Success";
+    if (!nav.agentOnNavMesh(agentId)) {
+      // A blocker covers its ground. It goes on once that is free again (`returnToGround`).
+      walk.still += 1;
+      if (walk.still === MOVE_STILL_TICKS) this.warnMove(actor, "nav.agent_off_navmesh");
       return null;
     }
-    // Stopped at the end of its partial path, or never able to leave where it stands.
-    return request.moved || tick - request.tick > MOVE_START_TICKS ? "Failed" : null;
+    // Detour lets the agent of a target it dropped walk on the way it was heading.
+    if (!nav.agentHasTarget(agentId)) nav.stopAgent(agentId);
+    const velocity = this.navAgentVelocity;
+    if (nav.agentVelocityInto(agentId, velocity) && Math.hypot(velocity.x, velocity.z) > MOVE_STOPPED_SPEED) {
+      walk.moved = true;
+      walk.still = 0;
+      return null;
+    }
+    walk.still += 1;
+    // Without a route it has stopped at the end of its partial path, or was never able to leave. With one it waits its
+    // turn in the crowd; that, and being stranded, only a change of the navmesh can end, so it is asked now and then.
+    const revision = nav.navMeshRevision();
+    if (walk.reachable || walk.stranded ? walk.still % MOVE_STILL_TICKS !== 0 || walk.revision === revision
+      : !walk.moved && walk.still <= MOVE_STILL_TICKS) return null;
+    walk.revision = revision;
+    walk.reachable = this.checkRoute(nav, actor, agentId, walk);
+    walk.stranded = !walk.reachable;
+    if (walk.stranded) return "Failed";
+    // The crowd lets go of a destination that was covered meanwhile, or takes the ground beside it.
+    nav.setAgentTarget(agentId, walk);
+    return null;
   }
 
   findPath(from: NavPoint, to: NavPoint): NavPoint[] {
     if (!this.nav) return [];
     return this.nav.findPath(this.toNav(from), this.toNav(to)).map((point) =>
-      this.fromNav(point),
+      this.fromNav(point, from.z),
     );
   }
 
   closestNavigablePoint(point: NavPoint): NavPoint | null {
     if (!this.nav) return null;
     const closest = this.nav.closestPoint(this.toNav(point));
-    return closest ? this.fromNav(closest) : null;
+    return closest ? this.fromNav(closest, point.z) : null;
   }
 
   randomPointInRadius(center: NavPoint, radius: number): NavPoint | null {
     if (!this.nav) return null;
     const point = this.nav.randomPointInRadius(this.toNav(center), radius, this.drawPointValue);
-    return point ? this.fromNav(point) : null;
+    return point ? this.fromNav(point, center.z) : null;
   }
 
   addObstacle(kind: NavObstacleKind, pose: NavPoint, size: NavPoint): string {
     if (!this.nav) return "";
-    return this.nav.addObstacle(
-      kind,
-      this.toNavObstaclePose(pose),
-      this.toNavObstacleSize(size),
-    );
+    return this.nav.addObstacle(kind, this.toNavObstaclePose(pose), this.toNavObstacleSize(size), 0, (refusal) => {
+      if (refusal === "no-tile-cache") return this.warnNoObstacles();
+      const { code, reason } = OBSTACLE_FAILURES[refusal];
+      if (this.warnsFirst(`:${code}`)) this.host.warnScene(code, `Add Obstacle blocks nothing: ${reason}`);
+    });
   }
 
   removeObstacle(id: string): void {
@@ -514,9 +620,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.navFacingRequests.delete(actorGuid);
     this.navSteeredActors.delete(actorGuid);
     // A departed blocker stops carving and pricing the navmesh.
-    const obstacle = this.navObstacleByActor.get(actorGuid);
-    if (obstacle) this.nav?.removeObstacle(obstacle.id);
-    this.navObstacleByActor.delete(actorGuid);
+    this.dropBlocker(actorGuid);
     if (this.navCostVolumes.delete(actorGuid)) this.nav?.removeCostVolume(actorGuid);
   }
 
@@ -532,28 +636,25 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   private toNav(point: NavPoint): NavPoint {
-    return this.host.worldKind() === "2d" ? worldToRecast(point) : point;
+    return this.plane === "xy" ? worldToRecast(point) : point;
   }
 
-  private fromNav(point: NavPoint): NavPoint {
-    return this.host.worldKind() === "2d" ? recastToWorld(point) : point;
+  /** The X/Y plane is flat, so a point on it takes the Z (`depth`, a Z-Order) of whoever asks. */
+  private fromNav(point: NavPoint, depth = 0): NavPoint {
+    return this.plane === "xy" ? { ...recastToWorld(point), z: depth } : point;
   }
 
-  /** Recast obstacle pose: 2D XY sits on a `NAV_2D_WALL_HEIGHT`-tall volume standing on the walk plane. */
+  /** Recast obstacle pose: on the X/Y plane it sits on a `NAV_2D_WALL_HEIGHT`-tall volume standing on the walk plane. */
   private toNavObstaclePose(point: NavPoint): NavPoint {
-    if (this.host.worldKind() !== "2d") return point;
+    if (this.plane !== "xy") return point;
     const recast = worldToRecast(point);
     return { x: recast.x, y: NAV_2D_WALL_HEIGHT / 2, z: recast.z };
   }
 
-  /** Recast obstacle size: 2D (width, height) → Recast (X, up = `NAV_2D_WALL_HEIGHT`, Z). */
+  /** Recast obstacle size: on the X/Y plane (width, height) → Recast (X, up = `NAV_2D_WALL_HEIGHT`, Z). */
   private toNavObstacleSize(size: NavPoint): NavPoint {
-    if (this.host.worldKind() !== "2d") return size;
-    return {
-      x: Math.abs(size.x) || 1,
-      y: NAV_2D_WALL_HEIGHT,
-      z: Math.abs(size.y) || 1,
-    };
+    if (this.plane !== "xy") return size;
+    return { x: Math.abs(size.x), y: NAV_2D_WALL_HEIGHT, z: Math.abs(size.y) };
   }
 
   private clearAgents(): void {
@@ -583,17 +684,17 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /** Blocker obstacles and cost volumes belong to the navmesh they were added to. */
   private forgetBlockers(): void {
-    this.navObstacleByActor.clear();
+    this.dynamicBlockers.clear();
     this.navCostVolumes.clear();
   }
 
   /**
-   * Physics steering covers bodies in the main world. A Scene Layer actor's
-   * body lives in its layer's own world, so its agent follows the crowd pose
-   * like a kinematic one.
+   * Physics steering covers bodies of a 3D main world walking an X/Z navmesh.
+   * On an X/Y navmesh, in a 2D world, or in a Scene Layer (whose body lives in
+   * the layer's own world), an agent follows the crowd pose like a kinematic one.
    */
   private isDynamicNavActor(actor: Actor): boolean {
-    if (this.host.worldKind() !== "3d" || actor.sceneLayerId) return false;
+    if (this.plane !== "xz" || this.host.worldKind() !== "3d" || actor.sceneLayerId) return false;
     const rigid = actor.components.find(
       (component) => component.classId === "RigidBodyComponent" && !component.destroyed,
     );
@@ -703,7 +804,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.navAgentByActor.set(actor.guid, id);
     this.agentChanges++;
     const target = this.navTargetByActor.get(actor.guid);
-    if (target) this.nav.setAgentTarget(id, target);
+    if (target && !target.ended && this.nav.setAgentTarget(id, target)) target.revision = this.nav.navMeshRevision();
     return false;
   }
 
@@ -719,20 +820,61 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const at = nav.agentPosition(agentId);
     if (at) {
       const { x, y, z } = this.fromNav(at);
-      const depth = this.host.worldKind() === "2d" ? 0 : z - placed.z;
+      const depth = this.plane === "xy" ? 0 : z - placed.z;
       if (Math.hypot(x - placed.x, y - placed.y, depth) <= PLACED_TOLERANCE) return;
-      if (nav.agentOnNavMesh(agentId) && this.keepsPlace(nav, actor, at, this.toNav(placed)) && nav.syncAgentPosition(agentId, this.toNav(placed))) return;
+      if (nav.agentOnNavMesh(agentId) && this.keepsPlace(nav, actor, at, this.toNav(placed)) && nav.syncAgentPosition(agentId, this.toNav(placed))) {
+        // Detour would take an agent whose move has ended back to where it ended.
+        if (this.navTargetByActor.get(actor.guid)?.ended) nav.stopAgent(agentId);
+        return;
+      }
     }
     // Detour moves an agent only along its corridor, so a placed one joins the crowd anew.
+    this.rejoinCrowd(nav, actor, agentId);
+  }
+
+  /** Takes the agent out of the crowd and adds it where its actor is, on its way to the same destination. */
+  private rejoinCrowd(nav: NavigationBackend, actor: Actor, agentId: string): void {
     nav.removeAgent(agentId);
     this.navAgentByActor.delete(actor.guid);
     this.agentChanges++;
     this.registerAgent(actor);
-    const move = this.activeMoves.get(actor.guid);
+    const walk = this.navTargetByActor.get(actor.guid);
     const joined = this.navAgentByActor.get(actor.guid);
-    if (!move?.target || !joined) return;
+    if (!walk || walk.ended || !joined) return;
     this.routeChecks.delete(actor.guid);
-    move.unreachable = !this.checkRoute(nav, actor, joined, move.target);
+    walk.still = 0;
+    walk.stranded = false;
+    walk.reachable = this.checkRoute(nav, actor, joined, walk);
+  }
+
+  /**
+   * Detour takes an agent whose ground was closed, with none in reach, out of the walk and never looks again. Once the
+   * navmesh changed, each such agent with ground under it joins the crowd again.
+   */
+  private returnAgentsToGround(nav: NavigationBackend): void {
+    const revision = nav.navMeshRevision();
+    if (this.groundChecked?.nav === nav && this.groundChecked.revision === revision) return;
+    this.groundChecked = { nav, revision };
+    // A copy, since an agent that joins again is a new entry of the map.
+    for (const [actorGuid, agentId] of [...this.navAgentByActor]) {
+      if (nav.agentOnNavMesh(agentId)) continue;
+      const actor = this.navFrameLookup(actorGuid);
+      if (actor && !actor.destroyed && !this.isDynamicNavActor(actor)) this.returnToGround(nav, actor);
+    }
+  }
+
+  private returnToGround(nav: NavigationBackend, actor: Actor): void {
+    const agentId = this.navAgentByActor.get(actor.guid);
+    const at = agentId && !nav.agentOnNavMesh(agentId) ? nav.agentPosition(agentId) : null;
+    if (!agentId || !at) return;
+    const component = actor.components.find((entry) => entry.classId === "NavAgentComponent" && !entry.destroyed);
+    const params = parseNavAgentParams(Object.fromEntries(component?.variables ?? []));
+    const { radius, height } = params;
+    const ground = nav.agentGround(at, params);
+    if (!ground) return;
+    // Under it, not beside it or a storey below.
+    if (Math.hypot(ground.x - at.x, ground.z - at.z) > radius || Math.abs(ground.y - at.y) > height) return;
+    this.rejoinCrowd(nav, actor, agentId);
   }
 
   /**
@@ -762,27 +904,28 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     );
   }
 
-  registerObstacles(actors: readonly Actor[] = this.host.world().getActors(), acquired?: string[]): void {
+  /**
+   * Applies every live blocker now: before the first crowd tick, and once a streamed Scene is ready. From then on each
+   * tick carves and moves the Dynamic ones (`syncNavBlockers`); a static Cost blocker stays as it is here.
+   */
+  registerObstacles(): void {
     if (!this.nav) return;
-    const transforms = actorWorldTransforms(this.host.world().getActors(), actors);
-    for (const actor of actors) {
-      if (actor.destroyed || !this.host.streamActorReady(actor)) continue;
-      const props = this.blockerProperties(actor);
-      if (!props) continue;
-      const transform = transforms.get(actor.guid) ?? actor.transform;
-      if (props.area === "cost") {
-        // Streamed instances keep the main Scene's navigation costs.
-        if (this.host.isStreamActor(actor)) continue;
-        this.applyCostVolume(actor, props, transform);
-        continue;
-      }
-      if (!props.dynamic || this.navObstacleByActor.get(actor.guid)?.actor === actor) continue;
-      const obstacle = this.blockerObstacle(props.kind, transform);
-      const id = this.nav.addObstacle(obstacle.kind, obstacle.pose, obstacle.size, obstacle.yaw);
-      if (!id) continue;
-      this.navObstacleByActor.set(actor.guid, { actor, id, kind: props.kind });
-      acquired?.push(id);
-    }
+    // Streamed instances keep the main Scene's navigation costs.
+    this.applyCostVolumes((actor, props) => props.area === "cost" && !this.host.isStreamActor(actor));
+    this.syncObstacles(this.nav);
+  }
+
+  /** Such a bake takes no obstacle at all, so one warning stands for all of a Scene's. */
+  private warnNoObstacles(): void {
+    if (!this.warnsFirst(`${this.navSceneGuid}:nav.no_dynamic_obstacles`)) return;
+    this.host.warnScene("nav.no_dynamic_obstacles", "Dynamic NavMesh Blockers and Add Obstacle block nothing: the NavMesh was baked " +
+      "without Support Dynamic Obstacles. Turn it on and bake the NavMesh again.");
+  }
+
+  /** A blocker that cannot be carved warns once per actor and reason per session. */
+  private warnBlocker(actor: Actor, code: ObstacleFailure, reason: string): void {
+    if (!this.warnsFirst(`${actor.guid}:${code}`)) return;
+    this.host.warnActor(actor, code, `NavMesh Blocker: "${this.host.actorName(actor)}" blocks nothing: ${reason}`);
   }
 
   private blockerProperties(actor: Actor): NavMeshBlockerProperties | null {
@@ -798,10 +941,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    * match what the backend last received skips rebuilding the volume.
    */
   private applyCostVolume(actor: Actor, props: NavMeshBlockerProperties, transform: Transform): void {
-    const twoD = this.host.worldKind() === "2d";
     const applied = this.navCostVolumes.get(actor.guid);
-    if (applied && applied.kind === props.kind && applied.cost === props.cost && applied.twoD === twoD &&
-      sameCostVolumePose(applied.pose, transform)) {
+    if (applied && applied.kind === props.kind && applied.cost === props.cost && sameBlockerPose(applied.pose, transform)) {
       applied.actor = actor;
       return;
     }
@@ -818,9 +959,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       cost: props.cost,
     });
     // Recorded only once the backend accepted the volume; it throws when out of cost areas.
-    const record = applied ?? { actor, kind: props.kind, cost: props.cost, twoD, pose: new Float64Array(COST_VOLUME_POSE_LENGTH) };
-    Object.assign(record, { actor, kind: props.kind, cost: props.cost, twoD });
-    storeCostVolumePose(record.pose, transform);
+    const record = applied ?? { actor, kind: props.kind, cost: props.cost, pose: new Float64Array(BLOCKER_POSE_LENGTH) };
+    Object.assign(record, { actor, kind: props.kind, cost: props.cost });
+    storeBlockerPose(record.pose, transform);
     this.navCostVolumes.set(actor.guid, record);
   }
 
@@ -834,7 +975,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     transform: Transform,
   ): { kind: NavObstacleKind; pose: NavPoint; size: NavPoint; yaw: number } {
     const { x, y, z, w } = normalizedQuat(transform.rotation);
-    const twoD = this.host.worldKind() === "2d";
+    const twoD = this.plane === "xy";
     if (Math.abs(x) < UPRIGHT_EPSILON && Math.abs(twoD ? y : z) < UPRIGHT_EPSILON) {
       const turn = 2 * Math.atan2(twoD ? z : y, w);
       return {
@@ -862,45 +1003,106 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     };
   }
 
-  /** Drop obstacles and cost volumes whose blocker left, lost its component, or changed area. */
-  private syncNavBlockers(index: ReadonlyMap<string, Actor>): void {
-    if (!this.nav) return;
-    const applies = (actor: Actor, area: "cost" | "unwalkable") => {
-      if (actor.destroyed || this.navFrameActor(index, actor.guid) !== actor) return false;
-      const props = this.blockerProperties(actor);
-      return !!props && props.area === area && (area === "cost" || props.dynamic);
-    };
-    const changed: Actor[] = [];
-    for (const [actorGuid, obstacle] of this.navObstacleByActor) {
-      if (applies(obstacle.actor, "unwalkable") && this.blockerProperties(obstacle.actor)?.kind === obstacle.kind) continue;
-      this.nav.removeObstacle(obstacle.id);
-      this.navObstacleByActor.delete(actorGuid);
-      changed.push(obstacle.actor);
-    }
-    for (const [actorGuid, applied] of this.navCostVolumes) {
-      if (applies(applied.actor, "cost")) continue;
-      this.nav.removeCostVolume(actorGuid);
+  /** Applies every blocker as it is now: its pose, size, Kind, Area and Cost. */
+  private syncNavBlockers(nav: NavigationBackend): void {
+    this.syncObstacles(nav);
+    for (const [actorGuid, { actor }] of this.navCostVolumes) {
+      if (this.navFrameLookup(actorGuid) === actor && !actor.destroyed && this.blockerProperties(actor)?.area === "cost") continue;
+      nav.removeCostVolume(actorGuid);
       this.navCostVolumes.delete(actorGuid);
-      changed.push(applied.actor);
     }
-    // One switched to Unwalkable, or to the other Kind, carves as it is now.
-    if (changed.length > 0) this.registerObstacles(changed);
+    this.applyCostVolumes((actor, props) => props.area === "cost" && props.dynamic && !this.host.isStreamActor(actor));
   }
 
-  /** Moving dynamic cost blockers restamp from their current world pose. */
-  private syncNavCostVolumes(): void {
-    if (!this.nav) return;
-    const moving: Array<{ actor: Actor; props: NavMeshBlockerProperties }> = [];
+  private applyCostVolumes(applies: (actor: Actor, props: NavMeshBlockerProperties) => boolean): void {
+    const blockers: Array<{ actor: Actor; props: NavMeshBlockerProperties }> = [];
     for (const actor of componentOwners(this.host.world(), "NavMeshBlockerComponent")) {
-      if (actor.destroyed || this.host.isStreamActor(actor)) continue;
+      if (actor.destroyed || !this.host.streamActorReady(actor)) continue;
       const props = this.blockerProperties(actor);
-      if (props?.area === "cost" && props.dynamic) moving.push({ actor, props });
+      if (props && applies(actor, props)) blockers.push({ actor, props });
     }
-    if (moving.length === 0) return;
-    const transforms = this.navCostVolumePoses.compose(this.navFrameLookup, moving.map((entry) => entry.actor));
-    for (const { actor, props } of moving) {
+    if (blockers.length === 0) return;
+    const transforms = this.navCostVolumePoses.compose(this.navFrameLookup, blockers.map((entry) => entry.actor));
+    for (const { actor, props } of blockers) {
       this.applyCostVolume(actor, props, transforms.get(actor.guid) ?? actor.transform);
     }
+  }
+
+  /**
+   * The one place that knows the live Dynamic Unwalkable blockers, wherever they came from: the Scene, a streamed one or
+   * a script. Each keeps an obstacle that goes along with it; one the navmesh refused is tried again when it changes or
+   * enough places come free.
+   */
+  private syncObstacles(nav: NavigationBackend): void {
+    const live = this.dynamicBlockerActors;
+    live.length = 0;
+    for (const actor of componentOwners(this.host.world(), "NavMeshBlockerComponent")) {
+      if (actor.destroyed || !this.host.streamActorReady(actor) || this.navFrameLookup(actor.guid) !== actor) continue;
+      const props = this.blockerProperties(actor);
+      if (props?.dynamic && props.area === "unwalkable") live.push(actor);
+    }
+    this.blockerPass += 1;
+    for (const actor of live) {
+      const blocker = this.dynamicBlockers.get(actor.guid);
+      if (blocker?.actor === actor) blocker.pass = this.blockerPass;
+    }
+    // The ones that left give their places back before the others ask for some.
+    for (const [actorGuid, blocker] of this.dynamicBlockers) if (blocker.pass !== this.blockerPass) this.dropBlocker(actorGuid);
+    if (live.length === 0) return;
+    const transforms = this.navObstaclePoses.compose(this.navFrameLookup, live);
+    for (const actor of live) this.carveBlocker(nav, actor, transforms.get(actor.guid) ?? actor.transform);
+    live.length = 0;
+  }
+
+  private dropBlocker(actorGuid: string): void {
+    const blocker = this.dynamicBlockers.get(actorGuid);
+    if (blocker?.id) this.nav?.removeObstacle(blocker.id);
+    this.dynamicBlockers.delete(actorGuid);
+  }
+
+  private carveBlocker(nav: NavigationBackend, actor: Actor, transform: Transform): void {
+    const { kind } = this.blockerProperties(actor)!;
+    const carried = this.carriedByAgent(actor);
+    let blocker = this.dynamicBlockers.get(actor.guid);
+    if (blocker && blocker.kind === kind && blocker.carried === carried && sameBlockerPose(blocker.pose, transform) &&
+      (blocker.id || nav.freeObstaclePlaces() < blocker.needs)) return;
+    if (!blocker) {
+      blocker = { actor, id: "", kind, pose: new Float64Array(BLOCKER_POSE_LENGTH), carried, needs: Infinity, pass: this.blockerPass };
+      this.dynamicBlockers.set(actor.guid, blocker);
+    }
+    const { id } = blocker;
+    Object.assign(blocker, { id: "", kind, carried, needs: Infinity });
+    storeBlockerPose(blocker.pose, transform);
+    if (carried) {
+      if (id) nav.removeObstacle(id);
+      this.warnBlocker(actor, "nav.blocker_on_agent", "it is on a Nav Agent, or attached below one, and would drive it away. Nav Agents already avoid each other.");
+      return;
+    }
+    const obstacle = this.blockerObstacle(kind, transform);
+    const refused: NavObstacleRefused = (refusal, places) => {
+      if (refusal === "full") blocker.needs = places;
+      // One scaled to nothing blocks nothing by its author's wish.
+      if (refusal === "size" && blocker.pose.every(Number.isFinite)) return;
+      if (refusal === "no-tile-cache") return this.warnNoObstacles();
+      const { code, reason } = OBSTACLE_FAILURES[refusal];
+      this.warnBlocker(actor, code, reason);
+    };
+    if (!id) blocker.id = nav.addObstacle(obstacle.kind, obstacle.pose, obstacle.size, obstacle.yaw, refused);
+    else if (nav.moveObstacle(id, obstacle.kind, obstacle.pose, obstacle.size, obstacle.yaw, refused)) blocker.id = id;
+  }
+
+  /** Whether `actor` or an actor it is attached to, however far up, has a Nav Agent. */
+  private carriedByAgent(actor: Actor): boolean {
+    if (hasLiveNavAgent(actor)) return true;
+    const seen = new Set([actor.guid]);
+    for (let guid = actorParentGuid(actor); guid && !seen.has(guid);) {
+      seen.add(guid);
+      const parent = this.navFrameLookup(guid);
+      if (!parent) return false;
+      if (hasLiveNavAgent(parent)) return true;
+      guid = actorParentGuid(parent);
+    }
+    return false;
   }
 
   /** One crowd step; `dtSeconds` is the tick's captured step. */
@@ -918,8 +1120,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   private stepCrowd(nav: NavigationBackend, actors: ReadonlyMap<string, Actor>, dtSeconds: number): void {
-    this.syncNavBlockers(actors);
-    this.syncNavCostVolumes();
+    this.syncNavBlockers(nav);
+    this.returnAgentsToGround(nav);
     const worldTransforms = this.navAgentWorldTransforms();
     this.registerPendingAgents(worldTransforms);
     const physicalAgents = this.navPhysicalAgents;
@@ -1002,9 +1204,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
         this.navParentWorld.clear();
         parentTransforms = this.navParentWorld.set(parentId, parentWorld);
       }
-      const position = this.fromNav(point);
-      // A 2D navmesh is flat: the actor stays at its own depth (its Z-Order).
-      if (this.host.worldKind() === "2d") position.z = (worldTransforms.get(actor.guid) ?? actor.transform).position.z;
+      // On the X/Y plane the actor stays at its own depth (its Z-Order).
+      const position = this.fromNav(point, (worldTransforms.get(actor.guid) ?? actor.transform).position.z);
       const local = actorLocalPhysicsTransform({ position, rotation }, actor, parentTransforms);
       if (heading !== undefined) writeObservedPose(actor.transform, local.position, local.rotation);
       else writeObservedPosition(actor.transform, local.position.x, local.position.y, local.position.z);
@@ -1014,11 +1215,11 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   /**
-   * Heading from crowd velocity, in Rotate to Face's convention: 3D turns
-   * about +Y with +Z forward, 2D about +Z with +X forward. None when idle.
+   * Heading from crowd velocity, in Rotate to Face's convention: on X/Z it turns
+   * about +Y with +Z forward, on X/Y about +Z with +X forward. None when idle.
    */
   private movementHeading(velocity: NavPoint): number | undefined {
-    const heading = this.host.worldKind() === "2d"
+    const heading = this.plane === "xy"
       // Recast Z is world Y: atan2(world y, world x).
       ? facingYawFromVelocity({ x: velocity.z, y: 0, z: velocity.x }, Number.NaN)
       : facingYawFromVelocity(velocity, Number.NaN);
@@ -1028,7 +1229,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private headingRotation(heading: number): Quat {
     const degrees = (heading * 180) / Math.PI;
     const [x, y, z, w] = eulerDegreesToQuaternion(
-      this.host.worldKind() === "2d" ? [0, 0, degrees] : [0, degrees, 0],
+      this.plane === "xy" ? [0, 0, degrees] : [0, degrees, 0],
     );
     return { x, y, z, w };
   }
@@ -1075,6 +1276,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
         this.stopAgent(actor.guid);
         return "failure";
       }
+      this.navTargetByActor.get(actor.guid)!.task = true;
       memory.__moveRequested = true;
       memory.__moveDestination = { ...dest };
     }
@@ -1111,12 +1313,41 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return "success";
   }
 
+  /** The Play view draws the navmesh of the Scene in play, which only this side knows after a Change Scene. */
+  setShowNav(enabled: boolean): void {
+    const navmesh = enabled && this.navSceneGuid !== null ? this.sceneNavmeshBytes.get(this.navSceneGuid) : undefined;
+    this.host.emit({ type: "setShowNav", enabled, navmesh: navmesh ?? null });
+    this.showNav = enabled;
+    this.shownNavBlockers = "";
+    this.emitNavBlockers(true);
+  }
+
+  /** The Dynamic blockers where they are now, for `shownav`: at most every 200 ms unless forced, and only on a change. */
+  private emitNavBlockers(force: boolean): void {
+    if (!this.showNav) return;
+    const now = this.now();
+    if (!force && now - this.lastNavBlockersMs < 200) return;
+    this.lastNavBlockersMs = now;
+    const world = this.host.world();
+    const actors = componentOwners(world, "NavMeshBlockerComponent").filter((actor) =>
+      !actor.destroyed && this.host.streamActorReady(actor) && this.blockerProperties(actor)?.dynamic);
+    const transforms = actorWorldTransforms(world.getActors(), actors);
+    const blockers = actors.map((actor): DebugNavBlocker => {
+      const { position, rotation, scale } = transforms.get(actor.guid) ?? actor.transform;
+      return { actorGuid: actor.guid, kind: this.blockerProperties(actor)!.kind, position: { ...position }, rotation: { ...rotation }, scale: { ...scale } };
+    });
+    const shown = JSON.stringify(blockers);
+    if (shown === this.shownNavBlockers) return;
+    this.shownNavBlockers = shown;
+    this.host.emit({ type: "debugNavBlockers", blockers });
+  }
+
   setShowPathfinding(enabled: boolean): void {
     this.showPathfinding = enabled;
     this.host.emit({ type: "setShowPathfinding", enabled });
     this.emitDebug(true);
     if (!this.showPathfinding && !this.showNavAgent) {
-      this.host.emit({ type: "debugNavigation", agents: [], world: this.host.worldKind() });
+      this.host.emit({ type: "debugNavigation", agents: [], plane: this.plane });
     }
   }
 
@@ -1125,12 +1356,13 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.host.emit({ type: "setShowNavAgent", enabled });
     this.emitDebug(true);
     if (!this.showPathfinding && !this.showNavAgent) {
-      this.host.emit({ type: "debugNavigation", agents: [], world: this.host.worldKind() });
+      this.host.emit({ type: "debugNavigation", agents: [], plane: this.plane });
     }
   }
 
   /** Stream crowd state while a navigation debug view is on, at most every 200 ms unless forced. */
   emitDebug(force = false): void {
+    this.emitNavBlockers(force);
     if (!this.showPathfinding && !this.showNavAgent) return;
     const now = this.now();
     if (!force && now - this.lastNavigationDebugMs < 200) return;
@@ -1141,17 +1373,18 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       if (!actor || actor.destroyed) continue;
       const state = this.nav?.agentDebugState(agentId);
       if (!state) continue;
+      const { z } = this.navActorWorldPosition(actor);
       agents.push({
         ...state,
         actorGuid,
         actorName: this.host.actorName(actor),
-        position: this.fromNav(state.position),
+        position: this.fromNav(state.position, z),
         velocity: this.fromNav(state.velocity),
-        target: state.target ? this.fromNav(state.target) : null,
-        path: state.path.map((point) => this.fromNav(point)),
+        target: state.target ? this.fromNav(state.target, z) : null,
+        path: state.path.map((point) => this.fromNav(point, z)),
       });
     }
-    this.host.emit({ type: "debugNavigation", agents, world: this.host.worldKind() });
+    this.host.emit({ type: "debugNavigation", agents, plane: this.plane });
   }
 }
 
@@ -1159,8 +1392,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 const DEFAULT_MOVE_TO_ACCEPT_RADIUS = 0.75 * UNITS_PER_METRE;
 /** Below this horizontal speed (world units per second) an agent on a partial path has stopped at its end. */
 const MOVE_STOPPED_SPEED = 0.05 * UNITS_PER_METRE;
-/** An agent with no route that has not started moving after this many ticks never will. */
-const MOVE_START_TICKS = 30;
+/** An agent with no route that has not started moving after this many ticks never will, and one that stands this long asks for its route again. */
+const MOVE_STILL_TICKS = 30;
 
 const NO_TRANSFORMS: ReadonlyMap<string, Transform> = new Map();
 const NO_ACTORS: ReadonlyMap<string, Actor> = new Map();
@@ -1181,25 +1414,39 @@ function setNavPoint(point: NavPoint, x: number, y: number, z: number): void {
 /** Quaternion components below this count as no tilt off the walk plane. */
 const UPRIGHT_EPSILON = 1e-5;
 /** Position (3), rotation (4) and scale (3). */
-const COST_VOLUME_POSE_LENGTH = 10;
+const BLOCKER_POSE_LENGTH = 10;
 
-/** What the backend's cost volume was last built from: the blocker's settings, world kind and world pose. */
+/** A live Dynamic Unwalkable blocker and what became of it. */
+interface DynamicBlocker {
+  readonly actor: Actor;
+  /** Its obstacle; empty while the navmesh has none for it. */
+  id: string;
+  /** What the obstacle, or its refusal, was last made from. */
+  kind: NavObstacleKind;
+  readonly pose: Float64Array;
+  carried: boolean;
+  /** Free places that would let a refused one in; none would when it was refused for another reason. */
+  needs: number;
+  /** The last pass that found it live (`syncObstacles`). */
+  pass: number;
+}
+
+/** What the backend's cost volume was last built from: the blocker's settings and world pose. */
 interface AppliedCostVolume {
   actor: Actor;
   kind: NavObstacleKind;
   cost: number;
-  twoD: boolean;
   pose: Float64Array;
 }
 
 /** Strict equality, so a NaN component never matches and the volume is rebuilt as before. */
-function sameCostVolumePose(pose: Float64Array, { position, rotation, scale }: Transform): boolean {
+function sameBlockerPose(pose: Float64Array, { position, rotation, scale }: Transform): boolean {
   return pose[0] === position.x && pose[1] === position.y && pose[2] === position.z &&
     pose[3] === rotation.x && pose[4] === rotation.y && pose[5] === rotation.z && pose[6] === rotation.w &&
     pose[7] === scale.x && pose[8] === scale.y && pose[9] === scale.z;
 }
 
-function storeCostVolumePose(pose: Float64Array, { position, rotation, scale }: Transform): void {
+function storeBlockerPose(pose: Float64Array, { position, rotation, scale }: Transform): void {
   pose[0] = position.x; pose[1] = position.y; pose[2] = position.z;
   pose[3] = rotation.x; pose[4] = rotation.y; pose[5] = rotation.z; pose[6] = rotation.w;
   pose[7] = scale.x; pose[8] = scale.y; pose[9] = scale.z;

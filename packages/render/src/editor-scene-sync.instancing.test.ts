@@ -198,13 +198,13 @@ describe("editor primitives drawn through the instance pool", () => {
     const { sync } = pooledEditor();
     const data = sceneWith([crate("a")]);
     sync.apply(data);
-    const pooled = collectNavBakeGeometry(sync, data);
+    const pooled = collectNavBakeGeometry(sync, data, "xz");
     const unpooled = (() => {
       const handle = createTestEngine();
       handles.push(handle);
       const plain = new EditorSceneSync(handle.scene);
       plain.apply(data);
-      return collectNavBakeGeometry(plain, data);
+      return collectNavBakeGeometry(plain, data, "xz");
     })();
     expect(pooled.indices.length).toBeGreaterThan(0);
     expect(pooled).toEqual(unpooled);

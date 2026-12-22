@@ -4,7 +4,7 @@ node: sprite.setTint
 
 # Set Sprite Tint
 
-Sets the colour a Sprite component's image is multiplied by, its Tint.
+Sets the color a Sprite component's image is multiplied by, its Tint.
 
 ## Inputs
 
@@ -23,6 +23,6 @@ Sets the colour a Sprite component's image is multiplied by, its Tint.
 ## Notes
 
 - It writes the Sprite's **Tint**, as its Inspector row does, and the sprite draws with it in the same frame, in every Shading Mode.
-- The Tint is the Sprite's colour: there is no separate colour setting.
+- The Tint is the Sprite's color: there is no separate color setting.
 - Size, collider and children are unchanged.
 - A **Target** actor without a Sprite component changes nothing: Play warns once for each node and actor, naming the actor, in the **Output Log** and the **Preview Session Report**. An empty **Target** logs an error.

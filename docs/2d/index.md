@@ -80,6 +80,10 @@ A scene with **Physics World** set to **2D (Rapier)** simulates on the X/Y plane
 
 A scene uses one physics world. Streamed scenes must match it. See [Physics](../physics/index.md).
 
+## 2D navigation
+
+Characters find their way round Tilemap collision, 2D Colliders and NavMesh Blockers on a [NavMesh](../components/nav-mesh.md) whose **Plane** is **2D (X/Y)**. A NavMesh placed in a scene with 2D physics starts that way. The setting is the NavMesh's own: the viewport's **3D** / **2D** button does not change it. See [Navigation](../ai/navigation.md).
+
 ## Collision shapes
 
 [Tileset](../assets/tileset.md) tiles, [Sprites](../assets/sprite.md) and [Sprite Animation](../assets/sprite-animation.md) frames describe their collision the same way: a list of shapes drawn over the image, edited with the same tools.
@@ -108,7 +112,7 @@ When a shape casts a 2D light shadow:
 
 ### Edit shapes
 
-The editor draws the shapes over the image in their Blocks colour: **Physics and Light** in the accent colour, **Physics Only** in teal and **Light Only** in amber with a dashed line. Under **Collision** in the **Inspector**:
+The editor draws the shapes over the image in their Blocks color: **Physics and Light** in the accent color, **Physics Only** in teal and **Light Only** in amber with a dashed line. Under **Collision** in the **Inspector**:
 
 - **Add Shape** adds a Box, Circle, Polygon or Chain. Tap a shape in the list or on the image to select it. A shape's duplicate button adds a copy in the same place right after it and selects it, up to 32 shapes; the trash button deletes it.
 - The selected shape's **Blocks**, its **Position** and **Size** (a Box), **Center** and **Radius** (a Circle), and **Loop** (a Chain). Values are in the image's pixels.

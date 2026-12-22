@@ -489,7 +489,7 @@ A field's type comes from its annotation, else from a `new Map<K, V>()` or `new 
 | `T[]`, `readonly T[]`, `Array<T>` | An Array of `T` |
 | `Map<K, V>` | A Map from `K` to `V` |
 | `T \| null` | `T` |
-| A starting value with no annotation: `3`, `"a"`, `true`, `{ x, y }`, `{ x, y, z }`, `{ pitch, yaw, roll }` | Float, String, Bool, Vector2, Vector3, Rotator |
+| A starting value with no annotation: `3`, `"a"`, `true`, `{ x, y }`, `{ x, y, z }`, `{ x, y, z, w }`, `{ pitch, yaw, roll }` | Float, String, Bool, Vector2, Vector3, Vector4, Rotator |
 | `[1, 2]`, `["a"]`, `new Map([["a", 1]])` with no annotation | An Array or Map of the one type every element (and every key) has |
 | Anything else: another name, a union, an Array of Arrays, an empty `[]` or `new Map()` with no annotation | Wildcard |
 
@@ -763,7 +763,7 @@ A Code parent's [component event](#component-events) methods run for the graph C
 
 ## Types
 
-Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types); only the problems the Code tab lists are checked, and an [external editor](#edit-in-an-external-editor) checks the types. Lines never move, so a problem or a runtime error names the line and column you wrote, and the **Session Report** opens the Code asset with the caret there. Breakpoints and the graph debugger's execution trace are for graphs: they do not stop in or show Code. Packaged games carry only the JavaScript.
+Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types); only the problems the Code tab lists are checked, and an [external editor](#edit-in-an-external-editor) checks the types. Lines never move, so a problem or a runtime error names the line and column you wrote, and the **Preview Session Report** opens the Code asset with the caret there. Breakpoints and the graph debugger's execution trace are for graphs: they do not stop in or show Code. Packaged games carry only the JavaScript.
 
 ## Edit in an external editor
 

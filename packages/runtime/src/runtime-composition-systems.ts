@@ -1,6 +1,7 @@
 import type { TilemapPayload, TilesetPayload } from "@haptic/assets";
 import { defaultGravity, multiplyQuats, rotatorToQuat, ScalabilitySession, setCustomEasingCurves } from "@haptic/core";
 import type { AnimRootMotionDelta } from "@haptic/anim-graph";
+import { unreadableNavMeshMessage } from "@haptic/navigation";
 import { Actor, sceneActorProvenance, World, writeObservedPose, writeObservedPosition, writeObservedRotation, type ClassRegistry, type EngineObject, type WorldInputProvider } from "@haptic/object-model";
 import { AnimGraphRuntime } from "./anim-graph-runtime";
 import { rotateVector } from "./actor-world-transform";
@@ -77,6 +78,12 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
     actorName: (actor) => debugActorName(actor),
     emit: (command) => rt.emit(command),
     warnActor: (actor, code, message) => warnActor(rt, actor, code, message),
+    warnScene: (code, message) => warnAsset(rt, rt.world.currentScene?.assetGuid || undefined, code, message),
+    navMeshUnreadable: (sceneGuid, cause) => {
+      const scene = rt.playScene;
+      const message = unreadableNavMeshMessage(scene?.name ?? sceneGuid, scene?.actors);
+      warnAsset(rt, sceneGuid, "nav.unreadable_navmesh", message, cause instanceof Error ? cause.stack : undefined);
+    },
     tickIndex: () => rt.world.clock.tickIndex,
     seed: () => rt.seed,
   }, nowMs);
@@ -584,10 +591,14 @@ function actorSourceAsset(rt: RuntimeComposition, actor: Actor): string | undefi
 
 /** A Session Report warning about `actor` (Move to's `nav.*`, `physics.static_body`, `physics.kinematic_body`), grouped under the asset that holds it. */
 export function warnActor(rt: RuntimeComposition, actor: Actor, code: string, message: string): void {
-  const frameId = rt.frameId;
-  const assetGuid = actorSourceAsset(rt, actor);
-  recordDiagnostic(rt, { code, message, severity: "warning", assetGuid, frameId, tickIndex: rt.world.clock.tickIndex });
-  rt.emit({ type: "diagnostic", code, message, assetGuid, frameId, severity: "warning" });
+  warnAsset(rt, actorSourceAsset(rt, actor), code, message);
+}
+
+/** A Session Report warning, which never pauses Play, grouped under `assetGuid`. */
+function warnAsset(rt: RuntimeComposition, assetGuid: string | undefined, code: string, message: string, stack?: string): void {
+  const diagnostic = { code, message, severity: "warning" as const, assetGuid, frameId: rt.frameId, ...(stack ? { stack } : {}) };
+  recordDiagnostic(rt, { ...diagnostic, tickIndex: rt.world.clock.tickIndex });
+  rt.emit({ type: "diagnostic", ...diagnostic });
 }
 
 export function debugActorName(actor: Actor): string {

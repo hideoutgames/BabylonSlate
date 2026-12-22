@@ -1,5 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
-import { runNavBake } from "./nav-bake";
+import { parseNavMeshActorSettings } from "@haptic/navigation";
+import { navBakeExtras, runNavBake } from "./nav-bake";
+
+describe("navBakeExtras", () => {
+  it("takes a Scene's Tilemap walls on the 2D plane only, and Bake Bounds only when they are on", async () => {
+    const chains = [{ points: [{ x: 0, y: 0 }, { x: 100, y: 0 }], loop: false }];
+    const load = vi.fn(async () => chains);
+    const bounds = { bakeBoundsMin: { x: -1, y: -2, z: -3 }, bakeBoundsMax: { x: 1, y: 2, z: 3 } };
+    expect(await navBakeExtras(parseNavMeshActorSettings({ plane: "xz", ...bounds }), load)).toEqual({});
+    expect(load).not.toHaveBeenCalled();
+    expect(await navBakeExtras(parseNavMeshActorSettings({ plane: "xy", bakeBoundsEnabled: true, ...bounds }), load)).toEqual({
+      tilemapChains: chains, bakeBounds: { min: { x: -1, y: -2, z: -3 }, max: { x: 1, y: 2, z: 3 } },
+    });
+  });
+});
 
 describe("runNavBake", () => {
   it("paints a frame, collects, generates in the worker hook, then writes bytes", async () => {
@@ -9,6 +23,7 @@ describe("runNavBake", () => {
     const collect = vi.fn(() => ({
       positions: [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1],
       indices: [0, 3, 2, 0, 2, 1],
+      blockers: [[0, 0, 0, 1, 1, 1]],
     }));
     await runNavBake({
       waitPaintedFrame: async () => {
@@ -31,6 +46,7 @@ describe("runNavBake", () => {
     expect(generate).toHaveBeenCalledWith({
       positions: expect.any(Array),
       indices: expect.any(Array),
+      blockers: [[0, 0, 0, 1, 1, 1]],
       settings: { cellSize: 0.3, supportDynamicObstacles: true },
     });
     expect(write).toHaveBeenCalledWith(new Uint8Array([7, 8, 9]));

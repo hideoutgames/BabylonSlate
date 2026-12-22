@@ -334,7 +334,8 @@ export function PreviewBuildOverlay({
         src={src}
         sandbox={previewFrameSandbox(origin !== window.location.origin)}
         allow={PREVIEW_FRAME_ALLOW}
-        className="absolute inset-0 h-full w-full border-0 bg-black outline-none focus-visible:outline-none"
+        // The game declares no colour scheme: in a dark editor a frame that inherited one would start on a white backdrop.
+        className="scheme-normal absolute inset-0 h-full w-full border-0 bg-black outline-none focus-visible:outline-none"
         data-testid="preview-build-iframe"
       />
       {error ? (

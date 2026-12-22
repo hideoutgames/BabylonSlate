@@ -10,7 +10,7 @@ class SilentWorker {
   constructor() {
     SilentWorker.last = this;
   }
-  postMessage() {}
+  postMessage = vi.fn();
 }
 
 const input = { positions: [0, 0, 0, 1, 0, 0, 0, 0, 1], indices: [0, 1, 2], settings: {} };
@@ -18,6 +18,15 @@ const input = { positions: [0, 0, 0, 1, 0, 0, 0, 0, 1], indices: [0, 1, 2], sett
 describe("createNavBakeWorker", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("hands the worker the blockers with the surfaces", () => {
+    vi.stubGlobal("Worker", SilentWorker);
+    const host = createNavBakeWorker();
+    host.generate({ ...input, blockers: [[1, 2, 3]] }).catch(() => {});
+    const [message] = SilentWorker.last!.postMessage.mock.calls[0]!;
+    expect(message).toMatchObject({ input: { indices: Uint32Array.from([0, 1, 2]), blockers: [[1, 2, 3]] } });
+    host.terminate();
   });
 
   it("fails a waiting bake when the worker errors instead of replying", async () => {

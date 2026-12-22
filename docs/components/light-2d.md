@@ -16,7 +16,7 @@ Select an actor, then choose **Add Component > Rendering > 2D Light**. You can a
 | --- | --- |
 | Enabled | Turns the light on or off. Default on. |
 | Light Kind | **Point** or **Global**. Default **Point**. |
-| Color | The light's colour. Default white. |
+| Color | The light's color. Default white. |
 | Intensity | Brightness, 0 to 16. Default 1. |
 | Radius | How far a Point light reaches, in world units (pixels at the default Pixels per Unit). Default 300. |
 | Inner Radius | The distance a Point light stays at full brightness before it starts to fade. Default 0. |

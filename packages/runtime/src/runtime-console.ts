@@ -54,7 +54,7 @@ interface RuntimeConsoleHost {
   scalability(): Pick<ScalabilitySession, "executeQuality" | "executeAntiAliasingMethod" | "requested" | "resetFrameCap">;
   requestScalability(request: ScalabilityRequest): void;
   physics(): Pick<RuntimePhysicsWorlds, "setShowCollision" | "main" | "syncLayers" | "emitDebugColliders">;
-  navigation(): Pick<RuntimeNavigation, "setShowPathfinding" | "setShowNavAgent">;
+  navigation(): Pick<RuntimeNavigation, "setShowNav" | "setShowPathfinding" | "setShowNavAgent">;
   behaviourTrees(): Pick<BehaviourTreeRuntime, "setDebug">;
   audioParticles(): Pick<AudioParticleEmitter, "stopAudio" | "stopParticles">;
   ticks(): Pick<TickPipeline, "processing" | "startTrace" | "finalizeTrace">;
@@ -209,9 +209,7 @@ export class RuntimeConsole {
       setWireframe: (enabled) => {
         host.emit({ type: "setWireframe", enabled: Boolean(enabled) });
       },
-      setShowNav: (enabled) => {
-        host.emit({ type: "setShowNav", enabled: Boolean(enabled) });
-      },
+      setShowNav: (enabled) => host.navigation().setShowNav(enabled),
       setShowPathfinding: (enabled) => host.navigation().setShowPathfinding(enabled),
       setShowNavAgent: (enabled) => host.navigation().setShowNavAgent(enabled),
       setBehaviourTreeDebug: (enabled) => host.behaviourTrees().setDebug(enabled),

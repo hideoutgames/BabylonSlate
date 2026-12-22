@@ -64,11 +64,7 @@ export function SceneLoadingDialog({
   useBlockingSceneLoad(open && !failed && !rendering);
   return (
     <ProgressDialog open={open} onClose={failed ? onDismiss : undefined}>
-      <ProgressDialogContent
-        failed={failed}
-        overlayClassName="data-closed:pointer-events-none"
-        data-testid="scene-loading-dialog"
-      >
+      <ProgressDialogContent failed={failed} data-testid="scene-loading-dialog">
         {failed ? (
           <ProgressDialogFailure
             title={rendering ? "Rendering Update Failed" : "Scene Loading Failed"}

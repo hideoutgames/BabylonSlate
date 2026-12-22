@@ -12,7 +12,7 @@ Record frame and tick timings, capture the render stages of one frame, and recor
 2. Press **Play**, or run a [Preview Build](../publishing/preview-build.md).
 3. Tap **Profiler** in the toolbar over the game.
 
-The **Profiler and Frame Debugger** window opens over the game. Opening it does not record anything. The game keeps running underneath, and the toolbar over it stays usable. Tap the game to play it again: it gets the keyboard back and the window stays open. Close the window with **Close** or <kbd>Esc</kbd>.
+The **Profiler and Frame Debugger** window opens over the game. Opening it does not record anything. The game keeps running underneath, and the toolbar over it stays usable. Tap the game to play it again: it gets the keyboard back and the window stays open. Close the window with **Close** or <kbd>Esc</kbd>. **Stop Session** in the window ends Play or the Preview Build, as **Stop** does.
 
 ## Record performance
 

@@ -4,7 +4,7 @@ node: vector.split
 
 # Split
 
-Splits a vector, such as a Vector2, Vector3 or RGBA colour, into separate Float components.
+Splits a vector, such as a Vector2, Vector3 or RGBA color, into separate Float components.
 
 ## Inputs
 
@@ -24,4 +24,4 @@ Splits a vector, such as a Vector2, Vector3 or RGBA colour, into separate Float 
 ## Notes
 
 - A narrower value is widened first: a missing Z reads as 0 and a missing W as 1, so a Vector2 gives Z 0 and W 1, and a Vector3 gives W 1. A Float fills all four.
-- For an RGBA colour, X, Y, Z and W are red, green, blue and alpha.
+- For an RGBA color, X, Y, Z and W are red, green, blue and alpha.

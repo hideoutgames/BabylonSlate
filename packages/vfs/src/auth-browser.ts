@@ -1,4 +1,5 @@
 import { registerPlugin } from "@capacitor/core";
+import { callMain } from "./electron-call";
 import { getHostPlatform } from "./platform";
 
 /**
@@ -55,7 +56,7 @@ export function createAuthBrowser(): AuthBrowser | null {
     const bridge = (
       globalThis as { haptic?: { authBrowser?: ElectronAuthBrowserBridge } }
     ).haptic?.authBrowser;
-    return bridge ? { open: (url, callbackUrl) => bridge.open(url, callbackUrl) } : null;
+    return bridge ? { open: (url, callbackUrl) => callMain(() => bridge.open(url, callbackUrl)) } : null;
   }
   return null;
 }

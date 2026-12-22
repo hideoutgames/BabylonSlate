@@ -981,12 +981,12 @@ describe("ViewportPanel engine", () => {
     navmeshOverlaySync.mockClear();
     documents.openDocuments = [document];
     const view = renderViewport();
-    await waitFor(() => expect(navmeshOverlaySync).toHaveBeenCalledWith(stored, [], "3d"));
+    await waitFor(() => expect(navmeshOverlaySync).toHaveBeenCalledWith(stored, []));
     const syncs = navmeshOverlaySync.mock.calls.length;
     documents.openDocuments = [{ ...document, content: { ...document.content, actors: [createActor("box", "Box")] } }];
     view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
     await waitFor(() => expect(navmeshOverlaySync.mock.calls.length).toBeGreaterThan(syncs));
-    expect(navmeshOverlaySync).toHaveBeenLastCalledWith(stored, [], "3d");
+    expect(navmeshOverlaySync).toHaveBeenLastCalledWith(stored, []);
     expect(documents.readAssetChunk).toHaveBeenCalledOnce();
   });
 
@@ -1027,7 +1027,7 @@ describe("ViewportPanel engine", () => {
     it("logs a failed read of the stored navmesh and still draws the blockers", async () => {
       documents.readAssetChunk.mockReset().mockRejectedValue(new Error("chunk unreadable"));
       renderViewport();
-      await waitFor(() => expect(navmeshOverlaySync).toHaveBeenCalledWith(null, [], "3d"));
+      await waitFor(() => expect(navmeshOverlaySync).toHaveBeenCalledWith(null, []));
       expect(logs).toEqual(["Show Navmesh could not draw the navmesh: chunk unreadable"]);
     });
   });

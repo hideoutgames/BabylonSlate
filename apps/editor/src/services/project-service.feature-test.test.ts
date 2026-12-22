@@ -1209,6 +1209,8 @@ describe("FeatureTest starter", () => {
       "FT_2D script played Jump on Robot Mascot's Action slot",
       // Convert to Sprite and Set Sprite, read back by Get Sprite and Get Sprite Flip.
       "FT_2D Texture Sprite shows the robot walk3 Texture through Convert to Sprite",
+      // A Nav Agent on a NavMesh of the 2D plane: Move to goes round the Sky Island's tiles and ends in Success.
+      "FT_2D Nav Scout flew round the Sky Island",
     ],
   };
   /** Lines only a filled one-shot audio slot prints (the mix probe's sound handle checks). */

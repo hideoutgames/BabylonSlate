@@ -1,4 +1,5 @@
-import { watch as watchFolder, type FSWatcher } from "node:fs";
+import { accessSync, constants, watch as watchFolder, type FSWatcher } from "node:fs";
+import { basename } from "node:path";
 
 /** Changes are reported once this long after the last one, so an IDE's save (several events) is one rescan. */
 export const PROJECT_WATCH_DEBOUNCE_MS = 300;
@@ -19,6 +20,21 @@ export function isWatchedProjectPath(path: string): boolean {
   return normalized === "project.json" || name.endsWith(".hasset") || (name.endsWith(".ts") && !name.endsWith(".d.ts"));
 }
 
+/**
+ * Whether an event naming `path` says that the watched folder itself went (moved, deleted, no longer readable).
+ * macOS names the folder by its own base name and Linux by an empty path. Something inside the folder may share
+ * its name, so the event counts only while the folder cannot be read.
+ */
+function isRootGone(root: string, path: string): boolean {
+  if (path !== "" && path !== basename(root)) return false;
+  try {
+    accessSync(root, constants.R_OK);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 interface Watched {
   root: string;
   watcher: FSWatcher;
@@ -36,8 +52,10 @@ export interface DesktopProjectWatchOptions {
 /**
  * Watches each editor window's open project folder (recursively, Node's own `fs.watch`: no extra
  * dependency) and tells the window, debounced, when a file the editor cares about changed outside
- * it, so an edit saved in an IDE is picked up while the editor is visible. The window's own writes
- * (`noteOwnWrite`) are not reported.
+ * it, so an edit saved in an IDE is picked up while the editor is visible, and when the folder itself
+ * went, so the editor says it is missing. The window's own writes (`noteOwnWrite`) are not reported.
+ * The system reports nothing when a folder above the watched one moves, or on Windows when the watched
+ * folder moves: the next save or window focus finds those.
  */
 export class DesktopProjectWatcher {
   private readonly watched = new Map<number, Watched>();
@@ -63,8 +81,7 @@ export class DesktopProjectWatcher {
     try {
       const watcher = this.watch(root, (filename) => { if (entry) this.changed(entry, filename); });
       entry = { root, watcher, timer: null, ownWrites: new Map(), notify };
-      // A watch that fails later (the folder removed) just stops; the focus and visibility rescans remain.
-      watcher.on("error", () => this.release(owner));
+      watcher.on("error", () => { if (entry) this.failed(owner, entry); });
     } catch {
       return;
     }
@@ -84,11 +101,21 @@ export class DesktopProjectWatcher {
     entry.watcher.close();
   }
 
+  /**
+   * A watch that fails later (Windows, when the folder is deleted) stops, and says so once, in place of any change
+   * still waiting to be reported. After that the focus and visibility rescans remain.
+   */
+  private failed(owner: number, entry: Watched): void {
+    if (this.watched.get(owner) !== entry) return;
+    this.release(owner);
+    entry.notify();
+  }
+
   private changed(entry: Watched, filename: string | null): void {
     // Some platforms omit the name; such a change might be anything.
     if (filename !== null) {
       const path = filename.replace(/\\/g, "/");
-      if (!isWatchedProjectPath(path)) return;
+      if (!isWatchedProjectPath(path) && !isRootGone(entry.root, path)) return;
       const own = entry.ownWrites.get(path);
       if (own !== undefined && this.now() - own < OWN_WRITE_WINDOW_MS) return;
     }

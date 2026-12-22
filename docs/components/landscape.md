@@ -23,7 +23,7 @@ A Landscape is created in Landscape mode, not through **Add Component** or **Pla
 | Flatten | Moves points toward **Flatten Height**. |
 | Paint Layer | Paints **Paint Layer** 1 to 4 for the Landscape Material to use. |
 
-**Landscape Settings > Brush** sets **Radius** (default 4), **Strength** (0.25) and **Falloff** (0.5). **Flatten Height** shows for Flatten and **Paint Layer** for Paint Layer.
+**Landscape Settings > Brush** sets **Radius** (default 400, in centimetres), **Strength** (0.25) and **Falloff** (0.5). **Flatten Height** shows for Flatten and **Paint Layer** for Paint Layer.
 
 ## Settings
 

@@ -124,10 +124,10 @@ function colliderShapeRows(
     kind: "enum",
     id: rowId(actorId, component.id, "affectsNavigation"),
     label: "Affects Navigation",
-    // In 3D, Auto and Never both leave the bake to Mesh geometry, so the tooltip says what Auto does there.
+    // On a Ground NavMesh, Auto and Never both leave the bake to Mesh geometry, so the 3D tooltip says what Auto does.
     description: physicsWorld === "2d"
-      ? "Auto: only colliders that stay in place (no dynamic or kinematic body, no Movement, no Nav Agent) wall the navmesh and take Drop."
-      : "Auto: in 3D, only Mesh geometry carves; in 2D, colliders that stay in place carve.",
+      ? "Auto: only colliders that stay in place (no dynamic or kinematic body, no Movement, no Nav Agent) wall a 2D NavMesh and take Drop."
+      : "Auto: a Ground NavMesh takes only Mesh geometry; a 2D one takes colliders that stay in place as walls.",
     value: parsed.affectsNavigation,
     defaultValue: "auto",
     options: COLLIDER_AFFECTS_NAVIGATION.map((value) => ({ value, label: AFFECTS_NAVIGATION_LABELS[value] })),

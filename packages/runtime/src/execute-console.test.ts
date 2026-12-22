@@ -670,7 +670,7 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     ).toBe(true);
     expect(
       commands.filter((command) => command.type === "setShowNav"),
-    ).toEqual([{ type: "setShowNav", enabled: true }]);
+    ).toEqual([{ type: "setShowNav", enabled: true, navmesh: null }]);
     expect(
       commands.filter((command) => command.type === "setShowAudioDebug"),
     ).toEqual([{ type: "setShowAudioDebug", enabled: true }]);

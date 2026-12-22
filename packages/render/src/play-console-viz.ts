@@ -12,9 +12,9 @@ import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 // The bounding box renderer that draws `showBoundingBox` for `setShowBounds`.
 import "@babylonjs/core/Rendering/boundingBoxRenderer";
-import type { CommandMessage, DebugColliderPrimitive } from "@haptic/bridge";
+import type { CommandMessage, DebugColliderPrimitive, DebugNavBlocker } from "@haptic/bridge";
 import { convexHullEdges } from "@haptic/assets";
-import type { PhysicsWorldKind } from "@haptic/core";
+import { createNavDebugBlockerMesh } from "./editor-volume";
 import { NavMeshDebugOverlay, type NavDebugBlockerPose } from "./nav-debug-overlay";
 import { isPlayConsoleVizSkipMesh } from "./snapshot-apply";
 import { createPlayNavigationOverlay } from "./play-navigation-overlay";
@@ -334,8 +334,33 @@ export function createPlayCollisionOverlay(scene: Scene): {
   };
 }
 
+/** The Dynamic NavMesh Blockers `shownav` draws, each a mesh that goes along with its blocker. */
+function createMovingNavBlockers(scene: Scene): { sync(blockers: readonly DebugNavBlocker[]): void } {
+  const drawn = new Map<string, { mesh: Mesh; kind: DebugNavBlocker["kind"] }>();
+  return {
+    sync(blockers) {
+      const live = new Map(blockers.map((blocker) => [blocker.actorGuid, blocker]));
+      for (const [guid, { mesh, kind }] of drawn) {
+        if (live.get(guid)?.kind === kind && !mesh.isDisposed()) continue;
+        mesh.dispose();
+        drawn.delete(guid);
+      }
+      for (const { actorGuid, kind, position, rotation, scale } of blockers) {
+        const mesh = drawn.get(actorGuid)?.mesh ?? createNavDebugBlockerMesh(scene, `navmeshDebug:blocker:${actorGuid}`, kind);
+        drawn.set(actorGuid, { mesh, kind });
+        mesh.receiveShadows = false;
+        mesh.position.set(position.x, position.y, position.z);
+        mesh.rotationQuaternion = new Quaternion(rotation.x, rotation.y, rotation.z, rotation.w);
+        mesh.scaling.set(scale.x, scale.y, scale.z);
+      }
+    },
+  };
+}
+
 export type PlayConsoleVizController = {
   applyCommand(command: CommandMessage): boolean;
+  /** The static NavMesh Blockers of the Scene Play loaded, which the next `shownav` draws; the game sends the Dynamic ones. */
+  setNavBlockers(blockers: readonly NavDebugBlockerPose[]): void;
   refresh(): void;
   dispose(): void;
 };
@@ -343,9 +368,7 @@ export type PlayConsoleVizController = {
 export function createPlayConsoleViz(
   scene: Scene,
   options: {
-    navmeshBytes?: Uint8Array | null;
     navBlockers?: readonly NavDebugBlockerPose[] | null;
-    world?: PhysicsWorldKind;
     /** A live Scene Layer's overlay scene, where that layer's own world's colliders draw in its camera space. */
     layerScene?: (layerId: string) => Scene | null | undefined;
   } = {},
@@ -379,6 +402,9 @@ export function createPlayConsoleViz(
   };
   const nav = new NavMeshDebugOverlay(scene);
   const navigation = createPlayNavigationOverlay(scene);
+  let navBlockers = options.navBlockers ?? [];
+  let navShown = false;
+  const movingNavBlockers = createMovingNavBlockers(scene);
 
   const refresh = () => {
     if (wireframe) applyPlayWireframe(scene, true);
@@ -418,14 +444,24 @@ export function createPlayConsoleViz(
         return false;
       }
       if (command.type === "setShowNav") {
+        navShown = command.enabled;
         if (command.enabled) {
-          void nav.sync(options.navmeshBytes ?? null, options.navBlockers ?? [], options.world);
+          void nav.sync(command.navmesh, navBlockers);
         } else {
           nav.clear();
+          movingNavBlockers.sync([]);
         }
         return true;
       }
+      if (command.type === "debugNavBlockers") {
+        // One sent before the view hid the navmesh for a new Scene comes too late.
+        if (navShown) movingNavBlockers.sync(command.blockers);
+        return true;
+      }
       return false;
+    },
+    setNavBlockers(blockers) {
+      navBlockers = blockers;
     },
     refresh,
     dispose() {
@@ -434,6 +470,7 @@ export function createPlayConsoleViz(
       collision.dispose();
       clearLayerCollisions();
       nav.dispose();
+      movingNavBlockers.sync([]);
       navigation.dispose();
     },
   };

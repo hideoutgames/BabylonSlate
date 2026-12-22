@@ -399,7 +399,9 @@ function rowFormDefault(row: PropertyRow, value: unknown): unknown {
   if (row.kind === "vector3" && value && typeof value === "object" && !Array.isArray(value)) {
     const { x, y, z } = value as { x?: unknown; y?: unknown; z?: unknown };
     if (typeof x !== "number" || typeof y !== "number" || typeof z !== "number") return undefined;
-    return [x, y, z];
+    // An axis the row hides (a 2D NavMesh's Bake Bounds Z) is no difference to Reset.
+    const shown = row.axes?.length ?? 3;
+    return [x, y, z].map((axis, index) => index < shown ? axis : row.value[index]);
   }
   const shown = row.value as unknown;
   if (shown === null || shown === undefined) return value;

@@ -371,7 +371,7 @@ describe("P11 §18 acceptance", () => {
         maxX: 10 * M,
         maxY: 10 * M,
       }),
-      settings: { supportDynamicObstacles: true },
+      settings: { plane: "xy", supportDynamicObstacles: true },
     });
   });
 

@@ -74,6 +74,7 @@ import {
 } from "@haptic/assets";
 import { useDebugMode } from "./app-settings-context";
 import { formatSceneLoadReport } from "../lib/scene-load-report";
+import { useRetainedValue } from "../lib/use-retained-value";
 import type {
   CompileState,
   DocumentActions,
@@ -177,6 +178,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const registerBeforeTransition = useCallback<DocumentTransitionGate["register"]>(handler => documentTransitions.register(handler), [documentTransitions]);
   const sceneDocumentLoadRef = useRef<AbortController | null>(null);
   const [sceneDocumentLoad, setSceneDocumentLoad] = useState<{ ref: DocumentRef; failed: boolean; error?: unknown } | null>(null);
+  // Kept while its dialog fades out: a closed failure stays the card that was pressed, not a smaller Loading Scene one.
+  const shownSceneDocumentLoad = useRetainedValue(sceneDocumentLoad, null);
   /** Why a selected tab's asset could not be read; a Scene's read failure shows in its loading dialog instead. */
   const [documentOpenError, setDocumentOpenError] = useState<string | null>(null);
   const debugMode = useDebugMode();
@@ -1300,13 +1303,13 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
                               open={sceneDocumentLoad !== null}
                               progress={null}
                               phase="Loading Document"
-                              failed={sceneDocumentLoad?.failed}
+                              failed={shownSceneDocumentLoad?.failed}
                               onRetry={() => { if (sceneDocumentLoad) void finishOpenDocument(sceneDocumentLoad.ref); }}
                               onDismiss={cancelSceneDocumentLoad}
-                              reason={sceneDocumentLoad?.error instanceof AssetFormatVersionError ? sceneDocumentLoad.error.message : undefined}
-                              onCopyDetails={debugMode && sceneDocumentLoad ? () => formatSceneLoadReport({
-                                surface: "Scene Document", scene: sceneDocumentLoad.ref.path, phase: "Loading Document",
-                                progress: null, failed: sceneDocumentLoad.failed, elapsedMs: null, error: sceneDocumentLoad.error,
+                              reason={shownSceneDocumentLoad?.error instanceof AssetFormatVersionError ? shownSceneDocumentLoad.error.message : undefined}
+                              onCopyDetails={debugMode && shownSceneDocumentLoad ? () => formatSceneLoadReport({
+                                surface: "Scene Document", scene: shownSceneDocumentLoad.ref.path, phase: "Loading Document",
+                                progress: null, failed: shownSceneDocumentLoad.failed, elapsedMs: null, error: shownSceneDocumentLoad.error,
                               }) : undefined}
                             />
                             <DocumentOpenErrorDialog

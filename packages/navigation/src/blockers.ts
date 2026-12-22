@@ -1,6 +1,6 @@
 import type { NavBakeMeshPart } from "./geometry";
 import { recastToWorld, worldToRecast } from "./remap";
-import { NAV_UNITS_PER_METRE, type NavObstacleKind, type NavPoint } from "./types";
+import { DEFAULT_NAV_MESH_SETTINGS, NAV_UNITS_PER_METRE, type NavMeshPlane, type NavObstacleKind, type NavPoint } from "./types";
 
 export type SolidBlockerInput = {
   kind: NavObstacleKind;
@@ -54,8 +54,10 @@ const IDENTITY_ROTATION = { x: 0, y: 0, z: 0, w: 1 };
 
 /** Width of the wall a zero-thickness 2D chain edge bakes to. */
 const WALL_THICKNESS = 0.8 * NAV_UNITS_PER_METRE;
-/** How tall 2D walls and solids stand on the walk plane (Recast Y) when a 2D world bakes (2 m). */
+/** How tall walls and solids stand over the walk plane (Recast Y) when an X/Y NavMesh bakes (2 m). */
 export const NAV_2D_WALL_HEIGHT = 2 * NAV_UNITS_PER_METRE;
+/** How far over the walk plane they start: two of an X/Y bake's cells, so no wall shares a cell with the floor. */
+const NAV_2D_WALL_BASE = 2 * DEFAULT_NAV_MESH_SETTINGS.cellHeight;
 /** A Nav Mesh Blocker's volume at scale 1: a 1 m box, or a 1 m cylinder 1 m tall, as the editor draws it. */
 export const NAV_BLOCKER_UNIT_SIZE = NAV_UNITS_PER_METRE;
 /** The thinnest a blocker bakes on any axis (5 cm). */
@@ -252,7 +254,7 @@ function cylinderMesh(
       bottom[i + 1]!.y,
       bottom[i + 1]!.z,
     );
-    indices.push(base, base + 2, base + 1);
+    indices.push(base, base + 1, base + 2);
     const topBase = positions.length / 3;
     positions.push(
       top[0]!.x,
@@ -265,7 +267,7 @@ function cylinderMesh(
       top[i + 1]!.y,
       top[i + 1]!.z,
     );
-    indices.push(topBase, topBase + 1, topBase + 2);
+    indices.push(topBase, topBase + 2, topBase + 1);
   }
   return { positions, indices };
 }
@@ -285,7 +287,28 @@ export function solidBlockerMesh(input: SolidBlockerInput): {
   return boxMesh(input.pose, input.size, input.rotation);
 }
 
-/** Recast XZ walkable quad from a 2D XY bounds. Recast Y is up. */
+type SolidMesh = { positions: number[]; indices: number[] };
+
+/**
+ * An upright solid standing on the walk plane as a wall of an X/Y bake, which has no top to walk on: every face that
+ * looks up is turned over, so Recast sees only a low ceiling over the floor inside the wall, where no agent has room to
+ * stand. The solid starts `NAV_2D_WALL_BASE` over the floor, since Recast makes a cell that both share walkable at the
+ * wall's height when it reads the wall first (Tiled and Dynamic bakes sort their triangles).
+ */
+function flatWall({ positions: upright, indices }: SolidMesh): SolidMesh {
+  const positions = upright.map((value, index) => index % 3 === 1 ? Math.max(value, NAV_2D_WALL_BASE) : value);
+  const turned = [...indices];
+  for (let i = 0; i + 2 < turned.length; i += 3) {
+    const [a, b, c] = [turned[i]! * 3, turned[i + 1]! * 3, turned[i + 2]! * 3];
+    // The Y of the triangle's normal, as Recast computes it.
+    const up = (positions[b + 2]! - positions[a + 2]!) * (positions[c]! - positions[a]!) -
+      (positions[b]! - positions[a]!) * (positions[c + 2]! - positions[a + 2]!);
+    if (up > 0) [turned[i + 1], turned[i + 2]] = [turned[i + 2]!, turned[i + 1]!];
+  }
+  return { positions, indices: turned };
+}
+
+/** Recast XZ walkable quad from X/Y bounds. Recast Y is up. */
 export function recastWalkableQuadFromXy(bounds: XyBounds): {
   positions: number[];
   indices: number[];
@@ -303,7 +326,7 @@ export function recastWalkableQuadFromXy(bounds: XyBounds): {
   };
 }
 
-/** Recast rotation about +Y that turns local +X onto the 2D world angle `radians` (CCW in XY). */
+/** Recast rotation about +Y that turns local +X onto the angle `radians` on the X/Y plane (CCW). */
 function recastYawFromXyAngle(radians: number): { x: number; y: number; z: number; w: number } {
   // World XY maps to Recast XZ, so a CCW turn in XY is a negative Recast yaw.
   return { x: 0, y: Math.sin(-radians / 2), z: 0, w: Math.cos(-radians / 2) };
@@ -348,7 +371,7 @@ export function recastWallsFromXyChains(
     for (const index of part.indices) indices.push(index + offset);
     offset += part.positions.length / 3;
   }
-  return { positions, indices };
+  return flatWall({ positions, indices });
 }
 
 export type BlockerActorBakeInput = {
@@ -463,22 +486,23 @@ export function blockerWorldMatrix(
 
 /**
  * The volume the editor draws for a blocker (`NAV_BLOCKER_UNIT_SIZE`: a box, or a
- * cylinder that wide and tall along local Y) placed by its world transform. In 2D
- * the actor's local XY plane is the walk plane and the volume becomes a prism
- * on Recast Y from 0 to `NAV_2D_WALL_HEIGHT`.
+ * cylinder that wide and tall along local Y) placed by its world transform. On X/Y
+ * the actor's local XY plane is the walk plane and the volume becomes a wall
+ * on Recast Y from 0 to `NAV_2D_WALL_HEIGHT` (`flatWall`). On X/Z it adds no
+ * surface: the bake closes the ground inside it, as a dynamic one does in Play.
  */
 function blockerSolid(
   kind: NavObstacleKind,
   world: Affine,
-  viewportMode: "2d" | "3d",
-): { positions: number[]; indices: number[] } {
+  plane: NavMeshPlane,
+): NavBakeMeshPart & SolidMesh {
   const unit = solidBlockerMesh({ kind, pose: { x: 0, y: 0, z: 0 }, size: { x: NAV_BLOCKER_UNIT_SIZE, y: NAV_BLOCKER_UNIT_SIZE, z: NAV_BLOCKER_UNIT_SIZE } });
   const positions: number[] = [];
   for (let i = 0; i < unit.positions.length; i += 3) {
     const lx = unit.positions[i]!;
     const ly = unit.positions[i + 1]!;
     const lz = unit.positions[i + 2]!;
-    if (viewportMode === "2d") {
+    if (plane === "xy") {
       const planar = applyAffine(world, lx, lz, 0);
       const recast = worldToRecast(planar);
       positions.push(recast.x, NAV_2D_WALL_HEIGHT / 2 + (ly / NAV_BLOCKER_UNIT_SIZE) * NAV_2D_WALL_HEIGHT, recast.z);
@@ -487,31 +511,20 @@ function blockerSolid(
       positions.push(point.x, point.y, point.z);
     }
   }
-  const determinant = viewportMode === "2d"
-    ? world[0]! * world[5]! - world[1]! * world[4]!
-    : world[0]! * (world[5]! * world[10]! - world[6]! * world[9]!) -
-      world[1]! * (world[4]! * world[10]! - world[6]! * world[8]!) +
-      world[2]! * (world[4]! * world[9]! - world[5]! * world[8]!);
-  // A mirrored transform flips the winding; keep the solid's faces outward.
-  const indices = [...unit.indices];
-  if (determinant < 0) {
-    for (let i = 0; i < indices.length; i += 3) {
-      [indices[i + 1], indices[i + 2]] = [indices[i + 2]!, indices[i + 1]!];
-    }
-  }
-  return { positions, indices };
+  if (plane === "xy") return flatWall({ positions, indices: unit.indices });
+  return { positions, indices: [], blocker: true };
 }
 
-/** Whether a Recast-space solid meets the bake bounds; 2D compares world XY only. */
+/** Whether a Recast-space solid meets the bake bounds, which an X/Y bake reads as X and Y only. */
 function solidIntersectsBakeBounds(
   positions: readonly number[],
-  viewportMode: "2d" | "3d",
+  plane: NavMeshPlane,
   bounds: NavBakeBounds,
 ): boolean {
   const min = { x: Infinity, y: Infinity, z: Infinity };
   const max = { x: -Infinity, y: -Infinity, z: -Infinity };
   for (let i = 0; i < positions.length; i += 3) {
-    const point = viewportMode === "2d"
+    const point = plane === "xy"
       ? recastToWorld({ x: positions[i]!, y: positions[i + 1]!, z: positions[i + 2]! })
       : { x: positions[i]!, y: positions[i + 1]!, z: positions[i + 2]! };
     min.x = Math.min(min.x, point.x); max.x = Math.max(max.x, point.x);
@@ -521,7 +534,7 @@ function solidIntersectsBakeBounds(
   const overlaps = (axis: "x" | "y" | "z") =>
     min[axis] <= Math.max(bounds.min[axis], bounds.max[axis]) &&
     max[axis] >= Math.min(bounds.min[axis], bounds.max[axis]);
-  return overlaps("x") && overlaps("y") && (viewportMode === "2d" || overlaps("z"));
+  return overlaps("x") && overlaps("y") && (plane === "xy" || overlaps("z"));
 }
 
 /**
@@ -614,14 +627,17 @@ export function colliderBakePart(
   if (determinant < 0) {
     for (let i = 0; i + 2 < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2]!, indices[i + 1]!];
   }
-  if (bakeBounds && !solidIntersectsBakeBounds(positions, "3d", bakeBounds)) return null;
+  if (bakeBounds && !solidIntersectsBakeBounds(positions, "xz", bakeBounds)) return null;
   return { positions, indices };
 }
 
-/** Static unwalkable blockers become bake solids. Dynamic / cost are skipped. */
+/**
+ * Static unwalkable blockers as the NavMesh's `plane` bakes them: volumes to close on X/Z, walls on X/Y. Dynamic / cost
+ * are skipped.
+ */
 export function staticBlockerBakeParts(
   actors: readonly BlockerActorBakeInput[],
-  viewportMode: "2d" | "3d",
+  plane: NavMeshPlane,
   bakeBounds?: NavBakeBounds,
 ): NavBakeMeshPart[] {
   const parts: NavBakeMeshPart[] = [];
@@ -634,19 +650,19 @@ export function staticBlockerBakeParts(
       const kind: NavObstacleKind =
         component.properties.kind === "cylinder" ? "cylinder" : "box";
       actorsById ??= new Map(actors.flatMap((entry) => (entry.id ? [[entry.id, entry] as const] : [])));
-      const solid = blockerSolid(kind, blockerWorldAffine(actor, actorsById), viewportMode);
-      if (bakeBounds && !solidIntersectsBakeBounds(solid.positions, viewportMode, bakeBounds)) continue;
+      const solid = blockerSolid(kind, blockerWorldAffine(actor, actorsById), plane);
+      if (bakeBounds && !solidIntersectsBakeBounds(solid.positions, plane, bakeBounds)) continue;
       parts.push(solid);
     }
   }
   return parts;
 }
 
-/** Scene units the 2D floor reaches past its outermost actor origin or wall. */
+/** Scene units an X/Y floor reaches past its outermost actor origin or wall. */
 const XY_BOUNDS_PAD = 8 * NAV_UNITS_PER_METRE;
 
 /**
- * 2D floor bounds: actor origins plus the Recast XZ walls and solids baked on
+ * X/Y floor bounds: actor origins plus the Recast XZ walls and solids baked on
  * it (collider and tilemap geometry), padded so walls never sit off the floor.
  */
 export function xyBoundsFromActors(
@@ -735,11 +751,11 @@ export function recastMeshesFromCollider2d(
   // Solids stand on the walk plane (Recast Y = 0), like the walls.
   const disc = (center: { x: number; y: number }, radius: number) => {
     const recast = worldToRecast({ x: center.x, y: center.y, z: 0 });
-    return solidBlockerMesh({
+    return flatWall(solidBlockerMesh({
       kind: "cylinder",
       pose: { x: recast.x, y: height / 2, z: recast.z },
       size: { x: radius * 2, y: height, z: radius * 2 },
-    });
+    }));
   };
   const center = worldToRecast({ x: pose.x, y: pose.y, z: 0 });
   if (kind === "circle") {
@@ -750,12 +766,12 @@ export function recastMeshesFromCollider2d(
     const radius = positive(shape.radius, 0.25 * NAV_UNITS_PER_METRE);
     const halfHeight = positive(shape.halfHeight, 0.5 * NAV_UNITS_PER_METRE);
     return [
-      solidBlockerMesh({
+      flatWall(solidBlockerMesh({
         kind: "box",
         pose: { x: center.x, y: height / 2, z: center.z },
         size: { x: radius * 2, y: height, z: halfHeight * 2 },
         rotation: yaw,
-      }),
+      })),
       disc(place(0, -halfHeight), radius),
       disc(place(0, halfHeight), radius),
     ];
@@ -764,11 +780,11 @@ export function recastMeshesFromCollider2d(
   const hx = typeof half.x === "number" ? half.x : 0.5 * NAV_UNITS_PER_METRE;
   const hy = typeof half.y === "number" ? half.y : 0.5 * NAV_UNITS_PER_METRE;
   return [
-    solidBlockerMesh({
+    flatWall(solidBlockerMesh({
       kind: "box",
       pose: { x: center.x, y: height / 2, z: center.z },
       size: { x: hx * 2, y: height, z: hy * 2 },
       rotation: yaw,
-    }),
+    })),
   ];
 }

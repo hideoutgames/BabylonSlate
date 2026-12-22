@@ -115,13 +115,16 @@ describe("editor themes", () => {
     expect(byId("haptic-white")["code-text"]).toBe("#202020");
   });
 
-  it("marks light themes so native controls follow them", () => {
-    const white = BUILT_IN_EDITOR_THEMES.find((theme) => theme.id === "haptic-white")!;
-    expect(white.name).toBe("Haptic White");
-    expect(editorThemeStylesheet(white.colors)).toContain("color-scheme: light;");
-    expect(editorThemeStylesheet(BUILT_IN_EDITOR_THEMES.find((theme) => theme.id === "dracula")!.colors)).not.toContain(
-      "color-scheme",
-    );
+  it("declares each theme light or dark so native controls and scrollbars follow it", () => {
+    const scheme = (id: string) =>
+      /color-scheme: (\w+);/.exec(editorThemeStylesheet(BUILT_IN_EDITOR_THEMES.find((theme) => theme.id === id)!.colors))?.[1];
+    expect(BUILT_IN_EDITOR_THEMES.find((theme) => theme.id === "haptic-white")!.name).toBe("Haptic White");
+    expect(scheme("haptic-white")).toBe("light");
+    expect(scheme("solarized-light")).toBe("light");
+    expect(scheme("dracula")).toBe("dark");
+    // A custom theme over Haptic Dark says so too, whatever it changes.
+    expect(editorThemeStylesheet({ ...defaultTheme.colors, sidebar: "#ffffff" })).toContain("color-scheme: dark;");
+    expect(editorThemeStylesheet({ ...defaultTheme.colors, background: "#fafafa" })).toContain("color-scheme: light;");
   });
 
   it("falls back to Haptic Dark when the selected theme is gone", () => {

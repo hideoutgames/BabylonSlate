@@ -15,7 +15,7 @@ Select an actor, then choose **Add Component > Rendering > 3D Text**. You can al
 | Setting | Description |
 | --- | --- |
 | Size | Text size in centimetres, 1 to 10,000. Default 100. |
-| Color | The text colour. Default white. |
+| Color | The text color. Default white. |
 | Alignment | **Left**, **Center** or **Right**. Default Left. |
 | Font | A [Font](../assets/font.md) asset. Empty uses a built-in typeface. |
 | Text | The text, which can run over several lines. Default "Text". |

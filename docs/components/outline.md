@@ -4,7 +4,7 @@ component: OutlineComponent
 
 # Outline
 
-Draws a coloured silhouette around an actor, with its own colour, width and visibility.
+Draws a colored silhouette around an actor, with its own color, width and visibility.
 
 ## Add it
 
@@ -15,7 +15,7 @@ Select an actor, then choose **Add Component > Rendering > Outline**.
 | Setting | Description |
 | --- | --- |
 | Enabled | Shows the outline. Turning it off reveals any global CEL outline that applies. Default on. |
-| Color | The outline colour. Default near black. |
+| Color | The outline color. Default near black. |
 | Width | Width in screen pixels, 0.25 to 8. It does not change with the actor's scale. Default 1. |
 | Render Through Meshes | Shows the outline through other geometry, for example to highlight a target behind a wall. Default off. |
 

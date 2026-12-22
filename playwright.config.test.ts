@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { devices } from "@playwright/test";
 import verifyConfig, { desktopChromeUserAgent, globalTimeoutBefore } from "./playwright.config";
+import { gpuAngleBackend } from "./playwright.perf.config";
 import webkitConfig from "./playwright.webkit.config";
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -165,6 +166,13 @@ describe("Playwright global timeout", () => {
     // Seconds, or anything not epoch milliseconds, must not silently become a limit.
     expect(() => globalTimeoutBefore("17.5e11x", now)).toThrow(/epoch milliseconds/);
     expect(() => globalTimeoutBefore("1766023200.5", now)).toThrow(/epoch milliseconds/);
+  });
+});
+
+describe("Playwright perf-gpu project", () => {
+  it("asks for the GPU backend the host has, since Chromium answers any other with software rendering and no error", () => {
+    expect(gpuAngleBackend("darwin")).toBe("metal");
+    expect(gpuAngleBackend("win32")).toBe("d3d11");
   });
 });
 

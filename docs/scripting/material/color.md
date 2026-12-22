@@ -4,7 +4,7 @@ node: const.color
 
 # Color
 
-Returns a fixed colour that you set in the **Inspector**.
+Returns a fixed color that you set in the **Inspector**.
 
 ## Outputs
 
@@ -16,7 +16,7 @@ Returns a fixed colour that you set in the **Inspector**.
 
 | Setting | Description |
 | --- | --- |
-| Color | The colour to return. It has no alpha: use a [**Color Parameter**](color-parameter.md) for one. |
+| Color | The color to return. It has no alpha: use a [**Color Parameter**](color-parameter.md) for one. |
 
 ## Notes
 

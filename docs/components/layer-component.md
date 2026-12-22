@@ -47,7 +47,7 @@ Pick what it shows in **Source**, then choose its **Space**.
 | Where | A panel in the world, at the component, turned and scaled with it. Its front faces the component's −Z, as a Plane mesh's does. | On screen with its pivot at the component's position, one design pixel per pixel of the game's design resolution. |
 | Hidden by | Walls and other geometry in front of it. | Nothing; it is hidden when the component is behind the camera or off screen. |
 | Draw order | Sorted with other see-through world surfaces. | Above the world and below every Scene Layer. Higher **Z-Order** on top; at the same Z-Order, nearer components draw over farther ones. |
-| Lighting and effects | Unlit, with its exact colours: exposure and tone mapping leave it alone, the scene's post-processing passes and anti-aliasing apply. Masked and Opaque panels take fog. | Like Scene Layers: [Scene Layer post-processing](../scenes/scene-layers.md#scene-layer-post-processing) applies, the scene's doesn't. |
+| Lighting and effects | Unlit, with its exact colors: exposure and tone mapping leave it alone, the scene's post-processing passes and anti-aliasing apply. Masked and Opaque panels take fog. | Like Scene Layers: [Scene Layer post-processing](../scenes/scene-layers.md#scene-layer-post-processing) applies, the scene's doesn't. |
 | Shadows | Casts and receives none. | None. |
 
 ## Input

@@ -75,12 +75,12 @@ describe("NavMeshDebugOverlay", () => {
     overlay.dispose();
   });
 
-  it("maps Recast ground onto the XY plane in a 2D physics world", async () => {
-    const bytes = await generateNavMesh(groundPrism());
+  it("draws a navmesh on the plane it was baked on", async () => {
+    const bytes = await generateNavMesh({ ...groundPrism(), settings: { plane: "xy" } });
     const handle = createTestEngine();
     handles.push(handle);
     const overlay = new NavMeshDebugOverlay(handle.scene);
-    await overlay.sync(bytes, [], "2d");
+    await overlay.sync(bytes);
     const positions = overlay.mesh!.getVerticesData(VertexBuffer.PositionKind)!;
     const xs: number[] = [];
     const ys: number[] = [];
@@ -163,7 +163,7 @@ describe("NavMeshDebugOverlay", () => {
     expect(overlay.blockerMeshes[0]).toBe(blocker);
     expect(removed).not.toHaveBeenCalled();
 
-    // A moved blocker, another bake or world, or a mesh the scene dropped, is a new request.
+    // A moved blocker, another bake, or a mesh the scene dropped, is a new request.
     await overlay.sync(bytes, [door(500)]);
     expect(blocker.isDisposed()).toBe(true);
     expect(overlay.blockerMeshes[0]).not.toBe(blocker);
@@ -211,11 +211,15 @@ describe("navmesh overlay helpers", () => {
       ["pillar", "cylinder"],
       ["door", "box"],
     ]);
+    // Play leaves the Dynamic ones to the game, which knows where they are.
+    const dynamic = { ...actors[0]!, id: "lift", components: [{ id: "lift-blocker", classId: "NavMeshBlockerComponent", properties: { dynamic: true } }] };
+    expect(navDebugBlockersFromActors([...actors, dynamic]).map(({ id }) => id)).toEqual(["pillar", "door", "lift"]);
+    expect(navDebugBlockersFromActors([...actors, dynamic], "static").map(({ id }) => id)).toEqual(["pillar", "door"]);
     const { engine, scene } = createTestEngine();
     const overlay = new NavMeshDebugOverlay(scene);
     await overlay.sync(null, poses.filter((pose) => pose.id === "door"));
     const drawn = worldBox(overlay.blockerMeshes[0]!);
-    const carved = staticBlockerBakeParts(actors, "3d").map(boundsOf)[1]!;
+    const carved = staticBlockerBakeParts(actors, "xz").map(boundsOf)[1]!;
     expectClose(drawn.min, carved.min);
     expectClose(drawn.max, carved.max);
     // The rig at x = 10 m turns the door a quarter turn and doubles its height.

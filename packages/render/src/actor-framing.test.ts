@@ -88,6 +88,10 @@ describe("authoredActorFramingBounds", () => {
     );
     // Corners in either order make the same box.
     expect(plain(bounds)).toEqual({ min: [-500, -100, -800], max: [500, 100, 800] });
+    // The 2D plane's bounds have no depth, whatever Z is stored.
+    expect(plain(authoredActorFramingBounds(
+      navMesh({ plane: "xy", bakeBoundsEnabled: true, bakeBoundsMin: { x: 500, y: 100, z: -800 }, bakeBoundsMax: { x: -500, y: -100, z: 800 } }),
+    ))).toEqual({ min: [-500, -100, 0], max: [500, 100, 0] });
   });
 
   it("frames a NavMesh without Bake Bounds by the surface it baked, else by the geometry it bakes from", () => {

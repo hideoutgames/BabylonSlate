@@ -12,7 +12,7 @@ describe("createPlayNavigationOverlay", () => {
     };
     const label = () => scene.getMeshByName("playConsoleViz:nav:guard:label")!;
     const update = (speed: number) => overlay.applyCommand({
-      type: "debugNavigation", world: "3d", agents: [{ ...agent, velocity: { x: speed, y: 0, z: 0 } }],
+      type: "debugNavigation", plane: "xz", agents: [{ ...agent, velocity: { x: speed, y: 0, z: 0 } }],
     });
     try {
       overlay.applyCommand({ type: "setShowNavAgent", enabled: true });

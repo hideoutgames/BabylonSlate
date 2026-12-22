@@ -20,7 +20,7 @@ Select an actor, then choose **Add Component > Water > Water Removal Volume**. Y
 | Height | Size along local Y. Hidden for a sphere. For a cylinder or capsule it is the total height, including a capsule's rounded ends. Default 400. |
 | Length | Size along local Z. Box only. Default 400. |
 
-Each size is 0.01 to 10,000.
+Each size is 1 to 1,000,000 centimetres.
 
 ## Notes
 

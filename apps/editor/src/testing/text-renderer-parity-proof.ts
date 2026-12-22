@@ -49,6 +49,13 @@ export type TextParityDraw = {
   pixels: string;
 };
 
+export type TextParityResult = {
+  bitmap: TextParityDraw;
+  msdf: TextParityDraw;
+  /** How much heavier this platform's canvas draws the case's letters at Bitmap's size than at the atlas's (`canvasWeight`). */
+  canvasWeight: number;
+};
+
 /** One-dimensional squared Euclidean distance transform (Felzenszwalb and Huttenlocher). */
 function edt1d(f: Float64Array, n: number, out: Float64Array, v: Int32Array, z: Float64Array): void {
   let k = 0;
@@ -160,6 +167,30 @@ async function onestAtlas(): Promise<{ json: Uint8Array; png: Uint8Array }> {
   return { json, png: new Uint8Array(await blob.arrayBuffer()) };
 }
 
+/**
+ * How much heavier this platform's canvas draws `characters` at the size Bitmap rasterizes them than at the size the
+ * atlas above is made from, as a ratio of the ink's areas. A canvas that fills the outline gives about 1; macOS thickens
+ * letters, by about the same part of a pixel at any size, so the smaller ones come out heavier.
+ */
+function canvasWeight(characters: readonly string[], { size, bold, italic }: TextParityCase): number {
+  const area = (px: number) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = px * 2;
+    const context = canvas.getContext("2d", { willReadFrequently: true })!;
+    context.font = `${italic ? "italic" : "normal"} ${bold ? 700 : 400} ${px}px "${FAMILY}"`;
+    context.fillStyle = "#fff";
+    let ink = 0;
+    for (const ch of characters) {
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.fillText(ch, px * 0.5, Math.round(px * 1.4));
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      for (let at = 3; at < data.length; at += 4) ink += data[at]!;
+    }
+    return ink / (px * px);
+  };
+  return area(size * devicePixelRatio) / area(ATLAS_EM * SUPERSAMPLE);
+}
+
 function base64(bytes: Uint8Array): string {
   let text = "";
   for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
@@ -170,7 +201,7 @@ let atlas: Promise<{ json: Uint8Array; png: Uint8Array }> | null = null;
 let face: FontFace | null = null;
 
 /** Draw `cases`, each with Bitmap and then MSDF, on a `width` x `height` canvas. */
-export async function runTextParityProof(cases: TextParityCase[], options: { width?: number; height?: number } = {}): Promise<Array<{ bitmap: TextParityDraw; msdf: TextParityDraw }>> {
+export async function runTextParityProof(cases: TextParityCase[], options: { width?: number; height?: number } = {}): Promise<TextParityResult[]> {
   const width = options.width ?? 640, height = options.height ?? 160;
   if (!face) {
     const bytes = await (await fetch(ONEST_URL)).arrayBuffer();
@@ -185,10 +216,11 @@ export async function runTextParityProof(cases: TextParityCase[], options: { wid
   canvas.width = width;
   canvas.height = height;
   document.getElementById("root")!.append(canvas);
-  const engine: AbstractEngine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: true });
+  // Not multisampled, as the project's Engine makes its canvas.
+  const engine: AbstractEngine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: true });
   engine.setSize(width, height);
   const resourceCache = new ResourceCache();
-  const results: Array<{ bitmap: TextParityDraw; msdf: TextParityDraw }> = [];
+  const results: TextParityResult[] = [];
   try {
     for (const entry of cases) {
       const draw = async (renderer: "bitmap" | "msdf"): Promise<TextParityDraw> => {
@@ -238,7 +270,9 @@ export async function runTextParityProof(cases: TextParityCase[], options: { wid
           await compositor.dispose();
         }
       };
-      results.push({ bitmap: await draw("bitmap"), msdf: await draw("msdf") });
+      const bitmap = await draw("bitmap"), msdf = await draw("msdf");
+      const characters = [...new Set(bitmap.layout.glyphs.map((glyph) => glyph.ch).filter((ch) => ch.trim()))];
+      results.push({ bitmap, msdf, canvasWeight: canvasWeight(characters, entry) });
     }
     return results;
   } finally {

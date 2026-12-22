@@ -80,5 +80,8 @@ describe("Game shells", () => {
     expect(shell.runtime).toBe(own);
     expect(bridge.runtime).toHaveBeenCalledExactlyOnceWith(["electron.exe", "locales/en-US.pak"], "44.9.3");
     await expect(loadDesktopShell(manifest(), "windows-x64", source({ "game-host.cjs": host }))).rejects.toThrow("This copy of Haptic cannot package Windows games.");
+    bridge.runtime.mockRejectedValue(new Error("Error invoking remote method 'game-shell:runtime': Error: This desktop app is missing a runtime file: ffmpeg.dll. Reinstall Haptic."));
+    await expect(loadDesktopShell(manifest(), "windows-x64", source({ "game-host.cjs": host }, bridge)))
+      .rejects.toThrow(/^This desktop app is missing a runtime file: ffmpeg\.dll\. Reinstall Haptic\.$/);
   });
 });

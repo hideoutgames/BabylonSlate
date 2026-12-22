@@ -595,6 +595,22 @@ describe("Play createEngine view", () => {
     }
   });
 
+  it("shows the NavMesh Blockers of the Scene Play loaded last with shownav", () => {
+    const engine = new NullEngine();
+    engines.push(engine);
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
+    handles.push(handle);
+    // A volume draws as a mesh and its outline, all named for the actor.
+    const blockers = () => [...new Set(handle.scene.meshes.flatMap((mesh) => /^navmeshDebug:blocker:([a-z]+)/.exec(mesh.name)?.[1] ?? []))];
+    for (const id of ["first", "second"]) {
+      const blocker = createActor(id, id, { components: [{ id: `${id}-blocker`, classId: "NavMeshBlockerComponent", properties: {} }] });
+      handle.loadScene({ ...createDefaultScene(), actors: [blocker] }, { sceneAssetGuid: id });
+      expect(blockers()).toEqual([]);
+      handle.applyCommand({ type: "setShowNav", enabled: true, navmesh: null });
+      expect(blockers()).toEqual([id]);
+    }
+  });
+
   it("installs collected editor assets and materials without replaying the previous document", async () => {
     const engine = new NullEngine();
     engines.push(engine);

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeWebLocks } from "@haptic/vfs/test-support/fake-web-locks";
 import { createMemoryOpfsRoot, opfsProjectFolder } from "@haptic/vfs/test-support/memory-opfs";
 import { createEmptyProject, isProjectOpenElsewhere, MAIN_SCENE_FILE, PROJECT_FILE, SourceRevisionChangedError, type SerializedScene, type ProjectStorage } from "@haptic/core";
-import { MemoryStorageAdapter, OpfsStorageAdapter, pickImportFiles } from "@haptic/vfs";
+import { ElectronStorageAdapter, MemoryStorageAdapter, OpfsStorageAdapter, pickImportFiles, type ElectronProjectBridge } from "@haptic/vfs";
 import { encodeAssetDocument, SPECULATIVE_CATALOG_READ_BYTES } from "@haptic/assets";
 import { encodeHasset, decodeHasset } from "@haptic/assets/hasset";
 import { engineContentStorage } from "@haptic/assets/test-support/engine-content-node";
@@ -1120,6 +1120,16 @@ describe("project round-trip", () => {
     await storage.writeText("notes.txt", "x");
     await storage.releaseFolder();
     await expect(service.openListedProject(handle)).rejects.toThrow('The files of "Gone" are missing');
+  });
+
+  it("reports a listed project whose folder is gone as missing on desktop, where only the text of main's refusal arrives", async () => {
+    const storage = new ElectronStorageAdapter({
+      openKnownFolder: async () => {
+        throw new Error("Error invoking remote method 'project:openKnown': StorageNotFoundError: The project folder /p/Gone is missing: it was deleted or moved outside Haptic.");
+      },
+    } satisfies Partial<ElectronProjectBridge> as unknown as ElectronProjectBridge);
+    await expect(new ProjectService(storage).openListedProject({ id: "node:/p/Gone", name: "Gone", tier: "external" }))
+      .rejects.toThrow('The files of "Gone" are missing: its folder is gone or holds no project.json.');
   });
 
   it("refuses to create a named project over a pre-existing folder's files", async () => {

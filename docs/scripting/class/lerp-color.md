@@ -4,7 +4,7 @@ node: color.lerp
 
 # Lerp Color
 
-Returns a colour blended between two colours, using Alpha as the mix amount.
+Returns a color blended between two colors, using Alpha as the mix amount.
 
 ## Inputs
 
