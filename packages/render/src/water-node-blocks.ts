@@ -24,13 +24,14 @@ import { sceneWaterQualityDeviceClamp } from "./render-settings";
 import type { WaterContactField } from "./water-contact-field";
 import { WATER_FIELD_SHORE_RANGE as SHORE, WATER_FIELD_TERRAIN_ALPHA, type WaterField } from "./water-field";
 import {
-  aerialPerspectiveSource, contactRange, edgeFoamHelpers, fresnelSource, horizonHazeSource, horizonLiftSource, marchSource, meshVertexWaves, placeholderField, planarLookupSource, reflectionKeepSource, REMOVAL_HELPER, sceneWaterBindingData,
+  aerialPerspectiveSource, causticsHelper, contactRange, FOAM_TILES, foamHelpers, fresnelSource, horizonHazeSource, horizonLiftSource, marchSource, meshVertexWaves, placeholderField, placeSource, planarLookupSource, reflectionKeepSource, REMOVAL_HELPER, sceneWaterBindingData,
   sceneWaterNodeLighting, selectWaterRemovals, shorelineSource, silhouetteFallbackSource, slopeVarianceSource, stripShaderComments, transmittanceSource, waterAbsorption, waterBlendCullSource,
   waterEdgeSource,
-  sceneWaterBodyLight, WATER_BLEND_ATTRIBUTE_CONDITION, WATER_BLEND_DEFINE, WATER_CLOCK_UNIFORM, WATER_FAR_ROUGHNESS, WATER_GLOSS_FALLOFF, WATER_GPU_WAVES_DEFINE,
-  WATER_NODE_BLEND_DEFINE, WATER_REMOVAL_SHAPE_UNIFORMS, WATER_REMOVAL_SLOTS, WATER_REMOVAL_UNIFORMS, type WaterRemovalCandidate,
+  sceneWaterBodyLight, WATER_BLEND_ATTRIBUTE_CONDITION, WATER_BLEND_DEFINE, WATER_CLOCK_UNIFORM, WATER_FAR_ROUGHNESS, WATER_GLINT_SLOPE_SHARE, WATER_GLOSS_FALLOFF, WATER_GPU_WAVES_DEFINE, WATER_LOST_SLOPE_SHARE,
+  WATER_NODE_BLEND_DEFINE, WATER_ORIGIN_UNIFORM as ORIGIN_UNIFORM, WATER_REMOVAL_SHAPE_UNIFORMS, WATER_REMOVAL_SLOTS, WATER_REMOVAL_UNIFORMS, type WaterRemovalCandidate,
 } from "./water-material";
 import { waterPlanarReflectionForCamera } from "./water-planar-reflection";
+import { bindWaterPattern, declareWaterPattern, emitWaterPattern } from "./water-pattern";
 import { waterRemovalShapeVector } from "./water-removal-mesh";
 import {
   PLANAR_REACH, REFRACTION_DEPTH_CAP, REFRACTION_FAR, REFRACTION_SHIFT as BUILT_IN_REFRACTION_SHIFT, REFRACTION_SHIFT_PX as BUILT_IN_REFRACTION_SHIFT_PX,
@@ -42,7 +43,10 @@ import { isSpatialGeometryPass } from "./spatial-geometry-passes";
 import { isSkyboxMesh, skyboxLightingCube } from "./skybox";
 import { WATER_SCENE_COPY_SKY_DEPTH, isMainWaterPass, waterSceneCopyForPass } from "./water-scene-copy";
 import { ownershipSource, WATER_OWNERSHIP_DEFINE, WATER_OWNERSHIP_UNIFORMS } from "./water-blend-ownership";
-import { declareWaterAttributes, isBlendingWaterSurface, isWaterSurfaceMesh, WATER_DEPTH_PRE_PASS_DEFINE, WATER_SURFACE_DEFINE } from "./water-surface-block";
+import {
+  declareWaterAttributes, emitWaterSurfaceVaryings, isBlendingWaterSurface, isWaterSurfaceMesh, WATER_DATA_VARYING, WATER_DEPTH_PRE_PASS_DEFINE,
+  WATER_FLOW_VARYING, WATER_SURFACE_DEFINE,
+} from "./water-surface-block";
 import { WATER_DEBUG_NO_FOAM_DEFINE, waterDebugOff } from "./water-debug";
 import { unfittedCameraPlanes } from "./ortho-depth-fit";
 
@@ -101,10 +105,14 @@ const WATER_NODE_ENV_SAMPLER = "hapticWaterNodeEnvSampler";
 const FIELD_SAMPLER = "hapticWaterFieldSampler";
 const CONTACT_SAMPLER = "hapticWaterContactSampler";
 const FIELD_UNIFORMS = ["hapticWaterFieldBounds", "hapticWaterFieldInfo", "hapticWaterFieldStep", "hapticWaterContactBounds", "hapticWaterContactInfo"] as const;
-/** (floating origin xyz, 0): the nodes' positions are relative to it, the fields are not. */
-const ORIGIN_UNIFORM = "hapticWaterNodeOrigin";
 /** (Foam Width, Contact Foam Width, contact and shore foam strength, Depth Color Distance). */
 const FOAM_UNIFORM = "hapticWaterNodeFoamTerms";
+/** (Surface Foam, 0, 0, 0). */
+const LACE_UNIFORM = "hapticWaterNodeLace";
+/** Metres of water below which no caustics are drawn: they have blurred out, and the water hides what is there. */
+const CAUSTICS_DEPTH = 8;
+/** (strength of the caustics, 0, 0, 0). */
+const CAUSTICS_UNIFORM = "hapticWaterNodeCaustics";
 /** Water Depth Fade's per-channel absorption and path cap (`waterAbsorption`). */
 const ABSORB_UNIFORM = "hapticWaterNodeAbsorb";
 const absorbScratch = new Float64Array(4);
@@ -144,23 +152,6 @@ function declareSampler(state: NodeMaterialBuildState, name: string, kind: "2d" 
 }
 
 /**
- * The water mesh's data for the fragment (`vHapticWaterNodeData`: mesh spacing or CPU wave height, bank distance, body
- * depth, CPU clock) and its flow (`vHapticWaterNodeFlow`), written into the vertex program from the fragment build.
- */
-function emitSurfaceVaryings(state: NodeMaterialBuildState): void {
-  const vertex = state._vertexState;
-  declareWaterAttributes(vertex, WATER_SURFACE_DEFINE, [["hapticWaterData", 4], ["hapticWaterFlow", 3]]);
-  if (vertex._emitVaryingFromString("vHapticWaterNodeData", Types.Vector4, WATER_SURFACE_DEFINE)) {
-    vertex.compilationString += `#ifdef ${WATER_SURFACE_DEFINE}\nvHapticWaterNodeData = hapticWaterData;\n#endif\n`;
-  }
-  if (vertex._emitVaryingFromString("vHapticWaterNodeFlow", Types.Vector3, WATER_SURFACE_DEFINE)) {
-    vertex.compilationString += `#ifdef ${WATER_SURFACE_DEFINE}\nvHapticWaterNodeFlow = hapticWaterFlow;\n#endif\n`;
-  }
-  state._emitVaryingFromString("vHapticWaterNodeData", Types.Vector4, WATER_SURFACE_DEFINE);
-  state._emitVaryingFromString("vHapticWaterNodeFlow", Types.Vector3, WATER_SURFACE_DEFINE);
-}
-
-/**
  * Fragment locals every water node starts from: `swnData` and `swnFlow` (neutral off a water mesh: no bank, 1 m deep,
  * still) and `swnPos`, the absolute world position of `position` (a Vector4 expression).
  */
@@ -168,14 +159,16 @@ function surfaceLocals(position: string): string {
   return bind(`
 vec4 swnData = vec4(0.0, ${fm(10000)}, ${fm(1)}, 0.0);
 vec3 swnFlow = vec3(0.0);
-`) + `#ifdef ${WATER_SURFACE_DEFINE}\nswnData = vHapticWaterNodeData;\nswnFlow = vHapticWaterNodeFlow;\n#endif\n`
+`) + `#ifdef ${WATER_SURFACE_DEFINE}\nswnData = ${WATER_DATA_VARYING};\nswnFlow = ${WATER_FLOW_VARYING};\n#endif\n`
     + bind(`vec3 swnPos = ${position}.xyz + U.${ORIGIN_UNIFORM}.xyz;\n`);
 }
 
 /**
- * Terrain and contact taps (`swnFieldAt`, `swnContactAt`), shared by the Water Cut and the look nodes: the field
- * gives (on, terrain depth below the rest surface, shoreline distance, known terrain) and the contacts the signed
- * distance to the nearest object at a wave height.
+ * The terrain and contact fields, shared by the Water Cut and the look nodes, each worked out by whichever node asks
+ * first and kept for the others (every node asks at the pixel's own point and wave height): `swnField` gives (on, terrain
+ * depth below the rest surface, shoreline distance, known terrain), `swnContact` the signed distance to the nearest object
+ * at a wave height, and `swnEdges` (`edgeSource`) what meets the water there: (water below the surface, the edge and
+ * open-water fades, distance from the shoreline, known terrain).
  */
 function emitFieldHelpers(state: NodeMaterialBuildState): void {
   for (const name of [...FIELD_UNIFORMS, ORIGIN_UNIFORM, FOAM_UNIFORM]) state._emitUniformFromString(name, Types.Vector4);
@@ -186,7 +179,10 @@ vec4 swnFieldTap(vec2 uv) { return textureLod(${FIELD_SAMPLER}, uv, 0.0); }
 vec4 swnContactTap(vec2 uv) { return textureLod(${CONTACT_SAMPLER}, uv, 0.0); }
 `;
   const code = `
-vec4 swnFieldAt(vec2 xz) {
+vec4 swnFieldKept = vec4(0.0);
+bool swnFieldKnown = false;
+vec4 swnField(vec2 xz) {
+  if (swnFieldKnown) { return swnFieldKept; }
   vec2 uv = (xz - U.hapticWaterFieldBounds.xy) * U.hapticWaterFieldBounds.zw;
   vec4 tap = swnFieldTap(uv);
   vec2 edge = min(uv, vec2(1.0) - uv) / max(U.hapticWaterFieldStep.xy * 3.0, vec2(0.000001));
@@ -196,9 +192,14 @@ vec4 swnFieldAt(vec2 xz) {
   float fine = U.hapticWaterFieldInfo.y + tap.b * span;
   float top = U.hapticWaterFieldInfo.y + span;
   float depth = mix(fine, coarse, smoothstep(top - ${fm(0.8)}, top - ${fm(0.2)}, fine));
-  return vec4(on, depth, mix(${f(SHORE[0])}, ${f(SHORE[1])}, tap.r), tap.a * on);
+  swnFieldKept = vec4(on, depth, mix(${f(SHORE[0])}, ${f(SHORE[1])}, tap.r), tap.a * on);
+  swnFieldKnown = true;
+  return swnFieldKept;
 }
-float swnContactAt(vec2 xz, float height) {
+float swnContactKept = 0.0;
+bool swnContactKnown = false;
+float swnContact(vec2 xz, float height) {
+  if (swnContactKnown) { return swnContactKept; }
   vec2 uv = (xz - U.hapticWaterContactBounds.xy) * U.hapticWaterContactBounds.zw;
   float on = U.hapticWaterContactInfo.x * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
   // Off the field (most of an open sea) the tap goes unused: skip it.
@@ -206,10 +207,19 @@ float swnContactAt(vec2 xz, float height) {
   if (on > 0.0) { tap = swnContactTap(uv); }
   float layer = (clamp(height / max(${fm(0.001)}, U.hapticWaterContactInfo.z), -1.0, 1.0) * 0.5 + 0.5) * 3.0;
   vec4 weights = max(vec4(0.0), vec4(1.0) - abs(vec4(0.0, 1.0, 2.0, 3.0) - vec4(layer)));
-  return mix(1.0, dot(tap, weights) * 2.0 - 1.0, on) * U.hapticWaterContactInfo.y;
+  swnContactKept = mix(1.0, dot(tap, weights) * 2.0 - 1.0, on) * U.hapticWaterContactInfo.y;
+  swnContactKnown = true;
+  return swnContactKept;
+}
+vec4 swnEdgesKept = vec4(0.0);
+bool swnEdgesKnown = false;
+vec4 swnEdges(vec3 swnPos, vec4 swnData, float swnHeight) {
+  if (swnEdgesKnown) { return swnEdgesKept; }${edgeSource("swnHeight")}
+  swnEdgesKnown = true;
+  return swnEdgesKept;
 }
 `;
-  state._emitFunction("swnFieldAt", `#ifdef ${WATER_SURFACE_DEFINE}\n${taps}${bind(code)}#endif\n`, "");
+  state._emitFunction("swnField", `#ifdef ${WATER_SURFACE_DEFINE}\n${taps}${bind(code)}#endif\n`, "");
 }
 
 /**
@@ -270,21 +280,20 @@ ${behind}
 }
 
 /**
- * This pixel's terrain tap (`swnField`) and what meets the water there, as built-in water derives it: the shoreline
- * under the waves from four terrain taps (`shorelineSource`, where the asset has waves: `hapticWaterFieldStep.w`, above
- * Low Water Shading Detail), and
- * from it (`waterEdgeSource`) `swnDepth`, the water below this pixel's surface at `height` (the body's shelving bank,
- * the terrain where it is known), and the edge and open-water fades.
+ * The body of `swnEdges`: what meets the water at a pixel, as built-in water derives it: the shoreline under the waves
+ * from four terrain taps (`shorelineSource`, where the asset has waves: `hapticWaterFieldStep.w`, above Medium Water
+ * Shading Detail), and from it (`waterEdgeSource`) the water below this pixel's surface at `height` (the body's shelving
+ * bank, the terrain where it is known), and the edge and open-water fades.
  */
 function edgeSource(height: string): string {
   return `
-vec4 swnField = swnFieldAt(swnPos.xz);
-float swnShore = swnField.z;
-float swnTerrainDepth = swnField.y + ${height};${shorelineSource({
+vec4 swnGround = swnField(swnPos.xz);
+float swnShore = swnGround.z;
+float swnTerrainDepth = swnGround.y + ${height};${shorelineSource({
     tap: "swnFieldTap", uv: "((swnPos.xz - U.hapticWaterFieldBounds.xy) * U.hapticWaterFieldBounds.zw)",
-    cond: `U.hapticWaterFieldStep.w > 0.0 && swnField.w > ${f(WATER_FIELD_TERRAIN_ALPHA)}`, depth: "swnTerrainDepth", shore: "swnShore" })}${waterEdgeSource({
-    known: "swnField.w", on: "swnField.x", shore: "swnShore", terrainDepth: "swnTerrainDepth", slope: "swShoreSlope", bank: "swnData.y", body: "swnData.z" })}
-float swnDepth = swDepth;
+    cond: `U.hapticWaterFieldStep.w > 0.0 && swnGround.w > ${f(WATER_FIELD_TERRAIN_ALPHA)}`, depth: "swnTerrainDepth", shore: "swnShore" })}${waterEdgeSource({
+    known: "swnGround.w", on: "swnGround.x", shore: "swnShore", terrainDepth: "swnTerrainDepth", slope: "swShoreSlope", bank: "swnData.y", body: "swnData.z" })}
+swnEdgesKept = vec4(swDepth, swEdgeFade * swOpenFade, swnShore, swnGround.w);
 `;
 }
 
@@ -340,6 +349,15 @@ function bindSurface(effect: Effect, scene: Scene, mesh: AbstractMesh | undefine
     effect.setFloat4("hapticWaterContactBounds", 0, 0, 1, 1);
     effect.setFloat4("hapticWaterContactInfo", 0, w ? contactRange(w) : 8, 1, 0);
   }
+}
+
+/**
+ * How strongly the waves of `water` focus sunlight: by its Caustics, for a sun that stands out against the sky and is not
+ * low. Not in an orthographic view, whose rays the shader does not follow down.
+ */
+function causticsStrength(scene: Scene, water: WaterDefinition | undefined): number {
+  const { sun, sunGlitter } = sceneWaterNodeLighting(scene);
+  return sun[3]! > 0 && scene.activeCamera?.mode !== Camera.ORTHOGRAPHIC_CAMERA ? (water?.caustics ?? 0) * sunGlitter * Math.min(1, Math.max(0, (sun[1]! - 0.05) / 0.45)) : 0;
 }
 
 /** The pass's scene copy and the screen terms that read it (Babylon's empty texture where the pass has none). */
@@ -429,10 +447,12 @@ abstract class WaterNodeBlock extends NodeMaterialBlock {
 
 /**
  * Water Foam: the foam built-in water draws, as masks. Crest Foam is the Water Waves block's whitecaps (0 without a
- * Water Waves node); Shore Foam is where the water over known terrain is shallow (Foam Width); Contact Foam is the
- * band around objects crossing the surface (Contact Foam Width), both shaped by the Water Waves block's turbulence as
- * built-in water draws them (`edgeFoamHelpers`). Foam is all of them, as built-in water combines them. Foam Amount scales every mask.
- * At Low Water Shading Detail there is no Contact Foam, and edge foam keeps only its broadest noise.
+ * Water Waves node) with the lace Surface Foam leaves where waves broke; Shore Foam is where the water over known terrain
+ * is shallow (Foam Width); Contact Foam is the band around objects crossing the surface (Contact Foam Width). Each covers
+ * a share of the water, and one read of the pattern cut at that share draws it (`foamHelpers`); Foam is the pattern at the
+ * largest of the shares. Foam Amount scales every mask. The pattern drifts with the waves and the current; where the
+ * current runs, two reads of it take turns, each carried along for a while and started over unseen, so a bend never
+ * stretches it. Water that nothing foams on reads no pattern. At Low Water Shading Detail there is no Contact Foam.
  */
 export class WaterFoamBlock extends WaterNodeBlock {
   constructor(name: string) {
@@ -448,7 +468,7 @@ export class WaterFoamBlock extends WaterNodeBlock {
   get waveHeight() { return this._inputs[1]!; }
   /** The Water Waves block's Crest Foam (the compiler connects it). */
   get crestFoam() { return this._inputs[2]!; }
-  /** The Water Waves block's turbulence for shore and contact foam (the compiler connects it; calm without one). */
+  /** The Water Waves block's turbulence, which Surface Foam's lace follows (the compiler connects it; calm without one). */
   get edgeTurbulence() { return this._inputs[3]!; }
   get foam() { return this._outputs[0]!; }
   get crest() { return this._outputs[1]!; }
@@ -461,52 +481,59 @@ export class WaterFoamBlock extends WaterNodeBlock {
     defines.setValue(WATER_DEBUG_NO_FOAM_DEFINE, isWaterSurfaceMesh(mesh) && waterDebugOff(material.getScene(), "foam"), true);
   }
   override bind(effect: Effect, material: NodeMaterial, mesh?: Mesh): void {
-    bindSurface(effect, material.getScene(), mesh);
+    const scene = material.getScene(), water = meshWaterNodeSurface(mesh)?.water;
+    bindSurface(effect, scene, mesh);
+    bindWaterPattern(effect, scene);
+    effect.setFloat4(LACE_UNIFORM, water && water.foamAmount > 0 ? water.surfaceFoam : 0, 0, 0, 0);
   }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
-    emitSurfaceVaryings(state);
+    emitWaterSurfaceVaryings(state);
     emitFieldHelpers(state);
+    emitWaterPattern(state);
+    state._emitUniformFromString(LACE_UNIFORM, Types.Vector4);
     state._emitUniformFromString(WATER_CLOCK_UNIFORM, Types.Vector4);
-    state._emitFunction("swnNoise", bind(`
-float swnHash(vec2 p) {
-  vec3 q = fract(vec3(p.x, p.y, p.x) * 0.1031);
-  q += vec3(dot(q, q.yzx + vec3(33.33)));
-  return fract((q.x + q.y) * q.z);
-}
-float swnNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 t = fract(p);
-  t = t * t * (vec2(3.0) - 2.0 * t);
-  return mix(mix(swnHash(i), swnHash(i + vec2(1.0, 0.0)), t.x), mix(swnHash(i + vec2(0.0, 1.0)), swnHash(i + vec2(1.0, 1.0)), t.x), t.y);
-}
-${edgeFoamHelpers("swn")}`), "");
-    const [foam, , shore, contact] = this._outputs.map((output) => output.associatedVariableName);
-    const crestValue = this.value(this.crestFoam, "0.0");
+    state._emitFunction("swnFoamCover", `#ifdef ${WATER_SURFACE_DEFINE}\n${bind(foamHelpers())}#endif\n`, "");
+    const shares = [[this.foam, "max(swnCrest, max(swnShore, swnObject))"], [this.crest, "swnCrest"], [this.shore, "swnShore"], [this.contact, "swnObject"]] as const;
+    state.compilationString += shares.map(([output]) => this.declare(state, output, "0.0")).join("");
+    const drawn = shares.filter(([output]) => output.hasEndpoints);
+    if (drawn.length === 0) return this;
     // Without Water Waves the water counts as calm: as far below the crest threshold as still water with default Crest Foam.
     const turbulence = this.value(this.edgeTurbulence, "-0.35");
-    state.compilationString += this.declare(state, this.foam, "0.0") + this.declare(state, this.crest, crestValue)
-      + this.declare(state, this.shore, "0.0") + this.declare(state, this.contact, "0.0");
-    if (!this.foam.hasEndpoints && !this.shore.hasEndpoints && !this.contact.hasEndpoints) return this;
-    const gpuHeight = this.value(this.waveHeight, "0.0");
-    const assign = (output: NodeMaterialConnectionPoint, name: string | undefined, value: string) => output.hasEndpoints ? `${name} = ${value};\n` : "";
     state.compilationString += `{\n${surfaceLocals(this.worldPosition.associatedVariableName)}#ifdef ${WATER_SURFACE_DEFINE}\n#ifndef ${WATER_DEBUG_NO_FOAM_DEFINE}\n`
       + bind(`float swnHeight = swnData.x;\nfloat swnTime = swnData.w;\nvec2 swnDrift = vec2(0.0);\n`)
-      + `#ifdef ${WATER_GPU_WAVES_DEFINE}\nswnHeight = ${gpuHeight};\nswnTime = ${WATER_CLOCK_UNIFORM}.x;\nswnDrift = ${WATER_CLOCK_UNIFORM}.yz;\n#endif\n`
-      + bind(`${edgeSource("swnHeight")}
+      + `#ifdef ${WATER_GPU_WAVES_DEFINE}\nswnHeight = ${this.value(this.waveHeight, "0.0")};\nswnTime = ${WATER_CLOCK_UNIFORM}.x;\nswnDrift = ${WATER_CLOCK_UNIFORM}.yz;\n#endif\n`
+      + bind(`
 vec4 swnTerms = U.${FOAM_UNIFORM};
-vec2 swnFlowed = swnPos.xz - (swnFlow.xz + swnDrift) * swnTime;
-float swnFoot = length(fwidth(swnPos.xz));
-float swnShoreAmount = swnField.w * swnShoreFoamAmount(swnFlowed, swnTime, swnDepth, swnTerms.x * 0.35 + ${fm(0.08)}) * swnTerms.z;
-float swnContactAmount = 0.0;
+vec4 swnEdge = swnEdges(swnPos, swnData, swnHeight);
+vec2 swnMx = dFdx(swnPos.xz) / ${UPM};
+vec2 swnMy = dFdy(swnPos.xz) / ${UPM};
+// Whitecaps, and the thin foam left where waves broke a while ago (their turbulence has fallen below the crests').
+float swnCrest = max(min(1.6 * ${this.value(this.crestFoam, "0.0")}, 1.0), U.${LACE_UNIFORM}.x * smoothstep(-0.3, 0.05, ${turbulence}));
+// How far this water is from the shoreline (by its depth, or across the water where the ground is steep) and from the
+// nearest object, in widths of their foam.
+float swnShoreAt = min(swnEdge.x, swnEdge.z) / (swnTerms.x * 0.35 + ${fm(0.08)}) + ${f(1e6)} * step(swnTerms.z * swnEdge.w, 0.0);
+float swnObjectAt = ${f(1e6)};
 #if ${WATER_DETAIL_DEFINE} >= 1
-swnContactAmount = swnContactFoamAmount(swnFlowed, swnTime, abs(swnContactAt(swnPos.xz, swnHeight)), max(${fm(0.05)}, swnTerms.y)) * swnTerms.z;
+swnObjectAt = abs(swnContact(swnPos.xz, swnHeight)) / max(${fm(0.05)}, swnTerms.y) + ${f(1e6)} * step(swnTerms.z, 0.0);
 #endif
+if (swnCrest > 0.004 || swnShoreAt < 2.5 || swnObjectAt < 1.3) {
+  vec2 swnAt = (swnPos.xz - swnDrift * swnTime) / ${UPM};
+  vec2 swnCurrent = swnFlow.xz / ${UPM};
+  vec4 swnWeb = vec4(0.0);
+  if (dot(swnCurrent, swnCurrent) < 0.0001) {
+    swnWeb = swnPattern(swnAt, swnMx, swnMy, ${f(FOAM_TILES)});
+  } else {
+    float swnPhase = fract(swnTime * 0.31);
+    swnWeb = mix(swnPattern(swnAt - swnCurrent * ((swnPhase - 0.5) * 3.2), swnMx, swnMy, ${f(FOAM_TILES)}),
+      swnPattern(swnAt - swnCurrent * ((fract(swnPhase + 0.5) - 0.5) * 3.2) + vec2(3.7, 5.1), swnMx, swnMy, ${f(FOAM_TILES)}), abs(2.0 * swnPhase - 1.0));
+  }
+  float swnHigh = clamp(swnHeight / max(U.hapticWaterContactInfo.z, ${fm(0.01)}), -1.0, 1.0) * 0.5 + 0.5;
+  float swnShore = swnShoreFoam(swnShoreAt, swnTime, swnHigh) * swnTerms.z * swnEdge.w;
+  float swnObject = swnEdgeFoam(swnObjectAt, swnHigh) * swnTerms.z;
 `)
-      + assign(this.foam, foam, `clamp(max(${crestValue}, swnEdgeFoamCover(swnFlowed, max(swnShoreAmount, swnContactAmount), ${turbulence}, swnFoot)), 0.0, 1.0)`)
-      + assign(this.shore, shore, `swnEdgeFoamCover(swnFlowed, swnShoreAmount, ${turbulence}, swnFoot)`)
-      + assign(this.contact, contact, `swnEdgeFoamCover(swnFlowed, swnContactAmount, ${turbulence}, swnFoot)`)
-      + "#endif\n#endif\n}\n";
+      + drawn.map(([output, share]) => `${output.associatedVariableName} = swnFoamCover(${share}, swnWeb.r);\n`).join("")
+      + "}\n#endif\n#endif\n}\n";
     return this;
   }
 }
@@ -561,7 +588,7 @@ export class WaterDepthFadeBlock extends WaterNodeBlock {
   }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
-    emitSurfaceVaryings(state);
+    emitWaterSurfaceVaryings(state);
     emitFieldHelpers(state);
     emitCopyHelpers(state);
     state._emitUniformFromString(ABSORB_UNIFORM, Types.Vector4);
@@ -573,8 +600,7 @@ export class WaterDepthFadeBlock extends WaterNodeBlock {
     state.compilationString += `{\n${surfaceLocals(position)}#ifdef ${WATER_SURFACE_DEFINE}\n`
       + bind(`float swnHeight = swnData.x;\n`)
       + `#ifdef ${WATER_GPU_WAVES_DEFINE}\nswnHeight = ${this.value(this.waveHeight, "0.0")};\n#endif\n`
-      + bind(edgeSource("swnHeight"))
-      + bind("float swnOpenSky = 0.0;\n")
+      + bind("vec4 swnEdge = swnEdges(swnPos, swnData, swnHeight);\nfloat swnDepth = swnEdge.x;\nfloat swnOpenSky = 0.0;\n")
       + `#ifdef ${WATER_NODE_COPY_DEFINE}\n`
       + bind(`
 vec2 swnUv = gl_FragCoord.xy * U.${SCREEN_UNIFORM}.xy;
@@ -597,7 +623,7 @@ swnOpenSky = step(${f(copySky() * 0.9)}, max(swnSceneZ, swnNearSky));
 `)
       + "#endif\n"
       + (this.depth.hasEndpoints ? `${depth} = swnDepth;\n` : "")
-      + (this.edgeFade.hasEndpoints ? `${edgeFade} = swEdgeFade * swOpenFade;\n` : "")
+      + (this.edgeFade.hasEndpoints ? `${edgeFade} = swnEdge.y;\n` : "")
       + (this.fade.hasEndpoints ? `${fade} = 1.0 - exp(-swnDepth / max(${distance}, ${fm(0.001)}));\n` : "")
       + (this.transmittance.hasEndpoints ? bind(`
 vec3 swnTN = normalize(${this.value(this.waveNormal, "vec3(0.0, 1.0, 0.0)")});
@@ -611,7 +637,8 @@ ${transmittance} = swnT * (1.0 - swnOpenSky);
 RegisterClass("BABYLON.WaterDepthFadeBlock", WaterDepthFadeBlock);
 
 /**
- * Water Scene Color: the view's scene copy behind this pixel (linear colour), bent by the surface's tilt through the
+ * Water Scene Color: the view's scene copy behind this pixel (linear colour) in the light the waves focus on it
+ * (`causticsHelper`; not at Low Water Shading Detail), bent by the surface's tilt through the
  * water behind it as built-in Refraction bends it (Refraction where connected, else the asset's), never taking anything
  * in front of the water: beside a silhouette, a neighbouring copy texel behind the water stands in, as built-in water's
  * (`silhouetteFallbackSource`, at every Water Shading Detail). Available is 1 where the colour came from the copy, easing
@@ -629,6 +656,7 @@ export class WaterSceneColorBlock extends WaterNodeBlock {
     this.registerInput("normal", Types.Vector3, true);
     this.registerInput("refraction", Types.Float, true);
     this.registerInput("waveNormal", Types.Vector3, true);
+    this.registerInput("cameraPosition", Types.Vector3);
     this.registerOutput("color", Types.Color3);
     this.registerOutput("available", Types.Float);
   }
@@ -638,6 +666,7 @@ export class WaterSceneColorBlock extends WaterNodeBlock {
   get refraction() { return this._inputs[3]!; }
   /** The Water Waves block's Normal, for an unconnected Normal (the compiler connects it). */
   get waveNormal() { return this._inputs[4]!; }
+  get cameraPosition() { return this._inputs[5]!; }
   get color() { return this._outputs[0]!; }
   get available() { return this._outputs[1]!; }
   override getClassName(): string { return "WaterSceneColorBlock"; }
@@ -650,11 +679,17 @@ export class WaterSceneColorBlock extends WaterNodeBlock {
     bindCopy(effect, scene, mesh);
     bindSceneFog(effect, scene);
     bindSceneFogColor(effect, scene);
+    bindWaterPattern(effect, scene);
+    effect.setFloat4(CAUSTICS_UNIFORM, causticsStrength(scene, meshWaterNodeSurface(mesh)?.water), 0, 0, 0);
   }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
+    emitWaterSurfaceVaryings(state);
     emitCopyHelpers(state);
-    state._emitUniformFromString(ORIGIN_UNIFORM, Types.Vector4);
+    emitWaterPattern(state);
+    state._emitFunction("swnCaustics", `#ifdef ${WATER_SURFACE_DEFINE}\n${bind(causticsHelper())}#endif\n`, "");
+    state._emitUniformFromString(CAUSTICS_UNIFORM, Types.Vector4);
+    state._emitUniformFromString(WATER_CLOCK_UNIFORM, Types.Vector4);
     emitSceneFogFactor(state);
     emitSceneFogTint(state);
     const [color, available] = this._outputs.map((output) => output.associatedVariableName);
@@ -688,6 +723,25 @@ ${silhouetteFallbackSource("swnBent", "swnUv", "swnSceneZ", "swnWaterZ")}
         + `#ifdef FOG\n${bind(`vec3 swnFogAt = (${view} * vec4(${position}.xyz, 1.0)).xyz;
 float swnFogKeep = max(sceneFogKeep(swnFogAt), 0.01);
 ${color} = (${color} - sceneFogTint(swnFogAt) * (1.0 - swnFogKeep)) / swnFogKeep;
+`)}#endif\n#if ${WATER_DETAIL_DEFINE} >= 1\n${bind(`
+// What lies behind the water on this pixel's view ray, unbent (the waves would tear the lines).
+vec3 swnRay = (${position}.xyz - ${this.cameraPosition.associatedVariableName}) / max(swnWaterZ, ${fm(0.001)});
+vec3 swnBelow = swnRay * (swnZ0 - swnWaterZ);
+if (U.${CAUSTICS_UNIFORM}.x > 0.0 && swnZ0 > swnWaterZ && swnZ0 < ${f(copySky() * 0.9)} && swnBelow.y > ${fm(-CAUSTICS_DEPTH)}) {
+  // How level it is, from the copy texels beside it: on steep ground the lines would smear. None in shade or on dark
+  // ground, where no sunlight falls.
+  vec4 swnBeside = swCopyNear(swnUv);
+  vec2 swnStep = 2.0 * swSceneTexelUv() / max(U.${SCREEN_UNIFORM}.zw, vec2(0.000001));
+  vec3 swnRight = vec3(${view}[0][0], ${view}[1][0], ${view}[2][0]) * swnStep.x;
+  vec3 swnUp = vec3(${view}[0][1], ${view}[1][1], ${view}[2][1]) * swnStep.y;
+  vec3 swnGround = cross((swnRay + swnRight) * swnBeside.x - (swnRay - swnRight) * swnBeside.y, (swnRay + swnUp) * swnBeside.z - (swnRay - swnUp) * swnBeside.w);
+  float swnFocus = U.${CAUSTICS_UNIFORM}.x * smoothstep(0.06, 0.3, dot(${color}, vec3(0.3, 0.59, 0.11))) * smoothstep(0.65, 0.9, abs(swnGround.y) / max(length(swnGround), 0.000001));
+  float swnTime = ${WATER_DATA_VARYING}.w;
+`)}#ifdef ${WATER_GPU_WAVES_DEFINE}\nswnTime = ${WATER_CLOCK_UNIFORM}.x;\n#endif\n${bind(`
+  if (swnFocus > 0.0) {
+    ${color} *= 1.0 + swnFocus * swnCaustics((${position}.xz + swnBelow.xz + U.${ORIGIN_UNIFORM}.xz) / ${UPM}, -swnBelow.y / ${UPM}, swnZ0 * swnStep.x / ${UPM}, swnTime);
+  }
+}
 `)}#endif\n` : "")
       + (this.available.hasEndpoints ? `${available} = smoothstep(${fm(-0.03)}, ${fm(0.03)} + swnWaterZ * 0.004, swnSceneZ - swnWaterZ);\n` : "")
       + "}\n#endif\n";
@@ -724,6 +778,8 @@ export class WaterReflectionBlock extends WaterNodeBlock {
     this.registerInput("roughness", Types.Float, true);
     this.registerInput("waveNormal", Types.Vector3, true);
     this.registerInput("waveHeight", Types.Float, true);
+    this.registerInput("slopeVariance", Types.Float, true);
+    this.registerInput("mirrorNormal", Types.Vector3, true);
     this.registerOutput("color", Types.Color3);
     this.registerOutput("fresnel", Types.Float);
     this.registerOutput("shadingNormal", Types.Vector3);
@@ -738,6 +794,10 @@ export class WaterReflectionBlock extends WaterNodeBlock {
   get waveNormal() { return this._inputs[6]!; }
   /** The Water Waves block's per-pixel Wave Height, for the planar lookup's contacts (the compiler connects it). */
   get waveHeight() { return this._inputs[7]!; }
+  /** The Water Waves block's slope variance no pixel resolves (the compiler connects it). */
+  get slopeVariance() { return this._inputs[8]!; }
+  /** The Water Waves block's normal to look objects up by, for an unconnected Normal (the compiler connects it). */
+  get mirrorNormal() { return this._inputs[9]!; }
   get color() { return this._outputs[0]!; }
   get fresnel() { return this._outputs[1]!; }
   /** The half vector toward the lifted reflected ray, for the Material's lighting (the Normal pin). */
@@ -778,7 +838,7 @@ export class WaterReflectionBlock extends WaterNodeBlock {
     state._emitFunction("swnEnvTap", `#ifdef ${WATER_NODE_ENV_DEFINE}\nvec4 swnEnvTap(vec3 dir, float lod) { return textureLod(${WATER_NODE_ENV_SAMPLER}, dir, lod); }\n#endif\n`, "");
     state._emitFunction("swMarch", `#if defined(${WATER_NODE_COPY_DEFINE}) && ${WATER_NODE_SSR_DEFINE} > 0\n${nodeMarchSource()}\n#endif\n`, "");
     // The planar mirror, and the contacts its lookup reads.
-    emitSurfaceVaryings(state);
+    emitWaterSurfaceVaryings(state);
     emitFieldHelpers(state);
     state._emitUniformFromString(PLANAR_UNIFORM, Types.Vector4);
     state._emitUniformFromString(PLANAR_MATRIX, Types.Matrix);
@@ -802,10 +862,14 @@ ${horizonHazeSource("(1.0 - clamp(swnV.y, 0.0, 1.0))")}
 swnN = normalize(mix(swnN, vec3(0.0, 1.0, 0.0), swHaze * swHaze));
 float swnNdotV = clamp(dot(swnN, swnV), 0.0, 1.0);
 float swnRoughNear = clamp(${roughness}, 0.0, 1.0);
-float swnRough = mix(max(swnRoughNear, ${f(WATER_FAR_ROUGHNESS)}), swnRoughNear, 1.0 / (1.0 + length(${eye} - ${position}.xyz) * ${f(WATER_GLOSS_FALLOFF)}));
+${this.slopeVariance.isConnected
+      // What the pixel does not see of the waves tilts its facets both ways: a slope variance v adds v to GGX's alpha squared.
+      ? `float swnGlint = ${this.slopeVariance.associatedVariableName} * ${f(WATER_GLINT_SLOPE_SHARE)};\nfloat swnLost = ${this.slopeVariance.associatedVariableName} * ${f(WATER_LOST_SLOPE_SHARE)};\nfloat swnRough = sqrt(sqrt(min(swnRoughNear * swnRoughNear * swnRoughNear * swnRoughNear + swnLost, 1.0)));`
+      : `float swnRough = mix(max(swnRoughNear, ${f(WATER_FAR_ROUGHNESS)}), swnRoughNear, 1.0 / (1.0 + swnEyeDist * ${f(WATER_GLOSS_FALLOFF)}));
+float swnLost = max(swnRough * swnRough * swnRough * swnRough - swnRoughNear * swnRoughNear * swnRoughNear * swnRoughNear, 0.0);\nfloat swnGlint = swnLost;`}
 ${fresnelSource("swnRough", "swnNdotV", "swnFres")}
 swnFres = mix(swnFres, 1.0, swHaze);
-${slopeVarianceSource("swnN", "swnRough", "swnRoughNear", "swHaze", "swnShade")}
+${slopeVarianceSource("swnN", "swnLost", "swnRoughNear", "swHaze", "swnShade")}
 vec3 swnR = reflect(-swnV, swnN);
 float swnRawY = swnR.y;
 ${reflectionKeepSource("swnR.y", "swnV.y", "swnKeep")}
@@ -835,7 +899,8 @@ swnSky = mix(swnLinear, swnGamma / max(swnEnv.a, 0.0001), U.hapticWaterNodeEnv.y
       + (this.color.hasEndpoints ? `${color} = swnSky * ${LOOK_UNIFORM}.z;\n` : "")
       + (this.fresnel.hasEndpoints ? `${fresnel} = swnFres;\n` : "")
       + (this.shadingNormal.hasEndpoints ? `${shadingNormal} = swnH;\n` : "")
-      + (this.shadingRoughness.hasEndpoints ? `${shadingRoughness} = swnShade;\n` : "")
+      // Lights glint off more of the waves than the reflection is blurred by.
+      + (this.shadingRoughness.hasEndpoints ? `${shadingRoughness} = sqrt(sqrt(min(swnShade * swnShade * swnShade * swnShade + (swnGlint - swnLost) * (1.0 - 0.97 * swHaze), 1.0)));\n` : "")
       + "}\n";
     return this;
   }
@@ -852,7 +917,8 @@ swnSky = mix(swnLinear, swnGamma / max(swnEnv.a, 0.0001), U.hapticWaterNodeEnv.y
     // Shading Detail they include the Fresnel, which weighs the reflection where the Material mixes it by its Fresnel
     // (the starter does): seen from above, water reflects too little to show the march's objects.
     return `#if defined(${WATER_NODE_PLANAR_DEFINE}) || (${march})\n${bind(`vec4 swnObj = vec4(0.0);
-vec3 swnObjR = normalize(vec3(swnR.x, max(swnR.y, 0.02), swnR.z));
+vec3 swnObjR = ${this.mirrorNormal.isConnected ? `reflect(-swnV, normalize(mix(${this.mirrorNormal.associatedVariableName}, vec3(0.0, 1.0, 0.0), swHaze * swHaze)))` : "swnR"};
+swnObjR = normalize(vec3(swnObjR.x, max(swnObjR.y, 0.02), swnObjR.z));
 // Where the reflected ray turns faster across the screen than the view (grazing ripples), and where the fog leaves
 // almost nothing of the water: known before the march, which then does not run.
 float swnObjFade = (1.0 - smoothstep(0.2, 0.45, swnShade)) * smoothstep(-0.01, 0.03, swnRawY)
@@ -860,7 +926,7 @@ float swnObjFade = (1.0 - smoothstep(0.2, 0.45, swnShade)) * smoothstep(-0.01, 0
 `)}#if ${WATER_DETAIL_DEFINE} < 2\n${bind(`swnObjFade = swnObjFade * smoothstep(${f(SSR_FRESNEL_FADE[0])}, ${f(SSR_FRESNEL_FADE[1])}, swnFres);\n`)}#endif\n`
       + `#ifdef ${WATER_NODE_PLANAR_DEFINE}\n{\n${surfaceLocals(position)}${bind("float swnHeight = swnData.x;\n")}`
       + `#ifdef ${WATER_GPU_WAVES_DEFINE}\nswnHeight = ${this.value(this.waveHeight, "0.0")};\n#endif\n`
-      + bind(`float swnObject = abs(swnContactAt(swnPos.xz, swnHeight));\nif (U.${PLANAR_UNIFORM}.x > 0.5) {${lookup}\n}\n`)
+      + bind(`float swnObject = abs(swnContact(swnPos.xz, swnHeight));\nif (U.${PLANAR_UNIFORM}.x > 0.5) {${lookup}\n}\n`)
         .replace(/\bSW_TO_LINEAR\(/g, "toLinearSpace(")
       + `}\n#endif\n#if ${march}\n`
       + bind(`if (U.${PLANAR_UNIFORM}.x < 0.5 && swnObjFade > 0.0) {
@@ -880,6 +946,8 @@ const COLOR_UNIFORMS = WATER_NODE_COLOR_UNIFORMS;
 /** Partner k's colours (`WaterNodeSurface.partners`), in `COLOR_UNIFORMS` order: `hapticWaterNodeShallowColor${k}` and so on. */
 const PARTNER_COLOR_UNIFORMS = Array.from({ length: WATER_BLEND_COLOR_PARTNERS }, (_, k) => COLOR_UNIFORMS.map((name) => `${name}${k}`));
 const BLEND_SHARES_VARYING = "vHapticWaterNodeShares";
+/** How the water at a vertex differs from water elsewhere (`placeSource`). */
+const PLACE_VARYING = "vHapticWaterNodePlace";
 const COLOR_FIELDS = ["shallowColor", "deepColor", "foamColor"] as const;
 /** The Realistic defaults a material preview shows. */
 const PREVIEW_WATER = createDefaultWaterDefinition();
@@ -889,16 +957,19 @@ const colorScratch = new Color3(), linearScratch = new Color3();
  * Water Colors: the asset's Shallow, Deep and Foam Color (linear, as built-in water converts them) and its Opacity, so a
  * Custom Material follows the Water asset's Inspector. Where the water mesh blends with neighbours coloured unlike it,
  * the colours mix toward theirs by the same per-vertex shares built-in water uses, so a Custom Material body and its
- * neighbours meet in one colour. Scene Light is how strongly the scene lights the water's own colour, as built-in water
- * scales it. Off a water mesh (a material preview) the default water's.
+ * neighbours meet in one colour. Deep Color varies from place to place over open water by Color Variation (`placeSource`,
+ * a vertex's, fixed in the world, so neighbours agree on that too). Scene Light is how strongly the scene lights the water's own
+ * colour, as built-in water scales it. Off a water mesh (a material preview) the default water's.
  */
 export class WaterColorsBlock extends WaterNodeBlock {
   constructor(name: string) {
     super(name);
+    this.registerInput("worldPosition", Types.Vector4);
     for (const output of ["shallowColor", "deepColor", "foamColor"]) this.registerOutput(output, Types.Color3);
     this.registerOutput("opacity", Types.Float);
     this.registerOutput("sceneLight", Types.Float);
   }
+  get worldPosition() { return this._inputs[0]!; }
   get shallowColor() { return this._outputs[0]!; }
   get deepColor() { return this._outputs[1]!; }
   get foamColor() { return this._outputs[2]!; }
@@ -906,18 +977,20 @@ export class WaterColorsBlock extends WaterNodeBlock {
   /** How strongly the scene lights the water's own colour, as built-in water scales Deep Color (`sceneWaterBodyLight`). */
   get sceneLight() { return this._outputs[4]!; }
   override getClassName(): string { return "WaterColorsBlock"; }
-  override prepareDefines(defines: NodeMaterialDefines, _material: NodeMaterial, mesh?: AbstractMesh): void {
+  override prepareDefines(defines: NodeMaterialDefines, material: NodeMaterial, mesh?: AbstractMesh): void {
+    prepareSurfaceDefines(defines, material, mesh, false);
     defines.setValue(WATER_NODE_BLEND_DEFINE, isWaterSurfaceMesh(mesh) && mesh!.isVerticesDataPresent("hapticWaterBlendColors"), true);
   }
   override bind(effect: Effect, material: NodeMaterial, mesh?: Mesh): void {
     const surface = meshWaterNodeSurface(mesh), w = surface?.water ?? PREVIEW_WATER, exact = material.getScene().getEngine().useExactSrgbConversions;
     const scene = material.getScene(), light = sceneWaterBodyLight(scene, w, waterSkyCube(scene) !== null);
-    // w: Opacity with Shallow Color, the scene's light on the water with Deep Color.
+    bindWaterPattern(effect, scene);
+    // w: Opacity with Shallow Color, the scene's light on the water with Deep Color, Color Variation with Foam Color.
     const put = (names: readonly string[], water: WaterDefinition) => {
       for (const [i, name] of names.entries()) {
         const [r, g, b] = water[COLOR_FIELDS[i]!];
         colorScratch.set(r, g, b).toLinearSpaceToRef(linearScratch, exact);
-        effect.setFloat4(name, linearScratch.r, linearScratch.g, linearScratch.b, i === 0 ? water.opacity : i === 1 ? light : 0);
+        effect.setFloat4(name, linearScratch.r, linearScratch.g, linearScratch.b, i === 0 ? water.opacity : i === 1 ? light : water.colorVariation);
       }
     };
     put(COLOR_UNIFORMS, w);
@@ -946,6 +1019,24 @@ export class WaterColorsBlock extends WaterNodeBlock {
     for (const [output, { own, mixed }] of outputs) {
       if (!output.hasEndpoints) continue;
       state.compilationString += `${state._declareOutput(output)} = ${own};\n#ifdef ${WATER_NODE_BLEND_DEFINE}\n${output.associatedVariableName} = ${mixed};\n#endif\n`;
+    }
+    if (this.deepColor.hasEndpoints) {
+      const deep = this.deepColor.associatedVariableName, varied = color(2, "w"), shallow = color(0, "rgb");
+      declareWaterPattern(vertex);
+      declareWaterAttributes(vertex, WATER_SURFACE_DEFINE, [["hapticWaterData", 4]]);
+      if (vertex._emitVaryingFromString(PLACE_VARYING, Types.Float, WATER_SURFACE_DEFINE)) {
+        // The mesh's spacing is in its data only on the GPU path; CPU-displaced water is as fine as a pattern texel.
+        vertex.compilationString += `#if defined(${WATER_SURFACE_DEFINE}) && !defined(${WATER_DEPTH_PRE_PASS_DEFINE})\n{\nfloat swvSpan = 0.0;\n#ifdef ${WATER_GPU_WAVES_DEFINE}\nswvSpan = hapticWaterData.x;\n#endif\n`
+          + `${PLACE_VARYING} = ${placeSource(`((${this.worldPosition.connectedPoint!.associatedVariableName}.xz + ${ORIGIN_UNIFORM}.xz) / ${UPM})`, `swvSpan / ${UPM}`)};\n}\n#endif\n`;
+      }
+      state._emitVaryingFromString(PLACE_VARYING, Types.Float, WATER_SURFACE_DEFINE);
+      state.compilationString += `#ifdef ${WATER_SURFACE_DEFINE}\n{\nfloat swnVaried = ${varied.own};\nvec3 swnTint = ${shallow.own};\n`
+        + `#ifdef ${WATER_NODE_BLEND_DEFINE}\nswnVaried = ${varied.mixed};\nswnTint = ${shallow.mixed};\n#endif\n`
+        + bind(`
+float swnPlace = ${PLACE_VARYING} * swnVaried;
+// Clearer, greener water in some places, darker in others.
+${deep} = ${deep} * (1.0 + 1.1 * swnPlace) + swnTint * (0.05 * max(swnPlace, 0.0));
+`) + "}\n#endif\n";
     }
     state.compilationString += this.declare(state, this.sceneLight, `${COLOR_UNIFORMS[1]}.w`);
     return this;
@@ -1025,7 +1116,7 @@ export class WaterCutBlock extends WaterNodeBlock {
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
     const vertex = state._vertexState;
-    emitSurfaceVaryings(state);
+    emitWaterSurfaceVaryings(state);
     emitFieldHelpers(state);
     for (const name of WATER_REMOVAL_SHAPE_UNIFORMS) state._emitUniformFromString(name, Types.Vector4, WATER_SURFACE_DEFINE);
     for (const name of WATER_REMOVAL_UNIFORMS) state._emitUniformFromString(name, Types.Matrix, WATER_SURFACE_DEFINE);
@@ -1053,8 +1144,8 @@ export class WaterCutBlock extends WaterNodeBlock {
       + `#ifdef ${WATER_BLEND_DEFINE}\n#ifdef ${WATER_OWNERSHIP_DEFINE}\n`
       + bind("float swnOwn = swOwnership(swnPos.xz);\nswnKeep = min(swnData.y, swnOwn + fwidth(swnOwn));\n") + "#else\n"
       + `swnKeep = min(swnData.y, ${CUT_MARGIN_VARYING} + ${fm(0.015)});\n#endif\n#endif\n`
-      + bind(`vec4 swnField = swnFieldAt(swnPos.xz);\nfloat swnCut = ${cut};\n`)
-      + `${removed} = swnCut < 0.0 || swnKeep < 0.0 || (swnField.w > ${f(WATER_FIELD_TERRAIN_ALPHA)} && swnField.y + swnHeight <= 0.0);\n}\n`
+      + bind(`vec4 swnGround = swnField(swnPos.xz);\nfloat swnCut = ${cut};\n`)
+      + `${removed} = swnCut < 0.0 || swnKeep < 0.0 || (swnGround.w > ${f(WATER_FIELD_TERRAIN_ALPHA)} && swnGround.y + swnHeight <= 0.0);\n}\n`
       + `#ifdef ${WATER_DEPTH_PRE_PASS_DEFINE}\nif (${removed}) { discard; }\nreturn;\n#endif\n#endif\n`;
     state._injectAtEnd += `#if defined(${WATER_SURFACE_DEFINE}) && !defined(${WATER_DEPTH_PRE_PASS_DEFINE})\nif (${removed}) { discard; }\n#endif\n`;
     // After the output's geometry writes: the encoded zero normal and zero reflectivity those effects skip.

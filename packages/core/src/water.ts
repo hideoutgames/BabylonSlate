@@ -59,6 +59,8 @@ export interface WaterDefinition {
   detailWaves: number;
   /** Render only: refraction distortion strength (0-1); 0 never samples the scene copy. */
   refraction: number;
+  /** Render only: sunlight the waves focus on what lies in shallow water (0-1). */
+  caustics: number;
   /** Render only: reflect scene objects (screen-space or planar by quality); false reflects only the sky. */
   objectReflections: boolean;
   /** Render only: open-sea tint variation (0-1). */
@@ -120,9 +122,9 @@ export function createDefaultWaterDefinition(): WaterDefinition {
     opacity: 0.97, roughness: 0.08, reflectionStrength: 1, depthColorDistance: 6.5 * M,
     waveHeight: 0.35 * M, waveLength: 12 * M, waveSpeed: 1, waveDirection: 25,
     swellHeight: 0.1 * M, swellLength: 35 * M, swellDirection: 70, waveSpread: 0.5,
-    foamAmount: 0.6, foamWidth: 0.8 * M, crestFoam: 0.2, contactFoamWidth: 1.2 * M, surfaceFoam: 0.15, subsurface: 1,
+    foamAmount: 0.6, foamWidth: 0.8 * M, crestFoam: 0.2, contactFoamWidth: 0.4 * M, surfaceFoam: 0, subsurface: 1,
     density: 1000, materialGuid: null, steepness: 0.5, peakSharpness: 3.3, waveSeed: 0,
-    detailWaves: 1, refraction: 0.35, objectReflections: true, colorVariation: 0.5,
+    detailWaves: 1, refraction: 0.35, caustics: 0.5, objectReflections: true, colorVariation: 0.5,
   };
 }
 
@@ -159,6 +161,7 @@ export function normalizeWaterDefinition(value: unknown): WaterDefinition {
     waveSeed: Math.round(number(v.waveSeed, d.waveSeed, 0, 65535)),
     detailWaves: number(v.detailWaves, d.detailWaves, 0, 1),
     refraction: number(v.refraction, d.refraction, 0, 1),
+    caustics: number(v.caustics, d.caustics, 0, 1),
     objectReflections: typeof v.objectReflections === "boolean" ? v.objectReflections : d.objectReflections,
     colorVariation: number(v.colorVariation, d.colorVariation, 0, 1),
   };

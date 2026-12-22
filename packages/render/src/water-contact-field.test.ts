@@ -1031,13 +1031,14 @@ describe("Water contact field", () => {
 
   it("slices a moving object again only once some point of it moved a quarter cell, so its bobbing costs no rebuild", () => {
     setup();
-    // High keeps 1024 cells, so a cell is 15 cm and a placement waits for 3.75 cm of movement.
+    // High keeps 1024 cells, so under 1.2 m of contact foam a cell is 15 cm and a placement waits for 3.75 cm of movement.
     updateSceneRenderingSettings(scene, { quality: normalizeRenderingQuality(qualityPresetPatch("high")) });
     let clock = 0;
     vi.spyOn(performance, "now").mockImplementation(() => clock);
     const post = MeshBuilder.CreateBox("post", { width: 1 * M, height: 6 * M, depth: 1 * M }, scene);
     frame();
-    const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 30 * M, length: 30 * M }), createDefaultWaterDefinition(), builtInWaterMaterial(scene));
+    const water = { ...createDefaultWaterDefinition(), contactFoamWidth: 1.2 * M };
+    const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 30 * M, length: 30 * M }), water, builtInWaterMaterial(scene));
     const contacts = contactsOf(lake);
     const step = () => { frame(); clock += 50; updateSceneWater(scene); };
     step();

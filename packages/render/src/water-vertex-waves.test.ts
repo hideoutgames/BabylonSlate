@@ -7,7 +7,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { createDefaultWaterDefinition, normalizeWaterBody } from "@haptic/core";
 import { sceneWaterQualityDeviceClamp } from "./render-settings";
 import {
-  WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_FFT_SAMPLER, WATER_FOAM_SAMPLER, WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM, WATER_VERTEX_WAVE_UNIFORMS,
+  WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_FFT_SAMPLER, WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM, WATER_SURFACE_SAMPLER, WATER_VERTEX_WAVE_UNIFORMS,
   WaterVertexWaves, waterFoamDrift, waterFoamThresholdOf,
 } from "./water-material";
 
@@ -26,10 +26,10 @@ describe("Water vertex waves", () => {
         setFloat4: (name: string, ...values: number[]) => { vectors.set(name, values); },
         setTexture: (name: string, texture: unknown) => { textures.set(name, texture); },
       }, scene, mesh);
-      // Every vertex uniform the node's shader reads is bound, with the spectrum's and the foam's textures.
+      // Every vertex uniform the node's shader reads is bound, with the spectrum's displacement and surface.
       expect([...vectors.keys()].sort()).toEqual([...WATER_VERTEX_WAVE_UNIFORMS, WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM].sort());
       expect(textures.has(WATER_FFT_SAMPLER)).toBe(true);
-      expect(textures.has(WATER_FOAM_SAMPLER)).toBe(true);
+      expect(textures.has(WATER_SURFACE_SAMPLER)).toBe(true);
       const drift = waterFoamDrift(water, body.waveScale, { x: 0, z: 0 });
       expect(Math.hypot(drift.x, drift.z)).toBeGreaterThan(0);
       expect(vectors.get(WATER_CLOCK_UNIFORM)).toEqual([7.25, drift.x, drift.z, 0]);

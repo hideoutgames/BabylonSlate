@@ -83,11 +83,10 @@ async function untilReady(engine: NullEngine, scene: Scene, sampled: WaterDefini
 /** Bytes of the two work atlases (2C·N × N RGBA32F) a Scene's simulations of one size share. */
 const work = (size: number, cascades: number) => 2 * (2 * cascades * size * size * 16);
 /**
- * Bytes one simulation leases beside the shared work atlases: h0 (C·N × N RGBA32F), the 2C-layer RGBA16F output and two
- * C-layer RGBA16F foam targets, those three with their mips (a third more).
+ * Bytes one simulation leases beside the shared work atlases: h0 (C·N × N RGBA32F), the C-layer RGBA16F displacement and
+ * two C-layer RGBA16F surfaces, those three with their mips (a third more).
  */
-const own = (size: number, cascades: number) =>
-  cascades * size * size * 16 + Math.ceil(2 * cascades * size * size * 8 * 4 / 3) + 2 * Math.ceil(cascades * size * size * 8 * 4 / 3);
+const own = (size: number, cascades: number) => cascades * size * size * 16 + 3 * Math.ceil(cascades * size * size * 8 * 4 / 3);
 /** Bytes `count` simulations of one size hold: each its own targets, and one work pair between them. */
 const footprint = (size: number, cascades: number, count = 1) => work(size, cascades) + count * own(size, cascades);
 
@@ -135,15 +134,15 @@ it("shares one leased simulation per spectrum, becomes ready without blocking, a
   // Frames keep rendering (flat water) while the spectrum is drawn and the effects compile.
   await untilReady(engine, scene, sampled);
   const view = waterFftForSurface(scene, a)!;
-  // Equal waves share one simulation, texture and foam.
-  expect(waterFftForSurface(scene, second.water)).toMatchObject({ texture: view.texture, foam: view.foam });
+  // Equal waves share one simulation, displacement and surface.
+  expect(waterFftForSurface(scene, second.water)).toMatchObject({ texture: view.texture, surface: view.surface });
   expect(view).toMatchObject({ cascades: 1, patchSizes: waterSpectrumLayout(waterSpectrum(a), 64, 1).patchSizes });
   expect(waterFftDiagnostics(scene)).toMatchObject({ created: 1, built: 1, simulations: [{ size: 64, cascades: 1 }] });
   expect(managedRenderReservations(engine).categoryBytes.water).toBe(footprint(64, 1));
 
-  // 1 evolution + log2 64 horizontal + (log2 64 − 1) vertical atlas passes + one final pass per layer (2 layers) + one
-  // foam pass per cascade.
-  const perDispatch = 1 + 6 + 5 + 2 + 1;
+  // 1 evolution, then the six horizontal and the first four of the six vertical stages two to a pass, and the last two in
+  // the displacement's and the surface's pass.
+  const perDispatch = 1 + 3 + 2 + 2;
   draws.mockClear();
   setSceneWaterTime(scene, 2.5);
   frame(engine, scene, sampled);
@@ -325,6 +324,20 @@ it("keeps water flat when the managed ledger cannot admit the spectrum, retries 
   await untilReady(engine, scene, [a.water, b.water], b.water);
   expect(waterFftDiagnostics(scene)).toMatchObject({ created: 1, denied: 1, respectrummed: 1, simulations: [{}] });
   expect(managedRenderReservations(engine).categoryBytes.water).toBe(footprint(64, 1));
+});
+
+it("filters the surface pixels read by Water Shading Detail, and the vertices' displacement not at all", async () => {
+  const { engine, scene } = host();
+  engine.getCaps().maxAnisotropy = 16;
+  const { water } = lake(scene);
+  await untilReady(engine, scene, [water]);
+  for (const [shadingDetail, level] of [["low", 1], ["medium", 2], ["high", 4], ["ultra", 8]] as const) {
+    updateSceneRenderingSettings(scene, { quality: normalizeRenderingQuality({ water: { fftSize: 64, fftCascades: 1, shadingDetail } }) });
+    frame(engine, scene, [water]);
+    const view = waterFftForSurface(scene, water)!;
+    expect(view.surface.anisotropicFilteringLevel, shadingDetail).toBe(level);
+    expect(view.texture.anisotropicFilteringLevel, shadingDetail).toBe(1);
+  }
 });
 
 it("precomputes exact Stockham butterfly twiddle factors and partner indices for every supported FFT size", () => {

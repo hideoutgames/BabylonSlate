@@ -8,60 +8,73 @@ import { WATER_FFT_CASCADE_TURNS } from "./water-fft-spectrum";
 import { WATER_FIELD_SHORE_RANGE as SHORE } from "./water-field";
 import {
   f, fm, UPM, FFT_CASCADE_UNIFORMS, OPEN_EDGE_FADE,
-  OPEN_EDGE_FADE_TERRAIN, PIXEL_SLOPE_CAP, PIXEL_SLOPE_FILTER, SOFT_SHORE_DEPTH, SPECTRUM_FOAM_SCALE, SSR_REFINE_STEPS,
+  OPEN_EDGE_FADE_TERRAIN, PIXEL_SLOPE_CAP, PIXEL_SLOPE_FILTER, SOFT_SHORE_DEPTH, SSR_REFINE_STEPS,
   SSR_STEPS, SSR_THICKNESS, TURBIDITY, WATER_BLEND_DEFINE, WATER_DETAIL_DEFINE, WATER_FFT_DEFINE, WATER_FFT_SAMPLER,
-  WATER_FOAM_SAMPLER,
+  WATER_PATTERN_SAMPLER, WATER_PATTERN_TEXELS, WATER_SURFACE_SAMPLER,
 } from "./water-shader-defines";
 
 /**
- * Shore and contact foam, for the Water Foam node and the Water Waves node's edge turbulence (`prefix` names the functions and the
- * caller's `<prefix>Hash` and `<prefix>Noise`).
- *
- * `<prefix>EdgeFoamCover(p, amount, crest, foot)` is foam as the open sea draws it, only denser: `crest` is how far the
- * body's turbulence lies past its Crest Foam threshold (the whitecaps are where it is positive), and `amount` (0 none,
- * 1 all) lowers that threshold, most only at the waterline, so edge foam grows out of the whitecaps' soft streaky
- * shapes and follows the waves. Smooth noise at three scales in flowed world positions (`p`, read in metres) breaks it
- * into wisps where the waves are calm, each faded where `foot` (world units per pixel) would alias it, and thin foam is partly clear (below High
- * Water Shading Detail, `HAPTIC_WATER_DETAIL` under 2, only the broadest scale). No cells, so no holes or rows.
- *
- * `<prefix>ShoreFoamAmount(p, t, depth, width)` is the shore's amount: thick at the waterline, thinning to nothing where the
- * water is about 1.6 `width` deep (between 1 and 2.4 along the shore), with bands that wash in toward the shore, out of
- * step along it. `<prefix>ContactFoamAmount(p, t, dist, width)` is an object's: a tight band at its waterline, thinning
- * out within 0.3 to 1.2 `width`, varying along the object, so no even ring surrounds it. Every pattern moves only with
- * `p`, which the caller flows with the current and the waves' downwind drift. Every length is in world units; the
- * patterns are tuned in metres, so each function reads its lengths in metres first.
+ * Reads of the pattern (`water-pattern.ts`) for the fragment stage: `swnPattern(m, mx, my, tiles)` at `m` metres, `tiles` of
+ * it to the metre, filtered by the pixel's footprint `mx`, `my` (`m`'s screen derivatives, so it may be read inside a
+ * branch).
  */
-export function edgeFoamHelpers(prefix: string): string {
+export function patternHelpers(): string {
   return `
-float ${prefix}EdgeFoamCover(vec2 pw, float amount, float crest, float footW) {
-  if (amount <= 0.0) { return 0.0; }
-  vec2 p = pw / ${UPM};
-  float foot = footW / ${UPM};
-  float a = clamp(amount, 0.0, 1.0);
-  float detail = 1.0 - smoothstep(0.15, 0.6, foot * 3.0);
-  float wisp = 1.0 - smoothstep(0.15, 0.6, foot * 8.0);
-  float soft = (${prefix}Noise(p * 0.7) - 0.5) * 0.8 * detail;
-#if ${WATER_DETAIL_DEFINE} >= 2
-  soft = soft + (${prefix}Noise(p * 2.3 + vec2(3.7, 8.1)) - 0.5) * 0.45 * detail + (${prefix}Noise(p * 6.1 + vec2(9.4, 2.6)) - 0.5) * 0.3 * wisp;
-#endif
-  float cover = clamp((crest + soft + mix(-0.35, 0.85, a * sqrt(a))) * ${f(SPECTRUM_FOAM_SCALE)}, 0.0, 1.0);
-  return cover * (0.55 + 0.45 * a) * smoothstep(0.0, 0.08, a);
+vec4 swnPattern(vec2 m, vec2 mx, vec2 my, float tiles) { return textureGrad(${WATER_PATTERN_SAMPLER}, m * tiles, mx * tiles, my * tiles); }
+`;
 }
-float ${prefix}ShoreFoamAmount(vec2 pw, float t, float depth, float width) {
-  vec2 p = pw / ${UPM};
-  float s = max(depth, 0.0) / max(width * mix(0.6, 1.5, ${prefix}Noise(p * 0.2 + vec2(1.7, 9.2))), ${fm(0.001)});
-  float phase = fract(t * 0.08 + ${prefix}Noise(p * 0.06) * 2.0);
-  float wash = (1.0 - smoothstep(0.0, 0.16, abs(s - 1.2 * (1.0 - phase)))) * sin(phase * 3.14159) * 0.55;
-  float close = 1.0 - smoothstep(0.0, 1.6, s);
-  return max(close * close, wash);
+
+/** Tint patterns to the metre: open water varies over tens of metres. */
+const TINT_TILES = 0.0053;
+/**
+ * How open water varies from place to place (about −0.5 to 0.5), for the Water Colors node: read once a vertex, from the
+ * pattern's clouds at the world point `m` (metres), at the mip of the mesh's `spacing` there (metres).
+ */
+export function placeSource(m: string, spacing: string): string {
+  return `dot(textureLod(${WATER_PATTERN_SAMPLER}, ${m} * ${f(TINT_TILES)}, max(log2(max(${spacing}, 0.001) * ${f(TINT_TILES * WATER_PATTERN_TEXELS)}), 0.0)).ba, vec2(0.6, 0.4)) - 0.5`;
 }
-float ${prefix}ContactFoamAmount(vec2 pw, float t, float distW, float widthW) {
-  vec2 p = pw / ${UPM};
-  float dist = distW / ${UPM};
-  float width = widthW / ${UPM};
-  float band = 1.0 - smoothstep(0.03, 0.05 + width * 0.05, dist);
-  float close = 1.0 - smoothstep(0.0, width * mix(0.3, 1.2, ${prefix}Noise(p * 0.25 + vec2(0.0, 4.4))), dist);
-  return max(close * close * 0.7, band * 0.82);
+
+/** Foam patterns to the metre. */
+export const FOAM_TILES = 0.7;
+
+/**
+ * Foam, for the Water Foam node: each source says how much there is (`share`, 0 to 1), and `swnFoamCover` how much of the
+ * water that hides, less where the pattern (`lace`) is thin and never all of it: a soft line rather than a cut-out web.
+ *
+ * `swnEdgeFoam(x, high)` is the share beside an object or a shore, `x` foam widths away from it: a soft line, gone after
+ * about half a width and a little wider where the water stands high (`high`, 0 to 1). `swnShoreFoam(x, t, high)` adds a faint
+ * line that washes in.
+ */
+export function foamHelpers(): string {
+  return `
+float swnFoamCover(float share, float lace) { return smoothstep(0.0, 1.0, share * 1.5 - (1.0 - lace) * 0.7) * 0.75; }
+float swnEdgeFoam(float x, float high) {
+  float near = clamp(1.0 - x / (0.7 + 0.6 * high), 0.0, 1.0);
+  return near * near * 0.75;
+}
+float swnShoreFoam(float x, float t, float high) {
+  float wash = fract(x * 0.4 + t * 0.085);
+  wash = smoothstep(0.0, 0.15, wash) * (1.0 - wash) * (1.0 - wash) * (1.0 - smoothstep(0.8, 2.5, x));
+  return max(swnEdgeFoam(x, high), wash * 0.5);
+}
+`;
+}
+
+/**
+ * Caustics, for the Water Scene Color node: `swnCaustics(at, deep, foot, t)` is how much more light than on average the
+ * waves focus on a point `deep` metres below the surface at `at` (metres of the world; less than 0 where they spread it):
+ * the darker of two copies of the pattern's bright lines drifting across each other, which breaks and joins them as waves
+ * do. They need some depth to focus and blur out below it; `foot` is the pixel's footprint in metres.
+ */
+export function causticsHelper(): string {
+  return `
+float swnCaustics(vec2 at, float deep, float foot, float t) {
+  float lod = max(log2(max(foot * 70.0, 0.0001)), 0.0) + deep * 0.3;
+  float a = textureLod(${WATER_PATTERN_SAMPLER}, at * 0.29 + vec2(0.043, 0.027) * t, lod).g;
+  float b = textureLod(${WATER_PATTERN_SAMPLER}, vec2(at.y, -at.x) * 0.21 + vec2(-0.031, 0.036) * t, lod).g;
+  // Less the pattern's own average (which its mips approach), so a bottom keeps its brightness overall.
+  float sharp = clamp(1.0 - lod * 0.2, 0.0, 1.0);
+  return (min(a, b) - mix(0.3, 0.165, sharp)) * 2.0 * sharp * smoothstep(0.03, 0.5, deep) * exp(-deep * 0.22);
 }
 `;
 }
@@ -199,13 +212,11 @@ export function planarLookupSource(position: string, eye: string, ray: string, o
 /** `code` only when the spectrum's cascade `cascades` is compiled in; every directive on its own line. */
 export const ifFft = (code: string, cascades: number) => `\n#if ${WATER_FFT_DEFINE} >= ${cascades}${code}\n#endif`;
 
-/**
- * The spectrum's tap at an explicit level, for either stage: `swFftTapLod`, legal in any control flow and in the vertex
- * stage. The caller declares the sampler (one texture unit, shared by both stages).
- */
+/** The spectrum's taps in the vertex stage, at an explicit level: its displacement and, for a vertex normal, its surface. */
 export function fftHelpers(): string {
   return `
 vec4 swFftTapLod(vec2 uv, float layer, float lod) { return textureLod(${WATER_FFT_SAMPLER}, vec3(uv, layer), lod); }
+vec4 swSurfaceTapLod(vec2 uv, float layer, float lod) { return textureLod(${WATER_SURFACE_SAMPLER}, vec3(uv, layer), lod); }
 `;
 }
 
@@ -216,17 +227,6 @@ export function fftTurnIn(c: number, v: string): string {
   const [cos, sin] = fftTurn(c);
   return c === 0 ? v : `vec2(dot(${v}, vec2(${f(cos)}, ${f(sin)})), dot(${v}, vec2(${f(-sin)}, ${f(cos)})))`;
 }
-/** A vector of cascade `c`'s turned frame back in world X/Z, R(θ)·v. */
-export function fftTurnOut(c: number, v: string): string {
-  const [cos, sin] = fftTurn(c);
-  return c === 0 ? v : `vec2(dot(${v}, vec2(${f(cos)}, ${f(-sin)})), dot(${v}, vec2(${f(sin)}, ${f(cos)})))`;
-}
-/** A symmetric ∂D tensor (xx, xz, zz) of cascade `c`'s turned frame back in world X/Z, R(θ)·J·R(θ)ᵀ. */
-export function fftTurnTensor(c: number, j: string): string {
-  const [cos, sin] = fftTurn(c), cc = cos * cos, ss = sin * sin, cs = cos * sin;
-  return c === 0 ? j : `vec3(dot(${j}, vec3(${f(cc)}, ${f(-2 * cs)}, ${f(ss)})), dot(${j}, vec3(${f(cs)}, ${f(cc - ss)}, ${f(-cs)})), dot(${j}, vec3(${f(ss)}, ${f(2 * cs)}, ${f(cc)})))`;
-}
-
 /**
  * The screen-space march (`HAPTIC_WATER_SSR`). The reflected ray runs from
  * the eye-relative surface point until the march distance (`hapticWaterScreen.w`), the screen edge or just short of
@@ -338,17 +338,14 @@ vec4 swMarch(vec3 swOrigin, vec3 swRay) {
 }
 
 /**
- * The spectrum's taps for the fragment stage: `swSpecTap` (the FFT ocean) and `swFoamTap` (its persistent foam), sampled
- * with implicit derivatives so their mips filter far water (normals and foam fade into their averages instead of
- * aliasing). Only called from the shader's top level (uniform control flow), as implicit derivatives require. The caller
- * declares the samplers.
+ * The spectrum's tap for the fragment stage, `swSurfaceTap`: everything a pixel shades a cascade by, sampled with implicit
+ * derivatives so its mips filter far water (slope into slope variance, foam into its average) instead of aliasing. Only
+ * called from the shader's top level (uniform control flow), as implicit derivatives require. The caller declares the
+ * sampler.
  */
 export function spectrumHelpers(): string {
-  // `swSpecTapGrad` reads with the uv's own screen gradients, the same filtering as `swSpecTap`, inside a branch.
   return `
-vec4 swSpecTap(vec2 uv, float layer) { return texture(${WATER_FFT_SAMPLER}, vec3(uv, layer)); }
-vec4 swSpecTapGrad(vec2 uv, float layer, vec2 dx, vec2 dy) { return textureGrad(${WATER_FFT_SAMPLER}, vec3(uv, layer), dx, dy); }
-vec4 swFoamTap(vec2 uv, float layer) { return texture(${WATER_FOAM_SAMPLER}, vec3(uv, layer)); }
+vec4 swSurfaceTap(vec2 uv, float layer) { return texture(${WATER_SURFACE_SAMPLER}, vec3(uv, layer)); }
 `;
 }
 
@@ -372,6 +369,14 @@ export const WATER_FAR_ROUGHNESS = 0.31;
 export const WATER_GLOSS_FALLOFF = 0.0044 / UNITS_PER_METRE;
 
 /**
+ * How much of the slope variance no pixel resolves goes into the reflection's roughness. A lobe as wide as all of it turns
+ * the far sea matte: the waves an eye still tells apart there, though a pixel does not, keep some of the sparkle.
+ */
+export const WATER_LOST_SLOPE_SHARE = 0.25;
+/** The same for the lights' highlights, which glint off more of the waves: with less, a coarse grid's water glints like plastic. */
+export const WATER_GLINT_SLOPE_SHARE = 0.5;
+
+/**
  * FFT-Ocean's reflectance, declared as `out`: the environment BRDF of a facet at `roughness` seen at `nDotV` (Karis's fit
  * of the split-sum table, F0 = 0.02), so rough far water at grazing angles reflects less than a mirror would.
  */
@@ -393,20 +398,20 @@ float ${out} = mix(1.0, 0.55, smoothstep(0.0, -0.2, ${rayY}) * step(0.0, ${viewY
 }
 
 /**
- * Slope-variance roughness, declared as `out` (GGX roughness) with its variance `${out}Var`: the distance gloss
- * (`roughD`, above Roughness `roughNear`) that filtered waves lose, plus the shading normal's (`normal`) own variation
- * across the pixel (specular antialiasing), so far sun glints break up instead of aliasing. Under the horizon haze
- * (`haze`) the water is a level mirror, and the variance drops away.
+ * Slope-variance roughness, declared as `out` (GGX roughness) with its variance per axis `${out}Var`: Roughness
+ * (`roughNear`) widened by the mean squared slope a pixel does not resolve (`lost`: the waves' own, or the distance gloss
+ * without them), plus the shading normal's (`normal`) own variation across the pixel (specular antialiasing), so far sun
+ * glints break up instead of aliasing. Under the horizon haze (`haze`) the water is a level mirror, and the variance drops
+ * away.
  */
-export function slopeVarianceSource(normal: string, roughD: string, roughNear: string, haze: string, out: string): string {
-  const fourth = (r: string) => `${r} * ${r} * ${r} * ${r}`;
+export function slopeVarianceSource(normal: string, lost: string, roughNear: string, haze: string, out: string): string {
   return `
 vec2 ${out}Slope = ${normal}.xz / max(${normal}.y, 0.1);
 vec2 ${out}Dx = dFdx(${out}Slope);
 vec2 ${out}Dy = dFdy(${out}Slope);
 float ${out}Pixel = min((dot(${out}Dx, ${out}Dx) + dot(${out}Dy, ${out}Dy)) * ${f(PIXEL_SLOPE_FILTER / 2)}, ${f(PIXEL_SLOPE_CAP)});
-float ${out}Var = (max(${fourth(roughD)} - ${fourth(roughNear)}, 0.0) * 0.5 + ${out}Pixel) * (1.0 - 0.97 * ${haze});
-float ${out} = sqrt(sqrt(${fourth(roughNear)} + 2.0 * ${out}Var));`;
+float ${out}Var = (${lost} * 0.5 + ${out}Pixel) * (1.0 - 0.97 * ${haze});
+float ${out} = sqrt(sqrt(min(${roughNear} * ${roughNear} * ${roughNear} * ${roughNear} + 2.0 * ${out}Var, 1.0)));`;
 }
 
 /**
@@ -436,69 +441,57 @@ float ${out} = ${out}H * ${out}H * ${out}H * ${out}H * ${out}H * 4.5 * ${out}Bac
 
 /** FFT-Ocean's distance LOD: cascade c > 0 fades by `SPECTRUM_LOD_SCALE` · its patch over the eye distance. */
 export const SPECTRUM_LOD_SCALE = 7.13;
-/**
- * Steepest shading slope (about 56°): a sea far too tall for its Wave Length would otherwise turn every normal toward
- * the horizon and mirror only the sky. Real seas stay well below it (an RMS slope near 0.25).
- */
-export const SHADING_SLOPE_CAP = 1.5;
 /** Eye distances, in first-cascade patches, over which whitecaps fade out before their repeat would show. */
 export const FOAM_FAR_PATCHES = [6, 16] as const;
 
+/** Cascade `c`'s weight at an eye distance (`distance`, a GLSL expression), from its uniform `cascade` (`SPECTRUM_LOD_SCALE`). */
+export const spectrumFade = (c: number, cascade: string, distance: string) =>
+  c === 0 ? "1.0" : `clamp(${f(SPECTRUM_LOD_SCALE)} / max(${cascade}.x * ${distance}, 0.000001), 0.0, 1.0)`;
+
 /**
- * The spectrum's displacement in the vertex stage: every cascade's (Dx, H, Dz) at this vertex's rest point, turned back
- * from the cascade's frame, read at the mip that matches the mesh spacing (so a coarse grid takes each cascade's filtered
- * average, never an aliased sample) and faded with eye distance (`distance`, a GLSL expression) by FFT-Ocean's LOD
- * (`SPECTRUM_LOD_SCALE`): small cascades stop moving far geometry the eye cannot resolve. Height scales by
- * `hapticWaterFft.x` (Wave Scale while the spectrum is ready, else 0: flat until the first dispatch), the offset also by
- * λ (`.y`); the bank fade and blending then scale them. `normal` (a Custom Material's Water Waves node) also sums every
- * cascade's slopes and offset gradient (layer 2c + 1, as the fragment does) into `swvG` and `swvJ` for
- * `spectrumNormalSource`.
+ * The spectrum's displacement in the vertex stage: every cascade's (Dx, H, Dz) at this vertex's rest point, read at the
+ * mip that matches the mesh spacing (so a coarse grid takes each cascade's filtered average, never an aliased sample) and
+ * faded with eye distance (`distance`, a GLSL expression) by FFT-Ocean's LOD (`SPECTRUM_LOD_SCALE`): small cascades stop
+ * moving far geometry the eye cannot resolve. Height scales by `hapticWaterFft.x` (Wave Scale while the spectrum is ready,
+ * else 0: flat until the first dispatch), the offset also by λ (`.y`); the bank fade and blending then scale them. Also
+ * leaves the crests' height, `swvCrest`, that subsurface light glows through (`subsurfaceSource`): the small waves' over
+ * the swell, and every cascade's slope summed in `swvG` for `spectrumNormalSource`.
  */
-export function spectrumVertexSource(distance: string, normal: boolean): string {
+export function spectrumVertexSource(distance: string): string {
   const cascades = Array.from({ length: WATER_FFT_CASCADES_MAX }, (_, c) => {
     const code = `
 vec4 swvSc${c} = U.${FFT_CASCADE_UNIFORMS[c]};
-float swvSw${c} = ${c === 0 ? "1.0" : `clamp(swvSp.w / max(swvSc${c}.x * swvDist, 0.000001), 0.0, 1.0)`};
+float swvSw${c} = ${spectrumFade(c, `swvSc${c}`, "swvDist")};
 float swvSm${c} = max(0.0, log2(max(swvSpacing * swvSc${c}.x * swvSp.z, 1.0)));
 vec2 swvSu${c} = ${fftTurnIn(c, "swvRest")} * swvSc${c}.x + swvSc${c}.yz;
-vec4 swvSa${c} = swFftTapLod(swvSu${c}, ${f(2 * c)}, swvSm${c});
-swvH += swvSa${c}.y * swvSw${c};
-swvD += ${fftTurnOut(c, `swvSa${c}.xz`)} * swvSw${c};${normal ? `
-vec4 swvSb${c} = swFftTapLod(swvSu${c}, ${f(2 * c + 1)}, swvSm${c});
-swvG += ${fftTurnOut(c, `swvSb${c}.xy`)} * swvSw${c};
-swvJ += ${fftTurnTensor(c, `vec3(swvSb${c}.z, swvSa${c}.w, swvSb${c}.w)`)} * swvSw${c};` : ""}`;
+vec4 swvSa${c} = swFftTapLod(swvSu${c}, ${f(c)}, swvSm${c}) * swvSw${c};
+swvH += swvSa${c}.y;
+swvCrest += ${c === 0 ? "0.2 * " : ""}swvSa${c}.y;
+swvD += swvSa${c}.xz;
+swvG += swSurfaceTapLod(swvSu${c}, ${f(c)}, swvSm${c}).yz * swvSw${c};`;
     return c === 0 ? code : ifFft(code, c + 1);
   }).join("");
   return `
 vec4 swvSp = U.hapticWaterFft;
-float swvDist = max(${distance}, ${fm(0.001)});${normal ? `
-vec2 swvG = vec2(0.0);
-vec3 swvJ = vec3(0.0);` : ""}${cascades}
+float swvDist = max(${distance}, ${fm(0.001)});
+float swvCrest = 0.0;
+vec2 swvG = vec2(0.0);${cascades}
 swvH = swvH * swvSp.x;
+swvCrest = swvCrest * swvSp.x;
 swvD = swvD * (swvSp.x * swvSp.y);`;
 }
 
 /**
- * The displaced surface's normal at the vertex (`swvNormal`, a Custom Material's Water Waves node): the summed slopes
- * through the Jacobian of the offset (FFT-Ocean's J⁻ᵀ∇H with the cross term), scaled as the displacement is (Wave Scale
- * and λ, the bank fade, a blend's height and offset shares), over the rest slope of `hapticWaterBaseNormal`. Where the
- * surface folds the determinant is floored.
+ * The displaced surface's normal `swvNormal`, from the slopes `spectrumVertexSource` summed: scaled by Wave Scale and
+ * the blend's height share, over the mesh's base normal.
  */
 export function spectrumNormalSource(): string {
   return `
 float swvHs = 1.0;
-float swvDs = swvGain;
 #ifdef ${WATER_BLEND_DEFINE}
 swvHs = A.hapticWaterBlend.x;
-swvDs = swvDs * A.hapticWaterBlend.y;
 #endif
-swvG = swvG * (swvSp.x * swvHs);
-swvJ = swvJ * (swvSp.x * swvSp.y * swvDs);
-float swvJxx = 1.0 + swvJ.x;
-float swvJxz = swvJ.y;
-float swvJzz = 1.0 + swvJ.z;
-vec2 swvSlope = vec2(swvJzz * swvG.x - swvJxz * swvG.y, swvJxx * swvG.y - swvJxz * swvG.x) / max(swvJxx * swvJzz - swvJxz * swvJxz, 0.35);
-swvSlope = swvSlope / max(1.0, length(swvSlope) / ${f(SHADING_SLOPE_CAP)});
+vec2 swvSlope = swvG * (swvSp.x * swvHs);
 vec3 swvBase = A.hapticWaterBaseNormal;
 vec3 swvNormal = normalize(vec3(swvBase.x / max(swvBase.y, 0.001) - swvSlope.x, 1.0, swvBase.z / max(swvBase.y, 0.001) - swvSlope.y));`;
 }
