@@ -22,10 +22,7 @@ export function ContentBrowserCopyProgressDialog({ progress, onCancel }: Content
   const completed = Math.min(progress?.completed ?? 0, total);
   return (
     <ProgressDialog open={progress !== null}>
-      <ProgressDialogContent
-        overlayClassName="data-closed:pointer-events-none"
-        data-testid="content-browser-copy-progress"
-      >
+      <ProgressDialogContent data-testid="content-browser-copy-progress">
         <ProgressDialogStatus
           title={progress?.operation === "duplicate" ? "Duplicating" : "Copying"}
           phase={progress?.canceling ? "Canceling…" : progress?.name ?? ""}

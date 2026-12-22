@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode, Ref } from "react";
-import { themeCssVariables, type ThemeColors } from "../lib/editor-themes";
+import { themeColorScheme, themeCssVariables, type ThemeColors } from "../lib/editor-themes";
 
 /** The desktop size the miniature editor is laid out at before it is scaled down to fit its frame. */
 export const THEME_PREVIEW_WIDTH = 1440;
@@ -27,6 +27,7 @@ export function ThemePreviewFrame({
       className="pointer-events-none relative w-full max-w-[640px] select-none overflow-hidden rounded-lg border border-border"
       style={{
         ...(themeCssVariables(colors) as CSSProperties),
+        colorScheme: themeColorScheme(colors),
         aspectRatio: `${THEME_PREVIEW_WIDTH} / ${THEME_PREVIEW_HEIGHT}`,
       }}
     >
