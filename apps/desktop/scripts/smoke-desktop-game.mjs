@@ -213,8 +213,13 @@ const games = [
   { name: "Quits Itself", appId: "com.example.quitsitself", run: `${id}-quits`, quits: true },
   { name: "Keeps Running", appId: "com.example.keepsrunning", run: `${id}-runs`, quits: false },
 ];
-/** Hosted runners have no GPU, extracted Linux games no SUID sandbox helper, and a check must raise no keychain prompt. */
-const SWITCHES = ["--enable-unsafe-swiftshader", ...(platform === "linux" ? ["--no-sandbox"] : []), ...(platform === "macos" ? ["--use-mock-keychain"] : [])];
+/**
+ * Hosted runners have no GPU, so WebGL may draw in software. On Linux it does so from the start, as in the browser specs
+ * (`e2e/software-gl.ts`): otherwise Chromium's first GPU process fails there and is replaced while the game starts, which
+ * can cost the loading game its graphics context. Unpacked Linux games have no SUID sandbox helper, and a check must raise
+ * no keychain prompt.
+ */
+const SWITCHES = ["--enable-unsafe-swiftshader", ...({ linux: ["--use-angle=swiftshader", "--no-sandbox"], macos: ["--use-mock-keychain"] }[platform] ?? [])];
 const START_MS = 120_000;
 /** Well past the second after which the other game quits. */
 const ALIVE_MS = 8_000;
