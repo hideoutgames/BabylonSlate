@@ -57,10 +57,23 @@ Read the current state from **Velocity**, **Speed** (horizontal, or in every dir
 | Dead Zone | 0.1 | Small input values that Convert Input ignores. |
 | Radius | 40 | Capsule radius in world units. |
 | Height | 180 | Total capsule height in world units. |
-| Max Slope Angle | 50° | Steepest surface that counts as ground. |
+| Max Slope Angle | 50° | Steepest surface that counts as ground. The actor keeps its horizontal speed up to it ([slopes](#slopes)). |
 | Ground Snap Distance | 10 | Keeps the actor on the ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. |
 | Coyote Time | 0.1 s | A jump still works this long after walking off an edge. |
 | Jump Buffer Time | 0.1 s | A jump pressed this long before landing still happens. |
+
+## Slopes
+
+The actor keeps its horizontal speed on every slope up to **Max Slope Angle**. At a **Max Speed** of 500 it covers 500 units across the ground every second, uphill, downhill and on the flat, in 3D and 2D, with or without a Rigid Body.
+
+Without a Rigid Body, or with a Kinematic one:
+
+- A slope steeper than Max Slope Angle stops the actor like a wall.
+- The actor stays on the ground at the foot and the top of a slope and over small steps, so Left Ground and Landed do not run there. A drop deeper than **Ground Snap Distance** makes it fall.
+- When input stops, the actor stands still on the slope.
+- **Velocity** has no Y part while the actor is on the ground, even on a slope.
+
+A Dynamic Rigid Body keeps the vertical speed that physics gives it, and can slide down slowly when it stands on a slope.
 
 ## Movement without gravity
 

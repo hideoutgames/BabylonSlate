@@ -28,7 +28,7 @@ Select an actor, then choose **Add Component > General > Movement**. Place the a
 | Dead Zone | Small inputs ignored, 0 to 0.999. Default 0.1. |
 | Radius | Capsule radius in world units. Default 40. |
 | Height | Total capsule height, including the rounded ends. Default 180. |
-| Max Slope Angle | Steepest surface treated as ground, in degrees. Default 50. |
+| Max Slope Angle | Steepest surface treated as ground, in degrees. The actor keeps its horizontal speed on every slope up to it. Default 50. |
 | Ground Snap Distance | Stays attached to ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. Default 10. |
 | Coyote Time | Allows a jump briefly after walking off an edge, in seconds. Default 0.1. |
 | Jump Buffer Time | Remembers a jump pressed right before landing, in seconds. Default 0.1. |
@@ -75,6 +75,7 @@ With no Rigid Body, or a Kinematic one, Add Impulse adds the impulse divided by 
 
 - World scenes only. It works in 3D and 2D physics.
 - World Y is up. Ground movement uses X and Z in 3D, and X in 2D. Without gravity, movement also uses Y.
+- The actor covers the same distance across the ground uphill and downhill as on a flat floor. See [Slopes](../physics/movement.md#slopes).
 - The capsule is a fixed size. Actor scale does not resize it, so change Radius and Height. Without a Rigid Body, or with a Kinematic one, Mesh collision and Colliders add no shapes while Movement owns the actor.
 - Use one Movement per actor. A Nav Agent, Ragdoll, Water Buoyancy, second Movement or Static Rigid Body on the same actor stops it. Compiler Results reports this.
 - Moving platforms are not guaranteed to carry the character.
