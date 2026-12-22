@@ -57,10 +57,17 @@ export type CodegenContext = {
   runOutputIf?(expression: string, pinId: string): void;
   /**
    * A latent node with an output that waits while its other outputs go on (Move to's On Finished): starts output
-   * `pinId`'s chain here as its own wait, which runs it once `expression` (it may `yield`) is true, and returns an
-   * expression to `yield` that waits for that chain to end. The entry must be latent (`requestAsync`).
+   * `pinId`'s chain here as its own wait, which runs it once `expression` (it may `yield`) is true, and returns its name
+   * for `joinOutput`. The entry must be latent (`requestAsync`).
    */
   forkOutputIf?(expression: string, pinId: string): string;
+  /**
+   * Waits here for a chain `forkOutputIf` started. A chain that left for a node outside it (a wire back, a Break, a
+   * function Output) goes on from here.
+   */
+  joinOutput?(fork: string): void;
+  /** Ends the function with this object of outputs, from inside a started chain too. */
+  returnValue?(expression: string): void;
   /**
    * Static type of the source pin wired into an input data pin (resolved in
    * compileGraph; declared in transition-rule graphs). Undefined when the

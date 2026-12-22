@@ -41,7 +41,9 @@ Sends an actor toward a destination along the navigation mesh.
   - The destination is farther from the mesh than 400 units (4 m).
   - The actor is not standing on the mesh.
 - When no route on the mesh leads to the destination, for example because it is on a separate island, the actor walks as close as it can get, Play warns the same way, and **On Finished** runs with **Failed** once the actor stops.
-- If the actor is destroyed while it walks, **On Finished** does not run.
+- Wire **On Finished** back to an earlier node to walk again, for example to patrol between two points. Such a wire is followed once whatever **Out** started has ended.
+- In a loop, the next pass starts once **On Finished** has run, and a [Break](break.md) after **On Finished** leaves the loop.
+- If the actor is destroyed while it walks, **On Finished** does not run. A loop in another actor's graph goes on with its next pass.
 - A Pure Function cannot use Move to. In a Function, a connected **On Finished** makes the Function wait until it has run.
 - If **Target** is connected to a reference that is empty when the node runs, nothing happens and an error is logged.
 - In [Code](../code.md), `moveTo` starts the move only, as **Out** does.

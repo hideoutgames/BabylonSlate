@@ -179,4 +179,62 @@ describe("Move to's On Finished and Result", () => {
 
     expect(summary(lines)).toEqual(["Then: None"]);
   });
+
+  it("patrols between two points for as long as On Finished is wired back", async () => {
+    const lines = await play({
+      graph: beginPlayGraph([moveTo("a", at(0), "A"), moveTo("b", at(4 * M), "B")], [edge("a-finished", "execOut", "b", "execIn"), edge("b-finished", "execOut", "a", "execIn")]),
+      navmesh: null,
+      ticks: 12,
+    });
+    const finished = lines.filter((line) => line.category !== "Then");
+    expect(finished.map((line) => line.category).slice(0, 6)).toEqual(["A", "B", "A", "B", "A", "B"]);
+    // Each walk ends in a later frame than it started.
+    expect(new Set(finished.map((line) => line.tick)).size).toBe(finished.length);
+  });
+
+  it("goes on with a loop from Break after On Finished, and with its next pass after On Finished", async () => {
+    const loop = (then: GraphNode[], chain: GraphEdge[]) => beginPlayGraph(
+      [{ nodes: [node("loop", "flow.forLoop", { "default:firstIndex": 1, "default:lastIndex": 3 })], edges: [] }, moveTo("move", at(0), "Finished")],
+      [edge("loop", "loopBody", "move", "execIn"), edge("loop", "completed", "done", "execIn"), ...chain],
+    );
+    const run = async (then: GraphNode[], chain: GraphEdge[]) => {
+      const graph = loop(then, chain);
+      graph.nodes.push(node("done", "debug.log", { category: "Done", "default:message": "loop" }), ...then);
+      return summary(await play({ graph, navmesh: null, ticks: 12 }));
+    };
+    expect(await run([], [])).toEqual([...Array.from({ length: 3 }, () => ["Then: None", "Finished: Failed"]).flat(), "Done: loop"]);
+    expect(await run([node("stop", "flow.break")], [edge("move-finished", "execOut", "stop", "execIn")])).toEqual(["Then: None", "Finished: Failed", "Done: loop"]);
+  });
+
+  it("goes on with a commander's loop when a unit it sent is destroyed on its way", async () => {
+    const commands: CommandMessage[] = [];
+    const compiled = compileGraph({
+      id: "events", kind: "event",
+      nodes: [node("begin", "flow.event.beginPlay"), node("all", "actor.getAllOfClass", { "default:classId": "Unit" }), node("each", "flow.forEach"),
+        node("move", "navigation.moveTo", { "default:destination": at(4 * M) }), node("sent", "debug.log", { category: "Squad", "default:message": "sent" }),
+        node("there", "debug.log", { category: "Squad", "default:message": "there" }), node("done", "debug.log", { category: "Squad", "default:message": "done" })],
+      edges: [edge("begin", "execOut", "each", "execIn"), edge("all", "out", "each", "array"), edge("each", "loopBody", "move", "execIn"), edge("each", "element", "move", "target"),
+        edge("move", "execOut", "sent", "execIn"), edge("move", "onFinished", "there", "execIn"), edge("each", "completed", "done", "execIn")],
+    }, { assetGuid: "commander-graph", registry });
+    const unit = (id: string, z: number) => createActor(id, id, {
+      classId: "Unit", transform: { position: [-4 * M, 0, z * M], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: [{ id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } }],
+    });
+    const runtime = createInProcessRuntime({ seed: 1, onCommand: (command) => commands.push(command), playScene: {
+      name: "Squad", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [unit("one", -4), unit("two", 4), createActor("commander", "Commander", { classId: "Commander" })],
+    } });
+    await runtime.loadScripts([
+      { assetGuid: "unit-graph", classId: "Unit", parentClassId: "Actor", source: "", anchors: [], entryPoints: [] },
+      { assetGuid: "commander-graph", classId: "Commander", parentClassId: "Actor", source: compiled.source, anchors: compiled.anchors, entryPoints: compiled.entryPoints },
+    ]);
+    await runtime.loadNavMesh(ground);
+    runtime.start();
+    runtime.realizePlayWorld();
+    for (let tick = 0; tick < 400; tick++) {
+      if (tick === 20) runtime.getWorld().destroyActor("one");
+      runtime.tick();
+    }
+    runtime.stop();
+    expect(commands.flatMap((command) => command.type === "log" && command.category === "Squad" ? [command.message] : [])).toEqual(["sent", "sent", "there", "done"]);
+  });
 });

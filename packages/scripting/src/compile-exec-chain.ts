@@ -12,14 +12,16 @@ import {
 import {
   emitBody,
   emitEpoch,
+  emitJump,
   loopCheck,
   traceProbe,
   emitComment,
   type CodegenState,
   type ExecPath,
   type ExecScope,
+  type ForkFrame,
 } from "./compile-codegen-state";
-import { ensurePure, makeCtx } from "./compile-expressions";
+import { ensurePure, makeCtx, type NodeOutputs } from "./compile-expressions";
 import { deadReference } from "./compile-pin-values";
 import { emitExecProbes, emitStatementNode } from "./compile-statements";
 import {
@@ -78,7 +80,7 @@ export function emitExecChain(
       previous.repeats = true;
       previous.opening.text = `  ${previous.label}: while (true) {`;
       if (s.instrumentLoops) emitBody(s, `  ${loopCheck(s, anchor.nodeId)}`, anchor);
-      emitBody(s, `  continue ${previous.label};`, anchor);
+      emitJump(s, "continue", previous.label, previous.fork, anchor);
       break;
     }
     // Reserve an opening; only back-edge targets need a loop wrapper.
@@ -87,6 +89,7 @@ export function emitExecChain(
       label: `__exec_${s.nextLabel++}`,
       opening: emitBody(s, "", anchor),
       repeats: false,
+      fork: s.forks.length,
     };
     visited.set(key, scope);
     scopes.push(scope);
@@ -251,22 +254,7 @@ export function emitExecChain(
       runs = emitStatementNode(s, node, def, {
         continuation: (expression) => { continuation = expression; },
         branch: (expression, truePin, falsePin) => { flow.branch = { expression, truePin, falsePin }; },
-        // An output run between the node's statements, as it reaches it (a latent node's later outputs), or
-        // started as its own wait that the node's other outputs do not wait for (`forkOutputIf`).
-        runOutput: (expression, pinId, fork) => {
-          flow.ranOutputs = true;
-          const anchor = { column: 1, assetGuid: s.options.assetGuid, graphId: s.graph.id, nodeId: node.id };
-          const name = fork ? `__fork_${jsIdent(node.id)}_${jsIdent(pinId)}` : undefined;
-          if (name) {
-            s.outputDecls.set(name, `  let ${name};`);
-            emitBody(s, `  ${name} = __latent((function* () {`, anchor);
-          }
-          emitBody(s, `  if (${expression}) {`, anchor);
-          emitAlong(s, execSuccessorEdges(s.index, node.id, pinId), visited);
-          emitBody(s, "  }", anchor);
-          if (name) emitBody(s, "  })());", anchor);
-          return name;
-        },
+        outputs: nodeOutputs(s, node, visited, () => { flow.ranOutputs = true; }),
       }).condition;
     }
     // The node ran its outputs itself.
@@ -311,6 +299,60 @@ export function emitExecChain(
       emitBody(s, "  }");
     }
   }
+}
+
+/** How a node runs its own output chains (`runOutputIf`, `forkOutputIf`, `joinOutput`) and ends a function (`returnValue`). */
+function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: () => void): NodeOutputs {
+  const anchor = { column: 1, assetGuid: s.options.assetGuid, graphId: s.graph.id, nodeId: node.id };
+  const frames = new Map<string, ForkFrame>();
+  // Between the node's statements, as it reaches the output (a latent node's later ones).
+  const run = (expression: string, pinId: string) => {
+    ran();
+    emitBody(s, `  if (${expression}) {`, anchor);
+    emitAlong(s, execSuccessorEdges(s.index, node.id, pinId), visited);
+    emitBody(s, "  }", anchor);
+  };
+  const returnValue = (expression: string) => {
+    const frame = s.forks.at(-1);
+    if (frame) frame.returns = true;
+    emitBody(s, frame ? `  return { value: ${expression} };` : `  return ${expression};`, anchor);
+  };
+  return {
+    run,
+    returnValue,
+    fork(expression, pinId) {
+      const name = `__fork_${jsIdent(node.id)}_${jsIdent(pinId)}`;
+      const frame: ForkFrame = { jumps: new Map(), returns: false };
+      s.outputDecls.set(name, `  let ${name};`);
+      emitBody(s, `  ${name} = __latent((function* () {`, anchor);
+      s.forks.push(frame);
+      run(expression, pinId);
+      s.forks.pop();
+      emitBody(s, "  })());", anchor);
+      frames.set(name, frame);
+      return name;
+    },
+    join(name) {
+      const frame = frames.get(name);
+      if (!frame || (frame.jumps.size === 0 && !frame.returns)) {
+        emitBody(s, `  yield ${name};`, anchor);
+        return;
+      }
+      // How the chain left, when it did not just end: a jump by name, or a function's outputs.
+      const left = `${name}_left`;
+      s.outputDecls.set(left, `  let ${left};`);
+      emitBody(s, `  ${left} = yield ${name};`, anchor);
+      for (const [jump, { keyword, label, fork }] of frame.jumps) {
+        emitBody(s, `  if (${left} === ${JSON.stringify(jump)}) {`, anchor);
+        emitJump(s, keyword, label, fork, anchor);
+        emitBody(s, "  }", anchor);
+      }
+      if (!frame.returns) return;
+      emitBody(s, `  if (typeof ${left} === "object") {`, anchor);
+      returnValue(`${left}.value`);
+      emitBody(s, "  }", anchor);
+    },
+  };
 }
 
 /** The member name a Switch on Enum case pin (by member id) compares against, from the node's `members`. */

@@ -8,6 +8,7 @@ export * from "./compiled-nodes";
 export * from "./node-registry";
 export { CONTAINER_REFERENCE_HELPERS, COW_HELPERS, mayBeCowContainer } from "./cow-helpers";
 export * from "./compile";
+export { ENGINE_ONLY_LOOP_BODY_NODES } from "./compile-codegen-state";
 export {
   ANIM_NOTIFY_EVENT,
   ANIM_NOTIFY_EVENT_TYPE,

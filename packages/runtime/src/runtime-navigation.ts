@@ -70,7 +70,7 @@ interface MoveRequest {
   result: Exclude<MoveToResult, "None"> | null;
   /** The agent has moved since the request, so a later stop is the end of its path. */
   moved: boolean;
-  waits: Array<(result: MoveToResult) => void>;
+  waits: Array<{ resolve: (result: MoveToResult) => void; waiter: string | null }>;
 }
 
 /** Why a Move to request produces no path; each is a `nav.*` Session Report warning code. */
@@ -357,13 +357,14 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /**
    * How move `handle` ended: its result once it was reported (`settleMoves`), else a wait that
-   * settles in a later tick. A move whose actor left never settles, so its On Finished never runs.
+   * settles in a later tick. A move whose actor left settles as None, for which On Finished does not run, and never for
+   * that actor's own graph (`waiter`: the actor that waits).
    */
-  waitMove(handle: number): PromiseLike<MoveToResult> | MoveToResult {
+  waitMove(handle: number, waiter: string | null = null): PromiseLike<MoveToResult> | MoveToResult {
     const request = this.moveRequests.get(handle);
     if (!request) return "Failed";
     return TickWait.start<MoveToResult>((resolve) => {
-      request.waits.push(resolve);
+      request.waits.push({ resolve, waiter });
     });
   }
 
@@ -375,11 +376,16 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     request.result = result;
   }
 
-  /** The actor left: its moves end without a result, so nothing waiting on them runs. */
+  /**
+   * The actor left: its moves end without a result, so their On Finished never runs. Another actor's graph that waited
+   * on one (a loop over the units it sends) goes on.
+   */
   private dropMoves(actorGuid: string): void {
     this.activeMoves.delete(actorGuid);
     for (const [handle, request] of this.moveRequests) {
-      if (request.actorGuid === actorGuid) this.moveRequests.delete(handle);
+      if (request.actorGuid !== actorGuid) continue;
+      this.moveRequests.delete(handle);
+      for (const { resolve, waiter } of request.waits.splice(0)) if (waiter !== actorGuid) resolve("None");
     }
   }
 
@@ -399,7 +405,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       if (request.result === null || request.tick >= tick) continue;
       this.moveRequests.delete(handle);
       const result = request.result;
-      for (const resolve of request.waits.splice(0)) resolve(result);
+      for (const { resolve } of request.waits.splice(0)) resolve(result);
     }
   }
 
