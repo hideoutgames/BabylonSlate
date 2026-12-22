@@ -74,6 +74,7 @@ import {
   setCustomEasingCurves,
 } from "@haptic/core";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
+import { isRenderingContextLostError } from "./context-lost-error";
 import { COMPILE_HOLD_PAUSE_DELAY_MS, syncEditorPlayState } from "./create-engine";
 import { createEngine } from "./editor-engine";
 import { AUTHORED_CAMERA_PREFIX } from "./scene-illumination";
@@ -2600,6 +2601,47 @@ describe("Play createEngine view", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("a load step the graphics context is lost in", () => {
+    /** Play's load waiting for a texture that never becomes ready, which only a loss or a newer load ends. */
+    function waitingLoad() {
+      const engine = sharedEngine();
+      const { handle } = playHandle(engine);
+      const texture = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, handle.scene, false);
+      texture.getInternalTexture()!.isReady = false;
+      return { engine, handle, step: handle.whenMaterialTexturesReady() };
+    }
+
+    it.each([["while it is gone", false], ["once it is back", true]] as const)("fails as a lost context, %s", async (_when, restored) => {
+      const { engine, step } = waitingLoad();
+      engine.onContextLostObservable.notifyObservers(engine);
+      if (restored) engine.onContextRestoredObservable.notifyObservers(engine);
+      const error = await step.catch((reason: unknown) => reason);
+      expect(isRenderingContextLostError(error)).toBe(true);
+      expect((error as Error).message).toMatch(/^Rendering context was lost during scene loading \(textures held: /);
+    });
+
+    it("fails as a lost context whatever the step met first, keeping that as its cause", async () => {
+      const engine = sharedEngine();
+      const { handle } = playHandle(engine);
+      const met = new Error("Unable to create texture");
+      // The context goes, and the step meets what Babylon could not create on it before the loss event arrives.
+      new Material("met", handle.scene).getActiveTextures = () => {
+        Object.assign(engine, { _contextWasLost: true });
+        throw met;
+      };
+      const error = await handle.whenMaterialTexturesReady().catch((reason: unknown) => reason);
+      expect(isRenderingContextLostError(error)).toBe(true);
+      expect((error as Error).cause).toBe(met);
+    });
+
+    it("still ends as superseded when a newer load replaced it before the context went", async () => {
+      const { engine, handle, step } = waitingLoad();
+      handle.loadScene(createDefaultScene());
+      engine.onContextLostObservable.notifyObservers(engine);
+      await expect(step).rejects.toThrow("Scene loading was superseded or disposed.");
+    });
   });
 
   describe("a stalled texture while the driver compiles", () => {
