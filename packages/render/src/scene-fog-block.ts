@@ -14,6 +14,7 @@ import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import "@babylonjs/core/Shaders/ShadersInclude/fogFragmentDeclaration";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { isTwoDViewCamera } from "./ortho-depth-fit";
 import { skyFogGlow } from "./sky-fog";
 
 /** The scene's fog (mode, start, end, density), for Babylon's fog factor (`emitSceneFogFactor`). */
@@ -26,9 +27,13 @@ const SCENE_FOG_SUN_UNIFORM = "sceneFogToSun";
 const linearFog = new Color3();
 const viewSun = new Vector3();
 
-/** Binds `SCENE_FOG_UNIFORM`. Allocation-free. */
+/**
+ * Binds `SCENE_FOG_UNIFORM`: none (mode 0) in a 2D view, whose camera stands hundreds of metres back in front of
+ * everything it shows. Allocation-free.
+ */
 export function bindSceneFog(effect: Effect, scene: Scene): void {
-  effect.setFloat4(SCENE_FOG_UNIFORM, scene.fogMode, scene.fogStart, scene.fogEnd, scene.fogDensity);
+  if (scene.activeCamera && isTwoDViewCamera(scene.activeCamera)) effect.setFloat4(SCENE_FOG_UNIFORM, 0, 0, 0, 0);
+  else effect.setFloat4(SCENE_FOG_UNIFORM, scene.fogMode, scene.fogStart, scene.fogEnd, scene.fogDensity);
 }
 
 /** Binds what `sceneFogTint` reads: the scene's fog colour, linear as the shader's `toLinearSpace` makes it, and the sky's glow. Allocation-free. */

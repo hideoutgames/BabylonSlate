@@ -34,7 +34,7 @@ A component gives an actor one ability: drawing a mesh, simulating a body, casti
 | [Reflection Probe](reflection-probe.md) | Captures the static scene so surfaces inside its box reflect their surroundings. |
 | [Outline](outline.md) | Draws a coloured silhouette around an actor. |
 | [Deformer](deformer.md) | Bends and squashes a Mesh with a lattice of control points. |
-| [Skybox](skybox.md) | A cubemap sky that surrounds the scene. |
+| [Skybox](skybox.md) | A daylight sky lit by the scene's sun, or a cubemap, around the scene. |
 | [3D Text](text-3d.md) | Flat, unlit text drawn in the world. |
 | [Layer Component](layer-component.md) | Shows a Scene Layer Actor or a Scene Layer on a panel in the world or on screen at the actor. |
 | [Particle](particle.md) | Plays a Particle System from an actor. |

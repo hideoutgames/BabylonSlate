@@ -55,7 +55,7 @@ Distance fog is set per scene in **Scene Settings**. A new 3D scene, and a **Bas
 
 Every surface fades alike: Materials, water, 3D Text and sprites take the same amount of fog at the same distance, and what you see through water keeps its own fog only.
 
-Scene Layers (2D overlays) are never fogged.
+Scene Layers (2D overlays) are never fogged, and neither is a 2D view: the scene's [Layer Camera](cameras.md#layer-camera) in Play and the editor's 2D viewport.
 
 ## Volumetric fog
 

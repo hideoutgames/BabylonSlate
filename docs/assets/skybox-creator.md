@@ -19,7 +19,7 @@ Double-tap the asset to open it. The window has **Preview**, **Cubemap** and an 
 3. Drag the empty space around the net to move the view; pinch or use the mouse wheel to zoom. **Fit** returns to the whole net.
 4. Check the result in **Cubemap**: drag to look around.
 5. Choose **Create Skybox Textures**. The status shows how many of the 6 faces are created.
-6. Assign the new Textures to the face slots of a [Skybox](../components/skybox.md) component.
+6. Set a [Skybox](../components/skybox.md) component's **Sky** to **Cubemap** and assign the new Textures to its face slots.
 
 **Create Skybox Textures** is also in the **Inspector**. It needs a source Texture; until you pick one, it is unavailable and says so. Haptic writes the six Textures next to this asset, with Usage set to **Skybox**. Choosing it again replaces the same six Textures, so existing Skybox slots stay connected.
 
