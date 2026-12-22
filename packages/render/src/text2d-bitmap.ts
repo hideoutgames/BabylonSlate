@@ -668,6 +668,19 @@ export type PixelGlyphCell = BitmapGlyphCell & { originX: number; advance: numbe
 /** Coverage (alpha) at or above this draws a pixel-font texel; anything less leaves it empty. */
 export const PIXEL_FONT_COVERAGE_CUTOFF = 128;
 
+/**
+ * Sets `ctx` up to draw a pixel font at its native size for the coverage its cutoff reads: the outline's own. By default
+ * macOS thickens text, by enough of a pixel to fill texels an italic outline covers little of. A bold the canvas makes
+ * itself stays at the default: it widens the outline by about half a pixel, and by more under this setting.
+ */
+function setPixelFont(ctx: CanvasRenderingContext2D, style: Pick<RichTextStyle, "bold" | "italic">, stack: string, pixelSize: number): void {
+  ctx.font = cssFontForText2D({ bold: style.bold, italic: style.italic, size: pixelSize }, stack);
+  ctx.textRendering = style.bold ? "auto" : "geometricPrecision";
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#fff";
+}
+
 /** A pixel font's line box in native pixels: whole-pixel ascent and descent from the font's own metrics. */
 function pixelLineMetrics(ctx: CanvasRenderingContext2D, pixelSize: number): { ascent: number; descent: number } {
   const reference = ctx.measureText("Hg");
@@ -757,10 +770,7 @@ function drawPixelGlyph(
   canvas.width = width;
   canvas.height = height;
   ctx.clearRect(0, 0, width, height);
-  ctx.font = cssFontForText2D({ ...style, size: pixelSize }, stack);
-  ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#fff";
+  setPixelFont(ctx, style, stack, pixelSize);
   ctx.fillText(ch, layout.originX, layout.baseline);
   const coverage = ctx.getImageData(0, 0, width, height).data;
   const fill = new Uint8Array(width * height);
@@ -811,8 +821,7 @@ export function rasterizePixelFontLine(
   const target = glyphCanvas(scratch);
   if (!target) return null;
   const { canvas, ctx } = target;
-  const font = cssFontForText2D({ bold: false, italic: false, size: pixelSize }, stack);
-  ctx.font = font;
+  ctx.font = cssFontForText2D({ bold: false, italic: false, size: pixelSize }, stack);
   const { ascent, descent } = pixelLineMetrics(ctx, pixelSize);
   const measured = ctx.measureText(text);
   const left = Math.max(0, Math.ceil(measured.actualBoundingBoxLeft || 0));
@@ -823,10 +832,7 @@ export function rasterizePixelFontLine(
   canvas.width = width;
   canvas.height = height;
   ctx.clearRect(0, 0, width, height);
-  ctx.font = font;
-  ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#fff";
+  setPixelFont(ctx, { bold: false, italic: false }, stack, pixelSize);
   ctx.fillText(text, left, ascent);
   const coverage = ctx.getImageData(0, 0, width, height).data;
   const alpha = new Uint8Array(width * height);

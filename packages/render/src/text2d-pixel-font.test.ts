@@ -24,16 +24,17 @@ const STYLE: RichTextStyle = {
   outlineColor: [0, 0, 1],
 };
 
-/** A pixel font's canvas: 6 px advances, a 10 px ascent and 2 px descent, and coverage the test paints. */
-function withPixelCanvas(coverage: (x: number, y: number) => number, run: () => void): void {
+/** A pixel font's canvas: 6 px advances, a 10 px ascent and 2 px descent, and coverage the test paints, told the context's `textRendering`. */
+function withPixelCanvas(coverage: (x: number, y: number, textRendering: string) => number, run: () => void): void {
   const previous = (globalThis as { document?: unknown }).document;
   (globalThis as { document: unknown }).document = {
     createElement: () => ({
       width: 1,
       height: 1,
       getContext() {
-        return {
+        const context = {
           font: "",
+          textRendering: "auto",
           textBaseline: "alphabetic",
           textAlign: "left",
           fillStyle: "",
@@ -52,10 +53,11 @@ function withPixelCanvas(coverage: (x: number, y: number) => number, run: () => 
           setTransform() {},
           getImageData: (_x: number, _y: number, w: number, h: number) => {
             const data = new Uint8ClampedArray(w * h * 4);
-            for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[(y * w + x) * 4 + 3] = coverage(x, y);
+            for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[(y * w + x) * 4 + 3] = coverage(x, y, context.textRendering);
             return { data };
           },
         };
+        return context;
       },
     }),
   };
@@ -91,6 +93,20 @@ describe("pixel font glyphs", () => {
       expect(alphaAt(cell, 4, 5)).toBe(255);
       expect(alphaAt(cell, 1, 5)).toBe(0);
       expect([...cell.pixels.subarray((5 * cell.width + 2) * 4, (5 * cell.width + 2) * 4 + 3)]).toEqual([255, 0, 0]);
+    });
+  });
+
+  it("fills no texel for the ink a platform adds to its text, regular or italic", () => {
+    // As macOS thickens text: a soft edge the outline covers a third of passes half, unless the outline is asked for.
+    const thickened = (x: number, y: number, textRendering: string) =>
+      block(x, y) === 90 && textRendering !== "geometricPrecision" ? 150 : block(x, y);
+    withPixelCanvas(thickened, () => {
+      for (const italic of [false, true]) {
+        const cell = rasterizePixelGlyph("A", { ...STYLE, italic }, '"Ark"', PIXEL_SIZE)!;
+        expect([alphaAt(cell, 1, 5), alphaAt(cell, 2, 5)], italic ? "italic" : "regular").toEqual([0, 255]);
+      }
+      const line = rasterizePixelFontLine("A", '"Ark"', PIXEL_SIZE)!;
+      expect([line.alpha[5 * line.width + 1], line.alpha[5 * line.width + 2]]).toEqual([0, 255]);
     });
   });
 
