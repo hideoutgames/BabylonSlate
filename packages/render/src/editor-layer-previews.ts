@@ -80,6 +80,16 @@ export class EditorLayerPreviews {
     }
   }
 
+  /** Applies every preview's source again, for what was installed since: a Texture, Sprite, Model or Material it draws. */
+  refresh(): void {
+    for (const preview of this.previews.values()) if (preview.applied) this.apply(preview, preview.applied);
+  }
+
+  /** The Material `guid` finished compiling for `scene`: the preview that draws in it shows it. */
+  refreshMaterial(scene: Scene, guid: string): void {
+    for (const preview of this.previews.values()) if (preview.scene === scene) preview.sync.refreshMaterialsCoalesced(guid);
+  }
+
   /** A component's texture for its source at its Draw Size (`layerPreviewKey`); its content appears once drawn. */
   texture(properties: Record<string, unknown>): RenderTargetTexture | null {
     if (this.disposed) return null;
@@ -139,12 +149,20 @@ export class EditorLayerPreviews {
     target.hasAlpha = true;
     camera.outputRenderTarget = target;
     const { resolveMaterial, releaseMaterialInstance, validateMaterialParameter } = this.materials;
-    // Materials compile for the preview's own Scene, as the Scene Layer tab's do for its.
-    const sync = new EditorSceneSync(scene, undefined, {
+    // Materials compile for the preview's own Scene, as the Scene Layer tab's do for its. What loads after its content
+    // was applied (a Texture, a Model, a Material) invalidates the sync, and the preview draws once more.
+    const sync = new EditorSceneSync(scene, { invalidate: () => this.redraw(key) }, {
       preparationPriority: "background", releaseMaterialInstance, validateMaterialParameter,
       ...(resolveMaterial ? { resolveMaterial: (guid: string, options?: Parameters<typeof resolveMaterial>[1]) => resolveMaterial(guid, { ...options, scene }) } : {}),
     });
     return { key, scene, camera, sync, renderer: new SceneRenderCoordinator(scene), target, applied: null, drawn: false, applying: null, controller: null };
+  }
+
+  private redraw(key: string): void {
+    const preview = this.previews.get(key);
+    if (!preview) return;
+    preview.drawn = false;
+    this.onDrawn();
   }
 
   private apply(preview: Preview, entry: EditorLayerPreviewEntry): void {

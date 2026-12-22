@@ -21,6 +21,7 @@ import { createTestEngine } from "./test-support/test-engine";
 import { AREA_LIGHT_LOOKUP_BYTES } from "./area-light-resources";
 import { managedRenderReservations } from "./managed-render-resources";
 import { AtlasCascadedShadowGenerator, AtlasShadowGenerator } from "./shadow-atlas";
+import { syncSceneLighting } from "./scene-lighting";
 import { setupDefaultViewport } from "./viewport";
 import {
   AUTHORED_CAMERA_PREFIX,
@@ -249,6 +250,22 @@ describe("syncAuthoredIllumination", () => {
     sync(false, false);
     expect([sun("a").isEnabled(), sun("b").isEnabled()]).toEqual([false, false]);
     expect(sun("lamp").isEnabled()).toBe(true);
+  });
+
+  it.each([
+    { name: "directional light", actorOf: (id: string) => lightActor(id, { lightKind: "directional" }) },
+    { name: "fill light", actorOf: (id: string) => fillActor(id, {}) },
+  ])("keeps the first $name of the document lit when its deletion is undone or another is inserted above it", ({ actorOf }) => {
+    const { scene } = createHandle();
+    const lit = (...ids: string[]) => {
+      syncAuthoredIllumination(scene, sceneWith(ids.map(actorOf)), { stealActiveCamera: false });
+      syncSceneLighting(scene);
+      return ids.filter((id) => scene.getLightByName(`${AUTHORED_LIGHT_PREFIX}${id}`)!.isEnabled());
+    };
+    expect(lit("day", "night")).toEqual(["day"]);
+    expect(lit("night")).toEqual(["night"]);
+    expect(lit("day", "night")).toEqual(["day"]);
+    expect(lit("dawn", "day", "night")).toEqual(["dawn"]);
   });
 
   it("aims directional and spot lights along quaternion times Babylon forward", () => {
@@ -941,6 +958,20 @@ describe("syncAuthoredIllumination", () => {
     expect(
       scene.getLightByName(`${AUTHORED_LIGHT_PREFIX}lamp`)!.isEnabled(),
     ).toBe(false);
+  });
+
+  it("turns a hidden actor's lights off, as Play does", () => {
+    const { scene } = createHandle();
+    const lamp = lightActor("lamp", { lightKind: "point", intensity: 1 });
+    lamp.components.push({ id: "panel", classId: "AreaRectLightComponent", properties: {} });
+    const lit = () => scene.lights.filter((light) => light.isEnabled()).map((light) => light.name).sort();
+    const shown = [`${AUTHORED_LIGHT_PREFIX}lamp`, "authoredAreaLight:lamp:panel"].sort();
+    syncAuthoredIllumination(scene, sceneWith([lamp]), { stealActiveCamera: false });
+    expect(lit()).toEqual(shown);
+    syncAuthoredIllumination(scene, sceneWith([{ ...lamp, visible: false }]), { stealActiveCamera: false });
+    expect(lit()).toEqual([]);
+    syncAuthoredIllumination(scene, sceneWith([lamp]), { stealActiveCamera: false });
+    expect(lit()).toEqual(shown);
   });
 
   it("places a light at actor transform composed with the component local", () => {

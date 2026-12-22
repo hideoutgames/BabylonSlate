@@ -44,6 +44,7 @@ Call the component's own functions on a reference to it: in a Class, its entry u
 ## Notes
 
 - Works in world scenes and in Scene Layers.
+- Hiding the actor hides the effect: it draws nothing and emits nothing new until the actor shows again ([Set Actor Hidden in Game](../scripting/class/set-actor-hidden-in-game.md)).
 - The actor's transform is where the particles are emitted from. Its scale scales the effect ([Actor scale](#actor-scale)).
 - Sorting Layers are listed back to front in **Project Settings > Game > Sorting Layers**. Particles still draw after opaque meshes and before blended ones, whatever their layer.
 - For one-off effects that need no actor of their own, use [Spawn Particles at Location](../scripting/class/spawn-particles-at-location.md) or [Spawn Particles Attached](../scripting/class/spawn-particles-attached.md).

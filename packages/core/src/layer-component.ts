@@ -133,7 +133,7 @@ export type LayerComponentHost = Omit<LayerComponentProperties, "layerActorClass
   componentId: string;
   ownerActorGuid: string;
   ownerSlotId: number | null;
-  /** The component and its owner are visible. */
+  /** The component is visible; the renderer hides a hidden owner's (`SceneLayerCompositor`'s `hostNode`). */
   visible: boolean;
 };
 

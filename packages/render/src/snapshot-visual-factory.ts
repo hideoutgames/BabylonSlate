@@ -112,12 +112,15 @@ function applyPartTransform(mesh: Mesh, part: AssignMeshPart): void {
   });
 }
 
+/** A component's session copy of one Tilemap in its slot's `tilemapCopies`: another Tilemap assigned to it has its own. */
+export const tilemapCopyKey = (componentId: string, assetGuid: string): string => `${componentId}|${assetGuid}`;
+
 /**
  * The cells a Play Tilemap component draws: its session copy (Set Tile, `setTilemapCells`), else the installed asset's.
  * Copies live per slot and component, so another actor drawing the asset keeps the authored cells.
  */
 export function playTilemapOf(binding: SnapshotSceneBinding, slotId: number, componentId: string | undefined, assetGuid: string): TilemapPayload | undefined {
-  return (componentId ? binding.tilemapCopies.get(slotId)?.get(componentId) : undefined) ?? binding.tilemaps?.get(assetGuid);
+  return (componentId ? binding.tilemapCopies.get(slotId)?.get(tilemapCopyKey(componentId, assetGuid)) : undefined) ?? binding.tilemaps?.get(assetGuid);
 }
 
 const DEFAULT_SPRITE_LOOK: SpriteLook = Object.freeze({ tint: [1, 1, 1, 1], flipX: false, flipY: false }) as SpriteLook;

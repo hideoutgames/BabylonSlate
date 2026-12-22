@@ -185,11 +185,12 @@ export function ejectPlaySprite(binding: SnapshotSceneBinding, slotId: number, m
   const batched = batchedSpriteOf(mesh);
   if (!batched) return false;
   const overlay = batched.secondary;
+  // The frame before the component's flips: the quad turns it over itself.
+  const uv = { u0: overlay.frameU0, v0: overlay.frameV0, u1: overlay.frameU1, v1: overlay.frameV1 };
   const frame = overlay.active && overlay.visibility > 0
     ? {
-      uv: isWholeTextureUv(overlay)
-        ? null : { u0: overlay.u0, v0: overlay.v0, u1: overlay.u1, v1: overlay.v1 },
-      width: overlay.width, height: overlay.height, pivot: { x: overlay.pivotX, y: overlay.pivotY },
+      uv: isWholeTextureUv(uv) ? null : uv,
+      width: overlay.width, height: overlay.height, pivot: { x: overlay.framePivotX, y: overlay.framePivotY },
       textureGuid: overlay.textureGuid, visibility: overlay.visibility,
     }
     : null;

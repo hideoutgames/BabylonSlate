@@ -482,9 +482,10 @@ export type ControlMessage =
   | { type: "stop" }
   /**
    * Pauses the game, or resumes it. `reason: "rendering"` is the host's render hold (the view waits for
-   * GPU work): it stops time only, so held input stays held; omitted, the pause also resets input.
+   * GPU work): it stops time only, so held input stays held; otherwise the pause also resets input.
+   * `"lifecycle"` is a hidden page's or background app's; omitted, the user's Pause.
    */
-  | { type: "setPaused"; paused: boolean; reason?: "rendering" }
+  | { type: "setPaused"; paused: boolean; reason?: "rendering" | "lifecycle" }
   /**
    * The editor's graph debugger watches `target` (null stops) and follows `instanceId` (null follows
    * nothing). The runtime publishes `debugRoster` for the target and, only for the followed instance,

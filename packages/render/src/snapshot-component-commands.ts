@@ -24,6 +24,7 @@ import {
 } from "./snapshot-binding";
 import { updateComponentIllumination } from "./snapshot-illumination";
 import { forgetMaterialPreparation } from "./snapshot-materials";
+import { reapplyPlayVisualVisibility } from "./snapshot-visibility";
 import { batchedSpriteOf } from "./sprite-batch-handle";
 import { setRenderBasePivotMatrix } from "./render-transform";
 
@@ -353,6 +354,8 @@ export function applyUIControl2DCommand(binding: SnapshotSceneBinding, command: 
       const visual = uiControl2DMesh(target);
       visual?.update(command.uiControl);
       if (command.focused !== undefined) visual?.setFocused(command.focused);
+      // A changed value is a new label.
+      reapplyPlayVisualVisibility(binding, root);
     }
   }
   binding.onVisualChanged?.(command.slotId);

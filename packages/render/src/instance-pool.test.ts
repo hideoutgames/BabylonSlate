@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Material } from "@babylonjs/core/Materials/material";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -6,8 +7,10 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { MorphTargetManager } from "@babylonjs/core/Morph/morphTargetManager";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
+import { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
 import { Skeleton } from "@babylonjs/core/Bones/skeleton";
+import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -126,6 +129,27 @@ describe("rekey", () => {
     // Babylon's removal moves the last instance into the freed slot and records its new index.
     expect(source.instances.map((instance) => [instance.name, instance._indexInSourceMeshInstanceArray]))
       .toEqual([["c", 0], ["b", 1]]);
+  });
+
+  it("draws a member from the group it moved to in the rest of a frame that drew it before", () => {
+    const { scene, pool, key } = fixture();
+    scene.activeCamera = new FreeCamera("camera", new Vector3(0, 0, -5), scene);
+    pool.join(key(), "stays");
+    const moves = pool.join(key(), "moves");
+    /** The Materials a pass of the frame, such as a shadow map's, draws `moves` with. */
+    const pass = (name: string) => {
+      const renderer = new ObjectRenderer(name, scene);
+      renderer.renderList = [moves];
+      renderer.prepareRenderList();
+      renderer.initRender(4, 4);
+      renderer.render();
+      renderer.finishRender();
+      const [group] = (renderer.renderingManager as unknown as { _renderingGroups: Array<{ _opaqueSubMeshes: { length: number; data: SubMesh[] } }> })._renderingGroups.filter(Boolean);
+      return group!._opaqueSubMeshes.data.slice(0, group!._opaqueSubMeshes.length).map((part) => part.getMaterial()!.name);
+    };
+    expect(pass("first")).toEqual(["surface"]);
+    pool.rekey(moves, key({ material: new StandardMaterial("other", scene) }));
+    expect(pass("second")).toEqual(["other"]);
   });
 
   it("refuses a geometry change and a mesh outside the pool", () => {

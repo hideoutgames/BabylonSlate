@@ -81,6 +81,26 @@ describe("editor primitives drawn through the instance pool", () => {
     expect([leafOf(sync, "a").isVisible, leafOf(sync, "a").isPickable]).toEqual([true, false]);
   });
 
+  it("hides and locks a crate drawn by a mesh of its own, whichever way it loaded", () => {
+    const { sync } = pooledEditor((scene) => {
+      const glass = new StandardMaterial("glass", scene);
+      glass.alpha = 0.5;
+      return { glass };
+    });
+    const flags = () => ["loaded-off", "loaded-on"].map((id) => {
+      const own = sync.meshForActor(id)!.getChildMeshes().find((mesh) => mesh.getTotalVertices() > 0)!;
+      return [own instanceof InstancedMesh, own.isVisible, own.isPickable];
+    });
+    const crates = (first: Partial<SerializedActor>, second: Partial<SerializedActor>) =>
+      sync.apply(sceneWith([{ ...crate("loaded-off", "glass"), ...first }, { ...crate("loaded-on", "glass", 2), ...second }]));
+    crates({ visible: false, locked: true }, {});
+    expect(flags()).toEqual([[false, false, false], [false, true, true]]);
+    crates({}, { visible: false, locked: true });
+    expect(flags()).toEqual([[false, true, true], [false, false, false]]);
+    crates({}, {});
+    expect(flags()).toEqual([[false, true, true], [false, true, true]]);
+  });
+
   it("moves a crate to the group of its assigned Material and back when the assignment clears", () => {
     const { sync, pool, materials } = pooledEditor((scene) => ({ rock: new StandardMaterial("rock", scene) }));
     sync.apply(sceneWith([crate("a"), crate("b", "rock", 2)]));

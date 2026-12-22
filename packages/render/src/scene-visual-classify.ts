@@ -5,7 +5,7 @@
 import {
   componentRenderTransformOf, componentSurface, identitySerializedTransform, isIdentityRenderTransform, isOverlayLayoutClass, isUIControl2DClass,
   MIRROR_CLASS_ID, OVERLAY_LAYOUT_CLASSES, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, UI_CONTROL_2D_CLASS_IDS,
-  waterKindForClass, type SerializedActor,
+  UNITS_PER_METRE, waterKindForClass, type SerializedActor,
   type SerializedComponent, type SerializedTransform,
 } from "@haptic/core";
 import { authoredComponentActorTransform } from "./authored-transform-matrices";
@@ -161,10 +161,11 @@ export function visualComponentsOf(
     const childLabel = !text && hasEditorLabelChild(allActors, actor.id);
     if (childLabel) return [marker];
     return [marker, {
+      // Placed and sized as `createSceneStreamingActor` makes its own label.
       ...(text ?? { id: `${streaming.id}:label`, classId: "Text3DComponent",
-        transform: { ...identitySerializedTransform(), position: [0, 0.8, 0] } }),
+        transform: { ...identitySerializedTransform(), position: [0, 0.8 * UNITS_PER_METRE, 0] } }),
       parentId: streaming.id,
-      properties: { size: 0.25, alignment: "center", ...text?.properties,
+      properties: { size: 0.25 * UNITS_PER_METRE, alignment: "center", ...text?.properties,
         text: stringProp(streaming.properties.sceneName) ?? "Unassigned Scene", editorOnly: true },
     }];
   }
@@ -181,6 +182,25 @@ export function visualComponentsOf(
   }).map((component) => parentStreaming && component.classId === "Text3DComponent" && component.properties.editorOnly === true
     ? { ...component, properties: { ...component.properties, text: stringProp(parentStreaming.properties.sceneName) ?? "Unassigned Scene" } }
     : component);
+}
+
+/**
+ * The component among `visuals` that `component`'s visual attaches to: its nearest ancestor with a visual, past any
+ * without one; null attaches it to the actor's root.
+ */
+export function parentVisualComponentId(
+  component: SerializedComponent,
+  visuals: { has(componentId: string): boolean },
+  componentsById: ReadonlyMap<string, SerializedComponent>,
+): string | null {
+  const visited = new Set<string>();
+  let parentId = component.parentId ?? null;
+  while (parentId && !visited.has(parentId)) {
+    if (visuals.has(parentId)) return parentId;
+    visited.add(parentId);
+    parentId = componentsById.get(parentId)?.parentId ?? null;
+  }
+  return null;
 }
 
 export function parentStreamingComponentOf(

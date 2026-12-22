@@ -1,4 +1,4 @@
-import { setAuthoredLightEnabled, syncDirectionalLightPolicy } from "./light-policy";
+import { setAuthoredLightEnabled, setAuthoredLightOrder, syncDirectionalLightPolicy } from "./light-policy";
 import { sceneRenderTargetCaptures } from "./render-target-capture";
 import { findSceneReflectionProbes, isEditorStaticMesh, sceneReflectionProbes } from "./reflection-probes";
 import { setSceneStaticMeshes } from "./scene-static-meshes";
@@ -811,11 +811,12 @@ export function* syncAuthoredIlluminationSteps(
   const actorWorld = authoredActorMatrices(sceneData.actors);
 
 
-  let lightsApplied = false;
+  let lightsApplied = 0;
   let completed = 0;
   const total = Math.max(1, sceneData.actors.length);
   for (const actor of sceneData.actors) {
-    const areaBindings = areaRectLightBindings(actor.components);
+    // A hidden actor's lights are off, as in Play.
+    const areaBindings = actor.visible ? areaRectLightBindings(actor.components) : [];
     if (areaBindings.length) {
       liveAreaLights.add(actor.id);
       let group = state.areaLights.get(actor.id);
@@ -829,7 +830,7 @@ export function* syncAuthoredIlluminationSteps(
       }
     }
     syncAuthoredOccluders(scene, state, sceneData, actor, () => actorWorld(actor), options.assets, liveOccluders2D);
-    if (actor.components.some((component) => component.classId === LIGHT_2D_CLASS_ID)) {
+    if (actor.visible && actor.components.some((component) => component.classId === LIGHT_2D_CLASS_ID)) {
       // An actor whose attachment is missing has no world pose: its 2D lights report it rather than stop the sync.
       try {
         const world = actorWorld(actor);
@@ -858,8 +859,8 @@ export function* syncAuthoredIlluminationSteps(
         state.lights.set(key, light);
         state.lightKinds.set(key, kind);
       }
-      applyAuthoredLightProperties(light, lightComponent.properties, false);
-      lightsApplied = true;
+      applyAuthoredLightProperties(light, actor.visible ? lightComponent.properties : { ...lightComponent.properties, enabled: false }, false);
+      setAuthoredLightOrder(light, lightsApplied++);
       {
         const composed = composeAttachedComponentTransform(actor, lightComponent, actorWorld, options.onDiagnostic);
         updateAuthoredLightTransform(

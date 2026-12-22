@@ -21,6 +21,7 @@ import { createHeldThreadBudget, createStallDeadline, SCENE_SHADER_WARM_TIMEOUT_
 import { DriverCompileWatch } from "./driver-compile";
 import { drawnMaterialVariants } from "./drawn-variants";
 import { drawingMesh, isInstanceSource } from "./instance-source";
+import { isWorldSpriteBatchMesh } from "./sprite-batch-block";
 import { admittedSceneMeshes, admittedSceneParticles, admittedSceneTextures } from "./scene-stream-admission";
 import { noteVariantSwap, steadyFrameTolerates, variantSwapsTolerated, withSteadyParticleChecks } from "./variant-swaps";
 import { collectEffectRequests } from "./effect-requests";
@@ -779,6 +780,9 @@ export function isSceneFrameReady(
     withMeshProbePass(() => {
       for (const mesh of meshes) {
         if (!mesh.subMeshes?.length) continue;
+        // A sprite batch waiting in the pool has no instances: it would ask for a variant that nothing draws with. The
+        // view asks it when a sprite draws with it again.
+        if (isWorldSpriteBatchMesh(mesh) && !mesh.isEnabled()) continue;
         // Start all consumers' compilation even when an earlier one is unready.
         if (!skipVariant?.(mesh) && !isMeshFrameReady(mesh)) { ready = false; continue; }
         const instanced = mesh.hasThinInstances || mesh.getClassName() === "InstancedMesh" ||

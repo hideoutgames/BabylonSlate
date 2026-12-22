@@ -25,7 +25,7 @@ import type { MeshAssetContext } from "./mesh-assets";
 import { overlayPanelVisualKind } from "./overlay-panel-mesh";
 import { overlayTextureVisualKind } from "./overlay-texture-quad";
 import {
-  helperBillboardIconOf, needsOriginRoot, skipOverlayButtonVisual, stringProp, visualComponentsOf, type SceneActorSource,
+  helperBillboardIconOf, needsOriginRoot, parentVisualComponentId, skipOverlayButtonVisual, stringProp, visualComponentsOf, type SceneActorSource,
 } from "./scene-visual-classify";
 
 function withoutRenderTransform(properties: Record<string, unknown>): Record<string, unknown> {
@@ -119,7 +119,7 @@ function componentVisualKind(
     const parsed = parseText2DProperties(component.properties, {
       rich: component.classId === "2DRichTextComponent",
     });
-    return `2dtext:${component.classId}:${parsed.text}:${parsed.size}:${parsed.pixelScale}:${parsed.renderer}:${parsed.fontAssetGuid ?? ""}:${parsed.color.join(",")}:${parsed.alignment}:${parsed.verticalAlignment}:${parsed.bold}:${parsed.italic}:${parsed.underline}:${parsed.outline}:${parsed.wrapWidth}:${parsed.wrapHeight}:${parsed.lineWrap ?? ""}:${parsed.overflowPolicy}:${parsed.hitTest}:${parsed.materialGuid ?? ""}:${parsed.materialUv}`;
+    return `2dtext:${component.classId}:${parsed.text}:${parsed.size}:${parsed.pixelScale}:${parsed.renderer}:${parsed.fontAssetGuid ?? ""}:${parsed.color.join(",")}:${parsed.alignment}:${parsed.verticalAlignment}:${parsed.bold}:${parsed.italic}:${parsed.underline}:${parsed.outline}:${parsed.outlineColor.join(",")}:${parsed.wrapWidth}:${parsed.wrapHeight}:${parsed.lineWrap ?? ""}:${parsed.overflowPolicy}:${parsed.hitTest}:${parsed.materialGuid ?? ""}:${parsed.materialUv}`;
   }
   if (component.classId === "2DTextureComponent") {
     return overlayTextureVisualKind(
@@ -200,8 +200,16 @@ export function actorVisualFingerprint(
   if (visuals.length === 0) {
     return `${mode}:${editorMeshKindOf(actor, assets, allActors) ?? ""}`;
   }
+  // Each visual is built under its parent's, so a component moved under another rebuilds.
+  const attached = visuals.some((component) => component.parentId)
+    ? { visuals: new Set(visuals.map((component) => component.id)), byId: new Map(actor.components.map((component) => [component.id, component])) }
+    : null;
+  const parentKey = (component: SerializedComponent) => {
+    const parent = attached && parentVisualComponentId(component, attached.visuals, attached.byId);
+    return parent ? `<${parent}` : "";
+  };
   return `${mode}:${visuals
-    .map((component) => `${component.id}:${componentVisualKind(component, assets, actor)}`)
+    .map((component) => `${component.id}${parentKey(component)}:${componentVisualKind(component, assets, actor)}`)
     .join(";")}`;
 }
 

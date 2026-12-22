@@ -927,7 +927,7 @@ export class SceneLayerCompositor {
   /**
    * World Layer Components draw into their targets before the world samples them: once created, then when Request
    * Redraw or a change asks, and otherwise at their Update Rate while their quad is in view (never with Manual Redraw).
-   * A hidden quad (the component's or its owner's visibility, no node yet) draws nothing.
+   * A hidden quad (the component's or its owner's visibility, no node yet, past Max Draw Distance) draws nothing.
    */
   private drawWorldHosts(presentingLayers: ReadonlySet<string>, draw: (layerId: string, render: () => boolean, fallback: () => void) => void): void {
     this.worldHostDraws = 0;
@@ -943,13 +943,13 @@ export class SceneLayerCompositor {
       if (host.quad?.mesh.isDisposed()) { host.quad.dispose(); host.quad = null; }
       if (!host.quad && this.worldScene) host.quad = new LayerComponentQuad(this.worldScene, `layerComponentQuad:${record.layerId}`);
       const target = host.target;
-      host.quad?.sync(node, props, target?.texture ?? null, host.drawn);
+      host.quad?.sync(node, props, target?.texture ?? null, host.drawn, eye);
       const presenting = presentingLayers.has(record.layerId);
       if (!target || (!this.isLayerReady(record.layerId) && !presenting)) continue;
       host.frames += 1;
       const shown = !!node && node.isEnabled() && props.visible;
       const due = presenting || !host.drawn || host.redraw || (shown && !props.manualRedraw &&
-        host.frames >= updateRateInterval(normalizeUpdateRate(props.updateRate)) && (host.quad?.seenBy(planes, eye, props) ?? false));
+        host.frames >= updateRateInterval(normalizeUpdateRate(props.updateRate)) && (host.quad?.seenBy(planes) ?? false));
       if (!due) continue;
       this.bindHudCamera(record);
       this.fitDepth(record);
@@ -968,7 +968,7 @@ export class SceneLayerCompositor {
         host.drawn = true;
         host.redraw = false;
         host.frames = 0;
-        host.quad?.sync(node, props, target.texture, true);
+        host.quad?.sync(node, props, target.texture, true, eye);
         return result.readyForPresentation;
       }, () => {});
     }

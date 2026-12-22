@@ -4,8 +4,9 @@ import { createDefaultSpriteAnimationSheet, createDefaultSpritePayload, type Spr
 import { createTestEngine } from "./test-support/test-engine";
 import { encodeRgbaPng } from "./png-encode";
 import { ResourceCache } from "./resource-cache";
-import { applyAssignMesh, createSnapshotSceneBinding } from "./snapshot-apply";
-import { applyAnimStateToScene, sceneAnimHostFromBinding } from "./anim-apply";
+import { applyAssignMesh, applySpriteLookCommand, createSnapshotSceneBinding } from "./snapshot-apply";
+import { applyAnimStateToScene, ejectPlaySprite, sceneAnimHostFromBinding } from "./anim-apply";
+import { setSceneWorldSpriteBatching, worldSpriteBatcher } from "./world-sprite-batcher";
 
 const png = encodeRgbaPng(64, 64, new Uint8Array(64 * 64 * 4).fill(200));
 const animation = (textureGuid: string): SpriteAnimationPayload => ({
@@ -13,7 +14,7 @@ const animation = (textureGuid: string): SpriteAnimationPayload => ({
   frameRate: 8, loop: true, pivot: { x: 0.25, y: 0.5 },
 } as unknown as SpriteAnimationPayload);
 
-function setup(options: { layer?: boolean; pixelsPerUnit?: number } = {}) {
+function setup(options: { layer?: boolean; pixelsPerUnit?: number; batching?: boolean } = {}) {
   const { scene, engine } = createTestEngine();
   engine.getCaps().instancedArrays = true;
   const binding = createSnapshotSceneBinding();
@@ -24,6 +25,7 @@ function setup(options: { layer?: boolean; pixelsPerUnit?: number } = {}) {
   binding.spritePayloads = new Map([["hero", { ...createDefaultSpritePayload(pixelsPerUnit), textureGuid: "tex", width: 64, height: 64, pivot: { x: 0.25, y: 0.5 } }]]);
   binding.spriteAnimations = new Map([["walk", animation("tex")], ["run", animation("tex")]]);
   if (options.layer) { binding.isOverlaySlot = () => true; binding.sceneForSlot = () => scene; }
+  if (options.batching) setSceneWorldSpriteBatching(scene, true);
   const host = sceneAnimHostFromBinding(binding, { spritePayloads: binding.spritePayloads, spriteAnimations: binding.spriteAnimations });
   const animate = (layers: Array<{ id: string; weight: number }>) => applyAnimStateToScene(host, {
     type: "animState", slotId: 1, stateId: "s", normalisedTime: 0, blendWeights: {},
@@ -42,6 +44,24 @@ describe("animated Sprites", () => {
     const playing = width();
     dispose();
     expect({ still, playing }).toEqual({ still: 64, playing: 64 });
+  });
+
+  it("keeps a flipped Sprite's crossfade mirrored once when the Sprite leaves its batch", () => {
+    const overlay = (batching: boolean) => {
+      const { scene, binding, animate, dispose } = setup({ batching });
+      applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, meshKind: "sprite", meshAssetGuid: "hero", primaryComponentId: "sprite", castShadows: false });
+      applySpriteLookCommand(binding, { type: "setSpriteLook", slotId: 1, componentId: "sprite", look: { tint: [1, 1, 1, 1], flipX: true, flipY: false } });
+      animate([{ id: "walk", weight: 0.5 }, { id: "run", weight: 0.5 }]);
+      if (batching) { worldSpriteBatcher(scene).flush(); ejectPlaySprite(binding, 1, binding.meshes.get(1)!); }
+      const read = (kind: string, stride: number) => [...binding.spriteOverlays!.get(1)!.getVerticesData(kind)!].filter((_, at) => at % stride === 0);
+      const result = { u: read(VertexBuffer.UVKind, 2), x: read(VertexBuffer.PositionKind, 3) };
+      dispose();
+      return result;
+    };
+    // The frame is the image's left half with its pivot a quarter in: mirrored, it shows right to left, three quarters left of the pivot.
+    const unbatched = overlay(false);
+    expect([Math.min(...unbatched.x), Math.max(...unbatched.x)]).toEqual([-48, 16]);
+    expect(overlay(true)).toEqual(unbatched);
   });
 
   it("animates the Sprite of an actor that has another visual component", () => {

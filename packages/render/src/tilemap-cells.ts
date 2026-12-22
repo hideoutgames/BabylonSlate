@@ -4,12 +4,13 @@ import { setTiles } from "@haptic/assets";
 import { applyTilemapAlbedoTextures, spritePixelsPerUnit } from "./mesh-assets";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
 import { playVisualComponentsOf, pendingVisualReplacement } from "./snapshot-component-commands";
-import { applyPlayVisualSorting, playTilemapOf } from "./snapshot-visual-factory";
+import { reapplyPlayVisualVisibility } from "./snapshot-visibility";
+import { applyPlayVisualSorting, playTilemapOf, tilemapCopyKey } from "./snapshot-visual-factory";
 import { patchTilemapMeshes, worldTileSize } from "./tilemap-mesh";
 
 /**
  * Set Tile in Play: the component's copy takes the cells, and its live (and prepared) chunk meshes rebuild only the
- * chunks those cells are in, in the frame that applies the command, bound to their atlas and sorted as before.
+ * chunks those cells are in, in the frame that applies the command, bound to their atlas, lit, sorted and hidden as before.
  */
 export function applyTilemapCellsCommand(binding: SnapshotSceneBinding, command: Extract<CommandMessage, { type: "setTilemapCells" }>): void {
   const previous = playTilemapOf(binding, command.slotId, command.componentId, command.assetGuid);
@@ -18,13 +19,15 @@ export function applyTilemapCellsCommand(binding: SnapshotSceneBinding, command:
   for (const write of command.writes) next = setTiles(next, write.layerId, [{ x: write.x, y: write.y, id: write.gid }]);
   let copies = binding.tilemapCopies.get(command.slotId);
   if (!copies) binding.tilemapCopies.set(command.slotId, copies = new Map());
-  copies.set(command.componentId, next);
-  if (next === previous) return;
+  copies.set(tilemapCopyKey(command.componentId, command.assetGuid), next);
+  const part = binding.meshParts.get(command.slotId)?.find((candidate) => candidate.componentId === command.componentId);
+  // Another Tilemap assigned since keeps the meshes: these cells wait in the copy.
+  if (next === previous || (part ? part.meshAssetGuid : binding.meshAssetGuids.get(command.slotId)) !== command.assetGuid) return;
   const live = binding.meshes.get(command.slotId);
   const prepared = pendingVisualReplacement(binding, command.slotId);
   const layerSpace = binding.isOverlaySlot?.(command.slotId) === true;
   const size = worldTileSize(next, spritePixelsPerUnit(undefined, binding, layerSpace));
-  const shadingMode = binding.meshSorting.get(command.slotId)?.shadingMode ?? "2d";
+  const shadingMode = part?.shadingMode ?? binding.meshSorting.get(command.slotId)?.shadingMode ?? "2d";
   for (const root of prepared && prepared !== live ? [live, prepared] : [live]) {
     if (!root || root.isDisposed()) continue;
     const mesh: Mesh = playVisualComponentsOf(root)?.get(command.componentId) ?? root;
@@ -32,6 +35,7 @@ export function applyTilemapCellsCommand(binding: SnapshotSceneBinding, command:
     if (made && made.length > 0) {
       applyTilemapAlbedoTextures(mesh, mesh.getScene(), binding, made, shadingMode);
       applyPlayVisualSorting(root, command.slotId, binding);
+      reapplyPlayVisualVisibility(binding, root);
     }
   }
 }

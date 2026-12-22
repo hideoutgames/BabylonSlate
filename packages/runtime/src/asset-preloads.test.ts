@@ -193,6 +193,19 @@ it("treats unknown handles and consumers' own loads as released handles that scr
   manager.dispose();
 });
 
+it("loads, reports and unloads a Sprite made from a Texture as that Texture", async () => {
+  const { commands, manager, releases } = handleSetup();
+  const handle = manager.request(["texture-sprite:photo", "photo"], "actor");
+  void manager.prepare(["texture-sprite:badge"], "actor");
+  expect(commands.flatMap(command => command.type === "assetPreload" ? [command.assetGuids] : [])).toEqual([["photo"], ["badge"]]);
+  expect(manager.getState("texture-sprite:photo")).toBe("unloaded");
+  manager.setStates([{ guid: "photo", state: "ready" }]);
+  expect(manager.getState("texture-sprite:photo")).toBe("ready");
+  manager.unload("texture-sprite:photo", "actor");
+  expect(manager.handleState(handle)).toBe("Released");
+  expect(releases()).toEqual([handle]);
+});
+
 it("unloads only the calling owner's handles that include the asset, whole, and never a consumer's load", () => {
   const { manager, releases } = handleSetup();
   const mine = manager.request(["tree", "rock"], "actor");

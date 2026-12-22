@@ -212,6 +212,25 @@ describe("2D light posing and 2D surfaces", () => {
     group.dispose();
   });
 
+  it("lights nothing while its actor is hidden", () => {
+    const { scene } = sceneFixture();
+    const group = new Light2DGroup(scene);
+    group.update([
+      { id: "lamp", properties: parseLight2DProperties({}), transforms: [] },
+      { id: "sky", properties: parseLight2DProperties({ lightKind: "global", color: [1, 1, 1], intensity: 0.5 }), transforms: [] },
+    ]);
+    const packed = () => {
+      const { count, ambient } = pack2DLights([group.record("lamp")!, group.record("sky")!], lit, words());
+      return [count, ...ambient];
+    };
+    expect(packed()).toEqual([1, 0.5, 0.5, 0.5]);
+    group.setHidden(true);
+    expect(packed()).toEqual([0, 0, 0, 0]);
+    group.setHidden(false);
+    expect(packed()).toEqual([1, 0.5, 0.5, 0.5]);
+    group.dispose();
+  });
+
   it("draws Shading Mode 2D unlit until the Scene has 2D lighting, then lit by 2D lights; Unlit stays unlit", () => {
     const { scene, spriteMesh } = sceneFixture();
     const twoD = spriteMesh("two-d", "2d");

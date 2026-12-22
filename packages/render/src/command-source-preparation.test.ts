@@ -131,6 +131,30 @@ describe("cold command source preparation", () => {
     preparation.dispose();
   });
 
+  it("loads the Texture of a Sprite made from one, then applies the Sprite value", async () => {
+    const loads: string[][] = [];
+    const released: string[] = [];
+    const applied: string[] = [];
+    const preparation = new CommandSourcePreparation();
+    // A host knows assets by guid, which a Sprite made from a Texture has none of.
+    preparation.setLoader(async (guids) => {
+      loads.push([...guids]);
+      if (!guids.every((guid) => guid === "robot-texture" || guid === "badge-texture")) throw new Error(`An asset that does not exist: ${guids.join()}`);
+      return () => { released.push(...guids); };
+    });
+    const apply = (command: CommandMessage) => { if (command.type === "assignMesh") applied.push(command.meshAssetGuid ?? command.parts![0]!.meshAssetGuid!); };
+    const part = { componentId: "badge", meshKind: "sprite", position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] };
+    preparation.receive({ ...mesh("texture-sprite:robot-texture"), meshKind: "sprite" }, apply);
+    await preparation.whenReady([7]);
+    preparation.receive({ type: "assignMesh", slotId: 7, meshAssetGuid: null, meshKind: null, parts: [{ ...part, meshAssetGuid: "texture-sprite:badge-texture" }] }, apply);
+    await preparation.whenReady([7]);
+    expect(loads).toEqual([["robot-texture"], ["badge-texture"]]);
+    expect(applied).toEqual(["texture-sprite:robot-texture", "texture-sprite:badge-texture"]);
+    preparation.receive({ type: "despawn", slotId: 7, actorGuid: "robot" }, apply);
+    expect(released).toEqual(["robot-texture", "badge-texture"]);
+    preparation.dispose();
+  });
+
   it("prepares the same sources once for every slot that needs them and releases them with the last slot", async () => {
     const model = deferred<() => void>();
     const loads: string[][] = [];

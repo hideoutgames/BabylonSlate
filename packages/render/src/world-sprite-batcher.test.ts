@@ -3,7 +3,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Scene } from "@babylonjs/core/scene";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -31,6 +31,7 @@ import {
   retirePlaySlot,
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
+import { isSceneFrameReady } from "./scene-perf";
 import { compareAlphaTestDraws } from "./sorting";
 import { applyPlayVisualSorting } from "./snapshot-visual-factory";
 import { isSpriteQuad } from "./sprite-quad";
@@ -642,6 +643,28 @@ describe("WorldSpriteBatcher", () => {
     } finally {
       materialLease.release();
     }
+  });
+
+  it("asks no shader for a batch waiting in the pool, and asks it again once a sprite draws with it", () => {
+    assignSprite(scene, binding, 0, "sprite-a");
+    applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }]));
+    const batcher = findWorldSpriteBatcher(scene)!;
+    batcher.flush();
+    const [batch] = drawingBatches(scene);
+    const asked = () => {
+      const probed: AbstractMesh[] = [];
+      const ready = vi.spyOn(Mesh.prototype, "isReady").mockImplementation(function (this: Mesh) { probed.push(this); return true; });
+      try { isSceneFrameReady(scene); } finally { ready.mockRestore(); }
+      return probed.includes(batch!);
+    };
+    expect(asked()).toBe(true);
+    retirePlaySlot(binding, 0);
+    batcher.flush();
+    expect(asked()).toBe(false);
+    assignSprite(scene, binding, 1, "sprite-b");
+    applySnapshotToScene(scene, binding, makeSnapshot(2, [{ slotId: 1 }]));
+    batcher.flush();
+    expect(asked()).toBe(true);
   });
 
   it("binds a batch reused from either pool to its new sprites' texture, the same one included", () => {

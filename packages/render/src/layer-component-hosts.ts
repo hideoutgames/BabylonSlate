@@ -125,12 +125,12 @@ export class LayerComponentQuad {
 
   /**
    * Under `node`, sized and placed by the component's Draw Size, Pivot and Pixels per Unit, drawing `texture`; hidden
-   * until it has a drawn target (`shown`). Exact display colours: the canvas was drawn for display, so the Scene's
+   * until it has a drawn target (`shown`) and past Max Draw Distance of `eye`. Exact display colors: the canvas was drawn for display, so the Scene's
    * exposure and tone mapping leave it alone (`imageProcessing: "atlas"`); the world's post-process passes still apply.
    * Translucent blends premultiplied colour and has no fog (fog would tint its transparent texels); Masked and Opaque
    * take fog.
    */
-  sync(node: AbstractMesh | null, host: LayerComponentHost, texture: RenderTargetTexture | null, shown: boolean): void {
+  sync(node: AbstractMesh | null, host: LayerComponentHost, texture: RenderTargetTexture | null, shown: boolean, eye: Vector3 | null): void {
     const mesh = this.mesh;
     if (mesh.isDisposed()) return;
     if (!node || node.isDisposed()) {
@@ -166,18 +166,17 @@ export class LayerComponentQuad {
       this.texture = texture;
       mesh.material = this.material;
     }
-    const enabled = shown && host.visible && !!texture && node.isEnabled();
+    const inRange = host.maxDrawDistance <= 0 || !eye || Vector3.Distance(eye, mesh.position) <= host.maxDrawDistance;
+    const enabled = shown && host.visible && !!texture && node.isEnabled() && inRange;
     if (mesh.isEnabled() !== enabled) mesh.setEnabled(enabled);
   }
 
-  /** Whether the quad is in view: inside `planes` (the world camera's frustum) and within Max Draw Distance of `eye`. */
-  seenBy(planes: readonly Plane[] | null, eye: Vector3 | null, host: LayerComponentHost): boolean {
+  /** Whether the quad shows inside `planes` (the world camera's frustum). */
+  seenBy(planes: readonly Plane[] | null): boolean {
     const mesh = this.mesh;
-    if (!planes || !eye || mesh.isDisposed()) return false;
+    if (!planes || mesh.isDisposed() || !mesh.isEnabled()) return false;
     mesh.computeWorldMatrix(true);
-    if (!mesh.isInFrustum(planes as Plane[])) return false;
-    if (host.maxDrawDistance <= 0) return true;
-    return Vector3.Distance(eye, mesh.getAbsolutePosition()) <= host.maxDrawDistance;
+    return mesh.isInFrustum(planes as Plane[]);
   }
 
   dispose(): void {

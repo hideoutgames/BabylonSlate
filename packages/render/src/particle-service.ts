@@ -190,6 +190,8 @@ type BasicSlot = SlotBase & {
    */
   lifetimeSeen: number;
   drainedTime: number;
+  /** Simulated seconds its actor has been hidden: a GPU slot steps only when drawn, so its particles hold still meanwhile. */
+  hiddenTime: number;
   /** Scene frame of the last counted step; -1 before the first. */
   lastFrame: number;
 };
@@ -307,6 +309,8 @@ type LiveComponent = {
   preparationCheck?: () => void;
   /** Native/resource failure, distinct from a bundle whose authored slots were skipped. */
   preparationFailed?: boolean;
+  /** Its actor is hidden (`setHidden`). */
+  hidden?: boolean;
   /**
    * A library system no component plays, prepared unstarted for its programs' first draw only: by Play's load for its
    * starting-state draw (`prepareSpawnableSystems`), or by a latent preparation (`warmSpawnableSystems`, `latentWarm`).
@@ -378,6 +382,21 @@ const slotsDrained = (records: readonly SlotRecord[]): boolean => records.every(
   (record.kind === "basic" && record.gpu
     ? record.system.getActiveCount() === 0 || record.drainedTime > record.lifetime
     : record.system.getActiveCount() === 0));
+/** A frame of a hidden effect: nothing new comes out, and a GPU slot's clocks run on without the draws that step it. */
+const stepHidden = (record: SlotRecord): void => {
+  if (!record.stopped) record.system.manualEmitCount = 0;
+  if (record.kind !== "basic" || !record.gpu) return;
+  const dt = particleSimulationDelta(record.system);
+  record.hiddenTime += dt;
+  if (record.stopped) record.drainedTime += dt;
+};
+/** Its actor shows again: emission resumes, without the GPU particles that would have died since it was hidden. */
+const showRecord = (record: SlotRecord): void => {
+  if (!record.stopped) record.system.manualEmitCount = -1;
+  if (record.kind !== "basic" || !record.gpu) return;
+  if (record.hiddenTime > record.lifetime) record.system.reset();
+  record.hiddenTime = 0;
+};
 const liveKey = (actorGuid: string, componentId: string): string => `${actorGuid}:${componentId}`;
 const TIER_ORDER: readonly ParticleEmitterChangeTier[] = ["none", "live", "respawn", "rebuild"];
 const maxTier = (a: ParticleEmitterChangeTier, b: ParticleEmitterChangeTier): ParticleEmitterChangeTier =>
@@ -444,12 +463,15 @@ export class ParticleService {
   private readonly noiseTextures = new Map<string, { pixels: ParticleNoisePixels | null; fallback: boolean; cancel: () => void }>();
   private readonly resolveEmitter?: (slotId: number) => AbstractMesh | null;
   private sceneForSlot?: (slotId: number) => Scene | null;
+  private readonly slotHidden?: (slotId: number) => boolean;
   private readonly onDiagnostic?: (diagnostic: ParticleServiceDiagnostic) => void;
   private readonly assetName?: (guid: string) => string | undefined;
   private readonly onPlaybackEnded?: (report: ParticlePlaybackEndedReport) => void;
   private readonly sortingLayers?: () => readonly string[] | undefined;
   private library: ParticleLibrary = emptyLibrary();
   private readonly live = new Map<string, LiveComponent>();
+  /** Assignments whose Particle System the library lacks, by live key: a later Play asks for it again. */
+  private readonly unknown = new Map<string, Assignment>();
   private readonly slotMeshes = new Map<number, AbstractMesh | null>();
   private generation = 0;
   /**
@@ -491,6 +513,8 @@ export class ParticleService {
     resolveEmitter?: (slotId: number) => AbstractMesh | null;
     /** A null result means that the intended owner is not available yet. */
     sceneForSlot?: (slotId: number) => Scene | null;
+    /** Whether the slot's actor is hidden, asked each frame: a hidden actor's effects draw and emit nothing. */
+    slotHidden?: (slotId: number) => boolean;
     onDiagnostic?: (diagnostic: ParticleServiceDiagnostic) => void;
     /** An asset's name by guid, for messages that name it. */
     assetName?: (guid: string) => string | undefined;
@@ -521,6 +545,7 @@ export class ParticleService {
     this.acquireModelGeometry = options.acquireModelGeometry;
     this.resolveEmitter = options.resolveEmitter;
     this.sceneForSlot = options.sceneForSlot;
+    this.slotHidden = options.slotHidden;
     this.onDiagnostic = options.onDiagnostic;
     this.assetName = options.assetName;
     this.onPlaybackEnded = options.onPlaybackEnded;
@@ -529,6 +554,7 @@ export class ParticleService {
     this.programsDrawn = options.programsDrawn ?? ((system) => particleProgramsDrawn(engine, system));
     const observer = this.scene.onDisposeObservable.addOnce(() => this.dispose());
     const frames = this.scene.onBeforeRenderObservable.add(() => {
+      this.followHiddenActors();
       this.startWaitingSystems();
       this.drawWarmSystems();
     });
@@ -618,8 +644,14 @@ export class ParticleService {
   }
 
   retireSlots(matches: (slotId: number) => boolean): void {
-    for (const entry of this.live.values()) if (matches(entry.command.slotId)) this.retire(entry);
+    this.retireComponents(matches);
     for (const slot of this.slotMeshes.keys()) if (matches(slot)) this.slotMeshes.delete(slot);
+  }
+
+  /** The components in the slots `matches` accepts, without a look at every actor's slot: each spawn and despawn asks. */
+  private retireComponents(matches: (slotId: number) => boolean): void {
+    for (const entry of this.live.values()) if (matches(entry.command.slotId)) this.retire(entry);
+    for (const [key, assignment] of this.unknown) if (matches(assignment.slotId)) this.unknown.delete(key);
     this.publishStats();
   }
 
@@ -637,6 +669,27 @@ export class ParticleService {
     const next = Number.isFinite(scale) ? Math.max(0, scale) : 1;
     if (next === this.timeScale) return;
     this.updateHalt(() => { this.timeScale = next; });
+  }
+
+  /** Hides or shows each effect with its actor, before the frame draws. */
+  private followHiddenActors(): void {
+    if (!this.slotHidden) return;
+    for (const entry of this.live.values()) {
+      if (entry.warm) continue;
+      const hidden = this.slotHidden(entry.command.slotId);
+      if (hidden !== (entry.hidden === true)) this.setHidden(entry, hidden);
+    }
+  }
+
+  /**
+   * A hidden actor's effect draws nothing (the view's cull drops a hidden emitter) and emits nothing new
+   * (`stepHidden`). Its run and the particles already out go on unseen, so one that finishes still reports.
+   */
+  private setHidden(entry: LiveComponent, hidden: boolean): void {
+    entry.hidden = hidden;
+    const nodes = [entry.node, ...entry.ghosts.map((ghost) => ghost.node), ...entry.spawned.map((spawned) => spawned.node)];
+    for (const node of nodes) if (node) node.isVisible = !hidden;
+    if (!hidden) visitRecords(entry, undefined, showRecord);
   }
 
   /** Paused, or time scale 0: systems hold still and wait to start. */
@@ -671,7 +724,10 @@ export class ParticleService {
 
   handleCommand(command: CommandMessage): void {
     if (this.disposed) return;
-    if (command.type === "despawn" || command.type === "spawn") this.retireSlots((slot) => slot === command.slotId);
+    if (command.type === "despawn" || command.type === "spawn") {
+      this.retireComponents((slot) => slot === command.slotId);
+      this.slotMeshes.delete(command.slotId);
+    }
     else if (command.type === "assignParticle") this.assign(command);
     else if (command.type === "setSimulationTimeScale") this.setTimeScale(command.scale);
     else if (command.type === "emitParticleBurst") this.burst(command);
@@ -692,6 +748,10 @@ export class ParticleService {
         if (command.playing && command.generation !== undefined) entry.playGeneration = command.generation;
         if (command.playing) this.play(entry, command.restart === true ? "restart" : entry.command.retrigger ?? "overlap", command.restart === true);
         else this.stop(entry);
+      }
+      if (command.playing) for (const assignment of [...this.unknown.values()]) {
+        if (assignment.actorGuid !== command.actorGuid || (command.componentId && assignment.componentId !== command.componentId)) continue;
+        this.assign({ ...assignment, play: true, generation: command.generation });
       }
       this.publishStats();
     }
@@ -1012,6 +1072,7 @@ export class ParticleService {
       for (const effect of warm.programs.splice(0)) effect.dispose();
     }
     this.warmSystems.clear();
+    this.unknown.clear();
     this.slotMeshes.clear();
     this.publishStats();
   }
@@ -1157,7 +1218,7 @@ export class ParticleService {
 
   /** Accepts a spawn within Limit and Min Interval; it is created after the frame renders. */
   private requestSpawn(trigger: SpawnTrigger, position: Vector3, velocity: Vector3, now: number): void {
-    if (trigger.closed || this.halted) return;
+    if (trigger.closed || this.halted || trigger.entry.hidden) return;
     if (trigger.live + trigger.queued.length >= trigger.settings.limit) return;
     if (now - trigger.lastFire < trigger.settings.minInterval) return;
     trigger.lastFire = now;
@@ -1270,6 +1331,7 @@ export class ParticleService {
     spawned.elapsed += dt;
     if (spawned.velocity) spawned.velocity.scaleAndAddToRef(dt, spawned.node.position);
     for (const record of spawned.records) if (record.kind === "basic" && !record.stopped) record.driver.advance(dt);
+    if (entry.hidden) for (const record of spawned.records) stepHidden(record);
     if (!spawned.stopped && spawned.elapsed >= spawned.run) {
       spawned.stopped = true;
       for (const record of spawned.records) {
@@ -1301,9 +1363,11 @@ export class ParticleService {
     const key = liveKey(command.actorGuid, command.componentId);
     const previous = this.live.get(key);
     if (previous) this.retire(previous);
+    this.unknown.delete(key);
     const guid = command.particleSystemGuid?.trim();
     if (!guid) { this.publishStats(); return; }
     if (!this.library.systems.has(guid)) {
+      this.unknown.set(key, command);
       this.onDiagnostic?.({ code: "particle.unknown_system", message: "The Particle component's Particle System is no longer in this project, so nothing plays. Choose another Particle System on the component.", assetGuid: guid });
       this.publishStats();
       if (command.play !== false) this.report(command, command.generation ?? 0, "failed");
@@ -1387,6 +1451,7 @@ export class ParticleService {
       const node = new Mesh(`particleEmitter:${entry.key}`, host);
       entry.node = node;
       node.isPickable = false; drawWhateverTheView(node);
+      node.isVisible = !entry.hidden;
       const parent = this.slotMeshes.get(entry.command.slotId) ?? this.resolveEmitter?.(entry.command.slotId);
       if (parent?.getScene() === host) node.parent = parent;
       const context = this.slotContext(entry, host, node, payload.space);
@@ -1450,6 +1515,7 @@ export class ParticleService {
             }
           }
         }
+        if (entry.hidden) for (const record of entry.systems) stepHidden(record);
         this.finishDrain(entry, generation);
       });
       entry.cancel.push(() => host.onDisposeObservable.remove(disposing), () => host.onBeforeRenderObservable.remove(before), () => host.onAfterRenderObservable.remove(after));
@@ -1587,7 +1653,7 @@ export class ParticleService {
       return { record: { kind: "basic", index: slot.index, emitterGuid: slot.guid, system, lease, gpu, backend: context.backend,
         payload, basePlan, appliedPlan: plan, driver: createBasicEmissionDriver(system, plan.schedule), prewarmPending: gpu && plan.preWarmCycles > 0,
         pending: 0, updateSpeed: plan.updateSpeed, started: false, stopped: false, once: payload.emitter.loop === "once", effectScale,
-        lifetime: plan.lifetimeBound, lifetimeSeen: -1, drainedTime: 0, lastFrame: -1, cancel: [] } };
+        lifetime: plan.lifetimeBound, lifetimeSeen: -1, drainedTime: 0, hiddenTime: 0, lastFrame: -1, cancel: [] } };
     } catch (error) {
       system.dispose();
       throw error;
@@ -1755,7 +1821,8 @@ export class ParticleService {
       this.prepare(entry);
       return;
     }
-    if (entry.desiredPlaying) {
+    // A Play that failed is over: this one prepares the effect again, and reports again if that fails too.
+    if (entry.desiredPlaying && entry.state !== "failed") {
       if (entry.state !== "playing" || !entry.systems.length || !entry.systems.every((record) => record.once)) return;
       this.beginDrain(entry, "stopped");
     }
@@ -1791,7 +1858,10 @@ export class ParticleService {
       });
       basic.cancel.push(() => basic.system.onBeforeDrawParticlesObservable.remove(draw));
     }
-    const after = host.onAfterRenderObservable.add(() => { if (slotsDrained(records)) this.disposeGhost(entry, ghost); });
+    const after = host.onAfterRenderObservable.add(() => {
+      if (entry.hidden) for (const record of records) stepHidden(record);
+      if (slotsDrained(records)) this.disposeGhost(entry, ghost);
+    });
     const disposing = host.onDisposeObservable.addOnce(() => this.disposeGhost(entry, ghost));
     ghost.cancel.push(() => host.onAfterRenderObservable.remove(after), () => host.onDisposeObservable.remove(disposing));
     entry.ghosts.push(ghost);
