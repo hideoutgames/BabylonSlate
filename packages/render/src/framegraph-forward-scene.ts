@@ -686,7 +686,7 @@ export class ForwardSceneFrameGraph {
       // and marked it, and its probe has run.
       if (this.foundBeforeAnnounced.delete(mesh)) return;
       this.knownMeshes.add(mesh);
-      this.markReadinessDirty("meshAdded", [mesh]);
+      if (!this.waitsUndrawn(mesh)) this.markReadinessDirty("meshAdded", [mesh]);
     });
     watch(scene.onMeshRemovedObservable, (mesh) => {
       this.unwatchMesh(mesh);
@@ -1076,6 +1076,7 @@ export class ForwardSceneFrameGraph {
     // themselves (new meshes; particle systems and readiness checks, which every probe asks).
     let anyMesh = false;
     let own = false;
+    let newMeshes = false;
     for (let index = 0; index < membershipCounts.length; index += 1) {
       const count = membershipCounts[index]!(this.scene);
       const previous = membership[index];
@@ -1083,19 +1084,21 @@ export class ForwardSceneFrameGraph {
       if (index === PARTICLE_SYSTEM_COUNT) {
         // A particle system that left needs nothing compiled, and Babylon takes a disposed one out of the Scene
         // without announcing it: a changed count counts only when it holds a system not seen before.
-        if (count !== previous && (this.holdsNewParticleSystem() || previous === undefined)) own = true;
+        // A steady frame's probe passes over a system that is not ready (`isSceneFrameReady`), so it needs no probe there.
+        if (count !== previous && (this.holdsNewParticleSystem() || previous === undefined) && !variantSwapsTolerated()) own = true;
         continue;
       }
       // Meshes that left need nothing compiled either: a count that fell by exactly the removals announced since the
       // last one holds no addition (one that fell by fewer does, added in the same frame).
       const removed = index === MESH_COUNT ? this.removedMeshes : 0;
       if (previous !== undefined && count === previous - removed) continue;
-      if (index === MESH_COUNT || index === READINESS_CHECK_COUNT) own = true;
+      if (index === MESH_COUNT) newMeshes = true;
+      else if (index === READINESS_CHECK_COUNT) own = true;
       else anyMesh = true;
     }
     this.removedMeshes = 0;
     // The first call only records the sizes.
-    if ((anyMesh || own) && this.membershipRecorded) {
+    if ((anyMesh || own || newMeshes) && this.membershipRecorded) {
       // Babylon will announce these meshes on a later task: this mark stands for that one.
       const found: AbstractMesh[] = [];
       for (const mesh of this.scene.meshes) {
@@ -1105,9 +1108,9 @@ export class ForwardSceneFrameGraph {
         // A Material it is given before Babylon announces it marks too.
         this.watchMesh(mesh);
         this.followDrawable(mesh);
-        found.push(mesh);
+        if (!this.waitsUndrawn(mesh)) found.push(mesh);
       }
-      this.markReadinessDirty("membership", anyMesh ? undefined : found);
+      if (anyMesh || own || found.length) this.markReadinessDirty("membership", anyMesh ? undefined : found);
     }
     this.membershipRecorded = true;
   }
@@ -1172,6 +1175,16 @@ export class ForwardSceneFrameGraph {
     this.polledUndrawn.delete(mesh);
     const passedOver = this.passedOver.delete(mesh);
     if (passedOver || since < this.wholeProbesPassed) this.markReadinessDirty("drawable", [mesh]);
+  }
+
+  /**
+   * Whether a new mesh no pass draws (a spawned particle effect's place in the world, an actor's root) can wait: a probe
+   * would pass over it, so none is asked for, and the frame it becomes drawable asks it (`followDrawable`).
+   */
+  private waitsUndrawn(mesh: AbstractMesh): boolean {
+    if (!this.undrawn.has(mesh)) return false;
+    this.passedOver.add(mesh);
+    return true;
   }
 
   /** Whether the Scene holds a particle system this graph has not seen; every one it holds counts as seen afterwards. */

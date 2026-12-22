@@ -898,6 +898,27 @@ describe("shared shadow lifecycle", () => {
     controller.sync();
     expect(controller.generator(light)).toBeNull();
   });
+  it("reads no visual in a frame of a Scene without lights, whose sync would change nothing, and admits again once one joins", () => {
+    // The break: a Scene Layer's every frame walking all its visuals for a shadow map none draws.
+    const { scene, controller } = fixture();
+    const visuals = Array.from({ length: 3 }, (_, index) => MeshBuilder.CreateBox(`visual ${index}`, {}, scene));
+    const frame = () => scene.onBeforeRenderObservable.notifyObservers(scene);
+    frame();
+    const read = visuals.map((mesh) => vi.spyOn(mesh, "hasVertexAlpha", "get"));
+    const sync = vi.spyOn(controller, "sync");
+    for (let index = 0; index < 3; index++) frame();
+    expect(sync).not.toHaveBeenCalled();
+    for (const spy of read) expect(spy).not.toHaveBeenCalled();
+    // A visual that joins is taken in, and a light is admitted in the frame it appears.
+    MeshBuilder.CreateBox("joined", {}, scene);
+    frame();
+    expect(sync).toHaveBeenCalledOnce();
+    const sun = new DirectionalLight("sun", new Vector3(0, -1, 0), scene);
+    controller.register(sun, true);
+    frame();
+    expect(controller.generator(sun)).not.toBeNull();
+  });
+
   it("registers meshes created in the same task as the frame, before Babylon's deferred notification", async () => {
     const { scene, controller } = fixture();
     const light = new DirectionalLight("sun", new Vector3(0, -1, 1), scene);

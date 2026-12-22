@@ -23,6 +23,7 @@ import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene, ScenePerformancePriority } from "@babylonjs/core/scene";
+import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -1048,6 +1049,55 @@ it("probes nothing for what leaves the Scene, nor for a particle system's readin
   RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene);
   graph.render(camera);
   expect(graph.strictReadinessChecks).toBe(before + 1);
+  graph.dispose();
+});
+
+it("asks nothing for a new mesh that draws nothing, until it draws", async () => {
+  const { scene, camera } = host();
+  MeshBuilder.CreateBox("kept", {}, scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  const steady = () => probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera));
+  const before = graph.strictReadinessChecks;
+  // One a frame draws before Babylon announces it (the Scene's mesh count gives it away), and one announced first.
+  const early = new Mesh("early", scene);
+  expect(steady()).toBe(true);
+  const late = new Mesh("late", scene);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(steady()).toBe(true);
+  expect(graph.strictReadinessChecks).toBe(before);
+  // Each is asked before it draws, in the frame it has geometry.
+  for (const [index, mesh] of [early, late].entries()) {
+    MeshBuilder.CreateBox("shape", {}, scene).geometry!.applyToMesh(mesh);
+    const asked = vi.spyOn(scene.defaultMaterial, "isReadyForSubMesh");
+    expect(steady(), `mesh ${index}`).toBe(true);
+    expect(asked.mock.calls.some(([, subMesh]) => subMesh === mesh.subMeshes[0]), `mesh ${index}`).toBe(true);
+    asked.mockRestore();
+  }
+  graph.dispose();
+});
+
+it("asks nothing for a particle system a steady frame spawns, which draws once it is ready, and waits for one elsewhere", async () => {
+  const { scene, camera } = host();
+  MeshBuilder.CreateBox("kept", {}, scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  const system = (name: string) => {
+    const spawned = new ParticleSystem(name, 4, scene);
+    spawned.emitter = new Mesh(`${name} place`, scene);
+    vi.spyOn(spawned, "isReady").mockReturnValue(false);
+    return spawned;
+  };
+  const before = graph.strictReadinessChecks;
+  system("spawned");
+  expect(probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera))).toBe(true);
+  expect(graph.strictReadinessChecks).toBe(before);
+  // A load or a presentation still waits for the systems it adds.
+  const loaded = system("loaded");
+  expect(graph.sceneStrictlyReady(camera)).toBe(false);
+  expect(loaded.isReady).toHaveBeenCalled();
   graph.dispose();
 });
 
