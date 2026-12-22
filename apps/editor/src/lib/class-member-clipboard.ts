@@ -13,6 +13,7 @@ import {
 } from "@haptic/editor-kit";
 import {
   NODE_PLACEMENT_GAP,
+  createEdgeId,
   estimateGraphNodeSize,
   graphNodesBounds,
 } from "@haptic/graph-ui";
@@ -21,9 +22,9 @@ import {
   isSceneLayerAllowedComponent,
   isSceneLayerExclusiveComponent,
 } from "@haptic/object-model";
-import { singletonEventKey, variableTypeFromPinType } from "@haptic/scripting";
+import { pinDefaultPropertyKey, singletonEventKey, variableTypeFromPinType } from "@haptic/scripting";
 import { isRerouteNode, wiredSource } from "./reroute-wires";
-import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { CALL_PIN_IDS, createDefaultNodeRegistry, memberRowPinId } from "@haptic/scripting-nodes";
 import { renamedComponentName } from "../panels/add-component-catalog";
 import {
   canRenameCustomEvent,
@@ -372,8 +373,8 @@ function uniqueName(name: string, taken: Set<string>): string {
   return unique;
 }
 
-function withClassId(node: GraphNode, classId: string | undefined): GraphNode {
-  const data = { ...node.data };
+function withClassId(node: GraphNode, classId: string | undefined, memberId?: string): GraphNode {
+  const data: GraphNode["data"] = { ...node.data, ...(memberId ? { memberId } : {}) };
   if (classId) data.classId = classId;
   else delete data.classId;
   return { ...node, data };
@@ -397,6 +398,8 @@ type ReferenceTargets = {
   pastedDispatchersById: Map<string, GraphClassMember>;
   /** `Copy component id + source event name` → the unbound custom event pasted for a custom event of that component. */
   pastedComponentEvents: Map<string, { name: string; pins: GraphClassMemberPin[] }>;
+  /** Pasted Call id → its pins whose id changed, old id → new: `withMemberRows` fills it, for the wires on them. */
+  renamedPins: Map<string, ReadonlyMap<string, string>>;
   variables: TargetMember[];
   functions: TargetMember[];
   events: TargetEvent[];
@@ -404,11 +407,40 @@ type ReferenceTargets = {
 };
 
 /**
+ * The Call `node` with the input and output rows of the target's member it now names. Both have the same names and types,
+ * but a row's id, which is its pin's, is its own Class's: the values typed on the node move to the new ids.
+ */
+function withMemberRows(node: GraphNode, rows: GraphClassMemberPin[], refs: ReferenceTargets): GraphNode {
+  const renamed = new Map<string, string>();
+  for (const row of (node.data.pins ?? []) as GraphClassMemberPin[]) {
+    const same = rows.find((entry) => entry.name === row.name && entry.direction === row.direction);
+    const [from, to] = [row, same ?? row].map((entry) => memberRowPinId(entry, CALL_PIN_IDS)) as [string, string];
+    if (from !== to) renamed.set(from, to);
+  }
+  if (renamed.size > 0) refs.renamedPins.set(node.id, renamed);
+  const prefix = pinDefaultPropertyKey("");
+  const data = Object.fromEntries(Object.entries(node.data).map(([key, value]) =>
+    [key.startsWith(prefix) ? pinDefaultPropertyKey(renamed.get(key.slice(prefix.length)) ?? key.slice(prefix.length)) : key, value]));
+  return { ...node, data: { ...data, pins: structuredClone(rows) } };
+}
+
+/** `edge` on the ids its pins have after `remapReferences`. */
+export function onRenamedPins<T extends { id: string; source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null }>(
+  edge: T,
+  renamed: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): T {
+  const sourceHandle = renamed.get(edge.source)?.get(edge.sourceHandle ?? "") ?? edge.sourceHandle;
+  const targetHandle = renamed.get(edge.target)?.get(edge.targetHandle ?? "") ?? edge.targetHandle;
+  if (sourceHandle === edge.sourceHandle && targetHandle === edge.targetHandle) return edge;
+  return { ...edge, id: createEdgeId(edge.source, sourceHandle ?? undefined, edge.target, targetHandle ?? undefined), sourceHandle, targetHandle };
+}
+
+/**
  * Point a node of a pasted function body at the member it meant, once, at paste time, in this order: the copy
  * that came with it (by the source member's id); the member it names if the target Class or a parent declares
  * it (by id); else the target's member of the same name and type, whose id it then stores. Anything else is
  * left naming its old id, so validation reports it; no member is created. Only references to the running
- * object qualify; a node that wires in its target object keeps its binding.
+ * object qualify; a node that wires in its target object, and a Function Library call, keep their binding.
  */
 function remapReferences(
   node: GraphNode,
@@ -455,13 +487,15 @@ function remapReferences(
           refs.classId,
         );
       }
+      // A Function Library call names its library, not the running object, so it holds in any Class.
+      if (data.static === true) return node;
       const declared = refs.functions.find((entry) => entry.member.id === memberId);
       if (declared) return withClassId(node, declared.classId);
       const signature = signatureKey(data.pins);
       const found = refs.functions.find(
         (entry) => entry.member.name === data.functionName && signatureKey(entry.member.pins) === signature,
       );
-      return found ? withClassId({ ...node, data: { ...data, memberId: found.member.id } }, found.classId) : node;
+      return found ? withClassId(withMemberRows(node, found.member.pins ?? [], refs), found.classId, found.member.id) : node;
     }
     case "flow.event.call": {
       if (!isSelf) return node;
@@ -479,7 +513,7 @@ function remapReferences(
       const found = refs.events.find(
         (entry) => entry.name === name && signatureKey(entry.pins) === signature,
       );
-      return found ? withClassId({ ...node, data: { ...data, memberId: found.id } }, found.classId) : node;
+      return found ? withClassId(withMemberRows(node, found.pins, refs), found.classId, found.id) : node;
     }
     case "flow.dispatcher.call":
     case "flow.dispatcher.bind":
@@ -491,9 +525,8 @@ function remapReferences(
       const declared = refs.dispatchers.find((entry) => entry.member.id === memberId);
       if (declared) return withClassId(node, declared.classId);
       const signature = signatureKey(data.pins);
-      const found = refs.dispatchers.find((entry) =>
-        entry.member.name === data.name && signatureKey((entry.member.pins ?? []).filter((pin) => pin.typeId !== "exec")) === signature);
-      return found ? withClassId({ ...node, data: { ...data, memberId: found.member.id } }, found.classId) : node;
+      const found = refs.dispatchers.find((entry) => entry.member.name === data.name && signatureKey(entry.member.pins) === signature);
+      return found ? withClassId(withMemberRows(node, (found.member.pins ?? []).filter((pin) => pin.typeId !== "exec"), refs), found.classId, found.member.id) : node;
     }
     default:
       return node;
@@ -602,12 +635,8 @@ function pastedFunctionGraph(
     const source = ids.get(edge.source);
     const target = ids.get(edge.target);
     if (!source || !target) return [];
-    return [{
-      ...edge,
-      id: `e:${source}:${edge.sourceHandle ?? ""}:${target}:${edge.targetHandle ?? ""}`,
-      source,
-      target,
-    }];
+    const wire = onRenamedPins({ ...edge, source, target }, refs.renamedPins);
+    return [{ ...wire, id: createEdgeId(source, wire.sourceHandle, target, wire.targetHandle) }];
   });
   return retargetComponentEventCalls({ nodes, edges }, refs);
 }
@@ -667,6 +696,7 @@ function referenceTargets({ graph, classId, ancestors }: Pick<ClassMemberPasteOp
     pastedEventsById: new Map(),
     pastedDispatchersById: new Map(),
     pastedComponentEvents: new Map(),
+    renamedPins: new Map(),
     variables: [
       ...declaredMembers(graph, "variable").map((member) => ({ member, classId })),
       ...ancestors.flatMap((ancestor) =>
@@ -697,7 +727,7 @@ function referenceTargets({ graph, classId, ancestors }: Pick<ClassMemberPasteOp
 /**
  * Canvas nodes copied in another graph, naming this Class's members as those of a pasted function do; a local variable
  * can only be one of `functionId`, and `events` are the custom events pasted with them, by the name their Calls use.
- * They keep their pins, which the canvas draws: a member takes over with its type only.
+ * They keep the pins the canvas draws, on the ids their member's rows give them (`renamedPins`, for `onRenamedPins`).
  */
 export function remapPastedNodes(
   nodes: readonly GraphNode[],
@@ -705,7 +735,7 @@ export function remapPastedNodes(
     functionId: string | null;
     events: ReadonlyMap<string, { id: string; name: string }>;
   },
-): GraphNode[] {
+): { nodes: GraphNode[]; renamedPins: ReferenceTargets["renamedPins"] } {
   const refs = referenceTargets(target);
   for (const { type, data } of nodes) {
     const event = type === "flow.event.call" ? events.get(formatEventMemberName(String(data.name ?? ""))) : undefined;
@@ -718,11 +748,15 @@ export function remapPastedNodes(
     const local = own.find((member) => member.name === data.variableName && typeKey(member) === typeKey(data));
     return local ? [[String(data.variableId), local] as const] : [];
   }));
-  return nodes.map((node) => {
+  const named = nodes.map((node) => {
     const sourceClassId = typeof node.data.classId === "string" ? node.data.classId : undefined;
-    const named = remapReferences(node, { source: { sourceClassId }, locals }, refs);
-    return named === node || !node.data.__pins ? named : { ...named, data: { ...named.data, __pins: node.data.__pins } };
+    const mapped = remapReferences(node, { source: { sourceClassId }, locals }, refs);
+    if (mapped === node || !Array.isArray(node.data.__pins)) return mapped;
+    const renamed = refs.renamedPins.get(node.id);
+    const pins = (node.data.__pins as Array<{ id: string }>).map((pin) => ({ ...pin, id: renamed?.get(pin.id) ?? pin.id }));
+    return { ...mapped, data: { ...mapped.data, __pins: pins } };
   });
+  return { nodes: named, renamedPins: refs.renamedPins };
 }
 
 /**

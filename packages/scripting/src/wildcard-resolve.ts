@@ -103,13 +103,16 @@ function substitute(
   return type;
 }
 
+/** The types wires brought to a (node, group) variable, in order, and its conflict while none of them takes all the others. */
+type WiredTypes = { types: PinType[]; conflict?: WildcardConflict };
+
 function bind(
   nodeId: string,
   group: string,
   type: PinType,
   subst: Map<string, PinType>,
   conflicted: Set<string>,
-  conflicts: WildcardConflict[],
+  wired: Map<string, WiredTypes>,
   hierarchy: ClassHierarchy,
   via: { pinId: string; relatedNodeId?: string; relatedPinId?: string },
   hard: boolean,
@@ -117,28 +120,30 @@ function bind(
   if (isResolving(type) || isBoxed(type)) return false;
   const key = varKey(nodeId, group);
   if (conflicted.has(key)) return false;
-  const existing = subst.get(key);
-  if (!existing) {
+  const seen = wired.get(key);
+  if (!seen) {
+    wired.set(key, { types: [type] });
     subst.set(key, type);
     return true;
   }
-  if (pinTypeEquals(existing, type)) return false;
-  if (isAssignable(type, existing, { hierarchy })) return false;
-  if (!hard) return false;
-  // Widen (Int then Float binds Float, a Class then its parent the parent), so wire order cannot decide the type.
-  if (isAssignable(existing, type, { hierarchy })) {
-    subst.set(key, type);
-    return true;
+  if (!hard || seen.types.some((entry) => pinTypeEquals(entry, type))) return false;
+  seen.types.push(type);
+  const existing = subst.get(key)!;
+  // The type that takes all the others (Float over Int, a Class over its children), so wire order cannot decide the type.
+  const widest = seen.types.find((entry) => seen.types.every((other) => other === entry || isAssignable(other, entry, { hierarchy })));
+  if (!widest) {
+    seen.conflict ??= {
+      nodeId,
+      pinId: via.pinId,
+      relatedNodeId: via.relatedNodeId,
+      relatedPinId: via.relatedPinId,
+      message: `Incompatible wildcard resolution: ${pinTypeDisplayName(existing)} vs ${pinTypeDisplayName(type)}`,
+    };
+    return false;
   }
-  subst.delete(key);
-  conflicted.add(key);
-  conflicts.push({
-    nodeId,
-    pinId: via.pinId,
-    relatedNodeId: via.relatedNodeId,
-    relatedPinId: via.relatedPinId,
-    message: `Incompatible wildcard resolution: ${pinTypeDisplayName(existing)} vs ${pinTypeDisplayName(type)}`,
-  });
+  seen.conflict = undefined;
+  if (widest === existing) return false;
+  subst.set(key, widest);
   return true;
 }
 
@@ -148,7 +153,7 @@ function bindFromTemplate(
   observed: PinType,
   subst: Map<string, PinType>,
   conflicted: Set<string>,
-  conflicts: WildcardConflict[],
+  wired: Map<string, WiredTypes>,
   hierarchy: ClassHierarchy,
   via: { pinId: string; relatedNodeId?: string; relatedPinId?: string },
   hard: boolean,
@@ -161,7 +166,7 @@ function bindFromTemplate(
       observed,
       subst,
       conflicted,
-      conflicts,
+      wired,
       hierarchy,
       via,
       hard,
@@ -175,7 +180,7 @@ function bindFromTemplate(
       observed.element,
       subst,
       conflicted,
-      conflicts,
+      wired,
       hierarchy,
       via,
       hard,
@@ -188,7 +193,7 @@ function bindFromTemplate(
       observed.key,
       subst,
       conflicted,
-      conflicts,
+      wired,
       hierarchy,
       via,
       hard,
@@ -199,7 +204,7 @@ function bindFromTemplate(
       observed.value,
       subst,
       conflicted,
-      conflicts,
+      wired,
       hierarchy,
       via,
       hard,
@@ -218,7 +223,7 @@ function bindFromTemplate(
           observed.inputs[i]!,
           subst,
           conflicted,
-          conflicts,
+          wired,
           hierarchy,
           via,
           hard,
@@ -232,7 +237,7 @@ function bindFromTemplate(
           observed.outputs[i]!,
           subst,
           conflicted,
-          conflicts,
+          wired,
           hierarchy,
           via,
           hard,
@@ -269,6 +274,7 @@ export function resolveWildcardPinTypes(
   }
 
   const subst = new Map<string, PinType>();
+  const wired = new Map<string, WiredTypes>();
   const conflicted = new Set<string>();
   const conflicts: WildcardConflict[] = [];
 
@@ -305,7 +311,7 @@ export function resolveWildcardPinTypes(
           sourceObserved,
           subst,
           conflicted,
-          conflicts,
+          wired,
           hierarchy,
           {
             pinId: edge.targetPinId,
@@ -341,7 +347,7 @@ export function resolveWildcardPinTypes(
           targetObserved,
           subst,
           conflicted,
-          conflicts,
+          wired,
           hierarchy,
           {
             pinId: edge.sourcePinId,
@@ -350,6 +356,19 @@ export function resolveWildcardPinTypes(
           },
           false,
         ) || changed;
+    }
+    if (changed) continue;
+    // Every wire was seen. A variable with a conflict has no type, and what it fed resolves again without it.
+    for (const [key, { conflict }] of wired) {
+      if (!conflict) continue;
+      conflicted.add(key);
+      conflicts.push(conflict);
+      changed = true;
+    }
+    if (changed) {
+      subst.clear();
+      wired.clear();
+      passes = 0;
     }
   }
 

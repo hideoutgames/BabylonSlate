@@ -35,7 +35,7 @@ const slotPins = () => [
 
 function operation(method: string, title: string, valueType?: PinType): NodeDefinition {
   return {
-    id: `saveGame.${method}`, title, category: "save-game", latent: true,
+    id: `saveGame.${method}`, title, category: "save-game", latent: true, ...(method === "newGame" ? { nodeApiLive: true as const } : {}),
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),
       pin("completed", "Completed", "out", EXEC), pin("failed", "Failed", "out", EXEC),
@@ -81,7 +81,7 @@ function fieldNode(write: boolean, migration = false): NodeDefinition {
 
 export const saveGameNodes: NodeDefinition[] = [
   {
-    id: "saveGame.getSaveData", title: "Get Save Data", category: "save-game", pure: true,
+    id: "saveGame.getSaveData", title: "Get Save Data", category: "save-game", pure: true, nodeApiLive: true,
     pins: () => [pin("data", "Save Data", "out", BOXED_WILDCARD)],
     codegen: (ctx) => ({ data: shareIfContainerType(ctx, outputPinType(ctx, "data"), "ctx.getSaveData()") }),
   },

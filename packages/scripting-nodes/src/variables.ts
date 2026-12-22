@@ -6,6 +6,7 @@ import {
   objectRef,
   pinTypeForVariable,
   defaultValueLiteral,
+  mayBeCowContainer,
 } from "@haptic/scripting";
 import { declaredValueUnit } from "@haptic/core";
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
@@ -93,11 +94,13 @@ function memberGetExpr(
   name: string,
 ): string {
   const forwarded = forwardedOwnerExpr(ctx, name);
+  // `ctx.getVariableFrom` makes its reader an owner of an array or Map, unless told that it only looks at it.
+  const looks = ctx.onlyLooksAtContainer ? ", false" : "";
   if (forwarded) {
     const quoted = JSON.stringify(storeKeyOf(ctx.node.properties, name));
     const valueType = ctx.node.pins.find((entry) => entry.id === "value" && entry.direction === "out")?.type;
     // A missing component reads the value's type default, as an empty Target does.
-    return `(ctx.getVariableFrom(${forwarded}, ${quoted}) ?? ${valueType ? defaultValueLiteral(valueType) : "null"})`;
+    return `(ctx.getVariableFrom(${forwarded}, ${quoted}${looks}) ?? ${valueType ? defaultValueLiteral(valueType) : "null"})`;
   }
   const componentId = ctx.node.properties.componentId;
   const target = usesImplicitSelf(ctx) ? "ctx.self" : ctx.input("target");
@@ -105,8 +108,9 @@ function memberGetExpr(
     return `ctx.getComponentById(${target}, ${JSON.stringify(componentId)})`;
   }
   const quoted = JSON.stringify(storeKeyOf(ctx.node.properties, name));
-  if (usesImplicitSelf(ctx)) return `ctx.getVariable(${quoted})`;
-  return `ctx.getVariableFrom(${target}, ${quoted})`;
+  // An array or Map that stays in use goes through `__cowShare`; a vector or Structure is asked for only in a project with Code.
+  if (usesImplicitSelf(ctx)) return `ctx.${ctx.mustShareContainer && !mayBeCowContainer(outputPinType(ctx, "value")) ? "keepVariable" : "getVariable"}(${quoted})`;
+  return `ctx.getVariableFrom(${target}, ${quoted}${looks})`;
 }
 
 export const variableNodes: NodeDefinition[] = [
@@ -135,7 +139,7 @@ export const variableNodes: NodeDefinition[] = [
         ctx.node.properties.scope === "local"
           ? localVariableIdent(name)
           : memberGetExpr(ctx, name);
-      if (ctx.mustShareContainer) {
+      if (ctx.mustShareContainer && mayBeCowContainer(outputPinType(ctx, "value"))) {
         hoistCowHelpers(ctx);
         return { value: `__cowShare(${expr})` };
       }

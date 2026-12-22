@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor } from "@haptic/core";
+import { createActor, createDefaultSceneLayer } from "@haptic/core";
 import { compileGraph, ENGINE_SEED_STRUCT_ID, type GraphEdge, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry, localVariablePreamble } from "@haptic/scripting-nodes";
 import type { CompiledScript } from "./script-host";
@@ -362,6 +362,42 @@ describe("For Each over a variable that its body changes", () => {
     );
     expect(scenario.logs("Visit")).toEqual(["a", "b", "c"]);
     expect(actor("hero").getVariable("Items")).toEqual(["added", "added", "added"]);
+  });
+
+  it.each([
+    ["a text component's Text", "Text3DComponent", "text", "string", "flow.event.textChanged"],
+    ["a control's Value", "2DSliderComponent", "value", "float", "flow.event.uiValueChanged"],
+  ] as const)("visits each item once when the body sets %s, whose event removes items", async (_what, componentClass, property, typeId, changed) => {
+    const list = { variableName: "Items", typeId, container: "array", implicitSelf: true };
+    const read = (id: string) => n(id, "variables.get", list);
+    const g = graph([
+      n("run", "flow.event.custom", { name: "Run" }), n("add", "array.append", { "default:item": typeId === "string" ? "5" : 5 }), read("add_t"),
+      n("loop", "flow.forEach"), read("loop_items"), n("log", "debug.log", { category: "Visit" }),
+      n("part", "variables.get", { variableName: "Part", componentId: "part", typeId: "object", typeClassId: componentClass, implicitSelf: true, getOnly: true }),
+      n("set", "variables.set", { variableName: property, propertyKey: property, typeId, classId: componentClass, implicitSelf: false }),
+      n("changed", changed, { componentId: "part" }), n("removeFirst", "array.removeIndex", { "default:index": 0 }), read("removeFirst_t"),
+    ], [
+      ...chain("run", "add", "loop"), wire("add_t", "value", "add", "target"), wire("loop_items", "value", "loop", "array"),
+      wire("loop", "loopBody", "log", "execIn"), wire("loop", "element", "log", "message"), wire("log", "execOut", "set", "execIn"),
+      wire("part", "value", "set", "target"), wire("loop", "element", "set", "value"),
+      ...chain("changed", "removeFirst"), wire("removeFirst_t", "value", "removeFirst", "target"),
+    ]);
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("host", "Host", { classId: "Host", components: [{ id: "part", classId: componentClass, properties: { max: 10 } }] })];
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({
+        registry, classId: "Host", parentClassId: "SceneLayerActor", graph: g,
+        variables: [{ name: "Items", type: typeId, container: "array", defaultValue: typeId === "string" ? ["1", "2", "3", "4"] : [1, 2, 3, 4] }],
+      })],
+      runtime: { sceneLayerLibrary: { hud: layer } },
+    });
+    const host = scenario.runtime.getWorld().findActor(`${scenario.runtime.createSceneLayer("hud")!.guid}:host`)!;
+    scenario.runtime.invokeScriptEvent("Host", "Run", host);
+    expect(scenario.logs("Visit")).toEqual(["1", "2", "3", "4", "5"]);
+    // The event ran for each of them.
+    expect(host.getVariable("Items")).toEqual([]);
+    expect(scenario.diagnostics()).toEqual([]);
+    scenario.stop();
   });
 });
 

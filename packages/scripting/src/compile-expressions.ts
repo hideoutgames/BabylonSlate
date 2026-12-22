@@ -21,6 +21,7 @@ import {
   allocGuardTemp,
   referenceAccessLocation,
   allocScalarTemp,
+  cowCopied,
   cowShared,
   emitBody,
   emptyMapSentinel,
@@ -405,6 +406,7 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
     poolConstant(literal) { return poolFrozenConstant(s, literal); },
     allocTemp() { return allocScalarTemp(s); },
     mustShareContainer: s.sharedContainerReads.has(node.id),
+    onlyLooksAtContainer: s.lookingContainerReads.has(node.id),
     reference(pinName) { return referenceExpr(s, node, pinName); },
     ownedReference(pinName) { return ownedReferenceExpr(s, node, pinName); },
     shared(expression) {
@@ -523,7 +525,8 @@ export function ensurePure(s: CodegenState, node: GraphNode) {
       // neither does a plain read (`ctx.deltaSeconds`, an output slot), which costs less.
       const memoized = s.sharedOutputs.has(`${node.id}:${outPin.id}`) &&
         !PLAIN_READ.test(guarded) && !s.pureExpressions.isConstant(node, outPin);
-      const value = s.fannedOutContainers.has(`${node.id}:${outPin.id}`) ? cowShared(s, guarded) : guarded;
+      const value = s.keptOutputs.has(`${node.id}:${outPin.id}`) ? cowCopied(s, outPin.type, guarded)
+        : s.fannedOutContainers.has(`${node.id}:${outPin.id}`) ? cowShared(s, guarded) : guarded;
       const expression = memoized
         ? memoExpression(s, `out:${node.id}:${outPin.id}`, value)
         : s.pureExpressions.expression(node, outPin, value);

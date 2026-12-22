@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
 import type { GraphPasteElements } from "@haptic/graph-ui";
+import { defaultNodeRegistry } from "../services/graph-hydration";
+import { scriptPaletteNodes } from "../services/script-palette";
 import type { ScriptPaletteOptions } from "../services/script-palette-members";
 import { customEventRenameError } from "./class-members";
 import { prepareClassGraphPaste } from "./graph-paste";
@@ -282,10 +284,67 @@ describe("prepareClassGraphPaste nodes copied in another graph", () => {
     expect(result.nodes.map(({ data }) => [data.variableId, data.classId])).toEqual([["door-power", "Door"], ["lamp-label", "Lamp"], ["door-power", "Door"]]);
   });
 
+  it("keeps a Function Library call on its library where this Class has a function of the same name and type", () => {
+    const pins = [{ name: "exec", typeId: "exec", direction: "in" as const }, { name: "then", typeId: "exec", direction: "out" as const }];
+    const heal = (id: string) => ({ id, kind: "function" as const, name: "Heal", pins });
+    const combat: SerializedGraph = { nodes: [], edges: [], members: [heal("combat-heal")] };
+    const graph: SerializedGraph = { ...door, members: [...door.members!, heal("door-heal")] };
+    const parents: Record<string, string> = { Combat: "FunctionLibrary", FunctionLibrary: "Object", Door: "Actor", Actor: "Object" };
+    const palette: ScriptPaletteOptions = {
+      classId: "Door", parentClass: "Actor", parentOf: (id) => parents[id] ?? null, graph, otherClassGraphs: { Combat: combat },
+    };
+    const row = scriptPaletteNodes(defaultNodeRegistry(), palette).find(({ id }) => id === "functions.call:Combat:Heal")!;
+    const library = canvasNode("library-copy", "functions.call", { ...row.defaultData, title: row.title });
+    const own = canvasNode("own-copy", "functions.call", { memberId: "lamp-heal", functionName: "Heal", title: "Heal", classId: "Lamp", implicitSelf: true, pins });
+    const paste = (originals: CanvasNode[]) =>
+      prepareClassGraphPaste(graphOf([library, own]), graphOf(originals), graph, null, {
+        idMap: new Map([["library", "library-copy"], ["own", "own-copy"]]), palette,
+      }).nodes.map(({ data }) => [data.classId, data.memberId]);
+    expect(paste([])).toEqual([["Combat", "combat-heal"], ["Door", "door-heal"]]);
+    // Duplicate, beside the original.
+    expect(paste([canvasNode("library", "functions.call", library.data)])[0]).toEqual(["Combat", "combat-heal"]);
+  });
+
   it("points a Call at the custom event pasted with it, by its free name", () => {
     const call = canvasNode("call-copy", "flow.event.call", { memberId: "lamp-open", name: "Open", title: "Call Open", classId: "Lamp", implicitSelf: true });
     const result = pasteInto({ parentClass: "Actor" }, [customEvent("open-copy", "Open"), call], [customEvent("door-open", "Open")]);
     expect(result.nodes.map(({ data }) => [data.name, data.memberId, data.classId])).toEqual([["Open_1", undefined, undefined], ["Open_1", "open-copy", "Door"]]);
+  });
+
+  it("keeps the values and wires of Calls on the pins of this Class's members, whose inputs and outputs have ids of their own", () => {
+    const row = (id: string, name: string, direction: "in" | "out") => ({ id, name, typeId: "float", direction });
+    const graph: SerializedGraph = {
+      nodes: [storedNode(customEvent("door-hit", "Hit", { pins: [row("door-damage", "Damage", "out")] }))], edges: [],
+      members: [
+        { id: "door-dim", kind: "function", name: "Dim", pins: [row("door-by", "By", "in"), row("door-left", "Left", "out")] },
+        { id: "door-rang", kind: "dispatcher", name: "Rang", pins: [row("door-times", "Times", "in")] },
+      ],
+    };
+    const call = (id: string, type: string, data: Record<string, unknown>, pinIds: string[]) =>
+      canvasNode(id, type, { classId: "Lamp", implicitSelf: true, ...data, __pins: pinIds.map((pin) => ({ id: pin })) });
+    const nodes = [
+      call("dim-copy", "functions.call", { memberId: "lamp-dim", functionName: "Dim", pins: [row("lamp-by", "By", "in"), row("lamp-left", "Left", "out")], "default:lamp-by": 5 }, ["execIn", "lamp-by", "lamp-left"]),
+      call("hit-copy", "flow.event.call", { memberId: "lamp-hit", name: "Hit", pins: [row("lamp-damage", "Damage", "out")], "default:lamp-damage": 2 }, ["execIn", "lamp-damage"]),
+      call("rang-copy", "flow.dispatcher.call", { memberId: "lamp-rang", name: "Rang", pins: [row("lamp-times", "Times", "in")] }, ["execIn", "lamp-times"]),
+      call("shine-copy", "interface.call", { interfaceGuid: "i-shines", methodId: "shine", method: "Shine", implicitSelf: false, pins: [row("watts", "Watts", "in")], "default:watts": 60 }, ["target", "watts"]),
+    ];
+    const edge = (source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id: `e:${source}:${sourceHandle}:${target}:${targetHandle}`, source, sourceHandle, target, targetHandle });
+    const result = prepareClassGraphPaste(
+      { nodes, edges: [edge("dim-copy", "lamp-left", "hit-copy", "lamp-damage"), edge("dim-copy", "lamp-left", "rang-copy", "lamp-times"), edge("dim-copy", "lamp-left", "shine-copy", "watts")] },
+      graphOf([]), graph, null,
+      { idMap: new Map(nodes.map((node) => [node.id.replace("-copy", ""), node.id])), palette: { classId: "Door", graph, parentClass: "Actor" } },
+    );
+    const values = ({ data }: CanvasNode) => Object.fromEntries(Object.entries(data).filter(([key]) => key.startsWith("default:")));
+    expect(result.nodes.map((node) => [node.data.memberId, values(node), (node.data.__pins as Array<{ id: string }>).map((pin) => pin.id)])).toEqual([
+      ["door-dim", { "default:door-by": 5 }, ["execIn", "door-by", "door-left"]],
+      ["door-hit", { "default:door-damage": 2 }, ["execIn", "door-damage"]],
+      ["door-rang", {}, ["execIn", "door-times"]],
+      // An interface's function has the same ids in every Class.
+      [undefined, { "default:watts": 60 }, ["target", "watts"]],
+    ]);
+    expect(result.edges).toEqual([
+      edge("dim-copy", "door-left", "hit-copy", "door-damage"), edge("dim-copy", "door-left", "rang-copy", "door-times"), edge("dim-copy", "door-left", "shine-copy", "watts"),
+    ]);
   });
 
   it("gives a local variable's node the function's own of the same name and type, with the pins it was drawn with", () => {

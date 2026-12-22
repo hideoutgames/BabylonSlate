@@ -212,6 +212,21 @@ describe("Save Games from Code", () => {
     expect(code.lines).toEqual(["3", "true", "invalid", "7"]);
   });
 
+  it("give a copy of a field's value, which code may change without changing the save", async () => {
+    const home = { id: "home-id", name: "Home", type: "vector3", defaultValue: { x: 1, y: 0, z: 0 } } as const;
+    const code = await play(await compiled([{ name: "Homing", parent: "Actor", source: `export default class Homing extends Actor {
+  override async beginPlay() {
+    await Engine.SaveGame.newGame();
+    const home = Engine.SaveGame.getSaveField<Vector3>("Home");
+    home.x += 1;
+    this.log(home.x, Engine.SaveGame.getSaveField<Vector3>("Home").x);
+  }
+}
+` }]), "Homing", new MemoryStorage(), { ...VERSION_1, fields: [home] });
+    expect(code.errors).toEqual([]);
+    expect(code.lines).toEqual(["2 1"]);
+  });
+
   it("migrate an older save in saveMigration as a graph's Event On Save Migration does, with From Version", async () => {
     const graphStorage = new MemoryStorage();
     await savedAtVersion1(graphStorage, 7);

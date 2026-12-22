@@ -153,6 +153,12 @@ export interface ScriptHostServices {
   seed?: number;
   /** Whether an object may receive authored calls during its owner's load. */
   canRunOwner?(owner: EngineObject): boolean;
+  /**
+   * An actor spawned during a tick phase enters the world as the phase ends. Whether `object` (such an actor, its
+   * component or its material) waits for that; `call` then runs right after its Begin Play, in the order of these calls,
+   * and not at all when the actor is destroyed first.
+   */
+  runOnceSpawned?(object: EngineObject, call: () => void): boolean;
   inputBindings?: InputBindingControls;
   /** The state `owner` reads for `input`: idle while the input mode gives `owner`'s side no input (`RuntimeInputMode`). */
   getInputState?: (input: InputTypeValue, owner?: EngineObject | null) => InputValueState | null;
@@ -214,6 +220,8 @@ export interface ScriptHostServices {
    * instead of walking every actor and component. A host that only lists actors leaves it out.
    */
   getWorld?(): World;
+  /** Tells which of them are not in the game yet, their Scene still loading; null while no Scene loads. */
+  loadingActors?(): ((actor: Actor) => boolean) | null;
   /** Live Scene instance for the active Play scene, if any. */
   getSceneReference?(owner?: EngineObject | null): Scene | null;
   /** Refresh Text: runs the Rich Text Decorators of a 2D Rich Text's text again and sends it when that changed it. */
@@ -471,6 +479,8 @@ export interface ScriptHostServices {
   /** Get Timeline Proxy: the objects bound to the proxy, in bind order. */
   timelineProxyGet?(instance: TimelineClipInstance, proxyId: string): EngineObject[];
   getCurrentSceneLayerActor?(target: unknown): Actor | null;
+  /** A script changed what a Scene Layer element's layout reads without a component property write (its Visibility, an actor's slot). */
+  requestSceneLayerLayout?(): void;
   /** A live Scene Layer actor's laid-out rectangle for the current view (its layout entry's), in layer units; null for anything else or before its first layout. */
   sceneLayerLayoutRect?(target: unknown): OverlayLayoutRect | null;
   /** Where a scrolling Scene Layer box stands, within what it holds now; null for any other component or before its first layout. */

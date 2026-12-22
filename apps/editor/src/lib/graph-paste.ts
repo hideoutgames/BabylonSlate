@@ -4,7 +4,7 @@ import type { GraphPasteElements, GraphPasteResult } from "@haptic/graph-ui";
 import { isEventEntryNodeType, singletonEventKey } from "@haptic/scripting";
 import { scriptGraphTakesNode } from "../services/script-palette";
 import type { ScriptPaletteOptions } from "../services/script-palette-members";
-import { classAncestorGraphs, remapPastedNodes } from "./class-member-clipboard";
+import { classAncestorGraphs, onRenamedPins, remapPastedNodes } from "./class-member-clipboard";
 import { canRenameCustomEvent } from "./class-members";
 import { eventNameKeys, freeCustomEventName } from "./custom-event-names";
 import { withoutAutoDisabled } from "./graph-node-states";
@@ -55,7 +55,7 @@ function pastedTitle(node: PasteNode, typeId: string): string {
  *
  * With a `target`, nodes copied in another graph are left out when this one's
  * palette does not offer their type, and copies name this Class's members as
- * the nodes of a pasted function do.
+ * the nodes of a pasted function do, their wires on those members' pins.
  */
 export function prepareClassGraphPaste(
   pasted: GraphPasteElements,
@@ -144,7 +144,7 @@ export function prepareClassGraphPaste(
     ...(unavailable.length > 0 ? [unavailableNodesNotice(unavailable)] : []),
     ...(leftOut.length > 0 ? [leftOutNotice(leftOut)] : []),
   ];
-  const named = target && classGraph
+  const { nodes: named, renamedPins } = target && classGraph
     ? remapPastedNodes(nodes.map((node) => ({ ...node, type: canvasTypeId(node) })), {
         graph: classGraph,
         // As the palette's own rows name it.
@@ -153,10 +153,14 @@ export function prepareClassGraphPaste(
         functionId: activeFunctionId,
         events: pastedEvents,
       })
-    : nodes;
+    : { nodes, renamedPins: new Map() };
   const kept = nodes.map((node, index) => {
     const data = withoutAutoDisabled(named[index]!.data);
     return data === node.data ? node : { ...node, data };
   });
-  return { nodes: kept, ...(notices.length > 0 ? { notice: notices.join(" ") } : {}) };
+  return {
+    nodes: kept,
+    ...(renamedPins.size > 0 ? { edges: pasted.edges.map((edge) => onRenamedPins(edge, renamedPins)) } : {}),
+    ...(notices.length > 0 ? { notice: notices.join(" ") } : {}),
+  };
 }

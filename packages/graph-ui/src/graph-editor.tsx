@@ -523,7 +523,8 @@ export interface GraphEditorProps {
    * Host rewrite of the copies a Paste or Duplicate is about to add: they
    * already carry new ids and offset positions, with the wires between them.
    * Change their data or drop some; ids stay, and wires to a dropped node go
-   * with it. A `notice` appears on the canvas like the wire hints.
+   * with it. `edges` are the wires when a copy's pins took other ids. A `notice`
+   * appears on the canvas like the wire hints.
    */
   preparePaste?: (
     pasted: GraphPasteElements,
@@ -541,7 +542,7 @@ export interface GraphEditorProps {
 }
 
 export type GraphPasteElements = { nodes: CanvasNode[]; edges: Edge[] };
-export type GraphPasteResult = { nodes: CanvasNode[]; notice?: string };
+export type GraphPasteResult = { nodes: CanvasNode[]; edges?: Edge[]; notice?: string };
 
 /** Long enough to read; the hint never blocks editing meanwhile. */
 const NOTICE_MS = 4000;
@@ -4010,7 +4011,7 @@ function GraphEditorCanvas({
       const keptNodes = prepared?.nodes ?? nextNodes;
       // A wire goes with the copy it ends at.
       const keptIds = new Set(keptNodes.map((node) => node.id));
-      const keptEdges = nextEdges.filter(
+      const keptEdges = (prepared?.edges ?? nextEdges).filter(
         (edge) => keptIds.has(edge.source) && keptIds.has(edge.target),
       );
       // The host may leave every copy out; the command was still handled.

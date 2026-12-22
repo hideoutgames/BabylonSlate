@@ -108,7 +108,7 @@ What you copied stays available while the project is open, also after you close 
 Each kind keeps its own copy: copying in a Material does not replace what you copied in a class.
 
 - A node the graph cannot use is left out with its wires, such as **Event On Hit** in a Game Instance or a node of another **Material Domain**. A notice names it: **Event On Hit isn't available in this graph.**
-- In another class or Animation Graph, a node of a variable, function, custom event or Event Dispatcher follows the rule for [copied functions](classes.md#select-copy-and-paste-members): it uses the member there of the same name and type, or the custom event you pasted with it. Where there is none, the node stays as it was and **Compiler Results** reports it.
+- In another class or Animation Graph, a node of a variable, function, custom event or Event Dispatcher follows the rule for [copied functions](classes.md#select-copy-and-paste-members): it uses the member there of the same name and type, or the custom event you pasted with it, and keeps its values and wires. A call of a Function Library function keeps calling that library. Where there is none, the node stays as it was and **Compiler Results** reports it.
 - A function's [local variable](variables.md#local-variables) is only found in that function. In another one the node uses the local variable of the same name and type, if there is one.
 
 ## Reroute nodes

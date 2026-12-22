@@ -1,6 +1,6 @@
 /**
- * Names a generated module cannot give a function of its own: the words strict mode reserves, and the built-ins its code
- * calls, which a function named `Map` would replace.
+ * Names a generated module cannot give a function of its own: the words strict mode reserves, the built-ins its code
+ * calls, which a function named `Map` would replace, and `then`, which would make the module's exports a promise.
  */
 const TAKEN_NAMES: ReadonlySet<string> = new Set([
   "arguments", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do",
@@ -9,7 +9,7 @@ const TAKEN_NAMES: ReadonlySet<string> = new Set([
   "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield",
   "Array", "BigInt", "Boolean", "Date", "Error", "Function", "Infinity", "Intl", "JSON", "Map", "Math", "NaN", "Number",
   "Object", "Promise", "Reflect", "RegExp", "Set", "String", "Symbol", "WeakMap", "WeakSet", "console", "globalThis",
-  "isFinite", "isNaN", "parseFloat", "parseInt", "structuredClone", "undefined",
+  "isFinite", "isNaN", "parseFloat", "parseInt", "structuredClone", "undefined", "then",
 ]);
 
 /** `ident`, with a `_` after it when a module cannot declare it. */

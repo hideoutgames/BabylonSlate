@@ -117,6 +117,7 @@ describe("scene owner readiness", () => {
           ctx.self.setVariable("calls", Number(ctx.self.getVariable("calls") ?? 0) + 1);
           return { value: 7 };
         }
+        export function probe(ctx) { touch(ctx); }
         export function constant() { return { value: 11 }; }
         export function textChanged(ctx) { ctx.self.setVariable("textEvents", Number(ctx.self.getVariable("textEvents") ?? 0) + 1); }
         export async function end(ctx) {
@@ -130,7 +131,8 @@ describe("scene owner readiness", () => {
           ctx.self.setVariable("lateFinalFunction", ctx.invokeFunction(ctx.self, "touch", {}));
         }`,
       entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false },
-        { name: "touch", event: "probe", isAsync: false },
+        { name: "touch", isAsync: false },
+        { name: "probe", event: "probe", isAsync: false },
         { name: "constant", isAsync: false },
         { name: "textChanged", event: "onTextChanged", componentId: "text", isAsync: false },
         { name: "end", event: "onDestroyed", isAsync: true }],

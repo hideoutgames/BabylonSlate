@@ -2,6 +2,7 @@
  * Functions of the node API that no node compiles to: written here, in the same shape as a compiled
  * node function (`function (ctx, …)` over `ctx` members only), and listed with the rest.
  */
+import { COW_HELPERS } from "../cow-helpers";
 import type { NodeApiFunction } from "./node-api-build";
 import { NODE_API_INPUT } from "./node-api-input";
 
@@ -77,13 +78,14 @@ const GLOBAL_EVENT_PRELUDE = `
     if (kind === "object") return actual === "object" || actual === "vector";
     return actual === kind;
   };
-  const cowUnique = (globalThis[Symbol.for("haptic.cow.unique")] ??= new WeakSet());
-  const share = (value) => { if (value !== null && typeof value === "object") cowUnique.delete(value); return value; };`;
+  ${COW_HELPERS}
+  const handOver = (value, toCode) => Array.isArray(value) || value instanceof Map ? __cowShare(value, toCode) : __cowCode.copy(value);`;
 
 /**
  * `Engine.GlobalEvents.call(reference, fields?, table, where)`: Call Global <Name> from code. `fields` is keyed by
  * field name; every field of the event's current fields must be there with a value of its kind, and no other key, or
- * the call throws and nothing is delivered. The arguments then go by field id, containers shared, as the Call node's.
+ * the call throws and nothing is delivered. The arguments then go by field id, containers shared, as the Call node's,
+ * and vectors and Structures copied.
  */
 const GLOBAL_EVENT_CALL_SOURCE = `(() => {${GLOBAL_EVENT_PRELUDE}
   return function (ctx, reference, fields, table, where) {
@@ -97,7 +99,7 @@ const GLOBAL_EVENT_CALL_SOURCE = `(() => {${GLOBAL_EVENT_PRELUDE}
       if (!Object.prototype.hasOwnProperty.call(given, field.name)) fail("call", "Global " + event.name + " expects " + field.name + " (" + field.type + ")", where);
       const value = given[field.name];
       if (!fits(field.kind, value)) fail("call", "Global " + event.name + " expects " + field.name + " (" + field.type + "), not " + kindOf(value), where);
-      args[field.id] = share(value);
+      args[field.id] = handOver(value);
     }
     ctx.callGlobalEvent(event.guid, args);
   };
@@ -120,7 +122,7 @@ const GLOBAL_EVENT_BIND_SOURCE = `(() => {${GLOBAL_EVENT_PRELUDE}
     if (existing) return existing.unbind;
     const unbind = scope.bindGlobalEvent(event.guid, (args) => {
       const named = {};
-      for (const field of event.fields) named[field.name] = args[field.id];
+      for (const field of event.fields) named[field.name] = handOver(args[field.id], true);
       return handler(named);
     });
     if (!unbind) fail("bind", "only a class with an object can receive Global " + event.name, where);
@@ -145,16 +147,18 @@ const INTERFACE_PRELUDE = `
  * `Engine.Interfaces.call(target, iface, method, ...args)`: Call Interface <Function> on `target`, as the node does:
  * the arguments are the function's inputs in order; a target that does not implement it (or none) runs nothing and its
  * outputs read their defaults. Returns nothing, the one output's value, or an object of the outputs by camelCase name.
+ * What goes in and comes out is copied, as when Code calls the function itself (`ScriptHost.callGraphFunction`).
  */
 const INTERFACE_CALL_SOURCE = `(() => {${INTERFACE_PRELUDE}
+  ${COW_HELPERS}
   return function (ctx, target, iface, method, ...args) {
     const known = interfaceOf("call", iface);
     const fn = typeof method === "string" && Object.prototype.hasOwnProperty.call(known.methods, method) ? known.methods[method] : undefined;
     if (!fn) fail("call", known.name + " has no function " + String(method));
     const inputs = {};
-    fn.inputs.forEach((name, index) => { inputs[name] = args[index]; });
+    fn.inputs.forEach((name, index) => { inputs[name] = __cowCode.copy(args[index]); });
     const outputs = ctx.callInterface(target ?? null, known.guid, fn.name, inputs) ?? {};
-    const read = (output) => outputs[output.output] === undefined ? output.fallback() : outputs[output.output];
+    const read = (output) => outputs[output.output] === undefined ? output.fallback() : __cowCode.copy(outputs[output.output]);
     if (fn.outputs.length === 0) return undefined;
     if (fn.outputs.length === 1) return read(fn.outputs[0]);
     const result = {};
@@ -189,15 +193,16 @@ const INSTANCE_OF = "(C extends abstract new (...args: any) => infer I ? I : any
  * The Save Game field functions: the field named `field` in the default Save Game (as its Get and Set Save nodes are
  * set up for it: permanent id, type and container), else `field` taken as a permanent id (a field the Save Game no
  * longer has, inside a migration), passed to the context member the node calls, so values are checked, converted and
- * refused (`Unknown save field: …`) as the node's are.
+ * refused (`Unknown save field: …`) as the node's are. A write stores a copy, and a read gives one.
  */
 const SAVE_FIELD_PRELUDE = `
+  ${COW_HELPERS}
   const fieldOf = (ctx, field) => ctx.saveGameFieldNamed(field) ?? { id: String(field), type: "string", container: "single" };`;
 
 const GET_SAVE_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
   return function (ctx, field) {
     const found = fieldOf(ctx, field);
-    return ctx.getSaveField(found.id, found.type, found.container);
+    return __cowCode.copy(ctx.getSaveField(found.id, found.type, found.container));
   };
 })()`;
 
@@ -211,7 +216,7 @@ const SET_SAVE_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
 const GET_MIGRATION_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
   return function (ctx, field) {
     const found = fieldOf(ctx, field);
-    return ctx.getSaveMigrationField(found.id, found.type, found.container);
+    return __cowCode.copy(ctx.getSaveMigrationField(found.id, found.type, found.container));
   };
 })()`;
 

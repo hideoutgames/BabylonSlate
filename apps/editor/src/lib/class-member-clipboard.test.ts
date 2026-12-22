@@ -839,6 +839,23 @@ describe("pasteClassMembers functions", () => {
       expect(body.callEvent).toMatchObject({ memberId: "t-healed", name: "On Healed", classId: "Enemy" });
     });
 
+    it("take the values and wires of a Call to that member's pins, whose ids are its own Class's", () => {
+      const row = (id: string, name: string, direction: "in" | "out") => ({ id, name, typeId: "float", direction });
+      const hero = heroGraph(), body = hero.functionGraphs!["fn-heal"]!;
+      body.nodes[5]!.data = { ...body.nodes[5]!.data, pins: [row("h-by", "By", "in"), row("h-left", "Left", "out")], "default:h-by": 5 };
+      body.nodes[7]!.data = { ...body.nodes[7]!.data, pins: [row("h-amount", "Amount", "out")] };
+      body.edges.push({ id: "e4", source: "call-helper", sourceHandle: "h-left", target: "call-event", targetHandle: "h-amount" });
+      const amount = [row("t-amount", "Amount", "out")];
+      const result = paste(copy([{ id: "fn-heal", kind: "function", name: "Heal" }], hero), emptyTarget([
+        { id: "t-helper", kind: "function", name: "Helper", pins: [row("t-by", "By", "in"), row("t-left", "Left", "out")] },
+        { id: "t-healed", kind: "event", name: "On Healed", pins: amount },
+      ], [node("t-healed", "flow.event.custom", { name: "On Healed", pins: amount })]));
+      const pasted = result.graph.functionGraphs!["new-1"]!;
+      expect(bodyOf(result).callHelper).toMatchObject({ memberId: "t-helper", "default:t-by": 5 });
+      expect(bodyOf(result).callHelper).not.toHaveProperty("default:h-by");
+      expect(pasted.edges.at(-1)).toMatchObject({ source: pasted.nodes[5]!.id, sourceHandle: "t-left", target: pasted.nodes[7]!.id, targetHandle: "t-amount" });
+    });
+
     it("resolve to a member the target inherits, under the parent that declares it", () => {
       const hero = heroGraph();
       const clip = copy([row(hero, "function", "Heal")], hero);

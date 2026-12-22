@@ -160,8 +160,8 @@ export function compileGraphDocument(
     dataDefinitions?: HydrateGraphOptions["dataDefinitions"];
     tagRegistry?: TagRegistry;
     latentFunctions?: ReadonlySet<string>;
-    /** The Class has a Code class above it (`CompileOptions.extendsCode`). */
-    extendsCode?: boolean;
+    /** The project has Code classes (`CompileOptions.changedByCode`). */
+    changedByCode?: boolean;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
     /** Every project Class's graph or header, for the Expose on Spawn inputs of spawn nodes and the signatures Calls take; `otherClassGraphs` when absent. */
@@ -254,7 +254,7 @@ export function compileGraphDocument(
         stripDevelopmentOnly: options.stripDevelopmentOnly,
         instrumentInfiniteLoops,
         instrumentExecutionTrace: options.instrumentExecutionTrace,
-        extendsCode: options.extendsCode,
+        changedByCode: options.changedByCode,
         isLatentFunction,
         transformScriptBody: options.transformScriptBody,
       }),
@@ -284,7 +284,7 @@ export function compileGraphDocument(
           stripDevelopmentOnly: options.stripDevelopmentOnly,
           instrumentInfiniteLoops,
           instrumentExecutionTrace: options.instrumentExecutionTrace,
-          extendsCode: options.extendsCode,
+          changedByCode: options.changedByCode,
           localPreamble: localVariablePreamble(locals.map((local) => withVariableRuntimeDefault(local, runtimeValues.schemas))),
           isLatentFunction,
           transformScriptBody: options.transformScriptBody,
@@ -303,7 +303,7 @@ export function compileGraphDocument(
         stripDevelopmentOnly: options.stripDevelopmentOnly,
         instrumentInfiniteLoops,
         instrumentExecutionTrace: options.instrumentExecutionTrace,
-        extendsCode: options.extendsCode,
+        changedByCode: options.changedByCode,
         isLatentFunction,
         transformScriptBody: options.transformScriptBody,
       }),
@@ -749,7 +749,7 @@ function graphDocumentCompileCacheKey(
       typesFingerprint?: string;
       dataFingerprint?: string;
       latentFunctions?: ReadonlySet<string>;
-      extendsCode?: boolean;
+      changedByCode?: boolean;
     },
 ): string {
   const content = isLogicGraphPayload(doc.content)
@@ -781,7 +781,7 @@ function graphDocumentCompileCacheKey(
       options.typesFingerprint ??
       typeSchemasFingerprint(options.enums, options.structs, options.dataDefinitions),
     latent: latentCallFingerprint(doc.content, options.latentFunctions, options.parentOf, doc.parentClassId),
-    extendsCode: options.extendsCode || undefined,
+    changedByCode: options.changedByCode || undefined,
     inputAssets: options.inputAssets ?? [],
     globalEvents: globalEventsFingerprint(options.globalEvents),
     saveGame: saveGameFingerprint(options.saveGameDefinition),
@@ -913,7 +913,7 @@ function compileGraphDocumentCached(
     typesFingerprint?: string;
     dataFingerprint?: string;
     latentFunctions?: ReadonlySet<string>;
-    extendsCode?: boolean;
+    changedByCode?: boolean;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
     spawnClassGraphs?: Record<string, SerializedGraph>;
@@ -947,7 +947,7 @@ function compileGraphDocumentCached(
       dataDefinitions: options.dataDefinitions,
       tagRegistry: options.tagRegistry,
       latentFunctions: options.latentFunctions,
-      extendsCode: options.extendsCode,
+      changedByCode: options.changedByCode,
       parentOf: options.parentOf,
       otherClassGraphs: options.otherClassGraphs,
       spawnClassGraphs: options.spawnClassGraphs,
@@ -1111,14 +1111,13 @@ export function compileGraphDocuments(
   const otherClassGraphs = serializedGraphsByClassId(stamped);
   const spawnClassGraphs = options.spawnClassGraphs ? { ...options.spawnClassGraphs, ...otherClassGraphs } : otherClassGraphs;
   const scripts: ScriptBundleEntry[] = [];
-  const codeClassIds = new Set(options.codeClasses?.map((code) => code.classId));
   for (const doc of stamped) {
     const script = compileGraphDocumentCached(doc, {
       ...options,
       typesFingerprint,
       dataFingerprint,
       latentFunctions: project.latentFunctions,
-      extendsCode: codeClassIds.size > 0 && walkAncestry(documentClassId(doc), project.parentOf).some((id) => codeClassIds.has(id)),
+      changedByCode: (options.codeClasses?.length ?? 0) > 0,
       parentOf: project.parentOf,
       otherClassGraphs,
       spawnClassGraphs,

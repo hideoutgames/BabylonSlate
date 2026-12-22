@@ -17,7 +17,7 @@ describe("function and event names", () => {
     } };
   };
 
-  it.each(["delete", "new", "default", "await", "Object", "Map", "Array", "Math", "Number", "undefined"])("runs a function named %s", async (name) => {
+  it.each(["delete", "new", "default", "await", "then", "Object", "Map", "Array", "Math", "Number", "undefined"])("runs a function named %s", async (name) => {
     expect(errors(validateDoc(hero(name), [hero(name)]))).toEqual([]);
     expect(await runLogs([hero(name)], ["Hero"])).toEqual([name]);
   });
@@ -29,6 +29,25 @@ describe("function and event names", () => {
     doc.graph.edges.push(...chain(attack, heard), exec(doc.graph.nodes[1] as KitNode, call));
     doc.graph.members!.push(event("ev", "Attack"));
     expect(await runLogs([doc], ["Hero"])).toEqual(["Attack", "event"]);
+  });
+
+  it.each(["on Self", "through its interface"])("runs a parent's function where a child has a custom event of its name, called %s", async (how) => {
+    const fights = { guid: "i-fights", name: "Fights", methods: [{ id: "m-attack", name: "Attack", pins: [] }] };
+    const base = hero("Attack"), [begin, call] = base.graph.nodes as [KitNode, KitNode];
+    if (how !== "on Self") {
+      base.graph.members = [{ ...base.graph.members![0]!, implementsInterface: { assetGuid: "i-fights", methodId: "m-attack" } }, { id: "i", kind: "interface", name: "Fights", assetGuid: "i-fights" } as GraphClassMember];
+      const self = node("self", "actor.getSelf"), through = node(call.id, "interface.call", { interfaceGuid: "i-fights", methodId: "m-attack", method: "Attack", implicitSelf: false, pins: [] });
+      base.graph.nodes = [begin, through, self];
+      base.graph.edges = [...chain(begin, through), wire("self", "out", through.id, "target")];
+    }
+    const attack = customEvent("ev", "Attack"), heard = say("heard", "event");
+    const child: ClassDoc = { name: "Child", parent: "Hero", graph: { nodes: [attack, heard], edges: chain(attack, heard), members: [event("ev", "Attack")] } };
+    expect(await runLogs([base, child], ["Child"], 0, { scriptInterfaces: [fights] })).toEqual(["Attack"]);
+  });
+
+  it("runs a parent's function named run on a child that has no events", async () => {
+    const child: ClassDoc = { name: "Child", parent: "Hero", graph: { nodes: [], edges: [], components: [{ id: "light", classId: "LightComponent", properties: {} }] } };
+    expect(await runLogs([hero("run"), child], ["Child"])).toEqual(["run"]);
   });
 
   it("refuses two functions whose names give one identifier", () => {

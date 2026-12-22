@@ -368,10 +368,10 @@ function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: (
     run,
     returnValue,
     fork(expression, pinId) {
+      // Of its block alone: a chain that runs at the same time can reach this node too, and waits for its own.
       const name = `__fork_${jsIdent(node.id)}_${jsIdent(pinId)}`;
       const frame: ForkFrame = { jumps: new Map(), returns: false };
-      s.outputDecls.set(name, `  let ${name};`);
-      emitBody(s, `  ${name} = __latent((function* () {`, anchor);
+      emitBody(s, `  const ${name} = __latent((function* () {`, anchor);
       s.forks.push(frame);
       run(expression, pinId);
       s.forks.pop();
@@ -387,8 +387,7 @@ function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: (
       }
       // How the chain left, when it did not just end: a jump by name, or a function's outputs.
       const left = `${name}_left`;
-      s.outputDecls.set(left, `  let ${left};`);
-      emitBody(s, `  ${left} = yield ${name};`, anchor);
+      emitBody(s, `  const ${left} = yield ${name};`, anchor);
       for (const [jump, { keyword, label, fork }] of frame.jumps) {
         emitBody(s, `  if (${left} === ${JSON.stringify(jump)}) {`, anchor);
         emitJump(s, keyword, label, fork, anchor);

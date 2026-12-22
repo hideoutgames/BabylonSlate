@@ -550,8 +550,9 @@ export class CodeClassTable {
   /**
    * Replaces each declared field of the class and its Code ancestors with an accessor over `self`'s
    * variable of the same member. A value the object already holds (the asset's default, an
-   * Inspector override, a value written before the reload) wins over the field's initialiser. An array, Map or
-   * plain object read is the variable's own (`ownValue`), so changing it in place changes the variable and nothing else.
+   * Inspector override, a value written before the reload) wins over the field's initialiser, which may give every
+   * object one value (a constant of the module). An array, Map or plain object read is the variable's own (`ownValue`),
+   * so changing it in place changes the variable and nothing else.
    */
   private backFields(instance: Record<string, unknown>, self: EngineObject, classId: string): void {
     for (let current: string | undefined = classId; current !== undefined;) {
@@ -564,14 +565,14 @@ export class CodeClassTable {
         if (initialised) delete instance[field];
         const store = (next: unknown) => self.setVariable(variable, next);
         const set = (next: unknown) => {
-          noteStored(next);
+          if (next !== self.getVariable(variable)) noteStored(self, next);
           store(next);
         };
-        if (initialised && !self.variables.has(variable)) set(value);
+        if (initialised && !self.variables.has(variable)) store(value);
         Object.defineProperty(instance, field, {
           configurable: true,
           enumerable: true,
-          get: () => ownValue(self.getVariable(variable), store),
+          get: () => ownValue(self, self.getVariable(variable), store),
           set,
         });
       }

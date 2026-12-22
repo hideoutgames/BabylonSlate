@@ -752,6 +752,18 @@ describe("host paste hook", () => {
     expect(screen.queryByTestId("graph-notice")).toBeNull();
   });
 
+  it("adds the wires the host moved to the pins its copies have", () => {
+    const onChange = vi.fn();
+    const preparePaste = (pasted: GraphPasteElements): GraphPasteResult =>
+      ({ nodes: pasted.nodes, edges: pasted.edges.map((edge) => ({ ...edge, targetHandle: "moved" })) });
+    const { container } = render(<GraphEditor initialGraph={wiredGraph()} preparePaste={preparePaste} onChange={onChange} />);
+    engage();
+    selectNodes(container, "log-a", "log-b");
+    browserKeepsKey(ctrl("D"));
+    const graph = lastGraph(onChange);
+    expect(graph.edges.at(-1)).toMatchObject({ source: graph.nodes[4]!.id, target: graph.nodes[5]!.id, targetHandle: "moved" });
+  });
+
   it("keeps the command handled and the graph untouched when the host leaves every copy out", () => {
     const onChange = vi.fn();
     const { container } = render(
