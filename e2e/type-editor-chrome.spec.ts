@@ -96,6 +96,9 @@ async function classGraphNodeCount(page: import("@playwright/test").Page) {
   return page.getByTestId("graph-panel").locator(".react-flow__node").count();
 }
 
+/** The row of a component added in the test, whose id is a guid; the scaffolded Mannequin's rows have fixed ids. */
+const ADDED_COMPONENT_ROW = /^tree-row-[0-9a-f]{8}-/;
+
 test.describe("Type-asset editors and hierarchy chrome", () => {
 
   test("Enum add member appears in the Members table", async ({ page }) => {
@@ -249,8 +252,7 @@ test.describe("Type-asset editors and hierarchy chrome", () => {
       0,
     );
     await expect(page.getByTestId("save-all-dirty")).toBeVisible();
-    const tree = page.getByTestId("prefab-tree");
-    const child = tree.locator('[data-testid^="tree-row-prefab-component-"]');
+    const child = page.getByTestId("prefab-tree").getByTestId(ADDED_COMPONENT_ROW);
     await expect(child).toBeVisible();
     const childId = await child.getAttribute("data-testid");
     expect(childId).toBeTruthy();
@@ -307,10 +309,7 @@ test.describe("Type-asset editors and hierarchy chrome", () => {
     const classTab = page.locator(
       '[data-testid="document-tab"][data-document-kind="graph"]',
     );
-    // The scaffolded Mannequin rows use fixed ids; no prefab-component-* row exists until a component is added.
-    const addedComponents = page
-      .getByTestId("prefab-tree")
-      .locator('[data-testid^="tree-row-prefab-component-"]');
+    const addedComponents = page.getByTestId("prefab-tree").getByTestId(ADDED_COMPONENT_ROW);
     const openClass = async () => {
       await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
       await expect(page.getByTestId("actor-prefab-panel")).toBeVisible({
