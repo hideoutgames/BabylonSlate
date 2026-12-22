@@ -8,6 +8,8 @@ export type OverlayButtonPointerEvent = "onMouseEnter" | "onMouseLeave" | "onCli
 type ButtonState = {
   /** The pointer is over it (the host's hover, Is Enabled aside): Hovered while it takes input. */
   over: boolean;
+  /** On Mouse Enter ran for the hover, so On Mouse Leave ends it. */
+  entered: boolean;
   pressed: boolean;
   /** Focus navigation's Activate input holds it down (keyboard or gamepad): Pressed too while it takes input. */
   activated: boolean;
@@ -56,7 +58,7 @@ export class SceneLayerButtonStates {
 
   private stateOf(button: ActorComponent): ButtonState {
     let state = this.states.get(button);
-    if (!state) { state = { over: false, pressed: false, activated: false, cancelled: false }; this.states.set(button, state); }
+    if (!state) { state = { over: false, entered: false, pressed: false, activated: false, cancelled: false }; this.states.set(button, state); }
     return state;
   }
 
@@ -68,13 +70,15 @@ export class SceneLayerButtonStates {
       case "onMouseEnter": {
         const was = state.over;
         state.over = true;
-        if (takes && !was) this.host.event(button, event);
+        if (!takes || was) break;
+        state.entered = true;
+        this.host.event(button, event);
         break;
       }
       case "onMouseLeave": {
-        const was = state.over;
-        state.over = false;
-        if (takes && was) this.host.event(button, event);
+        const { entered } = state;
+        state.over = state.entered = false;
+        if (takes && entered) this.host.event(button, event);
         break;
       }
       case "onPressStart":
@@ -131,6 +135,8 @@ export class SceneLayerButtonStates {
     if (!state) return;
     if (button.destroyed || !button.owner || button.owner.destroyed) { this.states.delete(button); return; }
     const takes = this.takesInput(button);
+    // Scene Only: the host has let go of every pointer, and the session drops the leaves it sends for them.
+    if (!this.host.layersTakeInput()) state.over = state.entered = false;
     if (state.pressed && !takes) {
       state.pressed = false;
       state.cancelled = true;

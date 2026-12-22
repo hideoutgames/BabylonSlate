@@ -575,6 +575,11 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         if (name === "insideFrustum" && object instanceof ActorComponent && object.classId === "MeshComponent") {
           return services.insideFrustum?.(object) ?? false;
         }
+        // What the box holds may have shrunk since the scroll was set: it reads where the box stands.
+        if (object instanceof ActorComponent && (name === "scrollX" || name === "scrollY")) {
+          const scroll = services.sceneLayerScrollOffset?.(object);
+          if (scroll) return name === "scrollX" ? scroll.x : scroll.y;
+        }
         // Published from the joystick's first tick; a Begin Play before it reads the released stick.
         if (object instanceof ActorComponent && object.classId === "2DJoystickComponent" && name === JOYSTICK_2D_VECTOR_KEY &&
           object.getVariable(name) === undefined) return { x: 0, y: 0 };

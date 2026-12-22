@@ -1433,7 +1433,7 @@ describe("SceneLayer runtime compositor", () => {
     /**
      * A 400 px Vertical Box holding a Slider authored 100 px wide, which the stack's Fill cross alignment widens to 400,
      * and a Fill text authored with no Wrap Width. Read logs the Slider's Width and the text's Wrap Width; Bump adds 50
-     * to the Width it reads; Laid sets the Width to the laid-out 400.
+     * to the Width it reads; Laid sets the Width to the laid-out 400, Same to the authored 100.
      */
     async function sizedSession() {
       const commands: CommandMessage[] = [];
@@ -1451,10 +1451,11 @@ describe("SceneLayer runtime compositor", () => {
           `export function read(ctx) { ctx.log("log", "Size", String(ctx.getVariableFrom(${slider}, "width")) + " " + String(ctx.getVariableFrom(${label}, "wrapWidth") ?? 0)); }`,
           `export function bump(ctx) { ctx.setVariableOn(${slider}, "width", ctx.getVariableFrom(${slider}, "width") + 50); }`,
           `export function laid(ctx) { ctx.setVariableOn(${slider}, "width", 400); }`,
+          `export function same(ctx) { ctx.setVariableOn(${slider}, "width", 100); }`,
           // Tween Text Wrap Size with no duration: writes B (the actor's Wrap variable) at once.
           `export function wrap(ctx) { const b = { x: ctx.getVariable("Wrap"), y: 0 }; ctx.tweenProperty(${label}, "text.wrapSize", "vec2", b, b, 0, null); }`,
         ].join("\n"),
-        entryPoints: [{ name: "read", event: "Read", isAsync: false }, { name: "bump", event: "Bump", isAsync: false }, { name: "laid", event: "Laid", isAsync: false },
+        entryPoints: [{ name: "read", event: "Read", isAsync: false }, { name: "bump", event: "Bump", isAsync: false }, { name: "laid", event: "Laid", isAsync: false }, { name: "same", event: "Same", isAsync: false },
           { name: "wrap", event: "Wrap", isAsync: false }],
       }]);
       runtime.realizePlayWorld();
@@ -1485,6 +1486,15 @@ describe("SceneLayer runtime compositor", () => {
         expect(read()).toBe("400 0");
         run("Bump");
         expect(read()).toBe("450 0");
+      } finally { runtime.stop(); }
+    });
+
+    it("draws a control at its slot's size after a script writes the size it already has", async () => {
+      const { runtime, component, read, run } = await sizedSession();
+      try {
+        run("Same");
+        expect(component("slider").getVariable("width")).toBe(400);
+        expect(read()).toBe("100 0");
       } finally { runtime.stop(); }
     });
 
@@ -1642,6 +1652,20 @@ describe("SceneLayer runtime compositor", () => {
         runtime.tick();
         expect(button.getVariable("hovered")).toBe(true);
         expect(material()).toBe("mat-hovered");
+      } finally { runtime.stop(); }
+    });
+
+    it("runs On Mouse Leave only to end an On Mouse Enter it ran", async () => {
+      const { runtime, button, send, heard } = await buttonSession({ enabled: false });
+      try {
+        // The pointer came over it while it was off.
+        send("onMouseEnter");
+        button.setVariable("enabled", true);
+        runtime.tick();
+        send("onMouseLeave");
+        expect(heard()).toEqual([]);
+        send("onMouseEnter"); send("onMouseLeave");
+        expect(heard()).toEqual(["onMouseEnter", "onMouseLeave"]);
       } finally { runtime.stop(); }
     });
 
@@ -1894,6 +1918,54 @@ describe("SceneLayer runtime compositor", () => {
     expect(pressed("ok")).toBe(false);
     press("card");
     expect(pressed("card-hit")).toBe(true);
+  });
+
+  it("sends a picture again as the child whose button makes it clickable is attached, ignored, detached or destroyed", async () => {
+    const commands: CommandMessage[] = [];
+    const hud: SerializedSceneLayer = {
+      ...createDefaultSceneLayer(),
+      actors: [
+        createActor("card", "Card", { classId: "SceneLayerActor", components: [{ id: "picture", classId: "2DTextureComponent", properties: {} }] }),
+        createActor("hit", "Hit", { classId: "CardHit", components: [{ id: "btn", classId: "2DButtonComponent", properties: {} }] }),
+      ],
+    };
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud },
+      onCommand: (command) => commands.push(command),
+    });
+    try {
+      const bodies = {
+        Attach: 'ctx.attachActor(ctx.self, ctx.getFirstComponentOfType("2DTextureComponent").owner);',
+        Ignore: 'ctx.setVariableOn(ctx.getComponentById(ctx.self, "btn"), "hitTest", "ignore");',
+        Detach: "ctx.detachActor(ctx.self);",
+        Destroy: "ctx.destroyActor(ctx.self);",
+      };
+      await runtime.loadScripts([{
+        assetGuid: "card-hit", classId: "CardHit", parentClassId: "SceneLayerActor", anchors: [],
+        source: Object.entries(bodies).map(([event, body]) => `export function ${event}(ctx) { ${body} }`).join("\n"),
+        entryPoints: Object.keys(bodies).map((event) => ({ name: event, event, isAsync: false })),
+      }]);
+      runtime.realizePlayWorld();
+      const layer = runtime.createSceneLayer("hud", 0);
+      runtime.start(); runtime.tick();
+      /** What the last assignments say: whether the picture is clickable and how it takes a hit, and what the child draws. */
+      const sent = () => {
+        const last = (id: string) => commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> =>
+          command.type === "assignMesh" && command.actorGuid === inLayer(layer, id)).at(-1);
+        return [last("card")?.hasButton, last("card")?.hitTest, last("hit")?.meshKind];
+      };
+      const run = (event: keyof typeof bodies) => {
+        runtime.invokeScriptEvent("CardHit", event, runtime.getWorld().findActor(inLayer(layer, "hit"))!);
+        runtime.tick();
+        return sent();
+      };
+      expect(sent()).toEqual([false, "ignore", "2dbutton"]);
+      expect(run("Attach")).toEqual([true, "block", null]);
+      expect(run("Ignore")).toEqual([true, "ignore", null]);
+      expect(run("Detach")).toEqual([false, "ignore", "2dbutton"]);
+      expect(run("Attach")).toEqual([true, "ignore", null]);
+      expect(run("Destroy")).toEqual([false, "ignore", null]);
+    } finally { runtime.stop(); }
   });
 
   it("uses 2D Text as the 2DButton sibling visual and stamps overlay HitTest", () => {

@@ -22,11 +22,13 @@ const isLayoutValue = (value: unknown): boolean =>
 
 /**
  * What a text draws beyond its variables, which the layout measures: a Rich Text's drawn text (its Decorators expanded)
- * and, while a Size to Revealed reveal plays, its started characters. `revision` advances whenever either changes for
- * any component, and whenever the layout fonts change, so the gate compares one number.
+ * and, while a Size to Revealed reveal plays, its started characters.
  */
 export interface SceneLayerTextInputs {
-  readonly revision: number;
+  /** Advances whenever the layout fonts change, which any text may measure from. */
+  readonly fontsRevision: number;
+  /** Advances whenever a drawn text or a revealed count changes, on whichever layer its Rich Text is. */
+  readonly revealRevision: number;
   drawnText(component: ActorComponent): unknown;
   revealedUnits(component: ActorComponent): number | undefined;
 }
@@ -97,6 +99,12 @@ function sameGridFill(value: readonly unknown[], read: readonly unknown[]): bool
   }
   return true;
 }
+
+/**
+ * Whether an actor's pose is the one layout placed it at from a design pose. A write ends that whatever it writes: a
+ * stretched box scaled back to 1 stands where layout had placed it from another scale.
+ */
+export const holdsLayoutDesign = (actor: Actor): boolean => actor.scriptTransform !== actor.transform;
 
 export const actorLayoutName = (actor: Actor): string => String(actor.getVariable("name") ?? "");
 

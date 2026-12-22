@@ -52,7 +52,7 @@ interface RuntimePropertyWritesHost {
     "emitMeshAssignment">;
   uiControls(): Pick<UIControls2DRuntime, "refresh">;
   layerComponents(): Pick<LayerComponents, "sync">;
-  overlay(): Pick<SceneLayerOverlay, "applyLayouts" | "refreshComponent" | "noteRenderTransform" | "noteOpacity">;
+  overlay(): Pick<SceneLayerOverlay, "requestLayouts" | "refreshComponent" | "noteRenderTransform" | "noteOpacity">;
   textAppear(): Pick<Text2DAppearRuntime, "refresh">;
   /** Deformer and component transform changes made during a tick are sent after it. */
   ticks(): Pick<TickPipeline, "processing">;
@@ -115,7 +115,7 @@ export class RuntimePropertyWrites {
     if (owner.destroyed) return;
     const slotId = this.host.renderSlots().recordedSlot(owner);
     if (slotId !== undefined) this.host.renderEmitter().emitMeshAssignment(owner, slotId);
-    if (owner.sceneLayerId) this.host.overlay().applyLayouts();
+    if (owner.sceneLayerId) this.host.overlay().requestLayouts();
   }
 
   refreshComponent(component: ActorComponent, propertyName?: string): void {
@@ -148,7 +148,7 @@ export class RuntimePropertyWrites {
     }
     if (isUIControl2DClass(component.classId)) {
       this.host.uiControls().refresh(component);
-      if (owner.sceneLayerId) this.host.overlay().applyLayouts();
+      if (owner.sceneLayerId) this.host.overlay().requestLayouts();
       return;
     }
     if ((propertyName === "opacity" || propertyName === "tint") && supportsOverlayVisualStyle(component.classId)) {

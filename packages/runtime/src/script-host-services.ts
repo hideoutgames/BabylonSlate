@@ -473,6 +473,8 @@ export interface ScriptHostServices {
   getCurrentSceneLayerActor?(target: unknown): Actor | null;
   /** A live Scene Layer actor's laid-out rectangle for the current view (its layout entry's), in layer units; null for anything else or before its first layout. */
   sceneLayerLayoutRect?(target: unknown): OverlayLayoutRect | null;
+  /** Where a scrolling Scene Layer box stands, within what it holds now; null for any other component or before its first layout. */
+  sceneLayerScrollOffset?(component: ActorComponent): { x: number; y: number } | null;
   /** A Layer Component's Scene Layer Actor (a Class source's root actor). */
   getLayerActor?(component: ActorComponent): Actor | null;
   /** A Layer Component's hosted Scene Layer, for either source. */

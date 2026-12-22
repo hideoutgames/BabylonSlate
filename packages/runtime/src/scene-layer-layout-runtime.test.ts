@@ -793,3 +793,142 @@ describe("Scene Layer slots in Play", () => {
     } finally { session.runtime.stop(); }
   });
 });
+
+describe("Scene Layer layouts and scripts", () => {
+  /** Plays the `layers` (their actors by asset guid) with a Class "Probe" whose events run `bodies`, each given `ctx`, and an empty Class "Row". */
+  async function scripted(layers: Record<string, SerializedActor[]>, bodies: Record<string, string> = {}) {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), onCommand: command => commands.push(command),
+      sceneLayerLibrary: Object.fromEntries(Object.entries(layers).map(([guid, actors]) => [guid, { ...createDefaultSceneLayer(), actors }])),
+    });
+    await runtime.loadScripts([
+      { assetGuid: "probe", classId: "Probe", parentClassId: "SceneLayerActor", anchors: [],
+        source: Object.entries(bodies).map(([event, body]) => `export function ${event}(ctx) { ${body} }`).join("\n"),
+        entryPoints: Object.keys(bodies).map(event => ({ name: event, event, isAsync: false })) },
+      { assetGuid: "row", classId: "Row", parentClassId: "SceneLayerActor", source: "", anchors: [], entryPoints: [] },
+    ]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    const show = (guid: string) => {
+      const layer = runtime.createSceneLayer(guid)!;
+      runtime.tick(); runtime.tick();
+      const layouts = () => commands.filter((command): command is Extract<CommandMessage, { type: "sceneLayerLayout" }> => command.type === "sceneLayerLayout" && command.layerId === layer.guid);
+      const actor = (id: string) => runtime.getWorld().findActor(`${layer.guid}:${id}`)!;
+      return {
+        layer, layouts, actor,
+        rect: (id: string) => layouts().at(-1)!.entries.find(entry => entry.actorId === `${layer.guid}:${id}` && !entry.componentId)!.rect,
+        /** Runs a Probe event outside a tick, as a click does. */
+        call: (id: string, event: string) => runtime.invokeScriptEvent("Probe", event, actor(id)),
+      };
+    };
+    return { runtime, commands, show };
+  }
+  const element = (id: string, classId: string, properties: Record<string, unknown> = {}, extra: Partial<SerializedActor> = {}) =>
+    createActor(id, id, { classId: "SceneLayerActor", ...extra, components: [{ id: `${id}-part`, classId, properties }] });
+  const label = (id: string, parentId: string | null = null, text = "1") => element(id, "2DTextComponent", { text, size: 32, wrapWidth: 0, wrapHeight: 0 }, { parentId });
+
+  it("lays a layer out once for every text a script sets in a tick or an event, and first when it reads Get Canvas Position", async () => {
+    const setAll = (text: string) => `for (const label of ctx.getAllComponentsOfType("2DTextComponent")) ctx.callComponentFunction(label, "setText", { text: "${text}" });`;
+    const { runtime, show } = await scripted({
+      hud: [element("list", "2DVerticalBoxComponent", { widthMode: "content", heightMode: "content" }, { classId: "Probe" }),
+        ...Array.from({ length: 20 }, (_, index) => label(`row${index}`, "list"))],
+    }, {
+      onTick: `if (ctx.getVariable("pending")) { ctx.setVariable("pending", false); ${setAll("20")} }`,
+      Fill: setAll("300"),
+      Measure: `${setAll("4000")} ctx.setVariable("width", ctx.getCanvasPosition(ctx.self).size.x);`,
+    });
+    try {
+      const hud = show("hud"), before = hud.layouts().length;
+      hud.actor("list").setVariable("pending", true);
+      runtime.tick();
+      expect(hud.layouts()).toHaveLength(before + 1);
+      // Outside a tick it lays out when the event is over, a tick coming or not (a paused session).
+      hud.call("list", "Fill");
+      await Promise.resolve();
+      expect(hud.layouts()).toHaveLength(before + 2);
+      const width = hud.rect("list").width;
+      hud.call("list", "Measure");
+      expect(hud.actor("list").getVariable("width")).toBeGreaterThan(width);
+      expect(hud.actor("list").getVariable("width")).toBe(hud.rect("list").width);
+      await Promise.resolve();
+      runtime.tick();
+      expect(hud.layouts()).toHaveLength(before + 3);
+    } finally { runtime.stop(); }
+  });
+
+  it("lays out only the layer whose Size to Revealed text reveals letters", async () => {
+    const { runtime, show } = await scripted({
+      hud: [label("score"), element("hint", "2DRichTextComponent", { text: "Press [b]Start[/b]", size: 32 })],
+      talk: [element("line", "2DRichTextComponent", { text: "Typing out", size: 32, appearModes: ["fade"], appearStart: "play", appearInterval: 0.05, appearSizeToRevealed: true })],
+    });
+    try {
+      const hud = show("hud"), still = hud.layouts().length;
+      const talk = show("talk"), before = talk.layouts().length;
+      for (let tick = 0; tick < 30; tick++) runtime.tick();
+      expect(talk.layouts().length).toBeGreaterThan(before + 5);
+      expect(hud.layouts()).toHaveLength(still);
+    } finally { runtime.stop(); }
+  });
+
+  it("lays a box stretched across the screen out at its own size again when a script scales it back", async () => {
+    const { runtime, show } = await scripted({
+      hud: [element("bar", "2DOverlayBoxComponent", { width: 600, height: 100 }, { classId: "Probe", canvasSlot: { anchorMinX: 0, anchorMinY: 0.5, anchorMaxX: 1, anchorMaxY: 0.5 } })],
+    }, { Scale: 'const by = ctx.getVariable("by"); ctx.setActorScale(ctx.self, { x: by, y: by, z: 1 });' });
+    try {
+      runtime.applySceneLayerResize(2560, 1080);
+      const hud = show("hud"), bar = hud.actor("bar");
+      const heights = [1, 1.5, 1].map((by) => {
+        bar.setVariable("by", by);
+        hud.call("bar", "Scale");
+        runtime.tick();
+        return hud.rect("bar").height;
+      });
+      expect(heights).toEqual([100, 150, 100]);
+    } finally { runtime.stop(); }
+  });
+
+  it("gives an element detached from its slot its own size, also when the same graph moves it", async () => {
+    const { runtime, show } = await scripted({
+      hud: [element("row", "2DHorizontalBoxComponent", { width: 64, height: 64 }),
+        element("icon", "2DTextureComponent", {}, { classId: "Probe", parentId: "row", layoutSlot: { size: "fill" } })],
+    }, { Free: "ctx.detachActor(ctx.self); ctx.setActorLocation(ctx.self, { x: 300, y: 0, z: 0 });" });
+    try {
+      const hud = show("hud");
+      expect(hud.rect("icon")).toMatchObject({ width: 64, height: 64 });
+      hud.call("icon", "Free");
+      runtime.tick();
+      expect(hud.rect("icon")).toMatchObject({ x: 300, width: 100, height: 100 });
+    } finally { runtime.stop(); }
+  });
+
+  it("reads a scroll box's offset where the box stands once it holds less", async () => {
+    const { runtime, show } = await scripted({
+      hud: [element("list", "2DScrollBoxComponent", { width: 200, height: 100 }, { classId: "Probe" }),
+        ...Array.from({ length: 10 }, (_, index) => element(`row${index}`, "2DSpacerComponent", { width: 50, height: 50 }, { parentId: "list" }))],
+    }, { Read: 'ctx.setVariable("read", ctx.getVariableFrom(ctx.getComponentById(ctx.self, "list-part"), "scrollY"));' });
+    try {
+      const hud = show("hud"), read = () => { hud.call("list", "Read"); return hud.actor("list").getVariable("read"); };
+      runtime.applySceneLayerScroll(hud.layer.guid, hud.actor("list").guid, "list-part", 0, 10_000);
+      expect(read()).toBe(400);
+      for (let index = 3; index < 10; index++) runtime.getWorld().destroyActor(hud.actor(`row${index}`).guid);
+      runtime.tick();
+      expect(read()).toBe(50);
+    } finally { runtime.stop(); }
+  });
+
+  it.each(["2DVirtualizedListComponent", "2DVirtualizedGridComponent"])("tweens the scroll offset of a %s", async (classId) => {
+    const { runtime, show } = await scripted({
+      hud: [element("items", classId, { width: 300, height: 120, itemWidth: 300, itemHeight: 40, itemClassId: "Row", itemCount: 50, columns: 1, overscan: 0 }, { classId: "Probe" })],
+    }, { Slide: 'const to = { x: 0, y: 200 }; void ctx.tweenProperty(ctx.getComponentById(ctx.self, "items-part"), "scroll.offset", "vec2", to, to, 0, null);' });
+    try {
+      const hud = show("hud");
+      const shown = () => runtime.getWorld().getActors().filter(actor => actor.classId === "Row").map(actor => actor.getVariable("itemIndex"));
+      expect(shown()).toEqual([0, 1, 2]);
+      hud.call("items", "Slide");
+      runtime.tick();
+      expect(hud.actor("items").components[0]!.getVariable("scrollY")).toBe(200);
+      expect(shown()).toEqual([5, 6, 7]);
+    } finally { runtime.stop(); }
+  });
+});

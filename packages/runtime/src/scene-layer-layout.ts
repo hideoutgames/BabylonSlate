@@ -3,9 +3,10 @@ import { Actor, ActorComponent } from "@haptic/object-model";
 import { samePlainData } from "./plain-data";
 import { hasLayerVisibility } from "./scene-layer-visibility";
 import { SceneLayerLayoutGate } from "./scene-layer-layout-gate";
-import { actorLayoutBlocks, actorLayoutName, actorLayoutParentId, actorLayoutVisibility, actorVirtualItem, layoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
+import { actorLayoutBlocks, actorLayoutName, actorLayoutParentId, actorLayoutVisibility, actorVirtualItem, holdsLayoutDesign, layoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
 
-type CachedPose = { authored: SerializedTransform; applied: SerializedTransform };
+/** An element's design pose and the pose layout applied from it; `design`: scripts read the design pose (`holdsLayoutDesign`). */
+type CachedPose = { authored: SerializedTransform; applied: SerializedTransform; design?: boolean };
 /**
  * The variables a slot resizes: a text box's wrap (and, for an unwrapped text its Overflow Policy boxes, where its lines
  * break), a UI control's or Painter's width and height, a Joystick's radius.
@@ -47,17 +48,8 @@ export class SceneLayerLayout {
   /** The design pose: reused while the live pose is still the one layout applied. */
   private authored(target: Actor | ActorComponent): SerializedTransform {
     const current = serialize(target.transform), cached = this.poses.get(target);
-    if (cached && samePlainData(cached.applied, current)) return cached.authored;
-    if (cached && cached.applied.position[2] !== current.position[2]) {
-      // Layout never places Z (the Z-Order): a write of Z alone (Set Actor Z-Order) keeps the rest of the design pose.
-      const appliedZ = cached.applied.position[2];
-      cached.applied.position[2] = current.position[2];
-      if (samePlainData(cached.applied, current)) {
-        cached.authored = { ...cached.authored, position: [cached.authored.position[0], cached.authored.position[1], current.position[2]] };
-        return cached.authored;
-      }
-      cached.applied.position[2] = appliedZ;
-    }
+    const designWritten = cached?.design === true && target instanceof Actor && !holdsLayoutDesign(target);
+    if (cached && !designWritten && samePlainData(cached.applied, current)) return cached.authored;
     if (cached && target instanceof Actor && target.poseWrittenByPhysics) {
       // Physics moved the pose layout placed (a body simulates where its actor draws, and only moves and turns it): the
       // design pose moves by as much and keeps its size, so the next layout draws the actor where the body is.
@@ -66,8 +58,16 @@ export class SceneLayerLayout {
       cached.applied = current;
       return cached.authored;
     }
-    this.poses.set(target, { authored: current, applied: current });
-    return current;
+    // A write over the pose layout applied (a slotted element's) replaces only what it wrote: the location or its Z
+    // alone (the Z-Order, which layout never places), the rotation, the scale. One in design space is the whole pose.
+    const authored: SerializedTransform = !cached || designWritten ? current : {
+      position: cached.applied.position[0] === current.position[0] && cached.applied.position[1] === current.position[1]
+        ? [cached.authored.position[0], cached.authored.position[1], current.position[2]] : current.position,
+      rotation: samePlainData(cached.applied.rotation, current.rotation) ? cached.authored.rotation : current.rotation,
+      scale: samePlainData(cached.applied.scale, current.scale) ? cached.authored.scale : current.scale,
+    };
+    this.poses.set(target, { authored, applied: current });
+    return authored;
   }
   /**
    * The authored values of what Fill wrote to a component (`ActorComponent.layoutAuthored`, which forgets a value
@@ -116,7 +116,7 @@ export class SceneLayerLayout {
       ? { ...actor, components: actor.components.map(c => { const live = filled.get(c.id); return live ? { ...c, properties: layoutProperties(live, text) } : c; }) }
       : actor);
   }
-  /** Write a layout's poses to its actors and components, from the design poses in `source` it was laid out from. */
+  /** Write a layout's poses and sizes to its actors and components, from the design poses and sizes in `source` it was laid out from. */
   private place(result: OverlayLayoutResult, source: readonly SerializedActor[], byId: ReadonlyMap<string, Actor>): void {
     const apply = (target: Actor | ActorComponent, transform: SerializedTransform) => {
       target.transform = live(transform);
@@ -124,6 +124,7 @@ export class SceneLayerLayout {
       if (cache) cache.applied = serialize(target.transform);
     };
     const designs = new Map(source.map(actor => [actor.id, actor.transform] as const));
+    const authoredProperties = new Map(source.flatMap(actor => actor.components.map(c => [c.id, c.properties] as const)));
     // A top-level actor (no parent actor in the layer) is placed from its design pose by its Canvas slot.
     const topLevel = (actor: SerializedActor) => !actor.parentId || !designs.has(actor.parentId);
     for (const actor of result.actors) {
@@ -132,10 +133,13 @@ export class SceneLayerLayout {
       // Scripts read and write a top-level actor's design pose, wherever its anchors and Alignment placed it for the view.
       const design = designs.get(actor.id);
       target.setLayoutDesign(design && topLevel(actor) && !samePlainData(design, serialize(target.transform)) ? live(design) : null);
+      const pose = this.poses.get(target);
+      if (pose) pose.design = holdsLayoutDesign(target);
       const components = new Map(target.components.map(c => [c.guid, c]));
       for (const c of actor.components) {
-        const component = components.get(c.id);
-        if (component && c.transform) apply(component, c.transform);
+        const component = components.get(c.id); if (!component) continue;
+        if (c.transform) apply(component, c.transform);
+        if (FILL_CLASSES.has(c.classId) && this.applySize(component, authoredProperties.get(c.id) ?? {}, c.properties)) this.resized.add(target);
       }
     }
   }
@@ -171,12 +175,12 @@ export class SceneLayerLayout {
       const size = texturePixelSizes[guid];
       return [[guid, size?.width, size?.height]];
     }));
-    const inputs = [source, sizes, { ...safeAreaInsets }, virtualItems, textInputs?.revision, canvas ? JSON.stringify(canvas) : ""];
+    const inputs = [source, sizes, { ...safeAreaInsets }, virtualItems, textInputs?.fontsRevision, canvas ? JSON.stringify(canvas) : ""];
     const previousInputs = this.inputs.get(layerId);
     const previousOwners = this.owners.get(layerId);
     if (previousInputs && previousOwners && samePlainData(previousInputs, inputs) && previousOwners.length === owners.length && owners.every((owner, index) => previousOwners[index] === owner)) {
-      // Equal to what was laid out, so what was read now stands in for it; a write that put back a pose layout read (a
-      // script's restores the design pose first) gets the laid-out one again.
+      // Equal to what was laid out, so what was read now stands in for it; a write that put back a pose or size layout
+      // read (a script's restores the design pose first) gets the laid-out one again.
       const previous = this.results.get(layerId);
       if (previous) this.place(previous, source, new Map(actors.map(a => [a.guid, a])));
       this.gate.record(layerId, actors, previousOwners, texturePixelSizes, safeAreaInsets, this.recordable(source, previousOwners, textInputs), virtualItems, textInputs, canvas);
@@ -185,7 +189,6 @@ export class SceneLayerLayout {
     const result = resolveOverlayLayout(source, { safeAreaInsets, virtualItems, textureSize: (guid) => texturePixelSizes[guid], text: text?.layout, includeUnmanagedBounds: true, canvas });
     const byId = new Map(actors.map(a => [a.guid, a]));
     this.place(result, source, byId);
-    const authoredProperties = new Map(source.flatMap(actor => actor.components.map(c => [c.id, c.properties] as const)));
     /**
      * What draws follows from the laid-out Visibility (`OverlayLayoutEntry.drawn`): written to the element's `visible`,
      * which the renderer, input and focus read; a change of it or of `hitTestable` sends the actor's visuals again.
@@ -208,7 +211,6 @@ export class SceneLayerLayout {
       for (const c of actor.components) {
         const component = components.get(c.id); if (!component) continue;
         if (settle(component, overlayLayoutKey(actor.id, c.id))) resized = true;
-        if (FILL_CLASSES.has(c.classId) && this.applySize(component, authoredProperties.get(c.id) ?? {}, c.properties)) resized = true;
         const boxWidth = c.properties.layoutResolvedWidth, boxHeight = c.properties.layoutResolvedHeight;
         if (typeof boxWidth === "number" && typeof boxHeight === "number") overlayBoxLayoutSize.set(component, [boxWidth, boxHeight]);
         if (c.classId === "2DPanelComponent") {

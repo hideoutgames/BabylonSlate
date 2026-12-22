@@ -58,7 +58,7 @@ import type { CableWorldSync } from "./cable-sync";
 import type { SpringArmProbeSync } from "./spring-arm-probe";
 import type { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
 import type { Painter2DRuntime } from "./painter2d-runtime";
-import { RenderCommandState } from "./render-command-state";
+import { RenderCommandState, type TilemapCellWrite } from "./render-command-state";
 import { captureComponent, captureLocalTransform, captureProperties } from "./render-targets";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
@@ -185,6 +185,37 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
     this.state.dirtyComponentTransformActors.clear();
   }
 
+  /**
+   * Send a cell Set Tile wrote with the tick's others (`flushTilemapCells`). Returns whether it is the first waiting, so
+   * a write outside a tick knows to flush.
+   */
+  queueTilemapCell(component: ActorComponent, assetGuid: string, write: TilemapCellWrite): boolean {
+    const waiting = this.state.tilemapCellWrites;
+    const first = waiting.size === 0;
+    let maps = waiting.get(component);
+    if (!maps) waiting.set(component, maps = new Map());
+    const writes = maps.get(assetGuid);
+    if (writes) writes.push(write);
+    else maps.set(assetGuid, [write]);
+    return first;
+  }
+
+  /**
+   * One message for each Tilemap whose cells changed: the renderer rebuilds a chunk once however many of its cells were
+   * written, and the actor's 2D light shadows follow once.
+   */
+  flushTilemapCells(): void {
+    for (const [component, maps] of this.state.tilemapCellWrites) {
+      const owner = component.owner;
+      const slotId = owner && !owner.destroyed && !component.destroyed ? this.host.slot(owner) : undefined;
+      if (!owner || slotId === undefined) continue;
+      for (const [assetGuid, writes] of maps)
+        this.host.emit({ type: "setTilemapCells", slotId, componentId: component.guid, assetGuid, writes });
+      this.emitActorOccluders2D(owner, slotId);
+    }
+    this.state.tilemapCellWrites.clear();
+  }
+
   emitActorFogVolumes(actor: Actor, slotId: number): void {
     this.emitComponentBindings(slotId, this.state.fogVolumeSlots,
       !actor.sceneLayerId && hasLiveComponent(actor, "FogVolumeComponent"),
@@ -300,8 +331,15 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
     })) });
   }
 
+  /** Send a Scene Layer actor's mesh assignment again when its 2D Buttons no longer click and draw as the last one said. */
+  refreshOverlayButtons(actor: Actor, slotId: number): void {
+    const sent = this.state.overlayButtons.get(slotId);
+    if (sent !== undefined && sent !== overlayButtonState(actor, this.host.world())) this.emitMeshAssignment(actor, slotId);
+  }
+
   emitMeshAssignment(actor: Actor, slotId: number): void {
     if (this.host.world().classRegistry.isA(actor.classId, "SceneStreamingActor")) return;
+    if (actor.sceneLayerId) this.state.overlayButtons.set(slotId, overlayButtonState(actor, this.host.world()));
     this.emitRenderTargetCapture(actor, slotId);
     this.emitActorOutlines(actor, slotId);
     this.emitActorDeformers(actor, slotId);
@@ -573,7 +611,7 @@ function componentMaterialGuid(component: ActorComponent): unknown {
   return component.classId === "2DButtonComponent" ? overlayButtonCurrentMaterial(Object.fromEntries(component.variables)) : component.getVariable("materialGuid");
 }
 
-function overlayActorHasVisual(actor: Actor): boolean {
+export function overlayActorHasVisual(actor: Actor): boolean {
   return actor.components.some(
     (component) =>
       !component.destroyed && (OVERLAY_BUTTON_VISUAL_CLASS_IDS.has(component.classId) || isUIControl2DClass(component.classId)),
@@ -655,6 +693,12 @@ function overlayMeshInteraction(
     hasButton: buttons.length > 0,
     ...(buttons.length === 1 ? { buttonComponentId: buttons[0]!.guid } : {}),
   };
+}
+
+/** What a Scene Layer actor's mesh assignment says of 2D Buttons: which makes it clickable and how, and whether its own draw. */
+function overlayButtonState(actor: Actor, world: World): string {
+  const { hitTest, hasButton, buttonComponentId } = overlayMeshInteraction(actor, world);
+  return `${hitTest}|${hasButton}|${buttonComponentId}|${overlayButtonSkip(actor, world)}`;
 }
 
 function overlayPanelVariables(component: ActorComponent): Record<string, unknown> {

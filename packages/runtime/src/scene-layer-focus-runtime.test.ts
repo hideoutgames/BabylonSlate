@@ -39,6 +39,36 @@ describe("SceneLayer focus runtime integration", () => {
     } finally { runtime.stop(); }
   });
 
+  it("focuses a button in the graph that shows the menu holding it", async () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [
+      createActor("menu", "Menu", { classId: "PauseMenu", components: [{ id: "back", classId: "2DPanelComponent", properties: {} }] }),
+      createActor("resume", "Resume", { classId: "SceneLayerActor", parentId: "menu",
+        components: [{ id: "face", classId: "2DPanelComponent", properties: {} }, { id: "resume-button", classId: "2DButtonComponent", properties: {} }] }),
+    ];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { menu: layer }, onCommand: () => {} });
+    try {
+      await runtime.loadScripts([{
+        assetGuid: "pause-menu", classId: "PauseMenu", parentClassId: "SceneLayerActor", anchors: [],
+        source: [
+          'export function close(ctx) { ctx.setElementVisibility(ctx.self, "collapsed"); }',
+          'export function open(ctx) { ctx.setElementVisibility(ctx.self, "visible"); ctx.callComponentFunction(ctx.getFirstComponentOfType("2DButtonComponent"), "setFocusTarget", {}); }',
+        ].join("\n"),
+        entryPoints: [{ name: "close", event: "Close", isAsync: false }, { name: "open", event: "Open", isAsync: false }],
+      }]);
+      runtime.realizePlayWorld();
+      const live = runtime.createSceneLayer("menu")!;
+      runtime.start(); runtime.tick();
+      const menu = runtime.getWorld().findActor(`${live.guid}:menu`)!;
+      const button = runtime.getWorld().findActor(`${live.guid}:resume`)!.components[1]!;
+      runtime.invokeScriptEvent("PauseMenu", "Close", menu);
+      runtime.tick();
+      runtime.invokeScriptEvent("PauseMenu", "Open", menu);
+      runtime.tick();
+      expect(button.getVariable("focused")).toBe(true);
+    } finally { runtime.stop(); }
+  });
+
   it.each([true, false])("honors worker-loaded project enablement (%s) and invokes component-bound native focus and activation", async (enabled) => {
     const layer = createDefaultSceneLayer();
     layer.actors = [createActor("menu", "Menu", {

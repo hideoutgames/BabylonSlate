@@ -1,5 +1,9 @@
-import type { Actor } from "@haptic/object-model";
+import type { CommandMessage } from "@haptic/bridge";
+import type { Actor, ActorComponent } from "@haptic/object-model";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
+
+/** One cell of a `setTilemapCells`. */
+export type TilemapCellWrite = Extract<CommandMessage, { type: "setTilemapCells" }>["writes"][number];
 
 /**
  * What `RenderCommandEmitter` last sent for each render slot's component
@@ -23,6 +27,8 @@ export class RenderCommandState implements RuntimeSubsystem {
   readonly dirtyDeformerActors = new Set<Actor>();
   /** Actors whose component transforms changed mid-tick; flushed after the tick. */
   readonly dirtyComponentTransformActors = new Set<Actor>();
+  /** Cells Set Tile wrote mid-tick, in order, by Tilemap component and map; flushed after the tick. */
+  readonly tilemapCellWrites = new Map<ActorComponent, Map<string, TilemapCellWrite[]>>();
   /** Slots with a configured render target capture. */
   readonly captureSlots = new Set<number>();
   /** Slots whose last `setFogVolumes` sent volumes. */
@@ -33,6 +39,8 @@ export class RenderCommandState implements RuntimeSubsystem {
   readonly reflectionProbeSlots = new Set<number>();
   /** Slots whose last `assignMesh` sent a visual, so losing it sends the empty one. */
   readonly meshSlots = new Set<number>();
+  /** What the last mesh assignment of each Scene Layer slot said of its 2D Buttons (`refreshOverlayButtons`). */
+  readonly overlayButtons = new Map<number, string>();
 
   releaseSlot(slotId: number, owner: Actor | undefined): void {
     this.areaLightSlots.delete(slotId);
@@ -50,5 +58,6 @@ export class RenderCommandState implements RuntimeSubsystem {
     this.decalSlots.delete(slotId);
     this.reflectionProbeSlots.delete(slotId);
     this.meshSlots.delete(slotId);
+    this.overlayButtons.delete(slotId);
   }
 }
