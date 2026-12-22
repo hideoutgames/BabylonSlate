@@ -29,15 +29,20 @@ function planarHull(points: readonly Planar[]): Planar[] {
  * then every cell the volume touches closes, however thin it is.
  */
 export function blockerPrisms(points: ArrayLike<number>, cellSize: number, cellHeight: number): NavBlockerPrism[] {
-  const vertices: Array<{ x: number; y: number; z: number }> = [];
-  for (let i = 0; i + 2 < points.length; i += 3) vertices.push({ x: points[i]!, y: points[i + 1]!, z: points[i + 2]! });
+  // A mesh repeats a corner for each of its faces, and the cuts below pair every two vertices.
+  const corners = new Map<string, { x: number; y: number; z: number }>();
+  for (let i = 0; i + 2 < points.length; i += 3) {
+    const [x, y, z] = [points[i]!, points[i + 1]!, points[i + 2]!];
+    corners.set(`${x}:${y}:${z}`, { x, y, z });
+  }
+  const vertices = [...corners.values()];
   if (vertices.length === 0) return [];
   const bottom = Math.min(...vertices.map((vertex) => vertex.y));
   const top = Math.max(...vertices.map((vertex) => vertex.y));
   // Just under half a cell, so a volume on the grid's own lines closes its own cells only.
   const reach = cellSize * 0.499;
   const prism = (cut: readonly Planar[], from: number, to: number): NavBlockerPrism => ({
-    outline: planarHull(cut.flatMap(({ x, z }) => [
+    outline: planarHull(planarHull(cut).flatMap(({ x, z }) => [
       { x: x - reach, z: z - reach }, { x: x + reach, z: z - reach }, { x: x - reach, z: z + reach }, { x: x + reach, z: z + reach },
     ])).flatMap(({ x, z }) => [x, from, z]),
     bottom: from,

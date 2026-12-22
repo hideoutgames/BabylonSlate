@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { generateNavMesh } from "@haptic/navigation/bake";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -318,23 +319,34 @@ describe("play console visualization", () => {
       viz.applyCommand({ type: "setShowBounds", enabled: true }),
     ).toBe(true);
     expect(mesh.showBoundingBox).toBe(true);
-    expect(viz.applyCommand({ type: "setShowNav", enabled: false })).toBe(true);
+    expect(viz.applyCommand({ type: "setShowNav", enabled: false, navmesh: null })).toBe(true);
     viz.refresh();
     viz.dispose();
     engine.dispose();
   });
 
-  it("shownav draws NavMesh Blocker volumes even without baked bytes", () => {
+  it("shownav draws the mesh the game sends with it and the loaded Scene's NavMesh Blockers, baked or not", async () => {
     const { engine, scene } = createTestEngine();
-    const viz = createPlayConsoleViz(scene, {
-      navBlockers: [
-        { id: "door", kind: "box", world: Matrix.Identity().asArray() },
-      ],
-    });
-    expect(viz.applyCommand({ type: "setShowNav", enabled: true })).toBe(true);
+    const blocker = (id: string) => ({ id, kind: "box" as const, world: Matrix.Identity().asArray() });
+    const viz = createPlayConsoleViz(scene, { navBlockers: [blocker("door")] });
+    expect(viz.applyCommand({ type: "setShowNav", enabled: true, navmesh: null })).toBe(true);
     expect(scene.getMeshByName("navmeshDebug:blocker:door")).not.toBeNull();
-    expect(viz.applyCommand({ type: "setShowNav", enabled: false })).toBe(true);
+    expect(viz.applyCommand({ type: "setShowNav", enabled: false, navmesh: null })).toBe(true);
     expect(scene.getMeshByName("navmeshDebug:blocker:door")).toBeNull();
+
+    // The next Scene brings its own mesh and blockers.
+    const bake = (half: number) => generateNavMesh({ positions: [-half, 0, -half, half, 0, -half, half, 0, half, -half, 0, half], indices: [0, 3, 2, 0, 2, 1] });
+    const width = () => {
+      const xs = scene.getMeshByName("navmeshDebug")!.getVerticesData(VertexBuffer.PositionKind)!.filter((_, index) => index % 3 === 0);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    viz.applyCommand({ type: "setShowNav", enabled: true, navmesh: await bake(500) });
+    await vi.waitFor(() => expect(width()).toBeLessThan(1000));
+    viz.setNavBlockers([blocker("gate")]);
+    viz.applyCommand({ type: "setShowNav", enabled: true, navmesh: await bake(1500) });
+    await vi.waitFor(() => expect(width()).toBeGreaterThan(2000));
+    expect(scene.getMeshByName("navmeshDebug:blocker:door")).toBeNull();
+    expect(scene.getMeshByName("navmeshDebug:blocker:gate")).not.toBeNull();
     viz.dispose();
     engine.dispose();
   });

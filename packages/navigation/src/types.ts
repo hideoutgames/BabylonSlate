@@ -57,6 +57,7 @@ export type NavigationBackend = {
   /**
    * Carve a tile-cache obstacle centered on `pose`. `size` is the full extent
    * (a cylinder uses the larger of X/Z as its diameter and Y as its height);
+   * ground with less than the bake's Walkable Height of room under it closes too;
    * `yaw` turns a box about +Y in radians. Returns "" when nothing was carved:
    * a solo navmesh, a tile cache already holding its maximum obstacles, or one whose last
    * update failed and has not finished rebuilding yet (try again later).

@@ -254,7 +254,7 @@ function cylinderMesh(
       bottom[i + 1]!.y,
       bottom[i + 1]!.z,
     );
-    indices.push(base, base + 2, base + 1);
+    indices.push(base, base + 1, base + 2);
     const topBase = positions.length / 3;
     positions.push(
       top[0]!.x,
@@ -267,7 +267,7 @@ function cylinderMesh(
       top[i + 1]!.y,
       top[i + 1]!.z,
     );
-    indices.push(topBase, topBase + 1, topBase + 2);
+    indices.push(topBase, topBase + 2, topBase + 1);
   }
   return { positions, indices };
 }

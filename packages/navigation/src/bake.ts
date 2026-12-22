@@ -25,7 +25,8 @@ function recastGenerateErrorMessage(error: string | undefined): Error {
 
 /**
  * How far over a volume its closed ground reaches, in cell heights: Recast rounds a surface up to the next cell, so one
- * just inside the volume may count as just over it. A surface flush with the top stays open.
+ * just inside the volume may count as just over it, and a blocker lower than a cell would close nothing. A floor less
+ * than a whole Cell Height over the top may close with it.
  */
 const SURFACE_ROUNDING = 0.99;
 
@@ -33,7 +34,8 @@ const SURFACE_ROUNDING = 0.99;
  * Runs `generate` with the ground inside `blockers` closed, and the ground under them where an agent has no headroom.
  * Recast's generators take no areas, so this puts the step in where their pipeline leaves room for it: right before the
  * walkable area shrinks by the agent's radius, which then keeps agents off the blockers as off any wall. Marking adds no
- * surface, so nothing is walkable on top, and a blocker lower than Walkable Climb still blocks.
+ * surface, so nothing is walkable on top, and a blocker lower than Walkable Climb still blocks. Throws when Recast never
+ * came by that step: the blockers would be missing from the bake without a word.
  */
 function withBlockers<T>(blockers: NavMeshGenerateInput["blockers"], config: NavMeshRecastConfig, generate: () => T): T {
   const prisms = (blockers ?? []).flatMap((points) => blockerPrisms(points, config.cs, config.ch));
@@ -45,7 +47,9 @@ function withBlockers<T>(blockers: NavMeshGenerateInput["blockers"], config: Nav
   });
   const recast = Raw.Recast;
   const erode = recast.erodeWalkableArea;
+  let closed = false;
   recast.erodeWalkableArea = (context, radius, field) => {
+    closed = true;
     prisms.forEach(({ outline, bottom, top }, index) => {
       recast.markConvexPolyArea(
         context, outlines[index]!.raw, outline.length / 3,
@@ -56,7 +60,9 @@ function withBlockers<T>(blockers: NavMeshGenerateInput["blockers"], config: Nav
     return erode.call(recast, context, radius, field);
   };
   try {
-    return generate();
+    const result = generate();
+    if (!closed) throw new Error("The bake could not close the ground at the scene's NavMesh Blockers.");
+    return result;
   } finally {
     recast.erodeWalkableArea = erode;
     for (const outline of outlines) outline.destroy();
@@ -75,16 +81,24 @@ export async function generateNavMesh(
   if (input.settings?.supportDynamicObstacles) {
     return packBakedNavMesh({ plane, tileCache: true, data: withBlockers(input.blockers, config, () => generateTileCacheData(input, config)) });
   }
-  const result = withBlockers(input.blockers, config, () => input.settings?.tiled
+  return packBakedNavMesh({ plane, tileCache: false, data: withBlockers(input.blockers, config, () => generateNavMeshData(input, config)) });
+}
+
+/** A Solo or Tiled bake's export. */
+function generateNavMeshData(
+  input: NavMeshGenerateInput,
+  config: NavMeshRecastConfig,
+): Uint8Array {
+  const result = input.settings?.tiled
     ? generateTiledNavMesh(input.positions, input.indices, { ...config, tileSize: TILE_SIZE })
-    : generateSoloNavMesh(input.positions, input.indices, config));
+    : generateSoloNavMesh(input.positions, input.indices, config);
   if (!result.success) {
     throw recastGenerateErrorMessage(
       "error" in result ? result.error : undefined,
     );
   }
   try {
-    return packBakedNavMesh({ plane, tileCache: false, data: exportNavMesh(result.navMesh) });
+    return exportNavMesh(result.navMesh);
   } finally {
     result.navMesh.destroy();
   }

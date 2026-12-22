@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createDefaultSceneLayer, createDefaultSceneSettings } from "@haptic/core";
 import { generateNavMesh } from "@haptic/navigation/bake";
+import type { CommandMessage } from "@haptic/bridge";
 import * as physics from "@haptic/physics";
 import { createInProcessRuntime } from "./driver";
 import { runtimeOptionsFromLoadControl } from "./play-load";
@@ -39,13 +40,20 @@ describe("scene backend ownership", () => {
       positions: [x - 1000, 0, -1000, x + 1000, 0, -1000, x + 1000, 0, 1000, x - 1000, 0, 1000], indices: [0, 3, 2, 0, 2, 1], settings: { plane },
     });
     const a = scene("Origin"), b = scene("Destination"), c = scene("Unbaked");
+    const bakes = { a: await bake(0, "xz"), b: await bake(10000, "xy") };
+    const commands: CommandMessage[] = [];
     for (const [document, x] of [[a, 0], [b, 10000], [c, 20000]] as const) document.actors = [createActor("probe", "Probe", { classId: "Probe",
       transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } })];
     // The immediate in-process harness: no host paints Loading UI or acknowledges model readiness.
     const runtime = createInProcessRuntime({ ...runtimeOptionsFromLoadControl({ type: "load", seed: 1, sceneAssetGuid: "a", scene: a,
       scenes: [{ guid: "a", scene: a }, { guid: "b", scene: b }, { guid: "c", scene: c }],
-      sceneNavmeshBytes: { a: await bake(0, "xz"), b: await bake(10000, "xy") },
-    }), deferSceneModelsReady: false, deferSceneLoadingPaint: false, onCommand: () => {} });
+      sceneNavmeshBytes: bakes,
+    }), deferSceneModelsReady: false, deferSceneLoadingPaint: false, onCommand: (command) => commands.push(command) });
+    /** What shownav draws: the mesh the Scene in play walks on. */
+    const shown = () => {
+      runtime.executeConsoleCommand("shownav on");
+      return commands.filter((command) => command.type === "setShowNav").at(-1);
+    };
     try {
       await runtime.loadScripts([{ assetGuid: "probe", classId: "Probe", anchors: [],
         source: 'export function begin(ctx) { const x = ctx.self.transform.position.x; ctx.setVariable("pathCount", ctx.findPathTo({x:x-400,y:0,z:0},{x:x+400,y:0,z:0}).length); }',
@@ -54,14 +62,17 @@ describe("scene backend ownership", () => {
       expect(runtime.getWorld().findActor("probe")!.getVariable("pathCount")).toBeGreaterThan(1);
       const end = (x: number) => runtime.findNavPath({ x, y: 0, z: 0 }, { x, y: 300, z: 600 }).at(-1);
       expect(end(0)).toMatchObject({ x: expect.closeTo(0, 0), z: expect.closeTo(600, 0) });
+      expect(shown()).toEqual({ type: "setShowNav", enabled: true, navmesh: bakes.a });
       runtime.executeConsoleCommand("changescene Destination");
       await runtime.realizePlayWorld();
       expect(runtime.getWorld().findActor("probe")!.getVariable("pathCount")).toBeGreaterThan(1);
       expect(end(10000)).toEqual({ x: expect.closeTo(10000, 0), y: expect.closeTo(300, 0), z: 0 });
+      expect(shown()).toEqual({ type: "setShowNav", enabled: true, navmesh: bakes.b });
       expect(runtime.findNavPath({ x: -400, y: 0, z: 0 }, { x: 400, y: 0, z: 0 })).toEqual([]);
       runtime.executeConsoleCommand("changescene Unbaked");
       await runtime.realizePlayWorld();
       expect(runtime.getWorld().findActor("probe")!.getVariable("pathCount")).toBe(0);
+      expect(shown()).toEqual({ type: "setShowNav", enabled: true, navmesh: null });
       expect(runtime.findNavPath({ x: 9600, y: 0, z: 0 }, { x: 10400, y: 0, z: 0 })).toEqual([]);
     } finally { runtime.stop(); }
   });

@@ -16,7 +16,7 @@ describe("initial source options", () => {
       fontMsdfPng: new Map([["ui", new Blob([new Uint8Array([4])])]]),
       fontFaceEntries: [{ guid: "ui", family: "UI", bytes: new ArrayBuffer(1) }],
       materialDocuments: new Map(),
-      navmeshBytes: new Uint8Array([5]),
+      audioReverbBytes: new Uint8Array([5]),
     };
     releaseInitialSourceOptions(options);
     // Released sources stay alive only through the views that still use them; the view's settings outlive the lease.

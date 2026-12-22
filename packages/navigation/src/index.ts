@@ -18,6 +18,7 @@ export {
   navmeshChunk,
   packBakedNavMesh,
   readBakedNavMesh,
+  unreadableNavMeshMessage,
   type BakedNavMesh,
   type NavmeshChunk,
 } from "./chunk";

@@ -1,6 +1,7 @@
 import type { TilemapPayload, TilesetPayload } from "@haptic/assets";
 import { defaultGravity, multiplyQuats, rotatorToQuat, ScalabilitySession, setCustomEasingCurves } from "@haptic/core";
 import type { AnimRootMotionDelta } from "@haptic/anim-graph";
+import { unreadableNavMeshMessage } from "@haptic/navigation";
 import { Actor, sceneActorProvenance, World, writeObservedPose, writeObservedPosition, writeObservedRotation, type ClassRegistry, type EngineObject, type WorldInputProvider } from "@haptic/object-model";
 import { AnimGraphRuntime } from "./anim-graph-runtime";
 import { rotateVector } from "./actor-world-transform";
@@ -76,6 +77,13 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
     actorName: (actor) => debugActorName(actor),
     emit: (command) => rt.emit(command),
     warnActor: (actor, code, message) => warnActor(rt, actor, code, message),
+    navMeshUnreadable: (sceneGuid, cause) => {
+      const scene = rt.playScene;
+      const diagnostic = { code: "nav.unreadable_navmesh", message: unreadableNavMeshMessage(scene?.name ?? sceneGuid, scene?.actors),
+        severity: "error" as const, assetGuid: sceneGuid, frameId: rt.frameId, ...(cause instanceof Error && cause.stack ? { stack: cause.stack } : {}) };
+      recordDiagnostic(rt, { ...diagnostic, tickIndex: rt.world.clock.tickIndex });
+      rt.emit({ type: "diagnostic", ...diagnostic });
+    },
     tickIndex: () => rt.world.clock.tickIndex,
     seed: () => rt.seed,
   }, nowMs);

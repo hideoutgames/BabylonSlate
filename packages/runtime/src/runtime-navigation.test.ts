@@ -19,6 +19,7 @@ import { generateNavMesh } from "@haptic/navigation/bake";
 import type { CommandMessage } from "@haptic/bridge";
 import { actorGuidIndex, actorWorldTransform, WorldTransformComposer } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
+import { createPlayBootCoordinator } from "./play-boot";
 
 /** Worlds measure in centimetres; lengths below are written in metres and scaled. */
 const M = UNITS_PER_METRE;
@@ -599,6 +600,79 @@ describe("RuntimeNavigation", () => {
         expect(path.length).toBeGreaterThan(2);
         const points = [navigation.closestNavigablePoint(from), navigation.randomPointInRadius(from, M), ...path];
         expect(points.map((point) => point!.z)).toEqual(points.map(() => -12));
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it("moves an agent with a dynamic body along X and Y in a 3D Physics World, which steers such bodies over X/Z only", async () => {
+      const floor = recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M });
+      const bodied = agent("walker", [-4 * M, -4 * M, 0]);
+      bodied.components.push(
+        { id: "walker-body", classId: "RigidBodyComponent", properties: { motionType: "dynamic" } },
+        { id: "walker-collider", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 0.5 * M } } },
+      );
+      const runtime = await play([bodied], await generateNavMesh({ ...floor, settings: { plane: "xy" } }), "3d", 1 / 30);
+      try {
+        expect(runtime.setNavAgentTarget("walker", { x: 4 * M, y: 4 * M, z: 0 })).toBe(true);
+        for (let tick = 0; tick < 150; tick++) runtime.tick();
+        const { x, y, z } = runtime.getWorld().findActor("walker")!.transform.position;
+        expect([x, y, z]).toEqual([expect.closeTo(4 * M, -2), expect.closeTo(4 * M, -2), expect.closeTo(0, 6)]);
+      } finally {
+        runtime.stop();
+      }
+    });
+  });
+
+  describe("a stored navmesh that cannot be read", () => {
+    /** Recast's bare export, as a bake before the header left it. */
+    const old = Uint8Array.from({ length: 400 }, (_, index) => index % 251);
+    let good: Uint8Array;
+    beforeAll(async () => { good = await generateNavMesh(ground); });
+    const navMeshActor = () => createActor("nav", "NavMesh", { components: [{ id: "nav-mesh", classId: "NavMeshComponent", properties: {} }] });
+
+    it.each([
+      ["with a NavMesh", [navMeshActor()], /^The baked NavMesh of "Level" cannot be read.*Select its NavMesh and choose Bake NavMesh/],
+      ["without one", [], /^The baked NavMesh of "Level" cannot be read.*Place a NavMesh and choose Bake NavMesh/],
+    ] as const)("leaves the scene to play without navigation and reports one error: %s", async (_name, extra, message) => {
+      for (const bytes of [old, good.slice(0, 200), new Uint8Array()]) {
+        const commands: CommandMessage[] = [];
+        const playScene = { ...scene([agent("walker", [-4 * M, 0, 0]), ...extra]), name: "Level" };
+        const runtime = createInProcessRuntime({ seed: 1, playScene, playSceneGuid: "level", sceneNavmeshBytes: { level: bytes }, onCommand: (command) => commands.push(command) });
+        const boot = createPlayBootCoordinator();
+        boot.queueNavMesh(runtime);
+        await boot.play(runtime);
+        try {
+          for (let tick = 0; tick < 3; tick++) runtime.tick();
+          expect(runtime.getWorld().findActor("walker")).toBeTruthy();
+          const errors = commands.filter((command) => command.type === "diagnostic" && command.severity === "error");
+          expect(errors).toEqual([expect.objectContaining({ code: "nav.unreadable_navmesh", assetGuid: "level", message: expect.stringMatching(message) })]);
+          // From here on it is a scene without a bake.
+          expect(runtime.setNavAgentTarget("walker", { x: 4 * M, y: 0, z: 0 })).toBe(false);
+          expect(commands.at(-1)).toMatchObject({ type: "diagnostic", severity: "warning", code: "nav.no_navmesh" });
+        } finally {
+          runtime.stop();
+        }
+      }
+    });
+
+    it("stops no Change Scene either", async () => {
+      const commands: CommandMessage[] = [];
+      const first = { ...scene([]), name: "First" }, second = { ...scene([agent("walker", [0, 0, 0])]), name: "Second" };
+      const runtime = createInProcessRuntime({
+        seed: 1, playScene: first, playSceneGuid: "first", sceneLibrary: { first, second },
+        sceneNavmeshBytes: { first: good, second: old }, onCommand: (command) => commands.push(command),
+      });
+      try {
+        await runtime.realizePlayWorld();
+        expect(runtime.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 })).toHaveLength(2);
+        runtime.executeConsoleCommand("changescene Second");
+        await runtime.realizePlayWorld();
+        expect(runtime.getWorld().findActor("walker")).toBeTruthy();
+        expect(runtime.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 })).toEqual([]);
+        expect(commands.filter((command) => command.type === "diagnostic")).toEqual([
+          expect.objectContaining({ severity: "error", code: "nav.unreadable_navmesh", message: expect.stringContaining('"Second"') }),
+        ]);
       } finally {
         runtime.stop();
       }

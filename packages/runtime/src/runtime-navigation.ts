@@ -47,6 +47,8 @@ interface RuntimeNavigationHost {
   emit(command: CommandMessage): void;
   /** A Session Report warning about `actor`, grouped under the asset that holds it. */
   warnActor(actor: Actor, code: MoveFailure, message: string): void;
+  /** A Session Report error: Scene `sceneGuid`'s stored navmesh cannot be imported, so it plays without navigation. */
+  navMeshUnreadable(sceneGuid: string, cause: unknown): void;
   /** The World clock's tick, so a move never finishes in the tick that started it. */
   tickIndex(): number;
   /** The session's random seed; Get Random Point in Radius draws from its own stream of it. */
@@ -125,6 +127,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** NavMeshBlocker settings, re-parsed only when one of the component's variables is written. */
   private readonly blockerSettings = new ParsedComponentProperties(parseNavMeshBlockerProperties);
   private readonly navTargetByActor = new Map<string, NavPoint>();
+  /** Scenes whose stored navmesh could not be imported, reported once a session. */
+  private readonly unreadableNavMeshes = new Set<string>();
   /** `actorGuid:code` of each failed Move to already reported this session. */
   private readonly warnedMoveBlocks = new Set<string>();
   /** Each actor's last route check (`checkRoute`): the destination, over which backend and navmesh revision. */
@@ -211,27 +215,45 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /** Import a navmesh for the current Scene into the existing (or a new) backend. */
   importNavMesh(sceneGuid: string, bytes: Uint8Array): void {
-    this.nav ??= createNavigationBackend();
-    this.nav.importNavMesh(bytes);
+    const nav = this.nav ?? createNavigationBackend();
+    if (!this.importInto(nav, sceneGuid, bytes)) return;
+    this.nav = nav;
     this.navSceneGuid = sceneGuid;
     this.releaseSteering();
     this.clearAgents();
     this.forgetBlockers();
   }
 
+  /**
+   * Whether `nav` took a Scene's stored navmesh. Bytes that cannot be imported are reported and dropped, so the Scene
+   * plays on as one without a bake; `nav` is then left as it was, or disposed when it is not the one in use.
+   */
+  private importInto(nav: NavigationBackend, sceneGuid: string, bytes: Uint8Array): boolean {
+    try {
+      nav.importNavMesh(bytes);
+      return true;
+    } catch (error) {
+      if (nav !== this.nav) nav.dispose();
+      this.sceneNavmeshBytes.delete(sceneGuid);
+      if (!this.unreadableNavMeshes.has(sceneGuid)) this.host.navMeshUnreadable(sceneGuid, error);
+      this.unreadableNavMeshes.add(sceneGuid);
+      return false;
+    }
+  }
+
   /** Select the realizing Scene's baked navmesh, or none, before its actors spawn. */
   prepareScene(sceneGuid: string, refresh: boolean): void {
     const bytes = this.sceneNavmeshBytes.get(sceneGuid);
-    if (bytes && (refresh || this.navSceneGuid !== sceneGuid)) {
-      const nav = createNavigationBackend();
-      try { nav.importNavMesh(bytes); } catch (error) { nav.dispose(); throw error; }
+    if (bytes && !refresh && this.navSceneGuid === sceneGuid) return;
+    const next = bytes ? createNavigationBackend() : null;
+    if (next && this.importInto(next, sceneGuid, bytes!)) {
       this.releaseSteering();
       this.clearAgents();
       this.forgetBlockers();
       this.nav?.dispose();
-      this.nav = nav;
+      this.nav = next;
       this.navSceneGuid = sceneGuid;
-    } else if (!bytes) {
+    } else {
       this.releaseSteering();
       this.clearAgents();
       this.forgetBlockers();
@@ -253,6 +275,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.nav = null;
     this.sceneNavmeshBytes.clear();
     this.warnedMoveBlocks.clear();
+    this.unreadableNavMeshes.clear();
     this.routeChecks.clear();
     this.moveRequests.clear();
     this.activeMoves.clear();
@@ -1055,6 +1078,12 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (distance > accept) return "running";
     this.stopAgent(actor.guid);
     return "success";
+  }
+
+  /** The Play view draws the navmesh of the Scene in play, which only this side knows after a Change Scene. */
+  setShowNav(enabled: boolean): void {
+    const navmesh = enabled && this.navSceneGuid !== null ? this.sceneNavmeshBytes.get(this.navSceneGuid) : undefined;
+    this.host.emit({ type: "setShowNav", enabled, navmesh: navmesh ?? null });
   }
 
   setShowPathfinding(enabled: boolean): void {

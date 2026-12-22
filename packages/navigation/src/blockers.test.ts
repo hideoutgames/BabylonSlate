@@ -34,6 +34,17 @@ describe("solidBlockerMesh", () => {
     expect(mesh.indices.length).toBeGreaterThanOrEqual(12 * 3);
   });
 
+  it.each(["box", "cylinder"] as const)("winds a %s's faces outward, caps included", (kind) => {
+    const { positions, indices } = solidBlockerMesh({ kind, pose: { x: 0, y: 0, z: 0 }, size: { x: 2 * M, y: 2 * M, z: 2 * M } });
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((corner) => [0, 1, 2].map((axis) => positions[indices[i + corner]! * 3 + axis]!)) as [number[], number[], number[]];
+      const [u, v] = [b, c].map((point) => point.map((value, axis) => value - a[axis]!)) as [number[], number[]];
+      const normal = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+      // Away from the middle, which is the origin.
+      expect(normal.reduce((sum, value, axis) => sum + value * (a[axis]! + b[axis]! + c[axis]!), 0)).toBeGreaterThan(0);
+    }
+  });
+
   it("emits a cylinder whose X/Z sizes are diameters", () => {
     const mesh = solidBlockerMesh({
       kind: "cylinder",

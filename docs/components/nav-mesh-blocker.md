@@ -21,11 +21,12 @@ Choose **Place Actors > Navigation > NavMesh Blocker**. It is not in the **Add C
 
 ## Notes
 
-- Works in world scenes and in Scene Layers.
+- Works in scenes. A Scene Layer is never baked, so a static Unwalkable blocker does nothing there.
 - The actor's scale sets the size of the volume. A cylinder's X and Z scale are its diameters.
 - On a NavMesh whose **Plane** is **2D (X/Y)**, the blocker covers its X and Y size at any Z, and a cylinder's X and Y scale are its diameters.
-- An Unwalkable blocker, box or cylinder, closes the ground inside its volume and is no ground itself: nobody walks on top of it or in it, however low or tall it is. On a **Ground (X/Z)** NavMesh, a floor above or well below it stays walkable.
-- A static blocker also closes the ground under it where there is less than the NavMesh's **Walkable Height** of room. A Dynamic one closes only the ground its volume touches, so let it reach the floor.
+- An Unwalkable blocker, box or cylinder, closes the ground inside its volume and is no ground itself: nobody walks on top of it or in it, however low or tall it is. Only a Dynamic one must be at least one **Cell Height** tall, or it closes nothing.
+- On a **Ground (X/Z)** NavMesh, a blocker also closes the ground under it where there is less than the NavMesh's **Walkable Height** of room. A floor above it stays walkable when at least one **Cell Height** lies between them; a closer one may close with a static blocker.
+- Around a static blocker the bake keeps the NavMesh's **Walkable Radius** clear, as around a wall. A Dynamic one closes its own volume only, so agents pass closer to it: make it larger if they should keep away.
 - A static Unwalkable blocker is baked into the [NavMesh](nav-mesh.md), so bake again after you change it.
 - A Dynamic Unwalkable blocker cuts the mesh in Play. It needs a NavMesh baked with **Support Dynamic Obstacles**.
 - A Cost blocker applies in Play. Agents choose cheaper routes around it when they can.

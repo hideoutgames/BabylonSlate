@@ -81,6 +81,7 @@ Type these in the Play [console](../debugging/console.md):
 ## Gotchas
 
 - A scene keeps one baked NavMesh. With several NavMesh actors, the last one you bake replaces the others, plane included. A streamed scene uses the NavMesh of the scene it loads into.
+- When a scene's baked NavMesh cannot be read, because an older Haptic baked it or its file was cut short, the scene plays without navigation. Play reports an error that names the scene, and packaging lists it with its warnings: bake the NavMesh again.
 - Without a baked NavMesh, or without a Nav Agent, move nodes do nothing and the Move to task fails.
 - Navigation queries reach 400 units (4 m) from the NavMesh along each axis. A Move to destination within that reach snaps to the nearest point on the mesh; a point farther away counts as unreachable, so the actor does not move and Find Path to returns an empty path.
 - An actor that is not standing on the NavMesh does not move. A destination on a separate island of the mesh has no route: the actor walks as close as it can get.

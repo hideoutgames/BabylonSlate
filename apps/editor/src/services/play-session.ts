@@ -317,7 +317,6 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     touchMinTargetPx: options.touchMinTargetPx,
     environmentColor: options.scene?.settings.environmentColor,
     viewportMode: options.scene?.viewportMode,
-    navmeshBytes: options.navmeshBytes,
     navBlockers: options.scene
       ? navDebugBlockersFromActors(options.scene.actors)
       : undefined,

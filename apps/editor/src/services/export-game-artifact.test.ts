@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyScalabilityPatch, createDefaultScene, createEmptyProject, createTimelineClip, defaultScalabilitySettings, qualityPresetPatch } from "@haptic/core";
+import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createTimelineClip, defaultScalabilitySettings, qualityPresetPatch, type SerializedActor } from "@haptic/core";
+import { packBakedNavMesh } from "@haptic/navigation/chunk";
 import type { IndexedAsset } from "@haptic/assets";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import type { ProjectService } from "./project-service";
@@ -148,11 +149,11 @@ describe("exportProjectGameArtifact reachability-first loading", () => {
 describe("exportProjectGameArtifact content checks", () => {
   const team = { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] };
   /** Exports a startup Scene whose Intro clip has the given event tracks, beside the Team Enum. */
-  async function exportScene(eventTracks: unknown[]) {
+  async function exportScene(eventTracks: unknown[], { navmesh = null, actors }: { navmesh?: Uint8Array | null; actors?: SerializedActor[] } = {}) {
     const project = createEmptyProject("Content Checks");
     project.settings.startupSceneGuid = "scene";
     project.scenes = ["assets/Arena.scene.hasset"];
-    const scene = { ...createDefaultScene("3d"), timelineClips: [{ ...createTimelineClip("intro", "Intro"), eventTracks }] };
+    const scene = { ...createDefaultScene("3d"), ...(actors ? { actors } : {}), timelineClips: [{ ...createTimelineClip("intro", "Intro"), eventTracks }] };
     const assets = [
       indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset"),
       indexedAsset("team", "Enum", "Team", "assets/Team.enum.hasset", { payload: team }),
@@ -164,7 +165,7 @@ describe("exportProjectGameArtifact content checks", () => {
       extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
       listExportAssets: async () => assets,
       loadDocument: read,
-      loadDocumentWithChunks: async (kind: string, path: string) => ({ document: await read(kind, path), header: assets[0]!.header, chunks: new Map() }),
+      loadDocumentWithChunks: async (kind: string, path: string) => ({ document: await read(kind, path), header: assets[0]!.header, chunks: new Map(navmesh ? [["navmesh", navmesh]] : []) }),
       readAssetChunk: async () => null,
     } as unknown as ProjectService;
     return exportProjectGameArtifact(projectService, project, {
@@ -179,6 +180,22 @@ describe("exportProjectGameArtifact content checks", () => {
     if (!result.ok) throw new Error(result.error);
     expect(result.value.warnings).toContain(
       "Arena › Intro › On Signal › To: Team no longer has the member this value was for, so the game uses its first member, Red. Choose another member.");
+  });
+
+  it("lists a Scene whose baked NavMesh the game cannot read, and what to do about it", async () => {
+    const bake = packBakedNavMesh({ plane: "xz", tileCache: false, data: new Uint8Array(40) });
+    const navMesh = createActor("nav", "NavMesh", { components: [{ id: "nav-mesh", classId: "NavMeshComponent", properties: {} }] });
+    const warnings = async (navmesh: Uint8Array | null, actors: SerializedActor[]) => {
+      const result = await exportScene([], { navmesh, actors });
+      if (!result.ok) throw new Error(result.error);
+      return result.value.warnings.filter((warning) => warning.includes("NavMesh"));
+    };
+    expect(await warnings(bake.slice(0, 20), [navMesh])).toEqual([
+      expect.stringMatching(/^The baked NavMesh of "Arena" cannot be read.*Select its NavMesh and choose Bake NavMesh/),
+    ]);
+    expect(await warnings(new Uint8Array([1, 2, 3]), [])).toEqual([expect.stringMatching(/Place a NavMesh and choose Bake NavMesh/)]);
+    expect(await warnings(bake, [navMesh])).toEqual([]);
+    expect(await warnings(null, [navMesh])).toEqual([]);
   });
 
   it("fails on a Timeline error of a document the game includes, as Play stops on it", async () => {

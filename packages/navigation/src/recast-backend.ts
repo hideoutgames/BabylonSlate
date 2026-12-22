@@ -276,6 +276,8 @@ class RecastNavigationBackend implements NavigationBackend {
   >();
   private nextCost = 1;
   private costAreas = new Map<number, number>();
+  /** The Walkable Height the navmesh was baked with, in world units; 0 on the X/Y plane, where nothing is overhead. */
+  private headroom = 0;
 
   get plane(): NavMeshPlane {
     return this.loaded?.plane ?? "xz";
@@ -297,6 +299,7 @@ class RecastNavigationBackend implements NavigationBackend {
       maxAgents: CROWD_MAX_AGENTS,
       maxAgentRadius: CROWD_MAX_AGENT_RADIUS,
     });
+    this.headroom = loaded.plane === "xz" ? bakedWalkableHeight(this.navMesh) : 0;
     // Move targets project onto the mesh with the same reach as path queries.
     this.crowd.navMeshQuery.defaultQueryHalfExtents = { ...QUERY_EXTENTS };
     this.applyAreaCosts();
@@ -388,20 +391,22 @@ class RecastNavigationBackend implements NavigationBackend {
     const tileCache = this.tileCache;
     if (!tileCache || !this.tileCacheReady()) return "";
     const extent = (value: number) => Math.max(Math.abs(value), MIN_OBSTACLE_EXTENT);
+    // Ground an agent has no room to stand on under the obstacle closes too, as under a blocker the bake closed.
+    const height = extent(size.y) + this.headroom;
+    const center = { x: pose.x, y: pose.y - this.headroom / 2, z: pose.z };
     const request = (): { success: boolean; obstacle?: Obstacle } => {
       if (kind === "cylinder") {
         // Tile-cache cylinders stand on their base; callers pass the volume center.
-        const height = extent(size.y);
         return addCylinderObstacle(
           tileCache,
-          { x: pose.x, y: pose.y - height / 2, z: pose.z },
+          { x: center.x, y: center.y - height / 2, z: center.z },
           Math.max(extent(size.x), extent(size.z)) / 2,
           height,
         );
       }
       return tileCache.addBoxObstacle(
-        pose,
-        { x: extent(size.x) / 2, y: extent(size.y) / 2, z: extent(size.z) / 2 },
+        center,
+        { x: extent(size.x) / 2, y: height / 2, z: extent(size.z) / 2 },
         Number.isFinite(yaw) ? yaw : 0,
       );
     };
@@ -777,6 +782,15 @@ class RecastNavigationBackend implements NavigationBackend {
 }
 
 type AgentSync = { x: number; y: number; z: number; px: number; py: number; pz: number; revision: number };
+
+/** The Walkable Height a bake wrote into every tile of `navMesh`; 0 when it has none. */
+function bakedWalkableHeight(navMesh: NavMesh): number {
+  for (let index = 0; index < navMesh.getMaxTiles(); index += 1) {
+    const header = navMesh.getTile(index).header();
+    if (header) return header.walkableHeight();
+  }
+  return 0;
+}
 
 /** The box Detour searches for a volume's polygons; a cylinder uses its bounding box. */
 function costVolumeHalfExtents(volume: NavCostVolume): NavPoint {

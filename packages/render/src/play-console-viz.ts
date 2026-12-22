@@ -335,6 +335,8 @@ export function createPlayCollisionOverlay(scene: Scene): {
 
 export type PlayConsoleVizController = {
   applyCommand(command: CommandMessage): boolean;
+  /** The NavMesh Blockers of the Scene Play loaded, which the next `shownav` draws. */
+  setNavBlockers(blockers: readonly NavDebugBlockerPose[]): void;
   refresh(): void;
   dispose(): void;
 };
@@ -342,7 +344,6 @@ export type PlayConsoleVizController = {
 export function createPlayConsoleViz(
   scene: Scene,
   options: {
-    navmeshBytes?: Uint8Array | null;
     navBlockers?: readonly NavDebugBlockerPose[] | null;
     /** A live Scene Layer's overlay scene, where that layer's own world's colliders draw in its camera space. */
     layerScene?: (layerId: string) => Scene | null | undefined;
@@ -377,6 +378,7 @@ export function createPlayConsoleViz(
   };
   const nav = new NavMeshDebugOverlay(scene);
   const navigation = createPlayNavigationOverlay(scene);
+  let navBlockers = options.navBlockers ?? [];
 
   const refresh = () => {
     if (wireframe) applyPlayWireframe(scene, true);
@@ -417,13 +419,16 @@ export function createPlayConsoleViz(
       }
       if (command.type === "setShowNav") {
         if (command.enabled) {
-          void nav.sync(options.navmeshBytes ?? null, options.navBlockers ?? []);
+          void nav.sync(command.navmesh, navBlockers);
         } else {
           nav.clear();
         }
         return true;
       }
       return false;
+    },
+    setNavBlockers(blockers) {
+      navBlockers = blockers;
     },
     refresh,
     dispose() {

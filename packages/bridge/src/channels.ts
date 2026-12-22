@@ -1573,7 +1573,8 @@ export type CommandMessage =
   | { type: "setWireframe"; enabled: boolean }
   | { type: "setShowBounds"; enabled: boolean }
   | { type: "setShowCollision"; enabled: boolean }
-  | { type: "setShowNav"; enabled: boolean }
+  /** `navmesh` is the baked navmesh of the Scene in play, or null when it has none. */
+  | { type: "setShowNav"; enabled: boolean; navmesh: Uint8Array | null }
   | { type: "setShowPathfinding"; enabled: boolean }
   | { type: "setShowNavAgent"; enabled: boolean }
   /** `plane` is the one the loaded navmesh was baked on. */

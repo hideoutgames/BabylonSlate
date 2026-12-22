@@ -1,6 +1,8 @@
+import { Raw } from "@recast-navigation/core";
 import { describe, expect, it } from "vitest";
+import { blockerPrisms } from "./blocker-volumes";
 import { generateNavMesh } from "./bake";
-import { recastMeshesFromCollider2d, recastWalkableQuadFromXy, recastWallsFromXyChains, staticBlockerBakeParts } from "./blockers";
+import { colliderBakePart, recastMeshesFromCollider2d, recastWalkableQuadFromXy, recastWallsFromXyChains, staticBlockerBakeParts, type NavColliderShape } from "./blockers";
 import { mergeNavBakeMeshes, type NavBakeMeshPart } from "./geometry";
 import { navMeshDebugPrimitives } from "./debug-primitives";
 import { createNavigationBackend, withNavigation } from "./recast-backend";
@@ -101,11 +103,13 @@ describe.each(GENERATE)("a wall on the 2D plane in a %s bake", (_name, generate)
   ])("has no walkable top: %s", (_kind, walls, half, settings) => expectOutside(walls, half, settings));
 
   it("leaves no walkable strip where walls overlap, however thin the agent", async () => {
-    // Twelve 80 thick walls 60 apart: every cell of a wall's side is also another wall's inside.
+    // Twelve 80 thick walls 60 apart: every cell of a wall's side is also another wall's inside. The floor spans several
+    // tiles, which Tiled and Dynamic bakes read in their own order, a wall before the floor under it.
+    const wide = recastWalkableQuadFromXy({ minX: -2000, minY: -2000, maxX: 2000, maxY: 2000 });
     const chains = Array.from({ length: 12 }, (_, i) => ({ loop: false, points: [{ x: -900, y: i * 60 - 330 }, { x: 900, y: i * 60 - 330 }] }));
     const walls = recastWallsFromXyChains(chains, 200);
     const bytes = await generateNavMesh({
-      ...mergeNavBakeMeshes([floor, walls]), settings: { plane: "xy", ...generate, walkableRadius: 0, cellSize: 7 },
+      ...mergeNavBakeMeshes([wide, walls]), settings: { plane: "xy", ...generate, walkableRadius: 0, cellSize: 7 },
     });
     const heights = await withNavigation(() => navMeshDebugPrimitives(bytes)
       .flatMap((primitive) => primitive.type === "tris" ? primitive.vertices.map((vertex) => vertex[1]) : []));
@@ -168,9 +172,9 @@ describe("a NavMesh Blocker on Ground", () => {
     }
   }
 
-  // 6 m wide each: a step lower than Walkable Climb, one placed with its centre on the floor, one standing on it, and
+  // 6 m wide each: two lower than a cell, a step lower than Walkable Climb, one placed with its centre on the floor, one standing on it, and
   // one with more headroom inside than Walkable Height.
-  const spans = [["0 to 20", 10, 20], ["-50 to 50", 0, 100], ["0 to 100", 50, 100], ["0 to 600", 300, 600]] as const;
+  const spans = [["0 to 5", 2.5, 5], ["0 to 15", 7.5, 15], ["0 to 20", 10, 20], ["-50 to 50", 0, 100], ["0 to 100", 50, 100], ["0 to 600", 300, 600]] as const;
   const shapes = (["box", "cylinder"] as const).flatMap((kind) => spans.map(([span, y, height]) => [kind, span, y, height] as const));
 
   describe.each(GENERATE)("static, in a %s bake", (_name, generate) => {
@@ -193,6 +197,22 @@ describe("a NavMesh Blocker on Ground", () => {
       });
     });
 
+    // Cell centres lie at 10, 30, 50: neither wall holds one.
+    it.each([5, 15])("is a wall %i thick along the grid, between its cell centres", async (thickness) => {
+      await withBake(generate, [FLOOR, ...blocker("box", [0, 100, 0], [thickness, 200, 2200])], (nav) => {
+        expect(nav.findPath({ x: -700, y: 0, z: 0 }, { x: 700, y: 0, z: 0 })).toEqual([]);
+      });
+    });
+
+    it.each([0, -7, -13])("leaves a floor one Cell Height over it open, with the lowest geometry at %i", async (lowest) => {
+      const at = (height: number, x = 0) => ({ ...FLOOR, positions: Array.from(FLOOR.positions, (value, index) => index % 3 === 1 ? height : index % 3 === 0 ? value + x : value) });
+      await withBake(generate, [FLOOR, at(320), at(lowest, 4000), ...blocker("box", [0, 150, 0], [600, 300, 600])], (nav) => {
+        const [upper, ...rest] = surfacesAtMiddle(nav);
+        expect(rest).toEqual([]);
+        expect(upper).toBeGreaterThan(319);
+      });
+    });
+
     it("is a wall however thin it is, turned or tilted", async () => {
       const half = Math.PI / 8;
       const yaw: [number, number, number, number] = [0, Math.sin(half), 0, Math.cos(half)];
@@ -212,12 +232,117 @@ describe("a NavMesh Blocker on Ground", () => {
     });
   });
 
-  it.each(shapes)("dynamic, does the same as a %s from %s carved in Play", async (kind, _span, y, height) => {
+  // A tile cache carves nothing lower than a cell.
+  it.each(shapes.filter(([, , , height]) => height >= 20))("dynamic, does the same as a %s from %s carved in Play", async (kind, _span, y, height) => {
     await withBake({ supportDynamicObstacles: true }, [FLOOR], (nav) => {
       expect(surfacesAtMiddle(nav)).toEqual([20]);
       expect(nav.addObstacle(kind, { x: 0, y, z: 0 }, { x: 600, y: height, z: 600 })).not.toBe("");
       expect(surfacesAtMiddle(nav)).toEqual([]);
       expect(goesRound(nav)).toBe(true);
+    });
+  });
+
+  it("dynamic, closes ground with less than Walkable Height of room under it, as a static one does", async () => {
+    const heights = [20, 100, 190, 230, 300];
+    for (const settings of [{}, { walkableHeight: 130, cellHeight: 10 }] satisfies NavMeshGenerateSettings[]) {
+      const closed = { static: [] as boolean[], box: [] as boolean[], cylinder: [] as boolean[] };
+      for (const bottom of heights) {
+        await withBake({ ...settings, supportDynamicObstacles: true }, [FLOOR, ...blocker("box", [0, bottom + 50, 0], [600, 100, 600])], (nav) => {
+          closed.static.push(surfacesAtMiddle(nav).length === 0);
+        });
+        for (const kind of ["box", "cylinder"] as const) {
+          await withBake({ ...settings, supportDynamicObstacles: true }, [FLOOR], (nav) => {
+            nav.addObstacle(kind, { x: 0, y: bottom + 50, z: 0 }, { x: 600, y: 100, z: 600 });
+            closed[kind].push(surfacesAtMiddle(nav).length === 0);
+          });
+        }
+      }
+      expect(closed.static).toEqual(heights.map((bottom) => bottom < (settings.walkableHeight ?? 200)));
+      expect([closed.box, closed.cylinder]).toEqual([closed.static, closed.static]);
+    }
+  });
+
+  it("leaves Recast as it was after a bake, a failed one too", async () => {
+    const parts = [FLOOR, ...blocker("box", [0, 50, 0], [600, 100, 600])];
+    await withNavigation(async () => {
+      const erode = Raw.Recast.erodeWalkableArea;
+      await generateNavMesh(mergeNavBakeMeshes(parts));
+      expect(Raw.Recast.erodeWalkableArea).toBe(erode);
+      await expect(generateNavMesh({ positions: [], indices: [], blockers: mergeNavBakeMeshes(parts).blockers })).rejects.toThrow("generateNavMesh failed");
+      expect(Raw.Recast.erodeWalkableArea).toBe(erode);
+    });
+  });
+
+  it("fails the bake when Recast never lets it close their ground, instead of baking them as nothing", async () => {
+    const input = mergeNavBakeMeshes([FLOOR, ...blocker("box", [0, 50, 0], [600, 100, 600])]);
+    await withNavigation(async () => {
+      const recast = Raw.Recast;
+      const erode = recast.erodeWalkableArea;
+      // A Recast whose pipeline no longer goes through the function the bake replaces.
+      Object.defineProperty(recast, "erodeWalkableArea", { configurable: true, get: () => erode, set: () => {} });
+      try {
+        for (const [, generate] of GENERATE) {
+          await expect(generateNavMesh({ ...input, settings: generate })).rejects.toThrow("NavMesh Blockers");
+          await expect(generateNavMesh({ ...input, blockers: [], settings: generate })).resolves.toBeInstanceOf(Uint8Array);
+        }
+      } finally {
+        Object.defineProperty(recast, "erodeWalkableArea", { configurable: true, writable: true, value: erode });
+      }
+    });
+  });
+
+  it("cuts a large tilted cylinder at fine cells without going over its vertices once per triangle", () => {
+    const [{ positions }] = blocker("cylinder", [0, 0, 0], [5000, 5000, 5000], [0, 0, Math.sin(Math.PI / 8), Math.cos(Math.PI / 8)]) as [NavBakeMeshPart];
+    const started = performance.now();
+    const prisms = blockerPrisms(positions, 20, 2);
+    // About ten seconds with every triangle's own copies, a few hundred milliseconds without.
+    expect(performance.now() - started).toBeLessThan(3000);
+    expect(prisms.length).toBeGreaterThan(3000);
+  }, 60_000);
+});
+
+describe("a 3D Collider that affects navigation", () => {
+  const triangles: NavColliderShape = {
+    kind: "mesh",
+    // A 6 m table top 1 m up, wound for the Scene as Mesh geometry is.
+    positions: [-300, 100, -300, 300, 100, -300, 300, 100, 300, -300, 100, 300], indices: [0, 1, 2, 0, 2, 3],
+  };
+  const corners = [-300, 300].flatMap((x) => [-50, 50].flatMap((y) => [-300, 300].map((z) => ({ x, y, z }))));
+  // Each shape with its centre's height over the floor and the height of its top.
+  const colliders: ReadonlyArray<readonly [string, NavColliderShape, number, number]> = [
+    ["box", { kind: "box", halfExtents: { x: 300, y: 50, z: 300 } }, 50, 100],
+    ["cylinder", { kind: "cylinder", radius: 300, height: 100 }, 50, 100],
+    ["sphere", { kind: "sphere", radius: 300 }, 300, 600],
+    ["capsule", { kind: "capsule", radius: 300, halfHeight: 50 }, 350, 700],
+    ["convex", { kind: "convex", points: corners }, 50, 100],
+    ["mesh", triangles, 0, 100],
+  ];
+
+  describe.each(GENERATE)("in a %s bake", (_name, generate) => {
+    const heightsOver = async (parts: readonly NavBakeMeshPart[]) => {
+      const nav = createNavigationBackend();
+      try {
+        nav.importNavMesh(await generateNavMesh({ ...mergeNavBakeMeshes(parts), settings: generate }));
+        const heights = new Set<number>();
+        for (let y = 0; y <= 900; y += 20) {
+          const point = nav.closestPoint({ x: 0, y, z: 0 });
+          if (point && Math.hypot(point.x, point.z) < 100) heights.add(Math.round(point.y));
+        }
+        return [...heights];
+      } finally {
+        nav.dispose();
+      }
+    };
+    const placed = (shape: NavColliderShape, y: number) =>
+      colliderBakePart({ transform: { position: [0, y, 0] }, components: [] }, undefined, shape, new Map())!;
+
+    // Recast rounds a surface up to the next cell.
+    it.each(colliders)("a %s is ground on its top", async (_kind, shape, y, top) => {
+      expect(await heightsOver([FLOOR, placed(shape, y)])).toContain(top + 20);
+    });
+
+    it("a raised cylinder is hollow ground nowhere: only its top and the floor under it", async () => {
+      expect(await heightsOver([FLOOR, placed({ kind: "cylinder", radius: 300, height: 400 }, 500)])).toEqual([20, 720]);
     });
   });
 });
