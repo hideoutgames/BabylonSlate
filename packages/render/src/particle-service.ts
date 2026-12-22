@@ -309,7 +309,7 @@ type LiveComponent = {
   preparationCheck?: () => void;
   /** Native/resource failure, distinct from a bundle whose authored slots were skipped. */
   preparationFailed?: boolean;
-  /** Its actor is hidden (`setHidden`). */
+  /** It or its actor is hidden (`setHidden`). */
   hidden?: boolean;
   /**
    * A library system no component plays, prepared unstarted for its programs' first draw only: by Play's load for its
@@ -554,7 +554,7 @@ export class ParticleService {
     this.programsDrawn = options.programsDrawn ?? ((system) => particleProgramsDrawn(engine, system));
     const observer = this.scene.onDisposeObservable.addOnce(() => this.dispose());
     const frames = this.scene.onBeforeRenderObservable.add(() => {
-      this.followHiddenActors();
+      this.followHidden();
       this.startWaitingSystems();
       this.drawWarmSystems();
     });
@@ -671,18 +671,17 @@ export class ParticleService {
     this.updateHalt(() => { this.timeScale = next; });
   }
 
-  /** Hides or shows each effect with its actor, before the frame draws. */
-  private followHiddenActors(): void {
-    if (!this.slotHidden) return;
+  /** Hides or shows each effect with its component and its actor, before the frame draws. */
+  private followHidden(): void {
     for (const entry of this.live.values()) {
       if (entry.warm) continue;
-      const hidden = this.slotHidden(entry.command.slotId);
+      const hidden = entry.command.hidden === true || this.slotHidden?.(entry.command.slotId) === true;
       if (hidden !== (entry.hidden === true)) this.setHidden(entry, hidden);
     }
   }
 
   /**
-   * A hidden actor's effect draws nothing (the view's cull drops a hidden emitter) and emits nothing new
+   * A hidden effect draws nothing (the view's cull drops a hidden emitter) and emits nothing new
    * (`stepHidden`). Its run and the particles already out go on unseen, so one that finishes still reports.
    */
   private setHidden(entry: LiveComponent, hidden: boolean): void {
@@ -739,6 +738,12 @@ export class ParticleService {
         else entry.parameterValues.delete(name);
         entry.parametersDirty = true;
       }
+    }
+    else if (command.type === "setParticleHidden") {
+      const key = liveKey(command.actorGuid, command.componentId);
+      const entry = this.live.get(key), unknown = this.unknown.get(key);
+      if (entry) entry.command = { ...entry.command, hidden: command.hidden };
+      if (unknown) this.unknown.set(key, { ...unknown, hidden: command.hidden });
     }
     else if (command.type === "setParticlePlaying") {
       for (const entry of [...this.live.values()]) {

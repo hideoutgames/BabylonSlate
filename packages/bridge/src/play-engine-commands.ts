@@ -66,6 +66,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "setPreserveDrawingBufferDebug",
   "assignParticle",
   "setParticlePlaying",
+  "setParticleHidden",
   "setSimulationTimeScale",
   "emitParticleBurst",
   "setParticleParameter",

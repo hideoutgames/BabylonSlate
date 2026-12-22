@@ -68,6 +68,40 @@ describe("Visibility nodes", () => {
     expect(parts.map((part) => [part.componentId, part.hidden === true, part.parentId ?? null]))
       .toEqual([["body", true, null], ["hat", false, "body"]]);
   });
+
+  it("switch off a hidden light, decal, fog volume or outline, and hide a Particle without starting it again", async () => {
+    const kinds = ["LightComponent", "AreaRectLightComponent", "Light2DComponent", "DecalComponent", "FogVolumeComponent", "OutlineComponent", "ParticleComponent"];
+    const steps = (visible: boolean) => kinds.map((classId) =>
+      ({ node: graphNode(registry, `${visible}-${classId}`, "component.setVisibility", { "default:visible": visible }) }));
+    const graph = beginPlay([...steps(false), { node: graphNode(registry, "wait", "timers.delay", { "default:duration": 0.01 }) }, ...steps(true)],
+      kinds.map((classId) => graphNode(registry, classId, "component.get", { "default:classId": classId })),
+      kinds.flatMap((classId) => [false, true].map((visible) => wire(classId, "out", `${visible}-${classId}`, "target"))));
+    const scenario = await play(graph, [createActor("probe", "Probe", { classId: "Probe",
+      components: kinds.map((classId) => ({ id: classId, classId, properties: classId === "ParticleComponent" ? { particleSystemGuid: "sparks" } : {} })) })]);
+    await scenario.tick(5);
+    scenario.stop();
+
+    expect(scenario.diagnostics()).toEqual([]);
+    /** What each kind was sent as, in order and without repeats. */
+    const shown: Record<string, boolean[]> = {};
+    const note = (kind: string, on: boolean | undefined) => {
+      if (on === undefined) return;
+      const seen = (shown[kind] ??= []);
+      if (seen.at(-1) !== on) seen.push(on);
+    };
+    for (const command of scenario.commands) {
+      if (command.type === "assignMesh") note("LightComponent", command.parts?.find((part) => part.componentId === "LightComponent")?.light?.enabled);
+      else if (command.type === "setAreaLights") note("AreaRectLightComponent", command.lights[0]?.properties.enabled);
+      else if (command.type === "setLights2D") note("Light2DComponent", command.lights[0]?.properties.enabled);
+      else if (command.type === "setDecals") note("DecalComponent", command.decals[0]?.properties.enabled);
+      else if (command.type === "setFogVolumes") note("FogVolumeComponent", command.volumes[0]?.properties.enabled);
+      else if (command.type === "setActorOutlines") note("OutlineComponent", command.outlines[0]?.enabled);
+      else if (command.type === "assignParticle") note("ParticleComponent", command.hidden !== true);
+      else if (command.type === "setParticleHidden") note("ParticleComponent", !command.hidden);
+    }
+    expect(shown).toEqual(Object.fromEntries(kinds.map((kind) => [kind, [true, false, true]])));
+    expect(scenario.commands.filter((command) => command.type === "assignParticle")).toHaveLength(1);
+  });
 });
 
 describe("Component transform nodes", () => {

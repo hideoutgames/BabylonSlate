@@ -99,6 +99,7 @@ export class AudioParticleEmitter {
             ? Math.round(orderInLayer)
             : 0,
         ...(retrigger === "restart" ? { retrigger } : {}),
+        ...(component.getVariable("visible") === false ? { hidden: true } : {}),
         ...particleOverridesField(component),
       });
       if (component.getVariable("playOnStart") !== false && !this.admission.canRun(actor)) {
@@ -106,6 +107,14 @@ export class AudioParticleEmitter {
           componentId: component.guid, playing: true }));
       }
     }
+  }
+
+  /** Set Visibility: hides or shows a component's effect without starting it again. */
+  emitParticleHidden(actor: Actor, component: ActorComponent): void {
+    const slotId = this.host.slot(actor);
+    if (slotId === undefined) return;
+    this.host.emit({ type: "setParticleHidden", slotId, actorGuid: actor.guid, componentId: component.guid,
+      hidden: component.getVariable("visible") === false });
   }
 
   /** Clears the actor's particle systems; one without a render slot never had any assigned. */

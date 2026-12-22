@@ -56,7 +56,7 @@ interface RuntimePropertyWritesHost {
   textAppear(): Pick<Text2DAppearRuntime, "refresh">;
   /** Deformer and component transform changes made during a tick are sent after it. */
   ticks(): Pick<TickPipeline, "processing">;
-  audioParticles(): Pick<AudioParticleEmitter, "emitParticles" | "emitVoiceGain">;
+  audioParticles(): Pick<AudioParticleEmitter, "emitParticles" | "emitParticleHidden" | "emitVoiceGain">;
   navigation(): Pick<RuntimeNavigation, "updateAgentParams">;
   physics(): Pick<RuntimePhysicsWorlds, "forActor" | "collisionPreset">;
   ragdolls(): Pick<RagdollWorldSync, "sync">;
@@ -184,7 +184,8 @@ export class RuntimePropertyWrites {
     const renderEmitter = this.host.renderEmitter();
     // Set Visibility changes only what the component draws: physics, sound and navigation stay as they are.
     if (propertyName === "visible") {
-      if (slotId !== undefined) renderEmitter.emitMeshAssignment(owner, slotId);
+      if (component.classId === "ParticleComponent") this.host.audioParticles().emitParticleHidden(owner, component);
+      else if (slotId !== undefined) renderEmitter.emitMeshAssignment(owner, slotId);
       return;
     }
     if (component.classId === "DeformerComponent") {

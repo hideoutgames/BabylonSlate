@@ -145,8 +145,8 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
     if (components.length || this.state.outlineSlots.has(slotId)) {
       const outlines = outlineBindings(actor.guid, components.map((component) => ({
         id: component.guid, classId: component.classId,
-        properties: Object.fromEntries(["enabled", "color", "width", "throughMeshes"].map((key) =>
-          [key, key === "color" && component.getVariable(key) != null ? rgbTuple(component.getVariable(key)) : component.getVariable(key)])),
+        properties: { ...Object.fromEntries(["enabled", "color", "width", "throughMeshes"].map((key) =>
+          [key, key === "color" && component.getVariable(key) != null ? rgbTuple(component.getVariable(key)) : component.getVariable(key)])), ...offWhenHidden(component) },
       })));
       this.host.emit({ type: "setActorOutlines", slotId, actorId: actor.guid, outlines });
       if (outlines.length) this.state.outlineSlots.add(slotId); else this.state.outlineSlots.delete(slotId);
@@ -222,6 +222,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
       () => fogVolumeBindings(liveBindingInputs(actor, "FogVolumeComponent", (component) => ({
         enabled: component.getVariable("enabled"), shape: component.getVariable("shape"), size: sizeTuple(component),
         density: component.getVariable("density"), edgeFalloff: component.getVariable("edgeFalloff"),
+        ...offWhenHidden(component),
       }))),
       (volumes) => this.host.emit({ type: "setFogVolumes", slotId, actorId: actor.guid, volumes }));
   }
@@ -238,6 +239,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
         fadeAngle: component.getVariable("fadeAngle"),
         sortOrder: component.getVariable("sortOrder"),
         cullDistance: component.getVariable("cullDistance"),
+        ...offWhenHidden(component),
       }))),
       (decals) => this.host.emit({ type: "setDecals", slotId, actorId: actor.guid, decals }));
   }
@@ -255,18 +257,18 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
   // emitters and asynchronous model loading. It uses the same view owner.
   private emitActorAreaLights(actor: Actor, slotId: number): void {
     this.emitComponentBindings(slotId, this.state.areaLightSlots, hasLiveComponent(actor, "AreaRectLightComponent"),
-      () => areaRectLightBindings(liveBindingInputs(actor, "AreaRectLightComponent", (component) => Object.fromEntries(
+      () => areaRectLightBindings(liveBindingInputs(actor, "AreaRectLightComponent", (component) => ({ ...Object.fromEntries(
         ["enabled", "width", "height", "color", "intensity", "textureGuid"].map((key) =>
-          [key, key === "color" ? rgbTuple(component.getVariable(key)) : component.getVariable(key)])))),
+          [key, key === "color" ? rgbTuple(component.getVariable(key)) : component.getVariable(key)])), ...offWhenHidden(component) }))),
       (lights) => this.host.emit({ type: "setAreaLights", slotId, lights }));
   }
 
   /** The actor's 2D lights; a Scene Layer draws unlit, so its actors send none. */
   private emitActorLights2D(actor: Actor, slotId: number): void {
     this.emitComponentBindings(slotId, this.state.light2DSlots, !actor.sceneLayerId && hasLiveComponent(actor, LIGHT_2D_CLASS_ID),
-      () => light2DBindings(liveBindingInputs(actor, LIGHT_2D_CLASS_ID, (component) => Object.fromEntries(
+      () => light2DBindings(liveBindingInputs(actor, LIGHT_2D_CLASS_ID, (component) => ({ ...Object.fromEntries(
         ["enabled", "lightKind", "color", "intensity", "radius", "innerRadius", "outerAngle", "innerAngle", "castShadows"].map((key) =>
-          [key, key === "color" ? rgbTuple(component.getVariable(key)) : component.getVariable(key)])))),
+          [key, key === "color" ? rgbTuple(component.getVariable(key)) : component.getVariable(key)])), ...offWhenHidden(component) }))),
       (lights) => this.host.emit({ type: "setLights2D", slotId, lights }));
   }
 
@@ -627,6 +629,9 @@ function overlayButtonHasParentVisual(actor: Actor, world: World): boolean {
 
 const hasLiveComponent = (actor: Actor, classId: string): boolean =>
   actor.components.some((component) => !component.destroyed && component.classId === classId);
+
+/** Set Visibility on a light, a decal or anything else that is no mesh part: hidden, it is off. */
+const offWhenHidden = (component: ActorComponent): { enabled?: false } => component.getVariable("visible") === false ? { enabled: false } : {};
 
 /** The actor's live components as a core binding builder reads them; only `classId` ones carry properties. */
 function liveBindingInputs(actor: Actor, classId: string, properties: (component: ActorComponent) => Record<string, unknown>): SerializedComponent[] {

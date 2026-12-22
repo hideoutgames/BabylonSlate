@@ -1477,6 +1477,8 @@ export type CommandMessage =
       retrigger?: import("@haptic/core").ParticleRetrigger;
       /** The worker's Play generation, echoed by `particlePlaybackEnded`; previews omit it (0). */
       generation?: number;
+      /** The component is hidden (`setParticleHidden`). */
+      hidden?: boolean;
       /**
        * The component's current parameter values by name (its overrides merged with runtime
        * sets), so a reassignment or respawn starts with them.
@@ -1493,6 +1495,8 @@ export type CommandMessage =
       /** The worker's Play generation, echoed by `particlePlaybackEnded`. */
       generation?: number;
     }
+  /** Set Visibility on a ParticleComponent: a hidden one draws and emits nothing, as one of a hidden actor. */
+  | { type: "setParticleHidden"; slotId: number; actorGuid: string; componentId: string; hidden: boolean }
   /**
    * Emit Particle Burst: `count` extra particles from a playing component (every ParticleComponent
    * of the actor without `componentId`), from every slot or only the System's emitter at `slot`.

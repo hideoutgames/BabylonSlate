@@ -601,9 +601,9 @@ describe("playback ended reports", () => {
   });
 });
 
-describe("a hidden actor's effect", () => {
+describe("a hidden effect", () => {
   const assign = { type: "assignParticle" as const, actorGuid: "actor", componentId: "particle", slotId: 1, particleSystemGuid: "system", play: true, generation: 1 };
-  async function hideable(payload: Record<string, unknown>) {
+  async function hideable(payload: Record<string, unknown>, by: "actor" | "component" = "actor") {
     let hidden = false;
     const f = fixture(false, undefined, undefined, "global", () => hidden);
     f.service.setLibrary(libraryOf({ smoke: payload }));
@@ -611,11 +611,15 @@ describe("a hidden actor's effect", () => {
     const system = f.scene.particleSystems[0] as ParticleSystem;
     await vi.waitFor(() => expect(system.isStarted()).toBe(true));
     const run = (frames: number) => { for (let i = 0; i < frames; i += 1) { f.frame(); simulate([system], 1); } };
-    return { ...f, system, run, hide: (value: boolean) => { hidden = value; } };
+    const hide = (value: boolean) => {
+      if (by === "actor") hidden = value;
+      else f.service.handleCommand({ type: "setParticleHidden", slotId: 1, actorGuid: "actor", componentId: "particle", hidden: value });
+    };
+    return { ...f, system, run, hide };
   }
 
-  it("draws and emits nothing until it shows, while the particles already out die", async () => {
-    const f = await hideable({ spawn: { rate: { mode: "constant", value: 60 } }, initialize: { lifetime: { mode: "constant", value: 1 } } });
+  it.each(["actor", "component"] as const)("draws and emits nothing until its %s shows, while the particles already out die", async (by) => {
+    const f = await hideable({ spawn: { rate: { mode: "constant", value: 60 } }, initialize: { lifetime: { mode: "constant", value: 1 } } }, by);
     // The view's cull drops the particles of a hidden emitter.
     const drawn = () => (f.system.emitter as Mesh).isVisible;
     f.run(30);
