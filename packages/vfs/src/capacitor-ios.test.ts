@@ -306,6 +306,21 @@ describe("Capacitor 8 iOS host", () => {
     expect(scopedStoragePlugin).toMatch(/func releaseFolder[\s\S]*?stopAccessingSecurityScopedResource\(\)/);
   });
 
+  // The Swift cannot be compiled here. UIKit sends the frame while the window appears, and only once: observing it later
+  // leaves an iPad started upright with a visual viewport 0 px high, so menus open off screen.
+  it("corrects the hidden keyboard's frame from before the window appears", () => {
+    const sceneDelegate = readFileSync(join(repoRoot, "apps/editor/ios/App/App/SceneDelegate.swift"), "utf8");
+    const connect = sceneDelegate.match(/willConnectTo session[\s\S]*?\n {4}\}/)?.[0] ?? "";
+    expect(connect).toMatch(/correctHiddenKeyboardFrames\(\)[\s\S]*makeKeyAndVisible\(\)/);
+    const observe = sceneDelegate.match(/func correctHiddenKeyboardFrames\(\)[\s\S]*?\n {4}\}/)?.[0] ?? "";
+    expect(observe).toContain("UIResponder.keyboardWillChangeFrameNotification");
+    expect(observe).toContain("UIResponder.keyboardDidChangeFrameNotification");
+    // WebKit reads only frames that arrive as keyboard notifications, and must have read the wrong one first.
+    expect(sceneDelegate).toMatch(
+      /func keyboardFrameChanged[\s\S]*?DispatchQueue\.main\.async[\s\S]*?NotificationCenter\.default\.post\(\s*name: UIResponder\.keyboardDidChangeFrameNotification/,
+    );
+  });
+
   it("streams Git LFS transfers over HTTPS only, following no redirect and keeping no cookie or cache", () => {
     expect(scopedStoragePlugin).toContain('url.scheme?.lowercased() == "https"');
     expect(scopedStoragePlugin).toMatch(/willPerformHTTPRedirection[\s\S]*?completionHandler\(nil\)/);
