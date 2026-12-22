@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { buildMinimalGlbFixture } from "@haptic/assets/test-support/glb-fixtures";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { SkeletonEditingProvider } from "../context/skeleton-editing-context";
 import { SkeletonDetailsPanel, SkeletonPreviewPanel } from "./skeleton-editor";
@@ -164,6 +165,12 @@ describe("Skeleton editor", () => {
     // Selecting the socket shows its rows; the Preview gets it as the gizmo's target.
     tapRow("socket:Grip");
     expect(canvas.getAttribute("data-selected-socket")).toBe("Grip");
+    // A press on the Preview, which may pick another socket or drag the gizmo, first ends a value being typed.
+    const x = screen.getByTestId<HTMLInputElement>("property-socket-position-x");
+    fireEvent.change(x, { target: { value: "1+2" } });
+    act(() => dispatchPointerEvent(canvas, "pointerdown"));
+    expect(documents.applyAssetDocumentChange.mock.calls.at(-1)![1]).toMatchObject({ sockets: [{ name: "Grip", position: [3, 0, 0] }] });
+    expect(x.value).not.toBe("1+2");
     const details = screen.getByTestId("skeleton-socket-details");
     expect(details.textContent).toContain("Bone");
     expect(details.textContent).toContain("Position");

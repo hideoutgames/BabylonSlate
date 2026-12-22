@@ -120,6 +120,7 @@ describe("Playwright iPad project filter", () => {
     expect(landscape.map((test) => test.title).sort()).toEqual([
       "@ipad SceneLayer joystick touch moves its custom material and resets on cancellation in Play",
       "Compiler Results › Open brings a covered Event Graph forward and selects the result's node",
+      "Duplicate, Delete and Undo act on an actor tapped in the viewport",
       "P10 tilemaps › 2D project paints tiles, binds a sprite and animation graph, and reports physics",
       "P10 tilemaps › the Select tool moves painted tiles with one finger in one undo step, and a second finger cancels the drag",
       "Panel header touch sizes › Inspector searches, Add Component and the Scale link match the Outliner header and still respond to taps",

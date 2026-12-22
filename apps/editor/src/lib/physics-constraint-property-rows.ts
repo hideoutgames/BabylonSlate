@@ -99,8 +99,8 @@ export function physicsConstraintPropertyRows(
   if (parsed.kind === "fixed") {
     for (const key of ["frameA", "frameB"] as const) {
       const frame = parsed[key];
-      const rotation = rotationField(id(key));
-      const angles = rotation.angles([frame.x, frame.y, frame.z, frame.w]);
+      const rotation = rotationField(context.rotation ? `${context.rotation.field}-${key}` : id(key));
+      const angles = rotation.angles([frame.x, frame.y, frame.z, frame.w], context.rotation?.item);
       rows.push({
         kind: "vector3", id: id(key),
         label: key === "frameA" ? "Local Frame Rotation" : "Target Frame Rotation",
@@ -108,7 +108,7 @@ export function physicsConstraintPropertyRows(
         value: twoD ? [angles[2], 0, 0] : angles,
         axes: twoD ? ["Z"] : ["X", "Y", "Z"],
         onChange: (value) => {
-          const [x, y, z, w] = rotation.rotation(twoD ? [0, 0, value[0]] : [value[0], value[1], value[2]]);
+          const [x, y, z, w] = rotation.rotation(twoD ? [0, 0, value[0]] : [value[0], value[1], value[2]], context.rotation?.item);
           update(key, { x, y, z, w });
         },
       });

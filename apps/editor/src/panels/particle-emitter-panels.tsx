@@ -1027,6 +1027,7 @@ export function ParticleEmitterEditor({
                   id: "gravity",
                   kind: "vector3",
                   label: "Acceleration",
+                  ...WORLD_LENGTH_ROW,
                   value: forces.gravity.acceleration,
                   defaultValue: [...DEFAULT_GRAVITY],
                   onChange: (value) => edit("forces.gravity.acceleration", vec3(value)),

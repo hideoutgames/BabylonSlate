@@ -138,7 +138,6 @@ describe("Save Game authoring", () => {
     // Clicking elsewhere commits a valid name.
     fireEvent.change(screen.getByTestId("tree-rename-level-id"), { target: { value: "Stage" } });
     fireEvent.pointerDown(document.body);
-    fireEvent.blur(screen.getByTestId("tree-rename-level-id"));
     await waitFor(() => expect(harness.definition.fields[1]).toEqual({ id: "level-id", name: "Stage", type: "int", defaultValue: 1 }));
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -177,6 +176,22 @@ describe("Save Game authoring", () => {
     view.rerender(editor());
     fireEvent.click(screen.getByRole("button", { name: "Add Item" }));
     expect(harness.definition.fields[0]).toMatchObject({ defaultValue: [""] });
+  });
+
+  it("turns a Transform default only on the axis typed, past 90 degrees", () => {
+    harness.definition = { id: "definition", schemaVersion: 1, fields: [{ id: "spawn-id", name: "Spawn", type: "transform", defaultValue: {
+      position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 },
+    } }] };
+    const view = render(editor());
+    const axis = (name: string) => screen.getByTestId<HTMLInputElement>(`property-default-spawn-id-Default Value-rotation-${name}`);
+    for (const value of ["1", "12", "120"]) {
+      fireEvent.change(axis("pitch"), { target: { value } });
+      view.rerender(editor());
+    }
+    fireEvent.blur(axis("pitch"));
+    const { x, y, z, w } = (harness.definition.fields[0]!.defaultValue as { rotation: Record<"x" | "y" | "z" | "w", number> }).rotation;
+    expect([x, y, z, w].map((value) => Number(value.toFixed(4)))).toEqual([0.866, 0, 0, 0.5]);
+    expect(["pitch", "yaw", "roll"].map((name) => Number.parseFloat(axis(name).value))).toEqual([120, 0, 0]);
   });
 
   it("turns a field into a Structure field with that Structure's defaults", async () => {

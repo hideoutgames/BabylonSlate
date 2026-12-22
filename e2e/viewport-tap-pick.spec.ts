@@ -52,11 +52,8 @@ async function tap(page: Page, touch: boolean, point: { x: number; y: number }) 
   await session.detach();
 }
 
-test("a viewport tap selects the actor under it, not the one at the view centre", { tag: IPAD_TEST_TAG }, async ({
-  page,
-  isMobile,
-}) => {
-  test.setTimeout(120_000);
+/** Opens the main Scene with the two boxes and returns their Outliner rows. */
+async function openOffCentreBoxes(page: Page) {
   await openTestProject(page);
   await openMainScene(page);
   await page.evaluate(
@@ -74,9 +71,25 @@ test("a viewport tap selects the actor under it, not the one at the view centre"
   };
   await expect(rows["left-box"]).toBeVisible();
   await expect(rows["right-box"]).toBeVisible();
+  return rows;
+}
 
-  const canvas = page.getByTestId("viewport-canvas");
-  const box = (await canvas.boundingBox())!;
+async function tapActor(page: Page, touch: boolean, actorId: string) {
+  const box = (await page.getByTestId("viewport-canvas").boundingBox())!;
+  // Mesh sync trails the document change, so wait for the actor to be placed.
+  await expect.poll(() => actorCanvasFraction(page, actorId)).not.toBeNull();
+  const at = (await actorCanvasFraction(page, actorId))!;
+  expect(Math.abs(at.x - 0.5), `${actorId} must sit clear of the view centre`).toBeGreaterThan(0.1);
+  await tap(page, touch, { x: box.x + at.x * box.width, y: box.y + at.y * box.height });
+}
+
+test("a viewport tap selects the actor under it, not the one at the view centre", { tag: IPAD_TEST_TAG }, async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(120_000);
+  const rows = await openOffCentreBoxes(page);
+  const box = (await page.getByTestId("viewport-canvas").boundingBox())!;
   // The sole Scene viewport shows the Engine canvas itself over its view canvas;
   // taps still reach the view canvas, so pick coordinates are unchanged.
   await expect.poll(() => page.evaluate(() => (
@@ -90,12 +103,36 @@ test("a viewport tap selects the actor under it, not the one at the view centre"
     x: box.x + box.width / 2, y: box.y + box.height / 2,
   })).toBe("viewport-canvas");
   for (const [tapped, other] of [["left-box", "right-box"], ["right-box", "left-box"]] as const) {
-    // Mesh sync trails the document change, so wait for the actor to be placed.
-    await expect.poll(() => actorCanvasFraction(page, tapped)).not.toBeNull();
-    const at = (await actorCanvasFraction(page, tapped))!;
-    expect(Math.abs(at.x - 0.5), `${tapped} must sit clear of the view centre`).toBeGreaterThan(0.1);
-    await tap(page, isMobile, { x: box.x + at.x * box.width, y: box.y + at.y * box.height });
+    await tapActor(page, isMobile, tapped);
     await expect(rows[tapped]).toHaveAttribute("aria-selected", "true");
     await expect(rows[other]).toHaveAttribute("aria-selected", "false");
   }
+});
+
+test("Duplicate, Delete and Undo act on an actor tapped in the viewport", { tag: IPAD_TEST_TAG }, async ({ page, isMobile }) => {
+  test.setTimeout(120_000);
+  const rows = await openOffCentreBoxes(page);
+  const actors = page.getByTestId("scene-outliner-panel").getByRole("treeitem");
+  const count = await actors.count();
+  // The iPad project's user agent takes Command as Mod on every host.
+  const mod = isMobile ? "Meta" : "ControlOrMeta";
+  const select = async () => {
+    await tapActor(page, isMobile, "left-box");
+    await expect(rows["left-box"]).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("viewport-canvas")).toBeFocused();
+  };
+
+  await select();
+  await page.keyboard.press(`${mod}+d`);
+  await expect(actors).toHaveCount(count + 1);
+  await page.keyboard.press(`${mod}+z`);
+  await expect(actors).toHaveCount(count);
+
+  // Undo took the copy, which was the selection, away.
+  await select();
+  await page.keyboard.press("Delete");
+  await expect(rows["left-box"]).toHaveCount(0);
+  await expect(actors).toHaveCount(count - 1);
+  await page.keyboard.press(`${mod}+z`);
+  await expect(rows["left-box"]).toBeVisible();
 });

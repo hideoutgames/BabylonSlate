@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { diffTilemapDocument, DocumentEditStack, PatchTilemapDocumentCommand, SetAssetDocumentCommand } from "@haptic/edit";
@@ -29,6 +29,7 @@ import { KeybindProvider } from "../context/keybind-context";
 import { AppSettingsProvider } from "../context/app-settings-context";
 import { CUT_OFF_FILL, PIVOT_MARKER_STROKE, SELECTION_STROKE } from "../lib/tilemap-paint-renderer";
 import { tilemapClipboard } from "../lib/tilemap-clipboard";
+import { attachEditGestureBoundaries } from "../services/edit-gesture-boundaries";
 import {
   TilemapDetails,
   TilemapPaint,
@@ -1423,6 +1424,61 @@ describe("Tilemap editor views", () => {
     const painted = normalizeTilemapPayload(onChange.mock.lastCall![0]);
     expect(getTile(painted, "layer-2", 0, 0)).toBe(1);
     expect(getTile(painted, "layer-1", 0, 0)).toBe(0);
+  });
+
+  it("paints on the map a Width still being typed made, and Undo takes back the stroke, then the Width", async () => {
+    let shown = mapWithGround() as unknown as Record<string, unknown>;
+    const stack = new DocumentEditStack<Record<string, unknown>>({ maxEntries: 20, maxBytes: 1_000_000 });
+    onTestFinished(attachEditGestureBoundaries(() => { stack.endGesture(); }));
+    function HistoryHarness() {
+      const [doc, setDoc] = useState(shown);
+      shown = doc;
+      return <>
+        <button onClick={() => setDoc(stack.undo(doc)!.doc)}>Undo Test Edit</button>
+        <TilemapDocument payload={doc} onChange={(next, mergeKey) => setDoc(stack.apply(doc, new SetAssetDocumentCommand(doc, next, mergeKey)).doc)} />
+      </>;
+    }
+    render(<HistoryHarness />);
+    const state = () => {
+      const map = normalizeTilemapPayload(shown);
+      return [map.width, getTile(map, "layer-1", 0, 0)];
+    };
+    fireEvent.click(await screen.findByTestId("tilemap-palette-tile-2"));
+    fireEvent.click(screen.getByTestId("tilemap-tool-brush"));
+    const width = screen.getByTestId("property-mapWidth");
+    act(() => width.focus());
+    fireEvent.change(width, { target: { value: "71" } });
+    expect(state()).toEqual([64, 0]);
+    const canvas = screen.getByTestId("tilemap-paint-canvas");
+    for (const type of ["pointerdown", "pointerup"] as const) act(() => dispatchPointerEvent(canvas, type, { clientX: 16, clientY: 240 }));
+    expect(state()).toEqual([71, 2]);
+    fireEvent.click(screen.getByText("Undo Test Edit"));
+    expect(state()).toEqual([71, 0]);
+    fireEvent.click(screen.getByText("Undo Test Edit"));
+    expect(state()).toEqual([64, 0]);
+  });
+
+  it("keeps a typed Width and the scrub that follows it as two Undo steps", async () => {
+    let shown = mapWithGround() as unknown as Record<string, unknown>;
+    const stack = new DocumentEditStack<Record<string, unknown>>({ maxEntries: 20, maxBytes: 1_000_000 });
+    onTestFinished(attachEditGestureBoundaries(() => { stack.endGesture(); }));
+    function HistoryHarness() {
+      const [doc, setDoc] = useState(shown);
+      shown = doc;
+      return <TilemapDocument payload={doc} onChange={(next, mergeKey) => setDoc(stack.apply(doc, new SetAssetDocumentCommand(doc, next, mergeKey)).doc)} />;
+    }
+    render(<HistoryHarness />);
+    const width = await screen.findByTestId("property-mapWidth");
+    act(() => width.focus());
+    fireEvent.change(width, { target: { value: "100" } });
+    const handle = screen.getByTestId("property-mapWidth-scrub");
+    act(() => dispatchPointerEvent(handle, "pointerdown", { clientX: 0 }));
+    act(() => dispatchPointerEvent(handle, "pointermove", { clientX: 700 }));
+    act(() => dispatchPointerEvent(handle, "pointerup", { clientX: 700 }));
+    expect(stack.undoDepth).toBe(2);
+    const scrubbed = normalizeTilemapPayload(shown).width;
+    expect(scrubbed).toBeGreaterThan(100);
+    expect(normalizeTilemapPayload(stack.undo(shown)!.doc).width).toBe(100);
   });
 
   it("renames a layer once when its name is committed, and Save All commits a name still being typed", async () => {

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { encodeGlbJsonBin } from "@haptic/assets";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { encodeTriangleGlb } from "@haptic/render/glb-test-fixtures";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { ModelColliderSessionProvider } from "../context/model-collider-session";
@@ -324,6 +325,17 @@ describe("ModelColliders", () => {
       fireEvent.blur(axis("x"));
     }
     expect(["x", "y", "z"].map((name) => Number.parseFloat(axis(name).value))).toEqual([120, 0, 0]);
+  });
+
+  it("ends a value being typed when a press on the Preview starts, before it picks another collider or drags the gizmo", () => {
+    render(<ColliderHarness sourceBytes={encodeTriangleGlb()} />);
+    fireEvent.click(screen.getByTestId("model-add-collider"));
+    fireEvent.click(screen.getByTestId("model-add-collider-box"));
+    const x = screen.getByTestId<HTMLInputElement>("property-position-x");
+    fireEvent.change(x, { target: { value: "10*2" } });
+    expect(x.value).toBe("10*2");
+    act(() => dispatchPointerEvent(screen.getByTestId("model-preview-canvas"), "pointerdown"));
+    expect(x.value).toBe("20");
   });
 
   it("shows Move Rotate Scale tools after a collider is selected", () => {

@@ -89,6 +89,7 @@ import {
   scriptClassesRelated,
   scriptPinCompatibility,
   scriptReroutePaletteNode,
+  uniqueMemberSymbols,
   validateSerializedGraph,
   defaultNodeRegistry,
 } from "../services/graph-validation";
@@ -256,14 +257,12 @@ export function GraphPanel(
   const memberSymbols = useMemo(() => {
     const graphs = { ...otherClassGraphs };
     if (classId && positionFreeContent) graphs[classId] = positionFreeContent;
-    const symbols = [
+    return uniqueMemberSymbols([
       ...classMemberSymbolsFromGraphs(graphs, { parentOf }),
       ...ownedTimelineClipDispatcherSymbols(ownedTimelineClips ?? []),
       // Timeline Assets' re-fired events, and the dispatchers of the clips they hold.
       ...timelineScriptSymbols(timelineAssets),
-    ];
-    const seen = new Set<string>();
-    return symbols.filter((symbol) => !seen.has(symbol.id) && Boolean(seen.add(symbol.id)));
+    ]);
   }, [classId, positionFreeContent, otherClassGraphs, ownedTimelineClips, parentOf, timelineAssets]);
   // Keyed on the Scene class ids alone: Scene content edits never change them.
   const sceneClassIdsKey = sceneDocuments.map((scene) => sceneAssetClassId(scene.guid)).join("\n");

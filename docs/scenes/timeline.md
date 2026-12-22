@@ -104,7 +104,7 @@ Two event tracks of one clip cannot share a name, and **On Finished** and **On L
 
 While a clip is selected, the **Inspector** shows whatever you selected last. Selecting an actor in the **Outliner** or the viewport, or with **Select in Viewport and Outliner** in the Timeline, shows the actor. Selecting a key, a track, an actor's row or a clip in the Timeline or **Clips** shows that again. With no actor selected, the Inspector shows the clip.
 
-For a selected actor, the Inspector shows its values as the viewport does, at the playhead. Editing a property the clip animates works as moving it in the viewport does: **Location**, **Rotation** and **Scale** set a key at the playhead with **Auto Key** on and otherwise change only what the viewport shows until you key it; any other animated property, such as **Visible**, a Class variable or a component property, sets a key at the playhead. Properties the clip does not animate change the actor itself, as in Design mode.
+For a selected actor, the Inspector shows its values as the viewport does, at the playhead. Editing a property the clip animates works as moving it in the viewport does: **Location**, **Rotation** and **Scale** set a key at the playhead with **Auto Key** on (a **Rotation** you type keeps its angles, so 720 makes two full turns) and otherwise change only what the viewport shows until you key it; any other animated property, such as **Visible**, a Class variable or a component property, sets a key at the playhead. Properties the clip does not animate change the actor itself, as in Design mode.
 
 For the clip's selection, the Inspector shows:
 

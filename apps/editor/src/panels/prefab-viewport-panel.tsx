@@ -53,6 +53,7 @@ import { useSceneEditing } from "../context/scene-editing-context";
 import { attachViewportRenderGate } from "../lib/viewport-render-gate";
 import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
 import { useEditorAudioDebug } from "../lib/use-editor-audio-debug";
+import { useViewportFocus } from "../lib/use-viewport-focus";
 import {
   documentComponentClassId,
   scaleLinkKey,
@@ -114,6 +115,7 @@ function prefabGridTiles(layer: boolean, gridSize: number): { tileSize: number; 
 export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   void _props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const focusOnPress = useViewportFocus();
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<EngineHandle | null>(null);
   const zoomDrive = useCallback(() => engineRef.current?.editor?.zoomDrive, []);
@@ -860,7 +862,8 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       />
       <canvas
         ref={canvasRef}
-        className="h-full min-h-0 min-w-0 w-full flex-1 touch-none"
+        className="h-full min-h-0 min-w-0 w-full flex-1 touch-none outline-none"
+        {...focusOnPress}
         data-testid="prefab-preview-canvas"
       />
       {/* Zoom buttons rest in the corner and sit above the Game Camera preview while it shows. */}

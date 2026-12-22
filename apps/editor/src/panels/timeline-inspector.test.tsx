@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { createActor, createTimelineClip, type SerializedScene, type SerializedTimelineClip, type TimelineKey } from "@haptic/core";
 import { DocumentationContext, keyRefId, type DocumentationHost } from "@haptic/editor-kit";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import docsIndex from "virtual:haptic-docs-index";
 import { documentationHost } from "../lib/documentation-index";
 import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-context";
@@ -223,6 +224,44 @@ describe("TimelineInspector", () => {
     typeKeys(["9"], "Enter");
     typeKeys(["7"], "Escape");
     expect(keysNow()).toEqual([[0, 0], [2, 4], [3, 9]]);
+  });
+
+  it("keys the value a row already shows when it is typed and entered, and nothing when Escape follows a cleared field", async () => {
+    const view = renderInspector({ row: "t-loc", time: 3, unkeyed: [["t-loc", { x: 10, y: 0, z: 0 }]] });
+    const x = await screen.findByDisplayValue("10");
+    x.focus();
+    fireEvent.change(x, { target: { value: "" } });
+    fireEvent.keyDown(x, { key: "Escape" });
+    view.refresh();
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+
+    x.focus();
+    for (const value of ["1", "10"]) {
+      fireEvent.change(x, { target: { value } });
+      view.refresh();
+    }
+    fireEvent.keyDown(x, { key: "Enter" });
+    view.refresh();
+    expect(lastClip().objects[0]!.tracks[0]!.keys.map((entry) => [entry.Time, (entry.Value as { x: number }).x])).toEqual([[0, 0], [2, 4], [3, 10]]);
+  });
+
+  it("scrubs a Location by a centimetre per pixel, and adds no key for a scrub that ends where it began", () => {
+    const view = renderInspector({ row: "t-loc", time: 3 });
+    const handle = screen.getByTestId("property-timeline-track-value-x-scrub");
+    const scrub = (to: readonly number[]) => {
+      act(() => dispatchPointerEvent(handle, "pointerdown", { clientX: 0 }));
+      for (const clientX of to) {
+        act(() => dispatchPointerEvent(handle, "pointermove", { clientX }));
+        view.refresh();
+      }
+      act(() => dispatchPointerEvent(handle, "pointerup", { clientX: to.at(-1) ?? 0 }));
+      view.refresh();
+      return harness.scene.timelineClips![0]!.objects[0]!.tracks[0]!.keys.map((entry) => [entry.Time, (entry.Value as { x: number }).x]);
+    };
+    expect(scrub([])).toEqual([[0, 0], [2, 4]]);
+    expect(scrub([3, 0])).toEqual([[0, 0], [2, 4]]);
+    // From the 4 held after the last key.
+    expect(scrub([3])).toEqual([[0, 0], [2, 4], [3, 7]]);
   });
 
   it("opens its rows at the Timeline page's Inspector section", () => {
