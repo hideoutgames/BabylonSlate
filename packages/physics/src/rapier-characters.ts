@@ -1,6 +1,7 @@
 import type { QueryFilterFlags, InteractionGroups, Shape, ShapeContact } from "@dimforge/rapier2d-deterministic-compat";
-import { GRAZING, type CharacterQueries, type CharacterSurface } from "./character-solver";
+import { GRAZING, type CharacterFace, type CharacterKnows, type CharacterQueries, type CharacterSurface } from "./character-solver";
 import type { ColliderDesc, ColliderShape, Vec3 } from "./types";
+import { UNITS_PER_METRE } from "@haptic/core";
 
 type Point = { x: number; y: number };
 
@@ -72,6 +73,9 @@ function halfExtents(shape: ColliderShape, angle: number): Point {
   }
 }
 
+/** How far before a contact its normal is measured (half a centimetre). */
+const BEFORE_CONTACT = 0.005 * UNITS_PER_METRE;
+
 type Chain = ColliderShape & { kind: "chain" };
 
 /** The bounding boxes (left, bottom, right, top) of runs of `size` edges of a chain: a query skips the runs far from it. */
@@ -113,6 +117,9 @@ export class RapierCharacterQueries implements CharacterQueries {
     this.candidates.push(collider);
     return true;
   };
+  /** The convex colliders the last `near` met, and where each was nearest. */
+  private readonly met: number[] = [];
+  private readonly faces: CharacterFace[] = [];
   /** The body behind each of `surfaces`. */
   private readonly bodies: Array<RapierCharacterBody | null> = [];
   /** Colliders the current sweep looks behind, and the chains it answers itself. */
@@ -183,7 +190,7 @@ export class RapierCharacterQueries implements CharacterQueries {
   near(x: number, y: number, _z: number, reach: number): number {
     const { candidates, contact, inset } = this;
     const at = { x: x + this.offset.x, y: y + this.offset.y };
-    candidates.length = 0;
+    candidates.length = this.met.length = 0;
     this.world.collidersWithAabbIntersectingAabb(at, { x: this.half.x + reach, y: this.half.y + reach }, this.collect);
     let count = 0;
     for (const collider of candidates) {
@@ -191,8 +198,17 @@ export class RapierCharacterQueries implements CharacterQueries {
       const body = desc && collider.parent();
       if (!desc || body?.isDynamic()) continue;
       if (desc.shape.kind === "chain" && this.halfCore >= 0) count = this.nearChain(count, collider, desc.shape, at, reach);
-      else if (collider.contactShape(this.core, at, this.angle, reach + inset, contact))
-        this.keep(count++, contact.normal1, contact.distance - inset, body, contact.point1);
+      else if (collider.contactShape(this.core, at, this.angle, reach + inset, contact)) {
+        const { normal1: normal, point1: point } = contact;
+        this.keep(count++, normal, contact.distance - inset, body, point);
+        if (desc.shape.kind === "chain") continue;
+        const face = (this.faces[this.met.length] ??= { nx: 0, ny: 0, nz: 0, px: 0, py: 0, pz: 0 });
+        face.nx = normal.x;
+        face.ny = normal.y;
+        face.px = point.x;
+        face.py = point.y;
+        this.met.push(collider.handle);
+      }
     }
     return count;
   }
@@ -323,10 +339,15 @@ export class RapierCharacterQueries implements CharacterQueries {
 
   /**
    * Rapier returns one hit per cast, so each surface behind it takes another. A cast leaves out what the move does not
-   * go into: Rapier can report a very long collider that the shape moves along as touched at the start. Both pass over
-   * a whole collider, which no convex one hides anything of; chains are answered edge by edge.
+   * go into: Rapier can report a very long collider that the shape moves along as touched at the start. It also leaves
+   * out what `known` says the move keeps clear of, also by where `near` found the collider: a cast from next to contact
+   * returns any normal and point. Both pass over a whole collider, which no convex one hides anything of; chains are answered
+   * edge by edge.
    */
-  sweep(x: number, y: number, _z: number, dx: number, dy: number, _dz: number, floor = -1): number {
+  sweep(
+    x: number, y: number, _z: number, dx: number, dy: number, _dz: number, floor = -1,
+    known?: CharacterKnows,
+  ): number {
     const { passed, chains } = this;
     const length = Math.hypot(dx, dy), at = { x: x + this.offset.x, y: y + this.offset.y }, move = { x: dx, y: dy };
     passed.length = chains.length = 0;
@@ -336,9 +357,25 @@ export class RapierCharacterQueries implements CharacterQueries {
         at, this.angle, move, this.shape, 0, 1, false, undefined, undefined, undefined, undefined, this.inTheWay,
       );
       if (!hit) break;
-      if (-(hit.normal1.x * dx + hit.normal1.y * dy) > GRAZING * length) {
-        this.keep(count++, hit.normal1, hit.time_of_impact * length, hit.collider.parent(), hit.witness1);
-        if (hit.normal1.y >= floor) break;
+      const { collider } = hit, travel = hit.time_of_impact * length;
+      const convex = this.halfCore >= 0 || this.obstacle(collider)?.shape.kind !== "chain";
+      let { normal1: normal, witness1: point } = hit;
+      if (!convex) {
+        // A flat side that comes down on a corner of a chain gets any normal. Just before that it is nearest to the edge
+        // it comes down on, if nothing else is nearer.
+        const before = Math.min(BEFORE_CONTACT, travel);
+        const at1 = { x: at.x + (dx * (travel - before)) / length, y: at.y + (dy * (travel - before)) / length };
+        const near = collider.contactShape(this.shape, at1, this.angle, BEFORE_CONTACT, this.contact);
+        const reach = near ? -(near.normal1.x * dx + near.normal1.y * dy) * (before / length) : 0;
+        if (near && reach > 0 && Math.abs(near.distance - reach) < BEFORE_CONTACT / 10) ({ normal1: normal, point1: point } = near);
+      }
+      if (-(normal.x * dx + normal.y * dy) > GRAZING * length) {
+        this.keep(count, normal, travel, collider.parent(), point);
+        const face = this.faces[this.met.indexOf(collider.handle)];
+        if (!convex || !(known?.(this.surfaces[count]!) || (face && known?.(face, true)))) {
+          count++;
+          if (normal.y >= floor) break;
+        }
       }
       passed.push(hit.collider.handle);
     }

@@ -1,19 +1,30 @@
 import { UNITS_PER_METRE } from "@haptic/core";
 import { DEFAULT_CHARACTER_GROUND_SNAP, type CharacterControllerDesc, type Vec3 } from "./types";
 
-/** A surface a character query met: its unit normal, facing the character, the point it was met at, and how far away it is. */
-export type CharacterSurface = {
+/** Where a character query met something: the unit normal there, facing the character, and the point. */
+export type CharacterFace = {
   nx: number;
   ny: number;
   nz: number;
   px: number;
   py: number;
   pz: number;
+};
+
+/** A surface a character query met, and how far away it is. */
+export type CharacterSurface = CharacterFace & {
   /** `near`: separation along the normal, negative inside. `sweep`: how far the capsule travels until it touches. */
   distance: number;
   /** On a dynamic body, which gives way: it stops a sweep, but never bounds a move from the start. */
   dynamic: boolean;
 };
+
+/**
+ * Whether a move keeps clear of what a cast met, `where` it met it, going by the surfaces around the character. With
+ * `nearest` that is instead where a convex shape was nearest to it, which the whole shape is behind. A query that can
+ * not look behind what it met returns it all the same.
+ */
+export type CharacterKnows = (where: CharacterFace, nearest?: boolean) => boolean;
 
 /** The native queries behind a character's moves. Each answer lives in `surfaces` until the next query. */
 export interface CharacterQueries {
@@ -22,9 +33,13 @@ export interface CharacterQueries {
   near(x: number, y: number, z: number, reach: number): number;
   /**
    * What the capsule meets on its way along a displacement, in any order; returns how many. Always the first surface,
-   * and with `floor` also those behind it, up to the first with at least that upward normal.
+   * not counting those that `known` tells it to look behind, and with `floor` also the ones after it, up to the first
+   * with at least that upward normal.
    */
-  sweep(x: number, y: number, z: number, dx: number, dy: number, dz: number, floor?: number): number;
+  sweep(
+    x: number, y: number, z: number, dx: number, dy: number, dz: number, floor?: number,
+    known?: CharacterKnows,
+  ): number;
   /** The character presses on surface `index` of the last query, `distance` away along its normal. */
   touch?(index: number, distance: number): void;
   /** Fills `out` with how far surface `index` of the last query carries what stands on it this step. */
@@ -52,7 +67,9 @@ export type CharacterFooting = {
   grounded: boolean;
   /** That ground; read only while `grounded`. */
   ground: CharacterGround;
-  /** How far the last move climbed along a slope, and how far its ground pushed it up. */
+  /** How far from that ground it ended, along the normal. */
+  gap: number;
+  /** How far the last move climbed along a slope, and how far ground that rises raised it. */
   climb: number;
   raised: number;
 };
@@ -75,7 +92,7 @@ export function characterLimits(desc: CharacterControllerDesc, ahead = 0): Chara
 }
 
 /** What a character that has not moved yet stands on: nothing. */
-export const newFooting = (): CharacterFooting => ({ grounded: false, ground: { x: 0, y: 1, z: 0, offset: 0 }, climb: 0, raised: 0 });
+export const newFooting = (): CharacterFooting => ({ grounded: false, ground: { x: 0, y: 1, z: 0, offset: 0 }, gap: 0, climb: 0, raised: 0 });
 
 /** Casts per move; each one that meets a surface turns what is left of the move along it. */
 const MAX_CASTS = 6;
@@ -100,11 +117,12 @@ export const GRAZING = 1e-4;
 const PUSH_SLOP = 0.01;
 const LEVEL_SLOP = 0.03;
 const CONTACT_MARGIN = 0.1;
-/** Share of the skin a character keeps where it has to use the rest up: a gap hardly wider than itself. */
-const SQUEEZED = 0.05;
-/** Two surfaces face each other when their normals' cosine is below this. */
-const FACING = -0.8;
-/** The same for a ceiling and the ground, and the least a ceiling's normal points down: it lowers a move before it stops it. */
+/**
+ * The gap a character keeps to two surfaces that face each other squarely and leave it no more: less than none by the
+ * noise in the distances (a fifth of a millimetre), so that it passes where it fits exactly.
+ */
+const TIGHT = -0.0002 * UNITS_PER_METRE;
+/** The most a ceiling's normal can turn from facing the ground, and the least it points down: a ceiling lowers a move before it stops it. */
 const OVERHEAD = -Math.SQRT1_2;
 const CEILING_NORMAL_Y = -0.2;
 /**
@@ -121,6 +139,8 @@ const SEAM_TILT = 0.067;
 const PIECE_TILT = 0.99;
 /** Two planes with normals closer than this (half a degree) count as one. */
 const SAME_NORMAL = 0.99996;
+/** Two surfaces with normals closer than this (a degree) and a point in common are one face. */
+const SAME_FACE = 0.99985;
 /** Ground that turns less than this in a move (a degree) is a slope the character climbs, not an edge it rolls over. */
 const SAME_SLOPE = 0.99985;
 /** How far below its skin a character in the air looks for ground (5 mm). */
@@ -138,6 +158,10 @@ const MIN_GROUND_CAST_COSINE = 0.05;
 
 /** Numbers per plane: its normal, the distance to it, and normal · any point of it. */
 const PLANE = 5;
+/** Numbers per bound of a move: a normal, the room against it, and the distance to its surface. */
+const BOUND = 5;
+/** A bound whose normal, squared, is below this stops nothing: a ceiling along the ground. */
+const FLAT_BOUND = 1e-8;
 
 /** Planes around a character. */
 class Planes {
@@ -191,8 +215,9 @@ export class CharacterSolver {
   z = 0;
   /** The character's own displacement: without depenetration pushes and moving ground. Free movement counts pushes. */
   readonly own: Vec3 = { x: 0, y: 0, z: 0 };
-  /** How far its ground raised the character: the climb of its own way along a slope, and a rising ground's push. */
+  /** How far the character's own way along the ground took it up, and how far ground that rises raised it. */
   climb = 0;
+  lift = 0;
   grounded = false;
 
   private queries!: CharacterQueries;
@@ -204,11 +229,10 @@ export class CharacterSolver {
   private readonly floors = new Planes();
   /** The last `near`'s surfaces that no other one hides. */
   private readonly contacts: number[] = [];
-  /** What the planes leave a move, for `confine` (a direction (x, z)) and `bend` (a normal), each with the room against it. */
-  private readonly bounds = new Float64Array(MAX_PLANES * 4);
-  /** How far surfaces pushed the capsule out in all, how far up the ground did, and whether anything else pushed. */
+  /** What the planes leave a move. */
+  private readonly bounds = new Float64Array(MAX_PLANES * BOUND);
+  /** How far surfaces pushed the capsule out in all, and whether anything but ground did. */
   private readonly pushed: Vec3 = { x: 0, y: 0, z: 0 };
-  private raised = 0;
   private shoved = false;
   /** What is left of the move. */
   private dx = 0;
@@ -219,10 +243,12 @@ export class CharacterSolver {
   /** `ground` was met where the capsule now is, `floor` away from it. */
   private held = false;
   private floor = 0;
-  /** The gap the move keeps to walls: the skin, or less of it between two that face each other. */
+  /** The gap the move keeps to walls: the skin, or less of it between two that close in on each other. */
   private rest = 0;
   private touchedGround = false;
   private endedOnGround = false;
+  /** How far the move ended from its ground. */
+  private gap = 0;
   private readonly carried: Vec3 = { x: 0, y: 0, z: 0 };
 
   move(queries: CharacterQueries, limits: CharacterLimits, footing: CharacterFooting, start: Vec3, translation: Vec3): void {
@@ -238,7 +264,7 @@ export class CharacterSolver {
     this.z = start.z;
     planes.count = floors.count = 0;
     this.grounded = this.endedOnGround = this.shoved = false;
-    this.pushed.x = this.pushed.y = this.pushed.z = this.raised = this.carried.x = this.carried.z = 0;
+    this.pushed.x = this.pushed.y = this.pushed.z = this.carried.x = this.carried.z = 0;
     this.dx = Number.isFinite(translation.x) ? translation.x : 0;
     const fall = this.dy = Number.isFinite(translation.y) ? translation.y : 0;
     this.dz = Number.isFinite(translation.z) ? translation.z : 0;
@@ -251,24 +277,28 @@ export class CharacterSolver {
     this.following = walking && footing.grounded;
     this.floor = this.rest = skin;
     // Of the ground it touches it follows the one that climbs most its way, since it has to stay above all of it.
-    let climb = -Infinity;
-    for (let i = 0; !free && i < near; i++) {
+    // And ground that is closer than the last move left it has risen (`raised`).
+    let climb = -Infinity, raised = 0;
+    for (let i = 0; i < near; i++) {
       const surface = queries.surfaces[this.contacts[i]!]!;
       const { nx, ny, nz, distance } = surface;
-      if (ny >= limits.maxSlopeCosine) {
+      if (!free && ny >= limits.maxSlopeCosine) {
         const rise = this.rise(nx, ny, nz) - Math.max(0, distance - skin) / ny;
         if (rise > climb && (walking || rise > fall)) {
           this.stand(surface);
           climb = rise;
         }
         queries.carry?.(this.contacts[i]!, this.carried);
+        const before = distance - (nx * this.pushed.x + ny * this.pushed.y + nz * this.pushed.z);
+        if (footing.grounded) raised = Math.max(raised, (footing.gap - before) / ny);
         this.floor = Math.min(this.floor, distance);
         floors.add(surface, distance);
       } else if (!surface.dynamic) planes.add(surface, distance);
     }
     // A rising move that touches ground climbing faster than it does has landed on it. Steep surfaces that hold the
     // character between them are where it stands too. Neither leaves anything to come down to.
-    this.touchedGround = walking ? floors.count === 0 && this.wedged(HOLD_LEAN) : this.following;
+    const slack = footing.grounded ? skin * LEVEL_SLOP : -TIGHT / 2;
+    this.touchedGround = walking ? floors.count === 0 && this.wedged(HOLD_LEAN, slack) : this.following;
     const standing = this.following && !this.touchedGround;
     this.held = this.following;
     if (this.following) this.along(standing ? fall : 0);
@@ -276,11 +306,12 @@ export class CharacterSolver {
     this.slide(walking);
 
     if (this.touchedGround) this.grounded = true;
-    if (walking) this.settle(standing ? snap + Math.max(0, this.y - startY) : 0, startX, startZ);
-    // Walking off an edge starts level: without ground there, what it came down along the slope before it is undone.
-    if (standing && !this.grounded) this.lift(startY + fall - this.y);
+    this.gap = this.held ? this.floor : skin;
+    if (walking) this.settle(standing ? snap - fall + Math.max(0, this.y - startY) : 0, startX, startZ);
+    // Walking off an edge starts level: it only falls, and what the slope before the edge took it up or down is undone.
+    if (standing && !this.grounded) this.drop(startY + fall - this.y);
     // Whatever holds a falling character up is where it stands, so nothing traps it in the air.
-    if (walking && !this.grounded && fall < -MOVE_EPS && start.y - this.y <= fall * -HELD_FALL) this.grounded = this.wedged(0);
+    if (walking && !this.grounded && fall < -MOVE_EPS && start.y - this.y <= fall * -HELD_FALL) this.grounded = this.wedged(0, Infinity);
     this.measure(startX, startY, startZ);
     // Over the edge of a step it rises as fast as up a steep slope, but turns all the way: that is no slope to land on
     // while it rises, and no jump gains from it.
@@ -291,13 +322,16 @@ export class CharacterSolver {
     }
     let rise = this.grounded ? Math.max(0, -(ground.x * this.own.x + ground.z * this.own.z) / ground.y) : 0;
     if (edge) rise = Math.min(rise, footing.climb);
-    // A rising ground pushes in every move; a single push only corrects a cast.
-    this.climb = this.grounded ? rise + Math.min(this.raised, footing.raised) : 0;
+    // What holds it down takes that back. Ground that rises does so in every move; a single push only corrects a cast.
+    raised = Math.max(0, Math.min(raised, this.pushed.y));
+    this.climb = rise;
+    this.lift = this.grounded ? Math.min(raised, footing.raised) : 0;
     footing.climb = rise;
-    footing.raised = this.raised;
+    footing.raised = raised;
     // Leaving the ground turns neither the climb nor the fall of the slope it followed into a launch or a drop.
     if (walking && !this.grounded) this.own.y = Math.min(0, Math.max(fall, this.own.y));
     footing.grounded = this.grounded;
+    footing.gap = this.gap;
 
     if (this.grounded && (this.carried.x !== 0 || this.carried.z !== 0)) {
       this.dx = this.carried.x;
@@ -309,9 +343,9 @@ export class CharacterSolver {
   }
 
   /**
-   * Pushes the capsule out of what it is inside or closer to than its skin, the deepest overlap first. Where surfaces
-   * leave too little room, the pushes shrink until it is as far from one as from the other. Returns how many
-   * `contacts` are near, their distances as the pushes leave them.
+   * Pushes the capsule out of what it is inside or closer to than its skin, the longest push first. Surfaces that
+   * close in on each other share the room they leave (`shared`), so a tight place never pushes the character back out
+   * of where a move brought it. Returns how many `contacts` are near, their distances as the pushes leave them.
    */
   private separate(): number {
     const { skin, maxSlopeCosine } = this.limits;
@@ -322,29 +356,42 @@ export class CharacterSolver {
       if (pass === 0) for (let i = 0; i < found; i++) queries.touch?.(i, surfaces[i]!.distance);
       const near = this.reveal(found);
       let pushed = false;
-      for (let round = 1; near > 0 && round <= PUSH_ROUNDS; round++) {
-        let deepest = surfaces[contacts[0]!]!;
-        for (let i = 1; i < near; i++) if (surfaces[contacts[i]!]!.distance < deepest.distance) deepest = surfaces[contacts[i]!]!;
-        const overlap = skin - deepest.distance;
-        if (overlap <= skin * PUSH_SLOP) break;
-        const { nx, ny, nz } = deepest;
-        const push = overlap / Math.max(1, round - FULL_PUSH_ROUNDS + 1);
+      for (let round = 1; round <= PUSH_ROUNDS; round++) {
+        let longest = skin * PUSH_SLOP, surface: CharacterSurface | null = null;
+        for (let i = 0; i < near; i++) {
+          const a = surfaces[contacts[i]!]!;
+          let push = skin - a.distance;
+          for (let j = 0; j < near && push > longest; j++) {
+            const b = surfaces[contacts[j]!]!, facing = a.nx * b.nx + a.ny * b.ny + a.nz * b.nz;
+            if (facing < 0) push = Math.min(push, Math.max((b.distance - a.distance) / (1 - facing), this.shared(facing) - a.distance));
+          }
+          if (push <= longest) continue;
+          longest = push;
+          surface = a;
+        }
+        if (!surface) break;
+        const { nx, ny, nz } = surface;
+        const push = longest / Math.max(1, round - FULL_PUSH_ROUNDS + 1);
         pushed = true;
         this.x += nx * push;
         this.y += ny * push;
         this.z += nz * push;
         for (let i = 0; i < near; i++) {
-          const surface = surfaces[contacts[i]!]!;
-          surface.distance += push * (nx * surface.nx + ny * surface.ny + nz * surface.nz);
+          const other = surfaces[contacts[i]!]!;
+          other.distance += push * (nx * other.nx + ny * other.ny + nz * other.nz);
         }
         this.pushed.x += nx * push;
         this.pushed.y += ny * push;
         this.pushed.z += nz * push;
-        if (ny >= maxSlopeCosine) this.raised += ny * push;
-        else this.shoved = !this.limits.free;
+        if (ny < maxSlopeCosine) this.shoved = !this.limits.free;
       }
       if (!pushed || pass + 1 >= MAX_PUSHES) return near;
     }
+  }
+
+  /** The gap a character keeps to two surfaces that leave it no room for the skin: less the more they face each other. */
+  private shared(facing: number): number {
+    return TIGHT + (this.limits.skin - TIGHT) * (1 + facing);
   }
 
   /**
@@ -404,6 +451,27 @@ export class CharacterSolver {
       Math.abs(x * px + y * py + z * pz - offset) <= this.limits.skin * LEVEL_SLOP;
   }
 
+  /**
+   * The move keeps in front of the planes that bound it and of the ground it follows, so it never gets to a point that
+   * is not in front of one of them. Casts are less exact, and report such points close by as in the way.
+   */
+  private readonly known: CharacterKnows = (where, nearest = false) => {
+    const { planes: { at, count }, ground, floor } = this;
+    if (this.held && (this.floors.count > 0 || this.touchedGround) &&
+      this.behind(where, nearest, ground.x, ground.y, ground.z, floor, ground.offset)) return true;
+    for (let p = 0; p < count * PLANE; p += PLANE) {
+      if (this.behind(where, nearest, at[p]!, at[p + 1]!, at[p + 2]!, at[p + 3]!, at[p + 4]!)) return true;
+    }
+    return false;
+  };
+
+  private behind(where: CharacterFace, nearest: boolean, x: number, y: number, z: number, distance: number, offset: number): boolean {
+    const facing = where.nx * x + where.ny * y + where.nz * z, before = where.px * x + where.py * y + where.pz * z - offset;
+    const slop = this.limits.skin * LEVEL_SLOP;
+    if (nearest ? facing < SAME_FACE || Math.abs(before) > slop : facing <= 0 || before > slop) return false;
+    return x * this.dx + y * this.dy + z * this.dz >= -Math.max(0, distance - TIGHT) - MOVE_EPS;
+  }
+
   /** The height that ground with this normal gains over the horizontal part of the move. */
   private rise(nx: number, ny: number, nz: number): number {
     return -(nx * this.dx + nz * this.dz) / ny;
@@ -418,24 +486,28 @@ export class CharacterSolver {
   /**
    * Whether surfaces too steep to walk on hold the character between them, as a notch, a pit or the edges of a narrow
    * gap do: together they leave it no steeper way down than walkable ground does. It then follows that way, with every
-   * surface leaning `lean` less than it does.
+   * surface leaning `lean` less than it does. Only surfaces that it can come no closer to than `slack` hold it.
    */
-  private wedged(lean: number): boolean {
-    if (this.planes.count === 0) return false;
-    const { dx, dy, dz, ground } = this;
-    this.dx = this.dz = 0;
-    this.dy = -1;
-    this.bend(Infinity, false, lean);
+  private wedged(lean: number, slack: number): boolean {
+    const { planes: { at, count: planes }, bounds: b, limits: { maxSlopeCosine }, ground, dx, dy, dz } = this;
+    let all = 0, count = 0;
+    for (let p = 0; p < planes * PLANE; p += PLANE) all = this.bound(all, at[p]!, at[p + 1]!, at[p + 2]!, 0, at[p + 3]!);
+    for (let i = 0; i < all; i += BOUND) b[i + 3] = b[i + 4]! - this.shared(this.facing(all, i));
+    for (let i = 0; i < all; i += BOUND) {
+      if (b[i + 3]! <= slack) count = this.bound(count, b[i]!, b[i + 1]! - lean, b[i + 2]!, 0, b[i + 4]!);
+    }
+    if (count === 0) return false;
+    this.nearest(count, 0, -1, 0);
     // The nearest way to straight down that every surface allows; what holds the character up is the rest.
     const x = this.dx, y = this.dy + 1, z = this.dz, cosine = Math.sqrt(Math.max(0, y));
     this.dx = dx;
     this.dy = dy;
     this.dz = dz;
-    if (cosine < this.limits.maxSlopeCosine) return false;
+    if (cosine < maxSlopeCosine) return false;
     ground.x = x / cosine;
     ground.y = cosine;
     ground.z = z / cosine;
-    ground.offset = Infinity;
+    ground.offset = -Infinity;
     return this.following = true;
   }
 
@@ -456,7 +528,7 @@ export class CharacterSolver {
       if (length <= MOVE_EPS) return;
       // On the ground the move looks past its end for walls, so it stops at the skin of one instead of inside it.
       const scale = (length + (this.following ? skin * LOOKAHEAD_SKINS : lookahead)) / length;
-      const count = this.queries.sweep(this.x, this.y, this.z, this.dx * scale, this.dy * scale, this.dz * scale);
+      const count = this.queries.sweep(this.x, this.y, this.z, this.dx * scale, this.dy * scale, this.dz * scale, -1, this.known);
       // Two kinds of surface just past the end stop nothing: ground, on which `settle` puts the capsule, and dynamic bodies.
       let first = -1, into = 0, ground = false;
       for (let i = 0; i < count; i++) {
@@ -472,18 +544,21 @@ export class CharacterSolver {
       }
       const surface = first < 0 ? null : surfaces[first]!;
       const ceiling = this.following && surface !== null && this.overhead(surface.nx, surface.ny, surface.nz);
-      const backoff = (ceiling ? skin * SQUEEZED : this.rest) / into;
-      if (!surface || (surface.distance > length && surface.distance - backoff >= length)) {
+      const backoff = (ceiling ? TIGHT : this.rest) / into;
+      if (!surface || (surface.distance > 0 && surface.distance - backoff >= length)) {
         if (Math.hypot(this.dx, this.dz) > MOVE_EPS) this.endedOnGround = false;
         this.shift(this.dx, this.dy, this.dz);
         return;
       }
       this.queries.touch?.(first, surface.distance * into);
 
-      const advance = Math.max(0, surface.distance - backoff);
-      const left = Math.max(0, length - advance) / length;
+      // A cast that starts in contact cannot tell how deep, so only the planes say what room is left there.
+      const advance = surface.distance > 0 ? Math.max(0, surface.distance - backoff) : 0;
+      const left = (length - advance) / length;
       this.shift(this.dx * (advance / length), this.dy * (advance / length), this.dz * (advance / length));
-      const dx = this.dx *= left, dy = this.dy *= left, dz = this.dz *= left;
+      this.dx *= left;
+      this.dy *= left;
+      this.dz *= left;
       const gap = (surface.distance - advance) * into;
       if (advance > MOVE_EPS) this.held = false;
       if (ground) {
@@ -495,8 +570,6 @@ export class CharacterSolver {
       if (this.following) this.along(0);
       else this.turn(walking);
       this.endedOnGround = ground && Math.hypot(this.dx, this.dz) <= MOVE_EPS;
-      // Falling onto a slope too steep to walk on: the surface stops the move without turning it.
-      if (advance <= MOVE_EPS && Math.hypot(this.dx - dx, this.dy - dy, this.dz - dz) <= MOVE_EPS) return;
     }
   }
 
@@ -507,109 +580,129 @@ export class CharacterSolver {
    */
   private along(fall: number): void {
     const { ground, planes: { at, count } } = this;
-    const { skin } = this.limits;
-    if (!this.confine(skin)) this.confine(skin * SQUEEZED);
+    this.confine();
     let height = this.rise(ground.x, ground.y, ground.z);
-    // At rest on ground it touches, it has nothing to come down onto.
-    if (this.floors.count === 0 || Math.hypot(this.dx, this.dz) > MOVE_EPS) height += fall;
+    // On ground it touches, it has nothing to come down onto.
+    if (this.floors.count === 0) height += fall;
     for (let p = 0; p < count * PLANE; p += PLANE) {
       const nx = at[p]!, ny = at[p + 1]!, nz = at[p + 2]!;
       if (!this.overhead(nx, ny, nz)) continue;
-      height = Math.min(height, -(nx * this.dx + nz * this.dz + Math.max(0, at[p + 3]! - skin * SQUEEZED)) / ny);
+      height = Math.min(height, -(nx * this.dx + nz * this.dz + Math.max(0, at[p + 3]! - TIGHT)) / ny);
     }
     this.dy = height;
   }
 
   /**
-   * The horizontal displacement nearest to what is left that no plane stops, `rest` away from each. Height follows
-   * the ground, so a plane (n, distance) bounds the horizontal part by (n.xz - n.y * ground.xz / ground.y). False, with
-   * the move unchanged, when two surfaces that face each other stop it: they may let it through with less of the skin.
+   * The horizontal displacement nearest to what is left that every plane allows. Height follows the ground, so a plane
+   * (n, distance) bounds the horizontal part by (n.xz - n.y * ground.xz / ground.y).
    */
-  private confine(rest: number): boolean {
-    const { ground, planes: { at }, bounds: b, dx, dz } = this;
-    const { skin } = this.limits;
-    this.rest = rest;
+  private confine(): void {
+    const { ground, planes: { at, count: planes }, limits: { skin } } = this;
     // Under a ceiling the skin is used up here and, by going down, at the floor.
-    const spare = Math.max(0, (this.held ? this.floor : skin) - skin * SQUEEZED);
+    const spare = Math.max(0, (this.held ? this.floor : skin) - TIGHT);
     let count = 0;
-    for (let p = 0; p < this.planes.count * PLANE; p += PLANE) {
-      const nx = at[p]!, ny = at[p + 1]!, nz = at[p + 2]!;
+    for (let p = 0; p < planes * PLANE; p += PLANE) {
+      const nx = at[p]!, ny = at[p + 1]!, nz = at[p + 2]!, distance = at[p + 3]!;
       const ceiling = this.overhead(nx, ny, nz);
       if (ceiling && !this.held) continue;
-      b[count] = nx - (ny * ground.x) / ground.y;
-      b[count + 1] = nz - (ny * ground.z) / ground.y;
-      b[count + 2] = Math.max(0, ceiling ? at[p + 3]! - skin * SQUEEZED - ny * spare : at[p + 3]! - rest);
-      count += 3;
+      const room = ceiling ? distance - TIGHT - ny * spare : distance - skin;
+      count = this.bound(count, nx - (ny * ground.x) / ground.y, 0, nz - (ny * ground.z) / ground.y, room, ceiling ? Infinity : distance);
     }
-    if (this.fits(count, dx, dz)) return true;
-    let bestX = 0, bestZ = 0, best = Infinity;
-    for (let i = 0; i < count; i += 3) {
-      const ax = b[i]!, az = b[i + 1]!, square = ax * ax + az * az;
-      const past = ax * dx + az * dz + b[i + 2]!;
-      if (square < 1e-8 || past >= -MOVE_EPS) continue;
-      const x = dx - (ax * past) / square, z = dz - (az * past) / square, distance = (past * past) / square;
-      if (distance >= best || !this.fits(count, x, z)) continue;
-      best = distance;
-      bestX = x;
-      bestZ = z;
-    }
-    // No single surface: the corner of two.
-    if (best < Infinity) count = 0;
-    for (let i = 0; i < count; i += 3) {
-      const ax = b[i]!, az = b[i + 1]!, a = b[i + 2]!;
-      for (let j = 0; j < i; j += 3) {
-        const cx = b[j]!, cz = b[j + 1]!, c = b[j + 2]!;
-        if (rest === skin && ax * cx + az * cz < FACING * Math.hypot(ax, az) * Math.hypot(cx, cz)) return false;
-        const cross = ax * cz - az * cx;
-        if (Math.abs(cross) < 1e-6) continue;
-        const x = (az * c - cz * a) / cross, z = (cx * a - ax * c) / cross, distance = (x - dx) ** 2 + (z - dz) ** 2;
-        if (distance >= best || !this.fits(count, x, z)) continue;
-        best = distance;
-        bestX = x;
-        bestZ = z;
-      }
-    }
-    this.dx = bestX;
-    this.dz = bestZ;
-    return true;
-  }
-
-  /** Whether a horizontal displacement stays within the first `count` numbers of `bounds`. */
-  private fits(count: number, x: number, z: number): boolean {
-    const b = this.bounds;
-    for (let i = 0; i < count; i += 3) if (b[i]! * x + b[i + 1]! * z + b[i + 2]! < -MOVE_EPS) return false;
-    return true;
-  }
-
-  /** Turns what is left of the move along the surfaces in its way. With `upright` a steep slope is an upright wall. */
-  private turn(upright: boolean): void {
-    const { skin } = this.limits;
-    if (!this.bend(skin, upright)) this.bend(skin * SQUEEZED, upright);
+    this.dy = 0;
+    this.project(count);
   }
 
   /**
-   * The displacement nearest to what is left that every plane allows, `rest` away from each and every one leaning
-   * `lean` less than it does. With `upright` a slope too steep to walk on is an upright wall, which no move climbs.
-   * False, with the move unchanged, when two surfaces that face each other stop it, as in `confine`.
+   * Turns what is left of the move along the surfaces in its way. With `falling` a slope too steep to walk on is an
+   * upright wall to the horizontal part, so no move climbs it, and the fall then turns down along it.
    */
-  private bend(rest: number, upright: boolean, lean = 0): boolean {
-    const { planes: { at }, bounds: b, dx, dy, dz } = this;
-    this.rest = rest;
-    let count = 0;
-    for (let p = 0; p < this.planes.count * PLANE; p += PLANE) {
-      const nx = at[p]!, ny = at[p + 1]! - lean, nz = at[p + 2]!;
-      b[count] = nx;
-      b[count + 1] = upright && ny > 0 && Math.hypot(nx, nz) > 1e-5 ? 0 : ny;
-      b[count + 2] = nz;
-      b[count + 3] = Math.max(0, at[p + 3]! - rest);
-      count += 4;
+  private turn(falling: boolean): void {
+    if (this.bend(falling) && falling) this.bend(false);
+  }
+
+  /** The displacement nearest to what is left that every plane allows. Returns whether `upright` made any plane one. */
+  private bend(upright: boolean): boolean {
+    const { planes: { at, count: planes }, limits: { skin } } = this;
+    let count = 0, steep = false;
+    for (let p = 0; p < planes * PLANE; p += PLANE) {
+      const nx = at[p]!, ny = at[p + 1]!, nz = at[p + 2]!;
+      const slope = upright && ny > 0 && Math.hypot(nx, nz) > 1e-5;
+      steep ||= slope;
+      count = this.bound(count, nx, slope ? 0 : ny, nz, at[p + 3]! - skin, at[p + 3]!);
     }
-    if (this.clears(count, dx, dy, dz)) return true;
-    let best = Infinity, bestX = 0, bestY = 0, bestZ = 0;
-    for (let i = 0; i < count; i += 4) {
+    this.project(count);
+    return steep;
+  }
+
+  /** Adds a bound at `count`: displacements d with normal · d >= -room. Returns where the next one goes. */
+  private bound(count: number, nx: number, ny: number, nz: number, room: number, distance: number): number {
+    const b = this.bounds;
+    b[count] = nx;
+    b[count + 1] = ny;
+    b[count + 2] = nz;
+    b[count + 3] = Math.max(0, room);
+    b[count + 4] = distance;
+    return count + BOUND;
+  }
+
+  /**
+   * Replaces what is left of the move by the nearest displacement that the first `count` numbers of `bounds` allow. It
+   * keeps the skin to every surface, except where two that close in on each other stop it: they share what they leave.
+   */
+  private project(count: number): void {
+    const { dx, dy, dz } = this;
+    this.rest = this.limits.skin;
+    if (this.nearest(count, dx, dy, dz)) return;
+    this.share(count);
+    this.nearest(count, dx, dy, dz);
+  }
+
+  /** Lets the character closer than its skin to the surfaces that stop the move and close in on each other. */
+  private share(count: number): void {
+    const { bounds: b, dx, dy, dz } = this;
+    for (let i = 0; i < count; i += BOUND) {
+      if (b[i]! * dx + b[i + 1]! * dy + b[i + 2]! * dz + b[i + 3]! > MOVE_EPS) b[i + 4] = Infinity;
+    }
+    for (let i = 0; i < count; i += BOUND) {
+      const distance = b[i + 4]!;
+      if (distance === Infinity) continue;
+      const rest = this.shared(this.facing(count, i));
+      b[i + 3] = Math.max(0, distance - rest);
+      this.rest = Math.min(this.rest, rest);
+    }
+  }
+
+  /** The least cosine between bound `i` and those of the others with a distance, or zero when none faces it. */
+  private facing(count: number, i: number): number {
+    const b = this.bounds;
+    const x = b[i]!, y = b[i + 1]!, z = b[i + 2]!, length = Math.hypot(x, y, z);
+    let least = 0;
+    for (let j = 0; j < count; j += BOUND) {
+      if (b[j + 4] === Infinity) continue;
+      const cosine = (x * b[j]! + y * b[j + 1]! + z * b[j + 2]!) / length / Math.hypot(b[j]!, b[j + 1]!, b[j + 2]!);
+      if (cosine < least) least = Math.max(-1, cosine);
+    }
+    return least;
+  }
+
+  /**
+   * Sets what is left of the move to the displacement nearest to (dx, dy, dz) within the first `count` numbers of
+   * `bounds`: itself, or its nearest point on one of them or on the crease of two. False when two that close in on each
+   * other stop it, which may let it through with less of the skin.
+   */
+  private nearest(count: number, dx: number, dy: number, dz: number): boolean {
+    const b = this.bounds;
+    let best = Infinity, bestX = 0, bestY = 0, bestZ = 0, open = true;
+    if (this.clears(count, dx, dy, dz)) {
+      best = 0;
+      bestX = dx;
+      bestY = dy;
+      bestZ = dz;
+    }
+    for (let i = 0; i < count; i += BOUND) {
       const nx = b[i]!, ny = b[i + 1]!, nz = b[i + 2]!, square = nx * nx + ny * ny + nz * nz;
       const past = dx * nx + dy * ny + dz * nz + b[i + 3]!, distance = (past * past) / square;
-      if (past >= 0 || distance >= best) continue;
+      if (square < FLAT_BOUND || past >= 0 || distance >= best) continue;
       const x = dx - (nx * past) / square, y = dy - (ny * past) / square, z = dz - (nz * past) / square;
       if (!this.clears(count, x, y, z)) continue;
       best = distance;
@@ -619,16 +712,18 @@ export class CharacterSolver {
     }
     // No single surface: the crease of two. Without one either, the move ends.
     if (best < Infinity) count = 0;
-    for (let i = 0; i < count; i += 4) {
+    else open = count === 0;
+    for (let i = 0; i < count; i += BOUND) {
       const ax = b[i]!, ay = b[i + 1]!, az = b[i + 2]!, aa = ax * ax + ay * ay + az * az;
       const pastA = dx * ax + dy * ay + dz * az + b[i + 3]!;
-      for (let j = 0; j < i; j += 4) {
+      for (let j = 0; j < i; j += BOUND) {
         const cx = b[j]!, cy = b[j + 1]!, cz = b[j + 2]!, cc = cx * cx + cy * cy + cz * cz, ac = ax * cx + ay * cy + az * cz;
-        if (rest === this.limits.skin && ac < FACING * Math.sqrt(aa * cc)) return false;
         const square = aa * cc - ac * ac;
         if (square < 1e-12) continue;
         const pastC = dx * cx + dy * cy + dz * cz + b[j + 3]!;
+        // How hard each of the two pushes back; one that would have to pull does not hold the move there.
         const a = (ac * pastC - cc * pastA) / square, c = (ac * pastA - aa * pastC) / square;
+        if (a < -MOVE_EPS || c < -MOVE_EPS) continue;
         const x = dx + ax * a + cx * c, y = dy + ay * a + cy * c, z = dz + az * a + cz * c;
         const distance = (x - dx) ** 2 + (y - dy) ** 2 + (z - dz) ** 2;
         if (distance >= best || !this.clears(count, x, y, z)) continue;
@@ -636,18 +731,19 @@ export class CharacterSolver {
         bestX = x;
         bestY = y;
         bestZ = z;
+        open = ac >= 0;
       }
     }
     this.dx = bestX;
     this.dy = bestY;
     this.dz = bestZ;
-    return true;
+    return open;
   }
 
   /** Whether a displacement stays within the first `count` numbers of `bounds`. */
   private clears(count: number, x: number, y: number, z: number): boolean {
     const b = this.bounds;
-    for (let i = 0; i < count; i += 4) if (b[i]! * x + b[i + 1]! * y + b[i + 2]! * z + b[i + 3]! < -MOVE_EPS) return false;
+    for (let i = 0; i < count; i += BOUND) if (b[i]! * x + b[i + 1]! * y + b[i + 2]! * z + b[i + 3]! < -MOVE_EPS) return false;
     return true;
   }
 
@@ -677,42 +773,48 @@ export class CharacterSolver {
       const maxDrop = Math.max(reach, SUPPORT_REACH);
       const cast = maxDrop + skin / Math.max(maxSlopeCosine, MIN_GROUND_CAST_COSINE);
       const count = this.queries.sweep(this.x, this.y, this.z, 0, -cast, 0, maxSlopeCosine);
-      let blocked = Infinity, support = -1;
+      const { surfaces } = this.queries;
+      let support = -1;
       for (let i = 0; i < count; i++) {
-        const surface = this.queries.surfaces[i]!;
-        const { ny, distance } = surface;
-        if (ny >= maxSlopeCosine || this.continues(surface)) {
-          // The skin is measured along the normal, so on a slope it is longer straight down.
-          const above = distance - skin / Math.max(ny, maxSlopeCosine, MIN_GROUND_CAST_COSINE);
-          if (above < drop) {
-            drop = above;
-            support = i;
-          }
-          // Steeper ground stands in the way; walls and ceilings only graze a drop, so hugging one hides no floor.
-        } else if (ny > UPRIGHT_NORMAL_Y) blocked = Math.min(blocked, distance);
+        const { ny, distance } = surfaces[i]!;
+        if (ny < maxSlopeCosine && !this.continues(surfaces[i]!)) continue;
+        // The skin is measured along the normal, so on a slope it is longer straight down.
+        const above = distance - skin / Math.max(ny, maxSlopeCosine, MIN_GROUND_CAST_COSINE);
+        if (above >= drop) continue;
+        drop = above;
+        support = i;
       }
-      if (support < 0 || drop > maxDrop || drop > blocked) return;
+      if (support < 0 || drop > maxDrop) return;
+      // Steeper ground can stand in the way; walls and ceilings only graze a drop, so hugging one hides no floor.
+      for (let i = 0; i < count; i++) {
+        const { ny, distance } = surfaces[i]!;
+        if (i !== support && ny > UPRIGHT_NORMAL_Y && (drop - distance) * ny > skin * PUSH_SLOP) return;
+      }
       this.queries.touch?.(support, skin);
       this.queries.carry?.(support, this.carried);
       const surface = this.queries.surfaces[support]!;
       if (surface.ny >= maxSlopeCosine) this.stand(surface);
     }
     // Under a ceiling the capsule only rises into the skin that is left.
-    const { at } = planes;
+    const { at } = planes, wanted = drop;
     for (let p = 0; p < planes.count * PLANE; p += PLANE) {
       if (at[p + 1]! < 0) drop = Math.max(drop, Math.min(0, Math.max(0, at[p + 3]! - skin) / at[p + 1]!));
     }
     if (Math.abs(drop) > skin * PUSH_SLOP) this.shift(0, -drop, 0);
+    else drop = 0;
+    this.gap = skin + (wanted - drop) * ground.y;
     this.grounded = true;
   }
 
-  /** Raises the capsule by `height`, or as far as there is room. */
-  private lift(height: number): void {
-    if (height <= MOVE_EPS) return;
+  /** Moves the capsule up or down by `height`, or as far as there is room. */
+  private drop(height: number): void {
     const { skin } = this.limits;
-    const count = this.queries.sweep(this.x, this.y, this.z, 0, height + skin, 0);
-    for (let i = 0; i < count; i++) height = Math.min(height, this.queries.surfaces[i]!.distance - skin);
-    if (height > 0) this.shift(0, height, 0);
+    const way = Math.sign(height);
+    let distance = Math.abs(height);
+    if (distance <= MOVE_EPS) return;
+    const count = this.queries.sweep(this.x, this.y, this.z, 0, height + way * skin, 0);
+    for (let i = 0; i < count; i++) distance = Math.min(distance, this.queries.surfaces[i]!.distance - skin);
+    if (distance > 0) this.shift(0, way * distance, 0);
   }
 
   /**

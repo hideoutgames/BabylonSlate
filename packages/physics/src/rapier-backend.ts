@@ -1122,6 +1122,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       velocity: { x: solver.own.x * inverseDt, y: solver.own.y * inverseDt, z: 0 },
       grounded: solver.grounded,
       climb: solver.climb * inverseDt,
+      lift: solver.lift * inverseDt,
     };
   }
 

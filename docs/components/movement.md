@@ -18,7 +18,7 @@ Select an actor, then choose **Add Component > General > Movement**. Place the a
 | Max Speed | Top speed from input, in units per second (cm/s in 3D). Default 500. |
 | Acceleration | How quickly it reaches that speed, in units per second squared. Default 3000. |
 | Braking | How quickly it slows when input stops, in units per second squared. Default 4000. |
-| Jump Speed | Upward speed at the start of a jump, in units per second, added to the speed at which a slope or a lift raises the actor. Default 600. Unused without gravity. |
+| Jump Speed | Upward speed at the start of a jump, in units per second. [Slopes and lifts](../physics/movement.md#jumps-from-slopes-and-lifts) add to it. Default 600. Unused without gravity. |
 | Gravity Scale | Multiplies the scene's gravity. Default 1. 0 moves freely in every direction ([without gravity](#without-gravity)). Ignored beside a dynamic Rigid Body, which uses its own Gravity Scale. |
 | Air Control | Steering while airborne, 0 to 1. 0 keeps momentum. Default 0.35. Without gravity, steering is always full. |
 | Max Fall Speed | Top downward speed, in units per second. Default 4000. Unused without gravity. |

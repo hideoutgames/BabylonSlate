@@ -118,11 +118,33 @@ function buildRoom(backend: PhysicsBackend, random: (from?: number, to?: number)
     collider(position, rotation, boxShape(half));
     solids.push(boxSolid(position, half, rotation, flat));
   };
+  /** A mesh, or in 2D a chain, over a grid of `rows` by `columns` cells. */
+  const surface = (at: (row: number, column: number) => Vec3, rows: number, columns: number): void => {
+    const corners: Vec3[] = [], triangles: Array<[number, number, number]> = [];
+    for (let row = 0; row <= rows; row++) for (let column = 0; column <= columns; column++) corners.push(at(row, column));
+    for (let row = 0; row < rows; row++) {
+      if (flat) triangles.push([row, row + 1, row + 1]);
+      for (let column = 0; column < columns; column++) {
+        const a = row * (columns + 1) + column, b = a + columns + 1;
+        triangles.push([a, b, a + 1], [a + 1, b, b + 1]);
+      }
+    }
+    collider({ x: 0, y: 0, z: 0 }, UPRIGHT, flat ? { kind: "chain", points: corners.map(({ x, y }) => ({ x, y })) } : {
+      kind: "mesh", positions: new Float32Array(corners.flatMap(({ x, y, z }) => [x, y, z])), indices: new Uint32Array(triangles.flat()),
+    });
+    solids.push(meshSolid(corners, triangles));
+  };
 
   box({ x: 0, y: -50, z: 0 }, { x: ROOM + 200, y: 50, z: ROOM + 200 });
-  // Boards up to 2 cm high across half of the floors.
-  if (random() < 0.5)
+  const floor = random();
+  if (floor < 0.35) {
+    // Boards up to 2 cm high.
     for (let x = -ROOM; x < ROOM; x += 90) box({ x: x + 45, y: random(-50, -48), z: 0 }, { x: 45, y: 50, z: ROOM + 200 });
+  } else if (floor < 0.7) {
+    // A landscape: the grid of a height field as a mesh, each cell split along (1, 0)-(0, 1), or a chain.
+    const cell = [50, 90, 180][Math.floor(random(0, 2.999))]!, cells = (2 * ROOM) / cell;
+    surface((column, row) => ({ x: column * cell - ROOM, y: random(1, cell / 5), z: flat ? 0 : row * cell - ROOM }), cells, flat ? 0 : cells);
+  }
   // A wall per side, facing the room at ROOM from its middle.
   for (const yaw of flat ? [0, 180] : [0, 90, 180, 270]) {
     const facing = about("y", yaw), style = random();
@@ -137,21 +159,8 @@ function buildRoom(backend: PhysicsBackend, random: (from?: number, to?: number)
       solids.push(boxSolid(place(ROOM + 50, 400, 0), { x: 50, y: 400, z: ROOM }, facing, flat));
     } else if (style < 0.9) {
       // A rough surface in one piece: a mesh of 50 or 100 cm cells, or a chain.
-      const cell = random() < 0.5 ? 50 : 100, rows = 800 / cell, columns = flat ? 0 : (2 * ROOM) / 50 / (cell / 50), rough = [0, 0.5, 5][Math.floor(random(0, 2.999))]!;
-      const corners: Vec3[] = [], triangles: Array<[number, number, number]> = [];
-      for (let row = 0; row <= rows; row++)
-        for (let column = 0; column <= columns; column++) corners.push(place(ROOM + random(-rough, rough), row * cell, flat ? 0 : column * cell - ROOM));
-      for (let row = 0; row < rows; row++) {
-        if (flat) triangles.push([row, row + 1, row + 1]);
-        for (let column = 0; column < columns; column++) {
-          const a = row * (columns + 1) + column, b = a + columns + 1;
-          triangles.push([a, b, a + 1], [a + 1, b, b + 1]);
-        }
-      }
-      collider({ x: 0, y: 0, z: 0 }, UPRIGHT, flat ? { kind: "chain", points: corners.map(({ x, y }) => ({ x, y })) } : {
-        kind: "mesh", positions: new Float32Array(corners.flatMap(({ x, y, z }) => [x, y, z])), indices: new Uint32Array(triangles.flat()),
-      });
-      solids.push(meshSolid(corners, triangles));
+      const cell = random() < 0.5 ? 50 : 100, columns = flat ? 0 : (2 * ROOM) / 50 / (cell / 50), rough = [0, 0.5, 5][Math.floor(random(0, 2.999))]!;
+      surface((row, column) => place(ROOM + random(-rough, rough), row * cell, flat ? 0 : column * cell - ROOM), 800 / cell, columns);
     } else box(place(ROOM + 50, 400, 0), { x: 50, y: 500, z: ROOM + 100 }, facing);
   }
   if (random() < 0.5) {
@@ -201,7 +210,7 @@ export function playRoom(backend: PhysicsBackend, seed: number, ticks: number): 
   backend.createCharacterController({ id: "motor", bodyId: "player", offset: 1, radius: RADIUS, height: 2 * (RADIUS + HALF_CORE), maxSlopeAngle: 50, groundSnapDistance: 10 });
 
   // Movement's motor at its defaults: 3000 cm/s2 toward 500 cm/s, 0.35 of it in the air, jumps at 600 cm/s.
-  let velocity: Vec3 = { x: 0, y: 0, z: 0 }, grounded = false, climb = 0, jump = false, still = 0, hanging = 0;
+  let velocity: Vec3 = { x: 0, y: 0, z: 0 }, grounded = false, climb = 0, lift = 0, jump = false, still = 0, hanging = 0;
   let input: Vec3 = { x: 1, y: 0, z: 0 };
   /** A jump from standing still against something, with nothing overhead: where it started and how far it got. */
   let watched: { from: Vec3; peak: number; left: number } | null = null;
@@ -221,7 +230,7 @@ export function playRoom(backend: PhysicsBackend, seed: number, ticks: number): 
     }
     const gapX = input.x * 500 - velocity.x, gapZ = input.z * 500 - velocity.z, gap = Math.hypot(gapX, gapZ);
     const share: number = gap > 0 ? Math.min(1, (3000 * (grounded ? 1 : 0.35) * TICK) / gap) : 0;
-    const rise = (jump && grounded ? 600 + climb : grounded ? 0 : velocity.y) - 981 * TICK;
+    const rise = (jump && grounded ? Math.hypot(600, climb) + Math.min(lift, 600) : grounded ? 0 : velocity.y) - 981 * TICK;
     const moved: CharacterMovementResult = backend.moveCharacter("motor", { x: (velocity.x + gapX * share) * TICK, y: rise * TICK, z: (velocity.z + gapZ * share) * TICK }, TICK)!;
     backend.step(TICK);
     const { position } = moved;
@@ -234,6 +243,7 @@ export function playRoom(backend: PhysicsBackend, seed: number, ticks: number): 
     velocity = moved.velocity;
     grounded = moved.grounded && !jump;
     climb = moved.climb;
+    lift = moved.lift;
     jump = false;
 
     const overlap = -Math.min(...solids.map((solid) => clearance(solid, at)));

@@ -1126,7 +1126,8 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
     character.grounded = grounded;
     return {
       ...cloneTransform(body.transform), grounded,
-      climb: grounded ? Math.max(0, before.y - startY) * inverseDt : 0,
+      climb: 0,
+      lift: grounded ? Math.max(0, before.y - startY) * inverseDt : 0,
       velocity: {
         x: (body.transform.position.x - before.x) * inverseDt,
         y: (body.transform.position.y - before.y) * inverseDt,

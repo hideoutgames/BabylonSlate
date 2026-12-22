@@ -18,6 +18,7 @@ import {
   CharacterSolver,
   newFooting,
   type CharacterFooting,
+  type CharacterKnows,
   type CharacterLimits,
   type CharacterQueries,
   type CharacterSurface,
@@ -297,7 +298,7 @@ export class HavokCharacters implements CharacterQueries {
       }
     }
 
-    const { x, y, z, own, climb, grounded } = solver;
+    const { x, y, z, own, climb, lift, grounded } = solver;
     character.position.x = x;
     character.position.y = y;
     character.position.z = z;
@@ -314,6 +315,7 @@ export class HavokCharacters implements CharacterQueries {
       velocity: dt > 0 ? { x: own.x / dt, y: own.y / dt, z: own.z / dt } : { x: 0, y: 0, z: 0 },
       grounded,
       climb: dt > 0 ? climb / dt : 0,
+      lift: dt > 0 ? lift / dt : 0,
     };
   }
 
@@ -368,7 +370,7 @@ export class HavokCharacters implements CharacterQueries {
     return false;
   }
 
-  sweep(x: number, y: number, z: number, dx: number, dy: number, dz: number): number {
+  sweep(x: number, y: number, z: number, dx: number, dy: number, dz: number, _floor?: number, known?: CharacterKnows): number {
     const { havok, worldId } = this.host;
     const from = this.scratchPos, to = this.scratchEnd;
     from[0] = toHavokLength(x); from[1] = toHavokLength(y); from[2] = toHavokLength(z);
@@ -387,15 +389,17 @@ export class HavokCharacters implements CharacterQueries {
     );
     const hits = checkedValue(havok, havok.HP_QueryCollector_GetNumHits(this.castCollector), "character cast count");
     const length = hits > 0 ? Math.hypot(dx, dy, dz) : 0;
+    let count = 0;
     for (let i = 0; i < hits; i++) {
       const [fraction, , point] = checkedValue(
         havok,
         havok.HP_QueryCollector_GetShapeCastResult(this.castCollector, i),
         "character cast result",
       );
-      this.keep(i, point, fraction * length);
+      this.keep(count, point, fraction * length);
+      if (!known?.(this.surfaces[count]!)) count++;
     }
-    return hits;
+    return count;
   }
 
   private keep(index: number, point: ContactPoint, distance: number): void {

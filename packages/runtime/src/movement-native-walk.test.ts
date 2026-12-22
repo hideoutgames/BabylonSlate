@@ -249,6 +249,17 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body on slopes on
     expect(Math.abs(walked.track.at(-1)!.y - 0.91 * M)).toBeLessThan(0.5);
   });
 
+  it("stays on the ground at 2000 cm/s over the ridge from a 40 to a -20 degree slope, wherever the ticks fall on it", async () => {
+    // A tick can end 28 cm higher than the ridge and more over the far slope: it comes down what it climbed and more.
+    const top = 3 * Math.tan((40 * Math.PI) / 180);
+    for (let start = 0; start < 32; start += 8) {
+      const walked = await record(kind, [slope("up", kind, 40, 0, 0, 3, true), slope("ridge", kind, 40, -12, -4 * top, 9), slope("down", kind, -20, 3, top, 14)],
+        standOn(40, -9 + start / M), 55, { motor: { maxSpeed: 2000, acceleration: 30000 } });
+      expect(airborne(walked, 5)).toEqual(NEVER);
+      expect(walked.track.at(-1)!.x).toBeGreaterThan(5 * M);
+    }
+  });
+
   it("runs both ways through a sloped tunnel hardly taller than the character", async () => {
     // The ceiling is parallel to the slope and clears the capsule's top by 3 cm.
     const angle = (40 * Math.PI) / 180, clear = 1 + (0.41 + 0.43) / Math.cos(angle) + 0.2 / Math.cos(angle);
@@ -304,12 +315,13 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body on slopes on
   });
 
   it.each([
-    // The jump gains 10 k - 0.13625 k (k + 1) cm in k ticks over ground that climbs, since it keeps the climb:
-    // it is back on the slope after 10 / 0.13625 - 1 ticks, as on flat ground.
-    [20, 72.4], [40, 72.4], [49, 72.4],
-    // Ground that falls 8.333 tan(30) cm a tick takes nothing from the jump: (10 + 4.811) / 0.13625 - 1.
-    [-30, 107.7],
-  ])("jumps while it runs on a %s degree slope, lands %s ticks later and can jump again", async (degrees, airtime) => {
+    // The jump starts at the root of 600 squared plus the climb, 500 tan(degrees) cm/s, squared. Over the slope that
+    // is u = 7.417, 5.211 or 4.267 cm a tick, so it gains u k - 0.13625 k (k + 1) cm in k ticks: it is back on the
+    // slope after u / 0.13625 - 1 ticks.
+    [20, 53.4, 97.3], [40, 37.2, 47.2], [49, 30.3, 31.3],
+    // Ground that falls 8.333 tan(30) cm a tick takes nothing from the jump: u = 10 + 4.811.
+    [-30, 107.7, 395.1],
+  ])("jumps while it runs on a %s degree slope, lands %s ticks later and can jump again", async (degrees, airtime, height) => {
     const again = 60 + Math.ceil(airtime);
     const { track, events } = await record(kind, [slope("slope", kind, degrees, 0, 0, 60, true)], standOn(degrees), again + Math.ceil(airtime) + 30, { jumpAt: [40, again] });
     const at = events.map((event) => Number(event.split(" ").at(-1)));
@@ -322,9 +334,38 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body on slopes on
     }
     expect(track.slice(20).filter((sample) => Math.abs(sample.speed - 500) > 0.5)).toEqual([]);
     const above = track.map(({ x, y }) => y - standOn(degrees, x / M)[1]);
-    for (const height of above.slice(at[4]! + 1)) expect(Math.abs(height)).toBeLessThan(0.5);
-    // Up a slope it clears the ground by what it does on the flat.
-    if (degrees > 0) expect(Math.max(...above.slice(at[1]!, at[2]!))).toBeCloseTo(178.515, 0);
+    for (const gap of above.slice(at[4]! + 1)) expect(Math.abs(gap)).toBeLessThan(0.5);
+    expect(Math.max(...above.slice(at[1]!, at[2]!))).toBeCloseTo(height, 0);
+  });
+
+  it.each([
+    // From the root of 600 squared plus the climb squared: 627.0, 781.0 and 1081.7 cm/s, less 16.35 a tick.
+    [20, 500, 195.2], [45, 500, 304.4], [45, 900, 587.4],
+  ])("jumps off the top of a %s degree ramp at %s cm/s by %s cm, not by the whole speed of its climb", async (degrees, maxSpeed, height) => {
+    const top = 3 * Math.tan((degrees * Math.PI) / 180);
+    const { track } = await record(kind, [ground("floor", kind, -20, 1), slope("ramp", kind, degrees, 1, 0, 3), solid("top", kind, [24 * M, (top - 0.5) * M, 0], 20 * M, 0.5 * M)],
+      [-3 * M, STAND[1], 0], 160, {
+        motor: { maxSpeed },
+        each: `if (ctx.self.transform.position.x > ${3.6 * M} && !rec.jumped) { rec.jumped = true; ctx.callComponentFunction(motor, "jumpMovement", {}); }`,
+      });
+    const from = track.find(({ x }) => x > 3.6 * M)!;
+    expect(Math.abs(Math.max(...track.map(({ y }) => y)) - from.y - height)).toBeLessThan(1);
+  });
+
+  it.each([55, 65, 80])("does not climb a %s degree slope that it falls on and presses into", async (degrees) => {
+    // With full Air Control its acceleration toward the slope is more than gravity.
+    const { track } = await record(kind, [slope("steep", kind, degrees, 0, 0, 4, true)], [0, standOn(degrees)[1] + 1 * M, 0], 150, { start: 1, motor: { airControl: 1 } });
+    expect(track.filter(({ y, grounded }, tick) => grounded || (tick > 0 && y > track[tick - 1]!.y))).toEqual([]);
+    // It keeps sliding down.
+    expect(track[60]!.y - track[149]!.y).toBeGreaterThan(30);
+  });
+
+  it("jumps as high as ever after a script put it into the floor", async () => {
+    for (const depth of [5, 30, 80]) {
+      const { track } = await record(kind, [ground("floor", kind, -10, 10)], STAND, 140, { start: Infinity, jumpAt: 41,
+        each: `if (frame === 40) ctx.setActorLocationXYZ(ctx.self, 0, ${0.91 * M - depth}, 0);` });
+      expect(Math.max(...track.map(({ y }) => y)) - 0.91 * M).toBeCloseTo(178.515, 0);
+    }
   });
 
   it.each([[40, 150], [20, 300]])("is launched off a %s degree slope it runs up by %s cm/s added upwards", async (degrees, speed) => {
@@ -350,7 +391,7 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body on slopes on
 
   it("jumps as it lands on a slope it runs up when Jump was pressed during Jump Buffer Time, and not before it", async () => {
     const run = (jumpAt: number[]) =>
-      record(kind, [slope("slope", kind, 40, 0, 0, 40, true)], standOn(40), 150, { jumpAt, motor: { jumpBufferTime: 0.1 } });
+      record(kind, [slope("slope", kind, 40, 0, 0, 40, true)], standOn(40), 100, { jumpAt, motor: { jumpBufferTime: 0.1 } });
     const once = await run([40]);
     const landed = Number(once.events[2]!.split(" ").at(-1));
     expect(once.events[2]).toMatch(/^landed/);
@@ -449,6 +490,26 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body around walls
     for (const { x, y } of walked.track) if (Math.abs(x - 3 * M) < 1 * M) expect(y + 0.9 * M).toBeLessThan(height * M + 0.05);
   });
 
+  it.each([
+    // The default walker, and small slow ones: a 16 pixel character in a tunnel of 16 pixel tiles.
+    [40, 180, 500], [7, 16, 120], [8, 32, 150], [16, 64, 300],
+  ])("walks through a tunnel exactly as high as itself with Radius %s and Height %s at %s cm/s", async (radius, height, maxSpeed) => {
+    const skin = Math.min(1, radius / 10), tile = height / 2;
+    for (const room of [0, 0.3]) {
+      const tunnel = Array.from({ length: 6 }, (_, index) => solid(`lintel${index}`, kind, [radius * 4 + index * tile, height + room + tile, 0], tile / 2, tile));
+      const walked = await record(kind, [ground("floor", kind, -10, 40), ...tunnel], [0, height / 2 + skin, 0], 60 + Math.ceil(((radius * 6 + tile * 8) / maxSpeed) * 60), { motor: { radius, height, maxSpeed } });
+      expect(walked.track.at(-1)!.x).toBeGreaterThan(radius * 5 + tile * 6);
+      expect(airborne(walked, 5)).toEqual(NEVER);
+    }
+  });
+
+  it("falls through a shaft exactly as wide as itself", async () => {
+    const side = (way: number) => solid(`side${way}`, kind, [way * 5.4 * M, 0, 0], 5 * M, 3 * M);
+    const { track } = await record(kind, [side(1), side(-1), ground("floor", kind, -20, 20)].map((actor, index) =>
+      index < 2 ? actor : solid("floor", kind, [0, -8 * M, 0], 20 * M, 0.5 * M)), [0, 4.5 * M, 0], 240, { start: Infinity });
+    expect(track.at(-1)!.y).toBeCloseTo(-7.5 * M + 0.91 * M, 0);
+  });
+
   it.each([0.4, 0.6, 0.7, 0.78])("runs over a gap %s m wide, narrower than itself", async (gap) => {
     // Eight starts, a millimetre over 1 cm apart, meet the gap at every phase of an 8.3 cm tick.
     for (let start = 0; start < 8; start++) {
@@ -458,9 +519,11 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body around walls
     }
   });
 
-  it("falls into a shaft that narrows by 4 degrees, stands where it is stuck and can jump out", async () => {
-    const wall = (side: number) => solid(`side${side}`, kind, [side * (0.3 + 0.5 * Math.cos(Math.PI / 90)) * M, -0.5 * Math.sin(Math.PI / 90) * M, 0], 0.5 * M, 8 * M, turned(-side * 2));
-    const { track } = await record(kind, [wall(1), wall(-1)], [0, 6 * M, 0], 200, { start: Infinity, jumpAt: 150 });
+  it.each([[0.8, 6], [4, 6]])("falls into a shaft that narrows by %s degrees, stands where it is stuck and can jump out", async (degrees, from) => {
+    // Its sides are as far apart as the walker is wide at y = 1 m.
+    const lean = (degrees * Math.PI) / 360;
+    const wall = (side: number) => solid(`side${side}`, kind, [side * (0.4 + 0.5 * Math.cos(lean)) * M, (1 - 0.5 * Math.sin(lean)) * M, 0], 0.5 * M, 8 * M, turned((-side * degrees) / 2));
+    const { track } = await record(kind, [wall(1), wall(-1)], [0, from * M, 0], 200, { start: Infinity, jumpAt: 150 });
     expect(track.slice(120, 149).filter((sample) => !sample.grounded || Math.abs(sample.y - track[120]!.y) > 0.05)).toEqual([]);
     expect(Math.max(...track.slice(150).map((sample) => sample.y)) - track[120]!.y).toBeCloseTo(178.515, 0);
   });
@@ -535,14 +598,32 @@ it.each(["3d", "2d"] as const)("Movement without a Rigid Body jumps off a %s lif
   expect(Math.abs(landed! - left! - 72)).toBeLessThanOrEqual(2);
 });
 
+it.each(["3d", "2d"] as const)("Movement without a Rigid Body jumps off a %s piston at no more than twice Jump Speed", async (kind) => {
+  const piston: SerializedActor = { ...solid("piston", kind, [0, -0.5 * M, 0], 10 * M, 0.5 * M), classId: "Piston" };
+  (piston.components as SerializedComponent[])[0]!.properties = { motionType: "kinematic" };
+  // 50 cm a tick, 3000 cm/s, for 5 ticks.
+  const script = {
+    assetGuid: "Piston-asset", classId: "Piston", parentClassId: "Actor", anchors: [],
+    source: `export function onTick(ctx) {
+      const frame = (globalThis.__walk.piston ?? 0) + 1; globalThis.__walk.piston = frame;
+      const p = ctx.self.transform.position; if (frame > 40 && frame <= 45) ctx.setActorLocationXYZ(ctx.self, p.x, p.y + 50, p.z); }`,
+    entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
+  } as CompiledScript;
+  const { track } = await record(kind, [piston], STAND, 200, { start: Infinity, jumpAt: 45, scripts: [script] });
+  // 1200 cm/s less 16.35 a tick: 724 cm, from no more than the 250 cm the piston rose.
+  const top = Math.max(...track.map(({ y }) => y)) - STAND[1];
+  expect(top).toBeGreaterThan(724);
+  expect(top).toBeLessThan(724 + 255);
+});
+
 it("Movement without a Rigid Body moves a 3D actor that starts rolled over", async () => {
   const { track } = await record("3d", [ground("floor", "3d", -10, 30)], STAND, 60, { rotation: turned(30) });
   expectFullSpeed(track.slice(20));
 });
 
-it("Movement without a Rigid Body walks through a 3D corridor 81 cm wide, 1 cm wider than itself", async () => {
+it.each([0.8, 0.81])("Movement without a Rigid Body walks through a 3D corridor %s m wide, where it is 0.8 m wide itself", async (width) => {
   const sides = [1, -1].map((side) => createActor(`side${side}`, `side${side}`, {
-    transform: { position: [3 * M, 1 * M, side * 0.905 * M], rotation: IDENTITY, scale: [1, 1, 1] },
+    transform: { position: [3 * M, 1 * M, side * (width / 2 + 0.5) * M], rotation: IDENTITY, scale: [1, 1, 1] },
     components: [
       { id: `side${side}-body`, classId: "RigidBodyComponent", properties: { motionType: "static" } },
       { id: `side${side}-collider`, classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 1 * M, y: 1 * M, z: 0.5 * M } } } },
@@ -603,6 +684,25 @@ it("Movement without gravity slides along a 2D wall at the speed the wall leaves
     expect(Math.abs(y)).toBeLessThan(0.1);
   }
   expect(held.track.slice(-30).filter((sample) => sample.speed > 0.01)).toEqual([]);
+});
+
+it("Movement without gravity enters a 2D corridor exactly as high as itself", async () => {
+  const sides = [1, -1].map((side) => solid(`side${side}`, "2d", [6 * M, side * 1.9 * M, 0], 2 * M, 1 * M));
+  const { track } = await record("2d", sides, [0, 0.3, 0], 150, { motor: { gravityScale: 0 } });
+  expect(track.at(-1)!.x).toBeGreaterThan(9 * M);
+});
+
+it.each([20, 30, 60])("Movement without gravity stands still where it is pressed into a %s degree corner of two 2D walls", async (degrees) => {
+  // The walls meet at x = 8 m, opening toward -X.
+  const half = (degrees * Math.PI) / 360;
+  const walls = [1, -1].map((side) => solid(`wall${side}`, "2d",
+    [(8 - 7 * Math.cos(half) + 0.2 * Math.sin(half)) * M, side * (7 * Math.sin(half) + 0.2 * Math.cos(half)) * M, 0], 8 * M, 0.2 * M, turned((-side * degrees) / 2)));
+  for (const y of [-0.6, 0.1, 0.5]) {
+    const { track } = await record("2d", walls, [-0.5 * M, 0, 0], 200, { motor: { gravityScale: 0 }, input: { x: 1, y, z: 0 } });
+    const last = track.at(-1)!;
+    expect(last.x).toBeGreaterThan(0);
+    expect(track.slice(-40).filter(({ x, y: at }) => Math.hypot(x - last.x, at - last.y) > 0.05)).toEqual([]);
+  }
 });
 
 it("Movement without a Rigid Body keeps its heading and Max Speed diagonally across a 3D slope", async () => {

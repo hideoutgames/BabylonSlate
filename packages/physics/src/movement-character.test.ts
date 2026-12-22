@@ -527,24 +527,24 @@ it.each([[1, 0], [1, 0.3], [0.5, 1]])("Havok character pressed into a narrowing 
       ({ x: vx, z: vz } = result.velocity);
       ({ x, z } = result.position);
     }
-    // It keeps the 40 cm radius clear of both walls, give or take the 1 cm skin.
-    expect(-x * Math.sin(angle) - Math.abs(z) * Math.cos(angle)).toBeGreaterThan(40);
+    // It keeps the 40 cm radius clear of both walls, to the 0.2 mm that lets it pass where it fits exactly.
+    expect(-x * Math.sin(angle) - Math.abs(z) * Math.cos(angle)).toBeGreaterThan(39.98);
     expect(-x * Math.sin(angle) - Math.abs(z) * Math.cos(angle)).toBeLessThan(43);
   } finally {
     backend.dispose();
   }
 });
 
-/** Movement's motor, held toward a unit direction (x, z): 30 m/s2 toward 5 m/s, 0.35 of it in the air, jumps at 6 m/s. */
+/** Movement's motor, held toward a direction (x, z) no longer than 1: 30 m/s2 toward 5 m/s, 0.35 of it in the air, jumps at 6 m/s. */
 function motor(backend: PhysicsBackend, x: number, z: number) {
-  let velocity: Vec3 = { x: 0, y: 0, z: 0 }, grounded = false, climb = 0;
+  let velocity: Vec3 = { x: 0, y: 0, z: 0 }, grounded = false, climb = 0, lift = 0;
   return (jump = false) => {
     const dx = 5 * M * x - velocity.x, dz = 5 * M * z - velocity.z, gap = Math.hypot(dx, dz);
     const share = gap > 0 ? Math.min(1, (30 * M * (grounded ? 1 : 0.35)) / 60 / gap) : 0;
-    const rise = (grounded ? (jump ? 6 * M + climb : 0) : velocity.y) + PULL * 60;
+    const rise = (grounded ? (jump ? Math.hypot(6 * M, climb) + lift : 0) : velocity.y) + PULL * 60;
     const moved = backend.moveCharacter("motor", { x: (velocity.x + dx * share) / 60, y: rise / 60, z: (velocity.z + dz * share) / 60 }, 1 / 60)!;
     backend.step(1 / 60);
-    ({ velocity, climb } = moved);
+    ({ velocity, climb, lift } = moved);
     grounded = moved.grounded && !jump;
     return moved;
   };
@@ -621,6 +621,54 @@ it.each([0.0001, 0.0003, 0.001, 0.01])("Rapier character with an Offset of %s m 
   }
 });
 
+it("Rapier character with a box collider stays in a room of one chain", async () => {
+  const backend = await characterBackend("rapier");
+  try {
+    body(backend, "room", { x: 0, y: 0, z: 0 });
+    backend.createCollider({ id: "room:shape", bodyId: "room", shape: { kind: "chain", loop: true, points: [{ x: -300, y: 0 }, { x: -100, y: 0 }, { x: 0, y: 0 }, { x: 88, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 400 }, { x: -300, y: 400 }] },
+      friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff });
+    body(backend, "player", { x: 0, y: 0.91, z: 0 }, true);
+    box(backend, "player", { x: 0.4, y: 0.9, z: 0.4 });
+    backend.createCharacterController({ id: "motor", bodyId: "player", offset: 0.01 * M });
+    for (const way of [1, -1]) {
+      for (let i = 0; i < 120; i++) {
+        // Its flat side also comes over a point of the floor.
+        expect(backend.moveCharacter("motor", { x: way * 8, y: i % 2 ? PULL : -4, z: 0 }, 1 / 60)!.grounded).toBe(true);
+        backend.step(1 / 60);
+      }
+      const { x, y } = backend.getBodyTransform("player")!.position;
+      expect(Math.abs(x - way * 259)).toBeLessThan(0.5);
+      expect(Math.abs(y - 91)).toBeLessThan(0.5);
+    }
+  } finally {
+    backend.dispose();
+  }
+});
+
+it.each(["havok", "rapier"] as const)("%s reports how fast a character climbs a slope, not as a lift, and no lift under a low ceiling", async (kind) => {
+  const { backend, move } = await standing(kind);
+  try {
+    // A ceiling 3 mm above the 1.8 m of the character, from x = 1, where the skin above and below it does not fit.
+    body(backend, "ceiling", { x: 3, y: 2.303, z: 0 });
+    box(backend, "ceiling", { x: 2, y: 0.5, z: 20 });
+    for (let i = 0; i < 150; i++) {
+      const { climb, lift, grounded } = move(3 / 60);
+      expect(grounded).toBe(true);
+      expect(Math.max(climb, lift) / M).toBeLessThan(0.05);
+    }
+    // Then a slope of 45 degrees from x = 8.
+    backend.createBody({ id: "slope", actorId: "slope", motionType: "static", mass: 1, linearDamping: 0, angularDamping: 0, gravityScale: 0,
+      transform: { position: cm({ x: 14 + 0.5 * Math.SQRT1_2, y: 6 - 0.5 * Math.SQRT1_2, z: 0 }), rotation: { x: 0, y: 0, z: Math.sin(Math.PI / 8), w: Math.cos(Math.PI / 8) } } });
+    box(backend, "slope", { x: 6 * Math.SQRT2, y: 0.5, z: 20 });
+    let result;
+    for (let i = 0; i < 100; i++) result = move(5 / 60);
+    expect(result!.climb / M).toBeCloseTo(5, 1);
+    expect(result!.lift).toBe(0);
+  } finally {
+    backend.dispose();
+  }
+});
+
 it.each(["havok", "rapier", "software3d", "software2d"] as const)("%s reports how fast a rising floor lifts a character, and nothing for one that sinks", async (kind) => {
   const { backend, move, place } = await standing(kind);
   try {
@@ -629,13 +677,79 @@ it.each(["havok", "rapier", "software3d", "software2d"] as const)("%s reports ho
       place("floor", 0, -0.5 + i / 60);
       result = move(0);
     }
-    expect(result!.climb / M).toBeCloseTo(1, 1);
+    expect(result!.lift / M).toBeCloseTo(1, 1);
     for (let i = 1; i <= 10; i++) {
       place("floor", 0, -i / 60);
       result = move(0);
     }
-    expect(result!.climb).toBe(0);
+    expect(result!.lift).toBe(0);
+    // A floor that is somewhere else at once is no lift.
+    if (kind.startsWith("software")) return;
+    for (let i = 0; i < 4; i++) {
+      place("floor", 0, 0);
+      expect(move(0).lift).toBe(0);
+    }
   } finally {
     backend.dispose();
   }
+});
+
+/** Landscape heights over a grid of `samples` a side, in centimetres. */
+const landscapes: Array<[string, number, number, (x: number, z: number) => number]> = [
+  ["smooth hills in 1 m cells", 1, 41, (x, z) => 1.2 * (Math.sin(x / 4) + Math.sin(z / 3))],
+  ["hills in 2 m cells", 2, 25, (x, z) => 2 * (Math.sin(x / 4) + Math.sin(z / 3))],
+  ["rough ground in 25 cm cells", 0.25, 121, (x, z) => 0.1 * Math.abs(Math.sin(x * 917.3 + z * 411.7))],
+  ["ridges of 49 degrees in 1 m cells", 1, 41, (x) => Math.abs(((x + 400) % 16) - 8) * Math.tan((49 * Math.PI) / 180)],
+];
+
+it.each(landscapes)("Havok character runs, stands, falls and jumps on %s the same as a triangle mesh and as a height field", async (_, cell, samples, heightAt) => {
+  const side = (samples - 1) * cell, heights = new Float32Array(samples * samples), positions: number[] = [], indices: number[] = [];
+  for (let row = 0; row < samples; row++) {
+    for (let column = 0; column < samples; column++) {
+      const x = column * cell - side / 2, z = row * cell - side / 2, height = heightAt(x, z) * M, a = row * samples + column;
+      heights[a] = height;
+      positions.push(x * M, height, z * M);
+      // Havok splits a height field's cells along (1, 0)-(0, 1).
+      if (row < samples - 1 && column < samples - 1) indices.push(a, a + samples, a + 1, a + 1, a + samples, a + samples + 1);
+    }
+  }
+  const tracks: Vec3[][] = [];
+  for (const shape of [
+    { kind: "mesh", positions: new Float32Array(positions), indices: new Uint32Array(indices) },
+    { kind: "heightfield", numXSamples: samples, numZSamples: samples, width: side * M, depth: side * M, heights },
+  ] as const) {
+    const backend = await characterBackend("havok");
+    try {
+      body(backend, "land", { x: 0, y: 0, z: 0 });
+      backend.createCollider({ id: "land:shape", bodyId: "land", shape, friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff });
+      const track: Vec3[] = [];
+      for (const [x, z] of [[1, 0], [-0.6, 0.8], [0, 0]] as const) {
+        body(backend, "player", { x: 0.3, y: heightAt(0.3, 0.2) + 4, z: 0.2 }, true);
+        capsule(backend, "player");
+        backend.createCharacterController({ id: "motor", bodyId: "player", offset: 0.01 * M, radius: 0.4 * M, height: 1.8 * M });
+        const fall = motor(backend, 0, 0), run = motor(backend, x, z);
+        let result = fall(), ticks = 1;
+        for (; !result.grounded && ticks < 100; ticks++) result = fall();
+        // Free fall over at most 3.2 m.
+        expect(ticks).toBeLessThan(52);
+        for (let i = 0; i < 80; i++) {
+          const from = result.position;
+          result = run();
+          expect(result.grounded).toBe(true);
+          if (i > 15) expect(Math.hypot(result.position.x - from.x, result.position.z - from.z)).toBeCloseTo((Math.hypot(x, z) * 500) / 60, 1);
+          track.push(result.position);
+        }
+        const from = result.position.y;
+        let peak = run(true).position.y;
+        for (let i = 0; i < 45; i++) peak = Math.max(peak, run().position.y);
+        expect(peak - from).toBeGreaterThan(178);
+        backend.destroyBody("player");
+      }
+      tracks.push(track);
+    } finally {
+      backend.dispose();
+    }
+  }
+  const apart = tracks[0]!.map((at, i) => Math.hypot(at.x - tracks[1]![i]!.x, at.y - tracks[1]![i]!.y, at.z - tracks[1]![i]!.z));
+  expect(Math.max(...apart)).toBeLessThan(1);
 });
