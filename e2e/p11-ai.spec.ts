@@ -231,7 +231,8 @@ test.describe("P11 behaviour tree and navigation acceptance", () => {
     test.setTimeout(120_000);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await openTestProject(page, "/?test=1&previewThrow=1");
+    // One box to draw: Stop is clicked in Play's first seconds, and a click waits for frames a software GPU is slow at.
+    await openMinimalTestProject(page, undefined, { path: "/?test=1&previewThrow=1" });
     await createAsset(page, "BehaviourTree", "Patrol");
     await page.locator('[data-asset-path="assets/Patrol.bt.hasset"]').dblclick();
     await expect(page.getByTestId("behaviour-tree-editor")).toBeVisible();
