@@ -15,7 +15,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 // The engine-wide registrations a shipped Engine loads before it exists (multiple render targets among them).
 import "@haptic/render/babylon-registrations";
 import { engineGlyphAtlasTextures, SceneLayerCompositor } from "@haptic/render/editor-proofs";
-import { createText2DMesh, measureRawPixelLine, rasterizePixelGlyph, ResourceCache } from "@haptic/render";
+import { createText2DMesh, measureRawPixelLine, rasterizeBitmapGlyph, rasterizePixelGlyph, ResourceCache } from "@haptic/render";
 
 const WIDTH = 480;
 const HEIGHT = 360;
@@ -185,6 +185,41 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
     resourceCache?.dispose();
     engine.dispose();
     canvas.remove();
+    document.fonts.delete(face);
+  }
+}
+
+/**
+ * Texels inside an outlined glyph's silhouette that neither its fill nor its outline covers wholly, for characters with
+ * a dot and no opening of their own: whatever the ground around the glyph does not reach through uncovered texels.
+ */
+export async function runOutlineGapProof() {
+  const face = new FontFace(FAMILY, await (await fetch(ONEST_URL)).arrayBuffer(), { weight: "100 900" });
+  await face.load();
+  document.fonts.add(face);
+  try {
+    const found: Array<{ ch: string; size: number; outline: number; gap: number }> = [];
+    for (const ch of "i!.:") for (const size of [16, 32]) for (const outline of [1, 3, 8]) {
+      const { width, height, pixels } = rasterizeBitmapGlyph(ch, {
+        bold: false, italic: false, underline: false, color: [1, 1, 1], size, outline, outlineColor: [1, 0, 0],
+      }, `"${FAMILY}"`, undefined, undefined, undefined, 2);
+      const covered = (at: number) => pixels[at * 4 + 3]! >= 250;
+      const ground = new Uint8Array(width * height), next = [0];
+      ground[0] = 1;
+      while (next.length) {
+        const at = next.pop()!, x = at % width;
+        for (const to of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) {
+          if (to < 0 || to >= ground.length || ground[to] || covered(to)) continue;
+          ground[to] = 1;
+          next.push(to);
+        }
+      }
+      let gap = 0;
+      for (let at = 0; at < ground.length; at += 1) if (!ground[at] && !covered(at)) gap += 1;
+      found.push({ ch, size, outline, gap });
+    }
+    return found;
+  } finally {
     document.fonts.delete(face);
   }
 }

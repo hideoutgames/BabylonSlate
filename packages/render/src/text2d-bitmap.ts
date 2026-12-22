@@ -616,8 +616,12 @@ function tryCanvasRasterize(
     ctx.lineJoin = "round";
     ctx.miterLimit = 2;
     ctx.strokeStyle = cssRgb(style.outlineColor);
-    ctx.lineWidth = Math.max(1, style.outline * 2);
-    ctx.strokeText(ch, x, y);
+    // The widest stroke draws the outline. A canvas strokes a shape smaller than half that stroke (the dot of an "i", a
+    // full stop) as a ring, with nothing between it and the fill: strokes a pixel narrower on each side cover that.
+    for (let width = Math.max(1, style.outline * 2); width >= 1; width -= 2) {
+      ctx.lineWidth = width;
+      ctx.strokeText(ch, x, y);
+    }
   }
   ctx.fillStyle = cssRgb(style.color);
   ctx.fillText(ch, x, y);

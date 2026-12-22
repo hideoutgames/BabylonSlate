@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import type { runPixelGlyphProof, runTextEdgeProof } from "../apps/editor/src/testing/text-edge-proof";
+import type { runOutlineGapProof, runPixelGlyphProof, runTextEdgeProof } from "../apps/editor/src/testing/text-edge-proof";
 import { encodeRgbaPng } from "../packages/render/src/png-encode";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -112,6 +112,14 @@ test("Bitmap Text glyphs are drawn with a texel for each device pixel on a high-
   }
   // And that is most of twice as tall: only the ink a rasteriser spreads past the outline does not double.
   expect(inkRows(dense)).toBeGreaterThan(inkRows(standard) * 1.5);
+});
+
+test("a wide outline leaves no gap around a letter's dot", async ({ page }) => {
+  await page.goto("/?test=1&textEdgeProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __outlineGapProof?: unknown }).__outlineGapProof === "function");
+  const glyphs = await page.evaluate(() => (window as unknown as { __outlineGapProof: typeof runOutlineGapProof }).__outlineGapProof());
+  expect(glyphs).toHaveLength(24);
+  expect(glyphs.filter(({ gap }) => gap > 0)).toEqual([]);
 });
 
 test("a pixel font fills the texels its outline covers and no others, regular and italic", async ({ page }) => {
