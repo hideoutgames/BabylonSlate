@@ -389,6 +389,8 @@ export function TilemapDetails({
           label: "Map Width",
           value: tilemap.width,
           min: 1,
+          // A smaller map loses the tiles outside it.
+          commitOnEnd: true,
           onChange: (value) => commit(resizeTilemap(tilemap, value, tilemap.height), "width"),
         },
         {
@@ -397,6 +399,7 @@ export function TilemapDetails({
           label: "Map Height",
           value: tilemap.height,
           min: 1,
+          commitOnEnd: true,
           onChange: (value) => commit(resizeTilemap(tilemap, tilemap.width, value), "height"),
         },
       ];
@@ -1935,9 +1938,9 @@ export function TilemapPaint({
               return;
             }
             pinchActiveRef.current = false;
+            // Only the primary press changes the map: Select's right-click is its menu's. Move pans with any button.
+            if (event.pointerType === "mouse" && event.button !== 0 && tool !== "move") return;
             if (selecting) {
-              // A right-click is the menu's; the primary press selects, drags the selection or a paste.
-              if (event.pointerType === "mouse" && event.button !== 0) return;
               const cell = cellAt(event.clientX, event.clientY);
               if (!cell) return;
               hoverStore.set(cell, tilemap);

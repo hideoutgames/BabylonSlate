@@ -714,10 +714,16 @@ export function TreeView({
     (event: ReactPointerEvent<HTMLDivElement>) => {
       const extra = extraPointerRef.current;
       const drag = dragRef.current;
+      // A touch or pen press leaves focus where it was until after the release: a value being typed ends first, while
+      // its field still edits what it was typed for. A mouse press has moved focus already.
+      const select = (...args: Parameters<NonNullable<typeof onSelect>>) => {
+        containerRef.current?.focus({ preventScroll: true });
+        onSelect?.(...args);
+      };
       if (extra && extra.pointerId === event.pointerId) {
         extraPointerRef.current = null;
         if (drag && !extra.moved && !drag.moved && !drag.armed) {
-          onSelect?.(extra.nodeId, { range: true });
+          select(extra.nodeId, { range: true });
           clearDrag();
         }
         return;
@@ -728,13 +734,13 @@ export function TreeView({
       }
       if (extraPointerRef.current) {
         if (!drag.moved && !extraPointerRef.current.moved && !drag.armed) {
-          onSelect?.(extraPointerRef.current.nodeId, { range: true });
+          select(extraPointerRef.current.nodeId, { range: true });
         }
         clearDrag();
         return;
       }
       if (drag.swipeAdd) {
-        onSelect?.(drag.nodeId, { additive: true });
+        select(drag.nodeId, { additive: true });
       } else if (drag.armed) {
         const inside = pointerInsideTree(event.clientX, event.clientY);
         if (!inside && onExternalDrop) {
@@ -748,11 +754,11 @@ export function TreeView({
       } else if (!drag.armed && !drag.moved) {
         // Shift extends a range like Shift+Arrow; Ctrl / Meta toggle one row.
         if (event.shiftKey) {
-          onSelect?.(drag.nodeId, { range: true });
+          select(drag.nodeId, { range: true });
         } else if (event.ctrlKey || event.metaKey) {
-          onSelect?.(drag.nodeId, { additive: true });
+          select(drag.nodeId, { additive: true });
         } else {
-          onSelect?.(drag.nodeId);
+          select(drag.nodeId);
         }
         const now = Date.now();
         const last = lastTapRef.current;

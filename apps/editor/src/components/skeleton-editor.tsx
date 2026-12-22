@@ -24,7 +24,7 @@ import {
   type SkeletonRestChannel,
   type SkeletonSocket,
 } from "@haptic/assets";
-import { eulerDegreesToQuaternion, quaternionToEulerDegrees as socketEulerDegrees } from "@haptic/core";
+import { rotationField } from "../lib/rotation-angles";
 import { Button } from "@haptic/ui/components/button";
 import {
   Empty,
@@ -214,6 +214,7 @@ function socketPropertyRows(
   },
 ): PropertyRow[] {
   const known = skeleton.bones.some((bone) => bone.name === socket.bone);
+  const rotation = rotationField(`socket:${socket.name}`);
   const boneOptions = skeleton.bones.map((bone) => ({ value: bone.name, label: bone.name }));
   return [
     {
@@ -249,11 +250,11 @@ function socketPropertyRows(
       id: "socket-rotation",
       kind: "vector3",
       label: "Rotation",
-      value: rounded3(socketEulerDegrees(socket.rotation)),
+      value: rounded3(rotation.angles(socket.rotation)),
       defaultValue: [0, 0, 0],
       unit: AXES_DEGREES,
       disabled: actions.disabled,
-      onChange: (euler) => actions.patch({ rotation: eulerDegreesToQuaternion([euler[0], euler[1], euler[2]]) }, "rotation"),
+      onChange: (euler) => actions.patch({ rotation: rotation.rotation([euler[0], euler[1], euler[2]]) }, "rotation"),
     },
     {
       id: "socket-scale",

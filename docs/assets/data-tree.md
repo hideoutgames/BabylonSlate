@@ -19,7 +19,7 @@ Or right-click a Data Definition and choose **Create Data Tree** for a Data Tree
 Double-tap a Data Tree to open it.
 
 - **Tree**: the hierarchy. **Default Definition** sets the tree's Definition. **Search Tree** filters it; **Add Root** and **Add Child** add entries. Each entry has a menu with **Add Child**, **Rename**, **Move to**, **Move Up**, **Move Down**, **Duplicate Subtree** and **Remove Subtree**. <kbd>Mod</kbd>+<kbd>D</kbd> duplicates the selected entry's subtree while the tree has focus.
-- **Entries**: the entries of one branch as a table. **New Entry** adds one, **Search Entries** filters them, and cells edit values in place. The **View** menu holds **Include Descendants**, **Filter**, **Columns**, **Clear Sort** and **Copy Entry Values**. **Columns** is available when the listed entries share a Definition with fields.
+- **Entries**: the entries of one branch as a table. **New Entry** adds one, **Search Entries** filters them, and cells edit values in place. While you are in a cell the rows stay where they are; the table sorts and filters by the new values when you leave the cells. The **View** menu holds **Include Descendants**, **Filter**, **Columns**, **Clear Sort** and **Copy Entry Values**. **Columns** is available when the listed entries share a Definition with fields.
 - **Values**: the selected entry's Definition and field values.
 - **Validation**: problems in the hierarchy or the values.
 

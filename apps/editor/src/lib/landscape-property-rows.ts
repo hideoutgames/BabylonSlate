@@ -32,7 +32,8 @@ export function landscapePropertyRows(
     { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size", axes: ["W", "D"], value: [data.width, data.depth, 0], onChange: ([width, depth]) => update("width", landscapeSize(width), { depth: landscapeSize(depth) }) },
     {
       kind: "number", id: rowId(actorId, component.id, "subdivisions"), label: "Cells", value: data.subdivisions, min: 4, max: 256, sensitivity: 1, description: landscapeCellSizeDescription(data),
-      // Resampling keeps the sculpted shape and paint at the new resolution.
+      // Resampling keeps the sculpted shape and paint at the new resolution, and loses what fewer cells cannot hold.
+      commitOnEnd: true,
       onChange: (value) => {
         const resized = serializeLandscapeProperties(resizeLandscape(data, value));
         update("subdivisions", resized.subdivisions, { data: resized.data });

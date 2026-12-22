@@ -23,10 +23,6 @@ import {
 } from "@haptic/assets";
 import { isGltfModelBytes } from "@haptic/render";
 import {
-  eulerDegreesToQuaternion,
-  quaternionToEulerDegrees,
-} from "@haptic/core";
-import {
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -43,6 +39,7 @@ import { useModelColliderSession } from "../context/model-collider-session";
 import { useModelSourceBytes } from "../lib/use-model-source-bytes";
 import { usePreviewLoopActive } from "../lib/preview-loop";
 import { scaleLinkKey, useLinkedScale, type ScaleLink } from "../lib/linked-scale";
+import { rotationField } from "../lib/rotation-angles";
 import { ModelPreviewCanvas } from "./model-preview-canvas";
 import { asRecord } from "../lib/as-record";
 import {
@@ -283,7 +280,7 @@ function colliderPropertyRows(
   commit: (next: ModelSimpleCollider, field?: string) => void,
   scaleLink: ScaleLink,
 ): PropertyRow[] {
-  const euler = quaternionToEulerDegrees(collider.rotation);
+  const rotation = rotationField(scaleLinkKey.collider(collider.id));
   const rows: PropertyRow[] = [
     {
       id: "name",
@@ -305,11 +302,11 @@ function colliderPropertyRows(
       kind: "vector3",
       label: "Rotation",
       unit: "deg",
-      value: euler,
+      value: rotation.angles(collider.rotation),
       onChange: (value) =>
         commit({
           ...collider,
-          rotation: eulerDegreesToQuaternion([value[0], value[1], value[2]]),
+          rotation: rotation.rotation([value[0], value[1], value[2]]),
         }, "rotation"),
     },
     {
