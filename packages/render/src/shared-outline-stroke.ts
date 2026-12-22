@@ -7,19 +7,29 @@ import { SHARED_OUTLINE_GROUPS, SHARED_OUTLINE_MAX_WIDTH } from "./shared-outlin
  * both include it. `vec4 hapticSharedOutlineStroke(vec2 pixelUV)` returns the stroke over the pixel at `pixelUV`:
  * its style colour and coverage, or zero where no stroke lands, which the composition blends with `ALPHA_COMBINE`.
  * Every group whose `activeGroups` entry is zero, or whose `strokeAreas` rectangle the pixel lies outside, is skipped
- * before any of its textures is read.
+ * before any texture is read, and one read of `strokeTiles` skips the rest where no silhouette is near, which is almost
+ * everywhere.
  */
 export const SHARED_OUTLINE_STROKE_INCLUDE = "hapticSharedOutlineStroke";
+
+/**
+ * Pixels a side of the blocks the tile pass (`SHARED_OUTLINE_TILES_SHADER`) marks where a group's mask changes within
+ * them or `strokeTileReach` around them. A filtered read mixes the four blocks nearest a pixel, which hold every pixel up
+ * to half a block away: all unmarked, the mask is one identity, or none, as far as a stroke is looked for.
+ */
+export const SHARED_OUTLINE_TILE = 8;
+/** How far around its block a tile looks, for strokes up to `width` pixels: one pixel, to join its neighbours, and what a stroke is looked for beyond half a block. */
+export const strokeTileReach = (width: number): number => 1 + Math.max(0, Math.max(1, Math.ceil(width)) + 1 - SHARED_OUTLINE_TILE / 2);
 
 /** The uniforms the stroke reads, set each frame by `FrameGraphSharedOutlineTask.bindStroke`. */
 export const SHARED_OUTLINE_STROKE_UNIFORMS: readonly string[] = [
   "screenSize", "tableSize", "maximumWidth", "maximumWidths", "reverseDepth", "activeGroups", "strokeAreas", "inverseProjection",
-  "depthRange", "distanceFadeEnabled",
+  "depthRange", "distanceFadeEnabled", "tilePixels",
 ];
 
-/** The samplers the stroke reads: the strict mask's depth, and each group's identity mask and style table. */
+/** The samplers the stroke reads: the strict mask's depth, the marked blocks, and each group's identity mask and style table. */
 export const SHARED_OUTLINE_STROKE_SAMPLERS: readonly string[] = [
-  "strictDepth", ...SHARED_OUTLINE_GROUPS.flatMap((group) => [`${group}Mask`, `${group}Style`]),
+  "strictDepth", "strokeTiles", ...SHARED_OUTLINE_GROUPS.flatMap((group) => [`${group}Mask`, `${group}Style`]),
 ];
 
 const offsets = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
@@ -32,7 +42,7 @@ const OUTLINE_RUN = 10;
 const candidates = SHARED_OUTLINE_GROUPS.map((group, groupIndex) => {
   const mask = `${group}Mask`, strict = group === "strict";
   const width = (id: string, at: string, depth: string) => strict ? `outlineFadedWidth(${id}, ${at}, ${depth})` : "1.0";
-  return `if (activeGroups[${groupIndex}] > 0.5 && outlineWithin(pixel, strokeAreas[${groupIndex}])) {
+  return `if (near[${groupIndex}] > 0.0) {
     vec3 own = outlineTexel(${mask}, pixel);
     float center = outlineDecode(own);
     // A silhouette lies up to a pixel out from the centre of its outermost pixel, and a stroke's edge covers part of the
@@ -115,6 +125,9 @@ uniform float reverseDepth;
 uniform vec3 activeGroups;
 // The pixels each group's strokes can be on: its members' bounds and the stroke around them (min x, min y, max x, max y).
 uniform vec4 strokeAreas[${SHARED_OUTLINE_GROUPS.length}];
+// Each group's blocks with a silhouette in or beside them, and the pixels all of them cover (\`SHARED_OUTLINE_TILE\`).
+uniform sampler2D strokeTiles;
+uniform vec2 tilePixels;
 uniform mat4 inverseProjection;
 uniform vec2 depthRange;
 uniform sampler2D strictDepth;
@@ -199,6 +212,9 @@ float outlineCoverage(float distance, float width) {
 vec4 ${SHARED_OUTLINE_STROKE_INCLUDE}(vec2 pixelUV) {
   vec4 result = vec4(0.0);
   vec2 pixel = pixelUV * screenSize;
+  vec3 near = activeGroups * vec3(${SHARED_OUTLINE_GROUPS.map((_, index) => `outlineWithin(pixel, strokeAreas[${index}])`).join(", ")});
+  if (near == vec3(0.0)) return result;
+  near *= texture2DLodEXT(strokeTiles, pixel / tilePixels, 0.0).rgb;
   ${candidates}
   return result;
 }

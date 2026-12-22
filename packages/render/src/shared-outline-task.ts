@@ -23,8 +23,10 @@ import {
   SHARED_OUTLINE_GROUPS, SharedOutlineView,
   type SharedOutlineGroup,
 } from "./shared-outline";
-import { registerSharedOutlineShaders, SHARED_OUTLINE_COMPOSE_SHADER, SHARED_OUTLINE_DEPTH_SEED_SHADER } from "./shared-outline-shaders";
-import { SHARED_OUTLINE_STROKE_SAMPLERS, SHARED_OUTLINE_STROKE_UNIFORMS } from "./shared-outline-stroke";
+import {
+  registerSharedOutlineShaders, SHARED_OUTLINE_COMPOSE_SHADER, SHARED_OUTLINE_DEPTH_SEED_SHADER, SHARED_OUTLINE_TILES_SHADER,
+} from "./shared-outline-shaders";
+import { SHARED_OUTLINE_STROKE_SAMPLERS, SHARED_OUTLINE_STROKE_UNIFORMS, SHARED_OUTLINE_TILE, strokeTileReach } from "./shared-outline-stroke";
 import { SharedOutlineMaskRenderer } from "./shared-outline-mask";
 import { EffectCompileFailure } from "./effect-compile-failure";
 import { LightNeutralObjectRendererTask } from "./light-neutral-tasks";
@@ -87,6 +89,10 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   /** The composition's own Effect; none when the composition is external. */
   private readonly compose: EffectWrapper | undefined;
   private readonly seed: EffectWrapper;
+  /** Marks the blocks of the masks with a silhouette in or beside them (`SHARED_OUTLINE_TILES_SHADER`), which the stroke reads first. */
+  private readonly tile: EffectWrapper;
+  private tiles: FrameGraphTextureHandle | undefined;
+  private tilePass: FrameGraphRenderPass | undefined;
   /** Whether the strict mask is seeded from `sceneDepthTexture` (decided as the task records). */
   private seeded = false;
   /** Set once the compose or a mask shader fails to compile. */
@@ -95,7 +101,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   /** Each group's `SharedOutlineView.strokeArea` in pixels, as `strokeAreas` takes them. */
   private readonly areas: number[] = SHARED_OUTLINE_GROUPS.flatMap(() => [0, 0, 0, 0]);
   private composePass: FrameGraphRenderPass | undefined;
-  /** The masks and the strict group's depth, which the stroke samples; set as the task records. */
+  /** The masks, their marked blocks and the strict group's depth, which the stroke samples; set as the task records. */
   private strokeInputs: FrameGraphTextureHandle[] = [];
   private strictDepth: FrameGraphTextureHandle | undefined;
   /** Whether this frame's masks can hold a stroke (`sync`); false keeps every group's stroke unread. */
@@ -133,6 +139,13 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       shaderLanguage: ShaderLanguage.GLSL,
       onError: this.compileFailure.for(`${name} Depth Seed`),
     });
+    this.tile = new EffectWrapper({
+      name: `${name} Tiles`, engine: graph.engine, useShaderStore: true,
+      fragmentShader: SHARED_OUTLINE_TILES_SHADER,
+      uniformNames: ["screenSize", "activeGroups", "tileReach", "strokeAreas"], samplerNames: SHARED_OUTLINE_GROUPS.map((group) => `${group}Mask`),
+      shaderLanguage: ShaderLanguage.GLSL,
+      onError: this.compileFailure.for(`${name} Tiles`),
+    });
     this.onBeforeTaskExecute.add(() => this.sync(true));
   }
   /** Whether every group the view has active has its targets here; when not, the graph must be built again. */
@@ -143,15 +156,16 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   private drawsGroup(group: SharedOutlineGroup): boolean { return this.view.active && this.groups.includes(group) && this.view.groupActive(group); }
   /** Whether the strict mask's pass runs seeded from the scene's depth this frame. */
   private get seeds(): boolean { return this.seeded && this.drawsGroup("strict"); }
-  /** The compose (unless external), each active group's mask and, where the strict mask is seeded, its depth copy. */
+  /** The compose (unless external), each active group's mask, where the strict mask is seeded its depth copy, and the masks' blocks. */
   get drawingPassCount(): number {
     if (!this.view.active) return 0;
-    return this.composePassCount + this.groups.filter((group) => this.drawsGroup(group)).length + (this.seeds ? 1 : 0);
+    const groups = this.groups.filter((group) => this.drawsGroup(group)).length;
+    return this.composePassCount + groups + (this.seeds ? 1 : 0) + (this.masks.length ? 1 : 0);
   }
   get renderRecordCount(): number {
     if (!this.view.active) return 0;
     const groups = this.groups.filter((group) => this.drawsGroup(group)).length;
-    return this.composePassCount + 2 * groups + (this.seeds ? 1 : 0);
+    return this.composePassCount + 2 * groups + (this.seeds ? 1 : 0) + (this.masks.length ? 1 : 0);
   }
   private get composePassCount(): number { return this.externalCompose ? 0 : 1; }
   /**
@@ -159,11 +173,31 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
    * composition reads no mask in a frame without one (`bindStroke` sets every group inactive).
    */
   get strokesShow(): boolean { return this.view.active && this.strokesDrawn; }
-  /** The textures the stroke samples, for the composing pass's dependencies: each group's mask and the strict depth. */
+  /** The textures the stroke samples, for the composing pass's dependencies: each group's mask, their blocks and the strict depth. */
   get strokeTextures(): readonly FrameGraphTextureHandle[] { return this.strokeInputs; }
-  /** Nearest sampling for every texture the stroke reads: it decodes identities and compares depths texel by texel. */
+  /**
+   * Nearest sampling for the masks and the depth the stroke reads (it decodes identities and compares depths texel by
+   * texel), and filtered for their blocks, whose one read mixes the four nearest.
+   */
   setStrokeSampling(context: FrameGraphRenderContext): void {
-    for (const handle of this.strokeInputs) context.setTextureSamplingMode(handle, Texture.NEAREST_SAMPLINGMODE);
+    for (const handle of this.strokeInputs)
+      context.setTextureSamplingMode(handle, handle === this.tiles ? Texture.BILINEAR_SAMPLINGMODE : Texture.NEAREST_SAMPLINGMODE);
+  }
+  /** Tiles across and down: whole blocks over every pixel. */
+  private get tileSize(): { width: number; height: number } {
+    return { width: Math.ceil(this.width / SHARED_OUTLINE_TILE), height: Math.ceil(this.height / SHARED_OUTLINE_TILE) };
+  }
+  /** What the stroke and the blocks both read of the groups: which draw this frame, and where their strokes can be. */
+  private bindGroups(effect: Effect): void {
+    const drawn = this.strokesShow;
+    effect.setFloat2("screenSize", this.width, this.height);
+    effect.setFloat3("activeGroups", ...SHARED_OUTLINE_GROUPS.map((group) => drawn && this.drawsGroup(group) ? 1 : 0) as [number, number, number]);
+    SHARED_OUTLINE_GROUPS.forEach((group, index) => {
+      const { minX, maxX, minY, maxY } = this.view.strokeArea(group);
+      this.areas.splice(index * 4, 4, (minX * 0.5 + 0.5) * this.width, (minY * 0.5 + 0.5) * this.height,
+        (maxX * 0.5 + 0.5) * this.width, (maxY * 0.5 + 0.5) * this.height);
+    });
+    effect.setArray4("strokeAreas", this.areas);
   }
   /**
    * Binds this frame's stroke uniforms and samplers on `effect`, which includes the shared stroke. A group without
@@ -172,8 +206,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
    * program's samplers could read the target it draws into.
    */
   bindStroke(context: FrameGraphRenderContext, effect: Effect): void {
-    const drawn = this.strokesShow;
-    effect.setFloat2("screenSize", this.width, this.height);
+    this.bindGroups(effect);
     effect.setFloat2("tableSize", this.view.tableWidth, this.view.tableHeight);
     effect.setFloat("maximumWidth", this.view.maximumWidth);
     effect.setFloat3("maximumWidths", ...SHARED_OUTLINE_GROUPS.map((group) => this.view.maximumWidthForGroup(group)) as [number, number, number]);
@@ -182,13 +215,10 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     this.camera.getProjectionMatrix().invertToRef(this.inverseProjection);
     effect.setMatrix("inverseProjection", this.inverseProjection);
     effect.setFloat2("depthRange", 2, -1);
-    effect.setFloat3("activeGroups", ...SHARED_OUTLINE_GROUPS.map((group) => drawn && this.drawsGroup(group) ? 1 : 0) as [number, number, number]);
-    SHARED_OUTLINE_GROUPS.forEach((group, index) => {
-      const { minX, maxX, minY, maxY } = this.view.strokeArea(group);
-      this.areas.splice(index * 4, 4, (minX * 0.5 + 0.5) * this.width, (minY * 0.5 + 0.5) * this.height,
-        (maxX * 0.5 + 0.5) * this.width, (maxY * 0.5 + 0.5) * this.height);
-    });
-    effect.setArray4("strokeAreas", this.areas);
+    const { width, height } = this.tileSize;
+    effect.setFloat2("tilePixels", width * SHARED_OUTLINE_TILE, height * SHARED_OUTLINE_TILE);
+    if (this.tiles !== undefined) context.bindTextureHandle(effect, "strokeTiles", this.tiles);
+    else effect.setTexture("strokeTiles", this.view.styleTexture("strict"));
     for (const group of SHARED_OUTLINE_GROUPS) {
       const style = this.view.styleTexture(group);
       const record = this.masks.find((entry) => entry.group === group);
@@ -214,8 +244,9 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     this.seeded = depthSize?.width === this.width && depthSize.height === this.height;
     if (!this.masks.length && this.groups.length) {
       // RGBA8 ID + depth32 per drawn group at most (the through and selection groups may share one depth), with no
-      // hidden MSAA/mipmap allocation.
-      this.lease = beginManagedRenderAllocation(graph.engine, this.width * this.height * 8 * this.groups.length);
+      // hidden MSAA/mipmap allocation, and the RGBA8 blocks.
+      const tiles = this.tileSize;
+      this.lease = beginManagedRenderAllocation(graph.engine, this.width * this.height * 8 * this.groups.length + tiles.width * tiles.height * 4);
       if (!this.lease) throw new Error("Shared outline targets exceed the Engine resource reservation.");
       for (const group of this.groups) {
         const create = (suffix: string, format: number, type: number) => textures.createRenderTargetTexture(`${this.name} ${group} ${suffix}`, {
@@ -242,6 +273,10 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
         this.masks.push({ group, mask, depth, clear, objects, inactive,
           renderer: new SharedOutlineMaskRenderer(objects.objectRenderer, this.view, group, this.compileFailure) });
       }
+      this.tiles = textures.createRenderTargetTexture(`${this.name} Tiles`, {
+        size: tiles, sizeIsPercentage: false,
+        options: { createMipMaps: false, samples: 1, formats: [Constants.TEXTUREFORMAT_RGBA], types: [Constants.TEXTURETYPE_UNSIGNED_BYTE], useSRGBBuffers: [false] },
+      });
     }
     this.sync();
     for (const record of this.masks) {
@@ -253,9 +288,31 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     // Every drawn group's mask, but only the strict group's depth: the others end with their own mask pass, so the
     // graph's allocator gives the through and selection passes one depth target in turn.
     this.strictDepth = this.masks.find((record) => record.group === "strict")?.depth;
-    this.strokeInputs = [...this.masks.map((record) => record.mask), ...this.strictDepth === undefined ? [] : [this.strictDepth]];
+    if (this.tiles !== undefined) this.recordTiles(this.tiles);
+    this.strokeInputs = [...this.masks.map((record) => record.mask), this.tiles, this.strictDepth].filter((handle) => handle !== undefined);
     if (!this.externalCompose) this.recordCompose();
     this.sync();
+  }
+  /** The masks' blocks: one small draw over all of them. */
+  private recordTiles(target: FrameGraphTextureHandle): void {
+    const pass = this._frameGraph.addRenderPass(`${this.name} Tiles`), masks = this.masks.map((record) => record.mask);
+    this.tilePass = pass;
+    pass.setRenderTarget(target);
+    pass.addDependencies(masks);
+    pass.setInitializeFunc((context) => { for (const mask of masks) context.setTextureSamplingMode(mask, Texture.NEAREST_SAMPLINGMODE); });
+    pass.setExecuteFunc((context) => {
+      const effect = this.tile.effect;
+      context.applyFullScreenEffect(this.tile.drawWrapper, () => {
+        effect.setFloat2("scale", 1, 1);
+        this.bindGroups(effect);
+        effect.setFloat3("tileReach", ...SHARED_OUTLINE_GROUPS.map((group) => strokeTileReach(this.view.maximumWidthForGroup(group))) as [number, number, number]);
+        for (const group of SHARED_OUTLINE_GROUPS) {
+          const record = this.masks.find((entry) => entry.group === group);
+          if (record) context.bindTextureHandle(effect, `${group}Mask`, record.mask);
+          else effect.setTexture(`${group}Mask`, this.view.styleTexture(group));
+        }
+      });
+    });
   }
   /** The composition's own pass: the stroke blended onto the target (`ALPHA_COMBINE`). */
   private recordCompose(): void {
@@ -337,6 +394,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       if (record.seedPass) record.seedPass.disabled = disabled;
       if (record.drawPass) record.drawPass.disabled = disabled;
     }
+    if (this.tilePass) this.tilePass.disabled = !drawn;
     if (this.composePass) this.composePass.disabled = !drawn;
   }
   override isReady(): boolean { return this.probe(false); }
@@ -353,6 +411,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     if (!this.view.active) return true;
     // Probe every group even after a failure, so each starts its own compilation.
     let ready = this.compose?.isReady() ?? true;
+    if (this.masks.length && !this.tile.isReady()) ready = false;
     if (this.seeds && !this.seed.isReady()) ready = false;
     for (const record of this.masks) {
       if (!this.view.groupActive(record.group)) { record.probed = undefined; continue; }
@@ -370,6 +429,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       managedRenderTextureResource(this._frameGraph.textureManager.getTextureFromHandle(record.mask)!, "postprocess", { samples: 1, allocatedMipLevels: 1 }),
       managedRenderTextureResource(this._frameGraph.textureManager.getTextureFromHandle(record.depth)!, "depth", { samples: 1, allocatedMipLevels: 1 }),
     ]);
+    if (this.tiles !== undefined)
+      resources.push(managedRenderTextureResource(this._frameGraph.textureManager.getTextureFromHandle(this.tiles)!, "postprocess", { samples: 1, allocatedMipLevels: 1 }));
     this.lease.commit(resources); this.committed = true;
   }
   override dispose(): void {
@@ -382,7 +443,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     }
     const compose = this.compose;
     if (compose) this.retirements.push(retireOwnedEffect(compose.effect, () => compose.dispose()));
-    this.retirements.push(retireOwnedEffect(this.seed.effect, () => this.seed.dispose()));
+    for (const wrapper of [this.seed, this.tile]) this.retirements.push(retireOwnedEffect(wrapper.effect, () => wrapper.dispose()));
     super.dispose();
   }
   async whenDisposed(): Promise<void> { await Promise.all([

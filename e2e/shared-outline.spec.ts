@@ -188,10 +188,11 @@ test("shared production outlines preserve consumers, occlusion and bounded work"
   const styles = at("forty-eight-independent-styles"), fewerStyles = at("style-count-baseline");
   expect(styles.objectRenderers).toBe(fewerStyles.objectRenderers);
   expect(styles.outline).toEqual(fewerStyles.outline);
-  expect(at("all-visibility-groups").outline).toEqual({ drawingPassCount: 4, renderRecordCount: 7 });
+  // A mask for each of the three groups, one small pass that marks the blocks with a silhouette, and the composition.
+  expect(at("all-visibility-groups").outline).toEqual({ drawingPassCount: 5, renderRecordCount: 8 });
   for (const snapshot of report.snapshots) {
-    expect(snapshot.outline.drawingPassCount, snapshot.name).toBeLessThanOrEqual(4);
-    expect(snapshot.outline.renderRecordCount, snapshot.name).toBeLessThanOrEqual(7);
+    expect(snapshot.outline.drawingPassCount, snapshot.name).toBeLessThanOrEqual(5);
+    expect(snapshot.outline.renderRecordCount, snapshot.name).toBeLessThanOrEqual(8);
   }
   expect(report.unpresentedRetirement.preparedPath).toBe("frameGraph");
   expect(report.unpresentedRetirement.allocated.reservedBytes).toBeGreaterThan(report.unpresentedRetirement.before.reservedBytes);
