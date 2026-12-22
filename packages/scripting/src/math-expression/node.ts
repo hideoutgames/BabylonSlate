@@ -36,10 +36,6 @@ const PIN_TYPES: Readonly<Record<MathType, PinType>> = { float: FLOAT, vec2: VEC
 /** What a wire into an input whose type follows its wire may carry. */
 const WIRE_ACCEPTS: readonly PinType[] = Object.freeze([INT, FLOAT, VEC2, VEC3, VEC4]);
 
-export function mathTypePinType(type: MathType): PinType {
-  return PIN_TYPES[type];
-}
-
 /** The formula type a wire of `type` gives an input: Int widens to Float; other types give none. */
 export function mathTypeOfPinType(type: { kind: string } | undefined): MathType | undefined {
   if (!type) return undefined;

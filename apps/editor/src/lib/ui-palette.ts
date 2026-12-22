@@ -136,13 +136,6 @@ export function uiPaletteSections(surface: UIPaletteSurface): Array<{ group: UIG
   });
 }
 
-/** The group an element shows under when each element is listed once: its first section. */
-export function uiSectionLabel(key: string): string | undefined {
-  if (COMMON_KEYS.includes(key)) return uiGroupLabel("common");
-  const entry = BY_KEY.get(key);
-  return entry ? uiGroupLabel(entry.group) : undefined;
-}
-
 /**
  * How well `query` (lower case, trimmed) matches an entry: 0 when its title starts with it (ignoring a leading
  * `2D `), 1 when a word of the title does, 2 for any other title match, 3 for a match in its group, description,

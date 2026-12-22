@@ -104,12 +104,7 @@ export function isAutoDisabledNode(node: Pick<GraphNode, "properties">, hasWire:
   return node.properties[AUTO_DISABLED_PROPERTY] === true && !hasWire;
 }
 
-/** Whether any edge starts or ends at the node. */
-export function nodeHasWire(nodeId: string, edges: ReadonlyArray<Pick<GraphEdge, "sourceNodeId" | "targetNodeId">>): boolean {
-  return edges.some((edge) => edge.sourceNodeId === nodeId || edge.targetNodeId === nodeId);
-}
-
-/** Ids of the nodes any edge starts or ends at: `nodeHasWire` for a whole graph at once. */
+/** Ids of the nodes any edge starts or ends at. */
 export function wiredNodeIds(edges: ReadonlyArray<Pick<GraphEdge, "sourceNodeId" | "targetNodeId">>): Set<string> {
   const ids = new Set<string>();
   for (const edge of edges) {

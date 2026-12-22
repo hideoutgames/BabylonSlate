@@ -431,23 +431,3 @@ export function nearestCollision2DEdge(
   }
   return best;
 }
-
-/** Whether a host point lies on or inside a solid shape, or within `tolerance` of a chain. */
-export function collision2DShapeContains(shape: Collision2DShape, point: Collision2DPoint, tolerance = 0.02, aspect = 1): boolean {
-  switch (shape.kind) {
-    case "box":
-      return point.x >= shape.x && point.x <= shape.x + shape.width && point.y >= shape.y && point.y <= shape.y + shape.height;
-    case "circle":
-      return Math.hypot((point.x - shape.x) * aspect, point.y - shape.y) <= shape.radius * aspect;
-    case "polygon": {
-      let inside = false;
-      for (let i = 0, j = shape.points.length - 1; i < shape.points.length; j = i++) {
-        const a = shape.points[i]!, b = shape.points[j]!;
-        if ((a.y > point.y) !== (b.y > point.y) && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-      }
-      return inside;
-    }
-    case "chain":
-      return (nearestCollision2DEdge(shape, point, aspect)?.distance ?? Infinity) <= tolerance;
-  }
-}

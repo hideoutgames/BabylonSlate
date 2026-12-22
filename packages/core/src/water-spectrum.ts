@@ -441,6 +441,8 @@ class PhysicsGrid {
   /** Bins with a frequency (in band), their mirrors −k and unit wavevectors k̂. */
   readonly active: Uint16Array;
   readonly mirror: Uint16Array;
+  /** The active bins whose mirror does not come before them: `synthesize` evolves each pair (k, −k) once. */
+  private readonly pairs: Uint16Array;
   readonly units: Float64Array;
   private readonly reversed: Uint16Array;
   /** Per butterfly stage: twiddles (cos, sin) interleaved. */
@@ -466,6 +468,7 @@ class PhysicsGrid {
       this.units[i * 2] = nx / length; this.units[i * 2 + 1] = ny / length;
     }
     this.active = Uint16Array.from(bins);
+    this.pairs = this.active.filter((i) => i <= this.mirror[i]!);
     this.reversed = Uint16Array.from({ length: size }, (_, i) => {
       let r = 0;
       for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
@@ -498,44 +501,44 @@ class PhysicsGrid {
     }
   }
 
-  /** Unnormalized inverse DFT (e^{+i…}) of every row of `d` (interleaved complex, `size` × `size`), in place. */
-  private rows(d: Float64Array): void {
-    const size = this.size, tmp = this.row, reversed = this.reversed, twiddles = this.twiddles;
-    for (let row = 0; row < size; row++) {
-      const base = row * size * 2;
-      for (let i = 0; i < size; i++) { const j = reversed[i]! * 2; tmp[j] = d[base + 2 * i]!; tmp[j + 1] = d[base + 2 * i + 1]!; }
-      for (let stage = 0, span = 2; span <= size; span <<= 1, stage++) {
-        const half = span >> 1, table = twiddles[stage]!;
-        for (let block = 0; block < size; block += span) {
-          for (let k = 0; k < half; k++) {
-            const a = 2 * (block + k), b = a + 2 * half, c = table[k * 2]!, s = table[k * 2 + 1]!;
-            const xr = tmp[b]!, xi = tmp[b + 1]!, br = xr * c - xi * s, bi = xr * s + xi * c;
-            tmp[b] = tmp[a]! - br; tmp[b + 1] = tmp[a + 1]! - bi; tmp[a] = tmp[a]! + br; tmp[a + 1] = tmp[a + 1]! + bi;
-          }
+  /** Unnormalized inverse DFT (e^{+i…}) of row `row` of `d` (interleaved complex, `size` × `size`), into the row scratch. */
+  private transformRow(d: Float64Array, row: number): Float64Array {
+    const size = this.size, tmp = this.row, reversed = this.reversed, twiddles = this.twiddles, base = row * size * 2;
+    // The first stage's only twiddle is 1: it joins the bit-reversed read.
+    for (let i = 0; i < size; i += 2) {
+      const p = base + 2 * reversed[i]!, q = base + 2 * reversed[i + 1]!, to = 2 * i;
+      const ar = d[p]!, ai = d[p + 1]!, br = d[q]!, bi = d[q + 1]!;
+      tmp[to] = ar + br; tmp[to + 1] = ai + bi; tmp[to + 2] = ar - br; tmp[to + 3] = ai - bi;
+    }
+    for (let stage = 1, span = 4; span <= size; span <<= 1, stage++) {
+      const half = span >> 1, table = twiddles[stage]!;
+      for (let block = 0; block < size; block += span) {
+        // k = 0: twiddle 1.
+        const a0 = 2 * block, b0 = a0 + 2 * half, r0 = tmp[b0]!, i0 = tmp[b0 + 1]!;
+        tmp[b0] = tmp[a0]! - r0; tmp[b0 + 1] = tmp[a0 + 1]! - i0; tmp[a0] = tmp[a0]! + r0; tmp[a0 + 1] = tmp[a0 + 1]! + i0;
+        for (let k = 1; k < half; k++) {
+          const a = 2 * (block + k), b = a + 2 * half, c = table[k * 2]!, s = table[k * 2 + 1]!;
+          const xr = tmp[b]!, xi = tmp[b + 1]!, br = xr * c - xi * s, bi = xr * s + xi * c;
+          tmp[b] = tmp[a]! - br; tmp[b + 1] = tmp[a + 1]! - bi; tmp[a] = tmp[a]! + br; tmp[a + 1] = tmp[a + 1]! + bi;
         }
       }
-      d.set(tmp, base);
     }
-  }
-
-  private transpose(from: Float64Array, to: Float64Array): void {
-    const size = this.size;
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const a = 2 * (y * size + x), b = 2 * (x * size + y);
-      to[b] = from[a]!; to[b + 1] = from[a + 1]!;
-    }
+    return tmp;
   }
 
   /** Writes the six fields (`H` … `DZT`) at simulation time `time` into `out` (`FIELDS` per texel). */
   synthesize(cycle: number, omega0: number, out: Float64Array): void {
-    const { modes, active, mirror, units, h, data } = this, n = this.size * this.size;
-    // h = h0(k)·e^{−iθ} + conj(h0(−k))·e^{iθ} and ∂h/∂t = −iω·(h0(k)·e^{−iθ} − conj(h0(−k))·e^{iθ}), once per mode.
-    for (let j = 0; j < active.length; j++) {
-      const i = active[j]!, a = i * 3, b = mirror[i]! * 3, m = modes[a + 2]!;
+    const { modes, active, pairs, mirror, units, h, data, transposed, size } = this;
+    // h = h0(k)·e^{−iθ} + conj(h0(−k))·e^{iθ} and ∂h/∂t = −iω·(h0(k)·e^{−iθ} − conj(h0(−k))·e^{iθ}), once per pair of
+    // modes: both fields are real, so the values at −k are the conjugates.
+    for (let j = 0; j < pairs.length; j++) {
+      const i = pairs[j]!, o = mirror[i]!, a = i * 3, b = o * 3, m = modes[a + 2]!;
       const theta = TAU * ((m * cycle) % 1), cs = Math.cos(theta), sn = Math.sin(theta);
       const ar = modes[a]!, ai = modes[a + 1]!, br = modes[b]!, bi = -modes[b + 1]!;
       const pr = ar * cs + ai * sn, pi = ai * cs - ar * sn, qr = br * cs - bi * sn, qi = bi * cs + br * sn, w = m * omega0;
-      h[i * 4] = pr + qr; h[i * 4 + 1] = pi + qi; h[i * 4 + 2] = w * (pi - qi); h[i * 4 + 3] = -w * (pr - qr);
+      const hr = pr + qr, hi = pi + qi, tr = w * (pi - qi), ti = -w * (pr - qr);
+      h[i * 4] = hr; h[i * 4 + 1] = hi; h[i * 4 + 2] = tr; h[i * 4 + 3] = ti;
+      h[o * 4] = hr; h[o * 4 + 1] = -hi; h[o * 4 + 2] = tr; h[o * 4 + 3] = -ti;
     }
     // Three passes of two real fields each: (H, Dx), (Dz, ∂H/∂t), (∂Dx/∂t, ∂Dz/∂t). Spectra of real fields A + i·B pack as
     // (A.re − B.im, A.im + B.re); D = i·k̂·h.
@@ -549,12 +552,16 @@ class PhysicsGrid {
         else { fr = -ux * ti; fi = ux * tr; gr = -uz * ti; gi = uz * tr; }
         data[i * 2] = fr - gi; data[i * 2 + 1] = fi + gr;
       }
-      this.rows(data);
-      this.transpose(data, this.transposed);
-      this.rows(this.transposed);
-      this.transpose(this.transposed, data);
+      // Rows, each written as a column of `transposed`, then those columns' rows straight into the fields.
+      for (let y = 0; y < size; y++) {
+        const line = this.transformRow(data, y);
+        for (let x = 0, to = 2 * y; x < size; x++, to += 2 * size) { transposed[to] = line[2 * x]!; transposed[to + 1] = line[2 * x + 1]!; }
+      }
       const first = pass === 0 ? H : pass === 1 ? DZ : DXT, second = pass === 0 ? DX : pass === 1 ? HT : DZT;
-      for (let i = 0; i < n; i++) { out[i * FIELDS + first] = data[i * 2]!; out[i * FIELDS + second] = data[i * 2 + 1]!; }
+      for (let x = 0; x < size; x++) {
+        const line = this.transformRow(transposed, x);
+        for (let y = 0, to = x * FIELDS; y < size; y++, to += size * FIELDS) { out[to + first] = line[2 * y]!; out[to + second] = line[2 * y + 1]!; }
+      }
     }
   }
 }
@@ -569,24 +576,28 @@ export const WATER_SPECTRUM_PHYSICS_RATE = 30;
 
 /**
  * The large-wave part of a spectrum on the CPU: the lowest modes of the first two cascades, synthesized by an inverse
- * FFT on a fixed grid of times (`WATER_SPECTRUM_PHYSICS_RATE`) and blended linearly between the two frames around the
- * queried time, then sampled with periodic Catmull-Rom splines. Every result depends only on the time and position
- * asked, never on what was asked before, so every host agrees. One per spectrum; the frames and the blend for the last
- * time are cached, so a physics step's many samples share one synthesis.
+ * FFT on a fixed grid of times (`WATER_SPECTRUM_PHYSICS_RATE`) and sampled with periodic Catmull-Rom splines, the texels
+ * blended linearly between the two frames around the queried time as they are read (a body reads 16 of the thousands).
+ * Every result depends only on the time and position asked, never on what was asked before, so every host agrees. One per
+ * spectrum; the frames are cached, so a physics step's many samples share one synthesis.
  */
 export class WaterSpectrumField {
   readonly spectrum: WaterSpectrum;
   private readonly grids: PhysicsGrid[];
-  /** Per cascade: two synthesized frames (by frame index) and their blend at the last time. */
+  /** Per cascade: two synthesized frames, by frame index. */
   private readonly frames: { index: number; fields: Float64Array }[][];
-  private readonly blended: Float64Array[];
   private time = Number.NaN;
+  /** The frames around `time`, per cascade, and how far `time` lies from `before` to `after`. */
+  private readonly before: Float64Array[];
+  private readonly after: Float64Array[];
+  private share = 0;
 
   constructor(spectrum: WaterSpectrum) {
     this.spectrum = spectrum;
     this.grids = PHYSICS_SIZES.map((size, c) => new PhysicsGrid(spectrum, c, size));
     this.frames = this.grids.map((grid) => [0, 1].map(() => ({ index: Number.NaN, fields: new Float64Array(grid.size * grid.size * FIELDS) })));
-    this.blended = this.grids.map((grid) => new Float64Array(grid.size * grid.size * FIELDS));
+    this.before = this.frames.map((pair) => pair[0]!.fields);
+    this.after = this.frames.map((pair) => pair[1]!.fields);
   }
 
   private driftTable: { omega: Float64Array; x: Float64Array; z: Float64Array } | null = null;
@@ -615,12 +626,13 @@ export class WaterSpectrumField {
     return out;
   }
 
-  /** Brings the blended fields to `time` (simulation seconds). */
+  /** Brings the frames `sample` reads to `time` (simulation seconds). */
   synthesize(time: number): void {
     if (time === this.time) return;
     this.time = time;
     const speed = this.spectrum.waveSpeed, omega0 = TAU / WATER_SPECTRUM_PERIOD * speed;
-    const position = time * WATER_SPECTRUM_PHYSICS_RATE, first = Math.floor(position), t = position - first;
+    const position = time * WATER_SPECTRUM_PHYSICS_RATE, first = Math.floor(position);
+    this.share = position - first;
     for (let c = 0; c < this.grids.length; c++) {
       const grid = this.grids[c]!, frames = this.frames[c]!;
       const pick = (index: number) => {
@@ -633,8 +645,7 @@ export class WaterSpectrumField {
         }
         return frame.fields;
       };
-      const a = pick(first), b = pick(first + 1), out = this.blended[c]!;
-      for (let i = 0; i < out.length; i++) out[i] = a[i]! + (b[i]! - a[i]!) * t;
+      this.before[c] = pick(first); this.after[c] = pick(first + 1);
     }
   }
 
@@ -648,7 +659,7 @@ export class WaterSpectrumField {
       const size = this.grids[c]!.size, turn = WATER_SPECTRUM_TURNS[c]!, cos = Math.cos(turn), sin = Math.sin(turn);
       const patch = this.spectrum.patchSizes[c]!, per = size / patch;
       const px = cos * x0 + sin * z0, pz = -sin * x0 + cos * z0;
-      catmullRom(this.blended[c]!, size, px * per, pz * per, sampleScratch);
+      catmullRom(this.before[c]!, this.after[c]!, this.share, size, px * per, pz * per, sampleScratch);
       const s = sampleScratch;
       result[F_H] = result[F_H]! + s[H * 3]!;
       result[F_HT] = result[F_HT]! + s[HT * 3]!;
@@ -673,25 +684,33 @@ const WATER_SPECTRUM_SAMPLE_SIZE = 12;
 const sampleScratch = new Float64Array(FIELDS * 3);
 
 /**
- * Periodic Catmull-Rom of every field of a `size`-grid at texel coordinates (u, v): value and ∂/∂u, ∂/∂v per field into
- * `out`. Rates need no gradient, so only H, Dx and Dz take one.
+ * Periodic Catmull-Rom of every field at texel coordinates (u, v) of a `size`-grid (a power of two), each texel
+ * `before + (after − before)·share`: value and ∂/∂u, ∂/∂v per field into `out`. Rates need no gradient, so only H, Dx and
+ * Dz take one.
  */
-function catmullRom(grid: Float64Array, size: number, u: number, v: number, out: Float64Array): void {
-  const iu = Math.floor(u), iv = Math.floor(v), tu = u - iu, tv = v - iv;
+function catmullRom(before: Float64Array, after: Float64Array, share: number, size: number, u: number, v: number, out: Float64Array): void {
+  const iu = Math.floor(u), iv = Math.floor(v), tu = u - iu, tv = v - iv, mask = size - 1;
   const wu = weights(tu, weightU), dwu = derivatives(tu, weightDu), wv = weights(tv, weightV), dwv = derivatives(tv, weightDv);
-  out.fill(0);
+  let h = 0, hu = 0, hv = 0, x = 0, xu = 0, xv = 0, z = 0, zu = 0, zv = 0, ht = 0, xt = 0, zt = 0;
   for (let j = 0; j < 4; j++) {
-    const row = (((iv + j - 1) % size) + size) % size;
+    const row = ((iv + j - 1) & mask) * size, vj = wv[j]!, dj = dwv[j]!;
     for (let i = 0; i < 4; i++) {
-      const column = (((iu + i - 1) % size) + size) % size, o = (row * size + column) * FIELDS;
-      const w = wu[i]! * wv[j]!, du = dwu[i]! * wv[j]!, dv = wu[i]! * dwv[j]!;
-      for (let f = 0; f < 3; f++) {
-        const value = grid[o + f]!;
-        out[f * 3] = out[f * 3]! + value * w; out[f * 3 + 1] = out[f * 3 + 1]! + value * du; out[f * 3 + 2] = out[f * 3 + 2]! + value * dv;
-      }
-      for (let f = 3; f < FIELDS; f++) out[f * 3] = out[f * 3]! + grid[o + f]! * w;
+      const o = (row + ((iu + i - 1) & mask)) * FIELDS, w = wu[i]! * vj, du = dwu[i]! * vj, dv = wu[i]! * dj;
+      const height = before[o + H]! + (after[o + H]! - before[o + H]!) * share;
+      const offsetX = before[o + DX]! + (after[o + DX]! - before[o + DX]!) * share;
+      const offsetZ = before[o + DZ]! + (after[o + DZ]! - before[o + DZ]!) * share;
+      h += height * w; hu += height * du; hv += height * dv;
+      x += offsetX * w; xu += offsetX * du; xv += offsetX * dv;
+      z += offsetZ * w; zu += offsetZ * du; zv += offsetZ * dv;
+      ht += (before[o + HT]! + (after[o + HT]! - before[o + HT]!) * share) * w;
+      xt += (before[o + DXT]! + (after[o + DXT]! - before[o + DXT]!) * share) * w;
+      zt += (before[o + DZT]! + (after[o + DZT]! - before[o + DZT]!) * share) * w;
     }
   }
+  out[H * 3] = h; out[H * 3 + 1] = hu; out[H * 3 + 2] = hv;
+  out[DX * 3] = x; out[DX * 3 + 1] = xu; out[DX * 3 + 2] = xv;
+  out[DZ * 3] = z; out[DZ * 3 + 1] = zu; out[DZ * 3 + 2] = zv;
+  out[HT * 3] = ht; out[DXT * 3] = xt; out[DZT * 3] = zt;
 }
 const weightU = new Float64Array(4), weightV = new Float64Array(4), weightDu = new Float64Array(4), weightDv = new Float64Array(4);
 function weights(t: number, out: Float64Array): Float64Array {

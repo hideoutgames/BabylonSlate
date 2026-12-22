@@ -1,8 +1,8 @@
 /**
  * Save Game Component rows. A selection names a Class variable by its member id (`actorVariables`, and per component
  * `componentVariables`), so renaming the variable keeps it selected; an engine class's property (an actor or component
- * with no Class asset) is named by its property name. A selected id that names no variable any more is kept and shown
- * with **Remove**.
+ * with no Class asset) is named by its property name. A selected id that names no variable any more, or the selection of
+ * a component the actor no longer has, is kept and shown with **Remove**.
  */
 import { createElement } from "react";
 import type { SerializedComponent, SerializedGraph } from "@haptic/core";
@@ -23,6 +23,24 @@ export function saveGameVariables(classId: string, graphs: Readonly<Record<strin
 /** The message for a selection whose variable is gone. */
 export function danglingSelectionMessage(className: string): string {
   return `${className} no longer has the variable this selection was for. Remove it`;
+}
+
+/** A selection that names nothing any more: what it was for, and **Remove**. */
+function danglingRow(entry: string, id: string, label: string, error: string, remove: () => void): PropertyRow {
+  return {
+    kind: "custom",
+    id,
+    testId: `save-game-dangling-${entry}`,
+    label,
+    value: entry,
+    error,
+    render: () => createElement(Button, {
+      type: "button", variant: "outline", size: "sm",
+      "data-testid": `save-game-remove-${entry}`,
+      onClick: remove,
+      children: "Remove",
+    } as Parameters<typeof Button>[0]),
+  };
 }
 
 /**
@@ -59,20 +77,8 @@ function selectionRows(input: {
       });
       continue;
     }
-    rows.push({
-      kind: "custom",
-      id: `${idPrefix}-dangling-${entry}`,
-      testId: `save-game-dangling-${entry}`,
-      label: `${labelPrefix}Unknown Variable`,
-      value: entry,
-      error: danglingSelectionMessage(input.available.className),
-      render: () => createElement(Button, {
-        type: "button", variant: "outline", size: "sm",
-        "data-testid": `save-game-remove-${entry}`,
-        onClick: () => write(selected.filter((item) => item !== entry)),
-        children: "Remove",
-      } as Parameters<typeof Button>[0]),
-    });
+    rows.push(danglingRow(entry, `${idPrefix}-dangling-${entry}`, `${labelPrefix}Unknown Variable`,
+      danglingSelectionMessage(input.available.className), () => write(selected.filter((item) => item !== entry))));
   }
   return rows;
 }
@@ -91,15 +97,25 @@ export function saveGamePropertyRows(actorId: string, component: SerializedCompo
     available: context.actorSaveVariables?.(actorId) ?? null, selected,
     write: (entries) => update("actorVariables", entries),
   }));
-  for (const target of context.actorComponents?.(actorId) ?? []) {
+  const targets = context.actorComponents?.(actorId);
+  const present = new Set<string>();
+  for (const target of targets ?? []) {
     if (target.id === component.id) continue;
     const key = target.sourceId ?? target.id;
+    present.add(key);
     rows.push(...selectionRows({
       idPrefix: `${component.id}-${key}-variable`, labelPrefix: `Save ${humanizePropertyLabel(target.classId.replace(/Component$/, ""))} `,
       description: `Script variable on ${humanizePropertyLabel(target.classId)} (${key}).`,
       available: context.componentSaveVariables?.(target.classId) ?? null, selected: strings(byComponent[key]),
       write: (entries) => update("componentVariables", { ...byComponent, [key]: entries }),
     }));
+  }
+  for (const key of targets ? Object.keys(byComponent) : []) {
+    if (present.has(key) || strings(byComponent[key]).length === 0) continue;
+    rows.push(danglingRow(key, `${component.id}-dangling-component-${key}`, "Save Unknown Component",
+      "This actor no longer has the component this selection was for. Remove it", () => {
+        update("componentVariables", Object.fromEntries(Object.entries(byComponent).filter(([id]) => id !== key)));
+      }));
   }
   return rows;
 }

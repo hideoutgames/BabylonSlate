@@ -16,7 +16,9 @@ type ActorLookup = (guid: string) => Actor | undefined;
 
 function liveSpatialOwner(target: TweenTransformTarget, findActor: ActorLookup): Actor | null {
   const owner = target instanceof Actor ? target : target.owner;
-  if (!owner || owner.destroyed || target.destroyed || findActor(owner.guid) !== owner) return null;
+  if (!owner || owner.destroyed || target.destroyed) return null;
+  // An actor running its destruction hooks has left the World's index, and still reads as it was.
+  if (!owner.destroying && findActor(owner.guid) !== owner) return null;
   if (target instanceof Actor) return target;
   if (!owner.components.includes(target) || target.classId === "MovementComponent") return null;
   return owner;

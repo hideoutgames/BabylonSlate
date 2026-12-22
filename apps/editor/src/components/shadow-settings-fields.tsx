@@ -138,12 +138,6 @@ export const SHADOW_SETTINGS_SEARCH_TEXT = [
   ...fields.map(({ label, hint }) => (hint ? `${label} ${hint}` : label)),
 ].join(" ");
 
-/** The Project Settings Shadows rows alone, for search. */
-export const PROJECT_SHADOW_SETTINGS_SEARCH_TEXT = [
-  "Shadows",
-  ...fields.filter(({ key }) => isShadowProjectField(key)).map(({ label, hint }) => (hint ? `${label} ${hint}` : label)),
-].join(" ");
-
 /**
  * Shadows in one of three places. With `device` alone: this device's Shadows (Engine Settings → Scalability), without
  * the project's fields. With `project` alone: the project's shadow defaults (Project Settings → Rendering). With

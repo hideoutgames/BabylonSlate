@@ -799,46 +799,6 @@ function colorTeardrop(contour: Contour, corner: number, colors: [EdgeColor, Edg
   }
 }
 
-/** `edgeColoringSimple`. */
-export function edgeColoringSimple(shape: Shape, angleThreshold: number, seedValue = 0): void {
-  const crossThreshold = Math.sin(angleThreshold);
-  const seed = new ColoringSeed(seedValue);
-  let color = initColor(seed);
-  for (const contour of shape.contours) {
-    if (contour.edges.length === 0) continue;
-    const corners: number[] = [];
-    let prevDirection = contour.edges[contour.edges.length - 1]!.direction(1);
-    contour.edges.forEach((edge, index) => {
-      if (isCorner(normalize(prevDirection), normalize(edge.direction(0)), crossThreshold)) corners.push(index);
-      prevDirection = edge.direction(1);
-    });
-    if (corners.length === 0) {
-      color = switchColor(color, seed);
-      for (const edge of contour.edges) edge.color = color;
-    } else if (corners.length === 1) {
-      color = switchColor(color, seed);
-      const first = color;
-      color = switchColor(color, seed);
-      colorTeardrop(contour, corners[0]!, [first, EdgeColor.WHITE, color]);
-    } else {
-      const cornerCount = corners.length;
-      let spline = 0;
-      const start = corners[0]!;
-      const m = contour.edges.length;
-      color = switchColor(color, seed);
-      const initialColor = color;
-      for (let i = 0; i < m; ++i) {
-        const index = (start + i) % m;
-        if (spline + 1 < cornerCount && corners[spline + 1] === index) {
-          ++spline;
-          color = switchColor(color, seed, spline === cornerCount - 1 ? initialColor : EdgeColor.BLACK);
-        }
-        contour.edges[index]!.color = color;
-      }
-    }
-  }
-}
-
 /** `edgeColoringInkTrap`: as simple colouring, but a short edge between two longer ones keeps its neighbours' colours apart. */
 export function edgeColoringInkTrap(shape: Shape, angleThreshold: number, seedValue = 0): void {
   type Corner = { index: number; prevEdgeLengthEstimate: number; minor: boolean; color: EdgeColor };

@@ -122,6 +122,11 @@ export class SceneStreams implements RuntimeSubsystem {
     if (stream) this.retire(stream);
   }
 
+  /** An actor that left the World on its own leaves its stream, which would otherwise hold everything its Scene ever spawned. */
+  releaseSlot(_slotId: number, owner: Actor | undefined): void {
+    if (owner) this.actorStream.get(owner)?.actors.delete(owner);
+  }
+
   isStreamActor(actor: Actor): boolean {
     return this.actorStream.has(actor);
   }

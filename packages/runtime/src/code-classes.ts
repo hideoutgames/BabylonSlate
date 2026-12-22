@@ -55,8 +55,6 @@ function defineTickProperties(prototype: object): void {
   });
 }
 
-/** The Return Value key of a Code method called from a graph. */
-export const CODE_RETURN_VALUE = "Return Value";
 export type { CodeCall } from "./code-results";
 
 type CodeDefine = (parent: abstract new () => object, api: CodeApiScope) => unknown;

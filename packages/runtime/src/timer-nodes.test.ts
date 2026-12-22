@@ -74,6 +74,27 @@ describe("Timer nodes", () => {
     expect((clock.getVariable("Timer") as { Id?: number }).Id ?? 0).toBe(0);
   });
 
+  it("end with the actor their event destroys, also when the frame still owes a short looping timer more runs", async () => {
+    const nodes: GraphNode[] = [
+      graphNode(registry, "begin", "flow.event.beginPlay"),
+      graphNode(registry, "set", "timers.setTimerByEvent", { "default:time": 0.05, "default:looping": true }),
+      graphNode(registry, "ping", "flow.event.custom", { name: "Ping", pins: [] }),
+      graphNode(registry, "log", "debug.log", { category: "Ping", "default:message": "ping" }),
+      graphNode(registry, "destroy", "actor.destroy"),
+    ];
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({ registry, classId: "Bullet", graph: { id: "event-graph", kind: "event", nodes, edges: [
+        wire("begin", "execOut", "set", "execIn"), wire("ping", "OutputDelegate", "set", "event"),
+        wire("ping", "execOut", "log", "execIn"), wire("log", "execOut", "destroy", "execIn"),
+      ] } })],
+      actors: [createActor("bullet", "Bullet", { classId: "Bullet" })],
+      dt: 0.25,
+    });
+    await scenario.tick(2);
+    scenario.stop();
+    expect(scenario.logs("Ping")).toEqual(["ping"]);
+  });
+
   it("stop for good and empty the handle variable with Clear and Invalidate Timer by Handle", async () => {
     const result = await play(true, 8);
     expect(result.diagnostics).toEqual([]);
