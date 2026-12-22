@@ -114,7 +114,7 @@ import type { FrameOptions, TickPipeline } from "./tick-pipeline";
 import type { SnapshotPublisher } from "./snapshot-publisher";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
-import { RuntimeVoices } from "./runtime-voices";
+import { componentVoiceId, RuntimeVoices } from "./runtime-voices";
 import { GamePauseVoices } from "./runtime-game-pause";
 import { RuntimeInputMode } from "./runtime-input-mode";
 import { FrameRateMeter } from "./frame-rate";
@@ -808,7 +808,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
         (entry) =>
           !entry.destroyed &&
           entry.classId === "AudioComponent" &&
-          entry.guid === voiceId,
+          componentVoiceId(entry) === voiceId,
       );
       if (!component) continue;
       this.admission.run(component, () => this.scriptHost.invokeEvent(

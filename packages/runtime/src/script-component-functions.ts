@@ -5,6 +5,7 @@ import { asActor, asActorComponent, vec3Arg } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
 import { splineComponentFunction } from "./spline-script";
 import { isText2DAppearOperation } from "./text2d-appear-runtime";
+import { componentVoiceId } from "./runtime-voices";
 
 /** What native component functions read from their `ScriptHost`. */
 export interface ComponentFunctionHost {
@@ -132,13 +133,13 @@ export function callNativeComponentFunction(
       host.services.playSound?.(assetGuid, Number(component.getVariable("volume") ?? 1), {
         emitterActorGuid: owner.guid,
         loop: component.getVariable("loop") === true,
-        voiceId: component.guid,
+        voiceId: componentVoiceId(component),
       });
     }
     return {};
   }
   if (name === "stopAudio") {
-    host.services.stopSound?.(component.guid);
+    host.services.stopSound?.(componentVoiceId(component));
     return {};
   }
   if (name === "playParticles" && component.owner) {

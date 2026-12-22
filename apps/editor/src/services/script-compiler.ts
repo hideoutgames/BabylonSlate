@@ -237,6 +237,9 @@ export function compileGraphDocument(
     ? (documentValuesForRuntime("Prefab", { components: prefabComponents }, runtimeValues) as { components: typeof prefabComponents }).components
     : prefabComponents;
   const compiledPieces = [];
+  // Functions are called by their export's name, events by their own: an event named as a function gives way.
+  const reservedExportNames = Object.keys(serialized?.functionGraphs ?? {}).map((id) =>
+    functionGraphExportName({ id, name: serialized?.members?.find((entry) => entry.id === id)?.name }));
   // A Class whose only content is its own defaults for inherited variables still registers, so they apply.
   if (logic.nodes.length > 0 || components?.length || Object.keys(serialized?.classDefaults ?? {}).length > 0) {
     compiledPieces.push(
@@ -244,6 +247,7 @@ export function compileGraphDocument(
         assetGuid: options.path,
         className,
         registry,
+        reservedExportNames,
         tagRegistry: options.tagRegistry,
         stripDevelopmentOnly: options.stripDevelopmentOnly,
         instrumentInfiniteLoops,
@@ -290,6 +294,7 @@ export function compileGraphDocument(
         assetGuid: options.path,
         className,
         registry,
+        reservedExportNames,
         tagRegistry: options.tagRegistry,
         stripDevelopmentOnly: options.stripDevelopmentOnly,
         instrumentInfiniteLoops,

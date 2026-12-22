@@ -1,4 +1,4 @@
-import { isOverlayLayoutClass, isUIControl2DClass, UI_CONTROL_2D_CLASS_IDS, overlayLayoutKey, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
+import { isOverlayHelperActor, isOverlayLayoutClass, isUIControl2DClass, UI_CONTROL_2D_CLASS_IDS, overlayLayoutKey, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { SceneLayerLayout } from "./scene-layer-layout";
 import { actorParentGuid } from "./actor-world-transform";
@@ -19,7 +19,8 @@ export function focusLayoutEntry(layout: SceneLayerLayout, world: World, actor: 
   if (visual) return entries.get(overlayLayoutKey(actor.guid, visual.guid)) ?? own;
   const parentId = actorParentGuid(actor);
   const parent = parentId ? world.findActor(parentId) : undefined;
-  if (parent && parent.sceneLayerId === actor.sceneLayerId) {
+  // Only a helper takes its parent's bounds: a button alone in a box has its own place, and siblings must not coincide.
+  if (parent && parent.sceneLayerId === actor.sceneLayerId && isOverlayHelperActor(actor, parent)) {
     const parentVisual = parent.components.find((entry) => !entry.destroyed && !entry.parentId && (VISUALS.has(entry.classId) || isOverlayLayoutClass(entry.classId)));
     if (parentVisual) return entries.get(overlayLayoutKey(parent.guid, parentVisual.guid)) ?? entries.get(parent.guid) ?? own;
   }

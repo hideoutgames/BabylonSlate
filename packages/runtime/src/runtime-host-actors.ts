@@ -13,6 +13,7 @@ import { assetLoadError, type RuntimeAssetPreloads } from "./asset-preloads";
 import type { ScriptHost, ScriptHostServices, SpawnActorOptions } from "./script-host";
 import type { SimulationBlocks } from "./simulation-blocks";
 import type { TweenRuntime } from "./tween-runtime";
+import { componentVoiceId } from "./runtime-voices";
 
 interface ActorHostDeps {
   world(): World;
@@ -158,7 +159,7 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
         component.callOnDestroyed();
       } finally {
         // What it plays stops with it, also what its On Destroyed started.
-        if (component.classId === "AudioComponent") deps.emit({ type: "stopSound", voiceId: component.guid });
+        if (component.classId === "AudioComponent") deps.emit({ type: "stopSound", voiceId: componentVoiceId(component) });
         const slotId = deps.slot(owner);
         if (component.classId === "ParticleComponent" && slotId !== undefined) {
           deps.emit({ type: "assignParticle", slotId, actorGuid: owner.guid, componentId: component.guid, particleSystemGuid: null });

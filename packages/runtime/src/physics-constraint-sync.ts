@@ -276,9 +276,7 @@ const PROPERTY_NAMES = [
 ] as const;
 
 function scaledAnchor(anchor: Vec3, scale: Vec3): Vec3 {
-  if (![scale.x, scale.y, scale.z].every((value) => Number.isFinite(value) && value !== 0)) {
-    throw new Error("Constraint actor scale must be finite and nonzero");
-  }
+  if (![scale.x, scale.y, scale.z].every(Number.isFinite)) throw new Error("Constraint actor scale must be finite");
   return { x: anchor.x * scale.x, y: anchor.y * scale.y, z: anchor.z * scale.z };
 }
 

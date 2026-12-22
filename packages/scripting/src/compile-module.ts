@@ -1,4 +1,4 @@
-import { sourceUrlComment } from "@haptic/core";
+import { declarableIdent, sourceUrlComment } from "@haptic/core";
 import type { GraphNode, LogicGraph } from "./ir";
 import { tagRuntimeSource } from "./tags";
 import type {
@@ -17,22 +17,6 @@ import {
   type HoistChunk,
 } from "./compile-codegen-state";
 import { emitExecChain } from "./compile-exec-chain";
-
-/** Words a strict-mode module cannot use as a function declaration name. */
-const RESERVED_WORDS = new Set([
-  "arguments", "await", "break", "case", "catch", "class", "const", "continue",
-  "debugger", "default", "delete", "do", "else", "enum", "eval", "export",
-  "extends", "false", "finally", "for", "function", "if", "implements",
-  "import", "in", "instanceof", "interface", "let", "new", "null", "package",
-  "private", "protected", "public", "return", "static", "super", "switch",
-  "this", "throw", "true", "try", "typeof", "var", "void", "while", "with",
-  "yield",
-]);
-
-/** The runtime dispatches events by `CompiledEntryPoint.event`, so only the export is renamed. */
-function exportIdent(name: string): string {
-  return RESERVED_WORDS.has(name) ? `${name}_` : name;
-}
 
 /** The module's first lines: its source URL, the probe helpers and the Tag runtime. */
 export function modulePreamble(graph: LogicGraph, options: CompileOptions): string[] {
@@ -210,7 +194,8 @@ function uniqueName(base: string, used: Set<string>): string {
 
 function entryExportName(entry: GraphNode, fallback: string): string {
   const event = eventNameForEntry(entry);
-  return event === undefined ? fallback : exportIdent(event);
+  // The runtime dispatches events by `CompiledEntryPoint.event`, so only the export is renamed.
+  return event === undefined ? fallback : declarableIdent(event);
 }
 
 function entryComponentId(entry: GraphNode): { componentId?: string } {

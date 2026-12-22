@@ -101,6 +101,14 @@ export function editorComponentMeshName(
   return `${EDITOR_ACTOR_MESH_PREFIX}${actorId}${EDITOR_COMPONENT_MESH_SEP}${componentId}`;
 }
 
+/**
+ * Whether `node`, somewhere under `visual`, is another actor's root or another component's visual rather than a part of
+ * it (a model's node, `<visual>:drawn`): what writes `visual`'s look stops there.
+ */
+export function isOtherEditorVisual(node: { name: string }, visual: { name: string }): boolean {
+  return node.name.startsWith(EDITOR_ACTOR_MESH_PREFIX) && !node.name.startsWith(`${visual.name}:`);
+}
+
 export function actorIdFromMeshName(meshName: string): string | null {
   if (!meshName.startsWith(EDITOR_ACTOR_MESH_PREFIX)) return null;
   const rest = meshName.slice(EDITOR_ACTOR_MESH_PREFIX.length);
@@ -504,7 +512,7 @@ export function applyActorTransform(mesh: Mesh, actor: SerializedActor): void {
   if (origin) {
     mesh.visibility = 0;
   }
-  applyWorldVisualGroup(mesh, actor);
+  applyWorldVisualGroup(mesh, actor, (node) => isOtherEditorVisual(node, mesh) && !node.name.startsWith(`${mesh.name}${EDITOR_COMPONENT_MESH_SEP}`));
   if (isEditorBillboardMesh(mesh)) {
     applyEditorBillboardPass(mesh);
   }

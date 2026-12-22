@@ -15,6 +15,7 @@ import {
 import {
   cowShared,
   emitBody,
+  emitJump,
   epochFragment,
   isLoopBodyReadOnlyFor,
   loopCheck,
@@ -43,7 +44,7 @@ function elementRead(s: CodegenState, node: GraphNode, pinId: string): (expressi
  * Break compiles to an unlabelled native loop.
  */
 function loopBody(s: CodegenState, opening: BodyLine, emit: () => void): void {
-  s.loopStack.push({ opening });
+  s.loopStack.push({ opening, fork: s.forks.length });
   emit();
   s.loopStack.pop();
 }
@@ -159,7 +160,7 @@ export function emitStructuredFlow(
       loop.label = `__loop_${s.nextLabel++}`;
       loop.opening.text = `  ${loop.label}: ${loop.opening.text.trimStart()}`;
     }
-    emitBody(s, `  break ${loop.label};`, anchor);
+    emitJump(s, "break", loop.label, loop.fork, anchor);
     return true;
   }
 
