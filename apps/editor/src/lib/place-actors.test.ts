@@ -13,7 +13,6 @@ import {
   uiElementForPlaceItem,
   duplicateSceneActor,
   duplicateSceneActors,
-  nextActorId,
   placeActorsForHost,
   prefabComponentsForGuid,
   prefabComponentsResolver,
@@ -598,21 +597,6 @@ describe("spawnPlacedActor", () => {
     );
     expect(spawnPlacedActor(createDefaultScene("3d"), item!, "actor-marker", ORIGIN).components).toEqual([]);
   });
-
-  it("allocates the next unused actor-N id", () => {
-    const empty = { ...scene, actors: [] };
-    expect(nextActorId(empty)).toBe("actor-1");
-    expect(
-      nextActorId({
-        ...empty,
-        actors: [spawnPlacedActor(empty, ENGINE_PLACE_ACTORS[0]!, "actor-1", ORIGIN)],
-      }),
-    ).toBe("actor-2");
-  });
-
-  it("still yields actor-2 when the default scene already has a named Camera", () => {
-    expect(nextActorId(createDefaultScene())).toBe("actor-2");
-  });
 });
 
 describe("spawnPlacedActor placement", () => {
@@ -683,7 +667,7 @@ describe("duplicateSceneActor", () => {
       components: [createMeshComponent("mesh-1", "box")],
     });
     const copy = duplicateSceneActor(scene, source);
-    expect(copy.id).toBe("actor-2");
+    expect(copy.id).not.toBe("actor-1");
     expect(copy.name).toBe("Cube Copy");
     expect(copy.parentId).toBe("actor-root");
     expect(copy.folderId).toBe("props");
@@ -691,6 +675,17 @@ describe("duplicateSceneActor", () => {
     expect(copy.components[0]).toEqual({ ...source.components[0], id: copy.components[0]!.id });
     expect(copy.transform).toEqual(source.transform);
     expect(copy).not.toBe(source);
+  });
+
+  it("never gives a copy the id a deleted actor had, which a constraint and a Timeline track may still name", () => {
+    const rope = createActor("actor-1", "Rope", { components: [
+      { id: "joint", classId: "PhysicsConstraintComponent", properties: { targetActorId: "actor-2" } },
+    ] });
+    // actor-2, the Door, was deleted.
+    const scene = { ...createDefaultScene(), actors: [rope, createActor("actor-3", "Tree")] };
+    const [first] = duplicateSceneActors(scene, ["actor-3"]);
+    const [second] = duplicateSceneActors(scene, ["actor-3"]);
+    expect(new Set([first!.id, second!.id, "actor-1", "actor-2", "actor-3"]).size).toBe(5);
   });
 
   it("keeps prefab sourceId and overrideKeys on the copy", () => {

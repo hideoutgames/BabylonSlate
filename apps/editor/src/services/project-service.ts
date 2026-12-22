@@ -2566,6 +2566,14 @@ export class ProjectService {
     await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks), this.reportOwnAssetWrite);
   }
 
+  /** The asset read at `path` is indexed elsewhere now: a folder move its open tab has yet to follow. */
+  assetMovedFrom(path: string): boolean {
+    const registry = this.assetRegistry;
+    if (!registry || registry.getByPath(path)) return false;
+    const guid = this.assetGuids.get(path);
+    return guid !== undefined && registry.getByGuid(guid) !== undefined;
+  }
+
   guidForPath(path: string): string | null {
     // The mounted registry owns identity after moves, deletions, and reindexing.
     // A former path must not lend its GUID to a new asset created there.

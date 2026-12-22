@@ -168,6 +168,8 @@ export type ClassHeaderComponent = {
     rotation: [number, number, number, number];
     scale: [number, number, number];
   };
+  /** A Class-typed component's values of its Class's variables, by member id (`SerializedComponent.variables`). */
+  variables?: Record<string, unknown>;
   materialInstance?: MaterialInstanceOverrides;
   /** A subclass's override of an inherited row: the fields it owns (`SerializedComponent.overrideKeys`). */
   overrideKeys?: string[];
@@ -194,6 +196,7 @@ export function classHeaderComponentRow(value: unknown): ClassHeaderComponent | 
   if (name) row.name = name;
   if (value.parentId === null || typeof value.parentId === "string") row.parentId = value.parentId;
   if (isPlainObject(value.properties)) row.properties = { ...value.properties };
+  if (isPlainObject(value.variables) && Object.keys(value.variables).length > 0) row.variables = { ...value.variables };
   if (isPlainObject(value.transform)) row.transform = value.transform as ClassHeaderComponent["transform"];
   const materialInstance = normalizeMaterialInstanceOverrides(value.materialInstance);
   if (materialInstance) row.materialInstance = materialInstance;
@@ -208,6 +211,7 @@ export function classGraphComponentFromHeaderRow(row: ClassHeaderComponent): Ser
     classId: row.classId,
     ...(row.name ? { name: row.name } : {}),
     properties: row.properties ? { ...row.properties } : {},
+    ...(row.variables ? { variables: { ...row.variables } } : {}),
     parentId: row.parentId ?? null,
     ...(row.transform ? { transform: row.transform } : {}),
     ...(row.materialInstance ? { materialInstance: row.materialInstance } : {}),

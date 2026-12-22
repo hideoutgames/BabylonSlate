@@ -1,6 +1,7 @@
 import { useCallback, useRef } from "react";
 import {
   isSceneWorkspaceKind,
+  newGuid,
   type SerializedActor,
   type SerializedGraph,
   type SerializedScene,
@@ -12,7 +13,6 @@ import { getAppSettingsSnapshot } from "../context/app-settings-context";
 import { placeIntoContainer } from "./add-into-container";
 import { addNewSceneActors } from "./new-actor-z-order";
 import {
-  nextActorId,
   placeActorsForHost,
   placementMergeKey,
   prefabComponentsForGuid,
@@ -105,7 +105,7 @@ export function usePlaceActorItems(options: {
               }) ?? (graph ? authoredPrefabComponents(graph) : item.kind.components);
             resolved = { ...item, kind: { ...item.kind, components } };
           }
-          const id = nextActorId(next);
+          const id = newGuid();
           const position = positions[index] ?? positions[0] ?? FALLBACK_PLACE_POSITION;
           placed.push([position[0], position[1], position[2]]);
           const actor = spawnPlacedActor(next, resolved, id, [position[0], position[1], position[2]], { overlay });

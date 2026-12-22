@@ -1,3 +1,4 @@
+import { variableOverrideKey } from "@haptic/core";
 import type {
   SceneSettings,
   SerializedGraph,
@@ -41,12 +42,14 @@ import {
 import {
   ReorderFolderCommand,
   SetActorClassCommand,
+  SetActorFieldCommand,
   SetActorPropertiesCommand,
   SetComponentClassCommand,
   SetComponentNameCommand,
   SetComponentTransformPresenceCommand,
   SetSceneOverlayEditorCommand,
   SetSceneScriptCommand,
+  type ActorField,
 } from "./scene-fields";
 import { ReplaceSceneCommand } from "./replace-scene";
 import { diffGraphCommands, graphEditMergeKey } from "./graph-diff";
@@ -60,9 +63,21 @@ function transformEqual(a: SerializedTransform, b: SerializedTransform): boolean
   );
 }
 
+/** Every `ActorField`: a field added to `SerializedActor` fails the typecheck here until it is listed or has a command. */
+const ACTOR_FIELDS = Object.keys({
+  variables: true,
+  prefabGuid: true,
+  layoutSlot: true,
+  layoutContainer: true,
+  layoutSize: true,
+  canvasSlot: true,
+  renderTransform: true,
+  visibility: true,
+} satisfies Record<ActorField, true>) as ActorField[];
+
 function propertiesDiff(
-  before: Record<string, unknown>,
-  after: Record<string, unknown>,
+  before: Record<string, unknown> = {},
+  after: Record<string, unknown> = {},
 ): string[] {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
   return [...keys].filter(
@@ -155,7 +170,8 @@ function diffComponents(
     const editLinkage = previous.sourceId || component.sourceId || changedLinkage ? linkage : undefined;
     let recordedLinkage = false;
     if (JSON.stringify(previous.materialInstance) !== JSON.stringify(component.materialInstance)) {
-      commands.push(new SetComponentMaterialInstanceCommand(actorId, id, previous.materialInstance, component.materialInstance));
+      commands.push(new SetComponentMaterialInstanceCommand(actorId, id, previous.materialInstance, component.materialInstance, editLinkage));
+      recordedLinkage = true;
     }
     for (const key of propertiesDiff(previous.properties, component.properties)) {
       commands.push(
@@ -168,6 +184,11 @@ function diffComponents(
           editLinkage,
         ),
       );
+      recordedLinkage = true;
+    }
+    for (const memberId of propertiesDiff(previous.variables, component.variables)) {
+      commands.push(new SetComponentPropertyCommand(actorId, id, variableOverrideKey(memberId),
+        previous.variables?.[memberId], component.variables?.[memberId], editLinkage));
       recordedLinkage = true;
     }
     if ((previous.parentId ?? null) !== (component.parentId ?? null)) {
@@ -311,6 +332,11 @@ function diffActor(previous: SerializedActor, actor: SerializedActor, commands: 
   }
   if (JSON.stringify(previous.properties) !== JSON.stringify(actor.properties)) {
     commands.push(new SetActorPropertiesCommand(id, previous.properties, actor.properties));
+  }
+  for (const field of ACTOR_FIELDS) {
+    if (previous[field] !== actor[field] && JSON.stringify(previous[field]) !== JSON.stringify(actor[field])) {
+      commands.push(new SetActorFieldCommand(id, field, previous[field], actor[field]));
+    }
   }
   diffComponents(id, previous, actor, commands);
   if (!transformEqual(previous.transform, actor.transform)) {
@@ -484,7 +510,9 @@ const FIELD_EDIT_COMMANDS = [
   RenameActorCommand,
   SetActorTransformCommand,
   SetActorPropertiesCommand,
+  SetActorFieldCommand,
   SetComponentPropertyCommand,
+  SetComponentMaterialInstanceCommand,
   SetComponentTransformCommand,
 ];
 

@@ -3050,11 +3050,7 @@ describe("project documents as .hasset", () => {
     };
     expect(disk.textureGuid).toBeNull();
 
-    const walked = clearDeletedAssetRefs(
-      docs.getDocument(spriteId)!.content,
-      new Set(["tex-1"]),
-    );
-    docs.patchLoadedContent(spriteId, walked.value as Record<string, unknown>);
+    docs.applyFileRewrite(spriteId, (content) => clearDeletedAssetRefs(content, new Set(["tex-1"])).value);
     const open = docs.getDocument(spriteId);
     expect(open?.dirty).toBe(true);
     expect(

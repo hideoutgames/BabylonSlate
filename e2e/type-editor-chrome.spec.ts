@@ -215,20 +215,18 @@ test.describe("Type-asset editors and hierarchy chrome", () => {
     await page.getByTestId("outliner-add-actor").click();
     await page.getByTestId("place-actors-item-shape-box").click();
     await expect(page.getByTestId("place-actors-catalog")).toHaveCount(0);
-    await expect(page.getByTestId("tree-row-actor:actor-2")).toBeVisible();
-    await expect(page.getByTestId("tree-row-actor:actor-2")).toHaveAttribute(
-      "data-depth",
-      "0",
-    );
-    await dragTreeRow(page, "actor:actor-2", "actor:actor-1");
-    await expect(page.getByTestId("tree-row-actor:actor-2")).toHaveAttribute(
-      "data-depth",
-      "1",
-    );
+    // The placed actor is the selection.
+    const selected = page.locator('[data-testid^="tree-row-actor:"][aria-selected="true"]');
+    await expect(selected).toHaveCount(1);
+    const placedId = (await selected.getAttribute("data-testid"))!.slice("tree-row-actor:".length);
+    const placed = page.getByTestId(`tree-row-actor:${placedId}`);
+    await expect(placed).toHaveAttribute("data-depth", "0");
+    await dragTreeRow(page, `actor:${placedId}`, "actor:actor-1");
+    await expect(placed).toHaveAttribute("data-depth", "1");
 
-    await page.getByTestId("outliner-menu-actor-2").click();
-    await page.getByTestId("outliner-delete-actor-2").click();
-    await expect(page.getByTestId("tree-row-actor:actor-2")).toHaveCount(0);
+    await page.getByTestId(`outliner-menu-${placedId}`).click();
+    await page.getByTestId(`outliner-delete-${placedId}`).click();
+    await expect(placed).toHaveCount(0);
   });
 
   test("Components drag-to-parent nests under another component", async ({
