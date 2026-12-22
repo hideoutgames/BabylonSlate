@@ -418,9 +418,13 @@ describe("material preview scene", () => {
     material.bindForSubMesh(mesh.computeWorldMatrix(), mesh, subMesh);
     expect(
       uniforms.mock.calls.filter(([name]) => name === "hapticCelBands").at(-1),
-    // Bands - 1, the ramp's exponent, the shade floor and the first lit band's brightness, as `bindCelSettings` packs them.
-    ).toEqual(["hapticCelBands", 3, expect.closeTo(Math.log(0.5) / Math.log(0.4), 6), expect.closeTo(0.3, 6),
+    // Bands - 1, the ramp's exponent and the first lit band's brightness, as `bindCelSettings` packs them.
+    ).toEqual(["hapticCelBands", 3, expect.closeTo(Math.log(0.5) / Math.log(0.4), 6), 0,
       expect.closeTo((0.5 / 3) ** (Math.log(0.4) / Math.log(0.5)), 6)]);
+    expect(
+      uniforms.mock.calls.filter(([name]) => name === "hapticCelShade").at(-1),
+    // What shade keeps of a surface's colour: 1 - Shadow Strength, grey without a sky's light to take a hue from.
+    ).toEqual(["hapticCelShade", expect.closeTo(0.3, 6), expect.closeTo(0.3, 6), expect.closeTo(0.3, 6), 0]);
     expect(
       uniforms.mock.calls.filter(([name]) => name === "hapticCelSpecular").at(-1),
     // Strength, the highlight's cosine (Specular Size is its sine) and a rect light's form-factor threshold.

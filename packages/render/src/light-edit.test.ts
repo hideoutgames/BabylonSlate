@@ -63,7 +63,7 @@ describe("isLightValueOnlySceneEdit", () => {
     expect(isLightValueOnlySceneEdit(previous, sceneOf([box, edited(lamp, { range: 12 }), createActor("other", "Other")]))).toBe(false);
     expect(isLightValueOnlySceneEdit(previous, sceneOf([box]))).toBe(false);
     expect(isLightValueOnlySceneEdit(previous, sceneOf([edited(lamp, { range: 12 }), box]))).toBe(false);
-    const settings = { ...sceneOf([box, edited(lamp, { range: 12 })]), settings: { ...previous.settings, fogEnabled: true } };
+    const settings = { ...sceneOf([box, edited(lamp, { range: 12 })]), settings: { ...previous.settings, fogEnabled: !previous.settings.fogEnabled } };
     expect(isLightValueOnlySceneEdit(previous, settings)).toBe(false);
   });
 
