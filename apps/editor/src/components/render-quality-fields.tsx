@@ -1,6 +1,7 @@
 import {
   QUALITY_GROUPS,
   QUALITY_LEVELS,
+  defaultQualityLevel,
   qualityGroupLabel,
   qualityPresetPatch,
   resolveRenderingQuality,
@@ -101,8 +102,6 @@ const reflectionLabels: Record<WaterReflectionMode, string> = {
   screenSpace: "Screen Space",
   planar: "Planar",
 };
-/** The level a device starts with (`defaultScalabilitySettings`). */
-const DEFAULT_LEVEL: QualityLevel = "high";
 
 /** This device's Scalability presets and quality fields (Engine Settings → Scalability). */
 export function RenderQualityFields({
@@ -121,6 +120,7 @@ export function RenderQualityFields({
   hideTitle?: boolean;
 }) {
   const effective = resolveRenderingQuality(settings);
+  const defaultLevel = defaultQualityLevel();
   const apply = (level: QualityLevel, group?: QualityGroup) => {
     onChange(
       applyScalabilityPatch(settings, qualityPresetPatch(level, group)),
@@ -141,14 +141,14 @@ export function RenderQualityFields({
   const overall = groupLabels.every((value) => value === groupLabels[0])
     ? groupLabels[0]!
     : "custom";
-  /** A quality level goes back to High. */
+  /** A quality level goes back to the one this device starts at. */
   const levelReset = (group?: QualityGroup): SettingReset => ({
-    changed: (group ? qualityGroupLabel(effective, group) : overall) !== DEFAULT_LEVEL,
-    restore: () => apply(DEFAULT_LEVEL, group),
+    changed: (group ? qualityGroupLabel(effective, group) : overall) !== defaultLevel,
+    restore: () => apply(defaultLevel, group),
   });
   /** A field goes back to its group's level, and the group with it once its last changed field is back. */
   const fieldReset = <G extends Exclude<QualityGroup, "shadows">>(group: G, key: keyof RenderingQuality[G]): SettingReset => {
-    const level = effective[group].profile ?? DEFAULT_LEVEL;
+    const level = effective[group].profile ?? defaultLevel;
     const expected = qualityPresetPatch(level, group)[group] as unknown as Record<PropertyKey, unknown>;
     const own = effective[group] as unknown as Record<PropertyKey, unknown>;
     return settingReset(own[key], expected[key], (value) => {

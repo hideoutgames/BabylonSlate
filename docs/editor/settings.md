@@ -31,7 +31,7 @@ Every page groups its settings into sub-categories, such as **Environment Lighti
 A setting you have changed from its default shows a **Reset** button beside its value. Choose it to put that one setting back.
 
 - In **Project Settings**, the default is the value a new project of the same kind starts with.
-- In **Scalability**, a setting inside a quality group goes back to its group's level, and a group goes back to **High**.
+- In **Scalability**, a setting inside a quality group goes back to its group's level, and a group goes back to the level this device starts at (**High**, or **Medium** on a phone or tablet).
 - Lists you fill in yourself, such as collision layers, and values without a default, such as **Startup Scene** or the project's version, have no **Reset**.
 
 ## Engine Settings pages

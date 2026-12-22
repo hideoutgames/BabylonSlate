@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -17,7 +17,10 @@ import { ShadowSettingsFields } from "./shadow-settings-fields";
 
 if (typeof window.PointerEvent === "undefined")
   window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 /** This device's Scalability as Engine Settings saves and reloads it, starting at the device default (High). */
 function Fields() {
@@ -213,7 +216,11 @@ it("shows each Post-Processing tier's effect detail and keeps a manual detail Cu
   expect(selected("Post-Processing Quality")).toBe("Custom");
 });
 
-it("resets a field to its group's level, and the group to High", async () => {
+it.each([
+  ["desktop", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "High"],
+  ["tablet", "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)", "Medium"],
+])("resets a field to its group's level, and the group to the one a %s starts at", async (_device, userAgent, start) => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
   render(<Fields />);
   expect(screen.queryAllByRole("button", { name: /^Reset / })).toHaveLength(0);
   await select("Water Quality", "Low");
@@ -227,7 +234,7 @@ it("resets a field to its group's level, and the group to High", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Reset Water Mesh Density" }));
   expect(selected("Water Quality")).toBe("Low");
   fireEvent.click(screen.getByRole("button", { name: "Reset Water Quality" }));
-  expect(selected("Overall Quality")).toBe("High");
+  expect(selected("Overall Quality")).toBe(start);
   expect(resets()).toEqual([]);
 });
 
