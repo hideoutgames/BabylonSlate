@@ -71,12 +71,13 @@ export function sceneDepthTerms(projection: Pick<Matrix, "m">, orthographic: boo
 /** Declares `aoDistance`, the distance along the view of the depth texel at a uv; nothing drawn there is very far. */
 export function occlusionDepthGlsl(depth: OcclusionDepth, sampler = "depthSampler"): string {
   return depth === "geometry" ? `float aoDistance(vec2 at) { return abs(texture2D(${sampler}, at).r); }\n` : `uniform vec4 ${OCCLUSION_DEPTH_UNIFORM};
-float aoDistance(vec2 at) {
-  float raw = texture2D(${sampler}, at).r;
+float aoRaw(vec2 at) { return texture2D(${sampler}, at).r; }
+float aoRawDistance(float raw) {
   if (raw >= 1.0) return 1e9;
   float from = raw - ${OCCLUSION_DEPTH_UNIFORM}.y;
   return abs(${OCCLUSION_DEPTH_UNIFORM}.z > 0.5 ? from * ${OCCLUSION_DEPTH_UNIFORM}.x : ${OCCLUSION_DEPTH_UNIFORM}.x / from);
 }
+float aoDistance(vec2 at) { return aoRawDistance(aoRaw(at)); }
 `;
 }
 
@@ -146,6 +147,17 @@ export function ambientOcclusionShader(samples: number, from: OcclusionDepth = "
   const neighbour = (name: string, offset: string) => `
 ${decl(f, `${name}Depth`, `aoDistance(centreUv + ${offset} * depthTexel)`)}
 ${point(`${name}Point`, `(centreUv + ${offset} * depthTexel)`, `${name}Depth`)}`;
+  /**
+   * Declares `name`, the centre's face along the depth texels' `axis`, from the scene's own depth: exact, and linear in
+   * the image across any flat face. So the side whose two texels extrapolate to the centre's depth lies on the centre's
+   * face, where the nearer of the two sides may lie on the next one, and two axes on two faces make a plane of neither.
+   */
+  const alongFace = (name: string, axis: string) => `
+${decl(v2, `${name}Step`, `${axis} * depthTexel`)}
+${decl(f, `${name}Before`, `aoRaw(centreUv - ${name}Step)`)}
+${decl(f, `${name}After`, `aoRaw(centreUv + ${name}Step)`)}
+${decl(f, `${name}Side`, `abs(centreRaw - 2.0 * ${name}After + aoRaw(centreUv + 2.0 * ${name}Step)) <= abs(centreRaw - 2.0 * ${name}Before + aoRaw(centreUv - 2.0 * ${name}Step)) ? 1.0 : -1.0`)}
+${decl(v3, name, `(aoUnprojectPoint(centreUv + ${name}Side * ${name}Step, aoRawDistance(${name}Side > 0.0 ? ${name}After : ${name}Before)) - viewPosition) * ${name}Side`)}`;
   const header = `varying vec2 vUV;
 ${texture("depthSampler")}${from === "geometry" ? texture("normalSampler") : ""}
 ${occlusionDepthGlsl(from)}${field(v4, "aoProject")}${field(v4, "aoUnproject")}
@@ -162,7 +174,8 @@ vec3 aoUnprojectPoint(vec2 at, float d) {
 // does (seen edge-on, a surface's depth changes greatly within one texel).
 ${decl(v2, "depthTexel", texelUv("depthSampler"))}
 ${decl(v2, "centreUv", `(floor(${uv} / depthTexel) + ${v2}(0.5)) * depthTexel`)}
-${decl(f, "depth", "aoDistance(centreUv)")}
+${from === "scene" ? decl(f, "centreRaw", "aoRaw(centreUv)") : ""}
+${decl(f, "depth", from === "scene" ? "aoRawDistance(centreRaw)" : "aoDistance(centreUv)")}
 if (depth < 0.000001 || depth >= ${u("aoSettings")}.z) { ${output(`${v4}(1.0)`)} }
 ${decl(f, "radius", `${u("aoSettings")}.x`)}
 ${point("viewPosition", "centreUv", "depth")}
@@ -173,14 +186,16 @@ if (dot(worldNormal, worldNormal) < 0.0001) { ${output(`${v4}(1.0)`)} }
 ${decl(v3, "surfaceNormal", `normalize((${u("aoView")} * ${v4}(normalize(worldNormal), 0.0)).xyz)`)}
 if (dot(surfaceNormal, toCamera) < 0.0) { surfaceNormal = -surfaceNormal; }` : ""}
 // The plane of the face the centre lies on, from the depth beside it: a low-poly mesh's smooth normal tilts by up to
-// half the angle between its faces, so its tangent plane cuts through the faces beside a convex edge. Each axis takes
-// the neighbour nearer in depth, which lies on the centre's face; either face of an edge keeps the other below it.
+// half the angle between its faces, so its tangent plane cuts through the faces beside a convex edge.
+${from === "scene" ? `${alongFace("alongX", `${v2}(1.0, 0.0)`)}${alongFace("alongY", `${v2}(0.0, 1.0)`)}` : `
+// Each axis takes the neighbour nearer in depth, which mostly lies on the centre's face; either face of an edge keeps
+// the other below it. A coarse depth (half float) is too noisy to extrapolate.
 ${neighbour("left", `${v2}(-1.0, 0.0)`)}
 ${neighbour("right", `${v2}(1.0, 0.0)`)}
 ${neighbour("down", `${v2}(0.0, -1.0)`)}
 ${neighbour("up", `${v2}(0.0, 1.0)`)}
 ${decl(v3, "alongX", "mix(viewPosition - leftPoint, rightPoint - viewPosition, step(abs(rightDepth - depth), abs(leftDepth - depth)))")}
-${decl(v3, "alongY", "mix(viewPosition - downPoint, upPoint - viewPosition, step(abs(upDepth - depth), abs(downDepth - depth)))")}
+${decl(v3, "alongY", "mix(viewPosition - downPoint, upPoint - viewPosition, step(abs(upDepth - depth), abs(downDepth - depth)))")}`}
 ${decl(v3, "faceNormal", "cross(alongX, alongY)")}
 if (dot(faceNormal, faceNormal) < 1e-20) { ${from === "geometry" ? "faceNormal = surfaceNormal;" : output(`${v4}(1.0)`)} }
 faceNormal = normalize(faceNormal);
