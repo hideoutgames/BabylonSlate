@@ -160,6 +160,28 @@ describe("world-delta follow", () => {
     }
   });
 
+  it.each<[string, [number, number, number], [number, number, number]]>([
+    ["a", [1, 2, 1], [-1.5, 2, 1]], ["a mirrored", [-1, 2, 1], [1.5, 2, 1]],
+  ])("mirrors %s follower along the axis the pivot was scaled past zero on, turned as it was", (_kind, scale, mirrored) => {
+    const { scene } = createHandle();
+    const sync = new EditorSceneSync(scene);
+    const turn = Quaternion.FromEulerAngles(0.4, 0.7, -0.3);
+    const actor = (id: string, of: [number, number, number]) => createActor(id, id, {
+      transform: { position: [0, 0, 0], rotation: [turn.x, turn.y, turn.z, turn.w], scale: of }, components: [createMeshComponent(`c-${id}`, "box")],
+    });
+    sync.apply(sceneWith([actor("pivot", [1, 1, 1]), actor("follower", scale)]));
+    const pivot = sync.meshForActor("pivot")!, follower = sync.meshForActor("follower")!;
+    thaw(pivot, follower);
+    const drag = beginGizmoMultiSelectDrag(pivot, [follower])!;
+    // Past zero, and on: each step starts from the drag's start.
+    for (const x of [-0.5, -1.5]) {
+      pivot.scaling.x = x;
+      applyGizmoMultiSelectDrag(drag, pivot);
+    }
+    mirrored.forEach((value, axis) => expect(follower.scaling.asArray()[axis]).toBeCloseTo(value));
+    expect(Math.abs(Quaternion.Dot(follower.rotationQuaternion!, turn))).toBeCloseTo(1);
+  });
+
   it("orbits a follower when the pivot rotates 90 degrees about Y", () => {
     const { scene } = createHandle();
     const sync = new EditorSceneSync(scene);

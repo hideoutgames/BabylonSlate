@@ -8,7 +8,7 @@ import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, type Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { CreateTorusVertexData } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -17,8 +17,10 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { ViewportMode } from "@haptic/core";
 import { mapCanvasPointer, type PointerCanvasSize } from "./pick-coords";
 import type { RenderScheduler } from "./render-scheduler";
+import { applyWorldDeltaToMesh } from "./gizmo-multi-select";
 import { createOverlayTransformBox, type OverlayBoxGestures } from "./overlay-transform-box";
 import { linkedAxisScale, type ScaleVector } from "./linked-axis-scale";
+import { axisReversed } from "./render-transform";
 import { ownedUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 
 export type GizmoTool = "none" | "translate" | "rotate" | "scale";
@@ -395,6 +397,12 @@ function enlargeGizmoTouchTargets(root: AbstractMesh): void {
   }
 }
 
+/** The world scale of a local axis, without its sign. */
+function axisLength(world: Matrix, axis: 0 | 1 | 2): number {
+  const row = axis * 4;
+  return Math.hypot(world.m[row]!, world.m[row + 1]!, world.m[row + 2]!);
+}
+
 /** The drawn torus: an unnamed leaf (the pick torus is "ignore", the drag disc "rotationDisplay"). */
 function isRotationRing(mesh: AbstractMesh): mesh is Mesh {
   return (
@@ -502,11 +510,52 @@ export function createGizmoHost(
     [scale.yGizmo, 1],
     [scale.zGizmo, 2],
   ]);
+  const scaleHandles = new Set<object>([...scaleAxes.keys(), scale.uniformScaleGizmo]);
+  /** What the last step of a snapped scale drag has added since its start, 0 within the first step (`incrementalSnap`). */
+  let snappedScale = 0;
+  for (const handle of [scale.xGizmo, scale.yGizmo, scale.zGizmo, scale.uniformScaleGizmo]) {
+    handle.onSnapObservable.add(({ snapDistance }) => { snappedScale = snapDistance; });
+  }
   // Babylon scales only the dragged local axis; a linked drag then rescales
   // the other axes from their drag-start values after each of its steps.
   let linkedScaleDrag: { axis: 0 | 1 | 2; start: ScaleVector } | null = null;
   /** Local axis of the X, Y or Z scale handle being dragged. */
   let activeScaleAxis: 0 | 1 | 2 | null = null;
+
+  /** The dragged mesh's pose when its drag began, which `keepDraggedPose` holds it to. */
+  let dragPose: { mesh: AbstractMesh; handle: object; world: Matrix; turn: Vector3; quaternion: Quaternion | null; scaling: Vector3 } | null = null;
+
+  /**
+   * After each step Babylon reads the mesh's turn and scale back from the matrix it wrote, which shows no turn for a
+   * scale of 0 and the wrong one for a scale the step took past zero. So a move keeps both and a scale keeps the turn,
+   * mirroring an axis that came out reversed (or that snapped steps, which Babylon applies without a sign, took past
+   * zero); a flat mesh that turned is read back by the axes it has left.
+   */
+  const keepDraggedPose = () => {
+    if (!dragPose || attached !== dragPose.mesh) return;
+    const { mesh, handle, world, turn, quaternion, scaling } = dragPose;
+    const scales = scaleHandles.has(handle), turns = !scales && !translateAxes.has(handle);
+    if (turns && scaling.x !== 0 && scaling.y !== 0 && scaling.z !== 0) return;
+    const written = mesh.getWorldMatrix().clone();
+    const sizes = mesh.scaling.clone();
+    if (quaternion && mesh.rotationQuaternion) mesh.rotationQuaternion.copyFrom(quaternion);
+    else mesh.rotation.copyFrom(turn);
+    mesh.scaling.copyFrom(scaling);
+    if (turns) applyWorldDeltaToMesh(mesh, written, Matrix.IdentityReadOnly);
+    if (scales) {
+      const added = snappedScale;
+      snappedScale = 0;
+      const scaled = (axis: 0 | 1 | 2, size: number, start: number) => {
+        if (scale.snapDistance === 0) return Math.abs(size) * ((start < 0) !== axisReversed(world, written, axis) ? -1 : 1);
+        // Steps are of the world scale; the uniform handle's go along the diagonal.
+        const steps = handle === scale.uniformScaleGizmo ? added / Math.sqrt(3) : scaleAxes.get(handle) === axis ? added : 0;
+        const drawn = axisLength(world, axis);
+        return drawn === 0 ? Math.abs(size) * Math.sign(steps) : start * (1 + steps / drawn);
+      };
+      mesh.scaling.set(scaled(0, sizes.x, scaling.x), scaled(1, sizes.y, scaling.y), scaled(2, sizes.z, scaling.z));
+    }
+    mesh.computeWorldMatrix(true);
+  };
 
   const linkScaleDrag = () => {
     const mesh = scale.attachedMesh;
@@ -539,6 +588,11 @@ export function createGizmoHost(
             return { start, free: start.clone(), last: start.clone(), axes };
           })()
         : null;
+    snappedScale = 0;
+    dragPose = handle && attached
+      ? { mesh: attached, handle, world: attached.computeWorldMatrix(true).clone(), turn: attached.rotation.clone(),
+        quaternion: attached.rotationQuaternion?.clone() ?? null, scaling: attached.scaling.clone() }
+      : null;
     const scaleAxis = handle ? scaleAxes.get(handle) : undefined;
     activeScaleAxis = scaleAxis ?? null;
     const scaled = scale.attachedMesh;
@@ -552,6 +606,7 @@ export function createGizmoHost(
 
   const endDrag = () => {
     dragging = false;
+    dragPose = null;
     snapDrag = null;
     linkedScaleDrag = null;
     activeScaleAxis = null;
@@ -562,6 +617,7 @@ export function createGizmoHost(
   };
 
   const drag = () => {
+    keepDraggedPose();
     snapTranslateDrag();
     linkScaleDrag();
     options.scheduler?.invalidate("gizmo");

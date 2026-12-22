@@ -14,6 +14,7 @@ import {
   GIZMO_MIN_CAMERA_DISTANCE,
   GIZMO_PLANAR_HOVER_ALPHA,
   GIZMO_PLANAR_IDLE_ALPHA,
+  type GizmoTool,
 } from "./gizmo-host";
 import { linkedAxisScale } from "./linked-axis-scale";
 import { isUnlitMaterial } from "./unlit-material";
@@ -149,6 +150,67 @@ describe("a mirrored mesh", () => {
     [-1, 2, 1].forEach((value, axis) => expect(mesh.scaling.asArray()[axis]).toBeCloseTo(value));
     expect(Math.abs(Quaternion.Dot(mesh.rotationQuaternion!, turn))).toBeCloseTo(1);
     host.dispose();
+  });
+});
+
+describe("a mesh without a whole pose to read back", () => {
+  const turn = Quaternion.FromEulerAngles(0.4, 0.7, -0.3);
+  /** A mesh of `scaling` and `turn` after the steps of a handle's drag. */
+  const dragged = (scaling: [number, number, number], tool: GizmoTool, steps: Array<{ delta?: Vector3; dragPlanePoint?: Vector3; dragDistance?: number }>, snap = 0) => {
+    const { scene } = createHandle();
+    scene.activeCamera = new FreeCamera("cam", new Vector3(0, 0, -10), scene);
+    const mesh = MeshBuilder.CreateBox("box", { size: 1 }, scene);
+    mesh.scaling.set(...scaling);
+    mesh.rotationQuaternion = turn.clone();
+    mesh.computeWorldMatrix(true);
+    const host = createGizmoHost(scene, { tool });
+    host.setSnap({ enabled: snap > 0, translate: 1, rotateDeg: 15, scale: snap });
+    host.attachTo(mesh);
+    const drag = (tool === "translate" ? host.positionGizmo.xGizmo : tool === "scale" ? host.scaleGizmo.xGizmo : host.rotationGizmo.zGizmo).dragBehavior;
+    const at = { dragPlanePoint: new Vector3(1, 0, 0), pointerId: 1, pointerInfo: null };
+    drag.onDragStartObservable.notifyObservers(at);
+    for (const step of steps) drag.onDragObservable.notifyObservers({ ...at, delta: Vector3.Zero(), dragPlaneNormal: Vector3.Forward(), dragDistance: 0, ...step });
+    drag.onDragEndObservable.notifyObservers(at);
+    host.dispose();
+    return mesh;
+  };
+  const turned = (mesh: AbstractMesh, by: Quaternion) => Math.abs(Quaternion.Dot(mesh.rotationQuaternion!, by));
+
+  it.each<[string, [number, number, number]]>([["one axis", [2, 0, 3]], ["two axes", [0, 0, 3]]])("keeps its turn and scale when it is flat on %s and moves", (_name, scaling) => {
+    const mesh = dragged(scaling, "translate", [{ delta: new Vector3(0.5, 0, 0), dragDistance: 0.5 }]);
+    expect(mesh.position.x).toBeCloseTo(0.5);
+    scaling.forEach((value, axis) => expect(mesh.scaling.asArray()[axis]).toBeCloseTo(value));
+    expect(turned(mesh, turn)).toBeCloseTo(1);
+  });
+
+  it("scales and turns while it is flat on one axis", () => {
+    const wider = dragged([2, 0, 3], "scale", [{ delta: new Vector3(0.2, 0, 0), dragDistance: 0.2 }]);
+    expect(wider.scaling.x).toBeGreaterThan(2.05);
+    expect(wider.scaling.y).toBe(0);
+    expect(wider.scaling.z).toBeCloseTo(3);
+    expect(turned(wider, turn)).toBeCloseTo(1);
+    // Half a turn and a quarter about the world's Z axis.
+    const round = dragged([2, 0, 3], "rotate", [120, 200, 270].map((degrees) => {
+      const angle = (degrees * Math.PI) / 180;
+      return { dragPlanePoint: new Vector3(Math.cos(angle), Math.sin(angle), 0) };
+    }));
+    [2, 0, 3].forEach((value, axis) => expect(round.scaling.asArray()[axis]).toBeCloseTo(value));
+    expect(turned(round, Quaternion.RotationAxis(new Vector3(0, 0, 1), Math.PI * 1.5).multiply(turn))).toBeCloseTo(1);
+  });
+
+  it.each([["freely", 0], ["in snapped steps", 0.5]])("ends mirrored, turned as it was, when a drag scales it past zero %s", (_name, snap) => {
+    const mesh = dragged([1, 2, 3], "scale", [{ delta: new Vector3(-20, 0, 0), dragDistance: -20 }], snap);
+    expect(mesh.scaling.x).toBeLessThan(0);
+    expect(mesh.scaling.y).toBeCloseTo(2);
+    expect(mesh.scaling.z).toBeCloseTo(3);
+    expect(turned(mesh, turn)).toBeCloseTo(1);
+  });
+
+  it("grows a mirrored axis when its handle is pulled out in snapped steps", () => {
+    const steps = dragged([-1, 2, 3], "scale", [{ delta: new Vector3(0.7, 0, 0), dragDistance: 0.7 }], 0.5).scaling;
+    expect(steps.x).toBeLessThanOrEqual(-1.5);
+    expect((steps.x + 1) / 0.5).toBeCloseTo(Math.round((steps.x + 1) / 0.5));
+    expect([steps.y, steps.z].map((axis) => Math.round(axis * 1000) / 1000)).toEqual([2, 3]);
   });
 });
 

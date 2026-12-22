@@ -1078,6 +1078,34 @@ describe("scene-loader", () => {
     expect(child?.visibility).toBe(0);
     expect(child?.isPickable).toBe(false);
   });
+
+  it("adds a 2DButton quad beside a sibling visual while the button names a state Material, never one that makes its parent clickable", () => {
+    const { scene } = createHandle();
+    const button = { id: "btn", classId: "2DButtonComponent", properties: { normalMaterialGuid: "ui" } };
+    applySceneToBabylonScene(scene, sceneWithActors([
+      createActor("dialog", "Dialog", { components: [{ id: "bg", classId: "2DPanelComponent", properties: {} }] }),
+      createActor("ok", "OK", { parentId: "dialog", components: [button, { id: "label", classId: "2DTextComponent", properties: { text: "OK" } }] }),
+      createActor("hit", "Hit", { parentId: "dialog", components: [button] }),
+    ]));
+    expect(scene.getMeshByName(editorComponentMeshName("ok", "btn"))).not.toBeNull();
+    expect(scene.getMeshByName(editorComponentMeshName("ok", "label"))).not.toBeNull();
+    expect(scene.getMeshByName(editorMeshName("hit"))?.isPickable).toBe(false);
+  });
+
+  it("adds a quad for each 2DButton of a Class that holds its label or draws a Material on its panel, a Prefab preview's stand-in too", () => {
+    const { scene } = createHandle();
+    const button = (id: string, parentId: string | null, properties: Record<string, unknown> = {}) => ({ id, classId: "2DButtonComponent", parentId, properties });
+    const label = (id: string) => ({ id: `${id}-label`, classId: "2DTextComponent", parentId: id, properties: { text: id } });
+    const panel = { id: "panel", classId: "2DPanelComponent", properties: {} };
+    applySceneToBabylonScene(scene, sceneWithActors([
+      createActor("menu", "Menu", { components: [{ id: "column", classId: "2DVerticalBoxComponent", properties: {} }, button("play", "column"), label("play"), button("quit", "column"), label("quit")] }),
+      createActor("panel", "Panel", { components: [panel] }),
+      createActor("tinted", "Tinted", { parentId: "panel", components: [button("tinted", null, { normalMaterialGuid: "ui" })] }),
+      createActor("plain", "Plain", { parentId: "panel", components: [button("plain", null)] }),
+    ]));
+    expect(["play", "quit"].map((id) => scene.getMeshByName(editorComponentMeshName("menu", id))?.isPickable)).toEqual([true, true]);
+    expect(["tinted", "plain"].map((id) => scene.getMeshByName(editorMeshName(id))?.isPickable)).toEqual([true, false]);
+  });
 });
 
 /** PNG signature + IHDR width/height — CRC omitted. */

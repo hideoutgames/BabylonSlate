@@ -179,10 +179,15 @@ export function setMeshInstanceParameters(mesh: AbstractMesh, material: Material
   writeHolder(mesh, record);
 }
 
-/** Gives `mesh`, which replaces `member`, the values `member` carries of its own; its Material writes them when it prepares the mesh. */
-export function carryInstanceParameters(member: AbstractMesh, mesh: AbstractMesh): void {
-  const own = overrides.get(member);
-  if (own) overrides.set(mesh, own);
+/**
+ * Gives `mesh`, which replaces `holder`, the values `holder` carries of its own: written now when what draws `mesh` is
+ * prepared already (a pool group it joined), otherwise by its Material when it prepares it.
+ */
+export function carryInstanceParameters(holder: AbstractMesh, mesh: AbstractMesh): void {
+  const own = overrides.get(holder);
+  if (!own) return;
+  overrides.set(mesh, own);
+  refreshInstanceParameters(mesh);
 }
 
 /**

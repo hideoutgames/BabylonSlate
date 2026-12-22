@@ -80,9 +80,15 @@ export class EditorLayerPreviews {
     }
   }
 
-  /** Applies every preview's source again, for what was installed since: a Texture, Sprite, Model or Material it draws. */
+  /**
+   * Applies the source of every preview shown again, for what was installed since: a Texture, Sprite, Model or Material
+   * it draws. One whose source is no longer listed takes it when it is listed again.
+   */
   refresh(): void {
-    for (const preview of this.previews.values()) if (preview.applied) this.apply(preview, preview.applied);
+    for (const preview of this.previews.values()) {
+      if (preview.applied && this.entries.has(preview.key)) this.apply(preview, preview.applied);
+      else preview.applied = null;
+    }
   }
 
   /** The Material `guid` finished compiling for `scene`: the preview that draws in it shows it. */

@@ -401,7 +401,8 @@ export class EditorSceneSync {
     if (!scene) return;
     let rebuilt = false;
     let patched = false;
-    for (const actor of scene.actors) {
+    // The actors as their layout places and shows them, which the stored document does not say.
+    for (const actor of resolveOverlayLayout(scene.actors, this.overlayLayoutOptions()).actors) {
       const components = actor.components.filter(
         (component) => component.classId === "TilemapComponent" && component.properties.assetGuid === guid,
       );
@@ -413,12 +414,13 @@ export class EditorSceneSync {
           (part === root || part.name === editorComponentMeshName(actor.id, component.id)));
         return mesh instanceof Mesh && patchTilemapComponentMesh(mesh, component, previous, next, this.assets!);
       });
-      if (!ok) {
+      // A replacement still loading was built from the map as it was before this edit.
+      if (!ok || this.pendingVisuals.has(actor.id)) {
         // This actor's visual is rebuilt whole by the pass below; no other actor is retired.
         this.builtVisuals.delete(actor.id);
         rebuilt = true;
-        continue;
       }
+      if (!ok) continue;
       patched = true;
       for (const mesh of [root, ...visualMeshesOfActorRoot(root)]) if (mesh.isWorldMatrixFrozen) mesh.unfreezeWorldMatrix();
       this.prepareActorVisual(actor, root);
@@ -1203,13 +1205,10 @@ export class EditorSceneSync {
 
   async whenEditorModelsReady(): Promise<void> {
     await this.realization;
-    const loads = [...(this.modelLoadBinding.slotAnimLoads?.values() ?? []), ...this.pendingTextureLoads];
-    for (const root of this.meshes.values()) for (const mesh of [root, ...root.getChildMeshes()]) {
-      const preparation = authoredMaterialInstancePreparation(mesh as Mesh);
-      if (preparation) loads.push(preparation);
-    }
-    if (loads.length === 0) return Promise.resolve();
-    return Promise.all(loads).then(() => undefined);
+    await Promise.all([...(this.modelLoadBinding.slotAnimLoads?.values() ?? []), ...this.pendingTextureLoads]);
+    // A Model's saved Material values start to prepare once it is in place.
+    await Promise.all([...this.meshes.values()].flatMap((root) => [root, ...root.getChildMeshes()])
+      .map((mesh) => authoredMaterialInstancePreparation(mesh as Mesh)));
   }
 
   private resetModelReadiness(): void {
@@ -1566,7 +1565,9 @@ export class EditorSceneSync {
         () => {
           if (!ownsLoad()) return;
           if (publication && --unpublished > 0) return;
-          publication?.onAdopted();
+          // Adopting a staged replacement binds it whole; in place, the visual now holds what its saved values go to.
+          if (publication) publication.onAdopted();
+          else this.applySavedMaterialValues(actor, root);
           const wasFrozen = root.isWorldMatrixFrozen;
           applyActorTransform(root, actor);
           // Adoption may land at a yield after this actor's final freeze step.
@@ -1580,8 +1581,9 @@ export class EditorSceneSync {
         ownsLoad,
         (prepared) => {
           if (!ownsLoad()) return;
-          // The prepared instance is this component's model alone, so only its own slots, override and instance apply.
-          this.bindActorMaterials({ ...actor, components: [component] }, prepared);
+          // The prepared instance is this component's model alone, so only its own slots and override apply; its saved
+          // values wait for the visual, which outlives it.
+          this.bindActorMaterials({ ...actor, components: [{ ...component, materialInstance: undefined }] }, prepared);
         },
         this.preparationPriority,
       );
@@ -1667,9 +1669,14 @@ export class EditorSceneSync {
         authoredMaterialGuid(component.properties.materialGuid),
       );
     }
+    this.applySavedMaterialValues(actor, root);
+  }
+
+  /** Gives the actor's visuals the Material values their components save (`SerializedComponent.materialInstance`). */
+  private applySavedMaterialValues(actor: SerializedActor, root: Mesh): void {
     applyAuthoredActorMaterialInstances(root, actor, {
       ...this.assets,
-      resolveMaterial,
+      resolveMaterial: this.resolverFor(actor.id),
       releaseMaterialInstance: this.releaseMaterialInstance ?? this.assets?.releaseMaterialInstance,
       validateMaterialParameter: this.validateMaterialParameter ?? this.assets?.validateMaterialParameter,
     }, () => {

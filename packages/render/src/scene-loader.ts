@@ -59,7 +59,7 @@ import {
   RENDERING_GROUP,
 } from "./sorting";
 import {
-  helperBillboardIconOf, isBillboardComponent, needsOriginRoot, parentVisualComponentId, SceneActorIndex, skipOverlayButtonVisual, stringProp,
+  helperBillboardIconOf, isBillboardComponent, needsOriginRoot, parentVisualComponentId, SceneActorIndex, stringProp,
   VISUAL_COMPONENT_CLASS_IDS, visualComponentsOf, type SceneActorSource,
 } from "./scene-visual-classify";
 import { editorMeshKindOf } from "./scene-visual-fingerprint";
@@ -365,7 +365,7 @@ function createUnboundActorMesh(
       return createMeshForComponent(scene, name, actor, overlayPlane, assets);
     }
     if (
-      skipOverlayButtonVisual(actor, allActors) &&
+      actor.components.some((component) => component.classId === "2DButtonComponent") &&
       visualComponentsOf(actor, allActors).length === 0 &&
       helperBillboardIconOf(actor) === null
     ) {
@@ -615,11 +615,13 @@ export function applyActorComponentSorting(root: Mesh, actor: SerializedActor, l
   }
 }
 
+/** The visuals of the actor's own components (a child actor's belong to that actor), or its root where it has none. */
 export function visualMeshesOfActorRoot(mesh: Mesh): Mesh[] {
   if (!isEditorActorOrigin(mesh)) return [mesh];
+  const own = `${mesh.name}${EDITOR_COMPONENT_MESH_SEP}`;
   const parts = childMeshesOf(mesh).filter((child) => {
     if (isEditorPickProxy(child) || isEditorActorOrigin(child)) return false;
-    return isDirectComponentPart(child.name);
+    return child.name.startsWith(own) && isDirectComponentPart(child.name);
   });
   return parts.length > 0 ? parts : [mesh];
 }
@@ -645,6 +647,21 @@ export function unfreezeActorWorldMatrix(root: Mesh): void {
   for (const mesh of [root, ...visualMeshesOfActorRoot(root)]) {
     if (mesh.isWorldMatrixFrozen) mesh.unfreezeWorldMatrix();
   }
+}
+
+/** `root` and the roots of the actors attached below it, parents first. */
+function actorRootsUnder(root: Mesh): Mesh[] {
+  return [root, ...root.getDescendants(false).filter((node): node is Mesh => editorActorRoots.has(node))];
+}
+
+/** Lets an actor and the ones attached to it move with `root`: a frozen matrix stays where it was made, whatever its parents do. */
+export function unfreezeActorTree(root: Mesh): void {
+  for (const actor of actorRootsUnder(root)) unfreezeActorWorldMatrix(actor);
+}
+
+/** Keeps the matrices of an actor and the ones attached to it as they are now, once a gesture that moved them ends. */
+export function freezeActorTree(root: Mesh): void {
+  for (const actor of actorRootsUnder(root)) freezeStaticActorWorldMatrix(actor);
 }
 
 export type EditorCableSyncOptions = {

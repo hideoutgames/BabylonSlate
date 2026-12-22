@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { Scene } from "@babylonjs/core/scene";
 import {
   createActor, createDefaultLayerComponentProperties, createDefaultScene, layerComponentPreviewKey, type SerializedActor, type SerializedScene,
 } from "@haptic/core";
 import { createDefaultMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { createEngine } from "./editor-engine";
-import { EditorLayerPreviews } from "./editor-layer-previews";
+import { EditorLayerPreviews, type EditorLayerPreviewEntry } from "./editor-layer-previews";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import type { MeshAssetContext } from "./mesh-assets";
 import { encodeRgbaPng } from "./png-encode";
@@ -38,6 +39,7 @@ const entryOf = (content: SerializedActor) => {
   const scene: SerializedScene = { ...createDefaultScene("2d"), overlayEditor: true, actors: [content] };
   return { key: layerComponentPreviewKey(component)!, scene, drawSize: [200, 100] as const };
 };
+type PreviewCase = { scene: Scene; entry: EditorLayerPreviewEntry };
 const pixels = (value: number) => encodeRgbaPng(4, 4, new Uint8Array(64).fill(value));
 
 /** An editor view of a Scene whose Layer Component shows a Scene Layer holding `content`, and that preview's mesh of an actor. */
@@ -73,6 +75,34 @@ describe("a Layer Component's preview", () => {
     expect(mesh()!.material?.name).not.toBe("material:badge:unlit");
     handle.batchEditorApply!(() => handle.setMaterialDocuments(new Map([["badge", badge]])));
     await vi.waitFor(() => expect(mesh()!.material?.name).toBe("material:badge:unlit"));
+  });
+
+  it("takes an asset change only while it is shown, and catches up once it is shown again", async () => {
+    const engine = adaptNullEngineFrameGraph(new NullEngine());
+    const resourceCache = new ResourceCache();
+    let photo = { width: 4, height: 4 };
+    const previews = new EditorLayerPreviews(engine, () => ({ resourceCache, textureBytes: new Map([["photo", pixels(200)]]), texturePixelSizes: new Map([["photo", photo]]) }), () => {});
+    cleanups.push(() => { previews.dispose(); engine.dispose(); });
+    const settled = () => vi.waitFor(() => { previews.renderPending(); expect(previews.pending).toBe(false); });
+    // The same component at two Draw Sizes, as scrubbing the row leaves them: a preview each.
+    const drawnAt = (drawSize: [number, number]): PreviewCase => {
+      const properties = { ...component, drawSize };
+      return { scene: previews.texture(properties)!.getScene()!,
+        entry: { ...entryOf(image("picture", "2DTextureComponent", { textureGuid: "photo" })), key: layerComponentPreviewKey(properties)!, drawSize } };
+    };
+    const before = drawnAt([200, 100]), after = drawnAt([300, 100]);
+    const width = ({ scene }: PreviewCase) => scene.getMeshByName("editorActor:picture")!.getBoundingInfo().boundingBox.extendSize.x * 2;
+    previews.set([before.entry]);
+    await settled();
+    previews.set([after.entry]);
+    await settled();
+    photo = { width: 64, height: 32 };
+    previews.refresh();
+    await settled();
+    expect([width(before), width(after)]).toEqual([4, 64]);
+    previews.set([before.entry]);
+    await settled();
+    expect(width(before)).toBe(64);
   });
 
   it("draws again once a Texture its new content waited for has loaded", async () => {

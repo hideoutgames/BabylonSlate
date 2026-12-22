@@ -22,7 +22,7 @@ import { SELECTION_COLOR } from "./selection-style";
 import type { RenderScheduler } from "./render-scheduler";
 import { overlayMinTargetWorldSize } from "./overlay-touch-target";
 import { linkedAxisScale } from "./linked-axis-scale";
-import { decomposeAsAuthored, renderLayoutWorldCorners, renderLayoutWorldMatrix } from "./render-transform";
+import { decomposeWorldAsAuthored, parentScaleSignsToRef, renderLayoutWorldCorners, renderLayoutWorldMatrix } from "./render-transform";
 
 const OVERLAY_BOX_HANDLES = [
   "n",
@@ -861,6 +861,7 @@ export function createOverlayTransformBox(
       root.position.set(rect.x, rect.y, rect.z);
       root.rotationQuaternion ??= new Quaternion();
       root.rotationQuaternion.set(0, 0, 0, 1);
+      root.scaling.setAll(1);
       placeBox(Math.max(rect.width, minOutline), Math.max(rect.height, minOutline), handleSize);
       settlePickableParts();
       recordLayoutInputs(laidOutInputs, attached, sources, handleSize);
@@ -868,8 +869,11 @@ export function createOverlayTransformBox(
       return;
     }
     const bounds = boundsOfSources(attached, sources);
-    // A mirrored element's handles stand where they do on it unmirrored.
-    decomposeAsAuthored(attachedWorld, attached, scratchScale, scratchRotation, scratchPosition);
+    // A mirrored element's handles stand where they do on it unmirrored. A mirrored parent mirrors them with it: a drag
+    // sizes the element in its parent's space, so each handle stands where the side it moves there is drawn.
+    decomposeWorldAsAuthored(attachedWorld, attached, scratchScale, scratchRotation, scratchPosition);
+    parentScaleSignsToRef(attached, root.scaling);
+    root.scaling.z = 1;
     const localCx = (bounds.minX + bounds.maxX) / 2;
     const localCy = (bounds.minY + bounds.maxY) / 2;
     scratchLocal.set(localCx, localCy, 0);

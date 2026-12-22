@@ -5,7 +5,8 @@ import type { SerializedComponent } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
 import { ownedMaterialPreparation } from "./material-library";
 import { applyMaterialBounds } from "./material-bounds";
-import { setActorMeshMaterial } from "./pooled-visuals";
+import { isPoolMember } from "./instance-pool";
+import { pooledLeafOf, setDrawnMaterial } from "./pooled-visuals";
 import { everyInstanceParameter, setMeshInstanceParameters } from "./instance-parameters";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { isColliderVisualTree } from "./collider-visual";
@@ -20,7 +21,7 @@ type Owner = {
   active?: Request;
   pending?: Request;
   preparation?: Promise<void>;
-  originals: Map<Mesh, Material | null>;
+  originals: Map<AbstractMesh, Material | null>;
   apply: (material: Material) => void;
   onPublished?: () => void;
 };
@@ -32,11 +33,11 @@ export function authoredMaterialInstancePreparation(mesh: Mesh): Promise<void> |
   return owners.get(mesh)?.preparation;
 }
 
-/** Draws `mesh` with `material`: a pooled visual through its group, or a mesh of its own where no group can. */
-function drawWith(mesh: Mesh, material: Material | null): void {
-  const own = setActorMeshMaterial(mesh, material);
-  applyMaterialBounds(mesh);
-  if (own) applyMaterialBounds(own);
+/** Draws `mesh` with `material`: a pooled one through its group, or a mesh of its own where no group can. */
+function drawWith(mesh: AbstractMesh, material: Material | null): void {
+  const drawn = setDrawnMaterial(mesh, material);
+  if (!mesh.isDisposed()) applyMaterialBounds(mesh);
+  if (drawn !== mesh) applyMaterialBounds(drawn);
 }
 
 function release(owner: Owner): void {
@@ -52,10 +53,13 @@ function release(owner: Owner): void {
   owner.preparation = undefined;
 }
 
-/** The meshes of `visual` whose Material its saved instance owns. */
-function instanceTargets(visual: Mesh): Mesh[] {
-  return [visual, ...visual.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh)]
-    .filter((mesh) => !mesh.isBlocked && !isColliderVisualTree(mesh) &&
+/**
+ * The meshes of `visual` whose Material its saved instance owns: a static model's pooled leaves too, not a pooled
+ * primitive's, which follows its root.
+ */
+function instanceTargets(visual: Mesh): AbstractMesh[] {
+  return [visual, ...visual.getChildMeshes().filter((mesh) => mesh instanceof Mesh || (isPoolMember(mesh) && pooledLeafOf(mesh.parent as AbstractMesh) !== mesh))]
+    .filter((mesh) => !(mesh instanceof Mesh && mesh.isBlocked) && !isColliderVisualTree(mesh) &&
       // Attached component/actor roots have independent material ownership.
       (mesh === visual || !mesh.name.startsWith("editorActor:") || mesh.name.startsWith(`${visual.name}:`)));
 }
