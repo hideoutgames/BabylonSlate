@@ -25,6 +25,7 @@ import {
   identitySerializedTransform,
   overlayTextSize,
   renderTransformOf,
+  resolveOverlayLayout,
   type SerializedComponent,
 } from "@haptic/core";
 import {
@@ -540,6 +541,46 @@ describe("prefabPreviewLoadKey", () => {
 });
 
 describe("Prefab preview of slotted components", () => {
+  const component = (id: string, classId: string, parentId: string | null, properties: Record<string, unknown> = {}): SerializedComponent => ({ id, classId, parentId, properties, transform: identitySerializedTransform() });
+  /** Each component's rectangle (x, y, width, height): as the Prefab viewport lays its stand-in out, and as an instance has it. */
+  const rects = (components: SerializedComponent[]) => {
+    const read = (result: ReturnType<typeof resolveOverlayLayout>, actorOf: (id: string) => string) =>
+      components.map(({ id }) => { const { x, y, width, height } = result.entries.get(`${actorOf(id)}/${id}`)!.rect; return [x, y, width, height]; });
+    return {
+      preview: read(resolveOverlayLayout(previewSceneFor(components, "2d").actors), (id) => id),
+      placed: read(resolveOverlayLayout([createActor("placed", "Placed", { classId: "SceneLayerActor", components })]), () => "placed"),
+    };
+  };
+
+  const icon = (id: string, parentId: string) => component(id, "2DTextureComponent", parentId, { layoutSize: { minWidth: 80, maxWidth: 80, minHeight: 30, maxHeight: 30 } });
+
+  it("lays a menu of buttons with content out as its instance does", () => {
+    const { preview, placed } = rects([component("column", "2DVerticalBoxComponent", null, { width: 200, heightMode: "content", gap: 10 }),
+      ...["play", "quit"].flatMap((id) => [component(id, "2DButtonComponent", "column", { layoutContainer: { paddingLeft: 20, paddingRight: 20, paddingTop: 5, paddingBottom: 5 } }), icon(`${id}-icon`, id)])]);
+    expect(placed).toEqual([[0, 0, 200, 90], [0, 25, 200, 40], [0, 25, 80, 30], [0, -25, 200, 40], [0, -25, 80, 30]]);
+    expect(preview).toEqual(placed);
+  });
+
+  it("shows each root element at the size and place its instance has it, beside one its content sizes", () => {
+    const at = (entry: SerializedComponent, x: number, y: number): SerializedComponent => ({ ...entry, transform: { ...identitySerializedTransform(), position: [x, y, 0] } });
+    const { preview, placed } = rects([at(component("card", "2DPanelComponent", null, { layoutContainer: { sizeToContent: true, paddingLeft: 10, paddingRight: 10 } }), 20, 40), icon("icon", "card"),
+      at(component("slider", "2DSliderComponent", null, { width: 400, height: 60 }), 0, -150), at(component("badge", "2DMaterialComponent", null), -200, 0)]);
+    expect(placed).toEqual([[20, 40, 100, 30], [20, 40, 80, 30], [0, -150, 400, 60], [-200, 0, 100, 100]]);
+    expect(preview).toEqual(placed);
+  });
+
+  it("centres what a panel holds that a button beside it makes a button, as its instance does", () => {
+    const pressable = [component("panel", "2DPanelComponent", null, { layoutSize: { minWidth: 200, minHeight: 100 }, layoutContainer: { sizeToContent: true } }),
+      icon("icon", "panel"), component("hit", "2DButtonComponent", "panel")];
+    const { preview, placed } = rects(pressable);
+    expect(placed.slice(0, 2)).toEqual([[0, 0, 200, 100], [0, 0, 80, 30]]);
+    expect(preview.slice(0, 2)).toEqual(placed.slice(0, 2));
+    // Without the button the panel's content fills it, up to its own Size Limits, in both.
+    const plain = rects([pressable[0]!, component("icon", "2DTextureComponent", "panel")]);
+    expect(plain.placed).toEqual([[0, 0, 200, 100], [0, 0, 200, 100]]);
+    expect(plain.preview).toEqual(plain.placed);
+  });
+
   it("draws a slotted text stand-in where a placed instance draws its text component, at its own size", () => {
     const slot = { horizontalAlignment: "right", verticalAlignment: "top", paddingRight: 25, paddingTop: 10 };
     const components: SerializedComponent[] = [

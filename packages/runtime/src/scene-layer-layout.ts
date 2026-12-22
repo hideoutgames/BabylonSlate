@@ -38,6 +38,8 @@ export class SceneLayerLayout {
   private inputStates = new WeakMap<Actor | ActorComponent, string>();
   /** Actors whose drawn size a layout changed since `takeResized`: their visuals need sending again. */
   private readonly resized = new Set<Actor>();
+  /** Root visuals the last layout sized themselves, and not their actor. */
+  private readonly sizedVisuals = new WeakSet<ActorComponent>();
   /** Each layer's last laid-out inputs; layout reads but never mutates them. */
   private readonly inputs = new Map<string, unknown[]>();
   private readonly results = new Map<string, OverlayLayoutResult>();
@@ -139,6 +141,12 @@ export class SceneLayerLayout {
       for (const c of actor.components) {
         const component = components.get(c.id); if (!component) continue;
         if (c.transform) apply(component, c.transform);
+        const design = this.poses.get(component)?.authored.scale, scale = c.transform?.scale;
+        if (!c.parentId && design && scale && (scale[0] !== design[0] || scale[1] !== design[1])) {
+          // An actor's only visual may have been sent as the actor's own mesh: sized apart from it, it is a part.
+          if (!this.sizedVisuals.has(component)) this.resized.add(target);
+          this.sizedVisuals.add(component);
+        } else this.sizedVisuals.delete(component);
         if (FILL_CLASSES.has(c.classId) && this.applySize(component, authoredProperties.get(c.id) ?? {}, c.properties)) this.resized.add(target);
       }
     }

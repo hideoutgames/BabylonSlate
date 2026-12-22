@@ -1,5 +1,5 @@
 import {
-  clampOverlaySize, isOverlayContentSizedClass, isOverlayScaleSizedClass, overlayActorContentSized, OVERLAY_SURFACE_SIZE, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
+  clampOverlaySize, isOverlayContentSizedClass, isOverlayScaleSizedClass, overlayActorContentSized, OVERLAY_SURFACE_SIZE, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlayElementActor, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayButtons, type OverlayButtons, overlayContainerPadding, overlaySlotParent,
   overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer, normalizeOverlayLayoutSlot, overlayNamedSlotComponent, OVERLAY_NAMED_SLOT_CLASS_ID,
   normalizeOverlayLayoutSize, resolveOverlaySlot, type OverlayLayoutContainer, type OverlayLayoutInsets, type OverlayLayoutSize, type OverlaySlotSchema,
   type ResolvedOverlaySlot,
@@ -327,7 +327,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     if (sizesToContent(actor)) containerLayout = true;
     const componentById = new Map(actor.components.map(c => [c.id, c]));
     for (const component of actor.components) {
-      if (overlaySlotParentComponent(component, id => componentById.get(id), actor.components)) slotted.add(overlayLayoutKey(actor.id, component.id));
+      if (overlaySlotParentComponent(component, id => componentById.get(id))) slotted.add(overlayLayoutKey(actor.id, component.id));
       if (sizesToContent(component.properties)) containerLayout = true;
     }
   }
@@ -348,7 +348,9 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   const nodes = new Map<string, Node>(), actorNodes = new Map<string, Node>();
   for (const actor of actors) {
     const node: Node = { key: actor.id, actor, classId: "actor", props: parseOverlayLayoutProperties({}, "actor"), local: actor.transform, parent: null, actualParent: null, children: [], size: [1, 1], slotted: slotted.has(actor.id),
-      limits: normalizeOverlayLayoutSize(actor.layoutSize), container: normalizeOverlayLayoutContainer(actor.layoutContainer) };
+      // An actor and its root visual are one element: what the actor does not limit, its Class's visual does.
+      limits: normalizeOverlayLayoutSize({ ...normalizeOverlayLayoutSize(overlayActorRootVisual(actor)?.properties.layoutSize), ...normalizeOverlayLayoutSize(actor.layoutSize) }),
+      container: normalizeOverlayLayoutContainer(actor.layoutContainer) };
     nodes.set(node.key, node); actorNodes.set(actor.id, node);
     for (const component of actor.components) {
       const key = overlayLayoutKey(actor.id, component.id);
@@ -393,10 +395,19 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     if (!node.slotted || !node.parent) continue;
     node.slot = resolveOverlaySlot(node.component ? node.component.properties.layoutSlot : node.actor.layoutSlot, schemaOf(node.parent));
   }
-  const interactionOnly = (n: Node) => n.classId === "2DMaskComponent" || n.classId === "2DFocusTargetComponent" || n.classId === "2DButtonComponent" && (
-    n.actor.components.some(c => SURFACE_CLASSES.has(c.classId)) || (n.actor.parentId ? sourceById.get(n.actor.parentId)?.components.some(c => SURFACE_CLASSES.has(c.classId)) : false)
-  );
-  // Helper actors (only masks, focus targets or an interaction-only button) decorate their parent and occupy no slot.
+  const actorButtons = new Map<string, OverlayButtons>();
+  const buttonsOf = (actor: SerializedActor): OverlayButtons => {
+    let buttons = actorButtons.get(actor.id);
+    if (!buttons) {
+      const holdsActors = actorNodes.get(actor.id)!.children.some(c => !c.component && isOverlayElementActor(c.actor));
+      actorButtons.set(actor.id, buttons = overlayButtons(actor, { parent: actor.parentId ? sourceById.get(actor.parentId) : undefined, holdsActors }));
+    }
+    return buttons;
+  };
+  // A button takes the cell a box gives it; one no box places counts only as an element (`overlayButtons`).
+  const interactionOnly = (n: Node) => n.classId === "2DMaskComponent" || n.classId === "2DFocusTargetComponent"
+    || n.classId === "2DButtonComponent" && !n.slotted && !buttonsOf(n.actor).elements.has(n.component!.id);
+  // Helper actors (only masks, focus targets or a click area) decorate their parent and occupy no slot.
   const helperOnly = (n: Node) => n.classId === "actor" && n.children.length > 0 && n.children.every(interactionOnly);
   /** A node's own stored Visibility (`overlay-visibility.ts`). */
   const stored = (n: Node): OverlayVisibility => n.component ? overlayComponentVisibility(n.component) : overlayActorVisibility(n.actor);
@@ -448,6 +459,20 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     let known = sizedByContent.get(n);
     if (known === undefined) { known = stcAsked(n) && contentSources(n).some(source => items(source).length > 0); sizedByContent.set(n, known); }
     return known;
+  };
+  /** Whether a root component is an element of its own, which draws beside its actor's root visual, not a click area or a helper. */
+  const isRootElement = (n: Node) => !!n.component && !n.component.parentId && n.component.properties.editorOnly !== true
+    && (n.classId === "2DButtonComponent" ? buttonsOf(n.actor).elements.has(n.component.id) : SURFACE_CLASSES.has(n.classId) || isOverlayScaleSizedClass(n.classId));
+  /**
+   * Whether layout sizes an actor's root visual to its content and not the actor, which then has scale 1: the visual sits
+   * apart from the actor's origin, or other elements sit beside it. Each keeps its own size and place, as the stand-ins
+   * of a Prefab preview do; the content's size as the actor's scale would stretch and move them all.
+   */
+  const sizesVisual = (n: Node): boolean => {
+    const visual = visuals.get(n);
+    if (!visual || !stc(n) && !hugs(n)) return false;
+    const { position: [x, y], rotation: [, , turn] } = visual.local;
+    return x !== 0 || y !== 0 || turn !== 0 || n.children.some(c => c !== visual && isRootElement(c));
   };
   const isBox = (n: Node) => !!n.component && isOverlayLayoutClass(n.classId);
   const clamp = (n: Node, axis: 0 | 1, value: number) => clampOverlaySize(value, axis, n.limits);
@@ -849,10 +874,10 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     })();
     return [width ?? clamp(n, 0, result[0]), clamp(n, 1, result[1])];
   }
-  /** A scale-sized actor's rectangle at scale 1: what its own components draw. */
+  /** A scale-sized actor's rectangle at scale 1: what its own components draw, or its root visual alone where its content sizes that. */
   function actorNative(n: Node): Size {
     let w = 0, h = 0;
-    for (const part of ownParts(n)) {
+    for (const part of stc(n) || hugs(n) ? [visuals.get(n)!] : ownParts(n)) {
       const nat = isOverlayScaleSizedClass(part.classId) ? surfaceNative(part) : part.classId === "2DButtonComponent" ? [OVERLAY_SURFACE_SIZE, OVERLAY_SURFACE_SIZE] : measure(part);
       w = Math.max(w, nat[0] * Math.abs(part.local.scale[0])); h = Math.max(h, nat[1] * Math.abs(part.local.scale[1]));
     }
@@ -942,7 +967,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     if (n.component) {
       if (isOverlayScaleSizedClass(n.classId)) { const nat = surfaceNative(n); local = nat; scale = [size[0] / nat[0], size[1] / nat[1]]; }
       else if (resizable(n)) local = resizeComponent(n, size);
-    } else if (!n.proxy) {
+    } else if (!n.proxy && !sizesVisual(n)) {
       if (scaleSizedActor(n)) { const nat = actorNative(n); local = nat; scale = [size[0] / nat[0], size[1] / nat[1]]; }
       else {
         // Resize what the actor draws to the size it is given, through each part's own properties.
@@ -961,7 +986,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
     n.managed = "all";
     // Only an image-like visual's own scale sizes it in a slot (its stored scale is its size); it inherits none.
-    const scaleSized = !hugs(n) && (n.component ? isOverlayScaleSizedClass(n.classId) : !n.proxy && scaleSizedActor(n));
+    const scaleSized = !hugs(n) && (n.component ? isOverlayScaleSizedClass(n.classId) : !n.proxy && !sizesVisual(n) && scaleSizedActor(n));
     naturalSizes.set(n.key, scaleSized ? local : [0, 0]);
     inheritedScales.set(n.key, [1, 1]);
     arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: scale[0] * layoutScale[0], sy: scale[1] * layoutScale[1] }, local, clip, scrollAncestors, realized, mode, layoutScale);
@@ -1081,10 +1106,17 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     let world = compose(parentWorld, pose(n.local));
     const absX = Math.abs(world.sx) || 1, absY = Math.abs(world.sy) || 1;
     let local: Size;
-    if (stc(n) && hasLayout) {
+    const owner = n.component && n.parent && sizesVisual(n.parent) ? n.parent : undefined;
+    if (owner && (isRootVisual(n) || n.classId === "2DButtonComponent" && interactionOnly(n))) {
+      // At its own place, the visual draws at the size layout gave its actor, and a click area beside it grows with it.
+      const nat = actorNative(owner);
+      world = { ...world, sx: world.sx * owner.size[0] / nat[0], sy: world.sy * owner.size[1] / nat[1] };
+      n.managed = "scale";
+      local = surfaceNative(n);
+    } else if (stc(n) && hasLayout) {
       // Size to Content: its drawn size is its children's, about its centre; its stored scale is not read.
       const size = measure(n);
-      const nat = n.component ? surfaceNative(n) : actorNative(n);
+      const nat = n.component ? surfaceNative(n) : sizesVisual(n) ? size : actorNative(n);
       world = { ...world, sx: (Math.sign(world.sx) || 1) * size[0] / nat[0] * layoutScale[0], sy: (Math.sign(world.sy) || 1) * size[1] / nat[1] * layoutScale[1] };
       n.managed = "scale";
       local = nat;

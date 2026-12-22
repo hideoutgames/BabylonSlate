@@ -26,11 +26,12 @@ describe("selectedPlaceContainer", () => {
   const postProcessing = layerActor("post-processing", [component("pp-c", "2DPostProcessingPanelComponent")]);
   const clickableText = layerActor("clickable-text", [component("ct-text", "2DTextComponent"), component("ct-button", "2DButtonComponent")]);
   const clickableRichText = layerActor("clickable-rich-text", [component("crt-text", "2DRichTextComponent"), component("crt-button", "2DButtonComponent")]);
+  const labelledButton = layerActor("labelled-button", [component("lb-button", "2DButtonComponent"), { ...component("lb-text", "2DTextComponent"), parentId: "lb-button" }]);
   const labelledImage = layerActor("labelled-image", [component("li-texture", "2DTextureComponent"), component("li-text", "2DTextComponent"), component("li-button", "2DButtonComponent")]);
   const image = layerActor("image", [component("image-c", "2DTextureComponent")]);
   const imageClick = layerActor("image-click", [component("ic-button", "2DButtonComponent")], "image");
   const actors = [box, text, panel, slider, button, panelButton, textureButton, materialButton, blur, blurButton, postProcessing,
-    clickableText, clickableRichText, labelledImage, image, imageClick];
+    clickableText, clickableRichText, labelledButton, labelledImage, image, imageClick];
 
   it.each([
     ["a layout box", "box"],
@@ -54,6 +55,7 @@ describe("selectedPlaceContainer", () => {
     ["a 2D Slider, which holds children but is no container", ["slider"]],
     ["a 2D Text a 2D Button makes clickable, the text being its label", ["clickable-text"]],
     ["a 2D Rich Text a 2D Button makes clickable", ["clickable-rich-text"]],
+    ["a 2D Button that already holds its 2D Text label", ["labelled-button"]],
     ["an image button whose actor already draws its 2D Text label", ["labelled-image"]],
     ["a 2D Button actor that only makes its parent's 2D Texture clickable", ["image-click"]],
   ])("is null with %s", (_label, ids) => {

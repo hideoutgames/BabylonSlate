@@ -52,7 +52,7 @@ function isPlaceOnlyContainer(actor: SerializedActor, actors: readonly Serialize
   if (visual && IMAGE_CLASS_IDS.has(visual.classId)) {
     return live.some((component) => component.classId === OVERLAY_BUTTON_CLASS_ID) && !live.some((component) => TEXT_CLASS_IDS.has(component.classId));
   }
-  if (visual?.classId !== OVERLAY_BUTTON_CLASS_ID || !overlayActorContentSized(actor)) return false;
+  if (visual?.classId !== OVERLAY_BUTTON_CLASS_ID || !overlayActorContentSized(actor) || live.some((component) => TEXT_CLASS_IDS.has(component.classId))) return false;
   const parent = actor.parentId ? actors.find((entry) => entry.id === actor.parentId) : undefined;
   return !isOverlayHelperActor(actor, parent);
 }

@@ -113,6 +113,13 @@ export function actorLayoutParentId(actor: Actor): string | null {
   return typeof parentId === "string" ? parentId : null;
 }
 
+/** A live actor as core's slot and button rules read it (`overlaySlotParent`, `overlayButtons`). */
+export const overlaySlotActor = (actor: Actor) => ({ id: actor.guid, parentId: actorLayoutParentId(actor),
+  components: actor.components.filter((component) => !component.destroyed).map((component) => ({
+    id: component.guid, classId: component.classId, parentId: component.parentId,
+    ...(component.classId === "2DButtonComponent" ? { properties: Object.fromEntries(component.variables) } : {}),
+  })) });
+
 /** An actor's layout blocks: a component's three, and a top-level actor's Canvas slot. */
 export type ActorLayoutBlocks = OverlayLayoutBlocks & { canvasSlot?: OverlayCanvasSlot };
 

@@ -3,8 +3,8 @@
  * origin root and which helper billboard an actor shows. `scene-loader.ts` re-exports the public names.
  */
 import {
-  componentRenderTransformOf, componentSurface, identitySerializedTransform, isIdentityRenderTransform, isOverlayLayoutClass, isUIControl2DClass,
-  MIRROR_CLASS_ID, OVERLAY_LAYOUT_CLASSES, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, UI_CONTROL_2D_CLASS_IDS,
+  componentRenderTransformOf, componentSurface, identitySerializedTransform, isIdentityRenderTransform, isOverlayElementActor, isOverlayLayoutClass,
+  MIRROR_CLASS_ID, OVERLAY_BUTTON_CLASS_ID, OVERLAY_LAYOUT_CLASSES, overlayButtonHasMaterial, overlayButtons, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, UI_CONTROL_2D_CLASS_IDS,
   UNITS_PER_METRE, waterKindForClass, type SerializedActor,
   type SerializedComponent, type SerializedTransform,
 } from "@haptic/core";
@@ -67,23 +67,6 @@ export const VISUAL_COMPONENT_CLASS_IDS = new Set([
 /** The Timeline Clip proxy's Outline is editor-only, so it has no engine descriptor. */
 const EDITOR_SURFACE_COMPONENT_CLASS_ID = "TimelineProxyShapeComponent";
 
-function overlayActorHasSurfaceVisual(actor: SerializedActor): boolean {
-  return actor.components.some(
-    (component) =>
-      isUIControl2DClass(component.classId) ||
-      component.classId === "2DJoystickComponent" ||
-      component.classId === "2DPainterComponent" ||
-      component.classId === "2DTextureComponent" ||
-      component.classId === "2DMaterialComponent" ||
-      component.classId === "2DPanelComponent" ||
-      component.classId === "2DBackgroundBlurComponent" ||
-      component.classId === "2DTextComponent" ||
-      component.classId === "2DRichTextComponent" ||
-      component.classId === "SpriteComponent" ||
-      component.classId === "MeshComponent",
-  );
-}
-
 function isEditorOnlyText3D(component: SerializedComponent): boolean {
   return component.classId === "Text3DComponent" && component.properties.editorOnly === true;
 }
@@ -98,6 +81,7 @@ export class SceneActorIndex {
   private readonly actors: readonly SerializedActor[];
   private byId: Map<string, SerializedActor> | undefined;
   private labelParents: Set<string> | undefined;
+  private elementParents: Set<string> | undefined;
 
   constructor(actors: readonly SerializedActor[]) {
     this.actors = actors;
@@ -122,6 +106,12 @@ export class SceneActorIndex {
     }
     return this.labelParents.has(parentId);
   }
+
+  /** Whether an actor parented to `parentId` is a 2D element (a 2D Button's label). */
+  hasElementChild(parentId: string): boolean {
+    this.elementParents ??= new Set(this.actors.flatMap((actor) => actor.parentId != null && isOverlayElementActor(actor) ? [actor.parentId] : []));
+    return this.elementParents.has(parentId);
+  }
 }
 
 /** The scene's actors: a raw list is scanned per question, an index answers directly. */
@@ -139,13 +129,20 @@ function hasEditorLabelChild(actors: SceneActorSource | undefined, parentId: str
     : actors.some((entry) => entry.parentId === parentId && entry.components.some(isEditorOnlyText3D));
 }
 
-export function skipOverlayButtonVisual(
-  actor: SerializedActor,
-  allActors?: SceneActorSource,
-): boolean {
-  if (overlayActorHasSurfaceVisual(actor)) return true;
-  const parent = actor.parentId ? findSceneActor(allActors, actor.parentId) : undefined;
-  return parent ? overlayActorHasSurfaceVisual(parent) : false;
+function hasElementChild(actors: SceneActorSource | undefined, parentId: string): boolean {
+  if (!actors) return false;
+  return actors instanceof SceneActorIndex ? actors.hasElementChild(parentId)
+    : actors.some((entry) => entry.parentId === parentId && isOverlayElementActor(entry));
+}
+
+const NO_BUTTONS: ReadonlySet<string> = new Set();
+/** The ids of an actor's 2D Buttons that draw a rectangle, as in Play (`overlayButtons`). */
+export function drawnOverlayButtons(actor: SerializedActor, allActors?: SceneActorSource): ReadonlySet<string> {
+  const button = actor.components.find((component) => component.classId === OVERLAY_BUTTON_CLASS_ID);
+  if (!button) return NO_BUTTONS;
+  // A Prefab preview's stand-in has its component's id: on its parent's visual it draws its Material, as that component does in Play.
+  if (button.id === actor.id && overlayButtonHasMaterial(button.properties)) return new Set([button.id]);
+  return overlayButtons(actor, { parent: actor.parentId ? findSceneActor(allActors, actor.parentId) : undefined, holdsActors: hasElementChild(allActors, actor.id) }).drawn;
 }
 
 export function visualComponentsOf(
@@ -169,17 +166,10 @@ export function visualComponentsOf(
         text: stringProp(streaming.properties.sceneName) ?? "Unassigned Scene", editorOnly: true },
     }];
   }
-  const parentStreaming = parentStreamingComponentOf(actor, allActors);
-  return actor.components.filter((component) => {
-    if (!VISUAL_COMPONENT_CLASS_IDS.has(component.classId)) return false;
-    if (
-      component.classId === "2DButtonComponent" &&
-      skipOverlayButtonVisual(actor, allActors)
-    ) {
-      return false;
-    }
-    return true;
-  }).map((component) => parentStreaming && component.classId === "Text3DComponent" && component.properties.editorOnly === true
+  const parentStreaming = parentStreamingComponentOf(actor, allActors), buttons = drawnOverlayButtons(actor, allActors);
+  return actor.components.filter((component) =>
+    VISUAL_COMPONENT_CLASS_IDS.has(component.classId) && (component.classId !== OVERLAY_BUTTON_CLASS_ID || buttons.has(component.id)),
+  ).map((component) => parentStreaming && component.classId === "Text3DComponent" && component.properties.editorOnly === true
     ? { ...component, properties: { ...component.properties, text: stringProp(parentStreaming.properties.sceneName) ?? "Unassigned Scene" } }
     : component);
 }

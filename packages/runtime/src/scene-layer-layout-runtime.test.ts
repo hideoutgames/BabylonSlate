@@ -857,6 +857,37 @@ describe("Scene Layer layouts and scripts", () => {
     } finally { runtime.stop(); }
   });
 
+  it.each([
+    ["Set Element Visibility on a component", 'ctx.setElementVisibility(gap, "collapsed");', -120],
+    ["Set Visibility", "ctx.setComponentVisible(gap, false, false);", -120],
+    ["Set Actor Hidden in Game", "ctx.setActorHidden(gap.owner, true);", -120],
+    ["Set Slot Padding on an actor", 'ctx.setLayoutBlock(icon, "slot", { padding: { x: 30, y: 0, z: 0, w: 0 } });', 30],
+  ])("lays out what %s changed before Get Canvas Position reads it in the same graph", async (_node, write, moved) => {
+    const { runtime, show } = await scripted({
+      hud: [element("bar", "2DHorizontalBoxComponent", { width: 200, height: 40 }, { classId: "Probe" }),
+        element("gap", "2DSpacerComponent", { width: 120, height: 40 }, { parentId: "bar" }), element("icon", "2DTextureComponent", {}, { parentId: "bar" })],
+    }, {
+      Write: `const gap = ctx.getFirstComponentOfType("2DSpacerComponent"), icon = ctx.getFirstComponentOfType("2DTextureComponent").owner;
+        const before = ctx.getCanvasPosition(icon).position.x; ${write} ctx.setVariable("moved", ctx.getCanvasPosition(icon).position.x - before);`,
+    });
+    try {
+      const hud = show("hud");
+      hud.call("bar", "Write");
+      expect(hud.actor("bar").getVariable("moved")).toBe(moved);
+    } finally { runtime.stop(); }
+  });
+
+  it.each(["2DVirtualizedListComponent", "2DVirtualizedGridComponent"])("makes the items of a %s in the graph that sets its Item Count", async (classId) => {
+    const { runtime, show } = await scripted({
+      hud: [element("items", classId, { width: 300, height: 120, itemWidth: 300, itemHeight: 40, itemClassId: "Row", itemCount: 0, columns: 1, overscan: 0 }, { classId: "Probe" })],
+    }, { Fill: 'ctx.setVariableOn(ctx.getComponentById(ctx.self, "items-part"), "itemCount", 3); ctx.setVariable("rows", ctx.getAllActorsOfClass("Row").length);' });
+    try {
+      const hud = show("hud");
+      hud.call("items", "Fill");
+      expect(hud.actor("items").getVariable("rows")).toBe(3);
+    } finally { runtime.stop(); }
+  });
+
   it("lays out only the layer whose Size to Revealed text reveals letters", async () => {
     const { runtime, show } = await scripted({
       hud: [label("score"), element("hint", "2DRichTextComponent", { text: "Press [b]Start[/b]", size: 32 })],

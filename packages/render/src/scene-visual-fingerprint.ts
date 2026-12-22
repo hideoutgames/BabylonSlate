@@ -25,7 +25,7 @@ import type { MeshAssetContext } from "./mesh-assets";
 import { overlayPanelVisualKind } from "./overlay-panel-mesh";
 import { overlayTextureVisualKind } from "./overlay-texture-quad";
 import {
-  helperBillboardIconOf, needsOriginRoot, parentVisualComponentId, skipOverlayButtonVisual, stringProp, visualComponentsOf, type SceneActorSource,
+  drawnOverlayButtons, helperBillboardIconOf, needsOriginRoot, parentVisualComponentId, stringProp, visualComponentsOf, type SceneActorSource,
 } from "./scene-visual-classify";
 
 function withoutRenderTransform(properties: Record<string, unknown>): Record<string, unknown> {
@@ -296,12 +296,8 @@ export function editorMeshKindOf(
   if (joystick2dComponent) return componentVisualKind(joystick2dComponent, assets, actor);
   const painter2dComponent = actor.components.find((component) => component.classId === "2DPainterComponent");
   if (painter2dComponent) return componentVisualKind(painter2dComponent, assets, actor);
-  const button2dComponent = actor.components.find(
-    (component) => component.classId === "2DButtonComponent",
-  );
-  if (button2dComponent && !skipOverlayButtonVisual(actor, allActors)) {
-    return componentVisualKind(button2dComponent, assets);
-  }
+  const buttons = drawnOverlayButtons(actor, allActors), button2dComponent = actor.components.find((component) => buttons.has(component.id));
+  if (button2dComponent) return componentVisualKind(button2dComponent, assets);
   if (
     actor.components.some((component) => component.classId === "ParticleComponent")
   ) {

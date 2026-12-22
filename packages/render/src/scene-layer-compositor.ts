@@ -51,7 +51,7 @@ import { PreparationTimedOut, SceneRenderCoordinator } from "./scene-render-coor
 import { SCENE_PREPARATION_CEILING_MS } from "./stall-deadline";
 import { PostProcessRetirement } from "./post-process-retirement";
 import { configureCutoutSorting, RENDERING_GROUP } from "./sorting";
-import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKey } from "./overlay-paint-order";
+import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKey, overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { deleteOverlayInheritedOpacityPrefix, setOverlayInheritedOpacity } from "./overlay-visual-style";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { beginPremultipliedLayerContent, endPremultipliedLayerContent, setTargetedLayerScene } from "./layer-composite";
@@ -1332,7 +1332,7 @@ export class SceneLayerCompositor {
   }
 
   /**
-   * Hits in one layer along `ray` (layer space): the front pickable mesh, then (with `minWorld`) every touch target
+   * Hits in one layer along `ray` (layer space): the pickable mesh drawn in front, then (with `minWorld`) every touch target
    * whose widened laid-out box holds `point`. `panelPoint` is the pointer in the pixels the layer draws to (the output,
    * or a World host's target), which Post-Processing Panels clip picks by.
    */
@@ -1359,7 +1359,16 @@ export class SceneLayerCompositor {
     let offered = 0;
     const touchTargets: AbstractMesh[] = [];
     const transformed: AbstractMesh[] = [];
-    const pick = layer.scene.pickWithRay(ray, (mesh, instance = -1) => {
+    // The nearest mesh, and at one depth (one Z-Order) the one the paint order draws last.
+    let picked = null as AbstractMesh | null, pickedDepth = Number.POSITIVE_INFINITY, pickedKey = 0;
+    const consider = (mesh: AbstractMesh, distance: number) => {
+      const depth = quantizeOverlayDepth(distance), key = overlaySortKey(mesh);
+      // An empty 0 × 0 element has no inverse to pick through: Babylon reports every ray as a hit.
+      if (mesh.getWorldMatrix().determinant() === 0) return;
+      if (picked && (depth > pickedDepth || depth === pickedDepth && key < pickedKey)) return;
+      picked = mesh; pickedDepth = depth; pickedKey = key;
+    };
+    const hits = layer.scene.multiPickWithRay(ray, (mesh, instance = -1) => {
       const eligible = pickable(mesh);
       if (touch && instance < 0) {
         offered += 1;
@@ -1371,20 +1380,14 @@ export class SceneLayerCompositor {
         return false;
       }
       return eligible;
-    }, false);
-    let picked = pick?.hit ? pick.pickedMesh : null;
-    if (transformed.length) {
-      let distance = picked ? pick!.distance : Number.POSITIVE_INFINITY;
-      for (const candidate of transformed) {
-        const world = renderLayoutWorldMatrix(candidate, scratchLayoutPick);
-        world.invertToRef(scratchLayoutInverse);
-        Ray.TransformToRef(ray, scratchLayoutInverse, scratchPickRay);
-        const hit = candidate.intersects(scratchPickRay, false, undefined, false, world, true);
-        if (hit.hit && hit.distance < distance) {
-          distance = hit.distance;
-          picked = candidate;
-        }
-      }
+    });
+    for (const hit of hits ?? []) if (hit.pickedMesh) consider(hit.pickedMesh, hit.distance);
+    for (const candidate of transformed) {
+      const world = renderLayoutWorldMatrix(candidate, scratchLayoutPick);
+      world.invertToRef(scratchLayoutInverse);
+      Ray.TransformToRef(ray, scratchLayoutInverse, scratchPickRay);
+      const hit = candidate.intersects(scratchPickRay, false, undefined, false, world, true);
+      if (hit.hit) consider(candidate, hit.distance);
     }
     if (picked) {
       let mesh: {
@@ -1394,21 +1397,21 @@ export class SceneLayerCompositor {
         isPickable?: boolean;
       } | null = picked;
       let slotId: number | null = null;
-      let metadata: OverlayMeshMetadata | null = overlayMetadataOf(mesh);
-      const interactive = metadata?.overlayJoystickMeshName || metadata?.overlayControlMeshName ? metadata : null;
+      let metadata: OverlayMeshMetadata | null = null, stampedGuid: string | undefined;
       while (mesh) {
+        const own = overlayMetadataOf(mesh);
+        // The nearest stamp says what the mesh clicks: a part may click another button than its actor's other parts.
+        if (own?.overlayHitTest) metadata ??= own;
+        stampedGuid ??= own?.overlayActorGuid;
         const match = /^actor-(\d+)$/.exec(mesh.name);
         if (match) {
           slotId = Number(match[1]);
-          metadata = overlayMetadataOf(mesh) ?? metadata;
           break;
         }
-        metadata = overlayMetadataOf(mesh) ?? metadata;
         mesh = (mesh.parent as typeof mesh) ?? null;
       }
-      if (interactive) metadata = { ...metadata, ...interactive };
       const actorGuid =
-        metadata?.overlayActorGuid ??
+        stampedGuid ??
         (slotId != null ? this.slotActor.get(slotId) : undefined) ??
         "";
       if (actorGuid) {

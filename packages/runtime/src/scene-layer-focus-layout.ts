@@ -1,6 +1,8 @@
-import { isOverlayHelperActor, isOverlayLayoutClass, isUIControl2DClass, UI_CONTROL_2D_CLASS_IDS, overlayLayoutKey, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
+import { isOverlayHelperActor, isOverlayLayoutClass, isUIControl2DClass, UI_CONTROL_2D_CLASS_IDS, overlayActorDraws, overlayLayoutKey, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
+import { actorOverlayButtons } from "./render-command-emitter";
 import type { SceneLayerLayout } from "./scene-layer-layout";
+import { overlaySlotActor } from "./scene-layer-layout-inputs";
 import { actorParentGuid } from "./actor-world-transform";
 
 const VISUALS = new Set<string>([...UI_CONTROL_2D_CLASS_IDS, "2DJoystickComponent", "2DTextureComponent", "2DMaterialComponent", "2DPanelComponent", "2DBackgroundBlurComponent", "2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "SpriteComponent", "MeshComponent"]);
@@ -9,18 +11,23 @@ export function focusLayoutEntry(layout: SceneLayerLayout, world: World, actor: 
   if (!actor.sceneLayerId) return undefined;
   const entries = layout.entries(actor.sceneLayerId);
   const own = entries.get(overlayLayoutKey(actor.guid, component.guid));
+  // A button that is an element has a rectangle of its own; a click area (`overlayButtons`) has that of what it makes clickable.
+  const area = component.classId === "2DButtonComponent" && !actorOverlayButtons(actor, world)?.elements.has(component.guid);
   if (isUIControl2DClass(component.classId)) return own;
+  if (component.classId === "2DButtonComponent" && !area) return own ?? entries.get(actor.guid);
   if (component.parentId) {
     const parent = actor.components.find((entry) => entry.guid === component.parentId);
-    return parent && (VISUALS.has(parent.classId) || component.classId === "2DFocusTargetComponent" && isOverlayLayoutClass(parent.classId))
-      ? entries.get(overlayLayoutKey(actor.guid, parent.guid)) ?? own : own;
+    if (parent && (VISUALS.has(parent.classId) || component.classId === "2DFocusTargetComponent" && isOverlayLayoutClass(parent.classId))) {
+      return entries.get(overlayLayoutKey(actor.guid, parent.guid)) ?? own;
+    }
+    if (!area) return own;
   }
   const visual = actor.components.find((entry) => !entry.destroyed && !entry.parentId && (VISUALS.has(entry.classId) || isOverlayLayoutClass(entry.classId)));
   if (visual) return entries.get(overlayLayoutKey(actor.guid, visual.guid)) ?? own;
   const parentId = actorParentGuid(actor);
   const parent = parentId ? world.findActor(parentId) : undefined;
-  // Only a helper takes its parent's bounds: a button alone in a box has its own place, and siblings must not coincide.
-  if (parent && parent.sceneLayerId === actor.sceneLayerId && isOverlayHelperActor(actor, parent)) {
+  // Only a click area on an actor that draws nothing, and a Focus Target helper, take the parent's bounds.
+  if (parent && parent.sceneLayerId === actor.sceneLayerId && (isOverlayHelperActor(actor, parent) || overlayActorDraws(overlaySlotActor(parent)))) {
     const parentVisual = parent.components.find((entry) => !entry.destroyed && !entry.parentId && (VISUALS.has(entry.classId) || isOverlayLayoutClass(entry.classId)));
     if (parentVisual) return entries.get(overlayLayoutKey(parent.guid, parentVisual.guid)) ?? entries.get(parent.guid) ?? own;
   }
