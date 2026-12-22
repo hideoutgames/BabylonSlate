@@ -2,7 +2,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { IPAD_TEST_TAG } from "./ipad-tag";
 import { openMainScene, submitCreateOrOpenListed } from "./open-test-project";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, openStatsTimings } from "./play";
 import { pickCatalogItem } from "./pick-catalog-item";
 import { saveAllIfEnabled } from "./save-all";
 import { guidForPath } from "./material-graph";
@@ -400,7 +400,7 @@ test.describe("P10 tilemaps", () => {
     await page.getByTestId("property-actor-position-y").fill("300");
 
     await clickPlayAndWaitForOverlay(page);
-    await page.getByTestId("play-stats-toggle").click();
+    await openStatsTimings(page);
     await expect
       .poll(async () => {
         const attr = await page

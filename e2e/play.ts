@@ -30,6 +30,13 @@ export async function openPlayTool(page: Page, tool: "console" | "inspector" | "
   if (!fullScreen && (await half.isVisible())) await half.click();
 }
 
+/** Show Stats over the running game, opened from the plain frame rate to its timings. */
+export async function openStatsTimings(page: Page): Promise<void> {
+  await page.getByTestId("play-stats-toggle").click();
+  await page.getByRole("button", { name: "Show Timings" }).click();
+  await expect(page.getByTestId("stats-hud-numbers")).toBeVisible();
+}
+
 /**
  * Wait until Play or Simulate has no Scene or Scene Layer load in progress. Play shows no loading dialog: the overlay
  * root publishes the load (`data-scene-loading`, `data-scene-load-phase`, `data-scene-load-progress`) as the packaged

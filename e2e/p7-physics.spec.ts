@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { openMainScene } from "./open-test-project";
 import { openMinimalTestProject } from "./minimal-project";
 import { pickCatalogItem } from "./pick-catalog-item";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, openStatsTimings } from "./play";
 
 test.describe("P7 Play physics timings", () => {
   test("2D rigid body Play reports non-zero physics ms on the worker HUD", async ({
@@ -28,8 +28,7 @@ test.describe("P7 Play physics timings", () => {
     await pickCatalogItem(page, "add-component-catalog", "ColliderComponent", "Physics collider");
 
     await clickPlayAndWaitForOverlay(page);
-    await page.getByTestId("play-stats-toggle").click();
-    await expect(page.getByTestId("stats-hud")).toBeVisible();
+    await openStatsTimings(page);
     await expect
       .poll(async () => {
         const attr = await page

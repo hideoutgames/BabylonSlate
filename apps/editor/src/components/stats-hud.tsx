@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type MouseEvent } from "react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import {
   STAT_GROUP_LABELS,
@@ -16,6 +16,7 @@ import type { HostMemoryStats } from "@haptic/vfs";
 import { drawCallCeilingWarning, geometryByteCeilingWarning, type RenderDiagnostics } from "@haptic/render";
 import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
+import { IconActionButton } from "./icon-action-button";
 
 export type StatsHudProps = {
   fps: number;
@@ -45,6 +46,9 @@ export type StatsHudProps = {
   ticks?: number;
   collectableObjects?: number;
   garbageCollectionMs?: number;
+  /** Its card, with the graph and the numbers; without it, and without a section, the plain frame rate. */
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
   /** Optional sections enabled with `stat <group>`, in display order. */
   groups?: readonly StatGroup[];
   /** Shows or hides every section; without it only `stat <group>` does. */
@@ -93,8 +97,13 @@ function Metric({ metric }: { metric: StatsHudMetric }) {
   );
 }
 
-const CARD = "w-60 max-w-full shrink-0 rounded-lg border border-foreground/10 bg-sidebar/85 px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-foreground tabular-nums shadow-md backdrop-blur-lg";
+const CARD = "max-w-full shrink-0 rounded-lg border border-foreground/10 bg-sidebar/85 px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-foreground tabular-nums shadow-md backdrop-blur-lg";
+const WIDE = "w-60";
 const GRID = "grid grid-cols-2 gap-x-3";
+/** Its buttons: small to see, with a finger's press area around them, and as quiet when they opened something. */
+const PRESS = "pointer-events-auto relative text-muted-foreground hover:bg-foreground/10 aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-foreground/10 aria-expanded:hover:text-foreground pointer-coarse:after:absolute";
+/** A press on them leaves the keyboard with the game. */
+const keepKeyboard = (event: MouseEvent) => event.preventDefault();
 
 /** Every recent tick against the dashed budget line, newest at the right. */
 function BudgetGraph({ samples, budgetMs }: { samples: readonly StatsGraphSample[]; budgetMs: number }) {
@@ -119,13 +128,15 @@ function BudgetGraph({ samples, budgetMs }: { samples: readonly StatsGraphSample
 const PACE_TONE = { "on-time": "text-foreground", slow: "text-(--warning)", late: "text-destructive" } as const;
 
 /**
- * Play Stats: a small card with the frame rate, the last ticks against their budget and the six numbers that say where
- * the time goes. Its button, or `stat <group>` in the Console, adds a card for each section under it; the cards fill
- * the height they have, then a next column where there is room. They take no press but the button's, so the game plays
- * on underneath. Memoized: the Play overlay keeps this mounted while hidden and sets its values only while it shows,
- * so overlay renders that change none skip it.
+ * Play Stats: the plain frame rate and frame time in one line. Its arrow opens the card, with the last ticks against
+ * their budget and the six numbers that say where the time goes; Details, or `stat <group>` in the Console, adds a card
+ * for each section under it. The cards fill the height they have, then a next column where there is room. They take no
+ * press but their buttons', so the game plays on underneath. Memoized: the Play overlay keeps this mounted while hidden
+ * and sets its values only while it shows, so overlay renders that change none skip it.
  */
 export const StatsHud = memo(function StatsHud({
+  expanded = false,
+  onExpandedChange,
   groups = [],
   onDetailsToggle,
   visible = true,
@@ -156,6 +167,7 @@ export const StatsHud = memo(function StatsHud({
   }, groups);
   const [frameTime, ...numbers] = model.frame;
   const detailed = groups.length > 0;
+  const open = expanded || detailed;
 
   return (
     <div
@@ -164,32 +176,55 @@ export const StatsHud = memo(function StatsHud({
       data-groups={groups.join(" ")}
       data-budget-ms={model.budgetMs.toFixed(2)}
     >
-      <div className={CARD}>
+      <div className={cn(CARD, open ? WIDE : "w-fit")}>
         <div className="flex items-baseline gap-2">
           <span data-testid="play-fps" data-fps={String(fps)}>
             <span className={cn("mr-1 text-base leading-5 font-semibold", PACE_TONE[model.pace])}>{fps}</span>
             <span className="text-muted-foreground">FPS</span>
           </span>
           <span className="ml-auto text-muted-foreground">{frameTime ? <Metric metric={frameTime} /> : null}</span>
+          {onExpandedChange ? (
+            <IconActionButton
+              variant="ghost"
+              size="icon-xs"
+              className={cn(PRESS, "-mr-1.5 size-5 self-center pointer-coarse:after:-inset-3")}
+              label={open ? "Show FPS Only" : "Show Timings"}
+              aria-expanded={open}
+              data-testid="stats-hud-expand"
+              onMouseDown={keepKeyboard}
+              onClick={() => {
+                if (detailed) onDetailsToggle?.(false);
+                onExpandedChange(!open);
+              }}
+            >
+              {open ? <ChevronUpIcon /> : <ChevronDownIcon />}
+            </IconActionButton>
+          ) : null}
+        </div>
+        {open ? <>
+          <BudgetGraph samples={samples} budgetMs={model.budgetMs} />
+          <div className={GRID} data-testid="stats-hud-numbers">{numbers.map((metric) => <Metric key={metric.id} metric={metric} />)}</div>
           {onDetailsToggle ? (
             <Button
               variant="ghost"
-              size="icon-xs"
-              className="pointer-events-auto relative -mr-1.5 size-5 self-center text-muted-foreground pointer-coarse:after:absolute pointer-coarse:after:-inset-3"
-              aria-label={detailed ? "Hide Details" : "Show Details"}
+              size="xs"
+              className={cn(PRESS, "-mx-[7px] mt-0.5 h-5 gap-1 px-1.5 text-[11px] font-normal pointer-coarse:after:-inset-x-1 pointer-coarse:after:-top-1 pointer-coarse:after:-bottom-3")}
               aria-expanded={detailed}
               data-testid="stats-hud-details"
-              onClick={() => onDetailsToggle(!detailed)}
+              onMouseDown={keepKeyboard}
+              onClick={() => {
+                // A section the console added may have opened the card; it stays when the sections go.
+                if (!expanded) onExpandedChange?.(true);
+                onDetailsToggle(!detailed);
+              }}
             >
-              {detailed ? <ChevronUpIcon /> : <ChevronDownIcon />}
+              Details{detailed ? <ChevronUpIcon data-icon="inline-end" /> : <ChevronDownIcon data-icon="inline-end" />}
             </Button>
           ) : null}
-        </div>
-        <BudgetGraph samples={samples} budgetMs={model.budgetMs} />
-        <div className={GRID} data-testid="stats-hud-numbers">{numbers.map((metric) => <Metric key={metric.id} metric={metric} />)}</div>
+        </> : null}
       </div>
       {model.rows.map(({ group, metrics }) => (
-        <section key={group} className={CARD} aria-label={STAT_GROUP_LABELS[group]} data-testid={`stats-hud-group-${group}`}>
+        <section key={group} className={cn(CARD, WIDE)} aria-label={STAT_GROUP_LABELS[group]} data-testid={`stats-hud-group-${group}`}>
           <h3 className="font-semibold">{STAT_GROUP_LABELS[group]}</h3>
           {metrics.length
             ? <div className={GRID}>{metrics.map((metric) => <Metric key={metric.id} metric={metric} />)}</div>

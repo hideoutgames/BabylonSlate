@@ -6,6 +6,8 @@ describe("Player console HUD commands", () => {
   it("keeps sampled stats while hidden and adds rows for enabled stat groups", () => {
     const element = document.createElement("div");
     const hud = mountPlayerHud(element, { bundleDebugger: true });
+    // The plain frame rate needs nothing else read for it.
+    expect(hud.detailed()).toBe(false);
     expect(hud.applyCommand({ type: "setShowFps", enabled: false })).toBe(true);
     expect(element.hidden).toBe(true);
     hud.setStats({ ticks: 12, fps: 60, scriptMs: 2, physicsMs: 1, draws: 18, geometryBytes: 1048576 });
@@ -16,6 +18,7 @@ describe("Player console HUD commands", () => {
     expect(hud.applyCommand({ type: "setStat", name: "memory", enabled: true })).toBe(true);
     expect(element.hidden).toBe(false);
     expect(element.dataset.groups).toBe("memory");
+    expect(hud.detailed()).toBe(true);
     expect(element.querySelector('[data-stat="memory"]')?.textContent).toContain("1.0 MB");
     expect(element.textContent).toContain("60");
     hud.applyCommand({ type: "setStat", name: "unit", enabled: true });

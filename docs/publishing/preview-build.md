@@ -26,7 +26,7 @@ A small toolbar over the game has these buttons. Hover or long-press one to see 
 
 | Control | Use |
 | --- | --- |
-| **Stats** | Frame rate and timings. See [Stats](../debugging/index.md#stats). |
+| **Stats** | The frame rate and frame time. See [Stats](../debugging/index.md#stats). |
 | **Debug Tools** | Opens the [console](../debugging/console.md), which runs debug-only commands too, and the [Profiler](../debugging/profiler.md). |
 | **Stop** | Ends the preview and returns to the editor, which loads its open Scenes again. <kbd>Esc</kbd> does not stop a preview: like a packaged game, the preview gives it to the game. |
 

@@ -465,6 +465,8 @@ export const engineSettingsSchema = z.object({
       /** The debug tools' panel stands over the whole screen; off, over `toolsHeight` of it. */
       toolsFullScreen: z.boolean().default(true),
       toolsHeight: z.number().min(0.2).max(0.88).catch(0.5).default(0.5),
+      /** Stats opens to its card; off, it is the plain frame rate. */
+      statsExpanded: z.boolean().default(false),
       pauseOnPlay: z.boolean().default(false),
       keepSimulationChanges: z.boolean().default(false),
       /** Simulation pauses the first time each node reports an error. */
@@ -485,6 +487,7 @@ export const engineSettingsSchema = z.object({
       playFromScene: true,
       toolsFullScreen: true,
       toolsHeight: 0.5,
+      statsExpanded: false,
       pauseOnPlay: false,
       keepSimulationChanges: false,
       pauseSimulationOnErrors: true,

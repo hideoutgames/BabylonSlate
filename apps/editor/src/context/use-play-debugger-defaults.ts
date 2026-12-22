@@ -29,10 +29,10 @@ export function usePlayDebuggerDefaults({
   useEffect(() => setPlayFromSceneState(savedPlayFromScene), [savedPlayFromScene]);
   useEffect(() => setPauseOnPlayState(savedPauseOnPlay), [savedPauseOnPlay]);
   // The debug tools open as they were left.
-  const { toolsFullScreen = true, toolsHeight = PLAY_PANEL_HEIGHT.half } = savedDefaults;
-  useEffect(() => playTools.restore({ fullScreen: toolsFullScreen, height: toolsHeight }), [toolsFullScreen, toolsHeight]);
+  const { toolsFullScreen = true, toolsHeight = PLAY_PANEL_HEIGHT.half, statsExpanded = false } = savedDefaults;
+  useEffect(() => playTools.restore({ fullScreen: toolsFullScreen, height: toolsHeight, statsExpanded }), [toolsFullScreen, toolsHeight, statsExpanded]);
   useEffect(() => playTools.onArranged((layout) => {
-    void updateDebuggerDefaults({ toolsFullScreen: layout.fullScreen, toolsHeight: layout.height });
+    void updateDebuggerDefaults({ toolsFullScreen: layout.fullScreen, toolsHeight: layout.height, statsExpanded: layout.statsExpanded });
   }), [updateDebuggerDefaults]);
   const savedPostProcessing = typeof appSettings.postProcessingEnabled === "boolean"
     ? appSettings.renderingOverridesEnabled !== true || appSettings.postProcessingEnabled

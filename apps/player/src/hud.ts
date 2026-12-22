@@ -150,7 +150,8 @@ export function applyPlayerFpsSample(
 }
 
 const HUD_STYLE = "display:flex;flex-flow:column wrap;align-content:flex-start;gap:6px;max-height:calc(100dvh - 24px);";
-const CARD = "box-sizing:border-box;width:240px;max-width:calc(100vw - 16px);padding:6px 10px;border:1px solid rgba(255,255,255,0.1);border-radius:8px;background:rgba(16,16,16,0.85);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:#eee;font:11px/16px system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;";
+const WIDE = "width:240px;";
+const CARD = "box-sizing:border-box;max-width:calc(100vw - 16px);padding:6px 10px;border:1px solid rgba(255,255,255,0.1);border-radius:8px;background:rgba(16,16,16,0.85);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:#eee;font:11px/16px system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;";
 const GRID = "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;";
 const MUTED = "color:rgba(238,238,238,0.6);";
 const WARN = "color:#f87171;";
@@ -158,19 +159,19 @@ const WARN = "color:#f87171;";
 const PACE_COLORS = { "on-time": "inherit", slow: "#fbbf24", late: "#f87171" } as const;
 const GRAPH_COLORS = { script: "#6d9df5", physics: "#c4568c", over: "#f87171" } as const;
 
-/** Preview/export Stats, matching Play: the frame rate, the tick against its budget, and `stat <group>` sections. */
+/** Preview/export Stats, matching Play: the plain frame rate, or with a `stat <group>` section the tick against its budget and the numbers too. */
 export function mountPlayerHud(
   element: HTMLElement,
   options: { bundleDebugger: boolean; visible?: boolean },
 ): {
   setStats: (stats: PlayerHudStats) => void;
   applyCommand: (command: { type: string; enabled?: unknown; name?: unknown }) => boolean;
-  /** Whether Stats shows, so the host samples its detail rows only then. */
-  visible: () => boolean;
+  /** Whether Stats shows more than the plain frame rate, so the host reads the rest only then. */
+  detailed: () => boolean;
 } {
   if (!options.bundleDebugger) {
     element.hidden = true;
-    return { setStats: () => {}, applyCommand: () => false, visible: () => false };
+    return { setStats: () => {}, applyCommand: () => false, detailed: () => false };
   }
   element.hidden = options.visible === false;
   const doc = element.ownerDocument;
@@ -207,7 +208,7 @@ export function mountPlayerHud(
   const section = (group: StatGroup, metrics: readonly StatsHudMetric[]) => {
     const block = doc.createElement("div");
     block.dataset.stat = group;
-    block.style.cssText = CARD;
+    block.style.cssText = CARD + WIDE;
     const name = doc.createElement("div");
     name.style.cssText = "font-weight:600;";
     name.textContent = STAT_GROUP_LABELS[group];
@@ -272,14 +273,20 @@ export function mountPlayerHud(
     fpsUnit.textContent = "FPS";
     fps.append(fpsValue, fpsUnit);
     const [frameTime, ...numbers] = model.frame;
-    header.append(fps, ...(frameTime ? [metric(frameTime)] : []));
+    header.append(fps);
+    if (frameTime) {
+      const time = metric(frameTime);
+      time.style.cssText += MUTED;
+      header.append(time);
+    }
     const key = doc.createElement("div");
     key.dataset.stat = "numbers";
     key.style.cssText = GRID;
     key.append(...numbers.map(metric));
     const main = doc.createElement("div");
-    main.style.cssText = CARD;
-    main.append(header, graph(model.budgetMs), key);
+    // The plain frame rate, or with a section its card.
+    main.style.cssText = CARD + (groups.length ? WIDE : "width:fit-content;");
+    main.append(header, ...(groups.length ? [graph(model.budgetMs), key] : []));
     panel.replaceChildren(main, ...model.rows.map(({ group, metrics }) => section(group, metrics)));
   };
   const setStats = (stats: PlayerHudStats) => {
@@ -290,7 +297,7 @@ export function mountPlayerHud(
   render();
   return {
     setStats,
-    visible: () => !element.hidden,
+    detailed: () => !element.hidden && groups.length > 0,
     applyCommand(command) {
       if (command.type === "setShowFps") {
         element.hidden = command.enabled !== true;

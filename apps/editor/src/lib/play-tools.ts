@@ -5,8 +5,10 @@ export type PlayTool = "console" | "inspector" | "profiler";
 
 /** How the panel stands: over the whole screen, or over the lower part of the game at `height`, a share of the window's. */
 export type PlayPanelLayout = { fullScreen: boolean; height: number };
+/** How the debug tools were left: the panel, and Stats as its plain frame rate or opened to its card. */
+export type PlayToolsLayout = PlayPanelLayout & { statsExpanded: boolean };
 
-export type PlayToolsSnapshot = PlayPanelLayout & {
+export type PlayToolsSnapshot = PlayToolsLayout & {
   /** What the running session offers, in tab order. */
   tools: readonly PlayTool[];
   /** Whether the session is paused; null where the panel cannot pause it. */
@@ -21,7 +23,7 @@ export function playPanelHeight({ height, fullScreen }: PlayPanelLayout): string
   return fullScreen ? "100dvh" : `min(calc(100dvh - var(--safe-top) - 3.75rem), max(13rem, ${(height * 100).toFixed(2)}dvh))`;
 }
 
-const INITIAL: PlayToolsSnapshot = { tools: [], paused: null, fullScreen: true, height: PLAY_PANEL_HEIGHT.half };
+const INITIAL: PlayToolsSnapshot = { tools: [], paused: null, fullScreen: true, height: PLAY_PANEL_HEIGHT.half, statsExpanded: false };
 
 /** A running session as the panel needs it. */
 type PlayToolsSession = {
@@ -40,7 +42,7 @@ let session: PlayToolsSession | null = null;
 /** The tool the toolbar's button opens: the last one shown. */
 let last: PlayTool = "console";
 const listeners = new Set<() => void>();
-const arranged = new Set<(layout: PlayPanelLayout) => void>();
+const arranged = new Set<(layout: PlayToolsLayout) => void>();
 
 function update(patch: Partial<PlayToolsSnapshot>): void {
   state = { ...state, ...patch };
@@ -49,8 +51,8 @@ function update(patch: Partial<PlayToolsSnapshot>): void {
 
 /**
  * The panel's state, shared by Play, Simulate and Preview Build, whose overlays register how each of their tools
- * opens, and by the Profiler, which the editor mounts apart from them. The editor's settings keep how the panel
- * stands (`restore`, `onArranged`), so it opens as it was left.
+ * opens, and by the Profiler, which the editor mounts apart from them. The editor's settings keep how the panel and
+ * Stats stand (`restore`, `onArranged`), so they open as they were left.
  */
 export const playTools = {
   getSnapshot: (): PlayToolsSnapshot => state,
@@ -108,19 +110,25 @@ export const playTools = {
     update({ fullScreen: !state.fullScreen });
     playTools.arrange();
   },
-  /** Hands the way the panel stands now to whoever keeps it. */
-  arrange(): void {
-    for (const listener of arranged) listener({ fullScreen: state.fullScreen, height: state.height });
+  setStatsExpanded(statsExpanded: boolean): void {
+    update({ statsExpanded });
+    playTools.arrange();
   },
-  onArranged(listener: (layout: PlayPanelLayout) => void): () => void {
+  /** Hands the way the tools stand now to whoever keeps it. */
+  arrange(): void {
+    const { fullScreen, height, statsExpanded } = state;
+    for (const listener of arranged) listener({ fullScreen, height, statsExpanded });
+  },
+  onArranged(listener: (layout: PlayToolsLayout) => void): () => void {
     arranged.add(listener);
     return () => {
       arranged.delete(listener);
     };
   },
-  /** The way the panel stood when it was last arranged. */
-  restore({ fullScreen, height }: PlayPanelLayout): void {
-    if (fullScreen !== state.fullScreen || height !== state.height) update({ fullScreen, height });
+  /** The way the tools stood when they were last arranged. */
+  restore(layout: Partial<PlayToolsLayout>): void {
+    const { fullScreen, height, statsExpanded } = { ...state, ...layout };
+    if (fullScreen !== state.fullScreen || height !== state.height || statsExpanded !== state.statsExpanded) update({ fullScreen, height, statsExpanded });
   },
   /** For tests: the state a fresh editor has. */
   reset(): void {

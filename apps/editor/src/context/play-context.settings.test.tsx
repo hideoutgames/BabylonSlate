@@ -63,16 +63,16 @@ it("keeps a Debug toggle whose saved write is still queued behind another field'
   expect(controls.pauseOnPlay).toBe(!pauseBefore);
 });
 
-it("opens the debug tools the next time as they were left", async () => {
+it("opens the debug tools and Stats the next time as they were left", async () => {
   const held = heldStore();
   const editor = () => render(<AppSettingsProvider store={held.store}><PlayProvider>{null}</PlayProvider></AppSettingsProvider>);
   const first = editor();
-  await waitFor(() => expect(playTools.getSnapshot()).toMatchObject({ fullScreen: true, height: 0.5 }));
+  await waitFor(() => expect(playTools.getSnapshot()).toMatchObject({ fullScreen: true, height: 0.5, statsExpanded: false }));
   act(() => playTools.setHeight(0.4));
-  await act(async () => { playTools.arrange(); });
+  await act(async () => { playTools.setStatsExpanded(true); });
   await act(async () => { held.release(); });
   first.unmount();
   playTools.reset();
   editor();
-  await waitFor(() => expect(playTools.getSnapshot()).toMatchObject({ fullScreen: false, height: 0.4 }));
+  await waitFor(() => expect(playTools.getSnapshot()).toMatchObject({ fullScreen: false, height: 0.4, statsExpanded: true }));
 });

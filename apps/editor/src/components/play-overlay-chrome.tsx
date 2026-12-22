@@ -114,7 +114,8 @@ export function PlayToolbar({ tools, tool, onToolsToggle, statsOpen, onStatsTogg
   return (
     <div className="toolbar-island toolbar-island-play pointer-events-auto shrink-0 @max-md/play-bar:self-end" role="toolbar" {...props}>
       {leading}
-      <PlayBarButton label="Stats" data-testid={`${testIdPrefix}-stats-toggle`} aria-pressed={statsOpen} disabled={statsDisabled} onClick={onStatsToggle}>
+      {/* Read while playing: a press leaves the keyboard with the game. */}
+      <PlayBarButton label="Stats" data-testid={`${testIdPrefix}-stats-toggle`} aria-pressed={statsOpen} disabled={statsDisabled} onMouseDown={(event) => event.preventDefault()} onClick={onStatsToggle}>
         <ActivityIcon />
       </PlayBarButton>
       {tools.length ? (

@@ -232,7 +232,7 @@ async function launchLoaded(
     traceByteBudget,
     previewDiagnostics: previewHosted,
     onStopped: cleanupPage,
-    statsVisible: hud.visible,
+    statsDetailed: hud.detailed,
     startupRestart,
     onConsoleEvent: (command) => {
       hud.applyCommand(command);

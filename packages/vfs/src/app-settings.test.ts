@@ -71,13 +71,14 @@ describe("app settings", () => {
     expect((await store.load()).readOnlyPinDefaults).toBe(false);
   });
 
-  it("opens the debug tools over the whole screen until it is told otherwise, and replaces a height it cannot read", () => {
+  it("opens the debug tools over the whole screen and Stats as the plain frame rate until it is told otherwise, and replaces a height it cannot read", () => {
     const tools = (debuggerDefaults: object) => {
-      const { toolsFullScreen, toolsHeight } = engineSettingsSchema.parse({ debuggerDefaults }).debuggerDefaults;
-      return { toolsFullScreen, toolsHeight };
+      const { toolsFullScreen, toolsHeight, statsExpanded } = engineSettingsSchema.parse({ debuggerDefaults }).debuggerDefaults;
+      return { toolsFullScreen, toolsHeight, statsExpanded };
     };
-    expect(tools({})).toEqual({ toolsFullScreen: true, toolsHeight: 0.5 });
-    expect(tools({ toolsFullScreen: false, toolsHeight: 0.7 })).toEqual({ toolsFullScreen: false, toolsHeight: 0.7 });
+    expect(tools({})).toEqual({ toolsFullScreen: true, toolsHeight: 0.5, statsExpanded: false });
+    const left = { toolsFullScreen: false, toolsHeight: 0.7, statsExpanded: true };
+    expect(tools(left)).toEqual(left);
     expect(tools({ toolsHeight: 4 }).toolsHeight).toBe(0.5);
   });
 

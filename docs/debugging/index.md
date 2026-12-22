@@ -209,9 +209,10 @@ The graphs stay read-only: watching never changes your assets or the running gam
 
 ## Stats
 
-Stats is a small card in the corner of the game. Play, Simulate, Preview Build and exported games that include the debugger show the same one, and it updates five times a second.
+Stats is one line in the corner of the game: the frame rate, with the time between frames beside it. The rate turns yellow when the game runs slower than the rate it is paced at, and red when it falls well below it. Play, Simulate, Preview Build and exported games that include the debugger show the same line, and it updates five times a second.
 
-- The frame rate, with the time between frames beside it. The rate turns yellow when the game runs slower than the rate it is paced at, and red when it falls well below it.
+In Play and Simulate, the arrow on the line opens it into a card with the timings, and closes it again. Stats opens the way you left it, also after you restart the editor. The card has:
+
 - A graph of the last ticks, with **Script** and **Physics** stacked, against a dashed line for the [frame budget](#frame-budget). A tick over the budget is red.
 - Six numbers that say where the time goes:
 
@@ -223,7 +224,7 @@ Stats is a small card in the corner of the game. Play, Simulate, Preview Build a
 | **Draws** | The last frame's draw calls. |
 | **Memory** | What the game's textures and geometry take. |
 
-In Play and Simulate, the arrow on the card shows and hides the details, one card for each part. The `stat unit`, `stat memory`, `stat draws` and `stat threads` [console commands](console.md) show one part each, in Preview Build and exported games too.
+**Details** under the numbers shows and hides the rest, one card for each part. The `stat unit`, `stat memory`, `stat draws` and `stat threads` [console commands](console.md) open the card with one part each, in Preview Build and exported games too.
 
 ### Frame budget
 

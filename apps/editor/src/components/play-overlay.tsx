@@ -76,7 +76,7 @@ import { DebugBehaviourTreeDialog } from "./debug-behaviour-tree-dialog";
 import type { DebugBehaviourTree } from "@haptic/bridge";
 import { ConnectedDebugInspectDialog } from "./debug-inspect-dialog";
 import { PlayOverlayChrome } from "./play-overlay-chrome";
-import { playTools } from "../lib/play-tools";
+import { playTools, usePlayTools } from "../lib/play-tools";
 import { usePlayToolPanel } from "../lib/use-play-tool-panel";
 import { PlayFreeCamJoystick } from "./play-freecam-joystick";
 import { StatsHud, type StatsHudProps } from "./stats-hud";
@@ -309,7 +309,8 @@ function LiveStatsHud({ hud, rendering, ...card }: {
   onDetailsToggle: (open: boolean) => void;
   visible: boolean;
 }) {
-  return <StatsHud {...useLiveValue(hud)} rendering={useLiveValue(rendering)} {...card} />;
+  const { statsExpanded } = usePlayTools();
+  return <StatsHud {...useLiveValue(hud)} rendering={useLiveValue(rendering)} expanded={statsExpanded} onExpandedChange={playTools.setStatsExpanded} {...card} />;
 }
 
 function LightsDebugReadout({ rendering }: { rendering: LiveValue<RenderDiagnostics | undefined> }) {
@@ -605,6 +606,8 @@ function PlayOverlayView({
   const [occlusionShown, setOcclusionShown] = useState(false);
   const occlusionCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [statGroups, setStatGroups] = useState<readonly StatGroup[]>([]);
+  const statGroupsRef = useRef(statGroups);
+  statGroupsRef.current = statGroups;
   /** Through the game, as typed in the Console, so both agree on which sections show. */
   const toggleStatDetails = useCallback((open: boolean) => {
     for (const group of STAT_GROUPS) void sessionRef.current?.executeConsoleCommand(`stat ${group} ${open ? "on" : "off"}`);
@@ -1427,22 +1430,23 @@ function PlayOverlayView({
         // `audiodebug` is on while the audio service publishes voices; its readout then refreshes per frame.
         update("audioDebug", audioStats.debugVoices !== undefined, setAudioDebugShown);
         if (current) {
+          // The plain frame rate measures nothing else: only Stats opened to its card shows the numbers read here.
+          const statsCard = statsOpenRef.current && (playTools.getSnapshot().statsExpanded || statGroupsRef.current.length > 0);
           // Rendering diagnostics scan the Scene's meshes and lights, and the first read keeps
-          // frame-phase timing on. Only the Stats HUD and the lights debug overlay show them.
+          // frame-phase timing on. Only that card and the debug overlays show them.
           const lights = current.handle.lightsDebugEnabled();
           update("lights", lights, setLightsDebug);
           // `showocclusion`: a 2D canvas of the occlusion buffer over the view; it compiles nothing.
           const occlusion = current.handle.occlusionOverlay();
           update("occlusion", occlusion !== null, setOcclusionShown);
           if (occlusion?.buffer && occlusionCanvasRef.current) drawOcclusionOverlay(occlusionCanvasRef.current, occlusion.buffer);
-          if (statsOpenRef.current || lights || occlusion) renderingReadout.set(current.handle.renderDiagnostics());
+          if (statsCard || lights || occlusion) renderingReadout.set(current.handle.renderDiagnostics());
           if (testMode) {
             update("passes", current.handle.postProcessPassCount(), setPostProcessPasses);
             update("materials", current.handle.assignedMaterialGuids().join(","), setAssignedMaterials);
           }
           update("freeCam", current.handle.isFreeCamEnabled(), setFreeCamEnabled);
-          // Only the Stats HUD shows these; skip their reads while it is hidden.
-          if (statsOpenRef.current) {
+          if (statsCard) {
             if (!hostMemoryInFlight.current) {
               hostMemoryInFlight.current = true;
               void getHostMemoryStats()

@@ -44,6 +44,13 @@ describe("PlayOverlayChrome", () => {
     expect(screen.getByRole("button", { name: "Console" })).toBeTruthy();
   });
 
+  it("leaves the keyboard with the game when Stats or its card is pressed", () => {
+    renderChrome({ statsOpen: true, stats: <StatsHud fps={60} scriptMs={1} physicsMs={2} expanded onExpandedChange={() => {}} onDetailsToggle={() => {}} /> });
+    for (const name of ["Stats", "Show FPS Only", "Details"]) {
+      expect(fireEvent.mouseDown(screen.getByRole("button", { name })), name).toBe(false);
+    }
+  });
+
   it("names Resume and offers Step only while the game is paused", () => {
     const { onPauseToggle, onStep, update } = renderChrome();
     expect(screen.getByTestId("play-overlay-pause").getAttribute("aria-label")).toBe("Pause");

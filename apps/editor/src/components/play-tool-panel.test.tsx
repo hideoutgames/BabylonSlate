@@ -84,7 +84,7 @@ it("opens over the whole screen, and as it was last left after that", () => {
   fireEvent.click(screen.getByRole("button", { name: "Half Height" }));
   expect(playTools.getSnapshot()).toMatchObject({ fullScreen: false, height: 0.5 });
   expect(screen.getByTestId("panel").style.height).not.toBe("100dvh");
-  expect(arranged).toHaveBeenLastCalledWith({ fullScreen: false, height: 0.5 });
+  expect(arranged).toHaveBeenLastCalledWith({ fullScreen: false, height: 0.5, statsExpanded: false });
   view.unmount();
   // What the editor kept decides how the next one opens.
   playTools.reset();
@@ -93,7 +93,7 @@ it("opens over the whole screen, and as it was last left after that", () => {
   render(<PlayToolPanel tool="console" open onOpenChange={() => {}}>Lines</PlayToolPanel>);
   expect(screen.getByRole("separator", { name: "Panel Height" }).getAttribute("aria-valuenow")).toBe("70");
   fireEvent.click(screen.getByRole("button", { name: "Full Screen" }));
-  expect(arranged).toHaveBeenLastCalledWith({ fullScreen: true, height: 0.7 });
+  expect(arranged).toHaveBeenLastCalledWith({ fullScreen: true, height: 0.7, statsExpanded: false });
   stop();
 });
 
@@ -117,7 +117,7 @@ it("takes its height from its top edge, within bounds, fills the screen past the
     expect(playTools.getSnapshot().height).toBe(PLAY_PANEL_HEIGHT.min);
     expect(arranged).toHaveBeenCalledOnce();
     fireEvent.pointerUp(handle, { pointerId: 1 });
-    expect(arranged).toHaveBeenLastCalledWith({ fullScreen: false, height: PLAY_PANEL_HEIGHT.min });
+    expect(arranged).toHaveBeenLastCalledWith({ fullScreen: false, height: PLAY_PANEL_HEIGHT.min, statsExpanded: false });
     fireEvent.pointerMove(handle, { pointerId: 1, clientY: 400 });
     expect(playTools.getSnapshot().height).toBe(PLAY_PANEL_HEIGHT.min);
     fireEvent.pointerDown(handle, { pointerId: 2, clientY: 800 });

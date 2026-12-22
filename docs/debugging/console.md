@@ -53,7 +53,7 @@ The command field is ready to type in when the console opens. On touch devices i
 | `gc stats` |  | Prints how many created objects are alive and what the last collection found and took. | Yes |
 | `freecam` | `on`/`off` | Flies a separate camera while the game keeps running. It starts at the view you see, with the same position, look direction and lens, without camera shake and with the horizon level. Pointer, touch and WASD move the camera, and an on-screen fly stick appears; a gamepad still controls the game. `off`, `possess` or `changescene` return to the game camera. | Yes |
 | `possess` | actor name or GUID | Views the game through that actor's camera. | Yes |
-| `showfps` | `on`/`off` | Shows or hides Stats. | Yes |
+| `showfps` | `on`/`off` | Shows or hides [Stats](index.md#stats): the frame rate and frame time. | Yes |
 | `stat unit` | `on`/`off` | Shows [Timing](index.md#timing) in Stats: each part of a tick against the frame budget, and game frames and physics steps per second. | Yes |
 | `stat memory` | `on`/`off` | Shows [Memory](index.md#memory) in Stats: textures, geometry, created objects and what the device reports. | Yes |
 | `stat draws` | `on`/`off` | Shows [Rendering](index.md#rendering) in Stats: draw calls and the passes that drew them, meshes, textures, render times and first shader draws. | Yes |

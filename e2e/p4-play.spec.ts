@@ -41,6 +41,13 @@ test.describe("P4 Play overlay and session report", () => {
     await expect(page.getByTestId("play-tools-open")).toHaveAttribute("aria-label", "Debug Tools");
     await expect(page.getByRole("toolbar", { name: "Play Controls" }).getByRole("button")).toHaveCount(4);
     await expect(page.getByTestId("stats-hud")).toBeHidden();
+    // Stats is the plain frame rate until its arrow opens the timings; the game keeps the keyboard.
+    await page.getByTestId("play-stats-toggle").click();
+    await expect(page.getByTestId("play-fps")).toBeVisible();
+    await expect(page.getByTestId("stats-hud-numbers")).toHaveCount(0);
+    await page.getByRole("button", { name: "Show Timings" }).click();
+    await expect(page.getByTestId("stats-hud-numbers")).toBeVisible();
+    await expect(page.getByTestId("play-canvas")).toBeFocused();
 
     await page.getByTestId("play-overlay-close").click();
     await expect(page.getByTestId("preview-session-report")).toBeVisible();

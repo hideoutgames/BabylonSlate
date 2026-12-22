@@ -32,7 +32,7 @@ export function shouldEmitStatsCommand(nowMs: number, lastEmitMs: number | null)
   return nowMs - lastEmitMs >= STATS_COMMAND_INTERVAL_MS;
 }
 
-/** Optional Stats sections enabled with `stat <group>`; FPS, the budget graph and the tick timings always show. */
+/** Optional Stats sections enabled with `stat <group>`; the frame rate and frame time always show. */
 export const STAT_GROUPS = ["unit", "memory", "draws", "threads"] as const;
 export type StatGroup = (typeof STAT_GROUPS)[number];
 
@@ -156,7 +156,7 @@ export type StatsHudModel = {
   /** What a frame's script and physics may spend (`gameFrameBudgetMs` of `frameIntervalMs`). */
   budgetMs: number;
   overBudget: boolean;
-  /** Always shown after FPS: the frame time, then the six numbers that say where it goes. */
+  /** The frame time, which always stands beside the frame rate, then the opened card's six numbers that say where it goes. */
   frame: readonly StatsHudMetric[];
   /** `stat <group>` sections in display order. */
   rows: readonly StatsHudRow[];

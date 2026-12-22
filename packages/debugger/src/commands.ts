@@ -225,7 +225,7 @@ export function builtinCommands(): RegisteredCommand[] {
         return ok("quit");
       },
     },
-    flagCommand("showfps", (host, enabled) => host.setShowFps?.(enabled), "Show or hide Stats (FPS, frame time and tick timings)"),
+    flagCommand("showfps", (host, enabled) => host.setShowFps?.(enabled), "Show or hide Stats: the frame rate and frame time"),
     statCommand("stat unit", "unit", "Show Timing in Stats: each part of a tick, frames and physics steps"),
     statCommand("stat memory", "memory", "Show Memory in Stats: textures, geometry, heap and app"),
     statCommand("stat draws", "draws", "Show Rendering in Stats: draw calls, meshes and render times"),
