@@ -27,6 +27,8 @@ export type BodyRecord = {
   inWorld: boolean;
   /** Currently attached native shape (compound container or single collider shape), or null. */
   attachedShape: HP_ShapeId | null;
+  /** How far the attached shape reaches from the body's origin (world units); null until asked (`HavokQueries.reach`). */
+  reach: number | null;
   /** User mass override properties applied after native shape mass recomputation. */
   massProps: { mass: number; lockRotation: boolean };
   /** Whether the native body is asked for contact events (`RigidBodyDesc.reportContacts`, `setContactReporting`). */
@@ -70,6 +72,12 @@ export type ColliderRecord = {
 
 export function colliderShapes(collider: ColliderRecord): HP_ShapeId[] {
   return collider.proxy ? [collider.shape, collider.proxy] : [collider.shape];
+}
+
+/** Whether one of the body's colliders overlaps instead of blocking: a trigger, or a solid with an overlap proxy. */
+export function canOverlap(record: BodyRecord): boolean {
+  for (const collider of record.colliders.values()) if (collider.desc.isTrigger || collider.proxy) return true;
+  return false;
 }
 
 export function isShape3D(shape: ColliderShape): boolean {

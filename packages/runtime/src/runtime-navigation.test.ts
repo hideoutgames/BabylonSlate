@@ -3,6 +3,7 @@ import {
   createActor,
   createDefaultSceneSettings,
   eulerDegreesToQuaternion,
+  identitySerializedTransform,
   type SerializedActor,
   type SerializedScene,
   UNITS_PER_METRE,
@@ -242,6 +243,49 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, { x: 0, y: 90, z: 0 }
       expect(at().z).toBeCloseTo(8 * M, -1);
       for (let tick = 0; tick < 60; tick++) runtime.tick();
       expect(at().x).toBeGreaterThan(7 * M);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it.each(["a loaded save", "a Runtime Inspector edit"] as const)("goes on to its destination from where %s places a walking agent", async (how) => {
+    const walker = agent("walker", [-8 * M, 0, 0]);
+    walker.components.push({ id: "save", classId: "SaveGameComponent", properties: { saveTransform: true } });
+    const files = new Map<string, string>();
+    const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, sessionGeneration: 1, sessionMode: "simulate", playScene: scene([walker]), playSceneGuid: "level" });
+    const saves = runtime.configureSaveGame({
+      projectId: "project", definition: { id: "progress", schemaVersion: 1, fields: [] },
+      storage: {
+        read: async (key) => files.get(key) ?? null,
+        write: async (key, text) => { files.set(key, text); },
+        remove: async (key) => { files.delete(key); },
+        list: async (prefix) => [...files.keys()].filter((key) => key.startsWith(prefix)),
+        withLock: (_key, operation) => operation(),
+      },
+    });
+    await runtime.loadNavMesh(await generateNavMesh(ground));
+    await runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      const x = () => runtime.getWorld().findActor("walker")!.transform.position.x;
+      const walk = (ticks: number) => { for (let tick = 0; tick < ticks; tick++) runtime.tick(); };
+      expect((await saves.saveGame()).ok).toBe(true);
+      expect(runtime.setNavAgentTarget("walker", { x: 8 * M, y: 0, z: 0 })).toBe(true);
+      walk(20);
+      expect(x()).toBeGreaterThan(-5 * M);
+      if (how === "a loaded save") expect((await saves.loadGame()).ok).toBe(true);
+      else {
+        const tree = await runtime.requestRuntimeInspector({ sessionGeneration: 1, requestId: 1, action: { kind: "identities" } });
+        const rows = tree.payload?.kind === "identities" ? tree.payload.rows : [];
+        const target = rows.find((row) => row.kind === "actor")!.identity;
+        const transform = { ...identitySerializedTransform(), position: [-8 * M, 0, 0] as [number, number, number] };
+        expect(await runtime.requestRuntimeInspector({ sessionGeneration: 1, requestId: 2, action: { kind: "setTransform", target, sequence: 1, transform } }))
+          .toMatchObject({ success: true });
+      }
+      walk(1);
+      expect(x()).toBeLessThan(-7 * M);
+      walk(20);
+      expect(x()).toBeGreaterThan(-5 * M);
     } finally {
       runtime.stop();
     }
