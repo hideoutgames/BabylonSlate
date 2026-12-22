@@ -1,31 +1,35 @@
 import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import { SKY_HAZE_ANISOTROPY, SKY_TABLE_HEIGHT, SKY_TABLE_WIDTH } from "@haptic/core";
 
+/** Towards the sun painted into the engine's sky pictures (`engine-content/skybox`): the Atmosphere shows its own. */
+const PAINTED_SUN = "vec3(-0.3665, 0.7664, -0.5275)";
+
 /** The visible sky: a box around the eye, drawn at the far plane. */
 export const SKY_SHADER = "hapticSky";
 /** The same sky drawn into one face of the cube that lights the Scene. */
 export const SKY_CAPTURE_SHADER = "hapticSkyCapture";
 
 export const SKY_UNIFORMS = ["skyLight", "skySun", "skyDisc", "skyClouds"] as const;
-export const SKY_SAMPLERS = ["skyTable", "skyNoise"] as const;
+export const SKY_SAMPLERS = ["skyTable", "skyPictures"] as const;
 
 const g = SKY_HAZE_ANISOTROPY;
 const float = (value: number) => (Number.isInteger(value) ? `${value}.0` : `${value}`);
 
 /**
  * The Atmosphere's radiance along a direction, from the table `computeSkyTable` fills (`skyTable`: what the air and the
- * ground show in its lower half, the haze's glow before its phase in its upper), with clouds and the sun's disc.
+ * ground show in its lower half, the haze's glow before its phase in its upper), with the clouds of the engine's sky
+ * pictures (`skyPictures`) and the sun's disc.
  *
  * Uniforms: `skyLight` (rgb the sun light's colour times its intensity and the sky's brightness, a 1 for linear output),
- * `skySun` (xyz towards the sun, w the disc's radius as a chord), `skyDisc` (rgb the disc's radiance, a the light the
- * whole sky gives level ground, for the clouds' shaded sides), `skyClouds` (coverage, the thickness that hides most of the sky, drift x and z).
+ * `skySun` (xyz towards the sun, w the disc's radius as a chord), `skyDisc` (the disc's radiance), `skyClouds` (rgb a
+ * white cloud's radiance, a how much of the clouds shows).
  */
 const SKY_FUNCTIONS = `
 uniform sampler2D skyTable;
-uniform sampler2D skyNoise;
+uniform samplerCube skyPictures;
 uniform vec4 skyLight;
 uniform vec4 skySun;
-uniform vec4 skyDisc;
+uniform vec3 skyDisc;
 uniform vec4 skyClouds;
 #define SKY_PI 3.1415926535897932
 
@@ -57,52 +61,31 @@ vec3 skyAir(vec3 d, float cosine) {
   return mix(light, skyTableLight(0.004, azimuth, phase), haze * haze);
 }
 
-// How thick the cloud at a point of the layer is, 0 for none to about 1. Broad shapes, bent by their own noise, set
-// where clouds are; puffs and finer breaks then eat into their thin edges and leave the middles whole.
-float skyCloudThickness(vec2 p) {
-  vec2 bend = texture2D(skyNoise, p * 0.017 + 0.21).rb - 0.5;
-  vec2 q = p + bend * 3.4 + skyClouds.zw;
-  float broad = texture2D(skyNoise, q * 0.031).r;
-  float puffs = texture2D(skyNoise, q * 0.083 + 0.37).g;
-  float breaks = texture2D(skyNoise, q * 0.29 + 0.71).b;
-  float body = broad - (0.8 - 0.52 * skyClouds.x);
-  return max(0.0, body * 2.4 - (1.0 - puffs) * 0.42 - (1.0 - breaks) * 0.2 + 0.2);
-}
-
-// A high layer of cloud over \`base\`, lit by the sun through itself; \`cover\` is how much of the sky behind it hides.
-vec3 skyCloudLayer(vec3 d, vec3 base, float cosine, out float cover) {
+// The pictures' clouds over \`color\`: what is white in a picture whose sky is blue, paler towards the horizon. The sun
+// lights them, so they redden and darken with the sky.
+vec3 skyClouded(vec3 d, vec3 color, out float cover) {
   cover = 0.0;
-  float high = smoothstep(0.02, 0.22, d.y);
-  if (skyClouds.x <= 0.0 || high <= 0.0) return base;
-  // The layer curves with the ground, so it never runs to infinity at the horizon.
-  vec2 p = d.xz * (10.0 / (d.y + sqrt(d.y * d.y + 0.03)));
-  float cloud = skyCloudThickness(p);
-  if (cloud <= 0.0) return base;
-  cover = (1.0 - exp(-cloud / skyClouds.y)) * high * 0.96;
-  // What the light crossed on its way: cloud nearer the sun shades this point, and thick cloud its own underside.
-  float between = skyCloudThickness(p + normalize(skySun.xz + 1e-4) * 0.8);
-  float shade = exp(-1.9 * between - 1.2 * cloud);
-  // Thin edges towards the sun glow.
-  float silver = 1.0 + 1.4 * pow(max(cosine, 0.0), 10.0) * exp(-6.0 * cloud);
-  vec3 sunlit = skyLight.rgb * skySunColor() * (0.44 * shade * silver * smoothstep(-0.06, 0.12, skySun.y));
-  return mix(base, sunlit + base * 0.5 + vec3(skyDisc.a * 0.17), cover);
+  if (skyClouds.a <= 0.0) return color;
+  vec3 picture = pow(textureCube(skyPictures, d).rgb, vec3(2.2));
+  float white = min(picture.r, min(picture.g, picture.b)) / max(max(picture.r, max(picture.g, picture.b)), 1e-4);
+  float height = smoothstep(0.0, 0.6, d.y);
+  cover = smoothstep(mix(0.46, 0.34, height), mix(0.9, 0.74, height), white) * smoothstep(0.02, 0.16, d.y) *
+    (1.0 - smoothstep(0.985, 0.9945, dot(d, ${PAINTED_SUN}))) * skyClouds.a;
+  return mix(color, skyClouds.rgb * dot(picture, vec3(1.0 / 3.0)), cover);
 }
 
 vec3 skyRadiance(vec3 d, bool disc) {
-  float cosine = dot(d, skySun.xyz);
   float cover;
-  vec3 color = skyCloudLayer(d, skyAir(d, cosine) * skyLight.rgb, cosine, cover);
+  vec3 color = skyClouded(d, skyAir(d, dot(d, skySun.xyz)) * skyLight.rgb, cover);
   if (disc) {
     // The chord to the sun keeps its precision where a cosine near 1 loses it. The disc dims towards its edge.
     float from = length(d - skySun.xyz) / skySun.w;
     float inside = (1.0 - smoothstep(0.86, 1.0, from)) * smoothstep(-0.004, 0.004, d.y) * (1.0 - cover);
-    color += skyDisc.rgb * inside * (0.55 + 0.45 * sqrt(max(0.0, 1.0 - from * from)));
+    color += skyDisc * inside * (0.55 + 0.45 * sqrt(max(0.0, 1.0 - from * from)));
   }
   return color;
 }
 `;
-
-const withSunColor = (source: string) => source.replace("float skyHazePhase(", "// The sunlight's colour as the air leaves it, from the disc.\nvec3 skySunColor() { return skyDisc.rgb / max(max(skyDisc.r, max(skyDisc.g, skyDisc.b)), 1e-4); }\nfloat skyHazePhase(");
 
 const store = ShaderStore.ShadersStore;
 
@@ -127,7 +110,7 @@ void main(void) {
 store[`${SKY_SHADER}FragmentShader`] = store[`${SKY_SHADER}PixelShader`] = `
 precision highp float;
 varying vec3 vDirection;
-${withSunColor(SKY_FUNCTIONS)}
+${SKY_FUNCTIONS}
 void main(void) {
   vec3 color = skyRadiance(normalize(vDirection), true);
   if (skyLight.a < 0.5) {
@@ -152,7 +135,7 @@ store[`${SKY_CAPTURE_SHADER}FragmentShader`] = store[`${SKY_CAPTURE_SHADER}Pixel
 precision highp float;
 varying vec2 vUV;
 uniform vec3 axisX, axisY, axisZ;
-${withSunColor(SKY_FUNCTIONS)}
+${SKY_FUNCTIONS}
 void main(void) {
   // Without the disc: the sun's light reaches surfaces from its Directional Light.
   gl_FragColor = vec4(skyRadiance(normalize(axisZ + axisX * (vUV.x * 2.0 - 1.0) + axisY * (vUV.y * 2.0 - 1.0)), false), 1.0);

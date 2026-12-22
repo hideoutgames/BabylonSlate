@@ -158,6 +158,8 @@ export function createSkyboxMesh(
 /** What every sky mesh is, whatever it draws: behind the scene, past any far clip, never fogged, shadowed or picked. */
 function markSkybox(mesh: Mesh): Mesh {
   mesh.ignoreCameraMaxZ = true;
+  // It surrounds the eye wherever its actor stands.
+  mesh.alwaysSelectAsActiveMesh = true;
   mesh.receiveShadows = false;
   mesh.applyFog = false;
   mesh.isPickable = false;
@@ -200,6 +202,11 @@ export function createSkyboxMeshFor(
   { sky, atmosphere, faces, size }: SkyboxProperties,
   assets?: MeshAssetContext,
 ): Mesh {
-  if (sky === "atmosphere") return markSkybox(createAtmosphereMesh(scene, name, atmosphere));
+  if (sky === "atmosphere") {
+    const clouds = atmosphere.clouds > 0 ? createEngineDefaultCubeTexture(scene, assets?.resourceCache) : null;
+    const mesh = markSkybox(createAtmosphereMesh(scene, name, atmosphere, clouds));
+    if (clouds?.ready) preparations.set(mesh, clouds.ready.catch(() => {}));
+    return mesh;
+  }
   return createSkyboxMesh(scene, name, resolveSkyboxCubeTexture(scene, faces, assets), size);
 }

@@ -52,8 +52,8 @@ export function skyboxPropertyRows(
   if (sky === "atmosphere") {
     return [
       kind,
-      sliderRow(actorId, component.id, "clouds", "Clouds", atmosphere.clouds, ...SKY_ATMOSPHERE_LIMITS.clouds, update, 0.01, DEFAULT_SKY_ATMOSPHERE.clouds),
       sliderRow(actorId, component.id, "haze", "Haze", atmosphere.haze, ...SKY_ATMOSPHERE_LIMITS.haze, update, 0.01, DEFAULT_SKY_ATMOSPHERE.haze),
+      sliderRow(actorId, component.id, "clouds", "Clouds", atmosphere.clouds, ...SKY_ATMOSPHERE_LIMITS.clouds, update, 0.01, DEFAULT_SKY_ATMOSPHERE.clouds),
       {
         kind: "color", id: rowId(actorId, component.id, "groundColor"), label: "Ground Color", value: atmosphere.groundColor,
         defaultValue: [...DEFAULT_SKY_ATMOSPHERE.groundColor], description: "Shows below the horizon and tints the light bounced up from the ground.",

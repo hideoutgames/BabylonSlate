@@ -10,6 +10,7 @@ import { sceneRenderingSettings } from "./render-settings";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { resourceCacheForEngine, type TextureResources, type ResourceLease } from "./resource-cache";
 import { ownEnvironmentIrradiance } from "./environment-irradiance";
+import { atmosphereSkyOf } from "./atmosphere-sky";
 import { isSkyboxMesh, skyboxLightingCube } from "./skybox";
 import { retainFilteredEnvironment, type FilteredEnvironment } from "./environment-prefilter";
 
@@ -365,7 +366,9 @@ class EnvironmentLighting {
 
   /** True when the view's matrix changed. Runs every frame, so it allocates nothing. */
   private applySkyRotation(rotationYDegrees: number): boolean {
-    const rotation = this.visibleSky()?.absoluteRotationQuaternion ?? null;
+    const sky = this.visibleSky();
+    // The Atmosphere follows the sun, whichever way its actor is turned.
+    const rotation = (atmosphereSkyOf(sky) ? null : sky?.absoluteRotationQuaternion) ?? null;
     const inputs = this.skyMatrixInputs;
     const x = rotation?.x ?? 0, y = rotation?.y ?? 0, z = rotation?.z ?? 0, w = rotation?.w ?? 1;
     if (

@@ -17,7 +17,7 @@ type Rgb = [number, number, number];
 export interface SkyAtmosphereSettings {
   /** How much haze (dust and moisture) the air holds: 1 is a clear day. */
   haze: number;
-  /** How much of the sky clouds cover, 0 to 1. */
+  /** How much of the engine sky pictures' clouds shows, 0 (a clear sky) to 1. */
   clouds: number;
   /** The colour of the ground below the horizon, linear: it shows there and bounces light back up. */
   groundColor: Rgb;
@@ -25,7 +25,7 @@ export interface SkyAtmosphereSettings {
 
 export const SKY_ATMOSPHERE_LIMITS = { haze: [0, 10], clouds: [0, 1] } as const;
 
-export const DEFAULT_SKY_ATMOSPHERE: Readonly<SkyAtmosphereSettings> = { haze: 1, clouds: 0.4, groundColor: [0.17, 0.165, 0.15] };
+export const DEFAULT_SKY_ATMOSPHERE: Readonly<SkyAtmosphereSettings> = { haze: 1, clouds: 1, groundColor: [0.17, 0.165, 0.15] };
 
 const GROUND_RADIUS = 6360;
 const TOP_RADIUS = 6460;

@@ -851,8 +851,8 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   {
     classId: "SkyboxComponent",
     variables: [
-      { name: "Clouds", typeId: "float", propertyKey: "clouds" },
       { name: "Haze", typeId: "float", propertyKey: "haze" },
+      { name: "Clouds", typeId: "float", propertyKey: "clouds" },
       { name: "Ground Color", typeId: "color", propertyKey: "groundColor" },
       { name: "Size", typeId: "float", propertyKey: "size" },
     ],

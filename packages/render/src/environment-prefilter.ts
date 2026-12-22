@@ -244,7 +244,8 @@ export function retainFilteredEnvironment(
       released = true;
       if (--held.references !== 0) return;
       const contextLost = Boolean((engine as unknown as { _contextWasLost?: boolean })._contextWasLost);
-      if (engine.isDisposed || contextLost || held.failed) {
+      // A source that is gone (an Atmosphere's cube, drawn again for a sun that moved) can never be asked for again.
+      if (engine.isDisposed || contextLost || held.failed || !internal._hardwareTexture) {
         dropEntry(cache, internal, held);
         return;
       }

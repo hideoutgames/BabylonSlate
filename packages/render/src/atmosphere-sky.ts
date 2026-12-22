@@ -3,6 +3,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { RenderTargetWrapper } from "@babylonjs/core/Engines/renderTargetWrapper";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import type { Effect } from "@babylonjs/core/Materials/effect";
+import type { Material } from "@babylonjs/core/Materials/material";
 import { EffectRenderer, EffectWrapper } from "@babylonjs/core/Materials/effectRenderer";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
 import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
@@ -31,10 +32,11 @@ import { withDrawingState } from "./engine-drawing-state";
 import { isIlluminatingLight } from "./light-policy";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal } from "./managed-render-resources";
 import { SKY_CAPTURE_SHADER, SKY_SAMPLERS, SKY_SHADER, SKY_UNIFORMS } from "./sky-shader";
-import { skyNoiseTexture } from "./sky-noise";
 import { setSunTint } from "./sun-tint";
+import { environmentPlaceholder } from "./haptic-lighting-block";
 import { sceneFogGlowShare } from "./scene-fog-block";
 import { setSkyFog, type SkyFogColors } from "./sky-fog";
+import type { ResourceLease } from "./resource-cache";
 
 /** Face size of the cube that lights the Scene: a sky without its disc is smooth, and rough lighting needs no more. */
 const CUBE_SIZE = 128;
@@ -46,7 +48,7 @@ const DISC_RADIANCE = 22;
  * Brightens the computed sky over the sunlight it scatters. An eye adapts to a sky a camera at the sunlit ground's
  * exposure would show nearly black overhead; shade lit by it keeps its detail.
  */
-const SKY_BRIGHTNESS = 2;
+const SKY_BRIGHTNESS = 3.4;
 /** How far the sun may turn before the sky's table (its height, in sine) and the light it gives are worked out again. */
 const TABLE_STEP = 0.0015;
 const CUBE_STEP = 0.006;
@@ -55,6 +57,9 @@ const CUBE_INTERVAL_MS = 200;
 
 /** How high above the horizon the haze that colours distance fog is read, in radians. */
 const HAZE_ELEVATION = 0.03;
+/** A white cloud's radiance per unit of sun light, and the share of the sky's own light it adds. */
+const CLOUD_SUNLIT = 0.2;
+const CLOUD_SKYLIT = 0.3;
 
 /** Cube face axes for writing a face so that sampling a direction reads what was drawn for it (`environment-base-radiance.ts`). */
 const FACE_AXES = [
@@ -154,7 +159,8 @@ export class AtmosphereSky {
   readonly material: ShaderMaterial;
   private readonly scene: Scene;
   private readonly settings: SkyAtmosphereSettings;
-  private readonly noise: { texture: RawTexture; release(): void };
+  /** The engine's sky pictures, whose clouds show; null for a clear sky or pictures that failed to load. */
+  private pictures: ResourceLease<CubeTexture> | null;
   private readonly tableTexture: RawTexture;
   private readonly tableData = new Uint16Array(SKY_TABLE_WIDTH * SKY_TABLE_HEIGHT * 2 * 4);
   private table: SkyTable;
@@ -171,9 +177,10 @@ export class AtmosphereSky {
   private readonly fogSun: SkySun = { toSun: new Vector3(), r: NaN, g: NaN, b: NaN };
   private readonly restored: ReturnType<AbstractEngine["onContextRestoredObservable"]["add"]>;
 
-  constructor(scene: Scene, name: string, settings: SkyAtmosphereSettings) {
+  constructor(scene: Scene, name: string, settings: SkyAtmosphereSettings, pictures: ResourceLease<CubeTexture> | null) {
     this.scene = scene;
     this.settings = settings;
+    this.pictures = pictures;
     readSun(scene, this.sun);
     this.tableSine = this.sun.toSun.y;
     this.table = computeSkyTable(settings, this.tableSine);
@@ -182,7 +189,6 @@ export class AtmosphereSky {
       Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT);
     this.tableTexture.name = "Atmosphere sky table";
     this.tableTexture.wrapU = this.tableTexture.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE;
-    this.noise = skyNoiseTexture(scene.getEngine());
     const material = new ShaderMaterial(`${name}:atmosphere`, scene, { vertex: SKY_SHADER, fragment: SKY_SHADER }, {
       shaderLanguage: ShaderLanguage.GLSL,
       attributes: ["position"],
@@ -199,27 +205,39 @@ export class AtmosphereSky {
     this.material = material;
     setSunTint(scene, this, this.table.sun);
     this.colorFog();
+    pictures?.ready?.catch((error: unknown) => {
+      if (this.disposed) return;
+      this.releasePictures();
+      console.warn(`[render] The clouds of ${name} failed to load: ${String(error)}`);
+    });
     this.restored = scene.getEngine().onContextRestoredObservable.add(() => {
       // The restored context rebuilds the uploaded tables, never what was drawn.
       this.releaseCube();
     });
   }
 
-  /** The light the whole sky gives level ground, as a grey, in the lights' units. */
-  private skyLight(): number {
-    const sky = this.table.skyIrradiance;
-    return SKY_BRIGHTNESS * (0.2126 * sky[0] * this.sun.r + 0.7152 * sky[1] * this.sun.g + 0.0722 * sky[2] * this.sun.b);
+  /** The clouds' pictures once they can be drawn. */
+  private readyPictures(): CubeTexture | null {
+    return this.pictures?.resource.isReady() ? this.pictures.resource : null;
+  }
+
+  /** What the sky shows besides the Scene's sun light: it changes only as this does. */
+  get look(): boolean {
+    return this.readyPictures() !== null;
   }
 
   private bind(effect: Effect, linear: boolean): void {
     this.follow();
-    const { toSun, r, g, b } = this.sun, tint = this.table.sun;
+    const { toSun, r, g, b } = this.sun, tint = this.table.sun, sky = this.table.skyIrradiance;
+    const pictures = this.readyPictures();
     effect.setTexture("skyTable", this.tableTexture);
-    effect.setTexture("skyNoise", this.noise.texture);
+    effect.setTexture("skyPictures", pictures ?? environmentPlaceholder(this.scene));
     effect.setFloat4("skyLight", r * SKY_BRIGHTNESS, g * SKY_BRIGHTNESS, b * SKY_BRIGHTNESS, linear ? 1 : 0);
     effect.setFloat4("skySun", toSun.x, toSun.y, toSun.z, DISC_RADIUS);
-    effect.setFloat4("skyDisc", r * tint[0] * DISC_RADIANCE, g * tint[1] * DISC_RADIANCE, b * tint[2] * DISC_RADIANCE, this.skyLight());
-    effect.setFloat4("skyClouds", this.settings.clouds, 0.17, 0, 0);
+    effect.setFloat3("skyDisc", r * tint[0] * DISC_RADIANCE, g * tint[1] * DISC_RADIANCE, b * tint[2] * DISC_RADIANCE);
+    const lit = SKY_BRIGHTNESS * CLOUD_SKYLIT;
+    effect.setFloat4("skyClouds", r * (tint[0] * CLOUD_SUNLIT + sky[0] * lit), g * (tint[1] * CLOUD_SUNLIT + sky[1] * lit),
+      b * (tint[2] * CLOUD_SUNLIT + sky[2] * lit), pictures ? this.settings.clouds : 0);
   }
 
   private writeTable(): void {
@@ -271,6 +289,8 @@ export class AtmosphereSky {
    */
   environment(): { cube: CubeTexture | null; pending: boolean } {
     if (this.disposed) return { cube: null, pending: false };
+    // The clouds light the Scene too: it waits for their pictures.
+    if (this.pictures && !this.readyPictures()) return { cube: this.cube?.cube ?? null, pending: true };
     this.follow();
     const { sun, cubeSun } = this;
     const strength = Math.max(sun.r, sun.g, sun.b, 1e-6);
@@ -336,6 +356,12 @@ export class AtmosphereSky {
     });
   }
 
+  private releasePictures(): void {
+    this.pictures?.release();
+    this.pictures = null;
+    this.cubeSun.r = NaN;
+  }
+
   private releaseCube(): void {
     this.cube?.release();
     this.cube = null;
@@ -349,26 +375,27 @@ export class AtmosphereSky {
     setSunTint(this.scene, this, null);
     setSkyFog(this.scene, this, null);
     this.releaseCube();
+    this.releasePictures();
     this.capture?.dispose();
     this.capture = null;
     this.material.dispose(false, false);
     this.tableTexture.dispose();
-    this.noise.release();
   }
 }
 
-const skies = new WeakMap<AbstractMesh, AtmosphereSky>();
+const skies = new WeakMap<AbstractMesh | Material, AtmosphereSky>();
 
-/** The Atmosphere a Skybox mesh draws, or null for one drawn from pictures. */
-export function atmosphereSkyOf(mesh: AbstractMesh | undefined): AtmosphereSky | null {
-  return (mesh && skies.get(mesh)) ?? null;
+/** The Atmosphere a Skybox mesh, or its material, draws; null for one drawn from pictures. */
+export function atmosphereSkyOf(drawn: AbstractMesh | Material | undefined): AtmosphereSky | null {
+  return (drawn && skies.get(drawn)) ?? null;
 }
 
-/** A box around the eye drawing the Atmosphere; it goes with its mesh. */
-export function createAtmosphereMesh(scene: Scene, name: string, settings: SkyAtmosphereSettings): Mesh {
+/** A box around the eye drawing the Atmosphere, with the clouds of the engine's sky `pictures`; both go with the mesh. */
+export function createAtmosphereMesh(scene: Scene, name: string, settings: SkyAtmosphereSettings, pictures: ResourceLease<CubeTexture> | null): Mesh {
   const mesh = CreateBox(name, { size: 2 }, scene);
-  const sky = new AtmosphereSky(scene, name, settings);
+  const sky = new AtmosphereSky(scene, name, settings, pictures);
   skies.set(mesh, sky);
+  skies.set(sky.material, sky);
   mesh.material = sky.material;
   mesh.onDisposeObservable.addOnce(() => {
     skies.delete(mesh);
