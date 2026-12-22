@@ -129,11 +129,11 @@ describe("Shadow admission into the shadow atlas", () => {
     const lamp = new PointLight("lamp", new Vector3(0, 2, 0), host);
     expect(plan([sun, lamp], 4096, 1024, { mapSize: 2048, cascades: 3 }).decisions.map(({ status, mapSize }) => [status, mapSize]))
       .toEqual([["active", 2048], ["active", 1024]]);
-    // Four 2048 cascades: Medium's, its last at half edge (13.6 Mtexels), halve beside the faces; Ultra's, its last two
-    // at half edge (10.5), fit.
+    // Four 2048 cascades: High's, the last at half edge (13.6 Mtexels), halve beside the faces; Medium's, the last two at
+    // half edge (10.5), fit.
     const four = (profile: ShadowProfile) =>
       plan([sun, lamp], 4096, 1024, { mapSize: 2048, cascades: 4, profile }).decisions.map(({ mapSize }) => mapSize);
-    expect([four("medium"), four("ultra")]).toEqual([[1024, 1024], [2048, 1024]]);
+    expect([four("high"), four("medium")]).toEqual([[1024, 1024], [2048, 1024]]);
   });
 
   it("keeps the sun's cascades when the local maps planned would fill the atlas, leaving them at most half of it", () => {
@@ -141,10 +141,10 @@ describe("Shadow admission into the shadow atlas", () => {
     const sun = new DirectionalLight("sun", new Vector3(0, -1, 0), host);
     const lamps = [0, 1, 2].map((index) => new PointLight(`lamp ${index}`, new Vector3(index * 3, 2, 0), host));
     // Three point lights' six 2048 faces (75.5 Mtexels) exceed the 8192 atlas (67.1); the sun keeps its four 2048
-    // cascades (its last at half that edge, 13.6) in the half it reserves, two points take 50.3 of the rest and the
-    // third's faces fit at 512.
+    // cascades (its last two at half that edge, 10.5) in the half it reserves, two points take 50.3 of the rest and the
+    // third's faces fit at 1024 (6.3).
     expect(plan([sun, ...lamps], 8192, 2048, { mapSize: 2048, cascades: 4 }).decisions.map(({ status, mapSize }) => [status, mapSize]))
-      .toEqual([["active", 2048], ["active", 2048], ["active", 2048], ["active", 512]]);
+      .toEqual([["active", 2048], ["active", 2048], ["active", 2048], ["active", 1024]]);
   });
 
   it("puts the same tiles in an atlas one size larger with `shadowdebug atlasfit off`, its growth exempt, within the limit", () => {

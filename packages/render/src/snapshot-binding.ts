@@ -10,7 +10,7 @@ import type {
 } from "@haptic/bridge";
 import type {
   OverlayVisualStyle,
-  SkyboxFaces,
+  SkyboxProperties,
   SpriteLook,
   Text2DProperties,
   Text3DProperties,
@@ -55,7 +55,7 @@ export interface SnapshotSceneBinding extends MeshAssetContext {
   illuminatedSlots: Set<number>;
   lightProps: Map<number, AuthoredLightProperties>;
   cameraProps: Map<number, AuthoredCameraProperties>;
-  skyboxProps: Map<number, { size: number; faces: SkyboxFaces }>;
+  skyboxProps: Map<number, SkyboxProperties>;
   text3dProps: Map<number, Text3DProperties>;
   text2dProps: Map<number, Text2DProperties>;
   overlayPanelProps: Map<number, OverlayPanelMeshOptions>;

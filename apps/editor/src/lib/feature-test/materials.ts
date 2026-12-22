@@ -1073,8 +1073,8 @@ function postGradeMaterial(name: string): MaterialDocument {
   node(doc, "screenUvReroute", "reroute.declaration", 0, 1, { name: "Screen UV", color: [0.25, 0.7, 0.75] });
   node(doc, "screenUvForColor", "reroute.usage", 1, 1, { declarationId: "screenUvReroute" });
   node(doc, "screenUvForVignette", "reroute.usage", 1, 4, { declarationId: "screenUvReroute" });
-  node(doc, "amount", "param.float", 0, 2, { name: "Desaturation", value: [0.15] });
-  node(doc, "vignette", "param.float", 0, 3, { name: "Vignette", value: [0.25] });
+  node(doc, "amount", "param.float", 0, 2, { name: "Desaturation", value: [0.05] });
+  node(doc, "vignette", "param.float", 0, 3, { name: "Vignette", value: [0.15] });
   node(doc, "sceneColor", "input.sceneColor", 1, 0);
   node(doc, "distance", "vector.distance", 1, 2, { "default:b": [0.5, 0.5], "pinType:b": "vec2" });
   node(doc, "edge", "math.subtract", 1, 3, { "default:a": [1] });

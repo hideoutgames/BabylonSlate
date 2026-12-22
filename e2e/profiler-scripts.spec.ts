@@ -8,11 +8,12 @@ import {
 import { mainClassComponents, placedInstanceRows } from "./class-instance";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
+import { clickPlayAndWaitForOverlay, showOverlayButtons, waitForPlayLoaded } from "./play";
 import { setPreviewScene } from "./preview-parity";
 
 type TestHost = typeof globalThis & {
   __hapticTest: { setMainGraphContent(graph: SerializedGraph): Promise<boolean> };
+  __hapticPlayTest: { tickIndex(): number };
 };
 
 const node = (id: string, type: string, data: Record<string, unknown> = {}, x = 0) =>
@@ -40,12 +41,17 @@ test("the Profiler's Scripts view lists what each Class ran and opens an entry's
   ];
   await setPreviewScene(page, scene);
   await clickPlayAndWaitForOverlay(page);
+  await waitForPlayLoaded(page);
 
   await page.getByTestId("play-profiler-open").click();
   const dialog = page.getByRole("dialog", { name: "Profiler and Frame Debugger" });
   const results = dialog.getByTestId("session-diagnostic-results");
   await dialog.getByRole("button", { name: "Record Performance" }).first().click();
-  await dialog.getByRole("button", { name: "Stop Recording" }).click({ delay: 1500 });
+  // Until it holds ticks to list, however slowly a software GPU lets them come.
+  const tick = () => page.evaluate(() => (globalThis as TestHost).__hapticPlayTest.tickIndex());
+  const first = await tick();
+  await expect.poll(tick, { timeout: 30_000 }).toBeGreaterThan(first + 10);
+  await dialog.getByRole("button", { name: "Stop Recording" }).click();
   await expect(results).toContainText(/\d+ completed frame samples · \d+ runtime tick samples/, { timeout: 30_000 });
 
   await dialog.getByRole("button", { name: "Scripts" }).click();

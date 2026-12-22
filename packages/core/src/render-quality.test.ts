@@ -30,7 +30,7 @@ describe("rendering quality sessions", () => {
     });
     session.execute(undefined, "low");
     expect(session.effective().shadows).toMatchObject({
-      distance: 12000,
+      distance: 8000,
       maxLocalLights: 1,
       localLightMode: "auto",
       mapSize: 2048,
@@ -38,7 +38,7 @@ describe("rendering quality sessions", () => {
     session.execute("shadows", "budget", "12");
     session.execute("shadows", "ultra");
     expect(session.effective().shadows).toMatchObject({
-      distance: 60000,
+      distance: 40000,
       maxLocalLights: 8,
       localLightMode: "auto",
       mapSize: 4096,
@@ -63,14 +63,14 @@ describe("rendering quality sessions", () => {
     expect(session.effective().shadows.filterQuality).toBe("high");
   });
   it("sets Screen-Space Shadows from the console and refuses a level that does not exist", () => {
-    const session = new RenderingQualitySession({ shadows: { profile: "high" } });
-    expect(session.effective().shadows.screenShadows).toBe("medium");
-    expect(session.execute("shadows", "screen", "off").success).toBe(true);
-    expect(session.effective().shadows.screenShadows).toBe("off");
+    const session = new RenderingQualitySession({ shadows: { profile: "ultra" } });
+    expect(session.effective().shadows.screenShadows).toBe("high");
+    expect(session.execute("shadows", "screen", "low").success).toBe(true);
+    expect(session.effective().shadows.screenShadows).toBe("low");
     expect(session.execute("shadows", "screen", "ultra").success).toBe(false);
-    expect(session.effective().shadows.screenShadows).toBe("off");
+    expect(session.effective().shadows.screenShadows).toBe("low");
     session.execute("shadows", "reset");
-    expect(session.effective().shadows.screenShadows).toBe("medium");
+    expect(session.effective().shadows.screenShadows).toBe("high");
   });
   it("switches Reflection Shadows from the console, refuses another value, and leaves the rest of the level as it was", () => {
     const session = new RenderingQualitySession({ shadows: { profile: "high" } });
@@ -276,8 +276,7 @@ describe("rendering quality sessions", () => {
     for (const method of ANTI_ALIASING_METHODS) for (const quality of ANTI_ALIASING_QUALITIES)
       expect(resolveAntiAliasingMode(method, quality, true)).toBe("off");
   });
-  it("runs Ultra's full occlusion, fog and four samples, and every lower tier the reduced ones and at most two", () => {
-    // With the default method (MSAA), each tier draws the anti-aliasing it drew before the method was the project's.
+  it("draws four samples from High up and Ultra's full occlusion and fog, every lower tier the reduced ones", () => {
     const tiers = Object.fromEntries((["low", "medium", "high", "ultra"] as const).map((level) => {
       const { antiAliasingQuality, ambientOcclusionDetail, volumetricDetail } =
         resolveRenderingQuality({ quality: normalizeRenderingQuality({}) }, {}, qualityPresetPatch(level)).postprocessing;
@@ -286,7 +285,7 @@ describe("rendering quality sessions", () => {
     expect(tiers).toEqual({
       low: ["low", "fxaa", "reduced", "reduced"],
       medium: ["medium", "msaa2", "reduced", "reduced"],
-      high: ["medium", "msaa2", "reduced", "reduced"],
+      high: ["high", "msaa4", "reduced", "reduced"],
       ultra: ["high", "msaa4", "full", "full"],
     });
   });
@@ -370,7 +369,7 @@ describe("rendering quality sessions", () => {
     { enabled: false },
     { distance: 123 },
     { mapSize: 512 },
-    { cascades: 4 },
+    { cascades: 3 },
     { filterQuality: "low" as const },
     { localLightMode: "manual" as const },
     { maxLocalLights: 5 },

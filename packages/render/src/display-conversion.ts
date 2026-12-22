@@ -11,8 +11,9 @@ import { retireOwnedEffect } from "./owned-effect-retirement";
  * Scene's own configuration, which stays at its defaults: encoded for display and clamped to 0..1).
  *
  * A Scene Linear view's programs write linear colour (`applyByPostProcess`), which the pass encodes (`linear`); any
- * other view's programs already write display colour, and the same stock shader then copies its input unchanged. So a
- * capture compiles no Material a second time, whatever the view's mode.
+ * other view's programs already write display colour, and the same stock shader then copies its input unchanged, as it
+ * does linear colour a target keeps as drawn (a probe's half-float cube). So a capture compiles no Material a second
+ * time, whatever the view's mode.
  */
 export class DisplayConversion {
   private readonly engine: AbstractEngine;

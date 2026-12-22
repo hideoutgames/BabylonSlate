@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openMainScene, openTestProject } from "./open-test-project";
+import { openMinimalTestProject } from "./minimal-project";
+import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
 
 type PlayHost = { __hapticPlayTest?: { tickIndex(): number } };
@@ -18,7 +19,8 @@ test("Profiler records a session and captures a frame without losing the recordi
       // Frames without storage (about:blank) keep their defaults.
     }
   }, "haptic:engine-settings");
-  await openTestProject(page);
+  // One box: a slow software GPU then draws enough frames to pick one from.
+  await openMinimalTestProject(page);
   await showOverlayButtons(page, ["profiler", "console"]);
   await openMainScene(page);
   await clickPlayAndWaitForOverlay(page);

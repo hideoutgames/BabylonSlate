@@ -6,9 +6,7 @@ import { NodeMaterialBlockTargets } from "@babylonjs/core/Materials/Node/Enums/n
 import { NodeMaterial, type NodeMaterialDefines } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
-import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
-import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { ThinTexture } from "@babylonjs/core/Materials/Textures/thinTexture";
 import type { Effect } from "@babylonjs/core/Materials/effect";
@@ -39,9 +37,9 @@ import {
   SSR_FRESNEL_FADE, UPM, WATER_DETAIL_DEFINE, WATER_DETAIL_LEVELS, WATER_EFFECTS_GEOMETRY_DEFINE, WATER_REFRACTION_SCALE, fm,
 } from "./water-shader-defines";
 import { geometryOutputWrite } from "./geometry-surface-output-block";
-import { SCENE_FOG_COLOR_UNIFORM, bindSceneFog, bindSceneFogColor, emitSceneFogFactor } from "./scene-fog-block";
+import { bindSceneFog, bindSceneFogColor, emitSceneFogFactor, emitSceneFogTint } from "./scene-fog-block";
 import { isSpatialGeometryPass } from "./spatial-geometry-passes";
-import { isSkyboxMesh } from "./skybox";
+import { isSkyboxMesh, skyboxLightingCube } from "./skybox";
 import { WATER_SCENE_COPY_SKY_DEPTH, isMainWaterPass, waterSceneCopyForPass } from "./water-scene-copy";
 import { ownershipSource, WATER_OWNERSHIP_DEFINE, WATER_OWNERSHIP_UNIFORMS } from "./water-blend-ownership";
 import { declareWaterAttributes, isBlendingWaterSurface, isWaterSurfaceMesh, WATER_DEPTH_PRE_PASS_DEFINE, WATER_SURFACE_DEFINE } from "./water-surface-block";
@@ -384,8 +382,7 @@ function waterSkyCube(scene: Scene): BaseTexture | null {
     scan.stale = false;
   }
   const sky = scan.boxes.find((mesh) => !mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible);
-  const texture = sky?.material instanceof PBRMaterial ? sky.material.reflectionTexture : null;
-  return texture instanceof CubeTexture && texture.isReady() ? texture : null;
+  return sky ? skyboxLightingCube(sky).cube : null;
 }
 
 /** Uniforms of the analytic sky and of the cube `texture` (when there is one). Allocation-free. */
@@ -659,7 +656,7 @@ export class WaterSceneColorBlock extends WaterNodeBlock {
     emitCopyHelpers(state);
     state._emitUniformFromString(ORIGIN_UNIFORM, Types.Vector4);
     emitSceneFogFactor(state);
-    state._emitUniformFromString(SCENE_FOG_COLOR_UNIFORM, Types.Vector4);
+    emitSceneFogTint(state);
     const [color, available] = this._outputs.map((output) => output.associatedVariableName);
     state.compilationString += this.declare(state, this.color, "vec3(0.0)") + this.declare(state, this.available, "0.0");
     const position = this.worldPosition.associatedVariableName, view = this.view.associatedVariableName;
@@ -688,8 +685,9 @@ ${silhouetteFallbackSource("swnBent", "swnUv", "swnSceneZ", "swnWaterZ")}
       + (this.color.hasEndpoints ? `${color} = swSceneColor(swnBent);\n`
         // The copy is already fogged: undo the Material's own fog on it, which the Scene Fog block applies after (its
         // factor and linear fog colour), so the background keeps its fog once, whatever share of the output it takes.
-        + `#ifdef FOG\n${bind(`float swnFogKeep = max(sceneFogKeep((${view} * vec4(${position}.xyz, 1.0)).xyz), 0.01);
-${color} = (${color} - U.${SCENE_FOG_COLOR_UNIFORM}.rgb * (1.0 - swnFogKeep)) / swnFogKeep;
+        + `#ifdef FOG\n${bind(`vec3 swnFogAt = (${view} * vec4(${position}.xyz, 1.0)).xyz;
+float swnFogKeep = max(sceneFogKeep(swnFogAt), 0.01);
+${color} = (${color} - sceneFogTint(swnFogAt) * (1.0 - swnFogKeep)) / swnFogKeep;
 `)}#endif\n` : "")
       + (this.available.hasEndpoints ? `${available} = smoothstep(${fm(-0.03)}, ${fm(0.03)} + swnWaterZ * 0.004, swnSceneZ - swnWaterZ);\n` : "")
       + "}\n#endif\n";

@@ -20,6 +20,7 @@ import { isReflectionCamera } from "./reflection-camera";
 import { AtlasCascadedShadowGenerator, AtlasShadowGenerator, shadowAtlasTexture, watchShadowDraws } from "./shadow-atlas";
 import { shadowViewTexelRatios } from "./shadow-filter";
 import { sceneRenderingSettings } from "./render-settings";
+import { sunTint } from "./sun-tint";
 
 /**
  * Lighting plan: lit graph Materials (`HapticLightingBlock`) read every light from one per-Scene uniform block
@@ -631,9 +632,10 @@ export function writeHapticLights(scene: Scene): void {
       directional[at + 1] = direction.y;
       directional[at + 2] = direction.z;
       directional[at + 3] = light.radius;
-      directional[at + 4] = light.diffuse.r * intensity;
-      directional[at + 5] = light.diffuse.g * intensity;
-      directional[at + 6] = light.diffuse.b * intensity;
+      const tint = sunTint(light);
+      directional[at + 4] = light.diffuse.r * intensity * tint[0];
+      directional[at + 5] = light.diffuse.g * intensity * tint[1];
+      directional[at + 6] = light.diffuse.b * intensity * tint[2];
       directional[at + 7] = shadowed ? 1 : 0;
       directionals++;
     } else if (light instanceof SpotLight) {

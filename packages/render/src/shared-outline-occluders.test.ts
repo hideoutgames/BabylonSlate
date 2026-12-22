@@ -8,7 +8,9 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { cullOutlineMembers, cullStrictOccluders, writesSceneDepth } from "./shared-outline-occluders";
+import {
+  cullOutlineMembers, cullPartitionedStrictOccluders, cullStrictOccluders, partitionStrictCandidates, writesSceneDepth, type StrokeArea,
+} from "./shared-outline-occluders";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const dispose of cleanups.splice(0)) dispose(); });
@@ -150,6 +152,33 @@ describe("members the view cannot show", () => {
     skinned.alwaysSelectAsActiveMesh = true;
     sky.infiniteDistance = true;
     expect(names(cullStrictOccluders([member, skinned, sky], () => true, camera, 512, 256, 2))).toEqual(["member", "skinned", "sky"]);
+  });
+
+  it("says where on the screen the strokes can be: around the members that show, and anywhere for one that could draw anywhere", () => {
+    const { camera, box, member, front } = setup();
+    const area: StrokeArea = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+    const cull = (members: readonly AbstractMesh[]) => { cullOutlineMembers(members, camera, 512, 256, 2, [], [], area); return area; };
+    // The 1 unit box 9.5 units before the camera, and two pixels of stroke on each side.
+    const half = 0.5 / (9.5 * Math.tan(camera.fov / 2)), x = half / 2 + 4 / 512, y = half + 4 / 256;
+    const shown = cull([member]);
+    [[shown.minX, -x], [shown.maxX, x], [shown.minY, -y], [shown.maxY, y]].forEach(([found, expected]) => expect(found).toBeCloseTo(expected!, 5));
+    // A second one, partly past the right edge, widens it to that edge; one that cannot show does not.
+    const right = box("right", 8.5, 0), away = box("away", 20, 0);
+    expect(cull([member, right, away]).maxX).toBe(1);
+    expect(area.minX).toBeCloseTo(-x, 5);
+    // No member in view: no pixel, in numbers a shader takes.
+    expect(cull([away])).toEqual({ minX: 1, maxX: -1, minY: 1, maxY: -1 });
+    // Across the camera's plane, or drawn whatever its bounds say.
+    const whole = { minX: -1, maxX: 1, minY: -1, maxY: 1 };
+    expect(cull([box("across", 3, -10)])).toEqual(whole);
+    away.alwaysSelectAsActiveMesh = true;
+    expect(cull([member, away])).toEqual(whole);
+    // The strict group's strokes are its members': what stands before them widens nothing.
+    const outcome = { strokes: false, area };
+    cullPartitionedStrictOccluders(partitionStrictCandidates([member, front], (mesh) => mesh === member), camera, 512, 256, 2,
+      [], [], undefined, () => true, outcome);
+    expect(outcome.strokes).toBe(true);
+    [[area.minX, -x], [area.maxX, x], [area.minY, -y], [area.maxY, y]].forEach(([found, expected]) => expect(found).toBeCloseTo(expected!, 5));
   });
 
   it("narrows a group without occluders the same way, in the list Babylon observes", () => {

@@ -137,9 +137,9 @@ async function chooseValueMode(page: Page, rowId: string, mode: "constant" | "ra
 type ParticleFrame = { green: number; blue: number };
 
 /**
- * Reads `count` consecutive animation frames of the canvas at half resolution. Particles blend
- * additively and move, so each pixel's minimum over the window is the particle-free background;
- * a frame's particles are what it adds to that: green (Basic emitter) or blue (Particle Graph).
+ * Reads the next `count` images the canvas shows, at half resolution: on a slow GPU one stays for several animation
+ * frames. Particles blend additively and move, so each pixel's minimum over the window is the particle-free background;
+ * an image's particles are what it adds to that: green (Basic emitter) or blue (Particle Graph).
  */
 async function particleFrames(canvas: Locator, count: number): Promise<ParticleFrame[]> {
   return canvas.evaluate(async (element: HTMLCanvasElement, count) => {
@@ -147,7 +147,9 @@ async function particleFrames(canvas: Locator, count: number): Promise<ParticleF
     const context = copy.getContext("2d", { willReadFrequently: true });
     if (!context) return [];
     let frames: Uint8ClampedArray[] = [];
-    for (let attempt = 0; frames.length < count && attempt < count * 10; attempt += 1) {
+    const words = (data: Uint8ClampedArray) => new Uint32Array(data.buffer);
+    const same = (a: Uint32Array, b: Uint32Array) => a.every((value, index) => value === b[index]);
+    for (const deadline = performance.now() + 45_000; frames.length < count && performance.now() < deadline;) {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const width = Math.floor(element.width / 2);
       const height = Math.floor(element.height / 2);
@@ -159,7 +161,8 @@ async function particleFrames(canvas: Locator, count: number): Promise<ParticleF
         frames = [];
       }
       context.drawImage(element, 0, 0, width, height);
-      frames.push(context.getImageData(0, 0, width, height).data);
+      const { data } = context.getImageData(0, 0, width, height);
+      if (!frames.length || !same(words(data), words(frames.at(-1)!))) frames.push(data);
     }
     if (!frames.length) return [];
     const background = new Uint8ClampedArray(frames[0]!);
@@ -393,7 +396,7 @@ test.describe("Particle Graph", () => {
         .poll(async () => {
           frames = await particleFrames(page.getByTestId("play-canvas"), 40);
           return frames.filter((frame) => frame.green >= 100 && frame.blue >= 500).length / 40;
-        }, { timeout: 20_000 })
+        }, { timeout: 90_000 })
         .toBeGreaterThanOrEqual(0.9);
     } finally {
       await testInfo.attach("play-particle-frames.json", { body: JSON.stringify(frames), contentType: "application/json" });

@@ -11,26 +11,18 @@ import { openAssetFromBrowser } from "./open-test-project";
 const SHOT_DIR = process.env.HAPTIC_E2E_SHOT_DIR;
 
 /**
- * A device without float colour buffers (some iPads): the preview's environment cannot prepare, so no frame draws.
- * The extension is hidden from every WebGL2 context before the editor creates its Engine.
+ * A device whose GPU reads fail: the light the preview's sky gives cannot be read back, so its environment cannot
+ * prepare and no frame draws. Every fence wait fails, from before the editor creates its Engine.
  */
-async function hideFloatColorBuffers(page: Page): Promise<void> {
+async function failGpuReads(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const hidden = "EXT_color_buffer_float";
-    const proto = WebGL2RenderingContext.prototype;
-    const getExtension = proto.getExtension as (this: WebGL2RenderingContext, name: string) => unknown;
-    const getSupportedExtensions = proto.getSupportedExtensions;
-    proto.getExtension = function (this: WebGL2RenderingContext, name: string) {
-      return name === hidden ? null : getExtension.call(this, name);
-    } as typeof proto.getExtension;
-    proto.getSupportedExtensions = function (this: WebGL2RenderingContext) {
-      return (getSupportedExtensions.call(this) ?? []).filter((name) => name !== hidden);
-    };
+    WebGL2RenderingContext.prototype.clientWaitSync = () => WebGL2RenderingContext.WAIT_FAILED;
   });
 }
 
+/** Two domains the sky lights. A User Interface Material previews without one. */
 const MATERIALS: readonly { domain: MaterialDomain; name: string; guid: string }[] = [
-  { domain: "ui", name: "Panel", guid: "00000000-0000-4000-8000-000000000171" },
+  { domain: "decal", name: "Stamp", guid: "00000000-0000-4000-8000-000000000171" },
   { domain: "surface", name: "Surface", guid: "00000000-0000-4000-8000-000000000172" },
 ];
 
@@ -40,7 +32,7 @@ test("a Material preview that cannot draw says why and never reads as ready, the
   page.on("console", (message) => {
     if (message.type() === "warning" && message.text().includes("Material preview presentation failed")) warnings.push(message.text());
   });
-  await hideFloatColorBuffers(page);
+  await failGpuReads(page);
   const files = await minimalProjectFiles();
   for (const material of MATERIALS) {
     files.set(`assets/${material.name}.material.hasset`, await encodeAssetDocument({
@@ -70,7 +62,7 @@ test("a Material preview that cannot draw says why and never reads as ready, the
     await page.waitForTimeout(2_000);
     await expect(canvas).toHaveAttribute("data-status", "error");
     await expect(panel.getByTestId("material-preview-error")).toHaveText(/irradiance/i);
-    if (material.domain === "ui" && SHOT_DIR) await panel.screenshot({ path: `${SHOT_DIR}/preview-error-node-preview.png` });
+    if (material.domain === "decal" && SHOT_DIR) await panel.screenshot({ path: `${SHOT_DIR}/preview-error-node-preview.png` });
   }
   // Logged once per preview, not once per frame.
   expect(warnings.length).toBeGreaterThan(0);

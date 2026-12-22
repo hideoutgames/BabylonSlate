@@ -1,3 +1,4 @@
+import { startingRenderSettings } from "@haptic/core";
 import type { GameManifest } from "@haptic/exporter";
 import {
   getHostMemoryStats,
@@ -139,6 +140,8 @@ async function launchFromHttp(): Promise<void> {
   const launch = startLaunch();
   try {
     const game = await loadGameFromHttp(document.baseURI, fetch, startupAbort.signal, launch.loading);
+    // Preview Build keeps the previewing device's own choice; a packaged game meets whatever device opens it.
+    game.manifest = { ...game.manifest, render: startingRenderSettings(game.manifest.render) };
     try { await launchLoaded(game, launch.worker); } catch (error) { game.dispose?.(); throw error; }
     launch.settle(false);
   } catch (error) { launch.settle(true); throw error; }

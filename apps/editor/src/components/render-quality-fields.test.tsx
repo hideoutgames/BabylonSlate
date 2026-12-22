@@ -201,7 +201,7 @@ it("allows screen-space effects per Post-Processing tier and keeps a manual allo
 it("shows each Post-Processing tier's effect detail and keeps a manual detail Custom", async () => {
   render(<Fields />);
   const details = () => [selected("Ambient Occlusion Detail"), selected("Volumetric Detail"), selected("Anti-Aliasing Quality")];
-  expect(details()).toEqual(["Reduced", "Reduced", "Medium"]);
+  expect(details()).toEqual(["Reduced", "Reduced", "High"]);
   await select("Post-Processing Quality", "Ultra");
   expect(details()).toEqual(["Full", "Full", "High"]);
   await select("Volumetric Detail", "Reduced");

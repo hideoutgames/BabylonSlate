@@ -12,7 +12,8 @@ import {
   type ManagedRenderLease,
 } from "./managed-render-resources";
 import {
-  cullOutlineMembers, cullPartitionedStrictOccluders, partitionStrictCandidates, writesSceneDepth, type StrictCandidates,
+  cullOutlineMembers, cullPartitionedStrictOccluders, partitionStrictCandidates, wholeStrokeArea, writesSceneDepth,
+  type StrictCandidates, type StrokeArea,
 } from "./shared-outline-occluders";
 
 export const SHARED_OUTLINE_ATTRIBUTE = "hapticOutlineIdentity";
@@ -370,8 +371,12 @@ export class SharedOutlineView {
   private strictSplit: { candidates: readonly AbstractMesh[]; revision: number; identities: number; sources: number;
     members: AbstractMesh[]; others: AbstractMesh[] } | undefined;
   private strictCullsSinceCheck = 0;
-  /** The last strict cull's `cullPartitionedStrictOccluders` outcome: whether a member that can show strokes. */
-  private readonly strictOutcome = { strokes: true };
+  /** Where on the screen each group's strokes can be, as its last cull found (`strokeArea`). */
+  private readonly areas: Record<SharedOutlineGroup, StrokeArea> = {
+    strict: { minX: -1, maxX: 1, minY: -1, maxY: 1 }, through: { minX: -1, maxX: 1, minY: -1, maxY: 1 }, selection: { minX: -1, maxX: 1, minY: -1, maxY: 1 },
+  };
+  /** The last strict cull's `cullPartitionedStrictOccluders` outcome: whether a member that can show strokes, and where. */
+  private readonly strictOutcome = { strokes: true, area: this.areas.strict };
   private readonly cullWork = { splitChecks: 0, healedSplits: 0, checks: 0, mismatches: 0 };
   /** Whether the last narrowed strict cull (`strictOccludersFor`) kept a member that strokes; true before the first. */
   get strictStrokesShow(): boolean { return this.strictOutcome.strokes; }
@@ -562,7 +567,7 @@ export class SharedOutlineView {
    */
   strictOccludersFor(camera: Camera, widthPx: number, heightPx: number, overSceneDepth = false): AbstractMesh[] {
     const split = this.strictCandidates();
-    const padding = Math.ceil(this.maximumWidthForGroup("strict")) + 1;
+    const padding = Math.ceil(this.maximumWidthForGroup("strict")) + 2;
     const occludes = overSceneDepth ? lacksSceneDepth : undefined;
     const list = cullPartitionedStrictOccluders(split, camera, widthPx, heightPx, padding, this.strictOccluders,
       this.strictOccluderScratch, occludes, this.strokesStrict, this.strictOutcome);
@@ -617,8 +622,12 @@ export class SharedOutlineView {
     let lists = this.membersInView.get(group);
     if (!lists) this.membersInView.set(group, lists = { out: [], scratch: [] });
     return cullOutlineMembers(this.meshesForGroup(group), camera, widthPx, heightPx,
-      Math.ceil(this.maximumWidthForGroup(group)) + 1, lists.out, lists.scratch);
+      Math.ceil(this.maximumWidthForGroup(group)) + 2, lists.out, lists.scratch, this.areas[group]);
   }
+  /** Where on the screen (NDC) a group's strokes can be this frame: what its last cull found, or everywhere after a frame drawn without one. */
+  strokeArea(group: SharedOutlineGroup): Readonly<StrokeArea> { return this.areas[group]; }
+  /** A frame drawn without a cull looks for every group's strokes everywhere. */
+  strokesAnywhere(): void { for (const group of SHARED_OUTLINE_GROUPS) wholeStrokeArea(this.areas[group]); }
   diagnostics() {
     return { revision: this.revision, consumerCount: this.contributions.size,
       targetCount: new Set([...this.contributions.values()].flatMap((entry) => entry.targets.map((target) => target.key))).size,

@@ -238,8 +238,10 @@ export interface SceneSettings {
   fogEnabled: boolean;
   /** Babylon distance-fog falloff; older scenes retain linear fog. */
   fogMode: SceneFogMode;
-  /** Fog colour as [r, g, b] in 0..1. */
+  /** Fog colour as [r, g, b] in 0..1; unused while the fog takes the sky's (`fogMatchesSky`). */
   fogColor: [number, number, number];
+  /** The fog takes its colour from the Skybox's Atmosphere, where the scene has one. On when missing. */
+  fogMatchesSky?: boolean;
   /** Nonnegative density for exponential and exponential-squared fog. */
   fogDensity: number;
   /** Linear fog distances in world units; end must be greater than start. */
@@ -382,6 +384,7 @@ export function createDefaultSceneSettings(
     fogEnabled: false,
     fogMode: "linear",
     fogColor: [0.5, 0.5, 0.5],
+    fogMatchesSky: true,
     fogDensity: DEFAULT_FOG_DENSITY,
     fogStart: 0,
     fogEnd: DEFAULT_FOG_END,
@@ -834,6 +837,7 @@ export function normalizeSceneSettings(
     ),
     fogEnabled: source.fogEnabled === true,
     fogColor: asNumberTuple3(source.fogColor, defaults.fogColor),
+    fogMatchesSky: source.fogMatchesSky !== false,
     ...normalizeSceneFogSettings(source),
     ...normalizeEnvironmentSource(source.environmentSource, source.environmentTextureGuid),
     environmentLighting: normalizeEnvironmentLightingOverrides(source.environmentLighting),

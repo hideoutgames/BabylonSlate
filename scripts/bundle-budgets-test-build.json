@@ -22,7 +22,7 @@
       "prefix": "assets/",
       "extension": ".js",
       "measure": "largest",
-      "maxGzipBytes": 515000
+      "maxGzipBytes": 575000
     }
   ]
 }

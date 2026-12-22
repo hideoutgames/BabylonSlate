@@ -68,11 +68,14 @@ function room(probe: boolean): SerializedScene {
   return scene;
 }
 
-/** Wait until the ball shows the room: darker than under the sky, but still lit (not a black capture). */
+/**
+ * Wait until the ball shows the room: much darker than under the sky, since every face of the capture sees closed walls,
+ * but still lit (not a black capture). Measured: 0.47 of its brightness under the sky.
+ */
 async function expectRoomLit(canvas: Locator, skyLit: number) {
   await expect.poll(async () => {
     const share = (await centreBrightness(canvas)) / skyLit;
-    return share > 0.4 && share < 0.85 ? "room-lit" : `${share.toFixed(2)} of sky-lit brightness`;
+    return share > 0.3 && share < 0.7 ? "room-lit" : `${share.toFixed(2)} of sky-lit brightness`;
   }, { timeout: 30_000 }).toBe("room-lit");
 }
 
@@ -111,9 +114,8 @@ test("a Reflection Probe lights surfaces in its box from the captured room in th
     await viewport.screenshot({ path: testInfo.outputPath("probe-on.png") });
   }
 
-  // Every settled edit captures again. With the room gone the probe shows the ball the sky, about 1.16 times the
-  // room's light (a capture stores display colour, clipped at white, so less than the sky's own); with it back, the
-  // room once more.
+  // Every settled edit captures again. With the room gone the probe shows the ball the sky, about twice the room's
+  // light; with it back, the room once more.
   const roomLit = await centreBrightness(viewport);
   const open = room(true);
   open.actors = open.actors.filter((actor) => !["floor", "ceiling", "north", "south", "east", "west"].includes(actor.id));
@@ -121,7 +123,7 @@ test("a Reflection Probe lights surfaces in its box from the captured room in th
   await ready();
   await aimEditor(page);
   try {
-    await expect.poll(async () => (await centreBrightness(viewport)) / roomLit, { timeout: 30_000 }).toBeGreaterThan(1.08);
+    await expect.poll(async () => (await centreBrightness(viewport)) / roomLit, { timeout: 30_000 }).toBeGreaterThan(1.5);
   } finally {
     await viewport.screenshot({ path: testInfo.outputPath("probe-open.png") });
   }

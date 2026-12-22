@@ -43,6 +43,15 @@ export function devicePlatformFromUserAgent(facts: UserAgentFacts): DevicePlatfo
   return "Other";
 }
 
+/**
+ * Whether this is a phone or tablet, in a browser, the iOS or Android app or an exported game: its GPU, memory and
+ * default quality are a tier below a desktop's.
+ */
+export function isMobileGpuDevice(nav: Partial<UserAgentFacts> | undefined = globalThis.navigator): boolean {
+  const platform = devicePlatformFromUserAgent({ userAgent: nav?.userAgent ?? "", maxTouchPoints: nav?.maxTouchPoints });
+  return platform === "iOS" || platform === "Android";
+}
+
 /** What a browser reports about its device: Get Platform from the user agent, Is Touch Device from touch points. */
 export function browserDeviceFacts(nav: Partial<UserAgentFacts> | undefined): Pick<GameEnvironment, "platform" | "touchDevice"> {
   const maxTouchPoints = nav?.maxTouchPoints ?? 0;

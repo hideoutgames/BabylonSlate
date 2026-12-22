@@ -1,9 +1,8 @@
 /**
  * Test-build-only oracle for the sun's cascade split: a floor and boxes from 2 m to 30 m under the sun at Medium shadow
- * quality, with a 1000 m camera range so the split is the log split anchored at 4 m (world units are centimetres). The
- * camera slides 1 cm a frame for
- * 30 frames; each frame the drawn shadow is classified per floor pixel and compared with a ray-cast mask of what
- * blocks the floor's view of the sun.
+ * quality, with a 1000 m camera range so the split is the log split anchored at 2 m (world units are centimetres). The
+ * camera slides 1 cm a frame for 30 frames; each frame the drawn shadow is classified per floor pixel and compared with
+ * a ray-cast mask of what blocks the floor's view of the sun.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
@@ -49,7 +48,7 @@ export async function runCascadeShimmerProof() {
     setSceneRenderSettings(scene, {
       mode: "pbr",
       quality: normalizeRenderingQuality({}),
-      // Medium's three cascades over 250 m with Automatic Shadow Bias's defaults: acne on the open floor would show as
+      // Medium's four cascades over 150 m with Automatic Shadow Bias's defaults: acne on the open floor would show as
       // misplaced shadow far from any outline.
       shadows: normalizeShadowSettings({ profile: "medium" }),
     });
@@ -69,7 +68,7 @@ export async function runCascadeShimmerProof() {
     const floor = MeshBuilder.CreateGround("floor", { width: 4000, height: 5000 }, scene);
     floor.position.z = 2000;
     const meshes: AbstractMesh[] = [floor];
-    // Boxes in the first cascade (to 15.9 m) and the second.
+    // Boxes in the first cascade (to 5.9 m), the second (to 17.3 m) and the third.
     for (const [x, z, size] of [[-120, 200, 80], [150, 600, 120], [-250, 1100, 160], [300, 2000, 240], [-400, 3000, 300]] as const) {
       const box = MeshBuilder.CreateBox(`box ${z}`, { size }, scene);
       box.position.set(x, size / 2, z);

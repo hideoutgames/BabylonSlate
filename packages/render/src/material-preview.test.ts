@@ -3,6 +3,7 @@ import { Animation } from "@babylonjs/core/Animations/animation";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
@@ -168,9 +169,13 @@ describe("material preview scene", () => {
     host.camera.beta = 0.8;
     host.camera.radius = 500;
     const orbit = { alpha: 1.2, beta: 0.8, radius: 500, target: host.camera.target.asArray() };
+    const sky = new Mesh("sky", host.scene);
+    sky.metadata = { skybox: true };
     const material = library.resolve(host.scene, "widget", createDefaultMaterialDocument("Widget", "ui"))!;
     host.applyMaterial(material);
     expect(host.flat).toBe(true);
+    // Over the dark backdrop: a pale shape would not show in front of the sky's bright horizon.
+    expect(sky.isVisible).toBe(false);
     expect(host.mesh.isEnabled()).toBe(false);
     expect(host.camera.mode).toBe(Camera.ORTHOGRAPHIC_CAMERA);
     const quad = host.scene.getMeshByName("materialPreviewUserInterface")!;
@@ -202,9 +207,10 @@ describe("material preview scene", () => {
     canvas.emit("wheel", { deltaY: -240 });
     gestures.zoomDrive.step(1);
     expect([host.camera.alpha, host.camera.beta, host.camera.radius]).toEqual(flatCamera);
-    // A material of another domain restores the orbit camera and the mesh; the mesh choice applies again.
+    // A material of another domain restores the sky, the orbit camera and the mesh; the mesh choice applies again.
     host.applyMaterial(new StandardMaterial("surface", host.scene));
     expect(host.flat).toBe(false);
+    expect(sky.isVisible).toBe(true);
     expect(quad.isDisposed()).toBe(true);
     expect(host.mesh.isEnabled()).toBe(true);
     expect(host.camera.mode).toBe(Camera.PERSPECTIVE_CAMERA);
@@ -418,9 +424,13 @@ describe("material preview scene", () => {
     material.bindForSubMesh(mesh.computeWorldMatrix(), mesh, subMesh);
     expect(
       uniforms.mock.calls.filter(([name]) => name === "hapticCelBands").at(-1),
-    // Bands - 1, the ramp's exponent, the shade floor and the first lit band's brightness, as `bindCelSettings` packs them.
-    ).toEqual(["hapticCelBands", 3, expect.closeTo(Math.log(0.5) / Math.log(0.4), 6), expect.closeTo(0.3, 6),
+    // Bands - 1, the ramp's exponent and the first lit band's brightness, as `bindCelSettings` packs them.
+    ).toEqual(["hapticCelBands", 3, expect.closeTo(Math.log(0.5) / Math.log(0.4), 6), 0,
       expect.closeTo((0.5 / 3) ** (Math.log(0.4) / Math.log(0.5)), 6)]);
+    expect(
+      uniforms.mock.calls.filter(([name]) => name === "hapticCelShade").at(-1),
+    // What shade keeps of a surface's colour: 1 - Shadow Strength, grey without a sky's light to take a hue from.
+    ).toEqual(["hapticCelShade", expect.closeTo(0.3, 6), expect.closeTo(0.3, 6), expect.closeTo(0.3, 6), 0]);
     expect(
       uniforms.mock.calls.filter(([name]) => name === "hapticCelSpecular").at(-1),
     // Strength, the highlight's cosine (Specular Size is its sine) and a rect light's form-factor threshold.

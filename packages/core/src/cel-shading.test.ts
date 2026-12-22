@@ -11,7 +11,7 @@ import {
 
 describe("CEL settings persistence and inheritance", () => {
   it("preserves authored outlines through save, PBR switches, quality presets and scene inheritance", () => {
-    expect(normalizeCelShadingSettings({})).toMatchObject({ outlinesEnabled: true, outlineColor: [0.03, 0.03, 0.03], outlineWidth: 1 });
+    expect(normalizeCelShadingSettings({})).toMatchObject({ outlinesEnabled: true, outlineColor: [0.03, 0.03, 0.03], outlineWidth: 1.5 });
     const project = normalizeProjectSettings({ render: { mode: "cel", cel: normalizeCelShadingSettings({
       outlinesEnabled: false, outlineColor: [0.25, 0.5, 0.75], outlineWidth: 2.25,
       outlineDistanceFadeEnabled: true, outlineFadeStart: 25, outlineFadeEnd: 80,

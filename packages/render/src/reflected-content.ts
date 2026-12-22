@@ -15,6 +15,7 @@ import type { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
+import { atmosphereSkyOf } from "./atmosphere-sky";
 import { hasRevisionTrackedCableGeometry } from "./cable-mesh";
 import { hasRevisionTrackedDynamicMesh } from "./dynamic-runtime-mesh";
 import { geometryRevision, unwatchGeometry, watchGeometry } from "./geometry-revision";
@@ -464,6 +465,11 @@ export class ReflectedContent {
       state.value((material as NodeMaterial).buildId);
       state.value(material.fogEnabled);
       state.value((material as NodeMaterial).imageProcessingConfiguration);
+      return false;
+    }
+    const sky = atmosphereSkyOf(material);
+    if (sky) {
+      state.value(sky.look);
       return false;
     }
     const revision = materialParameterRevision(material);

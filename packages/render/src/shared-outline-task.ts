@@ -92,6 +92,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   /** Set once the compose or a mask shader fails to compile. */
   readonly compileFailure = new EffectCompileFailure();
   private readonly inverseProjection = Matrix.Identity();
+  /** Each group's `SharedOutlineView.strokeArea` in pixels, as `strokeAreas` takes them. */
+  private readonly areas: number[] = SHARED_OUTLINE_GROUPS.flatMap(() => [0, 0, 0, 0]);
   private composePass: FrameGraphRenderPass | undefined;
   /** The masks and the strict group's depth, which the stroke samples; set as the task records. */
   private strokeInputs: FrameGraphTextureHandle[] = [];
@@ -181,6 +183,12 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     effect.setMatrix("inverseProjection", this.inverseProjection);
     effect.setFloat2("depthRange", 2, -1);
     effect.setFloat3("activeGroups", ...SHARED_OUTLINE_GROUPS.map((group) => drawn && this.drawsGroup(group) ? 1 : 0) as [number, number, number]);
+    SHARED_OUTLINE_GROUPS.forEach((group, index) => {
+      const { minX, maxX, minY, maxY } = this.view.strokeArea(group);
+      this.areas.splice(index * 4, 4, (minX * 0.5 + 0.5) * this.width, (minY * 0.5 + 0.5) * this.height,
+        (maxX * 0.5 + 0.5) * this.width, (maxY * 0.5 + 0.5) * this.height);
+    });
+    effect.setArray4("strokeAreas", this.areas);
     for (const group of SHARED_OUTLINE_GROUPS) {
       const style = this.view.styleTexture(group);
       const record = this.masks.find((entry) => entry.group === group);
@@ -304,6 +312,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     if (this.disposed) return;
     this.view.prepare();
     const narrow = cull && !this.view.scene.skipFrustumClipping;
+    if (!narrow) this.view.strokesAnywhere();
     let strokes = !narrow;
     for (const record of this.masks) {
       const active = this.view.active && this.view.groupActive(record.group);

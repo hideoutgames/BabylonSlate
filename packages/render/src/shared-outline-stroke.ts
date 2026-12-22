@@ -6,13 +6,14 @@ import { SHARED_OUTLINE_GROUPS, SHARED_OUTLINE_MAX_WIDTH } from "./shared-outlin
  * (`hapticSharedOutlineCompose`) and the Display Color pass that composites the strokes itself (its `OUTLINE` stage)
  * both include it. `vec4 hapticSharedOutlineStroke(vec2 pixelUV)` returns the stroke over the pixel at `pixelUV`:
  * its style colour and coverage, or zero where no stroke lands, which the composition blends with `ALPHA_COMBINE`.
- * Every group whose `activeGroups` entry is zero is skipped before any of its textures is read.
+ * Every group whose `activeGroups` entry is zero, or whose `strokeAreas` rectangle the pixel lies outside, is skipped
+ * before any of its textures is read.
  */
 export const SHARED_OUTLINE_STROKE_INCLUDE = "hapticSharedOutlineStroke";
 
 /** The uniforms the stroke reads, set each frame by `FrameGraphSharedOutlineTask.bindStroke`. */
 export const SHARED_OUTLINE_STROKE_UNIFORMS: readonly string[] = [
-  "screenSize", "tableSize", "maximumWidth", "maximumWidths", "reverseDepth", "activeGroups", "inverseProjection",
+  "screenSize", "tableSize", "maximumWidth", "maximumWidths", "reverseDepth", "activeGroups", "strokeAreas", "inverseProjection",
   "depthRange", "distanceFadeEnabled",
 ];
 
@@ -22,56 +23,88 @@ export const SHARED_OUTLINE_STROKE_SAMPLERS: readonly string[] = [
 ];
 
 const offsets = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+/** How far along a silhouette each edge pixel looks for the ends of its step, in pixels. */
+const OUTLINE_RUN = 10;
 // Keep one candidate body instead of eight copies of the fade calculation.
 // These nearest, non-mipmapped buffers need no implicit texture derivatives.
 // Round group bounds up for lower-precision style sampling, retaining the
 // original view-wide cap so rounding neither removes nor adds edge pixels.
-const candidates = SHARED_OUTLINE_GROUPS.map((group, groupIndex) => `if (activeGroups[${groupIndex}] > 0.5) {
-    float center = decodeId(texture2DLodEXT(${group}Mask, pixelUV, 0.0).rgb);
+const candidates = SHARED_OUTLINE_GROUPS.map((group, groupIndex) => {
+  const mask = `${group}Mask`, strict = group === "strict";
+  const width = (id: string, at: string, depth: string) => strict ? `outlineFadedWidth(${id}, ${at}, ${depth})` : "1.0";
+  return `if (activeGroups[${groupIndex}] > 0.5 && outlineWithin(pixel, strokeAreas[${groupIndex}])) {
+    vec3 own = outlineTexel(${mask}, pixel);
+    float center = outlineDecode(own);
+    // A silhouette lies up to a pixel out from the centre of its outermost pixel, and a stroke's edge covers part of the
+    // pixel half a pixel past it. A stroke is at least a pixel wide.
+    float reach = max(1.0, min(maximumWidth, ceil(maximumWidths[${groupIndex}]))) + 1.5;
     float best = 1e10;
     float chosen = 1e10;
-    vec4 stroke = vec4(0.0);${group === "strict" ? `
+    vec2 nearest = vec2(0.0);
+    vec4 stroke = vec4(0.0);
+    bool edge = false;${strict ? `
     // This pixel's own depth, read at its first candidate: once per pixel, and not at all where no neighbour differs.
     float destinationDepth = 0.0;
     bool destinationRead = false;` : ""}
-    for (int radius = 1; radius <= ${SHARED_OUTLINE_MAX_WIDTH}; ++radius) {
-      if (float(radius) > min(maximumWidth, ceil(maximumWidths[${groupIndex}])) + 0.75) break;
+    for (int radius = 1; radius <= ${SHARED_OUTLINE_MAX_WIDTH + 1}; ++radius) {
+      if (float(radius) >= reach) break;
       for (int direction = 0; direction < 8; ++direction) {
         vec2 delta = outlineOffsets[direction] * float(radius);
-        vec2 uv = pixelUV + delta / screenSize;
-        float id = decodeId(texture2DLodEXT(${group}Mask, uv, 0.0).rgb);
-        if (id > 0.0 && id != center) {
-          vec4 style = texture2DLodEXT(${group}Style, idUV(id), 0.0);
-          float distance = length(delta);
-          float width = style.a;
-          float coverage = 1.0;
-          bool visible = true;
-          ${group === "strict" ? `float candidateDepth = texture2DLodEXT(strictDepth, uv, 0.0).r;
-          if (!destinationRead) { destinationDepth = texture2DLodEXT(strictDepth, pixelUV, 0.0).r; destinationRead = true; }
-          visible = reverseDepth > 0.5 ? candidateDepth >= destinationDepth : candidateDepth <= destinationDepth;
-          if (distanceFadeEnabled > 0.5) {
-            vec4 fade = texture2DLodEXT(strictStyle, idUV(id) + vec2(0.0, 0.5), 0.0);
-            if (fade.x > 0.5) {
-              vec4 position = inverseProjection * vec4(uv * 2.0 - 1.0, candidateDepth * depthRange.x + depthRange.y, 1.0);
-              float cameraDistance = length(position.xyz) / max(abs(position.w), 1e-8);
-              width *= 1.0 - smoothstep(fade.y, fade.z, cameraDistance);
-              // Preserve the authored footprint at full width. As it shrinks, the
-              // outer samples lose coverage first; the first pixel survives all
-              // the way to width zero, including authored subpixel widths.
-              float edge = max(0.0, distance - 1.0);
-              coverage = clamp((width - edge) / max(clamp(style.a - edge, 0.0, 1.0), 1e-4), 0.0, 1.0);
-            }
-          }` : ""}
-          float score = distance / max(width, 1e-4);
-          if (visible && coverage > 0.0 && distance <= style.a + 0.75 && (score < best || (score == best && id < chosen))) {
-            stroke = vec4(style.rgb, coverage); best = score; chosen = id;
-          }
+        // Almost every sample finds this pixel's own shape or none: told by its texel, before anything is decoded.
+        vec3 texel = outlineTexel(${mask}, pixel + delta);
+        if (texel == own) continue;
+        if (radius == 1) edge = true;
+        if (texel == vec3(0.0)) continue;
+        float id = outlineDecode(texel);
+        vec4 style = texture2DLodEXT(${group}Style, idUV(id), 0.0);
+        float distance = length(delta);
+        float width = max(style.a, 1.0);
+        if (distance > width + 1.75) continue;${strict ? `
+        float candidateDepth = outlineDepth(pixel + delta);
+        if (!destinationRead) { destinationDepth = outlineDepth(pixel); destinationRead = true; }
+        if (!outlineInFront(candidateDepth, destinationDepth)) continue;` : ""}
+        float kept = ${width("id", "pixel + delta", "candidateDepth")};
+        float score = distance / max(style.a * kept, 1e-4);
+        if (kept > 0.0 && (score < best || (score == best && id < chosen))) {
+          stroke = vec4(style.rgb, width * kept); best = score; chosen = id; nearest = delta;
         }
       }
     }
-    if (stroke.a > 0.0) result = stroke;
-  }`).join("\n  ");
+    // The first pixel outside is covered whole, also where the silhouette passes through it: what shows there beside the
+    // stroke is the background, not the shape.
+    if (best < 1e9) stroke.a = outlineCoverage(max(outlineDistance(${mask}, pixel, chosen, nearest, reach, ${strict ? "true, destinationDepth" : "false, 0.0"}), 0.5), stroke.a);
+    // A silhouette that falls short of its own outermost pixels has its stroke run over them.
+    if (edge && center > 0.0 && stroke.a < 0.5) {
+      vec4 style = texture2DLodEXT(${group}Style, idUV(center), 0.0);${strict ? `
+      if (!destinationRead) destinationDepth = outlineDepth(pixel);` : ""}
+      float longest = 0.0;
+      float inside = -1.0;
+      for (int direction = 0; direction < 4; ++direction) {
+        vec2 outward = outlineOffsets[direction];
+        float beside = outlineId(${mask}, pixel + outward);
+        if (beside == center) continue;${strict ? `
+        if (outlineInFront(outlineDepth(pixel + outward), destinationDepth)) continue;` : `
+        if (beside > 0.0) continue;`}
+        vec3 course = outlineCourse(${mask}, pixel + outward, -outward, center);
+        if (course.z > longest) { longest = course.z; inside = -(0.5 + course.x) * course.y; }
+      }
+      float coverage = outlineCoverage(inside, max(style.a, 1.0) * ${width("center", "pixel", "destinationDepth")});
+      if (coverage > stroke.a) stroke = vec4(style.rgb, coverage);
+    }
+    // Over the groups before it: a partly covered pixel keeps their stroke beneath.
+    if (stroke.a > 0.0) {
+      float beneath = result.a * (1.0 - stroke.a);
+      result = vec4((stroke.rgb * stroke.a + result.rgb * beneath) / (stroke.a + beneath), stroke.a + beneath);
+    }
+  }`;
+}).join("\n  ");
 
+/**
+ * The mask holds whole pixels, so a slanting silhouette is a staircase in it. Each edge pixel looks along its step for
+ * the ends (`outlineCourse`) and takes the line through the middles of the steps there as the silhouette, as
+ * morphological anti-aliasing does; the stroke then covers what share of the pixel lies within its width of that line.
+ * An upright or level silhouette has no steps: its stroke stays whole pixels, as sharp as the mask.
+ */
 ShaderStore.IncludesShadersStore[SHARED_OUTLINE_STROKE_INCLUDE] = `
 uniform vec2 screenSize;
 uniform vec2 tableSize;
@@ -80,15 +113,92 @@ uniform vec3 maximumWidths;
 uniform float distanceFadeEnabled;
 uniform float reverseDepth;
 uniform vec3 activeGroups;
+// The pixels each group's strokes can be on: its members' bounds and the stroke around them (min x, min y, max x, max y).
+uniform vec4 strokeAreas[${SHARED_OUTLINE_GROUPS.length}];
 uniform mat4 inverseProjection;
 uniform vec2 depthRange;
 uniform sampler2D strictDepth;
 ${SHARED_OUTLINE_GROUPS.map((group) => `uniform sampler2D ${group}Mask; uniform sampler2D ${group}Style;`).join("\n")}
 const vec2 outlineOffsets[8] = vec2[8](${offsets.map(([x, y]) => `vec2(${x}.0, ${y}.0)`).join(", ")});
-float decodeId(vec3 value) { return dot(floor(value * 255.0 + 0.5), vec3(1.0, 256.0, 65536.0)); }
+bool outlineWithin(vec2 pixel, vec4 area) { return all(greaterThanEqual(pixel, area.xy)) && all(lessThanEqual(pixel, area.zw)); }
 vec2 idUV(float id) { return (vec2(mod(id, tableSize.x), floor(id / tableSize.x)) + 0.5) / tableSize; }
+// The identity a mask holds at a pixel (its centre, in pixels), as stored and as a number.
+vec3 outlineTexel(sampler2D mask, vec2 pixel) { return texture2DLodEXT(mask, pixel / screenSize, 0.0).rgb; }
+float outlineDecode(vec3 texel) { return dot(floor(texel * 255.0 + 0.5), vec3(1.0, 256.0, 65536.0)); }
+float outlineId(sampler2D mask, vec2 pixel) { return outlineDecode(outlineTexel(mask, pixel)); }
+// The strict mask's depth at a pixel, and whether \`depth\` lies no farther than \`other\`.
+float outlineDepth(vec2 pixel) { return texture2DLodEXT(strictDepth, pixel / screenSize, 0.0).r; }
+bool outlineInFront(float depth, float other) { return reverseDepth > 0.5 ? depth >= other : depth <= other; }
+// The share of a strict outline's width left at a camera distance (its Outline Distance Fade).
+float outlineFadedWidth(float id, vec2 pixel, float depth) {
+  if (distanceFadeEnabled < 0.5) return 1.0;
+  vec4 fade = texture2DLodEXT(strictStyle, idUV(id) + vec2(0.0, 0.5), 0.0);
+  if (fade.x < 0.5) return 1.0;
+  vec4 position = inverseProjection * vec4(pixel / screenSize * 2.0 - 1.0, depth * depthRange.x + depthRange.y, 1.0);
+  return 1.0 - smoothstep(fade.y, fade.z, length(position.xyz) / max(abs(position.w), 1e-8));
+}
+// Where the silhouette of \`id\` runs between the pixel at \`at\`, just outside it, and the one \`inward\` of it: x how far
+// out from the middle between them, up to half a pixel, y the cosine of its slope, z how many pixels it runs along them.
+vec3 outlineCourse(sampler2D mask, vec2 at, vec2 inward, float id) {
+  vec2 ends = vec2(${OUTLINE_RUN}.5);
+  vec2 steps = vec2(0.0);
+  for (int side = 0; side < 2; ++side) {
+    vec2 along = side == 0 ? -inward.yx : inward.yx;
+    for (int i = 1; i <= ${OUTLINE_RUN}; ++i) {
+      vec2 beside = at + along * float(i);
+      // The shape goes on beneath this row until it steps out into it, or in from the one beneath.
+      bool raised = outlineId(mask, beside) == id;
+      if (!raised && outlineId(mask, beside + inward) == id) continue;
+      // By one pixel, the step of a slanting edge; by more, a corner, up to which the edge runs level.
+      bool corner = (outlineId(mask, raised ? beside - inward : beside + 2.0 * inward) == id) == raised;
+      float rise = corner ? 0.0 : raised ? 0.5 : -0.5;
+      if (side == 0) { ends.x = float(i) - 0.5; steps.x = rise; } else { ends.y = float(i) - 0.5; steps.y = rise; }
+      break;
+    }
+  }
+  float run = ends.x + ends.y;
+  float slope = abs(steps.y - steps.x) / run;
+  float offset = mix(steps.x, steps.y, ends.x / run);
+  // Steps the same way at both ends: a crest or a hollow, level in its middle.
+  if (steps.x * steps.y > 0.0) { slope = 1.0 / run; offset = steps.x * (1.0 - 2.0 * min(ends.x, ends.y) / run); }
+  return vec3(offset, inversesqrt(1.0 + slope * slope), run);
+}
+// How far \`pixel\` lies from the silhouette of \`id\`, met \`met\` away in one of the eight directions: across the axis its
+// silhouette runs longest along, or from the corner of its nearest pixel where neither axis meets the shape. With
+// \`ordered\`, only where the shape lies in front of \`depth\`, this pixel's own.
+float outlineDistance(sampler2D mask, vec2 pixel, float id, vec2 met, float reach, bool ordered, float depth) {
+  float distance = 0.0;
+  float longest = 0.0;
+  for (int direction = 0; direction < 4; ++direction) {
+    vec2 inward = outlineOffsets[direction];
+    // A slope at 45 degrees lies farther along an axis than across itself.
+    for (int row = 1; row <= ${Math.ceil((SHARED_OUTLINE_MAX_WIDTH + 1.5) * Math.SQRT2)}; ++row) {
+      if (float(row) >= reach * ${Math.SQRT2.toFixed(4)}) break;
+      if (outlineId(mask, pixel + inward * float(row)) != id) continue;
+      if (ordered && !outlineInFront(outlineDepth(pixel + inward * float(row)), depth)) break;
+      vec3 course = outlineCourse(mask, pixel + inward * float(row - 1), inward, id);
+      float across = (float(row) - 0.5 - course.x) * course.y;
+      if (course.z > longest || (course.z == longest && across < distance)) { longest = course.z; distance = across; }
+      break;
+    }
+  }
+  if (longest > 0.0) return distance;
+  // Back from where the diagonal met the shape to its pixel nearest this one.
+  vec2 back = sign(met);
+  for (int i = 0; i < ${SHARED_OUTLINE_MAX_WIDTH * 2}; ++i) {
+    if (abs(met.x) > 1.0 && outlineId(mask, pixel + met - vec2(back.x, 0.0)) == id) met.x -= back.x;
+    else if (abs(met.y) > 1.0 && outlineId(mask, pixel + met - vec2(0.0, back.y)) == id) met.y -= back.y;
+    else break;
+  }
+  return length(max(abs(met) - 0.5, vec2(0.0)));
+}
+// The share of a pixel that lies within \`width\` outside a silhouette \`distance\` from its centre.
+float outlineCoverage(float distance, float width) {
+  return max(min(distance + 0.5, width) - max(distance - 0.5, 0.0), 0.0);
+}
 vec4 ${SHARED_OUTLINE_STROKE_INCLUDE}(vec2 pixelUV) {
   vec4 result = vec4(0.0);
+  vec2 pixel = pixelUV * screenSize;
   ${candidates}
   return result;
 }

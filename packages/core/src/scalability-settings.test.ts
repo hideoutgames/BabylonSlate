@@ -8,6 +8,7 @@ import {
   normalizeRenderSettings,
   normalizeScalabilitySettings,
   resolveRenderSettings,
+  startingRenderSettings,
 } from "./scalability-settings";
 
 const labels = (settings: Parameters<typeof resolveRenderingQuality>[0]) => {
@@ -24,6 +25,22 @@ describe("device Scalability settings", () => {
       expect(settings.quality.postprocessing).toMatchObject(RENDER_QUALITY_PROFILES.high.postprocessing);
     }
     expect(defaultScalabilitySettings()).toEqual(applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high")));
+  });
+
+  it("starts a phone or tablet at Medium in every group", () => {
+    expect(labels(defaultScalabilitySettings(true))).toEqual(QUALITY_GROUPS.map(() => "medium"));
+    expect(labels(defaultScalabilitySettings(false))).toEqual(QUALITY_GROUPS.map(() => "high"));
+  });
+
+  it("opens a game packaged at High at Medium on a tablet, but keeps lower levels and Custom groups", () => {
+    const desktop = applyScalabilityPatch(defaultScalabilitySettings(false), qualityPresetPatch("low", "water"));
+    const packaged = { ...desktop, quality: { ...desktop.quality, resolution: { scale: 0.6, profile: "high" as const, preset: "custom" as const } } };
+    const tablet = startingRenderSettings(packaged, true);
+    expect(Object.fromEntries(QUALITY_GROUPS.map((group, index) => [group, labels(tablet)[index]]))).toMatchObject({
+      shadows: "medium", textures: "medium", postprocessing: "medium", water: "low", resolution: "custom",
+    });
+    expect(tablet.quality.resolution.scale).toBe(0.6);
+    expect(startingRenderSettings(packaged, false)).toBe(packaged);
   });
 
   it("hands out a fresh default each time, so an edit never reaches the next reader", () => {
