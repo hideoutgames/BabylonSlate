@@ -644,6 +644,27 @@ const chainOf = (points: Array<[number, number]>, loop = false): SerializedActor
   ] as SerializedComponent[],
 });
 
+it("Movement without a Rigid Body runs over a Landscape at Max Speed, jumps on it and stands still", async () => {
+  // 40 by 40 m of hills up to 3 m high in 50 cm cells, away from its actor, so that it is not alone in its body.
+  const cells = 80, heights = Float32Array.from({ length: (cells + 1) ** 2 }, (_, sample) =>
+    1.5 * M * (1 + Math.sin((sample % (cells + 1)) / 9) * Math.cos(Math.floor(sample / (cells + 1)) / 7)));
+  const land = createActor("land", "land", {
+    transform: { position: [18 * M, 0, 0], rotation: IDENTITY, scale: [1, 1, 1] },
+    components: [{ id: "landscape", classId: "LandscapeComponent", properties: { width: 40 * M, depth: 40 * M, subdivisions: cells, heights, collisionsEnabled: true },
+      transform: { position: [-2 * M, -1 * M, 0], rotation: IDENTITY, scale: [1, 1, 1] } }] as unknown as SerializedComponent[],
+  });
+  const run = await record("3d", [land], [0, 4 * M, 0], 300, { start: 60, jumpAt: 200, input: { x: 1, y: 0, z: 0.2 } });
+  expect(run.events.map((event) => event.split(" ")[0])).toEqual(["landed", "left", "landed"]);
+  expect(run.track.slice(75).filter(({ speed }) => Math.abs(speed - 500) > 0.5)).toEqual([]);
+  expect(run.track.at(-1)!.x).toBeGreaterThan(18 * M);
+  // It went over the hills, not over flat ground.
+  const ground = run.track.slice(75, 200).map(({ y }) => y);
+  expect(Math.max(...ground) - Math.min(...ground)).toBeGreaterThan(1 * M);
+  const still = await record("3d", [land], [6 * M, 4 * M, 3 * M], 160, { start: Infinity });
+  const rest = still.track.at(-1)!;
+  expect(still.track.slice(100).filter(({ x, y, z, grounded }) => !grounded || Math.hypot(x - rest.x, y - rest.y, z - rest.z) > 0.01)).toEqual([]);
+});
+
 /** Radius, Height and Max Speed of a 16 pixel hero, two of 32 pixels, and the default walker. */
 const HEROES = [[8, 16, 120], [7, 32, 150], [16, 32, 250], [40, 180, 500]] as const;
 
