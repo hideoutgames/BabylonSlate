@@ -56,7 +56,7 @@ The text's box is the rectangle its parent gives it, or, for a text that nothing
 
 ## Renderer
 
-Both renderers draw the same text the same way, so you can switch between them without moving anything:
+Both renderers lay the same text out the same way, so you can switch between them without moving anything. They share:
 
 - **Layout**: line breaks, letter spacing, line height, the text box, alignment, wrapping, underlines, Size to Content and Size to Revealed. MSDF takes each letter's advance and line height from its atlas and lays it out exactly as Bitmap lays out the same letter.
 - **Color, Outline width, Opacity, Tint**, Rich Text tags, reveal and letter effects, and Text Materials.
@@ -65,8 +65,8 @@ Both renderers draw the same text the same way, so you can switch between them w
 
 What differs, and why:
 
-- **Edges**: Bitmap draws each letter once at its Size and the screen's pixel density, so its edges step when the text is shown much larger (a zoomed view or a scaled text). MSDF stays sharp at any scale. Very small MSDF text is a little softer than Bitmap.
-- **Weight**: on a Mac, Bitmap letters look a little bolder than the Font's own shapes, small ones most, because macOS thickens the text it draws. MSDF keeps the Font's weight on every device.
+- **Detail**: both smooth their edges over one screen pixel. Bitmap draws each letter once at its Size and the screen's pixel density, so its corners and curves turn rough when the text is shown much larger (a zoomed view or a scaled text). MSDF stays sharp at any scale. Very small MSDF text is a little softer than Bitmap.
+- **Pixel art**: in a game with **Upscaling** set to **Pixelated**, Bitmap text keeps hard edges, so no soft pixel is enlarged into a grey block. On a Mac its letters are also a little bolder there, because macOS thickens the text it draws, which keeps thin strokes from dropping out. **Native Resolution Scene Layers** draws it smooth again ([Sharp Scene Layers over pixel art](../graphics/index.md#sharp-scene-layers-over-pixel-art)). It also keeps hard edges on a [Layer Component](layer-component.md) in the world whose Blend Mode is **Masked**. MSDF is always smooth.
 - **Bold and Italic**: an MSDF atlas holds one weight and style. Bold thickens the letters by 2% of the Size on every side, and Italic leans them by a quarter of their height. Bitmap draws the Font's own bold and italic, or the browser's when the Font has none, so stroke weight and slant can differ slightly. For exact bold or italic letters, use a Font made from that face with its own atlas.
 - **Outline width**: an MSDF atlas stores distances only a few of its pixels past each letter (its distance range). A wider Outline draws at the widest the atlas allows and a warning is logged once. Use Bitmap, or an atlas made with a larger distance range, for thick outlines.
 - **Pixel fonts** always draw as Bitmap.

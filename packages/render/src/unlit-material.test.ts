@@ -18,7 +18,7 @@ import { materialIneligibility } from "./instance-pool";
 import { unlitAlphaUse, unlitBinding, unlitTexelGrid } from "./unlit-material-blocks";
 import { ensureLatticeShadowAdapter, releaseLatticeShadowAdapter } from "./lattice-deformer-binding";
 import { applyOverlayVisualStyle, overlayVisualStyle, setOverlayInheritedOpacity } from "./overlay-visual-style";
-import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
+import { configureOverlayPaintOrder, OverlayPaintOrder, setOverlayHardCutouts } from "./overlay-paint-order";
 import { RENDERING_GROUP } from "./sorting";
 import { hasStockVertexStage } from "./shadow-material-policy";
 import { drawsOnlyBlended } from "./shadow-mesh-policy";
@@ -391,7 +391,6 @@ describe("unlit Material", () => {
 
   it("blends every mesh of a Scene Layer's 2D paint order, drawing what it would draw unblended", () => {
     const target = scene();
-    const engine = target.getEngine() as unknown as { _currentRenderTarget: { samples: number } | null };
     configureOverlayPaintOrder(target, new OverlayPaintOrder(), RENDERING_GROUP.background);
     const material = unlitMaterial(target, world);
     const mesh = (name: string, overrides: Partial<UnlitBinding> = {}, group: number = RENDERING_GROUP.background) => {
@@ -409,8 +408,8 @@ describe("unlit Material", () => {
     // One list for the 2D group, the blended one; another group keeps Standard's rules.
     expect(meshes.map((plane) => material.needAlphaBlendingForMesh(plane))).toEqual([true, true, true, true, false, false]);
     expect(meshes.map((plane) => material.needAlphaTestingForMesh(plane))).toEqual([false, false, false, false, false, true]);
-    // What each draw does with its alpha (`unlitAlpha.y`): 1 keeps it, -1 writes 1 (blended over, it covers), -2 a
-    // cutout's edge coverage under MSAA where its texture is filtered, 0 Standard's opaque and cutout rule.
+    // What each draw does with its alpha (`unlitAlpha.y`): 1 keeps it, -1 writes 1 (blended over, it covers), -2 the
+    // edge coverage of a cutout whose texture is filtered (Bitmap text), 0 Standard's opaque and cutout rule.
     const surface = material.getBlockByPredicate((block) => block.getClassName() === "UnlitSurfaceBlock")!;
     const alphaUse = () => meshes.map((plane) => {
       let use = Number.NaN;
@@ -422,10 +421,14 @@ describe("unlit Material", () => {
       surface.bind(effect as never, material, plane);
       return use;
     });
-    engine._currentRenderTarget = null;
-    expect(alphaUse()).toEqual([-1, -1, -1, 1, 0, 0]);
-    engine._currentRenderTarget = { samples: 4 };
     expect(alphaUse()).toEqual([-1, -2, -1, 1, 0, 0]);
+    // Shown enlarged as square pixels, that edge stays hard.
+    setOverlayHardCutouts(target, true);
+    expect(alphaUse()).toEqual([-1, -1, -1, 1, 0, 0]);
+    setOverlayHardCutouts(target, false);
+    // A fade leaves the filtered cutout's edge as it is, so nothing changes as an Opacity reaches 1.
+    for (const plane of meshes) applyOverlayVisualStyle(plane, { opacity: 0.99 });
+    expect(alphaUse()).toEqual([1, -2, 1, 1, 1, 1]);
   });
 
   it("reports the textures its meshes sample", () => {

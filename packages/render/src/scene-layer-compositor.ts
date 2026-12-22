@@ -51,7 +51,7 @@ import { PreparationTimedOut, SceneRenderCoordinator } from "./scene-render-coor
 import { SCENE_PREPARATION_CEILING_MS } from "./stall-deadline";
 import { PostProcessRetirement } from "./post-process-retirement";
 import { configureCutoutSorting, RENDERING_GROUP } from "./sorting";
-import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKey } from "./overlay-paint-order";
+import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKey, setOverlayHardCutouts } from "./overlay-paint-order";
 import { deleteOverlayInheritedOpacityPrefix, setOverlayInheritedOpacity } from "./overlay-visual-style";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { beginPremultipliedLayerContent, endPremultipliedLayerContent, setTargetedLayerScene } from "./layer-composite";
@@ -148,6 +148,11 @@ export interface SceneLayerCompositorOptions {
    * device scale. 1 when missing.
    */
   layerGlyphRasterScale?: () => number;
+  /**
+   * Whether what a Scene Layer draws is shown enlarged as square pixels (Upscaling Pixelated without device pixels for
+   * the layers), or, for a World Layer Component's target (`worldHost`), drawn into a world that is. False when missing.
+   */
+  enlargedPixels?: (worldHost: boolean) => boolean;
 }
 
 const scratchTarget = new Vector3();
@@ -263,6 +268,7 @@ export class SceneLayerCompositor {
   private readonly screen: () => { width: number; height: number } | null;
   private readonly worldPixelGrid: () => number;
   private readonly layerGlyphRasterScale: () => number;
+  private readonly enlargedPixels: (worldHost: boolean) => boolean;
   private readonly onLayerView?: SceneLayerCompositorOptions["onLayerView"];
   private readonly slotRoot: (slotId: number) => AbstractMesh | null | undefined;
   private readonly worldScene: Scene | null;
@@ -315,6 +321,7 @@ export class SceneLayerCompositor {
     this.screen = options.screen ?? (() => null);
     this.worldPixelGrid = options.worldPixelGrid ?? (() => 1);
     this.layerGlyphRasterScale = options.layerGlyphRasterScale ?? (() => 1);
+    this.enlargedPixels = options.enlargedPixels ?? (() => false);
     this.onLayerView = options.onLayerView;
     this.slotRoot = options.slotRoot ?? (() => null);
     this.worldScene = options.worldScene ?? null;
@@ -386,6 +393,7 @@ export class SceneLayerCompositor {
     // Bitmap 2D Text built in this Scene rasterises at the layer's scale; a World Layer Component's target is sized by
     // the device scale (`layer-component-hosts.ts`), so its text keeps that.
     setSceneGlyphRasterScale(scene, () => isWorldHost(layer) ? 1 : this.layerGlyphRasterScale());
+    this.syncCutoutEdges(layer);
     layer.viewBounds = this.layerView(layer);
     if (layer.design.sizeMode === "desired") layer.contentChanges = watchContent(scene);
     this.bindHudCamera(layer);
@@ -911,6 +919,7 @@ export class SceneLayerCompositor {
     counts.targetSwitches = 0;
     countLayerPhase(this.engine, counts, () => {
       for (const record of this.byId.values()) {
+        this.syncCutoutEdges(record);
         if (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId)) continue;
         flushSceneImagePages(record.scene);
         uploadSceneGlyphPages(record.scene);
@@ -922,6 +931,16 @@ export class SceneLayerCompositor {
     // Layers straight over the world: its output pass clears the backbuffer's depth and stencil with its colour, so
     // the first layer's own clear finds them cleared (`foldsBackbufferDepthStencil`).
     setBackbufferDepthStencilFold(this.engine, this.skipsClears() && this.byId.size > 0);
+  }
+
+  /**
+   * Bitmap 2D Text in the layer keeps hard edges where its pixels are shown enlarged as squares, and where a Masked World
+   * Layer Component shows whole pixels of its target or none.
+   */
+  private syncCutoutEdges(layer: LayerRecord): void {
+    const world = isWorldHost(layer);
+    const hard = this.enlargedPixels(world) || (world && layer.host!.props.blendMode === "masked");
+    if (setOverlayHardCutouts(layer.scene, hard) && layer.host) layer.host.redraw = true;
   }
 
   /**

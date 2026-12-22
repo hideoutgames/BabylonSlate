@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { RichTextStyle } from "@haptic/core";
 import { FontRegistry, type FontFaceLike } from "./font-registry";
 import { createTestEngine } from "./test-support/test-engine";
+import { configureOverlayPaintOrder, OverlayPaintOrder, setOverlayHardCutouts } from "./overlay-paint-order";
+import { RENDERING_GROUP } from "./sorting";
 import { createText2DMesh, text2DMeshLayout } from "./text2d-mesh";
 import {
   bitmapGlyphKey,
@@ -80,6 +82,59 @@ describe("rasterizeBitmapGlyph", () => {
       if (previous === undefined) Reflect.deleteProperty(globalThis, "document");
       else (globalThis as { document: unknown }).document = previous;
       forgetRasterizedGlyphs();
+    }
+  });
+
+  it("draws ink as the outline, except a bold the canvas makes itself, and measures at the canvas's default", () => {
+    const { engine, scene } = createTestEngine();
+    const previous = (globalThis as { document?: unknown }).document;
+    const drawn: string[] = [];
+    const context = {
+      font: "", textRendering: "auto", textBaseline: "", textAlign: "", fillStyle: "", strokeStyle: "", lineJoin: "", miterLimit: 0, lineWidth: 0,
+      // As a canvas whose advances depend on the setting (rounded to whole pixels by default, say).
+      measureText() { return { width: this.textRendering === "auto" ? 60 : 50, fontBoundingBoxAscent: 80, fontBoundingBoxDescent: 20 }; },
+      setTransform() {}, clearRect() {},
+      fillText() { drawn.push(`fill ${this.textRendering}`); }, strokeText() { drawn.push(`stroke ${this.textRendering}`); },
+      // A letter's shape: ink in half of the cell.
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255, 0, w * Math.floor(h / 2) * 4) }),
+    };
+    (globalThis as { document: unknown }).document = {
+      createElement: () => ({ width: 1, height: 1, getContext: () => context }),
+      fonts: [{ family: '"Regular Only"', weight: "400" }, { family: "Variable", weight: "100 900" }, { family: "Bold File", weight: "bold" }],
+    };
+    try {
+      forgetRasterizedGlyphs();
+      const scratch = {};
+      const draw = (style: Partial<RichTextStyle>, stack: string) => {
+        drawn.length = 0;
+        rasterizeBitmapGlyph("A", { ...STYLE, ...style }, stack, undefined, undefined, scratch);
+        return [...new Set(drawn)];
+      };
+      const outline = ["fill geometricPrecision"], byDefault = ["fill auto"];
+      expect(draw({}, '"Regular Only", sans-serif')).toEqual(outline);
+      expect(draw({ italic: true }, '"Regular Only", sans-serif')).toEqual(outline);
+      expect(draw({ outline: 2 }, '"Regular Only", sans-serif')).toEqual(["stroke geometricPrecision", "fill geometricPrecision"]);
+      expect(draw({ bold: true }, '"Regular Only", "Variable", sans-serif')).toEqual(byDefault);
+      // These bring a bold of their own; a system family is taken to.
+      for (const stack of ['"Variable", "Regular Only"', "'Bold File'", "sans-serif"]) expect(draw({ bold: true }, stack), stack).toEqual(outline);
+      // A Scene Layer whose cut-outs are hard draws at the platform's weight, in cells of its own.
+      configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.background);
+      const inScene = (hard: boolean) => {
+        setOverlayHardCutouts(scene, hard);
+        drawn.length = 0;
+        createText2DMesh(scene, "text", { text: "Z", fontAssetGuid: "font" }, { fontCssStackByGuid: new Map([["font", '"Regular Only"']]) } as never).dispose();
+        return [...new Set(drawn)];
+      };
+      expect([inScene(false), inScene(true)]).toEqual([outline, byDefault]);
+      // On the canvas glyphs were just drawn with, a new one still measures as before: 60 px at 100 px, plus the padding.
+      const measured = measureBitmapGlyph("B", { ...STYLE, size: 100 }, '"Regular Only"', scratch);
+      expect(measured.layoutWidth).toBe(64);
+    } finally {
+      if (previous === undefined) Reflect.deleteProperty(globalThis, "document");
+      else (globalThis as { document: unknown }).document = previous;
+      forgetRasterizedGlyphs();
+      scene.dispose();
+      engine.dispose();
     }
   });
 
