@@ -21,7 +21,8 @@ import { projectTypeSchemas, requireSaveGameDefinition } from "../lib/save-game-
  * Runs a project's scene headlessly, as editor Play does without a renderer: the same compile,
  * asset preparation, load control (Audio Mixer volumes and Material parameter catalog included) and boot sequence, in-process. Play's host side is answered at
  * once (nothing draws here): loading screens and models count as shown, Scene Layers and streamed
- * scenes as ready, and preloads and streamed scenes get their sources from the same preparation.
+ * scenes as ready, and preloads and streamed scenes get their sources from the same preparation,
+ * by the tick after the one that asked.
  * Havok loads its packaged wasm instead of the editor's URL, and save data stays in memory.
  * With `extensions`, the enabled gameplay extensions link for web Play and Workspace Trust is the
  * project's own, as in editor Play; without it, a trust-gated node refuses.
@@ -142,20 +143,19 @@ export async function runProjectScene(options: {
     // As Play's sources do (`markSourceReady`), prepared assets read Loaded, so a Soft reference loaded first is ready.
     const publishReady = (required: ReadonlySet<string>) =>
       runtime!.setAssetLoadStates([...required].map((guid) => ({ guid, state: "ready" as const })));
-    const acquireSources = async (guids: readonly string[], consumer: string, signal: AbortSignal) => {
-      const next = await acquirePlayAssetSources(host, guids, { consumer, signal: AbortSignal.any([signal, lifetime.signal]) });
-      sets.push(next);
-      for (const control of mergePreparedPlaySources(sets)!.controls) await applyRuntimeSourceControl(runtime!, control);
-      publishReady(next.required);
-      return next;
-    };
-    // Sources still loading: no tick begins before they are there, so a run does not depend on how fast the machine loads.
+    /** The source loads still running, which the next tick waits for. */
     const loading = new Set<Promise<unknown>>();
-    const acquire: typeof acquireSources = (...request) => {
-      const pending = acquireSources(...request), settled = () => { loading.delete(pending); };
-      loading.add(pending);
-      pending.then(settled, settled);
-      return pending;
+    const acquire = (guids: readonly string[], consumer: string, signal: AbortSignal) => {
+      const load = (async () => {
+        const next = await acquirePlayAssetSources(host, guids, { consumer, signal: AbortSignal.any([signal, lifetime.signal]) });
+        sets.push(next);
+        for (const control of mergePreparedPlaySources(sets)!.controls) await applyRuntimeSourceControl(runtime!, control);
+        publishReady(next.required);
+        return next;
+      })();
+      const settled = load.then(() => {}, () => {}).finally(() => loading.delete(settled));
+      loading.add(settled);
+      return load;
     };
     const answer = (command: CommandMessage) => {
       const session = runtime!;
@@ -194,11 +194,12 @@ export async function runProjectScene(options: {
         const events = options.input?.(tick) ?? [];
         if (events.length) runtime.pushInput(events);
         runtime.tick();
-        // A frame boundary: latent work that waits on storage, console commands or sources settles between ticks, as between Play frames.
+        // A frame boundary: latent work that waits on storage, console commands or sources settles between ticks, as between
+        // Play frames. A source load gets the time it takes, so what a run does by which tick never depends on the machine.
         do {
-          await Promise.allSettled(loading);
+          await Promise.all(loading);
           await new Promise((resolve) => setTimeout(resolve, 0));
-        } while (loading.size);
+        } while (loading.size > 0);
       }
     }
     const logs: string[] = [];
