@@ -31,6 +31,7 @@ import { retainEngineEffect } from "./effect-bridge";
 import { withDrawingState } from "./engine-drawing-state";
 import { isDirectionalLightExcluded, isIlluminatingLight } from "./light-policy";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal } from "./managed-render-resources";
+import { drawSkyAfterOpaque } from "./sky-draw-order";
 import { SKY_CAPTURE_SHADER, SKY_SAMPLERS, SKY_SHADER, SKY_UNIFORMS, skyNeutral } from "./sky-shader";
 import { setSunTint } from "./sun-tint";
 import { environmentPlaceholder } from "./haptic-lighting-block";
@@ -408,6 +409,7 @@ export function createAtmosphereMesh(scene: Scene, name: string, settings: SkyAt
   skies.set(mesh, sky);
   skies.set(sky.material, sky);
   mesh.material = sky.material;
+  drawSkyAfterOpaque(mesh);
   mesh.onDisposeObservable.addOnce(() => {
     skies.delete(mesh);
     sky.dispose();

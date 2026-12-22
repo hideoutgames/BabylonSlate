@@ -11,6 +11,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
@@ -46,6 +47,7 @@ import {
   normalizeShadowSettings,
   qualityPresetPatch,
   type AntiAliasingMode,
+  parseSkyboxProperties,
 } from "@haptic/core";
 import { upsertFogVolumes } from "./fog-volumes";
 import { noteVariantSwap, probeVariantSwaps } from "./variant-swaps";
@@ -73,7 +75,8 @@ import { HAPTIC_SHADOW_ATLAS } from "./haptic-lighting-shader";
 import { screenShadowsForPass } from "./screen-shadows";
 import { hapticLightBuffer, hapticShadowedSun } from "./haptic-lights";
 import { VOLUME_SHADOW_CODE } from "./volumetric-lights";
-import { configureCutoutSorting } from "./sorting";
+import { configureCutoutSorting, RENDERING_GROUP } from "./sorting";
+import { createSkyboxMeshFor } from "./skybox";
 
 const engines: NullEngine[] = [];
 afterEach(() => {
@@ -701,6 +704,35 @@ it("multisamples a scaled view's own targets at its scale and resolves them thro
   expect(owned.graph!.tasks.filter((task) => task.getClassName() === "FrameGraphCopyToBackbufferColorTask").map((task) => task.name))
     .toEqual(["Multisample output"]);
   expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  graph.dispose();
+});
+
+it("draws the Atmosphere's sky after the view's opaque visuals and before its blended ones", async () => {
+  const { scene, camera } = host();
+  new DirectionalLight("sun", new Vector3(0, -1, 1).normalize(), scene);
+  createSkyboxMeshFor(scene, "sky", parseSkyboxProperties({ clouds: 0 }));
+  // NullEngine uploads no texture.
+  for (const texture of scene.textures) vi.spyOn(texture, "isReady").mockReturnValue(true);
+  const glass = MeshBuilder.CreateBox("glass", {}, scene);
+  const solid = MeshBuilder.CreateBox("solid", {}, scene);
+  for (const mesh of [glass, solid]) {
+    mesh.material = new StandardMaterial(mesh.name, scene);
+    mesh.renderingGroupId = RENDERING_GROUP.world;
+  }
+  glass.material!.alpha = 0.5;
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  const drawn: string[] = [];
+  const render = SubMesh.prototype.render;
+  vi.spyOn(SubMesh.prototype, "render").mockImplementation(function (this: SubMesh, ...args) {
+    drawn.push(this.getMesh().name);
+    return render.apply(this, args);
+  });
+  for (let frame = 0; frame < 2; frame += 1) {
+    drawn.length = 0;
+    expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+    expect(drawn).toEqual(["solid", "sky", "glass"]);
+  }
   graph.dispose();
 });
 
