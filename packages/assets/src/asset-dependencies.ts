@@ -1,5 +1,5 @@
 import { codeAssetReferences } from "./code-asset-references";
-import { findCodeNames, structFieldKey } from "@haptic/core";
+import { customEasingCurveClassId, findCodeNames, structFieldKey } from "@haptic/core";
 import { assetRegistryPackageQuery, type QueryGraphNode } from "./asset-registry-queries";
 import {
   areaEmissionTextureGuids,
@@ -35,7 +35,8 @@ import {
   normalizeMaterialFunctionDocument,
   normalizeMaterialInstanceDocument,
 } from "@haptic/shader-graph";
-import { propertyFieldsForClassId } from "@haptic/behaviour-tree/catalog";
+import { documentClassParentOf } from "@haptic/object-model";
+import { holdsBlackboardValue, propertyFieldsForClassId } from "@haptic/behaviour-tree/catalog";
 import { animationAssetGuids } from "./animation-payload";
 import { blendSpaceAssetGuids, spriteBlendSpaceAssetGuids } from "./blend-space-payload";
 import { audioAssetDependencies } from "./audio-payload";
@@ -45,6 +46,7 @@ import { particleAssetDependencies } from "./particle-payload";
 import { skeletonAssetGuids } from "./skeleton-payload";
 import { skyboxCreatorAssetDependencies } from "./skybox-creator-payload";
 import { parseSpriteAnimationPayload, spriteAnimationDependencyGuids } from "./sprite-animation-payload";
+import { spriteValueAssetGuid } from "./texture-sprite";
 
 /** Header dependency metadata layout this engine writes and reads (`.hasset` headers, export catalogs). */
 export const ASSET_DEPENDENCY_METADATA_VERSION = 1;
@@ -106,6 +108,10 @@ export interface AssetDependencyContext {
   /** The project's Script Interfaces, which a Code class names by their names (`implements Interactable`). */
   scriptInterfaces?: ReadonlyArray<{ guid: string; name: string }>;
   definitionFields?: DataDefinitionFieldsResolver;
+  /** A Blackboard's keys (`name` and `type`), by guid, which type the values a Behaviour Tree holds of them. */
+  blackboardKeys?: (guid: string) => readonly unknown[] | undefined;
+  /** Whether a text is the guid of a project asset, for a value whose type is not at hand. */
+  isAsset?: (guid: string) => boolean;
   /** Authoring hosts supply their node catalog; no scripting dependency enters assets. */
   graphPins?: (type: string, properties: Record<string, unknown>) => readonly AssetDependencyPin[] | undefined;
 }
@@ -234,6 +240,16 @@ export function sceneLayerPostProcessAssetGuids(stack: unknown): string[] {
   return [...guids];
 }
 
+/** Calls `visit` with each text in `value`, at any depth. */
+function forEachText(value: unknown, visit: (text: string) => void): void {
+  if (typeof value === "string") visit(value);
+  else if (typeof value === "object" && value !== null) {
+    // Tile cells and Landscape heights are long lists of numbers.
+    if (Array.isArray(value) && typeof value[0] === "number") return;
+    for (const entry of Array.isArray(value) ? value : Object.values(value)) forEachText(entry, visit);
+  }
+}
+
 /**
  * Collect both graphs in the same pass. Required wins when a GUID occurs in both
  * roles: e.g. a visible mesh and a prefab variable may reference the same model.
@@ -247,7 +263,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
   const packageQueries: AssetPackageQuery[] = [];
   const add = (value: unknown, needed = true): void => {
     if (typeof value !== "string" || !value.trim() || value.startsWith("engine:")) return;
-    const guid = value.trim();
+    // A Sprite made from a Texture, which Keep Simulation Changes can store, needs that Texture.
+    const guid = spriteValueAssetGuid(value.trim());
     all.add(guid);
     if (needed) required.add(guid);
   };
@@ -259,10 +276,12 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     if (typeof id !== "string" || !id.trim()) return;
     id = id.trim();
     classReferences.add(id as string);
+    // The class of one Scene, Scene Layer, Timeline or clip comes with the object, so a Cast to it or a Call on it needs
+    // nothing: whatever loads the object ships it.
+    if (documentClassParentOf(id as string)) return;
     if (needed) requiredClassReferences.add(id as string);
     const entry = classMap.get(id as string);
     if (entry) add(entry.guid, needed);
-    else if ((id as string).startsWith("scene:")) add((id as string).slice(6), needed);
   };
 
   // Members a Class inherits through `context.parentClass`, read once for every `variables.get` node.
@@ -334,6 +353,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     add(row(member.implementsInterface).assetGuid, false);
     addClass(row(member.overrides).classId, false);
   };
+  // A Blackboard key has no Loading to choose, so a value of it loads with its holder, as an unmarked variable's does.
+  const keyValue = (key: Row, value: unknown): void => typeValue({ ...row(key.type), loading: "hard" }, value);
   // Engine properties are keyed by `propertyKey` in `properties`. A placed actor's, a component's or a child Class's
   // values of Class variables are keyed by member id in `variables`; a switcher entry's spawn defaults and a Behaviour
   // Tree node's properties (no `variables` passed) still name them.
@@ -711,6 +732,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     for (const variable of rows(payload.variables)) memberValue(variable, variable.defaultValue);
   } else if (assetType === "BehaviourTree") {
     add(payload.blackboardGuid);
+    const keys = typeof payload.blackboardGuid === "string" ? rows(context.blackboardKeys?.(payload.blackboardGuid)) : [];
     for (const node of rows(payload.nodes)) for (const entry of [node, ...rows(node.decorators), ...rows(node.services)]) {
       const properties = row(entry.properties);
       addClass(entry.classId); instanceProperties(entry.classId, properties);
@@ -718,9 +740,19 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       // moment the node runs, so they load with the tree, as an Animation Graph's clips do.
       if (typeof entry.classId === "string") {
         for (const field of propertyFieldsForClassId(entry.classId, properties)) if (field.kind === "asset") add(properties[field.key]);
+        if (holdsBlackboardValue(entry.classId)) {
+          const key = keys.find(({ name }) => name === properties.key);
+          if (key) keyValue(key, properties.value);
+          // Save All can write the tree before the Blackboard that gained the key. A text that is a project Class or
+          // asset then counts as one: one too many only ships and loads more, one too few breaks the game.
+          else forEachText(properties.value, text => {
+            if (classMap.has(text)) addClass(text);
+            else if (context.isAsset?.(text)) add(text);
+          });
+        }
       }
     }
-  } else if (assetType === "Blackboard") for (const key of rows(payload.keys)) typeValue(key.type, key.defaultValue);
+  } else if (assetType === "Blackboard") for (const key of rows(payload.keys)) keyValue(key, key.defaultValue);
   else if (assetType === "SaveGame") {
     // Asset and Class values sit in single values, Array items, and Map keys and values.
     const savedReferences = (type: unknown, keyType: unknown, container: unknown, value: unknown) => {
@@ -749,6 +781,9 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
   else if (assetType === "ScriptInterface") for (const method of rows(payload.methods)) for (const pin of rows(method.pins)) typeValue(memberType(pin), undefined, false);
   else if (assetType === "GlobalEvent") for (const field of rows(payload.fields)) typeValue(memberType(field), undefined, false);
   else if (assetType === "PluginSettings") for (const dependency of rows(payload.pluginDependencies)) add(dependency.guid);
+  // A custom easing curve is stored as its Class's name wherever one can be set. Every one loads at startup, so none
+  // of these is required.
+  forEachText(payload, text => addClass(customEasingCurveClassId(text), false));
   return { dependencyMetadataVersion: ASSET_DEPENDENCY_METADATA_VERSION, dependencies: [...all].sort(), requiredDependencies: [...required].sort(),
     classReferences: [...classReferences].sort(), requiredClassReferences: [...requiredClassReferences].sort(),
     ...(packageQueries.length > 0 ? { packageQueries: normalizeAssetPackageQueries(packageQueries) } : {}),

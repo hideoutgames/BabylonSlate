@@ -6,8 +6,8 @@ import type { CommandMessage } from "@haptic/bridge";
 import { AreaRectLightGroup } from "./area-rect-light";
 import { Light2DGroup, Occluder2DGroup } from "./light-2d-group";
 import type { CreateEngineOptions } from "./create-engine-types";
-import { removeFogVolumes, upsertFogVolumes } from "./fog-volumes";
-import { removeDecals, setDecalTimeScale, spawnDynamicDecal, upsertDecals } from "./decal-pass";
+import { removeFogVolumes, setFogVolumesVisible, upsertFogVolumes } from "./fog-volumes";
+import { removeDecals, setDecalsVisible, setDecalTimeScale, spawnDynamicDecal, upsertDecals } from "./decal-pass";
 import { markLatticeComponentRoot } from "./lattice-deformer";
 import { findSceneReflectionProbes, sceneReflectionProbes } from "./reflection-probes";
 import { setSceneStaticMeshes } from "./scene-static-meshes";
@@ -16,7 +16,7 @@ import type { SceneDeformerHost } from "./scene-deformer-host";
 import type { SceneOutlineHost } from "./scene-outline-host";
 import type { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { isSceneStreamSlotPending } from "./scene-stream-admission";
-import { meshForPlayComponent, type SnapshotSceneBinding } from "./snapshot-apply";
+import { isPlaySlotHidden, meshForPlayComponent, type SnapshotSceneBinding } from "./snapshot-apply";
 import { ejectPooledLeaf, onPooledLeafEjected } from "./pooled-visuals";
 import { visualMeshes } from "./visual-meshes";
 import { ejectPlaySprite } from "./anim-apply";
@@ -105,6 +105,8 @@ export function createPlayVisualBindings({
     }
     if (!authored || !root) return;
     upsertFogVolumes(scene, authored.actorId, root, authored.bindings, !isSceneStreamSlotPending(scene, slotId));
+    // A hidden actor's row says so only when it changes.
+    setFogVolumesVisible(scene, authored.actorId, !isPlaySlotHidden(binding, slotId));
     runtimeFogActorBySlot.set(slotId, authored.actorId);
   };
   const runtimeDecalActorBySlot = new Map<number, string>();
@@ -119,6 +121,7 @@ export function createPlayVisualBindings({
     }
     if (!authored || !root) return;
     upsertDecals(scene, authored.actorId, root, authored.bindings, !isSceneStreamSlotPending(scene, slotId));
+    setDecalsVisible(scene, authored.actorId, !isPlaySlotHidden(binding, slotId));
     runtimeDecalActorBySlot.set(slotId, authored.actorId);
   };
   // Play reflection probes: authored per slot on the binding, static actors from the authored play scene.
@@ -263,6 +266,7 @@ export function createPlayVisualBindings({
       const mesh = binding.meshes.get(command.slotId);
       if (mesh) group.setWorld(mesh.getWorldMatrix());
       group.update(command.lights);
+      group.setHidden(isPlaySlotHidden(binding, command.slotId));
     } else if (group) { group.dispose(); binding.lights2D.delete(command.slotId); }
     // 2D lights are uniform data: the next frame draws them, with no snapshot or readiness change.
     scheduler.invalidate("asset");
@@ -285,6 +289,7 @@ export function createPlayVisualBindings({
       changed = group.update(command.lights, binding.areaEmissions);
       const mesh = binding.meshes.get(command.slotId);
       if (mesh) group.setWorld(mesh.getWorldMatrix());
+      group.setHidden(isPlaySlotHidden(binding, command.slotId));
     } else if (group) { group.dispose(); binding.areaLights.delete(command.slotId); changed = true; }
     if (changed) {
       markSnapshotStale();

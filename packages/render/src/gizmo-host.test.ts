@@ -5,6 +5,7 @@ import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTa
 import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Ray } from "@babylonjs/core/Culling/ray";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Material } from "@babylonjs/core/Materials/material";
 import { createTestEngine } from "./test-support/test-engine";
@@ -14,6 +15,7 @@ import {
   GIZMO_MIN_CAMERA_DISTANCE,
   GIZMO_PLANAR_HOVER_ALPHA,
   GIZMO_PLANAR_IDLE_ALPHA,
+  type GizmoTool,
 } from "./gizmo-host";
 import { linkedAxisScale } from "./linked-axis-scale";
 import { isUnlitMaterial } from "./unlit-material";
@@ -68,6 +70,43 @@ describe("gizmo screen-scale clamp", () => {
     utility.onBeforeRenderObservable.notifyObservers(utility);
     // Babylon scales the handle by its distance along the view, zero here.
     expect(Math.abs(handle._rootMesh.scaling.x)).toBeCloseTo(handle.scaleRatio * GIZMO_MIN_CAMERA_DISTANCE);
+    host.dispose();
+  });
+});
+
+describe("gizmo touch areas", () => {
+  it.each(["translate", "scale"] as const)("give a press on a %s handle to the arrow drawn there, not to the one behind the center", (tool) => {
+    const { scene } = createHandle();
+    const mesh = MeshBuilder.CreateBox("box", { size: 1 }, scene);
+    mesh.position.set(2350, 140, 150);
+    // X points away from this camera, so its arrow is drawn close to the center, opposite Z's.
+    const camera = new FreeCamera("cam", new Vector3(2011, 118, -37), scene);
+    camera.setTarget(mesh.position.clone());
+    scene.activeCamera = camera;
+    mesh.computeWorldMatrix(true);
+    camera.computeWorldMatrix();
+    const host = createGizmoHost(scene, { tool });
+    host.attachTo(mesh);
+    const utility = host.layer.utilityLayerScene;
+    // The first frame moves the handles to the mesh, the second scales them by their distance there.
+    for (let frame = 0; frame < 2; frame++) {
+      utility.onBeforeRenderObservable.notifyObservers(utility);
+      for (const part of utility.meshes) part.computeWorldMatrix(true);
+    }
+    const { xGizmo, yGizmo, zGizmo } = tool === "translate" ? host.positionGizmo : host.scaleGizmo;
+    for (const [handle, axis] of [[xGizmo, Vector3.Right()], [yGizmo, Vector3.Up()], [zGizmo, Vector3.Forward()]] as const) {
+      const root = handle._rootMesh, own = (part: AbstractMesh | null | undefined) => part?.isDescendantOf(root) === true;
+      const drawn = root.getChildMeshes().filter((part) => part.visibility > 0 && part.getTotalVertices() > 0);
+      const tip = Math.max(...drawn.map((part) => { part.computeWorldMatrix(true); return Vector3.Dot(part.getBoundingInfo().boundingBox.maximumWorld.subtract(mesh.position), axis); }));
+      const at = (along: number) => mesh.position.add(axis.scale(along * tip));
+      const press = at(0.85).subtract(camera.position);
+      expect(own(utility.pickWithRay(new Ray(camera.position, press.normalizeToNew(), 5000))?.pickedMesh)).toBe(true);
+      // Seen from the side, it takes a press all along its arrow and a little past the tip, and none behind the center.
+      const side = Vector3.Cross(axis, new Vector3(0.6, 0.5, 0.7)).normalize();
+      const takes = (along: number) => own(utility.pickWithRay(new Ray(at(along).add(side.scale(2000)), side.scale(-1), 5000), own)?.pickedMesh);
+      expect([0.1, 0.5, 1, 1.2].map(takes)).toEqual([true, true, true, true]);
+      expect([-0.05, -0.3, -0.6].map(takes)).toEqual([false, false, false]);
+    }
     host.dispose();
   });
 });
@@ -149,6 +188,67 @@ describe("a mirrored mesh", () => {
     [-1, 2, 1].forEach((value, axis) => expect(mesh.scaling.asArray()[axis]).toBeCloseTo(value));
     expect(Math.abs(Quaternion.Dot(mesh.rotationQuaternion!, turn))).toBeCloseTo(1);
     host.dispose();
+  });
+});
+
+describe("a mesh without a whole pose to read back", () => {
+  const turn = Quaternion.FromEulerAngles(0.4, 0.7, -0.3);
+  /** A mesh of `scaling` and `turn` after the steps of a handle's drag. */
+  const dragged = (scaling: [number, number, number], tool: GizmoTool, steps: Array<{ delta?: Vector3; dragPlanePoint?: Vector3; dragDistance?: number }>, snap = 0) => {
+    const { scene } = createHandle();
+    scene.activeCamera = new FreeCamera("cam", new Vector3(0, 0, -10), scene);
+    const mesh = MeshBuilder.CreateBox("box", { size: 1 }, scene);
+    mesh.scaling.set(...scaling);
+    mesh.rotationQuaternion = turn.clone();
+    mesh.computeWorldMatrix(true);
+    const host = createGizmoHost(scene, { tool });
+    host.setSnap({ enabled: snap > 0, translate: 1, rotateDeg: 15, scale: snap });
+    host.attachTo(mesh);
+    const drag = (tool === "translate" ? host.positionGizmo.xGizmo : tool === "scale" ? host.scaleGizmo.xGizmo : host.rotationGizmo.zGizmo).dragBehavior;
+    const at = { dragPlanePoint: new Vector3(1, 0, 0), pointerId: 1, pointerInfo: null };
+    drag.onDragStartObservable.notifyObservers(at);
+    for (const step of steps) drag.onDragObservable.notifyObservers({ ...at, delta: Vector3.Zero(), dragPlaneNormal: Vector3.Forward(), dragDistance: 0, ...step });
+    drag.onDragEndObservable.notifyObservers(at);
+    host.dispose();
+    return mesh;
+  };
+  const turned = (mesh: AbstractMesh, by: Quaternion) => Math.abs(Quaternion.Dot(mesh.rotationQuaternion!, by));
+
+  it.each<[string, [number, number, number]]>([["one axis", [2, 0, 3]], ["two axes", [0, 0, 3]]])("keeps its turn and scale when it is flat on %s and moves", (_name, scaling) => {
+    const mesh = dragged(scaling, "translate", [{ delta: new Vector3(0.5, 0, 0), dragDistance: 0.5 }]);
+    expect(mesh.position.x).toBeCloseTo(0.5);
+    scaling.forEach((value, axis) => expect(mesh.scaling.asArray()[axis]).toBeCloseTo(value));
+    expect(turned(mesh, turn)).toBeCloseTo(1);
+  });
+
+  it("scales and turns while it is flat on one axis", () => {
+    const wider = dragged([2, 0, 3], "scale", [{ delta: new Vector3(0.2, 0, 0), dragDistance: 0.2 }]);
+    expect(wider.scaling.x).toBeGreaterThan(2.05);
+    expect(wider.scaling.y).toBe(0);
+    expect(wider.scaling.z).toBeCloseTo(3);
+    expect(turned(wider, turn)).toBeCloseTo(1);
+    // Half a turn and a quarter about the world's Z axis.
+    const round = dragged([2, 0, 3], "rotate", [120, 200, 270].map((degrees) => {
+      const angle = (degrees * Math.PI) / 180;
+      return { dragPlanePoint: new Vector3(Math.cos(angle), Math.sin(angle), 0) };
+    }));
+    [2, 0, 3].forEach((value, axis) => expect(round.scaling.asArray()[axis]).toBeCloseTo(value));
+    expect(turned(round, Quaternion.RotationAxis(new Vector3(0, 0, 1), Math.PI * 1.5).multiply(turn))).toBeCloseTo(1);
+  });
+
+  it.each([["freely", 0], ["in snapped steps", 0.5]])("ends mirrored, turned as it was, when a drag scales it past zero %s", (_name, snap) => {
+    const mesh = dragged([1, 2, 3], "scale", [{ delta: new Vector3(-20, 0, 0), dragDistance: -20 }], snap);
+    expect(mesh.scaling.x).toBeLessThan(0);
+    expect(mesh.scaling.y).toBeCloseTo(2);
+    expect(mesh.scaling.z).toBeCloseTo(3);
+    expect(turned(mesh, turn)).toBeCloseTo(1);
+  });
+
+  it("grows a mirrored axis when its handle is pulled out in snapped steps", () => {
+    const steps = dragged([-1, 2, 3], "scale", [{ delta: new Vector3(0.7, 0, 0), dragDistance: 0.7 }], 0.5).scaling;
+    expect(steps.x).toBeLessThanOrEqual(-1.5);
+    expect((steps.x + 1) / 0.5).toBeCloseTo(Math.round((steps.x + 1) / 0.5));
+    expect([steps.y, steps.z].map((axis) => Math.round(axis * 1000) / 1000)).toEqual([2, 3]);
   });
 });
 

@@ -162,6 +162,39 @@ describe("applyOverlayBoxDrag resize", () => {
     engine.dispose();
   });
 
+  it.each([[-1, 1, 0, 0], [1, -1, 0, 0], [-1, -1, 0, 0], [-1, 1, 0.5, 0.3]] as const)("resizes an element from the side each handle is drawn on under a parent mirrored by %s, %s and turned by %s, itself by %s", (x, y, parentTurn, turn) => {
+    const { scene, engine } = createTestEngine();
+    scene.activeCamera = new FreeCamera("cam", new Vector3(0, 0, -10), scene);
+    const layer = new UtilityLayerRenderer(scene);
+    const parent = MeshBuilder.CreatePlane("parent", { size: 1 }, scene);
+    parent.scaling.set(x, y, 1);
+    parent.rotation.z = parentTurn;
+    const box = createOverlayTransformBox(layer, scene);
+    const sides = (["n", "e", "s", "w"] as const).map((id) => {
+      const mesh = MeshBuilder.CreatePlane("actor", { size: 1 }, scene);
+      mesh.parent = parent;
+      mesh.rotation.z = turn;
+      mesh.computeWorldMatrix(true);
+      box.attachTo(mesh);
+      const handle = layer.utilityLayerScene.getMeshByName(`overlay-box-handle-${id}`)!;
+      handle.computeWorldMatrix(true);
+      const at = handle.getAbsolutePosition();
+      // Pulled out from its side, 0.5 off the centre, to 0.9.
+      const outwards = new Vector3(at.x, at.y, 0).normalize();
+      dragOf(handle).onDragStartObservable.notifyObservers(dragAt(outwards.x * 0.5, outwards.y * 0.5));
+      dragOf(handle).onDragObservable.notifyObservers(dragAt(outwards.x * 0.9, outwards.y * 0.9));
+      dragOf(handle).onDragEndObservable.notifyObservers(dragAt(outwards.x * 0.9, outwards.y * 0.9));
+      mesh.computeWorldMatrix(true);
+      const reach = mesh.getBoundingInfo().boundingBox.vectorsWorld.map((corner) => Vector3.Dot(corner, outwards));
+      return [Math.min(...reach), Math.max(...reach)].map((edge) => Math.round(edge * 1000) / 1000);
+    });
+    // The side under the handle follows it, and the one across stays.
+    expect(sides).toEqual([[-0.5, 0.9], [-0.5, 0.9], [-0.5, 0.9], [-0.5, 0.9]]);
+    box.dispose();
+    scene.dispose();
+    engine.dispose();
+  });
+
   it("clamps scale to a positive minimum instead of flipping through zero", () => {
     const next = applyOverlayBoxDrag(start("e", { x: 0.5, y: 0 }), {
       x: -4,

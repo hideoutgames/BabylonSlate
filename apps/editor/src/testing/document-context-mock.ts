@@ -246,7 +246,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     readAssetChunk: async () => null,
     writeAudioClipChunk: resolved,
     removeAudioClipChunk: resolved,
-    followAssetFileRewrite: resolved,
+    followReplacedFolder: resolved,
     writeSceneNavmeshChunk: resolved,
     writeSceneAudioReverbChunk: resolved,
     stageSceneAudioReverb: noop,

@@ -10,7 +10,7 @@ import { createRuntimeTransformTools, type RuntimeTransformChange } from "./runt
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); vi.restoreAllMocks(); });
 
-function fixture() {
+function fixture(pose: { scale?: [number, number, number]; turn?: Quaternion } = {}) {
   const { engine, scene } = createTestEngine();
   cleanups.push(() => { scene.dispose(); engine.dispose(); });
   const camera = new FreeCamera("camera", new Vector3(1_000_000, 0, -10), scene);
@@ -19,7 +19,8 @@ function fixture() {
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600 } as DOMRect);
   const target = MeshBuilder.CreateBox("actor", {}, scene);
   target.position.set(1_000_000.25, 2, 3);
-  target.rotationQuaternion = Quaternion.Identity();
+  target.rotationQuaternion = pose.turn?.clone() ?? Quaternion.Identity();
+  target.scaling.set(...pose.scale ?? [1, 1, 1]);
   const identity: RuntimeObjectIdentity = { sceneInstanceId: "scene:a:1", actorGuid: "actor", actorToken: 7 };
   let liveTarget = target;
   let liveToken = identity.actorToken;
@@ -86,6 +87,18 @@ it("moves a draft with absolute world coordinates and waits for the runtime ackn
   await Promise.resolve();
   await Promise.resolve();
   expect(proxy.position.x).toBe(1_000_006.25);
+});
+
+it.each([[[-1, 2, 1]], [[2, -1, -3]], [[2, 0, 3]]] as const)("moves an actor scaled %j without rewriting its scale and turn", (scale) => {
+  const turn = Quaternion.FromEulerAngles(0.4, 0.7, -0.3);
+  const { writes, drag, start } = fixture({ scale: [...scale], turn });
+  start();
+  drag.onDragObservable.notifyObservers({ delta: new Vector3(5, 0, 0), dragPlanePoint: new Vector3(5, 0, 0),
+    dragPlaneNormal: Vector3.Forward(), dragDistance: 5, pointerId: 1, pointerInfo: null });
+  const { position, scale: written, rotation } = writes.at(-1)!.transform;
+  expect(position[0]).toBeCloseTo(1_000_005.25);
+  scale.forEach((value, axis) => expect(written[axis]).toBeCloseTo(value));
+  expect(Math.abs(Quaternion.Dot(Quaternion.FromArray([...rotation]), turn))).toBeCloseTo(1);
 });
 
 it("cancels an active gesture on Edit exit without issuing a final write", () => {

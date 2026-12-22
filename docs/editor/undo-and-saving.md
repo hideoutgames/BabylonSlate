@@ -32,7 +32,7 @@ An edit larger than the memory limit still applies, but a **Can't Be Undone** no
 
 These actions change files or settings directly and cannot be undone:
 
-- Content Browser operations: new assets, new folders, imports, rename, move, copy and delete. Delete asks you to confirm first. When a rename or a delete changes an open document, such as clearing its reference to a deleted asset, that document's earlier Undo history is cleared, so Undo can't bring the old reference back. So is the history of any other document, open or recently closed, that still holds the deleted asset or the Class's old name.
+- Content Browser operations: new assets, new folders, imports, rename, move, copy and delete. Delete asks you to confirm first. When a rename, a delete or an import changes an open document, such as clearing its reference to a deleted asset or adding an MSDF atlas to a Font, that document's earlier Undo history is cleared, so Undo can't bring the old state back. So is the history of any other document, open or recently closed, that still holds the deleted asset or the Class's old name. Unsaved edits stay.
 - Choosing another **Parent Class** for a Class, removing a clip from an Audio asset, and generating, importing or removing a Font's MSDF atlas. They change the asset's file at once, and its earlier Undo history is cleared when it no longer fits.
 - Changes in **Project Settings** and **Engine Settings**.
 - Deleting a plugin, an extension or a preview save.
@@ -107,4 +107,4 @@ When you return to Haptic after another app changed the project's files, for exa
 | File Changed on Disk | A document with unsaved edits changed | **Reload From Disk** (loses your edits) or **Keep Edits** |
 | Reload From Disk | Open documents without unsaved edits changed | **Reload From Disk** or **Keep Open** |
 
-Changes Haptic makes itself never prompt: saving, reparenting a Class, creating, importing (any number of files), duplicating, copying, moving or deleting assets and folders in the Content Browser, baking a Scene, and enabling, disabling, importing or deleting a plugin or extension. Plugins and extensions Haptic loads from outside your project folder, such as the ones that come with Haptic, are not part of this check.
+Changes Haptic makes itself never prompt: saving, reparenting a Class, creating, importing (any number of files), duplicating, copying, moving or deleting assets and folders in the Content Browser, baking a Scene, and enabling, disabling, importing or deleting a plugin or extension. One exception: when you import a plugin or extension over the one the project has, **File Changed on Disk** asks about its open documents with unsaved edits. Plugins and extensions Haptic loads from outside your project folder, such as the ones that come with Haptic, are not part of this check.

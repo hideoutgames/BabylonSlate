@@ -436,7 +436,7 @@ export {
   MultilineTextField,
   type MultilineTextFieldProps,
 } from "./multiline-text-field";
-export { commitOnFocusLeave, flushTextDrafts, useDraftFlush, useTextDraft } from "./text-draft";
+export { draftArea, flushTextDrafts, useDraftFlush, useTextDraft } from "./text-draft";
 export { CommitTextInput, type CommitTextInputProps } from "./commit-text-input";
 export { stopPlainKeyPropagation } from "./field-keys";
 export {

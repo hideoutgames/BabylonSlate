@@ -15,6 +15,18 @@ describe("applyPrefabTreeSelect", () => {
     ).toEqual(["mesh-b"]);
   });
 
+  it("runs a Shift range from its anchor, not from the end of the last range", () => {
+    expect(
+      applyPrefabTreeSelect({
+        visibleIds: visible,
+        selectedIds: ["mesh-a", "mesh-b", "light"],
+        id: "mesh-b",
+        range: true,
+        anchorId: "mesh-a",
+      }),
+    ).toEqual(["mesh-a", "mesh-b"]);
+  });
+
   it("toggles a component into the set on additive click", () => {
     expect(
       applyPrefabTreeSelect({

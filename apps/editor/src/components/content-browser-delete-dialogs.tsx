@@ -287,7 +287,7 @@ export function ContentBrowserDeleteDialogs({
             <AlertDialogTitle>Delete Referenced Assets?</AlertDialogTitle>
             <AlertDialogDescription>
               Updates references in {deleteInboundRefs.length === 1 ? "1 asset or setting" : `${deleteInboundRefs.length} assets or settings`}. This cannot be undone.
-              With None, placed actors keep their data on a base Class and child Classes fall back to Object.
+              With None, placed actors keep their data on a base Class and child Classes take the deleted Class's parent.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <ul className="max-h-60 divide-y overflow-y-auto overscroll-y-contain rounded-md border bg-muted/30 text-sm">

@@ -12,7 +12,9 @@ import {
   normalizeOverlayLayoutBlocks,
   storedOverlayVisibility,
   normalizeRenderTransform,
+  normalizeOverlayLayoutSlot,
   overlaySlotInNextGridCell,
+  overlaySlotSchemaForComponent,
   isIdentityRootScale,
   rootScaledTransform,
   rootUnscaledTransform,
@@ -559,6 +561,7 @@ export function previewSceneFor(
           parentId: component.parentId ?? null,
           // A stand-in is placed by its parent stand-in as the component is by its parent component.
           ...normalizeOverlayLayoutBlocks(component.properties),
+          ...standInSlot(components, component),
           // Its component's Visibility reaches the stand-ins it holds, as it reaches its child components.
           ...(storedOverlayVisibility(component.properties.visibility) ? { visibility: storedOverlayVisibility(component.properties.visibility) } : {}),
           transform: previewTransformFor(components, component, rootScale),
@@ -573,6 +576,19 @@ export function previewSceneFor(
       )),
     ],
   };
+}
+
+/**
+ * The slot of a component on a panel that a 2D Button beside it makes a button, which centres what it holds: the panel's
+ * stand-in holds no button, so the slot says it.
+ */
+function standInSlot(components: readonly SerializedComponent[], component: SerializedComponent): Pick<SerializedActor, "layoutSlot"> {
+  const parent = component.parentId ? components.find((entry) => entry.id === component.parentId) : undefined;
+  if (!parent) return {};
+  const { defaults } = overlaySlotSchemaForComponent(parent, components);
+  if (defaults === overlaySlotSchemaForComponent(parent).defaults) return {};
+  const { horizontalAlignment, verticalAlignment } = defaults;
+  return { layoutSlot: { horizontalAlignment, verticalAlignment, ...normalizeOverlayLayoutSlot(component.properties.layoutSlot) } };
 }
 
 /**

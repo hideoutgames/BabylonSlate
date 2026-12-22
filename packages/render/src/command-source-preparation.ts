@@ -1,4 +1,5 @@
 import type { CommandMessage } from "@haptic/bridge";
+import { spriteValueAssetGuid } from "@haptic/assets";
 
 export type CommandFontMode = "bitmap" | "msdf" | "facetype";
 /** An empty GUID selects the project's default font. */
@@ -13,6 +14,12 @@ export type CommandSourceLoader = (guids: readonly string[], options: {
 }) => Promise<() => void>;
 
 type Assignment = Extract<CommandMessage, { type: "assignMesh" | "assignMaterial" | "assignParticle" }>;
+/** What plays, stops or changes an actor's effects: every one of them, or the one of a component it names. */
+type EffectCommand = Extract<CommandMessage, { type: "setParticlePlaying" | "setParticleHidden" | "emitParticleBurst" | "setParticleParameter" }>;
+interface Follower {
+  command: CommandMessage;
+  apply: (command: CommandMessage) => void;
+}
 interface Request {
   key: string;
   slotId: number;
@@ -25,8 +32,20 @@ interface Request {
   resolve: () => void;
   reject: (error: unknown) => void;
   apply: (command: CommandMessage) => void;
-  order: number;
+  /** What the effect it assigns was sent since: it applies right after it, and not at all once a newer one replaces it. */
+  followers: Follower[];
   preparedRelease?: () => void;
+}
+
+/** What one slot has here: its assignments by kind and component, and the commands waiting behind them. */
+interface SlotSources {
+  /** Queued, loading or waiting for those before them, in the order they arrived. */
+  pending: Map<string, Request>;
+  retained: Map<string, { release: () => void; representationKey: string }>;
+  failures: Map<string, Error>;
+  followers: Follower[];
+  /** The actor whose effects it holds. */
+  particleActor?: string;
 }
 
 /**
@@ -46,14 +65,13 @@ interface SharedLoad {
 /** Hold the previous visual and its sources until a cold replacement is usable. */
 export class CommandSourcePreparation {
   private loader: CommandSourceLoader | null = null;
-  private readonly pending = new Map<string, Request>();
+  /** By slot, so an actor's commands and its despawn cost what it holds, not what every actor holds. */
+  private readonly slots = new Map<number, SlotSources>();
+  /** The slot of each actor with an effect here, for the commands that name only the actor. */
+  private readonly particleSlots = new Map<string, number>();
   private readonly shared = new Map<string, SharedLoad>();
-  private readonly retained = new Map<string, { slotId: number; release: () => void; representationKey: string }>();
-  private readonly failures = new Map<string, { slotId: number; error: Error }>();
-  private readonly followers = new Map<number, Array<{ command: CommandMessage; apply: (command: CommandMessage) => void }>>();
   private readonly queue: Request[] = [];
   private active = 0;
-  private nextOrder = 0;
   private disposed = false;
   private readonly onError: (error: Error) => void;
   private readonly concurrency: number;
@@ -79,55 +97,58 @@ export class CommandSourcePreparation {
       return true;
     }
     if (command.type !== "assignMesh" && command.type !== "assignMaterial" && command.type !== "assignParticle") {
-      if ("slotId" in command && command.slotId !== null && this.slotPending(command.slotId)) {
-        const waiting = this.followers.get(command.slotId) ?? [];
-        waiting.push({ command, apply });
-        this.followers.set(command.slotId, waiting);
-        return true;
-      }
-      return false;
+      if (isEffectCommand(command)) return this.followEffects(command, apply);
+      const waiting = "slotId" in command && command.slotId !== null ? this.slots.get(command.slotId) : undefined;
+      if (!waiting?.pending.size) return false;
+      waiting.followers.push({ command, apply });
+      return true;
     }
     const key = commandKey(command);
     const guids = commandSourceGuids(command);
     const fontModes = commandFontModes(command);
     const representationKey = JSON.stringify([guids, [...fontModes].map(([guid, modes]) => [guid, [...modes].sort()])]);
-    const existing = this.pending.get(key);
+    const slot = this.slotOf(command.slotId);
+    if (command.type === "assignParticle") {
+      slot.particleActor = command.actorGuid;
+      this.particleSlots.set(command.actorGuid, command.slotId);
+    }
+    const existing = slot.pending.get(key);
     if (existing && existing.representationKey === representationKey) {
       existing.command = command;
+      existing.followers = [];
       return true;
     }
     // The slot already holds exactly these sources and nothing is queued or failed
     // for it, so re-preparing would only reacquire what is held: apply in place.
-    const held = this.retained.get(key);
-    if (held && held.representationKey === representationKey && !this.slotBusy(command.slotId)) {
+    if (slot.retained.get(key)?.representationKey === representationKey && !slot.pending.size && !slot.failures.size) {
       try { apply(command); }
       catch (cause) {
         const error = new Error(`Prepared assignment for actor slot ${command.slotId} failed: ${String(cause)}`, { cause });
-        this.failures.set(key, { slotId: command.slotId, error });
+        this.slotOf(command.slotId).failures.set(key, error);
         this.onError(error);
       }
       return true;
     }
     if (existing) this.cancel(existing);
-    this.failures.delete(key);
+    slot.failures.delete(key);
     let resolve!: () => void;
     let reject!: (error: unknown) => void;
     const promise = new Promise<void>((done, fail) => { resolve = done; reject = fail; });
     void promise.catch(() => undefined);
-    const request: Request = { key, slotId: command.slotId, command, guids, fontModes, representationKey, controller: new AbortController(), promise, resolve, reject, apply, order: this.nextOrder++ };
-    this.pending.set(key, request);
+    const request: Request = { key, slotId: command.slotId, command, guids, fontModes, representationKey, controller: new AbortController(), promise, resolve, reject, apply, followers: [] };
+    slot.pending.set(key, request);
     if (guids.length || fontModes.size) { this.queue.push(request); this.pump(); }
     else { request.preparedRelease = () => undefined; this.publishSlot(command.slotId); }
     return true;
   }
 
   async whenReady(slotIds?: readonly number[], signal?: AbortSignal): Promise<void> {
-    const wanted = slotIds && new Set(slotIds);
     for (;;) {
       signal?.throwIfAborted();
-      const failure = [...this.failures.values()].find((entry) => !wanted || wanted.has(entry.slotId));
-      if (failure) throw failure.error;
-      const pending = [...this.pending.values()].filter((request) => !wanted || wanted.has(request.slotId));
+      const slots = slotIds ? slotIds.flatMap((slotId) => this.slots.get(slotId) ?? []) : [...this.slots.values()];
+      const [failure] = slots.flatMap((slot) => [...slot.failures.values()]);
+      if (failure) throw failure;
+      const pending = slots.flatMap((slot) => [...slot.pending.values()]);
       if (!pending.length) return;
       try { await abortable(Promise.all(pending.map((request) => request.promise)), signal); }
       catch {
@@ -139,47 +160,56 @@ export class CommandSourcePreparation {
   }
 
   pendingSlotIds(): number[] {
-    return [...new Set([...this.pending.values(), ...this.failures.values()].map((entry) => entry.slotId))];
+    return [...this.slots].filter(([, slot]) => slot.pending.size || slot.failures.size).map(([slotId]) => slotId);
   }
 
   releaseSlots(slotIds: Iterable<number>): void {
-    const slots = new Set(slotIds);
-    for (const request of [...this.pending.values()]) if (slots.has(request.slotId)) this.cancel(request);
-    for (const [key, owner] of this.retained) if (slots.has(owner.slotId)) {
-      this.retained.delete(key);
-      this.release(owner.release, owner.slotId);
+    for (const slotId of slotIds) {
+      const slot = this.slots.get(slotId);
+      if (!slot) continue;
+      for (const request of [...slot.pending.values()]) this.cancel(request);
+      this.slots.delete(slotId);
+      if (slot.particleActor !== undefined && this.particleSlots.get(slot.particleActor) === slotId) this.particleSlots.delete(slot.particleActor);
+      for (const { release } of slot.retained.values()) this.release(release, slotId);
     }
-    for (const [key, failed] of this.failures) if (slots.has(failed.slotId)) this.failures.delete(key);
-    for (const slotId of slots) this.followers.delete(slotId);
     this.pump();
   }
 
-  clear(): void {
-    this.releaseSlots(new Set([
-      ...[...this.pending.values()].map((request) => request.slotId),
-      ...[...this.retained.values()].map((owner) => owner.slotId),
-      ...[...this.failures.values()].map((failure) => failure.slotId),
-    ]));
-  }
+  clear(): void { this.releaseSlots([...this.slots.keys()]); }
 
   dispose(): void { this.disposed = true; this.clear(); this.loader = null; }
 
-  /** True while the slot has a queued or running preparation. */
-  private slotPending(slotId: number): boolean {
-    for (const request of this.pending.values()) if (request.slotId === slotId) return true;
-    return false;
+  /** An effect's command waits only for that effect's assignment, whatever else its actor's slot still loads. */
+  private followEffects(command: EffectCommand, apply: Follower["apply"]): boolean {
+    const slotId = this.particleSlots.get(command.actorGuid);
+    const slot = slotId === undefined ? undefined : this.slots.get(slotId);
+    if (!slot) return false;
+    let waits = false;
+    for (const { command: assignment, followers } of slot.pending.values()) {
+      if (assignment.type !== "assignParticle" || (command.componentId && command.componentId !== assignment.componentId)) continue;
+      followers.push({ command: { ...command, componentId: assignment.componentId }, apply });
+      waits = true;
+    }
+    if (!waits) return false;
+    // Sent to every effect of the actor: the ones that do not wait take it now.
+    if (!command.componentId && [...slot.retained.keys()].some((key) => key.startsWith("assignParticle:") && !slot.pending.has(key))) apply(command);
+    return true;
   }
 
-  /** True while the slot has a queued preparation or an unresolved failure. */
-  private slotBusy(slotId: number): boolean {
-    for (const request of this.pending.values()) if (request.slotId === slotId) return true;
-    for (const failure of this.failures.values()) if (failure.slotId === slotId) return true;
-    return false;
+  private slotOf(slotId: number): SlotSources {
+    let slot = this.slots.get(slotId);
+    if (!slot) this.slots.set(slotId, slot = { pending: new Map(), retained: new Map(), failures: new Map(), followers: [] });
+    return slot;
+  }
+
+  /** True while `request` stands: neither published, cancelled nor superseded. */
+  private isPending(request: Request): boolean {
+    return this.slots.get(request.slotId)?.pending.get(request.key) === request;
   }
 
   private cancel(request: Request): void {
     request.controller.abort();
-    if (this.pending.get(request.key) === request) this.pending.delete(request.key);
+    if (this.isPending(request)) this.slotOf(request.slotId).pending.delete(request.key);
     const index = this.queue.indexOf(request);
     if (index !== -1) this.queue.splice(index, 1);
     if (request.preparedRelease) this.release(request.preparedRelease, request.slotId);
@@ -243,7 +273,7 @@ export class CommandSourcePreparation {
         fontModes: first.fontModes,
       });
       const members = [...load.waiting].filter((request) =>
-        !request.controller.signal.aborted && this.pending.get(request.key) === request);
+        !request.controller.signal.aborted && this.isPending(request));
       load.waiting.clear();
       if (!members.length || this.disposed) {
         if (this.shared.get(load.representationKey) === load) this.shared.delete(load.representationKey);
@@ -258,11 +288,13 @@ export class CommandSourcePreparation {
       const members = [...load.waiting];
       load.waiting.clear();
       for (const request of members) {
-        if (this.pending.get(request.key) !== request) continue;
-        this.pending.delete(request.key);
+        if (!this.isPending(request)) continue;
+        const slot = this.slotOf(request.slotId);
+        slot.pending.delete(request.key);
         const error = new Error(`Assets ${request.guids.join(", ")} for actor slot ${request.slotId} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
-        this.failures.set(request.key, { slotId: request.slotId, error });
-        for (const pending of [...this.pending.values()]) if (pending.slotId === request.slotId) this.cancel(pending);
+        slot.failures.set(request.key, error);
+        slot.followers.push(...request.followers);
+        this.giveUp(slot);
         request.reject(error);
         this.onError(error);
         // The previous visual stays valid; commands queued behind it still apply.
@@ -275,36 +307,46 @@ export class CommandSourcePreparation {
   }
 
   private publishSlot(slotId: number): void {
-    if ([...this.failures.values()].some((failure) => failure.slotId === slotId)) return;
-    const requests = [...this.pending.values()].filter((request) => request.slotId === slotId).sort((a, b) => a.order - b.order);
-    for (const request of requests) {
+    const requested = this.slots.get(slotId);
+    if (!requested || requested.failures.size) return;
+    for (const request of [...requested.pending.values()]) {
       const release = request.preparedRelease;
       if (!release) return;
       try { request.apply(request.command); }
       catch (cause) {
         const error = new Error(`Prepared assignment for actor slot ${slotId} failed: ${String(cause)}`, { cause });
-        this.failures.set(request.key, { slotId, error });
-        for (const pending of [...this.pending.values()]) if (pending.slotId === slotId) this.cancel(pending);
+        const failed = this.slotOf(slotId);
+        failed.failures.set(request.key, error);
+        this.giveUp(failed);
         this.onError(error);
         this.flushFollowers(slotId);
         return;
       }
-      const previous = this.retained.get(request.key);
-      this.retained.set(request.key, { slotId, release, representationKey: request.representationKey });
+      const slot = this.slotOf(slotId);
+      const previous = slot.retained.get(request.key);
+      slot.retained.set(request.key, { release, representationKey: request.representationKey });
       request.preparedRelease = undefined;
-      this.pending.delete(request.key);
+      slot.pending.delete(request.key);
       try { previous?.release(); }
       catch (error) { this.onError(new Error(`Source cleanup for actor slot ${slotId} failed: ${String(error)}`, { cause: error })); }
       request.resolve();
+      for (const follower of request.followers.splice(0)) follower.apply(follower.command);
     }
     this.flushFollowers(slotId);
   }
 
+  /** One of the slot's assignments failed: the others are given up, and what waited for them applies to what it shows. */
+  private giveUp(slot: SlotSources): void {
+    for (const pending of [...slot.pending.values()]) {
+      slot.followers.push(...pending.followers);
+      this.cancel(pending);
+    }
+  }
+
   private flushFollowers(slotId: number): void {
-    if (this.slotPending(slotId)) return;
-    const followers = this.followers.get(slotId) ?? [];
-    this.followers.delete(slotId);
-    for (const { command, apply } of followers) apply(command);
+    const slot = this.slots.get(slotId);
+    if (!slot || slot.pending.size) return;
+    for (const { command, apply } of slot.followers.splice(0)) apply(command);
   }
 
   private release(release: () => void, slotId: number): void {
@@ -329,8 +371,14 @@ function commandFontModes(command: Assignment): CommandFontModes {
   return new Map([...fonts].sort(([a], [b]) => a.localeCompare(b)));
 }
 
+function isEffectCommand(command: CommandMessage): command is EffectCommand {
+  return command.type === "setParticlePlaying" || command.type === "setParticleHidden" || command.type === "emitParticleBurst" ||
+    command.type === "setParticleParameter";
+}
+
+/** An assignment's place among its slot's: its kind and component. */
 function commandKey(command: Assignment): string {
-  return `${command.slotId}:${command.type}:${"componentId" in command ? command.componentId ?? "" : ""}`;
+  return `${command.type}:${"componentId" in command ? command.componentId ?? "" : ""}`;
 }
 
 /** Typed command fields only; arbitrary strings in gameplay values are not asset references. */
@@ -341,7 +389,8 @@ export function commandSourceGuids(command: Assignment): string[] {
   else if (command.type === "assignParticle") add(command.particleSystemGuid);
   else {
     for (const part of [command, ...(command.parts ?? [])]) {
-      add(part.meshAssetGuid);
+      // A Sprite made from a Texture (Convert to Sprite) names no asset of its own: its Texture loads.
+      if (part.meshAssetGuid) add(spriteValueAssetGuid(part.meshAssetGuid));
       add(part.text2d?.fontAssetGuid);
       add(part.text2d?.materialGuid);
       add(part.text3d?.fontAssetGuid);

@@ -6,7 +6,7 @@ import {
   GAME_MANIFEST_FILE,
   parseGameManifest,
   stripEditorOnlyFields,
-  zipExport,
+  zipFileMap,
 } from "../packages/exporter/src/index.ts";
 import { unzipExport } from "../packages/exporter/src/test-support/unzip-export";
 import { serveExportFiles } from "./export-static-server";
@@ -71,7 +71,7 @@ test.describe("P14 export smoke", () => {
     baseURL,
   }) => {
     const artifact = await packTinyGame(new URL("/player/", baseURL).href);
-    const zip = zipExport(artifact);
+    const zip = zipFileMap(artifact.files);
     const unzipped = unzipExport(zip);
     expect(Object.keys(unzipped)).toContain("index.html");
     const manifest = parseGameManifest(

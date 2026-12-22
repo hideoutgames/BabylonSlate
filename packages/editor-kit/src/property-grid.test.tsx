@@ -101,7 +101,7 @@ describe("PropertyGrid", () => {
     fireEvent.change(y, { target: { value: "9" } });
     expect(onChange).toHaveBeenCalledWith([1, 9, 3]);
     fireEvent.blur(y);
-    expect(onCommit).toHaveBeenCalledExactlyOnceWith([1, 9, 3]);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith([1, 9, 3], "typed");
   });
 
   it("names compound color and slider controls with their property context", async () => {
@@ -227,7 +227,7 @@ describe("PropertyGrid", () => {
       expect(onChange).toHaveBeenLastCalledWith([0.5, 1, 0.25]);
       show([0.5, 1, 0.25]);
       fireEvent.blur(axis("X"));
-      expect(onCommit).toHaveBeenCalledExactlyOnceWith([0.5, 1, 0.25]);
+      expect(onCommit).toHaveBeenCalledExactlyOnceWith([0.5, 1, 0.25], "typed");
     });
 
     it("starts the next linked edit from values changed elsewhere", () => {

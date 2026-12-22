@@ -1,5 +1,5 @@
 import type { HavokPhysicsWithBindings, HP_BodyId, HP_ConstraintId, HP_ShapeId } from "@babylonjs/havok";
-import type { ColliderDesc, ColliderShape, PhysicsTransform, RigidBodyDesc } from "./types";
+import type { ColliderDesc, ColliderShape, HeightFieldColliderShape, PhysicsTransform, RigidBodyDesc } from "./types";
 import { validateColliderShape } from "./collider-validation";
 import type { LocalBounds } from "./contact-shape";
 import {
@@ -27,6 +27,8 @@ export type BodyRecord = {
   inWorld: boolean;
   /** Currently attached native shape (compound container or single collider shape), or null. */
   attachedShape: HP_ShapeId | null;
+  /** How far the attached shape reaches from the body's origin (world units); null until asked (`HavokQueries.reach`). */
+  reach: number | null;
   /** User mass override properties applied after native shape mass recomputation. */
   massProps: { mass: number; lockRotation: boolean };
   /** Whether the native body is asked for contact events (`RigidBodyDesc.reportContacts`, `setContactReporting`). */
@@ -72,6 +74,12 @@ export function colliderShapes(collider: ColliderRecord): HP_ShapeId[] {
   return collider.proxy ? [collider.shape, collider.proxy] : [collider.shape];
 }
 
+/** Whether one of the body's colliders overlaps instead of blocking: a trigger, or a solid with an overlap proxy. */
+export function canOverlap(record: BodyRecord): boolean {
+  for (const collider of record.colliders.values()) if (collider.desc.isTrigger || collider.proxy) return true;
+  return false;
+}
+
 export function isShape3D(shape: ColliderShape): boolean {
   return (
     shape.kind === "box" ||
@@ -82,6 +90,11 @@ export function isShape3D(shape: ColliderShape): boolean {
     shape.kind === "mesh" ||
     shape.kind === "heightfield"
   );
+}
+
+/** Whether `createHavokShape` makes a triangle mesh of it. */
+export function isTriangleShape(shape: ColliderShape): boolean {
+  return shape.kind === "mesh" || shape.kind === "heightfield";
 }
 
 /** Release a native Havok shape handle safely. */
@@ -170,42 +183,57 @@ export function createHavokShape(
       );
     }
     case "mesh": {
-      const numVertices = Math.floor(shape.positions.length / 3);
-      const numTriangles = Math.floor(shape.indices.length / 3);
       const positions = new Float32Array(shape.positions.length);
       for (let i = 0; i < positions.length; i++) positions[i] = toHavokLength(shape.positions[i]!);
-      return withFloat32Heap(havok, positions, (vPtr) =>
-        withInt32Heap(havok, shape.indices, (tPtr) =>
-          checkedValue(
-            havok,
-            havok.HP_Shape_CreateMesh(vPtr, numVertices, tPtr, numTriangles),
-            "mesh shape creation",
-          ),
-        ),
-      );
+      return createHavokMesh(havok, positions, shape.indices);
     }
-    case "heightfield": {
-      const { numXSamples, numZSamples, width, depth, heights } = shape;
-      // Havok HP_Shape_CreateHeightField expects X-major order `heights[ix * numZSamples + iz]`
-      // and already centers the grid at `[-width/2, +width/2] x [-depth/2, +depth/2]`.
-      const transposed = new Float32Array(numXSamples * numZSamples);
-      for (let ix = 0; ix < numXSamples; ix++) {
-        const dstBase = ix * numZSamples;
-        for (let iz = 0; iz < numZSamples; iz++) {
-          transposed[dstBase + iz] = toHavokLength(heights[iz * numXSamples + ix]!);
-        }
-      }
-      const dx = toHavokLength(width / (numXSamples - 1));
-      const dz = toHavokLength(depth / (numZSamples - 1));
-      return withFloat32Heap(havok, transposed, (ptr) =>
-        checkedValue(
-          havok,
-          havok.HP_Shape_CreateHeightField(numXSamples, numZSamples, [dx, 1, dz], ptr),
-          "heightfield shape creation",
-        ),
-      );
-    }
+    case "heightfield":
+      return createHavokMesh(havok, ...heightFieldTriangles(shape));
     default:
       throw new Error("Unsupported 3D collider shape");
   }
+}
+
+/** A native triangle mesh of `positions`, in metres. */
+function createHavokMesh(havok: HavokPhysicsWithBindings, positions: Float32Array, indices: ArrayLike<number>): HP_ShapeId {
+  const numVertices = Math.floor(positions.length / 3);
+  const numTriangles = Math.floor(indices.length / 3);
+  return withFloat32Heap(havok, positions, (vPtr) =>
+    withInt32Heap(havok, indices, (tPtr) =>
+      checkedValue(havok, havok.HP_Shape_CreateMesh(vPtr, numVertices, tPtr, numTriangles), "mesh shape creation"),
+    ),
+  );
+}
+
+/**
+ * A heightfield's triangles: positions in metres, centred on X and Z, each cell split along `(1,0)–(0,1)` and facing up.
+ * It is never a native height field (`HP_Shape_CreateHeightField`): once a trigger shape meets one, whichever of the
+ * two moves, Havok 1.3.14 does not return from `HP_World_Step`. A mesh takes longer to build, not to step or to query.
+ */
+function heightFieldTriangles(shape: HeightFieldColliderShape): [positions: Float32Array, indices: Int32Array] {
+  const { numXSamples, numZSamples, width, depth, heights } = shape;
+  const positions = new Float32Array(numXSamples * numZSamples * 3);
+  for (let iz = 0, sample = 0; iz < numZSamples; iz++) {
+    const z = toHavokLength(depth * (iz / (numZSamples - 1) - 0.5));
+    for (let ix = 0; ix < numXSamples; ix++, sample++) {
+      positions[sample * 3] = toHavokLength(width * (ix / (numXSamples - 1) - 0.5));
+      positions[sample * 3 + 1] = toHavokLength(heights[sample]!);
+      positions[sample * 3 + 2] = z;
+    }
+  }
+  const indices = new Int32Array((numXSamples - 1) * (numZSamples - 1) * 6);
+  let i = 0;
+  for (let iz = 0; iz < numZSamples - 1; iz++) {
+    for (let ix = 0; ix < numXSamples - 1; ix++) {
+      const corner = iz * numXSamples + ix;
+      const next = corner + numXSamples;
+      indices[i++] = corner;
+      indices[i++] = next;
+      indices[i++] = corner + 1;
+      indices[i++] = corner + 1;
+      indices[i++] = next;
+      indices[i++] = next + 1;
+    }
+  }
+  return [positions, indices];
 }

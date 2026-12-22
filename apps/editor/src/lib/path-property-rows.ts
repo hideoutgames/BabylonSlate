@@ -1,6 +1,6 @@
 import { parseSplineProperties, UNITS_PER_METRE, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
-import { rowId, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import { WORLD_LENGTH_ROW, rowId, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 
 type PathPropertyRowsOptions = {
   idPrefix: string;
@@ -63,6 +63,7 @@ export function pathPropertyRows({
         kind: "vector3",
         id: `${idPrefix}-point-${index}`,
         label: `Path Point ${index + 1}`,
+        ...WORLD_LENGTH_ROW,
         value: point,
         onChange: (value) => update(
           "points",

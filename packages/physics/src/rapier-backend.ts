@@ -135,10 +135,10 @@ type RapierApi = {
     Dynamic: number;
   };
   ColliderDesc: {
+    new (shape: unknown): RapierColliderDesc;
     cuboid(hx: number, hy: number): RapierColliderDesc;
     ball(radius: number): RapierColliderDesc;
     capsule(halfHeight: number, radius: number): RapierColliderDesc;
-    convexHull(points: Float32Array): RapierColliderDesc | null;
     polyline(points: Float32Array, indices?: Uint32Array): RapierColliderDesc;
   };
   Ray: new (
@@ -149,7 +149,8 @@ type RapierApi = {
   Ball: new (radius: number) => Shape;
   Cuboid: new (hx: number, hy: number) => unknown;
   Capsule: new (halfHeight: number, radius: number) => Shape;
-  ConvexPolygon: new (vertices: Float32Array, skipConvexHullComputation: boolean) => unknown;
+  /** `intoRaw` allocates its native shape: none for a polygon Rapier can make none of. */
+  ConvexPolygon: new (vertices: Float32Array, skipConvexHullComputation: boolean) => { intoRaw(): { free(): void } | undefined };
   Polyline: new (vertices: Float32Array, indices?: Uint32Array) => unknown;
 };
 
@@ -429,9 +430,11 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     for (const [id, constraint] of this.constraints) {
       if (constraint.desc.bodyAId === bodyId || constraint.desc.bodyBId === bodyId) this.destroyConstraint(id);
     }
+    const hadCustomHooks = this.customHookColliders > 0;
     for (const [id, collider] of [...this.colliders]) {
       if (collider.desc.bodyId === bodyId) this.removeCollider(id, false);
     }
+    if (hadCustomHooks && this.customHookColliders === 0) this.syncColliderHooks();
     for (const [id, character] of [...this.characters]) {
       if (character.desc.bodyId === bodyId) this.destroyCharacterController(id);
     }
@@ -1137,7 +1140,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       case "capsule2d":
         return R.ColliderDesc.capsule(shape.halfHeight, shape.radius);
       case "polygon":
-        return R.ColliderDesc.convexHull(flatPoints(shape.points));
+        return new R.ColliderDesc(this.convexPolygon(shape.points));
       case "chain": {
         const chain = chainGeometry(shape.points, shape.loop === true);
         return R.ColliderDesc.polyline(chain.vertices, chain.indices);
@@ -1145,6 +1148,17 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       default:
         return null;
     }
+  }
+
+  /**
+   * The convex hull of `points`. Rapier takes a corner that turns by less than 1.5° for straight and has no shape for a
+   * hull left with two, such as a polygon squeezed thin while its actor turns over: that one is the box around it.
+   */
+  private convexPolygon(points: readonly { x: number; y: number }[]) {
+    const hull = new this.RAPIER.ConvexPolygon(flatPoints(points), false);
+    const raw = hull.intoRaw();
+    raw?.free();
+    return raw ? hull : new this.RAPIER.ConvexPolygon(flatPoints(boxAround(points)), false);
   }
 
   /**
@@ -1167,7 +1181,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       case "cylinder":
         return new R.Cuboid(shape.radius, shape.height / 2);
       case "polygon":
-        return new R.ConvexPolygon(flatPoints(shape.points), false);
+        return this.convexPolygon(shape.points);
       case "chain": {
         const chain = chainGeometry(shape.points, shape.loop === true);
         return new R.Polyline(chain.vertices, chain.indices);
@@ -1354,6 +1368,20 @@ function flatPoints(points: readonly { x: number; y: number }[]): Float32Array {
     flat[i * 2 + 1] = p.y;
   });
   return flat;
+}
+
+/** The corners of the box around `points` along the line between two of them that are furthest apart. */
+function boxAround(points: readonly { x: number; y: number }[]): { x: number; y: number }[] {
+  type Point = { x: number; y: number };
+  const distance = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y);
+  const furthest = (from: Point) => points.reduce((far, p) => (distance(p, from) > distance(far, from) ? p : far));
+  const a = furthest(points[0]!), b = furthest(a);
+  const length = distance(a, b) || 1;
+  const along = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+  const across = points.map((p) => (p.y - a.y) * along.x - (p.x - a.x) * along.y);
+  const low = Math.min(...across), high = Math.max(...across);
+  const corner = (end: Point, offset: number) => ({ x: end.x - along.y * offset, y: end.y + along.x * offset });
+  return [corner(a, low), corner(b, low), corner(b, high), corner(a, high)];
 }
 
 /**

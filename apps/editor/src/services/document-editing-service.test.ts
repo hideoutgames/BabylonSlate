@@ -856,6 +856,108 @@ describe("DocumentEditingService", () => {
     warn.mockRestore();
   });
 
+  describe("a component removed from a Class whose placed copies set it", () => {
+    const heroRef: DocumentRef = { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" };
+    const row = (id: string, tint: string): SerializedComponent => ({ id, classId: "MeshComponent", properties: { tint }, parentId: null,
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } });
+    const heroWith = (...components: SerializedComponent[]): SerializedGraph => ({ nodes: [], edges: [], components });
+    const copy = (id: string, body: string, tint: string): SerializedActor => ({ ...createActor(id, id, { classId: "Hero" }), components: [
+      { ...row(body, tint), sourceId: "body", overrideKeys: ["tint"] }, { ...row(`${id}-hat`, "black"), sourceId: "hat" },
+    ] });
+    const whole = heroWith(row("body", "grey"), row("hat", "black"));
+    const bodiless = heroWith(row("hat", "black"));
+
+    /** Hero, and a Scene with a red and a blue copy; `bodies` is each copy's Body: its id and tint. */
+    async function openHeroes() {
+      const harness = createEditing();
+      const { documents, editing, open, project } = harness;
+      const asset = { path: heroRef.path, rootId: "project", header: { type: "Class", name: "Hero", guid: "hero", parentClass: "Actor", payload: classHeaderMeta(whole) } };
+      (project as unknown as { registry: unknown }).registry = { list: () => [asset], getByPath: (path: string) => path === asset.path ? asset : undefined, getByGuid: () => undefined };
+      const heroId = await open(heroRef, whole);
+      await open(SCENE_REF, { ...createDefaultScene(), actors: [copy("left", "left-mesh", "red"), copy("right", "right-body", "blue")] });
+      await editing.syncPrefabInstances();
+      const scene = () => documents.getDocument(SCENE_ID)!.content as SerializedScene;
+      const bodies = () => scene().actors.map((actor) => actor.components.filter((entry) => entry.sourceId === "body").map((entry) => [entry.id, entry.properties.tint]));
+      const step = async (direction: "undo" | "redo", id = heroId) => {
+        editing.stepHistory(direction, id);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      /** What Save All does with the tab once it wrote it. */
+      const save = (id: string) => documents.markAllClean([{ ...documents.getDocument(id)! }]);
+      return { ...harness, heroId, scene, bodies, step, save, dirty: () => [heroId, SCENE_ID].map((id) => documents.getDocument(id)!.dirty) };
+    }
+    const OWN = [[["left-mesh", "red"]], [["right-body", "blue"]]];
+
+    it("gives each copy its own row back on Undo, id and values, and again after Redo", async () => {
+      const { editing, heroId, bodies, step, dirty } = await openHeroes();
+      await editing.applyGraphChange(heroId, bodiless);
+      expect(bodies()).toEqual([[], []]);
+      await step("undo");
+      expect(bodies()).toEqual(OWN);
+      expect(dirty()).toEqual([false, false]);
+      await step("redo");
+      expect(bodies()).toEqual([[], []]);
+      await step("undo");
+      expect(bodies()).toEqual(OWN);
+      expect(dirty()).toEqual([false, false]);
+    });
+
+    it("gives it back when the Class's tab closes with the removal discarded", async () => {
+      const { documents, editing, heroId, bodies } = await openHeroes();
+      await editing.applyGraphChange(heroId, bodiless);
+      documents.closeDocument(heroId);
+      await editing.syncPrefabsForSources([heroRef]);
+      expect(bodies()).toEqual(OWN);
+    });
+
+    it("gives it back to a copy that the Scene's own Undo brings back meanwhile", async () => {
+      const { editing, heroId, scene, bodies, step } = await openHeroes();
+      await editing.applySceneChange(SCENE_ID, { ...scene(), actors: [scene().actors[1]!] });
+      await editing.applyGraphChange(heroId, bodiless);
+      await step("undo", SCENE_ID);
+      expect(bodies()).toEqual([[], []]);
+      await step("undo");
+      expect(bodies()).toEqual(OWN);
+    });
+
+    it("leaves the values unsaved when the Scene was saved without them", async () => {
+      const { editing, heroId, scene, bodies, step, save, dirty } = await openHeroes();
+      await editing.applyGraphChange(heroId, bodiless);
+      await editing.applySceneChange(SCENE_ID, { ...scene(), name: "Level" });
+      save(SCENE_ID);
+      expect(dirty()).toEqual([true, false]);
+      await step("undo");
+      expect(bodies()).toEqual(OWN);
+      expect(dirty()).toEqual([false, true]);
+    });
+
+    it("gives back what a file operation meanwhile made of the values", async () => {
+      const { documents, editing, heroId, bodies, step } = await openHeroes();
+      await editing.applyGraphChange(heroId, bodiless);
+      // A rename rewrites the Scene's file and its tab; the removed rows held the old name too.
+      documents.applyFileRewrite(SCENE_ID, (content) => JSON.parse(JSON.stringify(content).replaceAll('"red"', '"crimson"')) as SerializedScene);
+      await step("undo");
+      expect(bodies()).toEqual([[["left-mesh", "crimson"]], [["right-body", "blue"]]]);
+    });
+
+    it("lets it go once neither Undo nor Discard can bring the component back", async () => {
+      const { documents, editSession, editing, heroId, bodies, save } = await openHeroes();
+      editSession.configure({ maxEntries: 1 });
+      await editing.applyGraphChange(heroId, bodiless);
+      save(heroId);
+      expect(documents.getDocument(SCENE_ID)!.removedInstanceRows).toBeDefined();
+      // The next edit pushes the removal out of the one-step history.
+      editSession.getStack(heroId).endGesture();
+      await editing.applyGraphChange(heroId, heroWith(row("hat", "white")));
+      expect(documents.getDocument(SCENE_ID)!.removedInstanceRows).toBeUndefined();
+
+      // A pull brings the Body back in the Class's file: the copies start from the Class's values.
+      documents.replaceLoadedContent(heroId, whole);
+      await editing.syncAfterReload([heroId]);
+      expect(bodies()).toEqual([[["left-MeshComponent-1", "grey"]], [["right-MeshComponent-1", "grey"]]]);
+    });
+  });
+
   describe("recovery of edits on copies refreshed past the saved Scene", () => {
     const heroRef: DocumentRef = { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" };
     const row = (id: string, properties: Record<string, unknown> = {}): SerializedComponent => ({ id, classId: "MeshComponent", properties, parentId: null,

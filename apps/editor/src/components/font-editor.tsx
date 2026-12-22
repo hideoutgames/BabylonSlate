@@ -36,11 +36,9 @@ import {
   fontFamilyFromRepresentationFileName,
   glyphsFallingToFallback,
   groupMsdfImportBatch,
-  mergeFontAttachPayload,
   msdfAtlasPickError,
   normalizeFontPayload,
   normalizeFontPixelSize,
-  withoutFontMsdfAtlas,
 } from "@haptic/assets";
 import { FontRegistry } from "@haptic/render";
 import { pickImportFiles } from "@haptic/vfs";
@@ -72,14 +70,13 @@ const GLYPH_ROWS = [
 
 function useFontDocument() {
   const { documentId } = useDocumentWorkspace();
-  const { applyAssetDocumentChange, followAssetFileRewrite } = useDocumentActions();
+  const { applyAssetDocumentChange } = useDocumentActions();
   const doc = useOpenDocument(documentId);
   const payload = (doc?.content ?? {}) as Record<string, unknown>;
   return {
     path: doc?.ref.path ?? "",
     payload,
     commit: (next: Record<string, unknown>) => void applyAssetDocumentChange(documentId, next, undefined),
-    followFile: (rewrite: (current: Record<string, unknown>) => Record<string, unknown>) => void followAssetFileRewrite(documentId, rewrite),
   };
 }
 
@@ -95,10 +92,10 @@ export function FontPreviewPanel(_props: IDockviewPanelProps) {
 
 export function FontDetailsPanel(_props: IDockviewPanelProps) {
   void _props;
-  const { path, payload, commit, followFile } = useFontDocument();
+  const { path, payload, commit } = useFontDocument();
   return (
     <PanelFrame data-testid="font-details-panel">
-      <FontInspector path={path} payload={payload} onChange={commit} onFileRewrite={followFile} />
+      <FontInspector path={path} payload={payload} onChange={commit} />
     </PanelFrame>
   );
 }
@@ -297,18 +294,18 @@ export function FontPreview({ path, payload }: { path: string; payload: Record<s
   );
 }
 
-/** Family, fallback order and the stored representations, with MSDF atlas import. */
+/**
+ * Family, fallback order and the stored representations, with MSDF atlas import. An atlas is written to the Font's file
+ * at once, and the open document follows its file (`OwnAssetWrite.rewrite`).
+ */
 export function FontInspector({
   path,
   payload,
   onChange,
-  onFileRewrite,
 }: {
   path: string;
   payload: Record<string, unknown>;
   onChange: (next: Record<string, unknown>) => void;
-  /** An atlas was attached or removed in the Font's file at once: the open document follows, and Undo cannot take it back. */
-  onFileRewrite: (rewrite: (current: Record<string, unknown>) => Record<string, unknown>) => void;
 }) {
   const { assetRegistry } = useRegistryState();
   const font = normalizeFontPayload(payload, "Custom Font");
@@ -326,23 +323,11 @@ export function FontInspector({
   const msdfJob = useRef<AbortController | null>(null);
 
   const [removeConfirm, setRemoveConfirm] = useState(false);
-  /**
-   * A saved Font keeps its payload in the document chunk, so the header only reliably carries the newly attached
-   * representation flags. Merge those into the open document instead of replacing it with the header.
-   */
-  const mergeAttachedFlags = (guid: string) => {
-    const updated = assetRegistry?.getByGuid(guid);
-    if (!updated) return;
-    const attached = normalizeFontPayload(updated.header.payload, font.family);
-    onFileRewrite((current) =>
-      mergeFontAttachPayload(current, { representations: attached.representations }, font.family) as unknown as Record<string, unknown>);
-  };
-  const generation = useMsdfAtlasGeneration({ assetRegistry, onGenerated: (guid) => mergeAttachedFlags(guid) });
+  const generation = useMsdfAtlasGeneration({ assetRegistry });
   const removeMsdf = async () => {
     if (!assetRegistry || !indexedFont) return;
     try {
       await assetRegistry.removeFontMsdfAtlas(indexedFont.header.guid);
-      onFileRewrite((current) => withoutFontMsdfAtlas(current, font.family));
       setMsdfError(null);
     } catch (error) {
       setMsdfError(error instanceof Error ? error.message : String(error));
@@ -380,7 +365,6 @@ export function FontInspector({
       msdfJob.current = null;
       setMsdfProgress(null);
     }
-    mergeAttachedFlags(indexedFont.header.guid);
   };
   const fontAssets = (assetRegistry?.list() ?? [])
     .filter((asset) => asset.header.type === "Font" && asset.path !== path)

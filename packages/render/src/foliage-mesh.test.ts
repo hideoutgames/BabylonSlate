@@ -365,6 +365,41 @@ it("swaps pre-built per-cell LOD geometries while sharing thin-instance matrix b
   expect(mid.geometry).toBe(midLod0Geometry);
 });
 
+it("changes a Model that never culls to its level of detail as far away as one with the default Cull Distance", async () => {
+  const { FreeCamera } = await import("@babylonjs/core/Cameras/freeCamera");
+  const { RENDER_QUALITY_PROFILES } = await import("@haptic/core");
+  const { updateSceneRenderingSettings } = await import("./render-settings");
+  const { attachFoliageLodSet } = await import("./foliage-mesh");
+  const { engine, scene } = createTestEngine();
+  disposers.push(() => { scene.dispose(); engine.dispose(); });
+  scene.activeCamera = new FreeCamera("cam", new Vector3(0, 200, 0), scene);
+  updateSceneRenderingSettings(scene, {
+    quality: { ...RENDER_QUALITY_PROFILES.medium, geometry: { ...RENDER_QUALITY_PROFILES.medium.geometry, lodDistanceScale: 1, autoLod: true } },
+  });
+  // Plants 2 m, 40 m and 100 m away; at the default 120 m Cull Distance the level of detail starts past 54 m.
+  const reduced = async (cullDistance: number) => {
+    const root = createFoliageMesh(scene, `grove-${cullDistance}`, {
+      batches: [{
+        modelGuid: "tree", materialGuid: null, cullDistance, fadeRange: 0, shadowDistance: 0,
+        transforms: packFoliageTransforms([0, 4000, 10_000].map((x) => ({ ...identitySerializedTransform(), position: [x, 0, 0] as [number, number, number] }))),
+      }],
+    }, { modelSources: new Map([["tree", installAssetBytes(encodeTriangleGlb(), "model/gltf-binary")]]) });
+    await foliagePreparation(root);
+    attachFoliageLodSet(scene, {
+      levelsFor: () => [{
+        data: { coverage: 0.25, indices: new Uint16Array([0, 1, 2]), subMeshes: [{ materialIndex: 0, verticesStart: 0, verticesCount: 3, indexStart: 0, indexCount: 3 }], triangles: 1 },
+      }],
+      indexBytes: 6,
+      dispose: () => {},
+    });
+    return root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances)
+      .sort((a, b) => a.getBoundingInfo().boundingSphere.centerWorld.x - b.getBoundingInfo().boundingSphere.centerWorld.x)
+      .map((cell) => cell.geometry!.id.endsWith(":lod1"));
+  };
+  expect(await reduced(12_000)).toEqual([false, false, true]);
+  expect(await reduced(0)).toEqual([false, false, true]);
+});
+
 it("draws every cell of a primitive and of each level of detail from one index buffer, until the last cell goes", async () => {
   const { FreeCamera } = await import("@babylonjs/core/Cameras/freeCamera");
   const { RENDER_QUALITY_PROFILES } = await import("@haptic/core");

@@ -1083,7 +1083,6 @@ describe("validateGraphs", () => {
     const diags = validateGraphs([graph], {
       assetGuid: "a",
       classId: "Hero",
-      activeFunctionId: "fn-1",
       members: [
         { id: "var-1", name: "Health", kind: "variable", classId: "Hero" },
         {

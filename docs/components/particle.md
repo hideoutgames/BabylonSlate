@@ -14,7 +14,7 @@ Select an actor, then choose **Add Component > Particles > Particle**. You can a
 
 | Setting | Description |
 | --- | --- |
-| Particle System | The [Particle System](../assets/particle-system.md) to play. |
+| Particle System | The [Particle System](../assets/particle-system.md) to play. A graph that sets it plays the new one at once; set to None, the effect goes. |
 | Play on Start | Starts the effect when Play begins. Default on. |
 | Retrigger | What **Play** does while the effect is still on screen. **Overlap** (default) lets the earlier run finish while a new run starts, keeping up to three earlier runs; a looping system that is playing keeps playing. **Restart** cuts the effect and starts again. |
 | Sorting Layer | The layer the particles draw on. Default **Default**. |
@@ -44,6 +44,7 @@ Call the component's own functions on a reference to it: in a Class, its entry u
 ## Notes
 
 - Works in world scenes and in Scene Layers.
+- Hiding the component ([Set Visibility](../scripting/class/set-visibility.md)) or the actor ([Set Actor Hidden in Game](../scripting/class/set-actor-hidden-in-game.md)) hides the effect: it draws nothing and emits nothing new until it shows again.
 - The actor's transform is where the particles are emitted from. Its scale scales the effect ([Actor scale](#actor-scale)).
 - Sorting Layers are listed back to front in **Project Settings > Game > Sorting Layers**. Particles still draw after opaque meshes and before blended ones, whatever their layer.
 - For one-off effects that need no actor of their own, use [Spawn Particles at Location](../scripting/class/spawn-particles-at-location.md) or [Spawn Particles Attached](../scripting/class/spawn-particles-attached.md).

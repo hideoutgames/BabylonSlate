@@ -1,5 +1,5 @@
 import { CODE_REFERENCES_META, codeAssetReferences, codeHeaderWithSourceReferences } from "./code-asset-references";
-import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, nextAssetCopyName, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, safeAssetFileStem, type PendingWrites } from "@haptic/core";
+import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, safeAssetFileStem, type PendingWrites } from "@haptic/core";
 import { encodeCodeSource } from "./code-asset-files";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
 import { DOCUMENT_CHUNK_ID } from "./asset-document";
@@ -238,7 +238,7 @@ export async function importFile(
       // The imported name is the display name (a second `Rock` in the folder is `Rock 2`); the file takes its
       // safe stem by the rule New Asset uses (`newAssetPath`). A Code asset's suffix names its `.ts` and class id.
       const suffix = result.type === CODE_ASSET_TYPE ? CODE_ASSET_FILE_SUFFIX : ".hasset";
-      const name = nextAssetCopyName(result.name.trim() || "Asset", (candidate) => host.isAssetNameTaken(rootId, folderRelative, candidate, suffix));
+      const name = host.freeAssetName(rootId, folderRelative, result.name.trim() || "Asset", suffix);
       const relativePath = host.newAssetPath(rootId, folderRelative, name, suffix, { classAsset: isClassAssetType(result.type) });
       // An asset nested in the file has no file name of its own to take its class id from.
       const sourcePath = index === 0 ? fileName : `${safeAssetFileStem(result.name)}${suffix}`;
@@ -341,6 +341,7 @@ async function attachToExistingAssetUnlocked(host: RegistryHost, guid: string, r
   host.assertWritable(host.getRootOrThrow(asset.rootId));
   const storage = host.storageForAsset(asset);
   const blobs = host.blobsForAsset(asset);
+  const previousMtime = await host.statMtime(storage, asset.path);
   const fileBytes = await storage.readBinary(asset.path);
   const decoded = await decodeHasset(fileBytes, (sha256) => blobs.readBlob(sha256));
 
@@ -364,10 +365,11 @@ async function attachToExistingAssetUnlocked(host: RegistryHost, guid: string, r
     ? JSON.parse(textDecoder.decode(documentChunk.data)) as Record<string, unknown>
     : headerRest.payload;
   const familyFallback = typeof current.family === "string" ? current.family : asset.header.name;
-  const merged =
+  const rewrite = (payload: Record<string, unknown>) =>
     asset.header.type === "Font"
-      ? (mergeFontAttachPayload(current, result.payload, familyFallback) as unknown as Record<string, unknown>)
-      : { ...current, ...result.payload };
+      ? (mergeFontAttachPayload(payload, result.payload, familyFallback) as unknown as Record<string, unknown>)
+      : { ...payload, ...result.payload };
+  const merged = rewrite(current);
   if (documentChunk) {
     chunksById.set(DOCUMENT_CHUNK_ID, { ...documentChunk, data: textEncoder.encode(stableStringify(merged)) });
   }
@@ -379,7 +381,9 @@ async function attachToExistingAssetUnlocked(host: RegistryHost, guid: string, r
   });
   await storage.writeBinary(asset.path, bytes);
   const header = readHassetHeader(bytes);
-  host.indexHeader(asset.rootId, asset.path, header, false, await host.statMtime(storage, asset.path));
+  const mtime = await host.statMtime(storage, asset.path);
+  host.indexHeader(asset.rootId, asset.path, header, false, mtime);
+  host.reportOwnWrite({ path: asset.path, previousMtime, mtime, rewrite });
 }
 
 /**
@@ -398,6 +402,7 @@ export async function detachFromExistingAsset(
     host.assertWritable(host.getRootOrThrow(asset.rootId));
     const storage = host.storageForAsset(asset);
     const blobs = host.blobsForAsset(asset);
+    const previousMtime = await host.statMtime(storage, asset.path);
     const decoded = await decodeHasset(await storage.readBinary(asset.path), (sha256) => blobs.readBlob(sha256));
     const removed = new Set(chunkIds);
     const chunksById = new Map<string, ChunkInput>();
@@ -411,7 +416,8 @@ export async function detachFromExistingAsset(
     const current = documentChunk
       ? JSON.parse(textDecoder.decode(documentChunk.data)) as Record<string, unknown>
       : headerRest.payload;
-    const updated = updatePayload(current, asset.header.name);
+    const rewrite = (payload: Record<string, unknown>) => updatePayload(payload, asset.header.name);
+    const updated = rewrite(current);
     if (documentChunk) chunksById.set(DOCUMENT_CHUNK_ID, { ...documentChunk, data: textEncoder.encode(stableStringify(updated)) });
     const bytes = await encodeHasset({
       header: { ...headerRest, payload: { ...headerRest.payload, ...updated } },
@@ -419,7 +425,9 @@ export async function detachFromExistingAsset(
       writeBlob: (sha256, data) => blobs.writeBlob(sha256, data),
     });
     await storage.writeBinary(asset.path, bytes);
-    host.indexHeader(asset.rootId, asset.path, readHassetHeader(bytes), false, await host.statMtime(storage, asset.path));
+    const mtime = await host.statMtime(storage, asset.path);
+    host.indexHeader(asset.rootId, asset.path, readHassetHeader(bytes), false, mtime);
+    host.reportOwnWrite({ path: asset.path, previousMtime, mtime, rewrite });
   });
 }
 

@@ -17,6 +17,7 @@ import { SceneEditingProvider, useSceneEditing } from "../context/scene-editing-
 import { useTimelineClip } from "../context/use-timeline-clip";
 import { attachViewportRenderGate } from "../lib/viewport-render-gate";
 import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
+import { useViewportFocus } from "../lib/use-viewport-focus";
 import { editorDracoPublicBase, editorKtx2PublicBase, editorMeshoptPublicBase } from "../lib/public-engine-assets";
 import { createCanvasResizeGuard } from "../lib/canvas-resize-guard";
 import { modelSlotMaterialGuidsFromPayloads, overlayTextureGuidsFromScene } from "../lib/play-content";
@@ -54,6 +55,7 @@ function previewLoadKey(scene: SerializedScene): string {
 function ClipPreview(_props: IDockviewPanelProps) {
   void _props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const focusOnPress = useViewportFocus();
   const engineRef = useRef<EngineHandle | null>(null);
   const zoomDrive = useCallback(() => engineRef.current?.editor?.zoomDrive, []);
   const joystickLeaseRef = useRef<(() => void) | null>(null);
@@ -375,7 +377,12 @@ function ClipPreview(_props: IDockviewPanelProps) {
         className="pointer-events-none absolute z-10 border border-dashed border-primary bg-primary/15"
         style={{ left: marqueeRect.x, top: marqueeRect.y, width: marqueeRect.width, height: marqueeRect.height }}
       /> : null}
-      <canvas ref={canvasRef} className="h-full min-h-0 min-w-0 w-full flex-1 touch-none" data-testid="timeline-clip-preview-canvas" />
+      <canvas
+        ref={canvasRef}
+        className="h-full min-h-0 min-w-0 w-full flex-1 touch-none outline-none"
+        {...focusOnPress}
+        data-testid="timeline-clip-preview-canvas"
+      />
       <div className="pointer-events-none absolute bottom-3 right-3 z-10">
         <ViewportZoomControls drive={zoomDrive} disabled={playing || preparing} testId="timeline-clip-zoom-controls" />
       </div>

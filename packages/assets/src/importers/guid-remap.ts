@@ -8,6 +8,7 @@ import {
   remapDataPayloadGuids,
   type DataDefinitionFieldsResolver,
 } from "../data-asset-refs";
+import { remapStoredId } from "../wrapped-ids";
 import type { ImportResult } from "./types";
 
 const DATA_TYPES = new Set(["DataDefinition", "DataTree", "Structure", "Enum"]);
@@ -46,22 +47,14 @@ function mapArray(entries: unknown[], transform: (entry: unknown) => unknown): u
   return changed ? mapped : entries;
 }
 
-/** A remapped asset id, alone or as a Class's `scene:` reference. */
-function remapReference(value: string, remap: ReadonlyMap<string, string>): string {
-  const direct = remap.get(value);
-  if (direct) return direct;
-  if (value.startsWith("scene:")) {
-    const scene = remap.get(value.slice(6));
-    if (scene) return `scene:${scene}`;
-  }
-  return value;
-}
+/** A remapped asset id, alone or inside a longer id, such as the class made for a Scene. */
+const remapReference = (value: string, remap: ReadonlyMap<string, string>): string => remapStoredId(value, "asset", remap);
 
 /**
  * Rewrite every reference to a remapped asset in a JSON payload: any string
- * that is exactly a remapped id (Scene and Prefab component fields, Class
+ * that is a remapped id (Scene and Prefab component fields, Class
  * defaults, Material nodes, Sprite and Tileset textures, Tilemap tilesets,
- * Font fallbacks, ...), as deleting an asset clears them. Values whose
+ * Font fallbacks, ...) or wraps one (`unwrapId`), as deleting an asset clears them. Values whose
  * declared type is text (a String variable, a Data field) stay as authored.
  */
 function remapAssetReferences(

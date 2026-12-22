@@ -12,6 +12,9 @@ const harness = vi.hoisted(() => ({
   overrides: {} as ExtensionOverrides,
   pick: vi.fn(),
   trusted: [] as string[],
+  open: [] as Array<{ ref: { path: string } }>,
+  closeDocumentsForPaths: vi.fn(),
+  followReplacedFolder: vi.fn(async () => {}),
 }));
 
 vi.mock("../context/app-settings-context", async () => {
@@ -47,6 +50,9 @@ vi.mock("../context/document-context", async () => {
       extensionService: harness.service,
       projectGuid: "project-guid",
       projectDocument: project,
+      getOpenDocuments: () => harness.open,
+      closeDocumentsForPaths: harness.closeDocumentsForPaths,
+      followReplacedFolder: harness.followReplacedFolder,
       updateProjectSettings: (patch: { extensionOverrides: ExtensionOverrides }) => {
         harness.overrides = patch.extensionOverrides;
         setProject((previous) => ({ ...previous, settings: { ...previous.settings, ...patch } }));
@@ -111,7 +117,7 @@ describe("ProjectExtensionsSettings", () => {
     await waitFor(() => expect(harness.trusted).toEqual([]));
   });
 
-  it("keeps healthy commands usable and lets users delete a malformed package", async () => {
+  it("keeps healthy commands usable and lets users delete a malformed package, whose open assets close", async () => {
     await storage.mkdir("extensions/Broken", true);
     await storage.writeText("extensions/Broken/extension.json", "{}");
     await harness.service!.refresh({ tools: { enabled: true } });
@@ -135,11 +141,13 @@ describe("ProjectExtensionsSettings", () => {
     fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[0]!);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Write Code" })).toBeNull());
 
+    harness.open = [{ ref: { path: "extensions/Broken/assets/Rain.hasset" } }, { ref: { path: "assets/main.scene.hasset" } }];
     fireEvent.click(screen.getByRole("button", { name: "Delete Broken" }));
     const confirmation = await screen.findByRole("alertdialog", { name: "Delete Extension" });
     fireEvent.click(within(confirmation).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Delete Broken" })).toBeNull());
     expect(await storage.exists("extensions/Broken")).toBe(false);
+    expect(harness.closeDocumentsForPaths).toHaveBeenCalledExactlyOnceWith(["extensions/Broken/assets/Rain.hasset"]);
     expect(await storage.readText("extensions/tools/index.ts")).toBe(source);
     expect(screen.getByRole("button", { name: "Write Code" })).toBeTruthy();
   });
@@ -269,6 +277,7 @@ describe("ProjectExtensionsSettings", () => {
     await waitFor(() => expect(harness.overrides.tools).toEqual({ enabled: false }));
 
     expect(await storage.readText("extensions/tools/index.ts")).toBe("export function activate() {}");
+    expect(harness.followReplacedFolder).toHaveBeenCalledExactlyOnceWith("extensions");
     expect(harness.service!.getSnapshot().commands).toEqual([]);
     expect(screen.getByRole("switch", { name: "Enable Tools" }).getAttribute("aria-checked")).toBe("false");
   });

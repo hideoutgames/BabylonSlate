@@ -1,6 +1,7 @@
 import { documentId, parseDocumentId } from "@haptic/core";
 import { replaceClassAssetReferences, type AssetRegistry, type ClassAssetReference } from "@haptic/assets";
 import { JOURNAL_CHECKPOINT_TYPE, parseJournalLine, resolveJournalLines, serializeJournalLine } from "@haptic/edit";
+import { storedValueTypes } from "../services/member-reference-scan";
 import { classIdFromClassAsset } from "./class-asset-lookup";
 
 /** Checkpoints survive both completed and rolled-back Class file operations. */
@@ -14,6 +15,7 @@ export function resolveClassRenameRecovery(lines: string[], registry: AssetRegis
       return true;
     }
   });
+  const typesOf = storedValueTypes(registry);
   return [...resolveJournalLines(lines).map((line) => {
     if (line.command.type !== JOURNAL_CHECKPOINT_TYPE) return serializeJournalLine(line);
     const asset = typeof line.command.assetGuid === "string" ? registry?.getByGuid(line.command.assetGuid) : undefined;
@@ -26,9 +28,11 @@ export function resolveClassRenameRecovery(lines: string[], registry: AssetRegis
       const current = registry?.getByGuid(reference.guid);
       return current ? [{ ...reference, replacement: { guid: reference.guid, classId: classIdFromClassAsset(current) } }] : [];
     });
-    const { value: content } = replaceClassAssetReferences(line.command.content, replacements, (guid) => {
-      const header = registry?.getByGuid(guid)?.header;
-      return header && ["DataDefinition", "Structure"].includes(header.type) && Array.isArray(header.payload.fields) ? header.payload.fields : undefined;
+    // The checkpoint names the Classes by their old ids, the registry by the ones they have now.
+    const currentIds = new Map(replacements.map(({ classId, replacement }) => [classId, replacement.classId]));
+    const types = typesOf(asset?.path ?? ref?.path ?? "");
+    const { value: content } = replaceClassAssetReferences(line.command.content, replacements, {
+      ...types, classVariables: (classId) => types.classVariables!(currentIds.get(classId) ?? classId),
     });
     return serializeJournalLine({ ...line,
       docId: asset && ref ? documentId({ kind: ref.kind, path: asset.path }) : line.docId,

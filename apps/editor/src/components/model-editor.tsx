@@ -49,6 +49,7 @@ import {
   materialSlotTakes,
 } from "../lib/material-asset-filters";
 import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
 
 /** Shown in place of a mesh preview when the Model source could not be read. */
 export function ModelSourceReadError({ error }: { error: string }) {
@@ -293,6 +294,7 @@ function colliderPropertyRows(
       id: "position",
       kind: "vector3",
       label: "Position",
+      ...WORLD_LENGTH_ROW,
       value: collider.position,
       onChange: (value) =>
         commit({ ...collider, position: [value[0], value[1], value[2]] }, "position"),
@@ -325,6 +327,7 @@ function colliderPropertyRows(
       id: "halfExtents",
       kind: "vector3",
       label: "Half Extents",
+      ...WORLD_LENGTH_ROW,
       value: [extents.x, extents.y, extents.z],
       onChange: (value) =>
         commit({
@@ -343,6 +346,7 @@ function colliderPropertyRows(
       id: "radius",
       kind: "number",
       label: "Radius",
+      ...WORLD_LENGTH_ROW,
       value: collider.radius ?? 0.5,
       onChange: (value) => commit({ ...collider, radius: value }, "radius"),
     });
@@ -352,6 +356,7 @@ function colliderPropertyRows(
       id: "halfHeight",
       kind: "number",
       label: "Half Height",
+      ...WORLD_LENGTH_ROW,
       value: collider.halfHeight ?? 0.5,
       onChange: (value) => commit({ ...collider, halfHeight: value }, "halfHeight"),
     });
@@ -361,6 +366,7 @@ function colliderPropertyRows(
       id: "height",
       kind: "number",
       label: "Height",
+      ...WORLD_LENGTH_ROW,
       value: collider.height ?? 1,
       onChange: (value) => commit({ ...collider, height: value }, "height"),
     });

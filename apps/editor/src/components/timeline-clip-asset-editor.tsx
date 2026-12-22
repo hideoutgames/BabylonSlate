@@ -49,9 +49,11 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { useSceneTools } from "../context/scene-tools-context";
 import { TimelineClipSourceProvider, useTimelinePropertyContext, type TimelineClipSource } from "../context/use-timeline-clip";
+import { useRangeAnchor } from "../lib/range-anchor";
 import { timelineProxyScene } from "../lib/timeline-proxy-scene";
 import { TimelinePanel } from "../panels/timeline-panel";
 import { TimelineInspectorContent } from "../panels/timeline-inspector";
+import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
 
 /** The selected proxies, per clip asset document, the latest last. */
 const selectedProxies = new Map<string, readonly string[]>();
@@ -200,6 +202,7 @@ export function TimelineClipProxiesPanel(_props: IDockviewPanelProps) {
   // The new proxy's Name; empty names it after its Class.
   const [proxyName, setProxyName] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const rangeAnchor = useRangeAnchor();
   const groups = useMemo((): ChecklistDialogGroup[] => {
     void registryEpoch;
     if (!adding) return [];
@@ -257,11 +260,14 @@ export function TimelineClipProxiesPanel(_props: IDockviewPanelProps) {
         nodes={nodes}
         selectedId={selected.at(-1) ?? null}
         selectedIds={selected}
-        onSelect={(proxyId, options) => selectProxies(id, options?.range
-          ? rangeSelectTreeIds(payload.proxies.map((proxy) => proxy.id), selected.at(-1), proxyId)
-          : options?.additive
-            ? (selected.includes(proxyId) ? selected.filter((entry) => entry !== proxyId) : [...selected, proxyId])
-            : [proxyId])}
+        onSelect={(proxyId, options) => {
+          const from = rangeAnchor(selected, proxyId, options?.range);
+          selectProxies(id, options?.range
+            ? rangeSelectTreeIds(payload.proxies.map((proxy) => proxy.id), from, proxyId)
+            : options?.additive
+              ? (selected.includes(proxyId) ? selected.filter((entry) => entry !== proxyId) : [...selected, proxyId])
+              : [proxyId]);
+        }}
         renamingId={renamingId}
         onRenameRequest={setRenamingId}
         onRenameDone={(proxyId, name) => {
@@ -348,7 +354,7 @@ export function TimelineClipInspectorPanel(_props: IDockviewPanelProps) {
       kind: "asset" as const, id: "timeline-proxy-asset", label: representationType, value: representationAsset ?? null, displayLabel: nameOf(representationAsset),
       displayType: representationType, onPick: () => setPicker("representation"), onChange: (guid: string | null) => setRepresentationAsset(guid),
     }] : []),
-    { kind: "vector3", id: "timeline-proxy-location", label: "Location", value: preview.location, onChange: (location) => setPreview({ location: [...location] as [number, number, number] }, "location") },
+    { kind: "vector3", id: "timeline-proxy-location", label: "Location", ...WORLD_LENGTH_ROW, value: preview.location, onChange: (location) => setPreview({ location: [...location] as [number, number, number] }, "location") },
     { kind: "vector3", id: "timeline-proxy-rotation", label: "Rotation", unit: "°", value: preview.rotation, onChange: (rotation) => setPreview({ rotation: [...rotation] as [number, number, number] }, "rotation") },
     { kind: "vector3", id: "timeline-proxy-scale", label: "Scale", value: preview.scale, onChange: (scale) => setPreview({ scale: [...scale] as [number, number, number] }, "scale") },
     { kind: "enum", id: "timeline-proxy-preview-as", label: "Preview as", value: preview.previewAs,

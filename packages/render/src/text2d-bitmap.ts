@@ -154,6 +154,11 @@ export function forgetRasterizedGlyphs(): void {
   glyphGeneration += 1;
 }
 
+/** Advances whenever a font face loads or leaves the document: a text drawn before may draw other glyphs now. */
+export function rasterizedGlyphGeneration(): number {
+  return glyphGeneration;
+}
+
 /**
  * Raw reference measures (`measureRawBitmapGlyph`, the pixel-font ones): every cell is scaled from them, so they are
  * kept beside the glyph cache, emptied with it, and never crowd its cells out.

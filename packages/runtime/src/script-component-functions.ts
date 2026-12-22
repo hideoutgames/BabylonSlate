@@ -1,6 +1,7 @@
 import { DEFORMER_MAX_COORDINATE, isUIControl2DClass, LAYER_COMPONENT_CLASS_ID, parseDeformerProperties, POST_PROCESSING_PANEL_CLASS_ID } from "@haptic/core";
 import { Actor, LayerCamera, MaterialObject, type ActorComponent, type EngineObject } from "@haptic/object-model";
 import { particleParameterArg, particleParameterResult } from "./particle-parameter-bindings";
+import { copyPlainData } from "./plain-data";
 import { asActor, asActorComponent, vec3Arg } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
 import { splineComponentFunction } from "./spline-script";
@@ -17,6 +18,19 @@ export interface ComponentFunctionHost {
   applyComponentVariable(component: ActorComponent, name: string, value: unknown): void;
   /** Stores a component property and sends what it changes; an unchanged value sends nothing (`unchangedComponentWrite`). */
   writeComponentVariable(component: ActorComponent, name: string, value: unknown): void;
+}
+
+/**
+ * Whether `component` may be told `name` now. An actor spawned from a Tick enters the world as that tick phase ends:
+ * what it is told to do before then it does right after its Begin Play; a question has no answer yet.
+ */
+function admitted(host: ComponentFunctionHost, component: ActorComponent, name: string, args: Record<string, unknown>): boolean {
+  if (host.canInvokeOwner(component)) return true;
+  if (!/^(is|get|convert)/.test(name)) {
+    const asked = copyPlainData(args);
+    host.services.runOnceSpawned?.(component, () => callNativeComponentFunction(host, component, name, asked));
+  }
+  return false;
 }
 
 /**
@@ -49,7 +63,7 @@ export function callNativeComponentFunction(
     if (name === "getLayerActor") return { actor: host.services.getLayerActor?.(component) ?? null };
     if (name === "getLayerComponentSceneLayer") return { layer: host.services.getLayerComponentSceneLayer?.(component) ?? null };
     if (name === "requestLayerRedraw") {
-      if (host.canInvokeOwner(component)) host.services.requestLayerRedraw?.(component);
+      if (admitted(host, component, name, args)) host.services.requestLayerRedraw?.(component);
       return {};
     }
     const miss = { hit: false, layerLocation: { x: 0, y: 0 }, canvasPosition: { x: 0, y: 0 }, distance: 0 };
@@ -65,11 +79,11 @@ export function callNativeComponentFunction(
     return { material: material instanceof MaterialObject ? material : null };
   }
   if (component.classId === "2DRichTextComponent" && isText2DAppearOperation(name)) {
-    if (host.canInvokeOwner(component)) host.services.text2DAppear?.(component, name);
+    if (admitted(host, component, name, args)) host.services.text2DAppear?.(component, name);
     return {};
   }
   if (component.classId === "2DRichTextComponent" && name === "refreshText") {
-    if (host.canInvokeOwner(component)) host.services.refreshRichText?.(component);
+    if (admitted(host, component, name, args)) host.services.refreshRichText?.(component);
     return {};
   }
   if (name === "setFocusTarget") return { success: host.canInvokeOwner(component) && host.services.setFocusTarget?.(component) === true };
@@ -106,7 +120,7 @@ export function callNativeComponentFunction(
     if (result) return result;
   }
   if (component.classId === "MovementComponent") {
-    if (!host.canInvokeOwner(component)) return {};
+    if (!admitted(host, component, name, args)) return {};
     return host.services.movementFunction?.(component, name, args) ?? {};
   }
   // Property writes apply while the owner loads, like Set Variable; its
@@ -125,7 +139,7 @@ export function callNativeComponentFunction(
     return {};
   }
   // Playback, camera, physics and navigation calls need an admitted owner.
-  if (!host.canInvokeOwner(component)) return {};
+  if (!admitted(host, component, name, args)) return {};
   if (name === "playAudio") {
     const owner = component.owner;
     const assetGuid = component.getVariable("audioAssetGuid");

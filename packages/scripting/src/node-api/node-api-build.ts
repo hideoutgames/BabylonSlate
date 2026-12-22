@@ -11,10 +11,10 @@
  */
 import type { TagRegistry, TrustGateKind } from "@haptic/core";
 import { AUTO_DISABLED_PROPERTY, ENABLED_STATE_PROPERTY, isDevelopmentOnlyByDefaultTypeId } from "../node-enabled-state";
-import { COW_HELPERS, mayBeCowContainer } from "../cow-helpers";
+import { copyExpression, COW_HELPERS, isCopiedByValue, mayBeCowContainer } from "../cow-helpers";
 import { compileGraph } from "../compile";
 import type { GraphEdge, GraphNode, GraphPin, LogicGraph } from "../ir";
-import { NodeRegistry, trustGateOf, type CodegenContext, type NodeDefinition } from "../node-registry";
+import { isPureNode, NodeRegistry, trustGateOf, type CodegenContext, type NodeDefinition } from "../node-registry";
 import type { PinType } from "../types";
 import { camelCaseName, NODE_API_EXCLUDED_CATEGORIES, NODE_API_NAMESPACES, pinFieldName } from "./node-api-names";
 import { NODE_API_VARIANTS, variantDispatcher, type NodeApiVariant } from "./node-api-variants";
@@ -150,7 +150,11 @@ function argumentName(index: number): string {
   return `__arg_${index}`;
 }
 
-/** The three compile roots a node function's graph is built from; registered only for this compile. */
+/**
+ * The three compile roots a node function's graph is built from; registered only for this compile. Code changes the
+ * vectors, Structures and containers it holds in place, which no graph does, so where the engine can hold one too
+ * (`copies`, set by `functionGraph`), it takes a copy and gives a copy.
+ */
 const API_NODES: readonly NodeDefinition[] = [
   {
     id: ENTRY_TYPE,
@@ -170,7 +174,10 @@ const API_NODES: readonly NodeDefinition[] = [
     // An argument left out (`undefined`) is what the pin is unwired: its default, or Self.
     codegen: (ctx) => {
       const argument = argumentName(Number(ctx.node.properties.index));
-      return { value: `(${argument} === undefined ? ${ctx.input("fallback")} : ${argument})` };
+      const copies = ctx.node.properties.copies === true;
+      if (copies) ctx.hoist(COW_HELPERS);
+      const given = copies ? copyExpression(ctx.node.pins.find((pin) => pin.id === "value")?.type, argument) : argument;
+      return { value: `(${argument} === undefined ? ${ctx.input("fallback")} : ${given})` };
     },
   },
   {
@@ -181,12 +188,14 @@ const API_NODES: readonly NodeDefinition[] = [
     pins: () => [],
     codegen: (ctx) => {
       const fields = ctx.node.pins.filter((pin) => pin.direction === "in" && pin.kind === "data");
-      // A container leaves the engine shared: code may keep it, so no later graph write mutates it in place.
+      const copied = ctx.node.properties.copies as readonly string[];
+      // A container that is not copied can be one the call passed in: code may keep it, so no later graph write mutates it in place.
       const value = (pin: GraphPin) => {
         const expression = ctx.input(pin.id);
-        if (!mayBeCowContainer(pin.type)) return expression;
+        const copies = copied.includes(pin.id);
+        if (!copies && !mayBeCowContainer(pin.type)) return expression;
         ctx.hoist(COW_HELPERS);
-        return `__cowShare(${expression})`;
+        return copies ? copyExpression(pin.type, expression) : `__cowShare(${expression}, true)`;
       };
       // A node that can end without running an exec output (`NodeApiFunction.mayNotComplete`) says it ran one.
       if (fields.length === 0) ctx.emit(ctx.node.properties.completed === true ? "return true;" : "return;");
@@ -287,11 +296,16 @@ function ruleExclusion(def: NodeDefinition, pins: readonly GraphPin[]): string |
   return null;
 }
 
-/** What a node's code generation does besides emitting code: read properties, run outputs separately. */
-function probeCodegen(def: NodeDefinition, node: GraphNode): { reads: Set<string>; runsOutputs: boolean; continuesIf: boolean } {
+/**
+ * What a node's code generation does besides emitting code: read properties, run outputs separately, reach the engine (the
+ * script context, or an object it is given).
+ */
+function probeCodegen(def: NodeDefinition, node: GraphNode): { reads: Set<string>; runsOutputs: boolean; continuesIf: boolean; reachesEngine: boolean } {
   const reads = new Set<string>();
   let runsOutputs = false;
   let continuesIf = false;
+  let reachesEngine = takesObject(node.pins);
+  const scan = (code: string) => { reachesEngine ||= /\bctx\b/.test(code); };
   const probe: CodegenContext = {
     graph: { id: "probe", kind: "function", nodes: [], edges: [] },
     node: { ...node, properties: recordingProperties(node.properties, reads) },
@@ -305,17 +319,44 @@ function probeCodegen(def: NodeDefinition, node: GraphNode): { reads: Set<string
     isOutputWired: () => true,
     hasOutputConsumer: (pinId) => !def.nodeApiOmits?.includes(pinId),
     output: (name) => `_probe_${name}`,
-    emit: () => undefined,
+    emit: scan,
     hoist: () => undefined,
     requestAsync: () => undefined,
   };
   try {
-    def.codegen(probe);
+    const outputs = def.codegen(probe);
+    if (outputs && typeof outputs === "object") Object.values(outputs).forEach((code) => scan(code));
     def.codegenUnboxed?.(probe);
   } catch {
     // A node that cannot generate code for a probe still compiles below, or is excluded there.
   }
-  return { reads, runsOutputs, continuesIf };
+  return { reads, runsOutputs, continuesIf, reachesEngine };
+}
+
+function takesObject(pins: readonly GraphPin[]): boolean {
+  return pins.some((pin) => pin.direction === "in" && pin.type.kind === "objectRef");
+}
+
+/** Whether `type` is one that wires decide, or holds one. */
+function isGeneric(type: PinType): boolean {
+  if (type.kind === "array") return isGeneric(type.element);
+  return type.kind === "map" ? isGeneric(type.key) || isGeneric(type.value) : type.kind === "resolvingWildcard";
+}
+
+/** Which of a node's data pins hold a value the engine can hold too, so that code and it get a copy each. */
+function sharedWithEngine(def: NodeDefinition, node: GraphNode): (pin: GraphPin) => boolean {
+  const { reachesEngine } = probeCodegen(def, node);
+  const pure = isPureNode(def, node);
+  const generic = node.pins.some((pin) => pin.direction === "in" && isGeneric(pin.type));
+  // Math on components makes the vector it returns; with an object to read, it may be the frozen default of a missing one.
+  const makesResult = pure && (!reachesEngine || (def.codegenUnboxed !== undefined && !takesObject(node.pins)));
+  return (pin) => {
+    if (!isCopiedByValue(pin.type)) return false;
+    // A pure node keeps nothing it is given.
+    if (pin.direction === "in") return reachesEngine && !pure;
+    // A generic output of generic inputs is one of their values, which are code's already.
+    return !makesResult && !def.nodeApiLive && !(generic && isGeneric(pin.type));
+  };
 }
 
 /** The pins a node's function has: all but those it leaves out (`nodeApiOmits`). */
@@ -332,6 +373,7 @@ function functionGraph(def: NodeDefinition, properties: Record<string, unknown>,
   const node: GraphNode = { id: NODE_ID, typeId: def.id, position: { x: 0, y: 0 }, pins, properties };
   const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in");
   const outputs = apiPins(def, pins).filter((pin) => pin.kind === "data" && pin.direction === "out");
+  const isShared = sharedWithEngine(def, node);
   const nodes: GraphNode[] = [
     { id: "entry", typeId: ENTRY_TYPE, position: { x: 0, y: 0 }, pins: API_NODES[0]!.pins({}), properties: {} },
     node,
@@ -349,7 +391,7 @@ function functionGraph(def: NodeDefinition, properties: Record<string, unknown>,
         { ...pin, id: "fallback", name: "fallback", direction: "in", subject: false },
         { id: "value", name: "value", kind: "data", direction: "out", type: pin.type },
       ],
-      properties: { index },
+      properties: { index, copies: isShared(pin) },
     });
     edge(`arg${index}`, "value", NODE_ID, pin.id);
   });
@@ -363,7 +405,7 @@ function functionGraph(def: NodeDefinition, properties: Record<string, unknown>,
         id: `out${index}`, name: pinFieldName(pin.name), kind: "data", direction: "in", type: pin.type,
       })),
     ],
-    properties: completed ? { completed: true } : {},
+    properties: { ...(completed ? { completed: true } : {}), copies: outputs.flatMap((pin, index) => isShared(pin) ? [`out${index}`] : []) },
   });
   const execIn = pins.find((pin) => pin.kind === "exec" && pin.direction === "in");
   const execOuts = apiPins(def, pins).filter((pin) => pin.kind === "exec" && pin.direction === "out");

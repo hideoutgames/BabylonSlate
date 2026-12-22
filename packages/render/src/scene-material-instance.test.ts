@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
+import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
@@ -8,11 +9,15 @@ import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/texture
 import { createActor, createDefaultScene, createMeshComponent, type MaterialParameterValue, type SerializedScene } from "@haptic/core";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { EditorSceneSync } from "./editor-scene-sync";
+import { encodeTriangleGlb } from "./glb-test-fixtures";
+import { instanceParameterOf } from "./instance-parameters";
+import { setSceneInstancing } from "./instance-pool";
 import { MaterialLibrary } from "./material-library";
 import { applySceneToBabylonScene, editorMeshName } from "./scene-loader";
 import { authoredMaterialInstancePreparation } from "./authored-material-instance";
 import type { MeshAssetContext } from "./mesh-assets";
 import { isUnlitMaterial } from "./unlit-material";
+import { visualMeshes } from "./visual-meshes";
 import { nodeBlockName } from "./test-support/material-node-blocks";
 
 const disposers: Array<() => void> = [];
@@ -108,6 +113,37 @@ describe("saved component material instances", () => {
     await f.sync.whenEditorModelsReady();
     expect(f.sync.meshForActor("actor")!.material).not.toBe(privateMaterial);
     expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["Per Instance", true], ["other", false]] as const)("draws a Model with its saved %s values as soon as it has loaded, and without them once they clear", async (_kind, perInstance) => {
+    const document = parameterDocument();
+    document.nodes.find((node) => node.id === "roughness")!.properties = { name: "Roughness", value: [0.5], perInstance };
+    const f = fixture(document);
+    f.engine.getCaps().instancedArrays = true;
+    setSceneInstancing(f.scene, true);
+    f.sync.setMeshAssets({ modelBytes: new Map([["statue", encodeTriangleGlb()]]) });
+    const statue = (roughness?: number) => {
+      const scene = sceneDocument(roughness === undefined ? undefined : { Roughness: { kind: "float", value: roughness } });
+      scene.actors[0]!.components[0]!.properties.assetGuid = "statue";
+      return scene;
+    };
+    /** The Roughness the Model's one mesh draws with: its own instance value, or its Material's. */
+    const drawn = () => {
+      const leaf = visualMeshes(f.sync.meshForActor("actor")!)[0]!;
+      expect(leaf).toBeInstanceOf(InstancedMesh);
+      const parameter = instanceParameterOf(leaf.material!, "Roughness");
+      return parameter ? leaf.instancedBuffers[parameter.attribute]
+        : ((leaf.material as NodeMaterial).getBlockByName(nodeBlockName(document, "roughness")) as InputBlock).value;
+    };
+    f.sync.apply(statue(0.2));
+    await f.sync.whenEditorModelsReady();
+    expect(drawn()).toBe(0.2);
+    f.sync.apply(statue());
+    await f.sync.whenEditorModelsReady();
+    expect(drawn()).toBe(0.5);
+    f.sync.apply(statue(0.8));
+    await f.sync.whenEditorModelsReady();
+    expect(drawn()).toBe(0.8);
   });
 
   it.each(["ui", "surface"] as const)("gives a 2D Material's saved values a private %s Material only in the User Interface domain", async (domain) => {

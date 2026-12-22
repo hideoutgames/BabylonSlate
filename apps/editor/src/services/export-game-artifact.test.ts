@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createTimelineClip, defaultScalabilitySettings, qualityPresetPatch, type SerializedActor } from "@haptic/core";
+import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, type ProjectSettings, type SerializedActor } from "@haptic/core";
 import { packBakedNavMesh } from "@haptic/navigation/chunk";
-import type { IndexedAsset } from "@haptic/assets";
+import { createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import type { ProjectService } from "./project-service";
 
@@ -201,5 +201,65 @@ describe("exportProjectGameArtifact content checks", () => {
   it("fails on a Timeline error of a document the game includes, as Play stops on it", async () => {
     const result = await exportScene([{ id: "e", name: "On Finished", inputs: [], keys: [] }]);
     expect(result).toEqual({ ok: false, error: 'Arena: Intro: "On Finished" is the name of a built-in Timeline Clip event.' });
+  });
+});
+
+describe("exportProjectGameArtifact with a plugin its preset disables", () => {
+  const toolsAsset = (guid: string, type: string, name: string, path: string, parentClass: string | null = null): IndexedAsset =>
+    ({ ...indexedAsset(guid, type, name, `plugins/tools/assets/${path}`, { parentClass }), rootId: "plugin:tools" });
+  const tools = [
+    toolsAsset("game", "Class", "Tools Game", "ToolsGame.class.hasset", "GameInstance"),
+    toolsAsset("lever", "Class", "Lever", "Lever.class.hasset", "Actor"),
+    toolsAsset("mixer", "AudioMixer", "Main Mix", "Main_Mix.hasset"),
+    toolsAsset("wood", "Texture", "Wood", "Wood.hasset"),
+  ];
+  /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`. */
+  async function exportArena(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = []) {
+    const project = createEmptyProject("Left Out");
+    project.settings.startupSceneGuid = "scene";
+    project.settings.exportPresets = [{ ...defaultExportPreset(), pluginOverrides: { tools: { enabled: false } } }];
+    edit(project.settings);
+    const assets = [indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset", scene), ...others];
+    const document = createDefaultScene("3d");
+    const projectService = {
+      guid: "project-guid",
+      plugins: [{ pluginGuid: "tools", source: "project", settings: createDefaultPluginSettings({ pluginGuid: "tools", displayName: "Tools" }) }],
+      registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      listExportAssets: async (enabled: ReadonlySet<string>) => enabled.has("tools") ? [...assets, ...tools] : assets,
+      loadDocument: async () => document,
+      loadDocumentWithChunks: async () => ({ document, header: assets[0]!.header, chunks: new Map() }),
+      readAssetChunk: async () => null,
+    } as unknown as ProjectService;
+    const result = await exportProjectGameArtifact(projectService, project, {
+      platform: "web", scalability: defaultScalabilitySettings(),
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+    });
+    return result.ok ? result.value.warnings : result.error;
+  }
+
+  it.each<[string, Partial<IndexedAsset["header"]>, (settings: ProjectSettings) => void, string]>([
+    ["the Game Instance", {}, (settings) => { settings.gameInstanceClass = "ToolsGame"; },
+      'Project Settings > Game Instance names Class "Tools Game" (plugins/tools/assets/ToolsGame.class.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+    ["the Audio Mixer", {}, (settings) => { settings.audio.audioMixerGuid = "mixer"; },
+      'Project Settings > Audio Mixer names Audio Mixer "Main Mix" (plugins/tools/assets/Main_Mix.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+    ["an Audio Mixer that is gone", {}, (settings) => { settings.audio.audioMixerGuid = "deleted"; },
+      "Project Settings > Audio Mixer names an asset that does not exist: deleted."],
+    ["a placed actor's Class", { classReferences: ["Lever"], requiredClassReferences: ["Lever"] }, () => {},
+      'Scene "Arena" requires Class "Lever" (plugins/tools/assets/Lever.class.hasset), which the export could not pack: its plugin "Tools" is disabled.'],
+    ["a placed actor's Class that is gone", { classReferences: ["Goblin"], requiredClassReferences: ["Goblin"] }, () => {},
+      'Scene "Arena" requires Class Goblin, which is not in the project.'],
+    ["a Hard asset", { dependencies: ["wood"], requiredDependencies: ["wood"] }, () => {},
+      'Scene "Arena" requires Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export could not pack: its plugin "Tools" is disabled.'],
+  ])("fails, naming %s", async (_case, scene, edit, message) => {
+    expect(await exportArena(scene, edit)).toBe(message);
+  });
+
+  it("warns about a Soft reference, and says nothing of an asset the game does not ship", async () => {
+    expect(await exportArena({ dependencies: ["wood"] })).toEqual([
+      'Scene "Arena" uses Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export left out: its plugin "Tools" is disabled.',
+    ]);
+    const unused = indexedAsset("unused", "Scene", "Workshop", "assets/Workshop.scene.hasset", { classReferences: ["Lever"], requiredClassReferences: ["Lever"] });
+    expect(await exportArena({}, undefined, [unused])).toEqual([]);
   });
 });

@@ -7,11 +7,12 @@ export function applyPrefabTreeSelect(input: {
   id: string;
   additive?: boolean;
   range?: boolean;
+  /** Where a Shift range starts (`useRangeAnchor`); the last selected row by default. */
+  anchorId?: string;
 }): string[] {
   const { visibleIds, selectedIds, id, additive, range } = input;
   if (range) {
-    const from = selectedIds[selectedIds.length - 1];
-    return rangeSelectTreeIds(visibleIds, from, id);
+    return rangeSelectTreeIds(visibleIds, input.anchorId ?? selectedIds[selectedIds.length - 1], id);
   }
   if (additive) {
     if (id === PREFAB_ROOT_ID) return [PREFAB_ROOT_ID];

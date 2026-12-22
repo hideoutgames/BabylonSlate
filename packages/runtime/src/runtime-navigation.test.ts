@@ -3,6 +3,7 @@ import {
   createActor,
   createDefaultSceneSettings,
   eulerDegreesToQuaternion,
+  identitySerializedTransform,
   type SerializedActor,
   type SerializedScene,
   UNITS_PER_METRE,
@@ -254,6 +255,127 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, { x: 0, y: 90, z: 0 }
       expect(at().z).toBeCloseTo(8 * M, -1);
       for (let tick = 0; tick < 60; tick++) runtime.tick();
       expect(at().x).toBeGreaterThan(7 * M);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  /** Plays a walker on a tracked Move to; its script puts it at `placed`, read from its own `{ x, y, z }`, as told. */
+  async function trackedWalk(walker: SerializedActor, destination: [number, number, number], mesh: Uint8Array, placed: string) {
+    const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, playScene: scene([{ ...walker, classId: "Walker" }]) });
+    const [x, y, z] = destination;
+    await runtime.loadScripts([{
+      assetGuid: "walker-script", classId: "Walker", parentClassId: "Actor", anchors: [],
+      source: `export async function Go(ctx) {
+  const move = ctx.moveTo(ctx.self, { x: ${x}, y: ${y}, z: ${z} }, true);
+  ctx.self.setVariable("Result", await ctx.waitMoveTo(move));
+}
+export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ctx.setActorLocation(ctx.self, ${placed}); }`,
+      entryPoints: [{ name: "Go", event: "Go", isAsync: true }, { name: "Place", event: "Place", isAsync: false }],
+    }]);
+    await runtime.loadNavMesh(mesh);
+    runtime.start();
+    runtime.realizePlayWorld();
+    const actor = runtime.getWorld().findActor(walker.id)!;
+    runtime.invokeScriptEvent("Walker", "Go", actor);
+    return {
+      actor, stop: () => runtime.stop(), place: () => runtime.invokeScriptEvent("Walker", "Place", actor),
+      tick: (count: number) => { for (let tick = 0; tick < count; tick++) runtime.tick(); },
+      /** Ticks until the Move to finishes, at most `limit`, and its Result. */
+      walk: async (limit: number, each: () => void = () => {}) => {
+        let ticks = 0;
+        while (ticks < limit && actor.getVariable("Result") === undefined) {
+          each();
+          runtime.tick();
+          await Promise.resolve();
+          ticks++;
+        }
+        return { ticks, result: actor.getVariable("Result") };
+      },
+    };
+  }
+
+  it.each([
+    ["sets its height", "{ x, y: 0, z }"],
+    ["lifts it 3 m off the ground", `{ x, y: ${3 * M}, z }`],
+    ["pushes it a centimetre aside", "{ x, y, z: z + 1 }"],
+  ])("finishes a Move to at the agent's full speed while its script %s every tick", async (_what, placed) => {
+    const walk = await trackedWalk(agent("walker", [-8 * M, 0, 0]), [8 * M, 0, 0], await generateNavMesh(ground), placed);
+    try {
+      // 15.25 m at 3.5 m/s are 44 ticks, and it speeds up from standing.
+      const { ticks, result } = await walk.walk(120, walk.place);
+      expect(result).toBe("Success");
+      expect(ticks).toBeLessThan(55);
+    } finally { walk.stop(); }
+  });
+
+  it("leaves an agent whose move has ended where a script nudges it", async () => {
+    const walk = await trackedWalk(agent("walker", [-4 * M, 0, 0]), [4 * M, 0, 0], await generateNavMesh(ground), `{ x: x - ${0.4 * M}, y, z }`);
+    try {
+      expect((await walk.walk(80)).result).toBe("Success");
+      walk.tick(20);
+      const { x } = walk.actor.transform.position;
+      walk.place();
+      walk.tick(40);
+      expect(walk.actor.transform.position.x).toBeCloseTo(x - 0.4 * M, 0);
+    } finally { walk.stop(); }
+  });
+
+  it("takes a Move to on from the other side of a wall a script puts the agent through, though it is within its radius", async () => {
+    // The mesh ends 1.5 m either side of the middle of the wall, so 3.4 m part the two places.
+    const walker = agent("walker", [-1.6 * M, 0, 8 * M]);
+    walker.components[0]!.properties.radius = 4 * M;
+    const walk = await trackedWalk(walker, [-8 * M, 0, 8 * M], await generateNavMesh({ ...corridor, settings: fine }), `{ x: ${1.8 * M}, y, z }`);
+    try {
+      await walk.walk(2);
+      walk.place();
+      await walk.walk(1);
+      expect(walk.actor.transform.position.x).toBeGreaterThan(1.2 * M);
+      // Through the gap at the origin and back up: 17 m, where 6 m were left on its own side.
+      const { ticks, result } = await walk.walk(200);
+      expect(result).toBe("Success");
+      expect(ticks).toBeGreaterThan(45);
+    } finally { walk.stop(); }
+  });
+
+  it.each(["a loaded save", "a Runtime Inspector edit"] as const)("goes on to its destination from where %s places a walking agent", async (how) => {
+    const walker = agent("walker", [-8 * M, 0, 0]);
+    walker.components.push({ id: "save", classId: "SaveGameComponent", properties: { saveTransform: true } });
+    const files = new Map<string, string>();
+    const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, sessionGeneration: 1, sessionMode: "simulate", playScene: scene([walker]), playSceneGuid: "level" });
+    const saves = runtime.configureSaveGame({
+      projectId: "project", definition: { id: "progress", schemaVersion: 1, fields: [] },
+      storage: {
+        read: async (key) => files.get(key) ?? null,
+        write: async (key, text) => { files.set(key, text); },
+        remove: async (key) => { files.delete(key); },
+        list: async (prefix) => [...files.keys()].filter((key) => key.startsWith(prefix)),
+        withLock: (_key, operation) => operation(),
+      },
+    });
+    await runtime.loadNavMesh(await generateNavMesh(ground));
+    await runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      const x = () => runtime.getWorld().findActor("walker")!.transform.position.x;
+      const walk = (ticks: number) => { for (let tick = 0; tick < ticks; tick++) runtime.tick(); };
+      expect((await saves.saveGame()).ok).toBe(true);
+      expect(runtime.setNavAgentTarget("walker", { x: 8 * M, y: 0, z: 0 })).toBe(true);
+      walk(20);
+      expect(x()).toBeGreaterThan(-5 * M);
+      if (how === "a loaded save") expect((await saves.loadGame()).ok).toBe(true);
+      else {
+        const tree = await runtime.requestRuntimeInspector({ sessionGeneration: 1, requestId: 1, action: { kind: "identities" } });
+        const rows = tree.payload?.kind === "identities" ? tree.payload.rows : [];
+        const target = rows.find((row) => row.kind === "actor")!.identity;
+        const transform = { ...identitySerializedTransform(), position: [-8 * M, 0, 0] as [number, number, number] };
+        expect(await runtime.requestRuntimeInspector({ sessionGeneration: 1, requestId: 2, action: { kind: "setTransform", target, sequence: 1, transform } }))
+          .toMatchObject({ success: true });
+      }
+      walk(1);
+      expect(x()).toBeLessThan(-7 * M);
+      walk(20);
+      expect(x()).toBeGreaterThan(-5 * M);
     } finally {
       runtime.stop();
     }

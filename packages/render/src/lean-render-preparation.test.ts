@@ -14,6 +14,7 @@ import "@babylonjs/core/Rendering/boundingBoxRenderer";
 import { Scene } from "@babylonjs/core/scene";
 import { afterEach, describe, expect, it } from "vitest";
 import { attachLeanPreparation, leanPreparationDiagnostics, SELF_CHECK_STRIDE, verifyLeanPreparation } from "./lean-render-preparation";
+import { sceneInstancePool } from "./instance-pool";
 import { noteRenderChange } from "./render-change-journal";
 
 type Internals = {
@@ -347,6 +348,27 @@ describe("lean render preparation", () => {
     w.prepare();
     expect(w.opaque()).toEqual([]);
     expect(w.work().overflows).toBe(1);
+  });
+
+  it("draws a pooled instance through the group it moved to from the next frame on, also when the group it left is gone", () => {
+    const w = world();
+    w.engine.getCaps().instancedArrays = true;
+    const pool = sceneInstancePool(w.scene);
+    const template = MeshBuilder.CreateBox("template", {}, w.scene);
+    template.setEnabled(false);
+    const geometry = {
+      key: "primitive:box", retain: () => () => undefined,
+      build: (_scene: Scene, name: string) => { const source = template.clone(name, null, true)!; source.setEnabled(true); return source; },
+    };
+    const key = (material: string) => ({ geometry, material: new StandardMaterial(material, w.scene), receiveShadows: true, renderingGroupId: 0 });
+    const member = pool.join(key("wood"), "member");
+    w.list.push(member);
+    const drawn = () => { w.prepare(); return w.opaque(); };
+    const before = member.sourceMesh;
+    expect(drawn()).toEqual([before.name]);
+    pool.rekey(member, key("steel"));
+    expect({ left: before.isDisposed(), drawn: drawn() }).toEqual({ left: true, drawn: [member.sourceMesh.name] });
+    expect(w.work().heals).toBe(0);
   });
 
   it("heals a kept answer that went stale unheard, and counts the field", () => {

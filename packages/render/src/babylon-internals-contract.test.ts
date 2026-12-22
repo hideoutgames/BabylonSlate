@@ -368,7 +368,7 @@ const INVENTORY: Record<string, Row[]> = {
   "haptic-lights.ts": [method("Engine", "_releaseBuffer")],
   "instance-pool.ts": [
     field("SubMesh", "_drawWrappers", "array"), field("Node", "_internalMetadata"), field("InstancedMesh", "_sourceMesh", "object"),
-    method("InstancedMesh", "_syncSubMeshes"),
+    method("InstancedMesh", "_syncSubMeshes"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),
   ],
   "instance-uploads.ts": [
     patched("Mesh", "_updateInstancedBuffers", "a batch's rows fill and upload only when `Scene._instanceUploads` does not keep them",

@@ -266,16 +266,27 @@ function initializePlayer(
     touchMinTargetPx: manifest.touchMinTargetPx ?? 44,
     prepareAudioAsset: game.acquireAssets ? async (guid, request) => {
       const source = await game.acquireAssets!([guid], request);
+      const closure = requiredClosure([guid]);
       let releaseRender: (() => void) | undefined;
       try {
         request.signal.throwIfAborted();
-        releaseRender = await handle.acquireSceneSources(renderSources(gameSourceSubset(game, source.assetGuids ?? requiredGameAssets(manifest, [guid]))), { signal: request.signal });
+        releaseRender = await handle.acquireSceneSources(renderSources(gameSourceSubset(game, source.assetGuids ?? closure)), { signal: request.signal });
         request.signal.throwIfAborted();
-        clearResourceFailures(requiredGameAssets(manifest, [guid]));
-        await refreshSourceContent();
-        request.signal.throwIfAborted();
-        publishAssetStates();
-        return () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } };
+        // A held scope that covers these sources (their Scene's, another voice's) has them loaded and published, and
+        // keeps them, so a sound costs the same in a large game. The voice holds its own: it may outlast that scope.
+        if (!coveringSources([guid], undefined)) {
+          clearResourceFailures(closure);
+          await refreshSourceContent();
+          request.signal.throwIfAborted();
+        }
+        publishAssetStates(closure);
+        return holdSources([guid], () => {
+          releaseRender?.();
+          source.release();
+          if (halted) return;
+          if (!coveringSources([guid], undefined)) refreshSourceContent();
+          publishAssetStates(closure);
+        });
       } catch (error) { releaseRender?.(); source.release(); throw error; }
     } : undefined,
     textureBytes: game.textureBytes,
@@ -900,7 +911,7 @@ function initializePlayer(
     };
   };
   /**
-   * The prepared source scopes (command sources, preloads, Scenes) a command source load may share, each by the
+   * The prepared source scopes (command sources, preloads, Scenes, voices) a command source load may share, each by the
    * required closure of its roots. A scope's release waits for every load sharing it.
    */
   type HeldSources = { closure: ReadonlySet<string>; scripts: readonly unknown[]; references: number; release: () => void };
@@ -1000,20 +1011,22 @@ function initializePlayer(
   };
   // The runtime merges published states, so each publish posts only the states
   // that changed since the last one its current receiver accepted (every Audio
-  // voice and command load publishes).
+  // voice publishes its own assets', every command load all of them).
   let publishedStates = new Map<string, RuntimeAssetLoadState>();
   let publishedTo: PlayerWorkerHost | RuntimeDriver | null = null;
-  const publishAssetStates = () => {
+  const catalogGuids = manifest.assets.map(entry => entry.guid);
+  /** Of `changed`, the assets a load or release touched, else of the whole catalog. */
+  const publishAssetStates = (changed: Iterable<string> = catalogGuids) => {
     const target = worker ?? runtime;
     if (!target) return;
-    if (target !== publishedTo) { publishedTo = target; publishedStates = new Map(); }
+    if (target !== publishedTo) { publishedTo = target; publishedStates = new Map(); changed = catalogGuids; }
     const preparing = new Set([...preparingPreloads.values()].flatMap(ids => [...ids]));
     // An asset a held scope has prepared stays ready while a preload prepares it again.
     if (preparing.size) for (const held of heldSources) for (const id of held.closure) preparing.delete(id);
     const states: Array<{ guid: string; state: RuntimeAssetLoadState }> = [];
-    for (const entry of manifest.assets) {
-      const state = preparing.has(entry.guid) ? "loading" : resourceFailures.has(entry.guid) ? "failed" : game.assets.getLoadState(entry.guid);
-      if (publishedStates.get(entry.guid) !== state) states.push({ guid: entry.guid, state });
+    for (const guid of changed) {
+      const state = preparing.has(guid) ? "loading" : resourceFailures.has(guid) ? "failed" : game.assets.getLoadState(guid);
+      if (publishedStates.get(guid) !== state) states.push({ guid, state });
     }
     if (!states.length) return;
     if (worker) worker.postControl({ type: "assetLoadStates", states });
@@ -1126,10 +1139,12 @@ function initializePlayer(
         input?.setSuppressed(true);
         void requestBoundary({ kind: "resetInput" });
       } else {
-        const paused = pauseState.setConsolePaused(command.paused === true);
+        const consolePaused = command.paused === true;
+        const paused = pauseState.setConsolePaused(consolePaused);
         handle.setPaused(pauseState.viewPaused());
-        pauseGate?.setPaused(paused);
-        worker?.postControl({ type: "setPaused", paused });
+        // The game's own pause alone: the runtime holds a hidden page's under its own reason.
+        pauseGate?.setPaused(consolePaused);
+        worker?.postControl({ type: "setPaused", paused: consolePaused });
         // The pause reset the runtime's input: send the pads again, so a held stick moves the game at once.
         if (!paused) input?.resyncGamepads();
       }
@@ -1400,8 +1415,8 @@ function initializePlayer(
       } else {
         const effectivePaused = pauseState.setLifecyclePaused(paused);
         handle.setPaused(pauseState.viewPaused());
-        pauseGate?.setPaused(effectivePaused);
-        worker?.postControl({ type: "setPaused", paused: effectivePaused });
+        if (paused) runtime?.pause("lifecycle"); else runtime?.resume("lifecycle");
+        worker?.postControl({ type: "setPaused", paused, reason: "lifecycle" });
         if (!effectivePaused) input?.resyncGamepads();
       }
       // The app in the background runs no frames; the first frame back carries no elapsed time.

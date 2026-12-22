@@ -56,11 +56,20 @@ const LATENT_DRIVER = "var __latent = (it) => { let state = 0, value, waiting = 
   "step(undefined, false); " +
   "return { then(onDone, onFail) { if (state === 0) waiting.push([onDone, onFail]); else (state === 1 ? onDone : onFail)?.(value); } }; };";
 
+/**
+ * The wait of an input event's entry: each run it started this tick waits on its own. A run that fails calls back on
+ * its own too, so every failure is reported. One line, as above.
+ */
+const LATENT_RUNS = "var __latentRuns = (runs) => ({ then(onDone, onFail) { let left = runs.length; " +
+  "for (const run of runs) run.then(() => { if (--left === 0) onDone?.(); }, onFail); } });";
+
 /** One exported function: its entry point, function-scope declarations and statements. */
 export type CompiledEntry = {
   entry: CompiledEntryPoint;
   declLines: string[];
   bodyLines: BodyLine[];
+  /** The lines where each run of an input event that waits becomes a function of its own (`emitInputRun`). */
+  runs: ReadonlyMap<BodyLine, "start" | "end">;
 };
 
 /** Emits the function for `entry`; `null` is the single export of a graph without one. */
@@ -85,6 +94,7 @@ export function compileEntry(
   );
   // Before `s.body` is read below: an entry without memos drops its epoch lines.
   const closures = entryDeclarations(s);
+  const runs = new Map<BodyLine, "start" | "end">(s.isAsync ? s.inputRuns.flatMap(({ start, end }) => [[start, "start"], [end, "end"]] as const) : []);
   return {
     entry: {
       name,
@@ -105,7 +115,8 @@ export function compileEntry(
       ...s.outputDecls.values(),
       ...closures,
     ],
-    bodyLines: s.body.filter((line) => line.text !== ""),
+    bodyLines: s.body.filter((line) => line.text !== "" || runs.has(line)),
+    runs,
   };
 }
 
@@ -118,6 +129,7 @@ export function assembleModule(
 ): CompileResult {
   const finalLines = [...preamble];
   if (compiledEntries.some((compiled) => compiled.entry.isAsync)) finalLines.push(LATENT_DRIVER);
+  if (compiledEntries.some((compiled) => compiled.runs.size > 0)) finalLines.push(LATENT_RUNS);
   const anchors: CompileAnchor[] = [];
 
   // Chunks without body anchors (math helpers) go first. A stack frame inside
@@ -147,30 +159,37 @@ export function assembleModule(
     }
   }
 
-  for (const compiled of compiledEntries) {
-    // A latent entry is a generator that yields each wait; `__latent` runs it. The export stays an
-    // ordinary function, whose result is the entry's wait.
-    finalLines.push(`export function ${compiled.entry.name}(ctx) {`);
-    if (compiled.entry.isAsync) finalLines.push("  return __latent((function* () {");
-    const preamble = s.options.localPreamble ?? [];
-    if (preamble.length) {
-      finalLines.push(...preamble);
-    }
-    finalLines.push(...compiled.declLines);
+  for (const { entry, declLines, bodyLines, runs } of compiledEntries) {
+    const locals = [...(s.options.localPreamble ?? []), ...declLines];
     // A waiting latent frame holds its locals in a promise the engine cannot
     // see; registering them keeps the objects they hold alive meanwhile.
-    const held = compiled.entry.isAsync ? declaredLocals([...preamble, ...compiled.declLines]) : [];
-    if (held.length > 0) {
-      finalLines.push(`  const __haptic_frame = ctx.holdFrame?.(() => [${held.join(", ")}]);`, `  try {`);
-    }
-    for (const line of compiled.bodyLines) {
-      finalLines.push(line.text);
+    const held = entry.isAsync ? heldValues(locals, bodyLines) : [];
+    // A latent function is a generator that yields each wait; `__latent` runs it.
+    const openLatent = (before: string) => {
+      finalLines.push(`  ${before}__latent((function* () {`, ...locals);
+      if (held.length > 0) finalLines.push(`  const __haptic_frame = ctx.holdFrame?.(() => [${held.join(", ")}]);`, `  try {`);
+    };
+    const closeLatent = (after: string) => {
+      if (held.length > 0) finalLines.push(`  } finally { __haptic_frame?.(); }`);
+      finalLines.push(`  })())${after}`);
+    };
+    // The export stays an ordinary function, whose result is the entry's wait.
+    const waitsAsOne = entry.isAsync && runs.size === 0;
+    finalLines.push(`export function ${entry.name}(ctx) {`);
+    if (waitsAsOne) openLatent("return ");
+    else finalLines.push(...locals);
+    if (runs.size > 0) finalLines.push("  let __runs;");
+    for (const line of bodyLines) {
+      const run = runs.get(line);
+      if (run === "start") openLatent("(__runs ??= []).push(");
+      else if (run === "end") closeLatent(");");
+      else finalLines.push(line.text);
       if (line.anchor) {
         anchors.push({ ...line.anchor, line: finalLines.length });
       }
     }
-    if (held.length > 0) finalLines.push(`  } finally { __haptic_frame?.(); }`);
-    if (compiled.entry.isAsync) finalLines.push("  })());");
+    if (waitsAsOne) closeLatent(";");
+    if (runs.size > 0) finalLines.push("  return __runs && __latentRuns(__runs);");
     finalLines.push(`}`);
   }
 
@@ -204,9 +223,11 @@ function entryComponentId(entry: GraphNode): { componentId?: string } {
   return { componentId: id.trim() };
 }
 
-/** Names declared by `let` lines: locals, node outputs and subject slots. */
-function declaredLocals(lines: readonly string[]): string[] {
+/** What a waiting frame can still read: the names `let` lines declare (locals, node outputs, subject slots) and its arguments. */
+function heldValues(lines: readonly string[], body: readonly BodyLine[]): string[] {
   const names: string[] = [];
+  const readsArguments = (text: string) => /\bctx\.(?:args|commandArgs)\b/.test(text);
+  if (lines.some(readsArguments) || body.some((line) => readsArguments(line.text))) names.push("ctx.args");
   for (const line of lines) {
     const match = /^\s*let\s+([^;=]+)/.exec(line);
     if (!match) continue;

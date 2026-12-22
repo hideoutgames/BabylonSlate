@@ -20,4 +20,5 @@ Runs when a touch moves across the game view.
 
 - Runs at most once for each touch in a tick, however many times it moved.
 - For a touch that began this tick, **Delta** is the movement since it began.
+- Each touch runs on its own: after a [Delay](delay.md), the outputs are still those of the touch that run began with.
 - Only in event graphs of classes that support [**Event Tick**](event-tick.md), not in functions or Animation Graphs.

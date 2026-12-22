@@ -114,14 +114,19 @@ test("Bitmap Text glyphs are drawn with a texel for each device pixel on a high-
   expect(inkRows(dense)).toBeGreaterThan(inkRows(standard) * 1.5);
 });
 
-test("Bitmap Text has the weight of its Font's outline on every platform", async ({ page }) => {
+test("Bitmap Text has the weight of its Font's outline on every platform, and a bold the canvas makes the canvas's own", async ({ page }) => {
   await page.goto("/?test=1&textEdgeProof=1");
   await page.waitForFunction(() => typeof (window as unknown as { __inkWeightProof?: unknown }).__inkWeightProof === "function");
   const weights = await page.evaluate(() => (window as unknown as { __inkWeightProof: typeof runInkWeightProof }).__inkWeightProof());
   expect(weights).toHaveLength(8);
-  // A glyph's cell rounds its edges' coverage to 1/255 a texel; the bold a canvas makes by widening a regular face comes
-  // out a little heavier small than large.
-  for (const { name, ratio } of weights) expect(Math.abs(ratio - 1), `${name}: ${ratio.toFixed(3)}`).toBeLessThan(name.startsWith("the canvas's") ? 0.09 : 0.04);
+  // How far a bold the canvas makes by widening a regular face is from the widened outline is the platform's own business:
+  // it is held to what this platform's canvas draws by default at the cell's size. The others are held to their outline.
+  // A cell rounds its edges' coverage to 1/255 a texel.
+  for (const { name, ratio, notDefault } of weights) {
+    expect(Math.abs(ratio - 1), `${name}: ${ratio.toFixed(3)}`).toBeLessThan(0.04);
+    // The default is the nearer of the canvas's two weights, or as near, but for the rounding, where a platform draws both alike.
+    if (notDefault !== undefined) expect(Math.abs(ratio - 1), `${name}, not its default: ${notDefault.toFixed(3)}`).toBeLessThan(Math.abs(notDefault - 1) + 0.005);
+  }
 });
 
 test("a wide outline leaves no gap around a letter's dot", async ({ page }) => {

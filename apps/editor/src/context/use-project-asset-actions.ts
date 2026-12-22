@@ -36,6 +36,8 @@ export interface ProjectAssetActionDeps {
   scheduleDebouncedSave: () => void;
   /** `content` is now what the file at `path` holds: its open tab's saved content. */
   noteFileWritten: (path: string, content: DocumentContent) => void;
+  closeDocumentsForPaths: DocumentActions["closeDocumentsForPaths"];
+  followReplacedFolder: DocumentActions["followReplacedFolder"];
 }
 
 /**
@@ -53,6 +55,8 @@ export function useProjectAssetActions({
   bumpRegistry,
   scheduleDebouncedSave,
   noteFileWritten,
+  closeDocumentsForPaths,
+  followReplacedFolder,
 }: ProjectAssetActionDeps) {
   const applyPluginOverrides = useCallback(
     async (overrides: Record<string, PluginEnableOverride>) => {
@@ -64,10 +68,16 @@ export function useProjectAssetActions({
 
   const deleteProjectPlugin = useCallback(
     async (guid: string) => {
+      const plugin = projectService.plugins.find((entry) => entry.pluginGuid === guid && entry.source === "project");
+      // As for a deleted asset: a tab left open would write its file back into the deleted folder.
+      if (plugin) {
+        const paths = [...projectService.registry?.list() ?? [], ...documentService.getOpenDocumentsOrdered().map((doc) => doc.ref)].map(({ path }) => path);
+        closeDocumentsForPaths(paths.filter((path) => path.startsWith(`${plugin.folderPath}/`)));
+      }
       await projectService.deleteProjectPlugin(guid);
       bump();
     },
-    [bump, projectService],
+    [bump, closeDocumentsForPaths, documentService, projectService],
   );
 
   const exportPlugin = useCallback(
@@ -78,10 +88,11 @@ export function useProjectAssetActions({
   const importPlugin = useCallback(
     async (bytes: Uint8Array, decision?: "keep" | "replace", options?: PluginImportOptions) => {
       const result = await projectService.importPlugin(bytes, decision, options);
+      if (result.status === "imported") await followReplacedFolder(result.descriptor.folderPath);
       bump();
       return result;
     },
-    [bump, projectService],
+    [bump, followReplacedFolder, projectService],
   );
 
   const reloadEnginePlugins = useCallback(async () => {

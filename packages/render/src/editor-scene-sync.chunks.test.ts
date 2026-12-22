@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createActor,
   createDefaultScene,
+  createDefaultWaterDefinition,
   createMeshComponent,
   normalizeShadowSettings,
   type SerializedActor,
@@ -227,6 +228,28 @@ describe("a Material publication that names its Material", () => {
     expect(sync.meshForActor("actor-0")!.material?.name).toBe("parent-2");
     expect(resolveMaterial).not.toHaveBeenCalledWith("other", expect.anything());
     expect(sync.meshForActor("actor-1")!.material?.name).toBe("other-1");
+  });
+
+  it("reaches a UI control and a Water surface whose Material had not compiled when they were built", async () => {
+    const { materials, resolveMaterial } = resolver();
+    const { sync, scene } = fixture({ resolveMaterial });
+    sync.setMeshAssets({ waters: new Map([["pond-water", { ...createDefaultWaterDefinition(), materialGuid: "ripples" }]]) });
+    sync.apply({ ...createDefaultScene(), actors: [
+      createActor("volume", "Volume", { components: [{ id: "slider", classId: "2DSliderComponent", properties: { trackMaterialGuid: "track" } }] }),
+      createActor("pond", "Pond", { components: [{ id: "water", classId: "WaterLakeComponent", properties: { assetGuid: "pond-water" } }] }),
+    ] });
+    const drawn = () => ["editorActor:volume:track", "editorActor:pond|water"].map((name) => scene.getMeshByName(name)!.material?.name);
+    expect(drawn()).not.toContain("track-1");
+    expect(drawn()).not.toContain("ripples-1");
+
+    const track = new StandardMaterial("track-1", scene);
+    track.metadata = { materialDomain: "ui" };
+    materials.set("track", track);
+    materials.set("ripples", new StandardMaterial("ripples-1", scene));
+    sync.refreshMaterialsCoalesced("track");
+    sync.refreshMaterialsCoalesced("ripples");
+    await Promise.resolve();
+    expect(drawn()).toEqual(["track-1", "ripples-1"]);
   });
 
   it("covers every guid published in one turn with the one pass after the first", async () => {

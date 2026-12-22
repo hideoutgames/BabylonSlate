@@ -180,6 +180,17 @@ export function setMeshInstanceParameters(mesh: AbstractMesh, material: Material
 }
 
 /**
+ * Gives `mesh`, which replaces `holder`, the values `holder` carries of its own: written now when what draws `mesh` is
+ * prepared already (a pool group it joined), otherwise by its Material when it prepares it.
+ */
+export function carryInstanceParameters(holder: AbstractMesh, mesh: AbstractMesh): void {
+  const own = overrides.get(holder);
+  if (!own) return;
+  overrides.set(mesh, own);
+  refreshInstanceParameters(mesh);
+}
+
+/**
  * Sets `material`'s value of its per-instance parameter `name` (a Material Instance asset, a script's or the
  * editor's write to the Material): each mesh it prepared, and their instances, draw it unless they carry their own.
  * Returns false for a parameter that is not per-instance.

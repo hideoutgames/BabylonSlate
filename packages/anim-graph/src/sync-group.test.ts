@@ -109,6 +109,21 @@ describe("Sync Groups", () => {
     for (let enterAt = 1; enterAt <= 60; enterAt += 1) expect(play(doc, 2, enterAt).furthest).toBeCloseTo(3.333, 2);
   });
 
+  it("plays nothing from before the phase of a group that another member starts in the same tick", () => {
+    // Walk starts half a pass in and starts the group there; Run, blended with it, has no Start Position of its own.
+    const walk = state("walk", 1000, "Locomotion"), [run] = state("run", 1000, "Locomotion").stateGraph.nodes;
+    walk.stateGraph.nodes = [...walk.stateGraph.nodes.map((node) => (node.id === "player" ? { ...node, data: { ...node.data, "default:startPosition": 0.5 } } : node)),
+      { ...run!, id: "run" }, { id: "blend", type: "anim.pose.blend", position: { x: 0, y: 0 }, data: { "default:alpha": 0.5 } }];
+    const [output] = walk.stateGraph.edges;
+    walk.stateGraph.edges = [{ ...output!, target: "blend", targetHandle: "a" }, { ...output!, id: "b", source: "run", target: "blend", targetHandle: "b" }, { ...output!, id: "out", source: "blend" }];
+    const doc = { ...createDefaultAnimGraph("Loco"), stateMachine: { entryStateId: "walk", states: [walk], transitions: [] } };
+    const first = evaluateAnimGraph(resolveAnimGraphClips(doc, [stride("walk", 1000), stride("run", 1000)]), null, 1 / 60, go(false));
+    expect([timeOf(first, "walk"), timeOf(first, "run")]).toEqual([expect.closeTo(0.5167, 4), expect.closeTo(0.5167, 4)]);
+    expect(first.events ?? []).toEqual([]);
+    // One tick of a pass that travels 100, not the half pass before it.
+    expect(first.rootMotion?.z ?? 0).toBeLessThan(1.7);
+  });
+
   it("plays nothing from before the phase a member joins at", () => {
     // Half a cycle in, past both footsteps.
     const { entered } = walkThenRun(resolveAnimGraphClips(walkRun("Locomotion"), [stride("walk", 1000), stride("run", 500)]));

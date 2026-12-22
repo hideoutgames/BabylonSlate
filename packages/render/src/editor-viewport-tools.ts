@@ -61,8 +61,8 @@ import { createGameCameraPilot, type GameCameraPilotFraming } from "./game-camer
 import {
   editorComponentMeshName,
   hiddenByEditorVisibility,
-  unfreezeActorWorldMatrix,
-  freezeStaticActorWorldMatrix,
+  unfreezeActorTree,
+  freezeActorTree,
 } from "./scene-loader";
 import { waterKindForClass, DEFORMER_COMPONENT_CLASS_ID, deformerTargetMesh, parseDeformerProperties } from "@haptic/core";
 import {
@@ -293,9 +293,9 @@ export function createEditorViewportTools({
         );
       for (const root of roots) {
         const mesh = editorSync.meshForActor(root);
-        if (mesh) unfreezeActorWorldMatrix(mesh);
+        if (mesh) unfreezeActorTree(mesh);
       }
-      if (attached instanceof Mesh) unfreezeActorWorldMatrix(attached);
+      if (attached instanceof Mesh) unfreezeActorTree(attached);
       multiSelectDrag = beginGizmoMultiSelectDrag(attached, followers);
       mixedScale = beginMixedScale(attached, roots);
       options.onGizmoDragStart?.();
@@ -331,9 +331,9 @@ export function createEditorViewportTools({
       const roots = selectionGizmoRoots(lastSelectedActorIds, parentIdOf);
       for (const root of roots) {
         const mesh = editorSync.meshForActor(root);
-        if (mesh) freezeStaticActorWorldMatrix(mesh);
+        if (mesh) freezeActorTree(mesh);
       }
-      if (attached instanceof Mesh) freezeStaticActorWorldMatrix(attached);
+      if (attached instanceof Mesh) freezeActorTree(attached);
       options.onGizmoDragEnd?.();
       slotDrag = null;
       // Committed: a later drag or read starts from the scale the text has then.
@@ -510,14 +510,14 @@ export function createEditorViewportTools({
       if (!mesh || !camera || camera === cameraController.camera) return null;
       return { actorId: actor.id, mesh, camera };
     },
-    onBegin: ({ mesh }) => unfreezeActorWorldMatrix(mesh as Mesh),
+    onBegin: ({ mesh }) => unfreezeActorTree(mesh as Mesh),
     onMove: () => {
       const sceneData = editorSync.serializedScene();
       if (sceneData) syncAuthoredCamerasFromMeshes(scene, sceneData, (id) => editorSync.meshForActor(id));
       scheduler.invalidate("camera");
     },
     onCommit: ({ actorId, mesh }) => {
-      freezeStaticActorWorldMatrix(mesh as Mesh);
+      freezeActorTree(mesh as Mesh);
       options.onPilotedActorMoveEnd?.({ actorId, ...readMeshLocalTransform(mesh) });
     },
   });

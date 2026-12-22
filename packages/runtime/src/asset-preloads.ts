@@ -9,6 +9,7 @@ import {
   type RuntimeAssetPreloadResult,
 } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
+import { spriteValueAssetGuid } from "@haptic/assets";
 
 let nextSessionId = 0;
 type Failure = Pick<RuntimeAssetPreloadResult, "errorMessage" | "assetLabel" | "sources">;
@@ -35,6 +36,9 @@ export class RuntimeAssetLoadError extends Error {
 export function assetLoadError(result: RuntimeAssetPreloadResult, outcome: string, fallback: string): RuntimeAssetLoadError {
   return new RuntimeAssetLoadError(`${result.assetLabel ?? fallback} could not be ${outcome}: ${result.errorMessage}`, result.sources);
 }
+
+/** The asset a requested name loads: a Sprite made from a Texture (Convert to Sprite) names that Texture. */
+const requestedAsset = (name: string): string => spriteValueAssetGuid(name.trim());
 
 interface Preload {
   id: string;
@@ -99,7 +103,7 @@ export class RuntimeAssetPreloads {
   /** Repeated ordinary operations share transactional preparation for this consumer. */
   prepare(assetGuids: readonly string[], ownerId: string): Promise<void> {
     if (this.stopped) return Promise.reject(new Error("The asset loading session has ended"));
-    const guids = [...new Set(assetGuids.map(guid => guid.trim()).filter(Boolean))].sort();
+    const guids = [...new Set(assetGuids.map(requestedAsset).filter(Boolean))].sort();
     if (!guids.length) return Promise.resolve();
     const key = JSON.stringify(guids);
     let owned = this.automatic.get(ownerId);
@@ -221,7 +225,7 @@ export class RuntimeAssetPreloads {
 
   /** Releases the owner's load handles that include the asset; consumers' own loads are untouched. */
   unload(assetGuid: string, ownerId: string): void {
-    const guid = assetGuid.trim();
+    const guid = requestedAsset(assetGuid);
     for (const [id, entry] of [...this.preloads]) {
       if (entry.handle && entry.ownerId === ownerId && entry.assetGuids.includes(guid)) this.release(id);
     }
@@ -238,7 +242,7 @@ export class RuntimeAssetPreloads {
     for (const entry of states) this.states.set(entry.guid, entry.state);
   }
 
-  getState(guid: string): RuntimeAssetLoadState { return this.states.get(guid) ?? "unloaded"; }
+  getState(guid: string): RuntimeAssetLoadState { return this.states.get(spriteValueAssetGuid(guid)) ?? "unloaded"; }
 
   dispose(): void {
     if (this.stopped) return;
@@ -249,7 +253,7 @@ export class RuntimeAssetPreloads {
   }
 
   private create(assetGuids: readonly string[], ownerId: string, options: RuntimeAssetPreloadOptions, handle: boolean): [string, Preload] {
-    const guids = [...new Set(assetGuids.filter(guid => typeof guid === "string" && guid.trim()).map(guid => guid.trim()))];
+    const guids = [...new Set(assetGuids.filter(guid => typeof guid === "string" && guid.trim()).map(requestedAsset))];
     const preloadId = `asset-preload:${this.sessionId}:${++this.nextId}`;
     const entry: Preload = { id: preloadId, ownerId: options.sessionWide ? "session" : ownerId, assetGuids: guids, progress: 0,
       state: "Loading", failure: NO_FAILURE, handle, hosted: null, waiters: new Set() };

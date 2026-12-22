@@ -7,6 +7,7 @@ import {
   isOverlayLayoutClass,
   isOverlayScrollClass,
   isUIControl2DClass,
+  isVirtualizedOverlayClass,
   overlayLayoutKey,
   sceneLayerLayoutCanvas,
   sceneLayerPlayCanvas,
@@ -36,6 +37,7 @@ import { Joystick2DVectors, type Joystick2DAxisSource } from "./joystick2d-runti
 import type { OwnerAdmission } from "./owner-admission";
 import { liveOverlayButtons, overlayButtonHelpers, type RenderCommandEmitter } from "./render-command-emitter";
 import { SceneLayerActorSwitchers } from "./scene-layer-actor-switcher";
+import { SceneLayerButtonHelpers } from "./scene-layer-button-helpers";
 import { SceneLayerButtonStates } from "./scene-layer-button-states";
 import { SceneLayerFocusNavigation } from "./scene-layer-focus";
 import { focusLayoutEntry, revealFocusedElement } from "./scene-layer-focus-layout";
@@ -62,7 +64,7 @@ interface SceneLayerOverlayDeps {
   layersTakeInput: () => boolean;
   admission: OwnerAdmission;
   uiControls: UIControls2DRuntime;
-  render: Pick<RenderCommandEmitter, "emitMeshAssignment" | "emitOverlayButtonMaterial">;
+  render: Pick<RenderCommandEmitter, "emitMeshAssignment" | "emitOverlayButtonMaterial" | "refreshOverlayButtons" | "flushComponentTransforms">;
   audioParticles: Pick<AudioParticleEmitter, "emitAudio" | "emitParticles">;
   texturePixelSizes: Readonly<Record<string, { width: number; height: number }>>;
   /** The layout fonts the host measured at load; text measures from them. */
@@ -121,9 +123,12 @@ export class SceneLayerOverlay {
   private readonly focus: SceneLayerFocusNavigation;
   /** The 2D Buttons' Hovered and Pressed, and the state Material they draw. */
   private readonly buttons: SceneLayerButtonStates;
+  private readonly buttonHelpers: SceneLayerButtonHelpers;
   private readonly joysticks: Joystick2DVectors;
   private readonly switchers: SceneLayerActorSwitchers;
   private applyingLayouts = false;
+  /** A property write waits for a layout (`requestLayouts`). */
+  private layoutRequested = false;
   /** A Save Game boundary deferred layout; its commit publishes once. */
   private layoutDeferred = false;
   private safeAreaInsetsPixels: OverlaySafeAreaInsets = { left: 0, right: 0, top: 0, bottom: 0 };
@@ -184,6 +189,7 @@ export class SceneLayerOverlay {
         if (slotId !== undefined) deps.render.emitOverlayButtonMaterial(button, slotId);
       },
     });
+    this.buttonHelpers = new SceneLayerButtonHelpers({ world, slot: (actor) => host.slot(actor), render: deps.render });
     this.focus = new SceneLayerFocusNavigation(world, deps.focusNavigation, {
       canRun: (actor) => admission.canTickActor(actor),
       event: (actor, component, event) => {
@@ -329,8 +335,26 @@ export class SceneLayerOverlay {
     this.opacity.noteOpacity(actor);
   }
 
+  /**
+   * A property write needs its layer laid out. Scripts write many in a row (a list filled row by row), so one layout
+   * answers them all: a tick's publish, or the end of script work outside a tick (which a paused session never ticks
+   * after). What reads a layout in between calls `settleLayouts` first.
+   */
+  requestLayouts(): void {
+    // Written by a virtualized item as a layout creates it: the next publish lays that out.
+    if (this.layoutRequested || this.applyingLayouts) return;
+    this.layoutRequested = true;
+    queueMicrotask(() => this.deps.admission.guard(() => this.settleLayouts()));
+  }
+
+  /** Run the layout property writes wait for, if any. */
+  private settleLayouts(): void {
+    if (this.layoutRequested && !this.host.stopped()) this.applyLayouts();
+  }
+
   /** Lay out every Scene Layer, creating or retiring virtualized actors, and emit each layer's layout. */
   applyLayouts(): void {
+    this.layoutRequested = false;
     // Virtual layout creates and retires ordinary UI actors. Their lifecycle
     // must run after restoration, outside the restored-world hook suppression.
     if (this.host.saveBoundaryActive()) { this.layoutDeferred = true; return; }
@@ -378,6 +402,8 @@ export class SceneLayerOverlay {
         const slotId = this.host.slot(actor);
         if (slotId !== undefined) this.deps.render.emitMeshAssignment(actor, slotId);
       }
+      this.deps.render.flushComponentTransforms(true);
+      this.buttonHelpers.sync();
       // After layout: virtualization may have spawned or retired panel content.
       this.postProcessPanels.sync();
       // Drawn only: never an input of the layout above.
@@ -484,17 +510,20 @@ export class SceneLayerOverlay {
   }
 
   pointer(message: Extract<ControlMessage, { type: "sceneLayerPointer" }>): void {
-    const actor = this.deps.world.findActor(message.actorGuid);
-    if (!actor || actor.destroyed || !actor.sceneLayerId) return;
-    if (!this.deps.admission.canTickActor(actor)) return;
     const requested =
       typeof message.componentId === "string" ? message.componentId.trim() : "";
-    const resolved = resolveOverlayPointerButton(this.deps.world, actor, requested);
+    // A hover or press ends on the button it began on, which a script may have moved to another actor since.
+    const source = `${message.actorGuid}|${requested}`;
+    const begun = this.buttons.begun(message.event, source);
+    const actor = begun?.owner ?? this.deps.world.findActor(message.actorGuid);
+    if (!actor || actor.destroyed || !actor.sceneLayerId) return;
+    if (!this.deps.admission.canTickActor(actor)) return;
+    const resolved = begun ? { owner: actor, button: begun } : resolveOverlayPointerButton(this.deps.world, actor, requested);
     if (!resolved) return;
     if (resolved.button) {
       // A button keeps its Hovered and Pressed from these events, and runs them only while it takes input.
       if (message.event === "onPressStart" && this.buttons.takesInput(resolved.button)) this.focus.setFocus(resolved.button);
-      this.buttons.pointer(resolved.button, message.event);
+      this.buttons.pointer(resolved.button, message.event, source);
       return;
     }
     this.host.scripts().invokeEvent(
@@ -520,26 +549,37 @@ export class SceneLayerOverlay {
   }
 
   /**
-   * A Scene Layer component's property changed: lay out, and write a clamped
-   * scroll back. True when the component is the overlay's own (layout), so
-   * nothing else refreshes.
+   * A Scene Layer component's property changed: its layer lays out, a scroll at once, to write the clamped one back, and
+   * a virtualized container at once, as its graph may go on to the items this makes. True when the component is the
+   * overlay's own (layout), so nothing else refreshes.
    */
   refreshComponent(owner: Actor, component: ActorComponent, propertyName?: string): boolean {
     if (!owner.sceneLayerId) return false;
-    this.applyLayouts();
+    if (component.classId === "2DButtonComponent") this.buttonHelpers.note();
     if (isOverlayScrollClass(component.classId) &&
       (propertyName === "scroll.offset" || propertyName === "scrollX" || propertyName === "scrollY")) {
-      const scroll = this.layout.entries(owner.sceneLayerId).get(overlayLayoutKey(owner.guid, component.guid))?.scroll;
+      this.applyLayouts();
+      const scroll = this.scrollOffset(component);
       if (scroll) { component.setVariable("scrollX", scroll.x); component.setVariable("scrollY", scroll.y); }
-    }
+    } else if (isVirtualizedOverlayClass(component.classId)) this.applyLayouts();
+    else this.requestLayouts();
     return isOverlayLayoutClass(component.classId);
   }
 
   /** Where the last layout placed a live layer actor for the view (its entry's rectangle, layer units); null before it or for anything else. */
   layoutRect(target: unknown): OverlayLayoutRect | null {
     if (!(target instanceof Actor) || target.destroyed || !target.sceneLayerId) return null;
+    this.settleLayouts();
     const rect = this.layout.entries(target.sceneLayerId).get(overlayLayoutKey(target.guid))?.rect;
     return rect ? { ...rect } : null;
+  }
+
+  /** Where the last layout let a scrolling box stand (Get Scroll X / Y); null before it or for any other component. */
+  scrollOffset(component: ActorComponent): { x: number; y: number } | null {
+    const owner = component.owner;
+    if (!owner?.sceneLayerId || !isOverlayScrollClass(component.classId)) return null;
+    this.settleLayouts();
+    return this.layout.entries(owner.sceneLayerId).get(overlayLayoutKey(owner.guid, component.guid))?.scroll ?? null;
   }
 
   /** Show a Scene Layer Actor Switcher's entry (script `Switch Scene Layer Actor`). */
@@ -553,6 +593,8 @@ export class SceneLayerOverlay {
 
   setFocus(target: unknown): boolean {
     if (!this.deps.layersTakeInput()) return false;
+    // Laid out first: what the graph has just shown can take the focus, and scrolls into view from its place.
+    this.applyLayouts();
     return this.focus.setFocus(target);
   }
 
@@ -671,45 +713,27 @@ function resolveOverlayPointerButton(
   requested: string,
 ): { owner: Actor; button: ActorComponent | undefined } | null {
   const own = liveOverlayButtons(actor);
-  if (own.length > 0) {
-    const button = requested
-      ? findOverlayButton(own, requested)
-      : own.length === 1
-        ? own[0]
-        : undefined;
-    if (requested && !button) return null;
-    return { owner: actor, button };
-  }
-  const children = overlayButtonHelpers(world, actor);
-  if (requested) {
-    for (const child of children) {
-      const button = findOverlayButton(liveOverlayButtons(child), requested);
-      if (button) return { owner: child, button };
-    }
-    return null;
-  }
-  const withButtons = children.filter(
-    (child) => liveOverlayButtons(child).length > 0,
-  );
-  if (withButtons.length === 0) return null;
-  const owner = withButtons[0]!;
-  const buttons = liveOverlayButtons(owner);
-  return {
-    owner,
-    button: buttons.length === 1 ? buttons[0] : undefined,
-  };
+  const button = requested ? findOverlayButton(own, requested) : own.length === 1 ? own[0] : undefined;
+  if (button || own.length > 0 && !requested) return { owner: actor, button };
+  const helpers = overlayButtonHelpers(world, actor);
+  const helper = requested ? findOverlayButton(helpers, requested) : helpers[0];
+  if (!helper?.owner) return null;
+  const several = !requested && helpers.some((other) => other !== helper && other.owner === helper.owner);
+  return { owner: helper.owner, button: several ? undefined : helper };
 }
 
 interface SceneLayerOverlayHostDeps {
   overlay: SceneLayerOverlay;
 }
 
-/** Script focus targets and Scene Layer Actor Switcher calls. */
+/** Script focus targets, layout reads and Scene Layer Actor Switcher calls. */
 export function createSceneLayerOverlayHostBindings(deps: SceneLayerOverlayHostDeps): Pick<ScriptHostServices,
-  "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget" | "sceneLayerLayoutRect"> {
+  "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget" | "requestSceneLayerLayout" | "sceneLayerLayoutRect" | "sceneLayerScrollOffset"> {
   const { overlay } = deps;
   return {
+    requestSceneLayerLayout: () => { overlay.requestLayouts(); },
     sceneLayerLayoutRect: (target) => overlay.layoutRect(target),
+    sceneLayerScrollOffset: (component) => overlay.scrollOffset(component),
     switchSceneLayerActor: (target, index) => overlay.switchActor(target, index),
     getCurrentSceneLayerActor: (target) => overlay.currentActor(target),
     setFocusTarget: (target) => overlay.setFocus(target),

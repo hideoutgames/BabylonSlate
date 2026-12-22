@@ -1,6 +1,8 @@
 import {
   CONTAINER_REFERENCE_HELPERS,
+  copyExpression,
   EXEC,
+  isCopiedByValue,
   pin,
   type GraphPin,
   type NodeDefinition,
@@ -32,7 +34,7 @@ export type ContainerMutatorSpec = {
   searchAliases?: string[];
   /**
    * Statements that change `__c`, the variable's container, and set the outputs. `input(id)` names a
-   * const holding that input's value, read once before the change. A TagContainer body assigns `__c`.
+   * local holding that input's value, read once before the change. A TagContainer body assigns `__c`.
    */
   body: (ctx: Ctx, input: (pinId: string) => string) => string;
 };
@@ -71,11 +73,16 @@ export function containerMutator(spec: ContainerMutatorSpec): NodeDefinition {
       ctx.hoist(CONTAINER_REFERENCE_HELPERS);
       const reference = ctx.ownedReference?.(MUTATOR_TARGET_PIN) ?? (ctx.reference ? ctx.reference(MUTATOR_TARGET_PIN) : "null");
       const name = (pinId: string) => `__in_${pinId}`;
-      const reads = inputs.map((entry) => `const ${name(entry.id)} = ${ctx.input(entry.id)};`).join(" ");
+      const reads = inputs.map((entry) => `let ${name(entry.id)} = ${ctx.input(entry.id)};`).join(" ");
       const resets = outputs.map((output) => `${ctx.output(output.pin.id)} = ${output.unchanged};`).join(" ");
+      // A vector, Structure or container that goes into a container Code holds goes in as a copy (`__cowHeld`).
+      const copies = inputs.flatMap((entry) => {
+        const type = ctx.node.pins.find((candidate) => candidate.id === entry.id && candidate.direction === "in")?.type;
+        return entry.reference || !isCopiedByValue(type) ? [] : [`${name(entry.id)} = ${copyExpression(type, name(entry.id))};`];
+      }).join(" ");
       ctx.emit(
         `{ const __ref = ${reference}; ${reads} ${resets} if (__ref != null) { let __c = ${ACQUIRE[spec.container]}; ` +
-        `${spec.body(ctx, name)} __ref.set(__c); } }`,
+        `${copies ? `if (__cowHeld(__c)) { ${copies} } ` : ""}${spec.body(ctx, name)} __ref.set(__c); } }`,
       );
     },
   };

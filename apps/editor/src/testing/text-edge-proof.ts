@@ -193,30 +193,36 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
 
 /**
  * How much ink the engine's Bitmap glyphs of a few letters hold against their outlines' own area, for the Onest face
- * registered as Play registers a project Font (regular; the canvas then makes its bold itself) and with its weight range.
+ * registered as Play registers a project Font (regular) and with its weight range. The bold a canvas makes itself of the
+ * regular face is held against that canvas's default drawing at the cell's size instead (`notDefault`: against its other).
  */
 export async function runInkWeightProof() {
   const bytes = await (await fetch(ONEST_URL)).arrayBuffer();
   const faces = [new FontFace("HapticInkRegular", bytes.slice(0)), new FontFace("HapticInkVariable", bytes.slice(0), { weight: "100 900" })];
   for (const face of faces) document.fonts.add(await face.load());
   try {
-    const letters = "Hapticx03", canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const CELL_SCALE = 2, letters = "Hapticx03", canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true })!;
     const engine = (family: string, bold: boolean, italic: boolean, size: number) => {
       let ink = 0;
       for (const ch of letters) {
         const { pixels } = rasterizeBitmapGlyph(ch, { bold, italic, underline: false, color: [1, 1, 1], size, outline: 0, outlineColor: [0, 0, 0] },
-          `"${family}"`, undefined, undefined, undefined, 2);
+          `"${family}"`, undefined, undefined, undefined, CELL_SCALE);
         for (let at = 3; at < pixels.length; at += 4) ink += pixels[at]!;
       }
-      return ink / 4;
+      return ink / CELL_SCALE / CELL_SCALE;
     };
-    /** The canvas's own drawing at `scale`; past 256 px it fills the outline itself. */
-    const drawn = (family: string, bold: boolean, italic: boolean, size: number, scale: number) => {
+    /**
+     * The canvas's own drawing at `scale`, by default unless `rendering` says otherwise, in the glyphs' white: macOS
+     * thickens light text more. Past 256 px it fills the outline itself.
+     */
+    const drawn = (family: string, bold: boolean, italic: boolean, size: number, scale: number, rendering: CanvasTextRendering = "auto") => {
       let ink = 0;
       for (const ch of letters) {
         canvas.width = canvas.height = size * 2 * scale;
         ctx.scale(scale, scale);
         ctx.font = `${italic ? "italic" : "normal"} ${bold ? 700 : 400} ${size}px "${family}"`;
+        ctx.textRendering = rendering;
+        ctx.fillStyle = "#fff";
         ctx.fillText(ch, size * 0.5, Math.round(size * 1.4));
         const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
         for (let at = 3; at < data.length; at += 4) ink += data[at]!;
@@ -224,11 +230,15 @@ export async function runInkWeightProof() {
       return ink / scale / scale;
     };
     const outline = Math.ceil(400 / 16);
-    return [16, 32].flatMap((size) => [
+    return [16, 32].flatMap((size): Array<{ name: string; ratio: number; notDefault?: number }> => [
       { name: `regular ${size}`, ratio: engine("HapticInkRegular", false, false, size) / drawn("HapticInkRegular", false, false, size, outline) },
       { name: `italic ${size}`, ratio: engine("HapticInkRegular", false, true, size) / drawn("HapticInkRegular", false, true, size, outline) },
       { name: `the Font's bold ${size}`, ratio: engine("HapticInkVariable", true, false, size) / drawn("HapticInkVariable", true, false, size, outline) },
-      { name: `the canvas's bold ${size}`, ratio: engine("HapticInkRegular", true, false, size) / drawn("HapticInkRegular", true, false, size, outline) },
+      {
+        name: `the canvas's bold ${size}`,
+        ratio: engine("HapticInkRegular", true, false, size) / drawn("HapticInkRegular", true, false, size, CELL_SCALE),
+        notDefault: engine("HapticInkRegular", true, false, size) / drawn("HapticInkRegular", true, false, size, CELL_SCALE, "geometricPrecision"),
+      },
     ]);
   } finally {
     for (const face of faces) document.fonts.delete(face);

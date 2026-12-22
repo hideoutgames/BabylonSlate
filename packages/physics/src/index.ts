@@ -61,6 +61,7 @@ export {
 export {
   bakeColliderLocal,
   colliderHasVolume,
+  isFlatScale,
   assertColliderLocalPose,
   colliderLocalPose,
   foldHeightFieldMirror,

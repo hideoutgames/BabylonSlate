@@ -192,6 +192,37 @@ describe("Set Input Mode", () => {
     }
   });
 
+  it("after Scene Only leaves no button hovered by a pointer the host let go of, and gives a menu hidden meanwhile its Initial Focus again", async () => {
+    const run = await play();
+    try {
+      const pointer = (event: "onMouseEnter" | "onMouseLeave") => run.runtime.applySceneLayerPointer({
+        type: "sceneLayerPointer", layerId: run.layer.guid, actorGuid: run.menuActor.guid, componentId: "button", event });
+      const show = (visibility: "visible" | "collapsed") => {
+        for (const actor of [run.menuActor, run.above.owner!]) actor.setVariable("visibility", visibility);
+      };
+      run.step();
+      run.step();
+      pointer("onMouseEnter");
+      run.step();
+      expect([run.button.getVariable("focused"), run.button.getVariable("hovered")]).toEqual([true, true]);
+      show("collapsed");
+      run.call("SceneOnly");
+      run.step();
+      // What the host sends as it lets go, which Scene Only keeps from the layer.
+      pointer("onMouseLeave");
+      run.step();
+      show("visible");
+      run.call("Both");
+      run.step();
+      run.step();
+      expect([run.button.getVariable("focused"), run.button.getVariable("hovered")]).toEqual([true, false]);
+      pointer("onMouseEnter");
+      expect(run.button.getVariable("hovered")).toBe(true);
+    } finally {
+      run.runtime.stop();
+    }
+  });
+
   it("in Layers Only gives the Scene no input, releases what it held once, and leaves Scene Layer scripts their input", async () => {
     const run = await play();
     try {
