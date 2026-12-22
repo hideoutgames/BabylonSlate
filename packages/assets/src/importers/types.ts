@@ -23,6 +23,8 @@ export interface ImportResult {
   chunks: ImportResultChunk[];
   /** If set, attach to existing Font guid instead of creating new asset. */
   attachToGuid?: string;
+  /** The guid its file has, when an asset of the project has it too: this one is a copy of it, under its own guid. */
+  copyOf?: string;
 }
 
 export interface ImportOptions {

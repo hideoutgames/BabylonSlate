@@ -92,6 +92,8 @@ describe("asset file-name rule", () => {
     expect(nextAssetCopyName("Boss 7", taken)).toBe("Boss 8");
     expect(nextAssetCopyName("Villain", taken)).toBe("Villain");
     expect(nextAssetCopyName("2", (name) => name === "2")).toBe("2 2");
+    // A timestamp is not a copy number: past 2^53, counting on from one never ends.
+    expect(nextAssetCopyName("Shot 20231225123456789", (name) => name === "Shot 20231225123456789")).toBe("Shot 20231225123456789 2");
   });
 
   it("derives a Class's class id from its file stem by the same rule", () => {

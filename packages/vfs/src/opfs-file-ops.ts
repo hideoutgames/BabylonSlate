@@ -1,5 +1,5 @@
 import { isStagedWrite, stagedWriteName } from "./staged-write";
-import { projectRelativePath } from "./project-path";
+import { canonicalRelativePath } from "./project-path";
 
 /**
  * OPFS file operations, addressed by a project's directory name and a
@@ -141,15 +141,9 @@ function asFailure(error: unknown, map: (error: unknown) => OpfsFailure): OpfsFa
   return error instanceof OpfsFailure ? error : map(error);
 }
 
-/** Project-relative path segments. `""` and `"."` name the project root; `..` is refused. */
 /** A file's range revision: its time and size, and the adapter's write counter for its path. */
 export function opfsRevision(lastModified: number, size: number, counter: number): string {
   return `${lastModified}:${size}:${counter}`;
-}
-
-export function splitOpfsPath(path: string): string[] {
-  const clean = projectRelativePath(path, true);
-  return clean ? clean.split("/") : [];
 }
 
 export interface OpfsFileStat {
@@ -404,9 +398,12 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
     return { parents: parts.slice(0, -1), name: parts[parts.length - 1]! };
   }
 
+  /** The path's segments. Saved games nest long names here, so only the project adapter limits a whole path. */
   function split(path: string): string[] {
-    try { return splitOpfsPath(path); }
-    catch (error) { throw new OpfsFailure({ kind: "failed", path, message: errorMessage(error) }); }
+    try {
+      const clean = canonicalRelativePath(path, true);
+      return clean ? clean.split("/") : [];
+    } catch (error) { throw new OpfsFailure({ kind: "failed", path, message: errorMessage(error) }); }
   }
 
   /** A bounded read's file handle and snapshot, reusing the handle until it no longer resolves. */

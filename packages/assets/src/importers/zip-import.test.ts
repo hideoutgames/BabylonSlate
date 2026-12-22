@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
+import { encodeHasset } from "../hasset";
 import { splitGlbJsonBin } from "./glb-parse";
 import { embedGltfImportBatch } from "./gltf-import-batch";
 import { importByExtension, isImportableFileName } from "./index";
@@ -99,6 +100,30 @@ describe("expandImportZip", () => {
     expect(lines.find((line) => line.includes("Chair/notes.txt"))).toMatch(/^Skipped 1 /);
     expect(lines.find((line) => line.includes("Chair/More.zip"))).toBeDefined();
     expect(lines.find((line) => line.includes("__MACOSX/Chair/._chair.png"))).toMatch(/^Skipped 3 /);
+  });
+
+  it("gives a .hasset the data files it names in .blobs, so it imports whole, and leaves the others out", async () => {
+    const pixels = Uint8Array.from({ length: 70_000 }, (_, index) => index % 251);
+    let digest = "";
+    const wood = await encodeHasset({
+      header: {
+        dependencyMetadataVersion: 1, requiredDependencies: [], guid: "wood", type: "Texture", name: "Wood", engineVersion: "0.0.0",
+        version: 1, mode: "thin", dependencies: [], parentClass: null, payload: {},
+      },
+      chunks: [{ id: "pixels", kind: "pixels", mime: "image/png", data: pixels }],
+      writeBlob: async (sha256) => { digest = sha256; },
+    });
+    const archive = zip({ "assets/Props/Wood.hasset": wood, [`assets/.blobs/${digest}`]: pixels, [`assets/.blobs/${"0".repeat(64)}`]: new Uint8Array([1]) });
+    const result = await expand(archive);
+    expect(names(result)).toEqual(["Props/Wood.hasset"]);
+    expect(result.skipped).toEqual([]);
+    const { bytes, sidecars } = result.files[0]!;
+    expect(sidecars).toEqual({ [digest]: pixels });
+    const [texture] = await importByExtension("Wood.hasset", bytes, { fileName: "Wood.hasset", existingGuids: new Set(), sidecars });
+    expect(texture!.chunks[0]!.data).toEqual(pixels);
+    // Data files count toward the size limit, and the file on its own says where they are.
+    await expect(expand(archive, { maxExpandedBytes: 70_000 })).rejects.toThrow("expand to more than");
+    await expect(importByExtension("Wood.hasset", wood, { fileName: "Wood.hasset", existingGuids: new Set() })).rejects.toThrow("assets/.blobs folder");
   });
 
   it("rejects absolute and .. paths, and reads backslashes as folder separators", async () => {

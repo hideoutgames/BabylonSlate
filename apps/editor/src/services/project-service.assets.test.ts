@@ -13,6 +13,8 @@ import {
   createTimelineClip,
   createDefaultSceneLayer,
   createDefaultTimelineClipAsset,
+  parseFoliageProperties,
+  serializeFoliageProperties,
   type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
@@ -300,6 +302,36 @@ describe("project documents as .hasset", () => {
     await storage.writeText("assets/Door.ts", "export default class Door extends Actor {} // theirs\n");
     expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: source(3) })).toBe(false);
     expect(await storage.readText("assets/Door.ts")).toBe("export default class Door extends Actor {} // theirs\n");
+  });
+
+  it.each([
+    ["deleted", (registry: AssetRegistry, guid: string) => registry.deleteAsset(guid), []],
+    ["moved", (registry: AssetRegistry, guid: string) => registry.moveAsset(guid, "project", "Props/Rock.hasset"), ["assets/Props/Rock.hasset"]],
+  ])("brings no file back for a new asset %s while Save All writes it", async (_case, change, files) => {
+    const { service, storage } = await scaffolded();
+    const rock = await createProjectAsset({ registry: service.registry!, pending: true, rootId: "project", folderRelative: "", type: "Material", name: "Rock" });
+    const write = storage.writeBinary.bind(storage);
+    let writing!: () => void;
+    let land!: () => void;
+    const started = new Promise<void>((resolve) => { writing = resolve; });
+    const disk = new Promise<void>((resolve) => { land = resolve; });
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (path, data, options) => {
+      if (path === rock.path) { writing(); await disk; }
+      return write(path, data, options);
+    });
+    const saving = service.saveUnsavedAssets();
+    await started;
+    const changed = change(service.registry!, rock.header.guid);
+    // Time for a change that does not wait for the write to finish before it.
+    await Promise.race([changed, new Promise((resolve) => setTimeout(resolve, 10))]);
+    land();
+    await Promise.all([saving, changed]);
+    await service.saveUnsavedAssets();
+
+    const reopened = new ProjectService(storage);
+    await reopened.loadCurrentProject();
+    expect(reopened.registry!.list().filter((asset) => asset.header.guid === rock.header.guid).map((asset) => asset.path)).toEqual(files);
+    expect(await storage.exists(rock.path)).toBe(false);
   });
 
   it("leaves a Code child's code alone when its Code Parent's asset is renamed, and keeps a deleted Parent", async () => {
@@ -2770,6 +2802,32 @@ describe("project documents as .hasset", () => {
     ]);
     expect(await storage.readBinary("assets/locked.sprite.hasset")).toEqual(lockedBytes);
     expect((await service.loadDocument("sprite", "assets/hero.sprite.hasset") as { textureGuid: string | null }).textureGuid).toBeNull();
+  });
+
+  it("removes a deleted Model's painted Foliage and keeps the other Models of the same stroke", async () => {
+    const { storage, service } = await scaffolded();
+    for (const name of ["oak", "rock"]) {
+      await storage.writeBinary(`assets/${name}.hasset`, await encodeAssetDocument({ type: "Model", name, guid: `${name}-1`, version: 1, payload: {} }));
+    }
+    await service.remountRegistry();
+    const batch = (modelGuid: string, xs: number[]) => ({
+      modelGuid, materialGuid: null, cullDistance: 100, fadeRange: 10, shadowDistance: 50,
+      transforms: new Float32Array(xs.flatMap((x) => [x, 0, 0, 0, 0, 0, 1, 1, 1, 1])),
+    });
+    const scene = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
+    await service.saveDocument("scene", MAIN_SCENE_FILE, { ...scene, actors: [...scene.actors, createActor("stroke", "Forest Stroke", { components: [{
+      id: "plants", classId: "FoliageComponent",
+      properties: { ...serializeFoliageProperties({ groupId: "forest", batches: [batch("rock-1", [7]), batch("oak-1", [1, 2])] }) },
+    }] })] });
+
+    await service.registry!.deleteAsset("rock-1");
+    expect(await service.clearDeletedAssetReferences(new Set(["rock-1"]))).toEqual([]);
+
+    const repaired = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
+    const foliage = parseFoliageProperties(repaired.actors.find((actor) => actor.id === "stroke")!.components[0]!.properties);
+    expect(foliage.batches.map((entry) => [entry.modelGuid, entry.transforms[0], entry.transforms[10]])).toEqual([["oak-1", 1, 2]]);
+    // The repaired instances are stored as the Scene's chunk again, not inline in its JSON.
+    expect(readAssetDocumentHeader(await storage.readBinary(MAIN_SCENE_FILE)).chunks.map((chunk) => chunk.id)).toContain("foliage:stroke/plants");
   });
 
   it("retries every failed Texture encode but those it is told to skip", async () => {
