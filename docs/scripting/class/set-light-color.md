@@ -4,7 +4,7 @@ node: light.setColor
 
 # Set Light Color
 
-Sets the colour of a light.
+Sets the color of a light.
 
 ## Inputs
 

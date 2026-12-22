@@ -183,23 +183,23 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`colorToHsv`](class/color-to-hsv.md)`(color: Color)` | `{ hue: Float, saturation: Float, value: Float, alpha: Float }` | Splits a colour into hue, saturation and value. |
-| [`hsvToColor`](class/hsv-to-color.md)`(hue: Float, saturation?: Float, value?: Float, alpha?: Float)` | `Color` | Builds a colour from hue, saturation and value. |
-| [`lerpColor`](class/lerp-color.md)`(a: Color, b: Color, alpha: Float)` | `Color` | Returns a colour blended between two colours, using Alpha as the mix amount. |
-| [`multiplyColor`](class/multiply-color.md)`(a: Color, b: Color)` | `Color` | Multiplies two colours channel by channel. |
-| [`nearlyEqualColor`](class/nearly-equal-color.md)`(a: Color, b: Color, tolerance?: Float)` | `Bool` | Returns true when two colours are equal within a small tolerance. |
+| [`colorToHsv`](class/color-to-hsv.md)`(color: Color)` | `{ hue: Float, saturation: Float, value: Float, alpha: Float }` | Splits a color into hue, saturation and value. |
+| [`hsvToColor`](class/hsv-to-color.md)`(hue: Float, saturation?: Float, value?: Float, alpha?: Float)` | `Color` | Builds a color from hue, saturation and value. |
+| [`lerpColor`](class/lerp-color.md)`(a: Color, b: Color, alpha: Float)` | `Color` | Returns a color blended between two colors, using Alpha as the mix amount. |
+| [`multiplyColor`](class/multiply-color.md)`(a: Color, b: Color)` | `Color` | Multiplies two colors channel by channel. |
+| [`nearlyEqualColor`](class/nearly-equal-color.md)`(a: Color, b: Color, tolerance?: Float)` | `Bool` | Returns true when two colors are equal within a small tolerance. |
 
 ## ColorPalettes
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getPaletteColor`](class/get-palette-color.md)`(paletteColor?: PaletteColor)` | `{ color: Color, isValid: Bool }` | Returns the colour a Palette Color picks from a project palette, and whether that colour still exists. |
-| [`getPaletteColorByName`](class/get-palette-color-by-name.md)`(paletteName?: String, colorName?: String)` | `{ color: Color, isValid: Bool }` | Returns a project palette colour by its palette's name and its own name. |
-| [`makePaletteColor`](class/make-palette-color.md)`(paletteName?: String, colorName?: String)` | `PaletteColor` | Returns the Palette Color that names a palette and one of its colours. |
-| [`getPaletteColorNames`](class/get-palette-color-names.md)`(paletteName?: String)` | `String[]` | Returns the names of the colours in a project palette, in palette order. |
+| [`getPaletteColor`](class/get-palette-color.md)`(paletteColor?: PaletteColor)` | `{ color: Color, isValid: Bool }` | Returns the color a Palette Color picks from a project palette, and whether that color still exists. |
+| [`getPaletteColorByName`](class/get-palette-color-by-name.md)`(paletteName?: String, colorName?: String)` | `{ color: Color, isValid: Bool }` | Returns a project palette color by its palette's name and its own name. |
+| [`makePaletteColor`](class/make-palette-color.md)`(paletteName?: String, colorName?: String)` | `PaletteColor` | Returns the Palette Color that names a palette and one of its colors. |
+| [`getPaletteColorNames`](class/get-palette-color-names.md)`(paletteName?: String)` | `String[]` | Returns the names of the colors in a project palette, in palette order. |
 | [`getPaletteNames`](class/get-palette-names.md)`()` | `String[]` | Returns the names of the project's color palettes, in Project Settings order. |
-| [`equalPaletteColor`](class/equal-palette-color.md)`(a?: PaletteColor, b?: PaletteColor)` | `Bool` | Returns true when two Palette Colors pick the same colour of the same palette. |
-| [`notEqualPaletteColor`](class/not-equal-palette-color.md)`(a?: PaletteColor, b?: PaletteColor)` | `Bool` | Returns true when two Palette Colors pick different colours. |
+| [`equalPaletteColor`](class/equal-palette-color.md)`(a?: PaletteColor, b?: PaletteColor)` | `Bool` | Returns true when two Palette Colors pick the same color of the same palette. |
+| [`notEqualPaletteColor`](class/not-equal-palette-color.md)`(a?: PaletteColor, b?: PaletteColor)` | `Bool` | Returns true when two Palette Colors pick different colors. |
 
 ## Component
 
@@ -360,10 +360,10 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | Function | Returns | Description |
 | --- | --- | --- |
 | [`isLightEnabled`](class/is-light-enabled.md)`(target: LightComponent)` | `Bool` | Returns whether a light is on. |
-| [`getLightColor`](class/get-light-color.md)`(target: LightComponent)` | `Color` | Returns the colour of a light. |
+| [`getLightColor`](class/get-light-color.md)`(target: LightComponent)` | `Color` | Returns the color of a light. |
 | [`getLightIntensity`](class/get-light-intensity.md)`(target: LightComponent)` | `Float` | Returns how bright a light is. |
 | [`setLightEnabled`](class/set-light-enabled.md)`(target: LightComponent, enabled: Bool)` | `void` | Turns a light on or off. |
-| [`setLightColor`](class/set-light-color.md)`(target: LightComponent, color: Color)` | `void` | Sets the colour of a light. |
+| [`setLightColor`](class/set-light-color.md)`(target: LightComponent, color: Color)` | `void` | Sets the color of a light. |
 | [`setLightIntensity`](class/set-light-intensity.md)`(target: LightComponent, intensity: Float)` | `void` | Sets how bright a light is. |
 
 ## Literal
@@ -636,7 +636,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setCaptureNearClip`](class/set-capture-near-clip.md)`(capture: RenderTargetCapture, nearClip: Float)` | `void` | Sets the near clip distance of a capture actor's camera. Also `this.setCaptureNearClip()` in Code classes of RenderTargetCapture. |
 | [`getCaptureFarClip`](class/get-capture-far-clip.md)`(capture: RenderTargetCapture)` | `Float` | Returns the far clip distance of a capture actor's camera. Also `this.getCaptureFarClip()` in Code classes of RenderTargetCapture. |
 | [`setCaptureFarClip`](class/set-capture-far-clip.md)`(capture: RenderTargetCapture, farClip: Float)` | `void` | Sets the far clip distance of a capture actor's camera. Also `this.setCaptureFarClip()` in Code classes of RenderTargetCapture. |
-| [`setSpriteTint`](class/set-sprite-tint.md)`(target: SpriteComponent, tint?: Color)` | `void` | Sets the colour a Sprite component's image is multiplied by, its Tint. |
+| [`setSpriteTint`](class/set-sprite-tint.md)`(target: SpriteComponent, tint?: Color)` | `void` | Sets the color a Sprite component's image is multiplied by, its Tint. |
 | [`getSpriteTint`](class/get-sprite-tint.md)`(target: SpriteComponent)` | `Color` | Returns the Tint a Sprite component's image is multiplied by. |
 | [`setSpriteFlip`](class/set-sprite-flip.md)`(target: SpriteComponent, flipX?: Bool, flipY?: Bool)` | `void` | Mirrors a Sprite component's image left to right, top to bottom, or both. |
 | [`getSpriteFlip`](class/get-sprite-flip.md)`(target: SpriteComponent)` | `{ flipX: Bool, flipY: Bool }` | Returns whether a Sprite component's image is mirrored left to right and top to bottom. |
@@ -699,7 +699,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setAntiAliasingQuality`](class/set-anti-aliasing-quality.md)`(quality?: AntiAliasingQuality)` | `ScalabilityResult` | Sets how much the project's anti-aliasing may cost for the current session: **Low**, **Medium** or **High**. |
 | [`setAntiAliasingMethod`](class/set-anti-aliasing-method.md)`(method?: AntiAliasingMethod)` | `ScalabilityResult` | Overrides the project's **Anti-Aliasing Method** for the current session: **MSAA**, **FXAA** or **Off**. |
 | [`setOcclusionCulling`](class/set-occlusion-culling.md)`(enabled?: Bool)` | `ScalabilityResult` | Overrides the project's **Occlusion Culling** for the current session. |
-| [`setVignetteColor`](class/set-vignette-color.md)`(color?: Color)` | `ScalabilityResult` | Sets the vignette tint colour for the current session. |
+| [`setVignetteColor`](class/set-vignette-color.md)`(color?: Color)` | `ScalabilityResult` | Sets the vignette tint color for the current session. |
 | [`setRenderMode`](class/set-render-mode.md)`(mode?: RenderMode)` | `ScalabilityResult` | Switches between PBR and CEL rendering for the current session. |
 | [`setResolutionQuality`](class/set-resolution-quality.md)`(settings: ResolutionQuality)` | `ScalabilityResult` | Sets the render scale of the 3D world. |
 | [`setShadowQuality`](class/set-shadow-quality.md)`(settings: ShadowQuality)` | `ScalabilityResult` | Sets shadow map size, filter quality, distance and the limits for local-light shadows. |
@@ -709,9 +709,9 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setGeometryQuality`](class/set-geometry-quality.md)`(settings: GeometryQuality)` | `ScalabilityResult` | Turns automatic Model level of detail on or off, scales when simpler levels take over, and caps what Mirrors draw live. |
 | [`setWaterQuality`](class/set-water-quality.md)`(settings: WaterQuality)` | `ScalabilityResult` | Caps the rendering cost of water, including shading, mesh density, reflections and wave detail. |
 | [`setPostProcessingQuality`](class/set-post-processing-quality.md)`(settings: PostProcessingQuality)` | `ScalabilityResult` | Scales the resolution of post-process passes that allow scalable resolution, and sets the Anti-Aliasing Quality. |
-| [`setRenderingEffects`](class/set-rendering-effects.md)`(settings: RenderEffects)` | `ScalabilityResult` | Sets the colour pipeline, tone mapping, exposure, bloom and vignette. Anti-aliasing is set with Set Anti-Aliasing Method and Set Anti-Aliasing Quality. |
+| [`setRenderingEffects`](class/set-rendering-effects.md)`(settings: RenderEffects)` | `ScalabilityResult` | Sets the color pipeline, tone mapping, exposure, bloom and vignette. Anti-aliasing is set with Set Anti-Aliasing Method and Set Anti-Aliasing Quality. |
 | [`setCelShading`](class/set-cel-shading.md)`(settings: CelShading)` | `ScalabilityResult` | Changes CEL banding, specular highlights, light mixing and outlines. |
-| [`setCelOutlines`](class/set-cel-outlines.md)`(enabled?: Bool, color?: Color, width?: Float)` | `ScalabilityResult` | Turns global CEL outlines on or off and sets their colour and width. |
+| [`setCelOutlines`](class/set-cel-outlines.md)`(enabled?: Bool, color?: Color, width?: Float)` | `ScalabilityResult` | Turns global CEL outlines on or off and sets their color and width. |
 | [`setEnvironmentLighting`](class/set-environment-lighting.md)`(settings: EnvironmentLighting)` | `ScalabilityResult` | Changes image-based lighting: whether it is on, its intensity, rotation and CEL strength. |
 | [`resetScalabilityToDefaults`](class/reset-scalability-to-defaults.md)`()` | `ScalabilityResult` | Clears all temporary quality and rendering changes made during this session, so the game returns to the values it started with. |
 
@@ -967,13 +967,13 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`tweenComponentScale`](class/tween-component-scale.md)`(target: ActorComponent, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Scales a component from scale A to scale B over Duration seconds. Waits: use `await`. Also `this.tweenComponentScale()` in Code classes of ActorComponent. |
 | [`tweenComponentTransform`](class/tween-component-transform.md)`(target: ActorComponent, a?: Transform, b?: Transform, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Moves, rotates and scales a component from Transform A to Transform B together. Waits: use `await`. Also `this.tweenComponentTransform()` in Code classes of ActorComponent. |
 | [`tween2dOpacity`](class/tween-2d-opacity.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Fades the opacity of a 2D component from A to B over Duration seconds. Everything the component holds fades with it. Waits: use `await`. Also `this.tween2dOpacity()` in Code classes of ActorComponent. |
-| [`tween2dTint`](class/tween-2d-tint.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Blends the tint colour of a 2D component from A to B over Duration seconds. Waits: use `await`. Also `this.tween2dTint()` in Code classes of ActorComponent. |
+| [`tween2dTint`](class/tween-2d-tint.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Blends the tint color of a 2D component from A to B over Duration seconds. Waits: use `await`. Also `this.tween2dTint()` in Code classes of ActorComponent. |
 | [`tweenScrollOffset`](class/tween-scroll-offset.md)`(target: 2DScrollBoxComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Scrolls a 2D Scroll Box, 2D Virtualized List or 2D Virtualized Grid from offset A to offset B over Duration seconds. Waits: use `await`. |
 | [`tweenLayoutSize`](class/tween-layout-size.md)`(target: ActorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Resizes a 2D layout component from size A to size B over Duration seconds. Waits: use `await`. Also `this.tweenLayoutSize()` in Code classes of ActorComponent. |
 | [`tweenTextFontSize`](class/tween-text-font-size.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Changes the font size of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextFontSize()` in Code classes of ActorComponent. |
-| [`tweenTextColor`](class/tween-text-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Blends the text colour of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextColor()` in Code classes of ActorComponent. |
+| [`tweenTextColor`](class/tween-text-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Blends the text color of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextColor()` in Code classes of ActorComponent. |
 | [`tweenTextOutline`](class/tween-text-outline.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Changes the outline width of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextOutline()` in Code classes of ActorComponent. |
-| [`tweenTextOutlineColor`](class/tween-text-outline-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Blends the outline colour of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextOutlineColor()` in Code classes of ActorComponent. |
+| [`tweenTextOutlineColor`](class/tween-text-outline-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Blends the outline color of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextOutlineColor()` in Code classes of ActorComponent. |
 | [`tweenTextWrapSize`](class/tween-text-wrap-size.md)`(target: ActorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Changes the wrap width and height of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextWrapSize()` in Code classes of ActorComponent. |
 | [`tweenRenderTransformTranslation`](class/tween-render-transform-translation.md)`(target?: Object, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Moves the drawing of a Scene Layer actor or component from render translation A to B over Duration seconds. Waits: use `await`. Also `this.tweenRenderTransformTranslation()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`tweenRenderTransformRotation`](class/tween-render-transform-rotation.md)`(target?: Object, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Turns the drawing of a Scene Layer actor or component from render rotation A to B over Duration seconds. Waits: use `await`. Also `this.tweenRenderTransformRotation()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |

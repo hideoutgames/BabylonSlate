@@ -21,4 +21,4 @@ Returns true when an array holds an item equal to the given item.
 
 ## Notes
 
-- Vectors, rotators, colours, transforms and structures are compared by their values. Other items must be the same value or the same object.
+- Vectors, rotators, colors, transforms and structures are compared by their values. Other items must be the same value or the same object.

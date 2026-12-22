@@ -5,7 +5,7 @@ Water bodies draw animated water surfaces with waves, foam, reflections and refr
 ## Create water
 
 1. In the **Content Browser**, create a [Water](../assets/water.md) asset.
-2. Open it to tune colours, waves, foam and reflections in **Preview** and the **Inspector**.
+2. Open it to tune colors, waves, foam and reflections in **Preview** and the **Inspector**.
 3. Drag the asset from **Place Actors** into a 3D scene to create a lake, or add a water component and pick the asset in its **Water** field.
 
 Water components without an asset use the Realistic defaults.
@@ -44,7 +44,7 @@ Water draws before other translucent surfaces. The viewport grid (**Show Grid**)
 Water bodies closer than **Project Settings > Rendering > Water > Water Blend Distance** merge into one surface, for example where a river meets a lake. This affects rendering and water queries. Set it to 0 to turn blending off.
 
 - Where bodies meet, the shoreline rounds the corner between them, and gaps narrower than half the distance fill with water.
-- Bodies with different Water assets fade from one colour to the other over about twice the distance. A body can fade toward up to three differently coloured neighbours, each where it meets that neighbour.
+- Bodies with different Water assets fade from one color to the other over about twice the distance. A body can fade toward up to three differently colored neighbours, each where it meets that neighbour.
 - Custom Material water fades the same way through [Water Colors](../scripting/material/water-colors.md).
 
 ## Floating objects
@@ -95,10 +95,10 @@ Set a Water asset's **Custom Material** to a Surface Material to replace the bui
 
 To edit the built-in look, choose **Edit as Material** in the Water asset's Inspector. It creates a Material that closely matches the built-in water, built from the water nodes, sets it as the **Custom Material** and opens it. You can also start one with **New Asset > Rendering > Material** and the **Water** starter, or **Create New** in the **Custom Material** picker.
 
-The water Material moves with the asset's waves and takes its colours on every kind of water body, so the Water asset's settings still apply. It is Translucent, two-sided (so it shows from below the surface too) and built from every water node:
+The water Material moves with the asset's waves and takes its colors on every kind of water body, so the Water asset's settings still apply. It is Translucent, two-sided (so it shows from below the surface too) and built from every water node:
 
 - Deep Color, with the sunlight through the crests (Water Waves **Subsurface**) in Shallow Color, lit by the scene (Water Colors **Scene Light**).
-- In shallow water, what lies below, by the water's [Transmittance](../scripting/material/water-depth-fade.md): clear in the shallows, tinted toward the deep water's colour with depth.
+- In shallow water, what lies below, by the water's [Transmittance](../scripting/material/water-depth-fade.md): clear in the shallows, tinted toward the deep water's color with depth.
 - Reflections, mixed in by their Fresnel: glossy close by and rougher in the distance (Water Reflection **Roughness**), as built-in water's are.
 - Foam in Foam Color, lit by the scene.
 - Edges that fade out at shores and open-water borders (Water Depth Fade **Edge Fade**).

@@ -44,10 +44,7 @@ export function ImportProgressDialog({ progress, onCancel }: ImportProgressDialo
         : null;
   return (
     <ProgressDialog open={progress !== null}>
-      <ProgressDialogContent
-        overlayClassName="data-closed:pointer-events-none"
-        data-testid="importing-overlay"
-      >
+      <ProgressDialogContent data-testid="importing-overlay">
         <ProgressDialogStatus
           title={progress?.title ?? "Importing"}
           phase={progress?.canceling ? "Canceling…" : progress?.phase ?? ""}

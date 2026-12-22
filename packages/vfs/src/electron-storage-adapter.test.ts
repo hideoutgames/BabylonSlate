@@ -188,20 +188,72 @@ describe("ElectronStorageAdapter", () => {
     expect(storage.getReadMetrics()).toMatchObject({ actualBytesRead: 0, rangeReads: 1 });
   });
 
-  it("restores the main process's not-found type and keeps other invoke failures", async () => {
+  /** Every project call and the channel it crosses; a bridge call missing here fails the typecheck. */
+  const PROJECT_CALLS: Record<keyof ElectronProjectBridge, [channel: string, call: (storage: ElectronStorageAdapter) => Promise<unknown>]> = {
+    pickProjectFolder: ["project:pickFolder", (storage) => storage.pickProjectFolder()],
+    pickRelocation: ["project:pickRelocation", (storage) => storage.reconnectFolder()],
+    commitRelocation: ["project:commitRelocation", (storage) => storage.reconnectFolder()],
+    openDocumentsProject: ["project:openDocuments", (storage) => storage.openDocumentsProject("Game")],
+    openKnownFolder: ["project:openKnown", (storage) => storage.openKnownFolder({ id: "node:/p/Game", name: "Game", tier: "external" })],
+    listProjects: ["project:list", (storage) => storage.listProjects()],
+    deleteProject: ["project:delete", (storage) => storage.deleteProject({ id: "node:/p/Game", name: "Game", tier: "documents" })],
+    releaseFolder: ["project:release", (storage) => storage.releaseFolder()],
+    readBinary: ["project:readBinary", (storage) => storage.readBinary("a.hasset")],
+    readBinaryRange: ["project:readBinaryRange", (storage) => storage.readBinaryRange("a.hasset", 0, 1)],
+    writeBinary: ["project:writeBinary", (storage) => storage.writeBinary("a.hasset", new Uint8Array([1]))],
+    exists: ["project:exists", (storage) => storage.exists("a.hasset")],
+    readdir: ["project:readdir", (storage) => storage.readdir("assets")],
+    listStagedWrites: ["project:listStagedWrites", (storage) => storage.listStagedWrites("assets")],
+    mkdir: ["project:mkdir", (storage) => storage.mkdir("assets")],
+    remove: ["project:remove", (storage) => storage.remove("a.hasset")],
+    stat: ["project:stat", (storage) => storage.stat("a.hasset")],
+  };
+
+  it.each(Object.entries(PROJECT_CALLS))("%s restores what Electron strips from main's failure", async (method, [channel, call]) => {
     const bridge = fakeProjectBridge();
-    // Electron's renderer sees only this message for a rejected invoke.
-    vi.mocked(bridge.readBinary).mockRejectedValueOnce(new Error(
-      "Error invoking remote method 'project:readBinary': StorageNotFoundError: File not found: missing.json"));
-    vi.mocked(bridge.stat).mockRejectedValueOnce(new Error(
-      "Error invoking remote method 'project:stat': Error: EACCES: permission denied, stat '/p/project.json'"));
-    const storage = new ElectronStorageAdapter(bridge);
-    const missing = await storage.readBinary("missing.json").catch((error: unknown) => error);
+    /** Electron's renderer sees only this message for a rejected invoke. */
+    const failure = async (thrown: string) => {
+      vi.mocked(bridge[method as keyof ElectronProjectBridge] as () => Promise<unknown>)
+        .mockRejectedValueOnce(new Error(`Error invoking remote method '${channel}': ${thrown}`));
+      return call(new ElectronStorageAdapter(bridge)).catch((error: unknown) => error);
+    };
+
+    const missing = await failure("StorageNotFoundError: The project folder /p/Game is missing: it was deleted or moved outside Haptic.");
     expect(isStorageNotFound(missing)).toBe(true);
-    expect(missing).toMatchObject({ message: "File not found: missing.json" });
-    const denied = await storage.stat("project.json").catch((error: unknown) => error);
+    expect(missing).toMatchObject({ message: "The project folder /p/Game is missing: it was deleted or moved outside Haptic." });
+
+    const denied = await failure("Error: EACCES: permission denied, stat '/p/Game/project.json'");
     expect(isStorageNotFound(denied)).toBe(false);
-    expect((denied as Error).message).toMatch(/EACCES/);
+    expect(denied).toMatchObject({ code: "EACCES", message: "EACCES: permission denied, stat '/p/Game/project.json'" });
+
+    const plain = await failure("Error: This project is open in another window, which is now in front.");
+    expect(plain).toBeInstanceOf(Error);
+    expect(plain).toMatchObject({ message: "This project is open in another window, which is now in front." });
+    expect(plain).not.toHaveProperty("code");
+  });
+
+  it.each([
+    ["Error: EPERM: operation not permitted, rename '/p/.haptic-1.tmp' -> '/p/a.hasset'", "EPERM", "EPERM: operation not permitted, rename '/p/.haptic-1.tmp' -> '/p/a.hasset'"],
+    ["Error: ENOENT: no such file or directory, open '/p/a.hasset'", "ENOENT", "ENOENT: no such file or directory, open '/p/a.hasset'"],
+    ["Error: ENOSPC: no space left on device, write", "ENOSPC", "ENOSPC: no space left on device, write"],
+    ["TypeError: Invalid desktop request", undefined, "Invalid desktop request"],
+    ["Error: ERROR: the project, folder and files are busy", undefined, "ERROR: the project, folder and files are busy"],
+    ["Error: Could not read EACCES: permission denied, stat '/p'", undefined, "Could not read EACCES: permission denied, stat '/p'"],
+  ])("reads a system error's code only from Node's own message shape: %s", async (thrown, code, message) => {
+    const bridge = fakeProjectBridge();
+    vi.mocked(bridge.writeBinary).mockRejectedValueOnce(new Error(`Error invoking remote method 'project:writeBinary': ${thrown}`));
+    const error = await new ElectronStorageAdapter(bridge).writeBinary("a.hasset", new Uint8Array([1])).catch((failure: unknown) => failure);
+    expect(isStorageNotFound(error)).toBe(false);
+    expect(error).toMatchObject({ message });
+    expect((error as { code?: unknown }).code).toBe(code);
+  });
+
+  it("restores the code of a range read's failure, which main returns instead of rejecting", async () => {
+    const bridge = fakeProjectBridge();
+    vi.mocked(bridge.readBinaryRange).mockResolvedValue({ bytes: new ArrayBuffer(0), totalSize: 0, revision: "", actualBytesRead: 0,
+      error: "EACCES: permission denied, open '/p/a.hasset'" });
+    await expect(new ElectronStorageAdapter(bridge).readBinaryRange("a.hasset", 0, 1))
+      .rejects.toMatchObject({ code: "EACCES", message: "EACCES: permission denied, open '/p/a.hasset'" });
   });
 });
 

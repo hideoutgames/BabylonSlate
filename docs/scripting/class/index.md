@@ -385,25 +385,25 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Break Color](break-color.md) | Splits a colour into its red, green, blue and alpha values. |
-| [Color to HSV](color-to-hsv.md) | Splits a colour into hue, saturation and value. |
-| [HSV to Color](hsv-to-color.md) | Builds a colour from hue, saturation and value. |
-| [Nearly Equal Color](nearly-equal-color.md) | Returns true when two colours are equal within a small tolerance. |
-| [Lerp Color](lerp-color.md) | Returns a colour blended between two colours, using Alpha as the mix amount. |
-| [Make Color](make-color.md) | Builds a colour from red, green, blue and alpha values. |
-| [Multiply Color](multiply-color.md) | Multiplies two colours channel by channel. |
+| [Break Color](break-color.md) | Splits a color into its red, green, blue and alpha values. |
+| [Color to HSV](color-to-hsv.md) | Splits a color into hue, saturation and value. |
+| [HSV to Color](hsv-to-color.md) | Builds a color from hue, saturation and value. |
+| [Nearly Equal Color](nearly-equal-color.md) | Returns true when two colors are equal within a small tolerance. |
+| [Lerp Color](lerp-color.md) | Returns a color blended between two colors, using Alpha as the mix amount. |
+| [Make Color](make-color.md) | Builds a color from red, green, blue and alpha values. |
+| [Multiply Color](multiply-color.md) | Multiplies two colors channel by channel. |
 
 ## Color Palettes
 
 | Node | Description |
 | --- | --- |
-| [Equal Palette Color](equal-palette-color.md) | Returns true when two Palette Colors pick the same colour of the same palette. |
-| [Get Palette Color](get-palette-color.md) | Returns the colour a Palette Color picks from a project palette, and whether that colour still exists. |
-| [Get Palette Color by Name](get-palette-color-by-name.md) | Returns a project palette colour by its palette's name and its own name. |
-| [Get Palette Color Names](get-palette-color-names.md) | Returns the names of the colours in a project palette, in palette order. |
+| [Equal Palette Color](equal-palette-color.md) | Returns true when two Palette Colors pick the same color of the same palette. |
+| [Get Palette Color](get-palette-color.md) | Returns the color a Palette Color picks from a project palette, and whether that color still exists. |
+| [Get Palette Color by Name](get-palette-color-by-name.md) | Returns a project palette color by its palette's name and its own name. |
+| [Get Palette Color Names](get-palette-color-names.md) | Returns the names of the colors in a project palette, in palette order. |
 | [Get Palette Names](get-palette-names.md) | Returns the names of the project's color palettes, in Project Settings order. |
-| [Make Palette Color](make-palette-color.md) | Returns the Palette Color that names a palette and one of its colours. |
-| [Not Equal Palette Color](not-equal-palette-color.md) | Returns true when two Palette Colors pick different colours. |
+| [Make Palette Color](make-palette-color.md) | Returns the Palette Color that names a palette and one of its colors. |
+| [Not Equal Palette Color](not-equal-palette-color.md) | Returns true when two Palette Colors pick different colors. |
 
 ## String
 
@@ -741,10 +741,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Get Light Color](get-light-color.md) | Returns the colour of a light. |
+| [Get Light Color](get-light-color.md) | Returns the color of a light. |
 | [Get Light Intensity](get-light-intensity.md) | Returns how bright a light is. |
 | [Is Light Enabled](is-light-enabled.md) | Returns whether a light is on. |
-| [Set Light Color](set-light-color.md) | Sets the colour of a light. |
+| [Set Light Color](set-light-color.md) | Sets the color of a light. |
 | [Set Light Enabled](set-light-enabled.md) | Turns a light on or off. |
 | [Set Light Intensity](set-light-intensity.md) | Sets how bright a light is. |
 
@@ -990,7 +990,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Capture Only Actors](set-capture-only-actors.md) | Sets whether a capture draws only the actors in its list. |
 | [Set Capture Render Target](set-capture-render-target.md) | Changes the Render Target that a Render Target Capture actor draws into. |
 | [Set Sprite Flip](set-sprite-flip.md) | Mirrors a Sprite component's image left to right, top to bottom, or both. |
-| [Set Sprite Tint](set-sprite-tint.md) | Sets the colour a Sprite component's image is multiplied by, its Tint. |
+| [Set Sprite Tint](set-sprite-tint.md) | Sets the color a Sprite component's image is multiplied by, its Tint. |
 | [Set Tile](set-tile.md) | Places one tile on a cell of an actor's Tilemap while the game runs. |
 | [Spawn Decal](spawn-decal.md) | Projects a pooled runtime decal onto opaque world surfaces at a location and orientation. |
 | [Tile to World](tile-to-world.md) | Returns the world location of a Tilemap cell's centre. |
@@ -1004,7 +1004,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Reset Scalability to Defaults](reset-scalability-to-defaults.md) | Clears all temporary quality and rendering changes made during this session. |
 | [Set Anti-Aliasing Method](set-anti-aliasing-method.md) | Overrides the project's Anti-Aliasing Method for the current session. |
 | [Set Anti-Aliasing Quality](set-anti-aliasing-quality.md) | Sets how much the project's anti-aliasing may cost: Low, Medium or High. |
-| [Set CEL Outlines](set-cel-outlines.md) | Turns global CEL outlines on or off and sets their colour and width. |
+| [Set CEL Outlines](set-cel-outlines.md) | Turns global CEL outlines on or off and sets their color and width. |
 | [Set CEL Shading](set-cel-shading.md) | Changes CEL banding, specular highlights, light mixing and outlines. |
 | [Set Environment Lighting](set-environment-lighting.md) | Changes image-based lighting: whether it is on, its intensity, rotation and CEL strength. |
 | [Set Frame Cap](set-frame-cap.md) | Limits how many frames per second the game presents. |
@@ -1015,14 +1015,14 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Render Mode](set-render-mode.md) | Switches between PBR and CEL rendering for the current session. |
 | [Set Render Resolution](set-render-resolution.md) | Locks the rendered output to a fixed width and height, with black bars if needed. |
 | [Set Render Scale](set-render-scale.md) | Sets the render scale of the 3D world. |
-| [Set Rendering Effects](set-rendering-effects.md) | Sets the colour pipeline, tone mapping, exposure, bloom and vignette. |
+| [Set Rendering Effects](set-rendering-effects.md) | Sets the color pipeline, tone mapping, exposure, bloom and vignette. |
 | [Set Resolution Quality](set-resolution-quality.md) | Sets the render scale of the 3D world. |
 | [Set Scalability Preset](set-scalability-preset.md) | Applies a Low, Medium, High or Ultra quality tier to the current session. |
 | [Set Shadow Appearance](set-shadow-appearance.md) | Overrides the project's shadow filter, contact hardening, bias and distance fade for the current session. |
 | [Set Shadow Quality](set-shadow-quality.md) | Sets shadow map size, filter quality, distance and the limits for local-light shadows. |
 | [Set Shadows Enabled](set-shadows-enabled.md) | Turns shadows on or off for the current session without losing their settings. |
 | [Set Texture Quality](set-texture-quality.md) | Sets texture detail bias, anisotropic filtering and the texture memory budget. |
-| [Set Vignette Color](set-vignette-color.md) | Sets the vignette tint colour for the current session. |
+| [Set Vignette Color](set-vignette-color.md) | Sets the vignette tint color for the current session. |
 | [Set Water Quality](set-water-quality.md) | Caps the rendering cost of water, including shading, mesh density, reflections and wave detail. |
 
 ## Material
@@ -1121,12 +1121,12 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | Node | Description |
 | --- | --- |
 | [Tween 2D Opacity](tween-2d-opacity.md) | Fades the opacity of a 2D component from A to B over Duration seconds. |
-| [Tween 2D Tint](tween-2d-tint.md) | Blends the tint colour of a 2D component from A to B over Duration seconds. |
+| [Tween 2D Tint](tween-2d-tint.md) | Blends the tint color of a 2D component from A to B over Duration seconds. |
 | [Tween Actor Location](tween-actor-location.md) | Moves an actor from position A to position B over Duration seconds. |
 | [Tween Actor Rotation](tween-actor-rotation.md) | Rotates an actor from rotation A to rotation B over Duration seconds. |
 | [Tween Actor Scale](tween-actor-scale.md) | Scales an actor from scale A to scale B over Duration seconds. |
 | [Tween Actor Transform](tween-actor-transform.md) | Moves, rotates and scales an actor from Transform A to Transform B together. |
-| [Tween Color](tween-color.md) | Animates a Color variable from A to B, blending every colour channel. |
+| [Tween Color](tween-color.md) | Animates a Color variable from A to B, blending every color channel. |
 | [Tween Component Location](tween-component-location.md) | Moves a component from position A to position B over Duration seconds. |
 | [Tween Component Rotation](tween-component-rotation.md) | Rotates a component from rotation A to rotation B over Duration seconds. |
 | [Tween Component Scale](tween-component-scale.md) | Scales a component from scale A to scale B over Duration seconds. |
@@ -1144,10 +1144,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Tween Render Transform Translation](tween-render-transform-translation.md) | Moves the drawing of a Scene Layer actor or component from render translation A to B over Duration seconds. |
 | [Tween Rotator](tween-rotator.md) | Animates a Rotator variable from A to B by blending pitch, yaw and roll. |
 | [Tween Scroll Offset](tween-scroll-offset.md) | Scrolls a 2D Scroll Box, 2D Virtualized List or 2D Virtualized Grid from offset A to offset B over Duration seconds. |
-| [Tween Text Color](tween-text-color.md) | Blends the text colour of a 2D text component from A to B over Duration seconds. |
+| [Tween Text Color](tween-text-color.md) | Blends the text color of a 2D text component from A to B over Duration seconds. |
 | [Tween Text Font Size](tween-text-font-size.md) | Changes the font size of a 2D text component from A to B over Duration seconds. |
 | [Tween Text Outline](tween-text-outline.md) | Changes the outline width of a 2D text component from A to B over Duration seconds. |
-| [Tween Text Outline Color](tween-text-outline-color.md) | Blends the outline colour of a 2D text component from A to B over Duration seconds. |
+| [Tween Text Outline Color](tween-text-outline-color.md) | Blends the outline color of a 2D text component from A to B over Duration seconds. |
 | [Tween Text Wrap Size](tween-text-wrap-size.md) | Changes the wrap width and height of a 2D text component from A to B over Duration seconds. |
 | [Tween Transform](tween-transform.md) | Animates a Transform variable from A to B, blending location, rotation and scale. |
 | [Tween Vector2](tween-vector2.md) | Animates a Vector2 variable from A to B over Duration seconds. |

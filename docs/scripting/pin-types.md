@@ -1,6 +1,6 @@
 # Pin Types
 
-Every data pin and variable has a type. A wire connects two pins only when their types are compatible, and pins and wires are coloured by type.
+Every data pin and variable has a type. A wire connects two pins only when their types are compatible, and pins and wires are colored by type.
 
 ## Types
 
@@ -15,8 +15,8 @@ Every data pin and variable has a type. A wire connects two pins only when their
 | Vector2, Vector3, Vector4 | Two, three or four numbers, such as a position or direction. |
 | Rotator | A rotation as pitch, yaw and roll, in degrees. |
 | Quaternion | A rotation as a quaternion. |
-| Color | A red, green, blue and alpha colour. |
-| Palette Color | One colour of a [color palette](../editor/color-palettes.md) in **Project Settings**, chosen by palette and then by colour. It stays linked: change that colour in **Project Settings** and every Palette Color that uses it changes too. See [Palette colors](#palette-colors). |
+| Color | A red, green, blue and alpha color. |
+| Palette Color | One color of a [color palette](../editor/color-palettes.md) in **Project Settings**, chosen by palette and then by color. It stays linked: change that color in **Project Settings** and every Palette Color that uses it changes too. See [Palette colors](#palette-colors). |
 | Transform | A location, rotation and scale. |
 | Object | A live object of a chosen class, or nothing. Choose **Actor** or one of its subclasses as the class to hold an actor. Pins show the class name, such as **Actor** or **Door**. |
 | Class | A class itself rather than an object, such as the class to pass to [Spawn Actor](class/spawn-actor.md). |
@@ -63,7 +63,7 @@ When you connect a wire to an input of a type it does not fit, and one of the no
 | Color | String | [To String (Color)](class/to-string-color.md) |
 | Vector2 | Vector3 | [Vector2 to Vector3](class/vector2-to-vector3.md), with Z 0 |
 | Vector3 | Vector2 | [Vector3 to Vector2](class/vector3-to-vector2.md), which drops Z |
-| Palette Color | Color | [Get Palette Color](class/get-palette-color.md), which reads the colour |
+| Palette Color | Color | [Get Palette Color](class/get-palette-color.md), which reads the color |
 | Texture | Sprite | [Convert to Sprite](class/convert-to-sprite.md) |
 
 Other pairs are refused, for example a Float on a Bool input, a String on a number input, a Color on a Palette Color input or a Sprite on a Texture input.
@@ -114,13 +114,13 @@ Text values are saved when you press <kbd>Enter</kbd> or leave the field; <kbd>E
 
 ## Palette colors
 
-A Palette Color holds which colour to use, not the colour itself:
+A Palette Color holds which color to use, not the color itself:
 
-- Pick the palette first, then one of its colours. The colour list shows only that palette's colours and can be searched by name.
-- Picking another palette keeps a colour of the same name if that palette has one; otherwise no colour is picked.
-- If the palette or the colour is deleted from **Project Settings**, the value shows **Missing Color** and **Compiler Results** warns about it. It reads as opaque white, and [Get Palette Color](class/get-palette-color.md) returns **Is Valid** false.
+- Pick the palette first, then one of its colors. The color list shows only that palette's colors and can be searched by name.
+- Picking another palette keeps a color of the same name if that palette has one; otherwise no color is picked.
+- If the palette or the color is deleted from **Project Settings**, the value shows **Missing Color** and **Compiler Results** warns about it. It reads as opaque white, and [Get Palette Color](class/get-palette-color.md) returns **Is Valid** false.
 - Palettes cannot change while the game runs. Play, Preview Build and exported games use the palettes as they were when the game started.
 - Save Games store the Palette Color itself, so a loaded value follows later palette changes.
 - Palette Color is offered for variables, the inputs and outputs of functions, events and Event Dispatchers, Structure fields, Save Game fields and Blackboard keys, not for Data Definitions.
 
-Use the [Color Palettes nodes](class/index.md#color-palettes) to read colours by name, list palettes and compare Palette Colors.
+Use the [Color Palettes nodes](class/index.md#color-palettes) to read colors by name, list palettes and compare Palette Colors.

@@ -28,5 +28,5 @@ Returns masks for a rectangle with rounded corners, and the distance to its edge
 - Each corner radius is limited to half the shorter side, so a large radius makes a pill shape.
 - Fill and Border are smoothed over one pixel at their edges, so the shape is antialiased at any size.
 - For a rounded panel, multiply Fill into **Opacity** on [**User Interface Output**](user-interface-output.md).
-- For a border in another colour, use [**Mix**](mix.md) with the fill colour as A, the border colour as B and Border as Alpha.
+- For a border in another color, use [**Mix**](mix.md) with the fill color as A, the border color as B and Border as Alpha.
 - Only in User Interface materials, in the fragment stage.

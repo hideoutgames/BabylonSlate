@@ -61,7 +61,7 @@
     "@haptic/vfs": "workspace:*",
     "@icons-pack/react-simple-icons": "^13.16.0",
     "@lezer/highlight": "^1.2.5",
-    "@revenuecat/purchases-capacitor": "13.7.0",
+    "@revenuecat/purchases-capacitor": "13.8.0",
     "acorn": "8.19.2",
     "dockview-react": "^8.11.1",
     "lucide-react": "^1.94.0",

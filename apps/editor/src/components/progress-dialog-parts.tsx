@@ -32,19 +32,21 @@ export function ProgressDialog({ open = true, onClose, children }: {
   );
 }
 
-export type ProgressDialogContentProps = ComponentProps<typeof DialogContent> & {
+export type ProgressDialogContentProps = Omit<ComponentProps<typeof DialogContent>, "overlayClassName"> & {
   failed?: boolean;
 };
 
 /**
  * Compact, uncloseable dialog shell. The popup and backdrop reveal after a short
- * delay so loads that finish quickly never flash on screen.
+ * delay so loads that finish quickly never flash on screen. Once closed, both
+ * let input through while they fade: the job ended and what they cover is ready.
+ * A failure's popup keeps blocking: its Close was pressed there, and the second
+ * press of a double-click must not reach what is underneath.
  */
 export function ProgressDialogContent({
   failed = false,
   className,
   bodyClassName,
-  overlayClassName,
   ...props
 }: ProgressDialogContentProps) {
   const popupRef = useRef<HTMLDivElement>(null);
@@ -53,15 +55,12 @@ export function ProgressDialogContent({
       ref={popupRef}
       initialFocus={failed ? true : popupRef}
       showCloseButton={false}
-      overlayClassName={cn(
-        "bg-popover/30 data-open:duration-250 data-open:delay-300 data-open:fill-mode-both data-closed:duration-150",
-        overlayClassName,
-      )}
+      overlayClassName="bg-popover/30 data-open:duration-250 data-open:delay-300 data-open:fill-mode-both data-closed:pointer-events-none data-closed:duration-150"
       // One column no wider than the dialog: long text truncates instead of widening every row (and clipping the count).
       bodyClassName={cn("grid-cols-[minmax(0,1fr)] gap-3 p-4", bodyClassName)}
       className={cn(
         "data-open:duration-250 data-open:delay-300 data-open:fill-mode-both data-closed:duration-150 data-open:zoom-in-[0.98]",
-        failed ? "sm:max-w-sm" : "sm:max-w-xs",
+        failed ? "sm:max-w-sm" : "data-closed:pointer-events-none sm:max-w-xs",
         className,
       )}
       {...props}

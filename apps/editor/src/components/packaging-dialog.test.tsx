@@ -453,6 +453,52 @@ it("packages an iOS game on a Mac with this Mac's team, and asks for an App Icon
   }
 });
 
+/** The desktop app on a Mac where the main process refuses `call`; the page gets only Electron's text for it. */
+function refusingApp(call: string, channel: string, reason: string) {
+  const ready = { java: null, sdk: null, keystore: null, alias: "", toolchain: { javaHome: "/jdk", javaVersion: 21, sdk: "/sdk", problems: [] } };
+  (globalThis as { haptic?: unknown }).haptic = { gameShell: { platform: "darwin", arch: "arm64", runtime: vi.fn(), macIdentities: vi.fn(async () => []),
+    packageMac: vi.fn(), packageAndroid: vi.fn(), packageIos: vi.fn(), androidSettings: vi.fn(async () => ready), iosToolchain: vi.fn(async () => ({ version: "26.6", problems: [] })),
+    [call]: vi.fn(async () => { throw new Error(`Error invoking remote method '${channel}': Error: ${reason}`); }) } };
+}
+
+it.each([
+  ["macos", "packageMac", "game-shell:package-mac"],
+  ["android", "packageAndroid", "game-shell:package-android"],
+  ["ios", "packageIos", "game-shell:package-ios"],
+])("explains a failed %s package in the desktop app's own words", async (target, call, channel) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  shells.manifest = { ...SHELLS, shells: [...SHELLS.shells, { target: "macos-arm64", sha256: "3".repeat(64), size: 10, source: "bundled", parts: ["electron-macos-arm64.zip.000"] }] };
+  refusingApp(call, channel, "The signing key was refused.");
+  exportGameArtifact.mockResolvedValue(ok({ warnings: [], files: new Map([["index.html", strToU8("<html>")]]) }));
+  const store = new MemoryAppSettingsStore();
+  await store.save({ ...defaultEngineSettings(), iosSigning: { teamId: "ABCDE12345" } });
+  try {
+    await act(async () => {
+      render(<AppSettingsProvider store={store}><PackagingDialog open onOpenChange={() => {}} onOpenProjectSettings={vi.fn()} /></AppSettingsProvider>);
+    });
+    await act(async () => { fireEvent.click(screen.getByTestId(`packaging-target-${target}`)); });
+    if (target === "ios") fireEvent.click(screen.getByTestId("packaging-ios-development"));
+    await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
+    expect(screen.getByTestId("packaging-error").textContent).toBe("The signing key was refused.");
+  } finally {
+    delete (globalThis as { haptic?: unknown }).haptic;
+  }
+});
+
+it.each([
+  ["android", "androidSettings", "game-shell:android-settings", "Set Up Android Build Tools"],
+  ["ios", "iosToolchain", "game-shell:ios-toolchain", "Set Up Xcode"],
+])("says why the %s build tools could not be read in the desktop app's own words", async (target, call, channel, title) => {
+  refusingApp(call, channel, "The settings file is locked.");
+  try {
+    await renderDialog();
+    await act(async () => { fireEvent.click(screen.getByTestId(`packaging-target-${target}`)); });
+    expect(screen.getByTestId(`packaging-${target}-problems`).textContent).toBe(`${title}The settings file is locked.`);
+  } finally {
+    delete (globalThis as { haptic?: unknown }).haptic;
+  }
+});
+
 it("keeps iOS packaging off without a team or a ready Xcode, and offers iOS only on a Mac", async () => {
   iosApp(["Install Xcode from the App Store and open it once to finish setting it up."]);
   try {

@@ -13,7 +13,7 @@ Draws a small three-axis cross at a world position.
 | In | Exec |  |
 | Position | Vector3 |  |
 | Size | Float | Overall width of the cross in world units. |
-| Color | Color | Line colour. Alpha is ignored. Defaults to white. |
+| Color | Color | Line color. Alpha is ignored. Defaults to white. |
 | Duration | Float | Seconds the shape stays visible. 0 shows it for one frame, so call the node every frame to keep it on screen. |
 
 ## Outputs

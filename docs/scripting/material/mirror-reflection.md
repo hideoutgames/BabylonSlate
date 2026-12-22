@@ -16,7 +16,7 @@ Returns the reflection a Mirror component shows at the current point of its surf
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Color | Vector3 | Reflected colour, as linear colour. |
+| Color | Vector3 | Reflected color, as linear color. |
 
 ## Notes
 

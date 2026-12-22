@@ -37,7 +37,7 @@ The command system is always present; only the debugger UI and debug-tier comman
 
 - Whitespace tokens; quoted tokens are always values (even `"a=b"`). Multi-word names (`stat unit`, `snapshot start`) match longest first.
 - Positional or `name=value` / `name:value` arguments; undeclared names fail. A `rest` parameter takes the remaining tokens.
-- Coercion to string / float / int / bool / enum; bool accepts true/false/1/0/on/off/yes/no.
+- Coercion to string / float / int / bool / enum; bool accepts true/false/1/0/on/off/yes/no (`parseOnOff` in `@haptic/core`, which the on/off `quality` settings use too).
 
 ## Infinite loop guard
 

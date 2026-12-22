@@ -80,7 +80,7 @@ Assets are the building blocks of a project: Scenes, Classes, Materials, sounds,
 
 | Asset | Description |
 | --- | --- |
-| [Basic Particle Emitter](particle-emitter.md) | A GPU emitter built from a stack of modules for spawn, shape, motion and colour. Its look comes from a particle Material. |
+| [Basic Particle Emitter](particle-emitter.md) | A GPU emitter built from a stack of modules for spawn, shape, motion and color. Its look comes from a particle Material. |
 | [Particle Graph](particle-graph.md) | A node-graph emitter for custom particle behaviour, simulated on the CPU. Its look comes from a particle Material. |
 | [Particle System](particle-system.md) | Plays up to 8 Basic Particle Emitters or Particle Graphs together on one actor. |
 

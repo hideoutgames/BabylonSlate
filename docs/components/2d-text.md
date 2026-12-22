@@ -17,14 +17,14 @@ Type the words in the **Text** field below the other settings. For more room, op
 | Setting | Description |
 | --- | --- |
 | Font | The [Font](../assets/font.md) to use. Empty uses the project's **Default Font** (**Project Settings > Fonts**), for Bitmap and MSDF alike. |
-| Text Material | A Material with the **Text** domain. Its [Text Output](../scripting/material/text-output.md) colour multiplies the letters' colour while the letter shapes stay intact. |
+| Text Material | A Material with the **Text** domain. Its [Text Output](../scripting/material/text-output.md) color multiplies the letters' color while the letter shapes stay intact. |
 | Material UV | How the Material's UVs map: Text Box spreads 0 to 1 across the whole text box (default). Each Glyph repeats 0 to 1 on every letter. |
 | Renderer | Bitmap (default) or MSDF. See [Renderer](#renderer). MSDF needs an MSDF atlas on the Font, or on the Default Font when Font is empty; Haptic makes one when you import a font file or choose **Generate MSDF Atlas** on the Font ([Font](../assets/font.md#msdf-atlas)). The option is unavailable until it has one, and the reason shows under the row. |
 | Size | Letter size in pixels, from 1 to 256. Default 32. |
 | Scale | With a [pixel font](../assets/font.md#pixel-fonts), shown instead of **Size** and **Renderer**: the whole multiple of the font's **Pixel Size** to draw at, from 1 to 64. The resolved size in pixels shows beside it. Default 1. |
-| Color | Colour of the letters. Default white. |
+| Color | Color of the letters. Default white. |
 | Outline | Outline width in pixels, from 0 to 16. 0 draws no outline. With a pixel font, it rounds to whole font pixels: Outline 2 at Scale 2 is one font pixel. Default 0. |
-| Outline Color | Colour of the outline. Default black. |
+| Outline Color | Color of the outline. Default black. |
 | Alignment | Left (default), Center or Right, against the text box. |
 | Vertical Alignment | Top, Center (default) or Bottom, against the text box. |
 | Wrap Width | The widest a line runs before it wraps, in pixels. 0 breaks lines only at line breaks. Default 0, so a new text is the size of its letters. See [Wrapping](#wrapping). |
@@ -59,7 +59,7 @@ The text's box is the rectangle its parent gives it, or, for a text that nothing
 Both renderers draw the same text the same way, so you can switch between them without moving anything:
 
 - **Layout**: line breaks, letter spacing, line height, the text box, alignment, wrapping, underlines, Size to Content and Size to Revealed. MSDF takes each letter's advance and line height from its atlas and lays it out exactly as Bitmap lays out the same letter.
-- **Colour, Outline width, Opacity, Tint**, Rich Text tags, reveal and letter effects, and Text Materials.
+- **Color, Outline width, Opacity, Tint**, Rich Text tags, reveal and letter effects, and Text Materials.
 - **Missing letters**: a letter the MSDF atlas lacks is drawn as Bitmap in the Font's own face, then its fallbacks, as Bitmap draws it.
 - **Font**: an empty Font uses the Default Font in both.
 

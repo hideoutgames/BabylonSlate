@@ -1,5 +1,5 @@
 import type { DesktopGameTarget } from "@haptic/exporter/native-desktop";
-import { getElectronGameShellBridge, type ElectronGameShellBridge } from "@haptic/vfs";
+import { callMain, getElectronGameShellBridge, type ElectronGameShellBridge } from "@haptic/vfs";
 
 /**
  * The players this editor build carries for native game packaging, described
@@ -137,8 +137,9 @@ export async function loadDesktopShell(
     }
     if (offset !== shell.size || (await sha256(runtime)) !== shell.sha256) throw damaged();
   } else {
-    if (!source.bridge) throw new Error(`This copy of Haptic cannot package ${label} games.`);
-    runtime = await source.bridge.runtime(shell.files!, manifest.electronVersion);
+    const { bridge } = source;
+    if (!bridge) throw new Error(`This copy of Haptic cannot package ${label} games.`);
+    runtime = await callMain(() => bridge.runtime(shell.files!, manifest.electronVersion));
   }
   const host = await fetchBytes(source, manifest.host.file).catch(() => { throw damaged(); });
   if ((await sha256(host)) !== manifest.host.sha256) throw damaged();
