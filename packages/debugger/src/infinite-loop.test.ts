@@ -100,6 +100,12 @@ describe("instrumentJsLoops", () => {
     expect(instrumentJsLoops(source, check)).toBe(source);
   });
 
+  it("leaves members named do alone, and still guards a do loop with a parenthesised body", () => {
+    const members = "class Task { static do = 1; async do(step = (1)) { return step; } get do() { return 2; } }\nconst plain = { do() {}, do: 3 };";
+    expect(instrumentJsLoops(members, check)).toBe(members);
+    expect(instrumentJsLoops("do (n--); while (n)", check)).toBe("do if (ctx.checkInfiniteLoop(), false); else (n--); while (n)");
+  });
+
   function run(body: string): { result: unknown; checks: number } {
     let checks = 0;
     const ctx = { checkInfiniteLoop: () => void (checks += 1) };
