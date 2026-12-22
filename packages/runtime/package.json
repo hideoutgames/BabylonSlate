@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "sideEffects": [
+    "./src/code-values.ts",
     "./src/worker-entry.ts"
   ],
   "exports": {
