@@ -58,7 +58,7 @@
   },
   {
    "name": "@capacitor/android",
-   "version": "8.5.2",
+   "version": "8.7.1",
    "license": "MIT",
    "source": "https://github.com/ionic-team/capacitor",
    "inGames": false,
@@ -74,7 +74,7 @@
   },
   {
    "name": "@capacitor/core",
-   "version": "8.5.2",
+   "version": "8.7.1",
    "license": "MIT",
    "source": "https://github.com/ionic-team/capacitor",
    "inGames": true,
@@ -90,7 +90,7 @@
   },
   {
    "name": "@capacitor/ios",
-   "version": "8.5.2",
+   "version": "8.7.1",
    "license": "MIT",
    "source": "https://github.com/ionic-team/capacitor",
    "inGames": false,
@@ -418,7 +418,7 @@
   },
   {
    "name": "@revenuecat/purchases-capacitor",
-   "version": "13.7.0",
+   "version": "13.8.0",
    "license": "MIT",
    "source": "https://github.com/RevenueCat/purchases-capacitor",
    "inGames": false,
@@ -434,7 +434,7 @@
   },
   {
    "name": "@revenuecat/purchases-typescript-internal-esm",
-   "version": "19.5.0",
+   "version": "19.17.0",
    "license": "MIT",
    "source": "https://github.com/RevenueCat/purchases-hybrid-common",
    "inGames": false,
