@@ -1,7 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
+import { createActor, createDefaultScene, createMeshComponent, identitySerializedTransform, MAIN_SCENE_FILE } from "../packages/core/src/index";
+import { encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
+import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
+import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene, openTestProject } from "./open-test-project";
 import { pickCatalogItem } from "./pick-catalog-item";
-import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
+import { saveAllIfEnabled } from "./save-all";
 import { guidForPath } from "./material-graph";
 
 async function showContentBrowser(page: Page): Promise<void> {
@@ -32,6 +38,46 @@ async function placeActor(page: Page, itemId: string): Promise<void> {
     itemId.replace(/^shape-/, "").replace(/-/g, " "),
   );
   await page.getByTestId(`place-actors-item-${itemId}`).click();
+}
+
+/** A project with a wide ground, whose Walker sends itself 8 m along it at Begin Play and prints how the move ended. */
+async function walkerProject(): Promise<Map<string, Uint8Array>> {
+  const files = await minimalProjectFiles();
+  const versions = createDefaultMigrationRegistry();
+  const transform = identitySerializedTransform();
+  const agent = { classId: "NavAgentComponent", parentId: null, properties: {}, transform };
+  files.set("assets/Walker.class.hasset", await encodeAssetDocument({
+    guid: "5a7e0000-0000-4000-8000-0000000000e1", type: "Class", name: "Walker", version: versions.currentVersion("Class"),
+    payload: {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "move", type: "navigation.moveTo", position: { x: 300, y: 0 }, data: { "default:destination": { x: 400, y: 0, z: 0 } } },
+        { id: "report", type: "debug.print", position: { x: 600, y: 0 }, data: { "default:duration": 60 } },
+      ],
+      edges: [
+        { id: "begin-move", source: "begin", sourceHandle: "execOut", target: "move", targetHandle: "execIn" },
+        { id: "move-report", source: "move", sourceHandle: "onFinished", target: "report", targetHandle: "execIn" },
+        { id: "result", source: "move", sourceHandle: "result", target: "report", targetHandle: "value" },
+      ],
+      members: [],
+      components: [{ id: "agent", ...agent }],
+    },
+  }, { parentClass: "Actor" }));
+  const scene = createDefaultScene();
+  scene.actors = [
+    ...scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId),
+    createActor("ground", "Ground", {
+      transform: { ...transform, scale: [20, 1, 20] }, components: [createMeshComponent("ground-mesh", "ground")],
+    }),
+    createActor("walker", "Walker", {
+      classId: "Walker", transform: { ...transform, position: [-400, 0, 0] }, components: [{ id: "walker-agent", ...agent, sourceId: "agent" }],
+    }),
+  ];
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({
+    guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main", version: versions.currentVersion("Scene"),
+    payload: scene as unknown as Record<string, unknown>,
+  }));
+  return files;
 }
 
 async function pickSelectedAsset(
@@ -92,6 +138,31 @@ test.describe("P11 behaviour tree and navigation acceptance", () => {
 
     await clickPlayAndWaitForOverlay(page);
     await page.getByTestId("play-overlay-close").click();
+  });
+
+  test("an agent walks a baked NavMesh in Play and in a Preview Build", async ({ page }) => {
+    test.setTimeout(240_000);
+    await openMinimalTestProject(page, await walkerProject());
+    await openMainScene(page);
+    await placeActor(page, "navmesh");
+    await page.getByTestId("outliner-tree").getByText("NavMesh", { exact: true }).click();
+    await page.getByRole("button", { name: "Bake NavMesh" }).click();
+    await expect(page.getByTestId("nav-bake-dialog")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("nav-bake-dialog")).toHaveCount(0, { timeout: 30_000 });
+    await saveAllIfEnabled(page);
+
+    // Without a NavMesh it can read, the move ends in Failed.
+    await clickPlayAndWaitForOverlay(page);
+    await expect(page.getByTestId("print-overlay")).toContainText("Success", { timeout: 30_000 });
+    await page.getByTestId("play-overlay-close").click();
+
+    await page.getByTestId("debug-menu").click();
+    await page.getByTestId("preview-build-toggle").click();
+    await page.getByTestId("play-preview").click();
+    await waitForPreviewBuildBoot(page);
+    await expect(page.frameLocator('[data-testid="preview-build-iframe"]').getByTestId("print-overlay"))
+      .toContainText("Success", { timeout: 30_000 });
+    await page.getByTestId("preview-build-close").click();
   });
 
   test("a NavMesh's Plane decides its bake, not the scene's 3D view or physics", async ({ page }) => {
