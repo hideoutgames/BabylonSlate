@@ -1,5 +1,5 @@
 import type { Transform } from "@haptic/core";
-import type { PhysicsBackend, PhysicsTransform } from "@haptic/physics";
+import { isFlatScale, type PhysicsBackend, type PhysicsTransform } from "@haptic/physics";
 import type { Actor } from "@haptic/object-model";
 import {
   actorParentGuid,
@@ -271,6 +271,8 @@ export function actorLocalPhysicsTransform(
  * A body's world pose as the actor's local position and rotation. The actor
  * keeps its own scale, so its composed world scale completes the body pose,
  * and a nonuniform or mirrored parent inverts through the authored matrices.
+ * What a parent flat on an axis flattens cannot be read back: the child's place
+ * on that axis and its rotation stay its own until the parent grows again.
  */
 function localPhysicsTransform(
   world: PhysicsTransform,
@@ -278,7 +280,8 @@ function localPhysicsTransform(
   local: Transform,
 ): PhysicsTransform {
   const { x: sx, y: sy, z: sz } = parentWorld.scale;
-  if (!(sx === sy && sy === sz)) {
+  const flat = isFlatScale(sx) || isFlatScale(sy) || isFlatScale(sz);
+  if (!flat && !(sx === sy && sy === sz)) {
     const relative = relativeTransform(parentWorld, {
       position: world.position,
       rotation: world.rotation,
@@ -294,14 +297,15 @@ function localPhysicsTransform(
   });
   return {
     position: {
-      x: divideScale(offset.x, parentWorld.scale.x),
-      y: divideScale(offset.y, parentWorld.scale.y),
-      z: divideScale(offset.z, parentWorld.scale.z),
+      x: divideScale(offset.x, sx, local.position.x),
+      y: divideScale(offset.y, sy, local.position.y),
+      z: divideScale(offset.z, sz, local.position.z),
     },
-    rotation: multiplyQuaternion(inverseRotation, world.rotation),
+    rotation: flat ? { ...local.rotation } : multiplyQuaternion(inverseRotation, world.rotation),
   };
 }
 
-function divideScale(value: number, scale: number): number {
-  return scale === 0 ? 0 : value / scale;
+/** `value` before its parent's `scale`, or the actor's `own` where that is flat. */
+function divideScale(value: number, scale: number, own: number): number {
+  return isFlatScale(scale) ? own : value / scale;
 }

@@ -329,6 +329,25 @@ it("keeps a runtime probe published when the budget refuses its new capture cube
   expect(captureCube(scene)).toBeDefined();
 });
 
+it("captures an edit made while the last capture was being filtered", async () => {
+  const { scene, inside, probes, frame } = fixture();
+  inside.parent = new Mesh("editorActor:actor", scene);
+  const document = () => ({ ...createDefaultScene(), actors: [createActor("actor", "Probe", {
+    components: [{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [800, 400, 800], resolution: 64 } }],
+  })] });
+  let filtered!: () => void;
+  vi.mocked(filterEnvironment).mockImplementationOnce(() => new Promise((resolve) => { filtered = resolve; }));
+  probes.syncAuthored(document());
+  frame();
+  const draws = vi.mocked(drawOutsideSceneView).mock.calls.length;
+  probes.syncAuthored(document());
+  filtered();
+  await vi.waitFor(() => expect(probes.diagnostics()[0]?.published).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  frame();
+  expect(vi.mocked(drawOutsideSceneView).mock.calls.length).toBe(draws + 1);
+});
+
 it("keeps an editor probe's capture cube, which every settled document edit draws again", async () => {
   const { scene, inside, probes, frame } = fixture();
   inside.parent = new Mesh("editorActor:actor", scene);

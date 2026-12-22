@@ -116,6 +116,7 @@ import { selectedPlaceContainer } from "../lib/add-into-container";
 import { replaceSceneContainer, sceneReplaceTarget, wrapActorsRefusal, wrapSceneActors } from "../lib/wrap-and-replace";
 import { replaceWithMenuItem, wrapWithMenuItem } from "../lib/wrap-and-replace-menu";
 import { useProjectPlaceActors } from "../lib/use-project-place-actors";
+import { useRangeAnchor } from "../lib/range-anchor";
 import { useRetainedValue } from "../lib/use-retained-value";
 import { flattenOutliner, sameOutlinerStructure } from "../lib/outliner-structure";
 import type { ActorLabelNames } from "../lib/scene-actor-labels";
@@ -457,6 +458,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   );
   const selectedRowId = selectedRowIds[0] ?? null;
 
+  const rangeAnchor = useRangeAnchor();
   const setSelectedRowId = useCallback(
     (rowId: string | null, options?: TreeSelectOptions) => {
       if (!rowId) {
@@ -469,6 +471,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         options,
         nodes.map((node) => node.id),
         selectedRowIds,
+        rangeAnchor(selectedRowIds, rowId, options?.range),
       );
       setSelectedFolderIds(next.folderIds);
       if (next.actorIds.length === 0) {
@@ -481,7 +484,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       }
       selectActor(next.actorIds[0] ?? null);
     },
-    [nodes, selectActor, selectedRowIds, setSelectedActorIds],
+    [nodes, rangeAnchor, selectActor, selectedRowIds, setSelectedActorIds],
   );
 
   // The Place Actors list covers every placeable asset and Class graph, so it

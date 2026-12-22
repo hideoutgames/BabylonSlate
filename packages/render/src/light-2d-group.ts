@@ -78,6 +78,11 @@ export class Light2DGroup {
     for (const owner of this.owners.values()) owner.setWorld(actorWorld);
   }
 
+  /** Turns the group's lights off while their actor is hidden. */
+  setHidden(hidden: boolean): void {
+    for (const owner of this.owners.values()) owner.record.hidden = hidden;
+  }
+
   /** The record of the light with component `id`, if the group holds it. */
   record(id: string): Light2DRecord | undefined {
     return this.owners.get(id)?.record;

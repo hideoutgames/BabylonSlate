@@ -62,7 +62,7 @@ export interface SnapshotSceneBinding extends MeshAssetContext {
   overlayStyles: Map<number, Map<string, OverlayVisualStyle>>;
   /** Each slot's Sprite components' Tint and flips by component id (`assignMesh` `spriteLook`, `setSpriteLook`). */
   spriteLooks: Map<number, Map<string, SpriteLook>>;
-  /** Each slot's Tilemap components' session cells by component id (Set Tile, `setTilemapCells`). */
+  /** Each slot's Tilemap components' session cells (Set Tile, `setTilemapCells`) by component and asset (`tilemapCopyKey`). */
   tilemapCopies: Map<number, Map<string, import("@haptic/assets").TilemapPayload>>;
   /** Snap the Play camera to the pixel grid (project `twoD.pixelPerfect`). */
   pixelPerfect?: boolean;

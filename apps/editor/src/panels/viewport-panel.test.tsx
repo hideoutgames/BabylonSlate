@@ -1,7 +1,8 @@
 import { AppSettingsProvider, getAppSettingsSnapshot, receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { SceneDetailsPanel } from "./scene-details-panel";
 import { ViewportPanel } from "./viewport-panel";
 import { KeybindProvider } from "../context/keybind-context";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
@@ -99,6 +100,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
     handle,
     selection: {
       actorIds: [] as string[],
+      selectActor: vi.fn<(actorId: string | null, additive?: boolean) => void>(),
       mode: "3d" as "2d" | "3d",
       shapeEditTarget: null as SceneShapeEditTarget | null,
       setViewportDropApi: vi.fn<(api: import("../context/scene-editing-context").ViewportDropApi | null) => void>(),
@@ -175,6 +177,7 @@ vi.mock("@haptic/render", async (importOriginal) => {
 
 vi.mock("../context/play-context", () => ({
   usePlay: () => play,
+  usePlaySimulationDocumentId: () => null,
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
@@ -201,13 +204,14 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   registryEpoch: documents.registryEpoch,
 })));
 
-vi.mock("../context/scene-editing-context", () => ({
+vi.mock("../context/scene-editing-context", async (importOriginal) => ({
   FALLBACK_PLACE_POSITION: [0, 0, 0],
+  selectionAfterLockChange: (await importOriginal<typeof import("../context/scene-editing-context")>()).selectionAfterLockChange,
   useOptionalSceneEditing: () => null,
   useSceneEditing: () => ({
     selectedActorIds: selection.actorIds,
     shapeEditTarget: selection.shapeEditTarget,
-    selectActor: vi.fn(),
+    selectActor: selection.selectActor,
     setSelectedActorIds: vi.fn(),
     gizmoTool: "translate",
     gizmoSpace: "world",
@@ -1620,6 +1624,105 @@ describe("ViewportPanel engine", () => {
     await waitFor(() => expect(documents.collectPlayAreaEmissions).toHaveBeenCalledTimes(collects + 2));
   });
 
+  describe("with a value still being typed in the Inspector", () => {
+    const pathCount = "property-path-curve-pointCount";
+    const live = () => documents.openDocuments[0]!.content as SerializedScene;
+    const field = (testId: string) => screen.getByTestId<HTMLInputElement>(testId);
+
+    /** The Inspector beside the viewport of a Scene with Path selected; the canvas's presses reach the engine as its own listeners get them. */
+    async function renderWithInspector() {
+      documents.openDocuments = [{
+        id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+        content: { ...createDefaultScene(), actors: [
+          createActor("path", "Path", { components: [{ id: "curve", classId: "SplineComponent", properties: { points: [[0, 0, 0], [0, 0, 500]] } }] }),
+          createActor("rock", "Rock"),
+        ] },
+      }];
+      selection.actorIds = ["path"];
+      let refresh = () => {};
+      function Workspace() {
+        const [, bump] = useState(0);
+        refresh = () => bump((version) => version + 1);
+        return <><SceneDetailsPanel {...({} as IDockviewPanelProps)} /><ViewportPanel {...({} as IDockviewPanelProps)} /></>;
+      }
+      documents.applySceneChange.mockImplementation(async (_id, content) => {
+        documents.openDocuments = [{ ...documents.openDocuments[0]!, content }];
+        refresh();
+        return true;
+      });
+      selection.selectActor.mockImplementation((actorId) => {
+        selection.actorIds = actorId ? [actorId] : [];
+        refresh();
+      });
+      render(<DocumentWorkspaceProvider documentId="scene:S"><Workspace /></DocumentWorkspaceProvider>, { wrapper: SceneToolsProvider });
+      await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+      const canvas = screen.getByTestId("viewport-canvas");
+      const engine = createEngineMock.mock.calls.at(-1)![1] as import("@haptic/render").CreateEngineOptions;
+      const pointer = (type: "pointerdown" | "pointerup", pointerType: "touch" | "mouse") =>
+        act(() => dispatchPointerEvent(canvas, type, { pointerType }));
+      return {
+        /** A finger never takes focus from the field: the canvas prevents `touchstart`. */
+        tap: (actorId: string | null) => {
+          pointer("pointerdown", "touch");
+          pointer("pointerup", "touch");
+          act(() => engine.onPickActor?.(actorId));
+        },
+        /** Drags the selected Path's gizmo to X 10. A mouse takes focus from the field after `pointerdown`, a finger never. */
+        dragGizmo: (pointerType: "touch" | "mouse") => {
+          const start = () => engine.onGizmoDragStart?.();
+          canvas.addEventListener("pointerdown", start, { once: true });
+          pointer("pointerdown", pointerType);
+          if (pointerType === "mouse") act(() => (document.activeElement as HTMLElement).blur());
+          Object.assign(handle.editor, { selectedActorTransforms: () => [{ actorId: "path", position: [10, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }] });
+          pointer("pointerup", pointerType);
+          act(() => engine.onGizmoDragEnd?.());
+        },
+      };
+    }
+    const type = (testId: string, value: string) => {
+      act(() => field(testId).focus());
+      fireEvent.change(field(testId), { target: { value } });
+    };
+    const positionsX = () => live().actors.map((actor) => actor.transform.position[0]);
+    const pointCount = () => (live().actors[0]!.components[0]!.properties.points as unknown[]).length;
+
+    afterEach(() => {
+      documents.applySceneChange.mockReset().mockResolvedValue(true);
+      selection.selectActor.mockReset();
+      Reflect.deleteProperty(handle.editor, "selectedActorTransforms");
+    });
+
+    it("keeps a Position on the actor it was typed for when a finger taps another one", async () => {
+      const { tap } = await renderWithInspector();
+      type("property-actor-position-x", "500");
+      tap("rock");
+      expect(field("property-actor-position-x").value).toBe("0");
+      // The on-screen keyboard closes.
+      fireEvent.blur(field("property-actor-position-x"));
+      expect(positionsX()).toEqual([500, 0]);
+    });
+
+    it.each([["another actor", "rock"], ["empty space", null]])("keeps a Path Point Count when a finger taps %s", async (_name, picked) => {
+      const { tap } = await renderWithInspector();
+      type(pathCount, "5");
+      tap(picked);
+      expect(selection.actorIds).toEqual(picked ? [picked] : []);
+      expect(pointCount()).toBe(5);
+    });
+
+    it("starts a gizmo drag from the typed value, which neither takes back", async () => {
+      const { dragGizmo } = await renderWithInspector();
+      type(pathCount, "5");
+      dragGizmo("mouse");
+      expect([positionsX()[0], pointCount()]).toEqual([10, 5]);
+
+      type("property-actor-position-x", "500");
+      dragGizmo("touch");
+      fireEvent.blur(field("property-actor-position-x"));
+      expect(positionsX()[0]).toBe(10);
+    });
+  });
+
   describe("actor edit keys", () => {
     const box = createActor("box", "Box");
     const lamp = createActor("lamp", "Lamp");
@@ -1642,21 +1745,21 @@ describe("ViewportPanel engine", () => {
       await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
     }
 
-    /** A pick focuses the canvas: Babylon gives the input canvas a tab index and focuses it on pointer down. */
-    function focusCanvasAfterPick(): HTMLElement {
+    /** Presses the canvas, as a pick does, and returns what then has the keyboard. */
+    function pressCanvas(pointerType: "mouse" | "touch" | "pen" = "mouse"): Element {
       const canvas = screen.getByTestId("viewport-canvas");
-      canvas.tabIndex = 1;
-      canvas.focus();
-      return canvas;
+      act(() => dispatchPointerEvent(canvas, "pointerdown", { pointerType }));
+      act(() => dispatchPointerEvent(canvas, "pointerup", { pointerType }));
+      return document.activeElement!;
     }
 
     function sceneIdsAfter(call: number): string[] {
       return documents.applySceneChange.mock.calls[call]![1].actors.map((actor: { id: string }) => actor.id);
     }
 
-    it("deletes, duplicates, copies and pastes the selection with focus in the viewport after a pick", async () => {
+    it.each(["mouse", "touch", "pen"] as const)("deletes, duplicates, copies and pastes the selection after a press on the viewport by %s", async (pointerType) => {
       await renderSceneViewport();
-      const canvas = focusCanvasAfterPick();
+      const canvas = pressCanvas(pointerType);
 
       fireEvent.keyDown(canvas, { key: "Delete", code: "Delete" });
       expect(documents.applySceneChange).toHaveBeenCalledTimes(1);
@@ -1683,13 +1786,28 @@ describe("ViewportPanel engine", () => {
       fireEvent.keyDown(field, { key: "d", code: "KeyD", ctrlKey: true });
       expect(documents.applySceneChange).not.toHaveBeenCalled();
 
-      const canvas = focusCanvasAfterPick();
+      const canvas = pressCanvas();
       dispatchPointerEvent(canvas, "pointerdown", { pointerId: 1, button: 0 });
       fireEvent.keyDown(canvas, { key: "Delete", code: "Delete" });
       expect(documents.applySceneChange).not.toHaveBeenCalled();
       dispatchPointerEvent(canvas, "pointerup", { pointerId: 1, button: 0 });
       fireEvent.keyDown(canvas, { key: "Delete", code: "Delete" });
       expect(documents.applySceneChange).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the keyboard to a menu that opened under a finger still held on the viewport", async () => {
+      await renderSceneViewport();
+      const canvas = screen.getByTestId("viewport-canvas");
+      const field = screen.getByRole("textbox", { name: "Toolbar Field" });
+      act(() => field.focus());
+      act(() => dispatchPointerEvent(canvas, "pointerdown", { pointerType: "touch" }));
+      // A finger that lands takes nothing yet: closing the on-screen keyboard could move the page under a gizmo drag.
+      expect(document.activeElement).toBe(field);
+      const item = document.body.appendChild(document.createElement("button"));
+      onTestFinished(() => item.remove());
+      act(() => item.focus());
+      act(() => dispatchPointerEvent(canvas, "pointerup", { pointerType: "touch" }));
+      expect(document.activeElement).toBe(item);
     });
   });
 });

@@ -343,9 +343,12 @@ export function GraphNodeDetails({
             addPlaceholder={
               selectedNode.type === "flow.switchInt" ? "0" : "case"
             }
-            onChange={(values) =>
-              updateNodeData(patchFlowSwitchCases(selectedNode.type, values))
-            }
+            onChange={(values) => {
+              const patch = patchFlowSwitchCases(selectedNode.type, values);
+              // A case another row has, or one that is no whole number, is ignored: the node drops it, so its row would go.
+              if (flowSwitchCaseListValues(selectedNode.type, patch).length < values.length) return;
+              updateNodeData(patch);
+            }}
             data-testid="inspector-flow-switch-cases"
           />
         ) : null}

@@ -1,5 +1,5 @@
 import { useRef, useState, useSyncExternalStore } from "react";
-import type { ExtensionCodeFile, ExtensionDescriptor } from "@haptic/assets";
+import { EXTENSIONS_DIR, type ExtensionCodeFile, type ExtensionDescriptor } from "@haptic/assets";
 import { NamePromptDialog } from "@haptic/editor-kit";
 import { pickImportFiles } from "@haptic/vfs";
 import { Button } from "@haptic/ui/components/button";
@@ -21,7 +21,7 @@ import { SettingsSection } from "./settings-section";
 import { ProjectTrustField } from "./project-trust-field";
 
 export function ProjectExtensionsSettings() {
-  const { updateProjectSettings } = useDocumentActions();
+  const { updateProjectSettings, getOpenDocuments, closeDocumentsForPaths, followReplacedFolder } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { extensionService: service } = useRegistryState();
   const snapshot = useSyncExternalStore(service.subscribe, service.getSnapshot);
@@ -55,6 +55,13 @@ export function ProjectExtensionsSettings() {
     const result = await service.import(bytes, replace);
     if (result.status === "conflict") { setConflict({ name: result.name, bytes }); return; }
     setConflict(null);
+    if (replace) await followReplacedFolder(EXTENSIONS_DIR);
+    updateProjectSettings({ extensionOverrides: service.getOverrides() });
+  };
+  const remove = async (entry: ExtensionDescriptor) => {
+    // As for a deleted asset: a tab left open would write its file back into the deleted folder.
+    closeDocumentsForPaths(getOpenDocuments().map((doc) => doc.ref.path).filter((path) => path.startsWith(`${entry.folderPath}/`)));
+    await service.remove(entry.extensionGuid);
     updateProjectSettings({ extensionOverrides: service.getOverrides() });
   };
   const edit = async (entry: ExtensionDescriptor) => setEditor({ entry, files: await service.readFiles(entry.extensionGuid) });
@@ -118,7 +125,7 @@ export function ProjectExtensionsSettings() {
     </AlertDialogContent></AlertDialog>
     <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}><AlertDialogContent variant="destructive">
       <AlertDialogHeader><AlertDialogTitle>Delete Extension</AlertDialogTitle><AlertDialogDescription>Permanently delete {deleteTarget?.settings.displayName} and its package files from this project. Created project assets remain. This cannot be undone.</AlertDialogDescription></AlertDialogHeader>
-      <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => { if (deleteTarget) { const guid = deleteTarget.extensionGuid; setDeleteTarget(null); void run("Deleting Extension", async () => { await service.remove(guid); updateProjectSettings({ extensionOverrides: service.getOverrides() }); }); } }}>Delete</AlertDialogAction></AlertDialogFooter>
+      <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => { if (deleteTarget) { const entry = deleteTarget; setDeleteTarget(null); void run("Deleting Extension", () => remove(entry)); } }}>Delete</AlertDialogAction></AlertDialogFooter>
     </AlertDialogContent></AlertDialog>
     <AlertDialog open={Boolean(conflict)} onOpenChange={(open) => { if (!open) setConflict(null); }}><AlertDialogContent>
       <AlertDialogHeader><AlertDialogTitle>Extension Already Installed</AlertDialogTitle><AlertDialogDescription>{conflict?.name} is already installed. Replace its code and settings? The imported extension stays disabled until enabled again.</AlertDialogDescription></AlertDialogHeader>

@@ -4,6 +4,7 @@ import {
   normalizeAnimationPayload,
   retargetAnimationLoadsFromAnimations,
   spriteAnimationTextureGuids,
+  textureGuidOfSpriteId,
   type ModelPayload,
   type SpriteAnimationPayload,
   type SpritePayload,
@@ -114,7 +115,7 @@ export function spriteAssetGuidsFromScene(
   return componentGuidsFromScene(scene, "SpriteComponent", ["assetGuid"]);
 }
 
-/** Texture guids on overlay 2DTexture components and RichText `[img]` tags. */
+/** Textures the components name themselves: overlay 2DTexture components, RichText `[img]` tags and Sprites made from a Texture. */
 export function overlayTextureGuidsFromScene(
   scene: SerializedScene | null | undefined,
 ): string[] {
@@ -125,6 +126,7 @@ export function overlayTextureGuidsFromScene(
     ...componentGuidsFromScene(scene, "2DTextureComponent", ["textureGuid"]),
     ...componentGuidsFromScene(scene, "2DPanelComponent", ["textureGuid"]),
     ...text2dImageGuidsFromScene(scene),
+    ...spriteAssetGuidsFromScene(scene).flatMap((guid) => textureGuidOfSpriteId(guid) ?? []),
   ]) {
     if (seen.has(guid)) continue;
     seen.add(guid);

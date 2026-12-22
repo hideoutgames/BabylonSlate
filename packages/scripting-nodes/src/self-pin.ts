@@ -34,9 +34,10 @@ export const SCENE_LAYER_ELEMENT_CLASSES: readonly string[] = ["SceneLayerActor"
 
 /**
  * A subject input typed as an engine component that also takes the default actor class hosting it (`accepts`):
- * a Light Actor wires into a Light Component Target, and the runtime acts on the actor's component.
+ * a Light Actor wires into a Light Component Target, and the runtime acts on the actor's component. `alike` are other
+ * component classes the node works on as well, each with its default actor.
  */
-export function componentTargetPin(id: string, name: string, componentClassId: string): GraphPin {
-  const accepts = componentTargetAcceptedClassIds(componentClassId).map((classId) => objectRef(classId));
+export function componentTargetPin(id: string, name: string, componentClassId: string, alike: readonly string[] = []): GraphPin {
+  const accepts = [...alike, ...[componentClassId, ...alike].flatMap(componentTargetAcceptedClassIds)].map((classId) => objectRef(classId));
   return { ...subject(pin(id, name, "in", objectRef(componentClassId))), ...(accepts.length > 0 ? { accepts } : {}) };
 }

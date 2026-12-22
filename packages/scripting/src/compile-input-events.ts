@@ -5,6 +5,7 @@ import { execSuccessorEdges } from "./compile-graph-index";
 import {
   emitBody,
   loopCheck,
+  ownRegion,
   type CodegenState,
   type EmitAlong,
   type ExecPath,
@@ -15,6 +16,17 @@ import {
   emitExecProbes,
   emitOutputProbe,
 } from "./compile-statements";
+
+/**
+ * Emits one run of an event that can start several in a tick (a phase, a key, a touch, a gamepad). In an entry that
+ * waits, each run waits on its own and keeps its own values (`assembleModule`), so a Delay in one neither holds back
+ * nor changes the next.
+ */
+function emitInputRun(s: CodegenState, emit: () => void): void {
+  const start = emitBody(s, "");
+  ownRegion(s, emit);
+  s.inputRuns.push({ start, end: emitBody(s, "") });
+}
 
 /**
  * Input event entries (Input Action and Axis, Any Key, the touch events and the
@@ -59,15 +71,7 @@ export function emitInputEventEntry(
     );
     // Function-level declarations: a pure consumer may already have hoisted these slots.
     declareDataOuts(s, node, ctx);
-    for (const p of node.pins.filter(
-      (p) => p.kind === "data" && p.direction === "out",
-    )) {
-      emitBody(
-        s,
-        `  ${ctx.output(p.id)} = ${snapshot}?.${p.id} ?? ${defaultValueLiteral(p.type)};`,
-        anchor,
-      );
-    }
+    const outputs = node.pins.filter((p) => p.kind === "data" && p.direction === "out");
     // A release/repress in one tick finishes the old hold before starting anew.
     const phases = `__phases_${jsIdent(node.id)}`;
     // Module constants: the entry runs every tick and must not build the order each time.
@@ -79,14 +83,22 @@ export function emitInputEventEntry(
     );
     emitBody(s, `  for (const __phase of ${phases}) {`, anchor);
     for (const phase of ["started", "held", "released"]) {
+      const edges = execSuccessorEdges(s.index, node.id, phase);
+      // Held fires every tick: with nothing wired it runs only for the debugger.
+      if (edges.length === 0 && !s.traceExecution && !s.checkBreakpoints) continue;
       emitBody(
         s,
         `    if (__phase === "${phase}" && ${snapshot}?.${phase}) {`,
         anchor,
       );
-      emitExecProbes(s, node.id);
-      emitOutputProbe(s, node, ctx);
-      along(s, execSuccessorEdges(s.index, node.id, phase), new Map(visited));
+      emitInputRun(s, () => {
+        for (const p of outputs) {
+          emitBody(s, `  ${ctx.output(p.id)} = ${snapshot}.${p.id} ?? ${defaultValueLiteral(p.type)};`, anchor);
+        }
+        emitExecProbes(s, node.id);
+        emitOutputProbe(s, node, ctx);
+        along(s, edges, new Map(visited));
+      });
       emitBody(s, "    }", anchor);
     }
     emitBody(s, "  }", anchor);
@@ -109,10 +121,12 @@ export function emitInputEventEntry(
       anchor,
     );
     if (s.instrumentLoops) emitBody(s, `    ${loopCheck(s, anchor.nodeId)}`, anchor);
-    emitBody(s, `    ${ctx.output("key")} = ${pressedKey};`, anchor);
-    emitExecProbes(s, node.id);
-    emitOutputProbe(s, node, ctx);
-    along(s, execSuccessorEdges(s.index, node.id, "Then"), visited);
+    emitInputRun(s, () => {
+      emitBody(s, `    ${ctx.output("key")} = ${pressedKey};`, anchor);
+      emitExecProbes(s, node.id);
+      emitOutputProbe(s, node, ctx);
+      along(s, execSuccessorEdges(s.index, node.id, "Then"), visited);
+    });
     emitBody(s, "  }", anchor);
     return true;
   }
@@ -143,13 +157,15 @@ export function emitInputEventEntry(
       delta: `${touch}.Delta`,
       cancelled: `${touch}.Phase === "Cancelled"`,
     };
-    for (const pin of node.pins) {
-      const value = pin.kind === "data" && pin.direction === "out" ? outputs[pin.id] : undefined;
-      if (value) emitBody(s, `    ${ctx.output(pin.id)} = ${value};`, anchor);
-    }
-    emitExecProbes(s, node.id);
-    emitOutputProbe(s, node, ctx);
-    along(s, execSuccessorEdges(s.index, node.id, "execOut"), visited);
+    emitInputRun(s, () => {
+      for (const pin of node.pins) {
+        const value = pin.kind === "data" && pin.direction === "out" ? outputs[pin.id] : undefined;
+        if (value) emitBody(s, `    ${ctx.output(pin.id)} = ${value};`, anchor);
+      }
+      emitExecProbes(s, node.id);
+      emitOutputProbe(s, node, ctx);
+      along(s, execSuccessorEdges(s.index, node.id, "execOut"), visited);
+    });
     emitBody(s, "  }", anchor);
     return true;
   }
@@ -176,10 +192,12 @@ export function emitInputEventEntry(
     );
     emitBody(s, `    if (__pad.connected !== ${connected}) continue;`, anchor);
     if (s.instrumentLoops) emitBody(s, `    ${loopCheck(s, anchor.nodeId)}`, anchor);
-    emitBody(s, `    ${padIndexSlot} = __pad.gamepadIndex;`, anchor);
-    emitExecProbes(s, node.id);
-    emitOutputProbe(s, node, ctx);
-    along(s, execSuccessorEdges(s.index, node.id, "then"), visited);
+    emitInputRun(s, () => {
+      emitBody(s, `    ${padIndexSlot} = __pad.gamepadIndex;`, anchor);
+      emitExecProbes(s, node.id);
+      emitOutputProbe(s, node, ctx);
+      along(s, execSuccessorEdges(s.index, node.id, "then"), visited);
+    });
     emitBody(s, `  }`, anchor);
     return true;
   }

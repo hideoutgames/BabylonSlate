@@ -44,6 +44,7 @@ import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-edit
 import { useKeybindChord, useKeybindCommand } from "../context/keybind-context";
 import { useValidation } from "../context/validation-context";
 import { useGraphEditing } from "../context/graph-editing-context";
+import { useEditorSessionState } from "../context/editor-session-state-context";
 import { useAppSettings } from "../context/app-settings-context";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import { applyDataGraphAssetPicks } from "../lib/data-graph";
@@ -88,6 +89,7 @@ import {
   scriptClassesRelated,
   scriptPinCompatibility,
   scriptReroutePaletteNode,
+  uniqueMemberSymbols,
   validateSerializedGraph,
   defaultNodeRegistry,
 } from "../services/graph-validation";
@@ -174,6 +176,7 @@ export function GraphPanel(
   const defaultZoom = appSettings.graphDefaultZoom ?? GRAPH_DEFAULT_ZOOM;
   const [paletteOpen, setPaletteOpen] = useState(false);
   const paletteCacheRef = useRef(new ScriptPaletteCache());
+  const clipboard = useEditorSessionState().graphClipboard("script");
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(
     documentId,
     activeFunctionId ?? "event",
@@ -254,14 +257,12 @@ export function GraphPanel(
   const memberSymbols = useMemo(() => {
     const graphs = { ...otherClassGraphs };
     if (classId && positionFreeContent) graphs[classId] = positionFreeContent;
-    const symbols = [
+    return uniqueMemberSymbols([
       ...classMemberSymbolsFromGraphs(graphs, { parentOf }),
       ...ownedTimelineClipDispatcherSymbols(ownedTimelineClips ?? []),
       // Timeline Assets' re-fired events, and the dispatchers of the clips they hold.
       ...timelineScriptSymbols(timelineAssets),
-    ];
-    const seen = new Set<string>();
-    return symbols.filter((symbol) => !seen.has(symbol.id) && Boolean(seen.add(symbol.id)));
+    ]);
   }, [classId, positionFreeContent, otherClassGraphs, ownedTimelineClips, parentOf, timelineAssets]);
   // Keyed on the Scene class ids alone: Scene content edits never change them.
   const sceneClassIdsKey = sceneDocuments.map((scene) => sceneAssetClassId(scene.guid)).join("\n");
@@ -535,7 +536,6 @@ export function GraphPanel(
           graphId: documentId,
           hierarchy,
           classId,
-          activeFunctionId,
           members: memberSymbols,
           knownClassIds,
           implementedInterfaces: collectImplementedInterfaceContexts({
@@ -610,7 +610,6 @@ export function GraphPanel(
     return () => window.clearTimeout(handle);
   }, [
     activeDocumentId,
-    activeFunctionId,
     assetGuid,
     assetRegistry,
     registryEpoch,
@@ -1117,8 +1116,8 @@ export function GraphPanel(
   );
 
   const preparePaste = useCallback(
-    (pasted: GraphPasteElements, current: GraphPasteElements) =>
-      prepareClassGraphPaste(pasted, current, graphContent, activeFunctionId),
+    (pasted: GraphPasteElements, current: GraphPasteElements, idMap: ReadonlyMap<string, string>) =>
+      prepareClassGraphPaste(pasted, current, graphContent, activeFunctionId, { idMap, palette: paletteInputRef.current }),
     [activeFunctionId, graphContent],
   );
 
@@ -1294,6 +1293,7 @@ export function GraphPanel(
             contextMenuItemsForNode={contextMenuItemsForNode}
             contextMenuItemsForPin={contextMenuItemsForPin}
             onRefreshNodes={pinActions.onRefreshNodes}
+            clipboard={clipboard}
             preparePaste={preparePaste}
             preparePaletteNode={preparePaletteNode}
             onPaletteNodeAdded={onPaletteNodeAdded}

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import {
   createActor,
+  createDefaultScene,
   createDefaultSceneLayer,
   createDefaultSceneSettings,
   UNITS_PER_METRE,
@@ -308,6 +309,53 @@ describe("runtime collision events", () => {
     for (let tick = 0; tick < 5; tick++) runtime.tick();
     expect(logged("OverlapEnd")).toEqual([beginOnZone]);
     runtime.stop();
+  });
+
+  it.each(["software", "havok"] as const)("with %s physics, unloading the streamed Scene of an actor that overlaps runs End Overlap on the one that stays, once", async (backend) => {
+    const registry = createDefaultNodeRegistry();
+    const commands: CommandMessage[] = [];
+    const placed = (name: string, isTrigger: boolean) => createActor(name, name, { classId: "Sensor", components: [
+      { id: "body", classId: "RigidBodyComponent", properties: { motionType: "kinematic", mass: 1, gravityScale: 0 } },
+      { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 40, y: 40, z: 40 } }, isTrigger } },
+    ] });
+    const streamer = createActor("streamer", "streamer", { classId: "SceneStreamingActor", components: [
+      { id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "child", sceneName: "Child" } }] });
+    const retiring: Array<() => void> = [];
+    let hold = false;
+    const runtime = createInProcessRuntime({
+      seed: 5, preferSoftwarePhysics: backend === "software", physicsWorld: "3d", dt: 1 / 60, onCommand: (command) => commands.push(command),
+      playSceneGuid: "main", playScene: { ...createDefaultScene(), actors: [streamer, placed("hero", false)] },
+      sceneLibrary: { child: { ...createDefaultScene(), actors: [placed("zone", true)] } },
+      cooperativeSceneLoading: { stepsPerYield: 1, yieldControl: async () => { if (hold) await new Promise<void>((resolve) => retiring.push(resolve)); } },
+    });
+    await runtime.loadScripts([toScript(overlapLogGraph(registry), registry, "Sensor", "sensor-asset")]);
+    await runtime.realizePlayWorld();
+    if (backend === "havok") await runtime.loadPhysics();
+    runtime.start();
+    const logged = (category: string) => commands.flatMap((command) =>
+      command.type === "log" && command.category === category ? [command.message] : []);
+    try {
+      const world = runtime.getWorld(), stream = world.findActor("streamer")!;
+      await runtime.loadSceneStream(stream);
+      for (let tick = 0; tick < 5; tick++) runtime.tick();
+      const zone = world.getActors().find((actor) => actor.classId === "Sensor" && actor.guid !== "hero")!;
+      expect(logged("OverlapBegin")).toHaveLength(2);
+      const beginOnHero = logged("OverlapBegin").find((message) => message.includes(zone.guid));
+      expect(beginOnHero).toBeDefined();
+
+      // The unload takes frames: the Scene's bodies leave the world before its actors are destroyed.
+      hold = true;
+      const unload = runtime.unloadSceneStream(stream);
+      for (let tick = 0; tick < 5; tick++) runtime.tick();
+      hold = false;
+      retiring.splice(0).forEach((resume) => resume());
+      await unload;
+      for (let tick = 0; tick < 5; tick++) runtime.tick();
+      expect(zone.destroyed).toBe(true);
+      expect(logged("OverlapEnd")).toEqual([beginOnHero]);
+    } finally {
+      runtime.stop();
+    }
   });
 
   it.each(["software", "rapier"] as const)("with %s physics, destroying a Scene Layer actor while it overlaps runs End Overlap on the survivor once", async (backend) => {

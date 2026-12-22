@@ -48,6 +48,14 @@ import type {
   SaveFailedPurpose,
 } from "./document-context-types";
 
+/**
+ * Kinds whose assets type the values that others hold, which Save All writes first: a file lists what its values name by
+ * the types saved then (`assetHeaderDependencyMetadata`), and Play and an export load and ship by that list.
+ */
+const TYPING_KINDS: readonly string[] = ["enum", "structure", "data-definition", "blackboard", "graph", "code"];
+const typingRank = ({ ref }: OpenDocument): number =>
+  TYPING_KINDS.includes(ref.kind) ? TYPING_KINDS.indexOf(ref.kind) : TYPING_KINDS.length;
+
 export interface ProjectSaveDeps {
   projectService: ProjectService;
   documentService: DocumentService;
@@ -231,9 +239,9 @@ export function useProjectSave({
           return lock ? [{ doc, lock }] : [];
         });
         // Everything after the writes uses only what this save wrote.
-        const saved: OpenDocument[] = blocked.length
-          ? dirtyDocs.filter((doc) => !blocked.some((entry) => entry.doc.id === doc.id))
-          : dirtyDocs;
+        const saved: OpenDocument[] = dirtyDocs
+          .filter((doc) => !blocked.some((entry) => entry.doc.id === doc.id))
+          .sort((a, b) => typingRank(a) - typingRank(b));
         const savedScene = saved.some((doc) => doc.ref.kind === "scene");
         const savedModels = saved.filter((doc) => doc.ref.kind === "model" || doc.ref.kind === "animation");
         progress.phase("documents");

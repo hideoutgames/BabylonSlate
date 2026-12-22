@@ -19,7 +19,7 @@ function harness() {
     reportError: (error) => reported.push(error),
     classRegistry,
   };
-  return { host: new ScriptHost(services), waits, reported };
+  return { host: new ScriptHost(services), services, waits, reported };
 }
 
 /**
@@ -218,6 +218,29 @@ describe("another object's Code members, through the engine object's reference",
     await host.replaceScripts([pawnScript("hurt() { return 'new'; }", [], { hurt: "Hurt" }), pokerScript("return target.hurt();")]);
     expect((host.createContext(poker, 0, 0).invokeFunction(poker, "Poke", {}) as Record<string, unknown>)["Return Value"]).toBe("new");
     host.dispose();
+  });
+
+  it("runs a method called on an actor that waits to enter the world once it has, and reports what an async one throws", async () => {
+    const setup = harness();
+    let entered = false;
+    const waiting: Array<() => void> = [];
+    setup.services.canRunOwner = (owner) => owner.classId !== "Pawn" || entered;
+    setup.services.runOnceSpawned = (_object, call) => { waiting.push(call); return true; };
+    await setup.host.replaceScripts([
+      pawnScript("heal(by) { this.self.setVariable('health', by); } async flee() { throw new Error('no way out'); }", [], { heal: "Heal", flee: "Flee" }),
+      pokerScript("target.flee(); return target.heal(5);"),
+    ]);
+    const target = new Actor({ classId: "Pawn" });
+    const poker = new Actor({ classId: "Poker" });
+    poker.setVariable("target", target);
+    setup.host.createContext(poker, 0, 0).invokeFunction(poker, "Poke", {});
+    expect(target.getVariable("health")).toBeUndefined();
+    entered = true;
+    for (const call of waiting) call();
+    await settle();
+    expect(target.getVariable("health")).toBe(5);
+    expect(setup.reported).toMatchObject([{ message: "no way out" }]);
+    setup.host.dispose();
   });
 
   it("runs the method as a call on its object, with its own this.ctx, and gives the caller's back after it returns", async () => {

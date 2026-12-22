@@ -358,6 +358,52 @@ describe("calling and binding Event Dispatchers from Code beside graphs", () => 
     }
   });
 
+  it("hands each listener an array of its own, which neither the caller nor another listener changes", async () => {
+    const items: GraphClassMemberPin[] = [{ name: "Items", typeId: "string", container: "array", direction: "in" }];
+    const array = { typeId: "string", container: "array" as const };
+    const child: SerializedGraph = {
+      nodes: [
+        node("begin", "flow.event.beginPlay"),
+        node("bind", "flow.dispatcher.bind", { name: "Sold", classId: "GraphShop", implicitSelf: true, pins: items }),
+        node("keep", "flow.event.custom", { name: "Keep", pins: out(items) }),
+        node("set", "variables.set", { variableName: "Kept", implicitSelf: true, ...array }),
+      ],
+      edges: [
+        edge("begin", "execOut", "bind", "execIn"), edge("keep", "OutputDelegate", "bind", "event"),
+        edge("keep", "execOut", "set", "execIn"), edge("keep", "Items", "set", "value"),
+      ],
+      members: [{ id: "v-kept", kind: "variable", name: "Kept", ...array, defaultValue: [] }],
+    };
+    const run = await session([graphScript("GraphShop", child, "Shop"), ...await codeBundles([{ name: "Shop", parent: "Actor", source: `export default class Shop extends Actor {
+  stock: string[] = ["apple"];
+  sold = new EventDispatcher<[items: string[]]>();
+
+  open() {
+    this.sold.bind(this.heard);
+  }
+
+  heard(items: string[]) {
+    items.push("heard");
+  }
+
+  sell() {
+    this.sold.call(this.stock);
+    this.stock.push("pear");
+  }
+}
+` }])]);
+    try {
+      const shop = run.runtime.spawnScriptedActor({ classId: "GraphShop" })!;
+      await run.tick();
+      run.act(shop, "Open");
+      run.act(shop, "Sell");
+      expect(run.errors()).toEqual([]);
+      expect([shop.getVariable("Kept"), shop.getVariable("Stock")]).toEqual([["apple"], ["apple", "pear"]]);
+    } finally {
+      run.runtime.stop();
+    }
+  });
+
   it("reports a graph child that declares the dispatcher its Code parent has, as for a graph parent's", async () => {
     const parent = classGraphFromHeaderPayload((await codeHeaderForSave({ source: CODE_ENEMY.source }, "Actor", [], "CodeEnemy")).meta as unknown as Record<string, unknown>);
     const child: SerializedGraph = { nodes: [node("begin", "flow.event.beginPlay")], edges: [], members: [

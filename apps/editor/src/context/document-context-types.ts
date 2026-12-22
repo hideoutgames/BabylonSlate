@@ -220,6 +220,11 @@ export interface DocumentContextValue {
     decision?: "keep" | "replace",
     options?: PluginImportOptions,
   ) => Promise<PluginImportResult>;
+  /**
+   * After the editor replaced the files in a project folder itself (an extension imported over the one the project had):
+   * open documents take their new files, or close when a file is gone; one with unsaved edits asks first.
+   */
+  followReplacedFolder: (folder: string) => Promise<void>;
   /** After the bundled plugins load again: reattaches them to the open project and rediscovers its plugins. Copies nothing. */
   reloadEnginePlugins: () => Promise<void>;
   /**
@@ -449,8 +454,6 @@ export interface DocumentContextValue {
     onProgress?: (currentName: string) => Promise<void>,
     /** Storage folders the operation deleted. */
     deletedFolders?: readonly string[],
-    /** Deleted Classes whose lineage authored Prefab components (`classLineageAuthoredComponents`), read before the delete. */
-    authoredParents?: ReadonlySet<string>,
   ) => Promise<void>;
   setActiveDocument: (id: string) => void;
   reorderTabs: (fromIndex: number, toIndex: number) => void;
@@ -497,11 +500,6 @@ export interface DocumentContextValue {
     chunkId: string,
     payload: Record<string, unknown>,
   ) => Promise<void>;
-  /**
-   * An asset editor's file operation changed its open document's file at once (a Font's MSDF atlas attached or removed):
-   * the tab follows with `rewrite`, keeping its unsaved edits, and loses its Undo history, as after a rename or delete.
-   */
-  followAssetFileRewrite: (id: string, rewrite: (content: Record<string, unknown>) => Record<string, unknown>) => Promise<void>;
   /** Write Recast bake bytes onto the Scene asset extra chunk. */
   writeSceneNavmeshChunk: (
     path: string,

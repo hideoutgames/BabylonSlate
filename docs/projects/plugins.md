@@ -17,7 +17,7 @@ Open **Project Settings > Plugins**. Each plugin has a row with its name, icon, 
 | Enable switch | Turn the plugin on or off for this project. |
 | Open | Open the plugin's settings document. |
 | Export | Save the plugin as a `.hplugin` file, or add it to Engine Plugins. |
-| Delete | Project plugins only. Permanently deletes the plugin from disk. |
+| Delete | Project plugins only. Permanently deletes the plugin from disk and closes its open assets. |
 | Show Plugin Content | Show plugin folders in the Content Browser. Hiding them keeps their assets available. |
 
 When you disable a plugin, its assets leave the project: they disappear from the Content Browser, search, Play and exported games. If other assets still use it, Haptic lists them and asks before disabling.
@@ -52,7 +52,7 @@ See [Plugin Settings](../assets/plugin-settings.md) for the asset itself.
 ## Share plugins
 
 - **Export > Export to File** saves a `.hplugin` file. See [Saving exported files](index.md#saving-exported-files).
-- **Import Plugin** adds a `.hplugin` file to the project. If the same plugin and version is already installed, choose **Keep** or **Replace**. A different version updates the installed plugin.
+- **Import Plugin** adds a `.hplugin` file to the project. If the same plugin and version is already installed, choose **Keep** or **Replace**. A different version updates the installed plugin. Open assets of the plugin then show the imported version; one with unsaved edits [asks first](../editor/undo-and-saving.md#files-changed-outside-haptic).
 - When the plugin's assets contain [Code](../assets/code.md) assets or [Execute Script](../scripting/typescript.md) code, **Import Scripts?** lists them before anything is installed. **Cancel** leaves the project as it was. A plugin whose assets cannot be read, such as one missing a file its assets store their content in, is not installed.
 - Plugins that come with Haptic are copied in from **Engine Plugins** without asking. Any other Engine Plugin whose assets contain Code assets or Execute Script asks first when you enable it in a project.
 - Creating a project asks once about all such Engine Plugins: **Include Scripts?** lists their assets. **Include** copies them into the new project; **Create Without** creates the project without them, and you can enable them in it later. Including them does not change whether the project is trusted: a project you create from scratch is trusted, while one made from a template is not, so its Execute Script waits until you [trust it](../scripting/typescript.md#trusted-projects).

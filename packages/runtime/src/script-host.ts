@@ -19,6 +19,7 @@ import { isInfiniteLoopError } from "@haptic/debugger";
 import { CodeClassTable, engineDispatcherSpec } from "./code-classes";
 import type { CodeDispatcherSpec } from "./code-dispatchers";
 import { NOT_A_MEMBER, setCodeMemberNames, type CodeMemberResolver } from "./code-object-members";
+import { copyValue, noteStored, ownValue } from "./code-values";
 import { isReleasedObject, reportDestroyedTarget } from "./destroyed-access";
 import { loadCompiledModule } from "./module-loader";
 import { canOwnPhysicsTick, PhysicsTickOwners } from "./physics-tick-owners";
@@ -46,6 +47,7 @@ import { ScriptMaterialOwnership } from "./script-material-ownership";
 import { ScriptAssetLoads } from "./script-asset-loads";
 import { unchangedComponentWrite } from "./runtime-property-writes";
 import { RuntimeContinuationCancelled } from "./simulation-waits";
+import { callOnceSpawned } from "./spawn-calls";
 import { isThenable } from "./tick-wait";
 
 export type {
@@ -98,6 +100,11 @@ type ObjectMember =
   /** An Event Dispatcher the object's Code class, graph Class or engine class declares: its handle. */
   | { kind: "dispatcher"; spec: CodeDispatcherSpec }
   | { kind: "engine" };
+
+/** Whether `entry` exports a function `exportName`: a custom event may share a parent's function's name, and is never it. */
+function exportsFunction({ exports, script }: LoadedScript, exportName: string): boolean {
+  return typeof exports[exportName] === "function" && !script.entryPoints.some((point) => point.name === exportName && point.event !== undefined);
+}
 
 /** The outputs of a graph function's call as Code receives them: none, the one value, or an object by camelCase name. */
 function graphFunctionResult(outputs: readonly string[], record: unknown): unknown {
@@ -559,9 +566,7 @@ export class ScriptHost {
     if (!byName) this.functionScriptsByClassId.set(classId, byName = new Map());
     const cached = byName.get(exportName);
     if (cached !== undefined) return cached ?? undefined;
-    const loaded = this.scriptLineage(classId).find((scripts) =>
-      scripts.some((entry) => typeof entry.exports[exportName] === "function"),
-    );
+    const loaded = this.scriptLineage(classId).find((scripts) => scripts.some((entry) => exportsFunction(entry, exportName)));
     byName.set(exportName, loaded ?? null);
     return loaded;
   }
@@ -1264,9 +1269,9 @@ export class ScriptHost {
       case "codeField":
         // A Code object's first access makes its instance, so its computed initialisers have run, as a call would.
         if (!target.destroyed) this.code.ensureInstance(target);
-        return call.ctx.getVariableFrom(target, member.variable);
+        return this.variableForCode(call.ctx, target, member.variable);
       case "graphVariable":
-        return call.ctx.getVariableFrom(target, member.variable);
+        return this.variableForCode(call.ctx, target, member.variable);
       case "codeMethod":
       case "graphFunction":
         return this.objectCallable(target, name, member);
@@ -1277,6 +1282,19 @@ export class ScriptHost {
     }
   }
 
+  /** `target`'s variable as another object's Code reads it: as its own class's Code does (`ownValue`), to change in place. */
+  private variableForCode(ctx: ScriptContext, target: EngineObject, name: string): unknown {
+    const held = target.getVariable(name);
+    const reference = held !== null && typeof held === "object" ? ctx.variableReference(target, name) : null;
+    return reference?.peek ? ownValue(target, reference.peek(), (own) => { reference.set(own); }) : ctx.getVariableFrom(target, name);
+  }
+
+  /** Sets `target`'s variable from another object's Code, as its own class's Code does. */
+  private setVariableForCode(ctx: ScriptContext, target: EngineObject, name: string, value: unknown): void {
+    if (value !== target.getVariable(name)) noteStored(target, value);
+    ctx.setVariableOn(target, name, value);
+  }
+
   /** `CodeMemberResolver.set`: false when no Code runs here or `target` has no such member. */
   private setObjectMember(target: EngineObject, name: string, value: unknown): boolean {
     const call = this.code.currentCall();
@@ -1285,10 +1303,10 @@ export class ScriptHost {
     switch (member?.kind) {
       case "codeField":
         if (!target.destroyed) this.code.ensureInstance(target);
-        call.ctx.setVariableOn(target, member.variable, value);
+        this.setVariableForCode(call.ctx, target, member.variable, value);
         return true;
       case "graphVariable":
-        call.ctx.setVariableOn(target, member.variable, value);
+        this.setVariableForCode(call.ctx, target, member.variable, value);
         return true;
       case "codeMethod":
       case "graphFunction":
@@ -1319,20 +1337,31 @@ export class ScriptHost {
 
   /**
    * Another object's Code method, called from Code: as a graph's Call Function on that target (a destroyed object is
-   * reported and the call returns undefined; one that may not run now, or is being destroyed, returns undefined), but
+   * reported and the call returns undefined; one that may not run now, or is being destroyed, returns undefined, and one
+   * spawned during this tick phase runs it right after its Begin Play), but
    * with the method's own arguments and result, and its error thrown to the caller, which reports it unless it catches
    * it. The method runs as a call on `target`: its own context (`this.ctx`, `Engine.*` act on it), timed by the cost
    * meter under the target class's function as a graph's call is.
    */
-  private callCodeMethod(target: EngineObject, member: Extract<ObjectMember, { kind: "codeMethod" }>, args: readonly unknown[]): unknown {
+  private callCodeMethod(
+    target: EngineObject, member: Extract<ObjectMember, { kind: "codeMethod" }>, args: readonly unknown[],
+    caller: CallerFrame | undefined = this.code.currentCall()?.ctx,
+  ): unknown {
     if (isReleasedObject(target)) {
       reportDestroyedTarget(this.services, (classId) => this.classDisplayName(classId), "call", member.title, target);
       return undefined;
     }
-    if (!this.canInvokeOwner(target)) return undefined;
-    const caller = this.code.currentCall()?.ctx;
+    const deltaSeconds = caller?.deltaSeconds ?? 0, tickIndex = caller?.tickIndex ?? 0;
     const script = this.functionScriptsFor(member.codeClassId, member.exportName)?.find((entry) => typeof entry.exports[member.exportName] === "function")?.script;
-    const ctx = this.acquireContext(target, caller?.deltaSeconds ?? 0, caller?.tickIndex ?? 0, undefined, undefined, script?.assetGuid ?? "");
+    if (!this.canInvokeOwner(target)) {
+      const outputs = script?.entryPoints.find((point) => point.name === member.exportName)?.outputs;
+      callOnceSpawned(this.services, (classId) => this.classDisplayName(classId), target, member.title, !!outputs?.length, () => {
+        const result = this.callCodeMethod(target, member, args, { deltaSeconds, tickIndex });
+        if (isThenable(result)) result.then(undefined, (error) => this.reportLatentError(error, target));
+      });
+      return undefined;
+    }
+    const ctx = this.acquireContext(target, deltaSeconds, tickIndex, undefined, undefined, script?.assetGuid ?? "");
     let keepContext = false;
     try {
       const run = (context: ScriptContext) => this.code.callOn(context, member.method, args);
@@ -1382,17 +1411,18 @@ export class ScriptHost {
    * Another object's graph function, called from Code with positional arguments (its inputs in order): exactly a
    * graph's Call Function on that target, in the caller's call. It returns its one output, an object of its outputs by
    * camelCase name, or nothing; a latent function returns a Promise of that. Its errors are reported as a graph's are.
+   * What goes in and comes out is copied, as between graphs (`copyValue`).
    */
   private callGraphFunction(target: EngineObject | string, member: Extract<ObjectMember, { kind: "graphFunction" }>, args: readonly unknown[]): unknown {
     const fnArgs: Record<string, unknown> = {};
-    member.inputs.forEach((input, index) => { fnArgs[input] = args[index]; });
+    member.inputs.forEach((input, index) => { fnArgs[input] = copyValue(args[index]); });
     const caller = this.code.currentCall()?.ctx;
     const ctx = caller ?? this.acquireContext(null, 0, 0);
     try {
       const result = ctx.invokeFunction(target, member.exportName, fnArgs);
-      if (!isThenable(result)) return graphFunctionResult(member.outputs, result);
+      if (!isThenable(result)) return graphFunctionResult(member.outputs, copyValue(result));
       return new Promise((resolve, reject) => {
-        result.then((settled) => resolve(graphFunctionResult(member.outputs, settled)), reject);
+        result.then((settled) => resolve(graphFunctionResult(member.outputs, copyValue(settled))), reject);
       });
     } finally {
       if (!caller) this.releaseContext(ctx as PooledScriptContext);
@@ -1661,7 +1691,7 @@ export class ScriptHost {
       const loaded = lineage[i]!;
       for (let j = 0; j < loaded.length; j++) {
         const candidate = loaded[j]!;
-        if (typeof candidate.exports[exportName] === "function") {
+        if (exportsFunction(candidate, exportName)) {
           target = candidate;
           break;
         }

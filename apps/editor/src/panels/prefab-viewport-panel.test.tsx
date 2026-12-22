@@ -17,6 +17,7 @@ import {
 } from "@haptic/assets";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { PrefabViewportPanel } from "./prefab-viewport-panel";
+import { NumericDragField } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import { playAudioLibraryFromAssets } from "../lib/play-audio";
@@ -391,6 +392,22 @@ describe("PrefabViewportPanel engine", () => {
       expect(pickSelection.setSelectedNodeIds).toHaveBeenCalledExactlyOnceWith([]);
       expect(pickSelection.setSelectedMemberId).toHaveBeenCalledExactlyOnceWith(null);
     }
+  });
+
+  it("ends a value being typed when a finger presses it, and takes the keyboard from its field when the finger lifts", async () => {
+    const onChange = vi.fn();
+    render(<><NumericDragField aria-label="Radius" value={2} commitOnEnd onChange={onChange} /><PrefabViewportPanel {...({} as IDockviewPanelProps)} /></>);
+    await waitFor(() => expect(createEngineMock).toHaveBeenCalled());
+    const radius = screen.getByLabelText("Radius");
+    act(() => radius.focus());
+    fireEvent.change(radius, { target: { value: "5" } });
+    expect(onChange).not.toHaveBeenCalled();
+    const canvas = screen.getByTestId("prefab-preview-canvas");
+    act(() => dispatchPointerEvent(canvas, "pointerdown"));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(5);
+    expect(document.activeElement).toBe(radius);
+    act(() => dispatchPointerEvent(canvas, "pointerup"));
+    expect(document.activeElement).toBe(canvas);
   });
 
   it("commits a viewport spline edit to its prefab component", async () => {

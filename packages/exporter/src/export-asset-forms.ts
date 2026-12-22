@@ -89,7 +89,7 @@ function without(row: Row, keys: readonly string[]): Row {
 /**
  * Editor-only fields no game code reads, by asset type: the Scene and Scene Layer outliner (`folders`, `folderId`),
  * prefab link bookkeeping (`prefabGuid`, `overrideKeys`), viewport settings, the raw embedded script graph (its compiled
- * sidecar ships), and preview and description fields of Materials, Animation Graphs and Particle Systems. Fields the
+ * sidecar ships), and preview and description fields of Materials, Animation Graphs, Blend Spaces and Particle Systems. Fields the
  * runtime does read stay, even when they look editor-only: `locked` (an actor variable), `sourceId` and
  * `suppressedComponentSourceIds` (prefab component identity), `foliageGroups` (foliage rendering).
  */
@@ -129,10 +129,23 @@ export function stripEditorOnlyFields(type: string, document: unknown): unknown 
       return without(row, STRIPPED_FIELDS.material);
     case "AnimationGraph3D":
     case "AnimationGraph2D":
+    case "BlendSpace":
       return without(row, STRIPPED_FIELDS.animGraph);
     case "ParticleSystem":
       return without(row, STRIPPED_FIELDS.particleSystem);
     default:
       return document;
   }
+}
+
+/**
+ * The Model only the editor's preview of an asset draws: a Material's Custom preview mesh, an Animation Graph's or
+ * Blend Space's Preview Model. Null without one, or when what the game reads of the document names that Model too.
+ */
+export function editorPreviewModelGuid(type: string, document: unknown): string | null {
+  const { preview, previewModelGuid } = (document ?? {}) as { preview?: { customMeshGuid?: unknown } | null; previewModelGuid?: unknown };
+  const guid = previewModelGuid ?? preview?.customMeshGuid;
+  if (typeof guid !== "string" || !guid) return null;
+  const shipped = stripEditorOnlyFields(type, document);
+  return shipped !== document && !JSON.stringify(shipped).includes(guid) ? guid : null;
 }

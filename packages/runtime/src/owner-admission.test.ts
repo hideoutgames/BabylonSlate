@@ -11,7 +11,7 @@ function admission(saveBoundary: { active: boolean }) {
     paused: () => false,
     saveBoundaryActive: () => saveBoundary.active,
     sceneLoading: () => false,
-    streams: () => ({ actorReady: () => true, sceneReady: () => true }),
+    streams: () => ({ actorReady: () => true, sceneReady: () => true, loading: false, actorLoading: () => false }),
     blocks: () => ({ active: false }),
     layers: () => ({ get: () => undefined, anyReady: () => false }),
     releaseAssets: (guid) => order.push(`assets:${guid}`),

@@ -482,9 +482,10 @@ export type ControlMessage =
   | { type: "stop" }
   /**
    * Pauses the game, or resumes it. `reason: "rendering"` is the host's render hold (the view waits for
-   * GPU work): it stops time only, so held input stays held; omitted, the pause also resets input.
+   * GPU work): it stops time only, so held input stays held; otherwise the pause also resets input.
+   * `"lifecycle"` is a hidden page's or background app's; omitted, the user's Pause.
    */
-  | { type: "setPaused"; paused: boolean; reason?: "rendering" }
+  | { type: "setPaused"; paused: boolean; reason?: "rendering" | "lifecycle" }
   /**
    * The editor's graph debugger watches `target` (null stops) and follows `instanceId` (null follows
    * nothing). The runtime publishes `debugRoster` for the target and, only for the followed instance,
@@ -859,6 +860,8 @@ export type CommandMessage =
       actorGuid?: string | null;
       /** Stable component identity when one visual uses the optimized actor mesh. */
       primaryComponentId?: string;
+      /** Set Visibility turned that component off, as `hidden` says of one of `parts`. */
+      hidden?: boolean;
       overlayStyle?: import("@haptic/core").OverlayVisualStyle;
       /** Overlay HitTest for the actor visual (`ignore` is not pickable). */
       hitTest?: "ignore" | "block" | "passThrough";
@@ -919,6 +922,8 @@ export type CommandMessage =
         componentId: string;
         /** Set Visibility turned this component off: it keeps its place (children still follow it) but draws nothing. */
         hidden?: boolean;
+        /** How this component takes a hit and which 2D Button it clicks, where that is not what `hitTest`, `hasButton` and `buttonComponentId` say of the actor. */
+        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string };
         overlayStyle?: import("@haptic/core").OverlayVisualStyle;
         castShadows?: boolean;
         receiveShadows?: boolean;
@@ -1475,6 +1480,8 @@ export type CommandMessage =
       retrigger?: import("@haptic/core").ParticleRetrigger;
       /** The worker's Play generation, echoed by `particlePlaybackEnded`; previews omit it (0). */
       generation?: number;
+      /** The component is hidden (`setParticleHidden`). */
+      hidden?: boolean;
       /**
        * The component's current parameter values by name (its overrides merged with runtime
        * sets), so a reassignment or respawn starts with them.
@@ -1491,6 +1498,8 @@ export type CommandMessage =
       /** The worker's Play generation, echoed by `particlePlaybackEnded`. */
       generation?: number;
     }
+  /** Set Visibility on a ParticleComponent: a hidden one draws and emits nothing, as one of a hidden actor. */
+  | { type: "setParticleHidden"; slotId: number; actorGuid: string; componentId: string; hidden: boolean }
   /**
    * Emit Particle Burst: `count` extra particles from a playing component (every ParticleComponent
    * of the actor without `componentId`), from every slot or only the System's emitter at `slot`.

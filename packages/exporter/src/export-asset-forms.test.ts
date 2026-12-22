@@ -32,6 +32,7 @@ describe("stripEditorOnlyFields", () => {
     ["Material", { preview: { mesh: "sphere" }, description: "Rock", nodes: [] }, { nodes: [] }],
     ["MaterialInstance", { preview: { mesh: "cube" }, description: "", parent: "m" }, { parent: "m" }],
     ["AnimationGraph3D", { previewModelGuid: "hero", stateMachine: {} }, { stateMachine: {} }],
+    ["BlendSpace", { previewModelGuid: "hero", samples: [] }, { samples: [] }],
     ["ParticleSystem", { previewSkybox: false, emitterGuids: ["e"] }, { emitterGuids: ["e"] }],
     ["Tilemap", { preview: "kept: no rule for this type" }, { preview: "kept: no rule for this type" }],
   ])("strips a %s's preview and description fields only", (type, document, expected) => {

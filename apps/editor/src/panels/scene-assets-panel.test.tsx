@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { createActor, createDefaultScene, type SerializedScene } from "@haptic/core";
+import { NumericDragField } from "@haptic/editor-kit";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { SceneAssetsPanel } from "./scene-assets-panel";
@@ -366,6 +368,48 @@ describe("SceneAssetsPanel", () => {
     expect(screen.getByTestId("scene-assets-drop-hint").dataset.allowed).toBe("true");
     act(() => dispatchPointer(window, "pointerup", 260, 80, "touch"));
     expect(placedActors(scene)).toEqual([["Crate", [4, 5, 6]]]);
+  });
+
+  it("keeps a value still being typed for the selected actor when a finger drops a card on the viewport", () => {
+    const rock = createActor("rock", "Rock");
+    // The panel's scroll region: a finger on it may scroll, so only its drop tells that it dragged.
+    const style = document.head.appendChild(document.createElement("style"));
+    style.textContent = ".overflow-y-auto { overflow-y: auto; }";
+    onTestFinished(() => style.remove());
+    harness.scene = { ...createDefaultScene(), actors: [rock] };
+    const scene = () => harness.scene as SerializedScene;
+    const xOf = (id: string) => scene().actors.find((actor) => actor.id === id)?.transform.position[0];
+    const atX = (actor: SerializedScene["actors"][number], x: number): SerializedScene["actors"][number] =>
+      ({ ...actor, transform: { ...actor.transform, position: [x, 0, 0] } });
+    let refresh = () => {};
+    applySceneChange.mockImplementation(async (_id, next) => { harness.scene = next; refresh(); return true; });
+    setSelectedActorIds.mockImplementation((ids: string[]) => { harness.selectedActorIds = ids; refresh(); });
+    onTestFinished(() => { applySceneChange.mockReset().mockResolvedValue(true); setSelectedActorIds.mockReset(); });
+    harness.selectedActorIds = ["rock"];
+    /** The Inspector's Position X of the one selected actor. */
+    function PositionX() {
+      const [, bump] = useState(0);
+      refresh = () => bump((version) => version + 1);
+      const id = harness.selectedActorIds[0]!;
+      return <>
+        <NumericDragField aria-label="Position X" value={xOf(id) ?? 0} commitOnEnd onChange={(x) => void applySceneChange(DOC_ID,
+          { ...scene(), actors: scene().actors.map((actor) => (actor.id === id ? atX(actor, x) : actor)) })} />
+        <SceneAssetsPanel {...({} as IDockviewPanelProps)} />
+      </>;
+    }
+    render(<PositionX />);
+    const x = screen.getByLabelText<HTMLInputElement>("Position X");
+    act(() => x.focus());
+    fireEvent.change(x, { target: { value: "500" } });
+    act(() => dispatchPointer(card("crate"), "pointerdown", 10, 20, "touch"));
+    act(() => { card("crate").dispatchEvent(new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [{ identifier: 0, clientX: 40, clientY: 24 } as Touch] })); });
+    act(() => dispatchPointer(window, "pointermove", 260, 80, "touch"));
+    expect(xOf("rock")).toBe(0);
+    act(() => dispatchPointer(window, "pointerup", 260, 80, "touch"));
+    const crate = scene().actors.find((actor) => actor.name === "Crate")!;
+    expect(harness.selectedActorIds).toEqual([crate.id]);
+    act(() => x.blur());
+    expect([xOf("rock"), xOf(crate.id)]).toEqual([500, 4]);
   });
 
   it("offers Select on a hold of an unselected card, adding it to the selection it replaced", async () => {

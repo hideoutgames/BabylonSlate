@@ -30,13 +30,13 @@ An object stays alive while it can be reached from an owned object through:
 
 - Object variables, including the entries of arrays and maps (keys and values) and the fields of structures.
 - Variables of other created objects that are themselves alive.
-- An event or function that is waiting on a node such as a [Delay](class/delay.md): until it finishes, it keeps every value it has produced so far, including the output of a Create Object it ran.
+- An event or function that is waiting on a node such as a [Delay](class/delay.md): until it finishes, it keeps its inputs, every value it has produced so far, including the output of a Create Object it ran, and the items a [For Each](class/for-each.md) has yet to visit.
 - Behaviour Tree blackboard entries.
 
 These never keep an object alive:
 
 - Event Dispatcher bindings and Delegate values. A binding to an object that is collected is removed.
-- References kept inside [Execute Script](class/execute-script.md) code rather than in variables.
+- References kept only by code rather than in variables: in an [Execute Script](class/execute-script.md), or in the local variables (also across an `await`) and private fields of a [Code](code.md) class. Keep the object in a public field with a starting value instead, such as `weapon: Weapon | null = null`.
 
 ## Collection
 

@@ -114,6 +114,9 @@ export class AreaRectLightOwner {
     this.adapter.freezeWorldMatrix(this.native);
   }
 
+  /** Off while its actor is hidden: a light under a disabled parent illuminates nothing (`isIlluminatingLight`). */
+  setHidden(hidden: boolean): void { if (!this.disposed) this.adapter.setEnabled(!hidden); }
+
   get error(): string | undefined { return this.diagnostic; }
   dispose(): void { if (!this.disposed) this.light.dispose(); }
 }
@@ -172,5 +175,7 @@ export class AreaRectLightGroup {
     this.world.copyFrom(world);
     for (const emitter of this.emitters.values()) emitter.setWorld(world);
   }
+  /** Turns the emitters off while their actor is hidden. */
+  setHidden(hidden: boolean): void { for (const emitter of this.emitters.values()) emitter.setHidden(hidden); }
   dispose(): void { for (const emitter of this.emitters.values()) emitter.dispose(); this.emitters.clear(); this.signature = ""; this.emissionSignatureValue = ""; this.bindings = []; this.emissions = undefined; }
 }

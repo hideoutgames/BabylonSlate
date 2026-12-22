@@ -1,5 +1,5 @@
 import {
-  humanizePropertyLabel, isOverlayLayoutClass, parseOverlayLayoutProperties, supportsOverlayOpacity, supportsOverlayVisualStyle,
+  humanizePropertyLabel, isOverlayLayoutClass, isOverlayScrollClass, parseOverlayLayoutProperties, supportsOverlayOpacity, supportsOverlayVisualStyle,
   type TweenValueType,
 } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, LayerCamera, engineScriptApiFor } from "@haptic/object-model";
@@ -46,7 +46,7 @@ const TWEEN_TARGETS: Readonly<Record<string, string>> = {
   component: "a component with a transform (Movement components have none)",
   "overlay.opacity": "a 2D component with opacity",
   "overlay.tint": "a 2D component with a tint",
-  scroll: "a 2D Scroll Box component",
+  scroll: "a 2D Scroll Box, 2D Virtualized List or 2D Virtualized Grid component",
   layout: "a 2D layout component with a Fixed width or height",
   text: "a 2D Text or 2D Rich Text component",
   renderTransform: "a Scene Layer actor or one of its components",
@@ -117,9 +117,9 @@ export function propertyTweenReference(
       set(value) { writeRenderTransform(object, { [channel!]: value }, services); },
     };
   }
-  // A 2D Scroll Box Actor (its Target accepts the default actor) tweens its scroll box.
+  // A 2D Scroll Box Actor (its Target accepts the default actors) tweens its scroll box.
   if (property === "scroll.offset" && target instanceof Actor) {
-    const scrollBox = target.components.find((component) => component.classId === "2DScrollBoxComponent" && !component.destroyed);
+    const scrollBox = target.components.find((component) => isOverlayScrollClass(component.classId) && !component.destroyed);
     return scrollBox ? propertyTweenReference(scrollBox, property, type, space, services) : null;
   }
   if (!(target instanceof ActorComponent) || propertyTypes[property] !== type) return null;
@@ -134,7 +134,7 @@ export function propertyTweenReference(
       keys = ["tint"];
       break;
     case "scroll.offset":
-      if (target.classId !== "2DScrollBoxComponent") return null;
+      if (!isOverlayScrollClass(target.classId)) return null;
       keys = ["scrollX", "scrollY"];
       break;
     case "layout.size":

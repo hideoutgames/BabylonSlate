@@ -29,21 +29,25 @@ function syncFor(assets?: MeshAssetContext) {
   return sync;
 }
 
-/**
- * The meshes an actor draws (Babylon selects only an enabled `isVisible` mesh with vertices; a zero `visibility` pick
- * plane or origin draws nothing), by name, without descending into another actor's root.
- */
-function drawn(sync: EditorSceneSync, scene: SerializedScene, actorId: string): string[] {
+/** The meshes of an actor that `counts`, by name, without descending into another actor's root. */
+function meshesOf(sync: EditorSceneSync, scene: SerializedScene, actorId: string, counts: (mesh: AbstractMesh) => boolean): string[] {
   const others = new Set(scene.actors.filter((actor) => actor.id !== actorId).map((actor) => sync.meshForActor(actor.id)));
   const names: string[] = [];
   const pending: Node[] = [sync.meshForActor(actorId)!];
   for (let node = pending.pop(); node; node = pending.pop()) {
     if (others.has(node as never)) continue;
-    if (node instanceof AbstractMesh && node.isEnabled() && node.isVisible && node.visibility > 0 && node.getTotalVertices() > 0) names.push(node.name);
+    if (node instanceof AbstractMesh && node.isEnabled() && node.isVisible && node.getTotalVertices() > 0 && counts(node)) names.push(node.name);
     pending.push(...node.getChildren());
   }
   return names.sort();
 }
+/**
+ * The meshes an actor draws (Babylon selects only an enabled `isVisible` mesh with vertices; a zero `visibility` pick
+ * plane or origin draws nothing).
+ */
+const drawn = (sync: EditorSceneSync, scene: SerializedScene, actorId: string) => meshesOf(sync, scene, actorId, (mesh) => mesh.visibility > 0);
+/** The meshes a click on an actor can meet, a pick plane or origin that draws nothing included. */
+const clickable = (sync: EditorSceneSync, scene: SerializedScene, actorId: string) => meshesOf(sync, scene, actorId, (mesh) => mesh.isPickable);
 
 const layerScene = (actors: SerializedActor[]): SerializedScene => ({ ...createDefaultScene("2d"), actors });
 const worldScene = (actors: SerializedActor[]): SerializedScene => ({ ...createDefaultScene(), actors });
@@ -147,5 +151,31 @@ describe("editor visibility hides everything a visual draws", () => {
     sync.apply(scene(true));
     expect(drawn(sync, scene(true), "parent").length).toBeGreaterThan(0);
     expect(drawn(sync, scene(true), "child")).toEqual(childDrawn);
+  });
+});
+
+describe("locking takes everything a visual draws from under the pointer", () => {
+  it.each([
+    ...VISUALS,
+    { name: "Water Removal Volume", layer: false, components: [component("c", "WaterRemovalVolumeComponent")], assets: undefined },
+    { name: "Scene Streaming, with the label it makes", layer: false, components: [component("c", "SceneStreamingComponent", { sceneName: "Cave" })], assets: undefined },
+  ])("$name: locked, unlocked, and unlocked after it loaded locked", ({ layer, components, assets }) => {
+    const actor = layer ? layerActor("a", components) : createActor("a", "a", { components });
+    const sceneOf = layer ? layerScene : worldScene;
+    const [unlocked, locked] = [sceneOf([actor]), sceneOf([{ ...actor, locked: true }])];
+    const sync = syncFor(assets?.());
+    sync.apply(unlocked);
+    const before = clickable(sync, unlocked, "a");
+    expect(before).not.toEqual([]);
+    sync.apply(locked);
+    expect(clickable(sync, locked, "a")).toEqual([]);
+    sync.apply(unlocked);
+    expect(clickable(sync, unlocked, "a")).toEqual(before);
+
+    const loadedLocked = syncFor(assets?.());
+    loadedLocked.apply(locked);
+    expect(clickable(loadedLocked, locked, "a")).toEqual([]);
+    loadedLocked.apply(unlocked);
+    expect(clickable(loadedLocked, unlocked, "a")).toEqual(before);
   });
 });

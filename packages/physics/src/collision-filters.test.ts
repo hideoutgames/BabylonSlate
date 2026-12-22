@@ -126,6 +126,20 @@ describe.each(["rapier", "havok"] as const)("%s: a collider's filter or trigger 
     } finally { backend.dispose(); }
   });
 
+  it("goes on simulating and tracing once the last body that overlaps instead of blocking is gone", async () => {
+    const { backend, add, run, height } = await world(-981);
+    try {
+      add("floor", "static", -25, floorShape);
+      add("crate", "dynamic", 100, crateShape);
+      add("coin", "static", 100, crateShape, { mask: 0, overlapMask: 0xffffffff });
+      expect(run(5)).toEqual(["overlapBegin"]);
+      backend.destroyBody("coin");
+      expect(run(120)).toEqual(["overlapEnd"]);
+      expect(height("crate")).toBeCloseTo(50, 0);
+      expect(backend.lineTrace({ x: 0, y: 500, z: 0 }, { x: 0, y: -500, z: 0 }).actorId).toBe("crate");
+    } finally { backend.dispose(); }
+  });
+
   it("keeps a character standing on a floor whose layer changes", async () => {
     const { backend, set, add, run, height } = await world(-981);
     try {

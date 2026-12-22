@@ -13,6 +13,8 @@ import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureCon
 import { Material } from "@babylonjs/core/Materials/material";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
+import type { Color4 } from "@babylonjs/core/Maths/math.color";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
@@ -31,9 +33,13 @@ import { overlayVisualStyle } from "./overlay-visual-style";
 import {
   SNAPSHOT_FLAG_OVERLAY,
   SNAPSHOT_FLAG_VISIBLE,
+  SNAPSHOT_DIRTY_FLAG_FULL,
+  SNAPSHOT_DIRTY_FLAG_TRACKED,
   SeqLockSnapshotPair,
+  markSnapshotDirtyRow,
   snapshotFloatCount,
   writeActorSlot,
+  writeSnapshotDirtyMeta,
   writeSnapshotHeader,
   type CommandMessage,
   type GameFrameSource,
@@ -41,6 +47,7 @@ import {
 import {
   createActor,
   areaRectLightBindings,
+  decalBindings,
   fogVolumeBindings,
   reflectionProbeBindings,
   REFLECTION_PROBE_CLASS_ID,
@@ -52,6 +59,7 @@ import {
   DEFAULT_RENDER_EFFECTS,
   normalizeRenderSettings,
   normalizeWaterBody,
+  parseLayerComponentProperties,
   engineCommandBus,
   requestEditorDrop,
   parseCableProperties,
@@ -71,7 +79,7 @@ import { AUTHORED_CAMERA_PREFIX } from "./scene-illumination";
 import { sceneOutputNearest, sceneOutputScale } from "./scene-output-scale";
 import type { RenderPerformanceSample } from "./render-performance";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
-import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission, createDefaultParticleSystemPayload, createDefaultSpritePayload, createDefaultTilemapPayload, encodeGlbJsonBin, normalizeParticleEmitterPayload, normalizeTilesetPayload, setTile, type ParticleLibraryEmitter } from "@haptic/assets";
+import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission, createDefaultParticleSystemPayload, createDefaultSpritePayload, createDefaultTilemapPayload, encodeGlbJsonBin, normalizeParticleEmitterPayload, normalizeTilesetPayload, setTile, textureSpriteId, type ParticleLibraryEmitter } from "@haptic/assets";
 import { createDefaultParticleGraphDocument } from "@haptic/particle-graph";
 import { encodeTriangleGlb, encodeUvSphereGlb } from "./glb-test-fixtures";
 import { nativePreparationForEngine } from "./native-preparation";
@@ -82,6 +90,7 @@ import { encodeRgbaPng } from "./png-encode";
 import { buildFloatDdsCubeFixture } from "@haptic/test-kit/environment-fixtures";
 import { editorComponentMeshName, editorMeshName } from "./scene-loader";
 import { visualMeshes } from "./visual-meshes";
+import { instanceParameterOf } from "./instance-parameters";
 import { prewarmMaterial, waterVariantBase } from "./material-compiler";
 import { MaterialLibrary, ownedMaterialPreparation } from "./material-library";
 import { OwnedPostProcess } from "./owned-post-process";
@@ -91,7 +100,7 @@ import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { isSceneGameTimePaused } from "./scene-game-time";
 import { sceneRenderTargetCaptures } from "./render-target-capture";
 import { DisplayConversion } from "./display-conversion";
-import type { SharedOutlineView } from "./shared-outline";
+import { SharedOutlineOwner, type SharedOutlineView } from "./shared-outline";
 import * as sceneWork from "./scene-work";
 import * as decalPass from "./decal-pass";
 import * as glbAnim from "./glb-anim";
@@ -462,6 +471,66 @@ describe("Play createEngine view", () => {
     }
   });
 
+  it("changes a Sprite to one made from a Texture through a host that loads its assets by guid", async () => {
+    const engine = sharedEngine();
+    engine.getCaps().instancedArrays = true;
+    const { handle } = playHandle(engine);
+    const image = (width: number, height: number) => encodeRgbaPng(width, height, new Uint8Array(width * height * 4).fill(200));
+    const project = new Map<string, Parameters<typeof handle.acquireSceneSources>[0]["assets"]>([
+      ["idle", { textureBytes: new Map([["idle-art", image(2, 2)]]), spritePayloads: new Map([["idle", { ...createDefaultSpritePayload(), textureGuid: "idle-art", width: 2, height: 2 }]]) }],
+      ["robot-art", { textureBytes: new Map([["robot-art", image(8, 4)]]), texturePixelSizes: new Map([["robot-art", { width: 8, height: 4 }]]) }],
+    ]);
+    handle.setCommandSourceLoader!(async (guids) => {
+      const assets = project.get(guids.join());
+      if (!assets) throw new Error(`Play needs an asset that does not exist: ${guids.join()}`);
+      return handle.acquireSceneSources({ assets }, { prepare: true });
+    });
+    handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "robot", classId: "Actor" });
+    const shows = async (meshAssetGuid: string) => {
+      handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "robot", meshKind: "sprite", meshAssetGuid, castShadows: false });
+      await handle.whenEditorModelsReady();
+      const { textureGuid, width, height } = batchedSpriteOf(handle.scene.getMeshByName("actor-1")!)!.primary;
+      return { textureGuid, width, height };
+    };
+    expect(await shows("idle")).toEqual({ textureGuid: "idle-art", width: 2, height: 2 });
+    expect(await shows(textureSpriteId("robot-art"))).toEqual({ textureGuid: "robot-art", width: 8, height: 4 });
+  });
+
+  it("hides a component at once while a new look loads for it, and shows it again only with that look", async () => {
+    const engine = sharedEngine();
+    const { handle } = playHandle(engine);
+    let loaded!: () => void;
+    const loading = new Promise<void>((resolve) => { loaded = resolve; });
+    handle.setCommandSourceLoader!(async () => {
+      await loading;
+      return handle.acquireSceneSources({ assets: { modelBytes: new Map([["statue", encodeTriangleGlb()]]) } }, { prepare: true });
+    });
+    const assign = (meshAssetGuid: string | null, hidden = false) => handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "hero", primaryComponentId: "body",
+      meshKind: "box", meshAssetGuid, ...(hidden ? { hidden } : {}) });
+    const drawn = () => {
+      const root = handle.scene.getMeshByName("actor-1")!;
+      return [root, ...root.getChildMeshes()].filter((mesh) => mesh.isVisible && mesh.getTotalVertices() > 0).map((mesh) => mesh.getTotalVertices());
+    };
+    handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "hero", classId: "Actor" });
+    assign(null);
+    const snapshot = new Float32Array(snapshotFloatCount(1));
+    writeSnapshotHeader(snapshot, { frameId: 1, tickIndex: 1, actorCount: 1, scriptMs: 0, physicsMs: 0 });
+    writeActorSlot(snapshot, 0, { slotId: 1, position: { x: 0, y: 0, z: 5 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE });
+    handle.pushSnapshot(snapshot);
+    engine.beginFrame(); renderViews(engine); engine.endFrame();
+    const box = 24, statue = 3;
+    expect(drawn()).toEqual([box]);
+    assign("statue");
+    expect(drawn()).toEqual([box]);
+    assign("statue", true);
+    expect(drawn()).toEqual([]);
+    assign("statue");
+    expect(drawn()).toEqual([]);
+    loaded();
+    await handle.whenEditorModelsReady();
+    expect(drawn()).toEqual([statue]);
+  });
+
   it("cancels a scope mid-preparation with the caller's reason, starting nothing more and keeping nothing", async () => {
     const engine = sharedEngine();
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
@@ -755,6 +824,41 @@ describe("Play createEngine view", () => {
         expect(play.phases(3)).toContain("after-failure");
       } finally { play.restore(); }
     });
+  });
+
+  it.each(["spawned", "in the world as it loads", "streamed in"] as const)("draws a Model with the Per Instance values of its own actor: %s", async (arrival) => {
+    const engine = sharedEngine();
+    engine.getCaps().instancedArrays = true;
+    const { handle } = playHandle(engine);
+    // A Material whose base color is the Color parameter Tint, marked Per Instance.
+    const tinted = createDefaultMaterialDocument("tinted");
+    const tint = tinted.nodes.find((node) => node.id === "baseColor")!;
+    tint.type = "param.color";
+    tint.properties = { name: "Tint", value: [0.8, 0.8, 0.8, 1], perInstance: true };
+    tinted.edges.find((edge) => edge.sourceNodeId === "baseColor")!.sourcePinId = "rgb";
+    handle.setMaterialDocuments(new Map([["tinted", tinted]]));
+    handle.setMeshAssets({ modelBytes: new Map([["tree", encodeTriangleGlb()]]) });
+    const stream = { actorGuid: "stream", streamLoadId: 1 };
+    const plant = (slotId: number, value: [number, number, number, number]) => {
+      const actorGuid = `tree-${slotId}`;
+      handle.applyCommand({ type: "spawn", slotId, actorGuid, classId: "Actor", ...(arrival === "streamed in" ? { sceneStreamActorGuid: "stream", streamLoadId: 1 } : {}) });
+      // The runtime sends an actor's saved values right after its mesh.
+      handle.applyCommand({ type: "assignMesh", slotId, actorGuid, meshKind: "box", meshAssetGuid: "tree", primaryComponentId: "mesh" });
+      handle.applyCommand({ type: "assignMaterial", slotId, componentId: "mesh", materialAssetGuid: "tinted" });
+      handle.applyCommand({ type: "setMaterialParameter", slotId, componentId: "mesh", materialAssetGuid: "tinted", parameterName: "Tint", parameter: { kind: "color", value } });
+    };
+    if (arrival === "in the world as it loads") handle.applyCommand({ type: "sceneLoading", sceneAssetGuid: "forest", sceneLoadId: 1 });
+    if (arrival === "streamed in") handle.applyCommand({ type: "sceneStreamLoading", ...stream });
+    plant(3, [1, 0, 0, 1]);
+    plant(4, [0, 0, 1, 1]);
+    if (arrival === "streamed in") await handle.prepareSceneStream([3, 4], new AbortController().signal, undefined, stream);
+    await handle.whenEditorModelsReady();
+    await handle.prewarmSceneMaterials();
+    const leaves = [3, 4].map((slotId) => visualMeshes(handle.scene.getMeshByName(`actor-${slotId}`)!)[0] as InstancedMesh);
+    const drawn = leaves.map((leaf) => (leaf.instancedBuffers[instanceParameterOf(leaf.material!, "Tint")!.attribute] as Color4).toGammaSpace().asArray().map((channel) => Math.round(channel * 100) / 100));
+    expect(drawn).toEqual([[1, 0, 0, 1], [0, 0, 1, 1]]);
+    // Still one batch.
+    expect(leaves[0]!.sourceMesh).toBe(leaves[1]!.sourceMesh);
   });
 
   describe("a loaded Material whose program the Engine cannot compile", () => {
@@ -2754,6 +2858,16 @@ describe("Play createEngine view", () => {
     } finally { warn.mockRestore(); }
   });
 
+  it("draws the Model an actor is given in place of the one it had", async () => {
+    const { handle } = playHandle(sharedEngine());
+    handle.setMeshAssets({ modelBytes: new Map([["hero", encodeTriangleGlb()], ["ball", encodeUvSphereGlb()]]) });
+    for (const meshAssetGuid of ["hero", "ball"]) {
+      handle.applyCommand({ type: "assignMesh", slotId: 2, actorGuid: "actor", meshAssetGuid, meshKind: null });
+      await handle.whenEditorModelsReady();
+    }
+    expect(visualMeshes(handle.scene.getMeshByName("actor-2")!)).toHaveLength(1);
+  });
+
   it("dispose stops the same render loop callback it registered", () => {
     const engine = sharedEngine();
     const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
@@ -2916,7 +3030,9 @@ describe("Play createEngine view", () => {
       editor: true,
     });
     handles.push(handle);
-    handle.loadScene(createDefaultScene());
+    handle.loadScene({ ...createDefaultScene(), actors: [
+      createActor("actor-1", "Hero", { components: [{ id: "body", classId: "SpriteComponent", properties: { assetGuid: "hero" } }] }),
+    ] });
     const editor = handle.editor;
     expect(editor).not.toBeNull();
     editor!.gizmos.setTool("translate");
@@ -2924,9 +3040,7 @@ describe("Play createEngine view", () => {
     const selected = editor!.sync.meshForActor("actor-1");
     expect(editor!.gizmos.attachedMesh()).toBe(selected);
 
-    handle.setMeshAssets({
-      textureBytes: new Map([["tex-1", new Uint8Array([1, 2, 3, 4])]]),
-    });
+    handle.setMeshAssets({ spritePayloads: new Map([["hero", createDefaultSpritePayload()]]) });
     const live = editor!.sync.meshForActor("actor-1");
     expect(live).not.toBeNull();
     expect(live!.isDisposed()).toBe(false);
@@ -3019,6 +3133,57 @@ describe("Play createEngine view", () => {
     handle.editor!.gizmos.setTool("translate");
     handle.editor!.setSelectedActors(["hero"]);
     expect(handle.editor!.gizmos.attachedMesh()).toBeNull();
+  });
+
+  it.each(["pbr", "cel"] as const)("outlines an actor apart from the ones attached to it, two levels deep, in the %s render mode", (mode) => {
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), editor: true });
+    handles.push(handle);
+    handle.setRenderSettings(normalizeRenderSettings({ mode }));
+    const parts = (...ids: string[]) => ({ components: ids.map((id) => createMeshComponent(id, "box")) });
+    handle.loadScene({ ...createDefaultScene(), actors: [
+      createActor("truck", "Truck", parts("cab", "bed")),
+      createActor("trailer", "Trailer", { parentId: "truck", ...parts("frame", "hitch") }),
+      createActor("crate", "Crate", { parentId: "trailer", ...parts("box", "lid") }),
+    ] });
+    handle.editor!.setSelectedActors(["truck", "trailer", "crate"]);
+    const outlined = ["truck", "trailer", "crate"].map((id) => handle.editor!.sync.visualMeshesForActor(id));
+    expect(outlined.map((meshes) => meshes.map((mesh) => mesh.name))).toEqual([
+      ["editorActor:truck|cab", "editorActor:truck|bed"],
+      ["editorActor:trailer|frame", "editorActor:trailer|hitch"],
+      ["editorActor:crate|box", "editorActor:crate|lid"],
+    ]);
+    const owner = SharedOutlineOwner.forScene(handle.scene);
+    const identities = outlined.map((meshes) => new Set(meshes.map((mesh) => owner.identityFor(mesh))));
+    expect(identities.map((set) => set.size)).toEqual([1, 1, 1]);
+    expect(new Set(identities.flatMap((set) => [...set])).size).toBe(3);
+  });
+
+  it.each([1, 2])("carries the actors attached to the one the gizmo drags along with it, each of %i meshes, before the drop", (meshes) => {
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), editor: true });
+    handles.push(handle);
+    const parts = (id: string) => ({ components: Array.from({ length: meshes }, (_, index) => createMeshComponent(`${id}-${index}`, "box")) });
+    handle.loadScene({ ...createDefaultScene(), actors: [
+      createActor("truck", "Truck", parts("truck")),
+      createActor("trailer", "Trailer", { parentId: "truck", ...parts("trailer") }),
+      createActor("crate", "Crate", { parentId: "trailer", ...parts("crate") }),
+    ] });
+    const editor = handle.editor!;
+    editor.gizmos.setTool("translate");
+    editor.setSelectedActors(["truck"]);
+    /** Where each actor's first mesh is drawn, as the next frame computes it. */
+    const drawnAt = () => {
+      handle.scene.incrementRenderId();
+      return ["truck", "trailer", "crate"].map((id) => editor.sync.visualMeshesForActor(id)[0]!.computeWorldMatrix().getTranslation().x);
+    };
+    const drag = editor.gizmos.positionGizmo.xGizmo.dragBehavior;
+    const at = { dragPlanePoint: Vector3.Zero(), pointerId: 1, pointerInfo: null };
+    drag.onDragStartObservable.notifyObservers(at);
+    drag.onDragObservable.notifyObservers({ ...at, delta: new Vector3(500, 0, 0), dragPlaneNormal: Vector3.Forward(), dragDistance: 500 });
+    expect(drawnAt()).toEqual([500, 500, 500]);
+    drag.onDragEndObservable.notifyObservers(at);
+    expect(drawnAt()).toEqual([500, 500, 500]);
+    // At rest again: static actors' matrices are kept, not computed every frame.
+    expect(["truck", "trailer", "crate"].map((id) => editor.sync.meshForActor(id)!.isWorldMatrixFrozen)).toEqual([true, true, true]);
   });
 
   it("prepares Scene resizing without clearing its last visible drawing buffer", () => {
@@ -4392,16 +4557,17 @@ describe("Play createEngine view", () => {
       const camera = createActor("cam", "Camera", {
         components: [{ id: "camera", classId: "CameraComponent", properties: { fieldOfView: 60 } }],
       });
-      const sceneData = { ...createDefaultScene(), actors: [camera, createActor("a", "A", { components: [createMeshComponent("c1", "box")] })] };
+      const hero = createActor("a", "A", { components: [{ id: "c1", classId: "SpriteComponent", properties: { assetGuid: "hero" } }] });
+      const sceneData = { ...createDefaultScene(), actors: [camera, hero] };
       handle.loadScene(sceneData);
       handle.editor!.syncSelectionDebug({ sceneData, selectedActorIds: [camera.id] });
       const preview = previewRenders.mock.contexts.at(-1) as RenderTargetTexture;
       const previous = handle.editor!.sync.meshForActor("a")!;
       expect(preview.renderList).toContain(previous);
 
-      // A Texture install rebuilds every mesh; inside the batch the rebuild waits for the batch's apply.
+      // An install rebuilds the actors that draw its Sprite; inside the batch the rebuild waits for the batch's apply.
       handle.batchEditorApply!(() => {
-        handle.setMeshAssets({ textureBytes: new Map([["tex-1", new Uint8Array([1, 2, 3, 4])]]) });
+        handle.setMeshAssets({ spritePayloads: new Map([["hero", createDefaultSpritePayload()]]) });
       });
 
       const rebuilt = handle.editor!.sync.meshForActor("a")!;
@@ -6423,6 +6589,117 @@ describe("Play createEngine view", () => {
     expect(sceneRenderingSettings(handle.scene).effectsPlan).toBeNull();
   });
 
+  describe("an actor Set Actor Hidden in Game hides", () => {
+    /** Actors 1 and 2 as the runtime publishes them: every row at first, then only the rows that changed, each twice. */
+    function hideable() {
+      const engine = sharedEngine();
+      const loop = vi.spyOn(engine, "runRenderLoop");
+      const { handle } = playHandle(engine);
+      const pair = SeqLockSnapshotPair.create(256);
+      const rows = [1, 2].map((slotId) => ({ slotId, x: slotId * 100, visible: true, dirty: 0 }));
+      let serial = 0;
+      const publish = () => {
+        serial += 1;
+        const full = serial <= 2;
+        const buffer = pair.beginWrite(), dirty = pair.writerDirtyView()!;
+        writeSnapshotDirtyMeta(dirty, serial, SNAPSHOT_DIRTY_FLAG_TRACKED | (full ? SNAPSHOT_DIRTY_FLAG_FULL : 0), rows.length, true);
+        rows.forEach((row, index) => {
+          if (!full && row.dirty-- <= 0) return;
+          writeActorSlot(buffer, index, { slotId: row.slotId, position: { x: row.x, y: 0, z: 500 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+            scale: { x: 1, y: 1, z: 1 }, flags: row.visible ? SNAPSHOT_FLAG_VISIBLE : 0 });
+          if (!full) markSnapshotDirtyRow(dirty, index);
+        });
+        writeSnapshotHeader(buffer, { frameId: serial, tickIndex: serial, actorCount: rows.length, scriptMs: 0, physicsMs: 0 });
+        pair.publish();
+        const copy = new Float32Array(pair.floatCount);
+        pair.tryRead(copy);
+        handle.pushSnapshot(copy);
+        engine.onBeginFrameObservable.notifyObservers(engine);
+        loop.mock.calls[0]![0]!();
+        engine.onEndFrameObservable.notifyObservers(engine);
+      };
+      const spawn = () => {
+        for (const slotId of [1, 2]) handle.applyCommand({ type: "assignMesh", slotId, actorGuid: `actor-${slotId}`, meshAssetGuid: null, meshKind: "box" });
+        for (let tick = 0; tick < 3; tick++) publish();
+      };
+      return {
+        engine, handle, spawn,
+        show: (visible: boolean) => { Object.assign(rows[0]!, { visible, dirty: 2 }); publish(); publish(); },
+        /** Ticks in which only the other actor changes. */
+        others: () => { for (let tick = 0; tick < 3; tick++) { Object.assign(rows[1]!, { x: rows[1]!.x + 1, dirty: 2 }); publish(); } },
+      };
+    }
+
+    it("turns its lights off, whatever changes on them, until it shows again", () => {
+      const { handle, spawn, show, others } = hideable();
+      spawn();
+      const part = { meshAssetGuid: null, position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] };
+      const light = (intensity: number) => handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "actor-1", meshAssetGuid: null, meshKind: "box", parts: [
+        { ...part, componentId: "torch", meshKind: "box" },
+        { ...part, componentId: "flame", meshKind: "light:point", light: { color: [1, 1, 1], intensity, enabled: true, range: 1000 } },
+      ] });
+      const panel = (width: number) => handle.applyCommand({ type: "setAreaLights", slotId: 1,
+        lights: areaRectLightBindings([{ id: "panel", classId: "AreaRectLightComponent", properties: { width } }]) });
+      light(5);
+      panel(100);
+      others();
+      const lights = () => ["authoredLight:1", "playAreaLight:1:panel"].map((name) => handle.scene.getLightByName(name)!);
+      const lit = () => lights().map((entry) => entry.isEnabled());
+      expect(lit()).toEqual([true, true]);
+      show(false);
+      expect(lit()).toEqual([false, false]);
+      light(8);
+      panel(200);
+      others();
+      expect(lit()).toEqual([false, false]);
+      show(true);
+      expect(lit()).toEqual([true, true]);
+      expect(lights()[0]!.intensity).toBe(8);
+    });
+
+    it("shows none of the decals and fog volumes it gains before it shows again", () => {
+      const { handle, spawn, show, others } = hideable();
+      spawn();
+      show(false);
+      others();
+      handle.applyCommand({ type: "setDecals", slotId: 1, actorId: "actor-1", decals: decalBindings([{ id: "mark", classId: "DecalComponent", properties: { materialGuid: "mark" } }]) });
+      handle.applyCommand({ type: "setFogVolumes", slotId: 1, actorId: "actor-1", volumes: fogVolumeBindings([{ id: "fog", classId: "FogVolumeComponent", properties: {} }]) });
+      others();
+      const shown = () => [decalPass.sceneDecalHost(handle.scene).owners.get("actor-1")!.visible, hasFogVolumes(handle.scene, "actor-1")];
+      expect(shown()).toEqual([false, false]);
+      show(true);
+      expect(shown()).toEqual([true, true]);
+    });
+
+    it.each(["world", "screen"] as const)("hides its Layer Component in %s Space", (space) => {
+      const { engine, handle, spawn, show } = hideable();
+      // Every view draws, as on a GPU; a null engine has no context to build a target's mip chain in.
+      const spies = [
+        vi.spyOn(SceneRenderCoordinator.prototype, "render").mockReturnValue({ path: "frameGraph", rendered: true, readyForPresentation: true }),
+        vi.spyOn(engine as unknown as { generateMipmaps: (texture: unknown) => void }, "generateMipmaps").mockImplementation(() => {}),
+      ];
+      handles.push({ dispose: () => { for (const spy of spies) spy.mockRestore(); } });
+      const shows = vi.spyOn(SceneLayerCompositor.prototype, "beforeWorld");
+      handles.push({ dispose: () => shows.mockRestore() });
+      const { layerActorClassId: _class, layerAssetGuid: _asset, ...display } = parseLayerComponentProperties({ space, drawSize: [300, 100] });
+      void _class; void _asset;
+      handle.applyCommand({ type: "sceneLayerCreate", layerId: "sign", assetGuid: "sign", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(300, 100),
+        host: { ...display, componentId: "screen", ownerActorGuid: "actor-1", ownerSlotId: 1, visible: true } });
+      spawn();
+      handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "actor-1", meshAssetGuid: null, meshKind: "layercomponent", primaryComponentId: "screen" });
+      const compositor = () => shows.mock.contexts.at(-1) as SceneLayerCompositor;
+      const shown = () => space === "world"
+        ? handle.scene.getMeshByName("layerComponentQuad:sign")!.isEnabled()
+        : compositor().sortedLayers().some((layer) => layer.layerId === "sign");
+      show(true);
+      expect(shown()).toBe(true);
+      show(false);
+      expect(shown()).toBe(false);
+      show(true);
+      expect(shown()).toBe(true);
+    });
+  });
+
   it("answers which meshes belong to actors that never move, with or without a Reflection Probe in the Scene", () => {
     const { handle } = playHandle(sharedEngine());
     const mesh = (id: string) => ({ id, classId: "MeshComponent", properties: {} });
@@ -6522,6 +6799,33 @@ describe("Play createEngine view", () => {
       preparing.mockRestore();
       await Promise.allSettled([left, leftRejected, right]);
     }
+  });
+
+  it("streams a Scene in while its actors get another Model, and without the ones destroyed meanwhile", async () => {
+    const { handle } = playHandle(sharedEngine());
+    handle.setMeshAssets({ modelBytes: new Map([["hero", encodeTriangleGlb()], ["ball", encodeUvSphereGlb()]]) });
+    const stream = { actorGuid: "stream", streamLoadId: 1 };
+    handle.applyCommand({ type: "sceneStreamLoading", ...stream });
+    const assign = (slotId: number, meshAssetGuid: string) =>
+      handle.applyCommand({ type: "assignMesh", slotId, actorGuid: `actor ${slotId}`, meshAssetGuid, meshKind: null });
+    for (const slotId of [4, 5, 6]) {
+      handle.applyCommand({ type: "spawn", slotId, actorGuid: `actor ${slotId}`, classId: "Actor", sceneStreamActorGuid: "stream", streamLoadId: 1 });
+      assign(slotId, "hero");
+    }
+    // Once the first Model has loaded.
+    const change = vi.fn().mockImplementationOnce(() => {
+      assign(4, "ball");
+      handle.applyCommand({ type: "despawn", slotId: 5, actorGuid: "actor 5" });
+      // Another Scene, still loading, has the destroyed actor's slot by now.
+      handle.applyCommand({ type: "sceneStreamLoading", actorGuid: "other stream", streamLoadId: 2 });
+      handle.applyCommand({ type: "spawn", slotId: 5, actorGuid: "other", classId: "Actor", sceneStreamActorGuid: "other stream", streamLoadId: 2 });
+      handle.applyCommand({ type: "assignMesh", slotId: 5, actorGuid: "other", meshAssetGuid: "ball", meshKind: null });
+    });
+    await handle.prepareSceneStream([4, 5, 6], new AbortController().signal, change, stream);
+    const root = (slotId: number) => handle.scene.getMeshByName(`actor-${slotId}`)!;
+    expect([4, 5, 6].map((slotId) => root(slotId).isEnabled())).toEqual([true, false, true]);
+    // The sphere, not the triangle.
+    expect(visualMeshes(root(4)).map((mesh) => mesh.getTotalVertices() > 3)).toEqual([true]);
   });
 
   it("admits streamed capture producers only when ready and restores the loaded sibling on unload", async () => {

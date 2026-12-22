@@ -6,7 +6,9 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createActor, createDefaultScene, createMeshComponent, identitySerializedTransform, resolveOverlayLayout } from "@haptic/core";
+import type { CommandMessage } from "@haptic/bridge";
+import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent, identitySerializedTransform, resolveOverlayLayout, type SerializedActor, type SerializedComponent } from "@haptic/core";
+import { createInProcessRuntime } from "@haptic/runtime";
 import { createTestEngine } from "./test-support/test-engine";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { applyEditorLayoutClips, OverlayLayoutRenderer, overlayClipAllowsPoint, overlayDrawClip } from "./overlay-layout-render";
@@ -14,6 +16,7 @@ import { canCacheShadowMaterial } from "./shadow-material-policy";
 import { openRenderChangeReader } from "./render-change-journal";
 import { applySceneToBabylonScene, editorComponentMeshName, editorMeshName, helperBillboardIconOf } from "./scene-loader";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
+import { applyAssignMesh, applyComponentTransformsCommand, createSnapshotSceneBinding } from "./snapshot-apply";
 import { encodeTriangleGlb } from "./glb-test-fixtures";
 import * as modelContainer from "./model-container";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
@@ -189,6 +192,92 @@ describe("SceneLayer layout rendering", () => {
     expect(renderer.scrollAt("hud", 1.5, 0)?.actorId).toBe("outer");
     renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [outer, { ...inner, interactive: false }] });
     expect(renderer.scrollAt("hud", 0, 0)?.actorId).toBe("outer");
+  });
+
+  const part = (id: string, classId: string, parentId: string | null, properties: Record<string, unknown> = {}, at: [number, number] = [0, 0]): SerializedComponent =>
+    ({ id, classId, parentId, properties, transform: { ...identitySerializedTransform(), position: [...at, 0] } });
+  /** A Menu actor of `components` (and child actors) as Play runs and draws it. Its events Move and Resize run `scripts`. */
+  async function played(components: SerializedComponent[], children: SerializedActor[] = [], scripts: { move?: string; resize?: string } = {}) {
+    const { engine, scene } = createTestEngine();
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(1920);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(1080);
+    const compositor = new SceneLayerCompositor({ engine }), binding = createSnapshotSceneBinding();
+    const renderer = new OverlayLayoutRenderer(id => compositor.layers().find(entry => entry.layerId === id)?.scene);
+    const hud = { ...createDefaultSceneLayer(), actors: [createActor("menu", "Menu", { classId: "Menu", components }), ...children] };
+    let menuSlot = -1;
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud }, onCommand: (command: CommandMessage) => {
+      if (command.type === "sceneLayerCreate") compositor.create(command);
+      if (command.type === "assignMesh" && command.sceneLayerId) {
+        if (command.actorGuid?.endsWith(":menu")) menuSlot = command.slotId;
+        binding.liveSlots.add(command.slotId); applyAssignMesh(compositor.layers()[0]!.scene, binding, command);
+      }
+      if (command.type === "setComponentTransforms") applyComponentTransformsCommand(binding, command);
+      if (command.type === "setOverlayPaintOrder") compositor.setPaintOrder(command);
+      if (command.type === "sceneLayerLayout") renderer.apply(command);
+    } });
+    cleanup.push(() => { runtime.stop(); renderer.dispose(); compositor.dispose(); scene.dispose(); engine.dispose(); });
+    await runtime.loadScripts([{ assetGuid: "menu", classId: "Menu", parentClassId: "SceneLayerActor", anchors: [],
+      source: `export function move(ctx) { ${scripts.move ?? ""} }\nexport function resize(ctx) { ${scripts.resize ?? ""} }`,
+      entryPoints: [{ name: "move", event: "Move", isAsync: false }, { name: "resize", event: "Resize", isAsync: false }] }]);
+    runtime.realizePlayWorld(); runtime.start(); runtime.applySceneLayerResize(1920, 1080, 1920, 1080);
+    const live = runtime.createSceneLayer("hud")!, menu = runtime.getWorld().findActor(`${live.guid}:menu`)!;
+    /** Runs `event`, then puts the actor's root at its laid-out pose, as a snapshot does. */
+    const run = (event?: string) => {
+      if (event) runtime.invokeScriptEvent("Menu", event, menu);
+      runtime.tick(); runtime.tick();
+      const root = binding.meshes.get(menuSlot)!;
+      root.scaling.set(menu.transform.scale.x, menu.transform.scale.y, 1); root.computeWorldMatrix(true);
+    };
+    run();
+    const at = (x: number, y: number) => compositor.pickHits(960 + x, 540 - y).map(hit => hit.componentId ?? hit.hitTest);
+    /** The width and height a component's 100 × 100 quad is drawn at. */
+    const drawn = (id: string) => { const { m } = compositor.layers()[0]!.scene.getMeshByName(`actor-${menuSlot}|${id}`)!.computeWorldMatrix(true); return [Math.round(m[0]! * 100), Math.round(m[5]! * 100)]; };
+    return { run, at, drawn };
+  }
+
+  it("gives a press anywhere on a labelled button of a menu built in one Class to that button, and one beside it to the panel behind", async () => {
+    const padding = { paddingLeft: 40, paddingRight: 40, paddingTop: 40, paddingBottom: 40 };
+    const { at } = await played([
+      part("panel", "2DPanelComponent", null, { hitTest: "block", layoutContainer: { sizeToContent: true, ...padding } }),
+      part("column", "2DVerticalBoxComponent", "panel", { width: 300, heightMode: "content", gap: 20 }),
+      // Three 300 × 60 buttons at y 80, 0 and -80.
+      ...["play", "options", "quit"].flatMap(id => [part(id, "2DButtonComponent", "column", { layoutSize: { minHeight: 60, maxHeight: 60 } }),
+        part(`${id}-label`, "2DTextComponent", id, { text: id, size: 32 })]),
+    ]);
+    // Just inside each edge, on the letters, and just outside.
+    expect([80, 0, -80].map(y => [at(-148, y), at(148, y), at(0, y + 28), at(0, y), at(-152, y)].flat())).toEqual([
+      ["play", "play", "play", "play", "block"], ["options", "options", "options", "options", "block"], ["quit", "quit", "quit", "quit", "block"]]);
+  });
+
+  /** A 240 × 40 picture, which lets a press through. */
+  const picture = (id: string, parentId: string | null) => part(id, "2DTextureComponent", parentId, { layoutSize: { minWidth: 240, maxWidth: 240, minHeight: 40, maxHeight: 40 } });
+
+  it("draws a second root element at its own size and place beside a panel its content sizes", async () => {
+    const { at } = await played([part("card", "2DPanelComponent", null, { hitTest: "block", layoutContainer: { sizeToContent: true } }), picture("picture", "card"),
+      part("slider", "2DSliderComponent", null, { width: 400, height: 60 }, [0, -150])]);
+    expect([[-118, 0], [118, 0], [-123, 0], [-198, -150], [198, -150], [0, -122], [-203, -150]].map(([x, y]) => at(x!, y!))).toEqual([["block"], ["block"], [], ["slider"], ["slider"], ["slider"], []]);
+  });
+
+  it("draws an actor's only visual at its content's size where a script moves it, and as that content changes", async () => {
+    const held = createActor("held", "Held", { classId: "SceneLayerActor", parentId: "menu", components: [picture("picture", null)] });
+    const { at, run } = await played([part("card", "2DMaterialComponent", null, { hitTest: "block", layoutContainer: { sizeToContent: true } })], [held], {
+      move: 'ctx.setComponentTransform(ctx.self.components[0], "position", { x: 300, y: 0, z: 0 }, "local");',
+      resize: 'ctx.setLayoutBlock(ctx.getAllActorsOfClass("SceneLayerActor").find((actor) => actor !== ctx.self).components[0], "size", { minWidth: 100, maxWidth: 100 });',
+    });
+    const across = (x: number, half: number) => [at(x - half + 2, 0), at(x + half - 2, 0), at(x - half - 3, 0), at(x + half + 3, 0)];
+    expect(across(0, 120)).toEqual([["block"], ["block"], [], []]);
+    run("Move");
+    expect(across(300, 120)).toEqual([["block"], ["block"], [], []]);
+    run("Resize");
+    expect(across(300, 50)).toEqual([["block"], ["block"], [], []]);
+  });
+
+  it("draws a placed element as layout sizes it after a script writes the scale it was designed with", async () => {
+    const padding = { paddingLeft: 20, paddingRight: 20, paddingTop: 20, paddingBottom: 20 };
+    const { drawn, run } = await played([part("card", "2DPanelComponent", null, { layoutContainer: { sizeToContent: true, ...padding } }), picture("picture", "card")], [], {
+      move: 'ctx.setComponentTransform(ctx.self.components[1], "scale", { x: 1, y: 1, z: 1 }, "local");' });
+    run("Move");
+    expect([drawn("card"), drawn("picture")]).toEqual([[280, 80], [240, 40]]);
   });
 
   it("clips normal and expanded touch picks through imported transform nodes, and clears a removed layout", () => {

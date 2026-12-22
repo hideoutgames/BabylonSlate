@@ -1143,7 +1143,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Tween Render Transform Shear](tween-render-transform-shear.md) | Slants the drawing of a Scene Layer actor or component from render shear A to B over Duration seconds. |
 | [Tween Render Transform Translation](tween-render-transform-translation.md) | Moves the drawing of a Scene Layer actor or component from render translation A to B over Duration seconds. |
 | [Tween Rotator](tween-rotator.md) | Animates a Rotator variable from A to B by blending pitch, yaw and roll. |
-| [Tween Scroll Offset](tween-scroll-offset.md) | Scrolls a 2D Scroll Box from offset A to offset B over Duration seconds. |
+| [Tween Scroll Offset](tween-scroll-offset.md) | Scrolls a 2D Scroll Box, 2D Virtualized List or 2D Virtualized Grid from offset A to offset B over Duration seconds. |
 | [Tween Text Color](tween-text-color.md) | Blends the text color of a 2D text component from A to B over Duration seconds. |
 | [Tween Text Font Size](tween-text-font-size.md) | Changes the font size of a 2D text component from A to B over Duration seconds. |
 | [Tween Text Outline](tween-text-outline.md) | Changes the outline width of a 2D text component from A to B over Duration seconds. |

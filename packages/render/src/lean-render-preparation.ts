@@ -344,8 +344,9 @@ class SceneLean {
   };
 
   constructor(scene: Scene) {
+    // `Ready` is also an instance's move to another source, which the kept LOD and dispatch answers come from.
     this.reader = openRenderChangeReader(scene, RenderChange.Visibility | RenderChange.Enabled | RenderChange.Material |
-      RenderChange.Other | RenderChange.Dispatch);
+      RenderChange.Other | RenderChange.Dispatch | RenderChange.Ready);
     this.selector = scene.customLODSelector;
   }
 

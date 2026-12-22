@@ -87,6 +87,38 @@ it.each([false, true])("a falling Havok body lands only when Landscape Collision
   } finally { sync.dispose(); }
 });
 
+it("overlaps a carried trigger and a crate that turns to overlap while they touch it, as its Collisions are switched in Play", async () => {
+  const { world, component } = worldWithLandscape();
+  const carry = (guid: string, x: number, variables: Record<string, unknown>) => {
+    const actor = world.createActor({ classId: "Actor", guid, transform: { ...identityTransform(), position: { x, y: 40, z: 0 } } });
+    const collider = world.createComponent({ classId: "ColliderComponent", variables: { shape: { kind: "box", halfExtents: { x: 50, y: 50, z: 50 } }, ...variables } });
+    actor.attachComponent(world.createComponent({ classId: "RigidBodyComponent", variables: { motionType: "kinematic" } }));
+    actor.attachComponent(collider);
+    world.spawnActorNow(actor);
+    return collider;
+  };
+  carry("sensor", -100, { isTrigger: true });
+  const crate = carry("crate", 100, { collisionPreset: "custom", layer: 1, mask: 0xffffffff, overlapMask: 0 });
+  const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: 0, z: 0 } });
+  const sync = new PhysicsWorldSync(backend);
+  const overlaps = () => Array.from({ length: 5 }, () => {
+    sync.step(1 / 60, world);
+    return backend.pollContacts().flatMap((event) => (event.kind === "hit" ? [] : [`${event.kind} ${event.actorAId}|${event.actorBId}`]));
+  }).flat().sort();
+  try {
+    expect(overlaps()).toEqual([]);
+    component.setVariable("collisionsEnabled", true);
+    expect(overlaps()).toEqual(["overlapBegin sensor|terrain"]);
+    crate.setVariable("mask", 0);
+    crate.setVariable("overlapMask", 0xffffffff);
+    expect(overlaps()).toEqual(["overlapBegin crate|terrain"]);
+    component.setVariable("collisionsEnabled", false);
+    expect(overlaps()).toEqual(["overlapEnd crate|terrain", "overlapEnd sensor|terrain"]);
+    component.setVariable("collisionsEnabled", true);
+    expect(overlaps()).toEqual(["overlapBegin crate|terrain", "overlapBegin sensor|terrain"]);
+  } finally { sync.dispose(); }
+});
+
 it.each([{ kind: "2d" as const, enabled: true }, { kind: "3d" as const, enabled: false }])(
   "ignores nonparticipating Landscape transforms ($kind, enabled=$enabled)", ({ kind, enabled }) => {
   const { world, actor, component } = worldWithLandscape();

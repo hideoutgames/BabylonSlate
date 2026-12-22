@@ -17,11 +17,64 @@ import {
 /**
  * `matrix` as a pose of `node` with the signs its own scale has. Babylon answers a mirrored node with another pose of the
  * same matrix, turned half round and mirrored along Y, which must not be written back over what its author set. A matrix
- * of the other handedness (its parent is mirrored) keeps Babylon's answer. False when a scale of 0 leaves no turn to read.
+ * of the other handedness, a scale having gone past zero, mirrors the axes that point against the node's. False when
+ * scales of 0 leave no turn to read.
  */
-export function decomposeAsAuthored(matrix: DeepImmutable<Matrix>, node: TransformNode | null, scale: Vector3, rotation: Quaternion, position: Vector3): boolean {
-  const own = node !== null && (node.scaling.x * node.scaling.y * node.scaling.z < 0) === (matrix.determinant() < 0);
-  return matrix.decompose(scale, rotation, position, own ? node : undefined, false);
+export function decomposeAsAuthored(matrix: DeepImmutable<Matrix>, node: TransformNode, scale: Vector3, rotation: Quaternion, position: Vector3): boolean {
+  const signs = scratchSigns.copyFrom(node.scaling);
+  const mirrored = matrix.determinant() < 0;
+  const agree = () => (signs.x * signs.y * signs.z < 0) === mirrored;
+  if (!agree()) {
+    const pose = trsToRef(node, scratchTrs);
+    if (axisReversed(pose, matrix, 0)) signs.x = -signs.x;
+    if (axisReversed(pose, matrix, 1)) signs.y = -signs.y;
+    if (axisReversed(pose, matrix, 2)) signs.z = -signs.z;
+  }
+  return decomposeSigned(matrix, agree() ? signs : undefined, scale, rotation, position);
+}
+
+/** Whether a local axis points the other way in the matrix `to` than in `from`. */
+export function axisReversed(from: DeepImmutable<Matrix>, to: DeepImmutable<Matrix>, axis: 0 | 1 | 2): boolean {
+  const a = from.m, b = to.m, row = axis * 4;
+  return a[row]! * b[row]! + a[row + 1]! * b[row + 1]! + a[row + 2]! * b[row + 2]! < 0;
+}
+
+/**
+ * `decomposeAsAuthored` of `node`'s world matrix, which its parents' scales mirror too: each axis has the sign that its
+ * own and its parents' scales multiply to, whatever they turn in between.
+ */
+export function decomposeWorldAsAuthored(matrix: DeepImmutable<Matrix>, node: TransformNode, scale: Vector3, rotation: Quaternion, position: Vector3): boolean {
+  parentScaleSignsToRef(node, scratchSigns);
+  return decomposeSigned(matrix, scratchSigns.multiplyInPlace(node.scaling), scale, rotation, position);
+}
+
+/** Per axis, whether the scales of `node`'s parents mirror it: -1, or 1. */
+export function parentScaleSignsToRef(node: Node, out: Vector3): Vector3 {
+  out.setAll(1);
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (!isTransformNode(parent)) continue;
+    if (parent.scaling.x < 0) out.x = -out.x;
+    if (parent.scaling.y < 0) out.y = -out.y;
+    if (parent.scaling.z < 0) out.z = -out.z;
+  }
+  return out;
+}
+
+const scratchSigns = new Vector3();
+
+/** `matrix` as a scale with the signs of `signs` (Babylon's own choice without), a turn and a position; false when it shows no turn. */
+function decomposeSigned(matrix: DeepImmutable<Matrix>, signs: Vector3 | undefined, scale: Vector3, rotation: Quaternion, position: Vector3): boolean {
+  // Babylon reads only the scale of the node whose signs it keeps.
+  if (matrix.decompose(scale, rotation, position, signs ? ({ scaling: signs } as TransformNode) : undefined, false)) return true;
+  // Flat on one axis, its turn still shows in the other two.
+  const sizes = scale.asArray();
+  const flat = sizes.indexOf(0);
+  if (flat !== sizes.lastIndexOf(0)) return false;
+  const m = matrix.m;
+  const axes = sizes.map((size, axis) => new Vector3(m[axis * 4]!, m[axis * 4 + 1]!, m[axis * 4 + 2]!).scaleInPlace(1 / (size || 1)));
+  Vector3.CrossToRef(axes[(flat + 1) % 3]!, axes[(flat + 2) % 3]!, axes[flat]!);
+  Quaternion.RotationQuaternionFromAxisToRef(axes[0]!, axes[1]!, axes[2]!, rotation);
+  return true;
 }
 
 /**

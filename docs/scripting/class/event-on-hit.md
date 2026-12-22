@@ -20,5 +20,6 @@ Runs on each physics step that the actor's collider touches another solid collid
 
 - Runs on both actors involved, and needs **Generate Hit Events** on in **Actor Defaults** (on by default).
 - Colliders set to **Is Trigger** raise overlap events instead.
+- A body at rest still touches what it lies on, so this event keeps running for it.
 - Physics steps at a fixed rate, not once per frame, so one frame can run this event several times for the same pair, or not at all. See [Physics](../../physics/index.md#physics-steps-and-frames).
 - Belongs to a **Collider** component on an Actor.

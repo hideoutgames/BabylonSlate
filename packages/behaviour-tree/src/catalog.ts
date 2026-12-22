@@ -188,6 +188,15 @@ const LOOP_FIELDS: readonly BtPropertyField[] = Object.freeze([
   Object.freeze(field("numLoops", "Num Loops", "number", "numLoops", { min: 0 })),
 ]);
 
+const BLACKBOARD_VALUE_NODES: ReadonlySet<string> = new Set([
+  "bt.task.setBlackboard", "bt.service.setBlackboard", "bt.decorator.compareBlackboardValue",
+]);
+
+/** Whether a built-in node's `value` is one of the type its Blackboard `key` has. */
+export function holdsBlackboardValue(classId: string): boolean {
+  return BLACKBOARD_VALUE_NODES.has(builtinClassId(classId));
+}
+
 export function propertyFieldsForClassId(
   classId: string,
   properties: Record<string, unknown> = {},

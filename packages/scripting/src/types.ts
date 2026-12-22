@@ -138,6 +138,9 @@ export type ClassHierarchy = {
   isSubclassOf(childClassId: string, parentClassId: string): boolean;
 };
 
+/** For code that cannot judge classes: every class fits every other. */
+export const ANY_CLASS: ClassHierarchy = { isSubclassOf: () => true };
+
 export type AssignabilityOptions = {
   hierarchy?: ClassHierarchy;
 };

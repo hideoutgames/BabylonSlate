@@ -21,7 +21,7 @@ import {
   resolveRenderingQuality,
   resolveRenderSettings,
 } from "@haptic/core";
-import { exportGame, zipExport, parseGameManifest, SAFE_ZIP_MTIME } from "./export-game";
+import { exportGame, zipFileMap, parseGameManifest, SAFE_ZIP_MTIME } from "./export-game";
 import { unzipExport } from "./test-support/unzip-export";
 import { GAME_MANIFEST_FILE } from "./constants";
 import { COMPLEX_COLLISION_EXPORT_TYPE } from "./complex-collision";
@@ -367,7 +367,7 @@ describe("exportGame", () => {
     expect(result.value.manifest.assets.some((entry) => entry.guid === "scene-1")).toBe(
       true,
     );
-    const zip = zipExport(result.value);
+    const zip = zipFileMap(result.value.files);
     const unzipped = unzipExport(zip);
     expect(Object.keys(unzipped)).toContain("index.html");
     expect(Object.keys(unzipped)).toContain(GAME_MANIFEST_FILE);
@@ -378,25 +378,7 @@ describe("exportGame", () => {
   it("zips with a DOS-safe local noon mtime", () => {
     expect(SAFE_ZIP_MTIME.getFullYear()).toBe(1980);
     expect(SAFE_ZIP_MTIME.getHours()).toBe(12);
-    const artifact = {
-      files: new Map([["index.html", new Uint8Array([1])]]),
-      fileCount: 1,
-      warnings: [] as string[],
-      manifest: {
-        version: 1 as const,
-        startupSceneGuid: "s",
-        assets: [],
-        occlusionEnabled: true,
-        reverbWetScale: 1,
-        reverbDecayScale: 1,
-        reverbDampingScale: 1,
-        bundleDebugger: false,
-        pixelsPerUnit: 100,
-        pixelPerfect: false,
-      },
-    };
-    expect(() => zipExport(artifact as never)).not.toThrow();
-    expect(zipExport(artifact as never).byteLength).toBeGreaterThan(0);
+    expect(zipFileMap(new Map([["index.html", new Uint8Array([1])]])).byteLength).toBeGreaterThan(0);
   });
 
   it("defaults to packed delivery with independently addressable runtime assets", async () => {
@@ -649,7 +631,7 @@ describe("exportGame", () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const extracted = unzipExport(zipExport(result.value));
+    const extracted = unzipExport(zipFileMap(result.value.files));
     const manifest = parseGameManifest(new TextDecoder().decode(extracted[GAME_MANIFEST_FILE]));
     expect(manifest.assets.map((entry) => entry.guid)).toEqual(guids);
     const paths = manifest.assets.map((entry) => entry.path!);

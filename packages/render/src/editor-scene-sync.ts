@@ -12,7 +12,7 @@ import { withNetMaterialChanges } from "./material-change-batch";
 import {
   DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
   overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, type OverlayLayoutCanvas, type OverlayLayoutOptions,
-  overlayButtonCurrentMaterial, OVERLAY_SURFACE_SIZE,
+  isUIControl2DClass, overlayButtonCurrentMaterial, OVERLAY_SURFACE_SIZE, UI_CONTROL_2D_VISUAL_PARTS, waterKindForClass,
 } from "@haptic/core";
 import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
 import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
@@ -28,16 +28,17 @@ import type {
 } from "@haptic/core";
 import type { RenderScheduler } from "./render-scheduler";
 import {
-  meshAssetFingerprint,
   ownedVisualTexturePreparation,
   installModelSources,
   installTextureBytes,
-  meshAssetFingerprintWithoutModels,
+  meshAssetKeys,
+  modelAssetFingerprint,
   modelSlotFingerprint,
   PayloadFingerprints,
   refreshAlbedoTextures,
   type MeshAssetContext,
 } from "./mesh-assets";
+import { changedMeshAssets, draws2DText, drawsChangedAsset } from "./mesh-asset-changes";
 import { applyModelMaterialSlots } from "./model-preview";
 import { beginSlotModelAnimLoad, isEditorModelPlaceholder, type ModelAnimLoadBinding } from "./glb-anim";
 import {
@@ -70,8 +71,11 @@ import { visualMeshes } from "./visual-meshes";
 import { isTilemapChunkMesh } from "./tilemap-mesh";
 import { patchTilemapComponentMesh } from "./scene-component-mesh";
 import { normalizeTilemapPayload, refreshStaleTilemapTerrains, type TilemapPayload } from "@haptic/assets";
-import { BitmapAllocationLimitError } from "./text2d-bitmap";
+import { BitmapAllocationLimitError, rasterizedGlyphGeneration } from "./text2d-bitmap";
 import { refreshText2DMaterials, text2DBitmapBytes } from "./text2d-mesh";
+import { refreshUIControl2DMaterials } from "./ui-controls2d-mesh";
+import { rebindWaterMeshMaterial } from "./water-mesh";
+import { waterVariantBase } from "./material-compiler";
 import { pruneEditorCables } from "./cable-mesh";
 import { authoredMaterialInstancePreparation } from "./authored-material-instance";
 import type { NativePreparationPriority } from "./native-preparation";
@@ -137,7 +141,11 @@ export class EditorSceneSync {
    */
   private readonly rootEntries = new Map<Mesh, { actorId: string; rank: number }>();
   private nextRootRank = 0;
-  private readonly meshKinds = new Map<string, string | null>();
+  /**
+   * What each actor's visual was built from: its fingerprint, its actor for the assets it draws, and the
+   * `rasterizedGlyphGeneration` its texts drew. A visual without an entry is rebuilt by the next apply.
+   */
+  private readonly builtVisuals = new Map<string, { kind: string; actor: SerializedActor; glyphs: number }>();
   private readonly rejectedVisuals = new Map<string, string>();
   private readonly pendingVisuals = new Map<string, Mesh>();
   private readonly pendingTextureLoads = new Set<Promise<void>>();
@@ -177,11 +185,13 @@ export class EditorSceneSync {
   private liveOrder: readonly string[] = [];
   private assets: MeshAssetContext | undefined;
   private readonly layerPreviewTexture: MeshAssetContext["layerPreviewTexture"];
-  private lastAssetFingerprint: string | null = null;
-  /** Remembers the serialized Tilemap, Tileset and Water payloads by revision, across installs. */
+  /** Remembers the serialized Sprite, Tilemap, Tileset and Water payloads by revision, across installs. */
   private readonly payloadFingerprints = new PayloadFingerprints();
-  /** `meshAssetFingerprintWithoutModels(this.assets)`, kept with the assets. */
-  private lastAssetContentFingerprint = meshAssetFingerprintWithoutModels(undefined);
+  /** `meshAssetKeys(this.assets)`, kept with the assets. */
+  private assetKeys = meshAssetKeys(undefined);
+  private lastModelFingerprint: string | null = null;
+  /** Advances with every install that changed something, after which a rejected visual is tried again. */
+  private assetRevision = 0;
   /**
    * Open Tilemap documents shown as edited (`setLiveTilemap`), by guid: their
    * working content and the revision it carries. An install takes them over
@@ -189,11 +199,12 @@ export class EditorSceneSync {
    * an edit never shows the map as it was.
    */
   private readonly liveTilemaps = new Map<string, { content: unknown; revision?: string }>();
-  /** A live edit changed `assets` since the fingerprints were taken; the next install takes them again first. */
-  private fingerprintsStale = false;
+  /** A live edit changed `assets` since their keys were taken; the next install takes them again first. */
+  private assetKeysStale = false;
   /** Live edits that arrived during a realization, applied once it completes. */
   private liveTilemapsOwed = new Set<string>();
   private lastModelSlotKey = "";
+  /** An install changed what some visuals draw, and no apply has completed since. */
   private assetsNeedRebuild = false;
   private lastScene: SerializedScene | null = null;
   /** The Scene Layer tab's Preview Size (`setOverlayCanvas`); null lays the layer out on its canvas. */
@@ -244,13 +255,13 @@ export class EditorSceneSync {
   }
 
   /**
-   * Swap sprite/tilemap/model bytes. Returns true when editor meshes were
-   * disposed and rebuilt. Equivalent payloads (new Maps, same guids/sizes) are
-   * a no-op so a gizmo transform commit does not drop selection.
+   * Swap sprite/tilemap/model bytes. Returns true when the visuals that draw a
+   * changed asset were disposed and rebuilt; the others keep their meshes.
+   * Equivalent payloads (new Maps, same guids/sizes) are a no-op so a gizmo
+   * transform commit does not drop selection.
    */
   setMeshAssets(assets: MeshAssetContext | undefined, options?: { deferApply?: boolean; onReapplyDeferred?: () => void }): boolean {
     const change = this.installAssets(assets);
-    if (change.rebuild) this.meshKinds.clear();
     if (change.reapply && this.lastScene) {
       if (options?.deferApply) options.onReapplyDeferred?.();
       else this.apply(this.lastScene);
@@ -271,8 +282,8 @@ export class EditorSceneSync {
     if (this.disposed || !this.assets) return;
     const assets: MeshAssetContext = { ...this.assets, textureBytes };
     this.assets = assets;
-    this.lastAssetContentFingerprint = meshAssetFingerprintWithoutModels(assets, this.payloadFingerprints);
-    this.lastAssetFingerprint = meshAssetFingerprint(assets, this.lastAssetContentFingerprint);
+    this.assetKeys = meshAssetKeys(assets, this.payloadFingerprints);
+    this.assetRevision += 1;
     const changed = new Set(guids);
     const pending: Promise<void>[] = [];
     for (const root of this.meshes.values()) {
@@ -295,28 +306,33 @@ export class EditorSceneSync {
       textureBytes: installTextureBytes(assets.textureBytes),
       fontMsdfPng: installTextureBytes(assets.fontMsdfPng),
     });
-    if (this.fingerprintsStale) {
+    if (this.assetKeysStale) {
       // What the viewport shows since live edits, so an install of the same content changes nothing.
-      this.fingerprintsStale = false;
-      this.lastAssetContentFingerprint = meshAssetFingerprintWithoutModels(this.assets, this.payloadFingerprints);
-      this.lastAssetFingerprint = meshAssetFingerprint(this.assets, this.lastAssetContentFingerprint);
+      this.assetKeysStale = false;
+      this.assetKeys = meshAssetKeys(this.assets, this.payloadFingerprints);
     }
-    // Serialize the tilemap, tileset and water payloads once per install, and
-    // not at all when the host reports their revisions unchanged.
-    const contentFingerprint = meshAssetFingerprintWithoutModels(assets, this.payloadFingerprints);
-    const fingerprint = meshAssetFingerprint(assets, contentFingerprint);
+    // Serialize the sprite, tilemap, tileset and water payloads once per install,
+    // and not at all when the host reports their revisions unchanged.
+    const keys = meshAssetKeys(assets, this.payloadFingerprints);
+    const change = changedMeshAssets(this.assetKeys, keys, assets);
+    const modelFingerprint = modelAssetFingerprint(assets);
     const slotKey = modelSlotFingerprint(assets?.modelPayloads);
-    const onlyModelsChanged = contentFingerprint === this.lastAssetContentFingerprint;
     const layers = assets?.sortingLayers
       ? [...(assets.sortingLayers.length > 0 ? assets.sortingLayers : DEFAULT_SORTING_LAYERS)]
       : this.sortingLayers;
-    const reapply = fingerprint !== this.lastAssetFingerprint || slotKey !== this.lastModelSlotKey || JSON.stringify(layers) !== JSON.stringify(this.sortingLayers);
-    const rebuild = fingerprint !== this.lastAssetFingerprint && !onlyModelsChanged;
+    // A host registers its Fonts before it installs assets, but an edit can have built a text before its face loaded.
+    const glyphs = rasterizedGlyphGeneration();
+    const stale = [...this.builtVisuals].filter(([, built]) =>
+      (change && drawsChangedAsset(built.actor, change)) || (built.glyphs !== glyphs && draws2DText(built.actor)));
+    for (const [actorId] of stale) this.builtVisuals.delete(actorId);
+    const rebuild = stale.length > 0;
+    const reapply = rebuild || change !== null || modelFingerprint !== this.lastModelFingerprint || slotKey !== this.lastModelSlotKey || JSON.stringify(layers) !== JSON.stringify(this.sortingLayers);
     this.assetsNeedRebuild ||= rebuild;
+    if (reapply) this.assetRevision += 1;
     this.assets = assets;
     this.sortingLayers = layers;
-    this.lastAssetFingerprint = fingerprint;
-    this.lastAssetContentFingerprint = contentFingerprint;
+    this.assetKeys = keys;
+    this.lastModelFingerprint = modelFingerprint;
     this.lastModelSlotKey = slotKey;
     return { rebuild, reapply };
   }
@@ -380,12 +396,13 @@ export class EditorSceneSync {
     if (live.revision === undefined) payloadRevisions.delete(guid);
     else payloadRevisions.set(guid, live.revision);
     this.assets = { ...assets, tilemaps, payloadRevisions };
-    this.fingerprintsStale = true;
+    this.assetKeysStale = true;
     const scene = this.lastScene;
     if (!scene) return;
     let rebuilt = false;
     let patched = false;
-    for (const actor of scene.actors) {
+    // The actors as their layout places and shows them, which the stored document does not say.
+    for (const actor of resolveOverlayLayout(scene.actors, this.overlayLayoutOptions()).actors) {
       const components = actor.components.filter(
         (component) => component.classId === "TilemapComponent" && component.properties.assetGuid === guid,
       );
@@ -397,12 +414,13 @@ export class EditorSceneSync {
           (part === root || part.name === editorComponentMeshName(actor.id, component.id)));
         return mesh instanceof Mesh && patchTilemapComponentMesh(mesh, component, previous, next, this.assets!);
       });
-      if (!ok) {
+      // A replacement still loading was built from the map as it was before this edit.
+      if (!ok || this.pendingVisuals.has(actor.id)) {
         // This actor's visual is rebuilt whole by the pass below; no other actor is retired.
-        this.meshKinds.delete(actor.id);
+        this.builtVisuals.delete(actor.id);
         rebuilt = true;
-        continue;
       }
+      if (!ok) continue;
       patched = true;
       for (const mesh of [root, ...visualMeshesOfActorRoot(root)]) if (mesh.isWorldMatrixFrozen) mesh.unfreezeWorldMatrix();
       this.prepareActorVisual(actor, root);
@@ -501,7 +519,7 @@ export class EditorSceneSync {
       const before = previous.actors[index]!;
       if (actor === before || samePose(actor, before)) continue;
       const mesh = this.meshes.get(actor.id);
-      if (!mesh || mesh.isDisposed() || actorVisualFingerprint(actor, assets, actorIndex) !== this.meshKinds.get(actor.id)) return false;
+      if (!mesh || mesh.isDisposed() || actorVisualFingerprint(actor, assets, actorIndex) !== this.builtVisuals.get(actor.id)?.kind) return false;
       moved.push({ actor, mesh });
     }
     this.applyingScene = sceneData;
@@ -633,9 +651,9 @@ export class EditorSceneSync {
       // work can fail. Even a pre-aborted replacement owns a failed latch.
       this.realization = Promise.resolve().then(async () => {
         controller.signal.throwIfAborted();
-        const rebuild = options.assets ? this.installAssets(options.assets).rebuild : false;
+        if (options.assets) this.installAssets(options.assets);
         const work = { ...options, signal: controller.signal };
-        await runSceneWork(this.applySteps(sceneData, rebuild), work);
+        await runSceneWork(this.applySteps(sceneData), work);
         while (this.materialRefreshGeneration === generation) {
           this.materialRefreshGeneration = null;
           await runSceneWork(this.materialRefreshSteps(sceneData, this.takeOwedMaterialRefresh()), work);
@@ -657,17 +675,16 @@ export class EditorSceneSync {
     }
   }
 
-  private *applySteps(sceneData: SerializedScene, rebuild = false): Generator<number, void, unknown> {
+  private *applySteps(sceneData: SerializedScene): Generator<number, void, unknown> {
     const layout = resolveOverlayLayout(sceneData.actors, this.overlayLayoutOptions());
     this.lastContentSized = layout.contentSized;
     sceneData = { ...sceneData, actors: layout.actors };
     // One lazily built lookup answers the per-actor visual rules (streaming
     // labels, 2D buttons) instead of each actor scanning the Scene's actors.
     const actorIndex = new SceneActorIndex(sceneData.actors);
-    rebuild ||= this.assetsNeedRebuild;
     const assets = this.meshAssetsForScene(sceneData);
     const liveIds = new Set<string>();
-    const nextKinds = new Map<string, string | null>();
+    const nextKinds = new Map<string, string>();
     const retired = new Set<string>();
     const oldMeshes = [...this.meshes];
     const actorCount = Math.max(1, sceneData.actors.length);
@@ -678,7 +695,7 @@ export class EditorSceneSync {
       order.push(actor.id);
       const kind = actorVisualFingerprint(actor, assets, actorIndex);
       nextKinds.set(actor.id, kind);
-      if (rebuild || this.meshKinds.get(actor.id) !== kind) retired.add(actor.id);
+      if (this.builtVisuals.get(actor.id)?.kind !== kind) retired.add(actor.id);
       yield 0.1 * ++index / actorCount;
     }
     this.retireReordered(sceneData, order, liveIds, retired);
@@ -700,13 +717,15 @@ export class EditorSceneSync {
       if (!liveIds.has(actor.id)) continue;
       let mesh = this.meshes.get(actor.id);
       let prepared = false;
-      const descriptor = `${nextKinds.get(actor.id)}|${this.lastAssetFingerprint}|${this.scene.getEngine().getCaps().maxTextureSize}`;
+      const kind = nextKinds.get(actor.id)!;
+      const descriptor = `${kind}|${this.assetRevision}|${this.scene.getEngine().getCaps().maxTextureSize}`;
       if ((!mesh || retired.has(actor.id) || mesh.isDisposed()) && this.rejectedVisuals.get(actor.id) !== descriptor) {
         let replacement: Mesh | undefined;
         try {
           replacement = createActorMesh(this.scene, actor, {
             ...assets, retainedTextBitmapBytes: text2DBitmapBytes(mesh),
           }, actorIndex);
+          const built = { kind, actor, glyphs: rasterizedGlyphGeneration() };
           const previous = mesh;
           this.prepareActorVisual(actor, replacement);
           const modelGuids = modelMeshComponentsOf(actor).map((model) => model.guid);
@@ -736,7 +755,7 @@ export class EditorSceneSync {
                 candidate.parent = previous.parent;
                 this.moveChildActors(previous, candidate);
                 this.registerActorMesh(actor.id, candidate);
-                this.meshKinds.set(actor.id, nextKinds.get(actor.id) ?? null);
+                this.builtVisuals.set(actor.id, built);
                 this.rejectedVisuals.delete(actor.id);
                 this.pendingVisuals.delete(actor.id);
                 candidate.setEnabled(true);
@@ -782,7 +801,7 @@ export class EditorSceneSync {
           mesh = replacement;
           prepared = true;
           this.registerActorMesh(actor.id, mesh);
-          this.meshKinds.set(actor.id, nextKinds.get(actor.id) ?? null);
+          this.builtVisuals.set(actor.id, built);
           this.rejectedVisuals.delete(actor.id);
           previous?.dispose();
         } catch (error) {
@@ -808,7 +827,7 @@ export class EditorSceneSync {
         mesh.dispose();
         this.unregisterActorMesh(actorId);
         this.forgetMaterialUses(actorId);
-        this.meshKinds.delete(actorId);
+        this.builtVisuals.delete(actorId);
         this.rejectedVisuals.delete(actorId);
       }
       yield 0.5 + 0.1 * ++index / Math.max(1, oldMeshes.length);
@@ -1186,13 +1205,10 @@ export class EditorSceneSync {
 
   async whenEditorModelsReady(): Promise<void> {
     await this.realization;
-    const loads = [...(this.modelLoadBinding.slotAnimLoads?.values() ?? []), ...this.pendingTextureLoads];
-    for (const root of this.meshes.values()) for (const mesh of [root, ...root.getChildMeshes()]) {
-      const preparation = authoredMaterialInstancePreparation(mesh as Mesh);
-      if (preparation) loads.push(preparation);
-    }
-    if (loads.length === 0) return Promise.resolve();
-    return Promise.all(loads).then(() => undefined);
+    await Promise.all([...(this.modelLoadBinding.slotAnimLoads?.values() ?? []), ...this.pendingTextureLoads]);
+    // A Model's saved Material values start to prepare once it is in place.
+    await Promise.all([...this.meshes.values()].flatMap((root) => [root, ...root.getChildMeshes()])
+      .map((mesh) => authoredMaterialInstancePreparation(mesh as Mesh)));
   }
 
   private resetModelReadiness(): void {
@@ -1549,7 +1565,9 @@ export class EditorSceneSync {
         () => {
           if (!ownsLoad()) return;
           if (publication && --unpublished > 0) return;
-          publication?.onAdopted();
+          // Adopting a staged replacement binds it whole; in place, the visual now holds what its saved values go to.
+          if (publication) publication.onAdopted();
+          else this.applySavedMaterialValues(actor, root);
           const wasFrozen = root.isWorldMatrixFrozen;
           applyActorTransform(root, actor);
           // Adoption may land at a yield after this actor's final freeze step.
@@ -1563,8 +1581,9 @@ export class EditorSceneSync {
         ownsLoad,
         (prepared) => {
           if (!ownsLoad()) return;
-          // The prepared instance is this component's model alone, so only its own slots, override and instance apply.
-          this.bindActorMaterials({ ...actor, components: [component] }, prepared);
+          // The prepared instance is this component's model alone, so only its own slots and override apply; its saved
+          // values wait for the visual, which outlives it.
+          this.bindActorMaterials({ ...actor, components: [{ ...component, materialInstance: undefined }] }, prepared);
         },
         this.preparationPriority,
       );
@@ -1602,6 +1621,20 @@ export class EditorSceneSync {
     refreshJoystick2DMaterials(root, { resolveMaterial });
     refreshText2DMaterials(root, { resolveMaterial });
     for (const component of actor.components) {
+      if (isUIControl2DClass(component.classId)) {
+        const visual = UI_CONTROL_2D_VISUAL_PARTS.some((part) => authoredMaterialGuid(component.properties[`${part}MaterialGuid`]))
+          ? visualForMeshComponent(root, actor.id, component.id) : null;
+        if (visual) refreshUIControl2DMaterials(visual, { ...this.assets, resolveMaterial });
+        continue;
+      }
+      if (waterKindForClass(component.classId)) {
+        // Its Water asset's Custom Material, for a surface built before that one compiled.
+        const guid = authoredMaterialGuid(this.assets?.waters?.get(String(component.properties.assetGuid))?.materialGuid);
+        const material = guid ? resolveMaterial(guid, { scene: this.scene }) : null;
+        const visual = material ? visualForMeshComponent(root, actor.id, component.id) : null;
+        if (material && visual && waterVariantBase(visual.material) !== material) rebindWaterMeshMaterial(visual, material);
+        continue;
+      }
       if (component.classId === "2DMaterialComponent" || component.classId === "2DPanelComponent" || component.classId === "2DButtonComponent") {
         if (component.classId === "2DPanelComponent" && component.properties.source !== "material") continue;
         // The component's own surface only: never the actor's other components or its child actors.
@@ -1636,9 +1669,14 @@ export class EditorSceneSync {
         authoredMaterialGuid(component.properties.materialGuid),
       );
     }
+    this.applySavedMaterialValues(actor, root);
+  }
+
+  /** Gives the actor's visuals the Material values their components save (`SerializedComponent.materialInstance`). */
+  private applySavedMaterialValues(actor: SerializedActor, root: Mesh): void {
     applyAuthoredActorMaterialInstances(root, actor, {
       ...this.assets,
-      resolveMaterial,
+      resolveMaterial: this.resolverFor(actor.id),
       releaseMaterialInstance: this.releaseMaterialInstance ?? this.assets?.releaseMaterialInstance,
       validateMaterialParameter: this.validateMaterialParameter ?? this.assets?.validateMaterialParameter,
     }, () => {
@@ -1697,7 +1735,7 @@ export class EditorSceneSync {
     this.rootEntries.clear();
     this.actorMaterials.clear();
     this.materialActors.clear();
-    this.meshKinds.clear();
+    this.builtVisuals.clear();
     // The bytes, payloads and documents the last apply held: nothing reads them once disposed.
     this.assets = undefined;
     this.modelLoadBinding.modelBytes = undefined;

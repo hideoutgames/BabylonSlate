@@ -30,6 +30,7 @@ import {
 } from "@haptic/editor-kit";
 import { sceneActorDisplayLabel } from "../lib/scene-actor-entries";
 import { PIXEL_MATCHED_SIZE_HINT, pixelMatchedSizeStatus, projectPixelMatchedLens } from "../lib/pixel-matched-camera-status";
+import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
 
 /** Scene rows shown inside the Environment Lighting section. */
 export const ENVIRONMENT_ROW_IDS = new Set(["scene-environment-source", "scene-environment-texture"]);
@@ -187,6 +188,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
                   kind: "number" as const,
                   id: "scene-fog-start",
                   label: "Fog Start",
+                  ...WORLD_LENGTH_ROW,
                   description: "Distance from the camera where fog begins. Moving beyond End also moves End.",
                   value: scene.settings.fogStart,
                   defaultValue: defaults.fogStart,
@@ -204,6 +206,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
                   kind: "number" as const,
                   id: "scene-fog-end",
                   label: "Fog End",
+                  ...WORLD_LENGTH_ROW,
                   description: "Distance where fog reaches full color. Moving before Start also moves Start.",
                   value: scene.settings.fogEnd,
                   defaultValue: defaults.fogEnd,
@@ -292,6 +295,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
       kind: "vector3",
       id: "scene-gravity",
       label: "Gravity",
+      ...WORLD_LENGTH_ROW,
       value: scene.settings.gravity,
       defaultValue: defaults.gravity,
       onChange: (gravity) =>
@@ -307,6 +311,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
       kind: "number",
       id: "scene-snap-translate",
       label: "Grid Snap",
+      ...WORLD_LENGTH_ROW,
       description: "Distance moved actors snap to while snapping is on.",
       value: scene.settings.grid.snapTranslate,
       defaultValue: defaults.grid.snapTranslate,
@@ -323,6 +328,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
       kind: "number",
       id: "scene-tile-size",
       label: "Grid Size",
+      ...WORLD_LENGTH_ROW,
       description: "Distance between the major lines of the viewport grid.",
       value: scene.settings.grid.tileSize,
       defaultValue: defaults.grid.tileSize,

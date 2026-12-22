@@ -1,6 +1,6 @@
 import { normalizeWaterBody, normalizeWaterBuoyancy, normalizeWaterRemoval, UNITS_PER_METRE, WATER_REMOVAL_SHAPES, waterKindForClass, type SerializedComponent } from "@haptic/core";
 import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
-import { assetRow, rowId, type ComponentPropertyContext, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import { WORLD_LENGTH_ROW, assetRow, rowId, type ComponentPropertyContext, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 import { pathPropertyRows } from "./path-property-rows";
 
 export function waterBodyPropertyRows(
@@ -13,13 +13,14 @@ export function waterBodyPropertyRows(
   const waterKind = waterKindForClass(component.classId)!;
   const body = normalizeWaterBody(component.properties, waterKind);
   const numeric = ([key, label, min, max]: [keyof typeof body, string, number, number]): PropertyRow => ({ kind: "number", id: rowId(actorId, component.id, key), label, value: Number(body[key]), min, max, onChange: (value) => update(key, value) });
+  const length = (row: Parameters<typeof numeric>[0]): PropertyRow => ({ ...numeric(row), ...WORLD_LENGTH_ROW });
   const rows: PropertyRow[] = [
     assetRow(actorId, component, "assetGuid", "Water", ["Water"], update, context, "Pick Water"),
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled", value: body.enabled, onChange: (value) => update("enabled", value) },
-    ...(waterKind !== "global" ? [numeric(["width", "Width", 0.1 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE])] : []),
-    ...(waterKind !== "river" && waterKind !== "global" ? [numeric(["length", "Length", 0.1 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE])] : []),
-    numeric(["depth", "Depth", 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE]), numeric(["waveScale", "Wave Scale", 0, 10]),
-    numeric(["flowSpeed", "Flow Speed", -100 * UNITS_PER_METRE, 100 * UNITS_PER_METRE]),
+    ...(waterKind !== "global" ? [length(["width", "Width", 0.1 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE])] : []),
+    ...(waterKind !== "river" && waterKind !== "global" ? [length(["length", "Length", 0.1 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE])] : []),
+    length(["depth", "Depth", 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE]), numeric(["waveScale", "Wave Scale", 0, 10]),
+    length(["flowSpeed", "Flow Speed", -100 * UNITS_PER_METRE, 100 * UNITS_PER_METRE]),
     ...(waterKind !== "river" ? [numeric(["flowDirection", "Flow Direction", -360, 360])] : []),
     numeric(["resolution", "Surface Resolution", 8, 128]),
   ];
@@ -45,7 +46,7 @@ export function waterRemovalPropertyRows(
   update: ComponentPropertyUpdate,
 ): PropertyRow[] {
   const v = normalizeWaterRemoval(component.properties);
-  const size = ([key, label, description]: ["width" | "height" | "length", string, string]): PropertyRow => ({ kind: "number", id: rowId(actorId, component.id, key), label, value: v[key], defaultValue: 4 * UNITS_PER_METRE, min: 0.01 * UNITS_PER_METRE, max: 10000 * UNITS_PER_METRE, description, onChange: (value) => update(key, value) });
+  const size = ([key, label, description]: ["width" | "height" | "length", string, string]): PropertyRow => ({ kind: "number", id: rowId(actorId, component.id, key), label, ...WORLD_LENGTH_ROW, value: v[key], defaultValue: 4 * UNITS_PER_METRE, min: 0.01 * UNITS_PER_METRE, max: 10000 * UNITS_PER_METRE, description, onChange: (value) => update(key, value) });
   const round = v.shape !== "box";
   return [
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled", value: v.enabled, onChange: (value) => update("enabled", value) },
@@ -65,7 +66,7 @@ export function waterBuoyancyPropertyRows(
   return [
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled", value: b.enabled, onChange: (value) => update("enabled", value) },
     { kind: "number", id: rowId(actorId, component.id, "volume"), label: "Volume", value: b.volume, defaultValue: 0, min: 0, max: 100000, sensitivity: 0.0001, precision: 6, description: "Cubic metres, scaled with the component. Zero is automatic. In default water, 0.002 floats 1 kg halfway submerged; larger volumes float higher. Extra loads push it deeper.", onChange: (value) => update("volume", value) },
-    ...(["width", "length", "height", "drag", "angularDrag"] as const).map((key): PropertyRow => ({ kind: "number", id: rowId(actorId, component.id, key), label: humanizePropertyLabel(key), value: b[key], min: key === "drag" || key === "angularDrag" ? 0 : 0.01, onChange: (value) => update(key, value) })),
-    { kind: "vector3", id: rowId(actorId, component.id, "offset"), label: "Offset", value: b.offset, onChange: (value) => update("offset", value.slice(0, 3)) },
+    ...(["width", "length", "height", "drag", "angularDrag"] as const).map((key): PropertyRow => ({ kind: "number", id: rowId(actorId, component.id, key), label: humanizePropertyLabel(key), value: b[key], ...(key === "drag" || key === "angularDrag" ? { min: 0 } : { min: 0.01, ...WORLD_LENGTH_ROW }), onChange: (value) => update(key, value) })),
+    { kind: "vector3", id: rowId(actorId, component.id, "offset"), label: "Offset", ...WORLD_LENGTH_ROW, value: b.offset, onChange: (value) => update("offset", value.slice(0, 3)) },
   ];
 }

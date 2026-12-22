@@ -132,6 +132,18 @@ describe("Tween compilation", () => {
   });
 });
 
+describe("Tween Scroll Offset", () => {
+  it.each(["2DScrollBoxComponent", "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DVirtualizedListActor"])("takes a %s", (classId) => {
+    const registry = createDefaultNodeRegistry();
+    registry.register({ id: "test.box", title: "Box", category: "test", pure: true,
+      pins: () => [pin("out", "Out", "out", objectRef(classId))], codegen: () => ({ out: "null" }) });
+    const graph: LogicGraph = { id: "g", kind: "event",
+      nodes: [node(registry, "entry", "flow.entry"), node(registry, "box", "test.box"), node(registry, "tween", "tween.scrollOffset")],
+      edges: [edge("entry", "execOut", "tween", "execIn"), edge("box", "out", "tween", "target")] };
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry }).filter((entry) => entry.severity === "error")).toEqual([]);
+  });
+});
+
 describe("Tween writable targets", () => {
   it.each(["literal", "computed", "readOnly", "integer", "missing"])("rejects %s targets", (kind) => {
     const registry = createDefaultNodeRegistry();

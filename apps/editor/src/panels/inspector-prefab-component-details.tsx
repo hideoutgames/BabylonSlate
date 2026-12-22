@@ -500,7 +500,8 @@ export function PrefabComponentsDetails({
       ), component, shared.components, laidOut, (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform), update), { layer }));
   const sectionRows = (section: "layout" | "own") => merge((component, update) => applyPrefabPropertyDefaults(
-    componentPropertySections(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick })[section],
+    componentPropertySections(PREFAB_ROOT_ID, component, update,
+      { ...context, onPickAsset: setAssetPick, rotation: { field: selectionKey, item: component.id } })[section],
     shared.inheritedComponents?.get(component.id)));
   const layoutRows = sectionRows("layout");
   const rows = sectionRows("own");

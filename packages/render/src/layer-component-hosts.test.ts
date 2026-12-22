@@ -194,6 +194,19 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect(draws()).toBe(1);
   });
 
+  it("hides a World host's quad past its Max Draw Distance, and draws its target no more there", () => {
+    const { compositor, create, worldScene, node } = compositorWithWorld();
+    create("sign", host({ maxDrawDistance: 400 }));
+    compositor.beforeWorld();
+    const at = (z: number) => {
+      node.position.z = z;
+      node.computeWorldMatrix(true);
+      compositor.beforeWorld();
+      return [worldScene.getMeshByName("layerComponentQuad:sign")!.isEnabled(), compositor.worldHostDrawCount];
+    };
+    expect([at(500), at(300), at(401)]).toEqual([[false, 0], [true, 1], [false, 0]]);
+  });
+
   it("hits a World host's button through its quad, unless nearer world geometry hides it", () => {
     const { compositor, create, worldScene } = compositorWithWorld();
     const layer = create("sign", host());

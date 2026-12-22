@@ -386,6 +386,72 @@ describe("containers passed to node functions", () => {
   });
 });
 
+describe("vectors, Structures and containers the engine keeps", () => {
+  it.each([
+    ["an engine function", `const anim: any = this.ctx.getComponentById(this.self, "anim");
+    const points = [{ x: 1, y: 0, z: 0 }];
+    Engine.Animation.setAnimGraphVariable(anim, "Points", points);
+    points[0].x = 5;
+    points.push({ x: 2, y: 0, z: 0 });
+    const read = Engine.Animation.getAnimGraphVariable(anim, "Points");
+    this.log(JSON.stringify(read));
+    read[0].x = 7;
+    this.log(JSON.stringify(Engine.Animation.getAnimGraphVariable(anim, "Points")));`, '[{"x":1,"y":0,"z":0}]'],
+    ["an engine property", `const decal: any = Engine.Actor.getActorOfClass("DecalActor");
+    const size = { x: 1, y: 2, z: 3 };
+    decal.size = size;
+    size.x = 5;
+    const read = decal.size;
+    this.log(JSON.stringify(read));
+    read.x = 7;
+    this.log(JSON.stringify(decal.size));`, '{"x":1,"y":2,"z":3}'],
+  ])("are copies, both when code passes one to %s and when it gets one from it", async (_where, body, kept) => {
+    const { bundles, diagnostics } = await compile("Sharer", `export default class Sharer extends Actor {
+  override beginPlay() {
+    ${body}
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
+      playScene: { name: "Sharers", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [
+        createActor("decal", "Decal", { classId: "DecalActor", components: [{ id: "decal-c", classId: "DecalComponent", properties: {} }] }),
+        createActor("sharer", "Sharer", { classId: "Sharer", components: [{ id: "anim", classId: "AnimationGraphComponent", properties: {} }] }),
+      ] },
+    });
+    await runtime.loadScripts(bundles);
+    await runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      expect(commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : [])).toEqual([kept, kept]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("are code's to change where the target is missing too", async () => {
+    const { bundles, diagnostics } = await compile("Lost", `export default class Lost extends Actor {
+  target: Actor | null = null;
+  override beginPlay() {
+    const at = Engine.Transform.getActorLocation(this.target);
+    at.y += 2;
+    this.log(at.x, at.y, at.z);
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs, commands } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Lost" });
+      expect(logs()).toEqual(["0 2 0"]);
+      expect(commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []))
+        .toEqual(["Engine.Transform.getActorLocation: \"Target\" on Get Actor Location is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
 /** An argument that is the object running the code: `this.self` in Code, the unwired Self pin in a graph. */
 const SELF = Symbol("self");
 /** An argument that is the result of an earlier case. */
@@ -815,6 +881,29 @@ describe("engine functions in classes of every base", () => {
     expect(errors).toEqual([]);
     expect(logs).toEqual(["read 3"]);
     expect(finished).toEqual(["success"]);
+  });
+
+  it("put a copy on a Behaviour Tree's blackboard, and read one from it", async () => {
+    const { bundles, diagnostics } = await compileWith("Patrol", "BTTask", `export default class Patrol extends BTTask {
+  #next = { x: 1, y: 0, z: 0 };
+  override activate() {
+    Engine.BehaviourTree.setBlackboard("Next", this.#next);
+    this.#next.x += 1;
+    this.log(Engine.BehaviourTree.getBlackboard("Next").x);
+    Engine.BehaviourTree.getBlackboard("Next").x = 9;
+    this.log(Engine.BehaviourTree.getBlackboard("Next").x);
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    const { host, logs, errors } = await bareHost(bundles);
+    const board = new Map<string, unknown>();
+    const extras = {
+      btFinish: () => {}, btEvaluate: () => {},
+      getBlackboard: (key: string) => board.get(key), setBlackboard: (key: string, value: unknown) => { board.set(key, value); },
+    };
+    host.invokeBtEvent("Patrol", "onActivate", new EngineObject({ classId: "Actor", guid: "ai" }) as never, 0, extras as never);
+    expect(errors).toEqual([]);
+    expect(logs).toEqual(["1", "1"]);
   });
 });
 

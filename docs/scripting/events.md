@@ -60,6 +60,7 @@ To let other objects run their events when something happens here, without this 
 - A custom event gets a new name: **Open Door** becomes **Open Door_1**, then **Open Door_2**. It never repeats the name of another custom event in the class. Calls to the original keep calling the original. A copy keeps its name only when no other custom event uses it, such as after you delete the original.
 - An event that cannot be renamed, such as **Event Tick**, **Event Begin Play**, a component event or an input event, is left out when the graph already has it. The wires to and from it are dropped, the rest of the selection is still pasted, and a notice such as **Event Tick is already in this graph.** appears for a few seconds. Pasting it into a graph without that event adds it, never greyed out, even when the copied event was a new class's greyed-out starting event.
 - A function graph takes no events, custom ones included: pasting into a function leaves every event out with its wires, and a notice such as **Event Open Door is an event, which only the Event Graph holds.** appears.
+- You can also [paste into another class](index.md#paste-into-another-graph). An event that class cannot have, such as **Event On Hit** in a Game Instance, is left out, and a notice names it.
 
 ## Copy events between classes
 

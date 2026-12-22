@@ -125,7 +125,7 @@ describe("material library", () => {
     await f.leases.get("next")!.ready;
     initial.finish();
     expect(await acquired.ready).toEqual([]);
-    expect(f.library.isReady(f.scene, "material", textureDocument("first"))).toBe(true);
+    expect(f.library.materialFor(f.scene, "material")).toBe(acquired.material);
     expect((acquired.material.getBlockByName(nodeBlockName(textureDocument("tex"), "sample")) as TextureBlock).texture).toBe(f.leases.get("next")!.resource);
     expect(f.onTextureError).not.toHaveBeenCalled();
   });
@@ -237,7 +237,6 @@ describe("material library", () => {
     if (!next.ok) throw new Error("Replacement did not compile");
     expect(f.leases.get("next")!.resource.isReady()).toBe(true);
     expect(f.library.materialFor(f.scene, "material")).toBe(first.material);
-    expect(f.library.isReady(f.scene, "material", document)).toBe(false);
     expect(mesh.material).toBe(first.material);
     deferred.finish();
     expect(await next.ready).toEqual([expect.objectContaining({ message: expect.stringContaining("byte budget") })]);
@@ -291,7 +290,7 @@ describe("material library", () => {
     const compile = vi.spyOn(first.material, "forceCompilationAsync");
     expect(await first.ready).toEqual([]);
     expect(compile).not.toHaveBeenCalled();
-    expect(library.isReady(scene, "material", tinted(1))).toBe(true);
+    expect(library.materialFor(scene, "material")).toBe(first.material);
   });
 
   it("retires a first acquisition whose program cannot link, reporting the compiler's log once", async () => {
@@ -650,9 +649,8 @@ describe("material library", () => {
     const first = library.acquire(scene, "material", tinted(1));
     if (!first.ok) throw new Error("Expected a compiled material");
     await first.ready;
-    expect(library.isReady(scene, "material", tinted(1))).toBe(true);
+    expect(library.isCompiled(scene, "material", tinted(1))).toBe(true);
     library.markDirty();
-    expect(library.isReady(scene, "material", tinted(1))).toBe(false);
     expect(library.materialFor(scene, "material")).toBe(first.material);
     expect(library.isCompiled(scene, "material", tinted(1))).toBe(false);
     library.release(scene, "material");
@@ -915,26 +913,22 @@ describe("material library", () => {
     doc.nodes.push({ id: "tint", type: "const.vec3", position: { x: 0, y: 0 }, properties: { value: [1, 0, 0] } });
     const pending = library.resolve(scene, "mat-1", doc);
     if (!pending) throw new Error("Expected a pending material");
-    expect(library.isReady(scene, "mat-1", doc)).toBe(false);
     const acquired = library.acquire(scene, "mat-1", doc);
     if (!acquired.ok) throw new Error("Expected the pending material");
     await acquired.ready;
     expect(library.resolve(scene, "mat-1", doc)).toBe(pending);
-    expect(library.isReady(scene, "mat-1", doc)).toBe(true);
     const edited: MaterialDocument = { ...doc, edges: [
       ...doc.edges.filter((edge) => !(edge.targetNodeId === "output" && edge.targetPinId === "baseColor")),
       { id: "e-tint-out", sourceNodeId: "tint", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" },
     ] };
-    // The edit recompiles; the last published generation stays bound but is no longer ready.
+    // The edit recompiles; the last published generation stays bound.
     expect(library.resolve(scene, "mat-1", edited)).toBe(pending);
-    expect(library.isReady(scene, "mat-1", edited)).toBe(false);
     const replacement = library.acquire(scene, "mat-1", edited);
     if (!replacement.ok) throw new Error("Expected the edited material to compile");
     await replacement.ready;
     const settled = library.resolve(scene, "mat-1", edited);
     expect(settled).toBe(replacement.material);
     expect(settled).not.toBe(pending);
-    expect(library.isReady(scene, "mat-1", edited)).toBe(true);
     expect(library.resolve(scene, "missing", { ...doc, nodes: [], edges: [] })).toBeNull();
   });
 
@@ -1216,8 +1210,7 @@ describe("material library", () => {
     const acquired = library.acquire(scene, "mat-1", doc);
     expect(acquired.ok).toBe(true);
     if (!acquired.ok) throw new Error("Material did not compile");
-    await acquired.ready;
-    expect(library.isReady(scene, "mat-1", doc)).toBe(true);
+    expect(await acquired.ready).toEqual([]);
     expect(acquire).toHaveBeenCalledOnce();
     expect(cache.resourceStats().leases).toBe(2);
     library.release(scene, "mat-1");

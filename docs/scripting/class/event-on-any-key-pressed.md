@@ -17,4 +17,5 @@ Runs for each key, mouse button or gamepad control that is newly pressed.
 
 - Runs once for each key pressed in a frame, in press order, and not again for held keys or keyboard repeat.
 - A primary touch counts as the left mouse button, and a gamepad stick counts when pushed past half way.
+- Each key runs on its own: after a [Delay](delay.md), **Key** is still the key that run began with.
 - Only in event graphs of classes that support [**Event Tick**](event-tick.md), not in functions or Animation Graphs.

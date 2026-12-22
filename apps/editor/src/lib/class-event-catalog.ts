@@ -365,63 +365,49 @@ export function classLineageIncludesAny(classIds: readonly string[], options?: C
   return classIds.some((classId) => chain.includes(classId));
 }
 
+/** Nodes the palette lists one row for per member, asset, class or placed actor, never as they are. */
+export function isInjectedScriptNode(nodeId: string): boolean {
+  return (
+    nodeId === "flow.event.call" ||
+    nodeId === "functions.call" ||
+    // One row per Event Dispatcher and action.
+    isDispatcherNodeType(nodeId) ||
+    // Call Parent Event and Call <Function> Parent come from the event's Add Super Node and the override's own row.
+    nodeId === "flow.event.callParent" ||
+    nodeId === "functions.callParent" ||
+    nodeId === "interface.call" ||
+    // One Call Global <Name> and one Add Global <Name> row per Global Event asset.
+    isGlobalEventNodeType(nodeId) ||
+    nodeId === "variables.get" ||
+    nodeId === "variables.set" ||
+    nodeId === "variables.getValidated" ||
+    nodeId === "component.getNamed" ||
+    nodeId === "casting.cast" ||
+    // One Get <Subsystem> row per project subsystem class.
+    nodeId === SUBSYSTEM_GET_NODE_ID ||
+    isOwnedGetNode(nodeId) ||
+    // One Get <Name> Timeline Clip row per scene clip, and one Create <Name> Timeline Clip row per
+    // clip asset, of each Timeline Asset.
+    nodeId === TIMELINE_GET_CLIP_NODE_ID ||
+    nodeId === TIMELINE_CREATE_CLIP_NODE_ID ||
+    // One Bind, Unbind and Get row per proxy of each clip asset.
+    isTimelineProxyPickerNode(nodeId) ||
+    // A Structure's own Break and Set Members rows.
+    nodeId === "struct.break" ||
+    nodeId === "struct.setMembers"
+  );
+}
+
+/** A SceneScript's or SceneLayerScript's Get of one of its placed actors, their components or its Timeline Clips. */
+export function isOwnedGetNode(nodeId: string): boolean {
+  return nodeId === OWNED_ACTOR_GET_NODE_ID || nodeId === OWNED_COMPONENT_GET_NODE_ID || nodeId === OWNED_TIMELINE_CLIP_GET_NODE_ID;
+}
+
 export function isScriptCatalogNodeAllowed(
   nodeId: string,
   options?: ClassEventOptions,
 ): boolean {
-  if (nodeId === "flow.function.input" || nodeId === "flow.function.output") {
-    return false;
-  }
-  if (nodeId === "flow.event.call" || nodeId === "functions.call") {
-    return false;
-  }
-  // One row per Event Dispatcher and action is injected instead.
-  if (isDispatcherNodeType(nodeId)) {
-    return false;
-  }
-  // Call Parent Event and Call <Function> Parent come from the event's Add Super Node and the override's own row.
-  if (nodeId === "flow.event.callParent" || nodeId === "functions.callParent") {
-    return false;
-  }
-  if (nodeId === "interface.call") {
-    return false;
-  }
-  // One Call Global <Name> and one Add Global <Name> row per Global Event asset are injected instead.
-  if (isGlobalEventNodeType(nodeId)) {
-    return false;
-  }
-  if (
-    nodeId === "variables.get" ||
-    nodeId === "variables.set" ||
-    nodeId === "variables.getValidated"
-  ) {
-    return false;
-  }
-  if (nodeId === "component.getNamed") {
-    return false;
-  }
-  if (nodeId === "casting.cast") {
-    return false;
-  }
-  // One Get <Subsystem> row per project subsystem class is injected instead.
-  if (nodeId === SUBSYSTEM_GET_NODE_ID) {
-    return false;
-  }
-  // A SceneScript / SceneLayerScript gets one injected row per placed actor, component and Timeline Clip.
-  if (nodeId === OWNED_ACTOR_GET_NODE_ID || nodeId === OWNED_COMPONENT_GET_NODE_ID || nodeId === OWNED_TIMELINE_CLIP_GET_NODE_ID) {
-    return false;
-  }
-  // One Get <Name> Timeline Clip row per scene clip, and one Create <Name> Timeline Clip row per
-  // clip asset, of each Timeline Asset is injected instead.
-  if (nodeId === TIMELINE_GET_CLIP_NODE_ID || nodeId === TIMELINE_CREATE_CLIP_NODE_ID) {
-    return false;
-  }
-  // One Bind, Unbind and Get row per proxy of each clip asset is injected instead.
-  if (isTimelineProxyPickerNode(nodeId)) {
-    return false;
-  }
-  // A Structure's own Break and Set Members rows are injected instead.
-  if (nodeId === "struct.break" || nodeId === "struct.setMembers") {
+  if (nodeId === "flow.function.input" || nodeId === "flow.function.output" || isInjectedScriptNode(nodeId)) {
     return false;
   }
   if (isAnimCatalogNode(nodeId)) {

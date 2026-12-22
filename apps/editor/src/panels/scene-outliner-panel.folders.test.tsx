@@ -41,7 +41,7 @@ vi.mock("../context/scene-editing-context", () => ({
   useSceneEditing: () => ({
     selectedActorIds: harness.selectedActorIds,
     selectActor,
-    setSelectedActorIds: vi.fn(),
+    setSelectedActorIds: (ids: string[]) => { harness.selectedActorIds = ids; },
     frameActor: vi.fn(),
   }),
   selectionAfterLockChange: (ids: string[]) => ids,
@@ -76,6 +76,21 @@ it("distinguishes an unsuccessful actor search from an empty scene and restores 
   expect(screen.queryByTestId(`tree-row-${actorRowId("hero")}`)).toBeNull();
   fireEvent.click(screen.getByTestId("outliner-search-clear"));
   expect(screen.getByTestId(`tree-row-${actorRowId("hero")}`)).toBeTruthy();
+});
+
+it("grows and shrinks a Shift selection around the row it started from", () => {
+  const scene = createDefaultScene();
+  scene.actors = ["a", "b", "c", "d"].map((id) => createActor(id, id.toUpperCase()));
+  // Picked in the viewport, so the tree never saw it chosen.
+  harness.selectedActorIds = ["b"];
+  const view = renderOutliner(scene);
+  const seen = ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp"].map((key) => {
+    fireEvent.keyDown(screen.getByTestId("outliner-tree"), { key, shiftKey: true });
+    view.rerender(<SceneOutlinerPanel {...({} as IDockviewPanelProps)} />);
+    return harness.selectedActorIds.join("");
+  });
+  harness.selectedActorIds = [];
+  expect(seen).toEqual(["bc", "bcd", "bc", "b", "ab"]);
 });
 
 function lastScene(): SerializedScene {

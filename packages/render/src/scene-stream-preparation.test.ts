@@ -91,15 +91,16 @@ describe("streamed render resource preparation", () => {
     expect(f.compile).not.toHaveBeenCalled();
   });
 
-  it("does not acknowledge a despawned actor or a failed material", async () => {
+  it("goes on without an actor destroyed meanwhile, whoever has its slot since, but not past a failed material", async () => {
     const f = fixture();
     const model = deferred();
     f.binding.slotAnimLoads!.set(1, model.promise);
     const work = prepareSceneStream(f.scene, f.binding, [1], f.options);
-    const rejected = expect(work).rejects.toThrow("replaced");
     retirePlaySlot(f.binding, 1);
+    f.binding.meshSorting.set(1, { actorGuid: "of another stream" });
+    f.binding.slotAnimLoads!.set(1, new Promise(() => {}));
     model.resolve();
-    await rejected;
+    await work;
     expect(f.compile).not.toHaveBeenCalled();
     const other = fixture();
     other.compile.mockRejectedValue(new Error("shader failed"));
@@ -145,22 +146,36 @@ describe("streamed render resource preparation", () => {
     expect(assignmentReads.mock.calls.length).toBeLessThanOrEqual(slots.length * 16);
   });
 
-  it.each([1, 2])("rejects slot %s reuse during a later shader wait before acknowledging readiness", async (replacedSlot) => {
+  it.each([1, 2])("prepares slot %s again when its visual is replaced during a later shader wait, before acknowledging readiness", async (replacedSlot) => {
     const f = fixture();
     const next = MeshBuilder.CreateBox("second streamed mesh", {}, f.scene);
     const material = new StandardMaterial("second streamed material", f.scene);
     next.material = material;
     f.binding.meshes.set(2, next);
     f.binding.meshSorting.set(2, { actorGuid: "second" });
-    const shader = deferred();
+    const shader = deferred(), replacementShader = deferred();
     const compile = vi.spyOn(material, "forceCompilationAsync").mockReturnValue(shader.promise);
     const progress = vi.fn();
     const work = prepareSceneStream(f.scene, f.binding, [1, 2], { ...f.options, onProgress: progress });
-    const rejected = expect(work).rejects.toThrow("replaced");
     await vi.waitFor(() => expect(compile).toHaveBeenCalled());
-    f.binding.meshSorting.set(replacedSlot, { actorGuid: "replacement" });
+    const replacement = MeshBuilder.CreateBox("replacement", {}, f.scene);
+    replacement.material = new StandardMaterial("replacement", f.scene);
+    const compileReplacement = vi.spyOn(replacement.material, "forceCompilationAsync").mockReturnValue(replacementShader.promise);
+    f.binding.meshes.get(replacedSlot)!.dispose();
+    f.binding.meshes.set(replacedSlot, replacement);
+    f.binding.meshSorting.set(replacedSlot, { ...f.binding.meshSorting.get(replacedSlot)! });
     shader.resolve();
-    await rejected;
+    await vi.waitFor(() => expect(compileReplacement).toHaveBeenCalledWith(replacement));
     expect(progress).not.toHaveBeenCalledWith(0.95);
+    replacementShader.resolve();
+    await work;
+    expect(progress).toHaveBeenLastCalledWith(0.95);
+  });
+
+  it("does not hold the Scene for an actor whose visual changes on every pass", async () => {
+    const f = fixture();
+    f.compile.mockImplementation(async () => { f.binding.meshSorting.set(1, { actorGuid: "streamed" }); });
+    await prepareSceneStream(f.scene, f.binding, [1], f.options);
+    expect(f.compile.mock.calls.length).toBeGreaterThan(1);
   });
 });

@@ -731,6 +731,33 @@ describe("AnimGraphEditor", () => {
     });
   });
 
+  it("pastes a rule's nodes into another Animation Graph, reading its variable of the same name", async () => {
+    const withSpeed = (variableId: string, nodes: AnimGraphDocument["animationObject"]["nodes"] = []) => {
+      const doc = locoGraph();
+      doc.variables = [{ id: variableId, name: "Speed", typeId: "float", defaultValue: 0 }];
+      machineOf(doc).transitions[0]!.ruleGraph.nodes.push(...nodes);
+      return doc;
+    };
+    const { container } = renderAnimGraph(withSpeed("walk-speed", [{
+      id: "get-speed", type: "variables.get", position: { x: 0, y: 300 },
+      data: { variableId: "walk-speed", variableName: "Speed", typeId: "float", title: "Get Speed" },
+    }]));
+    fireEvent.click(screen.getByTestId("anim-graph-state-idle"));
+    await act(async () => {});
+    fireEvent.click(screen.getByTestId("anim-graph-open-rule-idle-to-run"));
+    const getSpeed = () => container.querySelector('.react-flow__node[data-id="get-speed"]');
+    await waitFor(() => expect(getSpeed()).not.toBeNull());
+    fireEvent.click(getSpeed()!);
+    fireEvent.click(screen.getByTestId("graph-copy"));
+
+    act(() => store.reset(withSpeed("swim-speed") as unknown as Record<string, unknown>));
+    await waitFor(() => expect(getSpeed()).toBeNull());
+    fireEvent.click(screen.getByTestId("graph-paste"));
+    await waitFor(() => expect(store.applyAssetDocumentChange).toHaveBeenCalled());
+    const gets = machineOf(lastCommit()).transitions[0]!.ruleGraph.nodes.filter((node) => node.type === "variables.get");
+    expect(gets.map((node) => node.data.variableId)).toEqual(["swim-speed"]);
+  });
+
   it("disables Exit State in a one-way To State rule", async () => {
     renderAnimGraph(locoGraph());
     fireEvent.click(screen.getByTestId("anim-graph-state-idle"));

@@ -12,7 +12,7 @@ Haptic is built for touch first: buttons, taps and gestures cover the editor, an
 | Hold a document tab, then drag sideways | Reorder document tabs. |
 | Swipe the tab strip | Scroll through open documents. |
 
-Text fields keep the system's own selection, copy and paste menus.
+Text fields keep the system's own selection, copy and paste menus. Tapping or dragging anything outside a field finishes the value you are typing in it, so it stays with the actor, tile or key you typed it for. Scrolling a window with a finger does not.
 
 ## Viewport
 
@@ -26,6 +26,7 @@ Text fields keep the system's own selection, copy and paste menus.
 | Three-finger drag | Fly: drag sideways to strafe, up and down to move forward and back. | Pan the view. |
 
 - Hold Ctrl, Command or Shift while tapping to add to the selection.
+- Tapping or dragging in the viewport closes the on-screen keyboard, and the shortcuts you press next act on the viewport.
 - The viewport menu waits twice your **Hold Time**, so holding before a drag does not open it.
 - **Drag Select** in the viewport toolbar turns the next one-finger drag into a selection rectangle, in 2D and 3D.
 - Turn on **Joystick** in the viewport's settings menu or in **Engine Settings > Viewport** for an on-screen stick that moves the camera in every viewport. It shows in 2D viewports only when **Disable Joystick in 2D Views** is off in **Engine Settings > Viewport**.

@@ -1,3 +1,4 @@
+import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { Material } from "@babylonjs/core/Materials/material";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -10,7 +11,7 @@ import { hasStockOrPlannedVertexStage } from "./shadow-material-policy";
 import { hasPerMeshBindings } from "./unlit-material-blocks";
 import { hasDeformingShadowBounds } from "./shadow-mesh-policy";
 import { markInstanceSource } from "./instance-source";
-import { refreshInstanceParameters } from "./instance-parameters";
+import { carryInstanceParameters, refreshInstanceParameters } from "./instance-parameters";
 import { hasDrawn } from "./reveal-pending";
 import { noteRenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -226,6 +227,8 @@ export class SceneInstancePool {
     previous.source.removeInstance(member);
     previous.members.delete(member);
     (member as unknown as { _sourceMesh: Mesh })._sourceMesh = next.source;
+    // Babylon keeps what each camera draws an instance through for the frame: a later pass would draw the old source.
+    (member as unknown as { _internalAbstractMeshDataInfo: { _currentLOD: Map<Camera, unknown> } })._internalAbstractMeshDataInfo._currentLOD.clear();
     adoptInstancedBuffers(member, next.source);
     // A per-instance parameter's attribute names another value in another Material.
     refreshInstanceParameters(member);
@@ -252,8 +255,9 @@ export class SceneInstancePool {
 
   /**
    * Replaces `member` with a mesh of its own (the group's geometry, Material, receiving and rendering group) in its
-   * place: same name, parent, transform, visibility, picking and metadata. For what a group cannot draw (a deformer, a
-   * blended or World Position Offset Material); the caller refreshes what keyed the member (`onVisualChanged`).
+   * place: same name, parent, transform, visibility, picking, metadata and per-instance values. For what a group cannot
+   * draw (a deformer, a blended or World Position Offset Material); the caller refreshes what keyed the member
+   * (`onVisualChanged`).
    */
   eject(member: InstancedMesh): Mesh {
     const group = this.memberGroups.get(member);
@@ -273,6 +277,7 @@ export class SceneInstancePool {
     mesh.isPickable = member.isPickable;
     mesh.layerMask = member.layerMask;
     mesh.metadata = member.metadata;
+    carryInstanceParameters(member, mesh);
     // A model leaf's glTF primitive record, which names its Material slot.
     (mesh as unknown as { _internalMetadata: unknown })._internalMetadata = (member as unknown as { _internalMetadata: unknown })._internalMetadata;
     // An animated model's member keeps its children and animations on the mesh that replaces it.

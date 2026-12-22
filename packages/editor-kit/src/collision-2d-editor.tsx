@@ -219,8 +219,8 @@ export function Collision2DOverlay({
       ref={hostRef}
       data-testid={testId}
       data-read-only={editable ? undefined : "true"}
-      // Only shapes and handles take pointers, so the preview still pans around them.
-      className="pointer-events-none absolute inset-0 z-20"
+      // Only shapes and handles take pointers, so the preview still pans (and an Inspector scrolls) around them.
+      className="pointer-events-none absolute inset-0 z-20 touch-none"
       onPointerMove={(event) => {
         if (!drag.current) return;
         drag.current.moved = true;

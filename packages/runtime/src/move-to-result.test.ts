@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultSceneSettings, UNITS_PER_METRE, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneSettings, UNITS_PER_METRE, type SerializedActor, type SerializedScene } from "@haptic/core";
 import { initNavigation, mergeNavBakeMeshes } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
 import { compileGraph, type GraphEdge, type GraphNode, type LogicGraph } from "@haptic/scripting";
@@ -173,6 +173,36 @@ describe("Move to's On Finished and Result", () => {
     const lines = await play({ graph: beginPlayGraph([move, stop], [edge("move-then", "execOut", "stop", "execIn")]), navmesh: ground, ticks: 10 });
 
     expect(summary(lines)).toEqual(["Then: None", "Finished: Aborted"]);
+  });
+
+  it("sends an actor spawned from Event Tick once it has entered the world, as told last", async () => {
+    const results: string[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, playScene: { ...createDefaultScene(), actors: [createActor("base", "Base", { classId: "Base" })] },
+      onCommand: (command) => { if (command.type === "log" && command.category === "Result") results.push(command.message); },
+    });
+    await runtime.loadScripts([
+      { assetGuid: "base-script", classId: "Base", parentClassId: "Actor", anchors: [], entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }], source: `
+export function onTick(ctx) {
+  if (ctx.tickIndex !== 1) return;
+  const send = (label, x, stop) => {
+    const unit = ctx.spawnActor("Unit");
+    const move = ctx.moveTo(unit, { x, y: 0, z: 0 }, true);
+    if (stop) ctx.stopMovement(unit);
+    ctx.waitMoveTo(move).then((result) => ctx.log("log", "Result", label + " " + result));
+  };
+  send("far", ${2 * M}, false);
+  send("stopped", ${2 * M}, true);
+}` },
+      { assetGuid: "unit-script", classId: "Unit", parentClassId: "Actor", anchors: [], entryPoints: [], source: "",
+        components: [{ id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } }] },
+    ]);
+    await runtime.loadNavMesh(ground);
+    runtime.start();
+    runtime.realizePlayWorld();
+    for (let tick = 0; tick < 200; tick++) runtime.tick();
+    expect(results).toEqual(["stopped Aborted", "far Success"]);
+    runtime.stop();
   });
 
   describe("while Dynamic NavMesh Blockers change the way", () => {

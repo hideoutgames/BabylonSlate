@@ -4,7 +4,7 @@ import {
   OVERLAY_SLOT_VERTICAL_ALIGNMENTS, type OverlaySlotSchema, normalizeOverlayCanvasSlot, resolveOverlayCanvasSlot,
 } from "@haptic/core";
 import { Actor, ActorComponent, type World } from "@haptic/object-model";
-import { actorLayoutParentId } from "./scene-layer-layout-inputs";
+import { actorLayoutParentId, overlaySlotActor } from "./scene-layer-layout-inputs";
 
 /**
  * Scene Layer layout from scripts (the Get / Set Layout Slot, Container and Size Limits nodes), on a Scene Layer actor
@@ -44,8 +44,9 @@ const plain = (value: unknown): Record<string, unknown> => value && typeof value
 function schemaOf(world: World | undefined, target: Actor | ActorComponent): OverlaySlotSchema {
   if (target instanceof ActorComponent) {
     const parent = target.parentId ? target.owner?.components.find((component) => component.guid === target.parentId && !component.destroyed) : undefined;
-    const siblings = target.owner?.components.filter((component) => !component.destroyed).map((component) => ({ classId: component.classId })) ?? [];
-    return overlaySlotSchemaForComponent(parent ? { classId: parent.classId, properties: { scrollAxis: parent.getVariable("scrollAxis"), orientation: parent.getVariable("orientation") } } : { classId: "" }, siblings);
+    return overlaySlotSchemaForComponent(parent ? { id: parent.guid, classId: parent.classId, parentId: parent.parentId,
+      properties: { scrollAxis: parent.getVariable("scrollAxis"), orientation: parent.getVariable("orientation") } } : { classId: "" },
+    target.owner ? overlaySlotActor(target.owner).components : []);
   }
   const parentId = target.getVariable("parentId");
   const parent = typeof parentId === "string" ? world?.findActor(parentId) : undefined;
@@ -65,9 +66,6 @@ const rootVisualOf = (target: Actor | ActorComponent): ActorComponent | undefine
   target instanceof Actor ? overlayActorRootVisual({ components: target.components.filter((component) => !component.destroyed) }) : undefined;
 const storedSizeToContent = (owner: Actor | ActorComponent | undefined) => normalizeOverlayLayoutContainer(owner?.getVariable("layoutContainer"))?.sizeToContent === true;
 
-/** A live actor as the slot rules read it. */
-const slotActor = (actor: Actor) => ({ id: actor.guid, parentId: actorLayoutParentId(actor),
-  components: actor.components.filter((component) => !component.destroyed).map((component) => ({ id: component.guid, classId: component.classId, parentId: component.parentId })) });
 /**
  * Whether `target` is a placed content-sized element (`overlayActorContentSized`, `isOverlayContentSizedClass`): a
  * slotted panel, button, Background Blur or Post-Processing Panel, or the root visual of a slotted actor that is one.
@@ -76,13 +74,13 @@ const slotActor = (actor: Actor) => ({ id: actor.guid, parentId: actorLayoutPare
 function slottedContentSized(world: World | undefined, target: Actor | ActorComponent): boolean {
   if (target instanceof ActorComponent) {
     if (!isOverlayContentSizedClass(target.classId) || !target.owner) return false;
-    const owner = slotActor(target.owner), byId = new Map(owner.components.map((component) => [component.id, component]));
-    if (overlaySlotParentComponent({ id: target.guid, classId: target.classId, parentId: target.parentId }, (id) => byId.get(id), owner.components)) return true;
+    const byId = new Map(overlaySlotActor(target.owner).components.map((component) => [component.id, component]));
+    if (overlaySlotParentComponent({ id: target.guid, classId: target.classId, parentId: target.parentId }, (id) => byId.get(id))) return true;
     return rootVisualOf(target.owner) === target && slottedContentSized(world, target.owner);
   }
-  const actor = slotActor(target);
+  const actor = overlaySlotActor(target);
   if (!overlayActorContentSized(actor)) return false;
-  return !!overlaySlotParent(actor, (id) => { const parent = world?.findActor(id); return parent ? slotActor(parent) : undefined; });
+  return !!overlaySlotParent(actor, (id) => { const parent = world?.findActor(id); return parent ? overlaySlotActor(parent) : undefined; });
 }
 
 /** `target`'s layout block as scripts read it. */

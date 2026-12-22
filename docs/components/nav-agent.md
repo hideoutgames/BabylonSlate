@@ -24,7 +24,7 @@ Select an actor, then choose **Add Component > AI > Nav Agent**. The scene needs
 - Works in world scenes and in Scene Layers.
 - Give it a destination with [Move to](../scripting/class/move-to.md) and stop it with [Stop Movement](../scripting/class/stop-movement.md). A [Behaviour Tree](behaviour-tree.md) can do the same with its Move to tasks.
 - The agent moves on the plane its [NavMesh](nav-mesh.md) was baked on and faces the direction it moves: it turns around Y on Ground and around Z on 2D. On 2D it keeps its own **Z-Order**.
-- A script can place it: after [Set Actor Location](../scripting/class/set-actor-location.md) it goes on to its destination from the new place. Once a move has ended, the agent stays where it is placed.
+- A script can place it: after [Set Actor Location](../scripting/class/set-actor-location.md) it goes on to its destination from the new place. So it does from where a loaded save puts it. Moved by less than its Radius along the ground, or only up or down, it keeps its speed, so a script can nudge it or set its height every tick. Once a move has ended, the agent stays where it is placed.
 - The agent walks with the actor's pivot on the ground, so put the pivot at the feet, or move the mesh up inside the actor.
 - A scene supports up to 128 agents at once.
 - An actor with a Dynamic [Rigid Body](rigid-body.md) in a 3D Physics World, on a Ground NavMesh, stays under physics. Navigation steers it along the ground and gravity still applies.

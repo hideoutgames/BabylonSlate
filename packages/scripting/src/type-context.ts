@@ -100,7 +100,6 @@ export type TypeContext = {
   /** Optional Material asset domains keyed by guid (`surface` / `postProcess` / …). */
   materialDomains?: Readonly<Record<string, string>>;
   classId?: string;
-  activeFunctionId?: string | null;
   members?: readonly ClassMemberSymbol[];
   implementedInterfaces?: readonly InterfaceMethodContext[];
   parentFunctionSignatures?: readonly ParentFunctionSignature[];

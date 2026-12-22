@@ -72,7 +72,7 @@ type Probe = {
   volume: number;
   target?: CaptureTarget;
   published: boolean;
-  /** Static-mesh set this probe last captured; an unchanged set skips a recapture. */
+  /** Static-mesh set of the last capture drawn; an unchanged set skips a recapture, and a forced one clears it. */
   captured: string;
   /** A capture or filter is in flight; another waits for it. */
   busy: boolean;
@@ -581,6 +581,8 @@ export class ReflectionProbes {
     // Not ready yet (materials or textures still loading): try again next frame.
     if (!drawn) return true;
     probe.busy = true;
+    // Noted before the filter runs: an edit made meanwhile clears it, and the probe captures again.
+    probe.captured = signature;
     const engine = this.scene.getEngine();
     const current = () => !this.disposed && probe.target === target;
     void filterEnvironment(engine, texture, target.filtered)
@@ -588,7 +590,6 @@ export class ReflectionProbes {
       .then((polynomial) => {
         if (!current()) return;
         target.filtered.target.texture!._sphericalPolynomial = polynomial;
-        probe.captured = signature;
         const first = !probe.published;
         probe.published = true;
         if (first) this.republish();

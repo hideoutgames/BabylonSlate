@@ -577,6 +577,62 @@ describe("slotted children", () => {
     expect(rect(resolveOverlayLayout(standIns, measured), "label/label")).toEqual(expected);
   });
 
+  it("stacks the labelled buttons of a menu built in one Class, each its label and padding wide, in a Scroll Box too", () => {
+    const pad = { paddingLeft: 24, paddingRight: 24, paddingTop: 10, paddingBottom: 10 };
+    const buttons = ["Play", "Options", "Quit"].flatMap((name, index) => [
+      component(`button-${index}`, "2DButtonComponent", { layoutContainer: pad }, "column"),
+      component(`label-${index}`, "2DTextComponent", label(name), `button-${index}`),
+    ]);
+    const column = (properties: Record<string, unknown>, parent: string | null = null) => component("column", "2DVerticalBoxComponent", { heightMode: "content", gap: 8, ...properties }, parent);
+    const rects = (result: ReturnType<typeof resolveOverlayLayout>) => buttons.map(({ id }) => { const { x, y, width, height } = rect(result, `menu/${id}`); return [x, y, width, height]; });
+    // "Options" is 140 × 33 px, padded to 188 × 53, and the buttons are 8 px apart.
+    expect(rects(resolveOverlayLayout([actor("menu", [column({ widthMode: "content" }), ...buttons])], measured)))
+      .toEqual([[0, 61, 188, 53], [0, 61, 80, 33], [0, 0, 188, 53], [0, 0, 140, 33], [0, -61, 188, 53], [0, -61, 80, 33]]);
+    // 175 px of buttons in a 110 px high Scroll Box: from its top, 65 px left to scroll.
+    const scrolled = resolveOverlayLayout([actor("menu", [component("scroll", "2DScrollBoxComponent", { width: 260, height: 110 }), column({ widthMode: "fixed", width: 260 }, "scroll"), ...buttons])], measured);
+    expect(rects(scrolled)).toEqual([[0, 28.5, 260, 53], [0, 28.5, 80, 33], [0, -32.5, 260, 53], [0, -32.5, 140, 33], [0, -93.5, 260, 53], [0, -93.5, 80, 33]]);
+    expect(scrolled.entries.get("menu/scroll")!.scroll!.maxY).toBe(65);
+  });
+
+  describe("a Class whose first root element is sized to its content", () => {
+    /** A panel holding "abcde" (100 × 33 px) and 10 px of padding: 120 × 53. */
+    const card = (position: [number, number] = [0, 0]): SerializedComponent[] => {
+      const quad = component("card", "2DPanelComponent", { layoutContainer: { sizeToContent: true, paddingLeft: 10, paddingRight: 10, paddingTop: 10, paddingBottom: 10 } });
+      quad.transform!.position = [...position, 0];
+      return [quad, component("text", "2DTextComponent", label("abcde"), "card")];
+    };
+    const slider = component("slider", "2DSliderComponent", { width: 400, height: 60 });
+    slider.transform!.position = [50, -150, 0];
+
+    it("keeps a second one at its own size and place, whatever scale its actor stores and in a box too", () => {
+      const menu = actor("menu", [...card(), slider]);
+      const free = resolveOverlayLayout([menu], measured);
+      expect(["menu", "menu/card", "menu/text", "menu/slider"].map(key => rect(free, key))).toEqual([
+        { x: 0, y: 0, width: 120, height: 53 }, { x: 0, y: 0, width: 120, height: 53 }, { x: 0, y: 0, width: 100, height: 33 }, { x: 50, y: -150, width: 400, height: 60 }]);
+      const scaled = resolveOverlayLayout([{ ...menu, transform: { ...menu.transform, scale: [4, 2, 1] } }], measured);
+      for (const [key, entry] of free.entries) expect(scaled.entries.get(key)!.rect, key).toEqual(entry.rect);
+      const boxed = resolveOverlayLayout([actor("column", [component("box", "2DVerticalBoxComponent", { width: 500, height: 200 })]), { ...menu, parentId: "column" }], measured);
+      expect(["menu/card", "menu/slider"].map(key => rect(boxed, key))).toEqual([{ x: 0, y: 73.5, width: 500, height: 53 }, { x: 50, y: -76.5, width: 400, height: 60 }]);
+    });
+
+    it("keeps that element where it is placed, whatever its content", () => {
+      expect(rect(resolveOverlayLayout([actor("menu", card([40, -30]))], measured), "menu/card")).toEqual({ x: 40, y: -30, width: 120, height: 53 });
+    });
+
+    it("measures its size by itself, not by a larger 2D Button beside it", () => {
+      const icon = [component("icon", "2DTextureComponent", { textureGuid: "small", layoutContainer: { sizeToContent: true } }), component("text", "2DTextComponent", label("abcde"), "icon"), component("hit", "2DButtonComponent")];
+      const result = resolveOverlayLayout([actor("pressable", icon)], { ...measured, textureSize: () => ({ width: 50, height: 25 }) });
+      expect(rect(result, "pressable/icon")).toEqual({ x: 0, y: 0, width: 100, height: 33 });
+    });
+  });
+
+  it("gives a Class's root component its Size Limits, under the actor's own", () => {
+    const card = actor("card", [component("quad", "2DPanelComponent", { layoutContainer: { sizeToContent: true }, layoutSize: { minWidth: 300, minHeight: 80 } }),
+      component("text", "2DTextComponent", label("abcde"), "quad")]);
+    expect(rect(resolveOverlayLayout([card], measured), "card/quad")).toEqual({ x: 0, y: 0, width: 300, height: 80 });
+    expect(rect(resolveOverlayLayout([{ ...card, layoutSize: { minWidth: 400 } }], measured), "card/quad")).toEqual({ x: 0, y: 0, width: 400, height: 80 });
+  });
+
   it("keeps the children of actors that draw no rectangle free", () => {
     const caption = text("caption", "none");
     caption.parentId = null;

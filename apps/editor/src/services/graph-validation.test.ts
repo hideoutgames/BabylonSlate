@@ -1259,6 +1259,33 @@ describe("validateSerializedGraph", () => {
     ]]);
   });
 
+  it("reports a local variable's node in the Event Graph or another function, not in its own", () => {
+    const local = { id: "temp", kind: "variable" as const, name: "Temp", typeId: "float", functionId: "fn-a" };
+    /** An entry node running a Set of the local variable: only nodes that run are checked. */
+    const setAfter = (entry: string, execOut: string, id: string) => {
+      const data = { variableId: "temp", variableName: "Temp", typeId: "float", scope: "local", functionId: "fn-a", classId: "Hero", implicitSelf: true };
+      return {
+        nodes: [
+          { id: `${id}-entry`, type: entry, position: { x: 0, y: 0 }, data: { __pins: registry.get(entry)!.pins({}) } },
+          { id, type: "variables.set", position: { x: 200, y: 0 }, data: { ...data, __pins: registry.get("variables.set")!.pins(data) } },
+        ],
+        edges: [{ id: `${id}-exec`, source: `${id}-entry`, target: id, sourceHandle: execOut, targetHandle: "execIn" }],
+      };
+    };
+    const diags = validateSerializedGraph(
+      {
+        ...setAfter("flow.event.beginPlay", "execOut", "in-events"),
+        functionGraphs: { "fn-a": setAfter("flow.function.input", "exec", "in-own"), "fn-b": setAfter("flow.function.input", "exec", "in-other") },
+        members: [{ id: "fn-a", kind: "function", name: "Aim" }, { id: "fn-b", kind: "function", name: "Fire" }, local],
+      } as unknown as SerializedGraph,
+      { assetGuid: "hero", graphId: "hero", classId: "Hero", members: [{ ...local, classId: "Hero" }] },
+    );
+    expect(diags.filter((d) => d.code === "member.missing_variable").map((d) => [d.graphId, d.nodeId, d.message])).toEqual([
+      ["hero", "in-events", 'Local variable "Temp" belongs to another function. Choose a variable of this function, or delete the node.'],
+      ["fn-b", "in-other", 'Local variable "Temp" belongs to another function. Choose a variable of this function, or delete the node.'],
+    ]);
+  });
+
   it("names a Scene's Class by the Scene's name, not its class id, in a missing member message", () => {
     const speed = { variableId: "gone", variableName: "Speed", classId: "Scene:level", typeId: "float" };
     const diags = validateSerializedGraph(

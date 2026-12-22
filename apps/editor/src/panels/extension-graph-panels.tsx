@@ -26,6 +26,7 @@ import {
   extensionGraphToSerialized, extensionPinsAreCompatible, serializedToExtensionGraph,
 } from "../lib/extension-graph-editor-model";
 import type { ExtensionGraphTypeDescriptor } from "../lib/extension-graph-types";
+import { useEditorSessionState } from "../context/editor-session-state-context";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import { resolvePluginIcon } from "../lib/plugin-icons";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
@@ -74,6 +75,7 @@ function ExtensionGraphCanvas({ asset }: { asset: ExtensionGraphEditingAsset }) 
   const { documentId, setSelectedNodeIds, path } = editing;
   const { document, graphType, commit } = asset;
   const readOnly = useEditorReadOnly();
+  const clipboard = useEditorSessionState().graphClipboard(`extension:${graphType.extensionGuid}/${graphType.id}`);
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(documentId);
   const initialGraph = useMemo(() => extensionGraphToSerialized(document, graphType), [document, graphType]);
   const types = useMemo(() => new Map(graphType.nodes.map((node) => [node.id, node])), [graphType]);
@@ -130,6 +132,7 @@ function ExtensionGraphCanvas({ asset }: { asset: ExtensionGraphEditingAsset }) 
         pinCompatibility={extensionPinsAreCompatible}
         singleExecOutputOnConnect
         addNodeHistoryScope="extension"
+        clipboard={clipboard}
         sessionViewport={sessionViewport}
         onSessionViewportChange={onSessionViewportChange}
         onSelectionChange={setSelectedNodeIds}

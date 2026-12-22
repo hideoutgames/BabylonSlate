@@ -164,6 +164,34 @@ describe("zero-closure unboxing and frozen constants", () => {
     expect(writes).toContainEqual(["make", "out", { x: 3, y: 4, z: 5 }]);
     expect(reads).toContainEqual(["setLoc", "location", { x: 3, y: 4, z: 5 }]);
   });
+
+  it("asks for a vector to keep only where a node keeps it, and only in a project with Code", () => {
+    const vector = (id: string, typeId: string, variableName: string) => node(registry, id, typeId, { variableName, typeId: "vec3", implicitSelf: true });
+    const graph: LogicGraph = {
+      id: "steer",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        vector("home", "variables.get", "Home"), vector("setTarget", "variables.set", "Target"),
+        vector("velocity", "variables.get", "Velocity"), vector("wind", "variables.get", "Wind"),
+        node(registry, "add", "math.add", { aType: "vec3", bType: "vec3" }), vector("setVelocity", "variables.set", "Velocity"),
+      ],
+      edges: [
+        edge("x1", "begin", "execOut", "setTarget", "execIn"), edge("x2", "setTarget", "execOut", "setVelocity", "execIn"),
+        edge("d1", "home", "value", "setTarget", "value"),
+        edge("d2", "velocity", "value", "add", "a"), edge("d3", "wind", "value", "add", "b"), edge("d4", "add", "out", "setVelocity", "value"),
+      ],
+    };
+    const readsOf = (changedByCode: boolean) => {
+      const reads: string[] = [];
+      const read = (how: string) => (name: string) => { reads.push(`${how} ${name}`); return { x: 1, y: 2, z: 3 }; };
+      const { source } = compileGraph(graph, { assetGuid: "a", registry, changedByCode });
+      loadEntry(source, "onBeginPlay")(variableCtx(new Map(), { getVariable: read("look at"), keepVariable: read("keep") }));
+      return reads;
+    };
+    expect(readsOf(true)).toEqual(["keep Home", "look at Velocity", "look at Wind"]);
+    expect(readsOf(false)).toEqual(["look at Home", "look at Velocity", "look at Wind"]);
+  });
 });
 
 describe("COW containers and O(1) value-keyed Map", () => {

@@ -44,6 +44,7 @@ import {
   normalizeSpriteBlendSpacePayload,
 } from "@haptic/assets";
 import { isCarriedChunk } from "@haptic/assets/hasset";
+import { parseBlackboardDocument } from "@haptic/behaviour-tree";
 import { materialHeaderMeta } from "../lib/material-asset-filters";
 import { EMBEDDED_SCRIPT_HEADER_META, embeddedScriptHeaderMeta } from "../lib/embedded-script-header";
 import { asEnumAsset, asStructureAsset } from "../lib/type-asset-payload";
@@ -87,6 +88,10 @@ export function headerMetaForSave(
   if (type === GLOBAL_PARAMETER_COLLECTION_ASSET_TYPE) return { ...normalizeGlobalParameterCollection(content) };
   // Add Node, hydration and Play read a Global Event's name and fields without loading it.
   if (type === GLOBAL_EVENT_ASSET_TYPE) return { ...normalizeGlobalEventPayload(content) };
+  // A Blackboard's keys type the values Behaviour Trees hold of them.
+  if (type === "Blackboard") {
+    return { keys: (parseBlackboardDocument(content)?.keys ?? []).map((key) => ({ name: key.name, type: key.type })) };
+  }
   if (type === "Timeline") return { ...normalizeTimelineAsset(content) };
   // A clip asset lists its one clip as Scene headers list theirs; the index names it after the asset.
   if (isTimelineClipAssetType(type)) return timelineClipAssetSummaries(normalizeTimelineClipAsset(content), "");

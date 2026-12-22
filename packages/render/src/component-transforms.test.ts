@@ -3,8 +3,10 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
 import { identitySerializedTransform, identityTransform } from "@haptic/core";
 import { afterEach, expect, it } from "vitest";
+import { encodeTriangleGlb } from "./glb-test-fixtures";
+import { installModelSources } from "./mesh-assets";
 import { createTestEngine } from "./test-support/test-engine";
-import { applyAssignMesh, applyComponentTransformsCommand, applySnapshotToScene, createSnapshotSceneBinding } from "./snapshot-apply";
+import { applyAssignMesh, applyComponentTransformsCommand, applySnapshotToScene, createSnapshotSceneBinding, type AssignMeshCommand } from "./snapshot-apply";
 import type { SampledSnapshot } from "./snapshot-sync";
 
 const handles: ReturnType<typeof createTestEngine>[] = [];
@@ -104,4 +106,45 @@ it("keeps a hidden component's drawing hidden through actor visibility changes w
     applySnapshotToScene(scene, binding, snapshot);
   }
   expect([body.isVisible, hat.isVisible]).toEqual([false, true]);
+});
+
+it.each([
+  ["an actor's only Mesh", { meshKind: "box", meshAssetGuid: null, primaryComponentId: "body" }],
+  ["an actor's only Model", { meshKind: "box", meshAssetGuid: "tree", primaryComponentId: "body" }],
+  ["a Model beside a Mesh", { meshKind: "box", meshAssetGuid: "tree", parts: [
+    { componentId: "body", meshKind: "box", meshAssetGuid: "tree", ...identitySerializedTransform() },
+    { componentId: "hat", meshKind: "sphere", meshAssetGuid: null, ...identitySerializedTransform() },
+  ] }],
+] as const)("hides and shows %s in the visual its slot shows", async (_name, visual) => {
+  const { scene } = host(), binding = createSnapshotSceneBinding(), snapshot = sample();
+  binding.modelBytes = new Map([["tree", encodeTriangleGlb()]]);
+  binding.modelSources = installModelSources(binding);
+  const assign = (hidden: boolean) => {
+    const flag = hidden ? { hidden } : {};
+    applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 0, ..."parts" in visual
+      ? { ...visual, parts: visual.parts.map((part) => part.componentId === "body" ? { ...part, ...flag } : { ...part }) }
+      : { ...visual, ...flag } } as AssignMeshCommand);
+  };
+  const drawn = (id: string) => {
+    const root = binding.meshes.get(0)!, own = "parts" in visual ? root.getChildMeshes().find((mesh) => mesh.name === `actor-0|${id}`)! : root;
+    return [own, ...own.getChildMeshes()].some((mesh) => mesh.isVisible && mesh.isEnabled() && mesh.getTotalVertices() > 0);
+  };
+  // Hidden before its first frame.
+  assign(true);
+  applySnapshotToScene(scene, binding, snapshot);
+  await binding.slotAnimLoads?.get(0);
+  expect(drawn("body")).toBe(false);
+  const root = binding.meshes.get(0)!;
+  for (const hidden of [false, true]) {
+    assign(hidden);
+    expect(drawn("body")).toBe(!hidden);
+    if ("parts" in visual) expect(drawn("hat")).toBe(true);
+  }
+  // Nothing of the actor was built again, and its own visibility changes nothing about the component's.
+  expect(binding.meshes.get(0)).toBe(root);
+  for (const flags of [0, SNAPSHOT_FLAG_VISIBLE]) {
+    snapshot.actors[0]!.flags = flags;
+    applySnapshotToScene(scene, binding, snapshot);
+    expect(drawn("body")).toBe(false);
+  }
 });

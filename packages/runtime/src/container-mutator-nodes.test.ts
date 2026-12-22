@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor } from "@haptic/core";
+import { createActor, createDefaultSceneLayer } from "@haptic/core";
 import { compileGraph, ENGINE_SEED_STRUCT_ID, type GraphEdge, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry, localVariablePreamble } from "@haptic/scripting-nodes";
 import type { CompiledScript } from "./script-host";
@@ -222,6 +222,111 @@ describe("Arrays and Maps are copied by value between variables", () => {
     expect(actor("hero").getVariable("Backup")).toEqual(["b"]);
   });
 
+  /** Hero's events and functions in Play, over the String Array variables `Items` and `Kept` it starts with empty. */
+  async function playHero(event: LogicGraph, functions: Array<{ graph: LogicGraph; locals?: string[] }>) {
+    const scenario = await startGraphScenario({
+      scripts: [
+        compileClassScript({ registry, classId: "Hero", graph: event, variables: [stringArray("Items", []), stringArray("Kept", [])] }),
+        ...functions.map(({ graph: body, locals = [] }): CompiledScript => {
+          const fn = compileGraph(body, {
+            registry, className: "Hero", assetGuid: `Hero.${body.id}`, exportName: body.id,
+            localPreamble: localVariablePreamble(locals.map((name) => ({ name, typeId: "string", container: "array", defaultValue: [] }))),
+          });
+          return { assetGuid: `Hero.${body.id}`, classId: "Hero", parentClassId: "Actor", source: fn.source, anchors: fn.anchors, entryPoints: fn.entryPoints };
+        }),
+      ],
+      actors: [createActor("hero", "hero", { classId: "Hero" })],
+    });
+    scenario.stop();
+    expect(scenario.diagnostics()).toEqual([]);
+    return { scenario, hero: scenario.runtime.getWorld().getActors()[0]! };
+  }
+  const EXEC_ROWS = [{ name: "exec", typeId: "exec", direction: "in" }, { name: "then", typeId: "exec", direction: "out" }];
+  const list = (name: string, direction: "in" | "out", extra: Record<string, unknown> = {}) => ({ name, typeId: "string", container: "array", direction, ...extra });
+  const makeArray = (id: string, item: string) => n(id, "array.make", { count: 1, itemType: { kind: "string" }, "default:item0": item });
+  const callHero = (id: string, functionName: string, pins: Array<{ typeId: string }>) =>
+    n(id, "functions.call", { functionName, classId: "Hero", implicitSelf: true, pins: pins.filter((row) => row.typeId !== "exec") });
+  /** Three passes that each set Kept from the wire `from`, append to it and log it in `category`. */
+  function keepThrice(id: string, category: string, from: [node: string, pin: string]) {
+    const shown = logJoined(`${id}_log`, category, "Kept");
+    return {
+      nodes: [
+        n(id, "flow.forLoop", { "default:lastIndex": 2 }), n(`${id}_keep`, "variables.set", items("Kept")),
+        n(`${id}_add`, "array.append", { "default:item": "added" }), getItems(`${id}_t`, "Kept"), ...shown.nodes,
+      ],
+      edges: [
+        wire(id, "loopBody", `${id}_keep`, "execIn"), wire(from[0], from[1], `${id}_keep`, "value"),
+        ...chain(`${id}_keep`, `${id}_add`, `${id}_log`), wire(`${id}_t`, "value", `${id}_add`, "target"), ...shown.edges,
+      ],
+    };
+  }
+
+  it("what a call passes and returns stays as it was, however often a loop stores and changes it", async () => {
+    const pins = [...EXEC_ROWS, list("List", "in"), list("Result", "out")];
+    const passed = keepThrice("inside", "Passed", ["input", "List"]);
+    const relay = graph([
+      n("input", "flow.function.input", { pins }), n("output", "flow.function.output", { pins }), makeArray("made", "returned"), ...passed.nodes,
+    ], [
+      wire("input", "exec", "inside", "execIn"), wire("inside", "completed", "output", "then"), wire("made", "out", "output", "Result"), ...passed.edges,
+    ], "Relay", "function");
+    const sent = [list("List", "in")];
+    const heard = keepThrice("heard", "Heard", ["listen", "List"]);
+    const returned = keepThrice("outside", "Returned", ["call", "Result"]);
+    const { scenario } = await playHero(graph([
+      n("begin", "flow.event.beginPlay"), callHero("call", "Relay", pins), makeArray("argument", "passed"), ...returned.nodes,
+      n("send", "flow.event.call", { name: "Listen", classId: "Hero", implicitSelf: true, pins: sent }), makeArray("message", "sent"),
+      n("listen", "flow.event.custom", { name: "Listen", pins: sent }), ...heard.nodes,
+    ], [
+      ...chain("begin", "call", "outside"), wire("argument", "out", "call", "List"), wire("outside", "completed", "send", "execIn"), ...returned.edges,
+      wire("message", "out", "send", "List"), wire("listen", "execOut", "heard", "execIn"), ...heard.edges,
+    ]), [{ graph: relay }]);
+    expect(scenario.logs("Passed")).toEqual(Array(3).fill("passed,added"));
+    expect(scenario.logs("Returned")).toEqual(Array(3).fill("returned,added"));
+    expect(scenario.logs("Heard")).toEqual(Array(3).fill("sent,added"));
+  });
+
+  it("Set By-Ref Var's output, a local variable read by reference and what Execute Script returns are copies too", async () => {
+    const show = logJoined("show", "Kept", "Kept");
+    const store = (id: string) => n(id, "variables.set", items("Kept"));
+    const add = (id: string) => n(id, "array.append", { "default:item": "added" });
+
+    const byReference = await playHero(graph([
+      n("begin", "flow.event.beginPlay"), n("set", "variables.setByRef"), getItems("set_t"), makeArray("made", "a"), store("keep"), add("add"), getItems("add_t"), ...show.nodes,
+    ], [
+      ...chain("begin", "set", "keep", "add", "show"), wire("set_t", "value", "set", "target"), wire("made", "out", "set", "value"),
+      wire("set", "out", "keep", "value"), wire("add_t", "value", "add", "target"), ...show.edges,
+    ]), []);
+    expect(byReference.scenario.logs("Kept")).toEqual(["a"]);
+    expect(byReference.hero.getVariable("Items")).toEqual(["a", "added"]);
+
+    const script = await playHero(graph([
+      n("begin", "flow.event.beginPlay"), add("first"), getItems("first_t"),
+      n("read", "debug.executeScript", { inputs: [], outputs: [{ name: "found", type: { kind: "array", element: { kind: "string" } } }], body: 'found = ctx.getVariable("Items");' }),
+      store("keep"), add("second"), getItems("second_t"), ...show.nodes,
+    ], [
+      ...chain("begin", "first", "read", "keep", "second", "show"), wire("first_t", "value", "first", "target"),
+      wire("read", "out_found", "keep", "value"), wire("second_t", "value", "second", "target"), ...show.edges,
+    ]), []);
+    expect(script.scenario.logs("Kept")).toEqual(["added"]);
+
+    const keepPins = [...EXEC_ROWS, list("List", "in", { byReference: true })];
+    const scratch = { variableName: "Scratch", typeId: "string", container: "array", scope: "local", functionId: "Fill", implicitSelf: true };
+    const local = await playHero(graph([n("begin", "flow.event.beginPlay"), callHero("fill", "Fill", EXEC_ROWS), ...show.nodes], [...chain("begin", "fill", "show"), ...show.edges]), [
+      { graph: graph([n("input", "flow.function.input", { pins: keepPins }), store("keep"), n("output", "flow.function.output", { pins: keepPins })], [
+        wire("input", "exec", "keep", "execIn"), wire("keep", "execOut", "output", "then"), wire("input", "List", "keep", "value"),
+      ], "Keep", "function") },
+      { locals: ["Scratch"], graph: graph([
+        n("input", "flow.function.input", { pins: EXEC_ROWS }), n("output", "flow.function.output", { pins: EXEC_ROWS }),
+        n("set", "variables.set", scratch), makeArray("made", "a"), callHero("keep", "Keep", keepPins), n("keep_l", "variables.get", scratch),
+        add("add"), n("add_t", "variables.get", scratch),
+      ], [
+        wire("input", "exec", "set", "execIn"), wire("made", "out", "set", "value"), ...chain("set", "keep", "add"), wire("add", "execOut", "output", "then"),
+        wire("keep_l", "value", "keep", "List"), wire("add_t", "value", "add", "target"),
+      ], "Fill", "function") },
+    ]);
+    expect(local.scenario.logs("Kept")).toEqual(["a"]);
+  });
+
   it("each object starts from its own copy of the Class's default array", async () => {
     const g = graph([
       n("begin", "flow.event.beginPlay"), n("add", "array.append", { "default:item": "mine" }), getItems("t"),
@@ -257,6 +362,42 @@ describe("For Each over a variable that its body changes", () => {
     );
     expect(scenario.logs("Visit")).toEqual(["a", "b", "c"]);
     expect(actor("hero").getVariable("Items")).toEqual(["added", "added", "added"]);
+  });
+
+  it.each([
+    ["a text component's Text", "Text3DComponent", "text", "string", "flow.event.textChanged"],
+    ["a control's Value", "2DSliderComponent", "value", "float", "flow.event.uiValueChanged"],
+  ] as const)("visits each item once when the body sets %s, whose event removes items", async (_what, componentClass, property, typeId, changed) => {
+    const list = { variableName: "Items", typeId, container: "array", implicitSelf: true };
+    const read = (id: string) => n(id, "variables.get", list);
+    const g = graph([
+      n("run", "flow.event.custom", { name: "Run" }), n("add", "array.append", { "default:item": typeId === "string" ? "5" : 5 }), read("add_t"),
+      n("loop", "flow.forEach"), read("loop_items"), n("log", "debug.log", { category: "Visit" }),
+      n("part", "variables.get", { variableName: "Part", componentId: "part", typeId: "object", typeClassId: componentClass, implicitSelf: true, getOnly: true }),
+      n("set", "variables.set", { variableName: property, propertyKey: property, typeId, classId: componentClass, implicitSelf: false }),
+      n("changed", changed, { componentId: "part" }), n("removeFirst", "array.removeIndex", { "default:index": 0 }), read("removeFirst_t"),
+    ], [
+      ...chain("run", "add", "loop"), wire("add_t", "value", "add", "target"), wire("loop_items", "value", "loop", "array"),
+      wire("loop", "loopBody", "log", "execIn"), wire("loop", "element", "log", "message"), wire("log", "execOut", "set", "execIn"),
+      wire("part", "value", "set", "target"), wire("loop", "element", "set", "value"),
+      ...chain("changed", "removeFirst"), wire("removeFirst_t", "value", "removeFirst", "target"),
+    ]);
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("host", "Host", { classId: "Host", components: [{ id: "part", classId: componentClass, properties: { max: 10 } }] })];
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({
+        registry, classId: "Host", parentClassId: "SceneLayerActor", graph: g,
+        variables: [{ name: "Items", type: typeId, container: "array", defaultValue: typeId === "string" ? ["1", "2", "3", "4"] : [1, 2, 3, 4] }],
+      })],
+      runtime: { sceneLayerLibrary: { hud: layer } },
+    });
+    const host = scenario.runtime.getWorld().findActor(`${scenario.runtime.createSceneLayer("hud")!.guid}:host`)!;
+    scenario.runtime.invokeScriptEvent("Host", "Run", host);
+    expect(scenario.logs("Visit")).toEqual(["1", "2", "3", "4", "5"]);
+    // The event ran for each of them.
+    expect(host.getVariable("Items")).toEqual([]);
+    expect(scenario.diagnostics()).toEqual([]);
+    scenario.stop();
   });
 });
 

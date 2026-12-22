@@ -7,6 +7,7 @@ import {
   type ViewportMode,
   zOrderFromDepth,
 } from "@haptic/core";
+import { LAYOUT_PIXEL_ROW, WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 import type { ScaleLink } from "./linked-scale";
 import { rotationField } from "./rotation-angles";
 
@@ -16,9 +17,9 @@ import { rotationField } from "./rotation-angles";
  */
 export type TransformRowsMode = ViewportMode | "layer3d";
 
-/** Position's unit: design pixels in Scene Layer content; world positions show no unit. */
-export function positionUnit(pixelUnits: boolean): { unit?: string } {
-  return pixelUnits ? { unit: "px" } : {};
+/** Position's unit and drag step: design pixels in Scene Layer content; world positions drag by centimetres and show no unit. */
+export function positionUnit(pixelUnits: boolean): { unit?: string; sensitivity: number } {
+  return pixelUnits ? LAYOUT_PIXEL_ROW : WORLD_LENGTH_ROW;
 }
 
 /** Position / rotation / scale rows; 2D splits Position Z out as Z-Order. */

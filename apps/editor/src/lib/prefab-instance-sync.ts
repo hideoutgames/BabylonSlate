@@ -303,6 +303,7 @@ export function syncActorComponentsFromPrefab(
 }
 
 const NO_SUPPRESSED_IDS: ReadonlySet<string> = new Set();
+const NO_TEMPLATE: readonly SerializedComponent[] = [];
 
 function sameTransform(row: SerializedTransform | undefined, template: SerializedTransform | undefined): boolean {
   if (!row || Object.keys(row).length !== 3) return false;
@@ -354,6 +355,69 @@ export function syncSceneActorsFromPrefabs<T extends { actors: SerializedActor[]
     return { ...actor, components };
   });
   return changed ? { ...scene, actors } : scene;
+}
+
+/** An open document's instances, brought up to their templates (`syncOpenSceneInstances`). */
+export interface OpenInstanceSync {
+  scene: SerializedScene;
+  /** Rows its instances lost with a component of their Class or Prefab: each such actor, holding only those. */
+  removed: readonly SerializedActor[];
+}
+
+/** `actor` with `rows` it lost again, less any its component already gave it anew. A row whose id was taken meanwhile gets a free one. */
+function withReturnedRows(actor: SerializedActor, rows: readonly SerializedComponent[]): SerializedActor {
+  const linked = new Set(actor.components.map((row) => row.sourceId));
+  const used = new Set(actor.components.map((row) => row.id));
+  const returned = rows.filter((row) => !linked.has(row.sourceId)).map((row) => {
+    if (used.has(row.id)) return { ...row, id: nextInstanceComponentId(actor.id, row.classId, used) };
+    used.add(row.id);
+    return row;
+  });
+  return returned.length > 0 ? { ...actor, components: [...actor.components, ...returned] } : actor;
+}
+
+/**
+ * `syncSceneActorsFromPrefabs` for an open document. A component that leaves a Class or Prefab takes its row, with the
+ * row's id and overrides, from every instance; `removed` holds those rows, and each returns with its component (Undo,
+ * Redo, the edits discarded). `canReturn` says whether a component that is gone still can: the others' rows are let go.
+ */
+export function syncOpenSceneInstances(
+  scene: SerializedScene,
+  prefabsByClassId: Readonly<Record<string, readonly SerializedComponent[]>>,
+  removed: readonly SerializedActor[],
+  canReturn: (componentId: string) => boolean,
+): OpenInstanceSync {
+  const kept = new Map(removed.map((actor) => [actor.id, actor]));
+  const templateOf = (actor: SerializedActor) => templateRowsById(prefabsByClassId[prefabTemplateKey(actor)] ?? NO_TEMPLATE);
+  let before = scene;
+  if (kept.size > 0) {
+    const actors = scene.actors.map((actor) => {
+      const lost = kept.get(actor.id);
+      const back = lost?.components.filter((row) => templateOf(actor).has(row.sourceId!)) ?? [];
+      if (!lost || back.length === 0) return actor;
+      kept.set(actor.id, { ...lost, components: lost.components.filter((row) => !back.includes(row)) });
+      return withReturnedRows(actor, back);
+    });
+    if (actors.some((actor, index) => actor !== scene.actors[index])) before = { ...scene, actors };
+  }
+  const synced = syncSceneActorsFromPrefabs(before, prefabsByClassId);
+  synced.actors.forEach((actor, index) => {
+    const previous = before.actors[index]!;
+    if (actor === previous) return;
+    // What the sync left out: rows of components the template lacks, not ones deleted on the instance.
+    const lost = previous.components.filter(({ sourceId }) =>
+      sourceId && !templateOf(actor).has(sourceId) && !actor.suppressedComponentSourceIds?.includes(sourceId));
+    if (lost.length === 0) return;
+    const earlier = kept.get(actor.id)?.components.filter((row) => !lost.some((entry) => entry.sourceId === row.sourceId)) ?? [];
+    kept.set(actor.id, { ...previous, components: [...earlier, ...lost] });
+  });
+  return {
+    scene: synced,
+    removed: [...kept.values()].flatMap((actor) => {
+      const components = actor.components.filter((row) => canReturn(row.sourceId!));
+      return components.length > 0 ? [{ ...actor, components }] : [];
+    }),
+  };
 }
 
 /** What a Class template reads of a Class graph: its components and its Root Scale. */

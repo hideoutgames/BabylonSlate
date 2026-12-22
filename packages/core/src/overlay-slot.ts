@@ -1,4 +1,5 @@
 import { UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d-classes";
+import { OVERLAY_BUTTON_CLASS_ID, overlayButtonHasMaterial } from "./overlay-button";
 import {
   OVERLAY_GRID_PANEL_CLASS_ID, OVERLAY_GRID_TRACK_LIMIT, OVERLAY_PANEL_BOX_CLASSES, OVERLAY_SIZE_BOX_CLASS_ID, OVERLAY_UNIFORM_GRID_CLASS_ID, OVERLAY_WRAP_BOX_CLASS_ID, overlayNextGridCell,
   parseOverlayGridPanelProperties,
@@ -255,7 +256,8 @@ const VIRTUALIZED_CLASSES: ReadonlySet<string> = new Set(["2DVirtualizedListComp
 const SURFACE_CLASSES: ReadonlySet<string> = new Set<string>([...UI_CONTROL_2D_CLASS_IDS, "2DJoystickComponent", "2DTextureComponent", "2DMaterialComponent",
   "2DPanelComponent", "2DBackgroundBlurComponent", "2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "SpriteComponent", "MeshComponent"]);
 
-type SlotActor = { id: string; parentId: string | null; components: readonly { classId: string; destroyed?: boolean; parentId?: string | null; properties?: Readonly<Record<string, unknown>> }[] };
+type SlotActorComponent = { id?: string; classId: string; destroyed?: boolean; parentId?: string | null; properties?: Readonly<Record<string, unknown>> };
+type SlotActor = { id: string; parentId: string | null; components: readonly SlotActorComponent[] };
 const live = (actor: Pick<SlotActor, "components">) => actor.components.filter((component) => !component.destroyed);
 
 export const isOverlayScaleSizedClass = (classId: string): boolean => SCALE_SIZED_CLASSES.has(classId);
@@ -298,16 +300,15 @@ export const isOverlayContentSizedClass = (classId: string): boolean => CONTENT_
 /**
  * Whether an actor's element is content-sized when slotted (`OVERLAY_CONTENT_SIZED_CLASS_IDS`): its root visual
  * (`overlayActorRootVisual`) is a panel, button, Background Blur or Post-Processing Panel, and the only one that draws
- * at its root. A root 2D Button beside a surface (a text, say) is interaction-only, and a panel beside another root
+ * at its root. A root 2D Button beside a surface (a text, say) only makes it clickable, and a panel beside another root
  * surface is a background to it, not a frame around child content: such an actor keeps its own size, the largest of
  * what it draws, as a free one does (sized by its content, an empty panel would size the whole actor, its text
  * included, to nothing). A root layout box makes it a box.
  */
 export function overlayActorContentSized(actor: Pick<SlotActor, "components">): boolean {
   const visual = overlayActorRootVisual(actor);
-  if (!visual || !CONTENT_SIZED_CLASSES.has(visual.classId)) return false;
-  if (visual.classId === "2DButtonComponent") return !live(actor).some((component) => SURFACE_CLASSES.has(component.classId));
-  return !live(actor).some((component) => component !== visual && !component.parentId && SURFACE_CLASSES.has(component.classId));
+  return !!visual && CONTENT_SIZED_CLASSES.has(visual.classId) &&
+    !live(actor).some((component) => component !== visual && !component.parentId && SURFACE_CLASSES.has(component.classId));
 }
 
 /** Whether an actor can size itself to its children: its root draws a scale-sized visual and is no layout box. */
@@ -341,14 +342,16 @@ const LEFT_TOP_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignme
 /** Scale-sized visuals that frame what they hold, as Unreal's Border: their children fill them by default. */
 const PANEL_LIKE_CLASSES: ReadonlySet<string> = new Set(["2DPanelComponent", "2DTextureComponent", "2DMaterialComponent", "2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"]);
 const FILL_BOX_CLASSES: ReadonlySet<string> = new Set([OVERLAY_SIZE_BOX_CLASS_ID, "2DSafeAreaComponent"]);
-type SchemaComponent = { classId: string; destroyed?: boolean; properties?: Readonly<Record<string, unknown>> };
-const hasButton = (components: readonly SchemaComponent[]) => components.some((component) => !component.destroyed && component.classId === "2DButtonComponent");
+const hasButton = (components: readonly SlotActorComponent[]) => components.some((component) => !component.destroyed && component.classId === OVERLAY_BUTTON_CLASS_ID);
+/** Whether an empty 2D Button on a visual, or beside it at the actor's root, makes the visual a button. */
+const isButtonVisual = (visual: SlotActorComponent, siblings: readonly SlotActorComponent[]) => siblings.some((button) =>
+  !button.destroyed && button.classId === OVERLAY_BUTTON_CLASS_ID && (button.parentId ? button.parentId === visual.id : !visual.parentId) && !holdsElement(button, siblings));
 
 /**
  * The schema a slot-parent component (`{ classId, properties }`) gives its slotted children. `siblings` are the
- * components of its actor: a panel-like visual beside a 2D Button is a button, so its children are centred.
+ * components of its actor: a panel-like visual that a 2D Button makes clickable is a button, so its children are centred.
  */
-export function overlaySlotSchemaForComponent(parent: SchemaComponent, siblings?: readonly SchemaComponent[]): OverlaySlotSchema {
+export function overlaySlotSchemaForComponent(parent: SlotActorComponent, siblings?: readonly SlotActorComponent[]): OverlaySlotSchema {
   if (VIRTUALIZED_CLASSES.has(parent.classId)) return { kind: "generated", defaults: CENTER_DEFAULTS };
   if (parent.classId === "2DVerticalBoxComponent") return { kind: "stack", axis: "vertical", defaults: FILL_DEFAULTS };
   if (parent.classId === "2DHorizontalBoxComponent") return { kind: "stack", axis: "horizontal", defaults: FILL_DEFAULTS };
@@ -358,7 +361,7 @@ export function overlaySlotSchemaForComponent(parent: SchemaComponent, siblings?
   if (parent.classId === OVERLAY_GRID_PANEL_CLASS_ID) return { kind: "grid", defaults: FILL_DEFAULTS };
   if (parent.classId === "2DOverlayBoxComponent" || parent.classId === OVERLAY_NAMED_SLOT_CLASS_ID) return { kind: "cell", defaults: LEFT_TOP_DEFAULTS };
   if (FILL_BOX_CLASSES.has(parent.classId)) return { kind: "cell", defaults: FILL_DEFAULTS };
-  if (PANEL_LIKE_CLASSES.has(parent.classId) && !(siblings && hasButton(siblings))) return { kind: "cell", defaults: FILL_DEFAULTS };
+  if (PANEL_LIKE_CLASSES.has(parent.classId) && !(siblings && isButtonVisual(parent, siblings))) return { kind: "cell", defaults: FILL_DEFAULTS };
   return { kind: "cell", defaults: CENTER_DEFAULTS };
 }
 
@@ -440,16 +443,98 @@ export function overlaySlotForSchema(stored: unknown, schema: OverlaySlotSchema)
   return normalizeOverlayLayoutSlot(kept);
 }
 
-const HELPER_CLASSES: ReadonlySet<string> = new Set(["2DButtonComponent", "2DFocusTargetComponent", "2DMaskComponent"]);
+/** Whether a component is a 2D element a button can hold: a visual, a layout box, a Spacer or another button, not a sound or a script. */
+const isElementClass = (classId: string): boolean => SURFACE_CLASSES.has(classId) || SLOT_PARENT_CLASSES.has(classId) || classId === "2DSpacerComponent";
+/** Whether a component places a button it holds: a layout box, a button, a Post-Processing Panel. On a visual a button keeps its own place. */
+const placesButtons = (classId: string): boolean => SLOT_PARENT_CLASSES.has(classId) && !SURFACE_CLASSES.has(classId);
+const holdsElement = (holder: SlotActorComponent, components: readonly SlotActorComponent[]): boolean =>
+  holder.id !== undefined && components.some((component) => !component.destroyed && component.parentId === holder.id && isElementClass(component.classId));
+
+/** The components holding `component` inside its actor, nearest first. */
+function holdersOf(component: SlotActorComponent, components: readonly SlotActorComponent[]): SlotActorComponent[] {
+  const holders: SlotActorComponent[] = [];
+  for (let at: SlotActorComponent | undefined = component; at?.parentId;) {
+    const parentId: string = at.parentId;
+    at = components.find((entry) => !entry.destroyed && entry.id === parentId);
+    if (!at || at === component || holders.includes(at)) break;
+    holders.push(at);
+  }
+  return holders;
+}
+const holdingButton = (component: SlotActorComponent, components: readonly SlotActorComponent[]) =>
+  holdersOf(component, components).find((holder) => holder.classId === OVERLAY_BUTTON_CLASS_ID);
+
+/** Whether an actor draws a visual (a 2D surface, a sprite, a mesh) of its own, not one of its 2D Buttons' content: what a button can make clickable. */
+export const overlayActorDraws = (actor: Pick<SlotActor, "components">): boolean => actor.components.some((component) =>
+  !component.destroyed && SURFACE_CLASSES.has(component.classId) && !holdingButton(component, actor.components));
+
+/** Whether an actor is content to a 2D Button actor holding it (a label, an icon, a box), rather than a sound or a helper. */
+export const isOverlayElementActor = (actor: Pick<SlotActor, "components">): boolean => live(actor).some((component) =>
+  component.classId !== OVERLAY_BUTTON_CLASS_ID && isElementClass(component.classId));
+
+/** What an actor's 2D Buttons are (`overlayButtons`), by component id. */
+export interface OverlayButtons {
+  /** The buttons that are elements: laid out or placed, drawn, clicked and focused as their own rectangles. */
+  readonly elements: ReadonlySet<string>;
+  /** The others, in component order: each only makes a visual clickable, its actor's or, when that draws none, its parent's. */
+  readonly areas: readonly string[];
+  /** The buttons that draw a rectangle: every element, and a click area on its own actor's visual while it names a state Material. */
+  readonly drawn: ReadonlySet<string>;
+  /**
+   * The buttons a click on a component goes to (several are ambiguous): the button itself, else the nearest one that holds
+   * it or makes it or its holder clickable. `behind`: that button, or among several the visual it makes clickable, lies
+   * behind the component, a label or caption, which so lets a hit through unless its own Hit Test takes it.
+   */
+  clicked(component: SlotActorComponent): { readonly buttons: readonly string[]; readonly behind: boolean };
+}
+
 /**
- * A helper actor that decorates its parent and occupies no slot: only Masks, Focus Targets, and a 2D Button
- * that is interaction-only because its parent draws a surface.
+ * The one rule for what a 2D Button is, in Play, the viewports and the previews. It is an element when it holds
+ * something (components, or, as its actor's only visual, the actors `holdsActors` says it has), when a layout box or
+ * another button places it, or when there is no visual for it to make clickable. Any other is a click area. So is one a
+ * box places but nothing gives a size (no Material, Content Padding, Size Limits, slot settings or box that stretches
+ * it): as an element it would be 0 × 0, where nothing can click it.
+ */
+export function overlayButtons(actor: Pick<SlotActor, "components">, around: { parent?: Pick<SlotActor, "components">; holdsActors?: boolean } = {}): OverlayButtons {
+  const components = live(actor), draws = overlayActorDraws(actor), clickable = draws || !!around.parent && overlayActorDraws(around.parent);
+  const buttons = components.filter((component) => component.classId === OVERLAY_BUTTON_CLASS_ID);
+  const parentClass = (button: SlotActorComponent) => (button.parentId && components.find((entry) => entry.id === button.parentId)?.classId) || "";
+  const sized = (button: SlotActorComponent) => {
+    const { properties = {} } = button, { kind, defaults } = overlaySlotSchemaForComponent({ classId: parentClass(button) });
+    const padding = overlayContainerPadding(normalizeOverlayLayoutContainer(properties.layoutContainer));
+    return overlayButtonHasMaterial(properties) || !!normalizeOverlayLayoutSlot(properties.layoutSlot) || !!normalizeOverlayLayoutSize(properties.layoutSize)
+      || Object.values(padding).some((side) => side > 0) || defaults === FILL_DEFAULTS && kind !== "stack" && kind !== "wrap";
+  };
+  const isElement = (button: SlotActorComponent) => holdsElement(button, components)
+    || !SURFACE_CLASSES.has(parentClass(button)) && (!clickable || !!holdingButton(button, components) || placesButtons(parentClass(button)) && sized(button))
+    || !draws && around.holdsActors === true && overlayActorRootVisual(actor) === button;
+  const elements = new Set(buttons.filter(isElement).map((button) => button.id!));
+  const areas = buttons.filter((button) => !elements.has(button.id!));
+  const ids = (list: readonly SlotActorComponent[]) => list.map((button) => button.id!);
+  return {
+    elements, areas: ids(areas),
+    drawn: new Set(ids(buttons.filter((button) => elements.has(button.id!) ||
+      (draws || SURFACE_CLASSES.has(parentClass(button))) && overlayButtonHasMaterial(button.properties)))),
+    clicked(component) {
+      for (const at of [component, ...holdersOf(component, components)]) {
+        const found = at.classId === OVERLAY_BUTTON_CLASS_ID ? [at] : areas.filter((button) => button.parentId === at.id);
+        if (found.length) return { buttons: ids(found), behind: at !== component && (found[0] === at || buttons.length > 1) };
+      }
+      // An actor's only button makes all it draws clickable; among several, one on a visual only that visual.
+      return { buttons: ids(buttons.length < 2 ? areas : areas.filter((button) => !SURFACE_CLASSES.has(parentClass(button)))), behind: false };
+    },
+  };
+}
+
+const HELPER_CLASSES: ReadonlySet<string> = new Set([OVERLAY_BUTTON_CLASS_ID, "2DFocusTargetComponent", "2DMaskComponent"]);
+/**
+ * A helper actor that decorates its parent and occupies no slot: only Masks, Focus Targets, and a 2D Button under a
+ * parent that draws a visual, which it makes clickable while it holds nothing.
  */
 export function isOverlayHelperActor(actor: Pick<SlotActor, "components">, parent: Pick<SlotActor, "components"> | undefined): boolean {
   const components = live(actor);
   if (components.length === 0 || !components.every((component) => HELPER_CLASSES.has(component.classId))) return false;
-  return !components.some((component) => component.classId === "2DButtonComponent") ||
-    !!parent && live(parent).some((component) => SURFACE_CLASSES.has(component.classId));
+  return !components.some((component) => component.classId === OVERLAY_BUTTON_CLASS_ID) || !!parent && overlayActorDraws(parent);
 }
 
 /**
@@ -473,16 +558,14 @@ export const overlaySlotParentClassUsesPadding = (classId: string): boolean => S
 
 /**
  * The parent component that places `component` inside one actor, as `overlaySlotParent` does for actors, or null:
- * a root component, a parent that draws no rectangle, or a helper (Focus Target, Mask, and a 2D Button that
- * is interaction-only because a sibling draws a surface; without `siblings`, every Button). Its layout blocks are the
- * component properties `layoutSlot`, `layoutContainer` and `layoutSize`.
+ * a root component, a parent that draws no rectangle, a helper (Focus Target, Mask) or a 2D Button on a visual, which
+ * keeps its own place there. Its layout blocks are the component properties `layoutSlot`, `layoutContainer` and `layoutSize`.
  */
-export function overlaySlotParentComponent<C extends ComponentLike>(component: C, componentById: (id: string) => C | undefined, siblings?: readonly C[]): C | null {
-  if (!component.parentId) return null;
-  const drawingButton = component.classId === "2DButtonComponent" && !!siblings && !siblings.some((sibling) => !sibling.destroyed && SURFACE_CLASSES.has(sibling.classId));
-  if (HELPER_CLASSES.has(component.classId) && !drawingButton) return null;
+export function overlaySlotParentComponent<C extends ComponentLike>(component: C, componentById: (id: string) => C | undefined): C | null {
+  const button = component.classId === OVERLAY_BUTTON_CLASS_ID;
+  if (!component.parentId || !button && HELPER_CLASSES.has(component.classId)) return null;
   const parent = componentById(component.parentId);
-  return parent && !parent.destroyed && SLOT_PARENT_CLASSES.has(parent.classId) ? parent : null;
+  return parent && !parent.destroyed && (button ? placesButtons(parent.classId) : SLOT_PARENT_CLASSES.has(parent.classId)) ? parent : null;
 }
 
 /** A slotted actor's slot as layout applies it, from its parent's schema. */

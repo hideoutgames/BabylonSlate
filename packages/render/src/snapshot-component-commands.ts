@@ -24,6 +24,7 @@ import {
 } from "./snapshot-binding";
 import { updateComponentIllumination } from "./snapshot-illumination";
 import { forgetMaterialPreparation } from "./snapshot-materials";
+import { reapplyPlayVisualVisibility } from "./snapshot-visibility";
 import { batchedSpriteOf } from "./sprite-batch-handle";
 import { setRenderBasePivotMatrix } from "./render-transform";
 
@@ -50,6 +51,17 @@ export function recordVisualAssignment(binding: SnapshotSceneBinding, command: A
   const assignments = visualAssignments.get(binding) ?? new Map<number, AssignMeshCommand>();
   visualAssignments.set(binding, assignments);
   assignments.set(command.slotId, command);
+}
+
+/** What an assignment says of each component it draws, by component id. */
+export function componentAssignmentsOf(command: AssignMeshCommand): Map<string, AssignMeshCommand | AssignMeshPart> {
+  if (command.parts?.length) return new Map(command.parts.map((part) => [part.componentId, part]));
+  return new Map(command.primaryComponentId ? [[command.primaryComponentId, command]] : []);
+}
+
+/** The components an assignment hides (Set Visibility). */
+export function hiddenComponentIds(command: AssignMeshCommand | undefined): Set<string> {
+  return new Set(command ? [...componentAssignmentsOf(command)].flatMap(([componentId, { hidden }]) => hidden ? [componentId] : []) : []);
 }
 
 /** The latest assignMesh recorded for the slot. */
@@ -353,6 +365,8 @@ export function applyUIControl2DCommand(binding: SnapshotSceneBinding, command: 
       const visual = uiControl2DMesh(target);
       visual?.update(command.uiControl);
       if (command.focused !== undefined) visual?.setFocused(command.focused);
+      // A changed value is a new label.
+      reapplyPlayVisualVisibility(binding, root);
     }
   }
   binding.onVisualChanged?.(command.slotId);

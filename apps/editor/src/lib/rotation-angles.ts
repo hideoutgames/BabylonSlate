@@ -27,3 +27,21 @@ export function rotationField(field: string) {
     },
   };
 }
+
+/** The angles a rotation row entered as this very value; null for a rotation from elsewhere, such as a gizmo's. */
+export function enteredAngles(rotation: Readonly<QuaternionTuple>): EulerDegrees | null {
+  for (const item of entered.items.values()) if (item.rotation === rotation) return [...item.angles];
+  return null;
+}
+
+/**
+ * The angles of `rotation` nearest `previous`, so what turns goes on from where it was: 180 less X with Y and Z half a
+ * turn on is the same rotation, and so is a whole turn on in any of them.
+ */
+export function anglesNear(rotation: QuaternionTuple, previous: Readonly<EulerDegrees>): EulerDegrees {
+  const [x, y, z] = quaternionToEulerDegrees(rotation);
+  const near = (angles: EulerDegrees) => angles.map((angle, axis) => angle + 360 * Math.round((previous[axis]! - angle) / 360)) as EulerDegrees;
+  const away = (angles: EulerDegrees) => Math.hypot(...angles.map((angle, axis) => angle - previous[axis]!));
+  const own = near([x, y, z]), over = near([180 - x, y + 180, z + 180]);
+  return away(over) < away(own) ? over : own;
+}

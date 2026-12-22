@@ -955,6 +955,65 @@ describe("AssetRegistry", () => {
     expect((await document<typeof hero>("hero")).members[0]).toMatchObject({ typeClassId: "team", defaultValue: "m-blue" });
   });
 
+  it.each(["imported again", "copied with their folder"])("keeps pins, overrides and generated classes naming the assets %s with them", async (how) => {
+    const storage = await createStorage();
+    await storage.mkdir("assets/Pack", true);
+    const position = { x: 0, y: 0 };
+    const file = (type: string, name: string, guid: string, payload: Record<string, unknown>, parentClass?: string, dependencies: string[] = []) =>
+      encodeAssetDocument({ type, name, guid, version: 1, payload }, { dependencies, ...(parentClass ? { parentClass } : {}) });
+    const members = [{ id: "m-red", name: "Red", value: 0 }];
+    const health = { id: "health", classId: "Health", properties: {}, parentId: null };
+    const files: Array<[string, Uint8Array]> = [
+      ["Team.hasset", await file("Enum", "Team", "team", { kind: "enum", guid: "team", name: "Team", members })],
+      ["Intro.hasset", await file("Timeline", "Intro", "intro", {})],
+      ["Loot.hasset", await file("DataDefinition", "Loot", "loot", { kind: "dataDefinition", fields: [{ id: "f-coins", name: "Coins", typeId: "int" }] })],
+      ["Health.class.hasset", await file("Class", "Health", "health", { members: [{ id: "v-max", kind: "variable", name: "Max", typeId: "int", defaultValue: 100 }], nodes: [], edges: [] }, "ActorComponent")],
+      ["Flag.class.hasset", await file("Class", "Flag", "flag", {
+        members: [{ id: "v-intro", kind: "variable", name: "Intro", typeId: "object", typeClassId: "Timeline:intro" }],
+        components: [{ ...health, variables: { "v-max": 100 } }],
+        nodes: [
+          { id: "switch", type: "enum.switch", position, data: { enumGuid: "team", members } },
+          { id: "select", type: "enum.select", position, data: { enumGuid: "team", members, "default:option:m-red": 5 } },
+          { id: "cast", type: "casting.cast", position, data: { "default:class": "Scene:yard" } },
+          { id: "coins", type: "saveGame.getField", position, data: { fieldId: "f-coins", fieldName: "Coins", typeId: "int" } },
+        ],
+        edges: [{ id: "e", source: "switch", sourceHandle: "case:m-red", target: "select", targetHandle: "option:m-red" }],
+      }, "Actor", ["team", "intro", "health", "loot"])],
+      ["Yard.hasset", await file("Scene", "Yard", "yard", { actors: [{ id: "boss", classId: "Flag", components: [
+        { ...health, id: "boss-Health-1", sourceId: "health", variables: { "v-max": 300 }, overrideKeys: ["var:v-max"] },
+      ] }] }, undefined, ["flag", "health"])],
+    ];
+    for (const [name, bytes] of files) await storage.writeBinary(`assets/Pack/${name}`, bytes);
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    if (how === "imported again") {
+      await registry.createFolder("project", "Pack_2");
+      const links = createImportLinks(files.map(([name]) => name));
+      for (const [name, bytes] of files) await registry.importFile("project", "Pack_2", name, bytes, { links });
+      await registry.linkImportedAssets(links);
+    } else expect(await registry.copyFolder("project", "Pack", "")).toBe("Pack_2");
+
+    const copy = async <T,>(type: string) => {
+      const asset = registry.list().find((entry) => entry.path.startsWith("assets/Pack_2/") && entry.header.type === type && entry.header.name !== "Health")!;
+      return { guid: asset.header.guid, value: (await registry.readAssetDocument(asset.header.guid)).payload as T };
+    };
+    const flag = (await copy<{ members: Array<{ typeClassId: string }>; components: Array<{ variables: object }>; nodes: Array<{ data: Record<string, unknown> }>; edges: Array<Record<string, string>> }>("Class")).value;
+    const red = (await copy<{ members: Array<{ id: string }> }>("Enum")).value.members[0]!.id;
+    const yard = await copy<{ actors: Array<{ components: Array<{ variables: object; overrideKeys: string[] }> }> }>("Scene");
+    expect(red).not.toBe("m-red");
+    expect(flag.edges[0]).toMatchObject({ sourceHandle: `case:${red}`, targetHandle: `option:${red}` });
+    expect(flag.nodes[1]!.data).toMatchObject({ [`default:option:${red}`]: 5 });
+    expect(flag.members[0]!.typeClassId).toBe(`Timeline:${(await copy("Timeline")).guid}`);
+    expect(flag.nodes[2]!.data["default:class"]).toBe(`Scene:${yard.guid}`);
+    // The placed copy's 300 stays its own value of the copied Health's Max.
+    const [max] = Object.keys(flag.components[0]!.variables);
+    expect(max).not.toBe("v-max");
+    expect(yard.value.actors[0]!.components[0]).toMatchObject({ variables: { [max!]: 300 }, overrideKeys: [`var:${max}`] });
+    // Save nodes read the project's Save Game, which goes by the original Definition.
+    expect((await copy<{ fields: Array<{ id: string }> }>("DataDefinition")).value.fields[0]!.id).not.toBe("f-coins");
+    expect(flag.nodes[3]!.data.fieldId).toBe("f-coins");
+  });
+
   it("deletes assets and updates inbound references", async () => {
     const storage = await createStorage();
     await writeAsset(storage, "assets/tex.hasset", {

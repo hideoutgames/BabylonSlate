@@ -14,9 +14,14 @@ function fixture(settings?: Partial<FocusNavigationSettings>, mappings: InputMap
   /** The actor of every admission check the navigation made, in order. */
   const canRunCalls: string[] = [];
   const resolver = new InputResolver(mappings);
+  /** What a script does in an event, by `<component>:<event>`. */
+  const handlers: Record<string, () => void> = {};
   const navigation = new SceneLayerFocusNavigation(world, settings, {
     canRun: (actor) => (canRunCalls.push(actor.guid), !notReady.has(actor.sceneLayerId!)),
-    event: (_actor, component, event) => events.push(`${component.guid}:${event}`),
+    event: (_actor, component, event) => {
+      events.push(`${component.guid}:${event}`);
+      handlers[`${component.guid}:${event}`]?.();
+    },
   });
   const add = (id: string, x: number, y: number, properties: Record<string, unknown> = {}, layerId = layer.guid) => {
     const actor = world.createActor({ guid: id, classId: "SceneLayerActor", sceneLayerId: layerId });
@@ -27,7 +32,7 @@ function fixture(settings?: Partial<FocusNavigationSettings>, mappings: InputMap
     return { actor, component };
   };
   const tick = (events: RawInputEvent[] = [], dt = 0.1) => (resolver.resolve(events, dt), navigation.tick(events, resolver, dt));
-  return { world, layer, navigation, events, notReady, canRunCalls, add, tick, resolver };
+  return { world, layer, navigation, events, handlers, notReady, canRunCalls, add, tick, resolver };
 }
 
 describe("SceneLayer focus navigation", () => {
@@ -176,6 +181,27 @@ describe("SceneLayer focus navigation", () => {
     f.navigation.clearFocus(b.component);
     f.tick();
     expect(f.navigation.getFocused()).toBeNull();
+  });
+
+  it("keeps the focus where an On Press End handler asks for it, over the move that ended the press", () => {
+    const f = fixture();
+    const a = f.add("a", 0, 0, { focusInitial: true }), b = f.add("b", 3, 0), c = f.add("c", 0, 3);
+    const focused = () => [a, b, c].map(({ component }) => component.getVariable("focused") === true);
+    f.tick();
+    f.handlers["a-focus:onPressEnd"] = () => { f.navigation.setFocus(a.component); };
+    f.tick([key("Enter", "down")]);
+    f.tick(tap("ArrowRight"));
+    expect(f.navigation.getFocused()).toBe(a.component);
+    expect(focused()).toEqual([true, false, false]);
+    expect(f.events).toEqual(["a-focus:onFocusEnter", "a-focus:onPressStart", "a-focus:onPressEnd"]);
+    // Asking for another target moves there once, and the arrow's own target never takes it.
+    f.handlers["a-focus:onPressEnd"] = () => { f.navigation.setFocus(c.component); };
+    f.tick([key("Enter", "up")]);
+    f.events.length = 0;
+    f.tick([key("Enter", "down")]);
+    f.tick(tap("ArrowRight"));
+    expect(focused()).toEqual([false, false, true]);
+    expect(f.events).toEqual(["a-focus:onPressStart", "a-focus:onPressEnd", "a-focus:onFocusLeave", "c-focus:onFocusEnter"]);
   });
 
   it("reaches focus targets spawned or attached after navigation started", () => {

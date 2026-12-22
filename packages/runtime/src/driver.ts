@@ -1,4 +1,5 @@
 import type { LayerComponents } from "./layer-components";
+import { LoadingDeadlines } from "./loading-deadlines";
 import type { SimulationSceneCaptureResult } from "./simulation-scene-capture";
 import type { SimulationSession } from "./simulation-session";
 import type { RuntimeInspectorService } from "./runtime-inspector-service";
@@ -238,6 +239,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   paused = false;
   readonly pauseReasons = new Set<SessionPauseReason>();
   readonly pendingPauseChanges = new Map<SessionPauseReason, boolean>();
+  readonly loadingDeadlines = new LoadingDeadlines();
   frameId = 0;
   commandRevision = 0;
   lifecycleId = 0;
@@ -1335,6 +1337,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     const wasBlockingInput = this.blocksInput();
     if (paused) this.pauseReasons.add(reason); else this.pauseReasons.delete(reason);
     this.paused = this.pauseReasons.size > 0;
+    this.loadingDeadlines.setHidden(this.pauseReasons.has("lifecycle"));
     // A `rendering` hold is a time pause only: held keys and buttons stay held and releases still arrive.
     if (!wasBlockingInput && this.blocksInput()) this.resetInputState();
     if (this.paused === wasPaused) return;

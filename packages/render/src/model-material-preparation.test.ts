@@ -10,6 +10,7 @@ import { installAssetBytes } from "@haptic/assets";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { beginSlotModelAnimLoad, createModelActorRoot, invalidateSlotAnimLoad } from "./glb-anim";
+import { setSceneInstancing } from "./instance-pool";
 import { MaterialLibrary } from "./material-library";
 import { encodeUvHierarchyGlb } from "./glb-test-fixtures";
 import { createSnapshotSceneBinding } from "./snapshot-apply";
@@ -120,6 +121,39 @@ describe("staged model material admission", () => {
     await expect(load).rejects.toThrow("requested graph texture");
     expect(visualMeshes(f.root)).toEqual(f.previous);
     expect(f.scene.materials).toContain(first.material);
+  });
+
+  it.each([
+    ["an edited graph before its meshes compile", "opaque", false, false], ["an edited graph before its meshes compile", "opaque", true, false],
+    ["an edited graph while its meshes compile", "opaque", false, true], ["an edited graph while its meshes compile", "opaque", true, true],
+    // No pool group draws a blended Material.
+    ["a graph turned translucent before its meshes compile", "translucent", true, false],
+  ] as const)("shows the model with %s (%s, pooled: %s)", async (_when, blendMode, pooled, compiling) => {
+    const f = await host();
+    if (pooled) {
+      f.scene.getEngine().getCaps().instancedArrays = true;
+      setSceneInstancing(f.scene, true);
+    }
+    const textures = delayedTextures(f.scene);
+    const first = textures.library.acquire(f.scene, "material", textureDocument("working"));
+    if (!first.ok) throw new Error("Initial graph did not compile");
+    await first.ready;
+    const edit = () => textures.library.resolve(f.scene, "material", { ...textureDocument("pending"), blendMode });
+    const entered = deferred<void>();
+    // Babylon never settles the compile of a Material disposed meanwhile.
+    if (compiling) vi.spyOn(first.material, "forceCompilationAsync").mockImplementation(() => { entered.resolve(); return new Promise<void>(() => {}); });
+    const load = beginSlotModelAnimLoad(f.scene, f.binding, 0, "model", f.next, f.root, undefined, undefined, (staging) => {
+      if (!compiling) { expect(edit()).toBe(first.material); entered.resolve(); }
+      for (const mesh of visualMeshes(staging)) mesh.material = first.material;
+    });
+    await entered.promise;
+    if (compiling) edit();
+    textures.admission.resolve();
+    await load;
+    const next = textures.library.materialFor(f.scene, "material");
+    expect(next).not.toBe(first.material);
+    expect(visualMeshes(f.root).map((mesh) => mesh.material)).toEqual([next, next]);
+    for (const mesh of f.previous) expect(mesh.isDisposed()).toBe(true);
   });
 
   it("includes authored texture parameters after the base material has prepared", async () => {

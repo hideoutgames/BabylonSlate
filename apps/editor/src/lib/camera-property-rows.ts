@@ -20,6 +20,8 @@ import {
 } from "@haptic/core";
 import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import {
+  FINE_LENGTH_ROW,
+  WORLD_LENGTH_ROW,
   asNumber,
   assetRow,
   genericRows,
@@ -118,6 +120,7 @@ function clipPlaneRows(
       kind: "number",
       id: rowId(actorId, component.id, "nearClip"),
       label: "Near Clip",
+      ...FINE_LENGTH_ROW,
       value: nearClip,
       min: 0.001 * UNITS_PER_METRE,
       validate: (next) => next >= farClip ? "Near Clip must be less than Far Clip." : undefined,
@@ -129,6 +132,7 @@ function clipPlaneRows(
       kind: "number",
       id: rowId(actorId, component.id, "farClip"),
       label: "Far Clip",
+      ...WORLD_LENGTH_ROW,
       value: farClip,
       min: 0.01 * UNITS_PER_METRE,
       validate: (next) => next <= nearClip ? "Far Clip must be greater than Near Clip." : undefined,
@@ -211,6 +215,7 @@ export function renderTargetCapturePropertyRows(
       ["fieldOfView", "Field of View", 1, 179], ["nearClip", "Near Clip", 0.001 * UNITS_PER_METRE, 999999 * UNITS_PER_METRE], ["farClip", "Far Clip", 0.002 * UNITS_PER_METRE, 1000000 * UNITS_PER_METRE],
     ] as const).map(([key, label, min, max]): PropertyRow => ({
       kind: "number", id: rowId(actorId, component.id, key), label, value: capture[key], min, max,
+      ...(key === "nearClip" ? FINE_LENGTH_ROW : key === "farClip" ? WORLD_LENGTH_ROW : {}),
       onChange: (value) => update(key, value),
     })),
   ];

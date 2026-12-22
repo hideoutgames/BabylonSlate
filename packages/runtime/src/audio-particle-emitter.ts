@@ -1,6 +1,7 @@
 import type { CommandMessage } from "@haptic/bridge";
 import { parseParticleRetrigger } from "@haptic/core";
 import type { Actor, ActorComponent } from "@haptic/object-model";
+import { particleSystemGuidOf } from "./component-assets";
 import type { OwnerAdmission } from "./owner-admission";
 import { particleComponentOverrides } from "./particle-parameter-bindings";
 import { componentVoiceId, type RuntimeVoices } from "./runtime-voices";
@@ -68,18 +69,19 @@ export class AudioParticleEmitter {
     }
   }
 
-  emitParticles(actor: Actor): void {
+  /** Assigns the actor's effects; `written`, a component whose property a write changed, loses its effect with its System. */
+  emitParticles(actor: Actor, written?: ActorComponent): void {
     const slotId = this.host.slot(actor);
     if (slotId === undefined) return;
     for (const component of actor.components) {
       if (component.destroyed || component.classId !== "ParticleComponent") {
         continue;
       }
-      const assetGuid =
-        (typeof component.getVariable("particleSystemGuid") === "string"
-          ? component.getVariable("particleSystemGuid")
-          : null) ?? component.assetGuid;
-      if (typeof assetGuid !== "string" || !assetGuid) continue;
+      const assetGuid = particleSystemGuidOf(component);
+      if (!assetGuid) {
+        if (component === written) this.host.emit({ type: "assignParticle", slotId, actorGuid: actor.guid, componentId: component.guid, particleSystemGuid: null });
+        continue;
+      }
       const sortingLayer = component.getVariable("sortingLayer");
       const orderInLayer = component.getVariable("orderInLayer");
       const retrigger = parseParticleRetrigger(component.getVariable("retrigger"));
@@ -99,6 +101,7 @@ export class AudioParticleEmitter {
             ? Math.round(orderInLayer)
             : 0,
         ...(retrigger === "restart" ? { retrigger } : {}),
+        ...(component.getVariable("visible") === false ? { hidden: true } : {}),
         ...particleOverridesField(component),
       });
       if (component.getVariable("playOnStart") !== false && !this.admission.canRun(actor)) {
@@ -106,6 +109,14 @@ export class AudioParticleEmitter {
           componentId: component.guid, playing: true }));
       }
     }
+  }
+
+  /** Set Visibility: hides or shows a component's effect without starting it again. */
+  emitParticleHidden(actor: Actor, component: ActorComponent): void {
+    const slotId = this.host.slot(actor);
+    if (slotId === undefined) return;
+    this.host.emit({ type: "setParticleHidden", slotId, actorGuid: actor.guid, componentId: component.guid,
+      hidden: component.getVariable("visible") === false });
   }
 
   /** Clears the actor's particle systems; one without a render slot never had any assigned. */

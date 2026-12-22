@@ -19,6 +19,7 @@ import {
   epochFragment,
   isLoopBodyReadOnlyFor,
   loopCheck,
+  ownRegion,
   trackEpochFragment,
   type BodyLine,
   emitComment,
@@ -26,7 +27,7 @@ import {
   type ExecPath,
   type EmitAlong,
 } from "./compile-codegen-state";
-import { makeCtx } from "./compile-expressions";
+import { makeCtx, wiredDataSource } from "./compile-expressions";
 import { mayBeCowContainer } from "./cow-helpers";
 import { declareDataOuts, emitOutputProbe } from "./compile-statements";
 
@@ -45,8 +46,18 @@ function elementRead(s: CodegenState, node: GraphNode, pinId: string): (expressi
  */
 function loopBody(s: CodegenState, opening: BodyLine, emit: () => void): void {
   s.loopStack.push({ opening, fork: s.forks.length });
-  emit();
+  ownRegion(s, emit);
   s.loopStack.pop();
+}
+
+/**
+ * Keeps what a loop has yet to visit alive while its body waits: `line` declares its copy `name`, which only the loop's
+ * own block sees. Called once the body is emitted.
+ */
+function holdSnapshot(s: CodegenState, line: BodyLine, name: string): void {
+  if (!s.isAsync) return;
+  s.outputDecls.set(`${name}_held`, `  let ${name}_held;`);
+  line.text = line.text.replace(`${name} =`, () => `${name} = ${name}_held =`);
 }
 
 /**
@@ -189,12 +200,8 @@ export function emitStructuredFlow(
         /^-?\d+$/.test(expr) && Number.isSafeInteger(Number(expr));
       const firstIsLiteral = isSafeIntLiteral(firstExpr);
       const lastIsLiteral = isSafeIntLiteral(lastExpr);
-      const lastInEdge = s.index.incoming(node.id, meta.lastIndexPin);
-      const lastIsInvariant = lastInEdge === undefined || (() => {
-        const srcNode = s.index.node(lastInEdge.sourceNodeId);
-        const srcPin = srcNode ? findPin(srcNode, lastInEdge.sourcePinId) : undefined;
-        return srcNode !== undefined && srcPin !== undefined && s.pureExpressions.isConstant(srcNode, srcPin);
-      })();
+      const lastSource = wiredDataSource(s, node, meta.lastIndexPin);
+      const lastIsInvariant = lastSource?.kind !== "live" || s.pureExpressions.isConstant(lastSource.node, lastSource.pin);
       if (!firstIsLiteral || !lastIsLiteral) {
         // Like `| 0` without the int32 wrap: Int pins carry safe integers.
         // A non-finite bound (Int division by zero) is 0, not an endless loop.
@@ -268,7 +275,7 @@ export function emitStructuredFlow(
         emitBody(s, `    }`, anchor);
       } else {
         const snap = `__snap_${jsIdent(node.id)}`;
-        emitBody(
+        const snapshot = emitBody(
           s,
           `    const ${snap} = Array.isArray(${source}) ? ${source}.slice() : [];`,
           anchor,
@@ -284,6 +291,7 @@ export function emitStructuredFlow(
         emitOutputProbe(s, node, ctx);
         loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
         emitBody(s, `    }`, anchor);
+        holdSnapshot(s, snapshot, snap);
       }
       emitBody(s, `  }`, anchor);
     } else if (meta.kind === "forEachMap") {
@@ -319,7 +327,7 @@ export function emitStructuredFlow(
         const snap = `__snap_${jsIdent(node.id)}`;
         // The loop walks a copy, so its body may change the Map. A Map is copied once, not twice.
         ctx.hoist("const __mapEntries = (m) => m instanceof Map ? [...m] : [...new Map(m ?? [])];");
-        emitBody(
+        const snapshot = emitBody(
           s,
           `    const ${snap} = __mapEntries(${mapExpr});`,
           anchor,
@@ -336,6 +344,7 @@ export function emitStructuredFlow(
         emitOutputProbe(s, node, ctx);
         loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
         emitBody(s, `    }`, anchor);
+        holdSnapshot(s, snapshot, snap);
       }
       emitBody(s, `  }`, anchor);
     }

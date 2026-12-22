@@ -27,7 +27,7 @@ interface OwnerAdmissionHost {
   saveBoundaryActive(): boolean;
   /** The main Scene is still preparing (its load or Play boot loading). */
   sceneLoading(): boolean;
-  streams(): Pick<SceneStreams, "actorReady" | "sceneReady">;
+  streams(): Pick<SceneStreams, "actorReady" | "sceneReady" | "loading" | "actorLoading">;
   blocks(): Pick<SimulationBlocks, "active">;
   layers(): Pick<SceneLayers, "get" | "anyReady">;
   releaseAssets(ownerGuid: string): void;
@@ -45,6 +45,12 @@ interface OwnerAdmissionHost {
   reportError(error: unknown): void;
 }
 
+/** The actor `owner` is, belongs to as a component, or is a material of; null for any other object. */
+function actorOf(owner: EngineObject): Actor | null {
+  return owner instanceof Actor ? owner : owner instanceof ActorComponent ? owner.owner
+    : owner instanceof MaterialObject ? owner.component.owner : null;
+}
+
 /**
  * Owner-action admission: the tick and run gates for the main Scene, actors,
  * Scene Layers and subsystems, the per-owner queues of script work that waits
@@ -53,10 +59,15 @@ interface OwnerAdmissionHost {
  */
 export class OwnerAdmission {
   private readonly pending = new Map<EngineObject, Array<() => void>>();
+  /** What scripts told actors that enter the world as the running tick phase ends, in call order. */
+  private spawnCalls: Array<{ actor: Actor; object: EngineObject; call: () => void }> = [];
   /** Nonzero while `flush` runs queued owner work. */
   private flushing = 0;
   private readonly created = new WeakSet<EngineObject>();
   private readonly host: OwnerAdmissionHost;
+  /** `loadingActors`, bound once: queries run every tick. */
+  private readonly isLoading = (actor: Actor): boolean =>
+    (!actor.sceneLayerId && this.host.sceneLoading()) || this.host.streams().actorLoading(actor);
 
   constructor(host: OwnerAdmissionHost) { this.host = host; }
 
@@ -75,6 +86,14 @@ export class OwnerAdmission {
     if ((!ignorePause && this.host.paused()) || this.host.stopped() || actor.destroyed || this.host.blocks().active || !streams.actorReady(actor)) return false;
     if (!actor.sceneLayerId) return this.canTickScene();
     return this.host.layers().get(actor.sceneLayerId)?.ready === true;
+  }
+
+  /**
+   * Tells which actors a world query for scripts leaves out: those of a Scene that is still loading, which enter the
+   * game as their Begin Play runs. Null while no Scene loads.
+   */
+  loadingActors(): ((actor: Actor) => boolean) | null {
+    return this.host.sceneLoading() || this.host.streams().loading ? this.isLoading : null;
   }
 
   canRun(owner: EngineObject): boolean {
@@ -98,8 +117,7 @@ export class OwnerAdmission {
     if (owner === world.gameInstance) return true;
     // The Scene Layer post-processing belongs to the session, as the Game Instance does.
     if (owner instanceof SceneLayerPostProcessing) return owner === world.sceneLayerPostProcessing;
-    const actor = owner instanceof Actor ? owner : owner instanceof ActorComponent ? owner.owner
-      : owner instanceof MaterialObject ? owner.component.owner : null;
+    const actor = actorOf(owner);
     if (actor) return actor.world === world && this.canTickActor(actor);
     if (owner instanceof SceneLayer) {
       const load = this.host.layers().get(owner.guid);
@@ -146,6 +164,30 @@ export class OwnerAdmission {
     const queued = this.pending.get(owner);
     if (queued && queued.length > 0) queued.push(action);
     else this.run(owner, action);
+  }
+
+  /**
+   * Whether `object` belongs to an actor this tick phase spawned, which enters the world as the phase ends. `call` then
+   * runs behind that actor's Begin Play and the playback its components start with, after every earlier call made this
+   * way; an actor or object destroyed first drops it.
+   */
+  runOnceSpawned(object: EngineObject, call: () => void): boolean {
+    const actor = actorOf(object);
+    if (!actor || !this.host.world().isSpawnQueued(actor)) return false;
+    this.spawnCalls.push({ actor, object, call });
+    return true;
+  }
+
+  /**
+   * Runs the calls of `runOnceSpawned`: a tick phase has ended and its spawns have entered the world. Never part of
+   * `flush`, which a Begin Play that spawns an actor reaches while it still runs.
+   */
+  flushSpawnCalls(): void {
+    const calls = this.spawnCalls;
+    if (calls.length === 0) return;
+    this.spawnCalls = [];
+    for (const { actor } of calls) for (const owner of [actor, ...actor.components]) this.drain(owner);
+    for (const { actor, object, call } of calls) this.run(actor, () => { if (!object.destroyed) this.guard(call); });
   }
 
   /**
@@ -234,6 +276,7 @@ export class OwnerAdmission {
 
   clear(): void {
     this.pending.clear();
+    this.spawnCalls = [];
   }
 
   /** Run script code, reporting its error; an infinite loop propagates unless Play has stopped. */

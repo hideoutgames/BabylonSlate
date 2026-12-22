@@ -1,7 +1,7 @@
 import type { CollisionTriangleMesh, SerializedScene, SerializedSceneLayer, Text2DLayoutFonts } from "@haptic/core";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import type { AreaEmissionPixels, AudioPayload, ModelPayload } from "@haptic/assets";
-import type { GameManifest } from "./types";
+import type { GameAssetIndexEntry, GameManifest } from "./types";
 
 /**
  * Prepared sources shared by Play, Preview Build, and the standalone player. A published payload
@@ -41,14 +41,24 @@ export type GameSourceContent = {
   text2dLayoutFonts?: Map<string, Text2DLayoutFonts>;
 };
 
+type CatalogRow = { entry: GameAssetIndexEntry; order: number };
+/** Each catalog's rows by guid: every sound a game plays asks for a few of them. A catalog array is never edited in place. */
+const catalogRows = new WeakMap<GameManifest["assets"], ReadonlyMap<string, CatalogRow>>();
+
+function rowsOf({ assets }: GameManifest): ReadonlyMap<string, CatalogRow> {
+  let rows = catalogRows.get(assets);
+  if (!rows) catalogRows.set(assets, rows = new Map(assets.map((entry, order) => [entry.guid, { entry, order }])));
+  return rows;
+}
+
 /** Required edges only; deferred references stay in the catalog for later use. */
 export function requiredGameAssets(manifest: GameManifest, roots: readonly string[]): Set<string> {
-  const entries = new Map(manifest.assets.map(entry => [entry.guid, entry]));
+  const rows = rowsOf(manifest);
   const result = new Set<string>();
   const visit = (guid: string) => {
     if (result.has(guid)) return;
     result.add(guid);
-    for (const dependency of entries.get(guid)?.requiredDependencies ?? []) visit(dependency);
+    for (const dependency of rows.get(guid)?.entry.requiredDependencies ?? []) visit(dependency);
   };
   for (const root of roots) visit(root);
   return result;
@@ -59,14 +69,15 @@ export function requiredGameAssets(manifest: GameManifest, roots: readonly strin
  * a catalog of only those entries.
  */
 export function gameSourceSubset(game: GameSourceContent, ids: ReadonlySet<string>): GameSourceContent {
-  const owners = new Map<string, string>();
-  for (const entry of game.manifest.assets) if (entry.ownerGuid) owners.set(entry.guid, entry.ownerGuid);
+  const rows = rowsOf(game.manifest);
   const keys = new Set(ids);
   for (const id of ids) {
     // Prefixed sidecars (`navmesh:<scene>`, `landscape:<scene>:<chunkId>`) are keyed by their owner.
-    const owner = owners.get(id) ?? (id.includes(":") ? id.slice(id.indexOf(":") + 1) : undefined);
+    const owner = rows.get(id)?.entry.ownerGuid || (id.includes(":") ? id.slice(id.indexOf(":") + 1) : undefined);
     if (owner) keys.add(owner);
   }
+  // In catalog order.
+  const assets = [...keys].flatMap(key => rows.get(key) ?? []).sort((a, b) => a.order - b.order).map(row => row.entry);
   const select = <T>(map: ReadonlyMap<string, T>): Map<string, T> => {
     const selected = new Map<string, T>();
     for (const key of keys) if (map.has(key)) selected.set(key, map.get(key)!);
@@ -86,7 +97,7 @@ export function gameSourceSubset(game: GameSourceContent, ids: ReadonlySet<strin
     : undefined;
   return {
     ...game,
-    manifest: { ...game.manifest, assets: game.manifest.assets.filter(entry => keys.has(entry.guid)) },
+    manifest: { ...game.manifest, assets },
     scripts: game.scripts.filter(script => keys.has(script.assetGuid)),
     ...(game.decodedPayloads ? { decodedPayloads: select(game.decodedPayloads) } : {}),
     ...(game.complexMeshes ? { complexMeshes: select(game.complexMeshes) } : {}),

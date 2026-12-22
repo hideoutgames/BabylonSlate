@@ -353,6 +353,7 @@ function handleControl(msg: ControlMessage): void {
           sceneAssetGuid: "", sceneLoadId: 0, commandRevision: 0 });
         return;
       }
+      pauseGate.follow(msg);
       void rt.requestSessionBoundary(msg).then(result => {
         if (runtime === rt && result.success && !result.paused && msg.action.kind === "pause") resetSelfClock();
         if (runtime === rt && result.success && msg.action.kind === "step" && sharedSnapshotsActive) publishSnapshot(true);
@@ -563,9 +564,10 @@ function handleControl(msg: ControlMessage): void {
       return;
     }
     case "setPaused":
-      // A render hold is a time-only pause the runtime keeps apart from Pause; it never waits for the boot gate.
-      if (msg.reason === "rendering") {
-        if (msg.paused) runtime?.pause("rendering"); else runtime?.resume("rendering");
+      // The runtime keeps the host's own holds, a render hold and a hidden page, apart from Pause; they never wait for
+      // the boot gate.
+      if (msg.reason) {
+        if (msg.paused) runtime?.pause(msg.reason); else runtime?.resume(msg.reason);
       } else pauseGate.setPaused(msg.paused);
       return;
     case "debugObserve":

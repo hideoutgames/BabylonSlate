@@ -447,7 +447,7 @@ export function keepSlottedPosition(before: SerializedActor, next: SerializedAct
 
 const parentComponentOf = (component: SerializedComponent, siblings: readonly SerializedComponent[]) => {
   const byId = new Map(siblings.map((entry) => [entry.id, entry]));
-  return overlaySlotParentComponent(component, (id) => byId.get(id), siblings);
+  return overlaySlotParentComponent(component, (id) => byId.get(id));
 };
 
 /** The Slot rows of a component placed by its parent component, edited as its `layoutSlot` property. */

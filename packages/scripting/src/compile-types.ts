@@ -81,6 +81,8 @@ export type CompileOptions = {
    * Ignored when `stripDevelopmentOnly` is set, so release exports never carry it.
    */
   instrumentExecutionTrace?: boolean;
+  /** The project has Code classes, whose code changes the vectors and Structures of any object's variables in place. */
+  changedByCode?: boolean;
   /** Function-local `let` lines inserted at the start of each export. */
   localPreamble?: string[];
   /**

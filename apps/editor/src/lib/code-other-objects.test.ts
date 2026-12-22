@@ -18,10 +18,10 @@ import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
 import { codeNodeApi } from "./code-api";
 import { CODE_API_CLASS_GENERICS } from "./code-api-class-generics";
-import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { codeGraphCompileClasses, compileCodeDocumentsWith } from "../services/code-compiler";
 import { classHeaderContextForSave } from "../services/class-header-latency";
 import { headerMetaForSave } from "../services/project-document-meta";
-import { compileGraphDocument } from "../services/script-compiler";
+import { compileGraphDocument, compileGraphDocuments } from "../services/script-compiler";
 import { docsCodeBlock } from "../testing/code-docs-examples";
 
 type CodeDoc = { name: string; parent: string; source: string };
@@ -405,6 +405,68 @@ describe("another Code object's members, on its reference", () => {
       // Destroy Actor finishes at the end of the frame: until then the minion still runs its calls.
       expect(logs()).toEqual(['in hurt true {"x":0,"y":0,"z":0}', "pending 9", "gone undefined"]);
       expect(errors()).toEqual(['Tried to call "Hurt" on a destroyed Minion, so nothing happened. Check the object with Is Valid before using it.']);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("changes a graph object's array in place, but no variable that was set from it", async () => {
+    const list = (id: string, name: string, defaultValue: string[]) => ({ id, kind: "variable" as const, name, typeId: "string", container: "array" as const, defaultValue });
+    const variable = (id: string, type: string, variableName: string) => node(id, type, { variableName, typeId: "string", container: "array", implicitSelf: true });
+    const chest = compileGraphDocument({
+      nodes: [node("begin", "flow.event.beginPlay"), variable("get", "variables.get", "Loot"), variable("set", "variables.set", "Backup")],
+      edges: [edge("begin", "execOut", "set", "execIn"), edge("get", "value", "set", "value")],
+      members: [list("v-loot", "Loot", ["coin"]), list("v-backup", "Backup", [])],
+    }, { path: "assets/Chest.class.hasset", parentClassId: "Actor" })!;
+    const { bundles } = await compileCode([{ name: "Looter", parent: "Actor", source: `export default class Looter extends Actor {
+  chest: any = null;
+  override beginPlay() {
+    this.chest.loot.push("gem");
+    this.log(this.chest.loot.join(","), this.chest.backup.join(","));
+  }
+}
+` }], ["Chest"]);
+    const { runtime, logs, errors } = await session([chest, ...bundles]);
+    try {
+      const opened = runtime.spawnScriptedActor({ classId: "Chest" })!;
+      runtime.spawnScriptedActor({ classId: "Looter", variables: { Chest: opened } });
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(["coin,gem coin"]);
+      expect(opened.getVariable("Loot")).toEqual(["coin", "gem"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("moves a graph object's vector in place, also through a reference it keeps, but no variable the graph set from it", async () => {
+    const vector = (id: string, name: string) => ({ id, kind: "variable" as const, name, typeId: "vec3", defaultValue: { x: 0, y: 0, z: 0 } });
+    const variable = (id: string, type: string, variableName: string) => node(id, type, { variableName, typeId: "vec3", implicitSelf: true });
+    const { bundles } = await compileCode([{ name: "Mover", parent: "Actor", source: `export default class Mover extends Actor {
+  door: any = null;
+  override beginPlay() {
+    this.door.target.x += 1;
+    this.door.remember();
+    this.door.target.x += 1;
+    this.log(this.door.target.x, this.door.last.x);
+    const target = this.door.target;
+    this.door.remember();
+    target.x += 1;
+    this.log(this.door.target.x, this.door.last.x);
+  }
+}
+` }], ["Door"]);
+    const door = compileGraphDocuments([{ path: "assets/Door.class.hasset", parentClassId: "Actor", content: {
+      nodes: [], edges: [], members: [vector("v-target", "Target"), vector("v-last", "Last"), { id: "fn", kind: "function", name: "Remember", pins: EXEC }],
+      functionGraphs: { fn: {
+        nodes: [node("in", "flow.function.input", { __protected: true, pins: EXEC }), node("out", "flow.function.output", { __protected: true, pins: EXEC }), variable("get", "variables.get", "Target"), variable("set", "variables.set", "Last")],
+        edges: [edge("in", "exec", "set", "execIn"), edge("set", "execOut", "out", "then"), edge("get", "value", "set", "value")],
+      } },
+    } }], { codeClasses: codeGraphCompileClasses(bundles) });
+    const { runtime, logs, errors } = await session([...door, ...bundles]);
+    try {
+      runtime.spawnScriptedActor({ classId: "Mover", variables: { Door: runtime.spawnScriptedActor({ classId: "Door" })! } });
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(["2 1", "3 2"]);
     } finally {
       runtime.stop();
     }

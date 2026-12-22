@@ -14,6 +14,7 @@ import { PropertyGrid, SearchDialog, type PropertyRow } from "@haptic/editor-kit
 import { Button } from "@haptic/ui/components/button";
 import { BoneNameList } from "./bone-name-list";
 import { IconActionButton } from "./icon-action-button";
+import { FINE_LENGTH_ROW } from "../lib/component-property-row-helpers";
 
 function boneOptions(bones: readonly string[], current: string): Array<{ value: string; label: string }> {
   const listed = current && !bones.includes(current) ? [current, ...bones] : bones;
@@ -34,20 +35,20 @@ function colliderRows(index: number, collider: AnimSpringCollider, bones: readon
       onChange: (bone) => change({ ...collider, bone }),
     },
     {
-      kind: "vector3", id: `${id}-offset`, label: "Offset", value: collider.offset as [number, number, number], defaultValue: [0, 0, 0],
+      kind: "vector3", id: `${id}-offset`, label: "Offset", ...FINE_LENGTH_ROW, value: collider.offset as [number, number, number], defaultValue: [0, 0, 0],
       description: "Where the collider sits from its bone, in the bone's own axes.",
       onChange: (value) => change({ ...collider, offset: [value[0], value[1], value[2]] }),
     },
   ];
   if (collider.kind !== "plane") {
     rows.push({
-      kind: "number", id: `${id}-radius`, label: "Radius", min: 0, value: collider.radius, defaultValue: 0.1 * UNITS_PER_METRE,
+      kind: "number", id: `${id}-radius`, label: "Radius", ...FINE_LENGTH_ROW, min: 0, value: collider.radius, defaultValue: 0.1 * UNITS_PER_METRE,
       onChange: (radius) => change({ ...collider, radius: Math.max(0, radius) }),
     });
   }
   if (collider.kind === "capsule") {
     rows.push({
-      kind: "number", id: `${id}-length`, label: "Length", min: 0, value: collider.length, defaultValue: 0.2 * UNITS_PER_METRE,
+      kind: "number", id: `${id}-length`, label: "Length", ...FINE_LENGTH_ROW, min: 0, value: collider.length, defaultValue: 0.2 * UNITS_PER_METRE,
       onChange: (length) => change({ ...collider, length: Math.max(0, length) }),
     });
   }
