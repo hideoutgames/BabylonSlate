@@ -15,6 +15,7 @@ import {
   POPUP_PICKER_ATTRIBUTE,
   usePopupOutsideDismiss,
 } from "./use-popup-outside-dismiss";
+import { useSearchFocusOnOpen } from "./use-search-focus-on-open";
 import { Separator } from "@haptic/ui/components/separator";
 import {
   Select,
@@ -131,6 +132,7 @@ export function CatalogDialog({
     [categories, groups],
   );
   const popup = presentation === "popup";
+  const focusesSearch = useSearchFocusOnOpen();
   const searchRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   // The body mounts on every open; restore the host's offset as it attaches.
@@ -161,9 +163,12 @@ export function CatalogDialog({
         overlayClassName={
           popup ? "bg-transparent data-closed:animate-none" : undefined
         }
-        initialFocus={(interaction) =>
-          interaction === "keyboard" ? searchRef.current : bodyRef.current
-        }
+        initialFocus={(interaction) => {
+          if (popup ? !focusesSearch(interaction) : interaction !== "keyboard") return bodyRef.current;
+          // Typing replaces a search the host kept from the last time.
+          searchRef.current?.select();
+          return searchRef.current;
+        }}
         finalFocus={!closedForDocumentation}
         className={cn(
           "catalog-dialog max-w-none sm:max-w-none",

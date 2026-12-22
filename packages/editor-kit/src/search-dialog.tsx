@@ -22,6 +22,7 @@ import { popupMenuFrame } from "./catalog-menu";
 import { SearchInput } from "./search-input";
 import { PickerIdentity } from "./picker-identity";
 import { usePopupOutsideDismiss } from "./use-popup-outside-dismiss";
+import { useSearchFocusOnOpen } from "./use-search-focus-on-open";
 import {
   WindowedList,
   WINDOWED_LIST_TOUCH_ROW_HEIGHT,
@@ -193,6 +194,7 @@ export function SearchDialog({
   const [activeId, setActiveId] = useState<string | null>(null);
   const queryRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const focusesSearch = useSearchFocusOnOpen();
   const listId = useId();
   const filtered = useMemo(
     () => filterSearchItems(items, query),
@@ -313,7 +315,7 @@ export function SearchDialog({
     >
       <DialogContent
         initialFocus={(interaction) =>
-          interaction === "keyboard" ? queryRef.current : listRef.current
+          focusesSearch(interaction) ? queryRef.current : listRef.current
         }
         showCloseButton={false}
         overlayClassName="catalog-menu-overlay bg-transparent"

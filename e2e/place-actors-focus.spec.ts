@@ -52,3 +52,18 @@ test("placing an actor never takes the focus back to Add Actor, where the next E
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
 });
+
+test("Place Actors opened with the mouse takes typing at once, in place of the search it kept", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openLayer(page);
+  const search = page.getByTestId("place-actors-catalog-search");
+  for (const [text, item] of [["Button", "2d-button"], ["2D Text", "2d-text"]] as const) {
+    await page.getByTestId("outliner-add-actor").click();
+    await expect(search).toBeFocused();
+    await page.keyboard.type(text);
+    await expect(search).toHaveValue(text);
+    await expect(page.getByTestId(`place-actors-item-${item}`)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("place-actors-catalog")).toHaveCount(0);
+  }
+});
