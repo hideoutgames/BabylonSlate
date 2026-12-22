@@ -42,6 +42,35 @@ async function fixture(t) {
 }
 const small = { workers: 1, memoryGiB: 1, browsers: 0 };
 
+async function standardHost(options, settings) {
+  await writeFile(
+    options.env.HAPTIC_LOCAL_RESOURCE_CONFIG,
+    JSON.stringify({ version: 1, profile: "standard", ...settings }),
+  );
+}
+
+/** Requests a lease that must wait; `reason` is what the queue reports and `pending` its later lease. */
+async function held(t, request, options) {
+  const abort = new AbortController();
+  let reportQueued;
+  const queued = new Promise((resolve) => {
+    reportQueued = resolve;
+  });
+  const pending = acquireResources(request, {
+    ...options,
+    signal: abort.signal,
+    onQueued: reportQueued,
+  });
+  pending.catch(() => {});
+  t.after(async () => {
+    abort.abort();
+    await pending.catch(() => {});
+  });
+  const outcome = await Promise.race([queued, pending]);
+  assert.equal(outcome.ticket, undefined, "the request must wait");
+  return { pending, reason: outcome.reason };
+}
+
 test("shared browser work fits a six-GiB host budget while retaining headroom", async (t) => {
   const options = await fixture(t);
   const lease = await acquireResources(workloadFor("browser", {}), {
@@ -149,6 +178,85 @@ test("four independent callers admit three shared workers and preserve FIFO prog
   assert.equal(peak, 3);
   assert.deepEqual([...events].sort(), [0, 1, 2, 3]);
   assert.deepEqual(await readdir(join(options.directory, "queue")), []);
+});
+
+test("maxJobs: 6 admits six light jobs and holds the seventh until one ends", async (t) => {
+  const options = await fixture(t);
+  await standardHost(options, { maxJobs: 6 });
+  const tooling = workloadFor("tooling", {});
+  const leases = [];
+  for (let job = 0; job < 6; job++)
+    leases.push(await acquireResources(tooling, { ...options, timeoutMs: 1000 }));
+  const { pending } = await held(t, tooling, options);
+  await leases.pop().release();
+  leases.push(await pending);
+  for (const lease of leases) await lease.release();
+});
+
+test("maxBrowsers: 2 admits two browser runs and holds the third until one ends", async (t) => {
+  const options = await fixture(t);
+  await standardHost(options, { maxBrowsers: 2 });
+  const browser = workloadFor("browser", {});
+  const first = await acquireResources(browser, options);
+  const second = await acquireResources(browser, {
+    ...options,
+    timeoutMs: 1000,
+  });
+  const { pending } = await held(t, browser, options);
+  await first.release();
+  await (await pending).release();
+  await second.release();
+});
+
+test("raised limits still hold a job that the available memory does not cover", async (t) => {
+  const options = await fixture(t);
+  await standardHost(options, { maxJobs: 6 });
+  let freeGiB = 9;
+  options.freeMemory = () => freeGiB * 1024 ** 3;
+  const dom = workloadFor("dom", {});
+  const first = await acquireResources(dom, options);
+  const second = await acquireResources(dom, options);
+  // 4 GiB reserve + 4 GiB promised + 2 GiB requested.
+  const { pending } = await held(t, dom, options);
+  freeGiB = 10;
+  await (await pending).release();
+  await first.release();
+  await second.release();
+});
+
+test("jobs admitted under a lower limit hold later callers to it until they end", async (t) => {
+  const options = await fixture(t);
+  await standardHost(options, {});
+  const strict = await acquireResources(small, options);
+  await standardHost(options, { maxJobs: 6 });
+  const second = await acquireResources(small, options);
+  const third = await acquireResources(small, options);
+  const { pending } = await held(t, small, options);
+  for (const lease of [strict, second, third]) await lease.release();
+  const leases = [await pending];
+  for (let job = 1; job < 6; job++)
+    leases.push(await acquireResources(small, { ...options, timeoutMs: 1000 }));
+  for (const lease of leases) await lease.release();
+});
+
+test("runs that write the same outputs never overlap while other checkouts use the free slots", async (t) => {
+  const options = await fixture(t);
+  await standardHost(options, { maxJobs: 6, maxBrowsers: 3 });
+  const browser = workloadFor("browser", {});
+  const run = (exclusive) => ({ ...options, exclusive, timeoutMs: 1000 });
+  const first = await acquireResources(browser, run("browser:/one"));
+  const other = await acquireResources(browser, run("browser:/two"));
+  const { pending, reason } = await held(t, browser, {
+    ...options,
+    exclusive: "browser:/one",
+  });
+  assert.match(reason, /same checkout/);
+  // Light work passes the held run as it passes any older run that does not fit.
+  const light = await acquireResources(small, run(undefined));
+  await first.release();
+  await (await pending).release();
+  await light.release();
+  await other.release();
 });
 
 test("lightweight work can bypass blocked older work only three times across processes", async (t) => {
