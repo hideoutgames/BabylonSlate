@@ -2,7 +2,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { DeepImmutable } from "@babylonjs/core/types";
-import { renderLayoutWorldMatrix } from "./render-transform";
+import { decomposeAsAuthored, renderLayoutWorldMatrix } from "./render-transform";
 
 const scratchScale = new Vector3();
 const scratchRotation = new Quaternion();
@@ -46,13 +46,18 @@ export function pickGizmoAttachActorId(
 
 /**
  * World-space TRS delta that takes `startWorld` to `currentWorld`.
- * Babylon uses row vectors, so `newWorld = startWorld * delta`.
+ * Babylon uses row vectors, so `newWorld = startWorld * delta`. A pivot flattened by a scale of 0 has no inverse to
+ * take a turn or scale from, so what follows it only moves with it.
  */
 export function worldDelta(
   startWorld: DeepImmutable<Matrix>,
   currentWorld: DeepImmutable<Matrix>,
   result = new Matrix(),
 ): Matrix {
+  if (Math.abs(startWorld.determinant()) < Number.EPSILON) {
+    const from = startWorld.m, to = currentWorld.m;
+    return Matrix.TranslationToRef(to[12] - from[12], to[13] - from[13], to[14] - from[14], result);
+  }
   startWorld.invertToRef(scratchInverseStart);
   return scratchInverseStart.multiplyToRef(currentWorld, result);
 }
@@ -77,8 +82,10 @@ export function applyWorldDeltaToMesh(
     newWorld.multiplyToRef(scratchParentInverse, scratchLocal);
     local = scratchLocal;
   }
-  local.decompose(scratchScale, scratchRotation, scratchPosition);
+  const whole = decomposeAsAuthored(local, mesh, scratchScale, scratchRotation, scratchPosition);
   mesh.position.copyFrom(scratchPosition);
+  // One shrunk to 0 only moves: its turn and scale cannot be read back.
+  if (!whole) return;
   mesh.rotationQuaternion ??= new Quaternion();
   mesh.rotationQuaternion.copyFrom(scratchRotation);
   mesh.scaling.copyFrom(scratchScale);

@@ -133,6 +133,33 @@ describe("world-delta follow", () => {
     expect(b.getAbsolutePosition().y).toBeCloseTo(0);
   });
 
+  it("moves a mirrored or shrunk away actor without rewriting its scale and turn, also behind a pivot scaled to 0", () => {
+    const { scene } = createHandle();
+    const sync = new EditorSceneSync(scene);
+    const turn = Quaternion.RotationAxis(new Vector3(0, 0, 1), 0.3);
+    const actor = (id: string, scale: [number, number, number], x: number) => createActor(id, id, {
+      transform: { position: [x, 0, 0], rotation: [turn.x, turn.y, turn.z, turn.w], scale }, components: [createMeshComponent(`c-${id}`, "box")],
+    });
+    const scales: Record<string, [number, number, number]> = { plain: [1, 2, 1], mirrored: [-1, 1, 1], twice: [-1, -1, 1], flat: [0, 0, 0] };
+    sync.apply(sceneWith([actor("whole", [1, 1, 1], 0), actor("gone", [0, 0, 0], 1), ...Object.entries(scales).map(([id, scale], at) => actor(id, scale, 3 + at))]));
+    for (const pivotId of ["whole", "gone"]) {
+      const pivot = sync.meshForActor(pivotId)!;
+      const followers = Object.keys(scales).map((id) => sync.meshForActor(id)!);
+      thaw(pivot, ...followers);
+      for (const mesh of [pivot, ...followers]) mesh.computeWorldMatrix(true);
+      const start = pivot.getWorldMatrix().clone();
+      const starts = followers.map((mesh) => ({ world: mesh.getWorldMatrix().clone(), x: mesh.position.x }));
+      pivot.position.x += 2;
+      pivot.computeWorldMatrix(true);
+      followers.forEach((mesh, at) => {
+        applyWorldDeltaToMesh(mesh, starts[at]!.world, worldDelta(start, pivot.getWorldMatrix()));
+        expect(mesh.position.x).toBeCloseTo(starts[at]!.x + 2);
+        Object.values(scales)[at]!.forEach((value, axis) => expect(mesh.scaling.asArray()[axis]).toBeCloseTo(value));
+        expect(Math.abs(Quaternion.Dot(mesh.rotationQuaternion!, turn))).toBeCloseTo(1);
+      });
+    }
+  });
+
   it("orbits a follower when the pivot rotates 90 degrees about Y", () => {
     const { scene } = createHandle();
     const sync = new EditorSceneSync(scene);

@@ -129,6 +129,39 @@ describe("applyOverlayBoxDrag resize", () => {
     expect(next.position[1]).toBeCloseTo(-0.5);
   });
 
+  it("resizes a mirrored element from the dragged edge and keeps it mirrored", () => {
+    const east = applyOverlayBoxDrag(start("e", { x: 0.5, y: 0 }, { scale: [-1, 1, 1] }), { x: 0.9, y: 0 });
+    expect(east.scale[0]).toBeCloseTo(-1.4);
+    expect(east.scale[1]).toBeCloseTo(1);
+    // The west edge, at -0.5, stays.
+    expect(east.position[0] - 0.7).toBeCloseTo(-0.5);
+    const north = applyOverlayBoxDrag(start("n", { x: 0, y: 0.5 }, { scale: [-1, 1, 1] }), { x: 0, y: 0.7 });
+    expect(north.scale[0]).toBeCloseTo(-1);
+    expect(north.scale[1]).toBeCloseTo(1.2);
+    const corner = applyOverlayBoxDrag(start("sw", { x: -0.5, y: -0.5 }, { scale: [-1, -2, 1] }), { x: -0.7, y: -1.5 });
+    expect(corner.scale[0]).toBeCloseTo(-1.2);
+    expect(corner.scale[1]).toBeCloseTo(-2.5);
+  });
+
+  it("puts a mirrored element's handles on the sides they drag", () => {
+    const { scene, engine } = createTestEngine();
+    scene.activeCamera = new FreeCamera("cam", new Vector3(0, 0, -10), scene);
+    const layer = new UtilityLayerRenderer(scene);
+    const mesh = MeshBuilder.CreatePlane("actor", { size: 1 }, scene);
+    const box = createOverlayTransformBox(layer, scene);
+    for (const [x, y] of [[-1, 1], [1, -1], [-1, -1]] as const) {
+      mesh.scaling.set(x, y, 1);
+      mesh.computeWorldMatrix(true);
+      box.attachTo(mesh);
+      const at = (id: string) => { const handle = layer.utilityLayerScene.getMeshByName(`overlay-box-handle-${id}`)!; handle.computeWorldMatrix(true); return handle.getAbsolutePosition(); };
+      expect(at("e").x).toBeCloseTo(0.5);
+      expect(at("n").y).toBeCloseTo(0.5);
+    }
+    box.dispose();
+    scene.dispose();
+    engine.dispose();
+  });
+
   it("clamps scale to a positive minimum instead of flipping through zero", () => {
     const next = applyOverlayBoxDrag(start("e", { x: 0.5, y: 0 }), {
       x: -4,

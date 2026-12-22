@@ -7,6 +7,7 @@ import { createSpriteQuad, setSpriteQuadFlip, setSpriteQuadSize, setSpriteQuadUv
 import { setSpriteTint, spriteTintOf } from "./sprite-tint";
 import { applyAlbedoTexture, applySpriteVisibility, spritePayloadFor, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 import type { SnapshotSceneBinding } from "./snapshot-apply";
+import { playVisualComponentsOf } from "./snapshot-component-commands";
 import type { AnimBoneModifier, AnimLayerBlend, AnimLayerMaskRef } from "@haptic/core";
 import { applyPose, poseRigFor, type PoseAdditive, type PoseClip, type PoseLayering } from "./anim-pose";
 import { batchedSpriteOf, ejectBatchedSprite } from "./world-sprite-batcher";
@@ -593,6 +594,15 @@ export function applyAnimStateToScene(
   }
 }
 
+/** The mesh an actor's animated Sprite draws: the slot's own, or its part when the actor has another visual component. */
+function slotSpriteMesh(binding: SnapshotSceneBinding, slotId: number, spriteGuid: string): Mesh | undefined {
+  const root = binding.meshes.get(slotId);
+  const parts = binding.meshParts.get(slotId);
+  if (!root || !parts?.length) return root;
+  const part = parts.find((entry) => entry.meshKind === "sprite" && entry.meshAssetGuid === spriteGuid);
+  return part ? playVisualComponentsOf(root)?.get(part.componentId) : root;
+}
+
 export function sceneAnimHostFromBinding(
   binding: SnapshotSceneBinding,
   options: {
@@ -619,8 +629,8 @@ export function sceneAnimHostFromBinding(
     isPhysicsDriven: (slotId) => binding.ragdoll?.isDriven(slotId) ?? false,
     getPoseClips: (slotId) => binding.slotPoseClips?.get(slotId) ?? NO_CLIPS,
     getSpriteSlot: (slotId) => {
-      const mesh = binding.meshes.get(slotId);
       const guid = binding.meshAssetGuids.get(slotId);
+      const mesh = guid ? slotSpriteMesh(binding, slotId, guid) : undefined;
       if (!mesh || !guid || !options.spritePayloads) return undefined;
       const payload = spritePayloadFor(binding, guid, options.spritePayloads);
       if (!payload) return undefined;
@@ -629,6 +639,7 @@ export function sceneAnimHostFromBinding(
       boundPayload = payload;
       scratchSlot.mesh = mesh;
       scratchSlot.payload = payload;
+      scratchSlot.pixelsPerUnit = spritePixelsPerUnit(payload.pixelsPerUnit, binding, binding.isOverlaySlot?.(slotId) === true);
       scratchSlot.overlayMesh = binding.spriteOverlays?.get(slotId);
       scratchSlot.spriteAnimations = options.spriteAnimations ?? binding.spriteAnimations;
       return scratchSlot;

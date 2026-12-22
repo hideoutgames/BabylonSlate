@@ -4,7 +4,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Material } from "@babylonjs/core/Materials/material";
 import { createTestEngine } from "./test-support/test-engine";
@@ -125,6 +125,28 @@ describe("gizmo move snap", () => {
     drag.onDragObservable.notifyObservers(event(0.3));
     expect(mesh.position.x).toBeCloseTo(1);
     expect(mesh.position.y).toBe(0.25);
+    host.dispose();
+  });
+});
+
+describe("a mirrored mesh", () => {
+  it("keeps its scale and rotation when it is dragged", () => {
+    const { scene } = createHandle();
+    scene.activeCamera = new FreeCamera("cam", new Vector3(0, 0, -10), scene);
+    const mesh = MeshBuilder.CreateBox("box", { size: 1 }, scene);
+    mesh.scaling.set(-1, 2, 1);
+    mesh.rotationQuaternion = Quaternion.RotationAxis(new Vector3(0, 0, 1), 0.3);
+    const turn = mesh.rotationQuaternion.clone();
+    const host = createGizmoHost(scene, { tool: "translate" });
+    host.attachTo(mesh);
+    const drag = host.positionGizmo.xGizmo.dragBehavior;
+    const at = { dragPlanePoint: Vector3.Zero(), pointerId: 1, pointerInfo: null };
+    drag.onDragStartObservable.notifyObservers(at);
+    drag.onDragObservable.notifyObservers({ ...at, delta: new Vector3(0.5, 0, 0), dragPlaneNormal: Vector3.Forward(), dragDistance: 0.5 });
+    drag.onDragEndObservable.notifyObservers(at);
+    expect(mesh.position.x).toBeCloseTo(0.5);
+    [-1, 2, 1].forEach((value, axis) => expect(mesh.scaling.asArray()[axis]).toBeCloseTo(value));
+    expect(Math.abs(Quaternion.Dot(mesh.rotationQuaternion!, turn))).toBeCloseTo(1);
     host.dispose();
   });
 });

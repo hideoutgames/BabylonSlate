@@ -49,6 +49,7 @@ import {
   applyComponentChildTransforms,
   createActorMesh,
   EDITOR_ACTOR_MESH_PREFIX,
+  isOtherEditorVisual,
   editorComponentMeshName,
   editorMeshName,
   editorModelLoadTarget,
@@ -740,6 +741,9 @@ export class EditorSceneSync {
                 this.pendingVisuals.delete(actor.id);
                 candidate.setEnabled(true);
                 previous.dispose();
+                const actorsById = new Map(sceneData.actors.map((entry) => [entry.id, entry]));
+                this.applyRenderTransforms(actor, actorsById);
+                for (const step of this.collisionVisibilitySteps([actor], actorsById)) void step;
                 applyEditorLayoutClips(this.scene, layout.entries);
                 freezeStaticActorWorldMatrix(candidate);
                 if (!this.applyingScene) {
@@ -836,7 +840,7 @@ export class EditorSceneSync {
       assets: this.assets,
     })) yield 0.7 + 0.2 * progress;
     index = 0;
-    for (const changed of this.collisionVisibilitySteps(sceneData)) {
+    for (const changed of this.collisionVisibilitySteps(sceneData.actors, actorsById)) {
       void changed;
       yield 0.9 + 0.04 * ++index / actorCount;
     }
@@ -1435,14 +1439,17 @@ export class EditorSceneSync {
 
   private syncCollisionVisibility(sceneData: SerializedScene): boolean {
     let changed = false;
-    for (const actorChanged of this.collisionVisibilitySteps(sceneData)) changed ||= actorChanged;
+    for (const actorChanged of this.collisionVisibilitySteps(sceneData.actors)) changed ||= actorChanged;
     return changed;
   }
 
-  private *collisionVisibilitySteps(sceneData: SerializedScene): Generator<boolean, void, unknown> {
-    const actors = new Map(sceneData.actors.map((actor) => [actor.id, actor]));
+  /** `shown`'s collision outlines shown or hidden; `actors` holds the whole Scene's, whose selection theirs follows. */
+  private *collisionVisibilitySteps(
+    shown: readonly SerializedActor[],
+    actors: ReadonlyMap<string, SerializedActor> = new Map(shown.map((actor) => [actor.id, actor])),
+  ): Generator<boolean, void, unknown> {
     let changed = false;
-    for (const actor of sceneData.actors) {
+    for (const actor of shown) {
       const root = this.meshes.get(actor.id);
       if (!root) { yield false; continue; }
       const actorSelected = hasSelectedAncestor(
@@ -1495,10 +1502,12 @@ export class EditorSceneSync {
     for (const { component, guid } of modelMeshComponentsOf(actor)) {
       const payload = this.assets?.modelPayloads?.get(guid);
       if (!payload) continue;
+      const target = editorModelLoadTarget(root, actor, component);
       applyModelMaterialSlots(
-        editorModelLoadTarget(root, actor, component),
+        target,
         payload.materialSlots,
         (materialGuid) => resolve?.(materialGuid) ?? null,
+        { has: (mesh) => isOtherEditorVisual(mesh, target) },
       );
     }
   }
@@ -1756,10 +1765,6 @@ function assignActorMeshMaterial(target: AbstractMesh, material: Material | null
 }
 
 /**
- * `root` and the meshes under it whose Material the editor writes: a static model's pooled leaves among them, not a
- * pooled primitive's leaf, which follows its root.
- */
-/**
  * A 2D surface's own meshes: `visual` and its descendants, but not another actor's root or another component's visual
  * parented under it (a child actor's 2D Texture, a second component), nor anything beneath those.
  */
@@ -1776,11 +1781,21 @@ function ownVisualMeshes(visual: Mesh): AbstractMesh[] {
   return own;
 }
 
+/**
+ * `root` and the meshes under it whose Material the editor writes: a static model's pooled leaves among them, not a
+ * pooled primitive's leaf, which follows its root, nor another actor or component attached there.
+ */
 function meshAndDescendantMeshes(root: Mesh): AbstractMesh[] {
-  // Automatic LOD levels are blocked meshes that mirror their master's material.
-  const children = root
-    .getChildMeshes()
-    .filter((child) => child instanceof Mesh ? !child.isBlocked
-      : isPoolMember(child) && (!child.parent || pooledLeafOf(child.parent as AbstractMesh) !== child));
-  return [root, ...children];
+  const own: AbstractMesh[] = [root];
+  const walk = (node: Node) => {
+    for (const child of node.getChildren()) {
+      if (isOtherEditorVisual(child, root)) continue;
+      // Automatic LOD levels are blocked meshes that mirror their master's material.
+      if (child instanceof Mesh ? !child.isBlocked
+        : child instanceof AbstractMesh && isPoolMember(child) && (!child.parent || pooledLeafOf(child.parent as AbstractMesh) !== child)) own.push(child);
+      walk(child);
+    }
+  };
+  walk(root);
+  return own;
 }
