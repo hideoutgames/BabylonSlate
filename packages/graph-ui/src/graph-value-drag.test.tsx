@@ -1,3 +1,4 @@
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GraphEditor } from "./graph-editor";
@@ -42,6 +43,12 @@ function rect(left: number, top: number, width: number, height: number) {
 
 /** jsdom measures nothing: the returned function reports every node's size to React Flow, as a browser does by itself. */
 function stubMeasurement(): () => void {
+  const report = stubObservedNodes();
+  return () => act(report);
+}
+
+/** As `stubMeasurement`, for a report made while React is at work. */
+function stubObservedNodes(): () => void {
   const observed = new Map<Element, ResizeObserverCallback>();
   vi.stubGlobal("ResizeObserver", class {
     constructor(private readonly report: ResizeObserverCallback) {}
@@ -55,9 +62,9 @@ function stubMeasurement(): () => void {
   });
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(100);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(40);
-  return () => act(() => {
+  return () => {
     for (const [target, report] of [...observed]) report([{ target } as ResizeObserverEntry], {} as ResizeObserver);
-  });
+  };
 }
 
 /** Whether the canvas draws a node, and the ids of the wires it draws. */
@@ -71,17 +78,20 @@ function drawn(container: HTMLElement) {
 
 const DROPPED_WIRE = "e:get-name:value:log:message";
 
-async function renderCanvas(props: Partial<Parameters<typeof GraphEditor>[0]> = {}) {
+async function renderCanvas(props: Partial<Parameters<typeof GraphEditor>[0]> = {}, beside?: ReactNode) {
   const onCanvasApi = vi.fn<(api: GraphCanvasDropApi | null) => void>();
   const onChange = vi.fn();
   const view = render(
-    <GraphEditor
-      initialGraph={wiredGraph()}
-      sessionViewport={{ x: 0, y: 0, zoom: 0.5 }}
-      onCanvasApi={onCanvasApi}
-      onChange={onChange}
-      {...props}
-    />,
+    <>
+      <GraphEditor
+        initialGraph={wiredGraph()}
+        sessionViewport={{ x: 0, y: 0, zoom: 0.5 }}
+        onCanvasApi={onCanvasApi}
+        onChange={onChange}
+        {...props}
+      />
+      {beside}
+    </>,
   );
   await waitFor(() => expect(onCanvasApi.mock.calls.at(-1)?.[0]).toBeTruthy());
   // jsdom lays nothing out: the canvas fills 800 x 600 and the message input's centre is at (400, 100).
@@ -171,7 +181,29 @@ describe("GraphEditor value drag", () => {
       measure();
       expect(drawn(container).node("get-name")).toBe(true);
     });
-    expect(drawn(container).wires()).toEqual([DROPPED_WIRE]);
+    await waitFor(() => expect(drawn(container).wires()).toEqual([DROPPED_WIRE]));
+  });
+
+  it("draws the wire of a dropped node measured while its commit reaches React Flow", async () => {
+    // React Flow then takes the commit's unmeasured copy after the measurement, and forgets where the pins are.
+    const report = stubObservedNodes();
+    let committed = () => {};
+    function MeasuredInCommit() {
+      const [commits, setCommits] = useState(0);
+      useLayoutEffect(() => {
+        committed = () => setCommits((count) => count + 1);
+        if (commits > 0) report();
+      }, [commits]);
+      return null;
+    }
+    const onChange = vi.fn(() => committed());
+    const { api, container } = await renderCanvas({ onChange }, <MeasuredInCommit />);
+    act(() => {
+      api.valueDrag!.drop(380, 100, getNode(), "value");
+    });
+    await waitFor(() => expect(drawn(container).node("get-name")).toBe(true));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(drawn(container).wires()).toEqual([DROPPED_WIRE]));
   });
 
   it("shows the copies of a node duplicated with its wire before its drop is placed", async () => {

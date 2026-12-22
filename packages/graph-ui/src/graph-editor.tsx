@@ -2569,6 +2569,8 @@ function GraphEditorCanvas({
     },
     [clearValueDropPreview, pinFlowPoint, screenToFlowPosition, valueDropPreview, valueDropTargetAt],
   );
+  /** Nodes whose size and pins React Flow measures again once the commit that asks for it has rendered. */
+  const [measureRequest, setMeasureRequest] = useState<{ ids: readonly string[] } | null>(null);
   // The placed node is committed once it has been measured, its output then level with the input it feeds and a
   // gap left of it, nudged up or down clear of other nodes: one graph change with its wire. Both are first drawn by
   // that commit, so no frame shows them where the node was only estimated to go.
@@ -2602,6 +2604,9 @@ function GraphEditorCanvas({
       current.map((node) => (node.id === pending.nodeId ? { ...revealed(node), position } : node)),
       currentEdges.map(revealed),
     );
+    // The committed copy may not hold a measurement made meanwhile. React Flow then forgets where the node's pins are,
+    // and draws the node without its wire until it measures the node again.
+    setMeasureRequest({ ids: [pending.nodeId] });
   }, [commitGraph, pinFlowPoint, storeApi]);
   useEffect(() => () => {
     const pending = pendingValueDropRef.current;
@@ -4429,7 +4434,6 @@ function GraphEditorCanvas({
   // has rendered, the canvas rebuilds its own copies of them from the host's graph, as a host refresh
   // does (`refreshCanvasNodes`), so a node that stopped following its data renders again from it.
   const [refreshRequest, setRefreshRequest] = useState<{ ids: readonly string[] } | null>(null);
-  const [measureRequest, setMeasureRequest] = useState<{ ids: readonly string[] } | null>(null);
   const updateNodeInternals = useUpdateNodeInternals();
   const refreshNodes = useCallback((nodeIds: string[]) => {
     if (nodeIds.length === 0) return;
@@ -4443,7 +4447,7 @@ function GraphEditorCanvas({
     // Only a new request refreshes; the host graph it reads is the one rendered with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshRequest]);
-  // After the rebuilt nodes render: their handles are measured again and a stale pin highlight goes.
+  // After the nodes render: their handles are measured again and a stale pin highlight goes.
   useEffect(() => {
     if (!measureRequest) return;
     updateNodeInternals([...measureRequest.ids]);
