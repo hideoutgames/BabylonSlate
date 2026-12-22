@@ -1151,6 +1151,29 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(result.payload.components?.map((component) => component.properties.meshKind)).toEqual(meshKinds);
   });
 
+  it.each([["2d", "xy"], ["3d", "xz"]])("starts a new Class of NavMesh Actor on the plane of the active Scene's %s Physics World", async (physicsWorld, plane) => {
+    installRegistry([]);
+    // Its Viewport shows the other dimension, and so does the Scene opened before it.
+    const other = physicsWorld === "2d" ? "3d" : "2d";
+    const level = (id: string, viewportMode: string, world: string) =>
+      ({ id, ref: { kind: "scene", path: `assets/${id}.scene.hasset` }, content: { viewportMode, settings: { physicsWorld: world } } });
+    docs.openDocuments = [level("first", physicsWorld, other), level("level", other, physicsWorld)];
+    docs.activeDocumentId = "level";
+    const createAsset = vi.fn(async () => ({ ...texture(0), path: "assets/Ground.class.hasset" }));
+    docs.assetRegistry = { ...(docs.assetRegistry as object), createAsset };
+    render(<ContentBrowserWorkspace />);
+
+    fireEvent.click(screen.getByTestId("content-browser-new-asset"));
+    fireEvent.click(screen.getByTestId("search-item-Class"));
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "Ground" } });
+    tapTreeRow(screen.getByRole("tree", { name: "Parent Class" }).querySelector('[data-testid="tree-row-NavMeshActor"]')!);
+    fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
+
+    await waitFor(() => expect(createAsset).toHaveBeenCalledOnce());
+    const result = (createAsset.mock.calls[0] as unknown as [string, string, { payload: { components: Array<{ classId: string; properties: Record<string, unknown> }> } }])[2];
+    expect(result.payload.components).toMatchObject([{ classId: "NavMeshComponent", properties: { plane } }]);
+  });
+
   it("retains the new asset draft when the storage write fails", async () => {
     installRegistry([]);
     docs.assetRegistry = { ...(docs.assetRegistry as object), createAsset: vi.fn().mockRejectedValue(new Error("Project storage unavailable")) };

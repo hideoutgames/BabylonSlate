@@ -200,6 +200,8 @@ interface PendingSceneDocument {
   content: SerializedScene | SerializedSceneLayer;
   /** Lower saves first; referenced documents must save before their referrers. */
   order: number;
+  /** What the scene's NavMesh bakes from, once the scene is saved. */
+  navBake?: NavMeshGenerateInput;
 }
 
 /** Save order for extra scene documents (the main scene always saves last). */
@@ -266,6 +268,7 @@ export interface FeatureTestContext {
     name: string;
     content: SerializedScene | SerializedSceneLayer;
     order: number;
+    navBake?: NavMeshGenerateInput;
   }): Promise<{ guid: string; path: string }>;
   /** Zone helpers: label, Outliner folder and world positions. */
   zone(id: FeatureTestZoneId): FeatureTestZoneHandle;
@@ -557,14 +560,14 @@ export function createFeatureTestContext(options: {
       assets.classes[classId] = ref;
       return ref;
     },
-    async addSceneDocument({ kind, folder, name, content, order }) {
+    async addSceneDocument({ kind, folder, name, content, order, navBake }) {
       const suffix = kind === "scene" ? ".scene.hasset" : ".scenelayer.hasset";
       const path = storagePath(folder, `${name}${suffix}`);
       if (sceneDocuments.some((entry) => entry.path === path)) {
         throw new Error(`FeatureTest scene document "${path}" already exists.`);
       }
       const guid = await host.guidForAsset(path);
-      sceneDocuments.push({ kind, path, guid, content, order });
+      sceneDocuments.push({ kind, path, guid, content, order, ...(navBake ? { navBake } : {}) });
       return { guid, path };
     },
     zone,

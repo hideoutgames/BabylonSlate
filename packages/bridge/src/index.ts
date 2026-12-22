@@ -71,6 +71,7 @@ export {
   type RuntimeSceneContent,
   type DebugColliderPrimitive,
   type DebugNavAgent,
+  type DebugNavBlocker,
   type DebugBehaviourTree,
   type DebugGraphTrace,
   type DebugStep,

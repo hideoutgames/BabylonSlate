@@ -708,7 +708,7 @@ export function spawnPlacedActor(
         {
           id: `${id}-navmesh`,
           classId: "NavMeshComponent",
-          properties: defaultPropertiesFor("NavMeshComponent"),
+          properties: defaultPropertiesFor("NavMeshComponent", scene.settings.physicsWorld),
         },
       ],
     }));

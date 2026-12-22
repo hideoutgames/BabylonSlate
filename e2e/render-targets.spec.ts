@@ -34,6 +34,7 @@ test("render targets capture only their selected pass", async ({ page }, testInf
     ["Material WorldNormal", [186, 186, 0, 255]],
     ["Feedback First", [64, 128, 32, 255]],
     ["Feedback Second", [64, 128, 32, 255]],
+    ["Feedback New Image", [0, 255, 0, 255]],
     ["Feedback Updated First", [0, 255, 0, 255]],
     ["Feedback Updated Second", [0, 255, 0, 255]],
     ["Material After Feedback", [0, 255, 0, 255]],

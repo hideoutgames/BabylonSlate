@@ -24,4 +24,5 @@ Finds a walkable route between two points on the navigation mesh.
 ## Notes
 
 - **Path** lists the corner points from **From** to **To**. It is empty when no route exists, or when a point is farther from the mesh than 400 units (4 m) along any axis. A point closer than that is snapped onto the mesh, as [Move to](move-to.md) does.
+- On a 2D [NavMesh](../../components/nav-mesh.md) every point takes the Z of **From**.
 - Needs a baked navigation mesh in the current scene; use **Bake NavMesh** in the NavMesh actor's **Inspector**.

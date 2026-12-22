@@ -16,6 +16,7 @@ import {
   safeFolderName,
   uniqueAssetFileStem,
   isSceneWorkspaceKind,
+  type PhysicsWorldKind,
   type SerializedScene,
   type ViewportMode,
 } from "@haptic/core";
@@ -596,17 +597,25 @@ export function visualForIndexedAsset(
   return resolveTypeVisual({ assetType: asset.header.type });
 }
 
-/**
- * The mode new authored content starts in: the active Scene or Scene Layer
- * tab's, else the first open one's; 3D when none is open.
- */
-export function openSceneViewportMode(
-  documents: ReadonlyArray<{ id: string; ref: { kind: string }; content: unknown }>,
-  activeDocumentId: string | null,
-): ViewportMode {
+type OpenTab = { id: string; ref: { kind: string }; content: unknown };
+
+/** The Scene or Scene Layer tab new authored content goes by: the active one, else the first open one. */
+function sceneTab(documents: readonly OpenTab[], activeDocumentId: string | null): OpenTab | undefined {
   const scenes = documents.filter((doc) => isSceneWorkspaceKind(doc.ref.kind));
-  const scene = scenes.find((doc) => doc.id === activeDocumentId) ?? scenes[0];
-  return (scene?.content as SerializedScene | null | undefined)?.viewportMode === "2d" ? "2d" : "3d";
+  return scenes.find((doc) => doc.id === activeDocumentId) ?? scenes[0];
+}
+
+/** The mode new authored content starts in: its scene tab's; 3D when none is open. */
+export function openSceneViewportMode(documents: readonly OpenTab[], activeDocumentId: string | null): ViewportMode {
+  const scene = sceneTab(documents, activeDocumentId)?.content as SerializedScene | null | undefined;
+  return scene?.viewportMode === "2d" ? "2d" : "3d";
+}
+
+/** The Physics World new authored content starts for: its scene tab's, always 2D in a Scene Layer; 3D when none is open. */
+export function openScenePhysicsWorld(documents: readonly OpenTab[], activeDocumentId: string | null): PhysicsWorldKind {
+  const tab = sceneTab(documents, activeDocumentId);
+  if (tab?.ref.kind === "scene-layer") return "2d";
+  return (tab?.content as SerializedScene | null | undefined)?.settings?.physicsWorld === "2d" ? "2d" : "3d";
 }
 
 /**

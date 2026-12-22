@@ -19,6 +19,7 @@ import {
   buildParentClassTreeRows,
   isContentBrowserEmptyGridDoubleClickTarget,
   buildNewAssetResult,
+  openScenePhysicsWorld,
   openSceneViewportMode,
   classDocumentShowsPrefab,
   contentBrowserSelectionMoves,
@@ -1298,6 +1299,17 @@ describe("content-browser-helpers", () => {
     // A Class tab is not a Scene: the first open Scene decides.
     expect(openSceneViewportMode([graph, scene2d, scene3d], "class")).toBe("2d");
     expect(openSceneViewportMode([graph], "class")).toBe("3d");
+  });
+
+  it("takes the new-content Physics World from the same tab", () => {
+    const tab = (id: string, kind: string, physicsWorld?: string) => ({ id, ref: { kind }, content: physicsWorld ? { settings: { physicsWorld } } : null });
+    const flat = tab("flat", "scene", "2d");
+    const deep = tab("deep", "scene", "3d");
+    expect(openScenePhysicsWorld([deep, flat], "flat")).toBe("2d");
+    expect(openScenePhysicsWorld([flat, deep], "deep")).toBe("3d");
+    expect(openScenePhysicsWorld([deep, tab("hud", "scene-layer")], "hud")).toBe("2d");
+    expect(openScenePhysicsWorld([tab("class", "graph"), flat, deep], "class")).toBe("2d");
+    expect(openScenePhysicsWorld([], null)).toBe("3d");
   });
 
   it("creates a GameSubsystem child whose name only contains an engine id", () => {

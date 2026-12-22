@@ -25,6 +25,7 @@ import { classParentLookup } from "../lib/class-asset-lookup";
 import { playSceneLibraryPaths } from "../lib/plugin-ui";
 import { CONTENT_DIAGNOSTIC_TYPES, contentDiagnostics, projectContentDiagnosticContext } from "../lib/content-diagnostics";
 import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
+import { isBakedNavMesh, unreadableNavMeshMessage } from "@haptic/navigation/chunk";
 import {
   assetsFromIndexed,
   collectAndExportGame,
@@ -279,6 +280,11 @@ export async function exportProjectGameArtifact(
   });
   const contentErrors = content.filter((entry) => entry.severity === "error");
   if (contentErrors.length > 0) return { ok: false as const, error: contentErrors.map((entry) => entry.message).join("\n") };
+  // Play reports these as well and goes on without navigation, so they do not stop the export.
+  const unreadableNavMeshes = [...reachableGuids].flatMap((guid) => {
+    const navmesh = loaded.navmeshByGuid(guid);
+    return !navmesh || isBakedNavMesh(navmesh) ? [] : [unreadableNavMeshMessage(assetByGuid.get(guid)?.header.name ?? guid, loaded.sceneByGuid(guid)?.actors)];
+  });
   const packed = await collectAndExportGame({
     startupSceneGuid,
     project: exportDocument
@@ -346,6 +352,6 @@ export async function exportProjectGameArtifact(
     assertTrustGatedNodesAllowed: (findings) => projectService.extensions.assertTrustGatedNodesAllowed(findings),
     ...(appIcon ? { appIcon } : {}),
   });
-  if (!isErr(packed)) packed.value.warnings.push(...content.map((entry) => entry.message));
+  if (!isErr(packed)) packed.value.warnings.push(...content.map((entry) => entry.message), ...unreadableNavMeshes);
   return packed;
 }

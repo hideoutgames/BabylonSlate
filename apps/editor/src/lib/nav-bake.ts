@@ -1,7 +1,10 @@
 import type {
+  NavMeshActorSettings,
   NavMeshGenerateInput,
   NavMeshGenerateSettings,
+  XyChain,
 } from "@haptic/navigation";
+import type { NavBakeCollectExtras } from "@haptic/render";
 
 export type NavBakePhase =
   | "showing"
@@ -9,10 +12,7 @@ export type NavBakePhase =
   | "generating"
   | "writing";
 
-export type NavBakeGeometry = {
-  positions: ArrayLike<number>;
-  indices: ArrayLike<number>;
-};
+export type NavBakeGeometry = Pick<NavMeshGenerateInput, "positions" | "indices" | "blockers">;
 
 export type RunNavBakeOptions = {
   waitPaintedFrame: () => Promise<void>;
@@ -76,6 +76,7 @@ export async function runNavBake(options: RunNavBakeOptions): Promise<Uint8Array
     options.generate({
       positions: geometry.positions,
       indices: geometry.indices,
+      blockers: geometry.blockers,
       settings: options.settings,
     }),
     options.signal,
@@ -84,6 +85,20 @@ export async function runNavBake(options: RunNavBakeOptions): Promise<Uint8Array
   options.onPhase("writing");
   await options.write(bytes);
   return bytes;
+}
+
+/**
+ * What a bake collects beside the Scene's actors: the Tilemap walls of a NavMesh on the 2D plane, loaded only for one,
+ * and the Bake Bounds when they are on.
+ */
+export async function navBakeExtras(
+  settings: NavMeshActorSettings,
+  tilemapChains: () => Promise<readonly XyChain[]>,
+): Promise<NavBakeCollectExtras> {
+  return {
+    ...(settings.plane === "xy" ? { tilemapChains: await tilemapChains() } : {}),
+    ...(settings.bakeBoundsEnabled ? { bakeBounds: { min: settings.bakeBoundsMin, max: settings.bakeBoundsMax } } : {}),
+  };
 }
 
 export function waitPaintedFrame(): Promise<void> {

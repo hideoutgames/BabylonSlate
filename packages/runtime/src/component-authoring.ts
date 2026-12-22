@@ -96,7 +96,8 @@ export function defaultComponentAuthoringProperties(
     case "NavAgentComponent":
       return { ...DEFAULT_NAV_AGENT_PARAMS };
     case "NavMeshComponent":
-      return { ...defaultNavMeshComponentProperties() };
+      // A new NavMesh lies on its Scene's physics plane; from then on only its own Plane setting decides.
+      return { ...defaultNavMeshComponentProperties(), plane: physicsWorld === "2d" ? "xy" : "xz" };
     case "NavMeshBlockerComponent":
       return { ...defaultNavMeshBlockerComponentProperties() };
     case "BlockingVolumeComponent":

@@ -43,13 +43,13 @@ export function useViewportNavmesh({
   const registerNavBakeCollector = navBake?.registerCollector;
   useEffect(() => {
     if (!registerNavBakeCollector) return;
-    registerNavBakeCollector((extras) => {
+    registerNavBakeCollector((plane, extras) => {
       const handle = engineRef.current;
       const current = sceneRef.current;
       if (!handle?.editor || !current) {
         return { positions: [], indices: [] };
       }
-      return collectNavBakeGeometry(handle.editor.sync, current, {
+      return collectNavBakeGeometry(handle.editor.sync, current, plane, {
         ...extras,
         spriteAssets: handle.editor.sync.spriteCollisionAssets(),
       });
@@ -108,7 +108,6 @@ export function useViewportNavmesh({
     overlay.sync(
       lastBakedNavmesh ?? stored?.bytes ?? null,
       navDebugBlockersFromActors(scene.actors),
-      scene.settings.physicsWorld,
     ).then(() => { navmeshFailureRef.current = null; }, reportNavmeshFailure);
   }, [
     lastBakedNavmesh,

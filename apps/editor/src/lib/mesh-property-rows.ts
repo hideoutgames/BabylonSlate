@@ -139,16 +139,16 @@ export function meshPropertyRows(
       description: "With Occlusion Culling on, whether this mesh hides what is behind it. Auto: when solid and large enough on screen.",
       onChange: (next) => update("occluder", next),
     },
-    ...(context.physicsWorld === "3d" ? [{
-      kind: "enum" as const,
+    {
+      kind: "enum",
       id: rowId(actorId, component.id, "affectsNavigation"),
       label: "Affects Navigation",
       value: parseColliderAffectsNavigation(component.properties.affectsNavigation),
       defaultValue: "auto",
       options: COLLIDER_AFFECTS_NAVIGATION.map((value) => ({ value, label: AFFECTS_NAVIGATION_LABELS[value] })),
-      description: "Auto: only meshes on actors that stay in place (no dynamic or kinematic body, no Movement, no Nav Agent) carve the navmesh.",
-      onChange: (next: string) => update("affectsNavigation", parseColliderAffectsNavigation(next)),
-    }] : []),
+      description: "Auto: only meshes on actors that stay in place (no dynamic or kinematic body, no Movement, no Nav Agent) carve a Ground NavMesh.",
+      onChange: (next) => update("affectsNavigation", parseColliderAffectsNavigation(next)),
+    },
     ...genericRows(
       actorId,
       component,
