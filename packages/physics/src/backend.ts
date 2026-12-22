@@ -124,7 +124,7 @@ export interface PhysicsBackend {
   /** Optional optimized query for repeated sphere casts, excluding triggers. Own until disposed. */
   createSphereSweep?(radius: number): SphereSweepQuery;
 
-  /** A character controller on an existing body: Rapier's kinematic controller in 2D, a custom collide-and-slide solve in Havok, an AABB slide in software. */
+  /** A character controller on an existing body: one collide-and-slide solve (`CharacterSolver`) on Havok and Rapier, an AABB slide in software. */
   createCharacterController(desc: CharacterControllerDesc): void;
   destroyCharacterController(id: string): void;
   /**
@@ -138,8 +138,11 @@ export interface PhysicsBackend {
    * whole horizontal displacement over walkable ground (no steeper than
    * `maxSlopeAngle`), up, down and across it. Height follows the surface, and
    * a character that was grounded stays on it over crests and kinks and down
-   * drops within `groundSnapDistance`. Walls and steeper slopes block it. A
-   * positive `translation.y` leaves the ground.
+   * drops within `groundSnapDistance`. Walls and steeper slopes block it, and
+   * only a character held between two of them stands on them. A positive
+   * `translation.y` leaves the ground, unless the ground climbs faster.
+   * On the native backends a teleport takes a character off its ground, unless
+   * it keeps the position and only turns it.
    *
    * Velocity is the character's own motion over `dt`: a push out of an
    * overlap, or a moving ground's carry, moves it without being speed, and

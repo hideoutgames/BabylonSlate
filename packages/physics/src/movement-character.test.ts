@@ -366,17 +366,51 @@ it.each(["havok", "rapier", "software3d", "software2d"] as const)(
           expect(Math.abs(result.velocity.y / M)).toBeLessThan(0.005);
           expect(result.grounded).toBe(true);
         }
-        // The floor rose 1 m, and the wall's face reached x = 0.5: both took the character with them, though Rapier
-        // does not always push one out of a wall's way.
+        // The floor rose 1 m, and the wall's face reached x = 0.5: both took the character with them.
         const { x, y } = result!.position;
         if (mover === "rising") expect(Math.abs(y / M - 1.9)).toBeLessThan(0.03);
-        if (mover === "wall" && kind !== "rapier") expect(Math.abs(x / M - 0.9)).toBeLessThan(0.03);
+        // Rapier also carries a character along with the kinematic body it stands on.
+        if (mover === "sliding" && kind === "rapier") expect(Math.abs(x / M - 2)).toBeLessThan(0.05);
+        if (mover === "wall") expect(Math.abs(x / M - 0.9)).toBeLessThan(0.03);
       } finally {
         backend.dispose();
       }
     }
   },
 );
+
+it.each(["havok", "rapier"] as const)("%s keeps a character on the slope it stands on through a teleport that only turns it, not through one that moves it", async (kind) => {
+  const backend = await characterBackend(kind);
+  try {
+    // Down 40 degrees, 0.2 m a tick falls 0.168 m, further than the ground snap: only a character that follows the
+    // slope from its last move stays on it.
+    const angle = (-40 * Math.PI) / 180, fall = 0.2 * Math.tan(angle);
+    backend.createBody({ id: "slope", actorId: "slope", motionType: "static", mass: 1, linearDamping: 0, angularDamping: 0, gravityScale: 0,
+      transform: { position: cm({ x: 0.5 * Math.sin(angle), y: -0.5 * Math.cos(angle), z: 0 }), rotation: { x: 0, y: 0, z: Math.sin(angle / 2), w: Math.cos(angle / 2) } } });
+    box(backend, "slope", { x: 20, y: 0.5, z: 5 });
+    body(backend, "player", { x: 0, y: 0.5 + 0.41 / Math.cos(angle), z: 0 }, true);
+    capsule(backend, "player");
+    backend.createCharacterController({ id: "motor", bodyId: "player", offset: 0.01 * M, radius: 0.4 * M, height: 1.8 * M });
+    const move = (x: number) => {
+      const result = backend.moveCharacter("motor", { x: x * M, y: PULL, z: 0 }, 1 / 60)!;
+      backend.step(1 / 60);
+      return result;
+    };
+    let result = move(0);
+    for (let i = 0; i < 20; i++) {
+      const before = result.position;
+      backend.teleportBody("player", { position: before, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+      result = move(0.2);
+      expect(result.grounded).toBe(true);
+      expect((result.position.y - before.y) / M).toBeCloseTo(fall, 2);
+    }
+    const { x, y, z } = result.position;
+    backend.teleportBody("player", { position: { x, y: y + 0.05 * M, z }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+    expect(move(0).grounded).toBe(false);
+  } finally {
+    backend.dispose();
+  }
+});
 
 it.each(["havok", "rapier"] as const)("%s keeps a running character on a floor that rises", async (kind) => {
   const { backend, move, place } = await standing(kind);

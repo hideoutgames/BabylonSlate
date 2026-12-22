@@ -296,9 +296,8 @@ export class MovementWorldSync {
       state.jumpRequested = false; state.jumpRemaining = 0; state.sinceGround = Infinity;
       jumped = true;
     }
-    const rising = state.velocity.y > 0;
     if (!free) {
-      if (state.grounded && !rising) state.velocity.y = 0;
+      if (state.grounded && state.velocity.y <= 0) state.velocity.y = 0;
       state.velocity.y = Math.max(-props.maxFallSpeed, state.velocity.y - Math.max(0, this.host.gravity(actor)) * props.gravityScale * dt);
     }
     const translation = { x: state.velocity.x * dt, y: state.velocity.y * dt, z: state.velocity.z * dt };
@@ -306,8 +305,10 @@ export class MovementWorldSync {
     if (!moved) { this.unavailable(component, state); return; }
     state.unavailable = false;
     state.velocity = { ...moved.velocity };
-    const grounded = !free && moved.grounded && !rising;
-    if (grounded) { state.velocity.y = 0; state.sinceGround = 0; }
+    // A jump leaves the ground even where the slope it runs up climbs faster than it rises.
+    const grounded = !free && moved.grounded && !jumped;
+    if (!free && moved.grounded) state.velocity.y = 0;
+    if (grounded) state.sinceGround = 0;
     else state.sinceGround += dt;
     if (state.jumpRequested) {
       state.jumpRemaining -= dt;
