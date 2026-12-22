@@ -146,7 +146,7 @@ export function meshPropertyRows(
       value: parseColliderAffectsNavigation(component.properties.affectsNavigation),
       defaultValue: "auto",
       options: COLLIDER_AFFECTS_NAVIGATION.map((value) => ({ value, label: AFFECTS_NAVIGATION_LABELS[value] })),
-      description: "Auto: only meshes on actors that stay in place (no dynamic or kinematic body, no Movement, no Nav Agent) carve the navmesh.",
+      description: "Auto: only meshes on actors that stay in place (no dynamic or kinematic body, no Movement, no Nav Agent) carve a Ground NavMesh.",
       onChange: (next: string) => update("affectsNavigation", parseColliderAffectsNavigation(next)),
     }] : []),
     ...genericRows(

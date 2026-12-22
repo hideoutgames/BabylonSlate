@@ -4,6 +4,7 @@ export type {
   NavCostVolume,
   NavMeshGenerateInput,
   NavMeshGenerateSettings,
+  NavMeshPlane,
   NavMeshSettings,
   NavObstacleKind,
   NavPoint,
@@ -15,6 +16,9 @@ export { facingYawFromVelocity } from "./facing";
 export {
   NAVMESH_CHUNK_ID,
   navmeshChunk,
+  packBakedNavMesh,
+  readBakedNavMesh,
+  type BakedNavMesh,
   type NavmeshChunk,
 } from "./chunk";
 export {
@@ -28,6 +32,7 @@ export {
   navMeshGenerateSettings,
   navMeshRecastConfig,
   NAV_MIN_WALKABLE_HEIGHT_CELLS,
+  NAV_XY_UNUSED_SETTINGS,
   type NavMeshActorSettings,
   type NavMeshRecastConfig,
   type NavMeshBlockerProperties,

@@ -3,6 +3,7 @@ import {
   NAV_UNITS_PER_METRE,
   type NavAgentParams,
   type NavMeshGenerateSettings,
+  type NavMeshPlane,
   type NavMeshSettings,
 } from "./types";
 
@@ -28,6 +29,10 @@ function asNumber(value: unknown, fallback: number): number {
 
 function asBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
+}
+
+function asPlane(value: unknown, fallback: NavMeshPlane): NavMeshPlane {
+  return value === "xz" || value === "xy" ? value : fallback;
 }
 
 function asVector3(
@@ -67,6 +72,7 @@ export function parseNavMeshActorSettings(
 ): NavMeshActorSettings {
   const defaults = defaultNavMeshComponentProperties();
   return {
+    plane: asPlane(properties.plane, defaults.plane),
     cellSize: asNumber(properties.cellSize, defaults.cellSize),
     cellHeight: asNumber(properties.cellHeight, defaults.cellHeight),
     walkableSlopeAngle: asNumber(
@@ -118,6 +124,7 @@ export function parseNavMeshSettings(
 ): NavMeshSettings {
   const parsed = parseNavMeshActorSettings(properties);
   return {
+    plane: parsed.plane,
     cellSize: parsed.cellSize,
     cellHeight: parsed.cellHeight,
     walkableSlopeAngle: parsed.walkableSlopeAngle,
@@ -147,6 +154,28 @@ export function navMeshGenerateSettings(properties: Record<string, unknown>): Na
 /** Recast rejects a Walkable Height under three cell heights. */
 export const NAV_MIN_WALKABLE_HEIGHT_CELLS = 3;
 
+/**
+ * The settings an X/Y bake has no use for: its floor is flat and its walls all stand `NAV_2D_WALL_HEIGHT` tall. It takes
+ * their defaults whatever is stored, since other values can let agents through walls (a Walkable Climb of a wall's
+ * height, a Cell Height that a whole wall fits in).
+ */
+export const NAV_XY_UNUSED_SETTINGS = [
+  "cellHeight",
+  "walkableSlopeAngle",
+  "walkableHeight",
+  "walkableClimb",
+  "detailSampleDist",
+  "detailSampleMaxError",
+] as const satisfies ReadonlyArray<keyof NavMeshSettings>;
+
+/** `settings` as their plane bakes them (`NAV_XY_UNUSED_SETTINGS`). */
+function planeSettings(settings: NavMeshSettings): NavMeshSettings {
+  if (settings.plane !== "xy") return settings;
+  const out = { ...settings };
+  for (const key of NAV_XY_UNUSED_SETTINGS) out[key] = DEFAULT_NAV_MESH_SETTINGS[key];
+  return out;
+}
+
 /** Keeps a whole number of centimetres from flipping a cell count through float error (0.3 m cells are 30.000000000000004). */
 const CELL_EPSILON = 1e-6;
 
@@ -165,8 +194,10 @@ function cellsDown(length: number, cell: number): number {
  * and Walkable Radius cells, rounded as Recast's own sample converts agent sizes: height and radius up, so an agent is
  * never given less room than it needs, and climb down, so it never steps higher than allowed. Walkable Height is at
  * least `NAV_MIN_WALKABLE_HEIGHT_CELLS`. The other settings are already in Recast's units and pass through.
+ * An X/Y bake keeps only the settings it has a use for.
  */
-export function navMeshRecastConfig(settings: NavMeshSettings) {
+export function navMeshRecastConfig(authored: NavMeshSettings) {
+  const settings = planeSettings(authored);
   return {
     cs: settings.cellSize,
     ch: settings.cellHeight,

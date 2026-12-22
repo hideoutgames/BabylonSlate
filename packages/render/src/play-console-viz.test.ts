@@ -172,7 +172,7 @@ describe("play console visualization", () => {
     };
     viz.applyCommand({ type: "setShowPathfinding", enabled: true });
     viz.applyCommand({ type: "setShowNavAgent", enabled: true });
-    expect(viz.applyCommand({ type: "debugNavigation", agents: [agent], world: "3d" })).toBe(true);
+    expect(viz.applyCommand({ type: "debugNavigation", agents: [agent], plane: "xz" })).toBe(true);
     expect(scene.getMeshByName("playConsoleViz:nav:guard:path")).not.toBeNull();
     expect(scene.getMeshByName("playConsoleViz:nav:guard:markers")).not.toBeNull();
     const bounds = scene.getMeshByName("playConsoleViz:nav:guard:bounds");
@@ -182,7 +182,7 @@ describe("play console visualization", () => {
     expect(label!.metadata.label).toContain("Guard");
     expect(label!.metadata.label).toContain("walking");
     expect(label!.isPickable).toBe(false);
-    viz.applyCommand({ type: "debugNavigation", agents: [{ ...agent, position: { x: 2, y: 0, z: 2 } }], world: "3d" });
+    viz.applyCommand({ type: "debugNavigation", agents: [{ ...agent, position: { x: 2, y: 0, z: 2 } }], plane: "xz" });
     expect(scene.getMeshByName("playConsoleViz:nav:guard:label")!.uniqueId).toBe(label!.uniqueId);
     expect(label!.position.x).toBe(2);
     viz.applyCommand({ type: "setShowPathfinding", enabled: false });
@@ -190,10 +190,10 @@ describe("play console visualization", () => {
     viz.applyCommand({ type: "setShowNavAgent", enabled: false });
     expect(scene.meshes.filter((mesh) => mesh.name.startsWith("playConsoleViz:nav:"))).toHaveLength(0);
     viz.applyCommand({ type: "setShowPathfinding", enabled: true });
-    viz.applyCommand({ type: "debugNavigation", agents: [agent], world: "2d" });
+    viz.applyCommand({ type: "debugNavigation", agents: [agent], plane: "xy" });
     expect(scene.getMeshByName("playConsoleViz:nav:guard:path")).not.toBeNull();
     expect(scene.getMeshByName("playConsoleViz:nav:guard:bounds")).toBeNull();
-    viz.applyCommand({ type: "debugNavigation", agents: [], world: "2d" });
+    viz.applyCommand({ type: "debugNavigation", agents: [], plane: "xy" });
     expect(scene.getMeshByName("playConsoleViz:nav:guard:path")).toBeNull();
     viz.dispose();
     expect(scene.materials.filter((material) => material.name.startsWith("playConsoleViz:"))).toHaveLength(0);

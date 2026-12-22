@@ -8,6 +8,7 @@ import {
   type SerializedComponent,
   type SerializedScene,
 } from "@haptic/core";
+import { createNavigationBackend } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
 import { createTestEngine } from "./test-support/test-engine";
 import { EditorSceneSync } from "./editor-scene-sync";
@@ -59,7 +60,7 @@ describe("collectNavBakeGeometry", () => {
       ],
     };
     sync.apply(sceneData);
-    const geometry = collectNavBakeGeometry(sync, sceneData);
+    const geometry = collectNavBakeGeometry(sync, sceneData, "xz");
     // Only the ground's two triangles; attached editor camera geometry is not walkable.
     expect(geometry.positions).toHaveLength(12);
     expect(geometry.indices).toHaveLength(6);
@@ -79,7 +80,7 @@ describe("collectNavBakeGeometry", () => {
       ],
     };
     sync.apply(sceneData);
-    const geometry = collectNavBakeGeometry(sync, sceneData);
+    const geometry = collectNavBakeGeometry(sync, sceneData, "xz");
     const bytes = await generateNavMesh(geometry);
     expect(bytes.byteLength).toBeGreaterThan(32);
     sync.dispose();
@@ -110,8 +111,8 @@ describe("collectNavBakeGeometry", () => {
       actors: [near, far],
     };
     sync.apply(sceneData);
-    const all = collectNavBakeGeometry(sync, sceneData);
-    const clipped = collectNavBakeGeometry(sync, sceneData, {
+    const all = collectNavBakeGeometry(sync, sceneData, "xz");
+    const clipped = collectNavBakeGeometry(sync, sceneData, "xz", {
       bakeBounds: {
         min: { x: -200, y: -200, z: -200 },
         max: { x: 200, y: 200, z: 200 },
@@ -167,16 +168,15 @@ describe("collectNavBakeGeometry", () => {
       ],
     };
     sync.apply(sceneWith);
-    const base = collectNavBakeGeometry(sync, sceneWithout);
-    const withBlocker = collectNavBakeGeometry(sync, sceneWith);
+    const base = collectNavBakeGeometry(sync, sceneWithout, "xz");
+    const withBlocker = collectNavBakeGeometry(sync, sceneWith, "xz");
     expect(withBlocker.positions.length).toBeGreaterThan(base.positions.length);
     sync.dispose();
   });
 
-  it("builds a Recast walkable quad for 2D scenes without MeshComponent", () => {
+  it("builds a Recast walkable quad on the 2D plane without MeshComponent", () => {
     const sceneData: SerializedScene = {
       ...createDefaultScene("2d"),
-      viewportMode: "2d",
       actors: [
         createActor("hero", "Hero", {
           transform: {
@@ -190,6 +190,7 @@ describe("collectNavBakeGeometry", () => {
     const geometry = collectNavBakeGeometry(
       { meshForActor: () => null },
       sceneData,
+      "xy",
     );
     expect(geometry.indices).toEqual([0, 3, 2, 0, 2, 1]);
     expect(geometry.positions[1]).toBe(0);
@@ -230,9 +231,9 @@ describe("collectNavBakeGeometry", () => {
       actors: [ground, skybox],
     };
     sync.apply(withoutSky);
-    const baseline = collectNavBakeGeometry(sync, withoutSky);
+    const baseline = collectNavBakeGeometry(sync, withoutSky, "xz");
     sync.apply(withSky);
-    const withSkybox = collectNavBakeGeometry(sync, withSky);
+    const withSkybox = collectNavBakeGeometry(sync, withSky, "xz");
     expect(withSkybox.positions.length).toBe(baseline.positions.length);
     expect(withSkybox.indices.length).toBe(baseline.indices.length);
     sync.dispose();
@@ -256,7 +257,7 @@ describe("collectNavBakeGeometry", () => {
     const raw = mesh!.getIndices();
     expect(raw).toBeTruthy();
     expect(raw!.length).toBeGreaterThanOrEqual(3);
-    const geometry = collectNavBakeGeometry(sync, sceneData);
+    const geometry = collectNavBakeGeometry(sync, sceneData, "xz");
     expect(geometry.indices.slice(0, 3)).toEqual([
       Number(raw![0]),
       Number(raw![2]),
@@ -283,7 +284,7 @@ describe("collectNavBakeGeometry", () => {
       ],
     };
     sync.apply(sceneData);
-    const geometry = collectNavBakeGeometry(sync, sceneData);
+    const geometry = collectNavBakeGeometry(sync, sceneData, "xz");
     let maxAbs = 0;
     for (let i = 0; i < geometry.positions.length; i += 3) {
       maxAbs = Math.max(
@@ -331,17 +332,17 @@ describe("collectNavBakeGeometry", () => {
     });
     const sceneData: SerializedScene = {
       ...createDefaultScene("2d"),
-      viewportMode: "2d",
       actors: [near, far],
     };
     const bounds = {
       min: { x: -200, y: -200, z: -200 },
       max: { x: 200, y: 200, z: 200 },
     };
-    const all = collectNavBakeGeometry({ meshForActor: () => null }, sceneData);
+    const all = collectNavBakeGeometry({ meshForActor: () => null }, sceneData, "xy");
     const clipped = collectNavBakeGeometry(
       { meshForActor: () => null },
       sceneData,
+      "xy",
       { bakeBounds: bounds },
     );
     expect(all.positions.length).toBeGreaterThan(clipped.positions.length);
@@ -366,11 +367,10 @@ describe("collectNavBakeGeometry", () => {
     });
     const sceneData: SerializedScene = {
       ...createDefaultScene("2d"),
-      viewportMode: "2d",
       actors: [parent, child],
     };
     // The actor origin (500, 0) is outside these bounds; its turned, scaled box reaches in.
-    const geometry = collectNavBakeGeometry({ meshForActor: () => null }, sceneData, {
+    const geometry = collectNavBakeGeometry({ meshForActor: () => null }, sceneData, "xy", {
       bakeBounds: { min: { x: -400, y: -400, z: -400 }, max: { x: 475, y: 400, z: 400 } },
     });
     // Skip the floor quad (four vertices); the rest is the collider.
@@ -387,10 +387,9 @@ describe("collectNavBakeGeometry", () => {
     const wallCount = (components: SerializedComponent[]) => {
       const sceneData: SerializedScene = {
         ...createDefaultScene("2d"),
-        viewportMode: "2d",
         actors: [createActor("thing", "Thing", { components })],
       };
-      return collectNavBakeGeometry({ meshForActor: () => null }, sceneData).positions.length - 12;
+      return collectNavBakeGeometry({ meshForActor: () => null }, sceneData, "xy").positions.length - 12;
     };
     const shape = (properties: Record<string, unknown> = {}): SerializedComponent =>
       ({ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box2d", halfExtents: { x: 50, y: 50 } }, ...properties } });
@@ -423,7 +422,7 @@ describe("collectNavBakeGeometry", () => {
     const crate = createActor("crate", "Crate", { transform: at(0), components: [box("crate-mesh")] });
     const bake = (actors: ReturnType<typeof createActor>[]) => {
       sync.apply(scene(actors));
-      return collectNavBakeGeometry(sync, scene(actors)).positions.length;
+      return collectNavBakeGeometry(sync, scene(actors), "xz").positions.length;
     };
     const one = bake([crate]);
     expect(one).toBeGreaterThan(0);
@@ -451,7 +450,7 @@ describe("collectNavBakeGeometry", () => {
     const at = (position: [number, number, number], scale: [number, number, number] = [1, 1, 1]) =>
       ({ position, rotation: [0, 0, 0, 1] as [number, number, number, number], scale });
     const collect = (components: SerializedComponent[], transform = at([0, 0, 0]), bakeBounds?: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } }) =>
-      collectNavBakeGeometry({ meshForActor: () => null }, { ...createDefaultScene(), actors: [createActor("thing", "Thing", { transform, components })] }, { bakeBounds });
+      collectNavBakeGeometry({ meshForActor: () => null }, { ...createDefaultScene(), actors: [createActor("thing", "Thing", { transform, components })] }, "xz", { bakeBounds });
     /** World AABB of the baked positions, rounded to 1e-6. */
     const extent = (positions: number[]) => {
       const min = [Infinity, Infinity, Infinity];
@@ -516,9 +515,9 @@ describe("collectNavBakeGeometry", () => {
         actors: withColliders.actors.map((actor) => ({ ...actor, components: actor.components.filter((component) => component.classId === "MeshComponent") })),
       };
       sync.apply(withColliders);
-      const baked = collectNavBakeGeometry(sync, withColliders);
+      const baked = collectNavBakeGeometry(sync, withColliders, "xz");
       expect(baked.positions.length).toBeGreaterThan(0);
-      expect(baked).toEqual(collectNavBakeGeometry(sync, withoutColliders));
+      expect(baked).toEqual(collectNavBakeGeometry(sync, withoutColliders, "xz"));
       sync.dispose();
     });
   });
@@ -526,7 +525,6 @@ describe("collectNavBakeGeometry", () => {
   it("bakes a static Sprite Collision Collider's Sprite shapes, and nothing when the Sprite is not loaded", () => {
     const sceneData: SerializedScene = {
       ...createDefaultScene("2d"),
-      viewportMode: "2d",
       actors: [
         createActor("hero", "Hero", {
           transform: { position: [1000, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
@@ -549,19 +547,18 @@ describe("collectNavBakeGeometry", () => {
       { kind: "box" as const, x: 0, y: 0, width: 0.5, height: 1, blocks: "light" as const },
       { kind: "box" as const, x: 0.5, y: 0, width: 0.5, height: 1, blocks: "physics" as const },
     ] };
-    const withSprite = wallXs(collectNavBakeGeometry({ meshForActor: () => null }, sceneData, {
+    const withSprite = wallXs(collectNavBakeGeometry({ meshForActor: () => null }, sceneData, "xy", {
       spriteAssets: { spritePayloads: new Map([["hero", sprite]]), pixelsPerUnit: 1 },
     }));
     // Only the right half (x 1000..1100) is a wall; the Light Only left half is not.
     expect(withSprite[0]).toBe(1050);
     // Without the Sprite there are no shapes to bake, and the bake still runs.
-    expect(wallXs(collectNavBakeGeometry({ meshForActor: () => null }, sceneData))).toEqual([]);
+    expect(wallXs(collectNavBakeGeometry({ meshForActor: () => null }, sceneData, "xy"))).toEqual([]);
   });
 
   it("extends the 2D floor under colliders far from every actor origin", () => {
     const sceneData: SerializedScene = {
       ...createDefaultScene("2d"),
-      viewportMode: "2d",
       actors: [
         createActor("wall", "Wall", {
           components: [{
@@ -572,7 +569,7 @@ describe("collectNavBakeGeometry", () => {
         }),
       ],
     };
-    const geometry = collectNavBakeGeometry({ meshForActor: () => null }, sceneData);
+    const geometry = collectNavBakeGeometry({ meshForActor: () => null }, sceneData, "xy");
     // The floor quad comes first; it reaches past the wall's far end.
     const floorXs = [0, 3, 6, 9].map((index) => geometry.positions[index]!);
     expect(Math.max(...floorXs)).toBeGreaterThan(3000);
@@ -581,7 +578,6 @@ describe("collectNavBakeGeometry", () => {
   it("drops 2D tilemap chains whose XY misses bake bounds", () => {
     const sceneData: SerializedScene = {
       ...createDefaultScene("2d"),
-      viewportMode: "2d",
       actors: [
         createActor("hero", "Hero", {
           transform: {
@@ -595,6 +591,7 @@ describe("collectNavBakeGeometry", () => {
     const clipped = collectNavBakeGeometry(
       { meshForActor: () => null },
       sceneData,
+      "xy",
       {
         bakeBounds: {
           min: { x: -200, y: -200, z: -200 },
@@ -652,7 +649,7 @@ describe("collectNavBakeGeometry", () => {
       actors: [ground, inside, outside],
     };
     sync.apply(sceneData);
-    const clipped = collectNavBakeGeometry(sync, sceneData, {
+    const clipped = collectNavBakeGeometry(sync, sceneData, "xz", {
       bakeBounds: {
         min: { x: -400, y: -200, z: -400 },
         max: { x: 400, y: 400, z: 400 },
@@ -663,5 +660,53 @@ describe("collectNavBakeGeometry", () => {
       expect(clipped.positions[i]).toBeLessThanOrEqual(600);
     }
     sync.dispose();
+  });
+
+  describe("the NavMesh's Plane", () => {
+    const blockerAt = (id: string, position: [number, number, number]) => createActor(id, id, {
+      transform: { position, rotation: [0, 0, 0, 1], scale: [2, 2, 2] },
+      components: [{ id: `${id}-blocker`, classId: "NavMeshBlockerComponent", properties: { kind: "box", area: "unwalkable" } }],
+    });
+    /** A 15 m Ground Mesh, a wide 2D Collider above the origin and a NavMesh Blocker on it. */
+    const actors = [
+      createActor("ground", "Ground", {
+        transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1.5, 1, 1.5] },
+        components: [createMeshComponent("mesh", "ground")],
+      }),
+      createActor("shelf", "Shelf", {
+        transform: { position: [0, 500, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        components: [{ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box2d", halfExtents: { x: 300, y: 50 } } } }],
+      }),
+      blockerAt("block", [0, 0, 0]),
+    ];
+    const worlds = ["2d", "3d"] as const;
+
+    it.each(["xz", "xy"] as const)("decides alone what bakes on %s, whatever the Viewport and Physics World", async (plane) => {
+      const handle = createTestEngine();
+      handles.push(handle);
+      const sync = new EditorSceneSync(handle.scene);
+      const bakes = worlds.flatMap((viewportMode) => worlds.map((physicsWorld) => {
+        const scene = createDefaultScene(viewportMode);
+        const sceneData: SerializedScene = { ...scene, viewportMode, settings: { ...scene.settings, physicsWorld }, actors };
+        sync.apply(sceneData);
+        return collectNavBakeGeometry(sync, sceneData, plane, { tilemapChains: [{ points: [{ x: -200, y: -400 }, { x: 200, y: -400 }], loop: false }] });
+      }));
+      for (const bake of bakes) expect(bake).toEqual(bakes[0]);
+
+      const nav = createNavigationBackend();
+      try {
+        nav.importNavMesh(await generateNavMesh({ ...bakes[0]!, settings: { plane } }));
+        expect(nav.plane).toBe(plane);
+        // Recast's own axes: Z is the world's Z on Ground and its Y on the 2D plane. The Blocker is carved on both.
+        const route = nav.findPath({ x: -400, y: 0, z: 0 }, { x: 400, y: 0, z: 0 });
+        expect(route.some((point) => Math.abs(point.z) > 100)).toBe(true);
+        // The Collider and the Tilemap wall only the 2D plane.
+        const crosses = (z: number) => nav.findPath({ x: 0, y: 0, z: z - 200 }, { x: 0, y: 0, z: z + 200 }).length === 2;
+        expect([crosses(500), crosses(-400)]).toEqual(plane === "xy" ? [false, false] : [true, true]);
+      } finally {
+        nav.dispose();
+        sync.dispose();
+      }
+    });
   });
 });

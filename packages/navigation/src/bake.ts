@@ -4,7 +4,8 @@
  */
 import { Raw, Recast, exportNavMesh, exportTileCache, type RecastBuildContext } from "@recast-navigation/core";
 import { generateSoloNavMesh, generateTileCache, generateTiledNavMesh } from "@recast-navigation/generators";
-import { destroyTileCache, initNavigation, walkableTileCacheMeshProcess, wrapTileCacheBytes } from "./recast-backend";
+import { packBakedNavMesh } from "./chunk";
+import { destroyTileCache, initNavigation, walkableTileCacheMeshProcess } from "./recast-backend";
 import { navMeshRecastConfig, type NavMeshRecastConfig } from "./settings";
 import { DEFAULT_NAV_MESH_SETTINGS, type NavMeshGenerateInput } from "./types";
 
@@ -21,13 +22,18 @@ function recastGenerateErrorMessage(error: string | undefined): Error {
   );
 }
 
+/** Bakes Recast triangles into a navmesh's bytes, which carry the plane of `settings` (`packBakedNavMesh`). */
 export async function generateNavMesh(
   input: NavMeshGenerateInput,
 ): Promise<Uint8Array> {
   // A bake keeps no Recast object: it loads the module without pinning it (`withNavigation`).
   await initNavigation();
-  const config = navMeshRecastConfig({ ...DEFAULT_NAV_MESH_SETTINGS, ...input.settings });
-  if (input.settings?.supportDynamicObstacles) return generateTileCacheBytes(input, config);
+  const settings = { ...DEFAULT_NAV_MESH_SETTINGS, ...input.settings };
+  const { plane } = settings;
+  const config = navMeshRecastConfig(settings);
+  if (input.settings?.supportDynamicObstacles) {
+    return packBakedNavMesh({ plane, tileCache: true, data: generateTileCacheData(input, config) });
+  }
   const result = input.settings?.tiled
     ? generateTiledNavMesh(input.positions, input.indices, { ...config, tileSize: TILE_SIZE })
     : generateSoloNavMesh(input.positions, input.indices, config);
@@ -37,7 +43,7 @@ export async function generateNavMesh(
     );
   }
   try {
-    return exportNavMesh(result.navMesh);
+    return packBakedNavMesh({ plane, tileCache: false, data: exportNavMesh(result.navMesh) });
   } finally {
     result.navMesh.destroy();
   }
@@ -49,7 +55,7 @@ function droppedTileCacheLayers(buildContext: RecastBuildContext): boolean {
     entry.category === Recast.RC_LOG_WARNING && entry.msg.startsWith("Failed to add tile to tile cache"));
 }
 
-function generateTileCacheBytes(
+function generateTileCacheData(
   input: NavMeshGenerateInput,
   config: NavMeshRecastConfig,
 ): Uint8Array {
@@ -73,7 +79,7 @@ function generateTileCacheBytes(
           if (layers < TILE_CACHE_MAX_LAYERS_PER_TILE) continue;
           throw recastGenerateErrorMessage("too many stacked walkable layers for the tile cache");
         }
-        return wrapTileCacheBytes(exportTileCache(result.navMesh, result.tileCache));
+        return exportTileCache(result.navMesh, result.tileCache);
       } finally {
         destroyTileCache(result.tileCache);
         result.navMesh.destroy();

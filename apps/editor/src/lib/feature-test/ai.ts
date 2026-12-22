@@ -326,8 +326,8 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
 }
 
 /**
- * Recast bake input for the arena, or null without a NavMeshComponent: the
- * same triangles the editor 3D collector gathers (world meshes of primitive
+ * Recast bake input for the arena, or null without a NavMeshComponent on Ground: the
+ * same triangles the editor collector gathers there (world meshes of primitive
  * MeshComponents that affect navigation whose AABB meets the bake bounds, the
  * shapes of Colliders that affect navigation, then static unwalkable
  * blockers) and the same settings. The Nav Agent guards, the kinematic crate
@@ -336,12 +336,12 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
  * Mannequin above the bake bounds.
  */
 export function featureTestNavBakeInput(scene: SerializedScene): NavMeshGenerateInput | null {
-  if (scene.viewportMode === "2d") return null;
   const navMesh = scene.actors
     .flatMap((entry) => entry.components)
     .find((component) => component.classId === "NavMeshComponent");
   if (!navMesh) return null;
   const settings = parseNavMeshActorSettings(navMesh.properties);
+  if (settings.plane !== "xz") return null;
   const bounds: NavBakeBounds | undefined = settings.bakeBoundsEnabled
     ? { min: settings.bakeBoundsMin, max: settings.bakeBoundsMax }
     : undefined;
@@ -368,7 +368,7 @@ export function featureTestNavBakeInput(scene: SerializedScene): NavMeshGenerate
       if (part) parts.push(part);
     }
   }
-  parts.push(...staticBlockerBakeParts(scene.actors, "3d", bounds));
+  parts.push(...staticBlockerBakeParts(scene.actors, settings.plane, bounds));
   return {
     ...mergeNavBakeMeshes(parts),
     settings: navMeshGenerateSettings(navMesh.properties),

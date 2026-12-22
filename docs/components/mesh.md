@@ -24,7 +24,7 @@ Select an actor, then choose **Add Component > Rendering > Mesh**. You can also 
 | Cast Shadows | Casts shadows. Default on. |
 | Receive Shadows | Receives shadows. Default on. |
 | Occluder | With [Occlusion Culling](../graphics/index.md#occlusion-culling) on, whether this mesh hides what is behind it. **Auto** (default): when it is solid and large enough on screen. **Always**: also when small on screen. **Never**: it hides nothing. |
-| Affects Navigation | 3D only. Whether the mesh carves the [NavMesh](nav-mesh.md) bake. **Auto** (default): only while its actor stays in place, so not on a dynamic or kinematic Rigid Body, a Movement actor, a Nav Agent, or an actor a moving parent carries. **Always**: even on a moving actor. **Never**: not at all. |
+| Affects Navigation | Shown in a 3D Physics World. Whether the mesh carves the bake of a [NavMesh](nav-mesh.md) whose **Plane** is **Ground (X/Z)**; a 2D one ignores meshes. **Auto** (default): only while its actor stays in place, so not on a dynamic or kinematic Rigid Body, a Movement actor, a Nav Agent, or an actor a moving parent carries. **Always**: even on a moving actor. **Never**: not at all. |
 
 ## Notes
 

@@ -2,6 +2,13 @@ export type NavPoint = { x: number; y: number; z: number };
 
 export type NavObstacleKind = "box" | "cylinder";
 
+/**
+ * The world plane a NavMesh lies on, its own Plane setting: `xz` is ground to walk over (Y up, Recast's own axes), `xy`
+ * a 2D world seen from the front, remapped onto Recast's ground (`worldToRecast`). The bake writes it into its bytes,
+ * and everything that reads them follows it, never the Scene's Viewport or Physics World.
+ */
+export type NavMeshPlane = "xz" | "xy";
+
 /** `pose` is the volume center; `size` is its full extent (a cylinder's X/Z are diameters). */
 export type NavCostVolume = {
   id?: string;
@@ -29,6 +36,8 @@ export type NavAgentDebugState = {
 };
 
 export type NavigationBackend = {
+  /** The imported navmesh's plane, which callers convert their points by; `xz` before the first import. */
+  readonly plane: NavMeshPlane;
   /** Release native query, crowd, tile cache and imported allocation resources. Idempotent. */
   dispose(): void;
   importNavMesh(bytes: Uint8Array): void;
@@ -93,6 +102,7 @@ export type NavigationBackend = {
  * detail sample distance in cells and its max error in cell heights.
  */
 export type NavMeshSettings = {
+  plane: NavMeshPlane;
   cellSize: number;
   cellHeight: number;
   walkableSlopeAngle: number;
@@ -128,6 +138,7 @@ export type NavMeshGenerateInput = {
 export const NAV_UNITS_PER_METRE = 100;
 
 export const DEFAULT_NAV_MESH_SETTINGS: NavMeshSettings = {
+  plane: "xz",
   cellSize: 0.2 * NAV_UNITS_PER_METRE,
   cellHeight: 0.2 * NAV_UNITS_PER_METRE,
   walkableSlopeAngle: 60,

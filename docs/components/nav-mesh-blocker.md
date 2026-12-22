@@ -23,6 +23,7 @@ Choose **Place Actors > Navigation > NavMesh Blocker**. It is not in the **Add C
 
 - Works in world scenes and in Scene Layers.
 - The actor's scale sets the size of the volume. A cylinder's X and Z scale are its diameters.
+- On a NavMesh whose **Plane** is **2D (X/Y)**, the blocker covers its X and Y size at any Z, and a cylinder's X and Y scale are its diameters.
 - A static Unwalkable blocker is baked into the [NavMesh](nav-mesh.md), so bake again after you change it.
 - A Dynamic Unwalkable blocker cuts the mesh in Play. It needs a NavMesh baked with **Support Dynamic Obstacles**.
 - A Cost blocker applies in Play. Agents choose cheaper routes around it when they can.

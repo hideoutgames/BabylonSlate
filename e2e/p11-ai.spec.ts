@@ -94,6 +94,32 @@ test.describe("P11 behaviour tree and navigation acceptance", () => {
     await page.getByTestId("play-overlay-close").click();
   });
 
+  test("a NavMesh's Plane decides its bake, not the scene's 3D view or physics", async ({ page }) => {
+    test.setTimeout(180_000);
+    await openTestProject(page);
+    await openMainScene(page);
+    await placeActor(page, "navmesh");
+    await page.getByTestId("outliner-tree").getByText("NavMesh", { exact: true }).click();
+
+    // Preset from the 3D Physics World.
+    const plane = page.locator('button[data-testid^="property-"][data-testid$="-plane"]');
+    const climb = page.locator('[data-testid^="property-row-"][data-testid$="-walkableClimb"]');
+    await expect(plane).toContainText("Ground (X/Z)");
+    await expect(climb).toBeVisible();
+    await plane.click();
+    await page.getByRole("option", { name: "2D (X/Y)", exact: true }).click();
+    await expect(plane).toContainText("2D (X/Y)");
+    await expect(climb).toHaveCount(0);
+    await expect(page.getByText("This Scene's Physics World is 3D (Havok), so characters may not follow this NavMesh.")).toBeVisible();
+
+    await page.getByRole("button", { name: "Bake NavMesh" }).click();
+    // The dialog stays with its reason when a bake fails.
+    await expect(page.getByTestId("nav-bake-dialog")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("nav-bake-dialog")).toHaveCount(0, { timeout: 30_000 });
+    await clickPlayAndWaitForOverlay(page);
+    await page.getByTestId("play-overlay-close").click();
+  });
+
   test("tree editor can add a Wait child, set duration, add a decorator, and remove it", async ({
     page,
   }) => {

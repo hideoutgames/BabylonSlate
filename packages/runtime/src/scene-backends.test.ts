@@ -34,15 +34,17 @@ describe("scene backend ownership", () => {
   });
 
   it("selects each scene's baked mesh before Begin Play and clears navigation when absent", async () => {
-    // 20 m floors at x = 0, 100 and 200 m, in centimetres.
-    const bake = (x: number) => generateNavMesh({ positions: [x - 1000, 0, -1000, x + 1000, 0, -1000, x + 1000, 0, 1000, x - 1000, 0, 1000], indices: [0, 3, 2, 0, 2, 1] });
+    // 20 m floors at x = 0, 100 and 200 m, in centimetres. Each Scene's mesh keeps its own plane: the second lies on X/Y.
+    const bake = (x: number, plane: "xz" | "xy") => generateNavMesh({
+      positions: [x - 1000, 0, -1000, x + 1000, 0, -1000, x + 1000, 0, 1000, x - 1000, 0, 1000], indices: [0, 3, 2, 0, 2, 1], settings: { plane },
+    });
     const a = scene("Origin"), b = scene("Destination"), c = scene("Unbaked");
     for (const [document, x] of [[a, 0], [b, 10000], [c, 20000]] as const) document.actors = [createActor("probe", "Probe", { classId: "Probe",
       transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } })];
     // The immediate in-process harness: no host paints Loading UI or acknowledges model readiness.
     const runtime = createInProcessRuntime({ ...runtimeOptionsFromLoadControl({ type: "load", seed: 1, sceneAssetGuid: "a", scene: a,
       scenes: [{ guid: "a", scene: a }, { guid: "b", scene: b }, { guid: "c", scene: c }],
-      sceneNavmeshBytes: { a: await bake(0), b: await bake(10000) },
+      sceneNavmeshBytes: { a: await bake(0, "xz"), b: await bake(10000, "xy") },
     }), deferSceneModelsReady: false, deferSceneLoadingPaint: false, onCommand: () => {} });
     try {
       await runtime.loadScripts([{ assetGuid: "probe", classId: "Probe", anchors: [],
@@ -50,9 +52,12 @@ describe("scene backend ownership", () => {
         entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }] }]);
       await runtime.realizePlayWorld();
       expect(runtime.getWorld().findActor("probe")!.getVariable("pathCount")).toBeGreaterThan(1);
+      const end = (x: number) => runtime.findNavPath({ x, y: 0, z: 0 }, { x, y: 300, z: 600 }).at(-1);
+      expect(end(0)).toMatchObject({ x: expect.closeTo(0, 0), z: expect.closeTo(600, 0) });
       runtime.executeConsoleCommand("changescene Destination");
       await runtime.realizePlayWorld();
       expect(runtime.getWorld().findActor("probe")!.getVariable("pathCount")).toBeGreaterThan(1);
+      expect(end(10000)).toEqual({ x: expect.closeTo(10000, 0), y: expect.closeTo(300, 0), z: 0 });
       expect(runtime.findNavPath({ x: -400, y: 0, z: 0 }, { x: 400, y: 0, z: 0 })).toEqual([]);
       runtime.executeConsoleCommand("changescene Unbaked");
       await runtime.realizePlayWorld();

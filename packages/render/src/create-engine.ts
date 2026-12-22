@@ -1189,7 +1189,6 @@ function initializeEngine(
     ? createPlayConsoleViz(scene, {
         navmeshBytes: options.navmeshBytes,
         navBlockers: options.navBlockers,
-        world: options.physicsWorld ?? options.viewportMode,
         layerScene: (layerId) => sceneLayerCompositor?.layers().find((layer) => layer.layerId === layerId)?.scene,
       })
     : null;

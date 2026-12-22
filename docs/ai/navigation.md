@@ -5,16 +5,21 @@ A navigation mesh (NavMesh) marks where AI characters can walk, so they can find
 ## Bake a NavMesh
 
 1. Choose **Place Actors > Navigation > NavMesh** to add a NavMesh actor to the scene.
-2. Select it and tap **Bake NavMesh** in the **Inspector**. A dialog shows progress; you can cancel while it generates.
-3. Turn on **Show Navmesh** in the viewport's **View** menu (<kbd>Shift</kbd>+<kbd>N</kbd>) to see the walkable area in green. If it cannot be drawn, the **Output Log** says why.
-4. Save the scene. The NavMesh is stored with it.
+2. Select it and check its **Plane** in the **Inspector**: **Ground (X/Z)** for characters that walk over the ground of a 3D scene, **2D (X/Y)** for a 2D game seen from the front.
+3. Tap **Bake NavMesh**. A dialog shows progress; you can cancel while it generates.
+4. Turn on **Show Navmesh** in the viewport's **View** menu (<kbd>Shift</kbd>+<kbd>N</kbd>) to see the walkable area in green. If it cannot be drawn, the **Output Log** says why.
+5. Save the scene. The NavMesh is stored with it.
 
-Bake again after you change level geometry. Turn on **Auto Bake on Save** to rebake every time you save the scene. Play and Packaging never bake: they use the NavMesh saved with the scene.
+Bake again after you change level geometry or a NavMesh setting. Turn on **Auto Bake on Save** to rebake every time you save the scene. Play and Packaging never bake: they use the NavMesh saved with the scene.
 
-What the bake uses:
+## Ground or 2D
 
-- **3D scenes:** the geometry of Mesh components that stay in place, plus NavMesh Blockers. A Mesh on a dynamic or kinematic Rigid Body, a Movement actor or a Nav Agent, such as a character, carves nothing; set the [Mesh](../components/mesh.md)'s **Affects Navigation** to change that. A [Collider](../components/collider.md) adds its shape only when its **Affects Navigation** is **Always**.
-- **2D scenes:** the X/Y plane is the floor. 2D Colliders that stay in place, Tilemap collision and NavMesh Blockers become walls. A Collider on a dynamic or kinematic Rigid Body, a Movement actor or a Nav Agent, such as a character, carves nothing; set a [Collider](../components/collider.md)'s **Affects Navigation** to change that.
+A NavMesh's own **Plane** setting decides which way it lies. A new NavMesh starts on the plane of the scene's **Physics World**, and from then on only you change it: switching the viewport between 2D and 3D, or changing the Physics World, does not. The baked NavMesh remembers its plane, and Play, Preview Build and the exported game follow it.
+
+- **Ground (X/Z)** bakes the geometry of Mesh components that stay in place, plus NavMesh Blockers. Y is up. A Mesh on a dynamic or kinematic Rigid Body, a Movement actor or a Nav Agent, such as a character, carves nothing; set the [Mesh](../components/mesh.md)'s **Affects Navigation** to change that. A [Collider](../components/collider.md) adds its shape only when its **Affects Navigation** is **Always**.
+- **2D (X/Y)** makes the whole X/Y plane a floor. Colliders with a 2D or Box shape that stay in place, Tilemap collision and NavMesh Blockers become walls. A Collider on a dynamic or kinematic Rigid Body, a Movement actor or a Nav Agent, such as a character, carves nothing; set a [Collider](../components/collider.md)'s **Affects Navigation** to change that.
+
+Usually the plane matches the Physics World. When it does not, the bake and its paths still work, but physics may keep characters from following them, so the Inspector says so under **Plane**.
 
 Blocking Volumes are physics only and do not affect the NavMesh.
 
@@ -22,6 +27,7 @@ Blocking Volumes are physics only and do not affect the NavMesh.
 
 | Setting | Description |
 | --- | --- |
+| Plane | **Ground (X/Z)** or **2D (X/Y)**. See [Ground or 2D](#ground-or-2d). |
 | Cell Size, Cell Height | Detail of the mesh, in world units. Default 20. Smaller values follow geometry more closely but bake more slowly. |
 | Walkable Slope Angle | Steepest walkable slope, in degrees. Default 60. |
 | Walkable Height, Walkable Climb, Walkable Radius | The headroom, step height and radius of the agents the mesh is built for, in world units. Defaults 200, 40 and 50, which suit the default Nav Agent. The bake rounds them to whole cells. |
@@ -29,6 +35,8 @@ Blocking Volumes are physics only and do not affect the NavMesh.
 | Support Dynamic Obstacles | Needed for blockers that move and for [Add Obstacle](../scripting/class/add-obstacle.md). Off by default. |
 | Auto Bake on Save | Rebakes when you save the scene. Off by default. |
 | Bake Bounds | Bakes only inside **Bake Bounds Min** and **Bake Bounds Max**, so a large scene bakes faster. |
+
+On **2D (X/Y)** the floor is flat, so Cell Height, Walkable Slope Angle, Walkable Height and Walkable Climb do not apply and the Inspector hides them.
 
 See [NavMesh](../components/nav-mesh.md) for every setting.
 
@@ -72,11 +80,12 @@ Type these in the Play [console](../debugging/console.md):
 
 ## Gotchas
 
+- A scene keeps one baked NavMesh. With several NavMesh actors, the last one you bake replaces the others, plane included. A streamed scene uses the NavMesh of the scene it loads into.
 - Without a baked NavMesh, or without a Nav Agent, move nodes do nothing and the Move to task fails.
 - Navigation queries reach 400 units (4 m) from the NavMesh along each axis. A Move to destination within that reach snaps to the nearest point on the mesh; a point farther away counts as unreachable, so the actor does not move and Find Path to returns an empty path.
 - An actor that is not standing on the NavMesh does not move. A destination on a separate island of the mesh has no route: the actor walks as close as it can get.
 - Each of these warns once for each actor and reason during a Play session, naming the actor, in the **Output Log** and the **Preview Session Report**.
-- On a dynamic Rigid Body in 3D, the Nav Agent steers horizontally and physics keeps gravity, so a falling agent still falls.
+- On a dynamic Rigid Body in a 3D Physics World, on a Ground NavMesh, the Nav Agent steers horizontally and physics keeps gravity, so a falling agent still falls.
 - Do not combine a Nav Agent with a Movement component on the same actor.
 
 ## Related

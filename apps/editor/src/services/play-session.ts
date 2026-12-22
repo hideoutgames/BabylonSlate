@@ -260,7 +260,6 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   let deviceMotionRequested = false;
   const handle = createSessionEngine(() => createEngine(canvas, {
     renderSettings: options.consoleRenderSettings ?? options.renderSettings,
-    physicsWorld: options.physics?.physicsWorld ?? options.scene?.settings.physicsWorld,
     sharedEngine,
     playMode: true,
     // Escape stops editor Play (`PlayOverlay`); SceneLayer UI keeps it only to close an open Dropdown.

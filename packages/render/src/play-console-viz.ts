@@ -14,7 +14,6 @@ import type { Scene } from "@babylonjs/core/scene";
 import "@babylonjs/core/Rendering/boundingBoxRenderer";
 import type { CommandMessage, DebugColliderPrimitive } from "@haptic/bridge";
 import { convexHullEdges } from "@haptic/assets";
-import type { PhysicsWorldKind } from "@haptic/core";
 import { NavMeshDebugOverlay, type NavDebugBlockerPose } from "./nav-debug-overlay";
 import { isPlayConsoleVizSkipMesh } from "./snapshot-apply";
 import { createPlayNavigationOverlay } from "./play-navigation-overlay";
@@ -345,7 +344,6 @@ export function createPlayConsoleViz(
   options: {
     navmeshBytes?: Uint8Array | null;
     navBlockers?: readonly NavDebugBlockerPose[] | null;
-    world?: PhysicsWorldKind;
     /** A live Scene Layer's overlay scene, where that layer's own world's colliders draw in its camera space. */
     layerScene?: (layerId: string) => Scene | null | undefined;
   } = {},
@@ -419,7 +417,7 @@ export function createPlayConsoleViz(
       }
       if (command.type === "setShowNav") {
         if (command.enabled) {
-          void nav.sync(options.navmeshBytes ?? null, options.navBlockers ?? [], options.world);
+          void nav.sync(options.navmeshBytes ?? null, options.navBlockers ?? []);
         } else {
           nav.clear();
         }

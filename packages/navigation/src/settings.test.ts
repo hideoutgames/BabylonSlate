@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_NAV_MESH_SETTINGS, NAV_UNITS_PER_METRE as M } from "./types";
+import { DEFAULT_NAV_MESH_SETTINGS, NAV_UNITS_PER_METRE as M, type NavMeshSettings } from "./types";
 import {
   defaultNavMeshBlockerComponentProperties,
   defaultNavMeshComponentProperties,
   parseNavAgentParams,
   parseNavMeshActorSettings,
   parseNavMeshBlockerProperties,
+  navMeshGenerateSettings,
   navMeshRecastConfig,
 } from "./settings";
 
@@ -66,6 +67,23 @@ describe("nav mesh settings", () => {
   it("raises Walkable Height to Recast's three cells and lets climb and radius reach zero", () => {
     const low = { ...DEFAULT_NAV_MESH_SETTINGS, walkableHeight: 30, walkableClimb: 19, walkableRadius: 0 };
     expect(navMeshRecastConfig(low)).toMatchObject({ walkableHeight: 3, walkableClimb: 0, walkableRadius: 0 });
+  });
+
+  it("bakes on the 2D plane with the defaults of the settings it has no use for, and keeps the rest", () => {
+    const authored: NavMeshSettings = {
+      ...DEFAULT_NAV_MESH_SETTINGS,
+      cellSize: 10, walkableRadius: 30, maxEdgeLen: 7,
+      cellHeight: 5, walkableSlopeAngle: 0, walkableHeight: 40, walkableClimb: 400, detailSampleDist: 0, detailSampleMaxError: 0,
+    };
+    const defaults = navMeshRecastConfig(DEFAULT_NAV_MESH_SETTINGS);
+    expect(navMeshRecastConfig({ ...authored, plane: "xy" })).toEqual({ ...defaults, cs: 10, walkableRadius: 3, maxEdgeLen: 7 });
+    expect(navMeshRecastConfig({ ...authored, plane: "xz" })).toMatchObject({ ch: 5, walkableHeight: 8, walkableClimb: 80 });
+  });
+
+  it("reads the plane, and Ground when it is missing or unknown", () => {
+    expect(parseNavMeshActorSettings({ plane: "xy" }).plane).toBe("xy");
+    expect(navMeshGenerateSettings({ plane: "xy" }).plane).toBe("xy");
+    for (const plane of [undefined, "2d", 1]) expect(parseNavMeshActorSettings({ plane }).plane).toBe("xz");
   });
 
   it("parses bake bounds vectors when enabled", () => {

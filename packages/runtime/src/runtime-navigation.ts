@@ -17,6 +17,7 @@ import {
   worldToRecast,
   type NavigationBackend,
   type NavMeshBlockerProperties,
+  type NavMeshPlane,
   type NavObstacleKind,
   type NavPoint,
 } from "@haptic/navigation";
@@ -35,7 +36,7 @@ import { componentOwners } from "./world-component-index";
 
 interface RuntimeNavigationHost {
   world(): World;
-  /** The main Scene's physics world kind; 2D maps XY to Recast XZ. */
+  /** The main Scene's physics world kind: a 3D one steers dynamic bodies. The navmesh's plane comes from its bake. */
   worldKind(): PhysicsWorldKind;
   /** Main-Scene physics, which steers dynamic agents by velocity. */
   physics(): PhysicsWorldSync;
@@ -175,6 +176,16 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return this.nav !== null;
   }
 
+  /** The plane the loaded navmesh was baked on (`NavigationBackend.plane`), which every conversion here follows. */
+  private get plane(): NavMeshPlane {
+    return this.nav?.plane ?? "xz";
+  }
+
+  /** The plane `actorGuid` walks and turns on as a crowd agent, or null when it is none. */
+  agentPlane(actorGuid: string): NavMeshPlane | null {
+    return this.nav && this.navAgentByActor.has(actorGuid) ? this.nav.plane : null;
+  }
+
   /** Replace the baked navmesh catalog (keyed by canonical Scene guid). */
   replaceSceneNavMeshes(bytes: Readonly<Record<string, Uint8Array>>): void {
     this.sceneNavmeshBytes.clear();
@@ -246,7 +257,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.moveRequests.clear();
     this.activeMoves.clear();
     if (this.showPathfinding || this.showNavAgent) {
-      this.host.emit({ type: "debugNavigation", agents: [], world: this.host.worldKind() });
+      this.host.emit({ type: "debugNavigation", agents: [], plane: this.plane });
     }
   }
 
@@ -516,23 +527,23 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   private toNav(point: NavPoint): NavPoint {
-    return this.host.worldKind() === "2d" ? worldToRecast(point) : point;
+    return this.plane === "xy" ? worldToRecast(point) : point;
   }
 
   private fromNav(point: NavPoint): NavPoint {
-    return this.host.worldKind() === "2d" ? recastToWorld(point) : point;
+    return this.plane === "xy" ? recastToWorld(point) : point;
   }
 
-  /** Recast obstacle pose: 2D XY sits on a `NAV_2D_WALL_HEIGHT`-tall volume standing on the walk plane. */
+  /** Recast obstacle pose: on the X/Y plane it sits on a `NAV_2D_WALL_HEIGHT`-tall volume standing on the walk plane. */
   private toNavObstaclePose(point: NavPoint): NavPoint {
-    if (this.host.worldKind() !== "2d") return point;
+    if (this.plane !== "xy") return point;
     const recast = worldToRecast(point);
     return { x: recast.x, y: NAV_2D_WALL_HEIGHT / 2, z: recast.z };
   }
 
-  /** Recast obstacle size: 2D (width, height) → Recast (X, up = `NAV_2D_WALL_HEIGHT`, Z). */
+  /** Recast obstacle size: on the X/Y plane (width, height) → Recast (X, up = `NAV_2D_WALL_HEIGHT`, Z). */
   private toNavObstacleSize(size: NavPoint): NavPoint {
-    if (this.host.worldKind() !== "2d") return size;
+    if (this.plane !== "xy") return size;
     return {
       x: Math.abs(size.x) || 1,
       y: NAV_2D_WALL_HEIGHT,
@@ -572,12 +583,12 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   /**
-   * Physics steering covers bodies in the main world. A Scene Layer actor's
-   * body lives in its layer's own world, so its agent follows the crowd pose
-   * like a kinematic one.
+   * Physics steering covers bodies of a 3D main world walking an X/Z navmesh.
+   * On an X/Y navmesh, in a 2D world, or in a Scene Layer (whose body lives in
+   * the layer's own world), an agent follows the crowd pose like a kinematic one.
    */
   private isDynamicNavActor(actor: Actor): boolean {
-    if (this.host.worldKind() !== "3d" || actor.sceneLayerId) return false;
+    if (this.plane !== "xz" || this.host.worldKind() !== "3d" || actor.sceneLayerId) return false;
     const rigid = actor.components.find(
       (component) => component.classId === "RigidBodyComponent" && !component.destroyed,
     );
@@ -740,10 +751,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    * match what the backend last received skips rebuilding the volume.
    */
   private applyCostVolume(actor: Actor, props: NavMeshBlockerProperties, transform: Transform): void {
-    const twoD = this.host.worldKind() === "2d";
     const applied = this.navCostVolumes.get(actor.guid);
-    if (applied && applied.kind === props.kind && applied.cost === props.cost && applied.twoD === twoD &&
-      sameCostVolumePose(applied.pose, transform)) {
+    if (applied && applied.kind === props.kind && applied.cost === props.cost && sameCostVolumePose(applied.pose, transform)) {
       applied.actor = actor;
       return;
     }
@@ -760,8 +769,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       cost: props.cost,
     });
     // Recorded only once the backend accepted the volume; it throws when out of cost areas.
-    const record = applied ?? { actor, kind: props.kind, cost: props.cost, twoD, pose: new Float64Array(COST_VOLUME_POSE_LENGTH) };
-    Object.assign(record, { actor, kind: props.kind, cost: props.cost, twoD });
+    const record = applied ?? { actor, kind: props.kind, cost: props.cost, pose: new Float64Array(COST_VOLUME_POSE_LENGTH) };
+    Object.assign(record, { actor, kind: props.kind, cost: props.cost });
     storeCostVolumePose(record.pose, transform);
     this.navCostVolumes.set(actor.guid, record);
   }
@@ -776,7 +785,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     transform: Transform,
   ): { kind: NavObstacleKind; pose: NavPoint; size: NavPoint; yaw: number } {
     const { x, y, z, w } = normalizedQuat(transform.rotation);
-    const twoD = this.host.worldKind() === "2d";
+    const twoD = this.plane === "xy";
     if (Math.abs(x) < UPRIGHT_EPSILON && Math.abs(twoD ? y : z) < UPRIGHT_EPSILON) {
       const turn = 2 * Math.atan2(twoD ? z : y, w);
       return {
@@ -952,11 +961,11 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   /**
-   * Heading from crowd velocity, in Rotate to Face's convention: 3D turns
-   * about +Y with +Z forward, 2D about +Z with +X forward. None when idle.
+   * Heading from crowd velocity, in Rotate to Face's convention: on X/Z it turns
+   * about +Y with +Z forward, on X/Y about +Z with +X forward. None when idle.
    */
   private movementHeading(velocity: NavPoint): number | undefined {
-    const heading = this.host.worldKind() === "2d"
+    const heading = this.plane === "xy"
       // Recast Z is world Y: atan2(world y, world x).
       ? facingYawFromVelocity({ x: velocity.z, y: 0, z: velocity.x }, Number.NaN)
       : facingYawFromVelocity(velocity, Number.NaN);
@@ -966,7 +975,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private headingRotation(heading: number): Quat {
     const degrees = (heading * 180) / Math.PI;
     const [x, y, z, w] = eulerDegreesToQuaternion(
-      this.host.worldKind() === "2d" ? [0, 0, degrees] : [0, degrees, 0],
+      this.plane === "xy" ? [0, 0, degrees] : [0, degrees, 0],
     );
     return { x, y, z, w };
   }
@@ -1054,7 +1063,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.host.emit({ type: "setShowPathfinding", enabled });
     this.emitDebug(true);
     if (!this.showPathfinding && !this.showNavAgent) {
-      this.host.emit({ type: "debugNavigation", agents: [], world: this.host.worldKind() });
+      this.host.emit({ type: "debugNavigation", agents: [], plane: this.plane });
     }
   }
 
@@ -1063,7 +1072,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.host.emit({ type: "setShowNavAgent", enabled });
     this.emitDebug(true);
     if (!this.showPathfinding && !this.showNavAgent) {
-      this.host.emit({ type: "debugNavigation", agents: [], world: this.host.worldKind() });
+      this.host.emit({ type: "debugNavigation", agents: [], plane: this.plane });
     }
   }
 
@@ -1089,7 +1098,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
         path: state.path.map((point) => this.fromNav(point)),
       });
     }
-    this.host.emit({ type: "debugNavigation", agents, world: this.host.worldKind() });
+    this.host.emit({ type: "debugNavigation", agents, plane: this.plane });
   }
 }
 
@@ -1121,12 +1130,11 @@ const UPRIGHT_EPSILON = 1e-5;
 /** Position (3), rotation (4) and scale (3). */
 const COST_VOLUME_POSE_LENGTH = 10;
 
-/** What the backend's cost volume was last built from: the blocker's settings, world kind and world pose. */
+/** What the backend's cost volume was last built from: the blocker's settings and world pose. */
 interface AppliedCostVolume {
   actor: Actor;
   kind: NavObstacleKind;
   cost: number;
-  twoD: boolean;
   pose: Float64Array;
 }
 

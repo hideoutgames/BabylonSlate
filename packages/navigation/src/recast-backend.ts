@@ -14,12 +14,14 @@ import {
   type CylinderObstacle,
   type Obstacle,
 } from "@recast-navigation/core";
+import { readBakedNavMesh } from "./chunk";
 import { DEFAULT_NAV_AGENT_PARAMS } from "./settings";
 import {
   NAV_UNITS_PER_METRE,
   type NavAgentParams,
   type NavAgentDebugState,
   type NavCostVolume,
+  type NavMeshPlane,
   type NavObstacleKind,
   type NavPoint,
   type NavigationBackend,
@@ -32,7 +34,6 @@ const COLUMN_EXTENTS = { x: 1, y: QUERY_EXTENTS.y, z: 1 };
 const RANDOM_POINT_ATTEMPTS = 32;
 /** Polygons `randomPointInRadius` collects around its circle; a draw on any other polygon is tried again. */
 const RANDOM_POINT_MAX_POLYS = 1024;
-const TILE_CACHE_MAGIC = new Uint8Array([0x48, 0x50, 0x4e, 0x54]); // HPNT
 const WALKABLE_AREA = 63;
 // Detour supports 64 area IDs; 0 and 63 are reserved for walkable polygons.
 const MAX_COST_AREAS = WALKABLE_AREA - 1;
@@ -149,7 +150,7 @@ export type ImportedNavMesh = {
  * Recast's `importNavMesh` / `importTileCache`, without the request each leaves on the heap: they never free the
  * `NavMeshExport` that hands Recast the bytes. The importer copies what it keeps, so the bytes and request are freed here.
  */
-export function importBakedNavMesh(bytes: Uint8Array, meshProcess: TileCacheMeshProcess | null): ImportedNavMesh {
+export function importRecastNavMesh(bytes: Uint8Array, meshProcess: TileCacheMeshProcess | null): ImportedNavMesh {
   const module = Raw.Module;
   const pointer = module._malloc(bytes.byteLength);
   const request = new module.NavMeshExport();
@@ -168,7 +169,7 @@ export function importBakedNavMesh(bytes: Uint8Array, meshProcess: TileCacheMesh
   }
 }
 
-/** Frees everything an import made (`importBakedNavMesh`). */
+/** Frees everything an import made (`importRecastNavMesh`). */
 export function destroyImportedNavMesh(imported: ImportedNavMesh): void {
   if (imported.tileCache) {
     destroyTileCache(imported.tileCache.tileCache);
@@ -227,23 +228,8 @@ function addCylinderObstacle(tileCache: TileCache, position: NavPoint, radius: n
   }
 }
 
-/** Marks tile-cache bake bytes (`HPNT`), which `loadNavMesh` imports with a tile cache. */
-export function wrapTileCacheBytes(bytes: Uint8Array): Uint8Array {
-  const out = new Uint8Array(TILE_CACHE_MAGIC.length + bytes.byteLength);
-  out.set(TILE_CACHE_MAGIC, 0);
-  out.set(bytes, TILE_CACHE_MAGIC.length);
-  return out;
-}
-
-export function unwrapTileCacheBytes(bytes: Uint8Array): Uint8Array | null {
-  if (bytes.byteLength < TILE_CACHE_MAGIC.length) return null;
-  for (let i = 0; i < TILE_CACHE_MAGIC.length; i += 1) {
-    if (bytes[i] !== TILE_CACHE_MAGIC[i]) return null;
-  }
-  return bytes.subarray(TILE_CACHE_MAGIC.length);
-}
-
 type LoadedNavMesh = {
+  plane: NavMeshPlane;
   imported: ImportedNavMesh;
   /** The tile-cache bake's mesh process, which its tile cache calls for every rebuilt tile. */
   meshProcess: TileCacheMeshProcess | null;
@@ -251,11 +237,11 @@ type LoadedNavMesh = {
 
 /** Decode baked bytes without touching any live navigation state. */
 function loadNavMesh(bytes: Uint8Array): LoadedNavMesh {
-  const tileBytes = unwrapTileCacheBytes(bytes);
-  if (!tileBytes) return { imported: importBakedNavMesh(bytes, null), meshProcess: null };
+  const { plane, tileCache, data } = readBakedNavMesh(bytes);
+  if (!tileCache) return { plane, imported: importRecastNavMesh(data, null), meshProcess: null };
   const meshProcess = walkableTileCacheMeshProcess();
   try {
-    return { imported: importBakedNavMesh(tileBytes, meshProcess), meshProcess };
+    return { plane, imported: importRecastNavMesh(data, meshProcess), meshProcess };
   } catch (error) {
     Raw.destroy(meshProcess.raw);
     throw error;
@@ -290,6 +276,10 @@ class RecastNavigationBackend implements NavigationBackend {
   >();
   private nextCost = 1;
   private costAreas = new Map<number, number>();
+
+  get plane(): NavMeshPlane {
+    return this.loaded?.plane ?? "xz";
+  }
 
   importNavMesh(bytes: Uint8Array): void {
     // A failed decode leaves the current navmesh, crowd and obstacles live.

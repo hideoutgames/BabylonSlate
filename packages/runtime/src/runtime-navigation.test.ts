@@ -12,9 +12,11 @@ import {
   mergeNavBakeMeshes,
   recastWalkableQuadFromXy,
   solidBlockerMesh,
+  staticBlockerBakeParts,
   type NavCostVolume,
 } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
+import type { CommandMessage } from "@haptic/bridge";
 import { actorGuidIndex, actorWorldTransform, WorldTransformComposer } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
 
@@ -192,7 +194,7 @@ describe("RuntimeNavigation", () => {
     const [x, y, z, w] = eulerDegreesToQuaternion([0, 0, 30]);
     const runtime = await play([agent("walker", [-4 * M, 0, 0], {
       transform: { position: [-4 * M, 0, 0], rotation: [x, y, z, w], scale: [1, 1, 1] },
-    })], await generateNavMesh(quad), "2d");
+    })], await generateNavMesh({ ...quad, settings: { plane: "xy" } }), "2d");
     try {
       const walker = runtime.getWorld().findActor("walker")!;
       for (let tick = 0; tick < 5; tick++) runtime.tick();
@@ -459,7 +461,7 @@ describe("RuntimeNavigation", () => {
     ["2d", recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M }), { x: 2 * M, y: -1 * M, z: 0 },
       (point: { x: number; y: number; z: number }) => Math.hypot(point.x - 2 * M, point.y + M)],
   ] as const)("in %s, Get Random Point in Radius keeps within Radius on the ground plane and repeats with the session seed", async (kind, mesh, center, distance) => {
-    const bytes = await generateNavMesh(mesh);
+    const bytes = await generateNavMesh({ ...mesh, settings: { plane: kind === "2d" ? "xy" : "xz" } });
     const draws = async (seed: number) => {
       const runtime = createInProcessRuntime({ seed, playScene: scene([], kind) });
       try {
@@ -477,5 +479,72 @@ describe("RuntimeNavigation", () => {
     expect(Math.max(...first.map(distance))).toBeGreaterThan(2 * M);
     expect(await draws(7)).toEqual(first);
     expect(await draws(8)).not.toEqual(first);
+  });
+
+  describe("on the plane the NavMesh was baked on", () => {
+    const worlds = ["2d", "3d"] as const;
+    const planes = ["xz", "xy"] as const;
+    const point = (plane: "xz" | "xy", x: number, side: number) => plane === "xy" ? { x, y: side, z: 0 } : { x, y: 0, z: side };
+    /** A 6 m wall across the middle of a 20 m floor, baked in as static or carved in Play as dynamic. */
+    const wall = (dynamic: boolean) => blocker("wall", { dynamic, kind: "box", area: "unwalkable" }, {
+      position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [6, 6, 6],
+    });
+    const bake = (plane: "xz" | "xy", dynamic: boolean) => {
+      const floor = plane === "xy" ? recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M }) : ground;
+      return generateNavMesh({
+        ...mergeNavBakeMeshes([floor, ...staticBlockerBakeParts([wall(dynamic)], plane)]),
+        settings: { plane, supportDynamicObstacles: dynamic },
+      });
+    };
+
+    it.each(planes.flatMap((plane) => worlds.flatMap((viewport) => worlds.map((physicsWorld) => [plane, viewport, physicsWorld] as const))))(
+      "%s: every query and the crowd follow it, with the Viewport %s and the Physics World %s", async (plane, viewport, physicsWorld) => {
+        for (const dynamic of [false, true]) {
+          const commands: CommandMessage[] = [];
+          const start = point(plane, -6 * M, 0), goal = point(plane, 6 * M, 0);
+          const playScene = scene([agent("walker", [start.x, start.y, start.z]), wall(dynamic)], viewport);
+          playScene.settings.physicsWorld = physicsWorld;
+          const runtime = createInProcessRuntime({ seed: 1, dt: 1 / 30, playScene, onCommand: (command) => commands.push(command) });
+          try {
+            await runtime.loadNavMesh(await bake(plane, dynamic));
+            runtime.start();
+            runtime.realizePlayWorld();
+            const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+            const side = (at: { y: number; z: number }) => plane === "xy" ? at.y : at.z;
+            // On X/Y a point has no depth; on X/Z the floor lies within a cell or two of Y 0.
+            const expectOnPlane = (at: { y: number; z: number }) => expect(Math.abs(plane === "xy" ? at.z : at.y)).toBeLessThan(plane === "xy" ? 1e-6 : 0.5 * M);
+
+            // Round the wall's 3 m half: a dynamic one is carved to the nearest cell, without the agent's radius.
+            const path = runtime.findNavPath(start, goal);
+            expect(path.some((corner) => Math.abs(side(corner)) > 2.8 * M)).toBe(true);
+            path.forEach(expectOnPlane);
+            // Clear of the wall, along the plane's second axis.
+            const beside = navigation.closestNavigablePoint(point(plane, 0, 6 * M))!;
+            expect(side(beside)).toBeCloseTo(6 * M, 0);
+            expectOnPlane(beside);
+            const random = Array.from({ length: 20 }, () => navigation.randomPointInRadius(point(plane, 0, 7 * M), 2 * M)!);
+            random.forEach(expectOnPlane);
+            expect(Math.max(...random.map(side)) - Math.min(...random.map(side))).toBeGreaterThan(M);
+
+            runtime.executeConsoleCommand("showpathfinding on");
+            expect(runtime.setNavAgentTarget("walker", goal)).toBe(true);
+            const walker = runtime.getWorld().findActor("walker")!;
+            let widest = 0;
+            for (let tick = 0; tick < 240; tick++) {
+              runtime.tick();
+              expectOnPlane(walker.transform.position);
+              widest = Math.max(widest, Math.abs(side(walker.transform.position)));
+              // It turns about the plane's normal only.
+              const { x, y, z } = walker.transform.rotation;
+              expect(Math.hypot(x, plane === "xy" ? y : z)).toBeLessThan(1e-6);
+            }
+            expect(widest).toBeGreaterThan(2.8 * M);
+            expect(Math.hypot(walker.transform.position.x - goal.x, side(walker.transform.position))).toBeLessThan(M);
+            expect(commands.filter((command) => command.type === "debugNavigation").at(-1)).toMatchObject({ plane, agents: [{ actorGuid: "walker" }] });
+          } finally {
+            runtime.stop();
+          }
+        }
+      });
   });
 });

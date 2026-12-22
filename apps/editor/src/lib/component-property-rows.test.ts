@@ -71,6 +71,51 @@ function rowsFor(
   return { rows, update, onPickAsset };
 }
 
+describe("NavMesh Plane", () => {
+  const navMesh = (properties: Record<string, unknown>, physicsWorld: "2d" | "3d" = "3d") =>
+    rowsFor({ id: "nav", classId: "NavMeshComponent", properties }, { physicsWorld });
+  const rowOf = ({ rows }: ReturnType<typeof navMesh>, label: string) => rows.find((row) => row.label === label);
+
+  it("comes first, offers Ground and 2D, and stores the pick", () => {
+    const nav = navMesh({ plane: "xz" });
+    const plane = nav.rows[0]!;
+    expect(plane).toMatchObject({
+      kind: "enum", label: "Plane", value: "xz",
+      options: [{ value: "xz", label: "Ground (X/Z)" }, { value: "xy", label: "2D (X/Y)" }],
+    });
+    if (plane.kind !== "enum") throw new Error("Plane is not an enum row");
+    plane.onChange("xy");
+    expect(nav.update).toHaveBeenCalledWith("plane", "xy");
+  });
+
+  it("says so, and only then, when the Physics World simulates on the other plane", () => {
+    const status = (plane: "xz" | "xy", physicsWorld: "2d" | "3d") => rowOf(navMesh({ plane }, physicsWorld), "Plane")?.status;
+    expect(status("xz", "3d")).toBeUndefined();
+    expect(status("xy", "2d")).toBeUndefined();
+    expect(status("xz", "2d")).toBe("This Scene's Physics World is 2D (Rapier), so characters may not follow this NavMesh.");
+    expect(status("xy", "3d")).toBe("This Scene's Physics World is 3D (Havok), so characters may not follow this NavMesh.");
+  });
+
+  it("shows on 2D only the settings its bake uses, with Bake Bounds as X and Y", () => {
+    const stored = { bakeBoundsMin: { x: -100, y: -200, z: -300 }, walkableClimb: 400 };
+    const labels = (plane: "xz" | "xy") => navMesh({ ...stored, plane }).rows.map((row) => row.label);
+    const hidden = ["Cell Height", "Walkable Slope Angle", "Walkable Height", "Walkable Climb", "Detail Sample Distance", "Detail Sample Max Error"];
+    expect(labels("xz")).toEqual(expect.arrayContaining(hidden));
+    expect(labels("xy")).toEqual(labels("xz").filter((label) => !hidden.includes(label)));
+
+    const flat = navMesh({ ...stored, plane: "xy" });
+    const min = rowOf(flat, "Bake Bounds Min");
+    if (min?.kind !== "vector3") throw new Error("Bake Bounds Min is not a vector row");
+    expect(min).toMatchObject({ axes: ["X", "Y"], value: [-100, -200, 0], defaultValue: [-5000, -1000, 0] });
+    // The stored Z waits for Ground, as the hidden settings do.
+    min.onChange([-50, -60, 0]);
+    expect(flat.update).toHaveBeenCalledWith("bakeBoundsMin", { x: -50, y: -60, z: -300 });
+    const ground = navMesh({ ...stored, plane: "xz" });
+    expect(rowOf(ground, "Bake Bounds Min")).toMatchObject({ value: [-100, -200, -300] });
+    expect(rowOf(ground, "Walkable Climb")).toMatchObject({ value: 400 });
+  });
+});
+
 it("authors a Post-Processing Panel with Enabled and a post-process Material picker, and no raw rows", () => {
   const { rows, update, onPickAsset } = rowsFor({ id: "panel", classId: "2DPostProcessingPanelComponent",
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
@@ -1025,13 +1070,13 @@ describe("componentPropertyRows", () => {
     expect([navigation.value, ...navigation.options.map((option) => option.label)]).toEqual(["auto", "Auto", "Always", "Never"]);
     navigation.onChange("never");
     expect(box.update).toHaveBeenLastCalledWith("affectsNavigation", "never");
-    // A 3D Collider has no Blocks, and its Affects Navigation reads Auto until set and says what Auto bakes in 3D.
+    // A 3D Collider has no Blocks, and its Affects Navigation reads Auto until set and says what Auto bakes.
     const box3d = rowsFor({ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box" } } }, { physicsWorld: "3d" });
     expect(box3d.rows.some((row) => row.id.endsWith("-blocks"))).toBe(false);
     const navigation3d = box3d.rows.find((row) => row.id.endsWith("-affectsNavigation"));
     if (navigation3d?.kind !== "enum") throw new Error("Missing 3D Affects Navigation row");
     expect([navigation3d.value, ...navigation3d.options.map((option) => option.value)]).toEqual(["auto", "auto", "always", "never"]);
-    expect(navigation3d.description).toMatch(/in 3D, only Mesh geometry carves/);
+    expect(navigation3d.description).toMatch(/a Ground NavMesh takes only Mesh geometry/);
     navigation3d.onChange("always");
     expect(box3d.update).toHaveBeenLastCalledWith("affectsNavigation", "always");
 

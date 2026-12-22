@@ -1576,7 +1576,8 @@ export type CommandMessage =
   | { type: "setShowNav"; enabled: boolean }
   | { type: "setShowPathfinding"; enabled: boolean }
   | { type: "setShowNavAgent"; enabled: boolean }
-  | { type: "debugNavigation"; agents: readonly DebugNavAgent[]; world: "2d" | "3d" }
+  /** `plane` is the one the loaded navmesh was baked on. */
+  | { type: "debugNavigation"; agents: readonly DebugNavAgent[]; plane: "xz" | "xy" }
   | { type: "setBehaviourTreeDebug"; enabled: boolean }
   | { type: "behaviourTreeSnapshot"; trees: readonly DebugBehaviourTree[] }
   | { type: "setShowAudioDebug"; enabled: boolean }

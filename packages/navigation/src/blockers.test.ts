@@ -95,7 +95,7 @@ describe("staticBlockerBakeParts", () => {
           blocker({ dynamic: true, kind: "box" }),
           blocker({ area: "cost", kind: "box" }),
         ],
-        "3d",
+        "xz",
       ),
     ).toEqual([]);
   });
@@ -106,7 +106,7 @@ describe("staticBlockerBakeParts", () => {
         blocker({ kind: "box" }, [0, M, 0], [2, 2, 2]),
         blocker({ kind: "box" }, [40 * M, M, 0], [2, 2, 2]),
       ],
-      "3d",
+      "xz",
       {
         min: { x: -2 * M, y: -2 * M, z: -2 * M },
         max: { x: 2 * M, y: 4 * M, z: 2 * M },
@@ -115,20 +115,20 @@ describe("staticBlockerBakeParts", () => {
     expect(parts).toHaveLength(1);
   });
 
-  it("remaps 2D blocker pose onto Recast XZ with fixed height", () => {
+  it("remaps a blocker's pose on the X/Y plane onto Recast XZ with fixed height", () => {
     const parts = staticBlockerBakeParts(
       [blocker({ kind: "cylinder" }, [4 * M, 6 * M, 9 * M], [2, 3, 5])],
-      "2d",
+      "xy",
     );
     expect(parts).toHaveLength(1);
     // worldToRecast maps XY → XZ; Y becomes wall mid-height (1 m).
     expect(parts[0]!.positions.length).toBeGreaterThan(9);
   });
 
-  it("keeps 3D blocker pose and scale axes", () => {
+  it("keeps a blocker's pose and scale axes on the X/Z plane", () => {
     const parts = staticBlockerBakeParts(
       [blocker({ kind: "box" }, [M, 2 * M, 3 * M], [4, 5, 6])],
-      "3d",
+      "xz",
     );
     expect(parts).toHaveLength(1);
     expect(parts[0]!.positions.length).toBeGreaterThanOrEqual(8 * 3);
@@ -144,7 +144,7 @@ describe("staticBlockerBakeParts", () => {
         { id: "frame", parentId: null, transform: { position: [10 * M, 0, 0], rotation: quarterTurn, scale: [2, 2, 2] },
           components: [] },
       ],
-      "3d",
+      "xz",
     );
     // The child's local X turns onto -Z and doubles: center (10, 0, -2) m, size 2 m.
     const { min, max } = extents(parts[0]!.positions);
@@ -152,14 +152,14 @@ describe("staticBlockerBakeParts", () => {
     expect(max).toEqual([expect.closeTo(11 * M, 3), expect.closeTo(M, 3), expect.closeTo(-M, 3)]);
   });
 
-  it("turns a 2D blocker with its Z rotation, not mirrored", () => {
+  it("turns a blocker on the X/Y plane with its Z rotation, not mirrored", () => {
     const angle = Math.PI / 6;
     const parts = staticBlockerBakeParts(
       [{
         transform: { position: [0, 0, 0], rotation: [0, 0, Math.sin(angle / 2), Math.cos(angle / 2)], scale: [4, 1, 1] },
         components: [{ classId: "NavMeshBlockerComponent", properties: { kind: "box" } }],
       }],
-      "2d",
+      "xy",
     );
     const positions = parts[0]!.positions;
     let farthest = 0;
@@ -174,19 +174,19 @@ describe("staticBlockerBakeParts", () => {
     expect(max[1]).toBeCloseTo(2 * M, 3);
   });
 
-  it("culls 2D blockers by XY only", () => {
+  it("culls blockers on the X/Y plane by X and Y only", () => {
     const parts = staticBlockerBakeParts(
       [blocker({ kind: "box" }, [0, 0, 50 * M])],
-      "2d",
+      "xy",
       { min: { x: -5 * M, y: -5 * M, z: 5 * M }, max: { x: 5 * M, y: 5 * M, z: 10 * M } },
     );
     expect(parts).toHaveLength(1);
   });
 
-  it("rotates 3D bake verts by the actor quaternion", () => {
+  it("rotates bake verts on the X/Z plane by the actor quaternion", () => {
     const identity = staticBlockerBakeParts(
       [blocker({ kind: "box" }, [0, 0, 0], [4, 2, 2])],
-      "3d",
+      "xz",
     );
     const rotated = staticBlockerBakeParts(
       [
@@ -199,7 +199,7 @@ describe("staticBlockerBakeParts", () => {
           components: [{ classId: "NavMeshBlockerComponent", properties: { kind: "box" } }],
         },
       ],
-      "3d",
+      "xz",
     );
     expect(rotated).toHaveLength(1);
     const maxAbs = (positions: ArrayLike<number>, axis: 0 | 1 | 2) => {

@@ -33,7 +33,7 @@ describe("navMeshDebugPrimitives", () => {
     expect(tris?.vertices.length).toBeGreaterThan(2);
   });
 
-  it("draws HPNT tile-cache navmeshes repeatedly when dynamic obstacles are enabled", async () => {
+  it("draws tile-cache navmeshes repeatedly when dynamic obstacles are enabled", async () => {
     const handles = trackRecastHandles(["NavMeshExport"]);
     try {
       const tiled = await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } });

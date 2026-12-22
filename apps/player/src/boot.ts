@@ -315,7 +315,6 @@ function initializePlayer(
     postProcessStack: content.postProcessStack,
     environmentColor: scene.settings.environmentColor,
     viewportMode: scene.viewportMode,
-    physicsWorld: manifest.physicsWorld,
     navmeshBytes: content.navmeshBytes,
     navBlockers: navDebugBlockersFromActors(scene.actors),
     ...playerDecoderPaths(),
