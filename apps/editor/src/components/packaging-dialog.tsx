@@ -5,7 +5,7 @@ import { resolvedAppIdentity } from "@haptic/core";
 import { desktopGameNames, macGameNames } from "@haptic/exporter/native-desktop";
 import { androidGameFileName, type AndroidPackageFormat } from "@haptic/exporter/native-android";
 import { iosGameFileName, type IosPackageFormat } from "@haptic/exporter/native-ios";
-import { getElectronGameShellBridge } from "@haptic/vfs";
+import { callMain, getElectronGameShellBridge } from "@haptic/vfs";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -55,7 +55,7 @@ function useXcode(active: boolean): { version: string | null; problems: string[]
     const bridge = getElectronGameShellBridge();
     if (!active || !bridge?.iosToolchain) return;
     let current = true;
-    void bridge.iosToolchain().then(
+    void callMain(() => bridge.iosToolchain()).then(
       (found) => { if (current) setXcode(found); },
       (error: unknown) => { if (current) setXcode({ version: null, problems: [error instanceof Error ? error.message : String(error)] }); },
     );

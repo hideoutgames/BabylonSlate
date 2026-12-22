@@ -82,7 +82,7 @@ Haptic checks that the folder holds the same project before it reconnects. Picki
 
 ## If the project folder goes missing
 
-If the open project's folder disappears while you work (moved or deleted by another app, its drive unplugged, or access to it withdrawn), Haptic notices when a save fails or when you come back to its window, and shows a bar under the main toolbar: **The project folder "My Game" cannot be found. Auto-Save is paused.**
+If the open project's folder disappears while you work (moved or deleted by another app, its drive unplugged, or access to it withdrawn), Haptic notices when a save fails or when you come back to its window, and the desktop app often as soon as it happens. It shows a bar under the main toolbar: **The project folder "My Game" cannot be found. Auto-Save is paused.**
 
 - Your open documents and unsaved changes stay in the editor, and you can keep editing.
 - **Auto-Save** waits, and **Save All** writes nothing until the folder is back. Nothing is written anywhere else.
