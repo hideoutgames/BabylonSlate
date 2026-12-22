@@ -183,7 +183,7 @@ describe("Skeleton editor", () => {
 
   it("turns a socket only on the axis typed, past 90 degrees", () => {
     const socket = { name: "Grip", bone: "spine", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
-    const show = (content: unknown) => {
+    const show = (content: Record<string, unknown>) => {
       documents.open = [{ id: "rig", ref: { path: "assets/Hero_Skeleton.hasset" }, content }];
       return (
         <DocumentWorkspaceProvider documentId="rig">

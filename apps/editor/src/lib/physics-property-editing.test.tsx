@@ -57,7 +57,7 @@ describe("dragging a length", () => {
     fireEvent.pointerDown(handle, { clientX: 0, isPrimary: true });
     fireEvent.pointerMove(handle, { clientX: 5 });
     fireEvent.pointerUp(handle, { clientX: 5 });
-    expect(editor.getByTestId<HTMLInputElement>(`property-actor-physics-${property}`).value).toBe(shown);
+    expect((editor.getByTestId(`property-actor-physics-${property}`) as HTMLInputElement).value).toBe(shown);
   });
 });
 

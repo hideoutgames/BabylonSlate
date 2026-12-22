@@ -71,7 +71,7 @@ describe("a Layer Component's preview", () => {
     const { handle, mesh } = await previewing(image("badge", "2DMaterialComponent", { materialGuid: "badge" }), (resourceCache) => ({ resourceCache }),
       new Map([["badge", broken]]));
     expect(mesh()!.material?.name).not.toBe("material:badge:unlit");
-    handle.batchEditorApply(() => handle.setMaterialDocuments(new Map([["badge", badge]])));
+    handle.batchEditorApply!(() => handle.setMaterialDocuments(new Map([["badge", badge]])));
     await vi.waitFor(() => expect(mesh()!.material?.name).toBe("material:badge:unlit"));
   });
 
