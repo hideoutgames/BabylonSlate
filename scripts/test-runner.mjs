@@ -28,6 +28,12 @@ function report(value) {
   );
 }
 
+/**
+ * Stages that write fixed paths in their checkout: a build its `dist` and typecheck cache, a browser run its
+ * `test-results`, which Playwright empties first. Two of a kind never overlap in one checkout; separate worktrees may.
+ */
+const CHECKOUT_OUTPUT_PROFILES = ["build", "browser"];
+
 export async function runStage(profile, command, args, options = {}) {
   const signal = options.signal;
   const environment = { ...process.env, ...options.env };
@@ -45,6 +51,9 @@ export async function runStage(profile, command, args, options = {}) {
           env: environment,
           config: plan.config,
           owned: true,
+          exclusive: CHECKOUT_OUTPUT_PROFILES.includes(profile)
+            ? `${profile}:${repoRoot}`
+            : undefined,
           onQueued: (waiting) => report({ event: "queued", profile, ...waiting }),
         });
   const env = {
@@ -74,6 +83,7 @@ export async function runStage(profile, command, args, options = {}) {
       current.browserWorkers < plan.browserWorkers ||
       current.workspaceConcurrency < plan.workspaceConcurrency ||
       current.config.maxRoots < plan.config.maxRoots ||
+      current.config.capacity.browsers < plan.config.capacity.browsers ||
       current.config.capacity.reserveGiB > plan.config.capacity.reserveGiB
     )
       throw new Error(

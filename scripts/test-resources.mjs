@@ -3,7 +3,11 @@ import { platform, release } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readLocalResourceConfig } from "./local-resource-config.mjs";
-import { admissionDirectory, workloads } from "./resource-admission.mjs";
+import {
+  admissionDirectory,
+  SAME_OUTPUTS_REASON,
+  workloads,
+} from "./resource-admission.mjs";
 import { observeHostMemory } from "./host-memory.mjs";
 import { resolveExecutionPlan } from "./execution-plan.mjs";
 
@@ -73,6 +77,7 @@ export async function resourceReport(options = {}) {
           waitingReason: [
             "Active owned workload or reserved capacity",
             "Insufficient or unknown available memory above host reserve",
+            SAME_OUTPUTS_REASON,
           ].includes(row.waitingReason)
             ? row.waitingReason
             : null,
@@ -154,6 +159,7 @@ export async function resourceReport(options = {}) {
           playwright: plan.browserWorkers,
           workspace: plan.workspaceConcurrency,
           rootWorkloads: plan.config.maxRoots,
+          browserWorkloads: plan.config.capacity.browsers,
         }
       : null,
     flags,
