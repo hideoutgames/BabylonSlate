@@ -68,7 +68,7 @@ The actor keeps its horizontal speed on every slope up to **Max Slope Angle**. A
 
 Without a Rigid Body, or with a Kinematic one:
 
-- A slope steeper than Max Slope Angle stops the actor like a wall.
+- A slope steeper than Max Slope Angle stops the actor like a wall. An actor that lands on one slides down it and cannot jump, except where two steep slopes hold it between them.
 - The actor stays on the ground at the foot and the top of a slope and over small steps, so Left Ground and Landed do not run there. A drop deeper than **Ground Snap Distance** makes it fall.
 - When input stops, the actor stands still on the slope.
 - **Velocity** has no Y part while the actor is on the ground, even on a slope.
