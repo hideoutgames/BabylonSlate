@@ -75,14 +75,19 @@ describe("Class reference replacement", () => {
       ],
       definitionFields: (guid: string) => guid === "wave" || guid === "save-fields" ? [boss] : undefined,
       graphPins: (type: string) => type === "select.class" ? [{ id: "index", type: { kind: "bool" } }, { id: "true", type: { kind: "classRef" } }] : undefined,
+      blackboardKeys: (guid: string) => guid === "board" ? [{ name: "Prey", type: { kind: "classRef" } }, { name: "Cry", type: { kind: "string" } }] : undefined,
     };
     const document = (id: string) => {
       const variables = { "m-enemy": id, "m-wave": [id, "Keep"], "m-loot": [...(id ? [{ key: id, value: 3 }] : []), { key: "Keep", value: 4 }], "m-info": { "f-boss": id }, "m-note": "Hero" };
       return {
-        actors: [{ id: "a", classId: "Spawner", components: [], variables, properties: { sceneLayerActors: [{ classId: "Spawner", defaults: {}, variables }] } }],
+        actors: [{ id: "a", classId: "Spawner", components: [], variables, properties: { sceneLayerActors: [id, { classId: "Spawner", defaults: {}, variables }] } }],
         classDefaults: { "m-enemy": id, "m-note": "Hero" },
         members: [{ kind: "variable", name: "Info", typeId: "struct", typeClassId: "wave", defaultValue: { "f-boss": id } }],
-        nodes: [{ id: "n", type: "select.class", data: { "default:true": id, "default:index": "Hero" } }],
+        blackboardGuid: "board",
+        nodes: [{ id: "n", type: "select.class", data: { "default:true": id, "default:index": "Hero" } },
+          { id: "cry", classId: "bt.task.setBlackboard", properties: { key: "Cry", value: "Hero" }, decorators: [
+            { id: "prey", classId: "bt.decorator.compareBlackboardValue", properties: { key: "Prey", op: "eq", value: id } },
+          ] }],
         keys: [{ name: "boss", type: { kind: "classRef", classId: "Actor" }, defaultValue: id }],
         saves: { dataDefinitionId: "save-fields", defaults: { "f-boss": id || null }, fields: [
           { id: "s", name: "Boss", type: "class", defaultValue: id || null }, { id: "t", name: "Title", type: "string", defaultValue: "Hero" },

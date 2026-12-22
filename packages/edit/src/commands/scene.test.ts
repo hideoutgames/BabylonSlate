@@ -472,6 +472,24 @@ describe("diffSceneCommands", () => {
     expect((renamed[0] as SetTimelineClipCommand).mergeKey).toBe("timelineClip:intro");
   });
 
+  it("leaves no Undo step for a Timeline Clip gesture that ends where it began, and one for any other", () => {
+    const clips = [1, 2, 3].map((length) => ({ ...createTimelineClip("intro", "Intro"), length }));
+    const session = new EditSession();
+    const stack = session.getStack("scene");
+    let doc: SerializedScene = { ...baseScene(), timelineClips: [clips[0]!] };
+    const show = (clip: number) => {
+      doc = session.applyBatch("scene", doc, planSceneChange(doc, { ...doc, timelineClips: [structuredClone(clips[clip]!)] }))!.doc as SerializedScene;
+    };
+    for (const clip of [1, 2, 0]) show(clip);
+    stack.endGesture();
+    expect(stack.undoDepth).toBe(0);
+
+    for (const clip of [1, 0, 2]) show(clip);
+    stack.endGesture();
+    expect(stack.undoDepth).toBe(1);
+    expect((stack.undo(doc)!.doc as SerializedScene).timelineClips![0]!.length).toBe(1);
+  });
+
   it("derives no commands for an unchanged scene", () => {
     const scene = baseScene();
     expect(diffSceneCommands(scene, structuredClone(scene))).toEqual([]);

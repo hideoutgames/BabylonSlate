@@ -1225,9 +1225,7 @@ function validateCreateEvent(
   const memberId = stringProp(node.properties, "memberId");
   const classId = stringProp(node.properties, "classId") ?? ctx.classId;
   const kind = node.properties.memberKind === "function" ? "function" : "event";
-  const member = memberId
-    ? members.find((entry) => entry.kind === kind && entry.id === memberId)
-    : undefined;
+  const member = memberId ? referencedMember(node, kind, memberName ?? "", classId, members, ctx) : undefined;
   const at = { assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: node.id };
   if (!member) {
     return [

@@ -651,6 +651,65 @@ describe("FeatureTest starter", () => {
     }
   });
 
+  it("copies its folder into assets that name each other and no original, whatever form an id is stored in", async () => {
+    // In a project of its own, away from the other checks.
+    const files = new MemoryStorageAdapter("documents");
+    await files.openDocumentsProject("FeatureTestCopies");
+    const cloneFolder = async (folder: string): Promise<void> => {
+      for (const entry of await storage.readdir(folder)) {
+        const path = folder ? `${folder}/${entry.name}` : entry.name;
+        if (!entry.isDir) { await files.writeBinary(path, await storage.readBinary(path)); continue; }
+        await files.mkdir(path, true);
+        await cloneFolder(path);
+      }
+    };
+    await cloneFolder("");
+    const service = new ProjectService(files, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
+    await service.loadCurrentProject();
+    const registry = service.registry!;
+    const originals = registry.list().filter((asset) => asset.path.startsWith("assets/FeatureTest/"));
+    expect(await registry.copyFolder("project", "FeatureTest", "")).toBe("FeatureTest_2");
+
+    type Payload = { members?: Array<{ id?: string }>; fields?: Array<{ id?: string }> };
+    const payloadOf = async (guid: string) => (await registry.readAssetDocument(guid)).payload as Payload;
+    const memberIds = ({ members, fields }: Payload) => [...(members ?? []), ...(fields ?? [])].map((row) => row.id);
+    // The ids only an original has: its own, and those of its members, which a copied Class or type renews.
+    const taken = new Map<string, string>();
+    const copies: Array<{ path: string; payload: Payload }> = [];
+    for (const original of originals) {
+      const path = original.path.replace("assets/FeatureTest/", "assets/FeatureTest_2/");
+      // A copied Class's file is numbered, as Class ids are unique.
+      const copy = registry.getByPath(path) ?? registry.getByPath(path.replace(/(\.\w+)?\.hasset$/, "_2$&"));
+      expect(copy, path).toBeDefined();
+      const payload = await payloadOf(copy!.header.guid);
+      const renewed = memberIds(payload);
+      taken.set(original.header.guid, original.path);
+      memberIds(await payloadOf(original.header.guid)).forEach((id, index) => { if (id && id !== renewed[index]) taken.set(id, original.path); });
+      copies.push({ path: copy!.path, payload });
+    }
+    expect(copies.length).toBeGreaterThan(300);
+
+    const left: string[] = [];
+    const check = (text: string, where: string) => {
+      // An edge's own id names nothing, nor does a Format Text input, which goes by its argument's name.
+      if (/^(e|arg):/.test(text)) return;
+      // Prose can hold any word a member is named by, but never a whole guid.
+      const words = text.length > 20_000 ? [] : text.split(/[^\w-]+/);
+      for (const word of words) if (taken.has(word) && (!/\s/.test(text) || word.length === 36)) left.push(`${where} = ${text.slice(0, 80)} (${taken.get(word)})`);
+    };
+    const walk = (value: unknown, where: string): void => {
+      if (typeof value === "string") check(value, where);
+      else if (Array.isArray(value)) { if (typeof value[0] !== "number") value.forEach((entry) => walk(entry, `${where}[]`)); }
+      else if (value && typeof value === "object") {
+        // A Save Field node names a field of the project's Save Game, which stays the original.
+        if (String((value as { type?: unknown }).type).startsWith("saveGame.")) return;
+        for (const [key, entry] of Object.entries(value)) { check(key, `${where}.`); if (key !== "name") walk(entry, `${where}.${key}`); }
+      }
+    };
+    for (const { path, payload } of copies) walk(payload, path);
+    expect(left).toEqual([]);
+  }, 60_000);
+
   it("lays every logic graph out with no node drawn over another", async () => {
     // A node's drawn box, as the canvas measures it: at least 320 wide, 52 plus 44 per pin row tall (inputs and
     // outputs share rows; header pins sit in the title; a row with a tall value field is taller still). A compact

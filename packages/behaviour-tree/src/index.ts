@@ -36,6 +36,7 @@ export {
   BT_SERVICE_CATALOG,
   BT_TASK_CATALOG,
   defaultPropertiesForClassId,
+  holdsBlackboardValue,
   kindForCatalogClassId,
   propertyFieldsForClassId,
   titleForBtClassId,

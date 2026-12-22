@@ -23,6 +23,12 @@ describe("headerMetaForSave", () => {
     expect(headerMetaForSave("Scene", { actors: [], script })).toBeUndefined();
   });
 
+  it("lists a Blackboard's keys and their types, which type the values Behaviour Trees hold", () => {
+    expect(headerMetaForSave("Blackboard", { name: "Board", keys: [
+      { name: "Prey", type: { kind: "classRef", classId: "Actor" }, defaultValue: "Goblin" }, { name: "Speed", type: { kind: "float" }, defaultValue: 2, unit: "m/s" },
+    ] })).toEqual({ keys: [{ name: "Prey", type: { kind: "classRef", classId: "Actor" } }, { name: "Speed", type: { kind: "float" } }] });
+  });
+
   it("keeps a Timeline Asset's description", () => {
     expect(headerMetaForSave("Timeline", { description: "Hall", extra: 1 })).toEqual({ description: "Hall" });
   });

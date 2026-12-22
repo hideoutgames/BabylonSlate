@@ -114,9 +114,12 @@ function catalogPins(nodeType: string, data: Record<string, unknown>) {
   return defaultNodeRegistry().get(nodeType)?.pins(data).map((pin) => ({ id: pin.id, direction: pin.direction, type: pin.type }));
 }
 
-/** What the scan and the value rewrite read from the registry: catalog pins, stored Class variables and Structure fields. */
+/** What the scan and the value rewrite read from the registry: catalog pins, stored Class variables, Structure fields and Blackboard keys. */
 export function registryReferenceOptions(assets: readonly IndexedAsset[]): MemberReferenceOptions {
-  return { graphPins: catalogPins, classVariables: headerClassVariables(assets), structFields: headerStructFields(assets) };
+  return {
+    graphPins: catalogPins, classVariables: headerClassVariables(assets), structFields: headerStructFields(assets),
+    blackboardKeys: headerBlackboardKeys(assets),
+  };
 }
 
 /** Class variables from stored Class and Code headers, for actors whose Class is not among the scanned documents. */
@@ -138,6 +141,13 @@ function headerStructFields(assets: readonly IndexedAsset[]): (guid: string) => 
     const fields = (asset.header.payload as { fields?: unknown } | undefined)?.fields;
     if (Array.isArray(fields)) byGuid.set(asset.header.guid, fields as MemberReferenceSlot[]);
   }
+  return (guid) => byGuid.get(guid);
+}
+
+/** Blackboard keys from stored headers, for the values Behaviour Trees hold of them. */
+function headerBlackboardKeys(assets: readonly IndexedAsset[]): NonNullable<MemberReferenceOptions["blackboardKeys"]> {
+  const byGuid = new Map(assets.flatMap(({ header }) => header.type === "Blackboard" && Array.isArray(header.payload.keys)
+    ? [[header.guid, header.payload.keys as Array<{ name: string }>] as const] : []));
   return (guid) => byGuid.get(guid);
 }
 
@@ -317,6 +327,7 @@ export function storedValueTypes(registry: ReferenceAssets, openDocuments: OpenR
       return slots;
     },
     graphPins: (type, data) => options.graphPins?.(typeof data.__nodeType === "string" ? data.__nodeType : type, data),
+    blackboardKeys: options.blackboardKeys,
   };
   return (path) => ({ ...shared, parentClass: parents.get(path) });
 }

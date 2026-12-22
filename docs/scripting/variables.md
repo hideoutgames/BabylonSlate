@@ -71,6 +71,7 @@ An asset the object loads with it is ready the moment a script uses it. Asset an
 - Assets placed on its components.
 - Asset and Class variables, structure fields and Data Definition fields, unless set to **Soft (Load on Demand)**. A value inside a structure, array or map follows the field or variable that declares it.
 - Every asset and Class picked on a node's pin, including those inside a structure, array or map value on the pin, even when a wire now feeds the pin. The one exception is [Spawn Actor](class/spawn-actor.md) with **Preload Class** off, which makes its picked Class **Soft (Load on Demand)**.
+- In a [Behaviour Tree](../ai/behaviour-trees.md), the assets its tasks play, every asset and Class a **Set Blackboard** or **Compare Blackboard Value** node names, and the default values of its Blackboard.
 
 Choose **Soft (Load on Demand)** for an asset or Class that the object rarely needs, or that is large and used only sometimes, such as a boss's Class or a cutscene's audio. A Soft reference is in the game, but it loads when something needs it or when you load it with [Load Asset (Async)](class/load-asset-async.md). To keep a picked asset Soft, put it in a Soft variable and wire the variable to the pin.
 

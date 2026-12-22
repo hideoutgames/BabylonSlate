@@ -8,7 +8,7 @@ import {
   remapDataPayloadGuids,
   type DataDefinitionFieldsResolver,
 } from "../data-asset-refs";
-import { TEXTURE_SPRITE_ID_PREFIX } from "../texture-sprite";
+import { remapStoredId } from "../wrapped-ids";
 import type { ImportResult } from "./types";
 
 const DATA_TYPES = new Set(["DataDefinition", "DataTree", "Structure", "Enum"]);
@@ -47,23 +47,14 @@ function mapArray(entries: unknown[], transform: (entry: unknown) => unknown): u
   return changed ? mapped : entries;
 }
 
-/** What an asset id can follow in a reference: a Class's Scene, or the Texture a Sprite value was made from. */
-const REFERENCE_PREFIXES = ["scene:", TEXTURE_SPRITE_ID_PREFIX];
-
-/** A remapped asset id, alone or after one of the `REFERENCE_PREFIXES`. */
-function remapReference(value: string, remap: ReadonlyMap<string, string>): string {
-  const direct = remap.get(value);
-  if (direct) return direct;
-  const prefix = REFERENCE_PREFIXES.find((start) => value.startsWith(start));
-  const guid = prefix && remap.get(value.slice(prefix.length));
-  return guid ? `${prefix}${guid}` : value;
-}
+/** A remapped asset id, alone or inside a longer id, such as the class made for a Scene. */
+const remapReference = (value: string, remap: ReadonlyMap<string, string>): string => remapStoredId(value, "asset", remap);
 
 /**
  * Rewrite every reference to a remapped asset in a JSON payload: any string
- * that is exactly a remapped id (Scene and Prefab component fields, Class
+ * that is a remapped id (Scene and Prefab component fields, Class
  * defaults, Material nodes, Sprite and Tileset textures, Tilemap tilesets,
- * Font fallbacks, ...), as deleting an asset clears them. Values whose
+ * Font fallbacks, ...) or wraps one (`unwrapId`), as deleting an asset clears them. Values whose
  * declared type is text (a String variable, a Data field) stay as authored.
  */
 function remapAssetReferences(

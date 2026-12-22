@@ -21,7 +21,7 @@ import {
   type PluginDescriptor,
 } from "@haptic/assets";
 import { validateClassDeletionReplacements } from "../lib/class-deletion";
-import { classIdFromClassAsset, isEngineClassId } from "../lib/class-asset-lookup";
+import { classIdFromClassAsset, classLineageAuthoredComponents, isEngineClassId } from "../lib/class-asset-lookup";
 import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import { storedValueTypes } from "./member-reference-scan";
 import type { ProjectService } from "./project-service";
@@ -44,6 +44,36 @@ export interface ReferenceRepairHost extends Pick<ProjectService, "loadDocument"
   documentContent(kind: AssetDocumentKind, raw: StoredDocument): DocumentContent;
 }
 
+/**
+ * What each Class's parent is once `replacements` are made, read while the Classes being deleted are still listed. A
+ * replacement takes the children. With None they go to the deleted Class's own parent, past any deleted with it, so an
+ * Actor's child stays an Actor; a Code child keeps the deleted Parent, which its source extends, so it stops with a
+ * Parent error until another is chosen rather than running as something else.
+ */
+export function classParentsAfter(replacements: readonly ClassAssetReplacement[], assets: readonly IndexedAsset[]) {
+  const cleared = new Set(replacements.flatMap((entry) => (entry.replacement ? [] : [entry.classId])));
+  const replaced = new Map(replacements.flatMap((entry) => (entry.replacement ? [[entry.classId, entry.replacement.classId] as const] : [])));
+  const parents = new Map(assets.flatMap((asset) =>
+    isClassAssetType(asset.header.type) ? [[classIdFromClassAsset(asset), asset.header.parentClass ?? null] as const] : []));
+  return (asset: IndexedAsset) => {
+    const from = asset.header.parentClass ?? null;
+    const left = asset.header.type === CODE_ASSET_TYPE ? from : fallbackParentClass(from, cleared, (id) => parents.get(id));
+    return {
+      parentClass: left === null ? null : (replaced.get(left) ?? left),
+      /** Its deleted parent's lineage authored components, which leave with it. */
+      leavesComponents: from !== null && left !== from && classLineageAuthoredComponents(from, assets),
+    };
+  };
+}
+
+/**
+ * A Class that left a lineage with components: one that never authored its own keeps an empty list, so its instances
+ * drop that lineage's rows rather than keeping them as a Class that never had components would.
+ */
+export function withoutParentComponents<T>(content: T): T {
+  return Array.isArray((content as { components?: unknown }).components) ? content : { ...content, components: [] };
+}
+
 async function planClassReferenceReplacements(
   host: ReferenceRepairHost,
   replacements: readonly ClassAssetReplacement[],
@@ -54,6 +84,7 @@ async function planClassReferenceReplacements(
   if (!registry) throw new Error("The asset registry is unavailable.");
   const assets = registry.list();
   const typesOf = storedValueTypes(registry);
+  const parentAfter = classParentsAfter(replacements, assets);
   const plans: Array<{
     kind: AssetDocumentKind;
     path: string;
@@ -67,17 +98,15 @@ async function planClassReferenceReplacements(
     await onProgress?.(asset.path);
     const content = await host.loadDocument(kind, asset.path);
     const walked = replaceClassAssetReferences(content, replacements, typesOf(asset.path));
-    const header = replaceClassAssetReferences({
-      parentClass: asset.header.parentClass ?? null,
-      dependencies: asset.header.dependencies,
-    }, replacements);
     // A Code child names its parent's class in its source, which a renamed asset file does not change: only its
     // header's parent id follows here, and its next save stamps it from the source again.
-    if (!walked.changed && !header.changed) continue;
+    const { parentClass, leavesComponents } = parentAfter(asset);
+    if (!walked.changed && parentClass === (asset.header.parentClass ?? null) &&
+      !replaceClassAssetReferences(asset.header.dependencies, replacements).changed) continue;
     if (registry.getRoot(asset.rootId)?.readOnly || isPluginDocumentReadOnly(host.plugins(), asset.path)) {
       throw new Error(`${asset.path} is read-only and still references a selected Class.`);
     }
-    plans.push({ kind, path: asset.path, content: walked.value, parentClass: header.value.parentClass });
+    plans.push({ kind, path: asset.path, content: leavesComponents ? withoutParentComponents(walked.value) : walked.value, parentClass });
   }
   return plans;
 }
@@ -238,12 +267,6 @@ export async function clearDeletedAssetReferences(
     onProgress?: (path: string) => Promise<void>;
     /** Why a referrer must not be rewritten (someone else's lock); it is reported, not written. */
     refuse?: (path: string) => string | null;
-    /**
-     * Deleted Classes whose lineage authored Prefab components. A child that falls back to Object from one of them
-     * and never authored its own keeps an empty component list, so its instances drop the deleted lineage's rows
-     * rather than keeping them as a Class that never had components would.
-     */
-    authoredParents?: ReadonlySet<string>;
   } = {},
 ): Promise<Array<{ path: string; error: unknown }>> {
   const registry = host.registry();
@@ -253,11 +276,6 @@ export async function clearDeletedAssetReferences(
 
   const failed: Array<{ path: string; error: unknown }> = [];
   const assets = registry.list();
-  // The deleted Classes are still listed: each one's own parent is where its children go.
-  const deletedParents = new Map(assets.flatMap((asset) =>
-    deletedGuids.has(asset.header.guid) && isClassAssetType(asset.header.type)
-      ? [[classIdFromClassAsset(asset), asset.header.parentClass ?? null] as const]
-      : []));
   // The walk replaces any string equal to a deleted guid, wherever a document keeps it, so the
   // typed dependency metadata in the headers cannot say which documents are unaffected: every
   // writable document is still read. The stored payloads of the next few are requested while one
@@ -311,18 +329,15 @@ export async function clearDeletedAssetReferences(
         return header && ["DataDefinition", "Structure"].includes(header.type) && Array.isArray(header.payload.fields) ? header.payload.fields : undefined;
       },
     );
-    // A Code child keeps its deleted Parent: its source extends it, so it stops with a Parent error
-    // until another Parent is chosen, rather than quietly running as an Object.
+    // Children were given their parent before the delete (`classParentsAfter`). One that still names a deleted Class
+    // is an Object, its own parent being unknown by now; a Code child keeps it.
     const isClass = isClassAssetType(asset.header.type) && asset.header.type !== CODE_ASSET_TYPE;
     const nextParent = isClass
-      ? fallbackParentClass(asset.header.parentClass, deletedClassNames, (id) => deletedParents.get(id))
+      ? fallbackParentClass(asset.header.parentClass, deletedClassNames)
       : undefined;
     const parentChanged =
       nextParent !== undefined &&
       nextParent !== (asset.header.parentClass ?? null);
-    const leftAuthoredLineage = parentChanged && options.authoredParents?.has(asset.header.parentClass ?? "") === true &&
-      !Array.isArray((walked.value as { components?: unknown }).components);
-    if (leftAuthoredLineage) walked.value = { ...walked.value, components: [] };
     if (!walked.changed && !parentChanged) continue;
     const refusal = options.refuse?.(asset.path);
     if (refusal) {

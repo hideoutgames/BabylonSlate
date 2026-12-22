@@ -3,7 +3,7 @@ import { readCodeSource } from "./code-asset-files";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
 import { DOCUMENT_CHUNK_ID, stampDocumentChunkName } from "./asset-document";
 import { stableStringify } from "./bytes";
-import { replaceClassAssetReferences, type ClassAssetReplacement } from "./class-asset-refs";
+import { replaceClassAssetReferences, type ClassAssetReplacement, type StoredValueTypes } from "./class-asset-refs";
 import { declaredClassMemberIds, declaredTypeMemberIds, remapClassMemberIds } from "./class-copy-ids";
 import type { DataDefinitionFieldsResolver } from "./data-asset-refs";
 import { newAssetGuid } from "./guid";
@@ -338,10 +338,27 @@ export async function remapFolderCopyReferences(
     return header && (header.type === "DataDefinition" || header.type === "Structure") && Array.isArray(header.payload.fields)
       ? header.payload.fields : undefined;
   };
+  // The catalog as it will be: each copy with its new parent, so a copied Class has the variables its copied parents declare.
+  const newGuids = new Set(guids.values());
+  const catalog = host.list().map((asset) => {
+    const parentClass = asset.header.parentClass && newGuids.has(asset.header.guid) ? classIds.get(asset.header.parentClass) : undefined;
+    return parentClass ? { ...asset, header: { ...asset.header, parentClass } } : asset;
+  });
+  const typesOf = host.storedValueTypes?.({ list: () => catalog, getByPath: (path) => host.byPath.get(path) });
+  // Class ids are replaced last, so a document asks by the originals'; its guids and member ids are the copies' by then.
+  const valueTypes = ({ path, header }: IndexedAsset): StoredValueTypes => {
+    const types = typesOf?.(path);
+    return {
+      ...types,
+      definitionFields: (guid) => (types?.definitionFields ?? definitionFields)(guids.get(guid) ?? guid),
+      classVariables: (classId) => types?.classVariables?.(classIds.get(classId) ?? classId) ?? [],
+      parentClass: header.parentClass,
+    };
+  };
   const remapped: IndexedAsset[] = [];
   for (const copy of referrers) {
     const guid = copy.header.guid;
-    remapped.push(await host.withAssetWrite(guid, () => rewriteCopiedReferences(host, guid, guids, classes, classIds, definitionFields, memberIds)));
+    remapped.push(await host.withAssetWrite(guid, () => rewriteCopiedReferences(host, guid, guids, classes, classIds, definitionFields, valueTypes, memberIds)));
   }
   return remapped;
 }
@@ -353,6 +370,7 @@ async function rewriteCopiedReferences(
   classes: readonly ClassAssetReplacement[],
   classIds: ReadonlyMap<string, string>,
   definitionFields: DataDefinitionFieldsResolver,
+  valueTypes: (asset: IndexedAsset) => StoredValueTypes,
   memberIds: ReadonlyMap<string, string>,
 ): Promise<IndexedAsset> {
   const asset = host.byGuid.get(guid);
@@ -384,8 +402,11 @@ async function rewriteCopiedReferences(
     throw new Error(`Copied ${asset.path}, but could not point its references at the assets that came with it: ${reason}`, { cause: error });
   }
   // Class ids follow the copies, and so do member ids: a copy naming another copied Class's member names its copy's.
-  const replaceClasses = <T>(value: T): T =>
-    remapClassMemberIds(classes.length > 0 ? replaceClassAssetReferences(value, classes, { definitionFields }).value : value, memberIds);
+  const types = valueTypes(asset);
+  const replaceClasses = <T>(value: T): T => {
+    const own = remapClassMemberIds(value, memberIds);
+    return classes.length > 0 ? replaceClassAssetReferences(own, classes, types).value : own;
+  };
   const classIdsOf = (entries: readonly string[] | undefined) => entries?.map((entry) => classIds.get(entry) ?? entry);
   // A Code copy's `.ts` is not rewritten: its references, stored and indexed, stay the ones its text names.
   const source = header.type === CODE_ASSET_TYPE ? (await readCodeSource(storage, asset.path))?.source ?? null : null;
@@ -416,6 +437,9 @@ async function rewriteCopiedReferences(
     chunks: nextChunks,
     writeBlob: (sha256, data) => blobs.writeBlob(sha256, data),
   });
+  const previousMtime = await host.statMtime(storage, asset.path);
   await storage.writeBinary(asset.path, encoded);
-  return host.indexHeader(asset.rootId, asset.path, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, await host.statMtime(storage, asset.path));
+  const mtime = await host.statMtime(storage, asset.path);
+  host.reportOwnWrite({ path: asset.path, previousMtime, mtime });
+  return host.indexHeader(asset.rootId, asset.path, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, mtime);
 }

@@ -1,6 +1,7 @@
 import type { PendingWrites, ProjectStorage } from "@haptic/core";
 import type { AreaEmissionProgress } from "./area-emission";
 import type { BlobStore } from "./blob-store";
+import type { StoredValueTypes } from "./class-asset-refs";
 import type { ContentRoot } from "./content-root";
 import type { EncodeQueue } from "./encode-queue";
 import type { HassetHeader } from "./hasset";
@@ -38,8 +39,9 @@ export type ThumbnailWriter = (
 
 /**
  * The registry rewrote an asset file itself (Texture encode state, committed
- * encode, derived chunk, an import added to it): its mtime just before and
- * after that write.
+ * encode, derived chunk, an import added to it, a copy or imported asset
+ * pointed at the others that came with it): its mtime just before and after
+ * that write.
  */
 export interface OwnAssetWrite {
   path: string;
@@ -124,7 +126,17 @@ export interface AssetRegistryOptions {
    * are saved: the pending writes of the storage passed to the constructor.
    */
   pendingWrites?: PendingWrites;
+  /**
+   * What types the values the document at a path stores apart from their
+   * declaration, in the given catalog, so copies and assets imported together
+   * follow each other in them. The editor passes its own, which knows the node
+   * catalog; without one only Data Definitions and Structures type values.
+   */
+  storedValueTypes?: StoredValueTypesOf;
 }
+
+/** See `AssetRegistryOptions.storedValueTypes`. */
+export type StoredValueTypesOf = (catalog: Pick<AssetRegistry, "list" | "getByPath">) => (path: string) => StoredValueTypes;
 
 /** Progress and cancellation for one `importFile` or HDR reconversion. */
 export interface AssetImportControl {
@@ -178,6 +190,8 @@ export interface RegistryHost extends Pick<
   thumbnailWriter(): ThumbnailWriter | null;
   /** Run the current thumbnail writer, which the caller checked is set. */
   writeThumbnail(assetGuid: string, bytes: Uint8Array): Promise<void>;
+  /** The host's types of stored values, if it gave any (`AssetRegistryOptions.storedValueTypes`). */
+  readonly storedValueTypes: StoredValueTypesOf | undefined;
   /** Tell the own-write listener, if any. */
   reportOwnWrite(write: OwnAssetWrite): void;
   /** Tell the own set-change listener, if any, that these entries left and joined the index (a move is both). */

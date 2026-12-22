@@ -1,13 +1,17 @@
-import { mapClassRefText } from "@haptic/assets";
+import { unwrapId } from "@haptic/assets";
 import { commandToJournalPayload, type EditCommand } from "@haptic/edit";
 
 /**
  * Whether a recorded edit holds one of `ids` (an asset guid, a Class, member or component id a file operation removed or
- * renamed) as a value or a key, a Class also as `class:<id>`, so Undo or Redo could bring it back. Display names (`name`)
- * are not ids. `clear` collects what was walked without a match: steps of one history share most of their snapshots.
+ * renamed) as a value or a key, whole or inside a longer id (`unwrapId`), so Undo or Redo could bring it back. Display
+ * names (`name`) are not ids. `clear` collects what was walked without a match: steps of one history share most of their
+ * snapshots.
  */
 export function commandHoldsId(command: EditCommand<unknown>, ids: ReadonlySet<string>, clear: WeakSet<object>): boolean {
-  const isId = (text: string) => ids.has(text) || mapClassRefText(text, (classId) => ids.has(classId) ? "" : classId) !== text;
+  const isId = (text: string) => {
+    const wrapped = unwrapId(text);
+    return ids.has(text) || (wrapped !== null && ids.has(wrapped.id));
+  };
   const holds = (value: unknown): boolean => {
     if (typeof value === "string") return isId(value);
     if (!value || typeof value !== "object" || ArrayBuffer.isView(value) || clear.has(value)) return false;

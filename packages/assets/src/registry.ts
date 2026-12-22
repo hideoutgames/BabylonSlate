@@ -146,6 +146,7 @@ export class AssetRegistry {
 
   /** New assets held in memory until saved (`createAsset`'s `pending`). */
   private readonly pendingWrites: PendingWrites | null;
+  private readonly storedValueTypes: AssetRegistryOptions["storedValueTypes"];
 
   constructor(storage: ProjectStorage, options: AssetRegistryOptions = {}) {
     this.storage = storage;
@@ -156,6 +157,7 @@ export class AssetRegistry {
     this.clock = options.generationClock ?? new RegistryGenerationClock();
     this.runImport = options.runImport ?? importByExtension;
     this.pendingWrites = options.pendingWrites ?? null;
+    this.storedValueTypes = options.storedValueTypes;
     this.host = this.createHost();
   }
 
@@ -176,6 +178,7 @@ export class AssetRegistry {
       alignmentRequeues: this.alignmentRequeues,
       textureWriteChain: this.textureWriteChain,
       loader: this.loader,
+      storedValueTypes: this.storedValueTypes,
       encodeQueue: () => this.encodeQueue,
       encodeSettings: () => this.encodeSettings,
       thumbnailWriter: () => this.thumbnailWriter,

@@ -53,7 +53,6 @@ import { onEncodeQueuePause } from "../services/encode-queue-pause";
 import type { OpenDocument } from "../services/document-service";
 import { ProjectService } from "../services/project-service";
 import { classIdForGraphPath } from "../services/script-compiler";
-import { classLineageAuthoredComponents } from "../lib/class-asset-lookup";
 import { SourceControlSyncService } from "../services/source-control-sync";
 import {
   installMemoryOpfs,
@@ -294,6 +293,43 @@ describe("DocumentProvider actions and route", () => {
     expect(openScene(MAIN_SCENE_ID).name).toBe("Typed Name");
     expect(documents().dirtyDocuments).toEqual([]);
     expect(document.activeElement).toBe(editor);
+  });
+
+  it("Save All lists what a Behaviour Tree's and a Scene's values name by the types saved with them, whichever tab opened first", async () => {
+    const actions = await openProject();
+    const create = async (type: "Class" | "Blackboard" | "BehaviourTree", name: string) => {
+      const asset = await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type, name, ...(type === "Class" ? { parentClass: "Actor" } : {}) }));
+      act(() => actions.noteAssetsCreated());
+      return { path: asset.path, guid: asset.header.guid };
+    };
+    const goblin = await create("Class", "Goblin"), hero = await create("Class", "Hero"), board = await create("Blackboard", "Board"), hunt = await create("BehaviourTree", "Hunt");
+    const open = async (kind: DocumentRef["kind"], path: string) => {
+      const ref: DocumentRef = { kind, path, label: path };
+      await act(() => actions.openDocument(ref));
+      return documentId(ref);
+    };
+    const content = (id: string) => actions.getOpenDocuments().find((doc) => doc.id === id)!.content as Record<string, unknown>;
+    // The tabs that hold the values open first.
+    await open("scene", MAIN_SCENE_FILE);
+    const huntId = await open("behaviour-tree", hunt.path), boardId = await open("blackboard", board.path), heroId = await open("graph", hero.path);
+    const declare = async (typeId: "string" | "class") => {
+      const type = typeId === "class" ? { kind: "classRef", classId: "Actor" } : { kind: "string" };
+      await act(() => actions.applyAssetDocumentChange(boardId, { ...content(boardId), keys: [{ name: "Prey", type }] }));
+      await act(() => actions.applyGraphChange(heroId, { ...content(heroId), members: [{ id: "prey", kind: "variable", name: "Prey", typeId, ...(typeId === "class" ? { typeClassId: "Actor" } : {}) }] } as unknown as SerializedGraph));
+    };
+    await declare("string");
+    await act(() => actions.saveAll());
+    // Both become Classes, and both holders name one.
+    await declare("class");
+    await act(() => actions.applyAssetDocumentChange(huntId, { ...content(huntId), blackboardGuid: board.guid, nodes: [
+      { id: "set", kind: "task", classId: "bt.task.setBlackboard", children: [], decorators: [], services: [], properties: { key: "Prey", value: "Goblin" } },
+    ] }));
+    const scene = openScene(MAIN_SCENE_ID);
+    await act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...scene, actors: [...scene.actors, { ...createActor("hero", "Hero", { classId: "Hero" }), variables: { prey: "Goblin" } }] }));
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    const registry = documents().assetRegistry!;
+    const loadsGoblin = (path: string) => registry.requiredDependenciesFor(registry.getByPath(path)!.header.guid).includes(goblin.guid);
+    expect([loadsGoblin(hunt.path), loadsGoblin(MAIN_SCENE_FILE)]).toEqual([true, true]);
   });
 
   it("Save All remembers an open viewport's editor camera in layout.json, keeps the Scene clean and restores it on reopen", async () => {
@@ -650,14 +686,15 @@ describe("DocumentProvider actions and route", () => {
     const heroRows = () => openScene(MAIN_SCENE_ID).actors.find((actor) => actor.id === "hero")!.components.map((component) => component.sourceId ?? component.id);
     expect(heroRows()).toEqual(["gone-mesh", "hero-own"]);
 
-    // What the Content Browser's delete reads before deleting.
-    const authoredParents = new Set(["Gone"].filter((classId) => classLineageAuthoredComponents(classId, registry.list())));
+    // The Content Browser's delete, with Replace Class left on None.
     await act(async () => {
+      const deleting = new Set([gone.header.guid]);
+      await actions.replaceClassReferencesBeforeDelete([{ guid: gone.header.guid, classId: "Gone", replacement: null }], deleting);
       await registry.deleteAsset(gone.header.guid);
-      await actions.repairAfterAssetDelete(new Set([gone.header.guid]), new Set(["Gone"]), undefined, [], authoredParents);
+      await actions.repairAfterAssetDelete(deleting, new Set(["Gone"]));
     });
 
-    expect(registry.getByPath(sidekick.path)?.header.parentClass).toBe("Object");
+    expect(documents().assetRegistry!.getByPath(sidekick.path)?.header.parentClass).toBe("Actor");
     // Sidekick left a lineage with components: it is an empty template, not a new Class with the starter Box.
     expect((actions.getOpenDocuments().find((doc) => doc.id === documentId(mainRef))!.content as SerializedGraph).components).toEqual([]);
     expect(heroRows()).toEqual(["hero-own"]);
@@ -2552,7 +2589,7 @@ describe("DocumentProvider Save All and files someone else has locked", () => {
     await settleJournal();
     const saveDocument = ProjectService.prototype.saveDocument;
     const save = vi.spyOn(ProjectService.prototype, "saveDocument").mockImplementation(function (this: ProjectService, ...args) {
-      if (args[1] === stats.path) return Promise.reject(new DOMException("The quota has been exceeded.", "QuotaExceededError"));
+      if (args[1] === MAIN_SCENE_FILE) return Promise.reject(new DOMException("The quota has been exceeded.", "QuotaExceededError"));
       return saveDocument.apply(this, args);
     });
     try {
@@ -2560,10 +2597,10 @@ describe("DocumentProvider Save All and files someone else has locked", () => {
     } finally {
       save.mockRestore();
     }
-    // Main was written: clean, and its records discarded so a crash never replays them onto the saved file.
-    expect(dirtyIds()).toEqual([statsId]);
+    // Stats was written first: clean, and its records discarded so a crash never replays them onto the saved file.
+    expect(dirtyIds()).toEqual([MAIN_SCENE_ID]);
     await settleJournal();
-    expect(await recoverable()).toEqual([statsId]);
+    expect(await recoverable()).toEqual([MAIN_SCENE_ID]);
     expect(await act(() => actions.saveAll())).toBe("saved");
     expect(dirtyIds()).toEqual([]);
   });

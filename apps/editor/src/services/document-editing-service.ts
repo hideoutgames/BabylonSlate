@@ -33,6 +33,7 @@ import {
 import { shouldApplyAssetDocumentChange } from "../lib/asset-document-change";
 import { resolveClassRenameRecovery } from "../lib/class-rename-recovery";
 import { classParentLookup } from "../lib/class-asset-lookup";
+import { commandHoldsId } from "../lib/command-ids";
 import { afterMutatingApply, isMutatingApplyBlocked } from "../lib/document-lock-apply";
 import type { JournalBuffer } from "../lib/journal-buffer";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
@@ -45,7 +46,7 @@ import {
   prefabAssetTemplates,
   prefabTemplatesByClassId,
   stampUserComponentOverrides,
-  syncSceneActorsFromPrefabs,
+  syncOpenSceneInstances,
 } from "../lib/prefab-instance-sync";
 import type { DocumentContent, DocumentService } from "./document-service";
 import type { ProjectService } from "./project-service";
@@ -354,8 +355,9 @@ export class DocumentEditingService {
       const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
       if (!result) return;
       // History recorded before a Class or Prefab changed can hold older copies (a whole-Scene step): they follow their templates again.
-      const next = syncSceneActorsFromPrefabs(result.doc, this.prefabTemplatesForStamping());
-      this.documents.updateScene(activeDocumentId, next);
+      const { scene: next, removed } = syncOpenSceneInstances(result.doc, this.prefabTemplatesForStamping(),
+        doc.removedInstanceRows?.content ?? [], this.componentReturns());
+      this.documents.updateScene(activeDocumentId, next, removed);
       void this.notifyAppliedCommand(activeDocumentId, content, result.command);
       // Replay runs the step alone, so what followed it is recorded too.
       this.journalCommands(activeDocumentId, result.doc, planSceneChange(result.doc, next));
@@ -409,16 +411,36 @@ export class DocumentEditingService {
             assetTemplates[key] ? [[key, assetTemplates[key]] as const] : []))
         : assetTemplates),
     };
+    const canReturn = this.componentReturns();
     for (const sceneDoc of sceneDocs) {
       // Read again per document: an earlier document's apply can run edit observers.
       const scene = this.documents.getState().openDocuments.get(sceneDoc.id)?.content as SerializedScene | null | undefined;
       if (!scene) continue;
-      const next = syncSceneActorsFromPrefabs(scene, templates);
-      if (next === scene) continue;
-      this.documents.refreshSceneInstances(sceneDoc.id, (content) => content === scene ? next : syncSceneActorsFromPrefabs(content, templates));
-      if (this.documents.getDocument(sceneDoc.id)?.dirty) this.journalCommands(sceneDoc.id, scene, planSceneChange(scene, next));
+      if (!this.documents.refreshSceneInstances(sceneDoc.id, (content, removed) => syncOpenSceneInstances(content, templates, removed, canReturn))) continue;
+      const synced = this.documents.getDocument(sceneDoc.id)!;
+      if (synced.dirty) this.journalCommands(sceneDoc.id, scene, planSceneChange(scene, synced.content as SerializedScene));
       this.options.bump();
     }
+  }
+
+  /**
+   * Whether a component that left its Class or Prefab can come back there: by Undo or Redo, or with its tab's edits
+   * discarded. What instances held of any other is not kept (`syncOpenSceneInstances`).
+   */
+  private componentReturns(): (componentId: string) => boolean {
+    const isTemplate = (kind: string | undefined) => kind === "graph" || kind === "prefab";
+    const known = new Map<string, boolean>();
+    return (componentId) => {
+      let returns = known.get(componentId);
+      if (returns === undefined) {
+        const ids = new Set([componentId]), clear = new WeakSet<object>();
+        returns = this.documents.getDirtyDocuments().some((doc) => isTemplate(doc.ref.kind) &&
+          (this.documents.getSavedContent(doc.id) as SerializedGraph | undefined)?.components?.some((row) => row.id === componentId)) ||
+          this.editSession.hasCommandWhere((documentId, command) => isTemplate(parseDocumentId(documentId)?.kind) && commandHoldsId(command, ids, clear));
+        known.set(componentId, returns);
+      }
+      return returns;
+    };
   }
 
   /**

@@ -15,7 +15,6 @@ import { resolveTypeVisual } from "@haptic/editor-kit";
 import type { useDocumentActions, useProjectState, useSourceControl } from "../context/document-context";
 import type { OpenDocument } from "../services/document-service";
 import { classAssetReference, classDeletionCandidates, validateClassDeletionReplacements } from "../lib/class-deletion";
-import { classLineageAuthoredComponents } from "../lib/class-asset-lookup";
 import { containedAssetPaths, oursLockPaths } from "../lib/source-control-file-ops";
 import {
   assetDependenciesIncludingOpenDocuments,
@@ -367,9 +366,7 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
             .filter((asset) => removedGuids.has(asset.header.guid) && isClassAssetType(asset.header.type))
             .map(classIdFromClassAsset));
           await repairAfterAssetDelete(removedGuids, removedClassNames, (name) =>
-            reportProgress(`Updating References: ${name}`), removedFolders,
-            new Set([...removedClassNames].filter((classId) => classLineageAuthoredComponents(classId, allAssets))),
-          );
+            reportProgress(`Updating References: ${name}`), removedFolders);
         }
       }
       setSelectedGuids(new Set());

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodeAssetDocument } from "@haptic/assets";
+import { createImportLinks, encodeAssetDocument } from "@haptic/assets";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { createProjectAsset } from "../lib/create-project-asset";
 import { trackExternalChanges } from "../testing/external-change-tracker";
@@ -31,6 +31,29 @@ describe("ProjectService Content Browser file operations and the external change
     const rescan = trackExternalChanges(service);
     await importEight(service);
     expect(service.registry!.list().filter((asset) => asset.path.startsWith("assets/Weather/"))).toHaveLength(8);
+    expect(await rescan()).toBe("none");
+  });
+
+  it("reports no external change after pointing imported or copied Classes at the ones that came with them", async () => {
+    const { service } = await scaffolded();
+    const registry = service.registry!;
+    const enemy = (guid: string, name = "Enemy", parentClass = "Actor") =>
+      encodeAssetDocument({ type: "Class", name, guid, version: 1, payload: { members: [], nodes: [], edges: [] } }, { parentClass });
+    await registry.importFile("project", "", "Enemy.class.hasset", await enemy("own-enemy"));
+    const rescan = trackExternalChanges(service);
+
+    // Eight Classes extend an Enemy that becomes Enemy_2, so each file is written again.
+    const names = ["Enemy", ...Array.from({ length: 8 }, (_, index) => `Boss${index}`)];
+    const links = createImportLinks(names.map((name) => `${name}.class.hasset`));
+    for (const name of names) {
+      await registry.importFile("project", "Foes", `${name}.class.hasset`, await enemy(`pack-${name}`, name, name === "Enemy" ? "Actor" : "Enemy"), { links });
+    }
+    await nextMillisecond();
+    await registry.linkImportedAssets(links);
+    expect(registry.getByGuid("pack-Boss7")!.header.parentClass).toBe("Enemy_2");
+    expect(await rescan([{ path: registry.getByGuid("pack-Boss0")!.path, dirty: true }])).toBe("none");
+
+    expect(await service.registry!.copyFolder("project", "Foes", "")).toBe("Foes_2");
     expect(await rescan()).toBe("none");
   });
 

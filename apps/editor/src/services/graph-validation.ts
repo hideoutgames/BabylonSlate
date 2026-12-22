@@ -101,6 +101,7 @@ export {
   knownClassIdSet,
   scriptClassesRelated,
   scriptPinCompatibility,
+  uniqueMemberSymbols,
 } from "./graph-class-symbols";
 export type { HydrateGraphOptions } from "./graph-node-refresh";
 export {

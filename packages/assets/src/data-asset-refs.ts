@@ -1,4 +1,5 @@
 import { buildDataTreeIndex, isDataTreeAsset, structFieldKey } from "@haptic/core";
+import { unwrapId } from "./wrapped-ids";
 
 /** Data values are authored text unless their saved field schema says otherwise. */
 type ReferenceKind = "asset" | "class";
@@ -61,20 +62,16 @@ function mapReference(value: unknown, kind: ReferenceKind, map: ReferenceMapper,
   return typeof value === "string" ? map(value, kind) ?? none : value;
 }
 
-const CLASS_REF = /^(?:case:)?class:(.+)$/;
-const CLASS_REF_OPTION = /^(?:default:)?option:class%3A(.+)$/;
-
 /**
  * A text naming a Class as `class:<id>`, with that id mapped: a value (a custom easing curve or Appear Mode), or the
  * id of the pin an Enum node has for it (a Switch case, a Select option) and that pin's value key. One naming a deleted
  * Class stays, as the setting still shows it.
  */
 export function mapClassRefText(text: string, map: (classId: string) => string | null): string {
-  const option = CLASS_REF_OPTION.exec(text)?.[1];
-  const id = option === undefined ? CLASS_REF.exec(text)?.[1] : decodeURIComponent(option);
-  const next = id === undefined ? null : map(id);
-  if (id === undefined || next === null || next === id) return text;
-  return option === undefined ? text.slice(0, -id.length) + next : text.slice(0, -option.length) + encodeURIComponent(next);
+  const wrapped = unwrapId(text);
+  if (wrapped?.kind !== "class") return text;
+  const next = map(wrapped.id);
+  return next === null || next === wrapped.id ? text : wrapped.wrap(next);
 }
 
 function mapArray(entries: unknown[], transform: (entry: unknown) => unknown): unknown[] {

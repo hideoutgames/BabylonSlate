@@ -67,6 +67,11 @@ export function assetHeaderDependencyMetadata(
     }] : []),
     scriptInterfaces: classes.flatMap(asset => asset.header.type === "ScriptInterface" && asset.header.guid ? [{ guid: asset.header.guid, name: asset.header.name }] : []),
     definitionFields: guid => definitions.get(guid),
+    blackboardKeys: guid => {
+      const keys = classes.find(asset => asset.header.guid === guid)?.header.payload?.keys;
+      return Array.isArray(keys) ? keys : undefined;
+    },
+    isAsset: guid => classes.some(asset => asset.header.guid === guid),
     graphPins: (type, properties) => defaultNodeRegistry().get(typeof properties.__nodeType === "string" ? properties.__nodeType : type)?.pins(properties),
   });
 }

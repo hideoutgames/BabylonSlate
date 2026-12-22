@@ -27,6 +27,7 @@ import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
 import { storedValueTypes, typeMemberValueRewriter, typedValueHolderGuids } from "../services/member-reference-scan";
+import { classParentsAfter, withoutParentComponents } from "../services/project-reference-repair";
 import type { DocumentActions, TypeMemberValuesRewrite } from "./document-context-types";
 
 /** Thrown from `beforeWrite` when the Enum or Structure is the only asset a member rewrite would write. */
@@ -247,6 +248,9 @@ export function useAssetFileOperations({
   ) => enqueueProjectWrite(async () => {
     const registry = projectService.registry;
     const typesOf = storedValueTypes(registry, documentService.getOpenDocumentsOrdered());
+    const assets = registry?.list() ?? [];
+    const parentAfter = classParentsAfter(replacements, assets);
+    const leavingComponents = new Set(assets.filter((asset) => parentAfter(asset).leavesComponents).map((asset) => asset.path));
     const openChanges = documentService.getOpenDocumentsOrdered().flatMap((doc) => {
       if (!isAssetDocumentKind(doc.ref.kind) || doc.ref.kind === "trace" || !doc.content) return [];
       const asset = registry?.getByPath(doc.ref.path);
@@ -273,8 +277,8 @@ export function useAssetFileOperations({
     await retireRewrittenHistory(followFileRewrite((content, doc) => {
       const guid = registry?.getByPath(doc.ref.path)?.header.guid;
       if (guid && deletingGuids.has(guid)) return content;
-      const walked = replaceClassAssetReferences(content, replacements, typesOf(doc.ref.path));
-      return walked.changed ? walked.value : content;
+      const walked = replaceClassAssetReferences(content, replacements, typesOf(doc.ref.path)).value;
+      return leavingComponents.has(doc.ref.path) ? withoutParentComponents(walked) : walked;
     }));
     bump();
     const current = projectDocumentRef.current;
@@ -310,6 +314,10 @@ export function useAssetFileOperations({
       const openPaths = new Set(loaded().map((doc) => doc.ref.path));
       const typePath = registry.getByGuid(request.typeGuid)?.path;
       const typeTab = documentService.getDocument(request.typeDocumentId);
+      const dropMemberHistory = () => dropHistoryHolding(
+        new Set([change.kind === "removeEnumMember" ? change.memberId : change.fieldId]),
+        (id) => id !== request.typeDocumentId,
+      );
       let keptMapKeys = 0;
       let written: string[];
       try {
@@ -336,8 +344,11 @@ export function useAssetFileOperations({
           },
         );
       } catch (error) {
-        if (error === NOTHING_TO_REWRITE) return { assets: 0, keptMapKeys: 0 };
-        throw error;
+        if (error !== NOTHING_TO_REWRITE) throw error;
+        // No document holds the member now, but a step recorded earlier can.
+        dropMemberHistory();
+        bump();
+        return { assets: 0, keptMapKeys: 0 };
       }
       // The rewrite is the editor's own write, not an external change.
       await refreshMtimeSnapshotAfterEditorSave(captureMtimeSnapshot);
@@ -350,10 +361,7 @@ export function useAssetFileOperations({
       // Not undoable, as an asset rename: old edit commands must not bring the old values back.
       rewritten.delete(request.typeDocumentId);
       await retireRewrittenHistory(rewritten);
-      dropHistoryHolding(
-        new Set([change.kind === "removeEnumMember" ? change.memberId : change.fieldId]),
-        (id) => id !== request.typeDocumentId,
-      );
+      dropMemberHistory();
       await journalRewritten(new Set([request.typeDocumentId]));
       bump();
       const users = new Set([...written.filter((path) => path !== typePath), ...openChanges.map((doc) => doc.ref.path)]);
@@ -456,36 +464,26 @@ export function useAssetFileOperations({
       deletedClassNames: ReadonlySet<string> = new Set(),
       onProgress?: (currentName: string) => Promise<void>,
       deletedFolders: readonly string[] = [],
-      authoredParents: ReadonlySet<string> = new Set(),
     ) => enqueueProjectWrite(async () => {
       const schemas = collectGraphTypeSchemas();
       const definitionFields = (guid: string) => schemas.structs?.[guid]?.fields;
-      // Open Classes that fall back to Object from a deleted Class with authored components, read before the repair.
-      const leavingAuthoredLineage = new Set((projectService.registry?.list() ?? [])
-        .filter((asset) => asset.header.type === "Class" && authoredParents.has(asset.header.parentClass ?? ""))
-        .map((asset) => asset.path));
       const unrepaired = await projectService.clearDeletedAssetReferences(deletedGuids, {
         deletedClassNames,
-        authoredParents,
         onProgress,
         // A referrer someone else has locked keeps its reference and is reported with the others.
         refuse: (path) => lockedWriteRefusal(sourceControlRef.current, path),
       });
       const kept = new Set(unrepaired.map((entry) => entry.path));
       // Not undoable, as an asset rename: Undo must not bring a deleted asset's reference back.
-      await retireRewrittenHistory(followFileRewrite((content, doc) => {
+      await retireRewrittenHistory(followFileRewrite((content) => {
         const walked = clearDeletedAssetRefs(content, deletedGuids, deletedClassNames, definitionFields);
-        if (doc.ref.kind === "graph" && leavingAuthoredLineage.has(doc.ref.path) &&
-          !Array.isArray((walked.value as { components?: unknown }).components)) {
-          return { ...(walked.value as object), components: [] } as unknown as DocumentContent;
-        }
         return walked.changed ? walked.value : content;
       }, (path) => !kept.has(path)));
       dropHistoryHolding(new Set([...deletedGuids, ...deletedClassNames]));
       const current = projectDocumentRef.current;
       await onProgress?.("Refreshing Assets");
       await projectService.remountRegistry();
-      // The subclasses of a deleted Class now inherit from Object: their open instances drop its rows.
+      // The subclasses of a deleted Class have another parent now: their open instances drop its rows.
       if (deletedClassNames.size > 0) await syncPrefabInstances();
       const paths = projectService.registry?.listDocumentPaths({
         rootId: "project",

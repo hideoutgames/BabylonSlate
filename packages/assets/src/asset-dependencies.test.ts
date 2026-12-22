@@ -409,6 +409,53 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredDependencies).toEqual(["board", "hop-sprite", "shout-audio", "wave-anim"]);
   });
 
+  it.each<[string, (properties: Record<string, unknown>) => Record<string, unknown>]>([
+    ["Set Blackboard task", (properties) => ({ id: "n", classId: "bt.task.setBlackboard", properties })],
+    ["Set Blackboard service", (properties) => ({ id: "n", classId: "bt.composite.sequence", services: [{ id: "s", classId: "bt.service.setBlackboard", properties }] })],
+    ["Compare Blackboard Value decorator", (properties) => ({ id: "n", classId: "bt.task.succeed", decorators: [{ id: "d", classId: "bt.decorator.compareBlackboardValue", properties }] })],
+  ])("loads the Class or asset a %s names with the tree, by its key's type", (_node, node) => {
+    const keys = [
+      { name: "Prey", type: { kind: "classRef", classId: "Actor" } }, { name: "Cry", type: { kind: "assetRef", assetType: "Audio" } },
+      { name: "Wave", type: { kind: "structRef", guid: "wave" } }, { name: "Mode", type: { kind: "string" } },
+    ];
+    const context = {
+      classes: [{ guid: "goblin-class", classId: "Goblin" }], isAsset: (guid: string) => guid === "growl-audio",
+      definitionFields: () => [{ id: "f-boss", name: "Boss", typeId: "class", typeClassId: "Actor" }],
+    };
+    const loads = (key: string, value: unknown, blackboardKeys: () => typeof keys | undefined = () => keys) =>
+      collectAssetDependencyMetadata("BehaviourTree", { blackboardGuid: "board", nodes: [node({ key, value })] }, { ...context, blackboardKeys }).requiredDependencies;
+    expect(loads("Prey", "Goblin")).toEqual(["board", "goblin-class"]);
+    expect(loads("Cry", "growl-audio")).toEqual(["board", "growl-audio"]);
+    expect(loads("Wave", { "f-boss": "Goblin" })).toEqual(["board", "goblin-class", "wave"]);
+    expect(loads("Mode", "Goblin")).toEqual(["board"]);
+    // Save All wrote the tree before the Blackboard that gained the key.
+    for (const [value, asset] of [["Goblin", "goblin-class"], ["growl-audio", "growl-audio"], [{ "f-boss": "Goblin" }, "goblin-class"]]) {
+      expect(loads("Prey", value, () => undefined)).toEqual(["board", asset]);
+    }
+    expect(loads("Prey", "patrol", () => undefined)).toEqual(["board"]);
+  });
+
+  it("loads the Class and asset a Blackboard's keys start with, but not a key's base Class", () => {
+    const metadata = collectAssetDependencyMetadata("Blackboard", { keys: [
+      { name: "Prey", type: { kind: "classRef", classId: "Enemy" }, defaultValue: "Goblin" },
+      { name: "Cry", type: { kind: "assetRef", assetType: "Audio" }, defaultValue: "growl-audio" },
+    ] }, { classes: [{ guid: "enemy-class", classId: "Enemy" }, { guid: "goblin-class", classId: "Goblin" }] });
+    expect(metadata.requiredDependencies).toEqual(["goblin-class", "growl-audio"]);
+  });
+
+  it.each(["Timeline:story", "TimelineClip:fall:clip", "SceneLayer:hud", "Scene:yard"])("needs nothing for a variable of %s, a Cast to it or a Call on it: its class comes with the object", (classId) => {
+    const metadata = collectAssetDependencyMetadata("Class", {
+      members: [{ id: "held", kind: "variable", name: "Held", typeId: "object", typeClassId: classId }],
+      nodes: [
+        { id: "cast", type: "casting.cast", data: { "default:class": classId, pins: [{ id: "class", name: "class", direction: "in", type: { kind: "classRef", classId: "Object" } }] } },
+        { id: "call", type: "functions.call", data: { classId, functionName: "Show Score" } },
+      ],
+      edges: [],
+    });
+    expect(metadata.requiredClassReferences).toEqual([]);
+    expect(metadata.requiredDependencies).toEqual([]);
+  });
+
   it("loads a Timeline Asset picked on a node with its owner, and only ships one a clip is bound to", () => {
     const graph = collectAssetDependencyMetadata("Class", {
       nodes: [{ id: "timeline", type: "timeline.fromAsset", data: { "default:timelineAsset": "story" } }],

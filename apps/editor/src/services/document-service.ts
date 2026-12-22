@@ -4,6 +4,7 @@ import type {
   DocumentRef,
   PanelPlacement,
   ProjectLayouts,
+  SerializedActor,
   SerializedGraph,
   SerializedScene,
 } from "@haptic/core";
@@ -28,6 +29,7 @@ import type { ProjectDocument } from "@haptic/core";
 import { isExtensionGeneratedRootId, type AssetLoadScope } from "@haptic/assets";
 import { recordDocumentDirty } from "../lib/dirty-trace";
 import { sameDocumentContent } from "../lib/document-content-identity";
+import type { OpenInstanceSync } from "../lib/prefab-instance-sync";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
 import type { EditorCameraSessionState } from "@haptic/render/editor-camera-state";
 import { EditorCameraMemory } from "../lib/editor-camera-memory";
@@ -60,6 +62,11 @@ export interface OpenDocument {
   background?: boolean;
   /** Neither its file nor the crash journal holds its refreshed Class and Prefab instances (`takeUnrecordedRefresh`). */
   unrecordedRefresh?: boolean;
+  /**
+   * Rows its instances lost with a component of their Class or Prefab, which return with it (`refreshSceneInstances`):
+   * as its content had them, and as its saved content did. A save leaves the file without them.
+   */
+  removedInstanceRows?: { content: readonly SerializedActor[]; saved: readonly SerializedActor[] };
   /** The pinned Source Control document only: it holds Integrated mode's windows (Changes and Locks). */
   sourceControlIntegrated?: boolean;
 }
@@ -126,6 +133,13 @@ const DOCUMENT_KINDS: readonly DocumentKind[] = [
 /** Where a closed transient tab returns: a Text Editor tab's field document, a Documentation tab's opener. */
 function transientReturnDocumentId(ref: DocumentRef): string | null {
   return ref.kind === "documentation" ? documentationReturnDocumentId(ref.path) : textEditorSourceDocumentId(ref.path);
+}
+
+const NO_ROWS: readonly SerializedActor[] = [];
+
+function setRemovedInstanceRows(doc: OpenDocument, content: readonly SerializedActor[], saved: readonly SerializedActor[]): void {
+  if (content.length > 0 || saved.length > 0) doc.removedInstanceRows = { content, saved };
+  else delete doc.removedInstanceRows;
 }
 
 function initialDocumentRevisions(): DocumentRevisions {
@@ -913,11 +927,13 @@ export class DocumentService {
     if (movedKind) this.advanceKinds([movedKind]);
   }
 
-  updateScene(id: string, scene: SerializedScene): void {
+  /** `removed`: the rows its instances now lack, when `scene` was synced with their templates (`syncOpenSceneInstances`). */
+  updateScene(id: string, scene: SerializedScene, removed?: readonly SerializedActor[]): void {
     this.assertAuthoringWritable();
     const doc = this.state.openDocuments.get(id);
     if (!doc || !isSceneWorkspaceKind(doc.ref.kind)) return;
     doc.content = scene;
+    if (removed) setRemovedInstanceRows(doc, removed, doc.removedInstanceRows?.saved ?? NO_ROWS);
     this.advanceKinds([doc.ref.kind]);
     this.updateDirty(doc);
     doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, scene, doc.ref.label);
@@ -929,20 +945,27 @@ export class DocumentService {
    * the saved content is brought up to them too and the dirty state stays as
    * it was. A Save writes them with the Scene's next edit; until then the file
    * keeps older copies, which every open, Play and export refresh the same way.
-   * A dirty document's caller journals the refresh; a clean one is marked instead.
+   * Only the rows of a removed component that return after a save left them out
+   * are unsaved. A dirty document's caller journals the refresh; a clean one is
+   * marked instead. Returns whether the content changed.
    */
-  refreshSceneInstances(id: string, sync: (scene: SerializedScene) => SerializedScene): void {
+  refreshSceneInstances(id: string, sync: (scene: SerializedScene, removed: readonly SerializedActor[]) => OpenInstanceSync): boolean {
     const doc = this.state.openDocuments.get(id);
-    if (!doc || !isSceneWorkspaceKind(doc.ref.kind) || !doc.content) return;
+    if (!doc || !isSceneWorkspaceKind(doc.ref.kind) || !doc.content) return false;
     const scene = doc.content as SerializedScene;
-    const next = sync(scene);
-    if (next === scene) return;
-    const saved = this.savedContent.get(doc);
-    if (saved !== undefined) this.savedContent.set(doc, saved === scene ? next : sync(saved as SerializedScene));
-    doc.content = next;
+    const removed = doc.removedInstanceRows ?? { content: NO_ROWS, saved: NO_ROWS };
+    const next = sync(scene, removed.content);
+    const saved = this.savedContent.get(doc) as SerializedScene | undefined;
+    const nextSaved = saved === undefined || (saved === scene && removed.saved === removed.content) ? next : sync(saved, removed.saved);
+    if (saved !== undefined) this.savedContent.set(doc, nextSaved.scene);
+    setRemovedInstanceRows(doc, next.removed, nextSaved.removed);
+    if (next.scene === scene) return false;
+    doc.content = next.scene;
+    if (!doc.dirty) this.updateDirty(doc);
     if (!doc.dirty) doc.unrecordedRefresh = true;
-    doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, next, doc.ref.label);
+    doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, next.scene, doc.ref.label);
     this.advanceKinds([doc.ref.kind]);
+    return true;
   }
 
   /**
@@ -1028,12 +1051,19 @@ export class DocumentService {
       const doc = this.state.openDocuments.get(snapshot.id);
       if (doc && isAssetDocumentKind(doc.ref.kind) && doc.ref.path === snapshot.ref.path) {
         if (snapshot.content) this.savedContent.set(doc, snapshot.content);
+        if (doc.removedInstanceRows) setRemovedInstanceRows(doc, doc.removedInstanceRows.content, NO_ROWS);
         const dirty = !sameDocumentContent(snapshot.content, doc.content);
         if (doc.dirty !== dirty) changed.push(doc.ref.kind);
         doc.dirty = dirty;
       }
     }
     this.advanceKinds(changed);
+  }
+
+  /** What the document's file holds, as last read or written: what its tab returns to when its edits are discarded. */
+  getSavedContent(id: string): DocumentContent | undefined {
+    const doc = this.state.openDocuments.get(id);
+    return doc && this.savedContent.get(doc);
   }
 
   /** Whether `content`, just read from the tab's file, is what the tab last read or wrote there. */
@@ -1049,6 +1079,7 @@ export class DocumentService {
     if (!doc || !isAssetDocumentKind(doc.ref.kind)) return;
     doc.content = content;
     this.savedContent.set(doc, content);
+    delete doc.removedInstanceRows;
     doc.dirty = false;
     this.advanceKinds([doc.ref.kind]);
   }
@@ -1066,6 +1097,13 @@ export class DocumentService {
     if (!doc?.content || !isAssetDocumentKind(doc.ref.kind)) return false;
     const before = doc.content;
     const saved = this.savedContent.get(doc);
+    if (doc.removedInstanceRows) {
+      // Rows that may return follow it as the instances they left do.
+      const follow = (rows: readonly SerializedActor[]) =>
+        rows.length > 0 ? (rewrite({ ...before, actors: [...rows] }) as SerializedScene).actors : rows;
+      const { content, saved: savedRows } = doc.removedInstanceRows;
+      doc.removedInstanceRows = { content: follow(content), saved: written ? follow(savedRows) : savedRows };
+    }
     const next = rewrite(before);
     const nextSaved = !written || saved === undefined ? saved : saved === before ? next : rewrite(saved);
     if (next === before && nextSaved === saved) return false;

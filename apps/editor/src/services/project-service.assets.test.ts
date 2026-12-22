@@ -35,12 +35,13 @@ import {
   classifyExternalChanges,
   snapshotIndexedMtimes,
   readEnvironmentTextureInfo,
+  createImportLinks,
   type EncodeFn,
   type OwnAssetWrite,
   AssetRegistry,
 } from "@haptic/assets";
 import { decodeHasset, encodeHasset } from "@haptic/assets/hasset";
-import { collectExportReachability, collectHeaderReachability } from "@haptic/exporter";
+import { collectExportReachability, collectHeaderReachability, requiredGameAssets, type GameManifest } from "@haptic/exporter";
 import { assetsFromIndexed } from "./export-game";
 import { buildFloatDdsCubeFixture, buildRadianceHdrFixture } from "@haptic/test-kit/environment-fixtures";
 import {
@@ -64,6 +65,7 @@ import { createDefaultLogicGraphSerialized } from "./graph-validation";
 import { MANNEQUIN_CLASS_FILE } from "../lib/scaffold-empty-3d";
 import { classIdFromClassAsset } from "../lib/class-asset-lookup";
 import { syncSceneActorsFromPrefabs } from "../lib/prefab-instance-sync";
+import { beginPlay, callFn, chain, exec, fnGraph, fnMember, link, node } from "../testing/class-model-kit";
 import { runProjectScene } from "../testing/run-project-scene";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { collectAudioReverbFlushScenes, createAudioReverbBakeController } from "../lib/audio-reverb-bake";
@@ -481,8 +483,34 @@ describe("project documents as .hasset", () => {
       ["one", "Hero", none ? "Actor" : "NPC"], ["two", "Second", none ? "Actor" : "NPC"],
     ]);
     expect(readAssetDocumentHeader(await storage.readBinary(MAIN_SCENE_FILE)).dependencies).toEqual(none ? [] : [replacementGuid]);
-    expect(readAssetDocumentHeader(await storage.readBinary(childPath)).parentClass).toBe(none ? "Object" : "NPC");
+    expect(readAssetDocumentHeader(await storage.readBinary(childPath)).parentClass).toBe(none ? "Actor" : "NPC");
     expect(reloaded.guidForPath(sourcePath)).toBeNull();
+  });
+
+  it("gives a child the nearest parent left when several Classes above it are deleted, and leaves a Code child its own", async () => {
+    const { service } = await scaffolded();
+    const save = async (name: string, parentClass: string, content: Partial<SerializedGraph> = {}) => {
+      await service.saveDocument("graph", `assets/${name}.class.hasset`, { nodes: [], edges: [], ...content }, { parentClass });
+      return { guid: service.guidForPath(`assets/${name}.class.hasset`)!, classId: name };
+    };
+    const door = await save("Door", "Actor", { components: [createMeshComponent("panel", "box")] }), gate = await save("Gate", "Actor");
+    const mid = await save("Mid", "Door"), bridge = await save("Bridge", "Gate"), hatch = await save("Hatch", "Actor");
+    await save("Leaf", "Mid");
+    await save("Drawbridge", "Bridge");
+    const code = (name: string, parent: string) =>
+      service.saveDocument("code", `assets/${name}.code.hasset`, { source: `export default class ${name} extends ${parent} {}\n` });
+    await code("Lid", "Actor");
+    await code("Trapdoor", "Lid");
+    const lid = { guid: service.guidForPath("assets/Lid.code.hasset")!, classId: "Lid" };
+    const none = [door, mid, bridge, lid].map((entry) => ({ ...entry, replacement: null }));
+    await service.replaceClassReferencesBeforeDelete([...none, { ...gate, replacement: hatch }], new Set([door, mid, bridge, lid, gate].map((entry) => entry.guid)));
+
+    const parentOf = (file: string) => service.registry!.getByPath(`assets/${file}.hasset`)!.header.parentClass;
+    // Leaf: past Mid and Door. Drawbridge: past Bridge, to what replaces Gate. Trapdoor's code still extends Lid.
+    expect(["Leaf.class", "Drawbridge.class", "Trapdoor.code"].map(parentOf)).toEqual(["Actor", "Hatch", "Lid"]);
+    // Leaf's copies had Door's components from its lineage, so it keeps a list of its own, empty; Drawbridge never had any.
+    const componentsOf = async (name: string) => (await service.loadDocument("graph", `assets/${name}.class.hasset`) as SerializedGraph).components;
+    expect([await componentsOf("Leaf"), await componentsOf("Drawbridge")]).toEqual([[], undefined]);
   });
 
   it.each(["rename", "replacement", "None"] as const)("follows a Class's %s in the values its variables, Structures, Save Games and nodes hold", async (operation) => {
@@ -524,6 +552,55 @@ describe("project documents as .hasset", () => {
     expect(await reloaded.loadDocument("graph", paths.child)).toMatchObject(after.child);
     expect(await reloaded.loadDocument("save-game", paths.save)).toMatchObject(after.save);
     expect((await reloaded.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene).actors[0]).toMatchObject({ name: "Goblin", variables: after.placed });
+  });
+
+  it.each(["imported", "copied with their folder"] as const)("follows a Class in the values that assets %s with it hold, not the project's Class of its name", async (how) => {
+    const pack = await scaffolded();
+    const variable = (id: string, name: string, type: object) => ({ id, kind: "variable", name, ...type });
+    const save = async (kind: "graph" | "structure" | "scene", file: string, content: object, parentClass?: string) => {
+      await pack.service.saveDocument(kind, `assets/Pack/${file}`, content as SerializedGraph, parentClass ? { parentClass } : undefined);
+      return pack.service.guidForPath(`assets/Pack/${file}`)!;
+    };
+    await save("graph", "Goblin.class.hasset", { nodes: [], edges: [] }, "Actor");
+    const wave = await save("structure", "Wave.hasset", { kind: "structure", fields: [{ id: "f-boss", name: "Boss", typeId: "class", typeClassId: "Actor" }] });
+    await save("graph", "Spawner.class.hasset", {
+      nodes: [{ id: "child-of", type: "object.classIsChildOf", position: { x: 0, y: 0 }, data: { "default:testClass": "Goblin" } }], edges: [], members: [
+        variable("m-enemy", "Enemy", { typeId: "class", typeClassId: "Actor", defaultValue: "Goblin" }),
+        variable("m-info", "Info", { typeId: "struct", typeClassId: wave, defaultValue: { "f-boss": "Goblin" } }),
+        variable("m-note", "Note", { typeId: "string", defaultValue: "Goblin" }),
+      ],
+    }, "Actor");
+    await save("graph", "Boss_Spawner.class.hasset", { nodes: [], edges: [], classDefaults: { "m-enemy": "Goblin", "m-note": "Goblin" } }, "Spawner");
+    await save("scene", "Yard.scene.hasset", { ...createDefaultScene(), actors: [
+      { ...createActor("one", "One", { classId: "Boss_Spawner" }), variables: { "m-enemy": "Goblin", "m-info": { "f-boss": "Goblin" }, "m-note": "Goblin" } },
+    ] });
+
+    let project = pack;
+    if (how === "imported") {
+      // Another project, with a Goblin and a Spawner of its own; its Spawner declares nothing.
+      project = await scaffolded();
+      for (const name of ["Goblin", "Spawner"]) await project.service.saveDocument("graph", `assets/${name}.class.hasset`, { nodes: [], edges: [] }, { parentClass: "Actor" });
+      const paths = pack.service.registry!.list().map((asset) => asset.path).filter((path) => path.startsWith("assets/Pack/"));
+      const links = createImportLinks(paths);
+      await project.service.registry!.createFolder("project", "New");
+      for (const path of paths) await project.service.registry!.importFile("project", "New", path.slice("assets/Pack/".length), await pack.storage.readBinary(path), { links });
+      await project.service.registry!.linkImportedAssets(links);
+    } else expect(await project.service.registry!.copyFolder("project", "Pack", "")).toBe("Pack_2");
+
+    const folder = how === "imported" ? "assets/New/" : "assets/Pack_2/";
+    const load = async <T,>(type: string, name: string) => {
+      const asset = project.service.registry!.list().find((entry) => entry.path.startsWith(folder) && entry.header.type === type && entry.path.slice(folder.length).startsWith(name))!;
+      return { header: asset.header, content: (await project.service.registry!.readAssetDocument(asset.header.guid)).payload as T };
+    };
+    const spawner = await load<{ nodes: Array<{ data: object }>; members: Array<{ id: string; defaultValue: unknown }> }>("Class", "Spawner");
+    const [enemy, info, note] = spawner.content.members.map((member) => member.id) as [string, string, string];
+    const boss = (await load<{ fields: Array<{ id: string }> }>("Structure", "Wave")).content.fields[0]!.id;
+    expect(spawner.content.members.map((member) => member.defaultValue)).toEqual(["Goblin_2", { [boss]: "Goblin_2" }, "Goblin"]);
+    expect(spawner.content.nodes[0]!.data).toMatchObject({ "default:testClass": "Goblin_2" });
+    const child = await load<{ classDefaults: object }>("Class", "Boss_Spawner");
+    expect(child.header.parentClass).toBe("Spawner_2");
+    expect(child.content.classDefaults).toEqual({ [enemy]: "Goblin_2", [note]: "Goblin" });
+    expect((await load<SerializedScene>("Scene", "Yard")).content.actors[0]!.variables).toEqual({ [enemy]: "Goblin_2", [info]: { [boss]: "Goblin_2" }, [note]: "Goblin" });
   });
 
   it("rejects descendant replacements before changing any saved reference", async () => {
@@ -1857,6 +1934,91 @@ describe("project documents as .hasset", () => {
       sceneByGuid: () => null, graphByGuid: () => null,
     });
     expect(exported.ok && exported.value.guids).toEqual(expect.arrayContaining(Object.values(keys)));
+  });
+
+  it("ships, loads and lists in Play what only a Behaviour Tree's Blackboard values name, also after a rename", async () => {
+    const { service } = await scaffolded();
+    const save = async (kind: "graph" | "structure" | "float-curve" | "blackboard" | "behaviour-tree", file: string, content: object, parentClass?: string) => {
+      await service.saveDocument(kind, `assets/${file}`, content as SerializedGraph, parentClass ? { parentClass } : undefined);
+      return service.guidForPath(`assets/${file}`)!;
+    };
+    const named: Record<string, string> = {};
+    for (const name of ["SetByTask", "SetByService", "ComparedTo", "InStructure", "KeyDefault"]) named[name] = await save("graph", `${name}.class.hasset`, { nodes: [], edges: [] }, "Actor");
+    const patrol = await save("graph", "Patrol.class.hasset", { nodes: [], edges: [] }, "Actor");
+    named.Curve = await save("float-curve", "Curve.floatcurve.hasset", { keys: [] });
+    const wave = await save("structure", "Wave.structure.hasset", { kind: "structure", fields: [{ id: "f-boss", name: "Boss", typeId: "class", typeClassId: "Actor" }] });
+    const prey = { kind: "classRef", classId: "Actor" };
+    const blackboardGuid = await save("blackboard", "Board.blackboard.hasset", { name: "Board", keys: [
+      { name: "Prey", type: prey }, { name: "First", type: prey, defaultValue: "KeyDefault" }, { name: "Wave", type: { kind: "structRef", guid: wave } },
+      { name: "Ease", type: { kind: "assetRef", assetType: "FloatCurve" } }, { name: "Mode", type: { kind: "string" } },
+    ] });
+    const set = (id: string, key: string, value: unknown, extra: object = {}) =>
+      ({ id, kind: "task", classId: "bt.task.setBlackboard", children: [], decorators: [], services: [], properties: { key, value }, ...extra });
+    const treeGuid = await save("behaviour-tree", "Hunt.bt.hasset", { name: "Hunt", rootId: "root", blackboardGuid, nodes: [
+      { id: "root", kind: "sequence", classId: "bt.composite.sequence", children: ["prey", "wave", "ease", "mode"], decorators: [], services: [], properties: {} },
+      set("prey", "Prey", "SetByTask", {
+        decorators: [{ id: "d", classId: "bt.decorator.compareBlackboardValue", abortMode: "none", observedKeys: [], properties: { key: "Prey", op: "neq", value: "ComparedTo" } }],
+        services: [{ id: "s", classId: "bt.service.setBlackboard", intervalMs: 100, randomDeviationMs: 0, properties: { key: "Prey", value: "SetByService" } }],
+      }),
+      set("wave", "Wave", { "f-boss": "InStructure" }), set("ease", "Ease", named.Curve), set("mode", "Mode", "Patrol"),
+    ] });
+    const brain = { id: "brain", classId: "BehaviourTreeComponent", properties: { treeGuid }, parentId: null, transform: createActor("t", "T").transform };
+    await service.saveDocument("scene", MAIN_SCENE_FILE, { ...createDefaultScene(), actors: [createActor("guard", "Guard", { components: [brain] })] });
+
+    const missing = () => {
+      const assets = assetsFromIndexed(service.registry!.list());
+      const startupSceneGuid = service.guidForPath(MAIN_SCENE_FILE)!;
+      const input = { startupSceneGuid, assets, pluginEnabledGuids: new Set<string>(), parentOf: () => "Actor" };
+      const ships = collectExportReachability({ ...input, sceneByGuid: () => null, graphByGuid: () => null }), listed = collectHeaderReachability(input);
+      if (!ships.ok || !listed.ok) throw new Error("The Startup Scene is missing.");
+      const loads = requiredGameAssets({ assets } as unknown as GameManifest, [startupSceneGuid]);
+      const not = (held: { has(guid: string): boolean }) => Object.keys(named).filter((name) => !held.has(named[name]!));
+      return { ships: not(new Set(ships.value.guids)), listed: not(new Set(listed.value.guids)), loads: not(loads) };
+    };
+    expect(missing()).toEqual({ ships: [], listed: [], loads: [] });
+    await service.renameAsset(named.SetByTask!, "Ogre");
+    expect(await service.loadDocument("behaviour-tree", "assets/Hunt.bt.hasset")).toMatchObject({ nodes: [{}, { properties: { value: "Ogre" } }, {}, {}, {}] });
+    expect(missing()).toEqual({ ships: [], listed: [], loads: [] });
+    // A text that is a Class's name is no reference to it.
+    expect(service.registry!.showReferences(patrol).inbound).toEqual([]);
+  });
+
+  it("plays a Class that calls a Scene Layer's script and casts to a Timeline and a Scene, without loading that Scene", async () => {
+    const { service, loaded } = await scaffolded();
+    const save = async (kind: "scene" | "scene-layer" | "timeline", file: string, content: object) => {
+      await service.saveDocument(kind, `assets/${file}`, content as SerializedScene);
+      return service.guidForPath(`assets/${file}`)!;
+    };
+    const print = (id: string, text: string) => node(id, "debug.printString", { "default:inString": text });
+    const show = fnMember("fn-show", "Show Score"), shown = print("shown", "Score shown"), body = fnGraph(show, [shown]);
+    body.edges.push(...chain(body.input, shown, body.output));
+    const hud = await save("scene-layer", "Hud.scenelayer.hasset", { ...createDefaultSceneLayer(), name: "Hud", script: {
+      nodes: [], edges: [], members: [show], functionGraphs: { [show.id]: { nodes: body.nodes, edges: body.edges } },
+    } });
+    const story = await save("timeline", "Story.timeline.hasset", {});
+    const yard = await save("scene", "Yard.scene.hasset", { ...createDefaultScene(), name: "Yard" });
+
+    const begin = beginPlay(), create = node("create", "scene-layer.create", { "default:asset": hud }), call = callFn("call", show, `SceneLayer:${hud}`, { implicitSelf: false });
+    const timeline = node("timeline", "timeline.fromAsset", { "default:timelineAsset": story }), scene = node("scene", "gameInstance.getSceneReference");
+    const toStory = node("to-story", "casting.cast", { "default:class": `Timeline:${story}` }), toYard = node("to-yard", "casting.cast", { "default:class": `Scene:${yard}` });
+    const isStory = print("is-story", "Is Story"), notYard = print("not-yard", "Is not Yard");
+    await service.saveDocument("graph", "assets/Guard.class.hasset", {
+      nodes: [begin, create, call, timeline, scene, toStory, toYard, isStory, notYard],
+      edges: [
+        ...chain(begin, create, call, toStory), link(create, "Layer", call, "target"), link(timeline, "Timeline", toStory, "object"),
+        exec(toStory, isStory, "success"), exec(isStory, toYard), link(scene, "Scene", toYard, "object"), exec(toYard, notYard, "failed"),
+      ],
+    }, { parentClass: "Actor" });
+    await service.saveDocument("scene", MAIN_SCENE_FILE, { ...createDefaultScene(), actors: [createActor("guard", "Guard", { classId: "Guard" })] });
+
+    const run = await runProjectScene({ project: service, document: loaded.document, scenePath: MAIN_SCENE_FILE, ticks: 5 });
+    expect(run.problems).toEqual([]);
+    expect(run.logs).toEqual(["Score shown", "Is Story", "Is not Yard"]);
+    // Packaging refuses an asset whose required Class it cannot name (`unresolvedRequiredClasses`).
+    const assets = assetsFromIndexed(service.registry!.list());
+    expect(assets.filter((asset) => asset.unresolvedRequiredClasses)).toEqual([]);
+    const loads = requiredGameAssets({ assets } as unknown as GameManifest, [service.guidForPath(MAIN_SCENE_FILE)!]);
+    expect([loads.has(hud), loads.has(story), loads.has(yard)]).toEqual([true, true, false]);
   });
 
   it("opens a project holding unreadable asset files, reports each by path and reason, and leaves them as they are", async () => {

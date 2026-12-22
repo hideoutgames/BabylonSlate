@@ -321,6 +321,14 @@ export class EditSession {
     this.closed.delete(documentId);
   }
 
+  /** Whether `matches` accepts a command recorded in any document's history, open or closed. */
+  hasCommandWhere(matches: (documentId: string, command: EditCommand<unknown>) => boolean): boolean {
+    for (const [documentId, stack] of this.stacks) {
+      for (const command of stack.commands()) if (matches(documentId, command)) return true;
+    }
+    return false;
+  }
+
   /** Forget the history, open or closed, of every document with a recorded command `matches` accepts. */
   dropDocumentsWhere(matches: (documentId: string, command: EditCommand<unknown>) => boolean): void {
     for (const [documentId, stack] of [...this.stacks]) {

@@ -1,3 +1,4 @@
+import { holdsBlackboardValue } from "@haptic/behaviour-tree/catalog";
 import {
   isDataAssetPayload, isDataGraphNodePayload, mapClassRefText, mapDataAssetReferences, mapDataGraphLiteralReferences,
   mapDataGraphReferences, mapFieldValue, type DataDefinitionFieldsResolver, type ReferenceMapper,
@@ -24,6 +25,8 @@ export interface StoredValueTypes {
   parentClass?: string | null;
   /** A node's pins, from the host's node catalog. */
   graphPins?: (type: string, properties: Row) => ReadonlyArray<{ id: string; type?: unknown }> | undefined;
+  /** A Blackboard's keys, by guid: a Behaviour Tree's nodes hold values of them. */
+  blackboardKeys?: (guid: string) => ReadonlyArray<{ name: string; type?: unknown }> | undefined;
 }
 
 /** Fields that hold a Class id in every document, whatever holds them. */
@@ -31,7 +34,7 @@ const CLASS_FIELDS = new Set([
   "class", "classId", "classRef", "actorClass", "componentClass", "componentClassId", "parentClassId",
   "sceneActorClassId", "sceneComponentClassId", "timelineProxyClassId",
   "typeClassId", "keyTypeClassId", "valueTypeClassId", "parentClass",
-  "gameInstanceClass", "editorUtilityObjects", "layerActorClassId", "itemClassId",
+  "gameInstanceClass", "editorUtilityObjects", "layerActorClassId", "itemClassId", "sceneLayerActors",
 ]);
 
 type PinTypes = ReadonlyMap<string, Row>;
@@ -87,8 +90,11 @@ const recordOf = (fields: readonly unknown[] | undefined): Row | undefined => fi
 /** The curve Enums and the Appear Modes, whose value can be a Class (`class:<id>`). */
 const CLASS_OR_MEMBER: Row = { typeId: "enum" };
 
-/** The type a document format gives what `record` holds at `key`, for `mapFieldValue`; undefined where it declares none. */
-function declaredType(record: Row, key: string, types: StoredValueTypes): Row | undefined {
+/**
+ * The type a document format gives what `record` holds at `key`, for `mapFieldValue`; undefined where it declares none.
+ * `document` is the whole document, which says what some of its records do not.
+ */
+function declaredType(record: Row, key: string, types: StoredValueTypes, document: unknown): Row | undefined {
   switch (key) {
     case "defaultValue":
       if (typeof record.typeId === "string") return record;
@@ -101,6 +107,13 @@ function declaredType(record: Row, key: string, types: StoredValueTypes): Row | 
     // On a placed actor, a component or an Actor Switcher entry.
     case "variables": return typeof record.classId === "string" ? recordOf(types.classVariables?.(record.classId)) : undefined;
     case "classDefaults": return types.parentClass ? recordOf(types.classVariables?.(types.parentClass)) : undefined;
+    // A Behaviour Tree node's value for a key of the tree's Blackboard.
+    case "properties": {
+      const { properties } = record;
+      if (typeof record.classId !== "string" || !holdsBlackboardValue(record.classId) || !isRow(properties)) return undefined;
+      const keys = isRow(document) && typeof document.blackboardGuid === "string" ? types.blackboardKeys?.(document.blackboardGuid) : undefined;
+      return recordOf(keys?.filter((entry) => entry.name === properties.key).map((entry) => ({ name: "value", ...pinField(entry.type) })));
+    }
     // A Save Game's values for the fields of its Data Definition.
     case "defaults":
       return typeof record.dataDefinitionId === "string"
@@ -141,6 +154,8 @@ function transform<T>(
       if (key === "sourceHandle" || key === "targetHandle") return mapClassRefText(current, mapClassId);
       const next = map(current, key !== undefined && CLASS_FIELDS.has(key.replace(/^default:/, "")) ? "class" : "asset");
       if (next !== null) return next;
+      // A Switcher goes by its entries' positions: one that names no Class any more shows none.
+      if (key === "sceneLayerActors") return "";
       if (key === "parentClass") return "Object";
       if (key === "classId" && owner) {
         if (Array.isArray(owner.components)) return "Actor";
@@ -170,7 +185,7 @@ function transform<T>(
         if (Array.isArray(current.dataSchema) && (childKey === "dataSchema" || childKey === "default:values")) {
           result = literals[childKey];
         } else {
-          const type = pins.get(childKey) ?? declaredType(current, childKey, types);
+          const type = pins.get(childKey) ?? declaredType(current, childKey, types, value);
           result = type ? mapFieldValue(entry, type, map, types.definitionFields) : entry;
           // What its type does not reach (a record inside it, an unknown Structure) still holds named fields and guids.
           if (result === entry) result = walk(entry, childKey, current, pins);
