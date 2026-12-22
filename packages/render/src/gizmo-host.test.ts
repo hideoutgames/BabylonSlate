@@ -5,6 +5,7 @@ import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTa
 import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Ray } from "@babylonjs/core/Culling/ray";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Material } from "@babylonjs/core/Materials/material";
 import { createTestEngine } from "./test-support/test-engine";
@@ -69,6 +70,43 @@ describe("gizmo screen-scale clamp", () => {
     utility.onBeforeRenderObservable.notifyObservers(utility);
     // Babylon scales the handle by its distance along the view, zero here.
     expect(Math.abs(handle._rootMesh.scaling.x)).toBeCloseTo(handle.scaleRatio * GIZMO_MIN_CAMERA_DISTANCE);
+    host.dispose();
+  });
+});
+
+describe("gizmo touch areas", () => {
+  it.each(["translate", "scale"] as const)("give a press on a %s handle to the arrow drawn there, not to the one behind the center", (tool) => {
+    const { scene } = createHandle();
+    const mesh = MeshBuilder.CreateBox("box", { size: 1 }, scene);
+    mesh.position.set(2350, 140, 150);
+    // X points away from this camera, so its arrow is drawn close to the center, opposite Z's.
+    const camera = new FreeCamera("cam", new Vector3(2011, 118, -37), scene);
+    camera.setTarget(mesh.position.clone());
+    scene.activeCamera = camera;
+    mesh.computeWorldMatrix(true);
+    camera.computeWorldMatrix(true);
+    const host = createGizmoHost(scene, { tool });
+    host.attachTo(mesh);
+    const utility = host.layer.utilityLayerScene;
+    // The first frame moves the handles to the mesh, the second scales them by their distance there.
+    for (let frame = 0; frame < 2; frame++) {
+      utility.onBeforeRenderObservable.notifyObservers(utility);
+      for (const part of utility.meshes) part.computeWorldMatrix(true);
+    }
+    const { xGizmo, yGizmo, zGizmo } = tool === "translate" ? host.positionGizmo : host.scaleGizmo;
+    for (const [handle, axis] of [[xGizmo, Vector3.Right()], [yGizmo, Vector3.Up()], [zGizmo, Vector3.Forward()]] as const) {
+      const root = handle._rootMesh, own = (part: AbstractMesh | null | undefined) => part?.isDescendantOf(root) === true;
+      const drawn = root.getChildMeshes().filter((part) => part.visibility > 0 && part.getTotalVertices() > 0);
+      const tip = Math.max(...drawn.map((part) => { part.computeWorldMatrix(true); return Vector3.Dot(part.getBoundingInfo().boundingBox.maximumWorld.subtract(mesh.position), axis); }));
+      const at = (along: number) => mesh.position.add(axis.scale(along * tip));
+      const press = at(0.85).subtract(camera.position);
+      expect(own(utility.pickWithRay(new Ray(camera.position, press.normalizeToNew(), 5000))?.pickedMesh)).toBe(true);
+      // Seen from the side, it takes a press all along its arrow and a little past the tip, and none behind the center.
+      const side = Vector3.Cross(axis, new Vector3(0.6, 0.5, 0.7)).normalize();
+      const takes = (along: number) => own(utility.pickWithRay(new Ray(at(along).add(side.scale(2000)), side.scale(-1), 5000), own)?.pickedMesh);
+      expect([0.1, 0.5, 1, 1.2].map(takes)).toEqual([true, true, true, true]);
+      expect([-0.05, -0.3, -0.6].map(takes)).toEqual([false, false, false]);
+    }
     host.dispose();
   });
 });

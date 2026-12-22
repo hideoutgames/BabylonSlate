@@ -391,6 +391,13 @@ function enlargeGizmoTouchTargets(root: AbstractMesh): void {
       // Uniform torus scale would grow the ring off the visible line.
       if (mesh.name === "ignore") continue;
       mesh.scaling.scaleInPlace(GIZMO_COLLIDER_SCALE);
+      if (mesh.name === "cylinder" && !isTranslateCone(mesh)) {
+        // A shaft starts at the gizmo's center. Scaled about its middle, its collider would come out behind the center and
+        // take presses on the arrow drawn there, so it starts at the center too and keeps the end it has by that scale.
+        const reach = (1 + GIZMO_COLLIDER_SCALE) / 2;
+        mesh.scaling.y *= reach / GIZMO_COLLIDER_SCALE;
+        mesh.position.z *= reach;
+      }
     } else if (mesh.name === "yPosMesh" || isTranslateCone(mesh)) {
       mesh.scaling.scaleInPlace(GIZMO_END_CAP_SCALE);
     }
