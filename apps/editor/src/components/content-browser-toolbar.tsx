@@ -63,9 +63,9 @@ interface ContentBrowserToolbarProps {
 }
 
 /**
- * The toolbar row: search, Filter and Sort, the selection actions and Select /
- * Cancel, then Import and New Asset at its end. A phone leads with the Folders
- * sheet, Import and New Asset. Also holds the hidden import file input.
+ * The toolbar row: the phone Folders sheet, Import, New Asset, search, Filter
+ * and Sort, the desktop selection actions, Select / Cancel and the hidden
+ * import file input.
  */
 export function ContentBrowserToolbar({
   phone,
@@ -110,55 +110,8 @@ export function ContentBrowserToolbar({
       iconOnly={phone}
     />
   );
-  const importButton = (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            size={phone ? phoneIconSize : "sm"}
-            aria-label="Import"
-            data-testid="content-browser-import"
-            aria-keyshortcuts={ariaKeyShortcuts(keybinds.get("browser.import")?.[0] ?? "")}
-            disabled={busy || !selectedRootWritable}
-            onClick={() => void onImport()}
-          >
-            <UploadIcon data-icon="inline-start" />
-            {!phone ? "Import" : null}
-          </Button>
-        }
-      />
-      <TooltipContent>
-        Import <ShortcutKeys chord={keybinds.get("browser.import")?.[0]} decorative />
-      </TooltipContent>
-    </Tooltip>
-  );
-  const newAssetButton = (
-    <Tooltip>
-      <ContentBrowserNewAssetMenu {...newAssetMenu}>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              size={touchSizing ? "touch" : "sm"}
-              data-testid="content-browser-new-asset"
-              aria-keyshortcuts={ariaKeyShortcuts(keybinds.get("browser.newAsset")?.[0] ?? "")}
-              disabled={busy || !selectedRootWritable}
-            >
-              <PlusIcon data-icon="inline-start" />
-              New Asset
-            </Button>
-          }
-        />
-      </ContentBrowserNewAssetMenu>
-      <TooltipContent>
-        New Asset <ShortcutKeys chord={keybinds.get("browser.newAsset")?.[0]} decorative />
-      </TooltipContent>
-    </Tooltip>
-  );
   return (
-    <div className="content-browser-toolbar flex shrink-0 flex-wrap items-center" data-phone={phone ? "true" : undefined}>
+    <div className="content-browser-toolbar flex shrink-0 flex-wrap items-center">
       {phone ? (
         <Sheet open={foldersOpen && !hidden} onOpenChange={setFoldersOpen}>
           <SheetTrigger
@@ -194,8 +147,49 @@ export function ContentBrowserToolbar({
           </SheetContent>
         </Sheet>
       ) : null}
-      {phone ? importButton : null}
-      {phone ? newAssetButton : null}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size={phone ? phoneIconSize : "sm"}
+              aria-label="Import"
+              data-testid="content-browser-import"
+              aria-keyshortcuts={ariaKeyShortcuts(keybinds.get("browser.import")?.[0] ?? "")}
+              disabled={busy || !selectedRootWritable}
+              onClick={() => void onImport()}
+            >
+              <UploadIcon data-icon="inline-start" />
+              {!phone ? "Import" : null}
+            </Button>
+          }
+        />
+        <TooltipContent>
+          Import <ShortcutKeys chord={keybinds.get("browser.import")?.[0]} decorative />
+        </TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <ContentBrowserNewAssetMenu {...newAssetMenu}>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                size={touchSizing ? "touch" : "sm"}
+                data-testid="content-browser-new-asset"
+                aria-keyshortcuts={ariaKeyShortcuts(keybinds.get("browser.newAsset")?.[0] ?? "")}
+                disabled={busy || !selectedRootWritable}
+              >
+                <PlusIcon data-icon="inline-start" />
+                New Asset
+              </Button>
+            }
+          />
+        </ContentBrowserNewAssetMenu>
+        <TooltipContent>
+          New Asset <ShortcutKeys chord={keybinds.get("browser.newAsset")?.[0]} decorative />
+        </TooltipContent>
+      </Tooltip>
       {phone ? selectModeButton : null}
       <div
         className={cn(
@@ -238,8 +232,6 @@ export function ContentBrowserToolbar({
             selectAll={selecting ? selectAll : undefined}
           />
           {selectModeButton}
-          {importButton}
-          {newAssetButton}
         </>
       ) : null}
       <input
