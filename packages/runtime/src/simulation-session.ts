@@ -1,3 +1,4 @@
+import { spriteValueAssetGuid } from "@haptic/assets";
 import type {
   CommandMessage,
   GameSessionMode,
@@ -182,11 +183,16 @@ export class SimulationSession {
           independentInstances: this.unsupportedInstance ? [this.unsupportedInstance] : [],
           materialOverrides: component => {
             const material = component.getVariable("materialObject");
+            // Only meshes hold a Material Object; a Landscape, Cable, Decal or water body has no parameters of its own.
+            if (material === undefined) return {};
             return material instanceof MaterialObject ? this.host.materialParameters().captureOverrides(material) : null;
           },
           prefabComponents: classId => world.classRegistry.ancestry(classId).flatMap(ancestor => this.host.scripts().scriptsFor(ancestor))
             .find(script => script.components !== undefined)?.components ?? [],
-          assetExists: guid => this.assets.has(guid) || this.ownedAssets.has(guid),
+          assetExists: value => {
+            const guid = spriteValueAssetGuid(value);
+            return this.assets.has(guid) || this.ownedAssets.has(guid);
+          },
           structFields: guid => schemas.structs[guid]?.fields.map(field => ({ ...field, type: field.typeId })) ?? null,
           enumMembers: guid => schemas.enums[guid]?.members.map(member => member.name) ?? null,
         }));

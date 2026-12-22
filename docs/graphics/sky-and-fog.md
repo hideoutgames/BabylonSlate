@@ -1,23 +1,23 @@
 # Sky and Fog
 
-A Skybox surrounds the scene with a daylight sky or a cubemap, distance fog fades far objects into the sky or a colour, and volumetric fog adds light scattering and local fog banks.
+A Skybox surrounds the scene with a daylight sky or a cubemap, distance fog fades far objects into the sky or a color, and volumetric fog adds light scattering and local fog banks.
 
-## Background colour
+## Background color
 
-Every scene has an **Environment** colour in **Scene Settings** (in the **Inspector** with nothing selected). It fills the background wherever no Skybox or geometry covers it, in the viewport in 2D and 3D and in Play. A **Basic 3D** project's scene uses a horizon blue, so deleting its Skybox does not leave a black screen. A new Scene and a **Blank** project's scene start black.
+Every scene has an **Environment** color in **Scene Settings** (in the **Inspector** with nothing selected). It fills the background wherever no Skybox or geometry covers it, in the viewport in 2D and 3D and in Play. A **Basic 3D** project's scene uses a horizon blue, so deleting its Skybox does not leave a black screen. A new Scene and a **Blank** project's scene start black.
 
 ## Skybox
 
 A **Basic 3D** project's scene includes a locked **Skybox** actor; a new Scene has none. To add one, open **Place Actors > Environment > Skybox**, or add a **Skybox** component with **Add Component > Rendering**. Its **Sky** setting chooses what it shows:
 
-- **Atmosphere** (the default) works out how sunlight scatters in the air. The sky takes its height, colour and brightness from the scene's sun light, so rotating the light changes the time of day.
+- **Atmosphere** (the default) works out how sunlight scatters in the air. The sky takes its height, color and brightness from the scene's sun light, so rotating the light changes the time of day.
 - **Cubemap** shows six pictures, one per face of a cube.
 
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Haze** | 1 | Atmosphere. Dust and moisture in the air, 0 to 10. 1 is a clear day. |
 | **Clouds** | 1 | Atmosphere. How much of the engine's cloud pictures shows, 0 to 1. |
-| **Ground Color** | Grey | Atmosphere. The colour below the horizon, which also tints the light the ground bounces back up. |
+| **Ground Color** | Grey | Atmosphere. The color below the horizon, which also tints the light the ground bounces back up. |
 | **Size** | 100,000 | Cubemap. Edge length of the sky cube, in centimetres, 100 to 1,000,000 (1 m to 10 km). |
 | **Positive X** … **Negative Z** | Engine Default | Cubemap. One Texture per cube face. An empty face uses the engine's sky picture. |
 
@@ -48,8 +48,8 @@ Distance fog is set per scene in **Scene Settings**. A new 3D scene, and a **Bas
 | --- | --- | --- |
 | **Fog** | On in 3D | Turns distance fog on. 2D scenes start with it off. |
 | **Fog Mode** | Exponential Squared in 3D | **Linear** fades between Start and End. **Exponential** and **Exponential Squared** use Density; Exponential Squared leaves nearby objects clear and builds up faster far away. |
-| **Match Sky** | On | With an **Atmosphere** sky, fog takes the horizon's own colour, brighter towards the sun, and follows it as the sun moves. Without one, or with this off, fog uses **Fog Color**. |
-| **Fog Color** | Black | The colour far objects fade to. A **Basic 3D** project's scene uses a light sky blue, which shows once its Atmosphere is gone or Match Sky is off. |
+| **Match Sky** | On | With an **Atmosphere** sky, fog takes the horizon's own color, brighter towards the sun, and follows it as the sun moves. Without one, or with this off, fog uses **Fog Color**. |
+| **Fog Color** | Black | The color far objects fade to. A **Basic 3D** project's scene uses a light sky blue, which shows once its Atmosphere is gone or Match Sky is off. |
 | **Fog Start**, **Fog End** | 0, 10,000 | Linear only. Distances from the camera, in world units (centimetres): the default ends at 100 m. |
 | **Fog Density** | 0.000015 in 3D | Exponential modes only, per world unit (0.0015 per metre). Higher values hide nearer objects. 0 shows no fog. |
 
@@ -74,7 +74,7 @@ Volumetric fog is lit by directional, point and spot lights, so light shafts sho
 | **Volumetric Steps** | 24 | More steps reduce banding, at a higher cost. In a scene with Fog Volumes and Scene-Wide Fog on, half the steps go to each. Below the Ultra quality level, fog takes half of them. |
 | **Volumetric Light Limit** | 4 | Lights that contribute, 1 to 4. Fill and area lights never contribute. |
 
-- Light colours tint the fog. Turn on **Cast Shadows** on a light for beams that are blocked by objects.
+- Light colors tint the fog. Turn on **Cast Shadows** on a light for beams that are blocked by objects.
 - Scene-wide fog runs only where the Post-Processing quality allows it: **Allow Volumetric Lighting** is on at High and Ultra. Fog Volumes always render.
 - Distance fog and volumetric fog can be on together.
 

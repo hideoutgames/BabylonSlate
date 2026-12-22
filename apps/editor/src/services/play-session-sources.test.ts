@@ -104,6 +104,36 @@ describe("Play source tracker: failed load requests", () => {
 });
 
 describe("Play source tracker: asset load states", () => {
+  it("keeps an asset another hold has ready while a preload prepares it again, and when that preload fails", async () => {
+    const posted: ControlMessage[] = [];
+    const worker = { postControl: (control: ControlMessage) => posted.push(control) } as unknown as GameWorkerHost;
+    const handle = { acquireSceneSources: vi.fn(async () => () => {}) } as unknown as EngineHandle;
+    const sources = createPlaySourceTracker({
+      options: {
+        acquireAssetSources: vi.fn(async (guids: readonly string[]) => {
+          if (guids.includes("broken")) throw new Error("The file is damaged.");
+          return { sources: {}, required: new Set(guids), release: () => {} };
+        }),
+        getAssetLoadState: () => "ready",
+      } as unknown as PlaySessionOptions,
+      handle, worker: () => worker, runtime: () => null, stopped: () => false,
+      loadControl: () => { throw new Error("unused"); },
+    });
+    const settled = (preloadId: string) => vi.waitFor(() => expect(posted.some((control) =>
+      control.type === "assetPreloadResult" && control.preloadId === preloadId && (control.progress === 1 || !control.success))).toBe(true));
+    const states = (guid: string) => posted.flatMap((control) => control.type === "assetLoadStates"
+      ? control.states.filter((entry) => entry.guid === guid).map((entry) => entry.state) : []);
+    // A Class a live actor holds: spawning it again, or loading it beside a broken asset, never makes it look unloaded.
+    sources.receive({ type: "assetPreload", preloadId: "held", ownerId: "enemy-1", assetGuids: ["enemy"], priority: "preload" });
+    await settled("held");
+    sources.receive({ type: "assetPreload", preloadId: "again", ownerId: "enemy-2", assetGuids: ["enemy"], priority: "preload" });
+    await settled("again");
+    sources.receive({ type: "assetPreload", preloadId: "mixed", ownerId: "loader", assetGuids: ["enemy", "broken"], priority: "preload" });
+    await settled("mixed");
+    expect(states("enemy")).toEqual(["loading", "ready"]);
+    expect(states("broken").at(-1)).toBe("failed");
+  });
+
   it("publishes no state a command source load or its release leaves as the runtime holds it", async () => {
     const posted: ControlMessage[] = [];
     const worker = { postControl: (control: ControlMessage) => posted.push(control) } as unknown as GameWorkerHost;

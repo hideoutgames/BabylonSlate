@@ -15,7 +15,7 @@ import {
   createProjectPluginAndRevealContent,
   isPluginDocumentReadOnly,
 } from "../lib/plugin-ui";
-import type { DocumentService } from "../services/document-service";
+import type { DocumentContent, DocumentService } from "../services/document-service";
 import type { ExportGameArtifactOptions } from "../services/export-game-artifact";
 import { deviceScalability } from "../lib/device-render-settings";
 import { ensureEnginePluginStorage } from "../lib/engine-plugins";
@@ -34,6 +34,8 @@ export interface ProjectAssetActionDeps {
   /** Advances `registryEpoch`. */
   bumpRegistry: () => void;
   scheduleDebouncedSave: () => void;
+  /** `content` is now what the file at `path` holds: its open tab's saved content. */
+  noteFileWritten: (path: string, content: DocumentContent) => void;
 }
 
 /**
@@ -50,6 +52,7 @@ export function useProjectAssetActions({
   bump,
   bumpRegistry,
   scheduleDebouncedSave,
+  noteFileWritten,
 }: ProjectAssetActionDeps) {
   const applyPluginOverrides = useCallback(
     async (overrides: Record<string, PluginEnableOverride>) => {
@@ -248,9 +251,10 @@ export function useProjectAssetActions({
   const writeSceneNavmeshChunk = useCallback(
     async (path: string, bytes: Uint8Array, payload: Record<string, unknown>) => {
       assertWritableUnderLock(sourceControlRef.current, path);
-      return projectService.writeSceneNavmeshChunk(path, bytes, payload);
+      await projectService.writeSceneNavmeshChunk(path, bytes, payload);
+      noteFileWritten(path, payload);
     },
-    [projectService, sourceControlRef],
+    [noteFileWritten, projectService, sourceControlRef],
   );
 
   const writeSceneAudioReverbChunk = useCallback(
@@ -268,28 +272,6 @@ export function useProjectAssetActions({
   const stagedSceneAudioReverb = useCallback(
     (guid: string, payload: Record<string, unknown>) => projectService.stagedSceneAudioReverb(guid, payload),
     [projectService],
-  );
-
-  const writeAudioClipChunk = useCallback(
-    async (
-      path: string,
-      chunkId: string,
-      bytes: Uint8Array,
-      mime: string,
-      payload: Record<string, unknown>,
-    ) => {
-      assertWritableUnderLock(sourceControlRef.current, path);
-      return projectService.writeAudioClipChunk(path, chunkId, bytes, mime, payload);
-    },
-    [projectService, sourceControlRef],
-  );
-
-  const removeAudioClipChunk = useCallback(
-    async (path: string, chunkId: string, payload: Record<string, unknown>) => {
-      assertWritableUnderLock(sourceControlRef.current, path);
-      return projectService.removeAudioClipChunk(path, chunkId, payload);
-    },
-    [projectService, sourceControlRef],
   );
 
   const loadAssetDocument = useCallback(
@@ -357,8 +339,6 @@ export function useProjectAssetActions({
       | "zipExportedGame"
       | "createAssetLoadScope"
       | "getAssetLoadState"
-      | "writeAudioClipChunk"
-      | "removeAudioClipChunk"
       | "writeSceneNavmeshChunk"
       | "writeSceneAudioReverbChunk"
       | "stageSceneAudioReverb"
@@ -388,8 +368,6 @@ export function useProjectAssetActions({
       zipExportedGame,
       createAssetLoadScope,
       getAssetLoadState,
-      writeAudioClipChunk,
-      removeAudioClipChunk,
       writeSceneNavmeshChunk,
       writeSceneAudioReverbChunk,
       stageSceneAudioReverb,
@@ -420,8 +398,6 @@ export function useProjectAssetActions({
       zipExportedGame,
       createAssetLoadScope,
       getAssetLoadState,
-      writeAudioClipChunk,
-      removeAudioClipChunk,
       writeSceneNavmeshChunk,
       writeSceneAudioReverbChunk,
       stageSceneAudioReverb,

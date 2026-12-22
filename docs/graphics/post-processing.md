@@ -1,6 +1,6 @@
 # Post-Processing
 
-Post-processing changes the rendered image after the scene is drawn: colour, glow, anti-aliasing, ambient occlusion and reflections. Project-wide effects live in Project Settings; each scene can override them and add its own passes built from post-process Materials. [Scene Layers](../scenes/scene-layers.md) have passes of their own, shared by every layer.
+Post-processing changes the rendered image after the scene is drawn: color, glow, anti-aliasing, ambient occlusion and reflections. Project-wide effects live in Project Settings; each scene can override them and add its own passes built from post-process Materials. [Scene Layers](../scenes/scene-layers.md) have passes of their own, shared by every layer.
 
 ## Project effects
 
@@ -13,7 +13,7 @@ Open **Project Settings > Rendering > Post-Processing**. New 3D projects start w
 | **Volumetric Fog** | See [Sky and Fog](sky-and-fog.md#volumetric-fog) | Fog lit by scene lights. |
 | **Bloom** | **Bloom Threshold** (0.9), **Bloom Weight** (0.15), **Bloom Kernel** (64), **Bloom Scale** (0.5) | Glow around bright surfaces. A new 3D project's glow starts at white (Threshold 1). In CEL and **Display Space** nothing is brighter than white, so a Threshold of 1 or more shows no glow there. |
 | **Vignette** | **Vignette Weight** (1.5), **Vignette Color** (black) | Darkens the frame edges. |
-| **Color Grading** | **LUT Texture** | Remaps final colours through a lookup table. |
+| **Color Grading** | **LUT Texture** | Remaps final colors through a lookup table. |
 | **FSR Upscaling** | **Render Scale** (0.67), **Sharpness** (0.2) | Renders at a lower resolution, then upscales and sharpens with AMD FSR 1. In Play with Scene Layers on a high-density screen, it upscales to the view's size and the result is stretched to the device's pixels; Scene Layers stay at the device's resolution. Stays off while **Upscaling** is **Pixelated**, even when a scene turns it on. |
 
 Reflections, volumetric fog and [Screen-Space Shadows](shadows.md#screen-space-shadows) share one extra depth pass of the scene, which draws every visible object once more. Ambient occlusion uses that pass when one of them is on; on its own it reads the depth the scene already drew and adds no draws.
@@ -36,11 +36,11 @@ Fields you do not override keep following Project Settings, so later project cha
 
 | Setting | Description |
 | --- | --- |
-| **Color Pipeline** | **Display Space** or **Scene Linear**. Scene Linear renders PBR in high dynamic range, then applies the settings below. CEL stays in display space. New 3D projects start in Scene Linear; 2D and Pixel Art Optimized projects start in Display Space, which keeps sprite colours exactly as drawn. |
-| **Tone Mapping** | **None**, **Standard**, **ACES** or **Neutral** (default). Scene Linear only. **Neutral** keeps colours and their saturation and only softens the brightest highlights; **ACES** is darker and shifts hues; **Standard** looks flatter. Switching to Scene Linear picks **Neutral** if Tone Mapping was **None**. |
+| **Color Pipeline** | **Display Space** or **Scene Linear**. Scene Linear renders PBR in high dynamic range, then applies the settings below. CEL stays in display space. New 3D projects start in Scene Linear; 2D and Pixel Art Optimized projects start in Display Space, which keeps sprite colors exactly as drawn. |
+| **Tone Mapping** | **None**, **Standard**, **ACES** or **Neutral** (default). Scene Linear only. **Neutral** keeps colors and their saturation and only softens the brightest highlights; **ACES** is darker and shifts hues; **Standard** looks flatter. Switching to Scene Linear picks **Neutral** if Tone Mapping was **None**. |
 | **Exposure** | Brightness multiplier before tone mapping. Default 1. |
 | **Contrast** | Contrast curve strength. Default 1. |
-| **White Balance** | Corrects the colour of the scene lighting, with **Temperature (K)** (6500 is neutral) and **Tint**. |
+| **White Balance** | Corrects the color of the scene lighting, with **Temperature (K)** (6500 is neutral) and **Tint**. |
 
 Vignette and Color Grading apply in both pipelines.
 
@@ -110,7 +110,7 @@ To post-process only part of a layer, add a [Post-Processing Panel](../component
 
 ## From scripts
 
-- [Set Rendering Effects](../scripting/class/set-rendering-effects.md) changes the colour pipeline, tone mapping, exposure, bloom and vignette for the session. [Set Anti-Aliasing Method](../scripting/class/set-anti-aliasing-method.md), [Set Anti-Aliasing Quality](../scripting/class/set-anti-aliasing-quality.md) and [Set Vignette Color](../scripting/class/set-vignette-color.md) change one setting.
+- [Set Rendering Effects](../scripting/class/set-rendering-effects.md) changes the color pipeline, tone mapping, exposure, bloom and vignette for the session. [Set Anti-Aliasing Method](../scripting/class/set-anti-aliasing-method.md), [Set Anti-Aliasing Quality](../scripting/class/set-anti-aliasing-quality.md) and [Set Vignette Color](../scripting/class/set-vignette-color.md) change one setting.
 - [Set Post-Processing Quality](../scripting/class/set-post-processing-quality.md) changes the Post-Processing quality group.
 - To animate a Post-Processing Panel's Material, call **Get Material** on the panel and use the same Set Material Parameter nodes.
 - To animate a scene pass, copy its **Entry ID** (the **#** button beside the pass's Material), get its Material with [Get Post-Process Entry](../scripting/class/get-post-process-entry.md), then use [Set Material Float Parameter](../scripting/class/set-material-float-parameter.md), [Set Material Vector2 Parameter](../scripting/class/set-material-vector2-parameter.md), [Set Material Vector3 Parameter](../scripting/class/set-material-vector3-parameter.md), [Set Material Vector4 Parameter](../scripting/class/set-material-vector4-parameter.md) or [Set Material Color Parameter](../scripting/class/set-material-color-parameter.md).

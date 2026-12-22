@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { isLibraryFolder } from "@haptic/vfs/library-folders";
+import { StorageNotFoundError } from "@haptic/core";
 import { isValidAppId } from "@haptic/core/app-identity";
 import { isRuntimeFileName, MAX_RUNTIME_FILES } from "./game-runtime";
 import { ANDROID_ICON_SIZES, MAX_ANDROID_VERSION_CODE } from "@haptic/exporter/native-android";
@@ -278,7 +279,8 @@ export function allowsEditorPermission(permission: string, requestingUrl: string
  * inside the canonical `projectsHome`, or one granted through the folder picker.
  * The desktop host only issues `node:` ids, so any other id is refused. Both
  * checks use the canonical path that is then opened, so a link cannot stand in
- * for a project.
+ * for a project. A folder that is gone has no canonical path: it is refused as
+ * not found, so the window can say that the project's files are missing.
  */
 export async function knownProjectFolder(
   id: string,
@@ -286,7 +288,11 @@ export async function knownProjectFolder(
   grants: () => Promise<readonly string[]>,
 ): Promise<string> {
   if (id.startsWith("node:")) {
-    const target = await realpath(id.slice("node:".length));
+    const folder = id.slice("node:".length);
+    const target = await realpath(folder).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+      throw new StorageNotFoundError(folder, { cause: error, message: `The project folder ${folder} is missing: it was deleted or moved outside Haptic.` });
+    });
     if (dirname(target) === projectsHome || (await grants()).includes(target)) return target;
   }
   throw new Error("Choose this folder using the folder picker first");

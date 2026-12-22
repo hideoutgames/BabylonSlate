@@ -14,6 +14,7 @@ import {
   isFocusTargetClass,
   isSceneLayerDeniedComponent,
   lookAtRotation,
+  newGuid,
   placedActorClassId,
   sceneLayerActorClassId,
   type SerializedActor,
@@ -549,14 +550,6 @@ export function placementMergeKey(actorId: string): string {
   return `place:${actorId}`;
 }
 
-export function nextActorId(scene: SerializedScene): string {
-  let index = 1;
-  while (scene.actors.some((actor) => actor.id === `actor-${index}`)) {
-    index += 1;
-  }
-  return `actor-${index}`;
-}
-
 function placedTransform(position: [number, number, number]) {
   return {
     ...identitySerializedTransform(),
@@ -924,7 +917,8 @@ export function duplicateSceneActor(
   },
 ): SerializedActor {
   const copy = structuredClone(source);
-  copy.id = nextActorId(scene);
+  // Never a number a deleted actor had: its Timeline tracks, constraints and saved games would take the copy for it.
+  copy.id = newGuid();
   copy.name = uniqueSceneActorName(scene, duplicateBaseName(source.name));
   const componentIds = new Map(copy.components.map((component, index) => [
     component.id, `${copy.id}-${component.classId}-${index + 1}`,

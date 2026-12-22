@@ -14,7 +14,7 @@ Draws a square outline at a world position.
 | Center | Vector3 |  |
 | Size | Float | Length of each side in world units. |
 | Rotation | Rotator | Orientation in degrees (pitch, yaw, roll). |
-| Color | Color | Line colour. Alpha is ignored. Defaults to white. |
+| Color | Color | Line color. Alpha is ignored. Defaults to white. |
 | Duration | Float | Seconds the shape stays visible. 0 shows it for one frame, so call the node every frame to keep it on screen. |
 
 ## Outputs

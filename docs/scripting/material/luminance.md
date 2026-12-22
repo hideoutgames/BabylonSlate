@@ -4,7 +4,7 @@ node: color.luminance
 
 # Luminance
 
-Returns how bright a colour is, as one Float.
+Returns how bright a color is, as one Float.
 
 ## Inputs
 

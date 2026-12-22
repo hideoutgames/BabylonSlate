@@ -363,6 +363,29 @@ describe("another Code object's members, on its reference", () => {
     }
   });
 
+  it("spawns a Code class whose name is not written in ASCII letters", async () => {
+    const { bundles, diagnostics } = await compileCode([{ name: "Riese", parent: "Actor", source: `export default class Größe extends Actor {
+  stufe = 3;
+}
+` }, { name: "Prober", parent: "Actor", source: `export default class Prober extends Actor {
+  override async beginPlay() {
+    const made: any = await Engine.Actor.spawnActor(Größe);
+    this.log(made.stufe);
+  }
+}
+` }]);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const { runtime, logs, errors } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Prober" });
+      await ticks(runtime, 6);
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(["3"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("calls an object whose destruction is pending, and reports a call on a destroyed one, as a graph's Call does", async () => {
     const { bundles } = await compileCode([MINION, { name: "Reaper", parent: "Actor", source: `export default class Reaper extends Actor {
   override async beginPlay() {

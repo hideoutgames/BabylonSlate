@@ -92,8 +92,25 @@ describe("TimelineInspector", () => {
     expect(lastClip().objects[0]!.tracks[0]!.keys[1]!.Interpolation).toBe("cubicInOut");
 
     fireEvent.change(within(grid).getByLabelText("Time"), { target: { value: "3.01" } });
+    fireEvent.blur(within(grid).getByLabelText("Time"));
     // Committed on the nearest frame.
     expect(lastClip().objects[0]!.tracks[0]!.keys.map((entry) => entry.Time)).toEqual([0, 3]);
+  });
+
+  it.each([
+    ["key", "timeline-inspector-key", ["t-loc", "k2"]],
+    ["event key", "timeline-inspector-event-key", ["e-line", "ek"]],
+  ] as const)("moves a %s once, where the typed Time ends, past the keys on the way", (_name, testId, selected) => {
+    renderInspector({ keys: [[...selected]] });
+    const time = within(screen.getByTestId(testId)).getByLabelText("Time");
+    // 0 is where another key stands.
+    for (const value of ["0", "0.", "0.5"]) fireEvent.change(time, { target: { value } });
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+    fireEvent.blur(time);
+    expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
+    const { objects, eventTracks } = lastClip();
+    expect([objects[0]!.tracks[0]!.keys.map((entry) => entry.Time), eventTracks[0]!.keys.map((entry) => entry.time)])
+      .toEqual(testId === "timeline-inspector-key" ? [[0, 0.5], [1]] : [[0, 2], [0.5]]);
   });
 
   it("offers the project's custom easing curves for one key or several, and names a stored one whose Class is gone", () => {
@@ -210,6 +227,7 @@ describe("TimelineInspector", () => {
     fireEvent.click(within(grid).getByText("Off"));
     expect(lastClip().eventTracks[0]!.keys[0]!.values).toEqual({ Text: "Hello", Loud: true });
     fireEvent.change(within(grid).getByLabelText("Time"), { target: { value: "2.5" } });
+    fireEvent.blur(within(grid).getByLabelText("Time"));
     expect(lastClip().eventTracks[0]!.keys[0]!.time).toBe(2.5);
   });
 

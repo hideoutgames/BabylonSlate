@@ -6,11 +6,11 @@ A Save Game stores a player's progress, such as coins or the last checkpoint, in
 
 1. In the **Content Browser**, choose **New Asset > Scripting > Save Game** and open it.
 2. In **Fields**, choose **Add Field**, pick the field's type, then type its name.
-3. In the **Inspector**, set its **Container** (**Single** or **Array**) and **Default Value**. You can change its **Type** there too.
+3. In the **Inspector**, set its **Container** (**Single**, **Array** or **Map**) and **Default Value**. You can change its **Type** there too.
 4. Under **Save Setup**, choose **Use as Project Default**. You can also pick it in **Project Settings > Save Games > Default Definition**.
 5. Optionally change **Default Slot** and **Default Profile**. Use profiles to keep several players' saves apart, and slots for manual saves. Keep the names short and not empty: **Project Settings > Save Games** marks a **Default Slot** or **Default Profile** that a save cannot store.
 
-Fields can be Bool, Int, Float, String, Tag, TagContainer, Enum, Vector2, Vector3, Vector4, Rotator, Quaternion, Color, Transform, Actor Reference, Class Reference, Asset Reference or Structure, as one value, an Array or a Map. A Map field's **Get Save** node returns a Map, and **Set Save** takes one. A Structure field holds any Structure without object references, such as an **Int Range** or a **Float Curve** ([Curves and ranges](curves-and-ranges.md)); choose it under **Structure**. An Enum field holds one member of the Enum you choose under **Enum**. To keep the fields in one place, a Save Game can take them from a [Data Definition](../assets/save-game.md#fields-from-a-data-definition). Renaming a field keeps existing saves working. When an older save loads, fields it does not have get their default value.
+Fields can be Bool, Int, Float, String, Tag, TagContainer, Enum, Vector2, Vector3, Vector4, Rotator, Quaternion, Color, Palette Color, Transform, Actor Reference, Class Reference, Asset Reference or Structure, as one value, an Array or a Map. A Map field's **Get Save** node returns a Map, and **Set Save** takes one. A Structure field holds any Structure without object references, such as an **Int Range** or a **Float Curve** ([Curves and ranges](curves-and-ranges.md)); choose it under **Structure**. An Enum field holds one member of the Enum you choose under **Enum**. To keep the fields in one place, a Save Game can take them from a [Data Definition](../assets/save-game.md#fields-from-a-data-definition). Renaming a field keeps existing saves working. When an older save loads, fields it does not have get their default value.
 
 ## Save and load
 
@@ -27,7 +27,7 @@ In a class written in code, use the `Engine.SaveGame` functions instead ([Save g
 
 Leave **Slot** and **Profile** empty to use the defaults. Other nodes: [List Saves](class/list-saves.md), [Delete Save](class/delete-save.md), [Get Save Data](class/get-save-data.md), [Get Save Field](class/get-save-field.md) and [Set Save Field](class/set-save-field.md).
 
-Save at checkpoints after meaningful progress. Closing or switching away from the app is not a reliable moment to finish a save.
+Save at checkpoints after meaningful progress. You can also save in [Event On End](class/event-on-end.md), which runs when the game quits. Closing or switching away from the app is not a reliable moment to finish a save.
 
 ## Errors
 
@@ -55,7 +55,7 @@ Saved actors belong to the scene that is active when you save; switch to that sc
 
 Saved games keep an actor's variable values when you rename the variable in its Class. When you change the Class after saving:
 
-- A saved value whose variable you deleted is ignored. The load succeeds and reports it once as a warning in the Session Report.
+- A saved value whose variable you deleted is ignored. The load succeeds and reports it once as a warning in the **Preview Session Report**.
 - A saved value the variable's new type cannot hold, such as text after you change the variable to an Int, is not restored: the variable takes its default value, and the load reports it.
 - A variable you add, or select after saving, keeps its current value when an older save loads.
 - A Structure value in a save (a variable's or a Save Game field's) keeps loading after you change the Structure: a renamed field keeps its value, a deleted field's value is ignored and reported, a field whose new type cannot hold its saved value takes its default and is reported, and an added field takes its default.
@@ -78,6 +78,6 @@ A migration sees only the Save Game's fields. It cannot read or convert the vari
 Play and Preview Build share a set of preview saves, separate from the saves of your exported game. Manage them in **Project Settings > Save Games**:
 
 - **Wipe Preview Saves on Play** starts every Play session without saves.
-- **Preview Saves** lists the saves of a **Profile**, each with the time it was saved, its **Schema** (the Schema Version it was saved with) and its **Generation** (how many times that slot has been written). Use **Inspect** to show a save's fields in its row, **Export Save** and **Delete Save** on a save, or **Import Save** to test recovery. **Refresh Saves** shows saves written since the list was loaded, such as during Play.
+- **Preview Saves** lists the saves of a **Profile**, each with the time it was saved, its **Schema** (the Schema Version it was saved with) and its **Generation** (how many times that slot has been written). Use **Inspect** to show a save's fields in its row, **Export Save** and **Delete Save** on a save, or name a slot in **Import Slot** and choose **Import Save** to test recovery. **Refresh Saves** shows saves written since the list was loaded, such as during Play.
 - **Reset Preview Saves** removes all preview saves.
 - **Request Persistent Storage** asks the browser not to clear saves automatically. The browser can refuse.

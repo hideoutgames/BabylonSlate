@@ -352,6 +352,8 @@ export function EngineSettingsForm({
               step={1}
               className="min-h-[var(--chrome-row,28px)]"
               data-testid="setting-undo-length"
+              // A lower limit drops the oldest steps of every open document at once.
+              commitOnEnd
               value={settings.undoHistoryLength}
               onChange={(undoHistoryLength) =>
                 void onChange({ undoHistoryLength: Math.round(undoHistoryLength) })
@@ -371,6 +373,7 @@ export function EngineSettingsForm({
               step={1}
               className="min-h-[var(--chrome-row,28px)]"
               data-testid="setting-undo-memory-mb"
+              commitOnEnd
               value={Math.round(settings.undoByteBudget / (1024 * 1024))}
               onChange={(megabytes) =>
                 void onChange({ undoByteBudget: Math.round(megabytes) * 1024 * 1024 })

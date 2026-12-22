@@ -112,6 +112,11 @@ describe("prefabComponentsFromGraph", () => {
     ]);
   });
 
+  it("copies a component's Class variable values onto the placed actor", () => {
+    const gauge = { id: "gauge", classId: "Gauge", properties: {}, variables: { "member-max": 250 }, parentId: null };
+    expect(instantiatePrefabComponents([gauge], "hero")[0]!.variables).toEqual({ "member-max": 250 });
+  });
+
   it("copies authored local transforms onto spawned components", () => {
     const mesh = {
       ...createMeshComponent("prefab-mesh", "box"),

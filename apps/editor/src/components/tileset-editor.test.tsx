@@ -227,6 +227,16 @@ describe("TilesetEditor", () => {
       (screen.getByTestId("property-atlasHeight") as HTMLInputElement).disabled,
     ).toBe(true);
   });
+
+  it.each(["margin", "spacing"])("keeps every tile's settings when a typed %s is cancelled", (row) => {
+    const onChange = vi.fn();
+    render(<TilesetHarness initial={twoTilePayload()} onChange={onChange} />);
+    const input = screen.getByTestId(`property-${row}`);
+    // A 32 px atlas has room for one 16 px tile fewer with any margin or spacing.
+    fireEvent.change(input, { target: { value: "4" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
 
 describe("TilesetPreview", () => {

@@ -9,6 +9,7 @@ export * from "./device-memory";
 export * from "./app-updates";
 export * from "./documents-adapter";
 export * from "./electron-app-settings";
+export { callMain } from "./electron-call";
 export * from "./electron-storage-adapter";
 export * from "./import-picker";
 export * from "./library-folders";

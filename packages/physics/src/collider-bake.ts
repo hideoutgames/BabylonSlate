@@ -68,16 +68,23 @@ const PLANAR_KINDS: ReadonlySet<ColliderShape["kind"]> = new Set(["box2d", "circ
 /** The rotated axes `checkColliderLocal` writes, scaled by the parent: x, y, z of each in turn. */
 const axesScratch = new Float64Array(9);
 
+/** Whether a collider of `kind` keeps a volume under `scale`: at 0 on an axis it uses it has none, and is left out. */
+export function colliderHasVolume(kind: ColliderShape["kind"], scale: Vec3): boolean {
+  return scale.x !== 0 && scale.y !== 0 && (scale.z !== 0 || PLANAR_KINDS.has(kind));
+}
+
 /**
  * Validates a collider's local pose under `actorScale` (a finite position and a nonzero quaternion, finite nonzero
  * scales, no shear from a nonuniform parent scale under an oblique rotation) and writes the parent-scaled rotated axes
- * into `axes`. Returns whether `kind` is planar. Allocation-free: physics validates every parented actor each step.
+ * into `axes`, which a scale of 0 that `allowFlat` accepts leaves alone. Returns whether `kind` is planar.
+ * Allocation-free: physics validates every parented actor each step.
  */
 function checkColliderLocal(
   kind: ColliderShape["kind"],
   local: ColliderLocalTransform,
   actorScale: Vec3,
   axes: Float64Array,
+  allowFlat = false,
 ): boolean {
   const q = local.rotation;
   const length = Math.hypot(q.x, q.y, q.z, q.w);
@@ -96,14 +103,13 @@ function checkColliderLocal(
   for (const axis of is2d
     ? (["x", "y"] as const)
     : (["x", "y", "z"] as const)) {
-    if (
-      !Number.isFinite(local.scale[axis]) ||
-      !Number.isFinite(actorScale[axis]) ||
-      local.scale[axis] === 0 ||
-      actorScale[axis] === 0
-    ) {
+    if (!Number.isFinite(local.scale[axis]) || !Number.isFinite(actorScale[axis])) {
       throw new Error("Collider scale must be finite and nonzero");
     }
+  }
+  if (!colliderHasVolume(kind, local.scale) || !colliderHasVolume(kind, actorScale)) {
+    if (allowFlat) return is2d;
+    throw new Error("Collider scale must be finite and nonzero");
   }
   // A rigid attachment cannot represent shear induced by non-uniform ancestor
   // scaling and an oblique local rotation. Do not silently approximate it.
@@ -132,13 +138,16 @@ function checkColliderLocal(
   return is2d;
 }
 
-/** Throws exactly where `colliderLocalPose` would, without building the pose. */
+/**
+ * Throws where `colliderLocalPose` would, without building the pose, but for a scale of 0: an actor shrunk away is a
+ * pose like any other, whose colliders are left out (`colliderHasVolume`).
+ */
 export function assertColliderLocalPose(
   kind: ColliderShape["kind"],
   local: ColliderLocalTransform,
   actorScale: Vec3,
 ): void {
-  checkColliderLocal(kind, local, actorScale, axesScratch);
+  checkColliderLocal(kind, local, actorScale, axesScratch, true);
 }
 
 /** Fixed-size TRS decomposition, independent of collision vertex data. */

@@ -32,6 +32,9 @@ describe("landscape binary HPLD codec & authoring", () => {
   it("encodes and decodes HPLD binary chunks losslessly and rejects malformed bytes", () => {
     const data = parseLandscapeProperties({ width: 1600, depth: 1600, subdivisions: 8, collisionsEnabled: true });
     data.heights[0] = -3.25;
+    // A 250 m mountain and a pit as deep.
+    data.heights[1] = 25_000;
+    data.heights[2] = -25_000;
     data.heights[40] = 12.5;
     quantizeVertexWeights(0.5, 0.25, 0.15, 0.1, data.weights, 40 * 4);
     expect(isFlatDefaultLandscape(data)).toBe(false);
@@ -44,6 +47,12 @@ describe("landscape binary HPLD codec & authoring", () => {
     expect(decoded.subdivisions).toBe(8);
     expect(decoded.heights[0]).toBeCloseTo(-3.25, 5);
     expect(decoded.heights[40]).toBeCloseTo(12.5, 5);
+    // An unaligned chunk (a view at an odd offset) decodes to the same terrain.
+    const shifted = new Uint8Array(bytes.byteLength + 1);
+    shifted.set(bytes, 1);
+    for (const chunk of [bytes, shifted.subarray(1)]) {
+      expect(Array.from(decodeLandscapeChunk(chunk)!.heights.subarray(1, 3))).toEqual([25_000, -25_000]);
+    }
     expect(decoded.weights.slice(40 * 4, 40 * 4 + 4)).toEqual(data.weights.slice(40 * 4, 40 * 4 + 4));
     expect(
       decoded.weights[40 * 4]! +

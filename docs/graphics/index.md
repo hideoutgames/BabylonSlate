@@ -34,7 +34,7 @@ Play keeps the shaders it compiled when you stop it, so the next Play in the sam
 
 Scalability belongs to the device, not the project: set it in **Engine Settings > Scalability**. A phone or tablet starts at Medium, any other device at High. The editor, Play and Preview Build use this device's Scalability, and a game you package starts with the Scalability of the device that packaged it; on a phone or tablet, any group packaged above Medium starts at Medium, while a **Custom** group keeps its values. The project decides methods and values that depend on its content (its **Anti-Aliasing Method**, shadow look and **Occlusion Culling**, in **Project Settings > Rendering**); the device decides quality and cost. See [Scalability](../editor/settings.md#scalability) in Settings.
 
-| Level | Target device | Resolution Scale | Texture Budget | Local lights | Shadow Distance | Screen-Space Shadows | Reflection Shadows |
+| Level | Target device | Resolution Scale | Texture Budget | Local lights | Shadow Distance (m) | Screen-Space Shadows | Reflection Shadows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Low | Budget Android phone | 0.75 | 384 MiB | 6 | 80 | Off | Off |
 | Medium | Apple A16 | 0.85 | 768 MiB | 32 | 150 | Off | Off |
@@ -45,7 +45,7 @@ Targets are guides, not guarantees. Profile on the devices you ship to.
 
 - **Resolution Scale** trades sharpness for frame rate: the world draws at that fraction of the output's width and height. It stays fixed while the game runs, so pick the scale your target device holds its frame rate at. It scales the world only, never [Scene Layers](../scenes/scene-layers.md).
 - Scalability never lowers Scene Layers: they keep the screen's full device resolution and full quality on every level.
-- **Texture LOD Bias**, **Texture Anisotropy** and **Texture Budget (MiB)** control texture detail and memory. Unused textures are released above the budget.
+- **Texture LOD Bias**, **Texture Anisotropy** and **Texture Budget (MiB)** control texture detail and memory. Unused textures are released above the budget. On phones and tablets the budget is never more than 768 MiB, whatever you set.
 - **Auto LOD** and **LOD Distance Scale** control simplified model levels. See [Models](models.md#automatic-lod).
 - **Mirror Reflections** caps what every [Mirror](../components/mirror.md#cheaper-reflections) draws live: **Everything** (no cap, the default at every level), **Moving Actors** or **Environment**. A Mirror whose own **Reflects** already draws less keeps its setting. In Play, `quality geometry mirrors everything`, `movingActors` or `environment` switches it for the session.
 - Water and post-processing groups are covered in [Water](water.md#water-quality) and [Post-Processing](post-processing.md#quality).
@@ -126,7 +126,7 @@ Other Scalability nodes cover each group, such as [Set Shadow Quality](../script
 - [Shadows](shadows.md): shadow settings and per-light shadows.
 - [Cameras](cameras.md): cameras, the Default Camera, the Layer Camera and Spring Arm.
 - [Sky and Fog](sky-and-fog.md): skyboxes, distance fog and volumetric fog.
-- [Post-Processing](post-processing.md): bloom, colour grading, anti-aliasing and post-process Materials.
+- [Post-Processing](post-processing.md): bloom, color grading, anti-aliasing and post-process Materials.
 - [Materials](materials.md): authoring Materials, instances and functions.
 - [Water](water.md): water bodies, water quality and buoyancy.
 - [Particles](particles.md): emitters, Particle Graphs and Particle Systems.

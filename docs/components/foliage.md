@@ -14,7 +14,7 @@ A Foliage component is created by painting, not through **Add Component** or **P
 2. In **Foliage Groups**, choose **New Group**, then **Add Model** for each Model the group scatters. **Duplicate Group** copies the selected group's Models and settings into a new group; strokes already painted stay with the original.
 3. Pick **Paint Foliage** in the viewport toolbar and drag across a surface.
 
-Each stroke adds an actor named after the group, such as **Foliage Group 1 Stroke**, with a Foliage component that holds the painted instances. **Erase Foliage** removes instances inside the brush.
+Each stroke adds an actor named after the group, such as **Foliage Group 1 Stroke**, with a Foliage component that holds the painted instances. **Erase Foliage** removes instances inside the brush. Deleting a Model asset removes its painted instances and keeps the other Models of each stroke.
 
 ## Group settings
 

@@ -25,7 +25,7 @@ While Haptic creates and opens the project, the loading screen names the step it
 | Basic 2D | A 2D scene with a camera and a robot character: a starter Class whose Sprite shows the robot, placed where the camera looks. The robot's Texture and Sprite are in **Robot** in the Content Browser (Kenney's toon robot, CC0). |
 | Feature Test | A large showcase of every engine feature. Listed only when **Debug Mode** is on (see below). |
 
-Installed templates appear under **Installed**. To add one, choose **Add Template** in the template list and pick a project ZIP made with **Export Project**. **Engine Settings > Templates** lists the templates you have. A template keeps no Git repository data, and a project made from one starts with Source Control **Off**.
+Use **Search Templates…** to find one by name, and the sort menu beside it to list them by **Most Used** (the default) or **Name A-Z**. Installed templates appear under **Installed**. To add one, choose **Add Template** in the template list and pick a project ZIP made with **Export Project**. **Engine Settings > Templates** lists the templates you have. A template keeps no Git repository data, and a project made from one starts with Source Control **Off**.
 
 ## Options
 
@@ -45,7 +45,7 @@ Change the resolution later in **Project Settings > Rendering**. See [Where Proj
 - Choose **Open** to open a project folder from elsewhere. On the web, **Open** offers **Import Folder** and **Import ZIP**, which copy the project into the browser.
 - Use **Search Projects…**, **Sort** and **View** (Large Cards, Small Cards or List) to find projects.
 
-Each card has a **Project Actions** button (also a long-press or right-click on the card) with **Open**, **Edit** (name, colour and picture), **Select Project** and **Delete**, which permanently deletes the project. For a project in a folder you chose yourself, this item is **Remove From List** instead, and the folder stays as it is.
+Each card has a **Project Actions** button (also a long-press or right-click on the card) with **Open**, **Edit** (name, color and picture), **Select Project** and **Delete**, which permanently deletes the project. For a project in a folder you chose yourself, this item is **Remove From List** instead, and the folder stays as it is.
 
 To work with several projects at once, choose **Select** beside **Sort** and **View**, or **Select Project** on a card. Each card shows a circle; tap a card to select or deselect it. **Select All** selects every project the search shows, **Delete** deletes the selected projects ([Delete several projects](../projects/storage.md#delete-several-projects)), and **Cancel** ends selection.
 
@@ -61,6 +61,8 @@ To work with several projects at once, choose **Select** beside **Sort** and **V
 - To close the project, choose **Settings > Project Browser** in the toolbar. Haptic returns to the Project Browser.
 
 If anything is unsaved, **Unsaved Documents** lists it. Choose **Save All**, **Discard** or **Cancel**.
+
+In the desktop app, closing the window or quitting with unsaved changes asks first. **Discard Changes** closes without saving them; **Cancel** goes back to your project so you can save.
 
 ## Feature Test
 

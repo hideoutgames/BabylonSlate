@@ -1,3 +1,4 @@
+import { callMain } from "./electron-call";
 import { getHostPlatform } from "./platform";
 
 /** The desktop preload's project file actions (`haptic.projectFiles`). */
@@ -23,7 +24,7 @@ export function getProjectFilesHost(): ProjectFilesHost | null {
   const bridge = (globalThis as { haptic?: { projectFiles?: ElectronProjectFilesBridge } }).haptic?.projectFiles;
   if (!bridge) return null;
   return {
-    openExternally: (path) => bridge.openPath(path),
+    openExternally: (path) => callMain(() => bridge.openPath(path), path),
     subscribeExternalChanges: (listener) => bridge.onChanged(listener),
   };
 }

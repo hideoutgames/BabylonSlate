@@ -114,7 +114,7 @@ import type { FrameOptions, TickPipeline } from "./tick-pipeline";
 import type { SnapshotPublisher } from "./snapshot-publisher";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
-import { RuntimeVoices } from "./runtime-voices";
+import { componentVoiceId, RuntimeVoices } from "./runtime-voices";
 import { GamePauseVoices } from "./runtime-game-pause";
 import { RuntimeInputMode } from "./runtime-input-mode";
 import { FrameRateMeter } from "./frame-rate";
@@ -808,7 +808,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
         (entry) =>
           !entry.destroyed &&
           entry.classId === "AudioComponent" &&
-          entry.guid === voiceId,
+          componentVoiceId(entry) === voiceId,
       );
       if (!component) continue;
       this.admission.run(component, () => this.scriptHost.invokeEvent(
@@ -1223,6 +1223,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   getSaveGameService(): SaveGameService | undefined { return this.boundaries.saveGameService; }
 
+  savesSettled(): Promise<void> { return this.boundaries.savesSettled(); }
+
   registerSaveActor(actor: EngineObject, persistentId?: string): void {
     this.boundaries.registerSaveActor(actor, persistentId);
   }
@@ -1243,8 +1245,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   /**
    * Ends the session once, in order:
-   * - Still running: dispose asset preloads, end the console lifetime and
-   *   reject Scene Layer readiness waiters.
+   * - Still running: keep the world state saves requested from here on store,
+   *   dispose asset preloads, end the console lifetime and reject Scene Layer
+   *   readiness waiters.
    * - Mark stopped, then end diagnostics, the inspector queue, the boundary
    *   queue, pending pause changes, tweens and the overlay.
    * - Cancel: invalidate in-flight async loads (lifecycle id), cancel a Scene
@@ -1262,6 +1265,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   stop(): void {
     if (this.stopped) return;
     // Still running.
+    this.boundaries.keepFinalState();
     this.assetPreloads.dispose();
     this.console.stop();
     this.layers.rejectWaiters();

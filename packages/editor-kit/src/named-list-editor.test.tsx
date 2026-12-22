@@ -23,10 +23,19 @@ describe("NamedListEditor", () => {
       />,
     );
 
-    fireEvent.change(screen.getByTestId("named-list-0-value"), {
-      target: { value: "Background" },
-    });
-    expect(onChange).toHaveBeenCalledWith(["Background", "Foreground"]);
+    const row = screen.getByTestId("named-list-0-value") as HTMLInputElement;
+    fireEvent.change(row, { target: { value: " Background " } });
+    // Once per edit: a host that drops blank and repeated names must never see a half-typed one.
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.blur(row);
+    expect(onChange.mock.calls).toEqual([[["Background", "Foreground"]]]);
+
+    // Emptying a name is not a removal: the row shows the stored name again.
+    onChange.mockClear();
+    fireEvent.change(row, { target: { value: " " } });
+    fireEvent.blur(row);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(row.value).toBe("Default");
 
     onChange.mockClear();
     fireEvent.change(screen.getByTestId("named-list-add-value"), {

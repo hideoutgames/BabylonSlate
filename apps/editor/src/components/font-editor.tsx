@@ -72,13 +72,14 @@ const GLYPH_ROWS = [
 
 function useFontDocument() {
   const { documentId } = useDocumentWorkspace();
-  const { applyAssetDocumentChange } = useDocumentActions();
+  const { applyAssetDocumentChange, followAssetFileRewrite } = useDocumentActions();
   const doc = useOpenDocument(documentId);
   const payload = (doc?.content ?? {}) as Record<string, unknown>;
   return {
     path: doc?.ref.path ?? "",
     payload,
     commit: (next: Record<string, unknown>) => void applyAssetDocumentChange(documentId, next, undefined),
+    followFile: (rewrite: (current: Record<string, unknown>) => Record<string, unknown>) => void followAssetFileRewrite(documentId, rewrite),
   };
 }
 
@@ -94,10 +95,10 @@ export function FontPreviewPanel(_props: IDockviewPanelProps) {
 
 export function FontDetailsPanel(_props: IDockviewPanelProps) {
   void _props;
-  const { path, payload, commit } = useFontDocument();
+  const { path, payload, commit, followFile } = useFontDocument();
   return (
     <PanelFrame data-testid="font-details-panel">
-      <FontInspector path={path} payload={payload} onChange={commit} />
+      <FontInspector path={path} payload={payload} onChange={commit} onFileRewrite={followFile} />
     </PanelFrame>
   );
 }
@@ -301,15 +302,17 @@ export function FontInspector({
   path,
   payload,
   onChange,
+  onFileRewrite,
 }: {
   path: string;
   payload: Record<string, unknown>;
   onChange: (next: Record<string, unknown>) => void;
+  /** An atlas was attached or removed in the Font's file at once: the open document follows, and Undo cannot take it back. */
+  onFileRewrite: (rewrite: (current: Record<string, unknown>) => Record<string, unknown>) => void;
 }) {
   const { assetRegistry } = useRegistryState();
   const font = normalizeFontPayload(payload, "Custom Font");
-  // The attach awaits storage; its follow-up commit starts from the document
-  // as it is then, not from the render that started the import.
+  // A generation starts from the document as it is then, unsaved edits included.
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
   const [fallbackPick, setFallbackPick] = useState<number | "new" | null>(null);
@@ -331,20 +334,15 @@ export function FontInspector({
     const updated = assetRegistry?.getByGuid(guid);
     if (!updated) return;
     const attached = normalizeFontPayload(updated.header.payload, font.family);
-    onChange(
-      mergeFontAttachPayload(
-        payloadRef.current,
-        { representations: attached.representations },
-        font.family,
-      ) as unknown as Record<string, unknown>,
-    );
+    onFileRewrite((current) =>
+      mergeFontAttachPayload(current, { representations: attached.representations }, font.family) as unknown as Record<string, unknown>);
   };
   const generation = useMsdfAtlasGeneration({ assetRegistry, onGenerated: (guid) => mergeAttachedFlags(guid) });
   const removeMsdf = async () => {
     if (!assetRegistry || !indexedFont) return;
     try {
       await assetRegistry.removeFontMsdfAtlas(indexedFont.header.guid);
-      onChange(withoutFontMsdfAtlas(payloadRef.current, font.family));
+      onFileRewrite((current) => withoutFontMsdfAtlas(current, font.family));
       setMsdfError(null);
     } catch (error) {
       setMsdfError(error instanceof Error ? error.message : String(error));

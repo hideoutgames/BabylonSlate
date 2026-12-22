@@ -4,11 +4,11 @@ Actors are the objects in a scene. Each actor has a position, rotation and scale
 
 ## Place an actor
 
-1. Tap **Add actor** (**+**) in the **Outliner** toolbar, or press <kbd>Alt</kbd>+<kbd>A</kbd>. **Place Actors** pops up under the button, on **Featured** the first time (on **All UI** in a [Scene Layer](scene-layers.md#create-and-edit-a-layer)).
+1. Tap **Add Actor** (**+**) in the **Outliner** toolbar, or press <kbd>Alt</kbd>+<kbd>A</kbd>. **Place Actors** pops up under the button, on **Featured** the first time (on **All UI** in a [Scene Layer](scene-layers.md#create-and-edit-a-layer)).
 2. Pick an entry:
    - **Content > Models** lists your project's Model assets.
    - **Content > Project** lists Classes, Prefabs, sounds, particle systems, water, sprites and tilemaps from your project.
-   - **Engine** holds the built-in categories: Shapes, Lights, Camera, Environment, Water, Rendering, Navigation, Physics, Audio, Particles and Empty.
+   - **Engine** holds the built-in categories: Shapes, Lights, Camera, Environment, Water, Rendering, Navigation, Physics, Audio, Particles and Empty. **Empty > Empty Actor** places an actor with no components, to add your own to or to use as a parent for others.
    - **All**, above **Featured**, lists every entry in one list: the built-in actors by category first, then your project's content, then its Models, each by name.
 3. The actor appears in the middle of the viewport. In a 3D scene it lands on the first surface straight ahead (ground, a wall or another mesh) and rests against it rather than sinking in. With nothing within **Placement Trace Distance** it is placed that far in front of the camera.
 
@@ -61,7 +61,7 @@ The row menu (**⋯**) also has **Select** / **Deselect**, **Frame Selection** a
 
 An actor you have renamed shows its type after the name, such as **Wall (Mesh)** or **Bob (Hero)**: the Class it was made from, else its Prefab, else its main component. Names the editor gave, such as **Box 2** or **Point Light Copy**, show alone. When two actors share a name, the actor id follows, such as **Wall (Mesh) (wall-2)**. Searching the Outliner matches the name and the type.
 
-Deleting with several actors selected, from the row menu or with <kbd>Delete</kbd>, offers **Delete This Object** (the row you opened the menu on, or the first selected actor for the key) or **Delete Selected**. Deleting a folder offers **Folder Only**, which moves its contents up a level, or **Folder and Contents**. All of these can be undone.
+Deleting with several actors selected, from the row menu or with <kbd>Delete</kbd>, offers **Delete This Object** (the row you opened the menu on, or the first selected actor for the key) or **Delete Selected**. Deleting a folder offers **Folder Only**, which moves its contents up a level, or **Folder and Contents**, which also deletes the actors listed in it and everything attached to them. All of these can be undone.
 
 ## Edit in the Inspector
 

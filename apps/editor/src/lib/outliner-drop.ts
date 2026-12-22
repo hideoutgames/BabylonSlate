@@ -212,11 +212,10 @@ function folderMoveForTarget(
     return { kind: "folder", id: folderId, parentFolderId: null };
   }
   if (target.kind === "actor") {
-    return {
-      kind: "folder",
-      id: folderId,
-      parentFolderId: findActor(scene, target.id)?.folderId ?? null,
-    };
+    const parentFolderId = findActor(scene, target.id)?.folderId ?? null;
+    // Beside an actor of its own, the folder would go into itself.
+    if (wouldCreateFolderCycle(scene, folderId, parentFolderId)) return null;
+    return { kind: "folder", id: folderId, parentFolderId };
   }
   const anchor = findFolder(scene, target.id);
   if (!anchor) return null;

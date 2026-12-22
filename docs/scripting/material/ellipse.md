@@ -27,5 +27,5 @@ Returns masks for the ellipse that fits inside a rectangle, and the distance to 
 - With equal width and height it is a circle. On a square element, leave Size unconnected for a circle that fills it.
 - Fill and Border are smoothed over one pixel at their edges, so the shape is antialiased at any size.
 - For a round button or joystick, multiply Fill into **Opacity** on [**User Interface Output**](user-interface-output.md).
-- For a ring in another colour, use [**Mix**](mix.md) with the fill colour as A, the ring colour as B and Border as Alpha.
+- For a ring in another color, use [**Mix**](mix.md) with the fill color as A, the ring color as B and Border as Alpha.
 - Only in User Interface materials, in the fragment stage.

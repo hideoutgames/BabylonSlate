@@ -102,7 +102,7 @@ describe("editor utility events", () => {
     ]);
   });
 
-  it("exports a custom event named with a reserved word under a declarable name", () => {
+  it("exports and dispatches a custom event named with a reserved word under a declarable name", () => {
     const registry = new NodeRegistry();
     registry.register({
       id: "flow.event.custom",
@@ -123,7 +123,7 @@ describe("editor utility events", () => {
       },
       { assetGuid: "a", registry },
     );
-    expect(compiled.entryPoints).toEqual([expect.objectContaining({ name: "default_", event: "default" })]);
+    expect(compiled.entryPoints).toEqual([expect.objectContaining({ name: "default_", event: "default_" })]);
     const exports = new Function(`${compiled.source.replace(/export function /g, "function ")}\nreturn { default_ };`)();
     expect(typeof exports.default_).toBe("function");
   });

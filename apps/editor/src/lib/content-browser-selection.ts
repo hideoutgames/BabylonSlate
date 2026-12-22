@@ -40,20 +40,6 @@ function tileHitKey(hit: TileHit): string {
   return hit.kind === "asset" ? `a:${hit.guid}` : `f:${hit.path}`;
 }
 
-function hitFromKey(
-  key: string,
-  ordered: readonly TileHit[],
-): TileHit | null {
-  return (
-    ordered.find((hit) => tileHitKey(hit) === key) ??
-    (key.startsWith("a:")
-      ? { kind: "asset", guid: key.slice(2) }
-      : key.startsWith("f:")
-        ? { kind: "folder", path: key.slice(2) }
-        : null)
-  );
-}
-
 /**
  * Grid card select: exclusive replace, Ctrl/Meta toggle, or Shift range across
  * the visible ordered tiles (same order as the asset grid).
@@ -71,12 +57,12 @@ export function applyContentBrowserTileSelect(
   const key = tileHitKey(hit);
   if (options?.range) {
     const keys = orderedHits.map(tileHitKey);
+    const byKey = new Map(orderedHits.map((entry, index) => [keys[index]!, entry]));
     const range = rangeSelectTreeIds(keys, current.anchorKey ?? null, key);
     const selectedGuids = new Set<string>();
     const selectedFolderPaths = new Set<string>();
     for (const id of range) {
-      const entry = hitFromKey(id, orderedHits);
-      if (!entry) continue;
+      const entry = byKey.get(id) ?? hit;
       if (entry.kind === "asset") selectedGuids.add(entry.guid);
       else selectedFolderPaths.add(entry.path);
     }

@@ -18,6 +18,7 @@ import { appIconTextureHint, appIconTextureProblem } from "../lib/app-icon";
 import { AppIconPlatformPreviews, useAppIconPreviewUrl } from "./app-icon-preview";
 import { AlwaysPackageFoldersField } from "./always-package-folders-field";
 import { SettingsSection } from "./settings-section";
+import { SettingsTextInput } from "./settings-text-input";
 import type { ProjectExport } from "./use-project-export";
 
 type ProjectExportSettingsProps = ProjectExport & {
@@ -73,13 +74,13 @@ function AppIdentitySection({ projectDocument, updateProjectSettings, updateProj
       </Field>
       <Field className="settings-field">
         <FieldLabel htmlFor="setting-app-display-name">Display Name</FieldLabel>
-        <Input
+        <SettingsTextInput
           id="setting-app-display-name"
           data-testid="setting-app-display-name"
           value={identity.displayName}
           placeholder={projectDocument.metadata.name}
           maxLength={100}
-          onChange={(event) => update({ displayName: event.target.value })}
+          onChange={(displayName) => update({ displayName })}
         />
       </Field>
       <Field className="settings-field">

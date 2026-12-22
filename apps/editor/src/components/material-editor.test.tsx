@@ -335,6 +335,24 @@ describe("Material details panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset Default Normals" }));
     expect(lastCommit().defaultNormals).toBe("model");
   });
+  it("moves a gradient stop once, where the typed Position ends, and only that stop", () => {
+    const doc = createDefaultMaterialDocument();
+    const [red, green, blue] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    doc.nodes.push({ id: "ramp", type: "color.gradient", position: { x: 0, y: 0 }, properties: { stops: [
+      { position: 0, color: red }, { position: 0.5, color: green }, { position: 1, color: blue },
+    ] } });
+    harness.content = doc as unknown as Record<string, unknown>;
+    harness.selectedNodeId = "ramp";
+    render(<MaterialDetailsPanel {...panelProps} />);
+    const last = screen.getAllByTestId("property-position")[2]!;
+    for (const value of ["0", "0.", "0.2", "0.25"]) fireEvent.change(last, { target: { value } });
+    expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
+    fireEvent.blur(last);
+    expect(harness.applyAssetDocumentChange).toHaveBeenCalledTimes(1);
+    expect(lastCommit().nodes.find((node) => node.id === "ramp")?.properties.stops).toEqual([
+      { position: 0, color: red }, { position: 0.5, color: green }, { position: 0.25, color: blue },
+    ]);
+  });
   it("edits a parameter name and its RGBA default", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push({ id: "tint", type: "param.color", position: { x: 0, y: 0 }, properties: { name: "Tint", value: [0.1, 0.2, 0.3, 0.4] } });

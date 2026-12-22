@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { advanceBuildNumber, isErr, resolvedAppIdentity, type ProjectDocument } from "@haptic/core";
-import { getElectronGameShellBridge, type EngineSettings, type SaveFileResult } from "@haptic/vfs";
+import { callMain, getElectronGameShellBridge, type EngineSettings, type SaveFileResult } from "@haptic/vfs";
 import { ANDROID_ICON_SIZES, type AndroidPackageFormat } from "@haptic/exporter/native-android";
 import type { IosPackageFormat } from "@haptic/exporter/native-ios";
 import { opaqueAppIconPng } from "../lib/app-icon";
@@ -111,16 +111,17 @@ export function useGameExport(
         const iconPng = result.value.appIcon?.get(1024);
         const format = packageOptions.iosFormat ?? "app-store";
         setStage("Building and signing with Xcode. This can take several minutes.");
-        const packaged = await bridge.packageIos({
+        const icon = iconPng ? await opaqueAppIconPng(iconPng) : null;
+        const packaged = await callMain(() => bridge.packageIos({
           game: [...result.value.files],
           name: identity.displayName,
           appId: identity.appId,
           version: projectDocument.metadata.version,
           buildNumber: identity.buildNumber,
           format,
-          icon: iconPng ? await opaqueAppIconPng(iconPng) : null,
+          icon,
           teamId: packageOptions.iosSigning?.teamId ?? "",
-        });
+        }));
         delivered(format === "development" ? "Development iOS game" : "iOS game", await saveExportFile(packaged.bytes, packaged.fileName, "application/octet-stream"));
         return;
       }
@@ -130,7 +131,7 @@ export function useGameExport(
         const identity = resolvedAppIdentity(projectDocument.settings.appIdentity, projectDocument.metadata.name);
         const appIcon = result.value.appIcon;
         setStage("Building with Gradle. The first build downloads Gradle and Android libraries and can take several minutes.");
-        const packaged = await bridge.packageAndroid({
+        const packaged = await callMain(() => bridge.packageAndroid({
           game: [...result.value.files],
           name: identity.displayName,
           appId: identity.appId,
@@ -138,7 +139,7 @@ export function useGameExport(
           buildNumber: identity.buildNumber,
           format: packageOptions.androidFormat ?? "apk",
           icon: appIcon ? ANDROID_ICON_SIZES.map((size) => [size, appIcon.get(size)!]) : null,
-        });
+        }));
         const subject = packaged.debugSigned ? "Debug-signed Android game" : "Android game";
         delivered(subject, await saveExportFile(packaged.bytes, packaged.fileName, ANDROID_TYPES[packageOptions.androidFormat ?? "apk"]));
         return;
@@ -158,7 +159,7 @@ export function useGameExport(
         setStage(notarize ? "Signing and notarizing with Apple. This can take several minutes." : "Signing the app.");
         const appIcon = result.value.appIcon;
         const icon = appIcon ? (await import("@haptic/exporter/app-icon")).encodeIcns(appIcon) : null;
-        const packaged = await bridge.packageMac({
+        const packaged = await callMain(() => bridge.packageMac({
           game: [...result.value.files],
           name: identity.displayName,
           appId: identity.appId,
@@ -168,7 +169,7 @@ export function useGameExport(
           icon,
           identity: signing.identity,
           notaryProfile: signing.identity ? signing.notaryProfile : "",
-        });
+        }));
         delivered(packaged.notarized ? "Notarized macOS game" : "macOS game", await saveZipArchive(packaged.bytes, packaged.fileName));
         return;
       }

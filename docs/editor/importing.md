@@ -36,13 +36,20 @@ Pick a `.zip` to import everything in it at once, such as an asset pack you down
 Haptic skips these and lists them in **Import Partially Completed**:
 
 - Files it cannot import, such as text files.
-- Mac metadata (the `__MACOSX` folder) and hidden files whose names start with a dot, such as `.DS_Store`.
+- Mac metadata (the `__MACOSX` folder) and hidden files whose names start with a dot, such as `.DS_Store`. The `.blobs` folder is read: see [Assets from another project](#assets-from-another-project).
 - ZIPs inside the ZIP. Unzip them and import them on their own.
 - Encrypted files, and files compressed with anything other than standard ZIP compression.
 - Damaged files: ones that do not unzip to the size and checksum the ZIP records for them.
 - Files whose path inside the ZIP starts at the top of a drive or climbs out of the ZIP with `..`, or has a folder name the Content Browser cannot use.
 
 A ZIP can hold up to 10,000 files and folders, and the files Haptic imports from it can add up to 512 MB once unzipped. Split a larger pack into several ZIPs.
+
+## Assets from another project
+
+Import a `.hasset` file from another project's `assets` folder to get the same asset in yours.
+
+- Most Textures, Models and sounds keep their larger data outside the file, in that project's hidden `assets/.blobs` folder. Import those from a ZIP that holds both the `.hasset` files and the `.blobs` folder, such as a ZIP of the whole `assets` folder. Haptic takes from `.blobs` only what the assets in the ZIP use.
+- Import assets that use each other together, in one import or one ZIP. When your project already has a [Class](../assets/class.md) of the same name, the imported one is a separate Class, and the others imported with it use that one, not yours.
 
 ## Limits
 
@@ -125,7 +132,7 @@ The **Compression** section shows the current state. If compression fails, the I
 
 - **Engine Settings > Assets > Model Import Default Scale** sets the scale given to newly imported models. It does not change models you already imported.
 - GLB, glTF and FBX files are processed in the background, and **Cancel** stops them at once. An OBJ or STL file that is already converting finishes first, then the import stops.
-- Pick a glTF's texture files in the same import as the model. A texture file you leave out is skipped: the model still imports, its materials use their plain colours, and **Import Partially Completed** lists the missing files.
+- Pick a glTF's texture files in the same import as the model. A texture file you leave out is skipped: the model still imports, its materials use their plain colors, and **Import Partially Completed** lists the missing files.
 - Open the Model to check its preview and colliders. See [Model](../assets/model.md) and [Models](../graphics/models.md).
 
 ## Sounds and fonts

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GlobalParameterCatalog } from "@haptic/core";
-import { createDefaultParticleGraphDocument, type ParticleGraphDocument } from "./document";
+import { createDefaultParticleGraphDocument, normalizeParticleGraphDocument, type ParticleGraphDocument } from "./document";
 import { PARTICLE_OUTPUT_NODE_TYPE } from "./catalog";
 import { selectParticleGlobalParameter } from "./global-parameter";
 import { hydrateParticleGraphForEditor, particleGraphToSerialized, particlePaletteNodes } from "./serialize-particle-graph";
@@ -50,7 +50,10 @@ describe("Particle Graph Global Parameter node", () => {
     const doc = selectParticleGlobalParameter(graph({ collectionGuid: "fx" }), "global", "fx", { id: "rect", type: "vec4" });
     expect(doc.nodes.find((node) => node.id === "global")?.properties).toEqual({ collectionGuid: "fx", parameterId: "rect", valueType: "vec4" });
     expect(hydrated(doc, catalog)).toEqual({ title: "Rect (Global Vector4)", outputs: ["out:color"] });
-    expect(validateParticleGraphDocument(doc, { globalParameters: catalog }).filter((row) => row.code === "particle.globalParameter")).toEqual([]);
+    // Opening and saving the graph leave the pick as it is, or it would warn of a type change nobody made.
+    for (const kept of [doc, normalizeParticleGraphDocument(doc)]) {
+      expect(validateParticleGraphDocument(kept, { globalParameters: catalog }).filter((row) => row.code === "particle.globalParameter")).toEqual([]);
+    }
   });
 
   it("keeps its wires on a new parameter and drops them without one", () => {

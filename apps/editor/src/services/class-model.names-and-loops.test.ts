@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import type { GraphClassMember, GraphClassMemberPin } from "@haptic/core";
+import {
+  beginPlay, callEvent, callFn, chain, customEvent, dispatcherNode, errors, exec, FLOAT, fnGraph, fnMember, getVar, link, node, runLogs, say,
+  sayIn, validateDoc, wire, type ClassDoc, type KitNode,
+} from "../testing/class-model-kit";
+
+const event = (id: string, name: string, pins: GraphClassMemberPin[] = []) => ({ id, kind: "event", name, pins }) as unknown as GraphClassMember;
+
+describe("function and event names", () => {
+  /** Hero calls its function `name`, which logs. */
+  const hero = (name: string): ClassDoc => {
+    const member = fnMember("fn", name), body = fnGraph(member), ran = say("ran", name), begin = beginPlay(), call = callFn("call", member, "Hero");
+    return { name: "Hero", parent: "Actor", graph: {
+      nodes: [begin, call], edges: chain(begin, call), members: [member],
+      functionGraphs: { fn: { nodes: [...body.nodes, ran], edges: chain(body.input, ran, body.output) } },
+    } };
+  };
+
+  it.each(["delete", "new", "default", "await", "Object", "Map", "Array", "Math", "Number", "undefined"])("runs a function named %s", async (name) => {
+    expect(errors(validateDoc(hero(name), [hero(name)]))).toEqual([]);
+    expect(await runLogs([hero(name)], ["Hero"])).toEqual([name]);
+  });
+
+  it("runs a function and a custom event of one name, each from its own call", async () => {
+    const doc = hero("Attack");
+    const attack = customEvent("ev", "Attack"), heard = say("heard", "event"), call = callEvent("raise", "ev", "Attack", "Hero");
+    doc.graph.nodes.push(attack, heard, call);
+    doc.graph.edges.push(...chain(attack, heard), exec(doc.graph.nodes[1] as KitNode, call));
+    doc.graph.members!.push(event("ev", "Attack"));
+    expect(await runLogs([doc], ["Hero"])).toEqual(["Attack", "event"]);
+  });
+
+  it("refuses two functions whose names give one identifier", () => {
+    const doc = hero("Do Thing");
+    const twin = fnMember("twin", "Do_Thing");
+    doc.graph.members!.push(twin);
+    doc.graph.functionGraphs!.twin = fnGraph(twin);
+    expect(errors(validateDoc(doc, [doc]))).toEqual([
+      'function.name_collision: Functions "Do Thing" and "Do_Thing" compile to the same name "Do_Thing". Rename one of them.',
+    ]);
+  });
+});
+
+it("passes an inherited event's inputs after the parent renames one", async () => {
+  const rows = (name: string): GraphClassMemberPin[] => [{ id: "dmg", name, typeId: "float", direction: "out" }] as GraphClassMemberPin[];
+  const base = (name: string): ClassDoc => {
+    const begin = beginPlay("b-begin"), hit = customEvent("ev-hit", "Hit", rows(name)), show = say("b-show", "base", [["v", FLOAT]]);
+    const call = node("b-call", "flow.event.call", { memberId: "ev-hit", name: "Hit", classId: "Base", implicitSelf: true, pins: rows(name), "default:dmg": 5 });
+    return { name: "Base", parent: "Actor", graph: {
+      nodes: [begin, call, hit, show], edges: [...chain(begin, call), ...chain(hit, show), wire("ev-hit", "dmg", "b-show", sayIn("v"))], members: [event("ev-hit", "Hit", rows(name))],
+    } };
+  };
+  // As Add Event wrote it, with the inputs the parent had then.
+  const over = node("c-hit", "flow.event.custom", { name: "Hit", pins: rows("Damage"), eventQualifier: "Inherited", eventId: "ev-hit" });
+  const up = node("c-up", "flow.event.callParent", { eventType: "flow.event.custom", eventId: "ev-hit", eventName: "Hit", pins: rows("Damage") });
+  const show = say("c-show", "child", [["v", FLOAT]]);
+  const child: ClassDoc = { name: "Child", parent: "Base", graph: {
+    nodes: [over, show, up], edges: [...chain(over, show, up), wire("c-hit", "dmg", "c-show", sayIn("v")), wire("c-hit", "dmg", "c-up", "dmg")],
+  } };
+  for (const name of ["Damage", "Amount"]) expect(await runLogs([base(name), child], ["Child"])).toEqual(["child=[5]", "base=[5]"]);
+});
+
+describe("For Each whose body runs script code that changes its array", () => {
+  const items = { id: "v-items", kind: "variable", name: "Items", typeId: "int", container: "array", defaultValue: [1, 2, 3, 4, 5] } as unknown as GraphClassMember;
+  const step = fnMember("fn-step", "Step", [], { overridable: true });
+  const died = { id: "d-died", kind: "dispatcher", name: "Died", pins: [] } as unknown as GraphClassMember;
+
+  /** Hero visits every item; `body` runs, directly or not, On Died, which removes the first one. */
+  const hero = (body: KitNode, before: KitNode[] = [], parent = "Actor", extra: Partial<ClassDoc["graph"]> = {}): ClassDoc => {
+    const begin = beginPlay(), each = node("each", "flow.forEach"), show = say("show", "item", [["v", FLOAT]]), done = say("done", "done");
+    const read = getVar("read", items, "Hero"), target = getVar("target", items, "Hero");
+    const handler = customEvent("on-died", "On Died"), remove = node("remove", "array.removeIndex", { "default:index": 0 });
+    return { name: "Hero", parent, graph: {
+      nodes: [begin, ...before, each, show, done, read, target, handler, remove, body],
+      edges: [
+        ...chain(begin, ...before, each), link(read, "Items", each, "array"), link(each, "element", show, sayIn("v")),
+        exec(each, show, "loopBody"), exec(show, body), exec(each, done, "completed"),
+        ...chain(handler, remove), link(target, "Items", remove, "target"),
+        ...before.filter((entry) => entry.type === "flow.dispatcher.bind").map((bind) => wire("on-died", "OutputDelegate", bind.id, "event")),
+      ],
+      members: [items, event("on-died", "On Died"), died], ...extra,
+    } };
+  };
+  const all = ["item=[1]", "item=[2]", "item=[3]", "item=[4]", "item=[5]", "done"];
+
+  it("visits each item once when an Event Dispatcher's listener removes some", async () => {
+    expect(await runLogs([hero(dispatcherNode("call", died, "call", "Hero"), [dispatcherNode("bind", died, "bind", "Hero")])], ["Hero"])).toEqual(all);
+  });
+
+  it("visits each item once when a custom event removes some", async () => {
+    expect(await runLogs([hero(callEvent("call", "on-died", "On Died", "Hero"))], ["Hero"])).toEqual(all);
+  });
+
+  it("visits each item once when Call Parent Function reaches a Class that removes some", async () => {
+    const body = fnGraph(step), raise = callEvent("raise", "ev-die", "On Died", "Base");
+    const base: ClassDoc = { name: "Base", parent: "Actor", graph: {
+      nodes: [], edges: [], members: [step, event("ev-die", "On Died")],
+      functionGraphs: { [step.id]: { nodes: [...body.nodes, raise], edges: chain(body.input, raise, body.output) } },
+    } };
+    const over = fnMember("fn-over", "Step", [], { overrides: { classId: "Base", memberId: step.id } });
+    const own = fnGraph(over), each = node("each", "flow.forEach"), show = say("show", "item", [["v", FLOAT]]);
+    const up = node("up", "functions.callParent", { memberId: step.id, functionName: "Step", pins: step.pins });
+    const read = getVar("read", items, "Child"), target = getVar("target", items, "Child"), begin = beginPlay(), call = callFn("call", over, "Child");
+    const handler = customEvent("c-die", "On Died"), remove = node("remove", "array.removeIndex", { "default:index": 0 });
+    const child: ClassDoc = { name: "Child", parent: "Base", graph: {
+      nodes: [begin, call, { ...handler, data: { ...handler.data, eventQualifier: "Inherited", eventId: "ev-die" } }, remove, target],
+      edges: [...chain(begin, call), ...chain(handler, remove), link(target, "Items", remove, "target")], members: [items, over],
+      functionGraphs: { [over.id]: {
+        nodes: [...own.nodes, each, show, up, read],
+        edges: [exec(own.input, each), link(read, "Items", each, "array"), link(each, "element", show, sayIn("v")), exec(each, show, "loopBody"), exec(show, up), exec(each, own.output, "completed")],
+      } },
+    } };
+    expect(await runLogs([base, child], ["Child"])).toEqual(all.slice(0, -1));
+  });
+});
+
+it("returns a function's outputs from after a Move to's On Finished", async () => {
+  const rows = [{ id: "arrived", name: "Arrived", typeId: "bool", direction: "out" }] as GraphClassMemberPin[];
+  const walk = fnMember("fn-walk", "Walk", rows), body = fnGraph(walk), move = node("move", "navigation.moveTo");
+  body.output.data["default:arrived"] = true;
+  const begin = beginPlay(), call = callFn("call", walk, "Hero"), show = say("show", "arrived", [["v", { kind: "bool" }]]);
+  const doc: ClassDoc = { name: "Hero", parent: "Actor", graph: {
+    nodes: [begin, call, show], edges: [...chain(begin, call, show), wire("call", "arrived", "show", sayIn("v"))], members: [walk],
+    functionGraphs: { [walk.id]: { nodes: [...body.nodes, move], edges: [exec(body.input, move), exec(move, body.output, "onFinished")] } },
+  } };
+  expect(errors(validateDoc(doc, [doc]))).toEqual([]);
+  expect(await runLogs([doc], ["Hero"], 5)).toEqual(["arrived=[true]"]);
+});

@@ -4,7 +4,7 @@ node: colorPalettes.getColorNames
 
 # Get Palette Color Names
 
-Returns the names of the colours in a project palette, in palette order.
+Returns the names of the colors in a project palette, in palette order.
 
 ## Inputs
 
@@ -16,7 +16,7 @@ Returns the names of the colours in a project palette, in palette order.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Names | Array of String | The colour names; empty when there is no palette with that name. |
+| Names | Array of String | The color names; empty when there is no palette with that name. |
 
 ## Notes
 

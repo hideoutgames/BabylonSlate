@@ -23,7 +23,7 @@ A Landscape is created in Landscape mode, not through **Add Component** or **Pla
 | Flatten | Moves points toward **Flatten Height**. |
 | Paint Layer | Paints **Paint Layer** 1 to 4 for the Landscape Material to use. |
 
-**Landscape Settings > Brush** sets **Radius** (default 4), **Strength** (0.25) and **Falloff** (0.5). **Flatten Height** shows for Flatten and **Paint Layer** for Paint Layer.
+**Landscape Settings > Brush** sets **Radius** (default 400, in centimetres), **Strength** (0.25) and **Falloff** (0.5). **Flatten Height** shows for Flatten and **Paint Layer** for Paint Layer.
 
 ## Settings
 
@@ -33,7 +33,7 @@ Select a Landscape in **Landscape Outliner**, then use **Landscape Settings**.
 | --- | --- |
 | Name | The actor's name. |
 | Size | Width and depth in centimetres, 100 to 409,600 (1 m to 4,096 m). Default 6400. |
-| Cells | Cells along each side, 4 to 256. Changing it resamples the height and paint data. |
+| Cells | Cells along each side, 4 to 256. Finishing a change resamples the height and paint data; fewer cells keep less detail. |
 | Landscape Collisions | Makes the terrain solid in Play. Off by default. 3D physics only. |
 | Landscape Material | A Material with the Landscape domain. Empty uses the default. |
 

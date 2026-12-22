@@ -28,12 +28,13 @@ Behaviour Tree and Blackboard documents, the deterministic evaluator, runtime ta
 ## Evaluator rules
 
 - Pure `(tree, previous, dtSeconds, options?) → BtEvalState` with an explicit `{ nodeId, childIndex }` stack (no recursion). Walk-derived indexes are cached per document object; replace documents instead of mutating them.
-- Aborts follow Unreal: `self` fails an active branch when its condition is false; `lowerPriority` aborts a later selector child only when the observed result changes false → true and the higher branch is eligible. Observed results live in `nodeMemory` (`__obs:<decoratorId>`).
+- Aborts follow Unreal: `self` fails an active branch when its condition is false; `lowerPriority` aborts a later selector child only when the observed result changes false → true and the higher branch is eligible. Observed results live in `nodeMemory` (`__obs:<decoratorId>`); a selector resumed under a Parallel passes its failed children again and keeps what it recorded, so a key set earlier in the same tick still aborts.
 - A new execution gets fresh instance memory except `__cd:` cooldown keys. An empty stack at the start of an evaluate restarts from root.
 - Loop restarts with `dt = 0` inside the tick; an infinite Loop restarts at most once per tick. Cooldown counts from the next tick and survives restarts. TimeLimit fails a running node past `durationMs`.
-- Parallel ticks every child each step; nodes with `lastResults === "running"` stay active for TimeLimit, services, self-abort and task abort even off the stack.
+- Parallel ticks every child each step, those after a nested Parallel that is still running included; nodes with `lastResults === "running"` stay active for TimeLimit, services, self-abort and task abort even off the stack.
 - Services tick while their owner is active, at most once per tick; missed intervals are dropped. Random deviation uses `options.seed`. Missing `intervalMs` reads as 250 ms.
 - Custom tasks go through `BtTaskHost.tick` / `abort`; unknown decorators through `BtDecoratorHost.evaluate` (no host → true); services through `BtServiceHost.tick`. Without a host, `HOST_TASKS` (move, rotate, play animation, play sound) stub-succeed so package tests stay Babylon-free.
+- Abort and slot release (`releaseSlot`) end a running custom Task's Global Event registration, which holds its actor.
 - Completion after abort or teardown is ignored, so a stale continuation cannot finish a restarted task.
 
 ## Runtime hosts

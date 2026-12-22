@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createActor, createDefaultScene } from "@haptic/core";
+import { createActor, createDefaultScene, normalizeScene, type SerializedComponent } from "@haptic/core";
 import { createInProcessRuntime } from "./driver";
 import { simulationCaptureChunks } from "./simulation-capture-transport";
 
@@ -16,6 +16,39 @@ describe("Simulation final capture boundary", () => {
       const boundary = await runtime.quiesceSimulation({ sessionGeneration: 6, requestId: 1 });
       const result = await runtime.captureSimulationState({ sessionGeneration: 6, requestId: 2, renderRevision: boundary.commandRevision });
       expect(result).toMatchObject({ ok: true, scene: { actors: [expect.objectContaining({ properties: expect.objectContaining({ lookup: "cold" }) })] } });
+    } finally { runtime.stop(); }
+  });
+
+  it("keeps Materials drawn without a Material Object, texture-backed Sprites, set Vectors and Colors, and references to destroyed actors as empty", async () => {
+    const component = (id: string, classId: string, properties: Record<string, unknown> = {}): SerializedComponent => ({ id, classId, properties, parentId: null });
+    const baseline = normalizeScene({ ...createDefaultScene(), actors: [createActor("prop", "Prop", { classId: "Prop", components: [
+      component("rope", "CableComponent", { materialGuid: "mat" }), component("mark", "DecalComponent", { materialGuid: "mat" }),
+      component("picture", "SpriteComponent", { assetGuid: "texture-sprite:photo" }), component("lamp", "LightComponent"),
+    ] }), createActor("enemy", "Enemy")] });
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 6, sessionMode: "simulate",
+      playScene: baseline, playSceneGuid: "root", simulationAssetGuids: ["root", "prop-class", "mat", "photo"] });
+    try {
+      await runtime.loadScripts([{ classId: "Prop", parentClassId: "Actor", assetGuid: "prop-class", anchors: [],
+        variables: [{ id: "m-target", name: "Target", type: "object", typeClassId: "Actor", defaultValue: null }],
+        entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }],
+        source: `export function onBeginPlay(ctx) {
+          const [rope, , , lamp] = ctx.self.components;
+          ctx.setVariableOn(rope, "endPosition", { x: 10, y: 20, z: 30 });
+          ctx.setVariableOn(lamp, "color", { x: 1, y: 0, z: 0, w: 1 });
+        }` }]);
+      runtime.realizePlayWorld(); runtime.start();
+      const world = runtime.getWorld();
+      world.findActor("prop")!.setVariable("Target", world.findActor("enemy"));
+      world.destroyActor("enemy");
+      runtime.tick();
+      const boundary = await runtime.quiesceSimulation({ sessionGeneration: 6, requestId: 1 });
+      const result = await runtime.captureSimulationState({ sessionGeneration: 6, requestId: 2, renderRevision: boundary.commandRevision });
+      expect(result).toMatchObject({ ok: true, scene: { actors: [{ id: "prop", components: [
+        { id: "rope", properties: { materialGuid: "mat", endPosition: [10, 20, 30] } },
+        { id: "mark", properties: { materialGuid: "mat" } },
+        { id: "picture", properties: { assetGuid: "texture-sprite:photo" } },
+        { id: "lamp", properties: { color: [1, 0, 0] } },
+      ] }] } });
     } finally { runtime.stop(); }
   });
 

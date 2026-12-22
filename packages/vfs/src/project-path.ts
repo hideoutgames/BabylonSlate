@@ -12,12 +12,11 @@ export const MAX_PROJECT_PATH_BYTES = 512;
 const utf8 = new TextEncoder();
 
 /**
- * The one project path rule every adapter applies, so a path means the same file on every host:
- * `""` and `"."` name the root; empty and `.` segments (`a//b`, `./a`, `/a`, `a/`) are dropped;
- * `..`, a backslash or a NUL is refused, as is a name over `MAX_PROJECT_NAME_BYTES` or a path over
- * `MAX_PROJECT_PATH_BYTES`. Returns the canonical path. Validate before crossing a native filesystem boundary.
+ * What a path means in any folder Haptic writes, a project's or the saved games': `""` and `"."` name
+ * the root; empty and `.` segments (`a//b`, `./a`, `/a`, `a/`) are dropped; `..`, a backslash or a NUL
+ * is refused, as is a name over `MAX_PROJECT_NAME_BYTES`. Returns the canonical path.
  */
-export function projectRelativePath(path: string, allowRoot = false): string {
+export function canonicalRelativePath(path: string, allowRoot = false): string {
   if (path.includes("\\") || path.includes("\0")) {
     throw new Error(`Path holds a backslash or NUL, which no project file can: ${path}`);
   }
@@ -29,7 +28,16 @@ export function projectRelativePath(path: string, allowRoot = false): string {
   }
   const long = parts.find((part) => utf8.encode(part).byteLength > MAX_PROJECT_NAME_BYTES);
   if (long) throw new Error(`The name "${long}" is longer than ${MAX_PROJECT_NAME_BYTES} bytes, which no project file can be.`);
-  const canonical = parts.join("/");
+  return parts.join("/");
+}
+
+/**
+ * The one project path rule every adapter applies, so a path means the same file on every host:
+ * `canonicalRelativePath`, and no path over `MAX_PROJECT_PATH_BYTES`. Validate before crossing a
+ * native filesystem boundary.
+ */
+export function projectRelativePath(path: string, allowRoot = false): string {
+  const canonical = canonicalRelativePath(path, allowRoot);
   if (utf8.encode(canonical).byteLength > MAX_PROJECT_PATH_BYTES) {
     throw new Error(`The path "${canonical}" is longer than ${MAX_PROJECT_PATH_BYTES} bytes, which no project file can be.`);
   }

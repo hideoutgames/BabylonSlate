@@ -8,6 +8,7 @@ import {
   RemoveNodeCommand,
   SetGraphMembersCommand,
   SetGraphActorDefaultsCommand,
+  SetGraphClassDefaultsCommand,
   SetGraphGameInstanceDefaultsCommand,
   SetGraphOverlayDesignCommand,
   SetGraphComponentsCommand,
@@ -22,6 +23,7 @@ import {
   createSetGraphComponentsCommandFromJson,
   createSetGraphFunctionGraphsCommandFromJson,
   createSetGraphActorDefaultsCommandFromJson,
+  createSetGraphClassDefaultsCommandFromJson,
   createSetGraphGameInstanceDefaultsCommandFromJson,
   createSetGraphOverlayDesignCommandFromJson,
   createSetNodeDataCommandFromJson,
@@ -60,6 +62,7 @@ import { createSetActorSuppressedComponentsCommandFromJson, createSetComponentMa
 import {
   createReorderFolderCommandFromJson,
   createSetActorClassCommandFromJson,
+  createSetActorFieldCommandFromJson,
   createSetActorPropertiesCommandFromJson,
   createSetComponentClassCommandFromJson,
   createSetComponentNameCommandFromJson,
@@ -272,6 +275,15 @@ export function commandToJournalPayload(
         ...(actorDefaults.mergeKey ? { mergeKey: actorDefaults.mergeKey } : {}),
       };
     }
+    case "graph.setClassDefaults": {
+      const classDefaults = command as SetGraphClassDefaultsCommand;
+      return {
+        type: classDefaults.type,
+        from: classDefaults.from,
+        to: classDefaults.to,
+        ...(classDefaults.mergeKey ? { mergeKey: classDefaults.mergeKey } : {}),
+      };
+    }
     case "graph.setGameInstanceDefaults": {
       const gameInstanceDefaults = command as SetGraphGameInstanceDefaultsCommand;
       return {
@@ -319,11 +331,14 @@ const SUPERSEDING_COMMAND_TYPES = new Set([
   "graph.setMembers",
   "graph.setComponents",
   "graph.setActorDefaults",
+  "graph.setClassDefaults",
   "graph.setGameInstanceDefaults",
   "graph.setOverlayDesign",
   "scene.setActorTransform",
   "scene.setActorProperties",
+  "scene.setActorField",
   "scene.setComponentProperty",
+  "scene.setComponentMaterialInstance",
   "scene.setComponentTransform",
   "scene.setSceneSetting",
   "scene.setScript",
@@ -466,6 +481,10 @@ function registerGraphCommandRevivers(): void {
     createSetGraphActorDefaultsCommandFromJson,
   );
   registerCommandReviver(
+    "graph.setClassDefaults",
+    createSetGraphClassDefaultsCommandFromJson,
+  );
+  registerCommandReviver(
     "graph.setGameInstanceDefaults",
     createSetGraphGameInstanceDefaultsCommandFromJson,
   );
@@ -479,6 +498,7 @@ function registerSceneCommandRevivers(): void {
   registerCommandReviver("scene.setActorSuppressedComponents", createSetActorSuppressedComponentsCommandFromJson);
   registerCommandReviver("scene.setComponentMaterialInstance", createSetComponentMaterialInstanceCommandFromJson);
   registerCommandReviver("scene.setActorProperties", createSetActorPropertiesCommandFromJson);
+  registerCommandReviver("scene.setActorField", createSetActorFieldCommandFromJson);
   registerCommandReviver("scene.setActorClass", createSetActorClassCommandFromJson);
   registerCommandReviver("scene.setComponentClass", createSetComponentClassCommandFromJson);
   registerCommandReviver("scene.setComponentName", createSetComponentNameCommandFromJson);

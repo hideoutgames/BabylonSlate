@@ -4,7 +4,7 @@ node: input.environmentSample
 
 # Environment Sample
 
-Returns the colour of the scene's environment lighting in a direction, blurred by roughness.
+Returns the color of the scene's environment lighting in a direction, blurred by roughness.
 
 ## Inputs
 
@@ -17,7 +17,7 @@ Returns the colour of the scene's environment lighting in a direction, blurred b
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Linear Radiance | Vector3 | Environment colour as linear radiance, before any tone mapping. |
+| Linear Radiance | Vector3 | Environment color as linear radiance, before any tone mapping. |
 
 ## Notes
 

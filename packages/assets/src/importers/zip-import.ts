@@ -1,6 +1,7 @@
 import { safeAssetFileStem } from "@haptic/core";
 import { Inflate } from "fflate";
 import { crc32 } from "../crc32";
+import { readHassetHeader } from "../hasset";
 import { contentEntryNameError } from "../registry-paths";
 import type { ImportFileBytes } from "./obj-import-batch";
 import { extensionOf } from "./util";
@@ -37,7 +38,10 @@ export interface ExpandImportZipOptions {
 }
 
 export interface ExpandedImportZip {
-  /** Files to import, with paths relative to the ZIP's own folder (`Chair/chair.gltf`). */
+  /**
+   * Files to import, with paths relative to the ZIP's own folder (`Chair/chair.gltf`). A `.hasset` has the data
+   * files it names in the ZIP's `.blobs` folder as sidecars, by digest.
+   */
   files: ImportFileBytes[];
   skipped: SkippedZipEntry[];
 }
@@ -201,7 +205,14 @@ function entryData(zip: ZipReader, entry: CentralEntry): Uint8Array {
 type Classified =
   | { kind: "folder" }
   | { kind: "skip"; reason: ZipSkipReason; segments?: string[] }
+  | { kind: "blob"; sha256: string }
   | { kind: "extract"; segments: string[] };
+
+/** Why an entry's bytes cannot be read, or null. */
+function unreadableReason(entry: CentralEntry): ZipSkipReason | null {
+  if (entry.flags & 0x1) return "encrypted";
+  return entry.method === 0 || entry.method === 8 ? null : "compression";
+}
 
 /** Backslashes are separators; `.` and empty segments drop; an absolute path or `..` is unsafe. */
 function classifyEntry(entry: CentralEntry, isImportable: (fileName: string) => boolean): Classified {
@@ -211,6 +222,11 @@ function classifyEntry(entry: CentralEntry, isImportable: (fileName: string) => 
   const segments = path.split("/").filter((segment) => segment && segment !== ".");
   if (segments.length === 0) return { kind: "folder" };
   if (segments.includes("..")) return { kind: "skip", reason: "unsafe-path" };
+  const unreadable = unreadableReason(entry);
+  // A project's `assets/.blobs/<sha256>`: the larger data its `.hasset` files name.
+  if (segments.at(-2) === ".blobs" && /^[0-9a-f]{64}$/.test(segments.at(-1)!)) {
+    return unreadable ? { kind: "skip", reason: unreadable } : { kind: "blob", sha256: segments.at(-1)! };
+  }
   if (segments[0] === "__MACOSX" || segments.some((segment) => segment.startsWith("."))) {
     return { kind: "skip", reason: "metadata" };
   }
@@ -220,9 +236,18 @@ function classifyEntry(entry: CentralEntry, isImportable: (fileName: string) => 
   const fileName = segments[segments.length - 1]!;
   if (isZipFileName(fileName)) return { kind: "skip", reason: "nested-zip", segments };
   if (!isImportable(fileName)) return { kind: "skip", reason: "unsupported", segments };
-  if (entry.flags & 0x1) return { kind: "skip", reason: "encrypted", segments };
-  if (entry.method !== 0 && entry.method !== 8) return { kind: "skip", reason: "compression", segments };
+  if (unreadable) return { kind: "skip", reason: unreadable, segments };
   return { kind: "extract", segments };
+}
+
+/** The data files a `.hasset` names instead of holding (by digest); none for another file, or one its import refuses. */
+function namedBlobs(file: ImportFileBytes): string[] {
+  if (extensionOf(file.name) !== "hasset") return [];
+  try {
+    return readHassetHeader(file.bytes).chunks.flatMap(({ locator }) => "blob" in locator ? [locator.blob] : []);
+  } catch {
+    return [];
+  }
 }
 
 /** Yields to the event loop once a stretch of work has run `SLICE_MS`, checking for cancel. */
@@ -305,6 +330,9 @@ async function expandEntry(
  * loop so a large archive does not freeze the editor, and stops at once
  * when `signal` aborts.
  *
+ * A `.hasset` gets the data files it names in the ZIP's `.blobs` folder as
+ * sidecars; those no asset names are left out, neither inflated nor listed.
+ *
  * Left out and listed in `skipped`: files no importer reads, ZIPs inside the
  * ZIP (not opened), macOS metadata (`__MACOSX/`) and dot-files, entries with
  * an absolute path, a `..` segment or a folder name the Content Browser
@@ -331,11 +359,16 @@ export async function expandImportZip(
   const entries = readCentralDirectory(zip, maxEntries);
   const skipped: SkippedZipEntry[] = [];
   const extract: Array<{ entry: CentralEntry; segments: string[] }> = [];
+  const blobs = new Map<string, CentralEntry>();
   /** Every file but metadata and unsafe paths, which decide whether one folder wraps the rest. */
   const contentPaths: string[][] = [];
   for (const entry of entries) {
     const classified = classifyEntry(entry, isImportable);
     if (classified.kind === "folder") continue;
+    if (classified.kind === "blob") {
+      blobs.set(classified.sha256, entry);
+      continue;
+    }
     if (classified.kind === "skip") {
       skipped.push({ path: entry.name, reason: classified.reason });
       if (classified.segments) contentPaths.push(classified.segments);
@@ -346,33 +379,57 @@ export async function expandImportZip(
   }
 
   const expandedBytes = extract.reduce((sum, { entry }) => sum + entry.size, 0);
-  if (expandedBytes > maxExpandedBytes) {
-    throw new Error(`Its files expand to more than ${Math.round(maxExpandedBytes / MIB)} MB. Split it into smaller ZIPs.`);
-  }
+  const checkExpandedBytes = (size: number) => {
+    if (size > maxExpandedBytes) {
+      throw new Error(`Its files expand to more than ${Math.round(maxExpandedBytes / MIB)} MB. Split it into smaller ZIPs.`);
+    }
+  };
+  checkExpandedBytes(expandedBytes);
 
   const wrapper = contentPaths[0]?.[0];
   const stripWrapper = wrapper !== undefined &&
     contentPaths.every((segments) => segments.length > 1 && segments[0] === wrapper);
 
-  const totalBytes = extract.reduce((sum, { entry }) => sum + entry.compressedSize, 0);
+  // Which data files the assets name is known once they are read, so all of them count until then.
+  const totalBytes = [...extract.map(({ entry }) => entry), ...blobs.values()].reduce((sum, entry) => sum + entry.compressedSize, 0);
   let doneBytes = 0;
   const report = () => onProgress?.(totalBytes > 0 ? Math.min(1, doneBytes / totalBytes) : 1);
   const slice = timeSlicer(signal, report);
   const files: ImportFileBytes[] = [];
   const budget: ExpansionBudget = { remaining: maxExpandedBytes };
-  for (const { entry, segments } of extract) {
+  /** The entry's bytes; null, listed as skipped, for a damaged one. */
+  const expand = async (entry: CentralEntry): Promise<Uint8Array | null> => {
     await slice();
     try {
-      const data = entryData(zip, entry);
-      const expanded = await expandEntry(data, entry, budget, slice, (count) => { doneBytes += count; });
-      files.push({ name: (stripWrapper ? segments.slice(1) : segments).join("/"), bytes: expanded });
+      return await expandEntry(entryData(zip, entry), entry, budget, slice, (count) => { doneBytes += count; });
     } catch (error) {
       signal?.throwIfAborted();
       if (!(error instanceof DamagedEntryError) && !(error instanceof ZipFormatError)) throw error;
       skipped.push({ path: entry.name, reason: "damaged" });
       doneBytes += entry.compressedSize;
+      return null;
     }
+  };
+  for (const { entry, segments } of extract) {
+    const expanded = await expand(entry);
+    if (expanded) files.push({ name: (stripWrapper ? segments.slice(1) : segments).join("/"), bytes: expanded });
   }
+  const named = files.map(namedBlobs);
+  const wanted = [...new Set(named.flat())].flatMap((sha256) => {
+    const entry = blobs.get(sha256);
+    return entry ? [{ sha256, entry }] : [];
+  });
+  checkExpandedBytes(expandedBytes + wanted.reduce((sum, { entry }) => sum + entry.size, 0));
+  const expandedBlobs = new Map<string, Uint8Array>();
+  for (const { sha256, entry } of wanted) {
+    const expanded = await expand(entry);
+    if (expanded) expandedBlobs.set(sha256, expanded);
+  }
+  for (const [index, file] of files.entries()) {
+    const held = named[index]!.filter((sha256) => expandedBlobs.has(sha256));
+    if (held.length > 0) file.sidecars = Object.fromEntries(held.map((sha256) => [sha256, expandedBlobs.get(sha256)!]));
+  }
+  doneBytes = totalBytes;
   report();
   return { files, skipped };
 }

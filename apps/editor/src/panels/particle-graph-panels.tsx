@@ -631,6 +631,8 @@ function GradientStopsEditor({
                   value: item.position,
                   min: 0,
                   max: 1,
+                  // Stops list by position, so a stop moves once, where the edit ends, and the field stays on its own.
+                  commitOnEnd: true,
                   onChange: (position) => replace({ ...item, position }, "position"),
                 },
                 {

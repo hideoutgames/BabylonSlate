@@ -210,7 +210,14 @@ describe("runtime scalability session", () => {
     expect(settings.executeQuality("geometry", "occlusion", "off")).toEqual({ success: true, output: "quality geometry occlusion off" });
     expect(settings.requested.render.occlusionCulling).toBe(false);
     expect(settings.requested.render.quality.geometry.preset).toBe("low");
-    expect(settings.executeQuality("geometry", "occlusion", "maybe").success).toBe(false);
+    expect(settings.executeQuality("geometry", "occlusion", "maybe")).toEqual({ success: false, output: 'quality geometry occlusion expects on or off, got "maybe"' });
+    expect(settings.requested.render.occlusionCulling).toBe(false);
+    for (const [on, off] of [["true", "false"], ["1", "0"], ["yes", "no"]] as const) {
+      expect(settings.executeQuality("geometry", "occlusion", on), on).toEqual({ success: true, output: "quality geometry occlusion on" });
+      expect(settings.requested.render.occlusionCulling, on).toBe(true);
+      expect(settings.executeQuality("geometry", "occlusion", off), off).toEqual({ success: true, output: "quality geometry occlusion off" });
+      expect(settings.requested.render.occlusionCulling, off).toBe(false);
+    }
     expect(renderingApplicationPolicy("occlusionCulling")).toBe("live");
     // Another group's reset leaves it; the Geometry group's returns it.
     settings.executeQuality("water", "reset");

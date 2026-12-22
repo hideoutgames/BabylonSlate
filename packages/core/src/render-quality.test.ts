@@ -14,6 +14,8 @@ import {
   resolveAntiAliasingMode,
   ANTI_ALIASING_METHODS,
   ANTI_ALIASING_QUALITIES,
+  type EffectiveRenderingQuality,
+  type QualityGroup,
 } from "./render-quality";
 import { DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderProjectSettings } from "./project";
 import { applyScalabilityPatch, defaultScalabilitySettings, normalizeRenderSettings, normalizeScalabilitySettings } from "./scalability-settings";
@@ -76,7 +78,7 @@ describe("rendering quality sessions", () => {
     expect(session.execute("shadows", "reflections", "on")).toMatchObject({ success: true });
     expect(session.effective().shadows).toMatchObject({ reflections: true, profile: "high", mapSize: 2048, preset: "custom" });
     expect(qualitySettingsFingerprint(session.effective(), DRAWN)["shadows.reflections"]).toBe("true");
-    expect(session.execute("shadows", "reflections", "yes").success).toBe(false);
+    expect(session.execute("shadows", "reflections", "maybe").success).toBe(false);
     expect(session.effective().shadows.reflections).toBe(true);
     expect(session.execute("shadows", "reflections", "off").success).toBe(true);
     expect(session.effective().shadows.reflections).toBe(false);
@@ -85,6 +87,25 @@ describe("rendering quality sessions", () => {
     expect(qualitySettingsFingerprint(session.effective(), DRAWN)["shadows.reflections"]).toBe("true");
     session.execute("shadows", "reset");
     expect(session.effective().shadows.reflections).toBe(false);
+  });
+  it.each([
+    ["shadows", "enabled", (quality) => quality.shadows.enabled],
+    ["shadows", "reflections", (quality) => quality.shadows.reflections],
+    ["geometry", "lod", (quality) => quality.geometry.autoLod],
+    ["water", "refraction", (quality) => quality.water.refraction],
+    ["postprocessing", "ambientOcclusion", (quality) => quality.postprocessing.ambientOcclusion],
+  ] as [QualityGroup, string, (quality: EffectiveRenderingQuality) => boolean][])("sets quality %s %s with every on/off word and refuses another, naming on and off", (group, setting, read) => {
+    const session = new RenderingQualitySession();
+    for (const [on, off] of [["on", "off"], ["true", "false"], ["1", "0"], ["yes", "no"], ["ON", "Off"]] as const) {
+      expect(session.execute(group, setting, on).success, on).toBe(true);
+      expect(read(session.effective()), on).toBe(true);
+      expect(session.execute(group, setting, off).success, off).toBe(true);
+      expect(read(session.effective()), off).toBe(false);
+    }
+    session.execute(group, setting, "on");
+    expect(session.execute(group, setting, "maybe")).toEqual({ success: false, output: `quality ${group} ${setting} expects on or off, got "maybe"` });
+    expect(session.execute(group, setting)).toEqual({ success: false, output: `quality ${group} ${setting} expects on or off` });
+    expect(read(session.effective())).toBe(true);
   });
   it("preserves session overrides across scenes and resets independently to current inherited values", () => {
     const session = new RenderingQualitySession(

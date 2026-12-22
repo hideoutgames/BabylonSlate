@@ -192,6 +192,23 @@ describe("Scene Outliner folders", () => {
     expect(screen.getByTestId(`tree-row-${actorRowId("lamp")}`)).toBeTruthy();
   });
 
+  it("keeps an actor attached to a parent outside the folder with Folder and Contents", () => {
+    renderOutliner({
+      ...createDefaultScene(),
+      folders: [{ id: "old", name: "Old", parentFolderId: null }, { id: "new", name: "New", parentFolderId: null }],
+      actors: [
+        { ...createActor("car", "Car"), folderId: "new" },
+        // Listed under Car in New: moving Car there left the folder its wheel was once in.
+        { ...createActor("wheel", "Wheel", { parentId: "car" }), folderId: "old" },
+        { ...createActor("sign", "Sign"), folderId: "old" },
+      ],
+    });
+    fireEvent.click(screen.getByTestId(`outliner-menu-${folderRowId("old")}`));
+    fireEvent.click(screen.getByTestId("outliner-delete-folder-old"));
+    fireEvent.click(screen.getByRole("button", { name: "Folder and Contents" }));
+    expect(lastScene().actors.map((actor) => actor.id)).toEqual(["car", "wheel"]);
+  });
+
   it.each(["Folder Only", "Folder and Contents"])(
     "restores the complete folder hierarchy and order in one undo after %s",
     (choice) => {

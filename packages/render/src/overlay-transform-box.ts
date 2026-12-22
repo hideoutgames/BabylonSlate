@@ -22,7 +22,7 @@ import { SELECTION_COLOR } from "./selection-style";
 import type { RenderScheduler } from "./render-scheduler";
 import { overlayMinTargetWorldSize } from "./overlay-touch-target";
 import { linkedAxisScale } from "./linked-axis-scale";
-import { renderLayoutWorldCorners, renderLayoutWorldMatrix } from "./render-transform";
+import { decomposeAsAuthored, renderLayoutWorldCorners, renderLayoutWorldMatrix } from "./render-transform";
 
 const OVERLAY_BOX_HANDLES = [
   "n",
@@ -129,6 +129,18 @@ function applyOverlayBoxResize(
   const { bounds, gesture, transform } = start;
   const handle = gesture as OverlayBoxHandle;
   const [sx, sy, sz] = transform.scale;
+  if (sx < 0 || sy < 0) {
+    // A mirrored element covers what its own size with mirrored bounds covers: resized as that, it keeps its signs.
+    const next = applyOverlayBoxResize({
+      ...start,
+      bounds: {
+        minX: sx < 0 ? -bounds.maxX : bounds.minX, maxX: sx < 0 ? -bounds.minX : bounds.maxX,
+        minY: sy < 0 ? -bounds.maxY : bounds.minY, maxY: sy < 0 ? -bounds.minY : bounds.maxY,
+      },
+      transform: { ...transform, scale: [Math.abs(sx), Math.abs(sy), sz] },
+    }, pointer, snap);
+    return { ...next, scale: [sx < 0 ? -next.scale[0] : next.scale[0], sy < 0 ? -next.scale[1] : next.scale[1], next.scale[2]] };
+  }
   const theta = transform.rotationZ;
   const localW = bounds.maxX - bounds.minX;
   const localH = bounds.maxY - bounds.minY;
@@ -856,11 +868,8 @@ export function createOverlayTransformBox(
       return;
     }
     const bounds = boundsOfSources(attached, sources);
-    attachedWorld.decompose(
-      scratchScale,
-      scratchRotation,
-      scratchPosition,
-    );
+    // A mirrored element's handles stand where they do on it unmirrored.
+    decomposeAsAuthored(attachedWorld, attached, scratchScale, scratchRotation, scratchPosition);
     const localCx = (bounds.minX + bounds.maxX) / 2;
     const localCy = (bounds.minY + bounds.maxY) / 2;
     scratchLocal.set(localCx, localCy, 0);

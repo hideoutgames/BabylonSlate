@@ -66,9 +66,9 @@ describe("ParameterListEditor", () => {
       <ParameterListEditor rows={rows.slice(1)} onChange={onChange} />,
     );
     expect(screen.getByTestId("parameter-b-enum-values")).toBeTruthy();
-    fireEvent.change(screen.getByTestId("parameter-b-enum-values-0-value"), {
-      target: { value: "low" },
-    });
+    const value = screen.getByTestId("parameter-b-enum-values-0-value");
+    fireEvent.change(value, { target: { value: "low" } });
+    fireEvent.blur(value);
     expect(onChange).toHaveBeenCalledWith([
       expect.objectContaining({
         id: "b",

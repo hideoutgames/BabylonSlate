@@ -784,21 +784,28 @@ export class ProjectService {
   /**
    * Writes every unsaved new asset (Save All). One that fails stays unsaved
    * and is reported; the registry rereads each one written, whose revision
-   * is now the file's.
+   * is now the file's. An asset saved, moved or deleted meanwhile waits.
    */
   async saveUnsavedAssets(): Promise<PendingFlushResult> {
-    const result = await this.pendingWrites.flush();
-    // A Code document opened while its asset was unsaved read its `.ts` at the pending revision: it now has the
-    // file's, or the next save would take the flush for an outside edit and write nothing.
-    const flushed = new Map(result.revisions.map((entry) => [entry.pending, entry.revision]));
-    for (const [key, known] of this.codeSourceRevisions) {
-      const revision = known === null ? undefined : flushed.get(known);
-      if (revision !== undefined) this.codeSourceRevisions.set(key, revision);
-    }
+    if (this.pendingWrites.pendingPaths().length === 0) return { written: [], revisions: [], failed: [] };
     const registry = this.assetRegistry;
-    if (registry) {
-      for (const path of result.written) await registry.reindexPath(path);
-    }
+    const write = async () => {
+      const heldAt = new Map(this.pendingWrites.pendingPaths().map((path) => [path, registry?.getByPath(path)?.mtime ?? null]));
+      const result = await this.pendingWrites.flush();
+      // A Code document opened while its asset was unsaved read its `.ts` at the pending revision: it now has the
+      // file's, or the next save would take the flush for an outside edit and write nothing.
+      const flushed = new Map(result.revisions.map((entry) => [entry.pending, entry.revision]));
+      for (const [key, known] of this.codeSourceRevisions) {
+        const revision = known === null ? undefined : flushed.get(known);
+        if (revision !== undefined) this.codeSourceRevisions.set(key, revision);
+      }
+      for (const path of result.written) {
+        const indexed = await registry?.reindexPath(path);
+        if (indexed) this.reportOwnAssetWrite({ path, previousMtime: heldAt.get(path) ?? null, mtime: indexed.mtime ?? null });
+      }
+      return result;
+    };
+    const result = registry ? await registry.withFolderWrite(write) : await write();
     if (result.written.length > 0) this.emitRegistryChange();
     return result;
   }
@@ -2558,6 +2565,14 @@ export class ProjectService {
       },
     );
     await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks), this.reportOwnAssetWrite);
+  }
+
+  /** The asset read at `path` is indexed elsewhere now: a folder move its open tab has yet to follow. */
+  assetMovedFrom(path: string): boolean {
+    const registry = this.assetRegistry;
+    if (!registry || registry.getByPath(path)) return false;
+    const guid = this.assetGuids.get(path);
+    return guid !== undefined && registry.getByGuid(guid) !== undefined;
   }
 
   guidForPath(path: string): string | null {

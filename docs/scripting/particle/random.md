@@ -28,5 +28,5 @@ Returns a random value between a minimum and a maximum.
 
 ## Notes
 
-- Each component of a vector or colour is rolled separately.
+- Each component of a vector or color is rolled separately.
 - **Lock Mode** controls when a new value is rolled.

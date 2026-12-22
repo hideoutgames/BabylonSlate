@@ -612,11 +612,6 @@ export function liveOverlayButtons(actor: Actor): ActorComponent[] {
   );
 }
 
-/**
- * The actor's children in world order, limited to those that own (or owned) a Button component while the cached
- * component index is current; callers keep the live buttons with `liveOverlayButtons`. A stale index is not rebuilt:
- * each realize spawns, so a burst of layer realizations would otherwise rebuild it once per actor.
- */
 /** `actor`'s live direct children in world order, from the World's parent index rather than a scan of every actor. */
 export function overlayButtonChildren(world: World, actor: Actor): Actor[] {
   const children = world.getChildren(actor.guid);
@@ -625,6 +620,14 @@ export function overlayButtonChildren(world: World, actor: Actor): Actor[] {
   // The index holds children in link order; world order is spawn order.
   if (ordered.length > 1) ordered.sort((a, b) => a.spawnOrder - b.spawnOrder);
   return ordered;
+}
+
+/**
+ * The children whose 2D Buttons make `actor`'s own visual clickable: those that draw nothing themselves. A child with a
+ * visual (a dialog's OK button) takes its clicks on that visual, and a layout box has none for a button to make clickable.
+ */
+export function overlayButtonHelpers(world: World, actor: Actor): Actor[] {
+  return overlayActorHasVisual(actor) ? overlayButtonChildren(world, actor).filter((child) => !overlayActorHasVisual(child)) : [];
 }
 
 function overlayMeshInteraction(
@@ -638,7 +641,7 @@ function overlayMeshInteraction(
   const buttons = liveOverlayButtons(actor);
   // Own buttons take precedence. Share one child scan across all metadata.
   if (buttons.length === 0) {
-    for (const child of overlayButtonChildren(world, actor)) buttons.push(...liveOverlayButtons(child));
+    for (const child of overlayButtonHelpers(world, actor)) buttons.push(...liveOverlayButtons(child));
   }
   // Not Hit-Testable (and what such an actor holds) takes no pointer input: its picks fall through as Ignore does.
   const takesPointer = !actor.sceneLayerId || layerActorTakesPointer(actor, (guid) => world.findActor(guid))

@@ -106,6 +106,11 @@ describe("the override keyword against the Parent", () => {
     super();
   }
 }`, false, [["error", "code.override_constructor", 2, 12, 11, "Line 2: A constructor never overrides its parent's; remove override."]]],
+    ["a marked override below a divided non-null value", "Actor", `export default class Made extends Actor {
+  hits?: number;
+  half(): number { return this.hits! / 2; }
+  override beginPlay() {}
+}`, true, []],
     ["private members and ordinary methods with or without it", "Actor", `export default class Made extends Actor {
   _beginPlay() {}
   #tick() {}

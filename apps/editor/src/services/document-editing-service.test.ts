@@ -89,7 +89,7 @@ function createEditing(options: {
     await journal.flush();
     return journalLines.map((line) => ({ docId: line.docId, type: line.command.type }));
   };
-  return { documents, editSession, editing, historyCleared, open, journaled, project };
+  return { documents, editSession, editing, historyCleared, open, journaled, journalLines, project };
 }
 
 const SCENE_REF: DocumentRef = { kind: "scene", path: MAIN_SCENE_FILE, label: "Main" };
@@ -113,6 +113,36 @@ describe("DocumentEditingService", () => {
     expect(documents.getDocument(SCENE_ID)!.dirty).toBe(false);
     editing.stepHistory("redo");
     expect(documents.getDocument(SCENE_ID)!.content).toEqual(after);
+  });
+
+  it.each<[string, (actor: SerializedActor, value: number) => SerializedActor]>([
+    ["a Class variable value", (actor, value) => ({ ...actor, variables: { "member-speed": value } })],
+    ["a Scene Layer slot", (actor, value) => ({ ...actor, layoutSlot: { paddingLeft: value } })],
+    ["Size Limits", (actor, value) => ({ ...actor, layoutSize: { minWidth: value } })],
+    ["a Render Transform", (actor, value) => ({ ...actor, renderTransform: { translation: [value, 0], rotation: 0, scale: [1, 1], shear: [0, 0], pivot: [0.5, 0.5] } })],
+    ["a component's Class variable value", (actor, value) => ({ ...actor, components: [{ ...actor.components[0]!, variables: { "member-max": value } }] })],
+    ["a component's Material Instance", (actor, value) => ({ ...actor, components: [{ ...actor.components[0]!,
+      materialInstance: { materialGuid: "surface", parameters: { Gain: { kind: "float", value } } } }] })],
+  ])("makes a drag of %s one Undo step on a placed copy, and journals no whole Scene", async (_field, sample) => {
+    const { documents, editSession, editing, open, journaled } = createEditing();
+    const box = (id: string): SerializedComponent => ({ id, classId: "MeshComponent", properties: { meshKind: "box" }, parentId: null,
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } });
+    await open({ kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" }, { nodes: [], edges: [], components: [box("body")] });
+    const copy = { ...createActor("hero", "Hero", { classId: "Hero" }), components: [{ ...box("hero-body"), sourceId: "body" }] };
+    await open(SCENE_REF, { ...createDefaultScene(), actors: [copy] });
+    const scene = () => documents.getDocument(SCENE_ID)!.content as SerializedScene;
+    await editing.applySceneChange(SCENE_ID, { ...scene(), name: "Earlier" });
+    editSession.getStack(SCENE_ID).endGesture();
+    const before = scene();
+
+    for (const value of [1, 2, 3]) await editing.applySceneChange(SCENE_ID, { ...scene(), actors: [sample(scene().actors[0]!, value)] });
+    expect(editSession.getStack(SCENE_ID).undoDepth).toBe(2);
+    expect((await journaled()).map((line) => line.type)).not.toContain("scene.replace");
+    const dragged = scene();
+    editing.stepHistory("undo", SCENE_ID);
+    expect(scene()).toEqual(before);
+    editing.stepHistory("redo", SCENE_ID);
+    expect(scene()).toEqual(dragged);
   });
 
   it("refuses a scene edit that would repeat an actor id", async () => {
@@ -824,6 +854,68 @@ describe("DocumentEditingService", () => {
     expect(await readJournalLines(derived, "project-guid")).toHaveLength(2);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("1 unreadable recovery record"));
     warn.mockRestore();
+  });
+
+  describe("recovery of edits on copies refreshed past the saved Scene", () => {
+    const heroRef: DocumentRef = { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" };
+    const row = (id: string, properties: Record<string, unknown> = {}): SerializedComponent => ({ id, classId: "MeshComponent", properties, parentId: null,
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } });
+    const heroWith = (...components: SerializedComponent[]): SerializedGraph => ({ nodes: [], edges: [], components });
+    const hero = { ...createActor("hero", "Hero", { classId: "Hero" }), components: [{ ...row("hero-body"), sourceId: "body" }] };
+    const saved = { ...createDefaultScene(), actors: [hero] };
+    const contentOf = (documents: DocumentService) => documents.getDocument(SCENE_ID)!.content as SerializedScene;
+
+    async function openHero() {
+      const harness = createEditing();
+      const heroId = await harness.open(heroRef, heroWith(row("body")));
+      await harness.open(SCENE_REF, saved);
+      const sceneRecords = async () => (await harness.journaled()).filter((line) => line.docId === SCENE_ID).map((line) => line.type);
+      return { ...harness, heroId, sceneRecords };
+    }
+
+    /** The app died: the Scene a new session recovers over the same files. */
+    async function recover({ journaled, journalLines }: Awaited<ReturnType<typeof openHero>>): Promise<SerializedScene> {
+      await journaled();
+      const derived = new MemoryStorageAdapter("documents");
+      await derived.openDocumentsProject("derived-root");
+      await appendJournalLines(derived, "project-guid", journalLines.map((line) => JSON.stringify(line)));
+      await sealJournalForRecovery(derived, "project-guid");
+      const next = createEditing({ derivedStorage: async () => derived });
+      await next.open(heroRef, heroWith(row("body")));
+      await next.open(SCENE_REF, saved);
+      expect(await next.editing.replayRecoveryJournal()).toEqual({ outcome: "recovered" });
+      return contentOf(next.documents);
+    }
+
+    it("keeps an edit of a component the Class gained since, with one checkpoint however often the copy was refreshed", async () => {
+      const harness = await openHero();
+      const { documents, editing, heroId, sceneRecords } = harness;
+      for (const size of [1, 2, 3]) await editing.applyGraphChange(heroId, heroWith(row("body"), row("lamp", { size })));
+      expect(await sceneRecords()).toEqual([]);
+
+      const paint = async (tint: string) => editing.applySceneChange(SCENE_ID, { ...contentOf(documents), actors: contentOf(documents).actors.map((actor) =>
+        ({ ...actor, components: actor.components.map((entry) => entry.sourceId === "lamp" ? { ...entry, properties: { ...entry.properties, tint } } : entry) })) });
+      await paint("red");
+      await paint("blue");
+      // The first edit also records the override it makes, so the second stays a record of its own.
+      expect(await sceneRecords()).toEqual(["document.checkpoint", "scene.setComponentProperty", "scene.setComponentProperty"]);
+
+      const recovered = await recover(harness);
+      expect(recovered.actors[0]!.components[1]!.properties).toEqual({ size: 3, tint: "blue" });
+      expect(recovered).toEqual(contentOf(documents));
+    });
+
+    it("recovers an Undo that brought back a copy from before its Class changed as the tab showed it", async () => {
+      const harness = await openHero();
+      const { documents, editSession, editing, heroId } = harness;
+      await editing.applySceneChange(SCENE_ID, { ...contentOf(documents), actors: [createActor("other", "Other")] });
+      editSession.getStack(SCENE_ID).endGesture();
+      await editing.applyGraphChange(heroId, heroWith(row("body", { size: 2 }), row("lamp")));
+      editing.stepHistory("undo", SCENE_ID);
+      expect(contentOf(documents).actors[0]!.components.map((entry) => [entry.sourceId, entry.properties])).toEqual([["body", { size: 2 }], ["lamp", {}]]);
+
+      expect(await recover(harness)).toEqual(contentOf(documents));
+    });
   });
 
   describe("recovery of the last session's edits", () => {

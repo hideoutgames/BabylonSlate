@@ -18,6 +18,7 @@ import {
 import { collision2DBlocksLight, DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit, type CollisionFilter } from "@haptic/core";
 import {
   bakeColliderLocal,
+  colliderHasVolume,
   colliderShapeOutline2D,
   placedShape2DCollider,
   transformOutlines2D,
@@ -222,7 +223,7 @@ export class SpriteTileColliders {
         !component.destroyed &&
         component.owner === actor,
     );
-    if (tilemap) {
+    if (tilemap && colliderHasVolume("chain", tilemap.transform.scale)) {
       const assetGuid = componentAssetGuid(tilemap);
       const cells = tilemapCellsCopy(tilemap);
       let prepared = this.tilemapCollidersByComponent.get(tilemap);

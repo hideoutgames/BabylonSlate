@@ -14,10 +14,10 @@ Select an actor, then choose **Add Component > Rendering > Skybox**. You can als
 
 | Setting | Description |
 | --- | --- |
-| Sky | **Atmosphere** (the default) computes the sky from the scene's sun light: its height, colour and brightness. **Cubemap** shows six pictures. |
+| Sky | **Atmosphere** (the default) computes the sky from the scene's sun light: its height, color and brightness. **Cubemap** shows six pictures. |
 | Haze | Atmosphere only. Dust and moisture in the air, 0 to 10. 1 is a clear day; higher values whiten the horizon and widen the glow around the sun. Default 1. |
 | Clouds | Atmosphere only. How much of the engine's cloud pictures shows, 0 (a clear sky) to 1. Default 1. |
-| Ground Color | Atmosphere only. The colour below the horizon. It also tints the light the ground bounces back up. Default a neutral grey. |
+| Ground Color | Atmosphere only. The color below the horizon. It also tints the light the ground bounces back up. Default a neutral grey. |
 | Size | Cubemap only. Edge length of the sky cube, in centimetres, 100 to 1,000,000. Default 100,000 (1 km). |
 | Positive X, Positive Y, Positive Z | Cubemap only. The Texture for each positive cube face. Empty shows the engine's sky picture for that face. |
 | Negative X, Negative Y, Negative Z | Cubemap only. The Texture for each negative cube face. Empty shows the engine's sky picture for that face. |
@@ -25,12 +25,12 @@ Select an actor, then choose **Add Component > Rendering > Skybox**. You can als
 ## Notes
 
 - World scenes only.
-- An **Atmosphere** follows the scene's first **Directional Light** that is on: its direction, colour and **Intensity**. Rotate that light to change the time of day. As the sun nears the horizon the sky reddens and so does its light on surfaces, and below the horizon it gives none. Without a directional light the sky looks as it does under the sun of a **Basic 3D** project.
+- An **Atmosphere** follows the scene's first **Directional Light** that is on: its direction, color and **Intensity**. Rotate that light to change the time of day. As the sun nears the horizon the sky reddens and so does its light on surfaces, and below the horizon it gives none. Without a directional light the sky looks as it does under the sun of a **Basic 3D** project.
 - A **Cubemap** follows its actor's position, rotation and scale: rotate the actor to turn the sky. An Atmosphere surrounds the camera and ignores its actor's transform.
 - It always draws behind the scene, even beyond the camera's Far Clip.
 - It cannot be picked in the viewport. Select it in the **Outliner**. The default Skybox is locked, so unlock it first.
 - It does not cast shadows or receive fog. When the scene's **Environment Source** is **Skybox** (as in a new 3D scene), it also provides [environment lighting](../graphics/lighting.md#environment-lighting).
-- [Distance fog](../graphics/sky-and-fog.md#distance-fog) with **Match Sky** on takes an Atmosphere's horizon colour, so far objects fade into the sky in every direction.
+- [Distance fog](../graphics/sky-and-fog.md#distance-fog) with **Match Sky** on takes an Atmosphere's horizon color, so far objects fade into the sky in every direction.
 - Scripts can change **Haze**, **Clouds** and **Ground Color** while the game runs. The sky's light is worked out again after a change, so animate them slowly.
 - To cut six face Textures from a single image, use [Skybox Creator](../assets/skybox-creator.md).
 

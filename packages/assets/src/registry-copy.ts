@@ -90,16 +90,10 @@ export async function duplicateAssetUnlocked(
   try {
     const { chunks, ...copiedHeader } = decoded.header;
     void chunks;
-    let headerRest = copiedHeader;
-    if (decoded.header.type === "Class") {
-      headerRest = renewClassMemberIds(chunksById, copiedHeader, memberIds, {
-        from: classIdForAssetPath(asset.path),
-        to: classIdForAssetPath(candidate),
-      });
-    }
-    // A copied Enum's members and a copied Structure's or Data Definition's fields get their own ids too; in a folder
-    // copy, the copies' values follow them.
-    if (decoded.header.type === "Enum" || decoded.header.type === "Structure" || decoded.header.type === "DataDefinition") headerRest = renewTypeMemberIds(chunksById, copiedHeader, memberIds);
+    const headerRest = renewMemberIds(chunksById, copiedHeader, memberIds, {
+      from: classIdForAssetPath(asset.path),
+      to: classIdForAssetPath(candidate),
+    });
     stampDocumentChunkName(chunksById, uniqueName);
     // A Code asset's `.ts`, read once: what the copy gets and what its dependencies come from.
     const companion = await readCompanion(sourceStorage, asset.path);
@@ -126,6 +120,22 @@ export async function duplicateAssetUnlocked(
   } finally {
     release();
   }
+}
+
+/**
+ * A copy's own ids for the members its document declares, a Class's (and its own references to them) or an Enum's, or
+ * for a Structure's or Data Definition's fields; other types keep `header` as it is. `memberIds` collects them, so the
+ * assets copied or imported together follow.
+ */
+export function renewMemberIds<H extends { type: string; payload: Record<string, unknown> }>(
+  chunks: Map<string, ChunkInput>,
+  header: H,
+  memberIds: Map<string, string>,
+  selfClass: { from: string; to: string },
+): H {
+  if (header.type === "Class") return renewClassMemberIds(chunks, header, memberIds, selfClass);
+  if (header.type === "Enum" || header.type === "Structure" || header.type === "DataDefinition") return renewTypeMemberIds(chunks, header, memberIds);
+  return header;
 }
 
 /** A Class copy's own member ids, renewed in its document and header (see `class-copy-ids.ts`). */
@@ -293,16 +303,24 @@ export async function copyFolder(
   return destRelative;
 }
 
+/** An asset copied or imported, and what it was where it came from: its path gives the class id it had. */
+export interface AssetCopy {
+  source: { path: string; header: Pick<HassetHeader, "guid" | "type"> };
+  copy: IndexedAsset;
+}
+
 /**
  * Point each folder copy's references to another asset in the copied folder
  * at that asset's copy (guids, and Class ids, which follow the copies' file
- * stems), as a `.hasset` import does for colliding guids. References to
- * assets outside the folder are left as they were.
+ * stems), as those of assets imported together are (`linkImportedAssets`).
+ * References to assets outside the folder are left as they were.
+ * `referrers` are the copies that may hold such references.
  */
 export async function remapFolderCopyReferences(
   host: RegistryHost,
-  copies: ReadonlyArray<{ source: IndexedAsset; copy: IndexedAsset }>,
+  copies: readonly AssetCopy[],
   memberIds: ReadonlyMap<string, string>,
+  referrers: readonly IndexedAsset[] = copies.map(({ copy }) => copy),
 ): Promise<IndexedAsset[]> {
   const guids = new Map(copies.map(({ source, copy }) => [source.header.guid, copy.header.guid]));
   const classes: ClassAssetReplacement[] = copies
@@ -321,7 +339,7 @@ export async function remapFolderCopyReferences(
       ? header.payload.fields : undefined;
   };
   const remapped: IndexedAsset[] = [];
-  for (const { copy } of copies) {
+  for (const copy of referrers) {
     const guid = copy.header.guid;
     remapped.push(await host.withAssetWrite(guid, () => rewriteCopiedReferences(host, guid, guids, classes, classIds, definitionFields, memberIds)));
   }
@@ -363,7 +381,7 @@ async function rewriteCopiedReferences(
     }], guids, definitionFields) as [ImportResult];
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Copied ${asset.path}, but could not point its references at the folder's copies: ${reason}`, { cause: error });
+    throw new Error(`Copied ${asset.path}, but could not point its references at the assets that came with it: ${reason}`, { cause: error });
   }
   // Class ids follow the copies, and so do member ids: a copy naming another copied Class's member names its copy's.
   const replaceClasses = <T>(value: T): T =>

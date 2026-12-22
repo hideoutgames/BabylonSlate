@@ -79,6 +79,8 @@ export interface ExternalChangeDeps {
   documentsReloadedRef: RefObject<(ids: readonly string[]) => void>;
   /** Set once the edit pipeline exists; instances follow changed Class and Prefab files that are not open. */
   filesChangedOnDiskRef: RefObject<(paths: readonly string[]) => void>;
+  /** Resolves once every operation in the project write queue now (a running Save All) has ended; set by the save hook. */
+  projectWritesSettledRef: RefObject<() => Promise<void>>;
 }
 
 /**
@@ -118,6 +120,7 @@ export function useExternalChanges({
   journalBuffer,
   documentsReloadedRef,
   filesChangedOnDiskRef,
+  projectWritesSettledRef,
 }: ExternalChangeDeps) {
   const [externalChangePrompt, setExternalChangePrompt] =
     useState<ExternalChangeClassification | null>(null);
@@ -125,6 +128,8 @@ export function useExternalChanges({
     assets: Record<string, number | null>;
     projectJson: number | null;
   } | null>(null);
+  /** One entry per rescan running now: the files the editor itself wrote since it began. */
+  const rescansRef = useRef(new Set<Set<string>>());
   const runForegroundRescanRef = useRef<() => Promise<void>>(async () => {});
   /** The saves a failed pull reload refuses, until it is released or retried. */
   const failedReloadWritesRef = useRef<ProjectWriteLease | null>(null);
@@ -140,11 +145,23 @@ export function useExternalChanges({
     snapshot.projectJson = await readProjectJsonMtime(projectService.storagePort);
   }, [projectService]);
 
+  /**
+   * After an editor save. While a rescan compares the files with the snapshot, only project.json's time is taken: the
+   * save's own files folded in as they were written, and the index may already hold another app's change that the
+   * rescan has yet to report.
+   */
+  const captureMtimesAfterSave = useCallback(async () => {
+    const snapshot = mtimeSnapshotRef.current;
+    if (!snapshot || rescansRef.current.size === 0) return captureMtimeSnapshot();
+    snapshot.projectJson = await readProjectJsonMtime(projectService.storagePort);
+  }, [captureMtimeSnapshot, projectService]);
+
   // The editor's own writes outside a save (Texture encodes, Scene navmesh and
   // audio reverb bakes, Audio clips) are not external changes.
   useEffect(
     () =>
       projectService.onOwnAssetWrite((write) => {
+        for (const written of rescansRef.current) written.add(write.path);
         const snapshot = mtimeSnapshotRef.current;
         if (snapshot) applyOwnAssetWrite(snapshot.assets, write);
       }),
@@ -155,6 +172,7 @@ export function useExternalChanges({
   useEffect(
     () =>
       projectService.onOwnAssetSetChange((change) => {
+        for (const written of rescansRef.current) for (const path of Object.keys(change.added)) written.add(path);
         const snapshot = mtimeSnapshotRef.current;
         if (snapshot) applyOwnAssetSetChange(snapshot.assets, change);
       }),
@@ -235,12 +253,12 @@ export function useExternalChanges({
     const doc = documentService.getDocument(documentId);
     if (!doc || doc.ref.kind !== "code") return;
     await projectService.restoreCodeSource(doc.ref.path, source);
-    const live = documentService.getDocument(documentId);
-    if (!live?.content) return;
-    const { sourceMissing: _missing, ...content } = live.content as Record<string, unknown>;
-    void _missing;
     // The file now matches: history from before it was restored would bring the missing state back.
-    documentService.patchLoadedContent(documentId, { ...content, source } as NonNullable<OpenDocument["content"]>);
+    documentService.applyFileRewrite(documentId, (content) => {
+      const { sourceMissing: _missing, ...rest } = content as Record<string, unknown>;
+      void _missing;
+      return { ...rest, source };
+    });
     editSessionRef.current.dropDocument(documentId);
     bump();
   }, [bump, documentService, editSessionRef, projectService]);
@@ -256,20 +274,28 @@ export function useExternalChanges({
     if (!(await folderPresence.check())) return;
     const guid = projectService.guid;
     const previous = mtimeSnapshotRef.current;
-    await projectService.remountRegistry();
-    noteRegistryReread();
-    bump();
-    // Another project, or a snapshot an own save took meanwhile, is newer
-    // than this scan: classifying against it would report the wrong changes.
-    if (projectService.guid !== guid || mtimeSnapshotRef.current !== previous) return;
-    const nextAssets = projectFolderAssetMtimes(projectService.registry);
-    // Installed before the project.json read, so the editor's own writes that
-    // land meanwhile fold into it; the scan itself is what gets classified.
-    const next = { assets: { ...nextAssets }, projectJson: previous?.projectJson ?? null };
-    mtimeSnapshotRef.current = next;
-    const nextProject = await readProjectJsonMtime(projectService.storagePort);
-    if (projectService.guid !== guid || mtimeSnapshotRef.current !== next) return;
-    if (previous) {
+    const ownWrites = new Set<string>();
+    rescansRef.current.add(ownWrites);
+    try {
+      await projectService.remountRegistry();
+      noteRegistryReread();
+      bump();
+      // A save running beside the scan ends first, and the files the editor wrote meanwhile are read again: the scan may
+      // have them as they were before.
+      await projectWritesSettledRef.current();
+      for (const path of ownWrites) await projectService.registry?.reindexPath(path);
+      // Another project, or a snapshot a pull or a project reload took meanwhile, is newer
+      // than this scan: classifying against it would report the wrong changes.
+      if (projectService.guid !== guid || mtimeSnapshotRef.current !== previous) return;
+      const nextAssets = projectFolderAssetMtimes(projectService.registry);
+      // Installed before the project.json read, so the editor's own writes that
+      // land meanwhile fold into it; the scan itself is what gets classified.
+      const next = { assets: { ...nextAssets }, projectJson: previous?.projectJson ?? null };
+      mtimeSnapshotRef.current = next;
+      const nextProject = await readProjectJsonMtime(projectService.storagePort);
+      if (projectService.guid !== guid || mtimeSnapshotRef.current !== next) return;
+      next.projectJson = nextProject;
+      if (!previous) return;
       const openDocs = documentService
         .getOpenDocumentsOrdered()
         .filter((doc) => isAssetDocumentKind(doc.ref.kind))
@@ -296,9 +322,10 @@ export function useExternalChanges({
       if (prompt.kind !== "none") {
         setExternalChangePrompt(prompt);
       }
+    } finally {
+      rescansRef.current.delete(ownWrites);
     }
-    next.projectJson = nextProject;
-  }, [bump, documentService, filesChangedOnDiskRef, folderPresence, noteRegistryReread, projectService, projectDocumentRef, reloadDocumentsFromDisk, sourceControlRef]);
+  }, [bump, documentService, filesChangedOnDiskRef, folderPresence, noteRegistryReread, projectService, projectDocumentRef, projectWritesSettledRef, reloadDocumentsFromDisk, sourceControlRef]);
   useLayoutEffect(() => {
     runForegroundRescanRef.current = runForegroundRescan;
   }, [runForegroundRescan]);
@@ -489,6 +516,7 @@ export function useExternalChanges({
   return {
     externalChangePrompt,
     captureMtimeSnapshot,
+    captureMtimesAfterSave,
     runForegroundRescanRef,
     resetExternalChanges,
     applyPulledChanges,
