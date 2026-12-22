@@ -22,7 +22,7 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 
 | Setting | Description |
 | --- | --- |
-| Shallow Color, Deep Color, Foam Color | The water colours. |
+| Shallow Color, Deep Color, Foam Color | The water colors. |
 | Opacity, Roughness, Reflection Strength, Refraction, Color Variation, Depth Color Distance | Water look. Depth Color Distance is the depth of water, in centimetres, that absorbs most light (default 650). |
 | Object Reflections | Also reflects scene objects, following the project's Water Reflections quality. Off reflects only the sky. |
 | Wave Height, Wave Length, Wave Speed, Wave Direction, Wave Spread | Size, spacing, speed and heading of the local wind sea. Wave Height and Wave Length are in centimetres ([Units and Scale](../start/units.md)). Wave Length is the distance between the biggest crests, from 10 (0.1 m) for a pond to 200,000 (2 km) for open ocean, and is independent of Wave Height: a short length gives a choppy sea and a long one rolling waves. |

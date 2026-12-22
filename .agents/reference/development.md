@@ -46,6 +46,7 @@ A plain-HTTP LAN origin is not a secure context: service workers and the cross-o
 5. Play overlay opens and closes with **Stop**.
 6. Long-press a tab header to drag panels.
 7. Two-finger pan/orbit in the viewport; pan/pinch on a graph.
+8. iOS app only (no browser shows it): close the app, hold the iPad upright, start it, then turn it to landscape. Open a project: the toolbar's **Debug** menu opens downwards with every item on screen, and a long-press menu near the bottom edge stays on screen.
 
 ## Display refresh rate on iOS (ProMotion)
 

@@ -813,6 +813,11 @@ export function themeCssVariables(colors: ThemeColors): Record<string, string> {
   return Object.fromEntries(THEME_COLOR_KEYS.map((key) => [`--${key}`, colors[key]]));
 }
 
+/** The look native controls and scrollbars take on a theme: light on a bright background. */
+export function themeColorScheme(colors: ThemeColors): "light" | "dark" {
+  return luminance(colors.background) > 0.4 ? "light" : "dark";
+}
+
 /**
  * Stylesheet text that applies a theme over the `.dark` tokens. `:root .dark`
  * also reaches nested `.dark` scopes such as graph canvases, which redeclare
@@ -822,8 +827,7 @@ export function editorThemeStylesheet(colors: ThemeColors): string {
   const overrides = themeColorOverrides(colors);
   const declarations = Object.entries(overrides).map(([key, value]) => `  --${key}: ${value};`);
   if (!declarations.length) return "";
-  // Light themes switch native controls and scrollbars to their light look.
-  if (luminance(colors.background) > 0.4) declarations.push("  color-scheme: light;");
+  declarations.push(`  color-scheme: ${themeColorScheme(colors)};`);
   return `:root:root, :root .dark {\n${declarations.join("\n")}\n}\n`;
 }
 

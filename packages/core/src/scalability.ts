@@ -1,3 +1,4 @@
+import { onOffRefusal, parseOnOff } from "./console-command";
 import { normalizePlayFrameCap } from "./project";
 import { normalizeRenderSettings, type RenderSettings } from "./scalability-settings";
 import { RenderingQualitySession, qualityPresetPatch, qualitySettingPatch, QUALITY_GROUPS, isQualityLevel, WATER_REFLECTION_MODES, WATER_SHADING_DETAILS, ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, isAntiAliasingMethod, type QualityGroup, type QualityOverrides } from "./render-quality";
@@ -241,8 +242,9 @@ export class ScalabilitySession {
     const before = this.requested;
     const previous = this.overrides;
     if (group === "geometry" && choice === "occlusion") {
-      if (value !== "on" && value !== "off") return { success: false, output: "Invalid quality setting or value" };
-      this.visualOverrides = { ...this.visualOverrides, occlusionCulling: value === "on" };
+      const occlusionCulling = value === undefined ? undefined : parseOnOff(value);
+      if (occlusionCulling === undefined) return { success: false, output: onOffRefusal("quality geometry occlusion", value) };
+      this.visualOverrides = { ...this.visualOverrides, occlusionCulling };
       this.publish(before, "Waiting for the renderer.", previous);
       return { success: true, output: `quality geometry occlusion ${this.requested.render.occlusionCulling !== false ? "on" : "off"}` };
     }

@@ -288,6 +288,10 @@ export async function openAssetFromBrowser(
   await tile.dblclick();
 }
 
+/**
+ * The scene is ready and its Loading Scene dialog has gone. The dialog lets input through as soon as the scene is
+ * ready, but it is drawn for about 0.2 s more while it fades, which a screenshot or a probe for dialogs would catch.
+ */
 export async function waitForSceneViewportReady(page: Page): Promise<void> {
   await expect(page.getByTestId("viewport-canvas")).toBeVisible({
     timeout: 15_000,
@@ -297,6 +301,7 @@ export async function waitForSceneViewportReady(page: Page): Promise<void> {
     "true",
     { timeout: 30_000 },
   );
+  await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0);
 }
 
 export async function openMainScene(page: Page): Promise<void> {

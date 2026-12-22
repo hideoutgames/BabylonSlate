@@ -36,6 +36,8 @@ async function selectTab(page: Page, kind: "scene" | "scene-layer") {
   const workspace = page.getByTestId(`document-workspace-${kind}`);
   await expect(workspace).toBeVisible();
   await expect(workspace.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 30_000 });
+  // The Loading Scene dialog is drawn a moment longer while it fades; the first screenshot is the reference.
+  await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0);
 }
 
 async function shot(page: Page, name: string) {

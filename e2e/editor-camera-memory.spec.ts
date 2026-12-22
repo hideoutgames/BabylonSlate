@@ -44,6 +44,31 @@ async function moveEditorCamera(page: Page) {
   await page.mouse.up();
 }
 
+/** From now on, records what a press at the viewport's middle would hit on each frame while the scene is ready. */
+async function recordReadyViewportHits(page: Page) {
+  await page.evaluate(() => {
+    const hits: string[] = [];
+    (globalThis as { __viewportHits?: string[] }).__viewportHits = hits;
+    const sample = () => {
+      requestAnimationFrame(sample);
+      const canvas = document.querySelector('[data-testid="viewport-canvas"]');
+      if (!canvas || !document.querySelector('[data-testid="viewport-panel"][data-scene-ready="true"]')) return;
+      const box = canvas.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      hits.push(hit?.closest("[data-testid]")?.getAttribute("data-testid") ?? hit?.tagName ?? "nothing");
+    };
+    requestAnimationFrame(sample);
+  });
+}
+
+/** What was hit since recording began, each once. Waits a frame, so a scene that is ready has been sampled. */
+async function readyViewportHits(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    return [...new Set((globalThis as { __viewportHits?: string[] }).__viewportHits)];
+  });
+}
+
 /** A scene setting edit, so Save All has something to save and writes the layout with it. */
 async function toggleShowGrid(page: Page) {
   await page.getByTestId("viewport-view").click();
@@ -81,8 +106,11 @@ async function storedRadii(page: Page): Promise<number[]> {
 
 test("a camera-only change is remembered without saving: after the camera rests", async ({ page }) => {
   await openMinimalTestProject(page);
+  await recordReadyViewportHits(page);
   await openMainScene(page);
   await shownPose(page, "3d");
+  // The Loading Scene dialog still fades out over a ready scene; input goes to the viewport from the first frame.
+  expect(await readyViewportHits(page)).toEqual(["viewport-canvas"]);
 
   // Nothing but the camera changes, so Save All stays disabled; the camera is written a few seconds after it rests.
   await moveEditorCamera(page);

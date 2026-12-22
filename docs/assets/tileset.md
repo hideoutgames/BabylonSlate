@@ -18,13 +18,13 @@ Import your tile sheet as a Texture first. See [Importing](../editor/importing.m
 Double-tap a Tileset to open it.
 
 - **Preview**: the tile sheet with its grid. Choose **Move** to pan with one finger, or **Select** to drag a box around several tiles. Pinch or scroll to zoom. If no Texture is set, tap **Pick Texture**.
-- The Preview toolbar also holds **Collision** (**None** clears the selected tiles' shapes, **Full** gives them one solid box) and **Paint Collision**, which copies the current tile's shapes onto each tile you tap or select. The sheet draws every tile's shapes in their Blocks colour.
+- The Preview toolbar also holds **Collision** (**None** clears the selected tiles' shapes, **Full** gives them one solid box) and **Paint Collision**, which copies the current tile's shapes onto each tile you tap or select. The sheet draws every tile's shapes in their Blocks color.
 - **Autotiles**: a tab beside the Preview where you build autotiles. See [Autotiles](#autotiles).
 - **Inspector**: the sheet's settings, how many **Autotiles** it has with **Edit Autotiles**, then the selected tiles. Edits apply to every selected tile.
 
 Tiles are numbered from 1, starting at the top-left of the image.
 
-A Tileset with no Texture still paints and plays: each tile draws as a flat coloured square, the same colour in the Paint panel, the editor viewport and Play.
+A Tileset with no Texture still paints and plays: each tile draws as a flat colored square, the same color in the Paint panel, the editor viewport and Play.
 
 ## Settings
 

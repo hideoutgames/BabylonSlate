@@ -14,7 +14,7 @@ Draws a wireframe cylinder between two world positions.
 | Start | Vector3 | Centre of the first end cap. |
 | End | Vector3 | Centre of the second end cap. |
 | Radius | Float | Cylinder radius in world units. |
-| Color | Color | Line colour. Alpha is ignored. Defaults to white. |
+| Color | Color | Line color. Alpha is ignored. Defaults to white. |
 | Duration | Float | Seconds the shape stays visible. 0 shows it for one frame, so call the node every frame to keep it on screen. |
 
 ## Outputs

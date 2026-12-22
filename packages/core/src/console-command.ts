@@ -1,3 +1,18 @@
+const ON_WORDS: readonly string[] = ["true", "1", "on", "yes"];
+const OFF_WORDS: readonly string[] = ["false", "0", "off", "no"];
+
+/** The on/off words every console command takes, in any case; undefined for another word. */
+export function parseOnOff(raw: string): boolean | undefined {
+  const word = raw.trim().toLowerCase();
+  if (ON_WORDS.includes(word)) return true;
+  return OFF_WORDS.includes(word) ? false : undefined;
+}
+
+/** What a console setting that is on or off answers to another word, or to none. */
+export function onOffRefusal(setting: string, raw?: string): string {
+  return `${setting} expects on or off${raw === undefined ? "" : `, got "${raw}"`}`;
+}
+
 /** Catalog data for a user command; registration does not require its graph. */
 export interface ConsoleCommandMetadata {
   /** Empty uses the Class identity converted to lower case. */

@@ -4,7 +4,7 @@ node: input.contextual.color
 
 # Particle Color
 
-Returns the current colour of the particle.
+Returns the current color of the particle.
 
 ## Outputs
 

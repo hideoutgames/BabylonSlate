@@ -4,7 +4,7 @@ node: color.hslToRgb
 
 # HSL to RGB
 
-Converts hue, saturation and lightness to a colour.
+Converts hue, saturation and lightness to a color.
 
 ## Inputs
 

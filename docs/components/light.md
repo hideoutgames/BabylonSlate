@@ -15,7 +15,7 @@ Select an actor, then choose **Add Component > Rendering > Light**. You can also
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns the light on or off. Default on. |
-| Color | The light colour. Default white. |
+| Color | The light color. Default white. |
 | Intensity | Brightness, 0 to 16. Default 1. |
 | Light Kind | **Point**, **Spot** or **Directional**. Default Point. |
 | Cast Shadows | Casts shadows. Default off. |

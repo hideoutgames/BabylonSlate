@@ -37,4 +37,4 @@ Samples a texture at a chosen mip level instead of the level the GPU would pick.
 
 - Fragment stage only, so it cannot feed **World Position Offset**.
 - Needs texture LOD support on the device.
-- Colour textures are read as sRGB and converted to linear by default. Set Color Space to Data (Linear) for masks.
+- Color textures are read as sRGB and converted to linear by default. Set Color Space to Data (Linear) for masks.

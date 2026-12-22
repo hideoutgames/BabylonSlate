@@ -33,6 +33,8 @@ In any Class graph, Scene or Scene Layer script, or an Animation Graph's Animati
 - **Call Global \<Name\>** runs the event. It has an input for each field.
 - **Add Global \<Name\>** adds the **Global \<Name\>** event node, with an output for each field. Add it once per graph, in the Event Graph.
 
+Some graphs can call a Global Event but not receive one, so they list no **Add Global** entry: Function Libraries, Debug Commands, Behaviour Tree decorators, services and composites, Rich Text 2D classes and Custom Easing Curves. Editor Utility Objects and Editor Function Libraries list neither, because no game runs there.
+
 When you change the fields or the name, open graphs update their nodes, and Play and **Compile** use the new fields in every graph, saved or not:
 
 - A new field takes its default value at existing **Call Global** nodes.

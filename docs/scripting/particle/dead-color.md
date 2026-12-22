@@ -4,7 +4,7 @@ node: input.contextual.deadColor
 
 # Dead Color
 
-Returns the dead colour that the particle was created with.
+Returns the dead color that the particle was created with.
 
 ## Outputs
 
@@ -14,5 +14,5 @@ Returns the dead colour that the particle was created with.
 
 ## Notes
 
-- [**Fade to Dead Color**](fade-to-dead-color.md) blends the particle towards this colour over its life.
+- [**Fade to Dead Color**](fade-to-dead-color.md) blends the particle towards this color over its life.
 - Reads the particle being processed, so it gives no value in **Emit Rate**.

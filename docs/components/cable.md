@@ -32,7 +32,7 @@ Select an actor, then choose **Add Component > Physics > Cable**. You can also p
 | Enable Collision | Collides with the scene in Play. Default off. |
 | Collision Friction | Grip on surfaces, 0 to 1. Default 0.2. |
 
-**Solver Iterations** (6), **Substep Time**, **Max Substeps** (4), **Sleep Threshold** (0.01) and **Sleep Delay** (0.5) trade accuracy against cost.
+**Solver Iterations** (6), **Substep Time**, **Max Substeps** (4), **Sleep Threshold** (1, in units per second) and **Sleep Delay** (0.5) trade accuracy against cost.
 
 ## Notes
 

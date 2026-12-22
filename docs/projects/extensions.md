@@ -97,17 +97,17 @@ Each node waits for Discord's answer, then sets its first output (**Connected**,
 | Format | Files | Notes |
 | --- | --- | --- |
 | GIMP | `.gpl` | Takes the palette name from its `Name:` line. Aseprite's `Channels: RGBA` files keep their alpha; other GIMP palettes have none. |
-| Hex list (Lospec) | `.hex`, `.txt` | One colour per line: `rrggbb`, `#rrggbb` or `rrggbbaa`. Lines starting with `;`, `//` or `# ` are comments. |
-| Paint.NET | `.txt` | Files that start with the Paint.NET header. Colours are `aarrggbb`, so they keep their alpha. |
-| Adobe Swatch Exchange | `.ase` | RGB, CMYK, Gray and LAB colours, with their names. A file with exactly one group is named after it. No alpha. |
-| Adobe Color | `.aco` | RGB, HSB, CMYK, Lab and Grayscale colours, with their names when the file has them. Other colour spaces, such as Pantone, are refused. No alpha. |
+| Hex list (Lospec) | `.hex`, `.txt` | One color per line: `rrggbb`, `#rrggbb` or `rrggbbaa`. Lines starting with `;`, `//` or `# ` are comments. |
+| Paint.NET | `.txt` | Files that start with the Paint.NET header. Colors are `aarrggbb`, so they keep their alpha. |
+| Adobe Swatch Exchange | `.ase` | RGB, CMYK, Gray and LAB colors, with their names. A file with exactly one group is named after it. No alpha. |
+| Adobe Color | `.aco` | RGB, HSB, CMYK, Lab and Grayscale colors, with their names when the file has them. Other color spaces, such as Pantone, are refused. No alpha. |
 | JASC and RIFF | `.pal` | The palettes of pixel-art tools such as Aseprite and Pyxel Edit, and Windows palettes. No names. |
 | Haptic | `.hpalette` | Read as Haptic reads it. |
 
 - Haptic recognises a file by what it contains first, then by its extension, so a palette saved with an unusual extension still works.
-- A palette is named after its file unless the file names it. A colour without a name is named **Color**, **Color 2**…, and a palette whose name is taken gets a number, such as **Sunset 2**.
-- CMYK, HSB and Lab colours are converted to the screen colours you work with. CMYK uses no colour profile, so its colours only approximate print colours.
-- A file can hold up to 4,096 colours. A file that is not a palette, holds no colours or more than that, or ends early is not added, and the message says why.
+- A palette is named after its file unless the file names it. A color without a name is named **Color**, **Color 2**…, and a palette whose name is taken gets a number, such as **Sunset 2**.
+- CMYK, HSB and Lab colors are converted to the screen colors you work with. CMYK uses no color profile, so its colors only approximate print colors.
+- A file can hold up to 4,096 colors. A file that is not a palette, holds no colors or more than that, or ends early is not added, and the message says why.
 
 ## Create an extension
 
@@ -173,7 +173,7 @@ TypeScript is accepted without type checking: Haptic removes the types and keeps
 | `api.materials.convertGlsl(source, options)` | Convert GLSL to a Material document without saving it. |
 | `api.files.open({ extensions, multiple })` | Ask the person for files, such as `{ extensions: [".gpl"], multiple: true }`. Resolves to `[{ name, bytes }]`, with every byte as a `Uint8Array`, or `[]` when they cancel. iPhone and iPad offer every file, so check what you get. |
 | `api.files.save(name, data, type)` | Save text or a `Uint8Array` as a file, the way Haptic saves exports. Resolves to `"saved"`, `"downloaded"`, `"shared"` or `"cancelled"`. |
-| `api.palettes.list()` | The project's [color palettes](../editor/color-palettes.md): `[{ id, name, swatches: [{ id, name, color }] }]`, with colours as `[r, g, b, a]` from 0 to 1. Changing the list changes nothing. |
+| `api.palettes.list()` | The project's [color palettes](../editor/color-palettes.md): `[{ id, name, swatches: [{ id, name, color }] }]`, with colors as `[r, g, b, a]` from 0 to 1. Changing the list changes nothing. |
 | `api.palettes.add({ name, swatches: [{ name, color }] })` | Add a palette to the project and return its ID. It gets new IDs, a name no other palette has, and **Color**, **Color 2**… for swatches without a name. Each call is one Project Settings change. |
 | `api.palettes.serialize(palette)` / `api.palettes.parse(text)` | Write a palette as `.hpalette` text, or read one: `{ ok: true, palette }` or `{ ok: false, error }`. |
 | `api.log(message)` | Write a message to the editor's diagnostics. |
@@ -422,7 +422,7 @@ Editor code imports the editor's React and its controls from `haptic:editor-ui`:
 | `React`, `createElement`, `Fragment`, `useState`, `useEffect`, `useMemo`, `useCallback`, `useRef` | React, as the editor uses it. |
 | `Button`, `Input`, `Textarea`, `Switch`, `Checkbox`, `Label`, `Badge`, `Separator` | The editor's basic controls. |
 | `Select`, `SelectContent`, `SelectGroup`, `SelectItem`, `SelectLabel`, `SelectSeparator`, `SelectTrigger`, `SelectValue` | The editor's drop-down list. |
-| `PropertyGrid`, `PropertySectionTitle`, `NumericDragField`, `ColorField`, `LabelHint`, `EntryListEditor` | The rows, number and colour fields, label tooltips and reorderable lists of the **Inspector**. |
+| `PropertyGrid`, `PropertySectionTitle`, `NumericDragField`, `ColorField`, `LabelHint`, `EntryListEditor` | The rows, number and color fields, label tooltips and reorderable lists of the **Inspector**. |
 | `AssetField({ value, onChange, assetTypes, label, disabled })` | An asset picker. `value` is an asset ID or `null`. |
 | `FieldList({ fields, values, onChange(fieldId, value), disabled })` | Fields written as in `extension.json`, drawn as the **Inspector** draws them, `custom` fields with your editors included. |
 | `Icon({ name })` | One of the icons `iconKey` accepts, such as `Star` or `Plus`. |
@@ -727,7 +727,7 @@ A [gameplay extension](#gameplay-extensions) can add its own kind of graph: node
 | `id`, `displayName` | The node type's ID and the name nodes show. |
 | `category`, `keywords`, `weight` | Where **Add Node** lists the node, words its search also finds, and how high it ranks: a whole number from 0 to 9 (default 0). Nodes of weight 7 or more also appear under **Suggested**. `category` defaults to the graph type's name. |
 | `description` | The node's title tooltip and its text in **Add Node**. |
-| `color`, `iconKey` | The node's title bar: a [node role](#node-roles), so it looks like Haptic's own nodes of that kind, or a colour of its own (`#rgb` or `#rrggbb`). And its icon, one of the icons `iconKey` accepts elsewhere. |
+| `color`, `iconKey` | The node's title bar: a [node role](#node-roles), so it looks like Haptic's own nodes of that kind, or a color of its own (`#rgb` or `#rrggbb`). And its icon, one of the icons `iconKey` accepts elsewhere. |
 | `titleField` | A field whose text is the node's title; while it is empty, the node shows `displayName`. |
 | `entry` | Where a run starts. An entry node has no exec input, and needs no `call`. |
 | `call` | The game library function the node calls. Required unless the node is an entry. |
@@ -742,14 +742,14 @@ A [gameplay extension](#gameplay-extensions) can add its own kind of graph: node
 - Graph type, pin type, node and exec output IDs start with a letter and use letters, digits, `_` or `-`. Data pin IDs and `call` are JavaScript names. IDs are unique where they are declared, and no pin may be called `execIn`.
 - Each graph type needs an entry node type. The node ID `reroute` is reserved.
 - A pin's `type` is one of the built-in [pin types](#pin-types) (not `object`, `enum` or `array`), `asset` (with optional `assetTypes`, written as for `asset` fields) or one of the graph type's `pinTypes`. Inputs of `bool`, `int`, `float` and `string` can have a `default`.
-- `pinTypes` add your own pin types: `{ "id", "displayName", "color" }`. Their pins and wires use the colour, and wires join only pins of the same type. Their IDs cannot be a built-in type's name or `asset`.
+- `pinTypes` add your own pin types: `{ "id", "displayName", "color" }`. Their pins and wires use the color, and wires join only pins of the same type. Their IDs cannot be a built-in type's name or `asset`.
 - A node without `call` has no data pins. A pure node has no `latent`, `entry`, `execOutputs` or `dynamicExecOutputs`.
 - `dynamicExecOutputs` names a list field of the node with `fields`. Its outputs come after `execOutputs`.
 - An Editor Only extension's graph types do not compile, and **Project Extensions** says so.
 
 ### Node roles
 
-A role gives a node the title bar of Haptic's own nodes of that kind, in both editor themes. Prefer a role to a colour of your own: graphs then read the same everywhere.
+A role gives a node the title bar of Haptic's own nodes of that kind, in both editor themes. Prefer a role to a color of your own: graphs then read the same everywhere.
 
 | `color` | Looks like |
 | --- | --- |
