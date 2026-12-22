@@ -88,7 +88,7 @@ test("the documentation site bundled at docs/ is a separate build and is left ou
   assert.deepEqual(findChunkCycles([dir]), { cycles: [], faults: [], workerImports: [] });
 });
 
-// A worker's lazy chunk importing the file the worker started from: WebKit evaluates the worker a second time.
+// A chunk importing the file a worker started from: Safari's WebKit evaluates the worker a second time.
 const workerHost = 'function s(){return new Worker(new URL(`/assets/worker-a.js`,``+import.meta.url),{type:`module`})}export{s as t};';
 const nestedWorkerHost = "function s(){return new Worker(new URL(new URL(`worker-b.js`,import.meta.url).href,``+import.meta.url))}";
 
@@ -105,6 +105,23 @@ test("a chunk that imports a bundled worker's entry file fails the check and nam
   assert.deepEqual(findChunkCycles([dir]).workerImports, [
     { root: dir, chunk: "assets/backend-a.js", worker: "assets/worker-a.js" },
     { root: dir, chunk: "assets/backend-b.js", worker: "assets/worker-b.js" },
+  ]);
+  const result = spawnSync(process.execPath, [script, dir], { encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /assets\/backend-a\.js imports the worker entry file assets\/worker-a\.js/);
+});
+
+test("a chunk that loads a worker's entry file with import() fails the check, the entry file itself included", async (t) => {
+  const dir = await build(t, {
+    "host-a.js": workerHost,
+    "worker-a.js": "self.onmessage=()=>import(`./backend-a.js`);",
+    "backend-a.js": 'var n=()=>import("./worker-a.js");export{n as t};',
+    "host-b.js": nestedWorkerHost,
+    "worker-b.js": "self.onmessage=()=>import(`./worker-b.js`);",
+  });
+  assert.deepEqual(findChunkCycles([dir]).workerImports, [
+    { root: dir, chunk: "assets/backend-a.js", worker: "assets/worker-a.js" },
+    { root: dir, chunk: "assets/worker-b.js", worker: "assets/worker-b.js" },
   ]);
   const result = spawnSync(process.execPath, [script, dir], { encoding: "utf8" });
   assert.equal(result.status, 1);
