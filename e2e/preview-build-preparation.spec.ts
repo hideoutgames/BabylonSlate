@@ -34,6 +34,8 @@ test("Preview Build keeps export failures visible and can launch after correctio
   await page.getByTestId("settings-modal").locator('[data-slot="dialog-close"]').click();
   await page.getByTestId("play-preview").click();
   await waitForPreviewBuildBoot(page);
+  // The player declares no colour scheme, so a frame that took the editor's dark one would start on a white backdrop.
+  await expect(page.getByTestId("preview-build-iframe")).toHaveCSS("color-scheme", "normal");
   await page.getByTestId("preview-build-close").click();
   await expect(page.getByTestId("play-preview")).toBeEnabled();
 });

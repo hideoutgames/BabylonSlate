@@ -271,6 +271,8 @@
 }
 
 .dark {
+    /* Native scrollbars, select popups, date inputs and autofill are drawn dark. */
+    color-scheme: dark;
     --background: oklch(0.155 0.004 75);
     --foreground: oklch(0.97 0.002 85);
     --card: oklch(0.215 0.004 75);
