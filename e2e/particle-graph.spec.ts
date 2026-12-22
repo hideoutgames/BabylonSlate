@@ -388,16 +388,18 @@ test.describe("Particle Graph", () => {
       .poll(async () => particleStats(page), { timeout: 15_000 })
       .toEqual({ systems: 2, playing: 1, graphSystems: 1 });
     // Play draws through the FrameGraph, whose culling gates each particle draw on its emitter.
-    // Both slots must show on nearly every frame, not only on the first frame after a resize.
+    // Both slots must show on nearly every image, not only on the first one after a resize. A slow software GPU shows
+    // fewer than 40 images in the time `particleFrames` takes: the share counts the ones it did show.
     // Without particles the animated scene still adds up to ~130 grey pixels, never green or blue.
     let frames: ParticleFrame[] = [];
     try {
       await expect
         .poll(async () => {
           frames = await particleFrames(page.getByTestId("play-canvas"), 40);
-          return frames.filter((frame) => frame.green >= 100 && frame.blue >= 500).length / 40;
+          const both = frames.filter((frame) => frame.green >= 100 && frame.blue >= 500).length;
+          return { enoughImages: frames.length >= 10, nearlyAll: both >= frames.length * 0.9, seen: `both on ${both} of ${frames.length} images` };
         }, { timeout: 90_000 })
-        .toBeGreaterThanOrEqual(0.9);
+        .toMatchObject({ enoughImages: true, nearlyAll: true });
     } finally {
       await testInfo.attach("play-particle-frames.json", { body: JSON.stringify(frames), contentType: "application/json" });
     }
