@@ -39,7 +39,7 @@ Each Sprite and Tilemap has a **Shading Mode**:
 | Pixel-Perfect Mode | Draws the 2D editor view at your screen's own pixels, with every texture pixel on whole screen pixels. Play and exported games snap the game camera to the pixel grid. |
 | Nearest Texture Filtering | Samples every Material texture with nearest-neighbour filtering, in 3D too. Only available while **Pixel-Perfect Mode** is on. |
 
-**Project Settings > Game > Sorting Layers** lists the named draw layers, ordered back to front. Default **Background**, **Default**, **Foreground** and **UI**.
+**Project Settings > Game > Sorting Layers** lists the named draw layers, ordered back to front. Default **Background**, **Default**, **Foreground** and **UI**. A new name applies when you press <kbd>Enter</kbd> or leave the field; a blank name, or one another layer has, is ignored.
 
 Sprites, tiles and 2D images always sample their textures with nearest-neighbour filtering, so pixel art stays crisp. Materials blend neighbouring texels unless a [Texture Sample](../scripting/material/texture-sample.md)'s **Filter** is **Nearest**.
 
@@ -108,7 +108,7 @@ When a shape casts a 2D light shadow:
 
 ### Edit shapes
 
-The editor draws the shapes over the image in their Blocks colour: **Physics and Light** in the accent colour, **Physics Only** in teal and **Light Only** in amber with a dashed line. Under **Collision** in the **Inspector**:
+The editor draws the shapes over the image in their Blocks color: **Physics and Light** in the accent color, **Physics Only** in teal and **Light Only** in amber with a dashed line. Under **Collision** in the **Inspector**:
 
 - **Add Shape** adds a Box, Circle, Polygon or Chain. Tap a shape in the list or on the image to select it. A shape's duplicate button adds a copy in the same place right after it and selects it, up to 32 shapes; the trash button deletes it.
 - The selected shape's **Blocks**, its **Position** and **Size** (a Box), **Center** and **Radius** (a Circle), and **Loop** (a Chain). Values are in the image's pixels.

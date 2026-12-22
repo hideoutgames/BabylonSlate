@@ -17,7 +17,7 @@ Gives the value wired into it a name, so **Named Reroute Usage** nodes elsewhere
 | Setting | Description |
 | --- | --- |
 | Name | The name Add Node lists the reroute's usages under. A taken name gets **_1**, **_2** and so on. |
-| Color | The header colour of this node and of every usage of it. |
+| Color | The header color of this node and of every usage of it. |
 
 ## Notes
 

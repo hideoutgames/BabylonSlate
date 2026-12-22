@@ -18,8 +18,8 @@ Or right-click a Data Definition and choose **Create Data Tree** for a Data Tree
 
 Double-tap a Data Tree to open it.
 
-- **Tree**: the hierarchy. **Default Definition** sets the tree's Definition. **Search Tree** filters it; **Add Root** and **Add Child** add entries. Each entry has a menu with **Add Child**, **Rename**, **Move to**, **Move Up**, **Move Down**, **Duplicate Subtree** and **Remove Subtree**. <kbd>Mod</kbd>+<kbd>D</kbd> duplicates the selected entry's subtree while the tree has focus.
-- **Entries**: the entries of one branch as a table. **New Entry** adds one, **Search Entries** filters them, and cells edit values in place. The **View** menu holds **Include Descendants**, **Filter**, **Columns**, **Clear Sort** and **Copy Entry Values**. **Columns** is available when the listed entries share a Definition with fields.
+- **Tree**: the hierarchy. **Default Definition** sets the tree's Definition. **Search Tree** filters it; **Add Root** and **Add Child** add entries. Double-tap an entry to show its children in **Entries**, or tap **Tree Root**, above the entries, to show the top level there. Each entry has a menu with **Add Child**, **Rename**, **Move to**, **Move Up**, **Move Down**, **Duplicate Subtree** and **Remove Subtree**. <kbd>Mod</kbd>+<kbd>D</kbd> duplicates the selected entry's subtree while the tree has focus.
+- **Entries**: the entries of one branch as a table. Pick the branch with **Browse Branch** at the top, or go up a level with **Parent**. **New Entry** adds an entry to the branch, **Search Entries** filters them, **Filter Definition** shows only entries of one Definition, and cells edit values in place. While you are in a cell the rows stay where they are; the table sorts and filters by the new values when you leave the cells. The **Entry** menu holds the selected entry's actions, as its menu in **Tree** does. The **View** menu holds **Include Descendants**, **Filter**, **Columns**, **Clear Sort** and **Copy Entry Values**. **Columns** is available when the listed entries share a Definition with fields.
 - **Values**: the selected entry's Definition and field values.
 - **Validation**: problems in the hierarchy or the values.
 
@@ -36,7 +36,7 @@ Double-tap a Data Tree to open it.
 - Scripts find entries by their name path from the root, such as `Weapons/Swords/Iron Sword`. Paths are case-sensitive. Renaming or moving an entry changes its path.
 - New entries start from the Definition's defaults, then keep their own values.
 - Each value belongs to its field itself, not to the field's name, so renaming a field in the Definition keeps every entry's value with nothing to apply.
-- When a Definition changes in another way, an entry shows **Definition Changed**. Choose **Review Changes** to update its fields.
+- When a Definition changes in another way, an entry shows **Definition Changed**. Choose **Review Changes** to open **Update Entry Fields**, which lists what changed, then **Apply Changes**.
 - Values of fields that are no longer in an entry's Definition are kept for recovery, and **Values** shows **Retained Values**. **Discard Retained Values** removes them and applies the Definition's other field changes. Undo restores them.
 
 ## Related

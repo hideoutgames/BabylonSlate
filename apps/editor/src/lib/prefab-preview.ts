@@ -39,18 +39,6 @@ export function defaultPrefabComponents(viewportMode: ViewportMode = "3d"): Seri
   return viewportMode === "2d" ? [] : [createMeshComponent("prefab-mesh", "box")];
 }
 
-export function nextPrefabComponentId(
-  components: readonly SerializedComponent[],
-): string {
-  let index = components.length + 1;
-  while (
-    components.some((component) => component.id === `prefab-component-${index}`)
-  ) {
-    index += 1;
-  }
-  return `prefab-component-${index}`;
-}
-
 /** The authored list, including an empty one; undefined when the graph never authored components. */
 export function authoredPrefabComponents(
   graph: { components?: SerializedComponent[] } | null | undefined,
@@ -138,6 +126,7 @@ export function instantiatePrefabComponents(
       classId: component.classId,
       ...(component.name ? { name: component.name } : {}),
       properties: { ...component.properties },
+      ...(component.variables ? { variables: structuredClone(component.variables) } : {}),
       parentId,
       sourceId: component.id,
       ...(component.materialInstance ? { materialInstance: normalizeMaterialInstanceOverrides(component.materialInstance) } : {}),

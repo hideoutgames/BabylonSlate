@@ -321,6 +321,17 @@ export class EditSession {
     this.closed.delete(documentId);
   }
 
+  /** Forget the history, open or closed, of every document with a recorded command `matches` accepts. */
+  dropDocumentsWhere(matches: (documentId: string, command: EditCommand<unknown>) => boolean): void {
+    for (const [documentId, stack] of [...this.stacks]) {
+      for (const command of stack.commands()) {
+        if (!matches(documentId, command)) continue;
+        this.dropDocument(documentId);
+        break;
+      }
+    }
+  }
+
   /**
    * Move a renamed or moved document's history, open or closed, to its new
    * id. Nothing stays under `oldId`, so a later document opened at the old

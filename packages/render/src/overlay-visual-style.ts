@@ -116,11 +116,6 @@ export function deleteOverlayInheritedOpacityPrefix(scene: Scene, prefix: string
   for (const name of removed) refreshInherited(store, name);
 }
 
-/** The inherited Opacity `scene` holds for `name` (undefined when it holds none). */
-export function overlayInheritedOpacity(scene: Scene, name: string): number | undefined {
-  return inheritedStores.get(scene)?.values.get(name);
-}
-
 function refreshInherited(store: InheritedOpacityStore, name: string): void {
   for (const binding of store.bindings.get(name) ?? []) {
     const inherited = nearestInherited(store, binding.names!);

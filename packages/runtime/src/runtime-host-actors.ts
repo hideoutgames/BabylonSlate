@@ -13,6 +13,7 @@ import { assetLoadError, type RuntimeAssetPreloads } from "./asset-preloads";
 import type { ScriptHost, ScriptHostServices, SpawnActorOptions } from "./script-host";
 import type { SimulationBlocks } from "./simulation-blocks";
 import type { TweenRuntime } from "./tween-runtime";
+import { componentVoiceId } from "./runtime-voices";
 
 interface ActorHostDeps {
   world(): World;
@@ -53,6 +54,8 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
   "getActors" | "getWorld" | "attachToBone" | "findActor"> {
   // Spawn Actor Deferred results awaiting Finish Deferred Spawn Actor, with the Class preload each one owns.
   const deferred = new WeakMap<Actor, string | null>();
+  /** Components whose On Destroyed runs for Remove Component now: removing one again there does nothing. */
+  const removing = new WeakSet<ActorComponent>();
   const release = (preloadId: string | null) => {
     if (preloadId) deps.assetPreloads.release(preloadId);
   };
@@ -147,24 +150,32 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
     },
     removeComponent: (component) => {
       const owner = component.owner;
-      if (deps.stopped() || component.destroyed || !owner || owner.destroyed) return;
-      // What it plays stops with it.
-      if (component.classId === "AudioComponent") deps.emit({ type: "stopSound", voiceId: component.guid });
-      const slotId = deps.slot(owner);
-      if (component.classId === "ParticleComponent" && slotId !== undefined) {
-        deps.emit({ type: "assignParticle", slotId, actorGuid: owner.guid, componentId: component.guid, particleSystemGuid: null });
+      // Its actor's own destruction ends every component, once.
+      if (deps.stopped() || component.destroyed || removing.has(component) || !owner || owner.destroyed || owner.destroying) return;
+      removing.add(component);
+      try {
+        // As its actor's destruction does (`World.commitDestroy`), its On Destroyed runs with the component still valid
+        // and in place, so cleanup reads it as usual.
+        component.callOnDestroyed();
+      } finally {
+        // What it plays stops with it, also what its On Destroyed started.
+        if (component.classId === "AudioComponent") deps.emit({ type: "stopSound", voiceId: componentVoiceId(component) });
+        const slotId = deps.slot(owner);
+        if (component.classId === "ParticleComponent" && slotId !== undefined) {
+          deps.emit({ type: "assignParticle", slotId, actorGuid: owner.guid, componentId: component.guid, particleSystemGuid: null });
+        }
+        // Its child components stay on the actor, attached to its parent.
+        for (const child of owner.components) if (child.parentId === component.guid) child.parentId = component.parentId;
+        // Destroyed while still attached, so the physics and snapshot observers see its owner.
+        component.destroyed = true;
+        const index = owner.components.indexOf(component);
+        if (index >= 0) owner.components.splice(index, 1);
+        component.owner = null;
+        deps.world().markStructureChanged();
+        deps.componentRemoved(owner, component);
+        deps.tweens.cancelInvalid();
+        component.releaseState();
       }
-      // Its child components stay on the actor, attached to its parent.
-      for (const child of owner.components) if (child.parentId === component.guid) child.parentId = component.parentId;
-      // Destroyed while still attached, so the physics and snapshot observers see its owner; then its On Destroyed runs.
-      component.destroyed = true;
-      component.callOnDestroyed();
-      const index = owner.components.indexOf(component);
-      if (index >= 0) owner.components.splice(index, 1);
-      component.owner = null;
-      deps.world().markStructureChanged();
-      deps.componentRemoved(owner, component);
-      deps.tweens.cancelInvalid();
     },
     spawnActor: (classId, transform, owner) => {
       const id = String(classId ?? "").trim();

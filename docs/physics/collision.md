@@ -4,7 +4,7 @@ Control which colliders touch, react to hits and overlaps in scripts, and query 
 
 ## Collision layers
 
-Layers decide which colliders interact. Set them up in **Project Settings > Physics > Collision Layers**: **Add Layer** creates a named layer, up to 32. Every project starts with **Default**.
+Layers decide which colliders interact. Set them up in **Project Settings > Physics > Collision Layers**: **Add Layer** creates a named layer, up to 32. Every project starts with **Default**. To rename a layer, edit its name, then press <kbd>Enter</kbd> or leave the field. A blank name, or one another layer has, leaves the old name in place.
 
 Each Collider, collidable Mesh, Dynamic Runtime Mesh and Ragdoll has these settings:
 

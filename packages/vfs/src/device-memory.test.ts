@@ -26,11 +26,16 @@ function setPerformanceMemory(value: { usedJSHeapSize: number } | undefined) {
 describe("host memory stats", () => {
   beforeEach(() => {
     getPlatform.mockReturnValue("web");
-    nativeStats.mockClear();
+    nativeStats.mockReset();
+    // The app's main frame is its own parent.
+    const mainFrame: { parent?: unknown } = {};
+    mainFrame.parent = mainFrame;
+    vi.stubGlobal("window", mainFrame);
   });
 
   afterEach(() => {
     setPerformanceMemory(undefined);
+    vi.unstubAllGlobals();
   });
 
   it("reports the JS heap where performance.memory exists", async () => {
@@ -78,5 +83,18 @@ describe("host memory stats", () => {
     expect(stats?.appFootprintBytes).toBe(40 * 1024 * 1024);
     expect(stats?.appAvailableBytes).toBeUndefined();
     expect(stats?.systemAvailableBytes).toBe(1024 * 1024 * 1024);
+  });
+
+  // The bridge drops a frame's plugin calls unanswered: Preview Build's player on Android would wait forever, every poll.
+  it("reports the JS heap in a frame without calling the native plugin", async () => {
+    getPlatform.mockReturnValue("android");
+    nativeStats.mockReturnValueOnce(new Promise<never>(() => {}));
+    setPerformanceMemory({ usedJSHeapSize: 4 * 1024 * 1024 });
+    // A cross-origin parent throws on almost every property read.
+    const parent = new Proxy({}, { get: () => { throw new DOMException("Blocked", "SecurityError"); } });
+    vi.stubGlobal("window", { parent });
+    const unanswered = new Promise<"unanswered">((resolve) => setTimeout(resolve, 200, "unanswered"));
+    expect(await Promise.race([getHostMemoryStats(), unanswered])).toEqual({ jsHeapBytes: 4 * 1024 * 1024 });
+    expect(nativeStats).not.toHaveBeenCalled();
   });
 });

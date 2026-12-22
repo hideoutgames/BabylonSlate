@@ -4,7 +4,7 @@ node: tween.tint
 
 # Tween 2D Tint
 
-Blends the tint colour of a 2D component from A to B over Duration seconds.
+Blends the tint color of a 2D component from A to B over Duration seconds.
 
 ## Inputs
 
@@ -26,7 +26,7 @@ Blends the tint colour of a 2D component from A to B over Duration seconds.
 ## Notes
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
-- Tint multiplies the component's own colours.
+- Tint multiplies the component's own colors.
 - A new tween on the same property cancels the running one, which then never runs **Completed**.
 - An object this tween cannot change, such as one of another kind, cancels it too, with a warning in the **Output Log** naming the object.
 - Latent: the node finishes later without pausing the rest of the game.

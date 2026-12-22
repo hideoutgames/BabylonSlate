@@ -29,7 +29,7 @@ Runs your own TypeScript or JavaScript function body inline, with custom input a
 ## Notes
 
 - Add input and output pins in the **Inspector**; each pin name becomes a variable in the body.
-- Names must be valid identifiers, not reserved words or `extensions`, and unique across inputs and outputs, or the node fails when it runs.
+- Names must be valid identifiers, not reserved words, `ctx` or `extensions`, and unique across inputs and outputs, or the node fails when it runs.
 - The body can call gameplay extension libraries as `extensions.<Library Name>`. See [Scripts in TypeScript](../typescript.md#extension-libraries).
 - Types are removed when the script compiles and are not checked. See [Scripts in TypeScript](../typescript.md#types).
 - Outputs start at their type default and keep whatever the body assigns. Syntax errors appear in **Compiler Results**.

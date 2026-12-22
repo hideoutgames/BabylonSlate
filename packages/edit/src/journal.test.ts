@@ -44,6 +44,7 @@ import {
 import {
   ReorderFolderCommand,
   SetActorClassCommand,
+  SetActorFieldCommand,
   SetActorPropertiesCommand,
   SetComponentClassCommand,
   SetComponentNameCommand,
@@ -175,6 +176,7 @@ describe("journal", () => {
       new SetComponentMaterialInstanceCommand(actorId, componentId, undefined, { materialGuid: "mat", parameters: { Amount: { kind: "float", value: 0.5 } } }),
       new ReplaceSceneCommand(scene, { ...scene, name: "Replaced" }),
       new SetActorPropertiesCommand(actorId, undefined, { sceneLayerActors: [{ classId: "Hud", defaults: {} }] }),
+      new SetActorFieldCommand(actorId, "variables", undefined, { "member-speed": 4 }),
       new SetActorClassCommand(actorId, "Actor", "Door"),
       new SetComponentClassCommand(actorId, componentId, "MeshComponent", "LightComponent"),
       new SetComponentNameCommand(actorId, componentId, undefined, "Hero Body"),

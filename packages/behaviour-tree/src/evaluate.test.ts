@@ -1424,6 +1424,55 @@ describe("per-tick decorator scans", () => {
   });
 });
 
+describe("a Parallel around other composites", () => {
+  const wait = (id: string, durationMs: number): BtNode => ({ ...node(id, "task", "bt.task.wait"), properties: { durationMs } });
+  const setKey = (id: string, key: string): BtNode => ({ ...node(id, "task", "bt.task.setBlackboard"), properties: { key, value: true } });
+  /** Chase while `target` is set, else patrol; both run until something else ends them. */
+  const behaviour = (abortMode: BtDecorator["abortMode"]): BtNode[] => [
+    node("behaviour", "selector", "bt.composite.selector", ["chase", "patrol"]),
+    { ...wait("chase", 60_000), decorators: [{ id: "see", classId: "bt.decorator.blackboardIsSet", abortMode, observedKeys: ["target"], properties: { key: "target" } }] },
+    wait("patrol", 60_000),
+  ];
+  const run = (doc: BehaviourTreeDocument, ticks: number, state: BtEvalState | null = null) => {
+    for (let i = 0; i < ticks; i++) state = evaluateBehaviourTree(doc, state, 0.1);
+    return state!;
+  };
+
+  it("ticks the children after a nested parallel that is still running", () => {
+    const doc = tree([
+      node("root", "parallel", "bt.composite.parallel", ["inner", "after"]),
+      node("inner", "parallel", "bt.composite.parallel", ["w1", "w2"]),
+      wait("w1", 1000), wait("w2", 1000), setKey("after", "ran"),
+    ], "root");
+    expect(run(doc, 1).blackboard.ran).toBe(true);
+  });
+
+  it.each<[string, string[], BtNode[], BtNode["services"]]>([
+    ["a sibling branch", ["perception", "behaviour"], [
+      node("perception", "sequence", "bt.composite.sequence", ["look", "found", "idle"]), wait("look", 300), setKey("found", "target"), wait("idle", 60_000),
+    ], []],
+    ["a service of the parallel", ["idle", "behaviour"], [wait("idle", 60_000)],
+      [{ id: "sense", classId: "bt.service.setBlackboard", intervalMs: 300, randomDeviationMs: 0, properties: { key: "target", value: true } }]],
+  ])("aborts a lower branch in favour of a higher one when %s sets its key", (_name, children, others, services) => {
+    const root: BtNode = { ...node("root", "parallel", "bt.composite.parallel", children), services };
+    const doc = tree([root, ...others, ...behaviour("lowerPriority")], "root");
+    expect(run(doc, 2).lastResults).toMatchObject({ chase: "failure", patrol: "running" });
+    expect(run(doc, 10).lastResults).toMatchObject({ chase: "running" });
+  });
+
+  it.each<[string, BtNode[]]>([["alone", []], ["under a parallel", [node("root", "parallel", "bt.composite.parallel", ["behaviour"])]]])(
+    "a selector %s leaves its higher branch when the key goes and returns when it is back", (_name, above) => {
+      const doc = tree([...above, ...behaviour("both")], above.length ? "root" : "behaviour");
+      const running = (state: BtEvalState) => ["chase", "patrol"].filter((id) => state.lastResults[id] === "running");
+      let state = run(doc, 2, { ...run(doc, 1), blackboard: { target: true } });
+      expect(running(state)).toEqual(["chase"]);
+      state = run(doc, 2, { ...state, blackboard: {} });
+      expect(running(state)).toEqual(["patrol"]);
+      state = run(doc, 2, { ...state, blackboard: { target: true } });
+      expect(running(state)).toEqual(["chase"]);
+    });
+});
+
 describe("evaluation breakpoints", () => {
   function breakpointsOn(...ids: string[]) {
     const hits: string[] = [];

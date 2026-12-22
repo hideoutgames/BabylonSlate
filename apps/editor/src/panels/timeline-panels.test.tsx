@@ -132,4 +132,23 @@ describe("Clips", () => {
     await vi.waitFor(() => expect(lastScene().timelineClips![0]!.timelineAsset).toBe("new-guid"));
     expect(createAsset).toHaveBeenCalledWith({ type: "Timeline", name: "Hall", ownerPath: "assets/Main.scene.hasset" });
   });
+
+  it("binds the clip in the scene as it is once the asset exists", async () => {
+    harness.clips = [createTimelineClip("intro", "Intro")];
+    let finish!: (guid: string) => void;
+    const createAsset = () => new Promise<string>((resolve) => { finish = resolve; });
+    const clipsPanel = () => <AssetCreateProvider value={{ canCreate: () => true, typeLabel: (type) => type, createAsset }}>
+      <KeybindProvider><TimelineClipsPanel {...panel} /></KeybindProvider>
+    </AssetCreateProvider>;
+    const view = render(clipsPanel());
+    openMenu("Intro");
+    fireEvent.click(screen.getByTestId("timeline-clip-menu-new-bind"));
+    fireEvent.click(screen.getByRole("button", { name: "Create and Bind" }));
+    // Another edit lands while the asset is written.
+    harness.clips = [...harness.clips, createTimelineClip("outro", "Outro")];
+    view.rerender(clipsPanel());
+    finish("new-guid");
+    await vi.waitFor(() => expect(harness.applySceneChange).toHaveBeenCalled());
+    expect(lastScene().timelineClips!.map((clip) => [clip.name, clip.timelineAsset])).toEqual([["Intro", "new-guid"], ["Outro", undefined]]);
+  });
 });

@@ -188,13 +188,6 @@ function packedModelJsonEnd(bytes: Uint8Array): number | null {
   return jsonEnd;
 }
 
-/** JSON payload from an HPMO envelope without copying GLB bytes; null for a raw GLB. */
-export function peekPackedModelPayload(bytes: Uint8Array): ModelPayload | null {
-  const jsonEnd = packedModelJsonEnd(bytes);
-  if (jsonEnd === null) return null;
-  return normalizeModelPayload(JSON.parse(packedDecoder.decode(bytes.subarray(PACKED_MODEL_PREFIX_BYTES, jsonEnd))));
-}
-
 /** Unwrap a packed Model envelope; raw GLB returns null. Throws for a malformed envelope. */
 export function decodePackedModelAsset(
   bytes: Uint8Array,

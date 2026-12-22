@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@haptic/ui/components/button";
 import { Input } from "@haptic/ui/components/input";
+import { CommitTextInput } from "./commit-text-input";
 import { ListRowActions } from "./list-row-actions";
 
 export type NamedListItemRenderArgs = {
@@ -38,7 +39,10 @@ function moveItem(values: readonly string[], index: number, delta: number): stri
   return next;
 }
 
-/** Reorderable named string rows with a compact up / down / trash cluster. */
+/**
+ * Reorderable named string rows with a compact up / down / trash cluster. A row's text applies once per edit, never
+ * per keystroke: hosts drop blank and repeated names, so a half-typed one would take its row with it.
+ */
 export function NamedListEditor({
   values,
   onChange,
@@ -85,14 +89,17 @@ export function NamedListEditor({
                 })}
               </div>
             ) : (
-              <Input
+              <CommitTextInput
                 id={`${rootId}-${index}-value`}
                 aria-label={`${itemLabel} ${index + 1}`}
-                className={`${ROW_CONTROL} min-w-0 flex-1`}
+                className={ROW_CONTROL}
                 value={value}
-                onChange={(event) => {
+                onCommit={(text) => {
+                  // An empty name is ignored: only the trash button removes a row.
+                  const name = text.trim();
+                  if (!name || name === value) return;
                   const rows = [...values];
-                  rows[index] = event.target.value;
+                  rows[index] = name;
                   onChange(rows);
                 }}
                 data-testid={`${rootId}-${index}-value`}

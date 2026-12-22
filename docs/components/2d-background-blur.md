@@ -15,7 +15,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Helpers > 2D Bac
 | Setting | Description |
 | --- | --- |
 | Blur Strength | How far the blur spreads, from 0 (no blur) to 100. Default 10. It is measured in the layer's design pixels, so the blur looks the same on every screen size and resolution. |
-| Tint | A colour multiplied into the blurred picture. Default white. |
+| Tint | A color multiplied into the blurred picture. Default white. |
 | Opacity | How much of the blurred picture covers what is behind, from 0 (none) to 1 (default). A faded container fades the blur with it, and child actors fade with this ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Corner Radius | Rounds the rectangle's corners, in layer units (pixels). Default 0 (square). The rounded edge is not smoothed. |
 | Hit Test | Whether taps hit the rectangle. Ignore (default) lets them pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |

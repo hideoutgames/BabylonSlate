@@ -1,11 +1,8 @@
-import {
-  eulerDegreesToQuaternion,
-  quaternionToEulerDegrees,
-  type SerializedComponent,
-} from "@haptic/core";
+import type { SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { parseConstraintProperties } from "@haptic/physics";
 import type { ComponentPropertyContext } from "./component-property-rows";
+import { rotationField } from "./rotation-angles";
 
 /** Scene and Class authoring share the same serialized constraint properties. */
 export function physicsConstraintPropertyRows(
@@ -94,13 +91,14 @@ export function physicsConstraintPropertyRows(
       value: parsed.collideConnected, defaultValue: false,
       onChange: (value) => update("collideConnected", value),
     },
-    vectorRow("anchorA", "Local Anchor", "Connection point in this body's local coordinates, in scene units."),
-    vectorRow("anchorB", "Target Local Anchor", "Connection point in the target body's local coordinates, in scene units."),
+    vectorRow("anchorA", "Local Anchor", "Connection point in this body's local coordinates, in world units."),
+    vectorRow("anchorB", "Target Local Anchor", "Connection point in the target body's local coordinates, in world units."),
   ];
   if (parsed.kind === "fixed") {
     for (const key of ["frameA", "frameB"] as const) {
       const frame = parsed[key];
-      const angles = quaternionToEulerDegrees([frame.x, frame.y, frame.z, frame.w]);
+      const rotation = rotationField(id(key));
+      const angles = rotation.angles([frame.x, frame.y, frame.z, frame.w]);
       rows.push({
         kind: "vector3", id: id(key),
         label: key === "frameA" ? "Local Frame Rotation" : "Target Frame Rotation",
@@ -108,7 +106,7 @@ export function physicsConstraintPropertyRows(
         value: twoD ? [angles[2], 0, 0] : angles,
         axes: twoD ? ["Z"] : ["X", "Y", "Z"],
         onChange: (value) => {
-          const [x, y, z, w] = eulerDegreesToQuaternion(twoD ? [0, 0, value[0]] : [value[0], value[1], value[2]]);
+          const [x, y, z, w] = rotation.rotation(twoD ? [0, 0, value[0]] : [value[0], value[1], value[2]]);
           update(key, { x, y, z, w });
         },
       });

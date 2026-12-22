@@ -1,3 +1,4 @@
+import { variableOverrideMemberId } from "@haptic/core";
 import type {
   SceneSettings,
   SerializedActor,
@@ -13,6 +14,7 @@ import type { SetActorSuppressedComponentsCommand, SetComponentMaterialInstanceC
 import type {
   ReorderFolderCommand,
   SetActorClassCommand,
+  SetActorFieldCommand,
   SetActorPropertiesCommand,
   SetComponentClassCommand,
   SetComponentNameCommand,
@@ -38,6 +40,20 @@ function withProperty(
 ): Record<string, unknown> {
   const next = { ...properties, [key]: value };
   if (value === undefined) delete next[key];
+  return next;
+}
+
+/**
+ * `component` with one field set: `var:<member id>` (`variableOverrideKey`, as
+ * in `overrideKeys`) is its value of a Class variable, any other a property.
+ */
+function withComponentValue(component: SerializedComponent, field: string, value: unknown): SerializedComponent {
+  const memberId = variableOverrideMemberId(field);
+  if (memberId === null) return { ...component, properties: withProperty(component.properties, field, value) };
+  const variables = withProperty(component.variables ?? {}, memberId, value);
+  const next: SerializedComponent = { ...component, variables };
+  // Documents omit the record when it holds none.
+  if (Object.keys(variables).length === 0) delete next.variables;
   return next;
 }
 
@@ -545,7 +561,7 @@ export class ReparentComponentCommand implements EditCommand<SerializedScene> {
 export type ComponentLinkage = Pick<SerializedComponent, "sourceId" | "overrideKeys">;
 export type ComponentLinkageChange = { from: ComponentLinkage; to: ComponentLinkage };
 
-function mergeComponentLinkage(
+export function mergeComponentLinkage(
   earlier: ComponentLinkageChange | undefined,
   later: ComponentLinkageChange | undefined,
 ): ComponentLinkageChange | undefined {
@@ -553,7 +569,7 @@ function mergeComponentLinkage(
   return earlier ?? later;
 }
 
-function withComponentLinkage(component: SerializedComponent, linkage?: ComponentLinkage): SerializedComponent {
+export function withComponentLinkage(component: SerializedComponent, linkage?: ComponentLinkage): SerializedComponent {
   if (!linkage) return component;
   const next = { ...component };
   delete next.sourceId;
@@ -598,6 +614,7 @@ export class SetComponentLinkageCommand implements EditCommand<SerializedScene> 
   }
 }
 
+/** Sets one property, or with `property` `var:<member id>` one Class variable's value. */
 export class SetComponentPropertyCommand
   implements EditCommand<SerializedScene>
 {
@@ -637,11 +654,11 @@ export class SetComponentPropertyCommand
 
   apply(doc: SerializedScene): SerializedScene {
     return replaceComponent(doc, this.actorId, this.componentId, (component) =>
-      withComponentLinkage({
-        ...component,
+      withComponentLinkage(
         // A copy, so an in-place write to the live value cannot reach the snapshot.
-        properties: withProperty(component.properties, this.property, structuredClone(this.to)),
-      }, this.linkage?.to));
+        withComponentValue(component, this.property, structuredClone(this.to)),
+        this.linkage?.to,
+      ));
   }
 
   invert(): SetComponentPropertyCommand {
@@ -1018,6 +1035,7 @@ export type SceneEditCommand =
   | SetActorSuppressedComponentsCommand
   | SetComponentMaterialInstanceCommand
   | SetActorPropertiesCommand
+  | SetActorFieldCommand
   | SetActorClassCommand
   | SetComponentClassCommand
   | SetComponentNameCommand
@@ -1058,6 +1076,7 @@ export const SCENE_COMMAND_TYPES = [
   "scene.setActorSuppressedComponents",
   "scene.setComponentMaterialInstance",
   "scene.setActorProperties",
+  "scene.setActorField",
   "scene.setActorClass",
   "scene.setComponentClass",
   "scene.setComponentName",

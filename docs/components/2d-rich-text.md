@@ -75,9 +75,9 @@ Tags use square brackets and can nest. Close them with the same name, such as `[
 | Tag | Effect |
 | --- | --- |
 | `[b]`, `[i]`, `[u]` | Bold, italic, underline. |
-| `[color=red]` | Colour, by name (red, orange, yellow, green, blue, purple, white, black and other basic colours) or hex such as `#ff8800`. |
+| `[color=red]` | Color, by name (red, orange, yellow, green, blue, purple, white, black and other basic colors) or hex such as `#ff8800`. |
 | `[size=48]` | Letter size in pixels. With a pixel font, it rounds to the nearest whole multiple of the font's Pixel Size. |
-| `[outline=2]`, `[outline-color=black]` | Outline width and colour. `[outline]` alone keeps the **Outline** setting, or uses 1 when that is 0. |
+| `[outline=2]`, `[outline-color=black]` | Outline width and color. `[outline]` alone keeps the **Outline** setting, or uses 1 when that is 0. |
 | `[img=… size=32]` | An inline image from a Texture. In the **Content Browser**, choose **Copy Asset Reference** on the Texture and paste the reference after `img=`. Size is optional. If no asset has that reference, Play does not start and names the Actor and component that use it ([Play stops on a missing asset](../start/editor-tour.md#when-play-cannot-start)). |
 | `[shake=1]` | Jitters each letter. The number is the strength. |
 | `[wave=2]` | Moves letters up and down in a wave. The number is the speed. Add `intensity=2` to change the height. |
@@ -105,7 +105,7 @@ Read and change a letter with **Get** and **Set** nodes on these variables:
 | Scale | Size multiplier for width and height. 1 is the normal size. |
 | Rotation | Turn in degrees, added to the letter's own. |
 | Opacity | From 0 (invisible) to 1 (fully visible), multiplied with the built-in Fade and with the Opacity of the elements that hold it ([Opacity](../scenes/scene-layers.md#opacity)). |
-| Tint | A colour the letter is multiplied by, on top of the component's **Tint**. White leaves it unchanged. Only red, green and blue are used, each from 0 to 1; use Opacity for transparency. |
+| Tint | A color the letter is multiplied by, on top of the component's **Tint**. White leaves it unchanged. Only red, green and blue are used, each from 0 to 1; use Opacity for transparency. |
 
 - Appear modes run first, each from the letter at rest; letter effects then change what the modes left.
 - A letter stays hidden until its reveal starts, as with the built-in modes.

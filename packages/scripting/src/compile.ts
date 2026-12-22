@@ -40,7 +40,7 @@ export function compileGraph(
   const preamble = modulePreamble(s.graph, options);
   const entries = entryNodes(s.graph);
   const compiledEntries: CompiledEntry[] = [];
-  const usedNames = new Set<string>();
+  const usedNames = new Set(options.reservedExportNames);
 
   for (const entry of entries.length > 0 ? entries : [null]) {
     if (entry && s.shouldStrip(entry)) continue;

@@ -1,8 +1,8 @@
-import type { SerializedComponent } from "@haptic/core";
+import { newGuid, type SerializedComponent } from "@haptic/core";
 import { nextCopyName } from "@haptic/assets";
 import { prefabComponentLabelParts, renamedComponentName } from "../panels/add-component-catalog";
 import { componentSlotUnder } from "./add-into-container";
-import { componentSubtreeIds, nextPrefabComponentId } from "./prefab-preview";
+import { componentSubtreeIds } from "./prefab-preview";
 
 /**
  * Duplicate: a copy of each root's subtree, right after that subtree, as one list. Copies get new ids, parent links
@@ -27,14 +27,7 @@ export function duplicatePrefabComponents<T extends SerializedComponent>(
   for (const rootId of roots) {
     const subtree = componentSubtreeIds(next, rootId);
     const originals = next.filter((component) => subtree.has(component.id));
-    const ids = new Map<string, string>();
-    // Ids already given out count as taken: only `id` is read.
-    const claimed: SerializedComponent[] = [...next];
-    for (const original of originals) {
-      const id = nextPrefabComponentId(claimed);
-      ids.set(original.id, id);
-      claimed.push({ id, classId: "", properties: {} });
-    }
+    const ids = new Map(originals.map((original) => [original.id, newGuid()]));
     const copies = originals.map((original) => {
       const name = nextCopyName(prefabComponentLabelParts(original).name, [...taken]);
       taken.add(name);

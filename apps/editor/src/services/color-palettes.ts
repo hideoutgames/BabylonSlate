@@ -65,10 +65,6 @@ export function deletePalette(palettes: readonly ColorPalette[], paletteId: stri
   return palettes.filter((palette) => palette.id !== paletteId);
 }
 
-export function movePalette(palettes: readonly ColorPalette[], paletteId: string, toIndex: number): ColorPalette[] {
-  return moved(palettes, palettes.findIndex((palette) => palette.id === paletteId), toIndex);
-}
-
 /** Appends a swatch named `name`, or its upper-case hex, unique in its palette. */
 export function addSwatch(palettes: readonly ColorPalette[], paletteId: string, color: PaletteRgba, name?: string): PaletteEdit | null {
   if (!palettes.some((palette) => palette.id === paletteId)) return null;

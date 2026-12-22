@@ -445,7 +445,7 @@ const HELPER_CLASSES: ReadonlySet<string> = new Set(["2DButtonComponent", "2DFoc
  * A helper actor that decorates its parent and occupies no slot: only Masks, Focus Targets, and a 2D Button
  * that is interaction-only because its parent draws a surface.
  */
-export function isOverlayHelperActor(actor: SlotActor, parent: SlotActor | undefined): boolean {
+export function isOverlayHelperActor(actor: Pick<SlotActor, "components">, parent: Pick<SlotActor, "components"> | undefined): boolean {
   const components = live(actor);
   if (components.length === 0 || !components.every((component) => HELPER_CLASSES.has(component.classId))) return false;
   return !components.some((component) => component.classId === "2DButtonComponent") ||
@@ -488,11 +488,6 @@ export function overlaySlotParentComponent<C extends ComponentLike>(component: C
 /** A slotted actor's slot as layout applies it, from its parent's schema. */
 export function resolvedOverlayActorSlot(actor: { layoutSlot?: unknown }, parent: Parameters<typeof overlaySlotSchema>[0]): ResolvedOverlaySlot {
   return resolveOverlaySlot(actor.layoutSlot, overlaySlotSchema(parent, normalizeOverlayLayoutSlot(actor.layoutSlot)?.slotName));
-}
-
-/** A slotted component's slot as layout applies it, from its parent component's schema. */
-export function resolvedOverlayComponentSlot(component: { properties?: Readonly<Record<string, unknown>> }, parent: SchemaComponent, siblings?: readonly SchemaComponent[]): ResolvedOverlaySlot {
-  return resolveOverlaySlot(component.properties?.layoutSlot, overlaySlotSchemaForComponent(parent, siblings));
 }
 
 /** Whether a box lays its children out in grid cells by Row and Column (Uniform Grid, Grid Panel). */

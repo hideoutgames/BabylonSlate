@@ -241,6 +241,13 @@ function isAudioCommand(command: CommandMessage): command is QueuedCommand {
   );
 }
 
+/** Whether `next` sets again what the waiting `earlier` sets: the same setting of the same voice or channel, or the master volume. */
+function supersedesQueued(next: QueuedCommand, earlier: QueuedCommand): boolean {
+  if (next.type !== earlier.type || next.type === "playSound" || next.type === "stopSound") return false;
+  if ("voiceId" in next) return next.voiceId === (earlier as typeof next).voiceId;
+  return !("channelGuid" in next) || next.channelGuid === (earlier as typeof next).channelGuid;
+}
+
 type PlaySoundCommand = Extract<CommandMessage, { type: "playSound" }>;
 
 /** A play call's pitch multiplier: 0.25 to 4, as an Audio asset's own pitch; 1 when not a finite number. */
@@ -623,6 +630,9 @@ export class AudioService {
     const named = command.type === "playSound" ? command.voiceId?.trim() : "";
     if (named) this.pendingPlays.set(named, (this.pendingPlays.get(named) ?? 0) + 1);
     if (!this.unlocked) {
+      // Only the latest value counts: a fade's would push the play it belongs to out of the queue.
+      const superseded = this.queue.findIndex((waiting) => supersedesQueued(command, waiting));
+      if (superseded >= 0) this.queue.splice(superseded, 1);
       if (this.queue.length >= AUDIO_PRE_UNLOCK_QUEUE_CAP) {
         const discarded = this.queue.shift();
         if (discarded?.type === "playSound") this.settlePlay(discarded, this.generation);

@@ -31,6 +31,7 @@ import {
 import {
   actorSubtree,
   folderSubtree,
+  newGuid,
   nextFolderId,
   type SerializedActor,
   type SerializedOutlinerFolder,
@@ -95,7 +96,6 @@ import { getAppSettingsSnapshot } from "../context/app-settings-context";
 import { addNewSceneActors, droppedCopyPosition } from "../lib/new-actor-z-order";
 import {
   duplicateSceneActor,
-  nextActorId,
   placementMergeKey,
   type PlaceActorItem,
 } from "../lib/place-actors";
@@ -645,8 +645,11 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       const doomedActors = new Set<string>();
       if (deleteContents) {
         // Attachment children appear beneath their parent actor, even when
-        // their own folderId is unset or names a different folder.
+        // their own folderId is unset or names a different folder, so only
+        // the actors listed in a folder themselves decide.
+        const present = new Set(currentScene.actors.map((actor) => actor.id));
         for (const actor of currentScene.actors) {
+          if (actor.parentId !== null && present.has(actor.parentId)) continue;
           if (actor.folderId === null || !doomedFolders.has(actor.folderId))
             continue;
           for (const child of actorSubtree(currentScene, actor.id)) {
@@ -779,7 +782,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   const wrapActors = useCallback((ids: readonly string[], classId: string) => {
     const currentScene = sceneRef.current;
     if (!currentScene) return;
-    const containerId = nextActorId(currentScene);
+    const containerId = newGuid();
     const next = wrapSceneActors(currentScene, ids, classId, containerId);
     if (!next) return;
     mutate(next);

@@ -95,17 +95,12 @@ export interface MeshAssetContext {
   validateMaterialParameter?: (guid: string, name: string, value: import("@haptic/core").MaterialParameterValue) => boolean;
 }
 
-function sortedMapKeys(map: ReadonlyMap<string, unknown> | undefined): string {
-  if (!map || map.size === 0) return "";
-  return [...map.keys()].sort().join(",");
-}
-
 function payloadMapFingerprint(map: ReadonlyMap<string, unknown> | undefined): string {
   if (!map || map.size === 0) return "";
   return JSON.stringify([...map.entries()].sort(([a], [b]) => a.localeCompare(b)));
 }
 
-type PayloadKind = "tilemaps" | "waters" | "tilesets";
+type PayloadKind = "sprites" | "spriteAnims" | "tilemaps" | "waters" | "tilesets";
 
 /**
  * `payloadMapFingerprint` that remembers each payload's serialized form under
@@ -232,8 +227,8 @@ export function meshAssetFingerprintWithoutModels(
     payloads ? payloads.fingerprint(kind, map, assets?.payloadRevisions) : payloadMapFingerprint(map);
   return [
     `ppu:${assets?.pixelsPerUnit ?? ""}:${assets?.layerSpace === true ? "layer" : ""}`,
-    `sprites:${sortedMapKeys(assets?.spritePayloads)}`,
-    `spriteAnims:${sortedMapKeys(assets?.spriteAnimations)}`,
+    `sprites:${payloadFingerprint("sprites", assets?.spritePayloads)}`,
+    `spriteAnims:${payloadFingerprint("spriteAnims", assets?.spriteAnimations)}`,
     `tilemaps:${payloadFingerprint("tilemaps", assets?.tilemaps)}`,
     `waters:${payloadFingerprint("waters", assets?.waters)}`,
     `tilesets:${payloadFingerprint("tilesets", assets?.tilesets)}`,

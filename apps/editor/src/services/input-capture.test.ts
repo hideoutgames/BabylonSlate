@@ -578,6 +578,30 @@ describe("exclusive game input ownership", () => {
     expect(read().actions.Pointer.pressed).toBe(true);
   });
 
+  it("takes the first key press, mouse move and click after their releases went to another app, but no key still held", () => {
+    const { canvas, handle, key, read } = fixture();
+    const mouse = (phase: string, button: number, buttons: number) => canvas.dispatchEvent(Object.assign(
+      new Event(phase, { bubbles: true, cancelable: true }),
+      { pointerId: 1, offsetX: 10, offsetY: 20, button, buttons, pointerType: "mouse" },
+    ));
+    handle.setSuppressed(false);
+    key("keydown");
+    mouse("pointerdown", 0, 1);
+    read();
+    window.dispatchEvent(new Event("blur"));
+    expectNeutral(read());
+    window.dispatchEvent(new Event("focus"));
+    key("keydown", true);
+    mouse("pointermove", -1, 1);
+    expect(handle.ring.drain()).toEqual([]);
+    key("keydown");
+    mouse("pointermove", -1, 0);
+    mouse("pointerdown", 0, 1);
+    const fresh = read();
+    expect(fresh.actions.Keyboard.pressed).toBe(true);
+    expect(fresh.actions.Pointer.pressed).toBe(true);
+  });
+
   it("neutralizes a held pad on its first explicit ownership boundary", () => {
     const canvas = document.createElement("canvas");
     document.body.append(canvas);

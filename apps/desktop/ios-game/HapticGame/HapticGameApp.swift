@@ -17,6 +17,8 @@ struct HapticGameApp: App {
                 .statusBarHidden()
                 .persistentSystemOverlays(.hidden)
                 .background(Color.black)
+                // A controller or tilt plays without touches, which alone would let the screen dim and lock.
+                .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         }
     }
 }

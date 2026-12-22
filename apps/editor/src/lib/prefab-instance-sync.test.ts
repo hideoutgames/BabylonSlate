@@ -639,6 +639,19 @@ describe("authoredPrefabComponentsFromViews", () => {
     expect(authoredPrefabComponentsFromViews([body], [])[0]!.materialInstance).toEqual(tint);
   });
 
+  it("keeps the Class variable values of every row an edit stores, and those an inherited row leaves alone inherited", () => {
+    const gauge = (id: string, max: number): SerializedComponent => ({ id, classId: "Gauge", properties: {}, variables: { "member-max": max }, parentId: null });
+    const ancestors = [{ classId: "Base", components: [gauge("health", 250)] }];
+    const views = mergePrefabComponents(ancestors, [gauge("mana", 40)]);
+    // Nothing of the inherited row differs, so it stays inherited.
+    expect(authoredPrefabComponentsFromViews(views, ancestors)).toEqual([gauge("mana", 40)]);
+
+    const edited = views.map((view) => view.id === "health" ? { ...view, variables: { "member-max": 300 } } : view);
+    const stored = authoredPrefabComponentsFromViews(edited, ancestors);
+    expect(stored[0]).toMatchObject({ id: "health", variables: { "member-max": 300 }, overrideKeys: ["var:member-max"] });
+    expect(mergePrefabComponents(ancestors, stored).map((row) => row.variables)).toEqual([{ "member-max": 300 }, { "member-max": 40 }]);
+  });
+
   it("keeps a reparented subclass's overrides of rows the new parent lacks as its own rows; rows it only inherited leave with the old parent", () => {
     const oldParent = [{ classId: "Old", components: [createMeshComponent("body", "box"), createMeshComponent("hat", "cone")] }];
     const stored = authoredPrefabComponentsFromViews(

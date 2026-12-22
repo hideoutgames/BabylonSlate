@@ -18,4 +18,4 @@ Runs when the actor this graph belongs to is destroyed.
 - Once the event returns, the actor counts as destroyed for everyone, including references other actors stored.
 - [Destroy Actor](destroy-actor.md) on Self here does nothing and does not run the event again. A **Delay** or other waiting node started here never continues, and nothing you start here can keep the actor alive. Actors you spawn here are new actors and play normally.
 - Runs when the actor is destroyed during play: by [Destroy Actor](destroy-actor.md), or when a scene change removes it (after the Game Instance's [Event On Scene Exit](event-on-scene-exit.md)). It does not run when Play stops or the game quits; use [Event On End](event-on-end.md) on the Game Instance for that.
-- On a component class the node is titled **Event Destroyed**.
+- On a component class the node is titled **Event Destroyed**. It also runs when [Remove Component](remove-component.md) takes the component off its actor, with the component still valid, and, unlike the actor's event, when Play stops.

@@ -27,6 +27,8 @@ describe("parseRichTextColor", () => {
     expect(parseRichTextColor("#ff0000")).toEqual([1, 0, 0]);
     expect(parseRichTextColor("orange")).toEqual([1, 165 / 255, 0]);
     expect(parseRichTextColor("not-a-color")).toBeNull();
+    // Names every object has are no colours either: a player can type them.
+    expect(["constructor", "__proto__", "toString"].map(parseRichTextColor)).toEqual([null, null, null]);
   });
 });
 

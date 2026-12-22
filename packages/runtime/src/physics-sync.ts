@@ -5,6 +5,7 @@ import {
   multiplyQuat,
   parseRigidBodyProperties,
   rotateQuatVec,
+  type CharacterMovementResult,
   type ColliderDesc,
   type Occluder2DShape,
   colliderShapeOutline2D,
@@ -198,6 +199,8 @@ export class PhysicsWorldSync {
         // A chain ancestor from another layer still releases its composed pose.
         !this.worldTransforms.has(actor.guid)
       ) return;
+      // A restarted Scene's actors have the same guids, and their collision is on.
+      if (this.collisionOff.delete(actor.guid)) this.invalidateChannels();
       this.destroyedActors.add(actor);
       this.dirtyStructure.delete(actor);
       this.dirtyTransforms.delete(actor);
@@ -1641,7 +1644,7 @@ export class PhysicsWorldSync {
       this.characterByActor.set(actor.guid, actor.guid);
     }
     const startPose = physicsPose(current().get(actor.guid)!);
-    const moved = this.backend.moveCharacter(actor.guid, translation, dt, startPose);
+    const moved = this.solveCharacterMove(actor, translation, dt, startPose);
     if (!moved) return;
     // The controller also moves a static body natively: republish it next sync.
     this.staticPoses.delete(actor.guid);
@@ -1657,6 +1660,13 @@ export class PhysicsWorldSync {
     actor.transform.rotation.y = localTransform.rotation.y;
     actor.transform.rotation.z = localTransform.rotation.z;
     actor.transform.rotation.w = localTransform.rotation.w;
+  }
+
+  /** The backend's character solve from `startPose`, whose depth (an actor's Z-Order) a 2D world's result keeps. */
+  private solveCharacterMove(actor: Actor, translation: Vec3, dt: number, startPose: PhysicsTransform): CharacterMovementResult | null {
+    const moved = this.backend.moveCharacter(actor.guid, translation, dt, startPose);
+    if (moved && this.backend.kind === "2d") moved.position.z = startPose.position.z;
+    return moved;
   }
 
   /**
@@ -1700,7 +1710,7 @@ export class PhysicsWorldSync {
     // The backend keeps the authored facing and replaces the pre-movement
     // target captured at the start of this physics tick.
     const startPose = physicsPose(world(actor));
-    const moved = this.backend.moveCharacter(actor.guid, translation, dt, startPose);
+    const moved = this.solveCharacterMove(actor, translation, dt, startPose);
     if (!moved) return null;
     this.recordKinematicTargetWritten(actor.guid, moved);
     const cachedWorld = this.worldTransforms.get(actor.guid);

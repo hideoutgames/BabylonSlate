@@ -4,7 +4,7 @@ component: HemisphericFillLightComponent
 
 # Hemispheric Fill Light
 
-Soft fill light with one colour from above and another from below. It never casts shadows.
+Soft fill light with one color from above and another from below. It never casts shadows.
 
 ## Add it
 
@@ -15,8 +15,8 @@ Select an actor, then choose **Add Component > Rendering > Hemispheric Fill Ligh
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns the light on or off. Default on. |
-| Color | The colour of light from above. Default white. |
-| Ground Color | The colour of light from below. Default black. |
+| Color | The color of light from above. Default white. |
+| Ground Color | The color of light from below. Default black. |
 | Intensity | Brightness, 0 to 16. Default 0.9. |
 
 ## Notes

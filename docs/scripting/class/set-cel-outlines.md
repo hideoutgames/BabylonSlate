@@ -4,7 +4,7 @@ node: scalability.setCelOutlines
 
 # Set CEL Outlines
 
-Turns global CEL outlines on or off and sets their colour and width.
+Turns global CEL outlines on or off and sets their color and width.
 
 ## Inputs
 

@@ -165,7 +165,8 @@ export function classIdForFileStem(stem: string): string {
 export function nextAssetCopyName(name: string, taken: (name: string) => boolean): string {
   const trimmed = name.trim();
   if (!taken(trimmed)) return trimmed;
-  const match = /^(.*?)\s+(\d+)$/.exec(trimmed);
+  // A longer run of digits (a timestamp) is part of the name: past 2^53, adding one no longer changes a number.
+  const match = /^(.*?)\s+(\d{1,9})$/.exec(trimmed);
   const base = match && match[1] ? match[1] : trimmed;
   for (let index = match && match[1] ? Number(match[2]) + 1 : 2; ; index += 1) {
     const candidate = `${base} ${index}`;

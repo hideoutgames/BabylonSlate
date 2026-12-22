@@ -24,4 +24,4 @@ Turns all of an actor's collision off, or back on.
 
 - While collision is off, none of the actor's colliders block or overlap anything, and traces and overlap queries pass through the actor.
 - The actor's Rigid Body keeps simulating, so a Dynamic body without collision falls through the floor.
-- Collision is on again for every actor when Play starts.
+- Collision is on again for every actor when Play starts, and for a scene's actors when the scene loads again.

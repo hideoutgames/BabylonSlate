@@ -8,7 +8,7 @@ Beyond imported models and primitives, Haptic has components that draw paths, ca
 | [Cable](../components/cable.md) | Ropes, wires and hanging cables | **Place Actors > Environment**, **Add Component > Physics** |
 | [Deformer](../components/deformer.md) | Bending and squashing a mesh with a cage | **Add Component > Rendering** |
 | [Dynamic Runtime Mesh](../components/dynamic-runtime-mesh.md) | Meshes built by scripts during Play | **Add Component > Rendering** |
-| [Outline](../components/outline.md) | A coloured silhouette around one actor | **Add Component > Rendering** |
+| [Outline](../components/outline.md) | A colored silhouette around one actor | **Add Component > Rendering** |
 | [3D Text](../components/text-3d.md) | Text in the world | **Place Actors > Environment**, **Add Component > Rendering** |
 
 ## Splines
@@ -70,7 +70,7 @@ An Outline draws a silhouette around an actor's geometry, in PBR and CEL project
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Enabled** | On | Shows the outline. |
-| **Color** | Near black | Outline colour. |
+| **Color** | Near black | Outline color. |
 | **Width** | 1 | Width in screen pixels, 0.25 to 8, independent of the actor's scale. |
 | **Render Through Meshes** | Off | Shows the outline through other geometry, for example to highlight a target behind a wall. |
 

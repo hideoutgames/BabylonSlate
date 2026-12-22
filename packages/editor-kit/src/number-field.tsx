@@ -38,6 +38,8 @@ export interface NumberFieldProps extends Omit<
   rejectOutOfRange?: boolean;
   /** Whole numbers only: drafts and expressions round to the nearest integer. */
   integer?: boolean;
+  /** Sends `onChange` once, on Enter, blur or Save All, instead of for every valid draft; see `NumericDragField`. */
+  commitOnEnd?: boolean;
   /** Shown after the value (`45°`); typing it is optional. */
   unit?: string;
 }
@@ -67,6 +69,7 @@ export function NumberField({
   max,
   rejectOutOfRange = false,
   integer = false,
+  commitOnEnd = false,
   unit,
   onBlur,
   onKeyDown,
@@ -162,7 +165,7 @@ export function NumberField({
           setDraft(raw);
           setFeedback(null);
           const parsed = parseDraft(raw);
-          if (parsed === undefined) return;
+          if (parsed === undefined || commitOnEnd) return;
           if (!inRange(parsed, min, max)) return;
           onChange(parsed);
         }}
@@ -183,7 +186,7 @@ export function NumberField({
             event.preventDefault();
             event.stopPropagation();
             cancelledRef.current = true;
-            if (draft !== null) onChange(baselineRef.current);
+            if (draft !== null && !commitOnEnd) onChange(baselineRef.current);
             setDraft(null);
             setFeedback(null);
             event.currentTarget.blur();

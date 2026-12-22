@@ -1,5 +1,6 @@
 import type { ProjectFolderHandle } from "@haptic/core";
 import { capacitorFileTransfer } from "./capacitor-file-transfer";
+import { callMain } from "./electron-call";
 import {
   FileTransferError,
   type NativeFileTransfer,
@@ -55,14 +56,14 @@ export function electronFileTransfer(bridge: ElectronFileTransferBridge): Native
       const cancel = () => void bridge.cancel(id).catch(() => undefined);
       signal?.addEventListener("abort", cancel, { once: true });
       try {
-        const result = await bridge.transfer(folder.id, {
+        const result = await callMain(() => bridge.transfer(folder.id, {
           id,
           method: request.method,
           url: request.url,
           headers: request.headers,
           path: request.path,
           ...(request.expected ? { expected: request.expected } : {}),
-        });
+        }));
         if ("error" in result) {
           throw result.errorCode ? new FileTransferError(result.errorCode, result.error) : new Error(result.error);
         }

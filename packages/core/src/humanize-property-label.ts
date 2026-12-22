@@ -24,8 +24,8 @@ const ACRONYMS: Record<string, string> = {
 };
 
 function titleCaseWord(word: string): string {
-  const canonical = ACRONYMS[word.toLowerCase()];
-  if (canonical) return canonical;
+  const key = word.toLowerCase();
+  if (Object.hasOwn(ACRONYMS, key)) return ACRONYMS[key]!;
   if (!word) return word;
   const isAllLower = word === word.toLowerCase();
   const isAllUpper = word === word.toUpperCase();

@@ -1,6 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
+ * The ANGLE backend that draws on `host`'s own GPU. Chromium answers a backend the host does not have with SwiftShader
+ * and no error, so a wrong one here measures the CPU.
+ */
+export function gpuAngleBackend(host: NodeJS.Platform = process.platform): "d3d11" | "metal" {
+  return host === "darwin" ? "metal" : "d3d11";
+}
+
+/**
  * Local performance-route configuration. Not used by CI. Run through the
  * owned test server (scripts/browser-session.mjs) so HAPTIC_TEST_BASE_URL and the
  * build identity are set, e.g.
@@ -44,14 +52,14 @@ export default defineConfig({
   },
   projects: [
     {
-      // Full Chromium in new headless mode with the machine GPU through ANGLE D3D11.
+      // Full Chromium in new headless mode with the machine's GPU through ANGLE.
       name: "perf-gpu",
       use: {
         ...devices["Desktop Chrome"],
         channel: "chromium",
         launchOptions: {
           args: [
-            "--use-angle=d3d11",
+            `--use-angle=${gpuAngleBackend()}`,
             "--ignore-gpu-blocklist",
             "--enable-gpu-rasterization",
             "--disable-background-timer-throttling",

@@ -277,11 +277,6 @@ export function nodeChainNamesInto(node: unknown, out: string[]): string[] {
   return out;
 }
 
-/** The node and its parents' names, the node's own first: what branch filters match against. */
-export function nodeChainNames(node: unknown): string[] {
-  return nodeChainNamesInto(node, []);
-}
-
 // ---------------------------------------------------------------------------
 // Look at and Two Bone IK. Both solve in actor space (the bone relative to the actor's root node, as Transform Bone's
 // Actor Space), through matrices, so a rig that mirrors an axis (a glTF root) solves the same as one that does not.

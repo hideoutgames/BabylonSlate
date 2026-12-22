@@ -39,14 +39,14 @@ To return to the Material, choose **Stop Previewing** in the bar, or **Stop Prev
 
 ## Pin types
 
-Each pin is coloured and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4** or **Texture**. Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
+Each pin is colored and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4** or **Texture**. Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
 
 - Math nodes such as **Add**, **Multiply**, **Mix** and **Degrees to Radians** work at the widest type among their inputs: the types wired in and the types of their unconnected inputs. Their output and connected inputs show that type.
 - Any number connects to any numeric pin, and the value is widened or narrowed to fit. One rule applies everywhere a value changes width: on wires, to unconnected inputs' values, to Parameters whose type changes and in previews.
   - A **Float** fills every channel: 2 becomes (2, 2, 2), or (2, 2, 2, 2) as a Vector4 or RGBA.
   - A shorter vector keeps its channels and fills a missing X, Y or Z with 0 and a missing fourth channel (W or alpha) with 1: a Vector2 (0.3, 0.6) becomes (0.3, 0.6, 0) as a Vector3 or RGB, and (0.3, 0.6, 0, 1) as a Vector4 or RGBA.
   - A longer vector drops its last channels: (1, 2, 3) becomes (1, 2) as a Vector2.
-- An unconnected math input is a **Float** until you convert it. To give it a vector value, right-click the pin and choose **Convert Pin**, then **Float**, **Vector2**, **Vector3** or **Vector4**. The pin's colour and its fields in the **Inspector** follow the new type, and its value keeps what it can: a Float 2 becomes (2, 2, 2) as a Vector3, and a Vector3 (1, 2, 3) becomes 1 as a Float. Converting is one undo step.
+- An unconnected math input is a **Float** until you convert it. To give it a vector value, right-click the pin and choose **Convert Pin**, then **Float**, **Vector2**, **Vector3** or **Vector4**. The pin's color and its fields in the **Inspector** follow the new type, and its value keeps what it can: a Float 2 becomes (2, 2, 2) as a Vector3, and a Vector3 (1, 2, 3) becomes 1 as a Float. Converting is one undo step.
 - Converting never changes wires: any number still connects to any numeric pin. A connected input takes the node's type, and the type you chose applies again when you disconnect it. Connected inputs, outputs and the declared inputs of **Custom GLSL** and Material Function nodes do not offer **Convert Pin**.
 
 ## Named Reroutes
@@ -59,7 +59,7 @@ A Named Reroute carries a value across the graph by name instead of by a long wi
 
 - Each name has exactly one [Named Reroute](../scripting/material/named-reroute.md) and any number of [usages](../scripting/material/named-reroute-usage.md). Names are unique: a taken name gets **_1**, **_2** and so on, including on copied and pasted reroutes.
 - Rename a reroute by double-clicking its title, with **Rename** in its menu, or in the **Inspector**'s **Name**. Every usage takes the new name.
-- Its **Color** in the **Inspector** colours the headers of the reroute and all its usages.
+- Its **Color** in the **Inspector** colors the headers of the reroute and all its usages.
 - Double-click a usage, or choose **Select Declaration** in its menu, to go to its Named Reroute.
 - A usage that feeds back into its own Named Reroute, directly or through other nodes and reroutes, is an error in **Compiler Results**. So is a usage whose Named Reroute was deleted, which shows **Missing Reroute**.
 - Named Reroutes belong to one graph: a Material's are not visible in a Material Function, and each Material Function has its own.
@@ -73,7 +73,7 @@ With no node selected, the **Inspector** shows these settings. Some apply to onl
 | --- | --- |
 | Domain | **Surface** (meshes and models), **Landscape**, **Post-Process** (full-screen passes), **Particle**, **Text** (2D text in Scene Layers), **Decal** (projected by a [Decal](../components/decal.md) or [Spawn Decal](../scripting/class/spawn-decal.md)) or **User Interface** (2D Materials, 2D Panels, 2D Buttons, 2D Joysticks and 2D controls in Scene Layers). Changing it removes nodes the new domain does not support; between Surface and Decal the output node keeps the wires both outputs have. |
 | Shading Model | **PBR** (lit) or **Unlit**. Surface, Landscape and Decal. |
-| Blend Mode | **Opaque**, **Masked**, **Translucent**, **Additive** or **Multiply** (Surface, Landscape and Decal); User Interface and Text offer **Translucent**, **Additive** and **Multiply**. Opaque ignores Opacity; Masked cuts out by it (or by Alpha Clip) and is solid elsewhere; Translucent and Additive blend by it. Multiply darkens what is behind by the colour, scaled by Opacity; on Scene Layers see [Multiply on Scene Layers](#multiply-on-scene-layers). Not shown for Particle or Post-Process: particle emitters set their own blending, and a post-process pass replaces the picture. |
+| Blend Mode | **Opaque**, **Masked**, **Translucent**, **Additive** or **Multiply** (Surface, Landscape and Decal); User Interface and Text offer **Translucent**, **Additive** and **Multiply**. Opaque ignores Opacity; Masked cuts out by it (or by Alpha Clip) and is solid elsewhere; Translucent and Additive blend by it. Multiply darkens what is behind by the color, scaled by Opacity; on Scene Layers see [Multiply on Scene Layers](#multiply-on-scene-layers). Not shown for Particle or Post-Process: particle emitters set their own blending, and a post-process pass replaces the picture. |
 | Alpha Cutoff | Masked only. Pixels with lower opacity are cut out. Under [MSAA](../graphics/post-processing.md#anti-aliasing) the cut-out edges are smoothed (not on decals). |
 | Two Sided | Draws back faces too. Surface and Landscape. |
 | Default Normals | **Model Normals** or **Flat Normals**, used when the Normal input is unconnected. Surface and Landscape. |
@@ -89,8 +89,8 @@ A Decal Material previews projected onto a floor and a ball. In its graph, [UV](
 
 A User Interface Material (on a **2D Material**, a material **2D Panel** and the other 2D components that take one), a Text Material, or a Surface Material on a mesh in a layer, set to **Multiply**, works on a [Scene Layer](../scenes/scene-layers.md) too.
 
-- **Without Scene Layer post-processing**: everything already drawn beneath the visual, the world, lower layers and the layer's own earlier visuals, is multiplied by its colour times the component's **Tint**, scaled by Opacity and the Tint's alpha. White, or Opacity 0, leaves it unchanged. For text the colour is the Text Output's colour where the glyphs are.
-- **With [Scene Layer post-processing](../scenes/scene-layers.md#scene-layer-post-processing) on**: Multiply only darkens. The colour is replaced by its brightness, a grey, and everything drawn beneath it, the layers below and what shows through them, is darkened by that grey before the passes run. A grey Material looks the same either way; a coloured one loses its hue here.
+- **Without Scene Layer post-processing**: everything already drawn beneath the visual, the world, lower layers and the layer's own earlier visuals, is multiplied by its color times the component's **Tint**, scaled by Opacity and the Tint's alpha. White, or Opacity 0, leaves it unchanged. For text the color is the Text Output's color where the glyphs are.
+- **With [Scene Layer post-processing](../scenes/scene-layers.md#scene-layer-post-processing) on**: Multiply only darkens. The color is replaced by its brightness, a grey, and everything drawn beneath it, the layers below and what shows through them, is darkened by that grey before the passes run. A grey Material looks the same either way; a colored one loses its hue here.
 
 The editor's Scene Layer view draws the layer over a neutral mid grey, so a Multiply visual shows what it does there; in the game the world is beneath it.
 

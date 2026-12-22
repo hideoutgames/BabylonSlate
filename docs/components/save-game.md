@@ -26,7 +26,8 @@ Select an actor, then choose **Add Component > General > Save Game**.
 - Actors you spawn in a script are saved only after you register them with [Register Save Actor](../scripting/class/register-save-actor.md).
 - Actors in streamed scenes and in Scene Layers are not saved. Store progress that spans scenes in the [Save Game](../assets/save-game.md) asset's fields.
 - A save can only be loaded into the scene it was made in.
-- Each checkbox follows its variable: renaming the variable keeps it selected, and saved games keep its value. If you delete a selected variable, its row shows **Unknown Variable** with an error; choose **Remove** to clear it. Until then it saves nothing.
+- Each checkbox follows its variable: renaming the variable keeps it selected, and saved games keep its value. If you delete a selected variable, its row shows **Unknown Variable** with an error; choose **Remove** to clear it. Until then it saves nothing. A selection for a component you deleted shows **Save Unknown Component** in the same way.
+- A component that [Remove Component](../scripting/class/remove-component.md) takes off during play is no longer saved. Loading an older save does not bring it back: its saved values are ignored and reported once as a warning.
 
 ## Related
 

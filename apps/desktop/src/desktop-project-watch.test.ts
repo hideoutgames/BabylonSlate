@@ -1,18 +1,19 @@
 import { EventEmitter } from "node:events";
-import type { FSWatcher } from "node:fs";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { rmSync, type FSWatcher } from "node:fs";
+import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DesktopProjectWatcher, isWatchedProjectPath, OWN_WRITE_WINDOW_MS, PROJECT_WATCH_DEBOUNCE_MS } from "./desktop-project-watch";
 
-/** A watch whose changes the test reports itself. */
+/** A watch whose changes and failure the test reports itself. */
 function fakeWatch() {
-  const watchers: Array<{ root: string; emit: (filename: string | null) => void; closed: boolean }> = [];
+  const watchers: Array<{ root: string; emit: (filename: string | null) => void; fail: () => void; closed: boolean }> = [];
   const watch = (root: string, listener: (filename: string | null) => void) => {
-    const entry = { root, emit: listener, closed: false };
-    watchers.push(entry);
     const emitter = new EventEmitter() as EventEmitter & { close(): void };
+    const fail = () => { emitter.emit("error", Object.assign(new Error("EPERM: operation not permitted, watch"), { code: "EPERM" })); };
+    const entry = { root, emit: listener, fail, closed: false };
+    watchers.push(entry);
     emitter.close = () => { entry.closed = true; };
     return emitter as unknown as FSWatcher;
   };
@@ -77,6 +78,69 @@ describe("DesktopProjectWatcher", () => {
     watcher.release(1);
   });
 
+  it.each([
+    ["its own name, as macOS does", "Game"],
+    ["an empty path, as Linux does", ""],
+  ])("reports the project folder itself moved or deleted, named by %s", (_platform, filename) => {
+    vi.useFakeTimers();
+    const { watch, watchers } = fakeWatch();
+    const watcher = new DesktopProjectWatcher({ watch });
+    const notify = vi.fn();
+    watcher.start(1, "/haptic-no-such-folder/Game", notify);
+
+    watchers[0]!.emit("Other");
+    vi.advanceTimersByTime(PROJECT_WATCH_DEBOUNCE_MS);
+    expect(notify).not.toHaveBeenCalled();
+
+    watchers[0]!.emit(filename);
+    vi.advanceTimersByTime(PROJECT_WATCH_DEBOUNCE_MS);
+    expect(notify).toHaveBeenCalledTimes(1);
+    watcher.release(1);
+  });
+
+  it("takes the folder's own name for a file or folder inside it while the project folder is there", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "haptic-watch-")));
+    vi.useFakeTimers();
+    const { watch, watchers } = fakeWatch();
+    const watcher = new DesktopProjectWatcher({ watch });
+    const notify = vi.fn();
+    try {
+      watcher.start(1, root, notify);
+      watchers[0]!.emit(basename(root));
+      vi.advanceTimersByTime(PROJECT_WATCH_DEBOUNCE_MS);
+      expect(notify).not.toHaveBeenCalled();
+
+      rmSync(root, { recursive: true });
+      watchers[0]!.emit(basename(root));
+      vi.advanceTimersByTime(PROJECT_WATCH_DEBOUNCE_MS);
+      expect(notify).toHaveBeenCalledTimes(1);
+    } finally {
+      watcher.release(1);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a watch that fails (Windows, when the folder is deleted) once, then lets it go", () => {
+    vi.useFakeTimers();
+    const { watch, watchers } = fakeWatch();
+    const watcher = new DesktopProjectWatcher({ watch });
+    const notify = vi.fn();
+    watcher.start(1, "/projects/Game", notify);
+    // The deleted files were reported just before: still one report.
+    watchers[0]!.emit("project.json");
+    watchers[0]!.fail();
+    vi.advanceTimersByTime(PROJECT_WATCH_DEBOUNCE_MS);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(watchers[0]!.closed).toBe(true);
+
+    // The folder is back and opened again: watched anew, and the failed watch no longer counts.
+    watcher.start(1, "/projects/Game", notify);
+    watchers[0]!.fail();
+    expect(watchers.map((entry) => entry.closed)).toEqual([true, false]);
+    expect(notify).toHaveBeenCalledTimes(1);
+    watcher.release(1);
+  });
+
   it("sees a file written in a real project folder", async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "haptic-watch-")));
     const watcher = new DesktopProjectWatcher({ debounceMs: 20 });
@@ -88,6 +152,23 @@ describe("DesktopProjectWatcher", () => {
     } finally {
       watcher.release(1);
       await rm(root, { recursive: true, force: true });
+    }
+  }, 10_000);
+
+  // Windows reports nothing for a watched folder that moves (Node's documented limit), only for one deleted.
+  it.skipIf(process.platform === "win32")("sees a real project folder moved away", async () => {
+    const home = await realpath(await mkdtemp(join(tmpdir(), "haptic-watch-")));
+    const root = join(home, "Game");
+    await mkdir(root);
+    const watcher = new DesktopProjectWatcher({ debounceMs: 20 });
+    try {
+      const changed = new Promise<void>((resolve) => watcher.start(1, root, resolve));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await rename(root, join(home, "Moved"));
+      await expect(changed).resolves.toBeUndefined();
+    } finally {
+      watcher.release(1);
+      await rm(home, { recursive: true, force: true });
     }
   }, 10_000);
 });

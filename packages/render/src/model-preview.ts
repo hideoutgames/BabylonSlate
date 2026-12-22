@@ -27,14 +27,16 @@ export { visualMeshes } from "./visual-meshes";
 /**
  * Draw each of a Model's meshes with its slot's Material: the slot whose index is the glTF material its primitive
  * draws with in the file. A slot without a Material, or whose Material does not resolve, draws the engine default.
+ * What stands under one of `excludedRoots` is another Model.
  */
 export function applyModelMaterialSlots(
   root: AbstractMesh,
   slots: readonly Pick<ModelMaterialSlot, "index" | "name" | "materialGuid">[],
   resolveMaterial: (guid: string) => Material | null,
+  excludedRoots?: Pick<ReadonlySet<AbstractMesh>, "has">,
 ): void {
   const guids = new Map(slots.map((slot) => [slot.index, slot.materialGuid]));
-  for (const mesh of visualMeshes(root)) {
+  for (const mesh of visualMeshes(root, excludedRoots)) {
     if (isTilemapChunkMesh(mesh)) continue;
     const index = modelMaterialIndexOf(mesh);
     if (index === undefined) continue;

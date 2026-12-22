@@ -9,6 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { ClipboardPasteIcon, CopyIcon, Link2Icon, Link2OffIcon } from "lucide-react";
 import { useEditorReadOnly } from "./editor-read-only";
 import type { CustomEasingCurveRef, PaletteColorValue, Tag, TagContainer } from "@haptic/core";
@@ -145,6 +146,8 @@ export type PropertyRow =
       validate?: (value: number) => string | undefined;
       sensitivity?: number;
       precision?: number;
+      /** One `onChange` when a typed edit or scrub ends, for a value whose change the next one cannot take back (`NumericDragField`). */
+      commitOnEnd?: boolean;
       onChange: (value: number) => void;
       onCommit?: (value: number) => void;
       /**
@@ -166,6 +169,8 @@ export type PropertyRow =
       /** Axes shown but not editable (something else sets them); `status` says why. */
       disabledAxes?: boolean[];
       sensitivity?: number;
+      /** As a number row's: one `onChange` when an axis's typed edit or scrub ends. */
+      commitOnEnd?: boolean;
       onChange: (value: Vector3Value) => void;
       /** Optional per-axis edit; `onChange` still handles whole-row reset. */
       onAxisChange?: (axis: number, value: number) => void;
@@ -715,6 +720,7 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
             sensitivity={row.sensitivity}
             unit={inlineUnit(row)}
             disabled={row.disabled || row.disabledAxes?.[index] === true}
+            commitOnEnd={row.commitOnEnd}
             onChange={(next) => {
               if (linked) {
                 editLinked(index, next);
@@ -787,6 +793,22 @@ function LinkAxesToggle({
   );
 }
 
+/** Whether a press on a slider row takes its thumb, not its track. */
+function pressesSliderThumb(event: ReactPointerEvent<HTMLElement>): boolean {
+  return (event.target as Element).closest('[data-slot="slider-thumb"]') !== null;
+}
+
+/**
+ * Focuses a pressed slider row's thumb now, not a frame later as Base UI does, so a text field that loses focus
+ * commits what was typed before the press changes the value. The commit is rendered at once, because the slider's
+ * change is written from the rendered rows.
+ */
+function focusPressedSlider(event: ReactPointerEvent<HTMLElement>): void {
+  if (event.button !== 0) return;
+  const input = event.currentTarget.querySelector<HTMLInputElement>('input[type="range"]');
+  flushSync(() => input?.focus({ preventScroll: true, focusVisible: false }));
+}
+
 function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: string; linkable?: boolean }) {
   switch (row.kind) {
     case "tag":
@@ -814,6 +836,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           precision={row.precision}
           unit={inlineUnit(row)}
           disabled={row.disabled}
+          commitOnEnd={row.commitOnEnd}
           onChange={row.onChange}
           onDragEnd={row.onCommit}
           data-testid={`property-${row.id}`}
@@ -969,6 +992,14 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
             max={row.max}
             step={row.step ?? (row.max - row.min <= 1 ? 0.01 : 1)}
             disabled={row.disabled}
+            // A mouse press on the track changes the value at once, so focus moves first (a touch there scrolls the panel).
+            onPointerDownCapture={(event) => {
+              if (event.pointerType === "mouse" && !pressesSliderThumb(event)) focusPressedSlider(event);
+            }}
+            // On the thumb the slider first measures where it was grabbed: what the field commits may move the thumb.
+            onPointerDown={(event) => {
+              if (pressesSliderThumb(event)) focusPressedSlider(event);
+            }}
             onValueChange={(next) => {
               const value = Array.isArray(next) ? next[0] : next;
               if (typeof value === "number") row.onChange(value);

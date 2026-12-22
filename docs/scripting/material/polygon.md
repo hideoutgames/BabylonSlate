@@ -31,5 +31,5 @@ Returns masks for a regular polygon, such as a triangle, hexagon or octagon, and
 - On a square Size, Distance is exact everywhere. On a stretched Size it is exact at the edge and approximate away from it.
 - Fill and Border are smoothed over one pixel at their edges, so the shape is antialiased at any size.
 - For an icon or a badge, multiply Fill into **Opacity** on [**User Interface Output**](user-interface-output.md).
-- For a border in another colour, use [**Mix**](mix.md) with the fill colour as A, the border colour as B and Border as Alpha.
+- For a border in another color, use [**Mix**](mix.md) with the fill color as A, the border color as B and Border as Alpha.
 - Only in User Interface materials, in the fragment stage.

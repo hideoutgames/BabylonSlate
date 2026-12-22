@@ -2,6 +2,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Node } from "@babylonjs/core/node";
+import type { DeepImmutable } from "@babylonjs/core/types";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 import {
@@ -12,6 +13,16 @@ import {
   type RenderTransformRect,
   OVERLAY_SURFACE_SIZE,
 } from "@haptic/core";
+
+/**
+ * `matrix` as a pose of `node` with the signs its own scale has. Babylon answers a mirrored node with another pose of the
+ * same matrix, turned half round and mirrored along Y, which must not be written back over what its author set. A matrix
+ * of the other handedness (its parent is mirrored) keeps Babylon's answer. False when a scale of 0 leaves no turn to read.
+ */
+export function decomposeAsAuthored(matrix: DeepImmutable<Matrix>, node: TransformNode | null, scale: Vector3, rotation: Quaternion, position: Vector3): boolean {
+  const own = node !== null && (node.scaling.x * node.scaling.y * node.scaling.z < 0) === (matrix.determinant() < 0);
+  return matrix.decompose(scale, rotation, position, own ? node : undefined, false);
+}
 
 /**
  * Scene Layer Render Transforms on Babylon nodes, shared by the editor viewport and Play.
@@ -238,11 +249,6 @@ export function setNodeRenderTransform(node: TransformNode, spec: NodeRenderTran
   state.spec = spec;
   sceneState.observer ??= scene.onBeforeRenderObservable.add(() => syncSceneRenderTransforms(scene));
   syncNodeRenderTransform(node, ++sceneState.stamp);
-}
-
-/** The spec a node draws with, if any. */
-export function nodeRenderTransformSpec(node: TransformNode): NodeRenderTransformSpec | null {
-  return states.get(node)?.spec ?? null;
 }
 
 /**

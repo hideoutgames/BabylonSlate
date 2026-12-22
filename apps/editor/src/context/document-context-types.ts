@@ -347,8 +347,6 @@ export interface DocumentContextValue {
   ) => Promise<void>;
   removeListedProject: (handle: ProjectFolderHandle) => Promise<void>;
   reconnectProject: () => Promise<void>;
-  /** Auto-Save's Save All: documents someone else has locked stay unsaved quietly, and nothing prompts. */
-  saveProject: () => Promise<SaveAllOutcome>;
   /**
    * Hold the auto-save timer while a prompt lists unsaved work, so the choice
    * it asks for applies to that work. Resuming starts a new interval when
@@ -434,8 +432,8 @@ export interface DocumentContextValue {
    * held it (in assets that use the Enum, open or not) to its replacement, and
    * writes the change into the Enum's file too, as one file operation like an
    * asset rename. It cannot be undone; open tabs follow in place, keeping
-   * their unsaved edits, and lose their Undo history, as does the Enum tab
-   * after a rename. Resolves with how many assets changed (0: nothing was
+   * their unsaved edits, and lose their Undo history. The Enum tab keeps its
+   * own. Resolves with how many assets changed (0: nothing was
    * written) and how many Map entries kept the member as their key because
    * their Map already had the replacement.
    */
@@ -493,11 +491,17 @@ export interface DocumentContextValue {
     mime: string,
     payload: Record<string, unknown>,
   ) => Promise<void>;
+  /** Its open tab loses the clip and its Undo history: the sound is gone from the file. */
   removeAudioClipChunk: (
     path: string,
     chunkId: string,
     payload: Record<string, unknown>,
   ) => Promise<void>;
+  /**
+   * An asset editor's file operation changed its open document's file at once (a Font's MSDF atlas attached or removed):
+   * the tab follows with `rewrite`, keeping its unsaved edits, and loses its Undo history, as after a rename or delete.
+   */
+  followAssetFileRewrite: (id: string, rewrite: (content: Record<string, unknown>) => Record<string, unknown>) => Promise<void>;
   /** Write Recast bake bytes onto the Scene asset extra chunk. */
   writeSceneNavmeshChunk: (
     path: string,

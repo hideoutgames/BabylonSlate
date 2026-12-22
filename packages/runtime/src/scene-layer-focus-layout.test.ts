@@ -45,3 +45,22 @@ it("keeps an offscreen focus target reachable and reveals nested scroll viewport
   expect(after.rect.y - after.rect.height / 2).toBeGreaterThanOrEqual(-200);
   expect(after.rect.y + after.rect.height / 2).toBeLessThanOrEqual(200);
 });
+
+it("gives a button placed alone in a box its own bounds, and one that only makes a panel clickable the panel's", () => {
+  const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
+  const layer = world.createSceneLayer({ assetGuid: "menu", zOrder: 0 });
+  const spawn = (id: string, classId: string, parentId: string | null, properties: Record<string, unknown> = {}) => {
+    const actor = world.createActor({ guid: id, classId: "SceneLayerActor", sceneLayerId: layer.guid, variables: { ...(parentId ? { parentId } : {}), layoutSize: { minHeight: 40 } } });
+    actor.attachComponent(world.createComponent({ guid: `${id}-part`, classId, variables: properties }));
+    return world.spawnActorNow(actor);
+  };
+  spawn("menu", "2DVerticalBoxComponent", null, { width: 300, height: 300 });
+  const buttons = ["play", "quit"].map((id) => spawn(id, "2DButtonComponent", "menu"));
+  spawn("card", "2DPanelComponent", null, { width: 200, height: 100 });
+  const hit = spawn("card-hit", "2DButtonComponent", "card");
+  const layout = new SceneLayerLayout();
+  layout.update(layer.guid, world.getActors());
+  const bounds = (actor: (typeof buttons)[number]) => focusLayoutEntry(layout, world, actor, actor.components[0]!)!.rect;
+  expect(bounds(buttons[0]!)).not.toEqual(bounds(buttons[1]!));
+  expect(bounds(hit)).toEqual(layout.entries(layer.guid).get(overlayLayoutKey("card", "card-part"))!.rect);
+});

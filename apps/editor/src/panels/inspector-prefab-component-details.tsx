@@ -487,6 +487,7 @@ export function PrefabComponentsDetails({
       for (const row of rows) keys.set(row, componentRowKey(component.id, row.id));
       return rows;
     }), { key: (row) => keys.get(row) ?? row.id, batch });
+  const selectionKey = selected.map((component) => component.id).join();
   const transformRows = selected.some((component) => !componentHasTransform(component.classId))
     ? []
     : merge((component, update) => slottedComponentTransformRows(spatialTransformPropertyRows(
@@ -494,7 +495,8 @@ export function PrefabComponentsDetails({
         viewportMode,
         component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform),
-        { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: shared.inheritedComponents?.get(component.id)?.transform, pixelUnits: layer },
+        { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: shared.inheritedComponents?.get(component.id)?.transform, pixelUnits: layer,
+          rotation: { field: selectionKey, item: component.id } },
       ), component, shared.components, laidOut, (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform), update), { layer }));
   const sectionRows = (section: "layout" | "own") => merge((component, update) => applyPrefabPropertyDefaults(

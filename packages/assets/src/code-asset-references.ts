@@ -32,11 +32,6 @@ export function codeAssetReferences(source: string): Array<{ guid: string; requi
   return [...found].map(([guid, required]) => ({ guid, required }));
 }
 
-/** The guids of `codeAssetReferences`. */
-export function codeAssetReferenceGuids(source: string): string[] {
-  return codeAssetReferences(source).map((reference) => reference.guid);
-}
-
 /**
  * Header payload key of the references a Code asset's source named when its `.code.hasset` was last written
  * (`codeAssetReferences`). Every registry operation derives the indexed dependencies from the `.ts` as it is then

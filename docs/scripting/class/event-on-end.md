@@ -16,3 +16,4 @@ Runs once when the Game Instance or a subsystem shuts down.
 
 - The Game Instance runs it when Play ends, followed by Game Subsystems in reverse order. A Scene Subsystem runs it when its scene is removed.
 - Only in Game Instance, Game Subsystem and Scene Subsystem classes.
+- [Save Game](save-game.md) works here when Play stops or the game quits: it saves the actors as they were when the game stopped. **Completed** and **Failed** do not run, because the game has ended; a save that fails is reported in the **Output Log**. Closing the page or the app ends the game without running this event.

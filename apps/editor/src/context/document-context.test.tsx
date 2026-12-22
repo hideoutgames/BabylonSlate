@@ -33,8 +33,8 @@ import { FakeLockProvider } from "@haptic/source-control";
 import { createFakeWebLocks } from "@haptic/vfs/test-support/fake-web-locks";
 import { createFakeBroadcastChannels } from "@haptic/vfs/test-support/fake-broadcast-channel";
 import {
-  AUDIO_REVERB_CHUNK_ID, appendJournalLines, createDefaultPluginSettings, decodeAssetDocument, encodeAssetDocument, readJournalLines,
-  sealJournalForRecovery, writeProjectPlugin,
+  AssetRegistry, AUDIO_REVERB_CHUNK_ID, appendJournalLines, createDefaultPluginSettings, createFontPayload, decodeAssetDocument, encodeAssetDocument,
+  normalizeAudioPayload, readJournalLines, sealJournalForRecovery, withoutFontMsdfAtlas, writeProjectPlugin,
 } from "@haptic/assets";
 import { readHassetHeader } from "@haptic/assets/hasset";
 import { SetActorTransformCommand, SetSceneNameCommand, commandToJournalPayload, resolveJournalLines, serializeJournalLine } from "@haptic/edit";
@@ -486,7 +486,7 @@ describe("DocumentProvider actions and route", () => {
     ].sort((a, b) => a.guid.localeCompare(b.guid)));
   });
 
-  it("retitles an open Material's tab and payload name when its asset is renamed", async () => {
+  it("retitles an open Material's tab and payload name when its asset is renamed, and Undo keeps the new name", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;
     const asset = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Material", name: "Shiny" }));
@@ -494,14 +494,19 @@ describe("DocumentProvider actions and route", () => {
     const ref: DocumentRef = { kind: "material", path: asset.path, label: "Shiny Material" };
     await act(() => actions.openDocument(ref));
     const oldId = documentId({ kind: "material", path: asset.path });
-    expect((documents().openDocuments.find((doc) => doc.id === oldId)?.content as { name?: string }).name).toBe("Shiny");
+    const content = () => documents().openDocuments.find((doc) => doc.ref.kind === "material")!.content as Record<string, unknown>;
+    expect(content().name).toBe("Shiny");
+    await act(() => actions.applyAssetDocumentChange(oldId, { ...content(), notes: "one" }));
+    await act(() => actions.saveAll());
 
     const renamed = await act(() => actions.renameAsset(asset.header.guid, "Glossy"));
     act(() => actions.repathDocument("material", asset.path, renamed.path));
 
-    const open = documents().openDocuments.find((doc) => doc.id === documentId({ kind: "material", path: renamed.path }));
-    expect(open?.ref.label).toBe("Glossy");
-    expect((open?.content as { name?: string }).name).toBe("Glossy");
+    const id = documentId({ kind: "material", path: renamed.path });
+    expect(documents().openDocuments.find((doc) => doc.id === id)?.ref.label).toBe("Glossy");
+    act(() => actions.setActiveDocument(id));
+    act(() => actions.undoActiveDocument());
+    expect(content().name).toBe("Glossy");
     expect(documents().dirtyDocuments).toEqual([]);
   });
 
@@ -867,6 +872,54 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().assetRegistry!.getByGuid(stats.header.guid)).toBeUndefined();
   });
 
+  it("brings no file back for an asset deleted while its tab is still loading", async () => {
+    const actions = await openProject();
+    const stats = await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "DataDefinition", name: "Stats" }));
+    act(() => actions.noteAssetsCreated());
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let reading = false;
+    const original = ProjectService.prototype.loadDocument;
+    const load = vi.spyOn(ProjectService.prototype, "loadDocument").mockImplementation(async function(this: ProjectService, kind, path, options) {
+      const content = await original.call(this, kind, path, options);
+      if (path === stats.path) { reading = true; await held; }
+      return content;
+    });
+    try {
+      let opening!: Promise<unknown>;
+      act(() => { opening = actions.openDocument({ kind: "data-definition", path: stats.path, label: "Stats" }).catch(() => undefined); });
+      await waitFor(() => expect(reading).toBe(true));
+      // As Content Browser Delete does.
+      act(() => actions.closeDocumentsForPaths([stats.path]));
+      await act(() => documents().assetRegistry!.deleteAsset(stats.header.guid));
+      await act(async () => { release(); await opening; });
+    } finally { release(); load.mockRestore(); }
+    expect(documents().openDocuments.map((doc) => doc.ref.path)).not.toContain(stats.path);
+  });
+
+  it("leaves no copy at the old path when a Save All runs before the tab of an asset in a moved folder follows it", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    await act(async () => { await registry.createFolder("project", "Dest"); await registry.createFolder("project", "Box"); });
+    const stats = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "Box", type: "DataDefinition", name: "Stats" }));
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.openDocument({ kind: "data-definition", path: stats.path, label: "Stats" }));
+    await act(() => actions.applyAssetDocumentChange(documentId({ kind: "data-definition", path: stats.path }), {
+      kind: "dataDefinition", fields: [{ id: "hp", name: "HP", typeId: "number", defaultValue: 10 }],
+    }));
+    const movedPath = stats.path.replace("assets/Box", "assets/Dest/Box");
+    // The Content Browser moves the files first, then its tabs.
+    await act(() => registry.moveFolder("project", "Box", "Dest"));
+    await act(() => actions.saveAll());
+    act(() => actions.repathDocument("data-definition", stats.path, movedPath));
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    expect(await storage.exists(stats.path)).toBe(false);
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    expect((await registry.readAssetDocument(stats.header.guid)).payload).toMatchObject({ fields: [{ name: "HP" }] });
+    expect(documents().dirtyDocuments).toEqual([]);
+  });
+
   it("writes a delete repair's Project Settings after a Save All already running", async () => {
     const actions = await openProject();
     const level = await createScene(actions, "Level");
@@ -888,13 +941,6 @@ describe("DocumentProvider actions and route", () => {
       startupScenes.push(document.settings.startupSceneGuid);
       return originalProject.call(this, document, layouts);
     });
-    let remounted = false;
-    const originalRemount = ProjectService.prototype.remountRegistry;
-    const remount = vi.spyOn(ProjectService.prototype, "remountRegistry").mockImplementation(async function(this: ProjectService) {
-      const registry = await originalRemount.call(this);
-      remounted = true;
-      return registry;
-    });
     try {
       let saving!: Promise<SaveAllOutcome>;
       act(() => { saving = actions.saveAll(); });
@@ -902,16 +948,62 @@ describe("DocumentProvider actions and route", () => {
       await act(() => documents().assetRegistry!.deleteAsset(level.header.guid));
       let repairing!: Promise<void>;
       act(() => { repairing = actions.repairAfterAssetDelete(new Set([level.header.guid])); });
-      await waitFor(() => expect(remounted).toBe(true));
-      // The repair's settings write, if it does not wait, starts in this tick.
-      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+      // Time for a repair that does not wait to write its settings.
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 30)));
       await act(async () => { release(); await saving; await repairing; });
-    } finally { release(); save.mockRestore(); project.mockRestore(); remount.mockRestore(); }
+    } finally { release(); save.mockRestore(); project.mockRestore(); }
     expect(startupScenes).toEqual([level.header.guid, null]);
     const storage = new OpfsStorageAdapter();
     await storage.openDocumentsProject("Stable");
     const manifest = JSON.parse(await storage.readText(PROJECT_FILE)) as { settings: { startupSceneGuid?: string | null } };
     expect(manifest.settings.startupSceneGuid ?? null).toBeNull();
+  });
+
+  it.each(["Parent Class change", "Class replacement", "delete repair"] as const)("keeps an edit saved while a %s has read its file and not yet written it", async (operation) => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const hero = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
+    const paint = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Material", name: "Paint" }));
+    act(() => actions.noteAssetsCreated());
+    const ref: DocumentRef = operation === "Parent Class change" ? { kind: "graph", path: MAIN_CLASS_FILE, label: "Main" } : sceneRef(MAIN_SCENE_FILE);
+    const id = documentId(ref);
+    await act(() => actions.openDocument(ref));
+    const wall = createMeshComponent("mesh", "box");
+    wall.properties.materialGuid = paint.header.guid;
+    if (ref.kind === "scene") {
+      await act(() => actions.applySceneChange(id, { ...openScene(id), actors: [{ ...createActor("hero", "Hero", { classId: "Hero" }), components: [wall] }] }));
+      await act(() => actions.saveAll());
+      await act(() => actions.applySceneChange(id, { ...openScene(id), actors: [{ ...openScene(id).actors[0]!, name: "Edited" }] }));
+    } else {
+      const graph = actions.getOpenDocuments().find((doc) => doc.id === id)!.content as SerializedGraph;
+      await act(() => actions.applyGraphChange(id, { ...graph, members: [{ id: "speed", kind: "variable", name: "Edited", typeId: "float" }] }));
+    }
+    if (operation === "delete repair") await act(() => registry.deleteAsset(paint.header.guid));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let writing = false;
+    const original = ProjectService.prototype.saveDocument;
+    const save = vi.spyOn(ProjectService.prototype, "saveDocument").mockImplementation(async function(this: ProjectService, kind, path, content, options) {
+      if (path === ref.path && !writing) { writing = true; await held; }
+      return original.call(this, kind, path, content, options);
+    });
+    try {
+      let running!: Promise<unknown>;
+      act(() => {
+        running = operation === "Parent Class change" ? actions.reparentClassDocument(id, "Hero")
+          : operation === "Class replacement" ? actions.replaceClassReferencesBeforeDelete([{ guid: hero.header.guid, classId: "Hero", replacement: null }], new Set([hero.header.guid]))
+            : actions.repairAfterAssetDelete(new Set([paint.header.guid]));
+      });
+      await waitFor(() => expect(writing).toBe(true));
+      let saving!: Promise<SaveAllOutcome>;
+      act(() => { saving = actions.saveAll(); });
+      // Time for a save that does not wait to write the edit.
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 30)));
+      await act(async () => { release(); await running; await saving; });
+    } finally { release(); save.mockRestore(); }
+    expect(documents().dirtyDocuments).toEqual([]);
+    const stored = (await registry.readAssetDocument(registry.getByPath(ref.path)!.header.guid)).payload as unknown as SerializedScene & SerializedGraph;
+    expect((ref.kind === "scene" ? stored.actors : stored.members!).map((entry) => entry.name)).toEqual(["Edited"]);
   });
 
   it.each([false, true])("refuses Class renames when a referring scene is locked by another user (open: %s)", async (keepOpen) => {
@@ -1238,6 +1330,57 @@ describe("DocumentProvider actions and route", () => {
     await storage.writeBinary(MAIN_SCENE_FILE, await storage.readBinary(MAIN_SCENE_FILE));
     await watchReports();
     expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-clean", cleanChangedPaths: [MAIN_SCENE_FILE] });
+  });
+
+  it.each(["while the files are scanned", "after the scan"])("reports another app's change when a Save All runs beside the rescan and ends %s, and not the save's own file", async (ends) => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const stats = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "DataDefinition", name: "Stats" }));
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.openDocument({ kind: "data-definition", path: stats.path, label: "Stats" }));
+    await act(() => actions.saveAll());
+    await act(() => actions.applyAssetDocumentChange(documentId({ kind: "data-definition", path: stats.path }), {
+      kind: "dataDefinition", fields: [{ id: "hp", name: "HP", typeId: "number", defaultValue: 10 }],
+    }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    await storage.writeBinary(MAIN_SCENE_FILE, await storage.readBinary(MAIN_SCENE_FILE));
+
+    const gate = () => {
+      let open!: () => void;
+      const held = new Promise<void>((resolve) => { open = resolve; });
+      return { open, held, reached: false };
+    };
+    const scan = gate();
+    const write = gate();
+    // The new catalog holds every file as the scan found it, the Stats of before the save included.
+    const originalMount = AssetRegistry.prototype.mountRoot;
+    const mount = vi.spyOn(AssetRegistry.prototype, "mountRoot").mockImplementation(async function(this: AssetRegistry, root) {
+      await originalMount.call(this, root);
+      if (root.kind === "project" && !scan.reached) { scan.reached = true; await scan.held; }
+    });
+    const originalSave = ProjectService.prototype.saveDocument;
+    const save = vi.spyOn(ProjectService.prototype, "saveDocument").mockImplementation(async function(this: ProjectService, kind, path, content, options) {
+      if (path === stats.path && !write.reached) { write.reached = true; await write.held; }
+      return originalSave.call(this, kind, path, content, options);
+    });
+    try {
+      act(() => { for (const listener of folderWatch) listener(); });
+      await waitFor(() => expect(scan.reached).toBe(true));
+      let saving!: Promise<SaveAllOutcome>;
+      act(() => { saving = actions.saveAll(); });
+      await waitFor(() => expect(write.reached).toBe(true));
+      if (ends === "after the scan") {
+        await act(async () => { scan.open(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+        await act(async () => { write.open(); await saving; });
+      } else {
+        await act(async () => { write.open(); await saving; });
+        act(() => scan.open());
+      }
+      await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-clean", changedPaths: [MAIN_SCENE_FILE], cleanChangedPaths: [MAIN_SCENE_FILE] }));
+    } finally { scan.open(); write.open(); mount.mockRestore(); save.mockRestore(); }
   });
 
   describe("after a pull", () => {
@@ -2676,6 +2819,145 @@ describe("DocumentProvider closed document history", () => {
     expect(documents().canUndoActiveDocument).toBe(false);
     act(() => actions.undoActiveDocument());
     expect(payload()).toMatchObject({ parentGuid: null, name: "Wall Renamed" });
+  });
+
+  it.each(["stays open", "is saved, closed and opened again"])("brings no old Class id back with Undo of an actor deleted before its Class was renamed, when the Scene %s", async (scene) => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const hero = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero" }));
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...openScene(MAIN_SCENE_ID), actors: [createActor("hero", "Placed", { classId: "Hero" })] }));
+    await act(() => actions.saveAll());
+    await act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...openScene(MAIN_SCENE_ID), actors: [] }));
+    const closed = scene !== "stays open";
+    if (closed) {
+      await act(() => actions.saveAll());
+      act(() => actions.closeDocument(MAIN_SCENE_ID));
+    }
+    await act(() => actions.renameAsset(hero.header.guid, "Champion"));
+    if (closed) await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    act(() => actions.setActiveDocument(MAIN_SCENE_ID));
+    act(() => actions.undoActiveDocument());
+    expect(openScene(MAIN_SCENE_ID).actors).toEqual([]);
+    // Open, its file still places the actor, as a Champion.
+    expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual(closed ? [] : [MAIN_SCENE_ID]);
+  });
+
+  it("brings no deleted Material back with Undo of the swap that replaced it, and shows the swap as unsaved", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const material = (name: string) => act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Material", name }));
+    const old = await material("OldPaint");
+    const fresh = await material("NewPaint");
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    const paint = async (guid: string) => {
+      const mesh = createMeshComponent("mesh", "box");
+      mesh.properties.materialGuid = guid;
+      await act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...openScene(MAIN_SCENE_ID), actors: [{ ...createActor("wall", "Wall"), components: [mesh] }] }));
+    };
+    await paint(old.header.guid);
+    await act(() => actions.saveAll());
+    await paint(fresh.header.guid);
+    await act(async () => {
+      await registry.deleteAsset(old.header.guid);
+      await actions.repairAfterAssetDelete(new Set([old.header.guid]));
+    });
+    act(() => actions.setActiveDocument(MAIN_SCENE_ID));
+    act(() => actions.undoActiveDocument());
+    expect(openScene(MAIN_SCENE_ID).actors[0]!.components[0]!.properties.materialGuid).toBe(fresh.header.guid);
+    expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([MAIN_SCENE_ID]);
+  });
+
+  it("keeps a Class's components after another Parent Class is chosen and an earlier component edit is undone", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const create = (name: string, parentClass: string) => act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name, parentClass }));
+    const base = await create("Base", "Actor");
+    const child = await create("Child", "Base");
+    act(() => actions.noteAssetsCreated());
+    const baseId = documentId({ kind: "graph", path: base.path });
+    const id = documentId({ kind: "graph", path: child.path });
+    const graph = (doc: string) => actions.getOpenDocuments().find((entry) => entry.id === doc)!.content as SerializedGraph;
+    const setComponents = (doc: string, components: SerializedComponent[]) => act(() => actions.applyGraphChange(doc, { ...graph(doc), components }));
+    const mesh = createMeshComponent("mesh", "box");
+    await act(() => actions.openDocument({ kind: "graph", path: base.path, label: "Base" }));
+    await setComponents(baseId, [mesh]);
+    await act(() => actions.openDocument({ kind: "graph", path: child.path, label: "Child" }));
+    // Child changes its inherited Mesh twice.
+    const override = (meshKind: string) => ({ ...mesh, properties: { ...mesh.properties, meshKind }, overrideKeys: ["meshKind"] });
+    await setComponents(id, [override("sphere")]);
+    await act(() => actions.saveAll());
+    await setComponents(id, [override("cone")]);
+    expect(await act(() => actions.reparentClassDocument(id, "Actor"))).toBeNull();
+    act(() => actions.setActiveDocument(id));
+    act(() => actions.undoActiveDocument());
+    // Its own row now: an override of a row the new parent lacks would show nothing.
+    expect(graph(id).components).toEqual([{ ...mesh, properties: { ...mesh.properties, meshKind: "cone" } }]);
+    expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([id]);
+  });
+
+  it("shows an edit a NavMesh bake wrote into the Scene's file as unsaved once it is undone", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.saveAll());
+    await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 3)));
+    await act(() => actions.withSceneWrite((writer) => writer.writeSceneNavmeshChunk(MAIN_SCENE_FILE, new Uint8Array([4, 2]), openScene(MAIN_SCENE_ID) as unknown as Record<string, unknown>)));
+    expect(documents().dirtyDocuments).toEqual([]);
+    act(() => actions.setActiveDocument(MAIN_SCENE_ID));
+    act(() => actions.undoActiveDocument());
+    expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([MAIN_SCENE_ID]);
+  });
+
+  it("never lists a removed Audio clip again with Undo, whose sound left the file, and undoes an added one", async () => {
+    const actions = await openProject();
+    const path = "assets/Jump.hasset";
+    const id = documentId({ kind: "audio", path });
+    const clip = (chunkId: string) => ({ chunkId, name: chunkId, weight: 1 });
+    const settings = (...ids: string[]) => normalizeAudioPayload({ clips: ids.map(clip) }) as unknown as Record<string, unknown>;
+    const sound = (chunkId: string, byte: number) => ({ id: chunkId, kind: "audio", mime: "audio/wav", data: new Uint8Array([byte]) });
+    await act(() => documents().assetRegistry!.createAsset("project", "Jump.hasset", {
+      type: "Audio", name: "Jump", guid: "jump-1", version: 1, dependencies: [], payload: settings("source", "source:2"), chunks: [sound("source", 1), sound("source:2", 2)],
+    }));
+    await act(() => actions.openDocument({ kind: "audio", path, label: "Jump" }));
+    const clips = () => (actions.getOpenDocuments().find((doc) => doc.id === id)!.content as { clips: Array<{ chunkId: string }> }).clips.map((entry) => entry.chunkId);
+    const dirty = () => documents().dirtyDocuments.map((doc) => doc.id);
+
+    await act(() => actions.applyAssetDocumentChange(id, { ...settings("source", "source:2"), volume: 0.5 }));
+    await act(() => actions.removeAudioClipChunk(path, "source:2", { ...settings("source"), volume: 0.5 }));
+    expect([clips(), dirty()]).toEqual([["source"], []]);
+    act(() => actions.setActiveDocument(id));
+    act(() => actions.undoActiveDocument());
+    expect([clips(), dirty()]).toEqual([["source"], []]);
+
+    // The next clip added takes the free chunk id.
+    await act(async () => {
+      await actions.writeAudioClipChunk(path, "source:2", new Uint8Array([9]), "audio/wav", settings("source", "source:2"));
+      await actions.applyAssetDocumentChange(id, settings("source", "source:2"));
+    });
+    expect([clips(), dirty()]).toEqual([["source", "source:2"], []]);
+    act(() => actions.undoActiveDocument());
+    expect([clips(), dirty()]).toEqual([["source"], [id]]);
+  });
+
+  it("keeps an open Font's flags those of its file when its MSDF atlas is removed, with nothing to undo", async () => {
+    const actions = await openProject();
+    const font = await act(() => documents().assetRegistry!.createAsset("project", "Display.hasset", {
+      type: "Font", name: "Display", guid: "display-1", version: 1, dependencies: [], payload: createFontPayload("Display", { representations: { source: true, msdfJson: true, msdfPng: true } }) as unknown as Record<string, unknown>,
+      chunks: [{ id: "source", kind: "font", mime: "font/woff2", data: new Uint8Array([1]) }],
+    }));
+    const id = documentId({ kind: "font", path: font.path });
+    await act(() => actions.openDocument({ kind: "font", path: font.path, label: "Display" }));
+    const atlas = () => (actions.getOpenDocuments().find((doc) => doc.id === id)!.content as { representations: { msdf: boolean } }).representations.msdf;
+    expect(atlas()).toBe(true);
+    await act(async () => {
+      await documents().assetRegistry!.removeFontMsdfAtlas(font.header.guid);
+      await actions.followAssetFileRewrite(id, (content) => withoutFontMsdfAtlas(content, "Display"));
+    });
+    act(() => actions.setActiveDocument(id));
+    act(() => actions.undoActiveDocument());
+    expect([atlas(), documents().dirtyDocuments]).toEqual([false, []]);
   });
 
   it("keeps Always Package Folders on a folder that moves, drops one that is deleted, and saves both", async () => {

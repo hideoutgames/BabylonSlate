@@ -1,3 +1,4 @@
+import { callMain } from "./electron-call";
 import type { SecretStore } from "./secret-store";
 import {
   getElectronSecretsBridge,
@@ -16,19 +17,22 @@ export class ElectronSecretStore implements SecretStore {
   }
 
   async get(key: string): Promise<string | null> {
-    if (!this.bridge) return null;
-    return this.bridge.get(key);
+    const bridge = this.bridge;
+    if (!bridge) return null;
+    return callMain(() => bridge.get(key));
   }
 
   async set(key: string, value: string): Promise<void> {
-    if (!this.bridge) {
+    const bridge = this.bridge;
+    if (!bridge) {
       throw new Error("Electron secrets bridge is not installed");
     }
-    await this.bridge.set(key, value);
+    await callMain(() => bridge.set(key, value));
   }
 
   async delete(key: string): Promise<void> {
-    if (!this.bridge) return;
-    await this.bridge.delete(key);
+    const bridge = this.bridge;
+    if (!bridge) return;
+    await callMain(() => bridge.delete(key));
   }
 }

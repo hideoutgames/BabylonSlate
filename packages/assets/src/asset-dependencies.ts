@@ -676,8 +676,6 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       for (const entry of classes) {
         for (const name of new Set([entry.codeClassName ?? entry.classId])) byName.set(name, [...byName.get(name) ?? [], entry.classId]);
       }
-      // The class the source declares names itself, not a dependency.
-      const own = new Set([...payload.source.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)/g)].map((match) => match[1]!));
       // A Script Interface it names (`implements Interactable`, `Engine.Interfaces.call(other, Interactable, …)`), by its
       // name with underscores for other characters, as a graph Class lists the interfaces it implements.
       const interfaces = new Map<string, string[]>();
@@ -686,7 +684,6 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         interfaces.set(name, [...interfaces.get(name) ?? [], iface.guid]);
       }
       for (const name of findCodeNames(payload.source)) {
-        if (own.has(name)) continue;
         const ids = byName.get(name);
         if (ids?.length === 1) addClass(ids[0]);
         const guids = interfaces.get(name);

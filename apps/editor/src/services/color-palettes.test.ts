@@ -8,7 +8,6 @@ import {
   deletePalette,
   duplicatePalette,
   duplicateSwatch,
-  movePalette,
   moveSwatch,
   readColorPaletteFile,
   removeSwatch,
@@ -48,11 +47,8 @@ describe("palette edits", () => {
     expect(duplicatePalette([warm], "gone")).toBeNull();
   });
 
-  it("deletes and moves palettes by id", () => {
+  it("deletes a palette by id", () => {
     expect(names(deletePalette([warm, cool], "warm"))).toEqual(["Cool"]);
-    expect(names(movePalette([warm, cool], "warm", 1))).toEqual(["Cool", "Warm"]);
-    expect(names(movePalette([warm, cool], "cool", -5))).toEqual(["Cool", "Warm"]);
-    expect(names(movePalette([warm, cool], "gone", 0))).toEqual(["Warm", "Cool"]);
   });
 
   it("names a new swatch after its upper-case hex, unique in its palette, and adds nothing to a missing palette", () => {
