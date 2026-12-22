@@ -60,10 +60,11 @@ test("a packaged game that never ends, or reports an error in its console or out
 test("a process the game leaves behind is reported and ended", { skip: process.platform === "win32" }, () =>
   withGame(`
     save("${RUN}");
-    require("node:child_process").spawn(folder + "/helper", ["60"], { detached: true, stdio: "ignore" }).unref();
+    require("node:child_process").spawn(folder + "/helper", ["-e", "setTimeout(() => {}, 60000)"], { detached: true, stdio: "ignore" }).unref();
   `, async (game) => {
-    // macOS ends a copied system program at once, but names a linked one by its link; Linux names a link's target.
-    await (process.platform === "darwin" ? symlink : copyFile)("/bin/sleep", join(game.folder, "helper"));
+    // Node, not a system program: a renamed copy of one may be a multi-call binary that goes by its name and ends at once.
+    // macOS names a linked program by its link; Linux names the link's target, so there it is a copy.
+    await (process.platform === "darwin" ? symlink : copyFile)(process.execPath, join(game.folder, "helper"));
     await assert.rejects(checkGameQuits(game, { timeoutMs: 5_000, helpersEndMs: 500 }), /it left process \d+ behind: .*helper/);
     assert.deepEqual(processesIn(game.folder), []);
   }));
