@@ -1,4 +1,4 @@
-import type { EngineObject } from "@haptic/object-model";
+import { Actor, ActorComponent, type EngineObject } from "@haptic/object-model";
 import type { OwnerAdmission } from "./owner-admission";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import type { EventDelegate } from "./script-dispatchers";
@@ -16,6 +16,13 @@ type Timer = {
   remaining: number;
   paused: boolean;
 };
+
+/** Destroyed, or an actor (or a component of one) that Destroy Actor has queued: its timers fire no more, also in the step that destroyed it. */
+function ending(object: EngineObject): boolean {
+  if (object.destroyed) return true;
+  const actor = object instanceof Actor ? object : object instanceof ActorComponent ? object.owner : null;
+  return actor?.destroyQueued === true;
+}
 
 /** A looping timer shorter than a step fires at most this often in one step, so a tiny rate cannot stall it. */
 export const TIMER_MAX_FIRES_PER_STEP = 64;
@@ -150,7 +157,7 @@ export class ScriptTimers implements RuntimeSubsystem {
           this.remove(timer);
         }
         this.fire(timer.delegate, timer.owner);
-        if (!timer.looping || this.timers.get(timer.id) !== timer || timer.paused) break;
+        if (!timer.looping || this.live(timer.id) !== timer || timer.paused) break;
       }
       if (timer.looping && timer.remaining <= 0) timer.remaining = timer.rate;
     }
@@ -161,11 +168,11 @@ export class ScriptTimers implements RuntimeSubsystem {
     this.byEvent = new WeakMap();
   }
 
-  /** The timer, after dropping it when its owner or event object has gone, or its Code function's scripts were replaced. */
+  /** The timer, after dropping it when its owner or event object has gone or is about to, or its Code function's scripts were replaced. */
   private live(id: number): Timer | undefined {
     const timer = this.timers.get(id);
     if (!timer) return undefined;
-    if (timer.owner?.destroyed || !timer.delegate.live) {
+    if ((timer.owner && ending(timer.owner)) || ending(timer.delegate.object) || !timer.delegate.live) {
       this.remove(timer);
       return undefined;
     }

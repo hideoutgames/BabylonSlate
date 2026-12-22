@@ -1,6 +1,6 @@
 import { Component, useSyncExternalStore, type ReactNode } from "react";
 import { useRegistryState } from "../context/document-context";
-import type { ExtensionNodeBody, ExtensionPropertyEditor } from "../lib/editor-extension-host";
+import type { ExtensionNodeBody } from "../lib/editor-extension-host";
 
 /**
  * The project's extension service, re-rendering the caller whenever an
@@ -10,11 +10,6 @@ export function useExtensionUiService() {
   const { extensionService } = useRegistryState();
   useSyncExternalStore(extensionService.subscribe, () => extensionService.getSnapshot().uiRevision);
   return extensionService;
-}
-
-/** The property editor an active extension registered as `id`, or undefined; re-renders when registrations change. */
-export function useExtensionPropertyEditor(extensionGuid: string, id: string): ExtensionPropertyEditor | undefined {
-  return useExtensionUiService().propertyEditor(extensionGuid, id);
 }
 
 /** The graph node body an active extension registered as `id`, or undefined; re-renders when registrations change. */

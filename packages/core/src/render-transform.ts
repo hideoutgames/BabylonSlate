@@ -132,7 +132,5 @@ export function withRenderTransformValues(value: unknown, patch: Partial<RenderT
   return renderTransformOf({ ...renderTransformOf(value), ...patch });
 }
 
-/** The element frame's own render transform block of an actor or a component's properties, with defaults. */
-export const actorRenderTransformOf = (actor: { renderTransform?: unknown }): RenderTransform2D => renderTransformOf(actor.renderTransform);
 export const componentRenderTransformOf = (component: { properties?: Readonly<Record<string, unknown>> }): RenderTransform2D =>
   renderTransformOf(component.properties?.renderTransform);

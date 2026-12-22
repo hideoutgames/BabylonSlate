@@ -40,8 +40,6 @@ export const MSDF_DISTANCE_RANGE_RANGE = { min: 1, max: 32 } as const;
 export const MSDF_PADDING_RANGE = { min: 0, max: 16 } as const;
 /** Atlas sizes offered; 4096 is the largest texture the engine creates on its baseline device. */
 export const MSDF_ATLAS_SIZES = [512, 1024, 2048, 4096] as const;
-/** All Glyphs in Font warns above this many glyphs: the atlas and its generation time grow with each. */
-export const MSDF_LARGE_GLYPH_COUNT = 1000;
 
 /**
  * Latin Extended: the letters of European Latin-script languages and the punctuation and symbols their text uses.

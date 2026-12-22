@@ -526,14 +526,6 @@ export function spriteAnimationNameFor(frameName: string): string {
   return frameName.replace(/[\s_-]*\d+$/, "") || frameName;
 }
 
-/** `<Parent>_Instance`, then `<Parent>_Instance_1`, … until `taken` rejects none. */
-export function materialInstanceNameFor(
-  parentName: string,
-  taken: (name: string) => boolean,
-): string {
-  return derivedAssetNameFor(`${parentName}_Instance`, taken);
-}
-
 /**
  * A Sprite Animation that plays `sources` in order, one frame each: a Sprite
  * becomes a Sprite frame (its pivot and collision), a Texture a Texture frame.

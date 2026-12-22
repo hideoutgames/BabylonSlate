@@ -158,10 +158,6 @@ export function skeletonAttachPointNames(payload: SkeletonPayload): string[] {
   return [...payload.bones.map((bone) => bone.name), ...payload.sockets.map((socket) => socket.name)];
 }
 
-export function skeletonBoneNames(payload: SkeletonPayload): string[] {
-  return payload.bones.map((bone) => bone.name);
-}
-
 export function skeletonAssetGuids(payload: unknown): string[] {
   const guid = normalizeSkeletonPayload(payload).modelGuid;
   return guid ? [guid] : [];

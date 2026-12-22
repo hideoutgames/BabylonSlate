@@ -490,11 +490,6 @@ export function resolvedOverlayActorSlot(actor: { layoutSlot?: unknown }, parent
   return resolveOverlaySlot(actor.layoutSlot, overlaySlotSchema(parent, normalizeOverlayLayoutSlot(actor.layoutSlot)?.slotName));
 }
 
-/** A slotted component's slot as layout applies it, from its parent component's schema. */
-export function resolvedOverlayComponentSlot(component: { properties?: Readonly<Record<string, unknown>> }, parent: SchemaComponent, siblings?: readonly SchemaComponent[]): ResolvedOverlaySlot {
-  return resolveOverlaySlot(component.properties?.layoutSlot, overlaySlotSchemaForComponent(parent, siblings));
-}
-
 /** Whether a box lays its children out in grid cells by Row and Column (Uniform Grid, Grid Panel). */
 export const isOverlayGridClass = (classId: string): boolean => classId === OVERLAY_UNIFORM_GRID_CLASS_ID || classId === OVERLAY_GRID_PANEL_CLASS_ID;
 

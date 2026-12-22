@@ -3,7 +3,6 @@ import {
   decodePackedModelAsset,
   encodePackedModelAsset,
   normalizeModelPayload,
-  peekPackedModelPayload,
   withSkeletonSockets,
 } from "./model-payload";
 
@@ -128,14 +127,6 @@ describe("packed Model envelope", () => {
       },
       glb,
     );
-    expect(peekPackedModelPayload(packed)).toEqual({
-      importScale: 4,
-      materialSlots: [{ index: 0, name: "Body", materialGuid: "mat-1" }],
-      skeletonGuid: "skel-1",
-      simpleColliders: [],
-      autoLod: false,
-      occluder: null,
-    });
     expect(decodePackedModelAsset(packed)).toEqual({
       payload: {
         importScale: 4,
@@ -150,7 +141,6 @@ describe("packed Model envelope", () => {
   });
 
   it("does not read raw GLB as a packed Model", () => {
-    expect(peekPackedModelPayload(glb)).toBeNull();
     expect(decodePackedModelAsset(glb)).toBeNull();
   });
 
@@ -159,7 +149,7 @@ describe("packed Model envelope", () => {
     const otherVersion = packed.slice();
     new DataView(otherVersion.buffer).setUint16(4, 2, true);
     expect(() => decodePackedModelAsset(otherVersion)).toThrow(/version: 2/);
-    expect(() => peekPackedModelPayload(packed.subarray(0, 14))).toThrow(/truncated payload/);
+    expect(() => decodePackedModelAsset(packed.subarray(0, 14))).toThrow(/truncated payload/);
   });
 });
 
