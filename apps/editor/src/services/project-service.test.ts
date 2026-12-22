@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeWebLocks } from "@haptic/vfs/test-support/fake-web-locks";
 import { createMemoryOpfsRoot, opfsProjectFolder } from "@haptic/vfs/test-support/memory-opfs";
-import { createEmptyProject, isProjectOpenElsewhere, MAIN_SCENE_FILE, PROJECT_FILE, SourceRevisionChangedError, type SerializedScene, type ProjectStorage } from "@haptic/core";
+import { createEmptyProject, isProjectOpenElsewhere, MAIN_SCENE_FILE, PRIMITIVE_MESH_DIMENSIONS, PROJECT_FILE, SourceRevisionChangedError, type SerializedScene, type ProjectStorage } from "@haptic/core";
 import { MemoryStorageAdapter, OpfsStorageAdapter, pickImportFiles } from "@haptic/vfs";
 import { encodeAssetDocument, SPECULATIVE_CATALOG_READ_BYTES } from "@haptic/assets";
 import { encodeHasset, decodeHasset } from "@haptic/assets/hasset";
@@ -84,7 +84,7 @@ describe("ProjectService lifecycle", () => {
     const empty = await blank.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
     expect(empty.viewportMode).toBe("3d");
     expect(empty.actors).toEqual([]);
-    expect(empty.settings).toMatchObject({ environmentSource: "none", environmentColor: [0, 0, 0], defaultCameraActorId: null });
+    expect(empty.settings).toMatchObject({ environmentSource: "skybox", environmentColor: [0, 0, 0], defaultCameraActorId: null });
     blank.dispose();
     // Opening it again adds no Class: a project needs a Scene, never a Class.
     const reopened = new ProjectService(blankStorage);
@@ -100,6 +100,10 @@ describe("ProjectService lifecycle", () => {
     expect(starter.actors.length).toBeGreaterThan(0);
     expect(starter.settings.environmentSource).toBe("skybox");
     expect(starter.settings.defaultCameraActorId).not.toBeNull();
+    // Something to stand on: a floor whose top is at the Mannequin's feet, solid for physics.
+    const floor = starter.actors.find((actor) => actor.name === "Floor")!;
+    expect(floor.components[0]!.properties).toMatchObject({ meshKind: "box", collisionMode: "simple" });
+    expect(floor.transform.position[1] + (floor.transform.scale[1] * PRIMITIVE_MESH_DIMENSIONS.size) / 2).toBeCloseTo(0, 6);
     await basic.closeProject();
   });
 
