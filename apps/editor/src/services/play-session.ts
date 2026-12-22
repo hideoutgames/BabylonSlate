@@ -735,8 +735,10 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       waiter?.({ success: command.success, output: command.output });
     }
     deliverInspectSnapshot(inspectWaiters, command);
+    if (command.type === "traceStarted") { options.onTraceStarted?.(); return; }
     if (command.type === "trace") {
       recordedTrace = withFrameInterval(command.payload as unknown as TracePayload);
+      if (recordedTrace) options.onTrace?.(recordedTrace);
     }
     if (command.type === "sessionPaused") {
       // Console Pause/Resume already changed the runtime reason. Ask for its

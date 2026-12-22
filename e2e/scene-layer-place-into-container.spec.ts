@@ -44,7 +44,7 @@ test("Place Actors puts a 2D Text into the selected 2D Vertical Box and lists it
   await page.getByTestId("outliner-add-actor").click();
   const dialog = page.getByRole("dialog", { name: "Place in Menu" });
   await expect(dialog).toBeVisible();
-  await expect(page.getByTestId("place-actors-recent")).toHaveCount(0);
+  await expect(page.getByTestId("place-actors-section-recent")).toHaveCount(0);
   await page.getByTestId("place-actors-section-common").getByTestId("place-actors-item-2d-text").click();
   await expect(page.getByTestId("place-actors-catalog")).toHaveCount(0);
 
@@ -57,5 +57,5 @@ test("Place Actors puts a 2D Text into the selected 2D Vertical Box and lists it
 
   await page.getByTestId("outliner-add-actor").click();
   await expect(page.getByRole("dialog", { name: "Place Actors" })).toBeVisible();
-  await expect(page.getByTestId("place-actors-recent").getByTestId("place-actors-recent-2d-text")).toBeVisible();
+  await expect(page.getByTestId("place-actors-section-recent").getByTestId("place-actors-recent-2d-text")).toBeVisible();
 });

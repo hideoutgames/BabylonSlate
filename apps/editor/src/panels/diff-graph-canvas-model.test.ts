@@ -187,7 +187,7 @@ describe("diff canvas model", () => {
     expect(tags(canvas(machine, toGraph, "base"))).toEqual([["idle", "changed"], ["walk", "changed"], ["jump", "removed"]]);
   });
 
-  it("finds the graph an Actors selection shows: a graph, a node in it, a function, else the first changed graph", () => {
+  it("finds the graph an Items selection shows: a graph, a node in it, a function, else the first changed graph", () => {
     const node = (id: string, value: number) => ({ id, type: "pinNode", position: { x: 0, y: 0 }, data: { __nodeType: "call.custom", "default:x": value } });
     const doc = (value: number) => ({ nodes: [node("a", 1)], edges: [], members: [{ id: "fn", name: "Sprint", kind: "function" }], functionGraphs: { fn: { nodes: [node("b", value)], edges: [] } } });
     const graph = diffGraphDocuments(doc(1), doc(2), "Class");

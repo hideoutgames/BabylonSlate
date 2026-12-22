@@ -8,7 +8,7 @@ Plays an Audio asset from an actor, at the start of Play or when a script says s
 
 ## Add it
 
-Select an actor, then choose **Add Component > Audio > Audio**. You can also place a ready-made actor from **Place Actors > Audio > Audio**. An Audio asset listed in **Place Actors** creates an actor that already has it assigned.
+Select an actor, then choose **Add Component > Audio > Audio**. You can also place a ready-made actor from **Place Actors > Basic > Audio**. An Audio asset listed in **Place Actors** creates an actor that already has it assigned.
 
 ## Settings
 

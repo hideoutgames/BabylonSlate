@@ -21,7 +21,7 @@ describe("ModuleCard", () => {
     const onOpenChange = vi.fn();
     const { rerender } = render(
       <ModuleStack>
-        <ModuleStage id="spawn" title="Spawn" accentRole="event">
+        <ModuleStage id="spawn" title="Spawn">
           <ModuleCard id="emitter" title="Emitter" open={false} onOpenChange={onOpenChange} summary="No Material">
             <p>Material Rows</p>
           </ModuleCard>

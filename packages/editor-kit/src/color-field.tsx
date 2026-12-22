@@ -73,11 +73,11 @@ export function ColorField({
       className="flex min-w-0 flex-col gap-1"
       data-invalid={error || undefined}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-1">
         <ColorPicker
           id={id}
           aria-label={ariaLabel}
-          className="w-14 shrink-0"
+          className="w-13 shrink-0"
           value={[...(value ?? [0, 0, 0]), alpha ?? 1]}
           withAlpha={withAlpha}
           mixed={mixed || (withAlpha && alphaMixed)}
@@ -99,7 +99,7 @@ export function ColorField({
         />
         <SelectAllInput
           id={id ? `${id}-hex` : undefined}
-          className="min-h-[var(--chrome-row,28px)] min-w-0 flex-1"
+          className="h-[var(--chrome-row,28px)] min-w-0 flex-1 px-2 md:text-xs"
           value={draft ?? committed}
           placeholder={mixed ? MIXED_VALUES_LABEL : undefined}
           disabled={disabled}

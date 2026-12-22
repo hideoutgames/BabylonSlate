@@ -39,7 +39,7 @@ export function JournalPausedNotice() {
             type="button"
             variant="ghost"
             size="sm"
-            className="pointer-coarse:min-h-11"
+            className="pointer-coarse:min-h-[var(--touch-control)]"
             data-testid="journal-paused-notice-dismiss"
             onClick={() => setShown(false)}
           >

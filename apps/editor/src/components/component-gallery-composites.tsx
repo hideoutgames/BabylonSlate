@@ -68,7 +68,7 @@ import { GalleryTreeExample } from "./component-gallery-tree";
 import { GalleryAlignmentAndMargin } from "./component-gallery-alignment";
 import { GalleryModuleStack, GalleryParticleFields } from "./component-gallery-particles";
 import {
-  GalleryCatalogRows,
+  GalleryCatalogCards,
   GalleryNestedMenus,
   GallerySourceControlMarkers,
   GalleryToolbarOverflow,
@@ -755,7 +755,7 @@ export function GalleryComposites() {
             {
               id: "interface:g:Apply Damage",
               name: "Apply Damage",
-              description: "Interface · Damageable",
+              description: "Interface: Damageable",
               overwritten: false,
               kind: "interface",
             },
@@ -770,7 +770,7 @@ export function GalleryComposites() {
       <GalleryNestedMenus />
       <GallerySourceControlMarkers />
       <GalleryToolbarOverflow />
-      <GalleryCatalogRows />
+      <GalleryCatalogCards />
       <GalleryDisclosure />
       <GalleryModuleStack />
       <GalleryParticleFields />

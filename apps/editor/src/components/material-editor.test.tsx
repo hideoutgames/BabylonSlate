@@ -235,7 +235,7 @@ describe("Material preview panel", () => {
     harness.previewNode = { nodeId: "tint", pinId: "rgb" };
     view.rerender(<MaterialPreviewPanel {...panelProps} />);
     // The node as the canvas titles it (its parameter name), and which of its outputs.
-    expect(screen.getByTestId("material-preview-node-banner").textContent).toContain("Previewing Node: Tint · RGB");
+    expect(screen.getByTestId("material-preview-node-banner").textContent).toContain("Previewing Node: Tint: RGB");
     fireEvent.click(screen.getByRole("button", { name: "Stop Previewing" }));
     expect(harness.setPreviewNode).toHaveBeenCalledWith(null);
     expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
@@ -798,7 +798,7 @@ describe("Material compiler results", () => {
     harness.content = doc as unknown as Record<string, unknown>;
     render(<MaterialCompilerResultsPanel {...panelProps} />);
     const row = screen.getByTestId("material-diagnostic-material.swizzle");
-    expect(row.textContent).toMatch(/material\.swizzle·Rock › Swizzle[^›]* › Value$/);
+    expect(row.textContent).toMatch(/material\.swizzle Rock › Swizzle[^›]* › Value$/);
     expect(row.textContent).not.toContain("mix-up");
     fireEvent.click(row);
     const details = screen.getByRole("region", { name: "Diagnostic Details" });

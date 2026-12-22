@@ -72,8 +72,8 @@ describe("installGlErrorTrace", () => {
     uninstall();
 
     expect(formatGlErrorTrace().filter((line) => line.startsWith("  state:"))).toEqual([
-      "  state: extensions: EXT_color_buffer_float yes · EXT_float_blend no · OES_draw_buffers_indexed no",
-      "  state: blend on · depth test off · stencil test off · drawBuffers(C0,C1)",
+      "  state: extensions: EXT_color_buffer_float yes, EXT_float_blend no, OES_draw_buffers_indexed no",
+      "  state: blend on, depth test off, stencil test off, drawBuffers(C0,C1)",
       "  state: draw framebuffer attachments: 0:tex float 32/32/32/32",
       "  state: fragment outputs: layout(location = 0) out vec4 glFragData[2];",
       "  state: fragment defines (2): PREPASS, PREPASS_NORMAL_INDEX 1",

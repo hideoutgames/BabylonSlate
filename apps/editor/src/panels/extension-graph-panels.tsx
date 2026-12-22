@@ -30,6 +30,7 @@ import { useEditorSessionState } from "../context/editor-session-state-context";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import { resolvePluginIcon } from "../lib/plugin-icons";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
+import { useResultsDrawer } from "../shell/results-drawer";
 import { primaryDockPanel } from "../shell/window-catalog";
 
 /** One undo entry per gesture on a Details field of one node. */
@@ -291,6 +292,7 @@ export function ExtensionGraphCompilerResultsPanel(props: IDockviewPanelProps) {
   const { asset, focusNode, documentId } = useExtensionGraphEditing();
   const assetName = useOpenDocument(documentId)?.ref.label;
   const revealGraph = useRevealResultWindow(props, primaryDockPanel("extension-graph"));
+  useResultsDrawer(props, !asset || asset.diagnostics.length === 0);
   return (
     <PanelFrame className="flex-1" data-testid="extension-graph-compiler-results-panel">
       {asset ? <ExtensionGraphCompilerResults asset={asset} assetName={assetName} onFocusNode={focusNode} onReveal={revealGraph} /> : <ExtensionGraphUnavailable />}

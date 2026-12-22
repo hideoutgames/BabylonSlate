@@ -10,13 +10,16 @@ import { LabelHint, NumberField } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Switch } from "@haptic/ui/components/switch";
 import {
-  Field,
   FieldDescription,
   FieldGroup,
   FieldLabel,
   FieldLegend,
   FieldSet,
 } from "@haptic/ui/components/field";
+import { settingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
+
+const ENVIRONMENT_LIGHTING_DEFAULTS = normalizeEnvironmentLightingSettings(undefined);
 
 /** `hint` is the label's tooltip and the control's screen-reader description. */
 const fields = [
@@ -89,14 +92,11 @@ export function EnvironmentLightingFields({
           // A scene row shows the project value it inherits or overrides, as its control shows it.
           const projectValue = defaults[key];
           const shown = typeof projectValue === "boolean" ? (projectValue ? "On" : "Off") : String(projectValue);
-          const status = scene ? `${overridden ? "Scene Override · Project" : "Project Setting"}: ${shown}.` : "";
+          const status = scene ? `${overridden ? "Scene Override. Project" : "Project Setting"}: ${shown}.` : "";
           const describedBy = status ? `${id}-description ${id}-status` : `${id}-description`;
           return (
-            <Field
-              key={key}
-              className="settings-field"
-              data-disabled={disabled || undefined}
-            >
+            <SettingsField key={key} name={label} disabled={disabled}
+              reset={scene ? undefined : settingReset<boolean | number>(defaults[key], ENVIRONMENT_LIGHTING_DEFAULTS[key], (value) => patch(key, value))}>
               <div className="flex items-center justify-between gap-2">
                 <LabelHint hint={hint}>
                   <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -143,7 +143,7 @@ export function EnvironmentLightingFields({
               )}
               <FieldDescription id={`${id}-description`} className="sr-only">{hint}</FieldDescription>
               {status ? <FieldDescription id={`${id}-status`}>{status}</FieldDescription> : null}
-            </Field>
+            </SettingsField>
           );
         })}
         {effective.enabled ? children : null}

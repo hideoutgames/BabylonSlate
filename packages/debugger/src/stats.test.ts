@@ -5,7 +5,10 @@ import {
   gameFrameBudgetMs,
   isFrameOverBudget,
   shouldEmitStatsCommand,
+  STATS_GRAPH,
+  statsGraphPaths,
   statsHudModel,
+  withGraphSample,
   type StatsHudModel,
 } from "./stats";
 
@@ -54,48 +57,65 @@ describe("statsHudModel", () => {
       { fps: 60, scriptMs: 1, physicsMs: 1, bridgeMessagesPerSec: 42, liveActors: 300, snapshotCapacity: 512, ticks: 1200 },
       ["threads"],
     );
-    expect(rowText(model)).toEqual({ threads: ["bridge 42/s", "actors 300/512", "ticks 1200"] });
+    expect(rowText(model)).toEqual({ threads: ["Messages 42/s", "Actors 300 / 512", "Ticks 1200"] });
   });
 
   it("lists enabled groups in display order and leaves a group empty when the host has nothing for it", () => {
     const model = statsHudModel({ fps: 0, scriptMs: 0, physicsMs: 0 }, ["threads", "memory", "unit", "draws"]);
     expect(model.rows.map((row) => row.group)).toEqual(["unit", "memory", "draws", "threads"]);
-    expect(rowText(model)).toEqual({ unit: ["Frame 0.00 / 15.67 ms"], memory: [], draws: [], threads: [] });
-    expect(model.frame.map((metric) => metric.text)).toEqual(["— ms", "0.00 ms", "0.00 ms"]);
+    expect(rowText(model)).toEqual({ unit: ["Budget 0.00 of 15.67"], memory: [], draws: [], threads: [] });
+    expect(model.frame.map((metric) => metric.text)).toEqual(["– ms", "0.00 ms", "0.00 ms", "–", "–", "–", "–"]);
   });
 
-  it("splits the Unit row into the tick's timed phases when the host reports them", () => {
+  it("leads with the frame time and the numbers that say where it goes, textures and geometry as one", () => {
+    const { frame } = statsHudModel({
+      fps: 50, scriptMs: 1, physicsMs: 2, draws: 40, drawsHigh: true, memoryBytes: 3 * 1024 * 1024, geometryBytes: 1024 * 1024,
+      rendering: { cpuMs: 9, cpuMeanMs: 4, gpuMs: 6.5, gpuStatus: "available", width: 8, height: 8, shadowDrawCalls: 0, readbackMs: null, autoLod: { meshes: 0, reduced: 0 }, qualityLimits: [] },
+    }, []);
+    expect(frame.map(({ label, text }) => (label ? `${label} ${text}` : text)))
+      .toEqual(["20.0 ms", "Script 1.00 ms", "Physics 2.00 ms", "Render 4.00 ms", "GPU 6.50 ms", "Draws 40", "Memory 4.0 MB"]);
+    expect(frame.filter((metric) => metric.warn).map((metric) => metric.id)).toEqual(["key-draws"]);
+  });
+
+  it("says how the frame rate stands against the rate the game is paced at", () => {
+    const pace = (fps: number, frameIntervalMs: number) => statsHudModel({ fps, scriptMs: 0, physicsMs: 0, frameIntervalMs }, []).pace;
+    // 60 FPS keeps a 60 Hz game's pace and half of a 120 Hz one's.
+    expect(pace(60, 1000 / 60)).toBe("on-time");
+    expect(pace(60, 1000 / 120)).toBe("late");
+    expect(pace(80, 1000 / 120)).toBe("slow");
+    // Until the interval is measured, 60 Hz; without a frame yet, nothing to judge.
+    expect(pace(57, 0)).toBe("on-time");
+    expect(pace(0, 1000 / 60)).toBe("on-time");
+  });
+
+  it("splits the script time into the tick's timed phases when the host reports them, physics being shown above", () => {
     const phaseMs = [0.1, 0.2, 1.5, 0.5, 0.25, 2, 0.3, 0.4, 0.05];
     const row = (input: Parameters<typeof statsHudModel>[0]) =>
       statsHudModel(input, ["unit"]).rows[0]!.metrics.map(({ label, text }) => `${label} ${text}`);
     expect(row({ fps: 60, scriptMs: 3, physicsMs: 2, frameIntervalMs: 1000 / 60, publishMs: 0.5, phaseMs })).toEqual([
-      "Frame 5.00 / 15.67 ms",
-      "Game 0.10 ms", "Subsystems 0.20 ms", "Actors 1.50 ms", "Components 0.50 ms", "Objects 0.25 ms",
-      "Physics 2.00 ms", "Post-Physics 0.30 ms", "Systems 0.40 ms", "GC 0.05 ms",
-      "Publish 0.50 ms",
+      "Budget 5.00 of 15.67",
+      "Game 0.10", "Subsystems 0.20", "Actors 1.50", "Components 0.50", "Objects 0.25", "Post-Physics 0.30", "Systems 0.40", "GC 0.05",
+      "Snapshot 0.50",
     ]);
-    // A host without the split (or an incomplete one) keeps the total.
+    // A host without the split (or an incomplete one) leaves the phases out.
     expect(row({ fps: 60, scriptMs: 3, physicsMs: 2, frameIntervalMs: 1000 / 60, publishMs: 0.5, phaseMs: [1, 2] }))
-      .toEqual(["Frame 5.00 / 15.67 ms", "Publish 0.50 ms"]);
+      .toEqual(["Budget 5.00 of 15.67", "Snapshot 0.50"]);
     // Logic frames and physics steps are counted apart: 120 frames and 60 steps a second, 0.5 ms a step.
     expect(row({ fps: 120, scriptMs: 3, physicsMs: 0.25, frameIntervalMs: 1000 / 120, framesPerSecond: 119.6, physicsStepsPerSecond: 60.2, physicsStepMs: 0.5 }))
-      .toEqual(["Frame 3.25 / 7.33 ms", "Frames 120/s", "Steps 60/s", "Step 0.50 ms"]);
+      .toEqual(["Budget 3.25 of 7.33", "Frames 120/s", "Steps 60/s", "Step Time 0.50"]);
   });
 
-  it("marks the frame timings and the Unit row over the paced interval's budget", () => {
-    const model = statsHudModel({ fps: 120, scriptMs: 6, physicsMs: 3, frameIntervalMs: 1000 / 120, publishMs: 0.5 }, ["unit"]);
-    expect(model.budgetMs).toBeCloseTo(7.333, 3);
-    expect(model.overBudget).toBe(true);
-    expect(model.frame.map(({ id, label, text, warn }) => ({ id, label, text, warn: warn === true }))).toEqual([
-      { id: "frame-ms", label: undefined, text: "8.3 ms", warn: false },
-      { id: "script-ms", label: "Script", text: "6.00 ms", warn: true },
-      { id: "physics-ms", label: "Physics", text: "3.00 ms", warn: true },
-      { id: "over-budget", label: undefined, text: "Over 7.33 ms Budget", warn: true },
-    ]);
-    expect(model.rows[0]!.metrics.map(({ text, warn }) => ({ text, warn: warn === true }))).toEqual([
-      { text: "9.00 / 7.33 ms", warn: true },
-      { text: "0.50 ms", warn: false },
-    ]);
+  it("says what a tick took of the paced interval's budget, and marks its parts once it takes more", () => {
+    const budget = (scriptMs: number) => {
+      const model = statsHudModel({ fps: 120, scriptMs, physicsMs: 3, frameIntervalMs: 1000 / 120 }, ["unit"]);
+      expect(model.budgetMs).toBeCloseTo(7.333, 3);
+      const { id, label, text, warn } = model.rows[0]!.metrics[0]!;
+      return { over: model.overBudget, budget: { id, label, text, warn }, marked: model.frame.filter((metric) => metric.warn).map((metric) => metric.id) };
+    };
+    expect(budget(6)).toEqual({
+      over: true, budget: { id: "over-budget", label: "Over Budget", text: "9.00 of 7.33", warn: true }, marked: ["script-ms", "physics-ms"],
+    });
+    expect(budget(4)).toEqual({ over: false, budget: { id: "budget", label: "Budget", text: "7.00 of 7.33", warn: false }, marked: [] });
   });
 
   it.each([
@@ -105,17 +125,17 @@ describe("statsHudModel", () => {
     ["144 Hz", 1000 / 144, true],
     ["a cap of 60 paced at 48 Hz", 3000 / 144, false],
   ])("judges a 9 ms frame at %s by that interval less 1 ms", (_rate, frameIntervalMs, over) => {
-    const model = statsHudModel({ fps: 1000 / frameIntervalMs, scriptMs: 6, physicsMs: 3, frameIntervalMs }, []);
+    const model = statsHudModel({ fps: 1000 / frameIntervalMs, scriptMs: 6, physicsMs: 3, frameIntervalMs }, ["unit"]);
     expect(model.overBudget).toBe(over);
-    expect(model.frame.some((metric) => metric.id === "over-budget")).toBe(over);
+    expect(model.rows[0]!.metrics[0]!.id).toBe(over ? "over-budget" : "budget");
   });
 
   it("shows created objects and the last collection pass under memory", () => {
     const row = (input: Partial<Parameters<typeof statsHudModel>[0]>) =>
       rowText(statsHudModel({ fps: 60, scriptMs: 1, physicsMs: 1, ...input }, ["memory"])).memory;
-    expect(row({ collectableObjects: 12, garbageCollectionMs: 0.125 })).toEqual(["objects 12", "gc 0.13 ms"]);
+    expect(row({ collectableObjects: 12, garbageCollectionMs: 0.125 })).toEqual(["Objects 12", "GC 0.13 ms"]);
     // Before the first pass the host sends only the count.
-    expect(row({ collectableObjects: 0 })).toEqual(["objects 0"]);
+    expect(row({ collectableObjects: 0 })).toEqual(["Objects 0"]);
   });
 
   it("shows memory and render detail with the ceiling warnings the host reports", () => {
@@ -142,16 +162,16 @@ describe("statsHudModel", () => {
       },
     }, ["memory", "draws"]);
     expect(rowText(model)).toEqual({
-      memory: ["mem 512 B", "js 3.0 MB", "geo 2.0 KB"],
+      memory: ["Textures 512 B", "JS Heap 3.0 MB", "Geometry 2.0 KB"],
       draws: [
-        "draws 900", "meshes 12", "tex 4", "cpu 1.50 ms", "gpu unsupported", "1280×720", "shadows 6 draws",
-        "passes objects 640 · shadows 6 · captures 210 · post 44",
-        "occlusion culled 25/40 · 60 tris · 0.42 ms", "first draws 7 (5 load) · worst 180 ms · 140 programs at load",
-        "programs 160 · Materials 48 on 12", "shadows off", "draws high", "geo high",
+        "Draw Calls 900", "Meshes 12", "Textures 4", "CPU 1.50 ms", "GPU Unsupported", "Shadows 6", "Resolution 1280 × 720",
+        "Passes Objects 640, Shadows 6, Captures 210, Post 44",
+        "Occlusion Culled 25/40, 60 tris, 0.42 ms", "First Draws 7 (5 load), worst 180 ms, 140 programs at load",
+        "Programs 160, materials 48 on 12", "Reduced Quality shadows off",
       ],
     });
     const warned = model.rows.flatMap((row) => row.metrics.filter((metric) => metric.warn).map((metric) => metric.id));
-    expect(warned).toEqual(["geo", "draws", "first-draws", "quality-limits", "draw-warn", "geo-warn"]);
+    expect(warned).toEqual(["geo", "draws", "first-draws", "quality-limits"]);
   });
 
   it("says when occlusion culling is idle, backing off while its runs cull nothing, and how often it runs", () => {
@@ -163,8 +183,8 @@ describe("statsHudModel", () => {
     const occlusion = (value: Occlusion) => statsHudModel({ fps: 60, scriptMs: 0, physicsMs: 0, rendering: { ...rendering, occlusion: value } }, ["draws"])
       .rows[0]!.metrics.find((metric) => metric.id === "occlusion");
     expect(occlusion({ tested: 280, culled: 0, triangles: 156, ms: 0, idle: true, backOff: 32 }))
-      .toMatchObject({ label: "occlusion culled", text: "0/280 · 156 tris · 0.00 ms · idle, runs 1 in 33" });
-    expect(occlusion({ tested: 88, culled: 5, triangles: 120, ms: 0.31, idle: false, backOff: 0 })).toMatchObject({ text: "5/88 · 120 tris · 0.31 ms" });
+      .toMatchObject({ label: "Occlusion Culled", text: "0/280, 156 tris, 0.00 ms, idle (runs 1 in 33)" });
+    expect(occlusion({ tested: 88, culled: 5, triangles: 120, ms: 0.31, idle: false, backOff: 0 })).toMatchObject({ text: "5/88, 120 tris, 0.31 ms" });
   });
 
   it("shows the render cpu as the mean of the last frames where the host has one", () => {
@@ -178,6 +198,31 @@ describe("statsHudModel", () => {
     expect(cpu({ cpuMeanMs: 0.35 })).toMatchObject({ text: "0.35 ms", raw: 0.35 });
     expect(cpu({ cpuMeanMs: null })).toMatchObject({ text: "1.00 ms", raw: 1 });
     expect(cpu({})).toMatchObject({ text: "1.00 ms", raw: 1 });
+  });
+});
+
+describe("the budget graph", () => {
+  it("keeps the newest samples once it is full", () => {
+    const filled = Array.from({ length: STATS_GRAPH.samples }, (_, index) => ({ scriptMs: index, physicsMs: 0 }));
+    const next = withGraphSample(filled, { scriptMs: 99, physicsMs: 0 });
+    expect(next).toHaveLength(52);
+    expect(next[0]!.scriptMs).toBe(1);
+    expect(next.at(-1)!.scriptMs).toBe(99);
+  });
+
+  it("stacks physics on script up to the budget line, newest at the right, and draws an overrun as one bar", () => {
+    // 24 units high with the budget line 6 below the top: 18 units are the whole 10 ms budget, 1.8 a millisecond.
+    const paths = statsGraphPaths([{ scriptMs: 2, physicsMs: 3 }, { scriptMs: 9, physicsMs: 3 }], 10);
+    // Two samples of 52, 4 units apart: at 50 × 4 and 51 × 4. Script ends 3.6 up, physics 5.4 above it.
+    expect(paths.script).toBe("M200 24V20.4h3V24z");
+    expect(paths.physics).toBe("M200 20.4V15h3V20.4z");
+    // 12 ms reach 21.6 units up, past the line.
+    expect(paths.over).toBe("M204 24V2.4h3V24z");
+  });
+
+  it("cuts a tick far over budget at the top, and leaves a mark for one that took nothing", () => {
+    expect(statsGraphPaths([{ scriptMs: 500, physicsMs: 0 }], 10).over).toBe("M204 24V0h3V24z");
+    expect(statsGraphPaths([{ scriptMs: 0, physicsMs: 0 }], 10)).toEqual({ script: "", physics: "M204 24V23h3V24z", over: "" });
   });
 });
 

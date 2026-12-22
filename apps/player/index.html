@@ -32,10 +32,8 @@
       }
       #player-hud {
         position: fixed;
-        top: 8px;
-        left: 8px;
-        color: #fff;
-        font: 12px/1.4 ui-monospace, monospace;
+        top: max(12px, env(safe-area-inset-top));
+        left: max(12px, env(safe-area-inset-left));
         pointer-events: none;
       }
       /* Host chrome for a stopped game: above the canvas and the Engine's view, selectable so it can be copied. */

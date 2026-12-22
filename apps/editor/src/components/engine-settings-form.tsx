@@ -7,14 +7,17 @@ import { DebuggerSettingsFields } from "./debugger-settings-fields";
 import { CompactModeField } from "./compact-mode-field";
 import { AddNodeHistoryFields } from "./add-node-history-fields";
 import { AccessibilitySettingsFields } from "./accessibility-settings-fields";
+import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 import { MacSigningSettings } from "./mac-signing-settings";
 import { AndroidPackagingSettings } from "./android-packaging-settings";
 import { IosSigningSettings } from "./ios-signing-settings";
 import { EngineScalabilitySettings } from "./engine-scalability-settings";
 import type { AntiAliasingMethod } from "@haptic/core";
-import { LabelHint, NumberField, SelectableText } from "@haptic/editor-kit";
+import { LabelHint, NumberField, ResetButton, SelectableText } from "@haptic/editor-kit";
 import { getBuildIdentity } from "../lib/build-identity";
+import { jsonEqual } from "../lib/component-overrides";
+import { engineSettingDefaults, engineSettingReset, settingReset } from "../lib/setting-reset";
 import {
   AUTO_SAVE_INTERVAL_MINUTES,
   getHostPlatform,
@@ -36,7 +39,6 @@ import { Button } from "@haptic/ui/components/button";
 import { Slider } from "@haptic/ui/components/slider";
 import { Switch } from "@haptic/ui/components/switch";
 import {
-  Field,
   FieldDescription,
   FieldGroup,
   FieldLabel,
@@ -269,6 +271,7 @@ export function EngineSettingsForm({
   projectAntiAliasingMethod?: AntiAliasingMethod;
 }) {
   const identity = getBuildIdentity();
+  const reset = engineSettingReset(settings, onChange);
   return (
     <FieldGroup data-testid="engine-settings-sheet">
       {categoryId === "about" ? (
@@ -279,19 +282,18 @@ export function EngineSettingsForm({
             <>
               <FieldDescription>
                 <SelectableText>
-                  Version {identity.applicationVersion} ·{" "}
-                  {identity.channel === "test" ? "Test" : "Release"}
+                  Version {identity.applicationVersion} ({identity.channel === "test" ? "Test" : "Release"})
                 </SelectableText>
               </FieldDescription>
               <FieldDescription>
                 <SelectableText>
-                  Package {identity.packageVersion} · Apple Build{" "}
-                  {identity.appleBuildNumber} · Android {identity.androidVersionCode}
+                  Package {identity.packageVersion}, Apple Build{" "}
+                  {identity.appleBuildNumber}, Android {identity.androidVersionCode}
                 </SelectableText>
               </FieldDescription>
               <FieldDescription>
                 <SelectableText>
-                  Run {identity.runNumber} · Attempt {identity.runAttempt}
+                  Run {identity.runNumber}, Attempt {identity.runAttempt}
                 </SelectableText>
               </FieldDescription>
               <FieldDescription>
@@ -305,12 +307,12 @@ export function EngineSettingsForm({
         </SettingsSection>
           {getHostPlatform() === "electron" && (
             <SettingsSection id="updates" title="Updates">
-            <Field orientation="horizontal" className="settings-field">
+            <SettingsField name="Automatic Updates" orientation="horizontal" reset={reset("automaticUpdatesEnabled")}>
               <LabelHint hint="Downloads new releases from GitHub and installs them when you exit Haptic. Desktop release builds only.">
                 <FieldLabel htmlFor="setting-automatic-updates">Automatic Updates</FieldLabel>
               </LabelHint>
               <Switch id="setting-automatic-updates" checked={settings.automaticUpdatesEnabled} onCheckedChange={automaticUpdatesEnabled => void onChange({ automaticUpdatesEnabled })} />
-            </Field>
+            </SettingsField>
             </SettingsSection>
           )}
         </>
@@ -330,6 +332,7 @@ export function EngineSettingsForm({
             id="setting-compact-mode"
             checked={resolveCompactMode(settings)}
             onCheckedChange={compactMode => void onChange({ compactMode })}
+            reset={settingReset(resolveCompactMode(settings), resolveCompactMode({ ...settings, compactMode: undefined }), () => void onChange({ compactMode: undefined }))}
           />
         </SettingsSection>
       ) : null}
@@ -341,7 +344,7 @@ export function EngineSettingsForm({
       {categoryId === "undo" ? (
         <>
         <SettingsSection id="history" title="History">
-          <Field className="settings-field">
+          <SettingsField name="Undo History Length" reset={reset("undoHistoryLength")}>
             <FieldLabel htmlFor="setting-undo-length">
               Undo History Length
             </FieldLabel>
@@ -359,8 +362,8 @@ export function EngineSettingsForm({
                 void onChange({ undoHistoryLength: Math.round(undoHistoryLength) })
               }
             />
-          </Field>
-          <Field className="settings-field">
+          </SettingsField>
+          <SettingsField name="Undo Memory Limit (MB)" reset={reset("undoByteBudget")}>
             <LabelHint hint="Per document. An edit larger than this still applies but can't be undone.">
               <FieldLabel htmlFor="setting-undo-memory-mb">
                 Undo Memory Limit (MB)
@@ -379,10 +382,10 @@ export function EngineSettingsForm({
                 void onChange({ undoByteBudget: Math.round(megabytes) * 1024 * 1024 })
               }
             />
-          </Field>
+          </SettingsField>
         </SettingsSection>
         <SettingsSection id="saving" title="Saving">
-          <Field orientation="horizontal" className="settings-field">
+          <SettingsField name="Auto-Save" orientation="horizontal" reset={reset("autoSave")}>
             <LabelHint hint="Runs Save All on its own in every project on this device.">
               <FieldLabel htmlFor="setting-autosave">Auto-Save</FieldLabel>
             </LabelHint>
@@ -392,8 +395,8 @@ export function EngineSettingsForm({
               checked={settings.autoSave}
               onCheckedChange={(checked) => void onChange({ autoSave: checked === true })}
             />
-          </Field>
-          <Field className="settings-field settings-field-dependent" data-disabled={!settings.autoSave || undefined}>
+          </SettingsField>
+          <SettingsField name="Auto-Save Interval" dependent disabled={!settings.autoSave} reset={reset("autoSaveIntervalMinutes")}>
             <LabelHint hint="The wait after your first unsaved change, in every project on this device.">
               <FieldLabel htmlFor="setting-autosave-interval">Auto-Save Interval</FieldLabel>
             </LabelHint>
@@ -410,7 +413,7 @@ export function EngineSettingsForm({
               value={settings.autoSaveIntervalMinutes}
               onChange={(minutes) => void onChange({ autoSaveIntervalMinutes: Math.round(minutes) })}
             />
-          </Field>
+          </SettingsField>
         </SettingsSection>
         </>
       ) : null}
@@ -427,14 +430,14 @@ export function EngineSettingsForm({
       {categoryId === "viewport" ? (
         <>
         <SettingsSection id="renderingOverrides" title="Rendering Overrides">
-          <Field orientation="horizontal" className="settings-field">
+          <SettingsField name="Override Scalability" orientation="horizontal" reset={reset("renderingOverridesEnabled")}>
             <LabelHint hint="Editor previews use these resolution, texture budget and post-processing values instead of Scalability's.">
               <FieldLabel htmlFor="setting-rendering-overrides">Override Scalability</FieldLabel>
             </LabelHint>
             <Switch id="setting-rendering-overrides" checked={settings.renderingOverridesEnabled}
               onCheckedChange={(renderingOverridesEnabled) => void onChange({ renderingOverridesEnabled })} />
-          </Field>
-          <Field className="settings-field settings-field-dependent">
+          </SettingsField>
+          <SettingsField name="Hardware Scaling Level" dependent disabled={!settings.renderingOverridesEnabled} reset={reset("hardwareScalingLevel")}>
             <LabelHint hint="1 is native resolution; higher values render at a lower resolution.">
               <FieldLabel htmlFor="setting-hardware-scale">
                 Hardware Scaling Level
@@ -453,8 +456,14 @@ export function EngineSettingsForm({
                 void onChange({ hardwareScalingLevel })
               }
             />
-          </Field>
-          <Field orientation="horizontal" className="settings-field settings-field-dependent">
+          </SettingsField>
+          <SettingsField
+            name="Post-Processing"
+            orientation="horizontal"
+            dependent
+            disabled={!settings.renderingOverridesEnabled}
+            reset={reset("postProcessingEnabled")}
+          >
             <LabelHint hint="Editor and Play preview only; exported games are unchanged.">
               <FieldLabel htmlFor="setting-post-processing">
                 Post-Processing
@@ -469,10 +478,10 @@ export function EngineSettingsForm({
                 void onChange({ postProcessingEnabled: checked === true })
               }
             />
-          </Field>
+          </SettingsField>
         </SettingsSection>
         <SettingsSection id="culling" title="Culling">
-          <Field orientation="horizontal" className="settings-field">
+          <SettingsField name="Occlusion Culling" orientation="horizontal" reset={reset("viewportOcclusionCulling")}>
             <LabelHint hint="Skips objects hidden behind solid shapes in Scene viewports; Play and packaged games follow the project's Occlusion Culling.">
               <FieldLabel htmlFor="setting-viewport-occlusion-culling">
                 Occlusion Culling
@@ -486,10 +495,10 @@ export function EngineSettingsForm({
                 void onChange({ viewportOcclusionCulling: checked === true })
               }
             />
-          </Field>
+          </SettingsField>
         </SettingsSection>
         <SettingsSection id="frameRate" title="Frame Rate">
-          <Field className="settings-field">
+          <SettingsField name="Viewport Frame Cap (FPS)" reset={reset("viewportFrameCap")}>
             <FieldLabel htmlFor="setting-frame-cap">
               Viewport Frame Cap (FPS)
             </FieldLabel>
@@ -504,8 +513,8 @@ export function EngineSettingsForm({
                 void onChange({ viewportFrameCap })
               }
             />
-          </Field>
-          <Field orientation="horizontal" className="settings-field">
+          </SettingsField>
+          <SettingsField name="Half Rate When Idle" orientation="horizontal" reset={reset("viewportIdleHalfRate")}>
             <LabelHint hint="After a second without input, camera motion or edits, editor viewports draw at half the Viewport Frame Cap; Play is unchanged.">
               <FieldLabel htmlFor="setting-viewport-idle-half-rate">
                 Half Rate When Idle
@@ -519,8 +528,8 @@ export function EngineSettingsForm({
                 void onChange({ viewportIdleHalfRate: checked === true })
               }
             />
-          </Field>
-          <Field className="settings-field">
+          </SettingsField>
+          <SettingsField name="Camera Preview Frame Rate (FPS)" reset={reset("cameraPreviewFrameRate")}>
             <LabelHint hint="How often the preview of a selected Camera or Render Target Capture redraws.">
               <FieldLabel htmlFor="setting-camera-preview-frame-rate">
                 Camera Preview Frame Rate (FPS)
@@ -538,10 +547,10 @@ export function EngineSettingsForm({
                 void onChange({ cameraPreviewFrameRate: Math.round(cameraPreviewFrameRate) })
               }
             />
-          </Field>
+          </SettingsField>
         </SettingsSection>
         <SettingsSection id="editorWorld" title="Editor World">
-          <Field orientation="horizontal" className="settings-field">
+          <SettingsField name="Drop Editor World During Simulation and Play" orientation="horizontal" reset={reset("dropEditorWorldDuringPlay")}>
             <LabelHint hint="Frees the Scene viewports while Play or a Simulation runs, which uses less memory but rebuilds them when it stops.">
               <FieldLabel htmlFor="setting-drop-editor-world">
                 Drop Editor World During Simulation and Play
@@ -555,10 +564,10 @@ export function EngineSettingsForm({
                 void onChange({ dropEditorWorldDuringPlay: checked === true })
               }
             />
-          </Field>
+          </SettingsField>
         </SettingsSection>
         <SettingsSection id="cameraPlacement" title="Camera and Placement">
-          <Field className="settings-field">
+          <SettingsField name="Camera Speed" reset={reset("viewportFlySpeed")}>
             <LabelHint hint="World units per second.">
               <FieldLabel htmlFor="setting-fly-speed">Camera Speed</FieldLabel>
             </LabelHint>
@@ -573,8 +582,8 @@ export function EngineSettingsForm({
                 void onChange({ viewportFlySpeed })
               }
             />
-          </Field>
-          <Field orientation="horizontal" className="settings-field">
+          </SettingsField>
+          <SettingsField name="Joystick" orientation="horizontal" reset={reset("viewportJoystickEnabled")}>
             <LabelHint hint="An on-screen stick in every editor viewport that flies the camera. Each viewport's Viewport Settings menu turns it on and off too.">
               <FieldLabel htmlFor="setting-viewport-joystick">Joystick</FieldLabel>
             </LabelHint>
@@ -584,8 +593,14 @@ export function EngineSettingsForm({
               checked={settings.viewportJoystickEnabled}
               onCheckedChange={(viewportJoystickEnabled) => void onChange({ viewportJoystickEnabled })}
             />
-          </Field>
-          <Field orientation="horizontal" className="settings-field settings-field-dependent">
+          </SettingsField>
+          <SettingsField
+            name="Disable Joystick in 2D Views"
+            orientation="horizontal"
+            dependent
+            disabled={!settings.viewportJoystickEnabled}
+            reset={reset("viewportDisableJoystickIn2D")}
+          >
             <LabelHint hint="Hides the Joystick while a viewport shows 2D, including Scene Layers, and shows it again in 3D.">
               <FieldLabel htmlFor="setting-disable-joystick-2d">Disable Joystick in 2D Views</FieldLabel>
             </LabelHint>
@@ -596,8 +611,8 @@ export function EngineSettingsForm({
               checked={settings.viewportDisableJoystickIn2D}
               onCheckedChange={(viewportDisableJoystickIn2D) => void onChange({ viewportDisableJoystickIn2D })}
             />
-          </Field>
-          <Field className="settings-field">
+          </SettingsField>
+          <SettingsField name="Drop Distance" reset={reset("viewportDropDistance")}>
             <LabelHint hint="Placed objects drop onto surfaces within this many world units.">
               <FieldLabel htmlFor="setting-drop-distance">Drop Distance</FieldLabel>
             </LabelHint>
@@ -610,8 +625,8 @@ export function EngineSettingsForm({
               value={settings.viewportDropDistance}
               onChange={(viewportDropDistance) => void onChange({ viewportDropDistance })}
             />
-          </Field>
-          <Field orientation="horizontal" className="settings-field">
+          </SettingsField>
+          <SettingsField name="Place on Surfaces" orientation="horizontal" reset={reset("viewportPlaceOnSurfaces")}>
             <LabelHint hint="New actors placed or dragged into a 3D viewport land on the surface in front of the camera.">
               <FieldLabel htmlFor="setting-place-on-surfaces">Place on Surfaces</FieldLabel>
             </LabelHint>
@@ -621,8 +636,13 @@ export function EngineSettingsForm({
               checked={settings.viewportPlaceOnSurfaces}
               onCheckedChange={(viewportPlaceOnSurfaces) => void onChange({ viewportPlaceOnSurfaces })}
             />
-          </Field>
-          <Field className="settings-field settings-field-dependent">
+          </SettingsField>
+          <SettingsField
+            name="Placement Trace Distance"
+            dependent
+            disabled={!settings.viewportPlaceOnSurfaces}
+            reset={reset("viewportPlacementDistance")}
+          >
             <LabelHint hint="How far from the camera, in world units, to look for a surface. With nothing in reach the actor is placed at this distance.">
               <FieldLabel htmlFor="setting-placement-distance">Placement Trace Distance</FieldLabel>
             </LabelHint>
@@ -636,8 +656,8 @@ export function EngineSettingsForm({
               value={settings.viewportPlacementDistance}
               onChange={(viewportPlacementDistance) => void onChange({ viewportPlacementDistance })}
             />
-          </Field>
-          <Field className="settings-field">
+          </SettingsField>
+          <SettingsField name="Stack New 2D Actors" reset={reset("viewportStackNewActors2D")}>
             <LabelHint hint="Where each actor you place, drag in, paste or duplicate in 2D goes one Z-Order above the highest actor that draws.">
               <FieldLabel htmlFor="setting-stack-new-actors-2d">Stack New 2D Actors</FieldLabel>
             </LabelHint>
@@ -667,7 +687,7 @@ export function EngineSettingsForm({
                 </SelectGroup>
               </SelectContent>
             </Select>
-          </Field>
+          </SettingsField>
         </SettingsSection>
         </>
       ) : null}
@@ -675,7 +695,7 @@ export function EngineSettingsForm({
       {categoryId === "assets" ? (
         <>
         <SettingsSection id="import" title="Import">
-          <Field className="settings-field">
+          <SettingsField name="Model Import Default Scale" reset={reset("modelImportDefaultScale")}>
             <LabelHint hint="Applies to new imports only.">
               <FieldLabel htmlFor="setting-model-import-scale">
                 Model Import Default Scale
@@ -691,8 +711,8 @@ export function EngineSettingsForm({
                 void onChange({ modelImportDefaultScale })
               }
             />
-          </Field>
-          <Field orientation="horizontal" className="settings-field">
+          </SettingsField>
+          <SettingsField name="Generate MSDF Atlas for Fonts" orientation="horizontal" reset={reset("fontImportGenerateMsdf")}>
             <LabelHint hint="New font imports get an MSDF atlas made with the default options, unless the import brings its own. Change it in the Font editor.">
               <FieldLabel htmlFor="setting-font-import-msdf">Generate MSDF Atlas for Fonts</FieldLabel>
             </LabelHint>
@@ -702,8 +722,8 @@ export function EngineSettingsForm({
               checked={settings.fontImportGenerateMsdf}
               onCheckedChange={(checked) => void onChange({ fontImportGenerateMsdf: checked === true })}
             />
-          </Field>
-          <Field className="settings-field">
+          </SettingsField>
+          <SettingsField name="HDR Import Face Size" reset={reset("hdrImportFaceSize")}>
             <LabelHint hint="Largest cube face for new .hdr imports. Change an imported Texture in its Inspector.">
               <FieldLabel htmlFor="setting-hdr-import-face-size">
                 HDR Import Face Size
@@ -735,10 +755,10 @@ export function EngineSettingsForm({
                 </SelectGroup>
               </SelectContent>
             </Select>
-          </Field>
+          </SettingsField>
         </SettingsSection>
         <SettingsSection id="editorTextures" title="Editor Textures">
-          <Field orientation="horizontal" className="settings-field">
+          <SettingsField name="Editor Texture LOD" orientation="horizontal" reset={reset("editorTextureLodEnabled")}>
             <LabelHint hint="Reduces texture resolution in the editor and Play preview. Export quality is unchanged.">
               <FieldLabel htmlFor="setting-editor-texture-lod">
                 Editor Texture LOD
@@ -752,8 +772,13 @@ export function EngineSettingsForm({
                 void onChange({ editorTextureLodEnabled: checked === true })
               }
             />
-          </Field>
-          <Field className="settings-field settings-field-dependent">
+          </SettingsField>
+          <SettingsField
+            name="Editor Texture Quality"
+            dependent
+            disabled={!settings.editorTextureLodEnabled}
+            reset={reset("editorTextureLodQuality")}
+          >
             <LabelHint hint="Percentage of the source texture size.">
               <FieldLabel id="setting-editor-texture-lod-quality-label" htmlFor="setting-editor-texture-lod-quality">
                 Editor Texture Quality
@@ -787,8 +812,13 @@ export function EngineSettingsForm({
                 onChange={percent => void onChange({ editorTextureLodQuality: percent / 100 })}
               />
             </div>
-          </Field>
-          <Field orientation="horizontal" className="settings-field">
+          </SettingsField>
+          <SettingsField
+            name="Texture Memory Budget"
+            orientation="horizontal"
+            disabled={!settings.renderingOverridesEnabled}
+            reset={reset("textureBudgetEnabled")}
+          >
             <LabelHint hint="Releases unused textures when memory use reaches the budget.">
               <FieldLabel htmlFor="setting-texture-budget">
                 Texture Memory Budget
@@ -803,8 +833,13 @@ export function EngineSettingsForm({
                 void onChange({ textureBudgetEnabled: checked === true })
               }
             />
-          </Field>
-          <Field className="settings-field settings-field-dependent">
+          </SettingsField>
+          <SettingsField
+            name="Texture Budget (MB)"
+            dependent
+            disabled={!settings.renderingOverridesEnabled || !settings.textureBudgetEnabled}
+            reset={reset("textureByteCeiling")}
+          >
             <FieldLabel htmlFor="setting-texture-budget-mb">
               Texture Budget (MB)
             </FieldLabel>
@@ -823,10 +858,10 @@ export function EngineSettingsForm({
                 })
               }
             />
-          </Field>
+          </SettingsField>
         </SettingsSection>
         <SettingsSection id="audio" title="Audio">
-          <Field orientation="horizontal" className="settings-field">
+          <SettingsField name="Audio Memory Budget" orientation="horizontal" reset={reset("audioBudgetEnabled")}>
             <LabelHint hint="Releases unused audio clips when memory use reaches the budget.">
               <FieldLabel htmlFor="setting-audio-budget">
                 Audio Memory Budget
@@ -840,8 +875,8 @@ export function EngineSettingsForm({
                 void onChange({ audioBudgetEnabled: checked === true })
               }
             />
-          </Field>
-          <Field className="settings-field settings-field-dependent">
+          </SettingsField>
+          <SettingsField name="Audio Budget (MB)" dependent disabled={!settings.audioBudgetEnabled} reset={reset("audioByteCeiling")}>
             <FieldLabel htmlFor="setting-audio-budget-mb">
               Audio Budget (MB)
             </FieldLabel>
@@ -860,8 +895,8 @@ export function EngineSettingsForm({
                 })
               }
             />
-          </Field>
-          <Field className="settings-field">
+          </SettingsField>
+          <SettingsField name="Max Concurrent Voices" reset={reset("audioMaxVoices")}>
             <LabelHint hint="At the limit the least audible sound stops; 3D sounds go before music and UI.">
               <FieldLabel htmlFor="setting-audio-max-voices">
                 Max Concurrent Voices
@@ -877,14 +912,14 @@ export function EngineSettingsForm({
               value={settings.audioMaxVoices}
               onChange={(audioMaxVoices) => void onChange({ audioMaxVoices })}
             />
-          </Field>
+          </SettingsField>
         </SettingsSection>
         </>
       ) : null}
 
       {categoryId === "thumbnails" ? (
         <SettingsSection id="generation" title="Generation">
-          <Field orientation="horizontal" className="settings-field">
+          <SettingsField name="Generate Thumbnails" orientation="horizontal" reset={reset("thumbnailsEnabled")}>
             <FieldLabel htmlFor="setting-thumbnails">
               Generate Thumbnails
             </FieldLabel>
@@ -896,7 +931,7 @@ export function EngineSettingsForm({
                 void onChange({ thumbnailsEnabled: checked === true })
               }
             />
-          </Field>
+          </SettingsField>
         </SettingsSection>
       ) : null}
 
@@ -906,10 +941,11 @@ export function EngineSettingsForm({
           <AddNodeHistoryFields
             enabled={settings.graphAddNodeHistoryEnabled}
             onEnabledChange={(graphAddNodeHistoryEnabled) => void onChange({ graphAddNodeHistoryEnabled })}
+            reset={reset("graphAddNodeHistoryEnabled")}
           />
         </SettingsSection>
         <SettingsSection id="canvas" title="Canvas">
-          <Field className="settings-field">
+          <SettingsField name="Graph Default Zoom" reset={reset("graphDefaultZoom")}>
             <LabelHint hint="Initial zoom, and the maximum zoom when fitting a graph.">
               <FieldLabel htmlFor="setting-graph-default-zoom">
                 Graph Default Zoom
@@ -927,8 +963,8 @@ export function EngineSettingsForm({
                 void onChange({ graphDefaultZoom })
               }
             />
-          </Field>
-          <Field orientation="horizontal" className="settings-field">
+          </SettingsField>
+          <SettingsField name="Read-Only Pin Defaults" orientation="horizontal" reset={reset("readOnlyPinDefaults")}>
             <LabelHint hint="Locks inline node values on this device. Defaults remain editable in the Inspector.">
               <FieldLabel htmlFor="setting-read-only-pin-defaults">Read-Only Pin Defaults</FieldLabel>
             </LabelHint>
@@ -937,8 +973,8 @@ export function EngineSettingsForm({
               checked={settings.readOnlyPinDefaults}
               onCheckedChange={(checked) => void onChange({ readOnlyPinDefaults: checked === true })}
             />
-          </Field>
-          <Field className="settings-field">
+          </SettingsField>
+          <SettingsField name="Cut Links Tool" reset={reset("graphCutToolMode")}>
             <LabelHint hint="Whether Cut Links stays chosen until you pick another tool or returns to the previous tool after one cut.">
               <FieldLabel htmlFor="setting-graph-cut-tool-mode">Cut Links Tool</FieldLabel>
             </LabelHint>
@@ -968,7 +1004,7 @@ export function EngineSettingsForm({
                 </SelectGroup>
               </SelectContent>
             </Select>
-          </Field>
+          </SettingsField>
         </SettingsSection>
         </>
       ) : null}
@@ -986,6 +1022,7 @@ export function EngineSettingsForm({
                   label={row.label}
                   options={row.options}
                   ids={settings.focusKeepPanels[row.keepKey]}
+                  defaultIds={engineSettingDefaults().focusKeepPanels[row.keepKey]}
                   onChange={(ids) =>
                     void onChange({
                       focusKeepPanels: {
@@ -1032,6 +1069,7 @@ function FocusKeepPanelList({
   keepKey,
   label,
   ids,
+  defaultIds,
   onChange,
   options,
 }: {
@@ -1039,6 +1077,7 @@ function FocusKeepPanelList({
   keepKey: string;
   label: string;
   ids: string[];
+  defaultIds: string[];
   onChange: (ids: string[]) => void;
   options?: DockWindowOptions;
 }) {
@@ -1107,6 +1146,9 @@ function FocusKeepPanelList({
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
+        {jsonEqual(ids, defaultIds) ? null : (
+          <ResetButton name={label} className="ml-auto" onClick={() => onChange([...defaultIds])} />
+        )}
       </div>
     </div>
   );

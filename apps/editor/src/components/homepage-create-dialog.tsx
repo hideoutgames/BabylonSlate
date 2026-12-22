@@ -38,16 +38,15 @@ import {
   ToggleGroupItem,
 } from "@haptic/ui/components/toggle-group";
 import { HomepageTemplateBrowser, homepageTemplates } from "./homepage-template-browser";
-import {
-  ProjectCover,
-  ProjectIdentityBadge,
-} from "./homepage-project-identity";
+import { ProjectCardPreview } from "./homepage-project-card";
+import { ProjectIdentityBadge } from "./homepage-project-identity";
 import {
   PROJECT_COLOR_PRESETS,
   PROJECT_ICON_PRESETS,
   prepareProjectPicture,
 } from "./homepage-project-appearance";
 import { remoteNeedsAppStorage } from "../lib/create-project";
+import type { ListedProject } from "../lib/listed-projects";
 import { hasTouchInput } from "../lib/touch-input";
 import type { NewRepositoryRequest } from "../services/source-control-publish";
 import { useNativeHomepageAccount } from "./homepage-account-context";
@@ -67,15 +66,14 @@ const PIXEL_ART_HINT = "Sharp textures and whole-multiple pixel upscaling at ful
 /** Space kept between a revealed field and the edges of the form's scrollport. */
 const FIELD_REVEAL_MARGIN = 8;
 
-/** Scrolls the form, never the page, so its focused field shows between the header and the footer. */
-function revealFocusedField(form: HTMLElement | null): void {
-  const field = document.activeElement;
-  if (!form || !(field instanceof HTMLElement) || !form.contains(field)) return;
+/** Scrolls the form, never the page, so `part` of it shows between the header and the footer. */
+function revealInForm(form: HTMLElement | null, part: Element | null): void {
+  if (!form || !(part instanceof HTMLElement) || !form.contains(part)) return;
   const area = form.getBoundingClientRect();
-  const box = field.getBoundingClientRect();
+  const box = part.getBoundingClientRect();
   const above = box.top - (area.top + FIELD_REVEAL_MARGIN);
   const below = box.bottom - (area.bottom - FIELD_REVEAL_MARGIN);
-  // A field taller than the scrollport keeps its top in view.
+  // A part taller than the scrollport keeps its top in view.
   if (above < 0) form.scrollTop += above;
   else if (below > 0) form.scrollTop += Math.min(below, above);
 }
@@ -94,6 +92,7 @@ export function HomepageCreateDialog({
   onOpenChange,
   busy,
   mode = "create",
+  project,
   chooseTemplate = false,
   name,
   onNameChange,
@@ -130,6 +129,9 @@ export function HomepageCreateDialog({
   onOpenChange: (open: boolean) => void;
   busy: boolean;
   mode?: "create" | "edit";
+  /** The project being edited, for its card. */
+  project?: ListedProject;
+  /** Phones start on the templates; without it a template was chosen before opening. */
   chooseTemplate?: boolean;
   name: string;
   onNameChange: (name: string) => void;
@@ -169,6 +171,7 @@ export function HomepageCreateDialog({
   onSubmit: () => void;
 }) {
   const editing = mode === "edit";
+  // Templates and details sit side by side; a phone shows one of them at a time.
   const [nameTouched, setNameTouched] = useState(false);
   const visibleNameIssue = nameTouched || name.length > 0 ? nameIssue : null;
   const [step, setStep] = useState<"templates" | "details">("details");
@@ -230,7 +233,7 @@ export function HomepageCreateDialog({
   useEffect(() => {
     const element = form.current;
     if (!open || !element) return;
-    const observer = new ResizeObserver(() => revealFocusedField(element));
+    const observer = new ResizeObserver(() => revealInForm(element, document.activeElement));
     observer.observe(element);
     return () => observer.disconnect();
   }, [open, step]);
@@ -307,7 +310,7 @@ export function HomepageCreateDialog({
       <DialogContent
         ref={popup}
         initialFocus={() =>
-          hasTouchInput() || step === "templates"
+          hasTouchInput() || nameInput.current?.checkVisibility?.() === false
             ? popup.current
             : nameInput.current
         }
@@ -333,24 +336,20 @@ export function HomepageCreateDialog({
               <ArrowLeftIcon />
             </Button>
           )}
-          <DialogTitle>
-            {editing
-              ? "Edit Project"
-              : step === "templates"
-                ? "New Project"
-                : `New ${homepageTemplates(templates, { debugMode: true }).find((template) => template.id === templateId)?.name ?? "Project"}`}
-          </DialogTitle>
+          <DialogTitle>{editing ? "Edit Project" : "New Project"}</DialogTitle>
+          {!editing && step === "details" && (
+            <span className="homepage-composer-template">
+              {homepageTemplates(templates, { debugMode: true }).find((template) => template.id === templateId)?.name}
+            </span>
+          )}
           <DialogDescription className="sr-only">
             {editing
               ? "Edit project name and appearance."
               : "Choose a starting point, then name and customize your project."}
           </DialogDescription>
         </DialogHeader>
-        {step === "templates" && !editing ? (
-          <div
-            className="homepage-template-step"
-            data-testid="create-project-templates"
-          >
+        <div className="homepage-composer-layout">
+          {!editing && (
             <HomepageTemplateBrowser
               templates={templates}
               selected={templateId}
@@ -368,445 +367,449 @@ export function HomepageCreateDialog({
                 });
               }}
             />
-          </div>
-        ) : (
-          <div className="homepage-composer-layout" key="details">
-            <aside
-              className="homepage-composer-preview"
-              data-testid="project-identity-preview"
-              data-color={appearance.color}
+          )}
+          <div
+            className="homepage-composer-details"
+            data-testid="create-project-details"
+            // Typing here chooses this sheet, should the window become too small for both (an Android keyboard).
+            onFocusCapture={() => setStep("details")}
+          >
+            <form
+              ref={form}
+              id="homepage-project-form"
+              className="homepage-composer-form"
+              data-testid="create-project-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                submit();
+              }}
             >
-              <div className="homepage-composer-preview-card">
-                <ProjectCover appearance={appearance} />
-                <span className="homepage-composer-preview-name">
-                  <span>{name.trim() || placeholderName}</span>
-                </span>
-              </div>
-            </aside>
-            <div
-              className="homepage-composer-details"
-              data-testid="create-project-details"
-            >
-              <form
-                ref={form}
-                id="homepage-project-form"
-                className="homepage-composer-form"
-                data-testid="create-project-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  submit();
-                }}
-              >
-                <FieldGroup>
-                  <Field data-invalid={Boolean(visibleNameIssue)}>
-                    <FieldLabel htmlFor={nameId}>Name</FieldLabel>
-                    <Input
-                      ref={nameInput}
-                      onBlur={() => setNameTouched(true)}
-                      id={nameId}
-                      data-testid={nameId}
-                      placeholder={placeholderName}
-                      autoComplete="off"
+              <ProjectCardPreview
+                name={name.trim() || placeholderName}
+                appearance={appearance}
+                sourceControl={project ? project.sourceControl : remote}
+                project={project}
+              />
+              <FieldGroup>
+                <Field data-invalid={Boolean(visibleNameIssue)}>
+                  <FieldLabel htmlFor={nameId}>Name</FieldLabel>
+                  <Input
+                    ref={nameInput}
+                    onBlur={() => setNameTouched(true)}
+                    id={nameId}
+                    data-testid={nameId}
+                    placeholder={placeholderName}
+                    autoComplete="off"
+                    disabled={busy}
+                    value={name}
+                    onChange={(event) => onNameChange(event.target.value)}
+                    aria-invalid={Boolean(visibleNameIssue)}
+                  />
+                  {visibleNameIssue && (
+                    <FieldError data-testid="create-project-name-issue">
+                      {visibleNameIssue}
+                    </FieldError>
+                  )}
+                </Field>
+                {hosting !== null && !editing && (
+                  <Field>
+                    <FieldLabel id="create-project-hosting-label">Hosting</FieldLabel>
+                    <ToggleGroup
+                      variant="outline"
+                      spacing={0}
+                      aria-labelledby="create-project-hosting-label"
+                      value={[hosting]}
                       disabled={busy}
-                      value={name}
-                      onChange={(event) => onNameChange(event.target.value)}
-                      aria-invalid={Boolean(visibleNameIssue)}
-                    />
-                    {visibleNameIssue && (
-                      <FieldError data-testid="create-project-name-issue">
-                        {visibleNameIssue}
-                      </FieldError>
-                    )}
-                  </Field>
-                  {hosting !== null && !editing && (
-                    <Field>
-                      <FieldLabel id="create-project-hosting-label">Hosting</FieldLabel>
-                      <ToggleGroup
-                        aria-labelledby="create-project-hosting-label"
-                        value={[hosting]}
-                        disabled={busy}
-                        onValueChange={(values) => {
-                          const next = HOSTING_OPTIONS.find((option) => option.value === values[0]);
-                          if (next) onHostingChange?.(next.value);
-                        }}
-                      >
-                        {HOSTING_OPTIONS.map(({ value, label, icon: Icon }) => (
-                          <ToggleGroupItem
-                            key={value}
-                            value={value}
-                            data-testid={`create-project-hosting-${value}`}
-                          >
-                            <Icon data-icon="inline-start" />
-                            {label}
-                          </ToggleGroupItem>
-                        ))}
-                      </ToggleGroup>
-                    </Field>
-                  )}
-                  {remote && onRepositoryChange && (
-                    <Suspense fallback={null}>
-                      <NewProjectRepositoryFields
-                        projectName={name.trim() || placeholderName}
-                        preferredOrigin={rememberedOrigin}
-                        disabled={busy}
-                        onRequestChange={onRepositoryChange}
-                      />
-                    </Suspense>
-                  )}
-                  <FieldSet
-                    disabled={busy}
-                    className="homepage-composer-identity"
-                  >
-                    <FieldLegend
-                      className="homepage-badge-legend"
-                      variant="label"
+                      onValueChange={(values) => {
+                        const next = HOSTING_OPTIONS.find((option) => option.value === values[0]);
+                        if (next) onHostingChange?.(next.value);
+                      }}
                     >
-                      <span>Color</span>
-                      <ProjectIdentityBadge
-                        appearance={appearance}
-                        className="homepage-composer-inline-preview"
-                      />
-                    </FieldLegend>
-                    <div className="homepage-composer-color-row">
-                      <div
-                        className="homepage-composer-color-grid"
-                        role="group"
-                        aria-label="Project Color"
-                      >
-                        {PROJECT_COLOR_PRESETS.map(({ id, label }) => (
-                          <Button
-                            key={id}
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="homepage-color-choice"
-                            aria-label={label}
-                            aria-pressed={appearance.color === id}
-                            onClick={() =>
-                              onAppearanceChange({ ...appearance, color: id })
-                            }
-                          >
-                            <span
-                              className="homepage-color-blob"
-                              data-color={id}
-                            >
-                              {appearance.color === id && <CheckIcon />}
-                            </span>
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  </FieldSet>
-                  <FieldSet
-                    disabled={busy}
-                    className="homepage-composer-identity"
+                      {HOSTING_OPTIONS.map(({ value, label, icon: Icon }) => (
+                        <ToggleGroupItem
+                          key={value}
+                          value={value}
+                          data-testid={`create-project-hosting-${value}`}
+                        >
+                          <Icon data-icon="inline-start" />
+                          {label}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
+                  </Field>
+                )}
+                {remote && onRepositoryChange && (
+                  <Suspense fallback={null}>
+                    <NewProjectRepositoryFields
+                      projectName={name.trim() || placeholderName}
+                      preferredOrigin={rememberedOrigin}
+                      disabled={busy}
+                      onRequestChange={onRepositoryChange}
+                    />
+                  </Suspense>
+                )}
+                <FieldSet
+                  disabled={busy}
+                  className="homepage-composer-identity"
+                >
+                  <FieldLegend
+                    className="homepage-badge-legend"
+                    variant="label"
                   >
-                    <FieldLegend variant="label">Icon</FieldLegend>
-                    <div className="homepage-composer-color-row">
-                      <div
-                        className="homepage-composer-icon-grid"
-                        role="group"
-                        aria-label="Project Icon"
-                      >
-                        {PROJECT_ICON_PRESETS.map(({ id, label, icon: Icon }) => (
-                          <Button
-                            key={id}
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="homepage-icon-choice"
-                            data-color={appearance.color}
-                            aria-label={label}
-                            aria-pressed={appearance.icon === id && !showsPicture}
-                            onClick={() =>
-                              onAppearanceChange({
-                                ...appearance,
-                                icon: id,
-                                ...(appearance.image ? { cover: "icon" } : {}),
-                              })
-                            }
+                    <span>Color</span>
+                    <ProjectIdentityBadge
+                      appearance={appearance}
+                      className="homepage-composer-inline-preview"
+                    />
+                  </FieldLegend>
+                  <div className="homepage-composer-color-row">
+                    <div
+                      className="homepage-composer-color-grid"
+                      role="group"
+                      aria-label="Project Color"
+                    >
+                      {PROJECT_COLOR_PRESETS.map(({ id, label }) => (
+                        <Button
+                          key={id}
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="homepage-color-choice"
+                          aria-label={label}
+                          aria-pressed={appearance.color === id}
+                          onClick={() =>
+                            onAppearanceChange({ ...appearance, color: id })
+                          }
+                        >
+                          <span
+                            className="homepage-color-blob"
+                            data-color={id}
                           >
-                            <Icon />
-                          </Button>
-                        ))}
-                      </div>
-                      <div className="homepage-composer-upload">
-                        {appearance.image && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="homepage-icon-choice homepage-picture-choice"
-                            aria-label="Use Picture"
-                            aria-pressed={showsPicture}
-                            disabled={busy || imageBusy}
-                            onClick={() =>
-                              onAppearanceChange({ ...appearance, cover: "image" })
-                            }
-                          >
-                            <img src={appearance.image} alt="" />
-                          </Button>
-                        )}
-                        <input
-                          ref={fileInput}
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          aria-label="Upload Picture"
-                          className="sr-only"
-                          tabIndex={-1}
-                          disabled={busy || imageBusy}
-                          onChange={(event) => {
-                            const file = event.target.files?.[0];
-                            event.target.value = "";
-                            if (file) void uploadPicture(file);
-                            else releasePicker();
-                          }}
-                        />
+                            {appearance.color === id && <CheckIcon />}
+                          </span>
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                </FieldSet>
+                <FieldSet
+                  disabled={busy}
+                  className="homepage-composer-identity"
+                >
+                  <FieldLegend variant="label">Icon</FieldLegend>
+                  <div className="homepage-composer-color-row">
+                    <div
+                      className="homepage-composer-icon-grid"
+                      role="group"
+                      aria-label="Project Icon"
+                    >
+                      {PROJECT_ICON_PRESETS.map(({ id, label, icon: Icon }) => (
+                        <Button
+                          key={id}
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="homepage-icon-choice"
+                          data-color={appearance.color}
+                          aria-label={label}
+                          aria-pressed={appearance.icon === id && !showsPicture}
+                          onClick={() =>
+                            onAppearanceChange({
+                              ...appearance,
+                              icon: id,
+                              ...(appearance.image ? { cover: "icon" } : {}),
+                            })
+                          }
+                        >
+                          <Icon />
+                        </Button>
+                      ))}
+                    </div>
+                    <div className="homepage-composer-upload">
+                      {appearance.image && (
                         <Button
                           type="button"
-                          variant="outline"
-                          size="sm"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="homepage-icon-choice homepage-picture-choice"
+                          aria-label="Use Picture"
+                          aria-pressed={showsPicture}
                           disabled={busy || imageBusy}
-                          onClick={() => {
-                            const input = fileInput.current;
-                            if (!input) return;
-                            pickerHold.current ??= holdSessionCheck?.() ?? null;
-                            input.addEventListener("cancel", releasePicker, {
-                              once: true,
-                            });
-                            input.click();
-                          }}
+                          onClick={() =>
+                            onAppearanceChange({ ...appearance, cover: "image" })
+                          }
                         >
-                          {imageBusy ? (
-                            <LoaderCircleIcon
-                              data-icon="inline-start"
-                              className="animate-spin"
-                            />
-                          ) : (
-                            <ImagePlusIcon data-icon="inline-start" />
-                          )}
-                          {appearance.image
-                            ? "Replace Picture"
-                            : "Upload Picture"}
+                          <img src={appearance.image} alt="" />
                         </Button>
-                        {appearance.image && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="Remove Picture"
-                            disabled={busy || imageBusy}
-                            onClick={removePicture}
-                          >
-                            <XIcon />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                    {imageIssue && <FieldError>{imageIssue}</FieldError>}
-                  </FieldSet>
-                  {!editing && (
-                    <details className="homepage-project-options">
-                      <summary>Options</summary>
-                      <FieldGroup>
-                        {hostPlatform === "web" ? (
-                          <Field>
-                            <LabelHint hint="Export a project backup to keep a separate copy.">
-                              <FieldLabel>Location</FieldLabel>
-                            </LabelHint>
-                            <FieldDescription>
-                              Stored in this browser on this device.
-                            </FieldDescription>
-                          </Field>
-                        ) : (
-                          <Field>
-                            <FieldLabel>Location</FieldLabel>
-                            <ToggleGroup
-                              value={[pickFolder ? "folder" : "default"]}
-                              disabled={busy}
-                              onValueChange={(values) => {
-                                if (values[0])
-                                  onPickFolderChange(values[0] === "folder");
-                              }}
-                            >
-                              <ToggleGroupItem
-                                value="default"
-                                data-testid="create-project-app-documents"
-                              >
-                                {hostPlatform === "electron"
-                                  ? "Projects Folder"
-                                  : "App Documents"}
-                              </ToggleGroupItem>
-                              <ToggleGroupItem
-                                value="folder"
-                                disabled={remoteNeedsDocuments}
-                                data-testid="create-project-choose-location"
-                              >
-                                Choose Folder
-                              </ToggleGroupItem>
-                            </ToggleGroup>
-                            <FieldDescription data-testid="create-project-location">
-                              {remoteNeedsDocuments
-                                ? "Remote projects are created in App Documents: Haptic can't run Git in a folder you choose on this device."
-                                : nativeLocationStatus(hostPlatform, pickFolder)}
-                            </FieldDescription>
-                          </Field>
-                        )}
-                        <Field>
-                          <FieldLabel htmlFor="create-project-width">
-                            Resolution
-                          </FieldLabel>
-                          <div className="homepage-resolution">
-                            <NumberField
-                              disabled={busy}
-                              id="create-project-width"
-                              min={1}
-                              step={1}
-                              value={width}
-                              onChange={onWidthChange}
-                              data-testid="create-project-width"
-                              aria-label="Render Width"
-                            />
-                            <span>&times;</span>
-                            <NumberField
-                              disabled={busy}
-                              id="create-project-height"
-                              min={1}
-                              step={1}
-                              value={height}
-                              onChange={onHeightChange}
-                              data-testid="create-project-height"
-                              aria-label="Render Height"
-                            />
-                          </div>
-                        </Field>
-                        <Field orientation="horizontal">
-                          <Checkbox
-                            disabled={busy}
-                            id="create-project-black-bars"
-                            checked={blackBars}
-                            onCheckedChange={(checked) =>
-                              onBlackBarsChange(checked === true)
-                            }
-                            data-testid="create-project-black-bars"
+                      )}
+                      <input
+                        ref={fileInput}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        aria-label="Upload Picture"
+                        className="sr-only"
+                        tabIndex={-1}
+                        disabled={busy || imageBusy}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = "";
+                          if (file) void uploadPicture(file);
+                          else releasePicker();
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy || imageBusy}
+                        onClick={() => {
+                          const input = fileInput.current;
+                          if (!input) return;
+                          pickerHold.current ??= holdSessionCheck?.() ?? null;
+                          input.addEventListener("cancel", releasePicker, {
+                            once: true,
+                          });
+                          input.click();
+                        }}
+                      >
+                        {imageBusy ? (
+                          <LoaderCircleIcon
+                            data-icon="inline-start"
+                            className="animate-spin"
                           />
-                          <FieldLabel htmlFor="create-project-black-bars">
-                            Black Bars
-                          </FieldLabel>
+                        ) : (
+                          <ImagePlusIcon data-icon="inline-start" />
+                        )}
+                        {appearance.image
+                          ? "Replace Picture"
+                          : "Upload Picture"}
+                      </Button>
+                      {appearance.image && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Remove Picture"
+                          disabled={busy || imageBusy}
+                          onClick={removePicture}
+                        >
+                          <XIcon />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {imageIssue && <FieldError>{imageIssue}</FieldError>}
+                </FieldSet>
+                {!editing && (
+                  <details
+                    className="homepage-project-options"
+                    onToggle={(event) => {
+                      if (event.currentTarget.open) revealInForm(form.current, event.currentTarget);
+                    }}
+                  >
+                    <summary>Options</summary>
+                    <FieldGroup>
+                      {hostPlatform === "web" ? (
+                        <Field>
+                          <LabelHint hint="Export a project backup to keep a separate copy.">
+                            <FieldLabel>Location</FieldLabel>
+                          </LabelHint>
+                          <FieldDescription>
+                            Stored in this browser on this device.
+                          </FieldDescription>
                         </Field>
+                      ) : (
+                        <Field>
+                          <FieldLabel>Location</FieldLabel>
+                          <ToggleGroup
+                            variant="outline"
+                            spacing={0}
+                            value={[pickFolder ? "folder" : "default"]}
+                            disabled={busy}
+                            onValueChange={(values) => {
+                              if (values[0])
+                                onPickFolderChange(values[0] === "folder");
+                            }}
+                          >
+                            <ToggleGroupItem
+                              value="default"
+                              data-testid="create-project-app-documents"
+                            >
+                              {hostPlatform === "electron"
+                                ? "Projects Folder"
+                                : "App Documents"}
+                            </ToggleGroupItem>
+                            <ToggleGroupItem
+                              value="folder"
+                              disabled={remoteNeedsDocuments}
+                              data-testid="create-project-choose-location"
+                            >
+                              Choose Folder
+                            </ToggleGroupItem>
+                          </ToggleGroup>
+                          <FieldDescription data-testid="create-project-location">
+                            {remoteNeedsDocuments
+                              ? "Remote projects are created in App Documents: Haptic can't run Git in a folder you choose on this device."
+                              : nativeLocationStatus(hostPlatform, pickFolder)}
+                          </FieldDescription>
+                        </Field>
+                      )}
+                      <Field>
+                        <FieldLabel htmlFor="create-project-width">
+                          Resolution
+                        </FieldLabel>
+                        <div className="homepage-resolution">
+                          <NumberField
+                            disabled={busy}
+                            id="create-project-width"
+                            min={1}
+                            step={1}
+                            value={width}
+                            onChange={onWidthChange}
+                            data-testid="create-project-width"
+                            aria-label="Render Width"
+                          />
+                          <span>&times;</span>
+                          <NumberField
+                            disabled={busy}
+                            id="create-project-height"
+                            min={1}
+                            step={1}
+                            value={height}
+                            onChange={onHeightChange}
+                            data-testid="create-project-height"
+                            aria-label="Render Height"
+                          />
+                        </div>
+                      </Field>
+                      <Field orientation="horizontal">
+                        <Checkbox
+                          disabled={busy}
+                          id="create-project-black-bars"
+                          checked={blackBars}
+                          onCheckedChange={(checked) =>
+                            onBlackBarsChange(checked === true)
+                          }
+                          data-testid="create-project-black-bars"
+                        />
+                        <FieldLabel htmlFor="create-project-black-bars">
+                          Black Bars
+                        </FieldLabel>
+                      </Field>
+                      <Field orientation="horizontal">
+                        <Checkbox
+                          disabled={busy}
+                          id="create-project-pixel-art"
+                          checked={pixelArt}
+                          onCheckedChange={(checked) =>
+                            onPixelArtChange(checked === true)
+                          }
+                          data-testid="create-project-pixel-art"
+                          aria-describedby="create-project-pixel-art-description"
+                        />
+                        <FieldContent>
+                          <LabelHint hint={PIXEL_ART_HINT}>
+                            <FieldLabel htmlFor="create-project-pixel-art">
+                              Pixel Art Optimized
+                            </FieldLabel>
+                          </LabelHint>
+                          <FieldDescription id="create-project-pixel-art-description" className="sr-only">
+                            {PIXEL_ART_HINT}
+                          </FieldDescription>
+                        </FieldContent>
+                      </Field>
+                      {pixelArt ? (
+                        <Field>
+                          <FieldLabel>Pixel Art Size</FieldLabel>
+                          <ToggleGroup
+                            variant="outline"
+                            spacing={0}
+                            value={PIXEL_ART_DESIGN_SIZES.some((size) => size.width === width && size.height === height)
+                              ? [`${width}x${height}`] : []}
+                            disabled={busy}
+                            onValueChange={(values) => {
+                              const size = PIXEL_ART_DESIGN_SIZES.find((entry) => `${entry.width}x${entry.height}` === values[0]);
+                              if (!size) return;
+                              onWidthChange(size.width);
+                              onHeightChange(size.height);
+                            }}
+                            data-testid="create-project-pixel-art-size"
+                          >
+                            {PIXEL_ART_DESIGN_SIZES.map((size) => (
+                              <ToggleGroupItem key={`${size.width}x${size.height}`} value={`${size.width}x${size.height}`}>
+                                {size.width} &times; {size.height}
+                              </ToggleGroupItem>
+                            ))}
+                          </ToggleGroup>
+                        </Field>
+                      ) : null}
+                      {pixelArt && onNativeResolutionSceneLayersChange ? (
                         <Field orientation="horizontal">
                           <Checkbox
                             disabled={busy}
-                            id="create-project-pixel-art"
-                            checked={pixelArt}
+                            id="create-project-native-layers"
+                            checked={nativeResolutionSceneLayers}
                             onCheckedChange={(checked) =>
-                              onPixelArtChange(checked === true)
+                              onNativeResolutionSceneLayersChange(checked === true)
                             }
-                            data-testid="create-project-pixel-art"
-                            aria-describedby="create-project-pixel-art-description"
+                            data-testid="create-project-native-layers"
+                            aria-describedby="create-project-native-layers-description"
                           />
                           <FieldContent>
-                            <LabelHint hint={PIXEL_ART_HINT}>
-                              <FieldLabel htmlFor="create-project-pixel-art">
-                                Pixel Art Optimized
+                            <LabelHint hint={NATIVE_LAYERS_HINT}>
+                              <FieldLabel htmlFor="create-project-native-layers">
+                                Native Resolution Scene Layers
                               </FieldLabel>
                             </LabelHint>
-                            <FieldDescription id="create-project-pixel-art-description" className="sr-only">
-                              {PIXEL_ART_HINT}
+                            <FieldDescription id="create-project-native-layers-description" className="sr-only">
+                              {NATIVE_LAYERS_HINT}
                             </FieldDescription>
                           </FieldContent>
                         </Field>
-                        {pixelArt ? (
-                          <Field>
-                            <FieldLabel>Pixel Art Size</FieldLabel>
-                            <ToggleGroup
-                              value={PIXEL_ART_DESIGN_SIZES.some((size) => size.width === width && size.height === height)
-                                ? [`${width}x${height}`] : []}
-                              disabled={busy}
-                              onValueChange={(values) => {
-                                const size = PIXEL_ART_DESIGN_SIZES.find((entry) => `${entry.width}x${entry.height}` === values[0]);
-                                if (!size) return;
-                                onWidthChange(size.width);
-                                onHeightChange(size.height);
-                              }}
-                              data-testid="create-project-pixel-art-size"
-                            >
-                              {PIXEL_ART_DESIGN_SIZES.map((size) => (
-                                <ToggleGroupItem key={`${size.width}x${size.height}`} value={`${size.width}x${size.height}`}>
-                                  {size.width} &times; {size.height}
-                                </ToggleGroupItem>
-                              ))}
-                            </ToggleGroup>
-                          </Field>
-                        ) : null}
-                        {pixelArt && onNativeResolutionSceneLayersChange ? (
-                          <Field orientation="horizontal">
-                            <Checkbox
-                              disabled={busy}
-                              id="create-project-native-layers"
-                              checked={nativeResolutionSceneLayers}
-                              onCheckedChange={(checked) =>
-                                onNativeResolutionSceneLayersChange(checked === true)
-                              }
-                              data-testid="create-project-native-layers"
-                              aria-describedby="create-project-native-layers-description"
-                            />
-                            <FieldContent>
-                              <LabelHint hint={NATIVE_LAYERS_HINT}>
-                                <FieldLabel htmlFor="create-project-native-layers">
-                                  Native Resolution Scene Layers
-                                </FieldLabel>
-                              </LabelHint>
-                              <FieldDescription id="create-project-native-layers-description" className="sr-only">
-                                {NATIVE_LAYERS_HINT}
-                              </FieldDescription>
-                            </FieldContent>
-                          </Field>
-                        ) : null}
-                      </FieldGroup>
-                    </details>
-                  )}
-                  {error && (
-                    <Alert variant="destructive">
-                      <AlertDescription>{error}</AlertDescription>
-                    </Alert>
-                  )}
-                </FieldGroup>
-              </form>
-              <DialogFooter
-                className="homepage-composer-footer"
-                data-testid="create-project-footer"
+                      ) : null}
+                    </FieldGroup>
+                  </details>
+                )}
+                {error && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{error}</AlertDescription>
+                  </Alert>
+                )}
+              </FieldGroup>
+            </form>
+            <DialogFooter
+              className="homepage-composer-footer"
+              data-testid="create-project-footer"
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => onOpenChange(false)}
               >
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => onOpenChange(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  form="homepage-project-form"
-                  disabled={!canSubmit}
-                  data-testid={
-                    editing
-                      ? "homepage-rename-confirm"
-                      : "create-project-submit"
-                  }
-                >
-                  {busy && (
-                    <LoaderCircleIcon
-                      data-icon="inline-start"
-                      className="animate-spin"
-                    />
-                  )}
-                  {editing ? "Save" : "Create"}
-                </Button>
-              </DialogFooter>
-            </div>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="homepage-project-form"
+                disabled={!canSubmit}
+                data-testid={
+                  editing
+                    ? "homepage-rename-confirm"
+                    : "create-project-submit"
+                }
+              >
+                {busy && (
+                  <LoaderCircleIcon
+                    data-icon="inline-start"
+                    className="animate-spin"
+                  />
+                )}
+                {editing ? "Save" : "Create"}
+              </Button>
+            </DialogFooter>
           </div>
-        )}
+        </div>
       </DialogContent>
     </Dialog>
   );

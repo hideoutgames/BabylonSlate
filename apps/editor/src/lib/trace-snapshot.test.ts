@@ -7,6 +7,8 @@ import {
   flattenTraceSnapshot,
   parseTraceSnapshot,
   traceSnapshotRoots,
+  traceTrail,
+  traceValuePreview,
 } from "./trace-snapshot";
 import type { TraceFrame } from "@haptic/debugger";
 
@@ -179,7 +181,7 @@ describe("recorded snapshot values", () => {
     ).toEqual(["Settings", "Child", "Needle"]);
     expect(
       flattenTraceSnapshot(roots, expanded, "").map((row) => row.label),
-    ).toEqual(["Settings", "Input Events", "Behaviour Trees"]);
+    ).toEqual(["Settings"]);
     expect(expanded.size).toBe(0);
   });
 
@@ -258,10 +260,10 @@ describe("recorded snapshot values", () => {
       const rows = flattenTraceSnapshot(roots, new Set(["/audio", "/audio/voices", "/sprites", "/animGraphs"]), "");
       const labels = rows.map((row) => row.label);
       expect(labels).toEqual(expect.arrayContaining(["Audio", "Voices", "Sprite Clips", "Animation Graphs"]));
-      expect(labels).toContain("script:1 · Front Door · Door · door-gui");
-      expect(labels).toContain("Front Door · Door · door-gui · Opening");
-      expect(labels).toContain("Front Door · Door · door-gui · anim-com");
-      // A recording made before they were kept shows none of them.
+      expect(labels).toContain("script:1 (Front Door)");
+      expect(labels).toContain("Front Door: Opening");
+      expect(labels.filter((label) => label === "Front Door")).toHaveLength(1);
+      // A tick without them shows none of them.
       expect(traceSnapshotRoots(frame, { status: "ready", value: world }).map((root) => root.label)).not.toContain("Audio");
     });
 
@@ -282,6 +284,21 @@ describe("recorded snapshot values", () => {
         { path: "/sprites/actor:door-guid-1234/normalisedTime", kind: "Changed" },
       ]);
     });
+  });
+
+  it("tells objects of one name apart by their guid, and names the way to a value without the lists on it", () => {
+    const roots = traceSnapshotRoots(frame, { status: "ready", value: { actors: [
+      { guid: "aaaaaaaa-1111", classId: "Door", transform: { position: [1, 2, 3] } }, { guid: "bbbbbbbb-2222", classId: "Door" }, { guid: "cccccccc-3333", classId: "Lamp" },
+    ] } });
+    expect(roots[0]!.children.map((node) => node.label)).toEqual(["Door (aaaaaaaa)", "Door (bbbbbbbb)", "Lamp"]);
+    expect(traceTrail(roots, "/snapshot/actors/guid:aaaaaaaa-1111/transform/position/index:1")).toEqual(["Door (aaaaaaaa)", "Local Transform", "Position", "Y"]);
+    expect(traceTrail(roots, "/snapshot/actors/guid:gone")).toBeNull();
+  });
+
+  it("shows a value in a few words", () => {
+    expect([1.23456, 7, "Idle", null, undefined, true].map(traceValuePreview)).toEqual(["1.235", "7", "Idle", "None", "Not Recorded", "true"]);
+    // A short list reads as its values, a long one as its length, and an object as nothing, since its row opens.
+    expect([[0, 0.7071, 0], [1, 2, 3, 4, 5], [], { a: 1 }, {}].map(traceValuePreview)).toEqual(["0, 0.707, 0", "5", "None", "", "None"]);
   });
 
   it("finds a selected value deep in an actor, including its identity fields", () => {

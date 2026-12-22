@@ -64,10 +64,7 @@ export function ContentBrowserFolderTile({
   return (
     <Card
       size="sm"
-      className={cn(
-        "relative h-full w-full gap-0 overflow-hidden py-0",
-        selected ? "border-primary ring-1 ring-primary" : "",
-      )}
+      className={cn("content-tile relative h-full w-full gap-0 py-0 ring-0", selected && "content-tile-selected")}
     >
       <Root
         {...(editing ? {} : { type: "button" as const })}
@@ -75,7 +72,7 @@ export function ContentBrowserFolderTile({
         data-folder-path={path}
         data-selected={selected ? "true" : "false"}
         aria-pressed={selecting ? selected : undefined}
-        className="flex h-full w-full flex-col text-left hover:bg-accent/50"
+        className="flex h-full w-full flex-col rounded-[10px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         onClick={(event) => {
           event.stopPropagation();
           if (event.button !== 0) return;
@@ -87,20 +84,20 @@ export function ContentBrowserFolderTile({
         }}
         {...bind}
       >
-        <div className="relative flex aspect-square w-full shrink-0 items-center justify-center bg-card">
+        <div className="relative flex h-[116px] w-full shrink-0 items-center justify-center">
           <Icon
             size={TYPE_VISUAL_ICON_TILE_SIZE}
             strokeWidth={TYPE_VISUAL_ICON_TILE_STROKE_WIDTH}
             absoluteStrokeWidth
             color={CONTENT_BROWSER_FOLDER_COLOR}
-            className="size-10 shrink-0 overflow-visible"
+            className="size-12 shrink-0 overflow-visible"
             aria-hidden
           />
           {selecting ? (
             <ContentBrowserTileSelectMark selected={selected} className="absolute top-1.5 right-1.5" />
           ) : null}
         </div>
-        <CardHeader className="min-h-0 w-full flex-1 content-center gap-0.5 p-1.5">
+        <CardHeader className="min-h-0 w-full flex-1 content-center gap-0 px-2.5">
           <ContentBrowserTileName
             name={name}
             editing={editing}
@@ -108,7 +105,7 @@ export function ContentBrowserFolderTile({
             aria-label="Folder Name"
             data-testid={`content-folder-rename-${path}`}
           />
-          <CardDescription className="truncate text-[10px]">
+          <CardDescription className="truncate text-[11px] leading-4">
             Folder
           </CardDescription>
         </CardHeader>

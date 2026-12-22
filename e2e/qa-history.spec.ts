@@ -114,6 +114,7 @@ test("M5: one Undo restores a deleted actor subtree", async ({ page }) => {
   const control = page.getByTestId("tree-row-actor:control");
   await expect(parent).toBeVisible();
   await expect(child).toBeVisible();
+  await page.getByTestId("tree-row-actor:parent").hover();
   await page.getByTestId("outliner-menu-parent").click();
   await page.getByTestId("outliner-delete-parent").click();
   await expect(parent).toHaveCount(0);

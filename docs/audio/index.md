@@ -24,7 +24,7 @@ Double-tap an Audio asset to open it.
 
 ## Play a sound in a scene
 
-Open **Place Actors** and choose your Audio asset under **Project**. Haptic creates an actor with an **Audio** component set to that asset. You can also start from **Place Actors > Audio > Audio**, or **Add Component > Audio > Audio** on an existing actor, then pick the asset.
+Open **Place Actors** and choose your Audio asset on the **Project** page. Haptic creates an actor with an **Audio** component set to that asset. You can also start from **Place Actors > Basic > Audio**, or **Add Component > Audio > Audio** on an existing actor, then pick the asset.
 
 | Setting | Description |
 | --- | --- |

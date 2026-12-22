@@ -8,7 +8,7 @@ Flat, unlit text drawn in the world.
 
 ## Add it
 
-Select an actor, then choose **Add Component > Rendering > 3D Text**. You can also place a ready-made actor from **Place Actors > Environment > 3D Text**.
+Select an actor, then choose **Add Component > Rendering > 3D Text**. You can also place a ready-made actor from **Place Actors > Basic > 3D Text**.
 
 ## Settings
 

@@ -16,7 +16,7 @@ function graphicsErrorTraceLines(): string[] {
 export function worldLoadLine(load: NonNullable<RenderDiagnostics["worldLoad"]>): string {
   const frame = load.presentation;
   return `World load: first frame ${frame
-    ? `ready ${frame.ready} · draws ${frame.draws} · rendered ${frame.rendered} · GPU pending ${frame.gpuPending} · copied ${frame.copied}`
+    ? `ready ${frame.ready}, draws ${frame.draws}, rendered ${frame.rendered}, GPU pending ${frame.gpuPending}, copied ${frame.copied}`
     : "not requested"}`;
 }
 
@@ -37,7 +37,7 @@ export function hostMemoryLine(stats: HostMemoryStats, ageMs: number): string {
     stats.appAvailableBytes === undefined ? null : `app may still allocate ${megabytes(stats.appAvailableBytes)}`,
     stats.systemAvailableBytes === undefined ? null : `device available ${megabytes(stats.systemAvailableBytes)}`,
   ].filter((part) => part !== null);
-  return `Memory: ${parts.join(" · ")} (sampled ${(ageMs / 1000).toFixed(1)} s ago)`;
+  return `Memory: ${parts.join(", ")} (sampled ${(ageMs / 1000).toFixed(1)} s ago)`;
 }
 
 /** Estimated GPU memory of the textures the Engine holds (render targets and shadow maps included). */
@@ -73,11 +73,11 @@ export function formatSceneLoadReport(
     ? `FAILED (${input.rendering ? "Rendering Update Failed" : "Scene Loading Failed"})`
     : "still loading";
   const lines = [
-    `Haptic Scene Load Report · ${new Date().toISOString()}`,
-    `Status: ${status} · ${input.surface}${input.scene ? ` · ${input.scene}` : ""}`,
-    `Phase: ${input.phase}${input.progress === null ? "" : ` (${Math.round(input.progress)}%)`}${input.elapsedMs === null ? "" : ` · ${(input.elapsedMs / 1000).toFixed(1)} s since loading started`}`,
+    `Haptic Scene Load Report, ${new Date().toISOString()}`,
+    `Status: ${status}, ${input.surface}${input.scene ? `, ${input.scene}` : ""}`,
+    `Phase: ${input.phase}${input.progress === null ? "" : ` (${Math.round(input.progress)}%)`}${input.elapsedMs === null ? "" : `, ${(input.elapsedMs / 1000).toFixed(1)} s since loading started`}`,
     ...formatDiagnosticEnvironment(environment),
-    `GPU: ${input.gpu ? `${input.gpu.vendor ?? "?"} · ${input.gpu.renderer ?? "?"}${input.gpu.version ? ` · ${input.gpu.version}` : ""}` : "unknown (no engine)"}`,
+    `GPU: ${input.gpu ? `${input.gpu.vendor ?? "?"}, ${input.gpu.renderer ?? "?"}${input.gpu.version ? `, ${input.gpu.version}` : ""}` : "unknown (no engine)"}`,
     ...(input.details ?? []),
   ];
   if (input.error !== undefined) lines.push("Error:", ...describeError(input.error).map((line) => `  ${line}`));

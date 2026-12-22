@@ -11,8 +11,8 @@ export interface DisclosureSectionProps {
 }
 
 /**
- * Controlled framed sub-category: a shaded header bar that toggles and a body
- * inside the same border. Callers keep disclosure state apart from data.
+ * Controlled sub-category: a heading that toggles, over a filled group that
+ * holds the rows. Callers keep disclosure state apart from data.
  *
  * A group named by its header, not a fieldset: WebKit ignores `float` on a
  * `<legend>` and keeps it in the fieldset's border, where it does not hit-test
@@ -35,21 +35,21 @@ export function DisclosureSection({
       aria-labelledby={headerId}
       data-slot="disclosure-section"
       data-open={open ? "true" : "false"}
-      className="flex flex-col overflow-hidden rounded-md border bg-card"
+      className="flex flex-col gap-1"
       data-testid={testId}
     >
-      <div className="bg-panel-header text-sm">
+      <div className="text-sm">
         <Button
           id={headerId}
           type="button"
           variant="ghost"
           size="sm"
-          className="w-full justify-start rounded-none font-semibold aria-expanded:bg-transparent aria-expanded:hover:bg-accent pointer-coarse:min-h-11"
+          className="w-full justify-start gap-1.5 px-1 text-sm font-semibold hover:bg-transparent aria-expanded:bg-transparent aria-expanded:hover:bg-transparent pointer-coarse:min-h-[var(--touch-control)]"
           aria-expanded={open}
           aria-controls={contentId}
           onClick={() => onOpenChange(!open)}
         >
-          <Icon data-icon="inline-start" aria-hidden="true" />
+          <Icon data-icon="inline-start" aria-hidden="true" className="text-muted-foreground" />
           {title}
         </Button>
       </div>
@@ -57,7 +57,7 @@ export function DisclosureSection({
         id={contentId}
         data-slot="disclosure-section-content"
         hidden={!open}
-        className="border-t px-2.5 py-2"
+        className="overflow-hidden rounded-[10px] bg-card px-3.5 py-2"
       >
         {open ? children : null}
       </div>

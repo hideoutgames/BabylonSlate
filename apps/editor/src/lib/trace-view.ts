@@ -1,4 +1,4 @@
-import type { TracePayload } from "@haptic/debugger";
+import { formatStatBytes, type TracePayload } from "@haptic/debugger";
 
 export const TRACE_LOG_WINDOW_FRAMES = 30;
 
@@ -71,17 +71,22 @@ function validTraceRetention(value: unknown): boolean {
   );
 }
 
+/** How the recording ended and what it kept, for the trace's details. */
 export function traceRetentionSummary(payload: TracePayload): string {
-  const retention = payload.retention;
-  const budget = retention.byteBudget >= 1024 * 1024
-    ? `${Number((retention.byteBudget / (1024 * 1024)).toFixed(2))} MiB`
-    : `${retention.byteBudget} B`;
+  const { byteBudget, stopReason } = payload.retention;
   const reason = {
-    requested: "Stopped by Request",
-    "session-ended": "Session Ended",
-    "oversized-frame": "Frame Exceeded Budget",
-  }[retention.stopReason];
-  return `${retention.complete ? "Complete" : "Incomplete"} · ${budget} Serialized Data Budget · ${retention.droppedFrames} Dropped Frame${retention.droppedFrames === 1 ? "" : "s"} · ${reason}`;
+    requested: "stopped by you",
+    "session-ended": "ended with the game",
+    "oversized-frame": "stopped by a tick larger than its memory budget",
+  }[stopReason];
+  return `Seed ${payload.seed}. Up to ${formatStatBytes(byteBudget)}, ${reason}.`;
+}
+
+/** The part of a trace its memory budget did not keep, or null when it holds every tick. */
+export function traceLoss(payload: TracePayload): string | null {
+  const { complete, droppedFrames } = payload.retention;
+  if (complete) return null;
+  return droppedFrames ? `First ${droppedFrames} ${droppedFrames === 1 ? "tick" : "ticks"} not kept` : "Incomplete";
 }
 
 export function collectTraceLogWindow(
@@ -134,15 +139,19 @@ export function validTraceIndex(
   );
 }
 
-export function filterTraceLogs(
-  lines: TraceLogLine[],
-  query: string,
-  severity: string,
-): TraceLogLine[] {
+/** Which lines show: all, or only the errors or the warnings. */
+export type TraceLogFilter = "all" | "errors" | "warnings";
+
+export function matchesTraceLogFilter(line: Pick<TraceLogLine, "severity">, filter: TraceLogFilter): boolean {
+  if (filter === "all") return true;
+  return filter === "errors" ? line.severity === "error" : line.severity === "warn" || line.severity === "warning";
+}
+
+export function filterTraceLogs(lines: TraceLogLine[], query: string, filter: TraceLogFilter): TraceLogLine[] {
   const q = query.trim().toLowerCase();
   return lines.filter(
     (line) =>
-      (severity === "all" || line.severity === severity) &&
+      matchesTraceLogFilter(line, filter) &&
       `${line.tickIndex} ${line.kind} ${line.severity} ${line.category} ${line.key ?? ""} ${line.text}`
         .toLowerCase()
         .includes(q),

@@ -67,12 +67,32 @@ export async function writeTraceDocument(
   return path;
 }
 
+/** What a trace's file name says about it, so a list needs to open none. */
+export type TraceFacts = {
+  /** When it was recorded, in milliseconds. */
+  recordedAt: number;
+  durationMs: number;
+  ticks: number;
+};
+
+export function traceFileName({ recordedAt, durationMs, ticks }: TraceFacts): string {
+  return `trace-${recordedAt}-${Math.round(durationMs)}-${ticks}`;
+}
+
+function traceFacts(fileName: string): TraceFacts | null {
+  const named = /^trace-(\d+)-(\d+)-(\d+)\.htrace$/.exec(fileName);
+  return named ? { recordedAt: Number(named[1]), durationMs: Number(named[2]), ticks: Number(named[3]) } : null;
+}
+
 /** A recorded trace in the project's derived data. */
 export type TraceDocumentEntry = {
   path: string;
   fileName: string;
-  /** When it was recorded, from the editor's `session-<ms>` name, else the file's time; null when neither is known. */
+  /** When it was recorded, from its name, else the file's time; null when neither is known. */
   recordedAt: number | null;
+  /** How long it runs and its ticks; null for a file with another name. */
+  durationMs: number | null;
+  ticks: number | null;
   /** Bytes on disk, where the storage reports it. */
   size: number | null;
 };
@@ -87,11 +107,13 @@ export async function listTraceDocuments(
   return (await derivedStorage.readdir(dir))
     .filter((entry) => !entry.isDir && isTracePath(entry.name))
     .map((entry) => {
-      const named = /^session-(\d+)\.htrace$/.exec(entry.name);
+      const facts = traceFacts(entry.name);
       return {
         path: `${dir}/${entry.name}`,
         fileName: entry.name,
-        recordedAt: named ? Number(named[1]) : (entry.mtime ?? null),
+        recordedAt: facts?.recordedAt ?? entry.mtime ?? null,
+        durationMs: facts?.durationMs ?? null,
+        ticks: facts?.ticks ?? null,
         size: entry.size ?? null,
       };
     })

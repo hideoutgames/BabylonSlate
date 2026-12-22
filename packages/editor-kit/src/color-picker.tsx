@@ -176,7 +176,7 @@ export function ColorPicker({
 
   return <>
     <Button ref={triggerRef} id={triggerId} type="button" variant="outline" size="sm" disabled={disabled}
-      className={cn("min-w-0 gap-1.5 px-1.5 pointer-coarse:min-h-11", className)}
+      className={cn("relative min-w-0 gap-1 px-1.5 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-0.5 pointer-coarse:after:-inset-y-2 pointer-coarse:after:content-['']", className)}
       // With an id, a `<label htmlFor>` may name the trigger instead.
       aria-label={ariaLabel ?? (triggerId ? undefined : "Select Color")} aria-haspopup="dialog" aria-expanded={Boolean(current)} data-testid={testId}
       data-mixed={mixed || undefined}
@@ -189,7 +189,7 @@ export function ColorPicker({
         setDraft({ source: [...value], color: [...value], hsv: toHsv(value), withAlpha,
           hex: colorToHex(rgb(value)), alpha: String(value[3]), anchor: { x: bounds.left, y: bounds.bottom + 4 } });
       }}>
-      <span className={cn("h-3.5 min-w-6 flex-1 rounded-sm border border-border", mixed && "bg-muted")} style={mixed ? undefined : { background: colorBackground(value) }} aria-hidden="true" />
+      <span className={cn("h-3.5 min-w-6 flex-1 rounded-[4px] border border-foreground/10", mixed && "bg-muted")} style={mixed ? undefined : { background: colorBackground(value) }} aria-hidden="true" />
       <ChevronDownIcon data-icon="inline-end" />
     </Button>
     {current ? <Dialog open onOpenChange={(open, details) => {
@@ -201,7 +201,7 @@ export function ColorPicker({
     }}>
       <DialogContent showCloseButton={false} overlayClassName="catalog-menu-overlay bg-transparent"
         finalFocus={triggerRef} initialFocus={paletteRef}
-        className="catalog-menu catalog-menu-popup max-w-none translate-x-0 translate-y-0 rounded-lg sm:max-w-none"
+        className="catalog-menu catalog-menu-popup max-w-none translate-x-0 translate-y-0 rounded-[10px] sm:max-w-none"
         bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
         style={popupMenuFrame(current.anchor, { width: 360, height: (withAlpha ? (touch ? 492 : 440) : (touch ? 420 : 368)) + (palettes ? (touch ? 196 : 124) : 0) })}
         data-popup-picker=""
@@ -255,17 +255,17 @@ export function ColorPicker({
             <div className="flex shrink-0 gap-2">
               <div className="flex flex-col gap-1 text-xs text-muted-foreground">
                 <span>Before</span>
-                <span className="h-7 w-10 rounded-sm border border-border pointer-coarse:h-11" style={{ background: colorBackground(current.source) }} aria-hidden="true" />
+                <span className="h-7 w-10 rounded-sm border border-border pointer-coarse:h-[var(--touch-control)]" style={{ background: colorBackground(current.source) }} aria-hidden="true" />
               </div>
               <div className="flex flex-col gap-1 text-xs text-muted-foreground">
                 <span>After</span>
-                <span className="h-7 w-10 rounded-sm border border-border pointer-coarse:h-11" style={{ background: colorBackground(current.color) }} aria-hidden="true" />
+                <span className="h-7 w-10 rounded-sm border border-border pointer-coarse:h-[var(--touch-control)]" style={{ background: colorBackground(current.color) }} aria-hidden="true" />
               </div>
             </div>
             <Field className="min-w-0 flex-1 gap-1" data-invalid={invalidHex || undefined}>
               <FieldLabel htmlFor={`${id}-hex`} className="text-xs">Hex</FieldLabel>
               <SelectAllInput id={`${id}-hex`} value={current.hex} spellCheck={false} autoComplete="off"
-                className="h-7 min-h-7 font-mono pointer-coarse:min-h-11"
+                className="h-7 min-h-7 font-mono pointer-coarse:min-h-[var(--touch-control)]"
                 aria-invalid={invalidHex || undefined} aria-describedby={invalidHex ? `${id}-hex-error` : undefined}
                 data-testid={`${testId}-dialog-hex`}
                 onChange={(event) => {
@@ -292,7 +292,7 @@ export function ColorPicker({
                   setDraft((previous) => previous ? { ...previous, color: [...rgb(previous.color), alpha], alpha: String(alpha) } : null);
                 }} />
               <SelectAllInput id={`${id}-alpha`} aria-label="Alpha Value" value={current.alpha} inputMode="decimal"
-                className="h-7 min-h-7 w-16 pointer-coarse:min-h-11"
+                className="h-7 min-h-7 w-16 pointer-coarse:min-h-[var(--touch-control)]"
                 aria-invalid={invalidAlpha || undefined} aria-describedby={invalidAlpha ? `${id}-alpha-error` : undefined}
                 data-testid={`${testId}-dialog-alpha`}
                 onChange={(event) => {

@@ -30,3 +30,19 @@ export function treeGuideSegments(
     return segments;
   });
 }
+
+/**
+ * The way down to the row at `index`, one stretch per level: its line runs through the rows from `start` and turns in
+ * at `end`, the row's ancestor (or the row itself) one level deeper.
+ */
+export function treePath(nodes: readonly { depth: number }[], index: number): { start: number; end: number }[] {
+  const path: { start: number; end: number }[] = [];
+  let end = index;
+  for (let depth = nodes[index]?.depth ?? 0; depth > 0; depth -= 1) {
+    let start = end;
+    while (start > 0 && nodes[start - 1]!.depth >= depth) start -= 1;
+    path[depth - 1] = { start, end };
+    end = start - 1;
+  }
+  return path;
+}

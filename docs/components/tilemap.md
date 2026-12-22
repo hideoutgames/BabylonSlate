@@ -8,7 +8,7 @@ Draws a Tilemap asset: a grid of tiles, with optional collision.
 
 ## Add it
 
-Select an actor, then choose **Add Component > Rendering > Tilemap**. You can also place a ready-made actor from **Place Actors > Rendering > Tilemap**. Tilemap assets in your project also appear in **Place Actors** and arrive already assigned.
+Select an actor, then choose **Add Component > Rendering > Tilemap**. You can also place a ready-made actor from **Place Actors > 2D > Tilemap**. Tilemap assets in your project also appear in **Place Actors** and arrive already assigned.
 
 ## Settings
 

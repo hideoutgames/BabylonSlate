@@ -100,7 +100,7 @@ export function ValueModeField<M extends string>({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                className="text-muted-foreground aria-expanded:text-foreground pointer-coarse:size-[var(--touch-target)]"
+                className="text-muted-foreground aria-expanded:text-foreground pointer-coarse:size-[var(--touch-control)]"
                 aria-label={`${label} Value Mode, ${current.label}`}
                 disabled={disabled}
                 data-testid={testId}

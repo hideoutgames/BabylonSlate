@@ -17,6 +17,8 @@ import type { DocumentActions, RegistryState } from "../context/document-context
 import { appIconTextureHint, appIconTextureProblem } from "../lib/app-icon";
 import { AppIconPlatformPreviews, useAppIconPreviewUrl } from "./app-icon-preview";
 import { AlwaysPackageFoldersField } from "./always-package-folders-field";
+import { projectSettingDefaults, settingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 import { SettingsTextInput } from "./settings-text-input";
 import type { ProjectExport } from "./use-project-export";
@@ -48,9 +50,14 @@ function AppIdentitySection({ projectDocument, updateProjectSettings, updateProj
     ? "Use two or more parts of letters and digits, each starting with a letter, such as com.studio.game."
     : null;
   const update = (patch: Partial<AppIdentity>) => updateProjectSettings({ appIdentity: { ...identity, ...patch } });
+  const defaults = projectSettingDefaults().appIdentity;
   return (
     <SettingsSection id="appIdentity" title="App Identity">
-      <Field className="settings-field" data-invalid={appIdError ? true : undefined}>
+      <SettingsField
+        name="App ID"
+        data-invalid={appIdError ? true : undefined}
+        reset={settingReset(identity.appId, defaults.appId, (appId) => { setAppIdDraft(null); update({ appId }); })}
+      >
         <LabelHint hint="Identifies the app to the operating system and app stores. Keep it once you publish.">
           <FieldLabel htmlFor="setting-app-id">App ID</FieldLabel>
         </LabelHint>
@@ -71,8 +78,8 @@ function AppIdentitySection({ projectDocument, updateProjectSettings, updateProj
           />
           {appIdError ? <FieldError id="setting-app-id-error">{appIdError}</FieldError> : null}
         </div>
-      </Field>
-      <Field className="settings-field">
+      </SettingsField>
+      <SettingsField name="Display Name" reset={settingReset(identity.displayName, defaults.displayName, (displayName) => update({ displayName }))}>
         <FieldLabel htmlFor="setting-app-display-name">Display Name</FieldLabel>
         <SettingsTextInput
           id="setting-app-display-name"
@@ -82,7 +89,7 @@ function AppIdentitySection({ projectDocument, updateProjectSettings, updateProj
           maxLength={100}
           onChange={(displayName) => update({ displayName })}
         />
-      </Field>
+      </SettingsField>
       <Field className="settings-field">
         <LabelHint hint="The version players see, such as 1.2.3. iOS needs up to three numbers.">
           <FieldLabel htmlFor="settings-project-version">Project Version</FieldLabel>
@@ -94,7 +101,11 @@ function AppIdentitySection({ projectDocument, updateProjectSettings, updateProj
           onChange={(event) => updateProjectVersion(event.target.value)}
         />
       </Field>
-      <Field className="settings-field" data-invalid={iconError ? true : undefined}>
+      <SettingsField
+        name="App Icon"
+        data-invalid={iconError ? true : undefined}
+        reset={settingReset(identity.iconTextureGuid, defaults.iconTextureGuid, (iconTextureGuid) => update({ iconTextureGuid }))}
+      >
         <FieldContent>
           <LabelHint hint="Packages use the Texture's centre square; 1024 × 1024 or larger stays sharp at every size.">
             <FieldLabel htmlFor="setting-app-icon">App Icon</FieldLabel>
@@ -120,7 +131,7 @@ function AppIdentitySection({ projectDocument, updateProjectSettings, updateProj
           </AssetPickerControl>
           {iconError ? <FieldError id="setting-app-icon-error">{iconError}</FieldError> : null}
         </div>
-      </Field>
+      </SettingsField>
       {iconPreviewUrl ? (
         <Field className="settings-row">
           <FieldLabel>Icon Preview</FieldLabel>
@@ -141,7 +152,11 @@ function AppIdentitySection({ projectDocument, updateProjectSettings, updateProj
           onChange={(value) => update({ buildNumber: Math.max(1, Math.round(value)) })}
         />
       </Field>
-      <Field orientation="horizontal" className="settings-field">
+      <SettingsField
+        name="Auto Increment Build Number"
+        orientation="horizontal"
+        reset={settingReset(identity.autoIncrementBuildNumber, defaults.autoIncrementBuildNumber, (autoIncrementBuildNumber) => update({ autoIncrementBuildNumber }))}
+      >
         <LabelHint hint="Adds 1 to the Build Number after every package, on any platform. The Build Number shows the number the next package gets.">
           <FieldLabel htmlFor="setting-app-build-number-auto">Auto Increment Build Number</FieldLabel>
         </LabelHint>
@@ -151,7 +166,7 @@ function AppIdentitySection({ projectDocument, updateProjectSettings, updateProj
           checked={identity.autoIncrementBuildNumber}
           onCheckedChange={(checked) => update({ autoIncrementBuildNumber: checked === true })}
         />
-      </Field>
+      </SettingsField>
     </SettingsSection>
   );
 }
@@ -172,8 +187,8 @@ export function ProjectExportSettings({
   exportNotice,
   handleExport,
 }: ProjectExportSettingsProps) {
-  const exportPreset =
-    projectDocument?.settings.exportPresets[0] ?? defaultExportPreset();
+  const presetDefaults = defaultExportPreset();
+  const exportPreset = projectDocument?.settings.exportPresets[0] ?? presetDefaults;
   /** The Export fields edit the first preset; later presets stay as stored. */
   const updateExportPreset = (patch: Partial<ExportPreset>) => {
     if (!projectDocument) return;
@@ -185,7 +200,11 @@ export function ProjectExportSettings({
   return (
     <FieldGroup>
       <SettingsSection id="gamePackaging" title="Game Packaging">
-        <Field orientation="horizontal" className="settings-field">
+        <SettingsField
+          name="Bundle Debugger"
+          orientation="horizontal"
+          reset={settingReset(exportPreset.bundleDebugger, presetDefaults.bundleDebugger, (bundleDebugger) => updateExportPreset({ bundleDebugger }))}
+        >
           <LabelHint hint="Includes debugging tools and Development Only nodes in the export.">
             <FieldLabel htmlFor="setting-export-debugger">
               Bundle Debugger
@@ -199,8 +218,11 @@ export function ProjectExportSettings({
             }
             data-testid="setting-export-debugger"
           />
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField
+          name="File Count Warn"
+          reset={settingReset(exportPreset.fileCountWarn, presetDefaults.fileCountWarn, (fileCountWarn) => updateExportPreset({ fileCountWarn }))}
+        >
           <FieldLabel htmlFor="setting-export-file-warn">
             File Count Warn
           </FieldLabel>
@@ -211,8 +233,11 @@ export function ProjectExportSettings({
             onChange={(value) => updateExportPreset({ fileCountWarn: value })}
             data-testid="setting-export-file-warn"
           />
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField
+          name="File Count Fail"
+          reset={settingReset(exportPreset.fileCountFail, presetDefaults.fileCountFail, (fileCountFail) => updateExportPreset({ fileCountFail }))}
+        >
           <FieldLabel htmlFor="setting-export-file-fail">
             File Count Fail
           </FieldLabel>
@@ -223,7 +248,7 @@ export function ProjectExportSettings({
             onChange={(value) => updateExportPreset({ fileCountFail: value })}
             data-testid="setting-export-file-fail"
           />
-        </Field>
+        </SettingsField>
       </SettingsSection>
       <AppIdentitySection projectDocument={projectDocument} updateProjectSettings={updateProjectSettings}
         updateProjectVersion={updateProjectVersion} assetRegistry={assetRegistry} setAppIconPickerOpen={setAppIconPickerOpen} />

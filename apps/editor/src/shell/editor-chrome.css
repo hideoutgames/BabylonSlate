@@ -1,9 +1,12 @@
+/* The chrome sits on the app frame with no lines of its own: the project's bar,
+ * then its open documents, then the panels as separate surfaces. */
 .editor-chrome-shell {
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
   padding-top: var(--safe-top);
-  background: var(--card);
+  background: var(--background);
+  container: editor-chrome / inline-size;
 }
 
 .safe-overlay-chrome {
@@ -14,77 +17,25 @@
   padding-left: calc(var(--safe-left) + var(--safe-overlay-pad));
 }
 
+/* Open documents. */
 .editor-chrome-bar {
   display: flex;
   height: var(--chrome-row, 28px);
   min-height: var(--chrome-row, 28px);
   flex-shrink: 0;
   align-items: stretch;
-  border-bottom: 1px solid var(--border);
-  background: var(--background);
-}
-
-.editor-chrome-title {
-  display: flex;
-  min-width: 0;
-  max-width: min(16rem, 35vw);
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-  overflow: hidden;
-  border-right: 1px solid var(--border);
-  padding-inline: 8px 12px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-}
-
-.editor-chrome-brand {
-  flex-shrink: 0;
-}
-
-/* The open project's icon in its colour (or its picture), as on its card. */
-.project-identity-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  overflow: hidden;
-  border: 1.5px solid var(--project-color);
-  border-radius: 5px;
-  color: var(--project-color);
-  background: oklch(0.17 0.004 75);
-}
-
-.project-identity-mark svg {
-  width: 11px;
-  height: 11px;
-}
-
-.project-identity-mark img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.editor-chrome-project {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding-inline: calc(5px + var(--safe-left)) calc(5px + var(--safe-right));
 }
 
 .editor-global-toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  min-height: var(--chrome-row, 28px);
+  min-height: calc(var(--chrome-row, 28px) + 6px);
   flex-shrink: 0;
   align-items: center;
-  gap: 0.25rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel-header);
-  padding-block: 0.125rem;
-  padding-inline: 0.375rem;
+  gap: 0.5rem;
+  padding-block: 4px 2px;
+  padding-inline: calc(8px + var(--safe-left)) calc(8px + var(--safe-right));
 }
 
 .editor-global-toolbar-start,
@@ -111,13 +62,11 @@
   gap: 0.25rem;
 }
 
+/* The Play bar: standard buttons side by side. Play and Stop have fills of their own. */
 .editor-play-island {
   display: flex;
-  align-items: stretch;
-  gap: 0;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--border);
+  align-items: center;
+  gap: 6px;
 }
 
 /* Breakpoint stepping is its own group, set apart from the session's Resume and Stop. */
@@ -156,15 +105,58 @@
   background: color-mix(in oklch, var(--foreground) 14%, transparent);
 }
 
+/* The controls either side of the Play bar are bare until hovered, pressed or open. */
+:is(.editor-global-toolbar-start, .editor-global-toolbar-end) :is(.chrome-icon-button, .chrome-action-button) {
+  border-color: transparent;
+  background: transparent;
+  color: color-mix(in oklch, var(--foreground) 82%, transparent);
+}
+
+:is(.editor-global-toolbar-start, .editor-global-toolbar-end) :is(.chrome-icon-button, .chrome-action-button):is([aria-pressed="true"], [aria-expanded="true"]):not(:disabled) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+@media (hover: hover) {
+  :is(.editor-global-toolbar-start, .editor-global-toolbar-end) :is(.chrome-icon-button, .chrome-action-button):hover:not(:disabled) {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+}
+
+:is(.editor-global-toolbar-start, .editor-global-toolbar-end) :is(.chrome-icon-button, .chrome-action-button):disabled {
+  opacity: 0.38;
+}
+
+/* Bare icons leave room for a taller press: on a tablet each control takes the bar's full height, invisibly. */
+:where(.touch-ui) .editor-chrome-shell[data-phone="false"] .editor-global-toolbar :is(.chrome-icon-button, .chrome-action-button) {
+  position: relative;
+}
+
+:where(.touch-ui) .editor-chrome-shell[data-phone="false"] .editor-global-toolbar :is(.chrome-icon-button, .chrome-action-button)::after {
+  content: "";
+  position: absolute;
+  inset: -5px -1px -3px;
+}
+
+/* Text beside an icon that a bar narrower than a landscape tablet leaves out; the control keeps its name for assistive tech. */
+.chrome-wide-label {
+  display: none;
+}
+
+@container editor-chrome (min-width: 1100px) {
+  .chrome-wide-label {
+    display: inline;
+  }
+}
+
 .chrome-action-button {
   min-height: var(--chrome-row, 28px);
-  border-radius: var(--radius-sm);
 }
 
 .chrome-icon-button {
   min-height: var(--chrome-row, 28px);
   min-width: var(--chrome-row, 28px);
-  border-radius: var(--radius-sm);
 }
 
 .chrome-action-feedback:not(:disabled):active,
@@ -172,12 +164,10 @@
 .chrome-action-feedback[data-action-state="success"] {
   background: var(--accent);
   color: var(--accent-foreground);
-  border-color: var(--ring);
 }
 
-.chrome-action-feedback[data-action-state="error"] {
+.editor-global-toolbar .chrome-action-feedback[data-action-state="error"]:not(:disabled) {
   color: var(--destructive);
-  border-color: var(--destructive);
 }
 
 .chrome-action-feedback[data-action-state="pending"],
@@ -197,7 +187,6 @@
   align-items: stretch;
   gap: 0;
   overflow: hidden;
-  background: var(--background);
 }
 
 .editor-chrome-tabs-pinned {
@@ -206,15 +195,19 @@
   align-items: stretch;
 }
 
-/* Source Control sits at the right end, so its divider faces the scrolling tabs. */
-.editor-chrome-tabs-pinned-end .chrome-tab {
-  border-right: 0;
-  border-left: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+/* Source Control sits at the right end, set off from the scrolling tabs. */
+.editor-chrome-tabs-pinned-end {
+  margin-inline-start: 4px;
 }
 
+/* Tabs scrolled out fade at the edge, clear of the pinned tab beside them (`scroll-fade-x`). */
 .editor-chrome-tabs-scroll {
+  --scroll-fade-size: 20px;
+  --scroll-fade-reveal: 20px;
   display: flex;
   min-width: 0;
+  margin-inline-start: 2px;
+  scroll-padding-inline: 20px;
   flex: 1;
   align-items: stretch;
   overflow-x: auto;
@@ -232,28 +225,46 @@
   height: 0;
 }
 
+/* A tab fills the bar's height, so all of it takes the press; its fill is a pill inside. */
 .chrome-tab {
+  position: relative;
+  isolation: isolate;
   display: flex;
   min-height: var(--chrome-row, 28px);
   flex-shrink: 0;
   align-items: stretch;
-  border-right: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
-  border-start-start-radius: var(--radius-sm);
-  border-start-end-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted-foreground);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: color 120ms ease;
+}
+
+.chrome-tab::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 1px 1px 3px;
+  border-radius: 7px;
+  transition: background-color 120ms ease;
+  pointer-events: none;
 }
 
 .global-search-result[aria-selected="true"] {
-  border-color: var(--ring);
+  border-color: transparent;
   background: var(--accent);
   color: var(--accent-foreground);
 }
 
 .chrome-tab:hover {
-  background: var(--muted);
   color: var(--foreground);
+}
+
+.chrome-tab:hover::before {
+  background: var(--card);
+}
+
+/* Type colours lead on the active tab; the others step back. */
+.chrome-tab:not(.chrome-tab-active, :hover) .chrome-tab-label > svg {
+  opacity: 0.6;
 }
 
 .chrome-tab-closable {
@@ -265,21 +276,12 @@
 }
 
 .chrome-tab-active {
-  position: relative;
-  background: var(--chrome-tab-active, var(--background));
   color: var(--foreground);
 }
 
-/* The active document carries the haptic.no title's chromatic fringe. */
-.chrome-tab-active::after {
-  content: "";
-  position: absolute;
-  inset: auto 10px 0;
-  height: 2px;
-  border-radius: 2px 2px 0 0;
-  background: var(--foreground);
-  box-shadow: var(--brand-fringe);
-  pointer-events: none;
+.chrome-tab-active::before,
+.chrome-tab-active:hover::before {
+  background: var(--chrome-tab-active, var(--accent));
 }
 
 .chrome-tab-dragging {
@@ -287,50 +289,67 @@
   z-index: 1;
 }
 
-.chrome-tab-label {
+.chrome-tab-label,
+.chrome-tab-label:hover {
   display: flex;
   min-height: var(--chrome-row, 28px);
   align-items: center;
-  gap: 0.25rem;
-  padding-inline: 0.5rem;
+  gap: 0.375rem;
+  padding: 0 0.5rem 2px 0.625rem;
   font-size: 0.75rem;
   white-space: nowrap;
   height: 100%;
-  border-radius: 0;
-  /* One weight for every tab: the active one stands out by its colour,
-     background and underline, so selecting a tab changes no width. */
-  font-weight: inherit;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  /* One weight for every tab: the active one stands out by its fill and
+     colour, so selecting a tab changes no width. */
+  font-weight: 500;
 }
 
 .chrome-tab-close {
   display: flex;
-  min-width: var(--chrome-row, 28px);
+  min-width: 24px;
+  width: 24px;
   min-height: var(--chrome-row, 28px);
   align-items: center;
   justify-content: center;
+  margin-inline-start: -4px;
+  padding: 0 0 2px;
   color: var(--muted-foreground);
   height: 100%;
-  border-radius: 0;
+  border-radius: 7px;
   touch-action: manipulation;
 }
 
+.chrome-tab-close > svg:not([class*="size-"]) {
+  width: 13px;
+  height: 13px;
+}
+
+/* Touch keeps every close button in reach, a step back on the other tabs. */
+:where(.touch-ui) .chrome-tab:not(.chrome-tab-active) .chrome-tab-close {
+  opacity: 0.55;
+}
+
+/* With a mouse, only the active and the hovered tab show their close button. */
+:where(:root:not(.touch-ui)) .chrome-tab:not(.chrome-tab-active, :hover, :focus-within) .chrome-tab-close {
+  opacity: 0;
+}
+
 .chrome-tab-close:hover {
-  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+  background: transparent;
+  color: var(--foreground);
 }
 
 .chrome-tab-pinned {
   flex-shrink: 0;
 }
 
-.chrome-tab-pinned .chrome-tab-label {
-  padding-inline: 0.5rem;
-}
-
-/* Every document tab has one width, so a long name is cut with an ellipsis
-   (the name only: its "*", lock and close button stay) and a short one leaves
-   space before the close button. Chrome tabs keep their natural width. */
+/* A document tab is as wide as its name, up to a limit where an ellipsis cuts
+   the name (only the name: its "*", lock and close button stay). */
 .chrome-tab-document {
-  width: var(--chrome-document-tab-width, 160px);
+  max-width: var(--chrome-document-tab-max-width, 200px);
 }
 
 .chrome-tab-document .chrome-tab-label {
@@ -352,12 +371,11 @@
 }
 
 .document-switcher {
-  height: var(--chrome-row, 28px);
+  height: calc(var(--chrome-row, 28px) - 2px);
   min-width: var(--chrome-row, 28px);
   flex-shrink: 0;
-  border-left: 1px solid var(--border);
-  border-radius: 0;
-  background: var(--card);
+  border-radius: 7px;
+  color: var(--muted-foreground);
 }
 
 .editor-phone-documents {
@@ -408,9 +426,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: var(--panel-header);
-  padding-inline: 8px;
-  color: var(--muted-foreground);
+  padding-inline: 12px;
+  color: color-mix(in oklch, var(--muted-foreground) 80%, transparent);
   font-size: 11px;
   white-space: nowrap;
 }
@@ -435,9 +452,18 @@
   height: 12px;
 }
 
+.editor-status-project,
 .editor-status-version {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The open project, before the build. */
+.editor-status-project {
+  min-width: 0;
+  max-width: 16rem;
+  margin-inline-start: auto;
+  color: var(--muted-foreground);
 }
 
 /* Integrated mode: source control leads the status bar at its height. */
@@ -491,20 +517,26 @@
   width: 64px;
 }
 
+/* The Content Browser's own bar: on the frame, find on the left and add on the right. */
+.content-browser-toolbar {
+  padding: 2px 8px 7px;
+  gap: 6px;
+}
+
 /* Content Browser panes match the gutters and panel surfaces of docked layouts. */
 .content-browser-panes {
-  padding: 4px;
+  padding: 0 5px;
   background: var(--background);
 }
 
 .content-browser-panes > [data-panel] > .content-browser-pane {
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--panel-radius, 10px);
   background: var(--sidebar);
 }
 
 .content-browser-panes > [data-slot="resizable-handle"] {
-  width: 8px;
+  width: 9px;
   margin-inline: -2px;
 }
 
@@ -513,8 +545,8 @@
 }
 
 :where(.touch-ui) .scene-environment-panel [data-slot="button"] {
-  min-width: var(--touch-target, 44px);
-  min-height: var(--touch-target, 44px);
+  min-width: var(--touch-control);
+  min-height: var(--touch-control);
 }
 
 :where(.touch-ui) .content-browser-panes > [data-slot="resizable-handle"] {
@@ -535,6 +567,11 @@
   width: 100%;
 }
 
+/* The sheet has the room the bar lacks, so every tool shows its name. */
+.editor-tools-sheet-actions .chrome-wide-label {
+  display: inline;
+}
+
 :where(.touch-ui) .editor-tools-sheet-actions > [data-slot="button"],
 :where(.touch-ui) .editor-tools-sheet-actions > [data-slot="badge"],
 :where(.touch-ui) .editor-tools-sheet-actions > [data-slot="dropdown-menu-trigger"] {
@@ -542,8 +579,7 @@
 }
 
 .phone-window-bar {
-  border-top: 1px solid var(--border);
-  background: var(--card);
+  background: var(--background);
   padding: 0.25rem 0.5rem;
 }
 
@@ -584,10 +620,21 @@
 /*
  * Outliner visibility and lock flags stay on every row. The default state
  * (visible, unlocked) is a faint outline icon; hidden and locked actors show
- * the icon at full ink on an accent chip so they stand out in long lists.
+ * the icon at full ink, so they stand out in long lists.
  */
+/* `QUIET_ROW_ACTION`: a row's controls take room only on a selected, hovered or focused row, and while their menu is
+   open; a set flag stays. The tree says which pointer is in use, so a touch leaves no hover behind. */
+[role="treeitem"]:not([aria-selected="true"], :focus-within) .quiet-row-action:not([data-active="true"], [data-popup-open]) {
+  display: none;
+}
+
+[data-pointer="mouse"] [role="treeitem"]:hover .quiet-row-action,
+[data-pointer="pen"] [role="treeitem"]:hover .quiet-row-action {
+  display: inline-flex;
+}
+
 .outliner-flag[data-active="false"] {
-  color: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+  color: color-mix(in oklch, var(--muted-foreground) 42%, transparent);
 }
 
 [role="treeitem"]:hover .outliner-flag[data-active="false"],
@@ -597,11 +644,11 @@
 
 .outliner-flag[data-active="true"] {
   border-color: transparent;
-  background: var(--accent);
+  background: transparent;
   color: var(--foreground);
 }
 
 .outliner-flag[data-active="true"]:hover {
-  background: color-mix(in oklch, var(--accent) 80%, var(--foreground));
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
 }
 

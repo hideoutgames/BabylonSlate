@@ -1157,7 +1157,7 @@ describe("SceneDetailsPanel authoring", () => {
     harness.render.effects = normalizeRenderEffectsSettings({ bloom: { enabled: true, weight: 0.8 } });
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(screen.getByLabelText("Bloom Weight")).toHaveProperty("value", "0.4");
-    expect(screen.getByText("Scene Override · Project: 0.8.")).toBeTruthy();
+    expect(screen.getByText("Scene Override. Project: 0.8.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Reset Bloom Weight" }));
     harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);

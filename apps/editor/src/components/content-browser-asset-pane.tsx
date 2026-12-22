@@ -3,6 +3,7 @@ import { FolderBreadcrumbs, type ContextMenuGestureBind } from "@haptic/editor-k
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyContent } from "@haptic/ui/components/empty";
 import { isContentBrowserEmptyGridDoubleClickTarget } from "../lib/content-browser-helpers";
+import { ASSETS_ROOT_LABEL } from "../lib/content-browser-tree";
 import { PROJECT_CONTENT_ROOT_ID, type ContentBrowserRoot } from "../lib/plugin-ui";
 import type { useContentBrowserGridWindow } from "../lib/use-content-browser-grid-window";
 import {
@@ -95,9 +96,9 @@ export function ContentBrowserAssetPane({
 }: ContentBrowserAssetPaneProps) {
   return (
     <>
-      <div className="shrink-0 border-b border-border/60 bg-sidebar px-1 py-0.5">
+      <div className="shrink-0 px-1.5 pt-1">
         <FolderBreadcrumbs
-          root={{ path: folderRoot.pathPrefix, label: folderRoot.id === PROJECT_CONTENT_ROOT_ID ? "Content" : folderRoot.label }}
+          root={{ path: folderRoot.pathPrefix, label: folderRoot.id === PROJECT_CONTENT_ROOT_ID ? ASSETS_ROOT_LABEL : folderRoot.label }}
           path={selectedFolderPath}
           touch={touchSizing}
           onNavigate={onNavigate}

@@ -16,9 +16,9 @@ The toolbar above the grid has:
 
 | Control | Use |
 | --- | --- |
-| Import | Import files into the current folder. A ZIP imports into a new folder named after it. See [Importing Assets](importing.md). |
 | New Asset | Open a menu with **Folder** first under **Structure**, **Class** and **Code** next under their own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. The new asset is selected; if **Filter** or the search would hide it, they are cleared so you can see it. The new asset is unsaved until you choose **Save All** or auto-save runs. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
-| Search assets… | Filter the grid by name, path or asset type, such as `scene layer`. In the top **assets** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **assets**. |
+| Import | Import files into the current folder. A ZIP imports into a new folder named after it. See [Importing Assets](importing.md). |
+| Search assets… | Filter the grid by name, path or asset type, such as `scene layer`. In the top **Content** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **Content**. |
 | Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. It lists each type in the project by name, in alphabetical order. Folders always show. |
 | Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**. |
 | Select | Turn on Select mode to pick several assets and folders by tapping them (see [Select assets](#select-assets)). While it is on, the button reads **Cancel**. On a phone it is the circled check icon next to **New Asset**. |
@@ -203,7 +203,7 @@ The content folder of an enabled gameplay extension appears when its **Appear in
 
 While [Source Control](../projects/source-control.md) is on, assets show who has locked them, in the tile's top right corner and at the end of their row in the folder tree:
 
-- A filled lock badge is your own lock (**Locked by You**).
+- A plain lock is your own (**Locked by You**).
 - An outlined red badge with a person is someone else's lock. Its tooltip names them (**Locked by** and their name).
 
 In Integrated mode the corner also shows what changed since the last commit: a green **+** for an asset you added, **M** for one you changed. A deleted asset has no tile; the **Changes** window lists it.

@@ -113,7 +113,7 @@ it("shows live project values until a field is overridden, and reset restores in
   expect(bands.disabled).toBe(false);
   fireEvent.change(bands, { target: { value: "6" } });
   expect(bands.value).toBe("6");
-  expect(screen.getByText(/Scene Override · Project: 3/)).toBeTruthy();
+  expect(screen.getByText(/Scene Override\. Project: 3/)).toBeTruthy();
   expect(
     (screen.getByLabelText("Shadow Strength") as HTMLInputElement).disabled,
   ).toBe(true);

@@ -550,6 +550,9 @@ export function createEmptyLayouts(): ProjectLayouts {
  * document whose asset has no display name to give (a trace, a file the index does not hold).
  */
 export function labelFromPath(path: string): string {
+  // A recorded trace's name holds when it was recorded (`traceFileName`).
+  const trace = /(?:^|\/)trace-(\d+)-\d+-\d+\.htrace$/.exec(path);
+  if (trace) return `Trace ${new Date(Number(trace[1])).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
   const base =
     path
       .split("/")

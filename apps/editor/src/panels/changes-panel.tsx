@@ -5,25 +5,18 @@ import {
   ArrowUpFromLineIcon,
   CheckIcon,
   ChevronDownIcon,
-  FileIcon,
-  FolderIcon,
   GitBranchIcon,
   GitCommitHorizontalIcon,
   MoreHorizontalIcon,
   PlusIcon,
   RefreshCwIcon,
-  SettingsIcon,
   Trash2Icon,
 } from "lucide-react";
 import type { CommitInfo } from "@haptic/source-control";
 import {
   PanelFrame,
-  resolveTypeVisual,
-  TOUCH_ROW_HEIGHT,
-  TREE_ROW_HEIGHT,
-  TypeVisualIcon,
-  useTouchUi,
   WindowedList,
+  useListRowHeight,
 } from "@haptic/editor-kit";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Badge } from "@haptic/ui/components/badge";
@@ -53,13 +46,7 @@ import type { ChangeRow as ChangeRowData } from "../lib/source-control-changes";
 import { agoLabel, branchLabel, syncStatusLine, transferLabel } from "../lib/source-control-labels";
 import { useTransferBytes } from "../lib/transfer-bytes";
 import type { SyncSnapshot } from "../services/source-control-sync";
-
-function RowIcon({ type }: { type: string | null }) {
-  if (type === "Folder") return <FolderIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />;
-  if (type === "Project") return <SettingsIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />;
-  if (!type) return <FileIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />;
-  return <TypeVisualIcon visual={resolveTypeVisual({ assetType: type })} />;
-}
+import { ListedFileIcon, ListHeading, useAssetVisuals, type AssetVisualLookup } from "./source-control-list";
 
 /** One changed asset; primitive props, so a status that changes nothing about it does not re-render it. */
 const ChangeRow = memo(function ChangeRow({
@@ -73,6 +60,7 @@ const ChangeRow = memo(function ChangeRow({
   lockOwner,
   disabled,
   selected,
+  visualOf,
   onToggle,
   onOpen,
 }: Pick<ChangeRowData, "id" | "name" | "folder" | "kind" | "type"> & {
@@ -83,6 +71,7 @@ const ChangeRow = memo(function ChangeRow({
   disabled: boolean;
   /** Its diff is the one open. */
   selected: boolean;
+  visualOf: AssetVisualLookup;
   onToggle: (id: string, included: boolean) => void;
   onOpen: (id: string, name: string, type: string | null) => void;
 }) {
@@ -110,7 +99,7 @@ const ChangeRow = memo(function ChangeRow({
         data-testid={`changes-open-${id}`}
         onClick={() => onOpen(id, name, type)}
       >
-        <RowIcon type={type} />
+        <ListedFileIcon path={id} type={type} visualOf={visualOf} />
         <span className="truncate">{name}</span>
         <span className="min-w-0 flex-1 truncate text-left text-xs text-muted-foreground">{folder}</span>
       </Button>
@@ -127,7 +116,7 @@ function IncomingRow({ commit, now }: { commit: CommitInfo; now: number }) {
       <GitCommitHorizontalIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="truncate">{subject}</span>
       <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">
-        {commit.author.name} · {agoLabel(commit.timestamp * 1000, now)}
+        {commit.author.name}, {agoLabel(commit.timestamp * 1000, now)}
       </span>
     </li>
   );
@@ -138,9 +127,9 @@ function BranchPicker({ branch, busy, committed }: { branch: string; busy: boole
   const { requestNewBranch } = useSourceControlActions();
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="min-w-0" aria-label={branch ? `Branch ${branch}` : branchLabel(branch)} data-testid="changes-branch" />}>
+      <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="min-w-0 max-w-80 flex-1 justify-start" aria-label={branch ? `Branch ${branch}` : branchLabel(branch)} data-testid="changes-branch" />}>
         <GitBranchIcon data-icon="inline-start" />
-        <span className="truncate">{branchLabel(branch)}</span>
+        <span className="min-w-0 flex-1 truncate text-left">{branchLabel(branch)}</span>
         <ChevronDownIcon data-icon="inline-end" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-48">
@@ -174,10 +163,6 @@ function ChangesMenu({ disabled, onRemoveUnused }: { disabled: boolean; onRemove
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
-
-function SectionHeading({ children }: { children: React.ReactNode }) {
-  return <div className="flex min-h-[var(--chrome-row,28px)] shrink-0 items-center gap-1.5 px-2 text-xs font-semibold text-muted-foreground">{children}</div>;
 }
 
 /** The running transfer with its bytes, or what there is to pull and push; the only part that re-renders as bytes arrive. */
@@ -239,23 +224,25 @@ function CommitBox({
           data-testid="changes-commit-message"
         />
       </Field>
-      <div className="flex items-center gap-2">
-        <Checkbox
-          id="changes-push-after"
-          checked={pushAfter}
-          onCheckedChange={(checked) => setPushAfter(checked === true)}
-          data-testid="changes-push-after"
-        />
-        <Label htmlFor="changes-push-after" className="text-sm font-normal">Push After Commit</Label>
-        <span className="flex-1" />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="changes-push-after"
+            checked={pushAfter}
+            onCheckedChange={(checked) => setPushAfter(checked === true)}
+            data-testid="changes-push-after"
+          />
+          <Label htmlFor="changes-push-after" className="text-sm font-normal whitespace-nowrap">Push After Commit</Label>
+        </div>
         <Button
           size="sm"
+          aria-label={included.size > 0 ? `Commit ${included.size} ${included.size === 1 ? "Asset" : "Assets"}` : "Commit"}
           data-testid="changes-commit"
           disabled={busy || included.size === 0 || message.trim() === ""}
           onClick={() => void commit()}
         >
           <CheckIcon data-icon="inline-start" />
-          Commit {included.size} {included.size === 1 ? "Asset" : "Assets"}
+          Commit{included.size > 0 ? ` ${included.size}` : ""}
         </Button>
       </div>
     </div>
@@ -303,7 +290,8 @@ export function ChangesPanelContents() {
   const { sourceControl } = useSourceControl();
   const actions = useSourceControlActions();
   const diffState = useSourceControlDiffState();
-  const touch = useTouchUi();
+  const rowHeight = useListRowHeight();
+  const visualOf = useAssetVisuals();
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   // Each Remove Unused Files request mounts the flow afresh.
   const [unusedFlow, setUnusedFlow] = useState<number | null>(null);
@@ -337,38 +325,42 @@ export function ChangesPanelContents() {
     <PanelFrame data-testid="changes-panel">
       {/* As tall as the window: the rows scroll on their own, the commit box sits at the foot. */}
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 flex-col gap-1 p-2">
-          <div className="flex items-center gap-1">
-            <BranchPicker branch={snapshot.branch} busy={busy} committed={snapshot.head !== null} />
-            <span className="flex-1" />
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Refresh"
-              title="Refresh"
-              data-testid="changes-refresh"
-              disabled={busy || snapshot.operation?.kind === "fetch"}
-              onClick={() => void actions.refresh()}
-            >
-              <RefreshCwIcon />
-            </Button>
-            <Button variant="outline" size="sm" data-testid="changes-pull" disabled={busy || unopened} onClick={actions.requestPull}>
-              <ArrowDownToLineIcon data-icon="inline-start" />
-              Pull
-              {snapshot.behind > 0 ? <Badge variant="secondary">{snapshot.behind}</Badge> : null}
-            </Button>
-            <Button variant="outline" size="sm" data-testid="changes-push" disabled={busy || snapshot.ahead === 0} onClick={() => void actions.push()}>
-              <ArrowUpFromLineIcon data-icon="inline-start" />
-              Push
-              {snapshot.ahead > 0 ? <Badge variant="secondary">{snapshot.ahead}</Badge> : null}
-            </Button>
-            <ChangesMenu
-              disabled={busy || unopened}
-              onRemoveUnused={() => {
-                unusedRequests.current += 1;
-                setUnusedFlow(unusedRequests.current);
-              }}
-            />
+        <div className="@container/changes flex shrink-0 flex-col gap-1.5 p-2">
+          {/* The narrow column puts Pull and Push under the branch, so a count never pushes an action out of view. */}
+          <div className="flex flex-col gap-1 @sm/changes:flex-row">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              <BranchPicker branch={snapshot.branch} busy={busy} committed={snapshot.head !== null} />
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Refresh"
+                title="Refresh"
+                data-testid="changes-refresh"
+                disabled={busy || snapshot.operation?.kind === "fetch"}
+                onClick={() => void actions.refresh()}
+              >
+                <RefreshCwIcon />
+              </Button>
+              <ChangesMenu
+                disabled={busy || unopened}
+                onRemoveUnused={() => {
+                  unusedRequests.current += 1;
+                  setUnusedFlow(unusedRequests.current);
+                }}
+              />
+            </div>
+            <div className="grid shrink-0 grid-cols-2 gap-1">
+              <Button variant="outline" size="sm" data-testid="changes-pull" disabled={busy || unopened} onClick={actions.requestPull}>
+                <ArrowDownToLineIcon data-icon="inline-start" />
+                Pull
+                {snapshot.behind > 0 ? <Badge variant="secondary">{snapshot.behind}</Badge> : null}
+              </Button>
+              <Button variant="outline" size="sm" data-testid="changes-push" disabled={busy || snapshot.ahead === 0} onClick={() => void actions.push()}>
+                <ArrowUpFromLineIcon data-icon="inline-start" />
+                Push
+                {snapshot.ahead > 0 ? <Badge variant="secondary">{snapshot.ahead}</Badge> : null}
+              </Button>
+            </div>
           </div>
           <StatusLine snapshot={snapshot} now={now} />
         </div>
@@ -396,7 +388,7 @@ export function ChangesPanelContents() {
             </AlertDescription>
           </Alert>
         ) : null}
-        <SectionHeading>
+        <ListHeading count={rows.length} countTestId="changes-count">
           <Checkbox
             aria-label="Include All Changes"
             checked={allIncluded}
@@ -406,8 +398,7 @@ export function ChangesPanelContents() {
             data-testid="changes-include-all"
           />
           Changes
-          <Badge variant="secondary" data-testid="changes-count">{rows.length}</Badge>
-        </SectionHeading>
+        </ListHeading>
         {/* The rows come first in their scroll region, so the windowed list measures from its top. */}
         {/* At least three rows on a short panel; the window scrolls the rest. */}
         <ScrollArea className="min-h-[calc(3*var(--chrome-row,28px))] flex-1">
@@ -418,7 +409,7 @@ export function ChangesPanelContents() {
               </p>
             ) : (
               <div role="list" aria-label="Changes" data-testid="changes-list">
-                <WindowedList itemCount={rows.length} rowHeight={touch ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT}>
+                <WindowedList itemCount={rows.length} rowHeight={rowHeight}>
                   {(index) => {
                     const row = rows[index]!;
                     return (
@@ -433,6 +424,7 @@ export function ChangesPanelContents() {
                         lockOwner={sourceControl.lockForPath(row.id)?.ownerName}
                         disabled={busy}
                         selected={diffState.target?.path === row.id}
+                        visualOf={visualOf}
                         onToggle={toggle}
                         onOpen={open}
                       />
@@ -443,10 +435,7 @@ export function ChangesPanelContents() {
             )}
             {snapshot.incoming.length > 0 ? (
               <>
-                <SectionHeading>
-                  Incoming
-                  <Badge variant="secondary" data-testid="changes-incoming-count">{snapshot.behind}</Badge>
-                </SectionHeading>
+                <ListHeading count={snapshot.behind} countTestId="changes-incoming-count">Incoming</ListHeading>
                 <ul className="flex flex-col" data-testid="changes-incoming">
                   {snapshot.incoming.map((commit) => <IncomingRow key={commit.id} commit={commit} now={now} />)}
                 </ul>

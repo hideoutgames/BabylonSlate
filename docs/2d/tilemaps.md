@@ -118,7 +118,7 @@ Moving the pivot moves the tiles around the actor; it never changes which cell a
 
 ## Place a tilemap
 
-In **Place Actors**, choose **Rendering > Tilemap** and set **Asset** on its Tilemap component, or pick your Tilemap under **Content > Project**. Cell 0, 0 sits at the actor's position, and the map extends right and up; an unbounded map puts its **Pivot** there instead. Tilemaps work in scenes and in Scene Layers.
+In **Place Actors**, choose **2D > Tilemap** and set **Asset** on its Tilemap component, or pick your Tilemap on the **Project** page. Cell 0, 0 sits at the actor's position, and the map extends right and up; an unbounded map puts its **Pivot** there instead. Tilemaps work in scenes and in Scene Layers.
 
 The [Tilemap](../components/tilemap.md) component's **Sorting Layer** and **Order in Layer** place the whole map among other sprites; the map's own layers sort inside it.
 

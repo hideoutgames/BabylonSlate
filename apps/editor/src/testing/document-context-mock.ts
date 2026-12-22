@@ -224,6 +224,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     dismissRecoveryNotice: noop,
     openDocument: resolved,
     ensureAssetDocument: unavailable("ensureAssetDocument"),
+    saveRecordedTrace: async () => null,
     openRecordedTrace: resolved,
     listRecentTraces: async () => [],
     openTraceDocument: resolved,

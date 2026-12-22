@@ -1967,7 +1967,7 @@ export function trailMemoryText(memory: HostMemory | null, textureBytes: number 
   return [
     ...(memory?.appAvailableBytes != null ? [`app headroom ${megabytes(memory.appAvailableBytes)}`] : []),
     ...(textureBytes !== null ? [`textures ${megabytes(textureBytes)}`] : []),
-  ].map((part) => ` · ${part}`).join("");
+  ].map((part) => `, ${part}`).join("");
 }
 
 /** How much each of the world renderer's work counters grew between two `RenderDiagnostics.rendererWork` readings. */

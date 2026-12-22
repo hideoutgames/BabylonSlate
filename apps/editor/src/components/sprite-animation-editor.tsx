@@ -69,7 +69,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 
-const TOOL_ITEM = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 
 function useSpriteAnimationSelection(frameCount: number) {
   const ctx = useOptionalSpriteAnimationEditing();
@@ -794,7 +794,7 @@ export function SpriteAnimationDetails({
       <PropertySectionTitle
         aside={
           <span className="whitespace-nowrap text-xs font-normal tabular-nums text-muted-foreground" data-testid="sprite-animation-summary">
-            {frameCount === 1 ? "1 Frame" : `${frameCount} Frames`} · {totalMs} ms
+            {frameCount === 1 ? "1 Frame" : `${frameCount} Frames`}, {totalMs} ms
           </span>
         }
       >

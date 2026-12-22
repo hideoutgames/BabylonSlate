@@ -15,6 +15,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@haptic/ui/components/card";
+import type { ProjectAppearance } from "@haptic/core";
 import type { ListedProject } from "../lib/listed-projects";
 import {
   ProjectCover,
@@ -23,14 +24,16 @@ import {
 import { describeProjectActivity } from "../lib/project-activity";
 import { useHomepageCardTouch } from "./use-homepage-card-touch";
 
-function ProjectBadges({ project }: { project: ListedProject }) {
+type ProjectCardLayout = "large" | "small" | "list";
+
+function ProjectBadges({ sourceControl }: { sourceControl: boolean }) {
   return (
     <div className="homepage-project-badges">
       <Badge data-testid="homepage-project-local">
         <HardDriveIcon data-icon="inline-start" />
         Local
       </Badge>
-      {project.sourceControl && (
+      {sourceControl && (
         <Badge
           variant="secondary"
           className="homepage-project-badge-secondary"
@@ -41,6 +44,72 @@ function ProjectBadges({ project }: { project: ListedProject }) {
         </Badge>
       )}
     </div>
+  );
+}
+
+/** What a project's card shows: its cover, name and status. */
+function ProjectCardFace({
+  name,
+  appearance,
+  activity,
+  sourceControl = false,
+  layout = "large",
+}: {
+  name: string;
+  appearance?: ProjectAppearance;
+  activity: { label: string; title: string } | null;
+  sourceControl?: boolean;
+  layout?: ProjectCardLayout;
+}) {
+  return (
+    <>
+      <CardContent className="homepage-project-well">
+        {layout === "list" ? (
+          <ProjectIdentityBadge appearance={appearance} />
+        ) : (
+          <ProjectCover appearance={appearance} />
+        )}
+      </CardContent>
+      <CardHeader className="homepage-project-caption">
+        <CardTitle>
+          <span>{name}</span>
+        </CardTitle>
+        <div className="homepage-project-meta">
+          {activity && (
+            <CardDescription title={activity.title}>{activity.label}</CardDescription>
+          )}
+          {layout !== "list" && <ProjectBadges sourceControl={sourceControl} />}
+        </div>
+      </CardHeader>
+      {layout === "list" && <ProjectBadges sourceControl={sourceControl} />}
+    </>
+  );
+}
+
+/** The card a project being created or edited has in the Project Browser, as the form fills it in. */
+export function ProjectCardPreview({
+  project,
+  ...face
+}: {
+  name: string;
+  appearance: ProjectAppearance;
+  sourceControl?: boolean;
+  /** The project being edited; a new one was created just now. */
+  project?: ListedProject;
+}) {
+  return (
+    <Card
+      className="homepage-project-card homepage-project-card-preview"
+      data-layout="large"
+      data-testid="project-identity-preview"
+      role="img"
+      aria-label="Project Card Preview"
+    >
+      <ProjectCardFace
+        {...face}
+        activity={project ? describeProjectActivity(project) : { label: "Just now", title: "" }}
+      />
+    </Card>
   );
 }
 
@@ -58,7 +127,7 @@ export function HomepageProjectCard({
 }: {
   project: ListedProject;
   busy: boolean;
-  layout?: "large" | "small" | "list";
+  layout?: ProjectCardLayout;
   deleting: boolean;
   /** Selection mode: activating the card toggles its selection instead of opening it. */
   selecting?: boolean;
@@ -70,7 +139,6 @@ export function HomepageProjectCard({
   onToggleSelected: () => void;
 }) {
   const name = project.label;
-  const activity = describeProjectActivity(project);
   const holding = useRef(false);
   const { menu, closeMenu, bind, openMenuAt } = useContextMenu({
     enabled: !busy && !selecting,
@@ -136,25 +204,13 @@ export function HomepageProjectCard({
         }
       }}
     >
-      <CardContent className="homepage-project-well">
-        {layout === "list" ? (
-          <ProjectIdentityBadge appearance={project.appearance} />
-        ) : (
-          <ProjectCover appearance={project.appearance} />
-        )}
-      </CardContent>
-      <CardHeader className="homepage-project-caption">
-        <CardTitle>
-          <span>{name}</span>
-        </CardTitle>
-        <div className="homepage-project-meta">
-          {activity && (
-            <CardDescription title={activity.title}>{activity.label}</CardDescription>
-          )}
-          {layout !== "list" && <ProjectBadges project={project} />}
-        </div>
-      </CardHeader>
-      {layout === "list" && <ProjectBadges project={project} />}
+      <ProjectCardFace
+        name={name}
+        appearance={project.appearance}
+        activity={describeProjectActivity(project)}
+        sourceControl={project.sourceControl}
+        layout={layout}
+      />
       <Button
         className="homepage-card-open"
         variant="ghost"

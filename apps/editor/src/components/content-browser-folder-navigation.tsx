@@ -1,8 +1,9 @@
 import { useMemo } from "react";
-import { FolderIcon, FolderPlusIcon, type LucideIcon } from "lucide-react";
+import { FolderPlusIcon, type LucideIcon } from "lucide-react";
 import type { IndexedAsset } from "@haptic/assets";
 import {
   ContextMenuOverlay,
+  TreeFolderIcon,
   TreeView,
   TypeVisualIcon,
   useContextMenu,
@@ -86,7 +87,7 @@ export function ContentBrowserFolderNavigation({
   const treeNodes = useMemo(
     () =>
       browserRows.map((row) => {
-        const FolderGlyph = pluginRootIcons.get(row.id) ?? FolderIcon;
+        const PluginGlyph = pluginRootIcons.get(row.id);
         const asset = row.guid ? assetsByGuid.get(row.guid) : undefined;
         const renamable =
           !isFolderTreeRoot(row.path, rootPrefixes) &&
@@ -103,7 +104,7 @@ export function ContentBrowserFolderNavigation({
           expanded: row.expanded,
           icon:
             row.kind === "folder" ? (
-              <FolderGlyph />
+              PluginGlyph ? <PluginGlyph /> : <TreeFolderIcon open={row.hasChildren && row.expanded} />
             ) : asset ? (
               <TypeVisualIcon visual={typeVisualFor(asset)} />
             ) : undefined,

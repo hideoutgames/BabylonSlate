@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { SearchEntry } from "@haptic/assets";
+import { setTouchUi } from "@haptic/editor-kit";
 import { GlobalSearchDialog } from "./global-search-dialog";
 
 const hits: SearchEntry[] = Array.from({ length: 40 }, (_, index) => ({
@@ -126,6 +127,19 @@ describe("GlobalSearchDialog", () => {
       );
     } finally {
       environment.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+  });
+
+  it("explains its keys, except in the touch layout", () => {
+    const { getByTestId, getByText, queryByText, rerender } = render(<GlobalSearchDialog open onOpenChange={() => {}} />);
+    expect(getByTestId("global-search-query")).toBeTruthy();
+    expect(getByText("Navigate")).toBeTruthy();
+    try {
+      act(() => setTouchUi(true));
+      rerender(<GlobalSearchDialog open onOpenChange={() => {}} />);
+      expect(queryByText("Navigate")).toBeNull();
+    } finally {
+      act(() => setTouchUi(false));
     }
   });
 

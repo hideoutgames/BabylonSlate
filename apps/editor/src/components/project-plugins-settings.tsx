@@ -42,6 +42,8 @@ import { resolvePluginIcon } from "../lib/plugin-icons";
 import { BundledPluginsNotice } from "./bundled-plugins-notice";
 import { PluginExportDialog } from "./plugin-export-dialog";
 import { ExecuteScriptImportDialog } from "./execute-script-import-dialog";
+import { settingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 
 const SHOW_PLUGIN_CONTENT_HINT = "Hiding plugin folders in the Content Browser keeps their assets available.";
@@ -201,7 +203,7 @@ export function ProjectPluginsSettings() {
   return (
     <FieldGroup data-testid="settings-plugins-panel">
       <SettingsSection id="contentBrowser" title="Content Browser">
-        <Field orientation="horizontal" className="settings-field">
+        <SettingsField name="Show Plugin Content" orientation="horizontal" reset={settingReset(showPluginContent, false, setShowPluginContent)}>
           <LabelHint hint={SHOW_PLUGIN_CONTENT_HINT}>
             <FieldLabel htmlFor="settings-show-plugin-content">
               Show Plugin Content
@@ -220,7 +222,7 @@ export function ProjectPluginsSettings() {
           <FieldDescription id="settings-show-plugin-content-description" className="sr-only">
             {SHOW_PLUGIN_CONTENT_HINT}
           </FieldDescription>
-        </Field>
+        </SettingsField>
       </SettingsSection>
       <SettingsSection id="installed" title="Installed Plugins">
         <div className="settings-row flex flex-col gap-2">
@@ -273,7 +275,7 @@ export function ProjectPluginsSettings() {
                   </div>
                   <p className="text-sm text-muted-foreground">
                     v{plugin.settings.version}
-                    {status !== "ok" ? ` · ${status}` : ""}
+                    {status !== "ok" ? ` (${status})` : ""}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

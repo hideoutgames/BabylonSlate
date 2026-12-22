@@ -89,7 +89,7 @@ function NumberSettingsRows<K extends string>({
           <span className="whitespace-nowrap text-xs text-foreground">{row.label}</span>
           <NumberField
             id={`${id}-${row.key}`}
-            className="h-6 px-1.5 text-xs pointer-coarse:h-9"
+            className="h-6 px-1.5 text-xs pointer-coarse:h-[calc(var(--touch-control)-4px)]"
             data-testid={row.testId}
             min={MIN_VALUE}
             unit={row.unit}

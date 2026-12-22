@@ -8,7 +8,7 @@ Makes an actor react to taps, clicks, hover and keyboard or gamepad focus.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Input > 2D Button**. You can also place a ready-made actor from **Place Actors > Input > 2D Button**.
+Select an actor in a Scene Layer, then choose **Add Component > Input > 2D Button**. You can also place a ready-made actor from **Place Actors > Common > 2D Button**.
 
 What a button takes taps on depends on what it holds and where it sits:
 

@@ -15,11 +15,16 @@ import {
 export type DragOutGestureHandlers = {
   /** False keeps presses from starting a drag; holds still open the menu. */
   dragEnabled: boolean;
+  /** True while the container has nothing to scroll, so a touch may drag out in any direction at once. */
+  dragsAnyWay?: () => boolean;
   onDragMove: (id: string, clientX: number, clientY: number) => void;
   onDrop: (id: string, clientX: number, clientY: number) => void;
   onDragEnd: () => void;
-  /** Touch or pen held in place. Mouse right-click is the item's own `contextmenu`. */
-  onLongPress: (id: string, clientX: number, clientY: number) => void;
+  /**
+   * Touch or pen held in place, for items with a menu; without it a held press can still drag. Mouse right-click is the
+   * item's own `contextmenu`.
+   */
+  onLongPress?: (id: string, clientX: number, clientY: number) => void;
 };
 
 type Session = {
@@ -48,12 +53,16 @@ function suppressReleaseClick(): void {
   setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
 }
 
+/** Whether a touch moving this way is on its way out rather than scrolling. */
+const leavesContainer = (handlers: DragOutGestureHandlers, dx: number, dy: number) =>
+  isSidewaysDragOut(dx, dy) || (handlers.dragsAnyWay?.() ?? false);
+
 /**
  * Drag-out gestures for items that are picked with ordinary clicks, such as
- * Assets panel cards; the List view gets the same rules from `TreeView`
+ * Assets panel cards and Place Actors entries; the List view gets the same rules from `TreeView`
  * (`dragOutSideways`). A mouse drags after 8px. Touch and pen drag at once
  * when the move leaves the vertically scrolling container sideways
- * (`isSidewaysDragOut`); a vertical move scrolls unless the finger held for
+ * (`isSidewaysDragOut`), or any way with `dragsAnyWay`; a vertical move scrolls unless the finger held for
  * 250ms first, and a 500ms hold in place opens the menu. A second pointer, a
  * scroll of the container, focus loss or a hidden page cancels.
  * `containerRef` is the `touch-pan-y` scroll container: once a drag may start
@@ -111,10 +120,11 @@ export function useDragOutGestures(
           }, dragArmDelayMs()));
         }
         session.timers.push(setTimeout(() => {
-          if (session.moved || session.armed) return;
+          const { onLongPress } = handlersRef.current;
+          if (!onLongPress || session.moved || session.armed) return;
           // The menu overlay swallows the click the lifting finger delivers.
           finish(session);
-          handlersRef.current.onLongPress(id, session.startX, session.startY);
+          onLongPress(id, session.startX, session.startY);
         }, holdDelayMs()));
       }
       const onMove = (move: PointerEvent) => {
@@ -124,7 +134,7 @@ export function useDragOutGestures(
           const dy = move.clientY - session.startY;
           if (Math.hypot(dx, dy) <= CONTEXT_MENU_MOVE_TOLERANCE_PX) return;
           session.moved = true;
-          if (!session.canDrag && !mouse && handlersRef.current.dragEnabled && isSidewaysDragOut(dx, dy)) {
+          if (!session.canDrag && !mouse && handlersRef.current.dragEnabled && leavesContainer(handlersRef.current, dx, dy)) {
             session.canDrag = true;
           }
           if (!session.canDrag) {
@@ -193,8 +203,8 @@ export function useDragOutGestures(
         const dx = touch.clientX - session.startX;
         const dy = touch.clientY - session.startY;
         if (Math.hypot(dx, dy) <= CONTEXT_MENU_MOVE_TOLERANCE_PX) return;
-        if (!handlersRef.current.dragEnabled || !isSidewaysDragOut(dx, dy)) return;
-        // Leaving the container sideways drags at once.
+        if (!handlersRef.current.dragEnabled || !leavesContainer(handlersRef.current, dx, dy)) return;
+        // Leaving the container drags at once.
         session.canDrag = true;
       }
       // Pointer capture cannot stop native iOS panning: cancel the first

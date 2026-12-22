@@ -12,7 +12,6 @@ import {
   CardDescription,
   CardHeader,
 } from "@haptic/ui/components/card";
-import { typeColorThumbAccent } from "@haptic/ui/lib/data-types";
 import { cn } from "@haptic/ui/lib/utils";
 import {
   compressionBadgeLabel,
@@ -52,8 +51,6 @@ export interface ContentBrowserAssetTileProps {
   onRenameDone?: (name: string | null) => void;
 }
 
-/** Thumbnails shown whole (letterboxed onto the checkerboard) rather than cropped to the square. */
-const WHOLE_THUMBNAIL_TYPES: ReadonlySet<string> = new Set(["Sprite", "Tileset", "Tilemap"]);
 const CHECKERBOARD = {
   backgroundImage: "conic-gradient(var(--muted) 0.25turn, var(--background) 0.25turn 0.5turn, var(--muted) 0.5turn 0.75turn, var(--background) 0.75turn)",
   backgroundSize: "12px 12px",
@@ -82,7 +79,6 @@ export function ContentBrowserAssetTile({
   // A text field cannot sit inside a button, so a renaming tile is a plain box.
   const Root = editing ? "div" : "button";
   const compression = textureCompressionState(asset, encoding);
-  const thumbAccent = typeColorThumbAccent(typeVisual.colorVar);
   // Exclusive: the grid around the tile has its own empty-space menu.
   // The release that ends a hold opened the menu; it selects nothing.
   const bind = useContextMenuGesture({
@@ -96,10 +92,7 @@ export function ContentBrowserAssetTile({
   return (
     <Card
       size="sm"
-      className={cn(
-        "relative h-full w-full gap-0 overflow-hidden py-0",
-        selected ? "border-primary ring-1 ring-primary" : "",
-      )}
+      className={cn("content-tile relative h-full w-full gap-0 py-0 ring-0", selected && "content-tile-selected")}
     >
       <Root
         {...(editing ? {} : { type: "button" as const })}
@@ -108,7 +101,7 @@ export function ContentBrowserAssetTile({
         data-asset-guid={asset.header.guid}
         data-selected={selected ? "true" : "false"}
         aria-pressed={selecting ? selected : undefined}
-        className="flex h-full w-full flex-col text-left hover:bg-accent/50"
+        className="flex h-full w-full flex-col rounded-[10px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         onClick={(event) => {
           event.stopPropagation();
           if (event.button !== 0) return;
@@ -120,17 +113,15 @@ export function ContentBrowserAssetTile({
         }}
         {...bind}
       >
-        <div className="relative aspect-square w-full shrink-0">
-          <div
-            className="absolute inset-0.5 flex items-center justify-center overflow-hidden bg-card"
-            style={thumbAccent}
-          >
+        <div className="relative h-[116px] w-full shrink-0">
+          <div className="absolute inset-0 flex items-center justify-center overflow-hidden">
             {thumbnailUrl ? (
               <img
                 src={thumbnailUrl}
                 alt=""
                 data-testid={`content-item-thumb-${asset.header.guid}`}
-                className={cn("size-full", WHOLE_THUMBNAIL_TYPES.has(asset.header.type) ? "object-contain" : "object-cover")}
+                // A Texture fills the picture area; everything else shows whole on the card.
+                className={cn("size-full", asset.header.type === "Texture" ? "object-cover" : "object-contain")}
                 style={isCheckeredThumbnailType(asset.header.type) ? CHECKERBOARD : undefined}
               />
             ) : (
@@ -187,7 +178,7 @@ export function ContentBrowserAssetTile({
             </div>
           </div>
         </div>
-        <CardHeader className="min-h-0 w-full flex-1 content-center gap-0.5 p-1.5">
+        <CardHeader className="min-h-0 w-full flex-1 content-center gap-0 px-2.5">
           <ContentBrowserTileName
             name={asset.header.name}
             renameValue={asset.header.name}
@@ -197,7 +188,7 @@ export function ContentBrowserAssetTile({
             aria-label="Asset Name"
             data-testid={`content-item-rename-${asset.path}`}
           />
-          <CardDescription className="truncate text-[10px]">
+          <CardDescription className="truncate text-[11px] leading-4">
             {typeVisual.classKind ?? assetTypeLabel(asset.header.type)}
           </CardDescription>
         </CardHeader>

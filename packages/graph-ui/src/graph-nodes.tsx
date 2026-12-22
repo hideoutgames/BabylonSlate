@@ -47,6 +47,7 @@ import {
   type NodeVisualRole,
   type PinTypeRef,
 } from "./node-theme";
+import { GRAPH_NODE_FRAME, GRAPH_NODE_SELECTED } from "./node-frame";
 import { NodeKindIcon } from "./node-icons";
 import { NodeRenameField, useNodeTitleGestures } from "./node-title";
 import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
@@ -709,13 +710,14 @@ export function BlueprintNodeShell({
         data-node-state={nodeState}
         data-selected={card ? (selected ? "true" : "false") : undefined}
         className={cn(
-          "overflow-hidden border border-border bg-graph-node text-card-foreground shadow-sm",
+          "overflow-hidden bg-graph-node text-card-foreground",
+          GRAPH_NODE_FRAME,
           card
-            ? "graph-card-node w-56 rounded-md"
+            ? "graph-card-node w-56 rounded-lg"
             : cn(
-              "w-max min-w-80 rounded-lg",
+              "w-max min-w-80 rounded-xl",
               // A previewed node keeps its warning ring; selection then draws outside it.
-              previewed ? cn("ring-2 ring-(--warning)", selected && "outline-2 outline-offset-2 outline-primary") : selected && "ring-2 ring-primary",
+              previewed ? cn("ring-2 ring-(--warning)", selected && "outline-2 outline-offset-2 outline-selection") : selected && GRAPH_NODE_SELECTED,
             ),
           (disabled || nodeStateDimmed(nodeState)) && "opacity-50",
         )}
@@ -724,7 +726,7 @@ export function BlueprintNodeShell({
           <div
             data-node-title=""
             className={cn(
-              "group/title relative flex items-center gap-2 rounded-t-lg py-2.5 text-base font-semibold leading-snug whitespace-nowrap text-node-title",
+              "group/title relative flex items-center gap-2 rounded-t-xl py-2.5 text-base font-semibold leading-snug whitespace-nowrap text-node-title",
               icon ? "pl-3 pr-4" : "px-4",
               headerPins.length > 0 && "pr-12",
               headerColor ? undefined : nodeRoleClass(role),
@@ -886,7 +888,7 @@ const VariableGetNode = memo(function VariableGetNode({
         data-node-state={nodeState}
         className={cn(
           "flex min-h-14 w-max items-center gap-4 rounded-full border-2 bg-card px-4 text-card-foreground shadow-md",
-          selected && "ring-2 ring-primary",
+          selected && GRAPH_NODE_SELECTED,
           (disabled || nodeStateDimmed(nodeState)) && "opacity-50",
         )}
         style={{ borderColor: pinCssVar(valueType) }}
@@ -966,7 +968,7 @@ const RerouteNode = memo(function RerouteNode({ id, data, selected }: NodeProps<
         data-selected={selected ? "true" : undefined}
         className={cn(
           "graph-reroute-knot flex items-center justify-between rounded-full border bg-graph-node shadow-sm",
-          selected && "outline-2 outline-offset-2 outline-primary",
+          selected && "outline-2 outline-offset-2 outline-selection",
         )}
         // A 3px outline that keeps the knot's size: the 1px border plus a 2px inset ring, both in the carried colour.
         style={{ borderColor: outline, boxShadow: `inset 0 0 0 2px ${outline}` }}
@@ -1031,8 +1033,9 @@ const MathExpressionNode = memo(function MathExpressionNode({ id, data, selected
         <div
           ref={cardRef}
           className={cn(
-            "math-expression-node border border-border shadow-sm rounded-lg",
-            selected && "ring-2 ring-primary",
+            "math-expression-node rounded-xl",
+            GRAPH_NODE_FRAME,
+            selected && GRAPH_NODE_SELECTED,
             (disabled || nodeStateDimmed(nodeState)) && "opacity-50",
           )}
           data-node-kind="math-expression"

@@ -107,13 +107,13 @@ describe("resolveFocusKeepPanelIds", () => {
     ]);
     expect(resolveFocusKeepPanelIds("audio", [])).toEqual(["audio-preview"]);
     expect(resolveFocusKeepPanelIds("audio-mixer", [])).toEqual([
-      "audio-mixer-details",
+      "audio-mixer",
     ]);
     expect(resolveFocusKeepPanelIds("audio-channel", [])).toEqual([
-      "audio-channel-details",
+      "audio-channel-routing",
     ]);
     expect(resolveFocusKeepPanelIds("sound-attenuation", [])).toEqual([
-      "sound-attenuation-details",
+      "sound-attenuation-falloff",
     ]);
     expect(resolveFocusKeepPanelIds("particle-emitter", [])).toEqual([
       "particle-emitter-preview",

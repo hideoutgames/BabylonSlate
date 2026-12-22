@@ -11,7 +11,7 @@ import { clampOverlayMenuPosition } from "./clamp-overlay-menu";
 import { usePopupOutsideDismiss } from "./use-popup-outside-dismiss";
 import { useSearchFocusOnOpen } from "./use-search-focus-on-open";
 import { humanizePropertyLabel } from "./humanize-property-label";
-import { useTouchUi } from "./touch-ui";
+import { useListRowHeight } from "./touch-ui";
 import { SearchInput } from "./search-input";
 import { WindowedList } from "./windowed-list";
 import { ContextMenuOverlay } from "./context-menu-overlay";
@@ -24,10 +24,6 @@ import {
   type DocumentationTarget,
 } from "./documentation";
 import "./styles/catalog-menu.css";
-
-/** Compact rows match `--chrome-row`; the touch layout uses `--touch-target`. */
-const CATALOG_MENU_ROW_HEIGHT = 28;
-const CATALOG_MENU_TOUCH_ROW_HEIGHT = 44;
 
 const POPUP_WIDTH = 360;
 const POPUP_HEIGHT = 460;
@@ -214,9 +210,8 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   const listId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const touchUi = useTouchUi();
   const focusesSearch = useSearchFocusOnOpen();
-  const rowHeight = touchUi ? CATALOG_MENU_TOUCH_ROW_HEIGHT : CATALOG_MENU_ROW_HEIGHT;
+  const rowHeight = useListRowHeight();
 
   // Reset the menu while rendering each time it opens.
   const [wasOpen, setWasOpen] = useState<boolean | null>(null);

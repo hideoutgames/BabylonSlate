@@ -48,7 +48,7 @@ const previewMode = new URLSearchParams(window.location.search).get("preview") =
 const previewHosted = previewMode && window.parent !== window;
 /** Runtime console events mirrored into the Preview host's console. */
 const PREVIEW_CONSOLE_EVENTS: ReadonlySet<string> = new Set([
-  "log", "print", "diagnostic", "setBehaviourTreeDebug", "behaviourTreeSnapshot", "trace", "setShowFps", "setStat", "sessionEnded",
+  "log", "print", "diagnostic", "setBehaviourTreeDebug", "behaviourTreeSnapshot", "traceStarted", "trace", "setShowFps", "setStat", "sessionEnded",
 ]);
 /** A standalone game's one restart after a graphics context lost in its startup load; the editor's Preview Build has none. */
 const startupRestart = previewMode ? undefined : createStartupRestart();
@@ -232,7 +232,7 @@ async function launchLoaded(
     traceByteBudget,
     previewDiagnostics: previewHosted,
     onStopped: cleanupPage,
-    statsVisible: hud.visible,
+    statsDetailed: hud.detailed,
     startupRestart,
     onConsoleEvent: (command) => {
       hud.applyCommand(command);

@@ -5,7 +5,7 @@ import { TimelineChart, type TimelineSelection } from "./timeline-chart";
 import type { TimelineDomain, TimelineTrack } from "./timeline-chart-model";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
 
-// 300 px wide: 100 buckets of 3 px over a 0-100 ms domain, so a sample at t ms sits at x = 3t + 1.5.
+// 300 px wide over a 0-100 ms domain, so a sample at t ms sits about x = 3t + 1.5.
 const WIDTH = 300;
 const x = (time: number) => time * 3 + 1.5;
 
@@ -83,8 +83,8 @@ describe("TimelineChart", () => {
     render(<Harness />);
     const plot = screen.getByRole("group", { name: "Timeline" });
     const tap = (pointerType: "mouse" | "touch") => act(() => {
-      dispatchPointerEvent(plot, "pointerdown", { pointerType, clientX: x(55), clientY: 20 });
-      dispatchPointerEvent(plot, "pointerup", { pointerType, clientX: x(55), clientY: 20 });
+      dispatchPointerEvent(plot, "pointerdown", { pointerType, clientX: x(59), clientY: 20 });
+      dispatchPointerEvent(plot, "pointerup", { pointerType, clientX: x(59), clientY: 20 });
     });
     tap("mouse");
     expect(screen.getByTestId("selected").textContent).toBe("none");
@@ -92,11 +92,20 @@ describe("TimelineChart", () => {
     expect(screen.getByTestId("selected").textContent).toBe("ticks 1");
   });
 
+  it("names a plain chart's scale and budget in the plot, and no budget far above every bar", () => {
+    const plain = (threshold: number) => <TimelineChart plain tracks={[{ ...ticks, threshold }]} domain={[0, 100]} formatTime={(ms) => `${ms} ms`} aria-label="Timeline" />;
+    const view = render(plain(8));
+    const text = () => screen.getByRole("group", { name: "Timeline" }).textContent;
+    expect(text()).toBe("10 msBudget 8.0 ms");
+    view.rerender(plain(60));
+    expect(text()).toBe("10 ms");
+  });
+
   it("names a hovered sample's parts, total and budget, and a hovered marker", () => {
     render(<Harness />);
     const plot = screen.getByRole("group", { name: "Timeline" });
     act(() => dispatchPointerEvent(plot, "pointermove", { pointerType: "mouse", clientX: x(50), clientY: 20 }));
-    expect(screen.getByRole("tooltip").textContent).toBe("Ticks · 50 msScript 6 msPhysics 4 msTotal 10 msOver Budget");
+    expect(screen.getByRole("tooltip").textContent).toBe("Ticks, 50 msScript 6 msPhysics 4 msTotal 10 msOver Budget");
     act(() => dispatchPointerEvent(plot, "pointermove", { pointerType: "mouse", clientX: x(25), clientY: 64 }));
     expect(screen.getByRole("tooltip").textContent).toBe("Loading20 ms – 30 ms");
     fireEvent.pointerLeave(plot);

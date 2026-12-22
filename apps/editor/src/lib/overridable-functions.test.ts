@@ -16,7 +16,7 @@ describe("collectOverridableFunctionRows", () => {
       id: "function:RichText2DLetterEffect:Get Keys",
       kind: "function",
       name: "Get Keys",
-      description: "Parent · RichText2DLetterEffect",
+      description: "Parent: RichText2DLetterEffect",
       overwritten: false,
       pins: [
         { name: "exec", typeId: "exec", direction: "in" },
@@ -39,13 +39,13 @@ describe("collectOverridableFunctionRows", () => {
     expect(rows("ItemTag")).toEqual([
       {
         id: "function:RichText2DDecorator:Get Tag", kind: "function", name: "Get Tag",
-        description: "Parent · RichText2DDecorator", overwritten: false,
+        description: "Parent: RichText2DDecorator", overwritten: false,
         pins: [...exec, { name: "Tag", typeId: "string", direction: "out" }],
         overrides: { classId: "RichText2DDecorator", memberId: "engine:RichText2DDecorator:function:Get Tag" },
       },
       {
         id: "function:RichText2DDecorator:Decorate", kind: "function", name: "Decorate",
-        description: "Parent · RichText2DDecorator", overwritten: false,
+        description: "Parent: RichText2DDecorator", overwritten: false,
         pins: [...exec,
           { name: "Value", typeId: "string", direction: "in" },
           { name: "Content", typeId: "string", direction: "in" },
@@ -68,7 +68,7 @@ describe("collectOverridableFunctionRows", () => {
       id: "function:CustomEasingCurve:Evaluate",
       kind: "function",
       name: "Evaluate",
-      description: "Parent · CustomEasingCurve",
+      description: "Parent: CustomEasingCurve",
       overwritten: false,
       pins: [
         { name: "exec", typeId: "exec", direction: "in" },
@@ -130,7 +130,7 @@ describe("collectOverridableFunctionRows", () => {
     const iface = rows.find((row) => row.kind === "interface");
     expect(iface).toMatchObject({
       name: "Apply Damage",
-      description: "Interface · Damageable",
+      description: "Interface: Damageable",
       overwritten: false,
     });
     expect(iface?.pins.some((pin) => pin.typeId === "exec")).toBe(true);
@@ -138,7 +138,7 @@ describe("collectOverridableFunctionRows", () => {
     expect(jump).toMatchObject({
       kind: "function",
       overwritten: true,
-      description: "Parent · Pawn",
+      description: "Parent: Pawn",
     });
     expect(rows.some((row) => row.name === "Dash")).toBe(false);
   });
@@ -206,7 +206,7 @@ describe("collectOverridableEventRows", () => {
     });
     expect(rows.find((row) => row.name === "On Hit")).toMatchObject({
       kind: "parent",
-      description: "Parent · Pawn",
+      description: "Parent: Pawn",
       overwritten: false,
       eventType: "flow.event.custom",
       parentClassId: "Pawn",

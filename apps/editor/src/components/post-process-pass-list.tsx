@@ -60,7 +60,7 @@ function PostProcessEntryId({ idPrefix, id, index }: { idPrefix: string; id: str
         render={
           <IconActionButton
             label={`Pass ${index + 1} Entry ID`}
-            className="shrink-0 pointer-coarse:size-11"
+            className="shrink-0 pointer-coarse:size-[var(--touch-control)]"
           />
         }
       >
@@ -136,7 +136,7 @@ export function PostProcessPassList({
                       id={id}
                       variant="outline"
                       size="sm"
-                      className="w-full min-w-0 justify-start pointer-coarse:min-h-11"
+                      className="w-full min-w-0 justify-start pointer-coarse:min-h-[var(--touch-control)]"
                       title={asset ? `${asset.name} — ${asset.path}` : `Missing Asset: ${item.materialGuid}`}
                       data-testid={id}
                       onClick={() => setPick({ id: item.id })}
@@ -151,7 +151,7 @@ export function PostProcessPassList({
           }}
           renderItem={({ item, index, onChange: change }) => (
             <div className="flex items-center justify-between gap-2 px-2 pointer-coarse:flex-wrap">
-              <Field orientation="horizontal" className="w-fit min-h-7 gap-1 pointer-coarse:min-h-11">
+              <Field orientation="horizontal" className="w-fit min-h-7 gap-1 pointer-coarse:min-h-[var(--touch-control)]">
                 <FieldLabel htmlFor={`${idPrefix}-${index}-enabled`}>Enabled</FieldLabel>
                 <Switch
                   size="sm"
@@ -164,7 +164,7 @@ export function PostProcessPassList({
                 />
               </Field>
               {scalable ? (
-                <Field orientation="horizontal" className="w-fit min-h-7 gap-1 pointer-coarse:min-h-11">
+                <Field orientation="horizontal" className="w-fit min-h-7 gap-1 pointer-coarse:min-h-[var(--touch-control)]">
                   <LabelHint hint="Quality settings may draw this pass at a lower resolution.">
                     <FieldLabel htmlFor={`${idPrefix}-${index}-scalable`}>Scalable</FieldLabel>
                   </LabelHint>

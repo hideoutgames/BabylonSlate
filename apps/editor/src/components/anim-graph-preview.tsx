@@ -123,7 +123,7 @@ function PreviewTransport({ extra }: { extra?: ReactNode }) {
       <PlaybackSpeedSelect value={snapshot.speed} onChange={(speed) => session.setSpeed(speed)} data-testid="anim-preview-speed" />
       {extra}
       <span className="ml-auto min-w-0 truncate px-1 text-xs text-muted-foreground tabular-nums" data-testid="anim-preview-state">
-        {state ? `${stateName} · ${state.facts.elapsedSeconds.toFixed(2)} s` : ""}
+        {state ? `${stateName}, ${state.facts.elapsedSeconds.toFixed(2)} s` : ""}
       </span>
     </ToolbarStrip>
   );

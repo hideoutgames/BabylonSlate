@@ -91,6 +91,13 @@ describe("P9 document kinds", () => {
     expect(isAssetDocumentKind("content-browser")).toBe(false);
   });
 
+  it("labels a recorded trace with when it was recorded", () => {
+    const at = new Date(2026, 5, 4, 9, 7, 5);
+    const label = labelFromPath(`derived/project/traces/trace-${at.getTime()}-2070-31.htrace`);
+    expect(label).toMatch(/^Trace .*0?9.07.05/);
+    expect(labelFromPath("derived/project/traces/boss-fight.htrace")).toBe("boss-fight");
+  });
+
   it("strips Behaviour Tree and Blackboard file suffixes from tab labels", () => {
     expect(labelFromPath("assets/enemy.bt.hasset")).toBe("enemy");
     expect(labelFromPath("assets/enemy.blackboard.hasset")).toBe("enemy");

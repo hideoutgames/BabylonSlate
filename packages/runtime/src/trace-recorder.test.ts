@@ -160,8 +160,9 @@ describe("runtime trace recorder", () => {
         byteBudget: 2048, droppedFrames: 1, complete: false, stopReason: "oversized-frame",
       });
       expect(new TextEncoder().encode(JSON.stringify(payload)).byteLength).toBeLessThanOrEqual(2048);
-      expect(commands.filter((command) => command.type === "trace")).toEqual([
-        { type: "trace", payload },
+      // The host hears when it started and what it recorded.
+      expect(commands.filter((command) => command.type === "traceStarted" || command.type === "trace")).toEqual([
+        { type: "traceStarted" }, { type: "trace", payload },
       ]);
       expect(commands).toContainEqual(expect.objectContaining({
         type: "log", severity: "warning", category: "Trace", message: expect.stringContaining("oversized frame"),

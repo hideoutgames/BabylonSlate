@@ -2,7 +2,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { IPAD_TEST_TAG } from "./ipad-tag";
 import { openMainScene, submitCreateOrOpenListed } from "./open-test-project";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, openStatsTimings } from "./play";
 import { pickCatalogItem } from "./pick-catalog-item";
 import { saveAllIfEnabled } from "./save-all";
 import { guidForPath } from "./material-graph";
@@ -366,7 +366,6 @@ test.describe("P10 tilemaps", () => {
 
     await page.getByTestId("outliner-add-actor").click();
     await expect(page.getByTestId("place-actors-catalog")).toBeVisible();
-    await page.getByTestId("place-actors-catalog-category-Rendering").click();
     await page.getByTestId("place-actors-item-tilemap").click();
     const tilemapGuid = await guidForPath(
       page,
@@ -376,8 +375,6 @@ test.describe("P10 tilemaps", () => {
 
     await page.getByTestId("outliner-add-actor").click();
     await expect(page.getByTestId("place-actors-catalog")).toBeVisible();
-    // Place Actors reopens on the category it was left in (Rendering).
-    await page.getByTestId("place-actors-catalog-category-Empty").click();
     await page.getByTestId("place-actors-item-empty").click();
     await page.getByTestId("details-add-component").click();
     await pickCatalogItem(page, "add-component-catalog", "SpriteComponent", "2D sprite quad");
@@ -403,7 +400,7 @@ test.describe("P10 tilemaps", () => {
     await page.getByTestId("property-actor-position-y").fill("300");
 
     await clickPlayAndWaitForOverlay(page);
-    await page.getByTestId("play-stats-toggle").click();
+    await openStatsTimings(page);
     await expect
       .poll(async () => {
         const attr = await page

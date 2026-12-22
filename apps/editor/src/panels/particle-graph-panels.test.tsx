@@ -909,7 +909,7 @@ describe("Particle Graph document panels", () => {
     expect(screen.getByTestId("module-stage-emitter-output")).toBeTruthy();
     const row = screen.getByTestId("particle-graph-diagnostic-particle.missingInput");
     // The location names the graph, the node's title and the pin, never their ids.
-    expect(row.textContent).toMatch(/particle\.missingInput·\S.* › Update Position › \S.*$/);
+    expect(row.textContent).toMatch(/particle\.missingInput \S.* › Update Position › \S.*$/);
     fireEvent.click(row);
     expect(screen.getByTestId("module-stage-node").textContent).toContain("Update Position");
   });

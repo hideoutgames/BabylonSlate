@@ -417,9 +417,11 @@ export interface DocumentContextValue {
   /** Loads a canonical working document without creating or activating a tab. */
   ensureAssetDocument: (ref: DocumentRef) => Promise<string>;
   /**
-   * Spill a finished Play recorder payload and open the read-only Trace tab. With `keep`, older traces
-   * beyond that many are then deleted, except ones open in a tab.
+   * Keep a finished Play recorder payload in the project's derived data, once per payload. With `keep`, older
+   * traces beyond that many are then deleted, except ones open in a tab. Null without a project.
    */
+  saveRecordedTrace: (payload: TracePayload, options?: { keep?: number }) => Promise<DocumentRef | null>;
+  /** Save a finished recorder payload, unless it is saved already, and open its read-only Trace tab. */
   openRecordedTrace: (payload: TracePayload, options?: { keep?: number }) => Promise<void>;
   /** The project's recorded traces, newest first. */
   listRecentTraces: () => Promise<TraceDocumentEntry[]>;

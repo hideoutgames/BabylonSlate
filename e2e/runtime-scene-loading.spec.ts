@@ -5,7 +5,7 @@ import { createDefaultMigrationRegistry } from "../packages/assets/src/migration
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { openMinimalTestProject } from "./minimal-project";
 import { openAssetFromBrowser, openMainScene, waitForSceneViewportReady } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons, waitForPlayLoaded } from "./play";
+import { clickPlayAndWaitForOverlay, openPlayTool, waitForPlayLoaded } from "./play";
 
 const SCENE_GUID = "00000000-0000-4000-8000-000000000001";
 const SPRITE_SCENE_GUID = "00000000-0000-4000-8000-0000000000a1";
@@ -104,7 +104,6 @@ for (const mode of ["Play"] as const) {
     const scene = boxesScene();
     files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: SCENE_GUID, type: "Scene", name: "Main", version: createDefaultMigrationRegistry().currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }));
     await openMinimalTestProject(page, files);
-    await showOverlayButtons(page, ["console"]);
     await openMainScene(page);
     await waitForSceneViewportReady(page);
     await trackLoading(page);
@@ -118,7 +117,7 @@ for (const mode of ["Play"] as const) {
     await expect.poll(() => renderedPixels(canvas), { timeout: 30_000 }).toBeGreaterThan(500);
     await expect.poll(() => boxes(host)).toBe(48);
     const meshCount = await host.evaluate(() => (globalThis as unknown as { __hapticPlayTest: { liveObjectCounts: () => { meshes: number } } }).__hapticPlayTest.liveObjectCounts().meshes);
-    await page.getByTestId("play-console-open").click();
+    await openPlayTool(page, "console");
     for (let reload = 0; reload < 2; reload++) {
       await trackLoading(page);
       const before = Number(await host.getAttribute("data-scene-load-id"));
@@ -138,7 +137,7 @@ for (const mode of ["Play"] as const) {
     await page.getByTestId("debug-console").getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.getByTestId("debug-console")).toBeHidden();
     await canvas.screenshot({ path: testInfo.outputPath("scene-reloaded.png") });
-    await page.getByTestId("play-console-open").click();
+    await openPlayTool(page, "console");
     await trackLoading(page, true);
     await page.getByTestId("debug-console-input").fill(`changescene ${SCENE_GUID}`);
     await page.getByTestId("debug-console-submit").click();
@@ -166,7 +165,7 @@ async function solidPng(page: Page): Promise<Uint8Array> {
 async function changeScene(page: Page, guid: string): Promise<void> {
   const host = page.getByTestId("play-overlay");
   const before = Number(await host.getAttribute("data-scene-load-id"));
-  await page.getByTestId("play-console-open").click();
+  await openPlayTool(page, "console");
   await page.getByTestId("debug-console-input").fill(`changescene ${guid}`);
   await page.getByTestId("debug-console-submit").click();
   await page.getByTestId("debug-console").getByRole("button", { name: "Close", exact: true }).click();
@@ -222,7 +221,6 @@ test("Play changes from a sprite Scene to another Scene and back, and reloads ea
   files.set("assets/Sprites.scene.hasset", await encodeAssetDocument({ guid: SPRITE_SCENE_GUID, type: "Scene", name: "Sprites", version: versions.currentVersion("Scene"),
     payload: sprites as unknown as Record<string, unknown> }, { dependencies: [SPRITE_GUID] }));
   await openMinimalTestProject(page, files);
-  await showOverlayButtons(page, ["console"]);
   // Play starts in the open sprite Scene.
   await openAssetFromBrowser(page, "assets/Sprites.scene.hasset");
   await waitForSceneViewportReady(page);

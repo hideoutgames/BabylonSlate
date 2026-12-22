@@ -8,7 +8,7 @@ The view the player sees in Play: a perspective or orthographic camera attached 
 
 ## Add it
 
-Select an actor, then choose **Add Component > Camera > Camera**. You can also place a ready-made actor from **Place Actors > Camera > Camera**.
+Select an actor, then choose **Add Component > Camera > Camera**. You can also place a ready-made actor from **Place Actors > Basic > Camera**.
 
 ## Settings
 

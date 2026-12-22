@@ -68,7 +68,7 @@ test.describe("Source Control in Integrated mode", () => {
     // Signing in to the fake GitHub from the New Project dialog, without leaving it.
     await page.getByTestId("create-project-remote-sign-in-github").click();
     await page.getByTestId("source-control-link-accept").click();
-    await expect(page.getByTestId("create-project-remote-host")).toContainText("GitHub · test-user", { timeout: 30_000 });
+    await expect(page.getByTestId("create-project-remote-host")).toContainText("GitHub (test-user)", { timeout: 30_000 });
     await expect(page.getByTestId("create-project-remote-name")).toHaveValue("remote-game");
     // An organization as the owner; choosing it in the form creates nothing yet.
     await page.getByTestId("create-project-remote-owner").click();
@@ -166,10 +166,10 @@ test.describe("Source Control in Integrated mode", () => {
 
     // The row opens the Scene's diff (HEAD against the working copy, on the diff worker); Revert Asset puts HEAD's version back.
     await changes.getByTestId(`changes-open-${SCENE_PATH}`).click();
-    await expect(page.getByTestId("diff-actors-panel").filter({ visible: true }).getByTestId("diff-counts")).toHaveText("0 Added0 Removed1 Changed", { timeout: 30_000 });
+    await expect(page.getByTestId("diff-actors-panel").filter({ visible: true }).getByTestId("diff-counts")).toHaveText("1 Changed", { timeout: 30_000 });
     const diff = page.getByTestId("diff-panel").filter({ visible: true });
     await expect(diff.getByTestId("diff-properties").locator('[data-changed="true"]').first()).toBeVisible();
-    await expect(page.getByTestId("diff-base")).toContainText("main ·");
+    await expect(page.getByTestId("diff-base")).toContainText("main (");
     await expect(page.getByTestId("diff-compare")).toContainText("Working Copy");
     // The pickers list the commits History reads for the Scene.
     await page.getByTestId("diff-base").click();
@@ -185,7 +185,7 @@ test.describe("Source Control in Integrated mode", () => {
     await expect(changes.getByTestId(`changes-row-${SCENE_PATH}`)).toBeVisible({ timeout: 30_000 });
 
     await changes.getByTestId("changes-commit-message").fill("Move the first actor");
-    await expect(changes.getByTestId("changes-commit")).toHaveText("Commit 1 Asset");
+    await expect(changes.getByTestId("changes-commit")).toHaveText("Commit 1");
     await changes.getByTestId("changes-commit").click();
     await expect.poll(() => remoteHeadMessage(page), { timeout: 30_000 }).toBe("Move the first actor");
     await expect.poll(() => settled(page), { timeout: 30_000 }).toEqual({ active: true, ahead: 0, behind: 0, rows: [], busy: false });

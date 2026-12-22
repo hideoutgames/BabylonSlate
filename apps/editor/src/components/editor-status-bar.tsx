@@ -26,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@haptic/ui/components/dropdown-menu";
 import { Progress } from "@haptic/ui/components/progress";
-import { useIntegratedSync, useIntegratedSyncState, useSaveState } from "../context/document-context";
+import { useIntegratedSync, useIntegratedSyncState, useProjectState, useSaveState } from "../context/document-context";
 import { useValidation } from "../context/validation-context";
 import { getBuildLabel } from "../lib/build-identity";
 import { branchLabel, changesLabel, commitsLabel, transferLabel } from "../lib/source-control-labels";
@@ -80,6 +80,11 @@ function TransferProgress({ snapshot }: { snapshot: SyncSnapshot }) {
 }
 
 /** Integrated mode leads the status bar: the branch menu, the change count, and Pull and Push (or the running transfer). */
+/** How much a menu action has to work on, at its end; nothing where there is nothing to do. */
+function MenuCount({ count, label }: { count: number; label: (count: number) => string }) {
+  return count > 0 ? <DropdownMenuShortcut className="tracking-normal">{label(count)}</DropdownMenuShortcut> : null;
+}
+
 function SourceControlStatus({ snapshot }: { snapshot: SyncSnapshot }) {
   const actions = useSourceControlActions();
   const openHistory = useOpenHistory();
@@ -111,17 +116,17 @@ function SourceControlStatus({ snapshot }: { snapshot: SyncSnapshot }) {
             <DropdownMenuItem data-testid="status-source-control-commit" disabled={busy || unopened} onClick={actions.requestCommit}>
               <GitCommitHorizontalIcon />
               Commit…
-              <DropdownMenuShortcut>{changesLabel(count)}</DropdownMenuShortcut>
+              <MenuCount count={count} label={changesLabel} />
             </DropdownMenuItem>
             <DropdownMenuItem data-testid="status-source-control-pull" disabled={busy || unopened} onClick={actions.requestPull}>
               <ArrowDownToLineIcon />
               Pull
-              <DropdownMenuShortcut>{commitsLabel(snapshot.behind)}</DropdownMenuShortcut>
+              <MenuCount count={snapshot.behind} label={commitsLabel} />
             </DropdownMenuItem>
             <DropdownMenuItem data-testid="status-source-control-push" disabled={busy || snapshot.ahead === 0} onClick={() => void actions.push()}>
               <ArrowUpFromLineIcon />
               Push
-              <DropdownMenuShortcut>{commitsLabel(snapshot.ahead)}</DropdownMenuShortcut>
+              <MenuCount count={snapshot.ahead} label={commitsLabel} />
             </DropdownMenuItem>
             <DropdownMenuItem data-testid="status-source-control-refresh" disabled={snapshot.operation !== null} onClick={() => void actions.refresh()}>
               <RefreshCwIcon />
@@ -193,10 +198,14 @@ function SourceControlStatus({ snapshot }: { snapshot: SyncSnapshot }) {
 
 export function EditorStatusBar() {
   const { dirtyDocuments, unsavedAssets, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused } = useSaveState();
+  const { projectName } = useProjectState();
   const { errorCount } = useValidation();
   const sync = useIntegratedSyncState();
   const phone = usePhoneLayout();
   if (phone) return null;
+  const project = projectName ? (
+    <span className="editor-status-project" data-testid="project-name" title={projectName}>{projectName}</span>
+  ) : null;
   const dirtyPaths = new Set(dirtyDocuments.map((doc) => doc.ref.path));
   const assets = unsavedAssets.filter((asset) => !dirtyPaths.has(asset.path)).length;
   const errors = errorCount > 0 ? (
@@ -220,6 +229,7 @@ export function EditorStatusBar() {
               Saved
             </span>
           )}
+          {project}
           <span className="editor-status-version">{getBuildLabel()}</span>
         </p>
       </footer>
@@ -239,6 +249,7 @@ export function EditorStatusBar() {
         </span>
         {errors}
       </p>
+      {project}
       <span className="editor-status-version">{getBuildLabel()}</span>
     </footer>
   );

@@ -530,7 +530,7 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
   return (
     <PanelFrame data-testid="actor-prefab-panel">
       <div ref={panelRef} className="flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 items-center gap-1 border-b border-border/60 bg-panel-header px-1 py-1">
+        <div className="flex shrink-0 items-center gap-1 px-2 pt-0.5 pb-1.5">
           <PanelHeaderSearch
             placeholder="Search components"
             aria-label="Search components"

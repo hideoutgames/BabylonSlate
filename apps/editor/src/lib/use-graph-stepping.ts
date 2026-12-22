@@ -74,7 +74,7 @@ export function useGraphStepping(
     canStepBack: position ? !position.oldest : recorded,
     forwardInRecord: position !== null && !position.newest,
     label: position
-      ? `Tick ${position.tickIndex} · Step ${position.step + 1} of ${position.stepCount}`
+      ? `Tick ${position.tickIndex}, Step ${position.step + 1} of ${position.stepCount}`
       : recorded ? "Latest Tick" : "Nothing Recorded Yet",
     cutShort: position?.truncated === true && position.step === position.stepCount - 1,
     stepBack,

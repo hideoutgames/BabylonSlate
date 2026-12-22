@@ -1,8 +1,11 @@
+import type { TraceDocumentEntry } from "@haptic/assets";
 import type { PerformanceProfile } from "@haptic/debugger";
 import type { RenderFrameReport } from "@haptic/render";
 
 export type DiagnosticResult = { kind: "profile"; profile: PerformanceProfile } | { kind: "frame"; report: RenderFrameReport };
-export type DiagnosticView = "summary" | "timeline" | "scripts" | "frame";
+export type DiagnosticView = "summary" | "timeline" | "scripts" | "frame" | "traces";
+/** The project's kept traces, which the editor lists and opens. */
+export type TraceLibrary = { list(): Promise<readonly TraceDocumentEntry[]>; open(path: string): Promise<void> };
 /** Opens a graph at a node; a message says why it could not. */
 export type DiagnosticSourceOpener = (location: { assetGuid: string; graphId: string; nodeId: string }) => Promise<string | null>;
 export type DiagnosticProfileOptions = { durationMs: number; byteBudget: number; gpuTiming?: boolean };
@@ -11,13 +14,21 @@ export type DiagnosticSessionPorts = {
   startProfile(options: DiagnosticProfileOptions): Promise<void>;
   stopProfile(): Promise<PerformanceProfile | null>;
   captureFrame(): Promise<RenderFrameReport>;
-  stopSession(): void | Promise<unknown>;
+  /** Record the whole game state of every tick; the session says when it starts and hands over what it recorded. */
+  startTrace(): Promise<void>;
+  stopTrace(): Promise<void>;
 };
 /** A kept result: its short name (a recording number and time, or a file name) and the full label the history lists. */
 export type DiagnosticHistoryEntry<T> = { id: number; name: string; label: string; value: T };
 export type DiagnosticResultsSnapshot = {
   open: boolean; view: DiagnosticView; mode: DiagnosticSessionPorts["mode"] | null;
   active: "profile" | "frame" | null; busy: boolean; error: string | null;
+  /** When the running recording started, on the page's clock, and how long it may run. */
+  recording: { startedAt: number; durationMs: number } | null;
+  /** When the running trace started, on the page's clock. */
+  tracing: { startedAt: number } | null;
+  /** Counts the traces saved, so a list of them reads again. */
+  tracesSaved: number;
   /** The shown recording and the shown frame capture, kept apart so neither replaces the other. */
   profile: PerformanceProfile | null;
   frame: RenderFrameReport | null;
@@ -43,7 +54,7 @@ const clock = (at: Date) => [at.getHours(), at.getMinutes(), at.getSeconds()].ma
  */
 export class DiagnosticResultsStore {
   private state: DiagnosticResultsSnapshot = {
-    open: false, view: "summary", mode: null, active: null, busy: false, error: null, profile: null, frame: null,
+    open: false, view: "summary", mode: null, active: null, busy: false, error: null, recording: null, tracing: null, tracesSaved: 0, profile: null, frame: null,
     profiles: [], frames: [], baselineId: null,
   };
   private nextId = 1;
@@ -56,6 +67,8 @@ export class DiagnosticResultsStore {
   private readonly listeners = new Set<() => void>();
   private session: { ports: DiagnosticSessionPorts; token: object } | null = null;
   private sourceOpener: DiagnosticSourceOpener | null = null;
+  /** The project's traces, set by the editor. */
+  traces: TraceLibrary | null = null;
   readonly getSnapshot = () => this.state;
   readonly subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   open(view: DiagnosticView = "summary"): void {
@@ -91,8 +104,14 @@ export class DiagnosticResultsStore {
   bindSession(ports: DiagnosticSessionPorts) {
     const session = { ports, token: {} };
     this.session = session;
-    this.update({ mode: ports.mode, active: null, busy: false, error: null });
+    this.update({ mode: ports.mode, active: null, busy: false, error: null, tracing: null });
     return {
+      publishTraceStarted: () => {
+        if (this.session === session) this.update({ tracing: { startedAt: performance.now() }, error: null });
+      },
+      publishTraceEnded: () => {
+        if (this.session === session) this.update({ tracing: null });
+      },
       publishProfile: (profile: PerformanceProfile) => {
         if (this.session !== session) return;
         // A recording that reached its duration or data budget stopped by itself: show it as Stop Recording does.
@@ -104,14 +123,14 @@ export class DiagnosticResultsStore {
       release: () => {
         if (this.session !== session) return;
         this.session = null;
-        this.update({ mode: null, active: null, busy: false });
+        this.update({ mode: null, active: null, busy: false, tracing: null });
       },
     };
   }
   async startProfile(options: DiagnosticProfileOptions): Promise<void> {
     const session = this.available();
     if (!session) return;
-    this.update({ active: "profile", busy: true, error: null });
+    this.update({ active: "profile", busy: true, error: null, recording: { startedAt: performance.now(), durationMs: options.durationMs } });
     try {
       await session.ports.startProfile(options);
       if (this.session === session) this.update({ busy: false });
@@ -136,24 +155,32 @@ export class DiagnosticResultsStore {
       if (this.session === session) this.update({ ...this.keepFrame(report), active: null, busy: false });
     } catch (error) { this.fail(session, error); }
   }
-  async stopSession(): Promise<void> {
-    const session = this.session;
-    try { await session?.ports.stopSession(); }
-    catch (error) { if (session) this.fail(session, error); }
+  async startTrace(): Promise<void> {
+    const session = this.available();
+    if (!session) return;
+    this.update({ error: null });
+    try { await session.ports.startTrace(); } catch (error) { this.fail(session, error); }
   }
+  async stopTrace(): Promise<void> {
+    const session = this.session;
+    if (!session || !this.state.tracing) return;
+    try { await session.ports.stopTrace(); } catch (error) { this.fail(session, error); }
+  }
+  /** A trace joined the project's kept ones. */
+  noteTraceSaved(): void { this.update({ tracesSaved: this.state.tracesSaved + 1 }); }
   private available() {
     if (!this.session || this.session.ports.mode === "simulate") {
       this.update({ error: "Use Play or Preview Build for recording and frame capture." });
       return null;
     }
-    if (this.state.active || this.state.busy) { this.update({ error: "Finish the current diagnostic operation first." }); return null; }
+    if (this.state.active || this.state.busy || this.state.tracing) { this.update({ error: "Stop the current recording first." }); return null; }
     return this.session;
   }
   /** Show a recording and keep it; the same one arriving twice (published and returned by Stop) is kept once. */
   private keepProfile(profile: PerformanceProfile, name?: string): Partial<DiagnosticResultsSnapshot> {
     if (this.state.profiles.some((entry) => entry.value === profile)) return { profile };
-    const shortName = name ?? `Recording ${++this.recordings} · ${clock(this.now())}`;
-    const label = `${shortName} · ${(profile.durationMs / 1000).toFixed(2)} s · ${profile.frames.count} Frames`;
+    const shortName = name ?? `Recording ${++this.recordings} at ${clock(this.now())}`;
+    const label = `${shortName}, ${(profile.durationMs / 1000).toFixed(1)} s, ${profile.frames.count} frames`;
     const profiles: DiagnosticHistoryEntry<PerformanceProfile>[] = [{ id: this.nextId++, name: shortName, label, value: profile }];
     let bytes = profile.retainedBytes;
     for (const entry of this.state.profiles) {
@@ -166,8 +193,8 @@ export class DiagnosticResultsStore {
   }
   private keepFrame(report: RenderFrameReport, name?: string): Partial<DiagnosticResultsSnapshot> {
     if (this.state.frames.some((entry) => entry.value === report)) return { frame: report };
-    const shortName = name ?? `Capture ${++this.captures} · ${clock(this.now())}`;
-    const label = `${shortName} · Frame ${report.frame.renderFrameId}`;
+    const shortName = name ?? `Capture ${++this.captures} at ${clock(this.now())}`;
+    const label = `${shortName}, frame ${report.frame.renderFrameId}`;
     return { frame: report, frames: [{ id: this.nextId++, name: shortName, label, value: report }, ...this.state.frames].slice(0, FRAME_HISTORY_COUNT) };
   }
   private fail(session: NonNullable<DiagnosticResultsStore["session"]>, error: unknown) {
@@ -175,6 +202,7 @@ export class DiagnosticResultsStore {
   }
   private update(patch: Partial<DiagnosticResultsSnapshot>) {
     this.state = { ...this.state, ...patch };
+    if (this.state.active !== "profile" && this.state.recording) this.state = { ...this.state, recording: null };
     for (const listener of this.listeners) listener();
   }
 }

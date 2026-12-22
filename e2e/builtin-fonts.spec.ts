@@ -34,7 +34,7 @@ test("a new Basic 3D project picks from the built-in Fonts and defaults to Onest
   await expect(page.getByTestId("settings-default-font")).toContainText("Onest");
   await page.getByTestId("settings-default-font").click();
   for (const name of BUILT_IN_FONTS) {
-    await expect(page.getByText(`Font · engine-content/assets/Fonts/${name}.hasset`)).toBeVisible();
+    await expect(page.getByText(`Font, engine-content/assets/Fonts/${name}.hasset`)).toBeVisible();
   }
   // The Fonts come with Haptic: none sits in the project's own assets.
   const projectFonts = await page.evaluate(() =>

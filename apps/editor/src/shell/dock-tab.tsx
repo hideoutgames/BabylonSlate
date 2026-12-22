@@ -11,6 +11,7 @@ import {
   type DocumentationTarget,
 } from "@haptic/editor-kit";
 import { DockAssetTypeContext } from "./dock-documentation";
+import { openDrawer, type DrawerDock, type DrawerGroup } from "./results-drawer";
 import { isAnimStateGraphPanelId, isFunctionGraphPanelId } from "./function-graph-panels";
 
 /** Dockview's close glyph (`createCloseButton` in dockview-core). */
@@ -57,7 +58,15 @@ export function HapticDockTab({ api, containerApi }: IDockviewPanelHeaderProps) 
     },
   });
   return (
-    <div ref={tab} className="contents" {...menu.bind}>
+    <div
+      ref={tab}
+      className="contents"
+      {...menu.bind}
+      // The front tab of a collapsed results window opens it; the close action has claimed its own click.
+      onClick={(event) => {
+        if (!event.defaultPrevented) openDrawer(containerApi as unknown as DrawerDock, api.group as unknown as DrawerGroup);
+      }}
+    >
       {isFunctionGraphPanelId(api.id) ? (
         <SquareFunctionIcon className="dock-tab-icon" aria-hidden="true" data-tab-icon="function" />
       ) : isAnimStateGraphPanelId(api.id) ? (

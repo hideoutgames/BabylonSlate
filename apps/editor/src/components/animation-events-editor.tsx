@@ -43,7 +43,7 @@ function emptyAction(kind: AnimationEventActionKind | "none"): AnimationEventAct
 function eventSummary(event: EditableAnimationEvent): string {
   if (event.timeMs === undefined) return event.action ? ACTION_OPTIONS.find((option) => option.value === event.action!.kind)!.label : "";
   const at = `${Math.round(event.timeMs)} ms`;
-  return event.durationMs && event.durationMs > 0 ? `${at} · ${Math.round(event.durationMs)} ms` : at;
+  return event.durationMs && event.durationMs > 0 ? `${at} for ${Math.round(event.durationMs)} ms` : at;
 }
 
 /**
@@ -223,7 +223,7 @@ export function AnimationEventsEditor({
         .map((asset) => ({ guid: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path }))
     : [];
   return (
-    <ModuleStage id={`${mergeKeyPrefix}-events`} title="Events" accentRole="flow">
+    <ModuleStage id={`${mergeKeyPrefix}-events`} title="Events">
       <div data-testid={testId} className="flex flex-col gap-1">
         {events.map((event) => (
           <div

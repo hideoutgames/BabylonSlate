@@ -3,15 +3,13 @@ import { useState } from "react";
 import {
   CatalogCard,
   CatalogCardGrid,
-  CatalogResultRow,
-  CatalogSection,
+  CatalogSectionHeading,
   ContextMenuOverlay,
   NestedMenu,
   ToolbarOverflow,
   ToolbarOverflowItem,
   ToolbarOverflowMenu,
   ToolbarOverflowTrack,
-  TypeVisualIcon,
   resolveTypeVisual,
   useContextMenu,
   type NestedMenuItem,
@@ -159,69 +157,14 @@ export function GalleryToolbarOverflow() {
   );
 }
 
-export function GalleryCatalogRows() {
+export function GalleryCatalogCards() {
   const [selected, setSelected] = useState<string | null>(null);
   return (
-    <section className="flex flex-col gap-2" data-testid="gallery-catalog-rows">
-      <h2 className="text-lg font-medium">Catalog Results</h2>
-      <div role="group" aria-label="Catalog Results">
-        {[
-          { title: "Mesh", description: "Rendering", classId: "MeshComponent" },
-          { title: "Camera", description: "Camera", classId: "CameraComponent" },
-        ].map((item, index) => (
-          <CatalogResultRow
-            key={item.classId}
-            title={item.title}
-            description={item.description}
-            leading={<TypeVisualIcon visual={resolveTypeVisual({ classId: item.classId })} />}
-            active={selected === item.classId}
-            striped={index % 2 === 1}
-            onSelect={() => setSelected(item.classId)}
-          />
-        ))}
-      </div>
+    <section className="flex flex-col gap-2" data-testid="gallery-catalog-cards">
       <h2 className="text-lg font-medium">Catalog Cards</h2>
-      <div className="max-w-xl" data-testid="gallery-catalog-cards">
-        <CatalogCardGrid label="Catalog Cards">
-          {[
-            { title: "Box", subtitle: "Shapes", visual: resolveTypeVisual({ classId: "MeshComponent", family: "class" }) },
-            { title: "Point Light", subtitle: "Lights", visual: resolveTypeVisual({ classId: "LightComponent", family: "class" }) },
-            { title: "Hero", subtitle: "Model", visual: resolveTypeVisual({ assetType: "Model" }) },
-          ].map((item) => (
-            <CatalogCard
-              key={item.title}
-              title={item.title}
-              subtitle={item.subtitle}
-              visual={item.visual}
-              onSelect={() => setSelected(item.title)}
-            />
-          ))}
-        </CatalogCardGrid>
-      </div>
-      <h3 className="text-sm font-medium">Catalog Sections (Place Actors All UI)</h3>
-      <div className="flex max-w-xl flex-col gap-3" data-testid="gallery-catalog-sections">
-        {[
-          { label: "Recently Used", items: [["2D Text", "2DTextComponent"], ["2D Slider", "2DSliderComponent"]] },
-          { label: "Layout", items: [["2D Vertical Box", "2DVerticalBoxComponent"], ["2D Horizontal Box", "2DHorizontalBoxComponent"], ["2D Uniform Grid", "2DUniformGridComponent"]] },
-        ].map((section) => (
-          <CatalogSection key={section.label} label={section.label}>
-            <CatalogCardGrid label={section.label} size="compact">
-              {section.items.map(([title, classId]) => (
-                <CatalogCard
-                  key={title}
-                  title={title!}
-                  visual={resolveTypeVisual({ classId: classId! })}
-                  density="compact"
-                  onSelect={() => setSelected(title!)}
-                />
-              ))}
-            </CatalogCardGrid>
-          </CatalogSection>
-        ))}
-      </div>
-      <h3 className="text-sm font-medium">Compact Cards (Assets Panel)</h3>
-      <div className="max-w-xs" data-testid="gallery-catalog-cards-compact">
-        <CatalogCardGrid label="Compact Catalog Cards" size="dense">
+      <div className="max-w-xs">
+        <CatalogSectionHeading>Props</CatalogSectionHeading>
+        <CatalogCardGrid label="Props">
           {[
             { title: "Crate", visual: resolveTypeVisual({ assetType: "Model" }), plugin: false },
             { title: "Door", visual: resolveTypeVisual({ assetType: "Class" }), plugin: false },
@@ -231,7 +174,6 @@ export function GalleryCatalogRows() {
               key={item.title}
               title={item.title}
               visual={item.visual}
-              density="compact"
               selected={selected === item.title}
               titleAdornment={item.plugin ? <PhosphorPuzzlePieceIcon aria-label="Plugin" className="size-2.5 shrink-0 text-muted-foreground" /> : null}
               onSelect={() => setSelected(item.title)}

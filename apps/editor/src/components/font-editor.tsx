@@ -59,7 +59,7 @@ import { PixelFontText } from "./pixel-font-text";
 import { useMsdfAtlasGeneration } from "./use-msdf-atlas-generation";
 import { msdfAtlasWriteBlocker, msdfGenerationBlocker } from "../lib/font-msdf-atlas";
 
-const TOOL_ITEM = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 const WATERFALL_SIZES = [12, 16, 24, 36, 48] as const;
 const GLYPH_ROWS = [
   "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
@@ -175,7 +175,7 @@ export function FontPreview({ path, payload }: { path: string; payload: Record<s
         <Input
           aria-label="Sample Text"
           data-testid="font-sample-input"
-          className="h-7 w-56 text-xs pointer-coarse:h-11"
+          className="h-7 w-56 text-xs pointer-coarse:h-[var(--touch-control)]"
           value={sample}
           onChange={(event) => setSample(event.target.value)}
         />
@@ -445,7 +445,7 @@ export function FontInspector({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-auto min-h-7 w-full justify-start pointer-coarse:min-h-11"
+                className="h-auto min-h-7 w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
                 data-testid={`font-fallback-${index}`}
                 onClick={() => setFallbackPick(index)}
               >

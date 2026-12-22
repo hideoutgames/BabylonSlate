@@ -197,7 +197,7 @@ test.describe("3D Empty Kenney Mannequin", () => {
       .toBeGreaterThan(100);
     const position = page.getByTestId("animation-preview-position");
     const readout = async () => {
-      const match = /Frame (\d+)\/(\d+) · (\d+)\/(\d+) ms/.exec((await position.textContent()) ?? "");
+      const match = /Frame (\d+)\/(\d+), (\d+)\/(\d+) ms/.exec((await position.textContent()) ?? "");
       return match ? { frame: Number(match[1]), frames: Number(match[2]), ms: Number(match[3]), duration: Number(match[4]) } : null;
     };
     const playing = (await readout())!;

@@ -31,13 +31,13 @@ import {
   TreeView,
   TypeVisualIcon,
   resolveTypeVisual,
-  useTouchUi,
   type ChecklistDialogGroup,
   type ColorValue,
   type PropertyRow,
   type TreeViewNode,
   rangeSelectTreeIds,
 } from "@haptic/editor-kit";
+import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { Button } from "@haptic/ui/components/button";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
@@ -196,7 +196,7 @@ export function TimelineClipProxiesPanel(_props: IDockviewPanelProps) {
   void _props;
   const { id, payload, twoD, commit } = useTimelineClipAsset();
   const { assetRegistry, registryEpoch } = useRegistryState();
-  const touch = useTouchUi();
+  const touch = usePhoneTouchSizing();
   const selected = useSelectedProxies(id);
   const [adding, setAdding] = useState<TimelineProxyRepresents | null>(null);
   // The new proxy's Name; empty names it after its Class.
@@ -299,7 +299,7 @@ export function TimelineClipProxiesPanel(_props: IDockviewPanelProps) {
       fields={<Field>
         <FieldLabel htmlFor="timeline-proxy-name">Name</FieldLabel>
         <Input id="timeline-proxy-name" value={proxyName} placeholder="The Class's name" onChange={(event) => setProxyName(event.target.value)}
-          className="pointer-coarse:min-h-11" data-testid="timeline-proxy-name" />
+          className="pointer-coarse:min-h-[var(--touch-control)]" data-testid="timeline-proxy-name" />
       </Field>}
       data-testid="timeline-proxy-class-dialog"
     />

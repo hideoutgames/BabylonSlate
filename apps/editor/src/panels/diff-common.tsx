@@ -1,10 +1,13 @@
 import { useEffect, type ReactNode } from "react";
+import { FileDiffIcon, HistoryIcon } from "lucide-react";
 import type { DockviewPanelApi } from "dockview-react";
 import type { DiffCounts, DiffStatus } from "@haptic/assets/asset-diff";
 import { PanelFrame } from "@haptic/editor-kit";
 import { Badge } from "@haptic/ui/components/badge";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
-import { useSourceControlDiff } from "../components/source-control-actions";
+import { Button } from "@haptic/ui/components/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@haptic/ui/components/empty";
+import { useSourceControlActions, useSourceControlDiff } from "../components/source-control-actions";
+import { PhoneDiffPickers } from "../components/source-control-diff-pickers";
 import { useDockPanelShown } from "../lib/use-dock-panel-shown";
 import type { DiffState } from "../services/source-control-diff";
 import { STATUS_LABEL } from "./diff-status";
@@ -32,32 +35,49 @@ export function StatusBadge({ status }: { status: DiffStatus }) {
   return <Badge variant={STATUS_BADGE[status]}>{STATUS_LABEL[status]}</Badge>;
 }
 
-/** `1 Added`, `1 Removed`, `2 Changed`. */
+/** `1 Added`, `2 Changed`: only what there is, and nothing where nothing changed. */
 export function DiffCountBadges({ counts }: { counts: DiffCounts }) {
+  const shown = (["added", "removed", "changed"] as const).filter((status) => counts[status] > 0);
+  if (shown.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-1" data-testid="diff-counts">
-      <Badge variant="success">{counts.added} Added</Badge>
-      <Badge variant="destructive">{counts.removed} Removed</Badge>
-      <Badge variant="warning">{counts.changed} Changed</Badge>
+      {shown.map((status) => <Badge key={status} variant={STATUS_BADGE[status]}>{counts[status]} {STATUS_LABEL[status]}</Badge>)}
     </div>
   );
 }
 
-/** What a diff window shows before there is a result: nothing chosen, the versions being read, or why they could not be compared. */
-export function DiffPlaceholder({ state, testId }: { state: DiffState; testId: string }): ReactNode {
+/**
+ * What the Diff window shows before there is a result: that nothing changed,
+ * that the versions are being read, or why they could not be compared. Its
+ * list, Items, stays empty meanwhile, so the reason is said once.
+ */
+export function DiffPlaceholder({ state }: { state: DiffState }): ReactNode {
+  const { openHistory } = useSourceControlActions();
   const [title, description] = !state.target
-    ? ["No Change Chosen", "Choose a change to compare its versions."]
+    ? ["No Changes to Compare", "Save a change to see it beside the last commit, or look at what a commit changed."]
     : state.phase === "error"
       ? [`Could Not Compare ${state.target.name}`, state.error ?? ""]
       : [`Reading ${state.target.name}…`, ""];
   return (
-    <PanelFrame data-testid={testId}>
-      <Empty data-testid={`${testId}-placeholder`}>
-        <EmptyHeader>
-          <EmptyTitle>{title}</EmptyTitle>
-          {description ? <EmptyDescription>{description}</EmptyDescription> : null}
-        </EmptyHeader>
-      </Empty>
+    <PanelFrame data-testid="diff-panel">
+      <div className="flex h-full min-h-0 flex-col">
+        <PhoneDiffPickers />
+        <Empty data-testid="diff-panel-placeholder">
+          <EmptyHeader>
+            {state.phase === "loading" ? null : <EmptyMedia variant="icon"><FileDiffIcon aria-hidden="true" /></EmptyMedia>}
+            <EmptyTitle>{title}</EmptyTitle>
+            {description ? <EmptyDescription>{description}</EmptyDescription> : null}
+          </EmptyHeader>
+          {state.target ? null : (
+            <EmptyContent>
+              <Button variant="outline" size="sm" data-testid="diff-open-history" onClick={() => openHistory()}>
+                <HistoryIcon data-icon="inline-start" />
+                Open History
+              </Button>
+            </EmptyContent>
+          )}
+        </Empty>
+      </div>
     </PanelFrame>
   );
 }

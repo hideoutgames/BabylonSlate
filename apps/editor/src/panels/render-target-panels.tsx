@@ -2,12 +2,69 @@ import { useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { normalizeRenderTargetPayload, normalizeRenderTargetTexturePayload, RENDER_TARGET_MODES, RENDER_TARGET_MODE_LABELS } from "@haptic/core";
 import { AssetPicker, PanelFrame, PropertyGrid, assetRowIdentity, type PropertyRow } from "@haptic/editor-kit";
+import { Empty, EmptyDescription, EmptyTitle } from "@haptic/ui/components/empty";
 import {
   useDocumentActions,
   useRegistryState,
   useOpenDocument,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
+import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+
+const RENDER_TARGET_KINDS = ["render-target"] as const;
+
+/** A Render Target's shape: its frame at its own proportions, as large as the window allows, with its size and pass. */
+function RenderTargetFrame({ target }: { target: ReturnType<typeof normalizeRenderTargetPayload> }) {
+  const { width, height } = target;
+  const lines = [0.25, 0.5, 0.75];
+  return (
+    <div className="relative h-full min-h-40 p-6">
+      <svg viewBox={`0 0 ${width} ${height}`} className="size-full overflow-visible" role="img" aria-label={`Frame of ${width} by ${height} pixels`} data-testid="render-target-frame">
+        <rect width={width} height={height} className="fill-card stroke-border" vectorEffect="non-scaling-stroke" />
+        <g className="stroke-border" strokeOpacity={0.6} strokeDasharray="3 3">
+          {lines.map((at) => <line key={`x${at}`} x1={width * at} x2={width * at} y1={0} y2={height} vectorEffect="non-scaling-stroke" />)}
+          {lines.map((at) => <line key={`y${at}`} x1={0} x2={width} y1={height * at} y2={height * at} vectorEffect="non-scaling-stroke" />)}
+        </g>
+      </svg>
+      <div className="pointer-events-none absolute inset-0 grid place-content-center justify-items-center gap-1 text-center">
+        <span className="rounded-md bg-card px-2 text-sm font-semibold tabular-nums">{`${width} × ${height} px`}</span>
+        <span className="rounded-md bg-card px-2 text-xs text-muted-foreground">{RENDER_TARGET_MODE_LABELS[target.mode]}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Render Target **Preview** window. */
+export function RenderTargetPreviewPanel(_props: IDockviewPanelProps) {
+  void _props;
+  const { documentId } = useDocumentWorkspace();
+  const target = normalizeRenderTargetPayload(useOpenDocument(documentId)?.content);
+  return <PanelFrame data-testid="render-target-preview-panel"><RenderTargetFrame target={target} /></PanelFrame>;
+}
+
+/** Render Target Texture **Preview** window: the frame of the Render Target it samples, as its open tab has it. */
+export function RenderTargetTexturePreviewPanel(_props: IDockviewPanelProps) {
+  void _props;
+  const { documentId } = useDocumentWorkspace();
+  const { assetRegistry } = useRegistryState();
+  const drafts = useOpenDocumentsOfKinds(RENDER_TARGET_KINDS);
+  const { renderTargetGuid } = normalizeRenderTargetTexturePayload(useOpenDocument(documentId)?.content);
+  const picked = renderTargetGuid
+    ? assetRegistry?.list().find((entry) => entry.header.guid === renderTargetGuid && entry.header.type === "RenderTarget")
+    : undefined;
+  return (
+    <PanelFrame data-testid="render-target-texture-preview-panel">
+      {picked ? (
+        <RenderTargetFrame target={normalizeRenderTargetPayload(drafts.find((doc) => doc.ref.path === picked.path)?.content ?? picked.header.payload)} />
+      ) : (
+        <Empty className="h-full">
+          <EmptyTitle>No Render Target</EmptyTitle>
+          <EmptyDescription>Pick the one this texture shows in the Inspector.</EmptyDescription>
+        </Empty>
+      )}
+    </PanelFrame>
+  );
+}
 
 export function RenderTargetDetailsPanel(_props: IDockviewPanelProps) {
   void _props;

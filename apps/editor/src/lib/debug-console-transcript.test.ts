@@ -34,7 +34,8 @@ describe("mergeDebugConsoleTranscript", () => {
     expect(rows[2]).toEqual({
       id: "log-2",
       timestamp: 10,
-      text: "[info] message 2",
+      text: "message 2",
+      copyText: "[info] message 2",
       severity: "info",
       testId: "debug-console-log-2",
     });

@@ -504,7 +504,8 @@ describe("Haptic project browser", () => {
     const onCreateEmpty = vi.fn(async () => {});
     renderHomepage({ onCreateEmpty });
     fireEvent.click(screen.getByTestId("homepage-empty-start-2d"));
-    expect(screen.queryByTestId("create-project-2d")).toBeNull();
+    expect(screen.getByTestId("create-project-2d").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("create-project-dialog").getAttribute("data-step")).toBe("details");
     fireEvent.change(screen.getByTestId("create-project-name"), {
       target: { value: "Tiles" },
     });

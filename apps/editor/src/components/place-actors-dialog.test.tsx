@@ -1,352 +1,246 @@
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { resolveActorTypeVisual, setTouchUi } from "@haptic/editor-kit";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
+import type { PlaceActorItem } from "../lib/place-actors";
 import { PlaceActorsDialog } from "./place-actors-dialog";
 
-/**
- * The Outliner closes this dialog itself after spawning, so that close never
- * goes through the dialog's own `onOpenChange`.
- */
-function Harness({ onSelect }: { onSelect?: () => void }) {
+const asset = (title: string, assetType: string, path: string): PlaceActorItem => ({
+  id: `asset-${title}`,
+  title,
+  category: assetType === "Model" ? "Models" : "Project",
+  kind: { type: "asset", name: title, guid: title, assetType, path },
+});
+const PROJECT = [
+  asset("Hero", "Class", "assets/actors/Hero.class.hasset"),
+  asset("Door", "Prefab", "assets/props/Door.prefab.hasset"),
+  asset("Tree", "Model", "assets/props/Tree.model.hasset"),
+];
+
+type Props = Partial<ComponentProps<typeof PlaceActorsDialog>>;
+
+/** The Outliner's part: it closes the dialog after placing, unless it stays open. */
+function Harness(props: Props) {
   const [open, setOpen] = useState(true);
   return (
     <>
-      <button type="button" data-testid="reopen" onClick={() => setOpen(true)}>
-        Reopen
-      </button>
+      <button type="button" data-testid="reopen" onClick={() => setOpen(true)}>Reopen</button>
       <PlaceActorsDialog
+        projectItems={PROJECT}
+        canDropAt={() => true}
+        {...props}
         open={open}
         onOpenChange={setOpen}
-        onSelect={() => {
-          onSelect?.();
-          setOpen(false);
+        onPlace={(item, options) => {
+          props.onPlace?.(item, options);
+          if (!options.keepOpen) setOpen(false);
         }}
-        projectItems={[]}
+        onDrop={(item, clientX, clientY, options) => {
+          props.onDrop?.(item, clientX, clientY, options);
+          if (!options.keepOpen) setOpen(false);
+        }}
       />
     </>
   );
 }
 
-function searchValue(): string {
-  return (screen.getByTestId("place-actors-catalog-search") as HTMLInputElement)
-    .value;
-}
+const search = () => screen.getByTestId("place-actors-catalog-search") as HTMLInputElement;
+const type = (value: string) => fireEvent.change(search(), { target: { value } });
+const results = () => within(screen.getByRole("group", { name: "Search Results" })).getAllByRole("option")
+  .map((row) => row.getAttribute("data-testid")!.replace("place-actors-item-", ""));
+const headings = () => within(screen.getByTestId("place-actors-catalog-body")).getAllByRole("heading").map((heading) => heading.textContent);
+/** The entry Enter would place. */
+const active = () => screen.queryByRole("option", { selected: true })?.getAttribute("data-testid")?.replace("place-actors-item-", "");
+
+/** False once it closes; it leaves the page a moment later. */
+const dialogOpen = () => screen.queryByTestId("place-actors-catalog")?.hasAttribute("data-open") ?? false;
 
 afterEach(() => {
   cleanup();
+  setTouchUi(false);
 });
 
-describe("PlaceActorsDialog", () => {
-  it("activates a searched actor with the keyboard and ignores composing keys", () => {
-    const onSelect = vi.fn();
-    render(<Harness onSelect={onSelect} />);
-    fireEvent.change(screen.getByTestId("place-actors-catalog-search"), {
-      target: { value: "sphere" },
-    });
-    const row = screen.getByRole("button", { name: /sphere shapes/i });
-    fireEvent.keyDown(row, { key: "Enter", isComposing: true });
-    expect(onSelect).not.toHaveBeenCalled();
-    fireEvent.keyDown(row, { key: "Enter" });
-    expect(onSelect).toHaveBeenCalledTimes(1);
-  });
-
-  it("reopens on the category and search it was left with, after a pick or a dismissal", () => {
-    render(<Harness />);
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-Lights"));
-    fireEvent.click(screen.getByTestId("place-actors-item-light-point"));
-
-    fireEvent.click(screen.getByTestId("reopen"));
+describe("PlaceActorsDialog in a Scene", () => {
+  it("shows every built-in actor at once and places the one pressed", () => {
+    const onPlace = vi.fn();
+    render(<Harness onPlace={onPlace} />);
+    expect(headings()).toEqual(["Basic", "Shapes", "Lights", "Environment", "2D", "Water", "Gameplay"]);
     expect(screen.getByTestId("place-actors-item-light-spot")).toBeTruthy();
-    expect(screen.queryByTestId("place-actors-item-shape-box")).toBeNull();
-
-    fireEvent.change(screen.getByTestId("place-actors-catalog-search"), {
-      target: { value: "sphere" },
-    });
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    fireEvent.click(screen.getByTestId("reopen"));
-    expect(searchValue()).toBe("sphere");
-    expect(screen.getByTestId("place-actors-item-shape-sphere")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("place-actors-item-water-lake"));
+    expect(onPlace).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "water-lake" }), { keepOpen: false });
+    expect(dialogOpen()).toBe(false);
   });
 
-  it("keeps filters and scroll for the project session, apart from Scene Layers", async () => {
-    const asset = (id: string, assetType: string, path: string) => ({
-      id: `asset-${id}`,
-      title: id,
-      category: "Project",
-      kind: { type: "asset" as const, name: id, guid: id, assetType, path },
-    });
-    const projectItems = [
-      asset("Hero", "Class", "assets/actors/Hero.class.hasset"),
-      asset("Door", "Prefab", "assets/props/Door.prefab.hasset"),
-    ];
-    // Each Outliner (one per open Scene) mounts its own dialog; the provider
-    // is the project session they share.
-    const session = (instance: string, overlay = false) => (
-      <EditorSessionStateProvider>
-        <PlaceActorsDialog
-          key={instance}
-          open
-          onOpenChange={() => {}}
-          onSelect={() => {}}
-          projectItems={projectItems}
-          overlay={overlay}
-        />
-      </EditorSessionStateProvider>
-    );
-    const { rerender } = render(session("first"));
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-Project"));
-    fireEvent.click(screen.getByTestId("place-actors-project-filter"));
-    fireEvent.click(await screen.findByTestId("place-actors-project-filter-Prefab"));
-    await waitFor(() => expect(screen.queryByTestId("place-actors-item-asset-Hero")).toBeNull());
-    const body = screen.getByTestId("place-actors-catalog-body");
-    body.scrollTop = 80;
-    fireEvent.scroll(body);
-
-    rerender(session("second"));
-    expect(screen.getByTestId("place-actors-catalog-body")).not.toBe(body);
-    expect(screen.getByTestId("place-actors-catalog-body").scrollTop).toBe(80);
-    expect(screen.queryByTestId("place-actors-item-asset-Hero")).toBeNull();
-    expect(screen.getByTestId("place-actors-item-asset-Door")).toBeTruthy();
-    expect(screen.getByTestId("place-actors-project-filter").textContent).toBe("Filter (1)");
-
-    rerender(session("layer", true));
-    expect(screen.getByRole("group", { name: "All UI" })).toBeTruthy();
-    expect(screen.getByTestId("place-actors-catalog-body").scrollTop).toBe(0);
+  it("places the best match on Enter, or the one the arrow keys choose, but not while composing", () => {
+    const onPlace = vi.fn();
+    render(<Harness onPlace={onPlace} />);
+    type("light");
+    expect(results().slice(0, 3)).toEqual(["light-point", "light-directional", "light-spot"]);
+    expect(active()).toBe("light-point");
+    expect(search().getAttribute("aria-activedescendant")).toBe(screen.getByTestId("place-actors-item-light-point").id);
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    expect(active()).toBe("light-directional");
+    fireEvent.keyDown(search(), { key: "Enter", isComposing: true });
+    expect(onPlace).not.toHaveBeenCalled();
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(onPlace).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "light-directional" }), { keepOpen: false });
   });
 
-  it("opens on Featured cards and shows project Models as thumbnail cards apart from other assets", async () => {
-    const onSelect = vi.fn();
-    const model = {
-      id: "asset-tree",
-      title: "Tree",
-      category: "Models",
-      kind: { type: "asset" as const, name: "Tree", guid: "tree", assetType: "Model" },
-    };
-    const hero = {
-      id: "asset-hero",
-      title: "Hero",
-      category: "Project",
-      kind: { type: "asset" as const, name: "Hero", guid: "hero", assetType: "Class" },
-    };
+  it("explains the highlighted entry, and nothing is highlighted until a key or a search asks", () => {
+    render(<Harness />);
+    expect(active()).toBeUndefined();
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(screen.getByTestId("place-actors-catalog")).toBeTruthy();
+    expect(screen.getByTestId("place-actors-description").textContent).toContain("drag into the viewport");
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    expect(screen.getByTestId("place-actors-description").textContent).toBe("An actor without components, ready for your own");
+    type("sun");
+    expect(screen.getByTestId("place-actors-description").textContent).toBe("Parallel light over the whole scene, like the sun");
+    type("zzz");
+    expect(screen.getByText("No Matches")).toBeTruthy();
+  });
+
+  it("lists the project's assets by folder with thumbnails, one type at a time when asked", async () => {
     const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
-    URL.createObjectURL = vi.fn(() => "blob:tree");
+    URL.createObjectURL = vi.fn(() => "blob:thumbnail");
     URL.revokeObjectURL = vi.fn();
     onTestFinished(() => {
       URL.createObjectURL = original.create;
       URL.revokeObjectURL = original.revoke;
     });
-    const loadThumbnail = vi.fn(async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
-    render(
-      <PlaceActorsDialog
-        open
-        onOpenChange={() => {}}
-        onSelect={onSelect}
-        projectItems={[model, hero]}
-        loadThumbnail={loadThumbnail}
-      />,
-    );
-    expect(screen.getByRole("group", { name: "Featured" })).toBeTruthy();
-    expect(screen.queryByTestId("place-actors-item-light-spot")).toBeNull();
+    const loadThumbnail = vi.fn(async (guid: string) => (guid === "Tree" ? new Uint8Array([0x89, 0x50, 0x4e, 0x47]) : null));
+    render(<Harness loadThumbnail={loadThumbnail} />);
     expect(loadThumbnail).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-Models"));
-    expect(screen.queryByTestId("place-actors-item-asset-hero")).toBeNull();
-    await waitFor(() =>
-      expect(
-        screen
-          .getByTestId("place-actors-item-asset-tree")
-          .querySelector("img")
-          ?.getAttribute("src"),
-      ).toBe("blob:tree"),
-    );
-    expect(loadThumbnail).toHaveBeenCalledWith("tree");
-
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-Project"));
-    expect(screen.queryByTestId("place-actors-item-asset-tree")).toBeNull();
-    fireEvent.click(screen.getByTestId("place-actors-item-asset-hero"));
-    expect(onSelect).toHaveBeenCalledWith(hero);
+    fireEvent.click(screen.getByTestId("place-actors-page-project"));
+    expect(headings()).toEqual(["Content / actors", "Content / props"]);
+    await waitFor(() => expect(screen.getByTestId("place-actors-item-asset-Tree").querySelector("img")?.getAttribute("src")).toBe("blob:thumbnail"));
+    fireEvent.click(screen.getByTestId("place-actors-type-Prefab"));
+    expect(screen.getAllByRole("option").map((row) => row.title)).toEqual(["Door"]);
   });
 
-  it("lists everything under All above Featured: engine entries by category, then Project and Models by name", () => {
-    const asset = (id: string, category: string, assetType: string) => ({
-      id: `asset-${id}`,
-      title: id,
-      category,
-      kind: { type: "asset" as const, name: id, guid: id, assetType },
-    });
-    render(
-      <PlaceActorsDialog
-        open
-        onOpenChange={() => {}}
-        onSelect={() => {}}
-        projectItems={[
-          asset("Tree", "Models", "Model"),
-          asset("Rock", "Models", "Model"),
-          asset("Hero", "Project", "Class"),
-          asset("Door", "Project", "Prefab"),
-        ]}
-      />,
-    );
-    const nav = screen.getByTestId("place-actors-catalog-categories");
-    const categoryIds = [...nav.querySelectorAll("button")].map((button) =>
-      button.getAttribute("data-testid")!.replace("place-actors-catalog-category-", ""),
-    );
-    expect(categoryIds.slice(0, 4)).toEqual(["Models", "Project", "all", "featured"]);
-    expect(screen.getByRole("group", { name: "Featured" })).toBeTruthy();
-
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-all"));
-    const sections = [...screen.getByRole("group", { name: "All" }).querySelectorAll("[role=group]")];
-    expect(sections.map((section) => section.getAttribute("aria-label"))).toEqual(["Engine", "Project", "Models"]);
-    const ids = (section: Element) =>
-      [...section.querySelectorAll("[data-testid^=place-actors-item-]")].map((row) =>
-        row.getAttribute("data-testid")!.replace("place-actors-item-", ""),
-      );
-    // Tilemap is declared last but lists with the other Rendering entries.
-    expect(ids(sections[0]!).slice(0, 4)).toEqual(["sprite", "mirror", "tilemap", "cable"]);
-    expect(ids(sections[0]!)).toContain("empty");
-    expect(ids(sections[1]!)).toEqual(["asset-Door", "asset-Hero"]);
-    expect(ids(sections[2]!)).toEqual(["asset-Rock", "asset-Tree"]);
-    expect(screen.getByTestId("place-actors-item-tilemap").textContent).toContain("Rendering");
-    expect(screen.getByTestId("place-actors-item-asset-Door").textContent).toContain("Prefab");
+  it("reopens on the page and type it was left on, with an empty search, for the project session", () => {
+    render(<EditorSessionStateProvider><Harness /></EditorSessionStateProvider>);
+    fireEvent.click(screen.getByTestId("place-actors-page-project"));
+    fireEvent.click(screen.getByTestId("place-actors-type-Class"));
+    type("sphere");
+    fireEvent.keyDown(search(), { key: "Enter" });
+    fireEvent.click(screen.getByTestId("reopen"));
+    expect(search().value).toBe("");
+    expect(screen.getAllByRole("option").map((row) => row.title)).toEqual(["Hero"]);
   });
 
-  it("filters Project assets by type from the Filter menu", async () => {
-    const asset = (id: string, assetType: string, path: string) => ({
-      id: `asset-${id}`,
-      title: id,
-      category: "Project",
-      kind: { type: "asset" as const, name: id, guid: id, assetType, path },
-    });
-    render(
-      <PlaceActorsDialog
-        open
-        onOpenChange={() => {}}
-        onSelect={() => {}}
-        projectItems={[
-          asset("Hero", "Class", "assets/actors/Hero.class.hasset"),
-          asset("Door", "Prefab", "assets/props/Door.prefab.hasset"),
-        ]}
-      />,
-    );
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-Project"));
-    expect(screen.getByTestId("place-actors-item-asset-Hero").textContent).toContain("assets/actors");
-
-    fireEvent.click(screen.getByTestId("place-actors-project-filter"));
-    fireEvent.click(await screen.findByTestId("place-actors-project-filter-Prefab"));
-    await waitFor(() => expect(screen.queryByTestId("place-actors-item-asset-Hero")).toBeNull());
-    expect(screen.getByTestId("place-actors-item-asset-Door")).toBeTruthy();
-    expect(screen.getByTestId("place-actors-project-filter").textContent).toBe("Filter (1)");
+  it("keeps the list still while Keep Open places several, and moves them to Recently Used on the next open", () => {
+    onTestFinished(() => receiveActiveAppSettingsUpdate({ sceneRecentPlaceActors: [] }));
+    const onPlace = vi.fn((item: PlaceActorItem) => receiveActiveAppSettingsUpdate({ sceneRecentPlaceActors: [item.id] }));
+    render(<Harness onPlace={onPlace} />);
+    fireEvent.click(screen.getByTestId("place-actors-keep-open"));
+    fireEvent.click(screen.getByTestId("place-actors-item-shape-box"));
+    fireEvent.click(screen.getByTestId("place-actors-item-shape-sphere"));
+    expect(onPlace).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("place-actors-section-recent")).toBeNull();
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(screen.getByTestId("reopen"));
+    expect(headings()[0]).toBe("Recently Used");
+    expect(screen.getByTestId("place-actors-recent-shape-sphere")).toBeTruthy();
   });
 
-  it("keeps Filter and Sort out of the scrolling list and inactive while searching", () => {
-    const asset = (id: string, assetType: string, path: string) => ({
-      id: `asset-${id}`,
-      title: id,
-      category: "Project",
-      kind: { type: "asset" as const, name: id, guid: id, assetType, path },
-    });
-    render(
-      <PlaceActorsDialog
-        open
-        onOpenChange={() => {}}
-        onSelect={() => {}}
-        projectItems={[
-          asset("Hero", "Class", "assets/actors/Hero.class.hasset"),
-          asset("Door", "Prefab", "assets/props/Door.prefab.hasset"),
-        ]}
-      />,
-    );
-    expect(screen.queryByTestId("place-actors-project-toolbar")).toBeNull();
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-Project"));
-    const toolbar = screen.getByTestId("place-actors-project-toolbar");
-    expect(screen.getByTestId("place-actors-catalog-body").contains(toolbar)).toBe(false);
-    const sort = screen.getByTestId("place-actors-project-sort") as HTMLButtonElement;
-    expect(sort.disabled).toBe(false);
+  it("says what belongs on the Project page while the project has nothing to place", () => {
+    render(<Harness projectItems={[]} />);
+    fireEvent.click(screen.getByTestId("place-actors-page-project"));
+    expect(screen.getByText("Nothing to Place Yet")).toBeTruthy();
+    expect(screen.queryByTestId("place-actors-types")).toBeNull();
+  });
+});
 
-    fireEvent.change(screen.getByTestId("place-actors-catalog-search"), { target: { value: "door" } });
-    expect(sort.disabled).toBe(true);
-    expect((screen.getByTestId("place-actors-project-filter") as HTMLButtonElement).disabled).toBe(true);
+describe("dragging an entry out of PlaceActorsDialog", () => {
+  const drag = (to: { x: number; y: number }, pointerType: "mouse" | "touch" = "mouse") => {
+    const entry = screen.getByTestId("place-actors-item-shape-box");
+    act(() => {
+      dispatchPointerEvent(entry, "pointerdown", { clientX: 100, clientY: 100, pointerId: 1, pointerType, button: 0 });
+      dispatchPointerEvent(document.body, "pointermove", { clientX: (100 + to.x) / 2, clientY: (100 + to.y) / 2, pointerId: 1, pointerType });
+      dispatchPointerEvent(document.body, "pointermove", { clientX: to.x, clientY: to.y, pointerId: 1, pointerType });
+    });
+  };
+  /** Lets go, with the click a browser sends right after: a drag must not also place the entry it started on. */
+  const release = (at: { x: number; y: number }, pointerType: "mouse" | "touch" = "mouse") => {
+    const entry = screen.getByTestId("place-actors-item-shape-box");
+    act(() => {
+      dispatchPointerEvent(document.body, "pointerup", { clientX: at.x, clientY: at.y, pointerId: 1, pointerType });
+      fireEvent.click(entry);
+    });
+  };
+
+  it.each(["mouse", "touch"] as const)("steps aside for a %s drag and places the entry where it is dropped", (pointerType) => {
+    const onDrop = vi.fn();
+    const onPlace = vi.fn();
+    render(<Harness onDrop={onDrop} onPlace={onPlace} />);
+    const to = { x: 140, y: 400 };
+    drag(to, pointerType);
+    expect(screen.getByTestId("place-actors-catalog").className).toContain("opacity-0");
+    expect(screen.getByTestId("place-actors-drop-hint").textContent).toContain("Box");
+    release(to, pointerType);
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "shape-box" }), 140, 400, { keepOpen: false });
+    expect(onPlace).not.toHaveBeenCalled();
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it("comes back with nothing placed after a drop elsewhere or a short wobble", () => {
+    const onDrop = vi.fn();
+    const onPlace = vi.fn();
+    render(<Harness onDrop={onDrop} onPlace={onPlace} canDropAt={(x) => x < 1000} />);
+    drag({ x: 1200, y: 300 });
+    expect(screen.getByTestId("place-actors-drop-hint").getAttribute("data-allowed")).toBe("false");
+    release({ x: 1200, y: 300 });
+    drag({ x: 110, y: 120 });
+    expect(screen.queryByTestId("place-actors-drop-hint")).toBeNull();
+    release({ x: 110, y: 120 });
+    expect(onDrop).not.toHaveBeenCalled();
+    expect(onPlace).not.toHaveBeenCalled();
+    expect(screen.getByTestId("place-actors-catalog").className).not.toContain("opacity-0");
   });
 });
 
 describe("PlaceActorsDialog in a Scene Layer", () => {
-  const layerAsset = {
-    id: "asset-hud",
-    title: "Hud",
-    category: "Project",
-    kind: { type: "asset" as const, name: "Hud", guid: "hud", assetType: "Class", path: "assets/Hud.class.hasset" },
-  };
-  const renderLayer = (onSelect = vi.fn()) => {
-    render(
-      <PlaceActorsDialog open onOpenChange={() => {}} onSelect={onSelect} projectItems={[layerAsset]} overlay />,
-    );
-    return onSelect;
-  };
-  const sectionTitles = (testId: string) =>
-    [...screen.getByTestId(testId).querySelectorAll(".catalog-card")].map((card) => card.getAttribute("title"));
-
-  it("groups the sidebar as UI, Content and Other and opens on All UI", () => {
-    renderLayer();
-    const nav = screen.getByTestId("place-actors-catalog-categories");
-    expect([...nav.querySelectorAll("p")].map((label) => label.textContent)).toEqual(["UI", "Content", "Other"]);
-    expect([...nav.querySelectorAll("button")].map((button) => button.querySelector("span")?.textContent)).toEqual([
-      "All UI", "Common", "Layout", "Input", "Form Controls", "Clip And Repeat", "Helpers", "Project", "Non-UI",
-    ]);
-    expect(screen.getByTestId("place-actors-catalog-category-ui-all").getAttribute("aria-current")).toBe("true");
-    expect(screen.getByTestId("place-actors-catalog-search").getAttribute("placeholder")).toBe("Search 2D Elements");
-  });
-
-  it("shows every group as cards on All UI, each element once, after Recently Used", () => {
-    receiveActiveAppSettingsUpdate({ sceneLayerRecentPlaceActors: ["2d-slider", "gone", "2d-button"] });
-    onTestFinished(() => receiveActiveAppSettingsUpdate({ sceneLayerRecentPlaceActors: [] }));
-    const onSelect = renderLayer();
-    const allUi = screen.getByRole("group", { name: "All UI" });
-    expect([...allUi.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
-      "Recently Used", "Common", "Layout", "Input", "Form Controls", "Clip And Repeat", "Helpers",
-    ]);
-    expect(sectionTitles("place-actors-recent")).toEqual(["2D Slider", "2D Button"]);
-    expect(sectionTitles("place-actors-section-common")).toEqual([
-      "2D Panel", "2D Text", "2D Rich Text", "2D Button", "2D Texture", "2D Material",
-    ]);
-    expect(sectionTitles("place-actors-section-input")).toEqual(["2D Focus Target", "2D Joystick"]);
+  it("opens on every 2D element by group, with the other actors and the project on their own pages", () => {
+    render(<Harness overlay />);
+    expect(headings()).toEqual(["Common", "Layout", "Form Controls", "Input", "Clip And Repeat", "Helpers"]);
     expect(screen.getAllByTestId("place-actors-item-2d-button")).toHaveLength(1);
-    fireEvent.click(screen.getByTestId("place-actors-recent-2d-slider"));
-    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "2d-slider" }));
-  });
-
-  it("hides Recently Used while it is empty, and shows one group alone, Common members included", () => {
-    renderLayer();
-    expect(screen.queryByTestId("place-actors-recent")).toBeNull();
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-ui-input"));
-    expect([...screen.getByRole("group", { name: "Input" }).querySelectorAll(".catalog-card")].map((card) => card.getAttribute("title")))
-      .toEqual(["2D Button", "2D Focus Target", "2D Joystick"]);
-  });
-
-  it("lists the other engine actors that work on a layer under Non-UI, by category", () => {
-    renderLayer();
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-non-ui"));
-    expect(screen.getByTestId("place-actors-non-ui-Shapes")).toBeTruthy();
-    expect(screen.getByTestId("place-actors-item-sprite")).toBeTruthy();
-    expect(screen.getByTestId("place-actors-item-text3d")).toBeTruthy();
+    expect(screen.queryByTestId("place-actors-item-shape-box")).toBeNull();
+    fireEvent.click(screen.getByTestId("place-actors-page-actors"));
+    expect(headings()).toEqual(["Basic", "Shapes", "2D", "Gameplay"]);
     expect(screen.queryByTestId("place-actors-item-mirror")).toBeNull();
     expect(screen.queryByTestId("place-actors-item-camera")).toBeNull();
+    type("text");
+    expect(results().slice(0, 3)).toEqual(["2d-text", "2d-texture", "2d-text-input"]);
   });
 
-  it("searches 2D elements first, by title, then keywords, then Content and Non-UI", () => {
-    renderLayer();
-    const results = (query: string) => {
-      fireEvent.change(screen.getByTestId("place-actors-catalog-search"), { target: { value: query } });
-      return [...screen.getByRole("group", { name: "Search Results" }).querySelectorAll(":scope > [data-testid]")]
-        .map((row) => row.getAttribute("data-testid")!.replace("place-actors-item-", ""));
-    };
-    const text = results("text");
-    // Title prefixes (ignoring "2D") first, in catalog order, then a later title word.
-    expect(text.slice(0, 4)).toEqual(["2d-text", "2d-texture", "2d-text-input", "2d-rich-text"]);
-    expect(text.indexOf("text3d")).toBeGreaterThan(text.indexOf("2d-rich-text"));
-    expect(results("image")).toEqual(expect.arrayContaining(["2d-texture"]));
-    expect(results("widget switcher")).toEqual(["scene-layer-switcher"]);
-    expect(results("hud")).toEqual(["asset-hud"]);
+  it("lists what was last placed on a layer first, dropping what no longer exists", () => {
+    receiveActiveAppSettingsUpdate({ sceneLayerRecentPlaceActors: ["2d-slider", "gone", "asset-Hero"], sceneRecentPlaceActors: ["shape-box"] });
+    onTestFinished(() => receiveActiveAppSettingsUpdate({ sceneLayerRecentPlaceActors: [], sceneRecentPlaceActors: [] }));
+    render(<Harness overlay />);
+    expect(within(screen.getByTestId("place-actors-section-recent")).getAllByRole("option").map((row) => row.title)).toEqual(["2D Slider", "Hero"]);
   });
+
+  it("names the container its entries go into, and can place on the layer instead", () => {
+    const onClear = vi.fn();
+    render(<Harness overlay target={{ name: "Menu", visual: resolveActorTypeVisual({ classId: "Actor" }), onClear }} />);
+    expect(screen.getByRole("dialog", { name: "Place in Menu" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Place on the Layer Instead" }));
+    expect(onClear).toHaveBeenCalledOnce();
+  });
+});
+
+it("types into the search at once, except where the on-screen keyboard would cover the list", async () => {
+  render(<Harness />);
+  await waitFor(() => expect(document.activeElement).toBe(search()));
+  cleanup();
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("coarse"), addEventListener() {}, removeEventListener() {} }));
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  setTouchUi(true);
+  render(<Harness />);
+  await waitFor(() => expect(screen.getByTestId("place-actors-catalog").contains(document.activeElement)).toBe(true));
+  expect(document.activeElement).not.toBe(search());
 });

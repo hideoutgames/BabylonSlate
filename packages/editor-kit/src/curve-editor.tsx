@@ -943,11 +943,11 @@ export function CurveEditor({
   const hoverValues = hover ? visibleChannels.map((channel) => ({ channel, value: sampleChannel(kind, curve, channel, hoverTime) })) : [];
 
   const fitButton = (
-    <Button type="button" variant={isWindow ? "outline" : "ghost"} size="xs" className={cn("ml-auto", !isWindow && "pointer-coarse:min-h-11")}
+    <Button type="button" variant={isWindow ? "outline" : "ghost"} size="xs" className={cn("ml-auto", !isWindow && "pointer-coarse:min-h-[var(--touch-control)]")}
       disabled={keys.length === 0} onClick={() => setUserView(null)} data-testid={`${testId}-fit`}>
       <Maximize2Icon data-icon="inline-start" aria-hidden="true" />
       Fit
-      {isWindow && fitShortcut ? <ShortcutKeys chord={fitShortcut} decorative className="ml-0.5" /> : null}
+      {isWindow && fitShortcut && !touch ? <ShortcutKeys chord={fitShortcut} decorative className="ml-0.5" /> : null}
     </Button>
   );
 
@@ -973,7 +973,7 @@ export function CurveEditor({
               key={channel.label}
               value={channel.label}
               aria-label={`Show ${channel.label}`}
-              className={cn("gap-1.5", isWindow ? "h-6" : "pointer-coarse:min-h-11")}
+              className={cn("gap-1.5", isWindow ? "h-6" : "pointer-coarse:min-h-[var(--touch-control)]")}
               data-testid={`${testId}-channel-${channel.label}`}
             >
               <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", visible[index] === false && "opacity-40")} style={{ background: channel.stroke }} />
@@ -982,13 +982,13 @@ export function CurveEditor({
           ))}
         </ToggleGroup>
       ) : null}
-      {multi && isWindow ? <Separator orientation="vertical" className="mx-0.5 h-4 self-center" /> : null}
-      <Button type="button" variant="outline" size="xs" className={cn(!isWindow && "pointer-coarse:min-h-11")} disabled={!canAdd}
+      {multi && isWindow ? <Separator orientation="vertical" className="mx-0.5 h-4 data-vertical:self-center" /> : null}
+      <Button type="button" variant="outline" size="xs" className={cn(!isWindow && "pointer-coarse:min-h-[var(--touch-control)]")} disabled={!canAdd}
         onClick={() => { if (insertion) insertKey(insertion.time); }} data-testid={`${testId}-add`}>
         <PlusIcon data-icon="inline-start" aria-hidden="true" />
         Add Key
       </Button>
-      <Button type="button" variant="outline" size="xs" className={cn(!isWindow && "pointer-coarse:min-h-11")} disabled={!canRemove}
+      <Button type="button" variant="outline" size="xs" className={cn(!isWindow && "pointer-coarse:min-h-[var(--touch-control)]")} disabled={!canRemove}
         onClick={removeSelected} data-testid={`${testId}-remove`}>
         <Trash2Icon data-icon="inline-start" aria-hidden="true" />
         {multiKeys ? "Remove Keys" : "Remove Key"}
@@ -1155,12 +1155,12 @@ export function CurveEditor({
         <div ref={canvasRef} className="relative min-w-0 flex-1 overflow-hidden">
           {keys.length > 1 && beforeZonePx > ZONE_LABEL_MIN_PX && !constraints.fixedTime ? (
             <span className="pointer-events-none absolute top-1 left-1.5 z-[1] text-[10px] text-muted-foreground" data-testid={`${testId}-zone-before`}>
-              {`Before · ${EXTRAPOLATION_LABELS[beforeMode]}`}
+              {`Before: ${EXTRAPOLATION_LABELS[beforeMode]}`}
             </span>
           ) : null}
           {keys.length > 1 && afterZonePx > ZONE_LABEL_MIN_PX && !constraints.fixedTime ? (
             <span className="pointer-events-none absolute top-1 right-1.5 z-[1] text-[10px] text-muted-foreground" data-testid={`${testId}-zone-after`}>
-              {`After · ${EXTRAPOLATION_LABELS[afterMode]}`}
+              {`After: ${EXTRAPOLATION_LABELS[afterMode]}`}
             </span>
           ) : null}
           <div
@@ -1298,7 +1298,7 @@ export function CurveEditor({
                 type="button"
                 variant="outline"
                 size="xs"
-                className="absolute z-30 -translate-x-1/2 -translate-y-full pointer-coarse:min-h-11"
+                className="absolute z-30 -translate-x-1/2 -translate-y-full pointer-coarse:min-h-[var(--touch-control)]"
                 style={{ left: `${clampNumber(addHere.fx, 0.1, 0.9) * 100}%`, top: `${clampNumber(addHere.fy, 0.2, 1) * 100}%` }}
                 onClick={() => { insertKey(addHere.time); setAddHere(null); }}
                 data-testid={`${testId}-add-here`}
@@ -1394,9 +1394,9 @@ export function CurveEditor({
           </div>
           {selectedKey ? (
             <>
-              <Separator orientation="vertical" className="h-4 self-center" />
+              <Separator orientation="vertical" className="h-4 data-vertical:self-center" />
               <KeyBarField label="Time" width="w-20">{timeField}</KeyBarField>
-              <Separator orientation="vertical" className="h-4 self-center" />
+              <Separator orientation="vertical" className="h-4 data-vertical:self-center" />
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 {kind === "color" ? (
                   <div className="w-40">
@@ -1417,7 +1417,7 @@ export function CurveEditor({
               </div>
               {interpolationSelect ? (
                 <>
-                  <Separator orientation="vertical" className="h-4 self-center" />
+                  <Separator orientation="vertical" className="h-4 data-vertical:self-center" />
                   <KeyBarField label="Interpolation" width="w-32">{interpolationSelect}</KeyBarField>
                 </>
               ) : null}
@@ -1501,7 +1501,7 @@ function InterpolationSelect({ "aria-label": ariaLabel, value, mixed, disabled, 
   const customOptions = stored ? [...customEasingCurves, value as CustomEasingCurveRef] : customEasingCurves;
   return (
     <Select value={value} disabled={disabled} onValueChange={(next) => { if (next != null) onChange(next as CurveInterpolation); }}>
-      <SelectTrigger aria-label={ariaLabel} size="sm" className={cn("w-full min-w-0 flex-1", !compact && "pointer-coarse:min-h-11")} data-testid={testId}>
+      <SelectTrigger aria-label={ariaLabel} size="sm" className={cn("w-full min-w-0 flex-1", !compact && "pointer-coarse:min-h-[var(--touch-control)]")} data-testid={testId}>
         <SelectValue>{(current: unknown) => (mixed ? MIXED_VALUES_LABEL : interpolationLabel((current ?? value) as CurveInterpolation))}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -1530,7 +1530,7 @@ function ExtrapolationSelect({ "aria-label": ariaLabel, value, disabled, onChang
 }) {
   return (
     <Select value={value} disabled={disabled} onValueChange={(next) => { if (next != null) onChange(next as CurveExtrapolation); }}>
-      <SelectTrigger aria-label={ariaLabel} size="sm" className={cn("min-w-0 flex-1 pointer-coarse:min-h-11", className)} data-testid={testId}>
+      <SelectTrigger aria-label={ariaLabel} size="sm" className={cn("min-w-0 flex-1 pointer-coarse:min-h-[var(--touch-control)]", className)} data-testid={testId}>
         <SelectValue>{(current: unknown) => EXTRAPOLATION_LABELS[(current ?? value) as CurveExtrapolation] ?? String(current ?? "")}</SelectValue>
       </SelectTrigger>
       <SelectContent>

@@ -8,6 +8,6 @@ export { ParticleEmitterDetailsPanel, ParticleEmitterPreviewPanel } from "../../
 export { ParticleGraphCanvasPanel, ParticleGraphCompilerResultsPanel, ParticleGraphDetailsPanel, ParticleGraphPreviewPanel } from "../../panels/particle-graph-panels";
 export { ParticleSystemDetailsPanel, ParticleSystemPreviewPanel } from "../../panels/particle-system-panels";
 export { WaterDetailsPanel, WaterPreviewPanel } from "../../panels/water-panels";
-export { RenderTargetDetailsPanel, RenderTargetTextureDetailsPanel } from "../../panels/render-target-panels";
+export { RenderTargetDetailsPanel, RenderTargetPreviewPanel, RenderTargetTextureDetailsPanel, RenderTargetTexturePreviewPanel } from "../../panels/render-target-panels";
 export { SkyboxCreatorCubemapPanel, SkyboxCreatorDetailsPanel, SkyboxCreatorPreviewPanel } from "../../components/skybox-creator-editor";
 export { CameraShakeDetailsPanel, CameraShakePreviewPanel } from "../../components/camera-shake-editor";

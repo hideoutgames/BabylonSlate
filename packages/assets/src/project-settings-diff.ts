@@ -217,7 +217,7 @@ function keyedList<T>(options: {
           const format = field.format ?? text;
           rows.push(valueRow(
             `${options.key}:${id}:${field.id}`,
-            typeof options.itemLabel === "function" ? options.itemLabel(name) : options.itemLabel ?? `${name} · ${field.label}`,
+            typeof options.itemLabel === "function" ? options.itemLabel(name) : options.itemLabel ?? `${name} › ${field.label}`,
             from === undefined ? undefined : field.read(from, base!, lookup),
             to === undefined ? undefined : field.read(to, compare!, lookup),
             (shown) => format(shown, lookup),
@@ -286,15 +286,15 @@ function colorPaletteRows(before: readonly ColorPalette[] | undefined, after: re
     const from = before?.find((palette) => palette.id === id);
     const to = after?.find((palette) => palette.id === id);
     const palette = (to ?? from)!.name;
-    rows.push(valueRow(`colorPalettes:${id}:name`, `${palette} · Name`, from?.name, to?.name, (shown) => text(shown, EMPTY_PROJECT_DIFF_LOOKUP)));
+    rows.push(valueRow(`colorPalettes:${id}:name`, `${palette} › Name`, from?.name, to?.name, (shown) => text(shown, EMPTY_PROJECT_DIFF_LOOKUP)));
     for (const swatchId of entryIds(from?.swatches, to?.swatches, (swatch) => swatch.id)) {
       const a = from?.swatches.find((swatch) => swatch.id === swatchId);
       const b = to?.swatches.find((swatch) => swatch.id === swatchId);
       const swatch = (b ?? a)!.name;
-      rows.push(valueRow(`colorPalettes:${id}:${swatchId}:name`, `${palette} · ${swatch} · Name`, a?.name, b?.name, (shown) => text(shown, EMPTY_PROJECT_DIFF_LOOKUP)));
-      rows.push(valueRow(`colorPalettes:${id}:${swatchId}:color`, `${palette} · ${swatch}`, a?.color, b?.color, swatchColor));
+      rows.push(valueRow(`colorPalettes:${id}:${swatchId}:name`, `${palette} › ${swatch} › Name`, a?.name, b?.name, (shown) => text(shown, EMPTY_PROJECT_DIFF_LOOKUP)));
+      rows.push(valueRow(`colorPalettes:${id}:${swatchId}:color`, `${palette} › ${swatch}`, a?.color, b?.color, swatchColor));
     }
-    rows.push(...orderRow(`colorPalettes:${id}:swatches`, `${palette} · Color Order`, from?.swatches, to?.swatches, (swatch) => swatch.id, (swatch) => swatch.name));
+    rows.push(...orderRow(`colorPalettes:${id}:swatches`, `${palette} › Color Order`, from?.swatches, to?.swatches, (swatch) => swatch.id, (swatch) => swatch.name));
   }
   rows.push(...orderRow("colorPalettes", "Palette Order", before, after, (palette) => palette.id, (palette) => palette.name));
   return rows;

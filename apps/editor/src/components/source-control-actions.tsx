@@ -42,7 +42,7 @@ export interface SourceControlActions {
   requestCommit: () => void;
   /** Advances on each Commit… request; the Changes window focuses its message when it changes. */
   readonly commitRequest: number;
-  /** Shows an asset's diff in the Source Control tab's Actors and Diff windows; History then follows that asset. */
+  /** Shows an asset's diff in the Source Control tab's Items and Diff windows; History then follows that asset. */
   openDiff: (request: DiffRequest) => void;
   /**
    * Saves or discards the asset's unsaved edits (every unsaved document for

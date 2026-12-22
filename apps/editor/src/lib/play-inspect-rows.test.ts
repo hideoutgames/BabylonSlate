@@ -222,15 +222,15 @@ describe("playInspectPropertyRows", () => {
   });
 });
 
+it("says None for a value that is not set, and leaves an empty text empty", () => {
+  const rows = playInspectPropertyRows([{ id: "parent", label: "Parent", value: null }, { id: "note", label: "Note", value: "" }]);
+  expect(rows).toMatchObject([{ kind: "text", value: "None" }, { kind: "text", value: "" }]);
+});
+
 describe("playInspectIdentityRows", () => {
-  it("maps name, class, and GUID onto disabled text rows", () => {
-    const rows = playInspectIdentityRows({
-      id: "hero",
-      label: "Hero",
-      classId: "Actor",
-    });
+  it("maps class and GUID onto disabled text rows; the name heads them", () => {
+    const rows = playInspectIdentityRows({ id: "hero", classId: "Actor" });
     expect(rows).toMatchObject([
-      { kind: "text", id: "name", label: "Name", value: "Hero", disabled: true },
       { kind: "text", id: "class", label: "Class", value: "Actor", disabled: true },
       { kind: "text", id: "guid", label: "GUID", value: "hero", disabled: true },
     ]);
@@ -238,10 +238,11 @@ describe("playInspectIdentityRows", () => {
 });
 
 describe("playInspectTransformRows", () => {
-  it("maps position and scale to XYZ and rotation to XYZW", () => {
+  it("shows position and scale as they are and the rotation in rounded degrees, not as a quaternion", () => {
     const rows = playInspectTransformRows({
       position: [1, 2, 3],
-      rotation: [0, 0, 0, 1],
+      // A quarter turn around Y, as a 32-bit snapshot holds it.
+      rotation: [0, 0.7071067690849304, 0, 0.7071067690849304],
       scale: [1, 1, 1],
     });
     expect(rows).toMatchObject([
@@ -257,8 +258,9 @@ describe("playInspectTransformRows", () => {
         kind: "vector3",
         id: "rotation",
         label: "Rotation",
-        value: [0, 0, 0, 1],
-        axes: ["X", "Y", "Z", "W"],
+        value: [0, 90, 0],
+        axes: ["X", "Y", "Z"],
+        unit: "°",
         disabled: true,
       },
       {

@@ -1,9 +1,19 @@
+import { engineClassIds } from "@haptic/editor-kit";
 import type { DebugInspectNode } from "@haptic/object-model";
+import { engineClassDisplayName } from "./code-members";
 
 export type FlattenedInspectNode = DebugInspectNode & {
   depth: number;
   hasChildren: boolean;
 };
+
+const ENGINE_CLASSES: ReadonlySet<string> = new Set(engineClassIds());
+
+/** An object's name: its own, or for one without, its class, an engine class as the editor names it (`Rigid Body`). */
+export function inspectNodeName(node: Pick<DebugInspectNode, "label" | "classId">): string {
+  if (node.label !== node.classId || !ENGINE_CLASSES.has(node.classId)) return node.label;
+  return engineClassDisplayName(node.classId.replace(/Component$/, ""));
+}
 
 function nodeMatchesQuery(node: DebugInspectNode, query: string): boolean {
   if (!query) {
@@ -12,6 +22,7 @@ function nodeMatchesQuery(node: DebugInspectNode, query: string): boolean {
   const q = query.toLowerCase();
   return (
     node.label.toLowerCase().includes(q) ||
+    inspectNodeName(node).toLowerCase().includes(q) ||
     node.classId.toLowerCase().includes(q) ||
     node.id.toLowerCase().includes(q)
   );

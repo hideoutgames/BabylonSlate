@@ -12,7 +12,10 @@ In the **Content Browser**, choose **New Asset > Audio > Sound Attenuation**. Th
 
 ## Editor
 
-Double-tap the asset to open it. The window has an **Inspector** only. A plot at the top shows the volume at each distance, from the emitter to a little past **Max Radius**, with faint lines at both radii. Where the volume jumps, at a radius, the plot draws the step.
+Double-tap the asset to open it.
+
+- **Falloff** plots the volume at each distance, from the emitter to a little past **Max Radius**, with a dashed line at each radius. Where the volume jumps, at a radius, the plot draws the step.
+- **Inspector** holds the settings below.
 
 ## Settings
 

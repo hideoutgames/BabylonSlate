@@ -101,7 +101,7 @@ describe("DebugConsole", () => {
     expect(onExecute).toHaveBeenLastCalledWith("help");
   });
 
-  it("draws a block caret that follows the typed text instead of key hints", () => {
+  it("draws a block caret that follows the typed text, and a hint only while the line has no caret", () => {
     render(
       <DebugConsole
         open
@@ -111,9 +111,13 @@ describe("DebugConsole", () => {
       />,
     );
     const input = screen.getByTestId("debug-console-input") as HTMLInputElement;
-    expect(input.getAttribute("placeholder")).toBeNull();
+    expect(input.getAttribute("placeholder")).toBe("Type a command");
     expect(screen.queryByTestId("debug-console-caret")).toBeNull();
     input.focus();
+    fireEvent.select(input);
+    // The caret stands at the start of the empty line, where a hint would show through it.
+    expect(screen.getByTestId("debug-console-caret")).toBeTruthy();
+    expect(input.getAttribute("placeholder")).toBeNull();
     fireEvent.change(input, { target: { value: "fps" } });
     const before = () => screen.getByTestId("debug-console-caret").previousSibling?.textContent;
     expect(before()).toBe("fps");
@@ -164,9 +168,8 @@ describe("DebugConsole", () => {
     expect(
       await screen.findByText("changed scene to other-level"),
     ).toBeTruthy();
-    expect(
-      screen.getByTestId("debug-console-transcript").textContent,
-    ).toContain("> changescene other-level");
+    const command = screen.getByText("changescene other-level");
+    expect(command.closest("[data-severity]")?.getAttribute("data-severity")).toBe("command");
   });
 
   it("shows a scrollable context list and applies its keyboard selection", () => {
@@ -329,7 +332,8 @@ describe("DebugConsole", () => {
       expect.stringContaining("[print] Hello from actor"),
     );
     fireEvent.click(screen.getByTestId("debug-console-clear"));
-    expect(screen.getByTestId("debug-console-transcript").textContent).toBe("");
+    expect(screen.queryByTestId("debug-console-log-1")).toBeNull();
+    expect(screen.getByTestId("debug-console-empty")).toBeTruthy();
     view.rerender(
       <DebugConsole
         {...props}
@@ -340,7 +344,7 @@ describe("DebugConsole", () => {
       />,
     );
     expect(screen.getByTestId("debug-console-transcript").textContent).toBe(
-      "[info] Next frame",
+      "Next frame",
     );
   });
 
@@ -370,11 +374,11 @@ describe("DebugConsole", () => {
         (row) => row.textContent,
       ).filter(Boolean);
       expect(rows).toEqual([
-        "[info] Before",
-        "> help",
+        "Before",
+        "help",
         "Ran",
-        "[info] Same time",
-        "[info] After",
+        "Same time",
+        "After",
       ]);
     } finally {
       now.mockRestore();
@@ -432,7 +436,38 @@ describe("DebugConsole", () => {
     expect(writeText.mock.calls[0]?.[0]).toContain("unknown command: nope");
 
     fireEvent.click(screen.getByTestId("debug-console-clear"));
-    expect(screen.getByTestId("debug-console-transcript").textContent).toBe("");
+    expect(screen.queryByTestId("debug-console-output-0")).toBeNull();
+    expect(screen.getByTestId("debug-console-empty")).toBeTruthy();
+  });
+
+  it("counts the errors and warnings, shows only the picked kind, and copies what it shows", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(
+      <DebugConsole
+        open
+        onOpenChange={() => {}}
+        commands={createCommandRegistry().list()}
+        logs={[
+          { id: 1, timestamp: 1, severity: "info", message: "Loaded" },
+          { id: 2, timestamp: 2, severity: "warning", message: "Low memory" },
+          { id: 3, timestamp: 3, severity: "error", message: "Script failed" },
+          { id: 4, timestamp: 4, severity: "error", message: "Script failed again" },
+        ]}
+        onExecute={() => ({ success: true, output: "" })}
+      />,
+    );
+    const lines = () => Array.from(screen.getByTestId("debug-console-transcript").querySelectorAll("[data-severity]"), (row) => row.textContent);
+    expect(lines()).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "Errors 2" }));
+    // The row's icon says what it is; a copy says it in words.
+    expect(lines()).toEqual(["Error:Script failed", "Error:Script failed again"]);
+    fireEvent.click(screen.getByTestId("debug-console-copy"));
+    expect(writeText).toHaveBeenLastCalledWith("[error] Script failed\n[error] Script failed again");
+    fireEvent.click(screen.getByRole("button", { name: "Warnings 1" }));
+    expect(lines()).toEqual(["Warning:Low memory"]);
+    fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+    expect(lines()).toHaveLength(4);
   });
 
   it("preserves newlines in command output", async () => {
@@ -454,8 +489,7 @@ describe("DebugConsole", () => {
     });
     fireEvent.click(screen.getByTestId("debug-console-submit"));
     const output = await screen.findByTestId("debug-console-output-0");
-    expect(output.className).toContain("whitespace-pre-wrap");
-    expect(output.textContent).toContain("engine:");
+    expect(output.querySelector(".whitespace-pre-wrap")?.textContent).toContain("engine:\n");
     expect(output.textContent).toContain(
       "help — List commands or show usage for one name",
     );

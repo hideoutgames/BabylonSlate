@@ -7,7 +7,7 @@ To replace the whole world instead, use [Change Scene](../scripting/class/change
 ## Place a streaming point
 
 1. Open the parent scene and tap **+** in the **Outliner**.
-2. In **Place Actors**, choose **Environment > Scene Streaming**.
+2. In **Place Actors**, choose **Gameplay > Scene Streaming**.
 3. In the **Inspector**, set **Target Scene** to the Scene to stream in.
 4. Move, rotate and scale the actor. Its transform is where the streamed scene's origin lands.
 

@@ -143,7 +143,7 @@ describe("PreviewBuildOverlay", () => {
       type: "haptic-preview-console-event",
       command: { type: "log", severity: "warning", message: "Path is partial" },
     });
-    fireEvent.click(view.getByRole("button", { name: "Console" }));
+    fireEvent.click(view.getByTestId("preview-build-tools-open"));
     await waitFor(() => expect(view.getByText(/Path is partial/)).toBeTruthy());
     // Lines commit per frame; once the accepted line shows, a line the source
     // check let through would show too.
@@ -222,20 +222,27 @@ describe("PreviewBuildOverlay", () => {
   it("drains through the shared owner's stop boundary once before detaching", async () => {
     const iframeRef = createRef<HTMLIFrameElement>();
     const onTrace = vi.fn();
+    const onLastTrace = vi.fn();
     const onClose = vi.fn();
     let beforeStop!: () => Promise<void>;
     const unregister = vi.fn();
     const view = render(<PreviewBuildOverlay src="/player/index.html?preview=1" iframeRef={iframeRef}
-      onTrace={onTrace} onClose={onClose} registerBeforeStop={(finalize) => { beforeStop = finalize; return unregister; }} />);
-    const trace = { version: 1, frames: [], logs: [] };
-    act(() => window.dispatchEvent(new MessageEvent("message", { source: iframeRef.current!.contentWindow!,
-      origin: window.location.origin, data: { type: "haptic-preview-console-event", command: { type: "trace", payload: trace } } })));
+      onTrace={onTrace} onLastTrace={onLastTrace} onClose={onClose} registerBeforeStop={(finalize) => { beforeStop = finalize; return unregister; }} />);
+    const receiveTrace = (payload: object) => act(() => window.dispatchEvent(new MessageEvent("message", { source: iframeRef.current!.contentWindow!,
+      origin: window.location.origin, data: { type: "haptic-preview-console-event", command: { type: "trace", payload } } })));
+    const [first, last] = [{ version: 1, frames: [], logs: [] }, { version: 1, frames: [], logs: [], seed: 2 }];
+    receiveTrace(first);
+    receiveTrace(last);
+    // Each is handed over as it ends; the last opens once the session is over.
+    expect(onTrace.mock.calls).toEqual([[first], [last]]);
+    expect(onLastTrace).not.toHaveBeenCalled();
     await act(() => beforeStop());
-    expect(onTrace).toHaveBeenCalledExactlyOnceWith(trace);
+    expect(onLastTrace).toHaveBeenCalledExactlyOnceWith(last);
     expect(onClose).not.toHaveBeenCalled();
     expect(iframeRef.current?.isConnected).toBe(true);
     view.unmount();
     expect(unregister).toHaveBeenCalledTimes(1);
-    expect(onTrace).toHaveBeenCalledTimes(1);
+    expect(onTrace).toHaveBeenCalledTimes(2);
+    expect(onLastTrace).toHaveBeenCalledTimes(1);
   });
 });

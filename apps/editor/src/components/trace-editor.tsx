@@ -5,13 +5,12 @@ import { TraceTimelineView } from "./trace-timeline-view";
 import { TraceSnapshotView } from "./trace-snapshot-view";
 import { TraceLogView } from "./trace-log-view";
 import { TraceEmptyState } from "./trace-inspection-controls";
-import "./trace-editor.css";
 
 function TraceEmpty() {
   return (
     <TraceEmptyState
       title="No Trace"
-      description="Record a Play session with snapshot start, then stop Play."
+      description="Record one from the Profiler's Traces while you play."
     />
   );
 }

@@ -20,8 +20,8 @@ export const frameBudget = (profile: PerformanceProfile) => recordedFrameInterva
 /** The tick threshold: what one game frame's script and physics could spend, its interval less about 1 ms. */
 export const tickBudget = (profile: PerformanceProfile) => gameFrameBudgetMs(recordedFrameIntervalMs(profile));
 
-/** Milliseconds or another recorded number to three decimals, or "Unavailable". */
-export const formatRecorded = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? "Unavailable" : value.toFixed(3);
+/** Milliseconds or another recorded number rounded for reading, or a dash. */
+export const formatRecorded = (value: number | null | undefined, decimals = 2) => value == null || !Number.isFinite(value) ? "–" : value.toFixed(decimals);
 
 /** One column of a stream, a value per row; NaN throughout when the stream has no such column. */
 export function streamColumn(stream: PerformanceStream, column: string): Float64Array {

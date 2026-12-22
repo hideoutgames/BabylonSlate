@@ -67,7 +67,7 @@ function typeLabel(typeId: unknown, container?: unknown): string {
 
 /** `Float · 1.5`, or the type alone without a default. */
 function typedSummary(type: string, value: unknown, key: string): string {
-  return value === undefined ? type : `${type} · ${formatDiffValue(value, key)}`;
+  return value === undefined ? type : `${type}: ${formatDiffValue(value, key)}`;
 }
 
 // Script graphs: Classes, Scene Scripts and an Animation Graph's state, rule and Animation Object graphs.

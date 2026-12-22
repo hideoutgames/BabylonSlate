@@ -60,7 +60,7 @@ export function ContentBrowserNameDialog({
         <FieldLabel htmlFor="content-browser-name-input">Name</FieldLabel>
         <Input
           id="content-browser-name-input"
-          className="min-h-[var(--touch-target,44px)]"
+          className="min-h-[var(--touch-control)]"
           data-testid="content-browser-name-input"
             aria-describedby={
               nameDialogError ? "content-browser-name-error" : undefined

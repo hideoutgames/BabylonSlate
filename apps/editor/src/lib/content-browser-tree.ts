@@ -7,6 +7,8 @@
 import type { IndexedAsset } from "@haptic/assets";
 
 export const ASSETS_ROOT = "assets";
+/** What the editor calls the project's own content folder (`ASSETS_ROOT` on disk). */
+export const ASSETS_ROOT_LABEL = "Content";
 
 export function isFolderTreeRoot(
   path: string,
@@ -111,6 +113,7 @@ export interface ContentBrowserTreeRow {
 }
 
 function folderLabel(node: FolderTreeLike): string {
+  if (node.path === ASSETS_ROOT) return ASSETS_ROOT_LABEL;
   return (
     node.name ??
     (node.path.includes("/")

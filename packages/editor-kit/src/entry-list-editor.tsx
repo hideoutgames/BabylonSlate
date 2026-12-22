@@ -26,6 +26,11 @@ export type EntryListEditorProps<T> = {
   countNoun?: { one: string; other: string };
   /** Compact desktop actions with separate coarse-pointer targets. */
   touchAdaptive?: boolean;
+  /**
+   * Column headings, which make the entries table rows: a hairline between them in place of a box around each, and
+   * the headings as wide as an entry beside its actions. `renderItem` lays its cells out in the same columns.
+   */
+  columnHeadings?: ReactNode;
   "data-testid"?: string;
 } & (
   { onCreate: () => T; onAdd?: never } | { onCreate?: never; onAdd: () => void }
@@ -56,6 +61,7 @@ export function EntryListEditor<T>({
   addLabel = "Add",
   countNoun = { one: "item", other: "items" },
   touchAdaptive = !!renderItemHeader,
+  columnHeadings,
   "data-testid": testId,
 }: EntryListEditorProps<T>) {
   const rootId = testId ?? "entry-list";
@@ -63,9 +69,15 @@ export function EntryListEditor<T>({
     items.length === 1 ? countNoun.one : countNoun.other
   }`;
 
+  // A table's rows share one grid, so the headings line up with cells that end where the actions start.
+  // (`FieldGroup` is a size container, which cannot take part in it.)
+  const table = columnHeadings !== undefined;
+  const Row = table ? "div" : FieldGroup;
+
   return (
-    <div className="flex flex-col gap-1" data-testid={rootId}>
-      {title ? <div className="text-sm font-medium">{title}</div> : null}
+    <div className={table ? "grid grid-cols-[minmax(0,1fr)_auto] gap-1" : "flex flex-col gap-1"} data-testid={rootId}>
+      {title ? <div className={cn("text-sm font-medium", table && "col-span-full")}>{title}</div> : null}
+      {items.length > 0 && table ? <div className="col-span-full grid grid-cols-subgrid">{columnHeadings}</div> : null}
       {items.map((item, index) => {
         const args: EntryListItemRenderArgs<T> = {
           item,
@@ -77,15 +89,20 @@ export function EntryListEditor<T>({
           },
         };
         return (
-          <FieldGroup
+          <Row
             key={getItemKey?.(item, index) ?? index}
             data-testid={`${rootId}-${index}-row`}
-            className="rounded-md border border-border px-1 py-0.5 gap-1"
+            className={
+              table
+                ? "col-span-full grid grid-cols-subgrid gap-1 border-b border-border/60 pb-1"
+                : "gap-1 rounded-md border border-border px-1 py-0.5"
+            }
           >
             {renderItemHeader?.(args)}
             <div
               className={cn(
-                "flex items-center gap-1",
+                "items-center gap-1",
+                table ? "col-span-full grid grid-cols-subgrid" : "flex",
                 renderItemHeader ? "flex-wrap" : "flex-nowrap",
               )}
             >
@@ -106,15 +123,15 @@ export function EntryListEditor<T>({
                 }
               />
             </div>
-          </FieldGroup>
+          </Row>
         );
       })}
-      <div className="flex items-center gap-2">
+      <div className={cn("flex items-center gap-2", table && "col-span-full")}>
         <Button
           type="button"
           variant="outline"
           size={touchAdaptive ? "sm" : "touch"}
-          className={cn("w-fit", touchAdaptive && "pointer-coarse:min-h-11")}
+          className={cn("w-fit", touchAdaptive && "pointer-coarse:min-h-[var(--touch-control)]")}
           data-testid={`${rootId}-add`}
           disabled={items.length >= maxItems}
           onClick={() => {

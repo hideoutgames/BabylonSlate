@@ -24,7 +24,7 @@ The asset registry is header-only and must never open payloads to scan a project
 
 | Kind | Source | Opens |
 | --- | --- | --- |
-| `asset` | header name, type, path, guid, parentClass; description `<assetTypeLabel> · <path>` (extension titles through the `extensionAssetTypeTitle` option) | Document tab when `documentKindForAssetType` maps it, else Content Browser reveal |
+| `asset` | header name, type, path, guid, parentClass; description `<assetTypeLabel>, <path>` (extension titles through the `extensionAssetTypeTitle` option) | Document tab when `documentKindForAssetType` maps it, else Content Browser reveal |
 | `actor` / `component` | Scene and Scene Layer `actors[]` and their `components[]` (target `sceneType` picks the tab kind) | Scene or Scene Layer + select the (parent) actor |
 | `graph-node` | Event Graph `nodes[]` and every `functionGraphs[*].nodes[]`: type, id, catalog title, short string properties | Class graph + focus node (the Graph panel opens the function tab that owns it, `graphOwningNode`) |
 | `class` | Class headers + catalog engine class ids | Class graph tab; catalog-only ids are informational |

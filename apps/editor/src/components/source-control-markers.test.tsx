@@ -35,13 +35,17 @@ describe("StatusMarker", () => {
 });
 
 describe("LockBadge", () => {
-  it("names this device's lock and draws it filled with a plain lock", () => {
-    render(<LockBadge state="mine" ownerName="ada" />);
-    const badge = screen.getByRole("img", { name: "Locked by You" });
-    expect(badge.getAttribute("title")).toBe("Locked by You");
-    expect(badge.dataset.lockState).toBe("mine");
-    expect(glyph(badge)).toBe("lucide-lock");
-    expect(badge.className).toContain("bg-primary");
+  it("names this device's lock and draws it quietly: a muted lock in a row, in a plain chip on a tile", () => {
+    render(<><LockBadge state="mine" ownerName="ada" size="sm" /><LockBadge state="mine" ownerName="ada" /></>);
+    const [row, tile] = screen.getAllByRole("img", { name: "Locked by You" });
+    for (const badge of [row!, tile!]) {
+      expect(badge.getAttribute("title")).toBe("Locked by You");
+      expect(badge.dataset.lockState).toBe("mine");
+      expect(glyph(badge)).toBe("lucide-lock");
+      expect(badge.className).not.toContain("destructive");
+    }
+    expect(row!.className).not.toContain("bg-popover");
+    expect(tile!.className).toContain("bg-popover");
   });
 
   it("names someone else's lock by its holder and draws it outlined with a person", () => {
@@ -50,8 +54,7 @@ describe("LockBadge", () => {
     expect(badge.getAttribute("title")).toBe("Locked by Bob");
     expect(badge.dataset.lockState).toBe("theirs");
     expect(glyph(badge)).toBe("lucide-user-lock");
-    expect(badge.className).toContain("bg-popover");
-    expect(badge.className).not.toContain("bg-primary");
+    expect(badge.className).toContain("border-destructive");
   });
 
   it("names a holder the host did not name", () => {

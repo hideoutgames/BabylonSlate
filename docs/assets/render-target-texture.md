@@ -14,7 +14,7 @@ Or right-click a [Render Target](render-target.md) and choose **Create Render Ta
 
 ## Editor
 
-Double-tap the asset to open it. The window has an **Inspector** only.
+Double-tap the asset to open it. **Preview** shows the proportions, size and content of the Render Target it samples; **Inspector** holds the setting below.
 
 ## Settings
 

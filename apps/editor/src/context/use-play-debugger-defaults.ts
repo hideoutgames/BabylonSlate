@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { EngineSettings } from "@haptic/vfs";
-import {
-  DEFAULT_PLAY_DEBUGGER_OVERLAY,
-  playDebuggerOverlayFromSettings,
-  type PlayDebuggerOverlaySettings,
-} from "../lib/play-debugger-defaults";
+import { PLAY_PANEL_HEIGHT, playTools } from "../lib/play-tools";
 
 /**
  * The Debug menu toggles and rendering overrides Play starts with: each follows
@@ -19,21 +15,7 @@ export function usePlayDebuggerDefaults({
 }) {
   const [previewBuild, setPreviewBuildState] = useState(false);
   const [playFromScene, setPlayFromSceneState] = useState(true);
-  const [overlayStats, setOverlayStatsState] = useState(
-    DEFAULT_PLAY_DEBUGGER_OVERLAY.overlayStats,
-  );
-  const [overlayConsole, setOverlayConsoleState] = useState(
-    DEFAULT_PLAY_DEBUGGER_OVERLAY.overlayConsole,
-  );
-  const [overlayInspector, setOverlayInspectorState] = useState(
-    DEFAULT_PLAY_DEBUGGER_OVERLAY.overlayInspector,
-  );
-  const [overlayProfiler, setOverlayProfilerState] = useState(
-    DEFAULT_PLAY_DEBUGGER_OVERLAY.overlayProfiler,
-  );
-  const [pauseOnPlay, setPauseOnPlayState] = useState(
-    DEFAULT_PLAY_DEBUGGER_OVERLAY.pauseOnPlay,
-  );
+  const [pauseOnPlay, setPauseOnPlayState] = useState(false);
   const [postProcessingEnabled, setPostProcessingEnabled] = useState(true);
   const [hardwareScalingLevel, setHardwareScalingLevel] = useState(1);
 
@@ -42,14 +24,16 @@ export function usePlayDebuggerDefaults({
   const savedDefaults = appSettings.debuggerDefaults;
   const savedPreviewBuild = savedDefaults.previewBuild === true;
   const savedPlayFromScene = savedDefaults.playFromScene !== false;
-  const savedOverlay = playDebuggerOverlayFromSettings(savedDefaults);
+  const savedPauseOnPlay = savedDefaults.pauseOnPlay === true;
   useEffect(() => setPreviewBuildState(savedPreviewBuild), [savedPreviewBuild]);
   useEffect(() => setPlayFromSceneState(savedPlayFromScene), [savedPlayFromScene]);
-  useEffect(() => setOverlayStatsState(savedOverlay.overlayStats), [savedOverlay.overlayStats]);
-  useEffect(() => setOverlayConsoleState(savedOverlay.overlayConsole), [savedOverlay.overlayConsole]);
-  useEffect(() => setOverlayInspectorState(savedOverlay.overlayInspector), [savedOverlay.overlayInspector]);
-  useEffect(() => setOverlayProfilerState(savedOverlay.overlayProfiler), [savedOverlay.overlayProfiler]);
-  useEffect(() => setPauseOnPlayState(savedOverlay.pauseOnPlay), [savedOverlay.pauseOnPlay]);
+  useEffect(() => setPauseOnPlayState(savedPauseOnPlay), [savedPauseOnPlay]);
+  // The debug tools open as they were left.
+  const { toolsFullScreen = true, toolsHeight = PLAY_PANEL_HEIGHT.half, statsExpanded = false } = savedDefaults;
+  useEffect(() => playTools.restore({ fullScreen: toolsFullScreen, height: toolsHeight, statsExpanded }), [toolsFullScreen, toolsHeight, statsExpanded]);
+  useEffect(() => playTools.onArranged((layout) => {
+    void updateDebuggerDefaults({ toolsFullScreen: layout.fullScreen, toolsHeight: layout.height, statsExpanded: layout.statsExpanded });
+  }), [updateDebuggerDefaults]);
   const savedPostProcessing = typeof appSettings.postProcessingEnabled === "boolean"
     ? appSettings.renderingOverridesEnabled !== true || appSettings.postProcessingEnabled
     : undefined;
@@ -60,10 +44,7 @@ export function usePlayDebuggerDefaults({
   useEffect(() => { if (savedScaling !== undefined) setHardwareScalingLevel(savedScaling); }, [savedScaling]);
 
   const persistDebuggerDefaults = useCallback(
-    async (patch: Partial<PlayDebuggerOverlaySettings> & {
-      previewBuild?: boolean;
-      playFromScene?: boolean;
-    }) => {
+    async (patch: Partial<EngineSettings["debuggerDefaults"]>) => {
       await updateDebuggerDefaults(patch);
     },
     [updateDebuggerDefaults],
@@ -79,26 +60,6 @@ export function usePlayDebuggerDefaults({
     void persistDebuggerDefaults({ playFromScene: value });
   }, [persistDebuggerDefaults]);
 
-  const setOverlayStats = useCallback((value: boolean) => {
-    setOverlayStatsState(value);
-    void persistDebuggerDefaults({ overlayStats: value });
-  }, [persistDebuggerDefaults]);
-
-  const setOverlayConsole = useCallback((value: boolean) => {
-    setOverlayConsoleState(value);
-    void persistDebuggerDefaults({ overlayConsole: value });
-  }, [persistDebuggerDefaults]);
-
-  const setOverlayInspector = useCallback((value: boolean) => {
-    setOverlayInspectorState(value);
-    void persistDebuggerDefaults({ overlayInspector: value });
-  }, [persistDebuggerDefaults]);
-
-  const setOverlayProfiler = useCallback((value: boolean) => {
-    setOverlayProfilerState(value);
-    void persistDebuggerDefaults({ overlayProfiler: value });
-  }, [persistDebuggerDefaults]);
-
   const setPauseOnPlay = useCallback((value: boolean) => {
     setPauseOnPlayState(value);
     void persistDebuggerDefaults({ pauseOnPlay: value });
@@ -109,15 +70,7 @@ export function usePlayDebuggerDefaults({
     setPreviewBuild,
     playFromScene,
     setPlayFromScene,
-    overlayStats,
-    overlayConsole,
-    overlayInspector,
-    overlayProfiler,
     pauseOnPlay,
-    setOverlayStats,
-    setOverlayConsole,
-    setOverlayInspector,
-    setOverlayProfiler,
     setPauseOnPlay,
     postProcessingEnabled,
     hardwareScalingLevel,

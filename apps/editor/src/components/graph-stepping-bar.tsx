@@ -13,10 +13,10 @@ export function GraphSteppingBar({ stepping, controls }: {
 }) {
   const { position, canStepBack, forwardInRecord, label, cutShort } = stepping;
   return (
-    <div role="group" aria-label="Stepping" className="flex items-center" data-testid="graph-stepping-bar">
+    <div role="group" aria-label="Stepping" className="flex items-center gap-1.5" data-testid="graph-stepping-bar">
       <IconActionButton
         label="Step Back"
-        variant="ghost"
+        variant="outline"
         className="chrome-icon-button"
         disabled={!canStepBack}
         onClick={stepping.stepBack}
@@ -29,7 +29,7 @@ export function GraphSteppingBar({ stepping, controls }: {
       {cutShort ? <span className="px-1 text-xs whitespace-nowrap text-muted-foreground">Later Steps Not Recorded</span> : null}
       <IconActionButton
         label={forwardInRecord ? "Step Forward" : "Step Forward Into the Next Tick"}
-        variant="ghost"
+        variant="outline"
         className="chrome-icon-button"
         disabled={controls.stepPending}
         onClick={stepping.stepForward}

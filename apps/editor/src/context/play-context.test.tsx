@@ -32,7 +32,7 @@ const host = vi.hoisted(() => {
     documents: noProject,
     validation: { setDiagnostics: vi.fn(), setFocusDiagnostic: vi.fn() },
     settings: {
-      settings: { debuggerDefaults: { overlayStats: false } },
+      settings: { debuggerDefaults: { pauseOnPlay: false } },
       updateDebuggerDefaults: vi.fn(async () => {}),
     },
   };
@@ -67,7 +67,7 @@ it("delivers logs only to their subscribers while Play controls stay live", asyn
     renders.play += 1;
     return (
       <output data-testid="play-controls">
-        {String(controls.overlayStats)}
+        {String(controls.pauseOnPlay)}
       </output>
     );
   }
@@ -76,7 +76,7 @@ it("delivers logs only to their subscribers while Play controls stay live", asyn
     renders.optional += 1;
     return (
       <output data-testid="optional-controls">
-        {String(play?.overlayStats)}
+        {String(play?.pauseOnPlay)}
       </output>
     );
   }
@@ -113,7 +113,7 @@ it("delivers logs only to their subscribers while Play controls stay live", asyn
   expect(renders.optional).toBe(initial.optional);
 
   const beforeControlChange = { ...renders };
-  act(() => controls.setOverlayStats(true));
+  act(() => controls.setPauseOnPlay(true));
   expect(screen.getByTestId("play-controls").textContent).toBe("true");
   expect(screen.getByTestId("optional-controls").textContent).toBe("true");
   expect(renders.play).toBeGreaterThan(beforeControlChange.play);
@@ -536,7 +536,7 @@ it("stops Play on a missing required asset with a navigable problem: Compiler Re
   const dialog = screen.getByRole("alertdialog", { name: "Play Could Not Start" });
   expect(within(dialog).queryByRole("button", { name: "Play Anyway" })).toBeNull();
   expect(screen.queryByTestId("play-failed-dialog")).toBeNull();
-  await waitFor(() => expect(within(dialog).getByTestId("play-blocked-row").textContent).toBe(`Error${MISSING_IMAGE_MESSAGE}play.missing_asset·HUD`));
+  await waitFor(() => expect(within(dialog).getByTestId("play-blocked-row").textContent).toBe(`Error${MISSING_IMAGE_MESSAGE}play.missing_asset HUD`));
 
   // The row opens the Scene Layer and hands it the Actor and component to select.
   await act(async () => { fireEvent.click(within(dialog).getByTestId("play-blocked-row")); });
@@ -626,7 +626,7 @@ it("stops Play on a Game Instance Class that does not compile with Compile Error
   expect(screen.queryByTestId("play-failed-dialog")).toBeNull();
   expect(within(dialog).getByRole("button", { name: "Play Anyway" })).toBeTruthy();
   await waitFor(() => expect(within(dialog).getByTestId("play-blocked-row").textContent)
-    .toBe(`Error${problem.message}function.unknown·MyGame › Event Begin Play`));
+    .toBe(`Error${problem.message}function.unknown MyGame › Event Begin Play`));
   await act(async () => { fireEvent.click(within(dialog).getByTestId("play-blocked-row")); });
   expect(openDocument).toHaveBeenCalledWith({ kind: "graph", path: "assets/MyGame.hasset", label: "MyGame" });
   expect(host.validation.setFocusDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ nodeId: "begin" }), "graph:assets/MyGame.hasset");

@@ -12,6 +12,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@haptic/ui/components/tooltip";
+import { cn } from "@haptic/ui/lib/utils";
 import { PickerAssetGuidContext } from "./asset-thumbnail";
 
 export type AssetOpenApi = {
@@ -60,33 +61,40 @@ export function AssetPickerControl({
   const testId = triggerTestId(children);
 
   return (
-    <div data-slot="asset-picker-control" className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-stretch gap-1">
-      <div className="min-w-0">
+    <div
+      data-slot="asset-picker-control"
+      className={cn(
+        "grid min-w-0 items-stretch gap-1",
+        // Open is as wide as the picker is tall: one chrome row, or a phone's 44px.
+        showOpen
+          ? "grid-cols-[minmax(0,1fr)_var(--chrome-row,28px)] max-md:pointer-coarse:grid-cols-[minmax(0,1fr)_var(--touch-target)]"
+          : "grid-cols-[minmax(0,1fr)]",
+      )}
+    >
+      <div className="grid min-w-0">
         <PickerAssetGuidContext.Provider value={guid || null}>{children}</PickerAssetGuidContext.Provider>
       </div>
       {showOpen && api ? (
-        <div className="relative aspect-square h-full w-auto shrink-0">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  aria-label="Open Asset"
-                  className="h-full w-full p-0"
-                  data-testid={testId ? `${testId}-open` : "asset-picker-open"}
-                  onClick={() => {
-                    api.openAsset(guid);
-                  }}
-                />
-              }
-            >
-              <SquareArrowOutUpRightIcon />
-            </TooltipTrigger>
-            <TooltipContent>Open Asset</TooltipContent>
-          </Tooltip>
-        </div>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Open Asset"
+                className="size-full text-muted-foreground"
+                data-testid={testId ? `${testId}-open` : "asset-picker-open"}
+                onClick={() => {
+                  api.openAsset(guid);
+                }}
+              />
+            }
+          >
+            <SquareArrowOutUpRightIcon />
+          </TooltipTrigger>
+          <TooltipContent>Open Asset</TooltipContent>
+        </Tooltip>
       ) : null}
     </div>
   );

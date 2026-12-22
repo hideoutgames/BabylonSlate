@@ -192,7 +192,7 @@ const TOOLS: Array<{
 
 const EMPTY_TILESETS_COPY = "Add a Tileset to start painting.";
 const TILESET_VISUAL = resolveTypeVisual({ assetType: "Tileset" });
-const TOOL_ITEM = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 /** The content of a tab whose document has not loaded; one object, so it normalizes once. */
 const NO_PAYLOAD: Record<string, unknown> = {};
 
@@ -365,7 +365,7 @@ export function TilemapDetails({
               type="button"
               variant="ghost"
               size="xs"
-              className="pointer-coarse:min-h-11"
+              className="pointer-coarse:min-h-[var(--touch-control)]"
               disabled={!painted}
               data-testid="tilemap-center-pivot"
               onClick={() => commitMap(centerTilemapPivot(tilemap))}
@@ -530,7 +530,7 @@ export function TilemapDetails({
           const asset = assets.find((entry) => entry.guid === value);
           return (
             <div
-              className="flex min-h-[var(--chrome-row,28px)] min-w-0 items-center gap-2 rounded-md px-1.5 text-sm pointer-coarse:min-h-11"
+              className="flex min-h-[var(--chrome-row,28px)] min-w-0 items-center gap-2 rounded-md px-1.5 text-sm pointer-coarse:min-h-[var(--touch-control)]"
               data-testid={`tilemap-tileset-${value}`}
             >
               <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -624,7 +624,7 @@ export function TilemapDetails({
             type="button"
             variant="outline"
             size="sm"
-            className="min-h-[var(--chrome-row,28px)] w-fit pointer-coarse:min-h-[var(--touch-target,44px)]"
+            className="min-h-[var(--chrome-row,28px)] w-fit pointer-coarse:min-h-[var(--touch-control)]"
             disabled={!layer}
             data-testid="tilemap-layers-duplicate"
             onClick={() => {
@@ -656,7 +656,7 @@ export function TilemapDetails({
                 size="sm"
                 aria-pressed={value === layer?.id}
                 className={cn(
-                  "min-w-0 flex-1 justify-start pointer-coarse:min-h-11",
+                  "min-w-0 flex-1 justify-start pointer-coarse:min-h-[var(--touch-control)]",
                   value === layer?.id && "bg-accent font-medium text-accent-foreground",
                   !entry.visible && "text-muted-foreground",
                 )}
@@ -670,7 +670,7 @@ export function TilemapDetails({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="shrink-0 text-muted-foreground pointer-coarse:size-11"
+                className="shrink-0 text-muted-foreground pointer-coarse:size-[var(--touch-control)]"
                 aria-label={visibilityLabel}
                 title={visibilityLabel}
                 data-testid={`tilemap-layer-visibility-${value}`}
@@ -837,7 +837,7 @@ export function TilemapPalette({
             <div role="group" aria-label="Autotiles" className="flex flex-col gap-1 px-2 pb-3">
               {autotiles.map(({ ref, tileset, terrainId, name, fill, covered, total }) => {
                 const brush = { guid: ref.guid, terrainId };
-                const label = severalTilesets ? `${name} · ${tilesetName(ref.guid)}` : name;
+                const label = severalTilesets ? `${name} (${tilesetName(ref.guid)})` : name;
                 if (fill === 0) {
                   return (
                     <Button
@@ -845,7 +845,7 @@ export function TilemapPalette({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-auto justify-start gap-2 border-dashed py-1 pl-1 text-left font-normal pointer-coarse:min-h-11"
+                      className="h-auto justify-start gap-2 border-dashed py-1 pl-1 text-left font-normal pointer-coarse:min-h-[var(--touch-control)]"
                       disabled={!assetOpen}
                       onClick={() => assetOpen?.openAsset(ref.guid)}
                       data-testid={`tilemap-palette-autotile-setup-${ref.guid}-${terrainId}`}
@@ -864,7 +864,7 @@ export function TilemapPalette({
                     key={`${ref.guid}:${terrainId}`}
                     variant="outline"
                     size="sm"
-                    className="h-auto justify-start gap-2 py-1 pl-1 text-left pointer-coarse:min-h-11"
+                    className="h-auto justify-start gap-2 py-1 pl-1 text-left pointer-coarse:min-h-[var(--touch-control)]"
                     pressed={pressed}
                     onPressedChange={(next) => session?.setSelectedTerrain(next ? brush : null)}
                     data-testid={`tilemap-palette-terrain-${ref.guid}-${terrainId}`}
@@ -1028,7 +1028,7 @@ const PaletteGroup = memo(function PaletteGroup({
       </h3>
       <div
         ref={gridRef}
-        className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] content-start gap-1 px-2 pb-3 pointer-coarse:grid-cols-[repeat(auto-fill,minmax(var(--touch-target,44px),1fr))]"
+        className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] content-start gap-1 px-2 pb-3 pointer-coarse:grid-cols-[repeat(auto-fill,minmax(var(--touch-control),1fr))]"
         style={gridStyle}
         data-testid={`tilemap-palette-grid-${tilesetRef.guid}`}
       >
@@ -1717,7 +1717,7 @@ export function TilemapPaint({
             variant="outline"
             size="sm"
             aria-label={`Paint Layer: ${layer?.name ?? "Layer"}${layerHidden ? " (Hidden)" : ""}`}
-            className={cn("max-w-48 pointer-coarse:min-h-11", layerHidden && "text-muted-foreground")}
+            className={cn("max-w-48 pointer-coarse:min-h-[var(--touch-control)]", layerHidden && "text-muted-foreground")}
             data-testid="tilemap-paint-layer"
             data-hidden={layerHidden ? "true" : undefined}
           >
@@ -1741,7 +1741,7 @@ export function TilemapPaint({
                   type="button"
                   label="Place"
                   shortcut="Enter"
-                  className="pointer-coarse:size-11"
+                  className="pointer-coarse:size-[var(--touch-control)]"
                   data-testid="tilemap-select-place"
                   onClick={() => {
                     select.place();
@@ -1754,7 +1754,7 @@ export function TilemapPaint({
                   type="button"
                   label="Cancel Paste"
                   shortcut="Escape"
-                  className="pointer-coarse:size-11"
+                  className="pointer-coarse:size-[var(--touch-control)]"
                   data-testid="tilemap-select-cancel-paste"
                   onClick={() => {
                     select.cancelPaste();
@@ -1769,7 +1769,7 @@ export function TilemapPaint({
                 type="button"
                 label="Select All"
                 shortcut={keybinds.get("edit.selectAll")?.[0]}
-                className="pointer-coarse:size-11"
+                className="pointer-coarse:size-[var(--touch-control)]"
                 data-testid="tilemap-select-all"
                 onClick={() => {
                   select.selectAll();
@@ -1782,7 +1782,7 @@ export function TilemapPaint({
             <Toggle
               variant="outline"
               size="sm"
-              className="pointer-coarse:min-h-11"
+              className="pointer-coarse:min-h-[var(--touch-control)]"
               pressed={select.allLayers}
               onPressedChange={select.setAllLayers}
               data-testid="tilemap-select-all-layers"
@@ -1803,7 +1803,7 @@ export function TilemapPaint({
                     size="icon-sm"
                     aria-label="Selection Actions"
                     title="Selection Actions"
-                    className="pointer-coarse:size-11"
+                    className="pointer-coarse:size-[var(--touch-control)]"
                     data-testid="tilemap-select-actions"
                   >
                     <EllipsisIcon />
@@ -1845,7 +1845,7 @@ export function TilemapPaint({
               localId={terrainBrush.localId}
               tileset={terrainBrush.tileset}
               atlas={atlases.get(terrainBrush.brush.guid) ?? null}
-              className="size-7 rounded-sm ring-1 ring-border pointer-coarse:size-11"
+              className="size-7 rounded-sm ring-1 ring-border pointer-coarse:size-[var(--touch-control)]"
             />
           ) : (
             <TileThumb
@@ -1855,7 +1855,7 @@ export function TilemapPaint({
               atlas={decoded ? atlases.get(decoded.guid) ?? null : null}
               selected={false}
               onSelect={() => {}}
-              className="size-7 pointer-coarse:size-11"
+              className="size-7 pointer-coarse:size-[var(--touch-control)]"
               testId="tilemap-selected-tile"
             />
           )}
@@ -1868,12 +1868,12 @@ export function TilemapPaint({
                 ? `${
                     assets.find((asset) => asset.guid === terrainBrush.brush.guid)?.name ??
                     "Tileset"
-                  } · ${terrainBrush.terrain.name}`
+                  }: ${terrainBrush.terrain.name}`
                 : decoded
                   ? `${
                       assets.find((asset) => asset.guid === decoded.guid)?.name ??
                       "Tileset"
-                    } · Tile ${localTileId}`
+                    }: Tile ${localTileId}`
                   : `GID ${selectedGid}`}
             </span>
           )}

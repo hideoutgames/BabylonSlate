@@ -47,8 +47,9 @@ function baseResult(
 }
 
 describe("play trace spill", () => {
-  it("names a derived session file from the stop timestamp", () => {
-    expect(recordedTraceFileName(1_700_000_000_000)).toBe("session-1700000000000");
+  it("names a trace for when it ended, how long it runs and its ticks", () => {
+    const frames = Array.from({ length: 90 }, () => payload.frames[0]!);
+    expect(recordedTraceFileName(1_700_000_000_000, { frames })).toBe("trace-1700000000000-1500-90");
   });
 
   it("writes a .htrace under derived traces and returns a Trace document ref", async () => {

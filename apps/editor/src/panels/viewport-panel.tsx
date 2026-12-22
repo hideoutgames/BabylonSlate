@@ -689,8 +689,8 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       error: sceneLoad.error,
       gpu: sceneLoad.gpu ?? viewportAdapter(),
       details: [
-        `Rendering: Scalability ${clipText(JSON.stringify(render?.quality ?? "default"), 160)} · mode ${render?.mode ?? "default"}`,
-        `Engine Settings: overrides ${appSettings.renderingOverridesEnabled ? "on" : "off"} · hardware scaling ${appSettings.hardwareScalingLevel} · viewport cap ${appSettings.viewportFrameCap} fps · half rate when idle ${appSettings.viewportIdleHalfRate ? "on" : "off"}`,
+        `Rendering: Scalability ${clipText(JSON.stringify(render?.quality ?? "default"), 160)}, mode ${render?.mode ?? "default"}`,
+        `Engine Settings: overrides ${appSettings.renderingOverridesEnabled ? "on" : "off"}, hardware scaling ${appSettings.hardwareScalingLevel}, viewport cap ${appSettings.viewportFrameCap} fps, half rate when idle ${appSettings.viewportIdleHalfRate ? "on" : "off"}`,
         `Scene: ${scene?.actors.length ?? 0} actors`,
       ],
     });
@@ -764,7 +764,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
               type="button"
               size="sm"
               variant="outline"
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              className="pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]"
               data-testid="viewport-load-retry"
               onClick={() => setReloadVersion((version) => version + 1)}
             >

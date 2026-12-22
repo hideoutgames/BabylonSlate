@@ -1,4 +1,5 @@
 import { forwardRef, type ComponentProps } from "react";
+import { SearchIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { Input } from "@haptic/ui/components/input";
 import { cn } from "@haptic/ui/lib/utils";
@@ -12,7 +13,7 @@ export interface SearchInputProps extends Omit<
   "data-testid"?: string;
 }
 
-/** Text field with a trailing clear control when the query is non-empty. */
+/** Text field led by a search glyph, with a trailing clear control when the query is non-empty. */
 export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
   function SearchInput(
     { value, onChange, className, "data-testid": testId, ...props },
@@ -20,12 +21,16 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
   ) {
     return (
       <div className="editor-search-input relative min-w-0 flex-1">
+        <SearchIcon
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+        />
         <Input
           {...props}
           ref={ref}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className={cn("pr-8", className)}
+          className={cn("pr-8 pl-7", className)}
           data-testid={testId}
         />
         {value ? (

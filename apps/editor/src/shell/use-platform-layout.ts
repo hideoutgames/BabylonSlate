@@ -1,12 +1,8 @@
-import { useTouchUi } from "@haptic/editor-kit";
+import { PHONE_LAYOUT_QUERY, useTouchUi } from "@haptic/editor-kit";
 import { isMobilePlatform } from "@haptic/vfs";
 import { useCallback, useSyncExternalStore } from "react";
 
-/** Narrow windows and phone landscape; full-size iPads keep their dock layout. */
-export const PHONE_LAYOUT_QUERY =
-  "(max-width: 767px), (max-height: 500px) and (pointer: coarse)";
-
-function useMediaQuery(query: string): boolean {
+export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(
     (onChange: () => void) => {
       if (typeof window.matchMedia !== "function") return () => {};

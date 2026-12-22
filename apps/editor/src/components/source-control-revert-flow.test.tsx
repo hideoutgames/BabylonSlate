@@ -108,7 +108,7 @@ describe("Revert Asset", () => {
     });
     expect(state.reloadDocs).toHaveBeenCalledWith([PATH]);
     const confirm = await screen.findByTestId("source-control-revert-confirm");
-    expect(confirm.textContent).toContain(`Reverting replaces Forest with its version from main · ${service.getSnapshot().head!.slice(0, 7)}. It cannot be undone.`);
+    expect(confirm.textContent).toContain(`Reverting replaces Forest with its version from main (${service.getSnapshot().head!.slice(0, 7)}). It cannot be undone.`);
     await act(async () => {
       fireEvent.click(screen.getByTestId("source-control-revert-confirm-action"));
     });
@@ -127,7 +127,7 @@ describe("Revert Asset", () => {
     render(<SourceControlRevertFlow request={{ path: ADDED, name: "Rock", ref: { kind: "head" } }} onDone={onDone} />);
     const confirm = await screen.findByTestId("source-control-revert-confirm");
     expect(confirm.textContent).toContain("Delete Rock?");
-    expect(confirm.textContent).toContain(`Rock is not in main · ${service.getSnapshot().head!.slice(0, 7)}, so reverting deletes it. It cannot be undone.`);
+    expect(confirm.textContent).toContain(`Rock is not in main (${service.getSnapshot().head!.slice(0, 7)}), so reverting deletes it. It cannot be undone.`);
     expect(confirm.textContent).not.toContain("replaces");
     expect(screen.getByTestId("source-control-revert-confirm-action").textContent).toBe("Delete");
     await act(async () => {
@@ -219,7 +219,7 @@ describe("Revert Project Settings", () => {
     expect(state.reloadProject).toHaveBeenCalled();
     const confirm = await screen.findByTestId("source-control-revert-confirm");
     expect(confirm.textContent).toContain("Revert Project Settings?");
-    expect(confirm.textContent).toContain(`Reverting replaces Project Settings with their version from main · ${service.getSnapshot().head!.slice(0, 7)}, then the project reloads. It cannot be undone.`);
+    expect(confirm.textContent).toContain(`Reverting replaces Project Settings with their version from main (${service.getSnapshot().head!.slice(0, 7)}), then the project reloads. It cannot be undone.`);
     await act(async () => {
       fireEvent.click(screen.getByTestId("source-control-revert-confirm-action"));
     });

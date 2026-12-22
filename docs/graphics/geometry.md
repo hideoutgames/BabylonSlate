@@ -9,7 +9,7 @@ Beyond imported models and primitives, Haptic has components that draw paths, ca
 | [Deformer](../components/deformer.md) | Bending and squashing a mesh with a cage | **Add Component > Rendering** |
 | [Dynamic Runtime Mesh](../components/dynamic-runtime-mesh.md) | Meshes built by scripts during Play | **Add Component > Rendering** |
 | [Outline](../components/outline.md) | A colored silhouette around one actor | **Add Component > Rendering** |
-| [3D Text](../components/text-3d.md) | Text in the world | **Place Actors > Environment**, **Add Component > Rendering** |
+| [3D Text](../components/text-3d.md) | Text in the world | **Place Actors > Basic**, **Add Component > Rendering** |
 
 ## Splines
 

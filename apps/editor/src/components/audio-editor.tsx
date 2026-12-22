@@ -43,7 +43,7 @@ import { createAudioPreviewSession } from "../lib/audio-preview";
 import { decodeAudioWaveformPeaks } from "../lib/audio-waveform-decode";
 import { asRecord } from "../lib/as-record";
 
-const TOOL_ITEM = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 const AUDIO_VISUAL = resolveTypeVisual({ assetType: "Audio" });
 
 function useAudioDocument() {
@@ -535,7 +535,7 @@ export function AudioClips({
           return (
             <li
               key={clip.chunkId}
-              className="flex min-h-[var(--chrome-row,28px)] items-center gap-2 border-b border-border px-2 py-1 pointer-coarse:min-h-11"
+              className="flex min-h-[var(--chrome-row,28px)] items-center gap-2 border-b border-border px-2 py-1 pointer-coarse:min-h-[var(--touch-control)]"
             >
               <AudioLinesIcon className="icon-sm shrink-0" style={{ color: AUDIO_VISUAL.colorVar }} aria-hidden />
               <span className="min-w-0 flex-1 truncate text-sm" data-testid={`audio-clip-${index}-name`}>
@@ -565,7 +565,7 @@ export function AudioClips({
                 />
               </div>
               {clip.chunkId === AUDIO_DEFAULT_SOURCE_CHUNK ? (
-                <span aria-hidden className="size-7 shrink-0 pointer-coarse:size-11" />
+                <span aria-hidden className="size-7 shrink-0 pointer-coarse:size-[var(--touch-control)]" />
               ) : (
                 <IconActionButton
                   label={`Remove ${clip.name}`}

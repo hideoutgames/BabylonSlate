@@ -20,19 +20,15 @@ import { SelectableText, isCoarsePointerEnvironment } from "@haptic/editor-kit";
 import { Button, buttonVariants } from "@haptic/ui/components/button";
 import { Input } from "@haptic/ui/components/input";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@haptic/ui/components/sheet";
+import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
 import { cn } from "@haptic/ui/lib/utils";
-import { XIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, CircleXIcon, CopyIcon, CornerDownLeftIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import {
   mergeDebugConsoleTranscript,
   type DebugConsoleTranscriptEntry,
 } from "../lib/debug-console-transcript";
+import { IconActionButton } from "./icon-action-button";
+import { PlayToolPanel } from "./play-tool-panel";
 
 export type ConsoleExecuteResult = { success: boolean; output: string };
 
@@ -64,30 +60,38 @@ type TranscriptEntry = DebugConsoleTranscriptEntry;
 const isWarning = (severity: string) =>
   severity === "warning" || severity === "warn";
 
+/** Which lines show: all, or only the errors or the warnings. */
+type LineFilter = "all" | "errors" | "warnings";
+const matchesFilter = (entry: TranscriptEntry, filter: LineFilter) =>
+  filter === "all" || (filter === "errors" ? entry.severity === "error" : isWarning(entry.severity));
+
 /** Rows keep identity across renders, so draft, stats, and inspect polls skip them. */
 const TranscriptRow = memo(function TranscriptRow({
   entry,
 }: {
   entry: TranscriptEntry;
 }) {
+  const error = entry.severity === "error";
+  const warning = isWarning(entry.severity);
+  const command = entry.severity === "command";
+  const Mark = error ? CircleXIcon : warning ? TriangleAlertIcon : command ? ChevronRightIcon : null;
   return (
     <div
       className={cn(
-        "whitespace-pre-wrap break-words",
-        entry.severity === "error"
-          ? "text-destructive"
-          : isWarning(entry.severity)
-            ? "text-(--warning)"
-            : entry.severity === "command"
-              ? "text-foreground"
-              : entry.severity === "info"
-                ? "text-muted-foreground"
-                : "text-foreground/85",
+        "flex gap-2 px-3 py-0.5 text-foreground/85",
+        error && "bg-destructive/10 text-destructive",
+        warning && "bg-(--warning)/10 text-(--warning)",
+        command && "mt-1 font-semibold text-foreground",
+        entry.severity === "info" && "text-muted-foreground",
       )}
       data-testid={entry.testId}
       data-severity={entry.severity}
     >
-      <SelectableText>{entry.text}</SelectableText>
+      <span className="flex h-[18px] w-3.5 shrink-0 items-center">
+        {Mark ? <Mark className="size-3.5" aria-hidden="true" /> : null}
+        {error || warning ? <span className="sr-only">{error ? "Error:" : "Warning:"}</span> : null}
+      </span>
+      <SelectableText className="min-w-0 flex-1 whitespace-pre-wrap break-words">{entry.text}</SelectableText>
     </div>
   );
 });
@@ -107,7 +111,7 @@ function commandUsage(command: RegisteredCommand): string {
     .join(" ");
 }
 
-/** Flat console over the running view, shared by Play and Preview Build. */
+/** The console over the running game, shared by Play, Simulate and Preview Build. */
 export function DebugConsole({
   open,
   onOpenChange,
@@ -133,7 +137,9 @@ export function DebugConsole({
   const [activeSuggestion, setActiveSuggestion] = useState(0);
   const [clearedLogId, setClearedLogId] = useState(-Infinity);
   const [executing, setExecuting] = useState(false);
-  const [copyStatus, setCopyStatus] = useState("");
+  const [copied, setCopied] = useState<"" | "Copied" | "Copy Failed">("");
+  const [filter, setFilter] = useState<LineFilter>("all");
+  const [typing, setTyping] = useState(false);
   // Terminal block caret: null while unfocused or while a range is selected.
   const [caret, setCaret] = useState<{ index: number; scrollLeft: number; font: string; inset: string } | null>(null);
   const syncCaret = useCallback(() => {
@@ -173,11 +179,14 @@ export function DebugConsole({
     }
     return { errors, warnings };
   }, [transcript]);
+  const shown = useMemo(() => transcript.filter((entry) => matchesFilter(entry, filter)), [filter, transcript]);
 
+  // Suggestions take room from the output, so the last lines stay in view above them.
+  const suggesting = suggestions.length > 0;
   useEffect(() => {
     if (open && followOutputRef.current)
       transcriptEndRef.current?.scrollIntoView?.({ block: "end" });
-  }, [transcript, open]);
+  }, [shown, suggesting, open]);
   useEffect(() => {
     suggestionsRef.current
       ?.querySelector('[aria-selected="true"]')
@@ -203,7 +212,7 @@ export function DebugConsole({
         {
           id: `command-${id}`,
           timestamp: Date.now(),
-          text: `> ${trimmed}`,
+          text: trimmed,
           severity: "command",
         },
       ].slice(-TRANSCRIPT_LIMIT),
@@ -317,239 +326,214 @@ export function DebugConsole({
     setEntries([]);
     // Log ids increase, so the newest log carries the highest id.
     setClearedLogId((previous) => Math.max(previous, logs.at(-1)?.id ?? previous));
-    setCopyStatus("");
+    setCopied("");
+    setFilter("all");
   };
   const copyTranscript = async () => {
     try {
       await navigator.clipboard.writeText(
-        transcript.map((entry) => entry.text).join("\n"),
+        shown.map((entry) => (entry.severity === "command" ? `> ${entry.text}` : entry.copyText ?? entry.text)).join("\n"),
       );
-      setCopyStatus("Copied");
+      setCopied("Copied");
     } catch {
-      setCopyStatus("Copy Failed");
+      setCopied("Copy Failed");
     }
   };
 
   return (
-    // The game keeps running and taking input while the console is open, so only
-    // Escape and the close button dismiss it, never a press or focus move outside.
-    <Sheet open={open} onOpenChange={onOpenChange} modal={false} disablePointerDismissal>
-      <SheetContent
-        side="bottom"
-        showCloseButton={false}
-        showOverlay={false}
-        className="w-full rounded-none border-t-border bg-background/92 font-mono text-xs shadow-none backdrop-blur-sm data-[side=bottom]:h-[min(40dvh,22rem)] pointer-coarse:data-[side=bottom]:h-[min(50dvh,26rem)]"
-        bodyClassName="gap-0 overflow-hidden"
-        data-testid="debug-console"
-        // Opened from a toolbar button, so Base UI reports no interaction type. Touch and pen
-        // environments keep the transcript focused so the on-screen keyboard stays down.
-        initialFocus={(interaction) =>
-          isCoarsePointerEnvironment() && interaction !== "keyboard" ? bodyRef.current : inputRef.current
-        }
-        onKeyDown={(event) => event.stopPropagation()}
-        onKeyUp={(event) => event.stopPropagation()}
+    <PlayToolPanel
+      tool="console"
+      open={open}
+      onOpenChange={onOpenChange}
+      data-testid="debug-console"
+      // Opened from a toolbar button, so Base UI reports no interaction type. Touch and pen
+      // environments keep the transcript focused so the on-screen keyboard stays down.
+      initialFocus={(interaction) =>
+        isCoarsePointerEnvironment() && interaction !== "keyboard" ? bodyRef.current : inputRef.current
+      }
+      onKeyDown={(event) => event.stopPropagation()}
+      onKeyUp={(event) => event.stopPropagation()}
+      status={(
+        <ToggleGroup
+          variant="outline"
+          size="sm"
+          spacing={0}
+          aria-label="Show Lines"
+          value={[filter]}
+          onValueChange={(value) => setFilter((value[0] as LineFilter | undefined) ?? "all")}
+        >
+          <ToggleGroupItem value="all" data-testid="debug-console-filter-all">All<span className="text-muted-foreground tabular-nums">{transcript.length}</span></ToggleGroupItem>
+          <ToggleGroupItem value="errors" aria-label={`Errors ${counts.errors}`} data-testid="debug-console-filter-errors">
+            <CircleXIcon data-icon="inline-start" className={cn(counts.errors > 0 && "text-destructive")} />
+            <span className="tabular-nums">{counts.errors}</span>
+          </ToggleGroupItem>
+          <ToggleGroupItem value="warnings" aria-label={`Warnings ${counts.warnings}`} data-testid="debug-console-filter-warnings">
+            <TriangleAlertIcon data-icon="inline-start" className={cn(counts.warnings > 0 && "text-(--warning)")} />
+            <span className="tabular-nums">{counts.warnings}</span>
+          </ToggleGroupItem>
+        </ToggleGroup>
+      )}
+      actions={<>
+        <IconActionButton label={copied || "Copy Transcript"} variant="ghost" size="icon-sm" data-testid="debug-console-copy" onClick={() => void copyTranscript()}>
+          {copied === "Copied" ? <CheckIcon /> : <CopyIcon />}
+        </IconActionButton>
+        <IconActionButton label="Clear" variant="ghost" size="icon-sm" data-testid="debug-console-clear" onClick={clearTranscript}>
+          <Trash2Icon />
+        </IconActionButton>
+      </>}
+    >
+      <ScrollArea
+        className="min-h-0 flex-1 border-t border-border"
+        // The inner viewport scrolls and scroll does not bubble; capture it here.
+        onScrollCapture={(event) => {
+          const viewport = event.target as HTMLElement;
+          followOutputRef.current =
+            viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 48;
+        }}
       >
-        <SheetHeader className="h-6 flex-row items-center gap-3 border-b bg-panel-header/80 py-0 pr-0.5 pl-2 pointer-coarse:h-11">
-          <SheetTitle className="font-mono text-xs font-medium text-muted-foreground">
-            Console
-          </SheetTitle>
-          <span className="text-[11px] text-muted-foreground/70 tabular-nums">
-            {transcript.length} {transcript.length === 1 ? "line" : "lines"}
-            {counts.errors ? (
-              <span className="text-destructive">
-                {" · "}
-                {counts.errors} {counts.errors === 1 ? "error" : "errors"}
-              </span>
-            ) : null}
-            {counts.warnings ? (
-              <span className="text-(--warning)">
-                {" · "}
-                {counts.warnings} {counts.warnings === 1 ? "warning" : "warnings"}
-              </span>
-            ) : null}
-          </span>
-          <div className="ml-auto flex shrink-0 items-center">
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              className="h-5 font-sans text-[11px] text-muted-foreground pointer-coarse:min-h-11"
-              data-testid="debug-console-clear"
-              onClick={clearTranscript}
+        <div
+          ref={bodyRef}
+          tabIndex={-1}
+          className="flex min-h-full flex-col py-1 font-mono text-xs leading-[18px] outline-none"
+          data-testid="debug-console-transcript"
+          role="log"
+          aria-label="Play Console Output"
+          aria-live="polite"
+        >
+          {shown.map((entry) => (
+            <TranscriptRow key={entry.id} entry={entry} />
+          ))}
+          {shown.length === 0 ? (
+            <p className="px-3 font-sans text-sm text-muted-foreground" data-testid="debug-console-empty">
+              {filter === "errors" ? "No Errors." : filter === "warnings" ? "No Warnings." : "The game's log shows here. Type help to list the commands."}
+            </p>
+          ) : null}
+          <div ref={transcriptEndRef} />
+        </div>
+      </ScrollArea>
+      {suggesting ? (
+        <div
+          ref={suggestionsRef}
+          id={listId}
+          role="listbox"
+          aria-label="Console Suggestions"
+          className="max-h-[min(40%,13rem)] shrink-0 overflow-y-auto overscroll-y-contain border-t border-border bg-popover p-1 touch-pan-y"
+          data-testid="debug-console-suggestions"
+        >
+          {suggestions.map((name, index) => {
+            const command = commands.find((entry) => entry.name === name);
+            return (
+              <div
+                key={name}
+                id={`${listId}-${index}`}
+                role="option"
+                tabIndex={-1}
+                aria-selected={index === selectedIndex}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  "flex h-auto min-h-6 w-full justify-start gap-3 rounded-md px-2 py-0.5 text-left font-mono text-xs font-normal touch-pan-y pointer-coarse:min-h-[var(--touch-control)]",
+                  index === selectedIndex && "bg-accent text-accent-foreground",
+                )}
+                data-testid={`debug-console-suggest-${name}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => applySuggestion(name)}
+              >
+                <span className="shrink-0 font-semibold">{name}</span>
+                {command ? (
+                  <span className="min-w-0 truncate text-muted-foreground">
+                    {commandUsage(command)}
+                    {command.parameters.length ? "  " : ""}
+                    <span className="font-sans">{command.description}</span>
+                  </span>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      <form
+        className="flex min-h-8 shrink-0 items-center gap-1 border-t border-border pr-1 pl-3 pointer-coarse:min-h-[calc(var(--touch-control)+4px)]"
+        onSubmit={onSubmit}
+      >
+        <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <div className="relative flex min-w-0 flex-1 items-center">
+          <Input
+            ref={inputRef}
+            className="h-7 min-w-0 flex-1 rounded-none border-0 bg-transparent px-1 font-mono text-xs caret-transparent shadow-none focus-visible:ring-0 dark:bg-transparent pointer-coarse:min-h-[var(--touch-control)]"
+            value={draft}
+            onChange={(event) => updateDraft(event.target.value)}
+            onKeyDown={onKeyDown}
+            onSelect={syncCaret}
+            onFocus={() => { setTyping(true); syncCaret(); }}
+            onBlur={() => { setTyping(false); setCaret(null); }}
+            onScroll={syncCaret}
+            // The block caret stands at the start of an empty line, so the hint shows only without it.
+            placeholder={caret ? undefined : "Type a command"}
+            aria-label="Console command"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={suggesting}
+            aria-controls={suggesting ? listId : undefined}
+            aria-activedescendant={
+              suggesting ? `${listId}-${selectedIndex}` : undefined
+            }
+            data-testid="debug-console-input"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            autoFocus={false}
+          />
+          {caret ? (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre"
+              style={{ font: caret.font, paddingLeft: caret.inset }}
             >
-              Clear
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              className="h-5 font-sans text-[11px] text-muted-foreground pointer-coarse:min-h-11"
-              data-testid="debug-console-copy"
-              onClick={() => void copyTranscript()}
-            >
-              {copyStatus || "Copy Transcript"}
-            </Button>
-            <SheetClose
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="size-5 text-muted-foreground pointer-coarse:size-11"
-                  aria-label="Close"
-                  title="Close (Esc)"
+              <span style={{ transform: `translateX(${-caret.scrollLeft}px)` }}>
+                <span className="invisible">{draft.slice(0, caret.index)}</span>
+                <span
+                  className="inline-block h-[1.2em] w-[1ch] align-[-0.25em] animate-caret-blink bg-foreground/60 motion-reduce:animate-none"
+                  data-testid="debug-console-caret"
                 />
-              }
-            >
-              <XIcon />
-            </SheetClose>
-          </div>
-        </SheetHeader>
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          <ScrollArea
-            className="min-h-0 flex-1"
-            // The inner viewport scrolls and scroll does not bubble; capture it here.
-            onScrollCapture={(event) => {
-              const viewport = event.target as HTMLElement;
-              followOutputRef.current =
-                viewport.scrollHeight -
-                  viewport.scrollTop -
-                  viewport.clientHeight <
-                48;
-            }}
-          >
-            <div
-              ref={bodyRef}
-              tabIndex={-1}
-              className="flex min-h-full flex-col justify-end px-2 py-1 leading-[18px] outline-none"
-              data-testid="debug-console-transcript"
-              role="log"
-              aria-label="Play Console Output"
-              aria-live="polite"
-            >
-              {transcript.map((entry) => (
-                <TranscriptRow key={entry.id} entry={entry} />
-              ))}
-              <div ref={transcriptEndRef} />
-            </div>
-          </ScrollArea>
-          {suggestions.length > 0 ? (
-            <div
-              ref={suggestionsRef}
-              id={listId}
-              role="listbox"
-              aria-label="Console Suggestions"
-              className="absolute bottom-0 left-6 z-10 max-h-[min(24dvh,12rem)] w-[min(44rem,calc(100%-2rem))] overflow-y-auto overscroll-y-contain border bg-popover py-0.5 shadow-md touch-pan-y"
-              data-testid="debug-console-suggestions"
-            >
-              {suggestions.map((name, index) => {
-                const command = commands.find((entry) => entry.name === name);
-                return (
-                  <div
-                    key={name}
-                    id={`${listId}-${index}`}
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={index === selectedIndex}
-                    className={cn(
-                      buttonVariants({ variant: "ghost", size: "xs" }),
-                      "flex h-auto min-h-5 w-full justify-start gap-3 rounded-none px-2 py-0 text-left font-mono text-xs font-normal touch-pan-y pointer-coarse:min-h-11",
-                      index === selectedIndex && "bg-accent text-accent-foreground",
-                    )}
-                    data-testid={`debug-console-suggest-${name}`}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => applySuggestion(name)}
-                  >
-                    <span className="shrink-0">{name}</span>
-                    {command ? (
-                      <span className="min-w-0 truncate text-muted-foreground">
-                        {commandUsage(command)}
-                        {command.parameters.length ? "  " : ""}
-                        <span className="font-sans">— {command.description}</span>
-                      </span>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
+              </span>
+            </span>
           ) : null}
         </div>
-        <form
-          className="flex h-7 shrink-0 items-center gap-1 border-t pr-0.5 pl-2 pointer-coarse:h-12"
-          onSubmit={onSubmit}
+        <Button
+          type="submit"
+          size="sm"
+          variant={draft.trim() ? "default" : "ghost"}
+          className="font-sans"
+          disabled={executing || !draft.trim()}
+          data-testid="debug-console-submit"
         >
-          <span aria-hidden="true" className="shrink-0 text-muted-foreground">
-            &gt;
-          </span>
-          <div className="relative flex min-w-0 flex-1 items-center">
-            <Input
-              ref={inputRef}
-              className="h-6 min-w-0 flex-1 rounded-none border-0 bg-transparent px-1 font-mono text-xs caret-transparent shadow-none focus-visible:ring-0 dark:bg-transparent pointer-coarse:min-h-11"
-              value={draft}
-              onChange={(event) => updateDraft(event.target.value)}
-              onKeyDown={onKeyDown}
-              onSelect={syncCaret}
-              onFocus={syncCaret}
-              onBlur={() => setCaret(null)}
-              onScroll={syncCaret}
-              aria-label="Console command"
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded={suggestions.length > 0}
-              aria-controls={suggestions.length > 0 ? listId : undefined}
-              aria-activedescendant={
-                suggestions.length > 0 ? `${listId}-${selectedIndex}` : undefined
-              }
-              data-testid="debug-console-input"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              autoFocus={false}
-            />
-            {caret ? (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre"
-                style={{ font: caret.font, paddingLeft: caret.inset }}
-              >
-                <span style={{ transform: `translateX(${-caret.scrollLeft}px)` }}>
-                  <span className="invisible">{draft.slice(0, caret.index)}</span>
-                  <span
-                    className="inline-block h-[1.2em] w-[1ch] align-[-0.25em] animate-caret-blink bg-foreground/60 motion-reduce:animate-none"
-                    data-testid="debug-console-caret"
-                  />
-                </span>
-              </span>
-            ) : null}
-          </div>
+          <CornerDownLeftIcon data-icon="inline-start" />
+          {executing ? "Running" : "Run"}
+        </Button>
+      </form>
+      {/* Keys an on-screen keyboard hides, while it is up. */}
+      {typing ? <div
+        className="hidden shrink-0 gap-1 px-2 pb-1 pointer-coarse:flex"
+        data-testid="debug-console-accessory"
+        // Keeps the focus, and so the keyboard, in the line.
+        onPointerDown={(event) => event.preventDefault()}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        {ACCESSORY.map((token) => (
           <Button
-            type="submit"
-            size="xs"
-            variant="ghost"
-            className="h-5 font-sans text-[11px] text-muted-foreground pointer-coarse:min-h-11"
-            disabled={executing || !draft.trim()}
-            data-testid="debug-console-submit"
+            key={token}
+            type="button"
+            variant="secondary"
+            size="touch-icon"
+            // One line at any width.
+            className="min-w-0! max-w-10 flex-1"
+            aria-label={token === "Tab" ? "Tab" : `Insert ${token}`}
+            onClick={() => insert(token)}
           >
-            {executing ? "Running" : "Run"}
+            {token === "Tab" ? "⇥" : token}
           </Button>
-        </form>
-        <div
-          className="hidden shrink-0 flex-wrap gap-1 px-2 pb-1 pointer-coarse:flex"
-          data-testid="debug-console-accessory"
-        >
-          {ACCESSORY.map((token) => (
-            <Button
-              key={token}
-              type="button"
-              variant="secondary"
-              size="touch-icon"
-              aria-label={token === "Tab" ? "Tab" : `Insert ${token}`}
-              onClick={() => insert(token)}
-            >
-              {token === "Tab" ? "⇥" : token}
-            </Button>
-          ))}
-        </div>
-      </SheetContent>
-    </Sheet>
+        ))}
+      </div> : null}
+    </PlayToolPanel>
   );
 }

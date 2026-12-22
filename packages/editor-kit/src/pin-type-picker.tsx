@@ -111,7 +111,7 @@ export function PinTypePicker({
         className={cn(
           "justify-start",
           compact
-            ? "h-6 shrink-0 px-1.5 font-normal text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
+            ? "h-6 shrink-0 px-1.5 font-normal text-muted-foreground hover:text-foreground pointer-coarse:min-h-[var(--touch-control)]"
             : "min-h-[var(--chrome-row,28px)]",
         )}
         data-testid={testId}

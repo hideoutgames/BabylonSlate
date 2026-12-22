@@ -39,7 +39,7 @@ function PlaybackPosition({
         {frameIndex + 1}
       </span>
       /{frameCount}
-      {" · "}
+      {", "}
       <span className="inline-block text-right text-foreground" style={{ minWidth: `${timeDigits}ch` }}>
         {Math.round(timeMs)}
       </span>

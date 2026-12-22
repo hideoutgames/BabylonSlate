@@ -451,7 +451,8 @@ describe("content-browser-helpers", () => {
     expect(rows[0]).toMatchObject({
       hasChildren: true,
       expanded: true,
-      label: "assets",
+      // The project's own folder, by the name the breadcrumbs and pickers give it.
+      label: "Content",
     });
     expect(rows.find((row) => row.id === "assets/hero.hasset")).toMatchObject({
       kind: "asset",

@@ -11,6 +11,7 @@ import { Switch } from "@haptic/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
 import { useOpenProjectSettings } from "../components/project-settings-opener";
 import { useSourceControlActions, useSourceControlDiff, useSourceControlDiffState } from "../components/source-control-actions";
+import { PhoneDiffPickers } from "../components/source-control-diff-pickers";
 import { useDocumentActions, useIntegratedSyncState } from "../context/document-context";
 import { refLabel, type DiffTarget } from "../services/source-control-diff";
 import { DiffPlaceholder, StatusBadge, useDiffWindowShown } from "./diff-common";
@@ -70,7 +71,7 @@ function graphGroups(diff: AssetDiff, graph: GraphDiff, selection: string | null
   };
 }
 
-/** The Actors window's chosen group, as the Project Settings category it names (`group:<category>`). */
+/** The Items window's chosen group, as the Project Settings category it names (`group:<category>`). */
 function selectedCategory(selection: string | null): string | undefined {
   return selection?.startsWith(GROUP_PREFIX) ? selection.slice(GROUP_PREFIX.length) : undefined;
 }
@@ -84,44 +85,47 @@ function Toolbar({ children, target, diff }: { children: ReactNode; target: Diff
   const kind = diff.type ? documentKindForAssetType(diff.type) : null;
   const label = diff.type ? kindLabel(diff.type) : "Asset";
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border p-1.5" data-testid="diff-toolbar">
-      {children}
-      <span className="flex-1" />
-      {project ? (
+    <>
+      <PhoneDiffPickers />
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border p-1.5" data-testid="diff-toolbar">
+        {children}
+        <span className="flex-1" />
+        {project ? (
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="diff-open-project-settings"
+            disabled={!openProjectSettings}
+            onClick={() => openProjectSettings?.(selectedCategory(selection))}
+          >
+            <SettingsIcon data-icon="inline-start" />
+            Open Project Settings
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="diff-open-asset"
+            disabled={!kind || diff.status === "removed"}
+            onClick={() => { if (kind) void openDocument({ kind, path: target.path, label: target.name }); }}
+          >
+            <ExternalLinkIcon data-icon="inline-start" />
+            Open {label}
+          </Button>
+        )}
         <Button
           variant="outline"
           size="sm"
-          data-testid="diff-open-project-settings"
-          disabled={!openProjectSettings}
-          onClick={() => openProjectSettings?.(selectedCategory(selection))}
+          data-testid="diff-revert"
+          // Reverting writes the base version; the working copy as base has nothing to write.
+          disabled={target.base.kind === "working"}
+          onClick={() => actions.requestRevert({ path: target.path, name: target.name, ref: target.base })}
         >
-          <SettingsIcon data-icon="inline-start" />
-          Open Project Settings
+          <Undo2Icon data-icon="inline-start" />
+          {project ? "Revert Project Settings" : "Revert Asset"}
         </Button>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          data-testid="diff-open-asset"
-          disabled={!kind || diff.status === "removed"}
-          onClick={() => { if (kind) void openDocument({ kind, path: target.path, label: target.name }); }}
-        >
-          <ExternalLinkIcon data-icon="inline-start" />
-          Open {label}
-        </Button>
-      )}
-      <Button
-        variant="outline"
-        size="sm"
-        data-testid="diff-revert"
-        // Reverting writes the base version; the working copy as base has nothing to write.
-        disabled={target.base.kind === "working"}
-        onClick={() => actions.requestRevert({ path: target.path, name: target.name, ref: target.base })}
-      >
-        <Undo2Icon data-icon="inline-start" />
-        {project ? "Revert Project Settings" : "Revert Asset"}
-      </Button>
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -152,7 +156,7 @@ export function DiffContents({ api }: { api?: DockviewPanelApi } = {}) {
   const snapshot = useIntegratedSyncState();
   const [layout, setLayout] = useState<Layout>("side-by-side");
   const [changedOnly, setChangedOnly] = useState(false);
-  if (!hasDiff(state)) return <DiffPlaceholder state={state} testId="diff-panel" />;
+  if (!hasDiff(state)) return <DiffPlaceholder state={state} />;
   const diff = state.diff!;
   const target = state.target!;
   const baseLabel = refLabel(target.base, snapshot);

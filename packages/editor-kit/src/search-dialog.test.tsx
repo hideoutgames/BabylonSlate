@@ -485,8 +485,8 @@ describe("AssetPicker", () => {
     ).toBe("scene");
     const otherRow = screen.getByTestId("search-item-g2");
     expect(within(otherRow).getByText("main")).toBeTruthy();
-    expect(otherRow.textContent).toContain("Scene · assets/levels/main.scene.hasset");
-    expect(otherRow.title).toBe("main · assets/levels/main.scene.hasset");
+    expect(otherRow.textContent).toContain("Scene, assets/levels/main.scene.hasset");
+    expect(otherRow.title).toBe("main (assets/levels/main.scene.hasset)");
     fireEvent.click(otherRow);
     expect(onPick).toHaveBeenCalledWith("g2");
   });
@@ -504,8 +504,8 @@ describe("AssetPicker", () => {
         onPick={vi.fn()}
       />,
     );
-    expect(screen.getByTestId("search-item-m1").textContent).toContain("Material Instance · assets/Rock.matinst.hasset");
-    expect(screen.getByTestId("search-item-c1").textContent).toContain("2D Timeline Clip · assets/Walk.clip2d.hasset");
+    expect(screen.getByTestId("search-item-m1").textContent).toContain("Material Instance, assets/Rock.matinst.hasset");
+    expect(screen.getByTestId("search-item-c1").textContent).toContain("2D Timeline Clip, assets/Walk.clip2d.hasset");
   });
 
   it("still matches a search query against the asset path", () => {

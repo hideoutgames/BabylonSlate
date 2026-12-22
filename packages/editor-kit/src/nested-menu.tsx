@@ -143,7 +143,7 @@ function NestedMenuItems({
   size: "chrome" | "touch";
 }) {
   const itemClass =
-    size === "touch" ? "min-h-[var(--touch-target,44px)]" : undefined;
+    size === "touch" ? "min-h-[var(--touch-control)]" : undefined;
 
   return (
     <DropdownMenuGroup>

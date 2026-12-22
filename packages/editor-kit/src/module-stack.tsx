@@ -1,9 +1,8 @@
-import { useId, type CSSProperties, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { LabelHint } from "./label-hint";
 import { ChevronDownIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { Switch } from "@haptic/ui/components/switch";
-import { nodeRoleColorVar, type NodeRole } from "@haptic/ui/lib/data-types";
 import { cn } from "@haptic/ui/lib/utils";
 
 export interface ModuleStackProps {
@@ -14,7 +13,7 @@ export interface ModuleStackProps {
 /** Vertical list of ModuleStages (Basic Particle Emitter Details). */
 export function ModuleStack({ children, "data-testid": testId }: ModuleStackProps) {
   return (
-    <div className="flex flex-col gap-2 pb-2" data-testid={testId}>
+    <div className="flex flex-col gap-3 pb-2" data-testid={testId}>
       {children}
     </div>
   );
@@ -26,33 +25,23 @@ export interface ModuleStageProps {
   title: string;
   /** What the stage is for, as the title's tooltip (`LabelHint`); never visible text. */
   hint?: string;
-  /** Node role whose `--node-*` token accents the stage and its cards. */
-  accentRole: NodeRole;
   /** ModuleCards. */
   children: ReactNode;
 }
 
-/** Stage section with a sticky header; the accent is a `var(--node-*)` reference. */
-export function ModuleStage({ id, title, hint, accentRole, children }: ModuleStageProps) {
+/** Stage section with a sticky, quiet header over its modules. */
+export function ModuleStage({ id, title, hint, children }: ModuleStageProps) {
   const headingId = useId();
   return (
-    <section
-      aria-labelledby={headingId}
-      style={{ "--module-accent": nodeRoleColorVar(accentRole) } as CSSProperties}
-      data-testid={`module-stage-${id}`}
-    >
+    <section aria-labelledby={headingId} data-testid={`module-stage-${id}`}>
       {/* z-20 keeps expanded curve keys (z-10 inside an isolated plot) under the header. */}
       <h3
         id={headingId}
-        className="sticky top-0 z-20 flex min-h-[var(--chrome-row,28px)] items-center gap-1.5 bg-sidebar px-2 text-xs font-semibold text-muted-foreground"
+        className="sticky top-0 z-20 flex min-h-[var(--chrome-row,28px)] items-center bg-sidebar px-2 text-xs font-medium text-muted-foreground"
       >
-        <span
-          aria-hidden="true"
-          className="h-3 w-[3px] shrink-0 rounded-full bg-[var(--module-accent)]"
-        />
         {hint ? <LabelHint hint={hint}><span>{title}</span></LabelHint> : title}
       </h3>
-      <div className="flex flex-col gap-1 px-2">{children}</div>
+      <div className="flex flex-col divide-y divide-border/60 border-y border-border/60">{children}</div>
     </section>
   );
 }
@@ -77,8 +66,8 @@ export interface ModuleCardProps {
 }
 
 /**
- * Collapsible module card with an optional enable Switch. Disabled modules
- * collapse and render no body; hosts keep their data so re-enabling restores it.
+ * Collapsible module, headed like an Inspector section and set off by hairlines, with an optional enable Switch.
+ * Disabled modules collapse and render no body; hosts keep their data so re-enabling restores it.
  */
 export function ModuleCard({
   id,
@@ -100,28 +89,15 @@ export function ModuleCard({
 
   return (
     <div
-      className="relative overflow-hidden rounded-lg border border-border/60 bg-sidebar"
       data-enabled={toggleable ? String(!off) : undefined}
       data-testid={rootId}
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "absolute inset-y-0 left-0 w-0.5 bg-[var(--module-accent)]",
-          off && "opacity-40",
-        )}
-      />
-      <div
-        className={cn(
-          "flex min-h-[var(--chrome-row,28px)] items-center gap-1 bg-panel-header px-1 pointer-coarse:min-h-[var(--touch-target)]",
-          expanded && "border-b border-border/60",
-        )}
-      >
+      <div className="flex min-h-[var(--chrome-row,28px)] items-center gap-1 px-1 py-0.5 pointer-coarse:min-h-[var(--touch-control)]">
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          className="min-w-0 flex-1 justify-start px-1 disabled:opacity-100 pointer-coarse:min-h-11"
+          className="min-w-0 flex-1 justify-start gap-1.5 px-1 text-sm font-semibold hover:bg-transparent disabled:opacity-100 aria-expanded:bg-transparent aria-expanded:hover:bg-transparent pointer-coarse:min-h-[var(--touch-control)]"
           aria-expanded={expanded}
           aria-controls={expanded ? bodyId : undefined}
           disabled={off}
@@ -131,7 +107,7 @@ export function ModuleCard({
           <ChevronDownIcon
             data-icon="inline-start"
             aria-hidden="true"
-            className={expanded ? undefined : "-rotate-90"}
+            className={cn("text-muted-foreground", !expanded && "-rotate-90")}
           />
           <span className={cn("truncate", off && "text-muted-foreground")}>{title}</span>
         </Button>
@@ -158,7 +134,7 @@ export function ModuleCard({
         ) : null}
       </div>
       {expanded ? (
-        <div id={bodyId} data-testid={`${rootId}-body`}>
+        <div id={bodyId} className="pb-2" data-testid={`${rootId}-body`}>
           {children}
         </div>
       ) : null}

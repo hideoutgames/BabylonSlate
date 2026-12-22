@@ -18,8 +18,8 @@ describe("SceneActorPicker", () => {
     expect(screen.getByTestId("search-item-hero").textContent).toContain("Hero");
     expect(screen.getByTestId("search-item-hero").textContent).toContain("Player");
     // The group names each row's section (its tooltip, and a search term).
-    expect(screen.getByTestId("search-item-hero").closest("[role=option]")?.getAttribute("title")).toBe("Hero · Camera Actors");
-    expect(screen.getByTestId("search-item-lamp").closest("[role=option]")?.getAttribute("title")).toBe("Lamp · Actors");
+    expect(screen.getByTestId("search-item-hero").closest("[role=option]")?.getAttribute("title")).toBe("Hero (Camera Actors)");
+    expect(screen.getByTestId("search-item-lamp").closest("[role=option]")?.getAttribute("title")).toBe("Lamp (Actors)");
     screen.getByTestId("search-item-__none__").click();
     expect(onPick).toHaveBeenCalledWith(null);
   });

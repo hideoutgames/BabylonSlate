@@ -8,7 +8,7 @@ Plays a Particle System from an actor.
 
 ## Add it
 
-Select an actor, then choose **Add Component > Particles > Particle**. You can also place a ready-made actor from **Place Actors > Particles > Particle**.
+Select an actor, then choose **Add Component > Particles > Particle**. You can also place a ready-made actor from **Place Actors > Basic > Particle**.
 
 ## Settings
 

@@ -298,7 +298,7 @@ function storedBytes(version: AssetVersion): number | undefined {
 
 function compressionLabel(payload: Record<string, unknown>): string {
   const state = typeof payload.compressionState === "string" ? payload.compressionState : "none";
-  const quality = typeof payload.compressionQuality === "number" ? ` · Quality ${payload.compressionQuality}` : "";
+  const quality = typeof payload.compressionQuality === "number" ? `, Quality ${payload.compressionQuality}` : "";
   return state === "none" ? "None" : `${state.charAt(0).toUpperCase()}${state.slice(1).replace(/_/g, " ")}${quality}`;
 }
 
@@ -313,7 +313,7 @@ async function textureDiff(baseSide: Side, compareSide: Side): Promise<TextureDi
   const baseRaster = rasterEntry(base);
   const compareRaster = rasterEntry(compare);
   const rasterLabel = (entry: ChunkEntry | undefined, version: AssetVersion) =>
-    version.header ? (entry ? `${entry.mime.replace(/^image\//, "").toUpperCase()} · ${formatBytes(entry.byteLength)} · ${shortDigest(entry.sha256)}` : "None") : undefined;
+    version.header ? (entry ? `${entry.mime.replace(/^image\//, "").toUpperCase()}, ${formatBytes(entry.byteLength)}, ${shortDigest(entry.sha256)}` : "None") : undefined;
   const text = (key: string) => (payload: Record<string, unknown> | undefined) => (payload ? (payload[key] === undefined ? "None" : String(payload[key])) : undefined);
   const rows: PropertyDiffRow[] = [
     valueRow("size", "Size", size(before), size(after), String),
@@ -386,8 +386,8 @@ export function assetSummaryGroup(diff: Pick<AssetDiff, "header" | "chunks">): P
     ...diff.chunks.map((chunk) => valueRow(
       `chunk:${chunk.id}`,
       `${chunk.id} Chunk`,
-      chunk.base ? `${formatBytes(chunk.base.byteLength)} · ${shortDigest(chunk.base.sha256)}` : undefined,
-      chunk.compare ? `${formatBytes(chunk.compare.byteLength)} · ${shortDigest(chunk.compare.sha256)}` : undefined,
+      chunk.base ? `${formatBytes(chunk.base.byteLength)}, ${shortDigest(chunk.base.sha256)}` : undefined,
+      chunk.compare ? `${formatBytes(chunk.compare.byteLength)}, ${shortDigest(chunk.compare.sha256)}` : undefined,
       String,
     )),
   ];

@@ -275,8 +275,8 @@ describe("project-backed inline pin defaults", () => {
     const listbox = await screen.findByRole("listbox");
     // The Axis's name is unique among Axes, so it keeps its plain label.
     expect(within(listbox).getAllByRole("option").map((option) => option.textContent))
-      .toEqual(["None", "Jump Action · assets/player", "Jump Action · assets/vehicle", "Jump Axis"]);
-    const option = within(listbox).getByRole("option", { name: "Jump Action · assets/vehicle" });
+      .toEqual(["None", "Jump Action (assets/player)", "Jump Action (assets/vehicle)", "Jump Axis"]);
+    const option = within(listbox).getByRole("option", { name: "Jump Action (assets/vehicle)" });
     fireEvent.pointerDown(option, { pointerType: "mouse" });
     fireEvent.click(option);
     expect(input.onChange).toHaveBeenCalledWith({ Name: "Jump", Asset: "vehicle-jump" });

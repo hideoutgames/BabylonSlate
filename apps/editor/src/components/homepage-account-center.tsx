@@ -250,7 +250,7 @@ function SubscriptionSection({
               ? "Free on Mac, Windows and Linux."
               : [billing.status, billing.renewsAt && `Renews ${dateFormat.format(billing.renewsAt)}`]
                   .filter(Boolean)
-                  .join(" · ")}
+                  .join(". ")}
           </p>
         </div>
         <div className="homepage-account-center-actions">
@@ -429,13 +429,6 @@ export function HomepageAccountCenter({
       searchPlaceholder="Search Account"
       className="settings-dialog homepage-theme homepage-account-center"
       data-testid="homepage-account-center"
-      footer={
-        <div className="flex items-center justify-end gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Done
-          </Button>
-        </div>
-      }
     >
       {content}
     </CatalogDialog>

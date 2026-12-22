@@ -85,7 +85,7 @@ export function ProjectColorPaletteSettings({ projectDocument, updateProjectSett
                   variant="ghost"
                   size="sm"
                   aria-pressed={item.id === selectedId}
-                  className={cn("h-auto min-h-[var(--chrome-row,28px)] w-full justify-start gap-2 pointer-coarse:min-h-11", item.id === selectedId && "bg-accent text-accent-foreground")}
+                  className={cn("h-auto min-h-[var(--chrome-row,28px)] w-full justify-start gap-2 pointer-coarse:min-h-[var(--touch-control)]", item.id === selectedId && "bg-accent text-accent-foreground")}
                   data-testid={`settings-color-palette-${index}`}
                   onClick={() => select(item.id)}
                 >
@@ -99,12 +99,12 @@ export function ProjectColorPaletteSettings({ projectDocument, updateProjectSett
             />
             {actions ? (
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" disabled={!selected}
+                <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={!selected}
                   data-testid="settings-color-palette-export" onClick={() => { if (selected) void actions.exportPalette(selected.id); }}>
                   <DownloadIcon data-icon="inline-start" />
                   Export Palette
                 </Button>
-                <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11"
+                <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-[var(--touch-control)]"
                   data-testid="settings-color-palette-load" onClick={() => { void actions.loadPalette(); }}>
                   <UploadIcon data-icon="inline-start" />
                   Load Palette
@@ -131,7 +131,7 @@ export function ProjectColorPaletteSettings({ projectDocument, updateProjectSett
                     if (name && name !== selected.name) write(renamePalette(palettes, selected.id, name));
                   }}
                 />
-                <Button type="button" variant="outline" size="sm" className="shrink-0 pointer-coarse:min-h-11"
+                <Button type="button" variant="outline" size="sm" className="shrink-0 pointer-coarse:min-h-[var(--touch-control)]"
                   data-testid="settings-color-palette-duplicate"
                   onClick={() => {
                     const edit = duplicatePalette(palettes, selected.id);

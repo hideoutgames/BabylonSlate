@@ -10,7 +10,7 @@ import { createDefaultMaterialDocument } from "../packages/shader-graph/src/docu
 import type { EngineHandle } from "../packages/render/src/create-engine";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
+import { clickPlayAndWaitForOverlay, openPlayTool } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 import { placedInstanceRows } from "./class-instance";
 
@@ -108,11 +108,10 @@ test("a Scene Layer keeps its device-pixel size and sharpness at the Low and Hig
     quality: normalizeRenderingQuality({ ...normalizeRenderingQuality(undefined), resolution: { scale: 1 } }),
     shadows: normalizeShadowSettings({ enabled: false }),
   } });
-  await showOverlayButtons(page, ["console"]);
   await openMainScene(page);
   await clickPlayAndWaitForOverlay(page);
   await expect.poll(async () => (await sizes(page)).world, { timeout: 30_000 }).not.toBeNull();
-  await page.getByTestId("play-console-open").click();
+  await openPlayTool(page, "console");
   const command = async (line: string) => {
     await page.getByTestId("debug-console-input").fill(line);
     await page.getByTestId("debug-console-submit").click();

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { STAT_GROUPS } from "@haptic/debugger";
 import type { RenderDiagnostics } from "@haptic/render";
 import { mountPlayerHud } from "player/hud";
-import { StatsHud } from "./stats-hud";
+import { StatsHud, type StatsHudProps } from "./stats-hud";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -14,25 +14,82 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const barCount = (container: HTMLElement) =>
-  container.querySelector('[data-testid="stats-hud-graph"]')!.children.length;
+const graph = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-testid="stats-hud-graph"]')!;
+const texts = (elements: Iterable<Element>) => Array.from(elements, (part) => part.textContent);
 
 describe("StatsHud", () => {
-  it("samples the Unit graph only while it is visible", () => {
-    const hud = (visible: boolean) => (
-      <StatsHud fps={60} scriptMs={1} physicsMs={2} groups={["unit"]} visible={visible} />
+  it("is the plain frame rate and frame time until its arrow or a section opens the card, as the exported player's until a section does", () => {
+    const onExpandedChange = vi.fn();
+    const onDetailsToggle = vi.fn();
+    const hud = (props: Partial<StatsHudProps> = {}) => (
+      <StatsHud fps={60} scriptMs={1} physicsMs={2} memoryBytes={2048} onExpandedChange={onExpandedChange} onDetailsToggle={onDetailsToggle} {...props} />
     );
+    const view = render(hud());
+    const element = document.createElement("div");
+    const player = mountPlayerHud(element, { bundleDebugger: true });
+    player.setStats({ ticks: 1, fps: 60, scriptMs: 1, physicsMs: 2, draws: 0 });
+    expect(view.getByTestId("stats-hud").textContent).toBe("60FPS16.7 ms");
+    expect(element.textContent).toBe("60FPS16.7 ms");
+    fireEvent.click(view.getByRole("button", { name: "Show Timings" }));
+    expect(onExpandedChange).toHaveBeenLastCalledWith(true);
+
+    view.rerender(hud({ expanded: true }));
+    expect(view.getByTestId("stats-hud-numbers").textContent).toContain("Script1.00 ms");
+    fireEvent.click(view.getByRole("button", { name: "Show FPS Only" }));
+    expect(onExpandedChange).toHaveBeenLastCalledWith(false);
+    expect(onDetailsToggle).not.toHaveBeenCalled();
+
+    // A section the console added opens the card too; the arrow puts both away.
+    view.rerender(hud({ groups: ["memory"] }));
+    player.applyCommand({ type: "setStat", name: "memory", enabled: true });
+    expect(view.getByTestId("stats-hud-numbers")).toBeTruthy();
+    expect(element.querySelector('[data-stat="numbers"]')).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Show FPS Only" }));
+    expect(onExpandedChange).toHaveBeenLastCalledWith(false);
+    expect(onDetailsToggle).toHaveBeenLastCalledWith(false);
+    player.applyCommand({ type: "setStat", name: "memory", enabled: false });
+    expect(element.textContent).toBe("60FPS16.7 ms");
+  });
+
+  it("samples the budget graph only while Stats is visible, behind the plain frame rate too", () => {
+    const hud = (visible: boolean, expanded = true) => <StatsHud fps={60} scriptMs={1} physicsMs={2} visible={visible} expanded={expanded} />;
     const view = render(hud(false));
     act(() => { vi.advanceTimersByTime(1000); });
-    expect(barCount(view.container)).toBe(1);
+    expect(graph(view.container).dataset.samples).toBe("1");
 
     view.rerender(hud(true));
     act(() => { vi.advanceTimersByTime(1000); });
-    expect(barCount(view.container)).toBe(6);
+    expect(graph(view.container).dataset.samples).toBe("6");
 
     view.rerender(hud(false));
     act(() => { vi.advanceTimersByTime(1000); });
-    expect(barCount(view.container)).toBe(6);
+    expect(graph(view.container).dataset.samples).toBe("6");
+
+    // The opened card shows what just happened.
+    view.rerender(hud(true, false));
+    act(() => { vi.advanceTimersByTime(1000); });
+    view.rerender(hud(true));
+    expect(graph(view.container).dataset.samples).toBe("11");
+  });
+
+  it("shows and hides every section from Details, which leaves the card open, and has no buttons where only the console adds sections", () => {
+    const onDetailsToggle = vi.fn();
+    const onExpandedChange = vi.fn();
+    const view = render(<StatsHud fps={60} scriptMs={1} physicsMs={2} expanded onExpandedChange={onExpandedChange} onDetailsToggle={onDetailsToggle} />);
+    const button = view.getByRole("button", { name: "Details" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    expect(onDetailsToggle).toHaveBeenLastCalledWith(true);
+    expect(onExpandedChange).not.toHaveBeenCalled();
+    // A section the console added over the plain frame rate is a detail to hide.
+    view.rerender(<StatsHud fps={60} scriptMs={1} physicsMs={2} groups={["memory"]} memoryBytes={2048} onExpandedChange={onExpandedChange} onDetailsToggle={onDetailsToggle} />);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(button);
+    expect(onDetailsToggle).toHaveBeenLastCalledWith(false);
+    expect(onExpandedChange).toHaveBeenLastCalledWith(true);
+    view.rerender(<StatsHud fps={60} scriptMs={1} physicsMs={2} groups={["memory"]} />);
+    expect(view.queryByRole("button")).toBeNull();
+    expect(view.getByRole("region", { name: "Memory" })).toBeTruthy();
   });
 
   it("shows the same rows as the exported player for the same stats", () => {
@@ -54,40 +111,45 @@ describe("StatsHud", () => {
     for (const group of STAT_GROUPS) player.applyCommand({ type: "setStat", name: group, enabled: true });
     player.setStats({ ...stats, ...hostMemory, rendering });
 
-    const texts = (elements: Iterable<Element>) => Array.from(elements, (part) => part.textContent);
     const editorRows = Object.fromEntries([
-      ["frame", texts(editor.getByTestId("stats-hud").children[0]!.children)],
+      ["numbers", texts(editor.getByTestId("stats-hud-numbers").children)],
       ...STAT_GROUPS.map((group) => {
-        const row = editor.getByTestId(`stats-hud-group-${group}`);
-        return [group, [row.children[0]!.textContent, ...texts(row.children[1]!.children)]];
+        const section = editor.getByTestId(`stats-hud-group-${group}`);
+        return [group, [section.children[0]!.textContent, ...texts(section.children[1]!.children)]];
       }),
     ]);
     const playerRows = Object.fromEntries([
-      ["frame", texts(element.firstElementChild!.children[0]!.children)],
-      ...STAT_GROUPS.map((group) => [group, texts(element.querySelector(`[data-stat="${group}"]`)!.children)]),
+      ["numbers", texts(element.querySelector('[data-stat="numbers"]')!.children)],
+      ...STAT_GROUPS.map((group) => {
+        const section = element.querySelector(`[data-stat="${group}"]`)!;
+        return [group, [section.children[0]!.textContent, ...texts(section.children[1]!.children)]];
+      }),
     ]);
     expect(editorRows).toEqual(playerRows);
-    expect(editorRows.threads).toEqual(["Threads", "bridge 42/s", "actors 300/512", "ticks 1200"]);
-    expect(editorRows.unit).toContain("Actors 2.00 ms");
-    // Both judge 9 ms against the 120 Hz frame's 7.33 ms.
-    expect(editorRows.frame).toContain("Over 7.33 ms Budget");
-    expect(editorRows.unit).toEqual(expect.arrayContaining(["Frame 9.00 / 7.33 ms", "Frames 120/s", "Steps 60/s", "Step 8.00 ms"]));
+    expect(editorRows.threads).toEqual(["Threads", "Messages42/s", "Actors300 / 512", "Ticks1200"]);
+    expect(editorRows.numbers).toEqual(["Script5.00 ms", "Physics4.00 ms", "Render1.50 ms", "GPU2.25 ms", "Draws450", "Memory600.0 MB"]);
+    // Both judge 9 ms against the 120 Hz frame's 7.33 ms, and draw the same graph of it.
+    expect(editorRows.unit).toEqual(expect.arrayContaining(["Over Budget9.00 of 7.33", "Frames120/s", "Steps60/s", "Step Time8.00", "Actors2.00"]));
     expect(editor.getByTestId("stats-hud").dataset.budgetMs).toBe(element.dataset.budgetMs);
+    const bars = (svg: Element) => Array.from(svg.querySelectorAll("path"), (path) => path.getAttribute("d"));
+    expect(bars(graph(editor.container))).toEqual(bars(element.querySelector('[data-stat="graph"]')!));
+    expect(editor.getByTestId("play-fps").textContent).toBe("120FPS");
+    expect(element.querySelector('[data-stat="fps"]')!.textContent).toBe("120FPS");
   });
 
-  it("marks Unit graph bars past the budget of the interval the game is paced at", () => {
+  it("marks ticks past the budget of the interval the game is paced at", () => {
     const hud = (frameIntervalMs: number) => (
-      <StatsHud fps={1000 / frameIntervalMs} scriptMs={6} physicsMs={3} frameIntervalMs={frameIntervalMs} groups={["unit"]} />
+      <StatsHud fps={1000 / frameIntervalMs} scriptMs={6} physicsMs={3} frameIntervalMs={frameIntervalMs} expanded />
     );
-    const over = (container: HTMLElement) => Array.from(container.querySelector('[data-testid="stats-hud-graph"]')!.children,
-      (bar) => bar.classList.contains("bg-destructive"));
+    const over = (container: HTMLElement) => graph(container).querySelector("[data-over]") !== null;
+    const script = () => view.getByTestId("stats-hud-numbers").firstElementChild!.innerHTML;
     const view = render(hud(1000 / 60));
     expect(view.getByTestId("stats-hud").dataset.budgetMs).toBe("15.67");
-    expect(over(view.container)).toEqual([false]);
-    expect(view.queryByTestId("stats-hud-over-budget")).toBeNull();
+    expect(over(view.container)).toBe(false);
+    expect(script()).not.toContain("text-destructive");
     view.rerender(hud(1000 / 144));
     expect(view.getByTestId("stats-hud").dataset.budgetMs).toBe("5.94");
-    expect(over(view.container)).toEqual([true]);
-    expect(view.getByTestId("stats-hud-over-budget").textContent).toBe("Over 5.94 ms Budget");
+    expect(over(view.container)).toBe(true);
+    expect(script()).toContain("text-destructive");
   });
 });

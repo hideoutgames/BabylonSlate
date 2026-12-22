@@ -45,7 +45,7 @@ export function CreateEventMemberPicker({
           ...candidates.map((candidate) => ({
             id: candidate.id,
             label: candidate.name,
-            description: `${candidate.kind === "event" ? "Custom Event" : "Function"} · ${candidate.classId}`,
+            description: `${candidate.kind === "event" ? "Custom Event" : "Function"} in ${candidate.classId}`,
           })),
         ]}
         onSelect={(id) => {

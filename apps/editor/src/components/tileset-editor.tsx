@@ -56,7 +56,7 @@ import { TileSwatch } from "./tileset-autotiles-window";
 /** The Autotiles window's dock id, opened from the Inspector. */
 const AUTOTILES_WINDOW = "tileset-autotiles";
 
-const TOOL_ITEM = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 
 export function TilesetPreviewPanel(_props: IDockviewPanelProps) {
   void _props;
@@ -517,7 +517,7 @@ export function TilesetEditor({
           type="button"
           variant="outline"
           size="sm"
-          className="pointer-coarse:min-h-11"
+          className="pointer-coarse:min-h-[var(--touch-control)]"
           onClick={() => editAutotiles()}
           data-testid="tileset-edit-autotiles"
         >

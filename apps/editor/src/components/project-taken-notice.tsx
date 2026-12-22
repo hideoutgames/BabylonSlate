@@ -18,7 +18,7 @@ export function ProjectTakenNotice({ onCloseProject }: { onCloseProject: () => v
         <AlertTitle>Opened in Another Tab</AlertTitle>
         <AlertDescription>{PROJECT_TAKEN_MESSAGE}</AlertDescription>
         <AlertAction>
-          <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-11" onClick={onCloseProject}>
+          <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-[var(--touch-control)]" onClick={onCloseProject}>
             Close Project
           </Button>
         </AlertAction>

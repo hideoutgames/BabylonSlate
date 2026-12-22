@@ -8,7 +8,7 @@ A lens that renders the scene into a Render Target, for monitors, mirrors and mi
 
 ## Add it
 
-Select an actor, then choose **Add Component > Camera > Render Target Capture**. You can also place a ready-made actor from **Place Actors > Camera > Render Target Capture**.
+Select an actor, then choose **Add Component > Camera > Render Target Capture**. You can also place a ready-made actor from **Place Actors > Environment > Render Target Capture**.
 
 ## Settings
 

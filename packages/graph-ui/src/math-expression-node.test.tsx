@@ -4,6 +4,7 @@ import { flushTextDrafts } from "@haptic/editor-kit";
 import { mathExpressionPins } from "@haptic/scripting";
 import { GraphEditor, type GraphEditorProps } from "./graph-editor";
 import type { GraphDocument } from "./graph-types";
+import { GRAPH_NODE_FRAME, GRAPH_NODE_SELECTED } from "./node-frame";
 
 afterEach(cleanup);
 
@@ -118,8 +119,8 @@ describe("Math Expression node", () => {
 
   it("has a normal node's outline at rest and when selected", async () => {
     const { container } = renderGraph();
-    const outline = ["border", "border-border", "shadow-sm", "rounded-lg"];
-    const selection = ["ring-2", "ring-primary"];
+    const outline = [...GRAPH_NODE_FRAME.split(" "), "rounded-xl"];
+    const selection = GRAPH_NODE_SELECTED.split(" ");
     const shell = () => container.querySelector('.react-flow__node[data-id="src"] [data-node-role]') as HTMLElement;
     const has = (element: HTMLElement, classes: string[]) => classes.every((name) => element.classList.contains(name));
     expect(has(shell(), outline) && has(card(container), outline)).toBe(true);

@@ -185,7 +185,7 @@ describe("asset diffs", () => {
     expect(event.canvas).toBe("script");
     expect((event.base as { nodes: unknown[] }).nodes).toHaveLength(3);
     expect(view.memberGroups).toEqual([
-      { id: "variables", title: "Variables", members: [{ id: "mult", name: "Sprint Multiplier", kind: "variable", status: "added", summary: "Float · 1.5" }] },
+      { id: "variables", title: "Variables", members: [{ id: "mult", name: "Sprint Multiplier", kind: "variable", status: "added", summary: "Float: 1.5" }] },
       { id: "functions", title: "Functions", members: [{ id: "sprint", name: "Sprint", kind: "function", status: "changed", summary: "1 Node Changed" }] },
     ]);
     expect(view.sections[1]).toMatchObject({ id: "sprint", title: "Sprint", status: "changed" });
@@ -272,7 +272,7 @@ describe("asset diffs", () => {
       await asset("MaterialFunction", { document: fn([3], [{ id: "result", name: "Result", type: "float" }]) }),
     )).view as GraphDiff;
     expect(view.memberGroups).toEqual([
-      { id: "inputs", title: "Inputs", members: [{ id: "inputs:power", name: "Power", kind: "input", status: "changed", summary: "Float · 3" }] },
+      { id: "inputs", title: "Inputs", members: [{ id: "inputs:power", name: "Power", kind: "input", status: "changed", summary: "Float: 3" }] },
       { id: "outputs", title: "Outputs", members: [{ id: "outputs:result", name: "Result", kind: "output", status: "added", summary: "Float" }] },
     ]);
     expect(view.sections[0]).toMatchObject({ canvas: "material", status: "unchanged", base: null, compare: null });
@@ -300,7 +300,7 @@ describe("asset diffs", () => {
       ["Speed", "changed", 1],
     ]);
     expect(section.nodes[0]!.pins).toEqual([{ id: "emitRate", name: "Emit Rate", base: "30", compare: "60" }]);
-    expect(view.memberGroups).toEqual([{ id: "parameters", title: "Parameters", members: [{ id: "speed", name: "Speed", kind: "parameter", status: "changed", summary: "Float · 2" }] }]);
+    expect(view.memberGroups).toEqual([{ id: "parameters", title: "Parameters", members: [{ id: "speed", name: "Speed", kind: "parameter", status: "changed", summary: "Float: 2" }] }]);
   });
 
   it("compares a Behaviour Tree: its nodes' settings, and parent-to-child links as wires", async () => {
@@ -363,7 +363,7 @@ describe("asset diffs", () => {
     // The State Machine's canvas reads states and transitions without their graphs.
     expect((view.sections[0]!.compare as { stateMachine: { states: Record<string, unknown>[] } }).stateMachine.states.map((row) => "stateGraph" in row)).toEqual([false, false, false]);
     expect(view.sections[1]!.nodes[0]!.pins).toEqual([{ id: "rate", name: "Rate", base: "1", compare: "1.5" }]);
-    expect(view.memberGroups).toEqual([{ id: "variables", title: "Variables", members: [{ id: "v", name: "Speed", kind: "variable", status: "changed", summary: "Float · 1" }] }]);
+    expect(view.memberGroups).toEqual([{ id: "variables", title: "Variables", members: [{ id: "v", name: "Speed", kind: "variable", status: "changed", summary: "Float: 1" }] }]);
     const transition = view.groups.find((group) => group.id === "transition:t1")!;
     expect(transition.title).toBe("Idle to Walk");
     expect(transition.rows.filter((row) => row.changed)).toEqual([{ id: "blendSeconds", label: "Blend Seconds", base: "0.2", compare: "0.3", changed: true }]);
@@ -434,9 +434,9 @@ describe("asset diffs", () => {
     expect(view.rows.map((row) => [row.label, row.base, row.compare, row.changed])).toEqual([
       ["Size", "1024 × 1024", "2048 × 2048", true],
       ["File Size", expect.stringMatching(/KB$/), expect.stringMatching(/KB$/), false],
-      ["Source", `PNG · 70 KB · ${digest}`, `PNG · 70 KB · ${digest}`, false],
+      ["Source", `PNG, 70 KB, ${digest}`, `PNG, 70 KB, ${digest}`, false],
       ["Usage", "albedo", "albedo", false],
-      ["Compression", "Compressed · Quality 2", "Compressed · Quality 2", false],
+      ["Compression", "Compressed, Quality 2", "Compressed, Quality 2", false],
       ["Downsample", "None", "None", false],
     ]);
     expect(view.base?.bytes).toEqual(raster);

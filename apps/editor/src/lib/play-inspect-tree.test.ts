@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DebugInspectNode } from "@haptic/object-model";
 import {
   flattenInspectTree,
+  inspectNodeName,
   nextInspectSelection,
 } from "./play-inspect-tree";
 
@@ -70,5 +71,22 @@ describe("nextInspectSelection", () => {
   it("clears the selection when the guid is gone", () => {
     expect(nextInspectSelection("missing", nodes)).toBeNull();
     expect(nextInspectSelection(null, nodes)).toBeNull();
+  });
+});
+
+describe("inspectNodeName", () => {
+  it.each([
+    ["an engine component without a name", "RigidBodyComponent", "RigidBodyComponent", "Rigid Body"],
+    ["the Game Instance", "GameInstance", "GameInstance", "Game Instance"],
+    ["a named component", "Left Wheel", "MeshComponent", "Left Wheel"],
+    // A project's own class keeps its name as written.
+    ["a class of the project", "RegenHealth", "RegenHealth", "RegenHealth"],
+  ])("names %s", (_what, label, classId, name) => {
+    expect(inspectNodeName({ label, classId })).toBe(name);
+  });
+
+  it("finds an object by the name it shows", () => {
+    const body: DebugInspectNode = { id: "body", kind: "component", label: "RigidBodyComponent", classId: "RigidBodyComponent", parentId: "hero", variables: {} };
+    expect(flattenInspectTree([...nodes, body], new Set(), "rigid body").map((row) => row.id)).toEqual(["hero", "body"]);
   });
 });

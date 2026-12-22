@@ -331,8 +331,8 @@ export function ContentBrowserNewAssetDialog({
         )}
         bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
       >
-        {/* The default header height; on a coarse pointer it holds the 44px close button. */}
-        <DialogHeader className="shrink-0 border-b py-2 pl-3 pointer-coarse:min-h-13 pointer-coarse:pt-3 pointer-coarse:pb-1">
+        {/* The default header height; the touch layout centres the title on its larger close button. */}
+        <DialogHeader className="shrink-0 border-b py-2 pl-3 pointer-coarse:min-h-[calc(var(--touch-control)+1rem)]">
           <DialogTitle>New Asset</DialogTitle>
         </DialogHeader>
         <aside

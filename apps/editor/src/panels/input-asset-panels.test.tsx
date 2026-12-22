@@ -127,7 +127,7 @@ describe("input asset editor", () => {
       expect(gamepad.getAttribute("aria-current")).toBe("true");
       fireEvent.click(listen);
       expect(
-        screen.getByRole("button", { name: "Press a Key · Esc Cancels" }),
+        screen.getByRole("button", { name: "Press a Key (Esc Cancels)" }),
       ).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Inspector" })).toBeNull();
     },

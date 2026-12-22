@@ -4,15 +4,20 @@ Actors are the objects in a scene. Each actor has a position, rotation and scale
 
 ## Place an actor
 
-1. Tap **Add Actor** (**+**) in the **Outliner** toolbar, or press <kbd>Alt</kbd>+<kbd>A</kbd>. **Place Actors** pops up under the button, on **Featured** the first time (on **All UI** in a [Scene Layer](scene-layers.md#create-and-edit-a-layer)).
+1. Tap **Add Actor** (**+**) in the **Outliner** toolbar, or press <kbd>Alt</kbd>+<kbd>A</kbd>. **Place Actors** pops up under the button.
 2. Pick an entry:
-   - **Content > Models** lists your project's Model assets.
-   - **Content > Project** lists Classes, Prefabs, sounds, particle systems, water, sprites and tilemaps from your project.
-   - **Engine** holds the built-in categories: Shapes, Lights, Camera, Environment, Water, Rendering, Navigation, Physics, Audio, Particles and Empty. **Empty > Empty Actor** places an actor with no components, to add your own to or to use as a parent for others.
-   - **All**, above **Featured**, lists every entry in one list: the built-in actors by category first, then your project's content, then its Models, each by name.
+   - **Actors** lists every built-in actor at once, in groups: Basic, Shapes, Lights, Environment, 2D, Water and Gameplay. The ones you placed last come first, under **Recently Used**. **Empty Actor** has no components, to add your own to or to use as a parent for others.
+   - **Project** lists your project's Classes, Code, Prefabs, Models, Sprites, Tilemaps, Particle Systems, sounds and Water by folder. The buttons above them show one type at a time.
+   - In a [Scene Layer](scene-layers.md#create-and-edit-a-layer), **Elements** comes first, with every built-in 2D element.
 3. The actor appears in the middle of the viewport. In a 3D scene it lands on the first surface straight ahead (ground, a wall or another mesh) and rests against it rather than sinking in. With nothing within **Placement Trace Distance** it is placed that far in front of the camera.
 
-Search matches names, categories, asset types and folders. In **Models** and **Project**, **Filter** (by asset type or folder) and **Sort** sit beside the search field. Tap outside **Place Actors** or press <kbd>Esc</kbd> to close it. It reopens with the search, category, filters, sort order and scroll position you left it with, until you close the project. With a mouse or keyboard you can type at once: what you type replaces the search it kept. Scenes and Scene Layers each keep their own. To place a copy of an existing actor at a spot, drag its row from the **Outliner** onto the viewport: in 3D it lands on the surface under the pointer the same way. **Duplicate** and **Paste** keep copies where the originals are. In a 2D scene or a Scene Layer, a dragged, duplicated or pasted copy keeps its **Z-Order** and a placed actor gets Z-Order 0, unless **Stack New 2D Actors** is on ([Draw order](../2d/index.md#draw-order)). Placing and resting is one Undo step. Turn this off, or change how far it looks (default 2500 units, 25 m), with **Place on Surfaces** and **Placement Trace Distance** in **Engine Settings > Viewport**.
+To choose the spot yourself, drag an entry into the viewport: **Place Actors** steps aside, and the actor lands where you let go. Letting go outside the viewport places nothing. On a touch screen, where the list scrolls, drag sideways or hold the entry first.
+
+Type to search everything at once. <kbd>Enter</kbd> places the highlighted entry, the best match until the arrow keys pick another. Search matches names, groups, descriptions and other common names (**floor** finds Ground), and for assets the type and folder.
+
+**Place Actors** closes once you place something; turn on **Keep Open** (the pin) to place several in a row. Tap outside it or press <kbd>Esc</kbd> to close it. Until you close the project it reopens on the page you left it on, with the same asset type and **Keep Open**; Scenes and Scene Layers each keep their own.
+
+To place a copy of an existing actor at a spot, drag its row from the **Outliner** onto the viewport: in 3D it lands on the surface under the pointer the same way. **Duplicate** and **Paste** keep copies where the originals are. In a 2D scene or a Scene Layer, a dragged, duplicated or pasted copy keeps its **Z-Order** and a placed actor gets Z-Order 0, unless **Stack New 2D Actors** is on ([Draw order](../2d/index.md#draw-order)). Placing and resting is one Undo step. Turn this off, or change how far it looks (default 2500 units, 25 m), with **Place on Surfaces** and **Placement Trace Distance** in **Engine Settings > Viewport**.
 
 ## Place from the Assets window
 
@@ -49,7 +54,7 @@ Drag the gizmo handles, or type values in the **Inspector**. When several actors
 | Reorder | Drag a row to the top or bottom edge of another row. |
 | Detach | Drag the row onto empty space in the tree. |
 | Group | Tap **New Folder** (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>), then drag rows into it. Folders only organise the list; the game ignores them. |
-| Hide or lock | Use the eye and lock buttons on a row. |
+| Hide or lock | Select the actor, or point at its row, and use the eye and lock buttons on the row. They stay on the row of a hidden or locked actor. |
 | Rename | Double-tap the name, press <kbd>F2</kbd>, or use **Rename** in the row menu. You edit only the name; the type after it stays. |
 | Copy and paste | <kbd>Mod</kbd>+<kbd>C</kbd> and <kbd>Mod</kbd>+<kbd>V</kbd>, also between scenes in the same project. |
 | Duplicate | <kbd>Mod</kbd>+<kbd>D</kbd>, or **Duplicate** in the row menu. Both duplicate every selected actor; from the menu of a row that isn't selected, only that actor. The copies become the selection. |
@@ -57,7 +62,7 @@ Drag the gizmo handles, or type values in the **Inspector**. When several actors
 
 The keys act on the selected actors while the **Outliner** or the viewport has keyboard focus: click a row, or pick an actor in the viewport, first. In an empty scene, click the Outliner or the viewport. They leave a text field you are typing in alone, and do nothing while you drag in the viewport.
 
-The row menu (**⋯**) also has **Select** / **Deselect**, **Frame Selection** and, for actors made from one of your Classes, **Open Actor**.
+The row menu (**⋯** on a selected row, or right-click or hold any row) also has **Select** / **Deselect**, **Frame Selection** and, for actors made from one of your Classes, **Open Actor**.
 
 An actor you have renamed shows its type after the name, such as **Wall (Mesh)** or **Bob (Hero)**: the Class it was made from, else its Prefab, else its main component. Names the editor gave, such as **Box 2** or **Point Light Copy**, show alone. When two actors share a name, the actor id follows, such as **Wall (Mesh) (wall-2)**. Searching the Outliner matches the name and the type.
 

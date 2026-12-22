@@ -31,7 +31,7 @@ export function ThirdPartyNoticesEntry({ onOpen }: { onOpen: () => void }) {
       <Button
         type="button"
         variant="ghost"
-        className="h-auto w-full justify-between gap-3 py-2 text-left pointer-coarse:min-h-11"
+        className="h-auto w-full justify-between gap-3 py-2 text-left pointer-coarse:min-h-[var(--touch-control)]"
         data-testid="application-third-party-notices"
         onClick={onOpen}
       >
@@ -99,7 +99,7 @@ export function ThirdPartyNoticesPage({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-auto w-full justify-start gap-2 py-1.5 text-left pointer-coarse:min-h-11"
+                  className="h-auto w-full justify-start gap-2 py-1.5 text-left pointer-coarse:min-h-[var(--touch-control)]"
                   aria-expanded={expanded}
                   aria-controls={contentId}
                   onClick={() => setOpen(expanded ? null : key)}

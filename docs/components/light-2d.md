@@ -8,7 +8,7 @@ Lights Sprites and Tilemaps in the X/Y plane: a **Point** light that fades out o
 
 ## Add it
 
-Select an actor, then choose **Add Component > Rendering > 2D Light**. You can also place a ready-made actor from **Place Actors > Lights > 2D Point Light** or **2D Global Light**.
+Select an actor, then choose **Add Component > Rendering > 2D Light**. You can also place a ready-made actor from **Place Actors > 2D > 2D Point Light** or **2D Global Light**.
 
 ## Settings
 

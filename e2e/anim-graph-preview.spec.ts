@@ -3,7 +3,7 @@ import { openAssetFromBrowser, openTestProject } from "./open-test-project";
 
 const ANIM_PATH = "assets/Mannequin/Mannequin.anim3d.hasset";
 
-/** The Preview's readout time in seconds, from "State · 1.23 s". */
+/** The Preview's readout time in seconds, from "State, 1.23 s". */
 async function readoutSeconds(readout: Locator): Promise<number> {
   const match = /([\d.]+) s$/.exec((await readout.textContent()) ?? "");
   return match ? Number(match[1]) : Number.NaN;
@@ -35,7 +35,7 @@ test.describe("Animation Graph Preview", () => {
     const canvas = page.getByTestId("anim-preview-canvas");
     await expect(canvas).not.toHaveAttribute("data-clips", "0", { timeout: 30_000 });
     const readout = page.getByTestId("anim-preview-state");
-    await expect(readout).toHaveText(/\S · \d+\.\d\d s$/);
+    await expect(readout).toHaveText(/\S, \d+\.\d\d s$/);
     const started = await readoutSeconds(readout);
     await expect.poll(() => readoutSeconds(readout)).toBeGreaterThan(started);
 

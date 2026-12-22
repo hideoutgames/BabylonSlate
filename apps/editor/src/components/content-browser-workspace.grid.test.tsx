@@ -577,7 +577,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     const { rerender } = render(<ContentBrowserWorkspace />);
     const base = screen.getByTestId("tree-row-plugins/tools/assets");
     expect(base.querySelector("svg.lucide-star")).not.toBeNull();
-    expect(base.querySelector("svg.lucide-folder")).toBeNull();
+    expect(base.querySelector("svg[class*='lucide-folder']")).toBeNull();
     expect(screen.getByTestId("tree-row-assets").querySelector("svg.lucide-folder")).not.toBeNull();
     const nested = screen.getByTestId("tree-row-plugins/tools/assets/Nested");
     expect(nested.querySelector("svg.lucide-folder")).not.toBeNull();
@@ -590,7 +590,8 @@ describe("ContentBrowserWorkspace grid window", () => {
 
     docs.pluginDescriptors = [{ ...plugin, settings: { ...plugin.settings, iconKey: "Unrecognized" } }];
     rerender(<ContentBrowserWorkspace />);
-    expect(screen.getByTestId("tree-row-plugins/tools/assets").querySelector("svg.lucide-folder")).not.toBeNull();
+    // Its contents show, so the folder is the open one.
+    expect(screen.getByTestId("tree-row-plugins/tools/assets").querySelector("svg.lucide-folder-open")).not.toBeNull();
   });
 
   it("reports a selected file read failure and releases the import busy state", async () => {

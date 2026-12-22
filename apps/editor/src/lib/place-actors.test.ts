@@ -10,7 +10,7 @@ import {
 import { resolveTypeVisual } from "@haptic/editor-kit";
 import {
   ENGINE_PLACE_ACTORS,
-  featuredPlaceActors,
+  SCENE_PLACE_COLUMNS,
   uiElementForPlaceItem,
   duplicateSceneActor,
   duplicateSceneActors,
@@ -241,6 +241,13 @@ describe("ENGINE_PLACE_ACTORS", () => {
     }
   });
 
+  it("shows a Class with the icon the Content Browser gives it, by its engine base", () => {
+    const base = { path: "assets/Hero.class.hasset", header: { guid: "hero", name: "Hero", type: "Class", parentClass: "Actor" } };
+    const derived = { path: "assets/Boss.class.hasset", header: { guid: "boss", name: "Boss", type: "Class", parentClass: "Hero" } };
+    const icons = projectPlaceActors([base, derived]).map((item) => visualForPlaceActor(item).icon);
+    expect(icons).toEqual([resolveTypeVisual({ classId: "Actor" }).icon, resolveTypeVisual({ classId: "Actor" }).icon]);
+  });
+
   it("strips Camera Light and Skybox when placing an overlay Class prefab", () => {
     const item: PlaceActorItem = {
       id: "asset-hud",
@@ -288,7 +295,7 @@ describe("ENGINE_PLACE_ACTORS", () => {
 
   it("places an Audio actor with an AudioComponent", () => {
     const item = ENGINE_PLACE_ACTORS.find((entry) => entry.id === "audio")!;
-    expect(item.category).toBe("Audio");
+    expect(item.category).toBe("Basic");
     expect(visualForPlaceActor(item).iconKey).toBe("AudioComponent");
     const actor = spawnPlacedActor(createDefaultScene(), item, "actor-audio", ORIGIN);
     expect(actor.name).toBe("Audio");
@@ -332,7 +339,7 @@ describe("ENGINE_PLACE_ACTORS", () => {
 
   it("places a Particle actor with a ParticleComponent", () => {
     const item = ENGINE_PLACE_ACTORS.find((entry) => entry.id === "particle")!;
-    expect(item.category).toBe("Particles");
+    expect(item.category).toBe("Basic");
     expect(visualForPlaceActor(item).iconKey).toBe("ParticleComponent");
     const actor = spawnPlacedActor(
       createDefaultScene(),
@@ -471,7 +478,7 @@ describe("spawnPlacedActor", () => {
 
   it("spawns an unlocked 3D Text actor with a Text3DComponent", () => {
     const item = ENGINE_PLACE_ACTORS.find((entry) => entry.id === "text3d")!;
-    expect(item.category).toBe("Environment");
+    expect(item.category).toBe("Basic");
     expect(visualForPlaceActor(item).iconKey).toBe("Text3DComponent");
     const actor = spawnPlacedActor(createDefaultScene(), item, "actor-text", ORIGIN);
     expect(actor.name).toBe("3D Text");
@@ -512,7 +519,7 @@ describe("spawnPlacedActor", () => {
 
   it("spawns a Blocking Volume under Physics", () => {
     const item = ENGINE_PLACE_ACTORS.find((entry) => entry.id === "blocking-volume")!;
-    expect(item.category).toBe("Physics");
+    expect(item.category).toBe("Gameplay");
     expect(visualForPlaceActor(item).iconKey).toBe("BlockingVolumeComponent");
     const actor = spawnPlacedActor(scene, item, "actor-wall", ORIGIN);
     expect(actor.name).toBe("Blocking Volume");
@@ -1059,12 +1066,14 @@ it("duplicates captured actor and component references by target instance while 
   expect(owner.properties!.self).toEqual({ $sceneValue: "reference", actorId: "owner", componentId: "mesh" });
 });
 
-describe("featuredPlaceActors", () => {
-  it("keeps the curated world Featured list for Scenes", () => {
-    const featured = featuredPlaceActors(placeActorsForHost({ overlay: false }));
-    expect(featured[0]?.id).toBe("empty");
-    expect(featured.map((item) => item.id)).toContain("light-directional");
-    expect(featured.every((item) => item.kind.type !== "overlay-2d")).toBe(true);
+describe("Scene place items", () => {
+  it("lists every engine actor in a column of Place Actors, by group, and says what it is for", () => {
+    const groups = SCENE_PLACE_COLUMNS.flat();
+    expect(ENGINE_PLACE_ACTORS.filter((item) => !groups.includes(item.category))).toEqual([]);
+    expect(ENGINE_PLACE_ACTORS.filter((item) => !item.description)).toEqual([]);
+    // Each group's entries stand together, so a list in catalog order is also grouped.
+    const order = ENGINE_PLACE_ACTORS.map((item) => item.category);
+    expect(order.filter((group, index) => group !== order[index - 1])).toHaveLength(new Set(order).size);
   });
 });
 

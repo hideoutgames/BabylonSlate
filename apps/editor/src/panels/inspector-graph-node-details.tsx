@@ -434,7 +434,7 @@ export function GraphNodeDetails({
                 <FieldLabel htmlFor="command-name">Command Name</FieldLabel>
                 <Input
                   id="command-name"
-                  className="pointer-coarse:min-h-11"
+                  className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.commandName ?? "")}
                   data-testid="command-name"
                   onChange={(event) =>
@@ -457,7 +457,7 @@ export function GraphNodeDetails({
                 </FieldLabel>
                 <Input
                   id="command-description"
-                  className="pointer-coarse:min-h-11"
+                  className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.description ?? "")}
                   data-testid="command-description"
                   onChange={(event) =>
@@ -469,7 +469,7 @@ export function GraphNodeDetails({
                 <FieldLabel htmlFor="command-category">Category</FieldLabel>
                 <Input
                   id="command-category"
-                  className="pointer-coarse:min-h-11"
+                  className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.category ?? "game")}
                   data-testid="command-category"
                   onChange={(event) =>

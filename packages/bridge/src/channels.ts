@@ -1244,6 +1244,8 @@ export type CommandMessage =
         }>;
       };
     }
+    /** A trace recording started. `trace` ends it. */
+    | { type: "traceStarted" }
     | {
       type: "trace";
       payload: Record<string, unknown>;

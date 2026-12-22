@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -17,7 +17,10 @@ import { ShadowSettingsFields } from "./shadow-settings-fields";
 
 if (typeof window.PointerEvent === "undefined")
   window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 /** This device's Scalability as Engine Settings saves and reloads it, starting at the device default (High). */
 function Fields() {
@@ -211,4 +214,37 @@ it("shows each Post-Processing tier's effect detail and keeps a manual detail Cu
   expect(details()).toEqual(["Reduced", "Reduced", "Low"]);
   await select("Anti-Aliasing Quality", "High");
   expect(selected("Post-Processing Quality")).toBe("Custom");
+});
+
+it.each([
+  ["desktop", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "High"],
+  ["tablet", "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)", "Medium"],
+])("resets a field to its group's level, and the group to the one a %s starts at", async (_device, userAgent, start) => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+  render(<Fields />);
+  expect(screen.queryAllByRole("button", { name: /^Reset / })).toHaveLength(0);
+  await select("Water Quality", "Low");
+  // A level is one change: its fields match it, so only the levels can be reset.
+  const resets = () => screen.queryAllByRole("button", { name: /^Reset / }).map((button) => button.getAttribute("aria-label"));
+  expect(resets()).toEqual(["Reset Overall Quality", "Reset Water Quality"]);
+  const density = screen.getByLabelText("Water Mesh Density");
+  fireEvent.change(density, { target: { value: "1" } });
+  fireEvent.blur(density);
+  expect(selected("Water Quality")).toBe("Custom");
+  fireEvent.click(screen.getByRole("button", { name: "Reset Water Mesh Density" }));
+  expect(selected("Water Quality")).toBe("Low");
+  fireEvent.click(screen.getByRole("button", { name: "Reset Water Quality" }));
+  expect(selected("Overall Quality")).toBe(start);
+  expect(resets()).toEqual([]);
+});
+
+it("resets a shadow field to its level", async () => {
+  render(<Fields />);
+  const cascades = screen.getByLabelText("Shadow Cascades");
+  fireEvent.change(cascades, { target: { value: "1" } });
+  fireEvent.blur(cascades);
+  expect(selected("Shadows Quality")).toBe("Custom");
+  fireEvent.click(screen.getByRole("button", { name: "Reset Shadow Cascades" }));
+  expect(selected("Shadows Quality")).toBe("High");
+  expect(cascades).toHaveProperty("value", "4");
 });

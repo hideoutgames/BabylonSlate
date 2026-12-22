@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PlayOverlayChrome } from "./play-overlay-chrome";
 import { StatsHud } from "./stats-hud";
+import { playTools, type PlayTool } from "../lib/play-tools";
 import { DiagnosticResultsStore } from "../services/diagnostic-results-store";
 
 const diagnostics = vi.hoisted(() => ({ store: null as DiagnosticResultsStore | null }));
@@ -11,61 +12,104 @@ vi.mock("../context/diagnostic-results-context", () => ({
 
 afterEach(() => {
   cleanup();
+  playTools.reset();
   diagnostics.store = null;
 });
 
-function renderChrome(
-  overrides: Partial<Parameters<typeof PlayOverlayChrome>[0]> = {},
-) {
-  const onPauseToggle = vi.fn();
-  const onStatsToggle = vi.fn();
-  const onConsoleOpen = vi.fn();
-  const onClose = vi.fn();
-  const view = render(
-    <PlayOverlayChrome
-      paused={false}
-      statsOpen={false}
-      onPauseToggle={onPauseToggle}
-      onStatsToggle={onStatsToggle}
-      onConsoleOpen={onConsoleOpen}
-      onClose={onClose}
-      stats={
-        <StatsHud fps={60} scriptMs={1} physicsMs={2} draws={4} />
-      }
-      {...overrides}
-    />,
+function offerTools(tools: readonly PlayTool[]) {
+  playTools.register({ openers: Object.fromEntries(tools.map((tool) => [tool, () => {}])), shown: () => null, gameView: () => null });
+}
+
+function renderChrome(overrides: Partial<Parameters<typeof PlayOverlayChrome>[0]> = {}) {
+  const handlers = { onPauseToggle: vi.fn(), onStatsToggle: vi.fn(), onToolsToggle: vi.fn(), onClose: vi.fn(), onStep: vi.fn() };
+  const chrome = (props: Partial<Parameters<typeof PlayOverlayChrome>[0]>) => (
+    <PlayOverlayChrome paused={false} statsOpen={false} tool={null} stats={<StatsHud fps={60} scriptMs={1} physicsMs={2} draws={4} />} {...handlers} {...props} />
   );
-  return { ...view, onPauseToggle, onStatsToggle, onConsoleOpen, onClose };
+  const view = render(chrome(overrides));
+  return { ...handlers, update: (props: Partial<Parameters<typeof PlayOverlayChrome>[0]>) => view.rerender(chrome({ ...overrides, ...props })) };
 }
 
 describe("PlayOverlayChrome", () => {
-  it("leaves Pause, Step and Stop to the global toolbar during Simulation", () => {
-    const { getByTestId, queryByTestId } = renderChrome({ paused: true, simulating: true, onStep: vi.fn() });
-    expect(queryByTestId("play-overlay-pause")).toBeNull();
-    expect(queryByTestId("play-overlay-step")).toBeNull();
-    expect(queryByTestId("play-overlay-close")).toBeNull();
-    expect(getByTestId("play-stats-toggle")).toBeTruthy();
+  it("has one button for the session's debug tools, or the only tool's own", () => {
+    offerTools(["console", "inspector", "profiler"]);
+    const { onToolsToggle, update } = renderChrome();
+    const tools = screen.getByRole("button", { name: "Debug Tools" });
+    expect(tools.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(tools);
+    expect(onToolsToggle).toHaveBeenCalledOnce();
+    update({ tool: "inspector" });
+    expect(tools.getAttribute("aria-pressed")).toBe("true");
+    act(() => offerTools(["console"]));
+    expect(screen.queryByRole("button", { name: "Debug Tools" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Console" })).toBeTruthy();
   });
 
-  it("shows Recording while a recording runs, even with the Profiler button hidden, and Stop Recording opens its Summary", async () => {
+  it("leaves the keyboard with the game when Stats or its card is pressed", () => {
+    renderChrome({ statsOpen: true, stats: <StatsHud fps={60} scriptMs={1} physicsMs={2} expanded onExpandedChange={() => {}} onDetailsToggle={() => {}} /> });
+    for (const name of ["Stats", "Show FPS Only", "Details"]) {
+      expect(fireEvent.mouseDown(screen.getByRole("button", { name })), name).toBe(false);
+    }
+  });
+
+  it("names Resume and offers Step only while the game is paused", () => {
+    const { onPauseToggle, onStep, update } = renderChrome();
+    expect(screen.getByTestId("play-overlay-pause").getAttribute("aria-label")).toBe("Pause");
+    expect(screen.queryByTestId("play-overlay-step")).toBeNull();
+    update({ paused: true });
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    expect(onPauseToggle).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Step One Tick" }));
+    expect(onStep).toHaveBeenCalledOnce();
+  });
+
+  it("leaves Pause, Step and Stop to the global toolbar during Simulation", () => {
+    offerTools(["console"]);
+    renderChrome({ paused: true, simulating: true });
+    for (const testId of ["play-overlay-pause", "play-overlay-step", "play-overlay-close"]) {
+      expect(screen.queryByTestId(testId)).toBeNull();
+    }
+    expect(screen.getByTestId("play-stats-toggle")).toBeTruthy();
+    expect(screen.getByTestId("play-tools-open")).toBeTruthy();
+  });
+
+  it("hides Stats under a panel over the whole screen, not under one that leaves room", () => {
+    offerTools(["console"]);
+    const stats = () => screen.getByTestId("stats-hud").parentElement!;
+    const { update } = renderChrome({ statsOpen: true });
+    expect(stats().hidden).toBe(false);
+    update({ tool: "console" });
+    expect(stats().hidden).toBe(true);
+    act(() => playTools.toggleFullScreen());
+    expect(stats().hidden).toBe(false);
+  });
+
+  it("shows a running recording or trace whatever started it, and a press stops it and opens what it recorded", async () => {
     const store = new DiagnosticResultsStore();
-    const stopProfile = vi.fn(async () => null);
-    store.bindSession({
-      mode: "play",
+    const ports = { stopProfile: vi.fn(async () => null), stopTrace: vi.fn(async () => {}) };
+    const session = store.bindSession({
+      mode: "play", ...ports,
       startProfile: async () => {},
-      stopProfile,
       captureFrame: async () => { throw new Error("Unavailable"); },
-      stopSession: () => {},
+      startTrace: async () => {},
     });
     diagnostics.store = store;
-    const { getByTestId, queryByTestId } = renderChrome({ showProfiler: false });
-    expect(queryByTestId("play-profiler-recording")).toBeNull();
+    const { update } = renderChrome();
+    expect(screen.queryByTestId("play-profiler-recording")).toBeNull();
 
-    await act(() => store.startProfile({ durationMs: 1000, byteBudget: 1 << 20 }));
-    expect(getByTestId("play-profiler-recording").textContent).toContain("Recording");
-    fireEvent.click(getByTestId("play-profiler-recording-stop"));
-    await waitFor(() => expect(queryByTestId("play-profiler-recording")).toBeNull());
-    expect(stopProfile).toHaveBeenCalledOnce();
+    await act(() => store.startProfile({ durationMs: 10_000, byteBudget: 1 << 20 }));
+    expect(screen.getByRole("button", { name: "Stop Recording" }).textContent).toBe("0:00");
+    // The open Profiler shows it itself.
+    update({ tool: "profiler" });
+    expect(screen.queryByTestId("play-profiler-recording")).toBeNull();
+    update({ tool: null });
+    fireEvent.click(screen.getByTestId("play-profiler-recording"));
+    await waitFor(() => expect(screen.queryByTestId("play-profiler-recording")).toBeNull());
+    expect(ports.stopProfile).toHaveBeenCalledOnce();
     expect(store.getSnapshot()).toMatchObject({ open: true, view: "summary" });
+
+    act(() => session.publishTraceStarted());
+    fireEvent.click(screen.getByRole("button", { name: "Stop Trace" }));
+    expect(ports.stopTrace).toHaveBeenCalledOnce();
+    expect(store.getSnapshot()).toMatchObject({ open: true, view: "traces" });
   });
 });

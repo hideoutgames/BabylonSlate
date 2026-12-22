@@ -36,6 +36,7 @@ import {
 } from "./function-graph-panels";
 import { profileComponents } from "../lib/render-profile";
 import { HapticDockTab } from "./dock-tab";
+import { ResultsDrawerToggle } from "./results-drawer-toggle";
 import { DockAssetTypeContext, dockAssetType, dockDocumentationOwner } from "./dock-documentation";
 import { DocumentationOwnerContext } from "@haptic/editor-kit";
 import { withoutUnknownPanels } from "./restored-dock-layout";
@@ -47,7 +48,7 @@ import {
 
 type DockviewLayout = ReturnType<DockviewApi["toJSON"]>;
 
-const SPACED_THEME: DockviewTheme = { ...themeAbyss, gap: 4 };
+const SPACED_THEME: DockviewTheme = { ...themeAbyss, gap: 5 };
 let dockPanelComponents:
   | Record<string, FunctionComponent<IDockviewPanelProps>>
   | undefined;
@@ -362,6 +363,7 @@ export function DockviewShell({
               onReady={handleReady}
               components={profiledDockPanelComponents()}
               defaultTabComponent={HapticDockTab}
+              rightHeaderActionsComponent={ResultsDrawerToggle}
             />}
           </DocumentationOwnerContext.Provider>
         </DockAssetTypeContext.Provider>

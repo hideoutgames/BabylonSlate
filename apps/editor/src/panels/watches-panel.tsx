@@ -2,10 +2,8 @@ import { useSyncExternalStore } from "react";
 import { Trash2Icon } from "lucide-react";
 import {
   PanelFrame,
-  TREE_ROW_HEIGHT,
-  useTouchUi,
   WindowedList,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
+  useListRowHeight,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyTitle } from "@haptic/ui/components/empty";
@@ -36,7 +34,7 @@ export function WatchesPanel() {
   const debug = useGraphDebugStore();
   const watches = useSyncExternalStore(store?.subscribe ?? unsubscribed, store?.list ?? noWatches);
   const readings = useWatchReadings(watches, debug);
-  const touch = useTouchUi();
+  const rowHeight = useListRowHeight();
 
   return (
     <PanelFrame
@@ -57,7 +55,7 @@ export function WatchesPanel() {
         </Empty>
       ) : (
         <ScrollArea className="min-h-0 flex-1 pb-1">
-          <WindowedList itemCount={watches.length} rowHeight={touch ? WINDOWED_LIST_TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT}>
+          <WindowedList itemCount={watches.length} rowHeight={rowHeight}>
             {(index) => {
               const entry = watches[index]!;
               const reading = readings[index] ?? { kind: "notDebugged" };

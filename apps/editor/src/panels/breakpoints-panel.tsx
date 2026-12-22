@@ -4,10 +4,8 @@ import { BREAKPOINT_PAUSE_CODE } from "@haptic/bridge";
 import {
   PanelFrame,
   ShortcutKeys,
-  TREE_ROW_HEIGHT,
-  useTouchUi,
   WindowedList,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
+  useListRowHeight,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Checkbox } from "@haptic/ui/components/checkbox";
@@ -32,7 +30,7 @@ export function BreakpointsPanel() {
   const store = useBreakpointStore();
   const breakpoints = useSyncExternalStore(store?.subscribe ?? unsubscribed, store?.list ?? noBreakpoints);
   const { openSessionSource } = usePlay();
-  const touch = useTouchUi();
+  const rowHeight = useListRowHeight();
   const toggleChord = useKeybindChord("graph.toggleBreakpoint");
   const anyEnabled = breakpoints.some((entry) => entry.enabled);
   const anyDisabled = breakpoints.some((entry) => !entry.enabled);
@@ -66,7 +64,7 @@ export function BreakpointsPanel() {
         </Empty>
       ) : (
         <ScrollArea className="min-h-0 flex-1 pb-1">
-          <WindowedList itemCount={breakpoints.length} rowHeight={touch ? WINDOWED_LIST_TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT}>
+          <WindowedList itemCount={breakpoints.length} rowHeight={rowHeight}>
             {(index) => {
               const entry = breakpoints[index]!;
               const { className, graphName, nodeTitle, pinName } = entry.label;

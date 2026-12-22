@@ -84,10 +84,12 @@ function Slider({
     >
       <SliderPrimitive.Control
         className={cn(
-          "relative flex w-full items-center select-none data-disabled:opacity-[var(--label-disabled-control-opacity,50%)] data-horizontal:min-h-[var(--touch-target,44px)] data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col",
+          "relative flex w-full items-center select-none data-disabled:opacity-[var(--label-disabled-control-opacity,50%)] data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col",
+          // A track that takes touches is tall enough for a finger; elsewhere the thumb's own press area is, and the
+          // slider is as tall as the field beside it.
           trackJumpOnTouch
-            ? "touch-none"
-            : "data-horizontal:touch-pan-y data-vertical:touch-pan-x",
+            ? "touch-none data-horizontal:min-h-[var(--touch-target,44px)]"
+            : "data-horizontal:min-h-[var(--chrome-row,28px)] data-horizontal:touch-pan-y data-vertical:touch-pan-x",
         )}
         onPointerDown={(event) => {
           // Touch and pen change the value only from the thumb; a mouse click
@@ -104,7 +106,7 @@ function Slider({
       >
         <SliderPrimitive.Track
           data-slot="slider-track"
-          className="relative grow overflow-hidden rounded-full bg-muted select-none data-horizontal:h-1.5 data-horizontal:w-full data-vertical:h-full data-vertical:w-1.5"
+          className="relative grow overflow-hidden rounded-full bg-[color-mix(in_oklch,var(--input),var(--foreground)_6%)] select-none data-horizontal:h-1 data-horizontal:w-full data-vertical:h-full data-vertical:w-1"
         >
           <SliderPrimitive.Indicator
             data-slot="slider-range"
@@ -118,7 +120,7 @@ function Slider({
             key={index}
             index={index}
             aria-label={ariaLabel}
-            className="relative block size-4 shrink-0 touch-none rounded-full border border-ring bg-background ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-3.5 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-[var(--label-disabled-control-opacity,50%)]"
+            className="relative block size-3.5 shrink-0 touch-none rounded-full bg-primary shadow-[0_0_0_1px_rgb(0_0_0/0.35)] ring-foreground/20 transition-[color,box-shadow] select-none after:absolute after:-inset-[15px] hover:ring-4 focus-visible:ring-4 focus-visible:ring-ring/40 focus-visible:outline-hidden active:ring-4 disabled:pointer-events-none disabled:opacity-[var(--label-disabled-control-opacity,50%)]"
           />
         ))}
       </SliderPrimitive.Control>

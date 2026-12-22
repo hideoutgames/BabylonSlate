@@ -15,6 +15,7 @@ import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
 import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
+import { useResultsDrawer } from "../shell/results-drawer";
 import { primaryDockPanel } from "../shell/window-catalog";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
@@ -513,7 +514,7 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
                 {keys.map((key) => (
                   <li
                     key={key.name}
-                    className="flex min-h-7 items-center justify-between gap-2 rounded-md px-2 text-sm pointer-coarse:min-h-11"
+                    className="flex min-h-7 items-center justify-between gap-2 rounded-md px-2 text-sm pointer-coarse:min-h-[var(--touch-control)]"
                     data-testid={`bt-blackboard-key-${key.name}`}
                   >
                     <SelectableText>{key.name}</SelectableText>
@@ -580,6 +581,7 @@ export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
   const detailsOf = (row: (typeof diagnostics)[number]) =>
     diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: locationOf(row) });
   const revealGraph = useRevealResultWindow(props, primaryDockPanel("behaviour-tree"));
+  useResultsDrawer(props, diagnostics.length === 0);
   const [selectedDiagnostic, setSelectedDiagnostic] = useState<(typeof diagnostics)[number] | null>(null);
   const selected = selectedDiagnostic && diagnostics.some((row) => row.code === selectedDiagnostic.code && row.message === selectedDiagnostic.message && row.nodeId === selectedDiagnostic.nodeId) ? selectedDiagnostic : null;
   const choose = (row: (typeof diagnostics)[number], open: boolean) => {
@@ -1140,7 +1142,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
             <Button
               type="button"
               variant="outline"
-              className="pointer-coarse:min-h-11"
+              className="pointer-coarse:min-h-[var(--touch-control)]"
               data-testid="bt-add-decorator"
               onClick={() => setAttachmentCatalog("decorator")}
             >
@@ -1149,7 +1151,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
             <Button
               type="button"
               variant="outline"
-              className="pointer-coarse:min-h-11"
+              className="pointer-coarse:min-h-[var(--touch-control)]"
               data-testid="bt-add-service"
               onClick={() => setAttachmentCatalog("service")}
             >
@@ -1160,7 +1162,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                 <Button
                   type="button"
                   variant="outline"
-                  className="pointer-coarse:min-h-11"
+                  className="pointer-coarse:min-h-[var(--touch-control)]"
                   data-testid="bt-attachment-up"
                   onClick={() => commit(moveAttachment(doc, selected.id, attachment.id, -1))}
                 >
@@ -1169,7 +1171,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                 <Button
                   type="button"
                   variant="outline"
-                  className="pointer-coarse:min-h-11"
+                  className="pointer-coarse:min-h-[var(--touch-control)]"
                   data-testid="bt-attachment-down"
                   onClick={() => commit(moveAttachment(doc, selected.id, attachment.id, 1))}
                 >
@@ -1178,7 +1180,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                 <Button
                   type="button"
                   variant="outline"
-                  className="pointer-coarse:min-h-11"
+                  className="pointer-coarse:min-h-[var(--touch-control)]"
                   data-testid="bt-duplicate-attachment"
                   onClick={() => {
                     const duplicated = duplicateAttachment(doc, selected.id, attachment.id);
@@ -1192,7 +1194,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                 <Button
                   type="button"
                   variant="outline"
-                  className="pointer-coarse:min-h-11"
+                  className="pointer-coarse:min-h-[var(--touch-control)]"
                   data-testid="bt-remove-attachment"
                   onClick={() => {
                     commit(removeAttachment(doc, selected.id, attachment.id));
