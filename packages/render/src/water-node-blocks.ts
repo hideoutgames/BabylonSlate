@@ -685,6 +685,7 @@ export class WaterSceneColorBlock extends WaterNodeBlock {
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
     emitWaterSurfaceVaryings(state);
+    emitFieldHelpers(state);
     emitCopyHelpers(state);
     emitWaterPattern(state);
     state._emitFunction("swnCaustics", `#ifdef ${WATER_SURFACE_DEFINE}\n${bind(causticsHelper())}#endif\n`, "");
@@ -728,18 +729,15 @@ ${color} = (${color} - sceneFogTint(swnFogAt) * (1.0 - swnFogKeep)) / swnFogKeep
 vec3 swnRay = (${position}.xyz - ${this.cameraPosition.associatedVariableName}) / max(swnWaterZ, ${fm(0.001)});
 vec3 swnBelow = swnRay * (swnZ0 - swnWaterZ);
 if (U.${CAUSTICS_UNIFORM}.x > 0.0 && swnZ0 > swnWaterZ && swnZ0 < ${f(copySky() * 0.9)} && swnBelow.y > ${fm(-CAUSTICS_DEPTH)}) {
-  // How level it is, from the copy texels beside it: on steep ground the lines would smear. None in shade or on dark
-  // ground, where no sunlight falls.
-  vec4 swnBeside = swCopyNear(swnUv);
-  vec2 swnStep = 2.0 * swSceneTexelUv() / max(U.${SCREEN_UNIFORM}.zw, vec2(0.000001));
-  vec3 swnRight = vec3(${view}[0][0], ${view}[1][0], ${view}[2][0]) * swnStep.x;
-  vec3 swnUp = vec3(${view}[0][1], ${view}[1][1], ${view}[2][1]) * swnStep.y;
-  vec3 swnGround = cross((swnRay + swnRight) * swnBeside.x - (swnRay - swnRight) * swnBeside.y, (swnRay + swnUp) * swnBeside.z - (swnRay - swnUp) * swnBeside.w);
-  float swnFocus = U.${CAUSTICS_UNIFORM}.x * smoothstep(0.06, 0.3, dot(${color}, vec3(0.3, 0.59, 0.11))) * smoothstep(0.65, 0.9, abs(swnGround.y) / max(length(swnGround), 0.000001));
+  // On steep ground the lines would smear: how steep known terrain falls from its shoreline, as far as that is measured.
+  // None in shade or on dark ground, where no sunlight falls.
+  vec4 swnGround = swnField(${position}.xz + U.${ORIGIN_UNIFORM}.xz);
+  float swnSteep = swnGround.w * smoothstep(0.5, 1.0, swnGround.y / max(swnGround.z, ${fm(0.01)})) * (1.0 - smoothstep(0.8, 1.0, swnGround.z / ${f(SHORE[1])}));
+  float swnFocus = U.${CAUSTICS_UNIFORM}.x * smoothstep(0.06, 0.3, dot(${color}, vec3(0.3, 0.59, 0.11))) * (1.0 - swnSteep);
   float swnTime = ${WATER_DATA_VARYING}.w;
 `)}#ifdef ${WATER_GPU_WAVES_DEFINE}\nswnTime = ${WATER_CLOCK_UNIFORM}.x;\n#endif\n${bind(`
   if (swnFocus > 0.0) {
-    ${color} *= 1.0 + swnFocus * swnCaustics((${position}.xz + swnBelow.xz + U.${ORIGIN_UNIFORM}.xz) / ${UPM}, -swnBelow.y / ${UPM}, swnZ0 * swnStep.x / ${UPM}, swnTime);
+    ${color} *= 1.0 + swnFocus * swnCaustics((${position}.xz + swnBelow.xz + U.${ORIGIN_UNIFORM}.xz) / ${UPM}, -swnBelow.y / ${UPM}, swnZ0 * 2.0 * U.${SCREEN_UNIFORM}.x / max(U.${SCREEN_UNIFORM}.z * ${UPM}, 0.000001), swnTime);
   }
 }
 `)}#endif\n` : "")
