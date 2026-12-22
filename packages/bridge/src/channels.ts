@@ -991,17 +991,7 @@ export type CommandMessage =
         /** A Sprite's Tint, Flip X and Flip Y; absent is white and unflipped. */
         spriteLook?: import("@haptic/core").SpriteLook;
       }>;
-      skybox?: {
-        size: number;
-        faces: {
-          px: string | null;
-          py: string | null;
-          pz: string | null;
-          nx: string | null;
-          ny: string | null;
-          nz: string | null;
-        };
-      };
+      skybox?: import("@haptic/core").SkyboxProperties;
       text3d?: {
         text: string;
         size: number;

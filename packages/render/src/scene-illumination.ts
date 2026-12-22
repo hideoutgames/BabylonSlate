@@ -1,4 +1,5 @@
 import { setAuthoredLightEnabled, setAuthoredLightOrder, syncDirectionalLightPolicy } from "./light-policy";
+import { setSceneFogColor } from "./sky-fog";
 import { sceneRenderTargetCaptures } from "./render-target-capture";
 import { findSceneReflectionProbes, isEditorStaticMesh, sceneReflectionProbes } from "./reflection-probes";
 import { setSceneStaticMeshes } from "./scene-static-meshes";
@@ -730,7 +731,7 @@ export function applySceneEnvironment(
           ? Scene.FOGMODE_EXP2
           : Scene.FOGMODE_LINEAR;
     scene.fogEnabled = true;
-    scene.fogColor = asRgb(settings.fogColor);
+    setSceneFogColor(scene, asRgb(settings.fogColor), settings.fogMatchesSky !== false);
     scene.fogDensity = fog.fogDensity;
     scene.fogStart = fog.fogStart;
     scene.fogEnd = fog.fogEnd;

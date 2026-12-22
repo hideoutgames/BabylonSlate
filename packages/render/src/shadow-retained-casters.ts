@@ -897,6 +897,9 @@ export class RetainedShadowCasters {
     const scratch = this.scratch = grown(this.scratch, range.indexCount);
     const indexData = range.indexData, base = range.vertexBase;
     for (let index = 0; index < range.indexCount; index += 1) scratch[index] = (indexData ? indexData[index]! : index) + base;
+    // A draw recorded earlier in the frame left Babylon's record at these indices, which only its vertex array binds:
+    // cleared first, or a geometry met by a later cascade binds nothing and is never written.
+    internals._resetIndexBufferBinding();
     internals.bindIndexBuffer(gpu.indices);
     gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, range.indexBase * 4, scratch, 0, range.indexCount);
     internals._resetIndexBufferBinding();

@@ -1,5 +1,5 @@
 import { createDefaultScene, lookAtRotation, type SerializedActor, type SerializedScene } from "@haptic/core";
-import { actor, meshComp, requireRef, SCENE_SAVE_ORDER, tfm, type FeatureTestContext, type Vec3 } from "./context";
+import { actor, importedSkyFaces, meshComp, requireRef, SCENE_SAVE_ORDER, tfm, type FeatureTestContext, type Vec3 } from "./context";
 
 /**
  * `FT_Occlusion`: the occlusion culling yardstick, a dense scene to measure it against, not an optimisation of other
@@ -33,6 +33,10 @@ export async function buildFeatureTestOcclusion(ctx: FeatureTestContext): Promis
   scene.actors = scene.actors.filter((entry) => entry.components.length > 0);
   const camera = scene.actors.find((entry) => entry.id === scene.settings.defaultCameraActorId);
   if (camera) camera.transform = tfm(STREET_CAMERA.position, { rotation: lookAtRotation(STREET_CAMERA.position, STREET_CAMERA.target) });
+  // The one sky drawn from six face Textures, and so the one fog of an authored colour.
+  for (const component of scene.actors.flatMap((entry) => entry.components)) {
+    if (component.classId === "SkyboxComponent") component.properties = { ...component.properties, sky: "cubemap", faces: importedSkyFaces(ctx) };
+  }
   const add = (entry: SerializedActor) => ctx.addActor(entry, { scene });
 
   // The street and the ground under the block.

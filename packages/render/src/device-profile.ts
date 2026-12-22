@@ -1,3 +1,4 @@
+import { isMobileGpuDevice } from "@haptic/core";
 import { TEXTURE_BYTE_CEILING } from "./perf-ceilings";
 
 type DeviceNavigator = Pick<Navigator, "userAgent" | "maxTouchPoints">;
@@ -36,16 +37,6 @@ const MOBILE: DeviceProfile = {
   textureByteCeiling: 768 * MIB,
   shadowAtlasCap: 8192,
 };
-
-/**
- * Phones and tablets, in a browser, the iOS or Android app or an exported game. iPadOS Safari and WKWebView report
- * a Mac user agent, so a Mac that takes touch counts as an iPad.
- */
-export function isMobileGpuDevice(nav: DeviceNavigator | undefined = globalThis.navigator): boolean {
-  if (!nav) return false;
-  const agent = nav.userAgent ?? "";
-  return /iPhone|iPad|iPod|Android/i.test(agent) || (/Macintosh/.test(agent) && (nav.maxTouchPoints ?? 0) > 1);
-}
 
 /** The navigator last profiled and its profile: a navigator's user agent and touch points do not change. */
 let profiled: { nav: DeviceNavigator; profile: DeviceProfile } | null = null;

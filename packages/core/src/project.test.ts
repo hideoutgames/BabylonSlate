@@ -184,13 +184,15 @@ describe("project schema", () => {
     expect(createDefaultScene("2d").actors[0]!.components[0]!.properties.orthographicSize).toBe(DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE);
   });
 
-  it.each(["3d", "2d"] as const)("creates an empty %s scene with no actors, no sky, no Default Camera and a black background", (mode) => {
+  it.each([["3d", "skybox"], ["2d", "none"]] as const)("creates an empty %s scene with no actors, no Default Camera and a black background, lit by the Skybox it may get (%s)", (mode, source) => {
     const scene = createEmptyScene(mode);
     expect(scene.viewportMode).toBe(mode);
     expect(scene.actors).toEqual([]);
     expect(scene.folders).toEqual([]);
-    expect(scene.settings.environmentSource).toBe("none");
+    expect(scene.settings.environmentSource).toBe(source);
     expect(scene.settings.environmentColor).toEqual([0, 0, 0]);
+    // Without a sky its distance fades into the background it has.
+    if (scene.settings.fogEnabled) expect(scene.settings.fogColor).toEqual(scene.settings.environmentColor);
     expect(scene.settings.defaultCameraActorId).toBeNull();
   });
 

@@ -7,9 +7,13 @@ import {
   createSkyboxComponent,
   createSceneStreamingActor,
   createText3DComponent,
+  DEFAULT_SCENE_SUN_COLOR,
+  DEFAULT_SCENE_SUN_INTENSITY,
+  DEFAULT_SCENE_SUN_POSITION,
   identitySerializedTransform,
   isFocusTargetClass,
   isSceneLayerDeniedComponent,
+  lookAtRotation,
   newGuid,
   placedActorClassId,
   sceneLayerActorClassId,
@@ -584,8 +588,10 @@ export function spawnPlacedActor(
     }));
   }
   if (kind.type === "light") {
+    // A Directional Light is placed as the sun a new scene has: only its direction and strength light anything.
+    const sun = kind.lightKind === "directional";
     return finish(createActor(id, item.title, {
-      transform,
+      transform: sun ? { ...transform, rotation: lookAtRotation(DEFAULT_SCENE_SUN_POSITION, [0, 0, 0]) } : transform,
       components: [
         {
           id: `${id}-light`,
@@ -593,6 +599,7 @@ export function spawnPlacedActor(
           properties: {
             ...defaultPropertiesFor("LightComponent"),
             lightKind: kind.lightKind,
+            ...(sun ? { intensity: DEFAULT_SCENE_SUN_INTENSITY, color: [...DEFAULT_SCENE_SUN_COLOR], castShadows: true } : {}),
           },
         },
       ],

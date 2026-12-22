@@ -1,5 +1,6 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { Constants } from "@babylonjs/core/Engines/constants";
+import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
@@ -11,7 +12,9 @@ import { geometryRepeat } from "./world-debug";
 import { registerSpatialGeometryPass, unregisterSpatialGeometryPass } from "./spatial-geometry-passes";
 // Unlit Standard surfaces write no reflectivity: installed before any reflectivity geometry pass compiles.
 import {
+  bindSceneDepthTerms,
   createSpatialStages,
+  occludesFromSceneDepth,
   spatialEffectsUnsupported,
   type SpatialStage,
 } from "./spatial-effects";
@@ -93,12 +96,25 @@ class SpatialTask extends FrameGraphPostProcessTask {
   }
 }
 
+/** The occlusion a Display Color pass applies in place of a compose of its own (`SpatialEffectsGraph.occlusion`). */
+export interface DisplayOcclusion {
+  /** The blurred visibility at occlusion resolution, and the scene depth it was made from. */
+  texture: FrameGraphTextureHandle;
+  depth: FrameGraphTextureHandle;
+  bind(effect: Effect): void;
+}
+
 /** Demand-driven geometry and spatial effects owned by the enclosing view graph. */
 export class SpatialEffectsGraph {
   /** Set once any spatial stage shader fails to compile. */
   readonly compileFailure = new EffectCompileFailure();
   private readonly graph: FrameGraph;
-  readonly geometry: LogicalGeometryTask;
+  /** Draws the scene's depth, normals and reflectivity for the stages; absent where they read the scene's own depth. */
+  readonly geometry?: LogicalGeometryTask;
+  /** Set where the enclosing chain's Display Color pass applies the occlusion: `output` is then the chain's input. */
+  readonly occlusion?: DisplayOcclusion;
+  /** The stages read the depth the view's objects pass wrote, which it must resolve under MSAA. */
+  readonly readsSceneDepth: boolean = false;
   /**
    * `worlddebug geometryonce off` (or `geometryoncescissor off`): a second geometry pass the owner adds right before
    * `geometry`, drawing its object list into scratch targets nothing reads (`GeometryRepeatProbeTask`); absent otherwise.
@@ -145,6 +161,11 @@ export class SpatialEffectsGraph {
     }[] = [],
     /** The view's scene depth, single-sample once its object pass has run; undefined keeps the pass's own draws. */
     sceneDepth?: FrameGraphTextureHandle,
+    /**
+     * That depth for occlusion alone (`occludesFromSceneDepth`), which no geometry pass then draws again; with
+     * `composedElsewhere` the chain's Display Color pass applies the result.
+     */
+    occlude?: { depth: FrameGraphTextureHandle; composedElsewhere: boolean },
   ) {
     this.graph = graph;
     const reason = spatialEffectsUnsupported(graph.scene);
@@ -178,6 +199,26 @@ export class SpatialEffectsGraph {
         });
         return handle;
       };
+      if (occlude && occludesFromSceneDepth(plan)) {
+        this.readsSceneDepth = true;
+        this.stages = createSpatialStages(graph.scene, camera, plan, width, height, this.compileFailure,
+          { sceneDepth: true, composedElsewhere: occlude.composedElsewhere });
+        for (const stage of this.stages) unattached.add(stage);
+        this.output = this.attachStages(source, { depthSampler: occlude.depth }, unattached, target);
+        if (occlude.composedElsewhere) {
+          const texture = this.output, stage = this.stages[0]!;
+          const texel = [1 / Math.max(1, Math.round(width * stage.scale)), 1 / Math.max(1, Math.round(height * stage.scale))] as const;
+          this.occlusion = {
+            texture, depth: occlude.depth,
+            bind: (effect) => {
+              effect.setFloat2("aoTexelSize", texel[0], texel[1]);
+              bindSceneDepthTerms(effect, camera);
+            },
+          };
+          this.output = source;
+        }
+        return;
+      }
       this.geometry = new LogicalGeometryTask(
         "Spatial Geometry",
         graph,
@@ -263,20 +304,7 @@ export class SpatialEffectsGraph {
           width, height, this.compileFailure);
         this.handles.push({ handle: this.screenShadows.output, category: "geometry" });
       }
-      const sceneColor = source;
-      const outputs: FrameGraphTextureHandle[] = [];
-      for (const stage of stages) {
-        const reads: Record<string, FrameGraphTextureHandle> = {};
-        for (const [name, index] of Object.entries(stage.reads ?? {})) reads[name] = outputs[index]!;
-        const task = new SpatialTask(graph, stage, buffers, reads);
-        this.tasks.push(task);
-        unattached.delete(stage);
-        task.sourceTexture = stage.source === "scene" ? sceneColor : source;
-        task.targetTexture = target(stage.name, stage.scale, false, stage.format);
-        outputs.push(task.outputTexture);
-        source = task.outputTexture;
-      }
-      this.output = source;
+      this.output = this.attachStages(source, buffers, unattached, target);
     } catch (error) {
       for (const { wrapper } of unattached)
         retireOwnedEffect(wrapper.effect, () => wrapper.dispose());
@@ -288,6 +316,26 @@ export class SpatialEffectsGraph {
       );
       throw error;
     }
+  }
+  /** Creates every stage's pass over `source` in chain order; the last one's output. */
+  private attachStages(
+    source: FrameGraphTextureHandle, buffers: Record<string, FrameGraphTextureHandle>, unattached: Set<SpatialStage>,
+    target: (name: string, scale: number, depth: boolean, format?: number) => FrameGraphTextureHandle,
+  ): FrameGraphTextureHandle {
+    const sceneColor = source;
+    const outputs: FrameGraphTextureHandle[] = [];
+    for (const stage of this.stages) {
+      const reads: Record<string, FrameGraphTextureHandle> = {};
+      for (const [name, index] of Object.entries(stage.reads ?? {})) reads[name] = outputs[index]!;
+      const task = new SpatialTask(this.graph, stage, buffers, reads);
+      this.tasks.push(task);
+      unattached.delete(stage);
+      task.sourceTexture = stage.source === "scene" ? sceneColor : source;
+      task.targetTexture = target(stage.name, stage.scale, false, stage.format);
+      outputs.push(task.outputTexture);
+      source = task.outputTexture;
+    }
+    return source;
   }
   /**
    * Run before each frame's graph execution. Skips the stages that would change
@@ -315,6 +363,7 @@ export class SpatialEffectsGraph {
     // The Screen-Space Shadows pass reads the depth (and the caster mark) while it marches: a shadowed sun and a
     // perspective view.
     if (this.screenShadows?.sync()) geometryRead = true;
+    if (!this.geometry) return;
     this.geometry.disabled = !geometryRead;
     if (this.geometryProbe) {
       // The repeat draws what the real pass draws this frame, as it draws it.

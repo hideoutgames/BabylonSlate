@@ -156,9 +156,9 @@ export async function runGeometryPassLightingProof(options: { keepGeometryLighti
         await new Promise<void>((resolve) => setTimeout(resolve, 16));
         await graph.prepare(camera);
       }
-      const spatial = internals.effectsGraph?.spatial;
+      const geometry = internals.effectsGraph?.spatial?.geometry;
       const frameGraph = internals.graph;
-      if (!spatial || !frameGraph) throw new Error(`${mode}: the view has no spatial geometry pass`);
+      if (!geometry || !frameGraph) throw new Error(`${mode}: the view has no spatial geometry pass`);
       let attachments: Pick<GeometryPassLightingCapture, "depth" | "normal" | "reflectivity"> | undefined;
       const read = (handle: number): Readback => {
         const texture = frameGraph.textureManager.getTextureFromHandle(handle)!;
@@ -166,11 +166,11 @@ export async function runGeometryPassLightingProof(options: { keepGeometryLighti
         return { width: texture.width, height: texture.height, values: Array.from(values as Float32Array | Uint8Array) };
       };
       // Read as the pass leaves them: later passes may reuse the targets within the frame.
-      const observer = spatial.geometry.onAfterTaskExecute.add(() => {
+      const observer = geometry.onAfterTaskExecute.add(() => {
         attachments = {
-          depth: read(spatial.geometry.geometryViewDepthTexture),
-          normal: read(spatial.geometry.geometryWorldNormalTexture),
-          reflectivity: read(spatial.geometry.geometryReflectivityTexture),
+          depth: read(geometry.geometryViewDepthTexture),
+          normal: read(geometry.geometryWorldNormalTexture),
+          reflectivity: read(geometry.geometryReflectivityTexture),
         };
       });
       try {
@@ -187,10 +187,10 @@ export async function runGeometryPassLightingProof(options: { keepGeometryLighti
             await graph.prepare(camera);
           }
         }
-      } finally { spatial.geometry.onAfterTaskExecute.remove(observer); }
+      } finally { geometry.onAfterTaskExecute.remove(observer); }
       if (!attachments) throw new Error(`${mode}: the geometry pass did not run`);
       const pixels = await engine.readPixels(0, 0, canvas.width, canvas.height);
-      const geometryPass = spatial.geometry.objectRenderer.renderPassId;
+      const geometryPass = geometry.objectRenderer.renderPassId;
       const colourPass = internals.objects!.objectRenderer.renderPassId;
       const lit = (mesh: AbstractMesh, pass: number) =>
         LIGHTING_STATEMENT.test(mesh.subMeshes[0]!._getDrawWrapper(pass)?.effect?.fragmentSourceCode ?? "");

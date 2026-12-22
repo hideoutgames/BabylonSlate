@@ -1,6 +1,6 @@
 # Sky and Fog
 
-A Skybox surrounds the scene with a cubemap sky, distance fog fades far objects into a color, and volumetric fog adds light scattering and local fog banks.
+A Skybox surrounds the scene with a daylight sky or a cubemap, distance fog fades far objects into the sky or a color, and volumetric fog adds light scattering and local fog banks.
 
 ## Background color
 
@@ -8,17 +8,23 @@ Every scene has an **Environment** color in **Scene Settings** (in the **Inspect
 
 ## Skybox
 
-A **Basic 3D** project's scene includes a locked **Skybox** actor that shows the engine's default sky; a new Scene has none. To add one, open **Place Actors > Environment > Skybox**, or add a **Skybox** component with **Add Component > Rendering**.
+A **Basic 3D** project's scene includes a locked **Skybox** actor; a new Scene has none. To add one, open **Place Actors > Environment > Skybox**, or add a **Skybox** component with **Add Component > Rendering**. Its **Sky** setting chooses what it shows:
+
+- **Atmosphere** (the default) works out how sunlight scatters in the air. The sky takes its height, color and brightness from the scene's sun light, so rotating the light changes the time of day.
+- **Cubemap** shows six pictures, one per face of a cube.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| **Size** | 100,000 | Edge length of the sky cube, in centimetres, 100 to 1,000,000 (1 m to 10 km). |
-| **Positive X** … **Negative Z** | Engine Default | One Texture per cube face. An empty face uses the default sky's face. |
+| **Haze** | 1 | Atmosphere. Dust and moisture in the air, 0 to 10. 1 is a clear day. |
+| **Clouds** | 1 | Atmosphere. How much of the engine's cloud pictures shows, 0 to 1. |
+| **Ground Color** | Bluish grey | Atmosphere. The color below the horizon, which also tints the light the ground bounces back up. |
+| **Size** | 100,000 | Cubemap. Edge length of the sky cube, in centimetres, 100 to 1,000,000 (1 m to 10 km). |
+| **Positive X** … **Negative Z** | Engine Default | Cubemap. One Texture per cube face. An empty face uses the engine's sky picture. |
 
-- The Skybox follows its actor's position, rotation and scale. Rotate the actor to turn the sky.
+- An Atmosphere surrounds the camera and ignores its actor's transform. A Cubemap follows its actor's position, rotation and scale: rotate the actor to turn the sky.
 - It always draws behind the scene, even beyond the camera's **Far Clip**.
 - It cannot be picked in the viewport; select it in the **Outliner**. The default Skybox is locked, so unlock it there before you edit it.
-- It does not receive fog or cast shadows. With the scene's **Environment Source** set to **Skybox**, as in a **Basic 3D** project's scene, it also lights and reflects in surfaces. See [environment lighting](lighting.md#environment-lighting).
+- It does not receive fog or cast shadows. With the scene's **Environment Source** set to **Skybox**, as in a new 3D scene, it also lights and reflects in surfaces. See [environment lighting](lighting.md#environment-lighting).
 
 See [Skybox](../components/skybox.md) for the full component reference.
 
@@ -30,25 +36,26 @@ A [Skybox Creator](../assets/skybox-creator.md) cuts one cross-layout image into
 2. Choose **Pick Texture** and pick a Texture laid out as a 4×3 cube cross.
 3. Drag the Texture to line up the **Up**, **Left**, **Front**, **Right**, **Back** and **Down** cells.
 4. Choose **Create Skybox Textures**. The status shows how many of the 6 faces were created.
-5. Assign the new Textures to the Skybox's face slots.
+5. Set the Skybox's **Sky** to **Cubemap** and assign the new Textures to its face slots.
 
 Skybox Creator does not convert panoramic (equirectangular) images.
 
 ## Distance fog
 
-Distance fog is set per scene in **Scene Settings**.
+Distance fog is set per scene in **Scene Settings**. A new 3D scene, and a **Basic 3D** project's, starts with a clear day's haze: it shows on nothing within about a hundred metres, and turns ground a kilometre away into sky.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| **Fog** | Off | Turns distance fog on. |
-| **Fog Mode** | Linear | **Linear** fades between Start and End. **Exponential** and **Exponential Squared** use Density; Exponential Squared builds more gradually nearby. |
-| **Fog Color** | Grey | The color far objects fade to. A **Basic 3D** project's scene uses the default sky's horizon color, a light sky blue, so far objects fade into the sky. |
+| **Fog** | On in 3D | Turns distance fog on. 2D scenes start with it off. |
+| **Fog Mode** | Exponential Squared in 3D | **Linear** fades between Start and End. **Exponential** and **Exponential Squared** use Density; Exponential Squared leaves nearby objects clear and builds up faster far away. |
+| **Match Sky** | On | With an **Atmosphere** sky, fog takes the horizon's own color, brighter towards the sun, and follows it as the sun moves. Without one, or with this off, fog uses **Fog Color**. |
+| **Fog Color** | Black | The color far objects fade to. A **Basic 3D** project's scene uses a light sky blue, which shows once its Atmosphere is gone or Match Sky is off. |
 | **Fog Start**, **Fog End** | 0, 10,000 | Linear only. Distances from the camera, in world units (centimetres): the default ends at 100 m. |
-| **Fog Density** | 0.0001 | Exponential modes only, per world unit (0.01 per metre). Higher values hide nearby objects. 0 shows no fog. |
+| **Fog Density** | 0.000015 in 3D | Exponential modes only, per world unit (0.0015 per metre). Higher values hide nearer objects. 0 shows no fog. |
 
 Every surface fades alike: Materials, water, 3D Text and sprites take the same amount of fog at the same distance, and what you see through water keeps its own fog only.
 
-Scene Layers (2D overlays) are never fogged.
+Scene Layers (2D overlays) are never fogged, and neither is a 2D view: the scene's [Layer Camera](cameras.md#layer-camera) in Play and the editor's 2D viewport.
 
 ## Volumetric fog
 

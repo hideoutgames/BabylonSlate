@@ -2,6 +2,7 @@
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import "@babylonjs/core/Shaders/ShadersInclude/pbrBRDFFunctions";
 import "@babylonjs/core/Shaders/ShadersInclude/screenSpaceRayTrace";
+import { occlusionDepthGlsl, type OcclusionDepth } from "./ambient-occlusion-shader";
 
 /** What one scene effects compose applies: the effects of the plan composed onto the scene colour. */
 export interface SpatialComposeTerms {
@@ -16,6 +17,8 @@ export interface SpatialComposeTerms {
    * takes from the occlusion's reads instead of fetching them again (the same values, so the same image).
    */
   sharedUpsample?: boolean;
+  /** Where the occlusion's depth comes from; the scene's own only with occlusion alone. */
+  occlusionDepth?: OcclusionDepth;
 }
 
 /** A depth-weighted four-tap upsample of `sampler` (at `texel`) around the full-resolution pixel of depth `depth`. */
@@ -30,8 +33,41 @@ function upsampleTaps(texel: string, read: (at: string) => string, tapDepth: (at
 }
 
 /**
+ * Declares `occluded`: linear colour under ambient occlusion. Occlusion hides the light that comes from all around, not
+ * the sun's or a lamp's, which shadows already hide: a surface as bright as one in direct light keeps most of it, so a
+ * sunlit floor stays clean beside a wall and the shade beneath it still darkens.
+ */
+const OCCLUDED_GLSL = `vec3 occluded(vec3 color, float visibility) {
+  return color * mix(visibility, 1.0, 0.7 * smoothstep(0.12, 0.6, dot(color, vec3(0.2126, 0.7152, 0.0722))));
+}
+`;
+
+/**
+ * Declares `occlusionVisibility`: occlusion's depth-weighted four-tap upsample at a full-resolution pixel, from the
+ * reduced-resolution result (`aoSampler`, `aoTexelSize`) and the depth it was made from (`depthSampler`); and
+ * `occluded`, which applies it.
+ */
+export function occlusionUpsampleGlsl(from: OcclusionDepth, depthSampler = "depthSampler"): string {
+  return `uniform sampler2D ${depthSampler};
+uniform sampler2D aoSampler;
+uniform vec2 aoTexelSize;
+${OCCLUDED_GLSL}${occlusionDepthGlsl(from, depthSampler)}float occlusionVisibility(vec2 uv) {
+  float depth = aoDistance(uv);
+  if (depth < 0.000001 || depth > 1e8) return 1.0;
+  vec2 grid = uv / aoTexelSize - vec2(0.5);
+  vec2 fraction = fract(grid);
+  vec2 start = (floor(grid) + vec2(0.5)) * aoTexelSize;
+  float visibility = 0.0;
+  float total = 0.0;
+${upsampleTaps("aoTexelSize", (at) => `texture2D(aoSampler, ${at}).r`, (at) => `float tapDepth = aoDistance(${at});`, "visibility += $value * weight;")}
+  return visibility / max(total, 0.000001);
+}
+`;
+}
+
+/**
  * The one full-resolution pass composing ambient occlusion, Real-Time Reflections and volumetric lighting onto the
- * scene colour (`textureSampler`), in that order, in linear colour: occlusion multiplies it, the reflection blends
+ * scene colour (`textureSampler`), in that order, in linear colour: occlusion darkens it, the reflection blends
  * over it by Fresnel where the surface reflects, and the fog attenuates and adds. Each term is the one its own pass
  * applied before the passes merged: the occlusion's and fog's depth-weighted four-tap upsamples of their
  * reduced-resolution results (`aoSampler`, `fogSampler`) and Babylon's reflection combiner (`reflectionSampler`, its
@@ -44,8 +80,19 @@ function upsampleTaps(texel: string, read: (at: string) => string, tapDepth: (at
  */
 export function spatialComposeShader(terms: SpatialComposeTerms): string {
   const { ambientOcclusion: ao, reflections, volumetricLighting: fog, linear } = terms;
+  if (terms.occlusionDepth === "scene") {
+    const encode = linear ? "" : "  color = pow(color, vec3(1.0 / 2.2));\n";
+    return `varying vec2 vUV;
+uniform sampler2D textureSampler;
+${occlusionUpsampleGlsl("scene")}void main() {
+  vec4 base = texture2D(textureSampler, vUV);
+  vec3 color = occluded(${linear ? "base.rgb" : "pow(max(base.rgb, vec3(0.0)), vec3(2.2))"}, occlusionVisibility(vUV));
+${encode}  gl_FragColor = vec4(color, base.a);
+}
+`;
+  }
   const declarations = ["varying vec2 vUV;", "uniform sampler2D textureSampler;", "uniform sampler2D depthSampler;"];
-  if (ao) declarations.push("uniform sampler2D aoSampler;", "uniform vec2 aoTexelSize;");
+  if (ao) declarations.push("uniform sampler2D aoSampler;", "uniform vec2 aoTexelSize;", OCCLUDED_GLSL);
   if (fog) declarations.push("uniform sampler2D fogSampler;", "uniform vec2 fogTexelSize;", "uniform float cameraFar;", "uniform float fogActive;");
   if (reflections) {
     if (reflections.orthographic) declarations.unshift("#define ORTHOGRAPHIC_CAMERA");
@@ -78,7 +125,7 @@ float total = 0.0;
 ${upsampleTaps("aoTexelSize", (at) => `texture2D(aoSampler, ${at}).r`, (at, index) => `float tapDepth = abs(texture2D(depthSampler, ${at}).r);${shared ? ` sharedTapDepth${index} = tapDepth;` : ""}`, "visibility += $value * weight;")}
 visibility = visibility / max(total, 0.000001);
 if (depth < 0.000001) { visibility = 1.0; }
-color *= visibility;
+color = occluded(color, visibility);
 }`);
   if (reflections)
     body.push(`if (reflects) {

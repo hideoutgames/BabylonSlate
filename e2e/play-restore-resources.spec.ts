@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createContentBrowserAsset, openMainScene, openTestProject } from "./open-test-project";
 import { guidForPath } from "./material-graph";
-import { clickPlayAndWaitForOverlay, runConsoleCommand, showOverlayButtons } from "./play";
+import { clickPlayAndWaitForOverlay } from "./play";
 import { saveAllIfEnabled } from "./save-all";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -48,6 +48,16 @@ async function settle(page: Page): Promise<void> {
   }
 }
 
+type PlayHost = { __hapticPlayTest?: { executeConsoleCommand(line: string): Promise<{ success: boolean; output: string }> } };
+
+/** Runs `lines` in Play past the console's own controls: on a software GPU each click waits for Play's next frames. */
+async function runCommands(page: Page, lines: readonly string[]): Promise<void> {
+  for (const line of lines) {
+    const result = await page.evaluate((command) => (globalThis as unknown as PlayHost).__hapticPlayTest!.executeConsoleCommand(command), line);
+    expect(result, line).toMatchObject({ success: true });
+  }
+}
+
 test("Play links nothing and holds its WebGL objects across a Profile's step and restore rounds", async ({ page }) => {
   test.setTimeout(300_000);
   await page.addInitScript(() => {
@@ -89,6 +99,8 @@ test("Play links nothing and holds its WebGL objects across a Profile's step and
       return link.call(this, program);
     };
   });
+  // Fewer pixels for a software GPU, which draws Play behind every command typed here.
+  await page.setViewportSize({ width: 1000, height: 640 });
   await openTestProject(page);
   await createContentBrowserAsset(page, "Material", "Grade");
   await page.locator('[data-asset-path="assets/Grade.material.hasset"]').dblclick();
@@ -97,20 +109,22 @@ test("Play links nothing and holds its WebGL objects across a Profile's step and
   await page.getByRole("option", { name: "Post-Process" }).click();
   await expect(page.getByTestId("property-domain")).toContainText("Post-Process");
   await saveAllIfEnabled(page);
+  // Its preview holds GPU objects of its own and lets go of them later: closed, only Play's are counted.
+  await page.locator('[data-testid="document-tab"][data-document-kind="material"]').getByTestId("document-tab-close").click();
+  await expect(page.getByTestId("document-workspace-material")).toHaveCount(0);
   await openMainScene(page);
   await page.getByTestId("scene-post-process-stack-add").click();
   await page.getByTestId(`search-item-${await guidForPath(page, "assets/Grade.material.hasset")}`).click();
   await expect(page.getByTestId("scene-post-process-0-material")).toContainText("Grade");
-  await showOverlayButtons(page, ["console"]);
   await clickPlayAndWaitForOverlay(page);
   await expect.poll(async () => (await counts(page)).programs, { timeout: 60_000 }).toBeGreaterThan(0);
   await settle(page);
   const rounds: Array<{ programs: number | null; gl: GlCounts }> = [];
   for (let round = 0; round < ROUNDS; round++) {
     for (const [step, restore] of STEPS) {
-      for (const line of step) await runConsoleCommand(page, line);
+      await runCommands(page, step);
       await settle(page);
-      for (const line of restore) await runConsoleCommand(page, line);
+      await runCommands(page, restore);
       await settle(page);
     }
     rounds.push(await counts(page));

@@ -7,7 +7,12 @@ import {
   identitySerializedTransform,
   type EnvironmentSource,
 } from "../packages/core/src/index.ts";
-import { openMainScene, openTestProject } from "./open-test-project";
+import { encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { MATERIAL_PAYLOAD_VERSION } from "../packages/assets/src/migration";
+import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
+import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
+import { openMinimalTestProject } from "./minimal-project";
+import { openMainScene } from "./open-test-project";
 import { setPreviewScene } from "./preview-parity";
 import { clickPlayAndWaitForOverlay } from "./play";
 
@@ -27,8 +32,19 @@ function centreBrightness(canvas: Locator): Promise<number> {
   });
 }
 
+/** A rough metal: it has no colour of its own and shows the sky blurred, which the lighting cube's smaller mips hold. */
+const METAL_GUID = "00000000-0000-4000-8000-000000000181";
+async function roughMetalFile(): Promise<Uint8Array> {
+  const material = createDefaultMaterialDocument("Rough Metal");
+  const output = material.nodes.find((node) => node.id === "output")!;
+  output.properties = { ...output.properties, "default:metallic": [1], "default:roughness": [0.6] };
+  return encodeAssetDocument({
+    guid: METAL_GUID, type: "Material", name: "Rough Metal", version: MATERIAL_PAYLOAD_VERSION, payload: material as unknown as Record<string, unknown>,
+  });
+}
+
 // A lightless sphere in front of the default sky: only image-based lighting can brighten it.
-function skyLitScene(environmentSource: EnvironmentSource) {
+function skyLitScene(environmentSource: EnvironmentSource, materialGuid: string | null = null) {
   const scene = createDefaultScene();
   scene.settings.environmentColor = [0, 0, 0];
   scene.settings.environmentSource = environmentSource;
@@ -36,13 +52,12 @@ function skyLitScene(environmentSource: EnvironmentSource) {
   scene.settings.shadowOverrides = { enabled: false };
   const camera = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!;
   camera.transform = { ...identitySerializedTransform(), position: [0, 0, -400] };
+  const mesh = createMeshComponent("ball-mesh", "sphere");
+  mesh.properties.materialGuid = materialGuid;
   scene.actors = [
     camera,
     createActor("sky", "Skybox", { components: [createSkyboxComponent("sky-component")] }),
-    createActor("ball", "Ball", {
-      transform: { ...identitySerializedTransform(), scale: [3, 3, 3] },
-      components: [createMeshComponent("ball-mesh", "sphere")],
-    }),
+    createActor("ball", "Ball", { transform: { ...identitySerializedTransform(), scale: [3, 3, 3] }, components: [mesh] }),
   ];
   return scene;
 }
@@ -54,7 +69,9 @@ test("a Skybox environment source lights surfaces from the sky in the editor and
   page.on("console", (message) => {
     if (["warning", "error"].includes(message.type()) && /environment (filtering|lighting) failed|GL_INVALID|WebGL: INVALID_/i.test(message.text())) filterErrors.push(message.text());
   });
-  await openTestProject(page);
+  const files = await minimalProjectFiles();
+  files.set("assets/Rough Metal.material.hasset", await roughMetalFile());
+  await openMinimalTestProject(page, files);
   await openMainScene(page);
   const viewport = page.getByTestId("viewport-canvas");
   const ready = () => expect(page.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 30_000 });
@@ -69,6 +86,11 @@ test("a Skybox environment source lights surfaces from the sky in the editor and
   await ready();
   await expect.poll(() => centreBrightness(viewport), { timeout: 20_000 }).toBeGreaterThan(dark + 25);
   await viewport.screenshot({ path: testInfo.outputPath("source-skybox.png") });
+
+  await setPreviewScene(page, skyLitScene("skybox", METAL_GUID));
+  await ready();
+  await expect.poll(() => centreBrightness(viewport), { message: "a rough metal shows the sky", timeout: 20_000 }).toBeGreaterThan(dark + 60);
+  await viewport.screenshot({ path: testInfo.outputPath("source-skybox-metal.png") });
 
   await clickPlayAndWaitForOverlay(page);
   const play = page.getByTestId("play-canvas");

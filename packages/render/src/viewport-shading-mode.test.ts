@@ -114,19 +114,24 @@ describe("isViewportShadingTarget", () => {
 });
 
 describe("ViewportShadingOverlay", () => {
-  it.each(["scene", "preview"] as const)(
-    "preserves the %s skybox cubemap shader across viewport modes",
-    async (host) => {
+  it.each([
+    { sky: "cubemap", host: "scene" }, { sky: "atmosphere", host: "scene" }, { sky: "atmosphere", host: "preview" },
+  ] as const)(
+    "preserves the $sky sky's shader in a $host across viewport modes",
+    async ({ sky: kind, host }) => {
       const { engine, scene } = createTestEngine();
       try {
         mockCubeTextureIO(engine);
         const overlay = new ViewportShadingOverlay(scene);
         // Preview environments may arrive after the viewport enters Unlit.
         if (host === "preview") overlay.setMode("unlit");
-        if (host === "scene") applySceneToBabylonScene(scene, createDefaultScene());
+        const content = createDefaultScene();
+        for (const component of content.actors.flatMap((actor) => actor.components))
+          if (component.classId === "SkyboxComponent") component.properties.sky = kind;
+        if (host === "scene") applySceneToBabylonScene(scene, content);
         else installPreviewEnvironment(scene);
         const sky = scene.meshes.find(isSkyboxMesh) as Mesh;
-        const material = sky.material as PBRMaterial;
+        const material = sky.material!;
         const surface = MeshBuilder.CreateBox("subject", {}, scene);
         surface.material = compiledPbr(scene);
         material.freeze();
@@ -135,10 +140,13 @@ describe("ViewportShadingOverlay", () => {
           overlay.setMode(mode);
           overlay.apply();
           const defines = await shaderDefines(scene, sky);
-          expect(defines).toContain("#define REFLECTIONMAP_SKYBOX");
           expect(defines).not.toContain("#define UNLIT");
+          if (kind === "cubemap") {
+            expect(defines).toContain("#define REFLECTIONMAP_SKYBOX");
+            expect((material as PBRMaterial).disableLighting).toBe(true);
+          }
+          expect(sky.material).toBe(material);
           expect(material.wireframe).toBe(false);
-          expect(material.disableLighting).toBe(true);
           expect(material.isFrozen).toBe(true);
           // A graph surface draws Unlit through its light block, with the Scene's lights off.
           const surfaceDefines = await shaderDefines(scene, surface);

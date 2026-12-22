@@ -120,9 +120,9 @@ Haptic is built with open-source software. To read the licences, open **Manage A
 
 Scalability belongs to the device, not to the project: a fast desktop and a phone can each draw the same project at the level they can afford. The project decides methods and values that depend on its content; the device decides quality and cost. Change Scalability in **Engine Settings > Scalability**. Like other Engine Settings, it saves at once. Previews redraw with it straight away; Scene viewports update when you close **Engine Settings**, behind **Updating Rendering**, so you can keep changing settings without waiting.
 
-- A device starts at **High** in every group.
+- A phone or tablet starts at **Medium** in every group, any other device at **High**.
 - Editor viewports, asset previews, **Play** and **Preview Build** use this device's Scalability. A Play session that is running keeps the values it started with; the next Play uses your change.
-- When you package a game, it starts with the Scalability of the device that packages it. Players and scripts can still change it while the game runs: see [Change quality from scripts](../graphics/index.md#change-quality-from-scripts).
+- When you package a game, it starts with the Scalability of the device that packages it. On a phone or tablet, a group packaged above **Medium** starts at Medium; a **Custom** group keeps its values. Players and scripts can still change it while the game runs: see [Change quality from scripts](../graphics/index.md#change-quality-from-scripts).
 - A Scene can override **Shadows** in the Scene Inspector. Its overrides apply on top of this device's values, and on top of the project's for the shadow settings the project owns. See [Shadows](../graphics/shadows.md).
 
 What the project decides and what the device decides:

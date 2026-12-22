@@ -121,12 +121,12 @@ it("overrides Screen-Space Shadows for a scene and shows the project level", asy
   const written: ShadowOverrides[] = [];
   function Fields() {
     const [overrides, setOverrides] = useState<ShadowOverrides>({});
-    return <ShadowSettingsFields device={normalizeShadowSettings({ profile: "high" })} overrides={overrides}
+    return <ShadowSettingsFields device={normalizeShadowSettings({ profile: "ultra" })} overrides={overrides}
       onChange={(next) => { written.push(next); setOverrides(next); }} />;
   }
   render(<Fields />);
   const field = () => screen.getByLabelText("Screen-Space Shadows");
-  expect(field().textContent).toMatch(/^Medium/);
+  expect(field().textContent).toMatch(/^High/);
   expect(field()).toHaveProperty("disabled", true);
   fireEvent.click(screen.getByRole("button", { name: "Override Screen-Space Shadows" }));
   fireEvent.click(field());

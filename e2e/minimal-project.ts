@@ -6,12 +6,13 @@ import { clickListedTestProject, waitForEditorInteractive } from "./open-test-pr
 
 /**
  * Fresh per-test OPFS fixture for generic chrome, history, and graph tests. `options.scalability` is this device's
- * Scalability (Engine Settings), which the editor, Play and Preview Build render with.
+ * Scalability (Engine Settings), which the editor, Play and Preview Build render with; `options.path` the editor's
+ * address, with any test parameters.
  */
 export async function openMinimalTestProject(
   page: Page,
   projectFiles?: ReadonlyMap<string, Uint8Array>,
-  options: { scalability?: ScalabilitySettings } = {},
+  options: { scalability?: ScalabilitySettings; path?: string } = {},
 ): Promise<void> {
   const files = [...(projectFiles ?? (await minimalProjectFiles()))].map(
     ([path, bytes]) => [path, [...bytes]] as const,
@@ -72,7 +73,7 @@ export async function openMinimalTestProject(
     },
     { entries: files, settings },
   );
-  await page.goto("/?test=1");
+  await page.goto(options.path ?? "/?test=1");
   await page.waitForFunction(() => window.crossOriginIsolated, undefined, {
     timeout: 15_000,
   });

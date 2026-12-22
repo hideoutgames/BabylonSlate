@@ -20,6 +20,7 @@ export * from "./layer-camera";
 export * from "./scene-streaming";
 export * from "./scene-streaming-actor";
 export * from "./skybox";
+export * from "./sky-atmosphere";
 export * from "./text3d";
 export * from "./layer-component";
 export * from "./text2d";

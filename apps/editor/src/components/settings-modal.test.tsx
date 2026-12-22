@@ -808,6 +808,8 @@ describe("SettingsModal project authoring", () => {
     fireEvent.change(screen.getByLabelText("Render Scale"), { target: { value: "0.5" } });
     fireEvent.blur(screen.getByLabelText("Render Scale"));
     fireEvent.click(screen.getByTestId("project-effects-reflections"));
+    // On in a new 3D project: off, its settings are hidden.
+    fireEvent.click(screen.getByTestId("project-effects-ambient-occlusion"));
     expect(screen.queryByLabelText("Occlusion Radius")).toBeNull();
     fireEvent.click(screen.getByTestId("project-effects-ambient-occlusion"));
     fireEvent.change(screen.getByLabelText("Occlusion Radius"), { target: { value: "150" } });

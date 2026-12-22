@@ -37,7 +37,7 @@ const DEFAULT_CEL_SHADING_SETTINGS: Readonly<CelShadingSettings> = {
   lightMixing: "strongest",
   outlinesEnabled: true,
   outlineColor: [...DEFAULT_OUTLINE_PROPERTIES.color],
-  outlineWidth: DEFAULT_OUTLINE_PROPERTIES.width,
+  outlineWidth: 1.5,
   outlineDistanceFadeEnabled: false,
   // Camera distances in world units: the fade runs from 50 m to 100 m.
   outlineFadeStart: 50 * UNITS_PER_METRE,

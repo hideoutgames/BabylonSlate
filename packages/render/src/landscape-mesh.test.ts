@@ -244,21 +244,24 @@ it("transitions chunks across LOD0..LOD3 with hysteresis, lodDistanceScale, auto
   };
 
   // A lone chunk's edges are all the landscape's outer border, which has no skirts.
+  // Its cells are 1 m, so LOD1's 2 m cells first draw 48 of their widths away: 96 m, farther than the least 45 m.
+  placeCameraAtDist(9000);
+  expect(subMesh.indexCount).toBe(32 * 32 * 6);
   // LOD1 (stride 2): 16x16x2 surface = 512 tris (1536 indices)
-  placeCameraAtDist(5000);
+  placeCameraAtDist(10_500);
   expect(subMesh.indexStart).toBeGreaterThan(0);
   expect(subMesh.indexCount).toBe(16 * 16 * 6);
 
-  // Hysteresis: stepping slightly inside 45m (to 44m, above 45 * 0.95 = 42.75m) keeps LOD1.
-  placeCameraAtDist(4400);
+  // Hysteresis: stepping slightly inside 96 m (to 93 m, above 96 * 0.95 = 91.2 m) keeps LOD1.
+  placeCameraAtDist(9300);
   expect(subMesh.indexCount).toBe(16 * 16 * 6);
 
   // LOD2 (stride 4): 8x8x2 surface = 128 tris (384 indices)
-  placeCameraAtDist(13_000);
+  placeCameraAtDist(21_000);
   expect(subMesh.indexCount).toBe(8 * 8 * 6);
 
   // LOD3 (stride 8): 4x4x2 surface = 32 tris (96 indices)
-  placeCameraAtDist(28_000);
+  placeCameraAtDist(41_000);
   expect(subMesh.indexCount).toBe(4 * 4 * 6);
 
   // Zero geometry replacement, zero subMesh replacement, and zero readiness invalidation across all LOD transitions.
@@ -273,14 +276,14 @@ it("transitions chunks across LOD0..LOD3 with hysteresis, lodDistanceScale, auto
   expect(pickAtLod3!.pickedPoint!.y).toBeCloseTo(900, 2);
   expect(intersectLandscapeChunk(chunk, new Ray(new Vector3(100, 2000, 100), Vector3.Down(), 4000), chunk.computeWorldMatrix(true))!.pickedPoint!.y).toBeCloseTo(900, 2);
 
-  // Scaling lodDistanceScale to 2 doubles thresholds -> 280m drops from LOD3 back to LOD2.
+  // Scaling lodDistanceScale to 2 doubles thresholds -> 410 m drops from LOD3 back to LOD2.
   updateSceneRenderingSettings(scene, {
     quality: { ...RENDER_QUALITY_PROFILES.medium, geometry: { ...RENDER_QUALITY_PROFILES.medium.geometry, lodDistanceScale: 2, autoLod: true } },
   });
   updateLandscapeLods(scene, camera);
   expect(subMesh.indexCount).toBe(8 * 8 * 6);
 
-  // Disabling autoLod pins the chunk back to LOD0 even at 280m.
+  // Disabling autoLod pins the chunk back to LOD0 even at 410 m.
   updateSceneRenderingSettings(scene, {
     quality: { ...RENDER_QUALITY_PROFILES.medium, geometry: { ...RENDER_QUALITY_PROFILES.medium.geometry, lodDistanceScale: 1, autoLod: false } },
   });
@@ -310,11 +313,6 @@ it.each([
   const chunks = root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh);
   const near = chunks.find((chunk) => chunk.name.endsWith(":0:0"))!;
   const far = chunks.find((chunk) => chunk.name.endsWith(":32:0"))!;
-  const camera = new FreeCamera("cam", new Vector3(-16_000, 0, -16_000), scene);
-  camera.getViewMatrix();
-  updateLandscapeLods(scene, camera);
-  expect(near.subMeshes[0]!.indexStart).toBe(0);
-  expect(far.subMeshes[0]!.indexCount).toBeLessThan(32 * 32 * 6 / 16);
   // The drawn triangles of a chunk at its active LOD, as the GPU sees them.
   const drawn = (chunk: Mesh) => {
     const positions = chunk.getVerticesData(VertexBuffer.PositionKind)!;
@@ -325,7 +323,17 @@ it.each([
     for (let i = indexStart; i < indexStart + indexCount; i += 3) triangles.push([vertex(indices[i]!), vertex(indices[i + 1]!), vertex(indices[i + 2]!)]);
     return triangles;
   };
-  const surfaces = [...drawn(near), ...drawn(far)];
+  // The LODs farthest apart, though chunks this near each other never draw them together: the skirts cover any pair.
+  const camera = new FreeCamera("cam", new Vector3(-200_000, 0, -16_000), scene);
+  camera.getViewMatrix();
+  updateLandscapeLods(scene, camera);
+  expect(far.subMeshes[0]!.indexCount).toBeLessThan(32 * 32 * 6 / 16);
+  const coarse = drawn(far);
+  camera.position.set(-16_000, 0, -16_000);
+  camera.getViewMatrix();
+  updateLandscapeLods(scene, camera);
+  expect(near.subMeshes[0]!.indexStart).toBe(0);
+  const surfaces = [...drawn(near), ...coarse];
   // Look across the seam (local x = 0) between the two chunks' edges, between the far chunk's samples (rows 0 and 8).
   let probes = 0;
   const holes: string[] = [];
