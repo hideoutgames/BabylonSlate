@@ -13,10 +13,12 @@ import {
   parseSkyboxSize,
   skyboxFaceGuids,
   type SkyboxFaces,
+  type SkyboxProperties,
 } from "@haptic/core";
 import { RAW_RGBA_TEXTURE_HEADER_BYTES, readRawRgbaTextureHeader } from "@haptic/assets";
 import { engineDefaultSkyboxFaceUrl } from "./default-skybox/faces";
 import type { MeshAssetContext } from "./mesh-assets";
+import { atmosphereSkyOf, createAtmosphereMesh } from "./atmosphere-sky";
 import { encodeRgbaPng } from "./png-encode";
 import {
   resourceCacheForEngine,
@@ -146,17 +148,35 @@ export function createSkyboxMesh(
         console.warn(`[render] Skybox ${name} preparation failed: ${String(error)}`);
       });
     }
-    mesh.ignoreCameraMaxZ = true;
-    mesh.receiveShadows = false;
-    mesh.applyFog = false;
-    mesh.isPickable = false;
-    mesh.renderingGroupId = RENDERING_GROUP.background;
-    mesh.metadata = { ...(mesh.metadata ?? {}), skybox: true };
-    return mesh;
+    return markSkybox(mesh);
   } catch (error) {
     try { mesh?.dispose(); } finally { release(); }
     throw error;
   }
+}
+
+/** What every sky mesh is, whatever it draws: behind the scene, past any far clip, never fogged, shadowed or picked. */
+function markSkybox(mesh: Mesh): Mesh {
+  mesh.ignoreCameraMaxZ = true;
+  mesh.receiveShadows = false;
+  mesh.applyFog = false;
+  mesh.isPickable = false;
+  mesh.renderingGroupId = RENDERING_GROUP.background;
+  mesh.metadata = { ...(mesh.metadata ?? {}), skybox: true };
+  return mesh;
+}
+
+/**
+ * The cube a Skybox lights the Scene from: its pictures' cube, or the one drawn from its Atmosphere. `pending` while
+ * it is on its way (an upload, a program still compiling).
+ */
+export function skyboxLightingCube(mesh: AbstractMesh | undefined): { cube: CubeTexture | null; pending: boolean } {
+  const atmosphere = atmosphereSkyOf(mesh);
+  if (atmosphere) return atmosphere.environment();
+  const texture = mesh?.material instanceof PBRMaterial ? mesh.material.reflectionTexture : null;
+  const cube = texture instanceof CubeTexture && !texture.loadingError ? texture : null;
+  const pending = !!cube && !cube.isReady();
+  return { cube: pending ? null : cube, pending };
 }
 
 /**
@@ -173,17 +193,13 @@ function withoutLazyIrradiance(cube: CubeTexture): void {
   });
 }
 
-export function createSkyboxMeshForFaces(
+/** A Skybox component's mesh, by its Sky. */
+export function createSkyboxMeshFor(
   scene: Scene,
   name: string,
-  faces: unknown,
-  size: unknown,
+  { sky, atmosphere, faces, size }: SkyboxProperties,
   assets?: MeshAssetContext,
 ): Mesh {
-  return createSkyboxMesh(
-    scene,
-    name,
-    resolveSkyboxCubeTexture(scene, parseSkyboxFaces(faces), assets),
-    parseSkyboxSize(size),
-  );
+  if (sky === "atmosphere") return markSkybox(createAtmosphereMesh(scene, name, atmosphere));
+  return createSkyboxMesh(scene, name, resolveSkyboxCubeTexture(scene, faces, assets), size);
 }

@@ -1,8 +1,8 @@
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
-import { emptySkyboxFaces } from "@haptic/core";
+import { parseSkyboxProperties } from "@haptic/core";
 import { applyEnvironmentLighting } from "./environment-lighting";
-import { createSkyboxMesh, resolveSkyboxCubeTexture } from "./skybox";
+import { createSkyboxMeshFor } from "./skybox";
 
 export const PREVIEW_SKYBOX_MESH_NAME = "previewSkybox";
 
@@ -21,11 +21,7 @@ export const PREVIEW_SKYBOX_MESH_NAME = "previewSkybox";
  * hosts never call this.
  */
 export function installPreviewEnvironment(scene: Scene): Mesh {
-  const sky = createSkyboxMesh(
-    scene,
-    PREVIEW_SKYBOX_MESH_NAME,
-    resolveSkyboxCubeTexture(scene, emptySkyboxFaces()),
-  );
+  const sky = createSkyboxMeshFor(scene, PREVIEW_SKYBOX_MESH_NAME, parseSkyboxProperties(undefined));
   applyEnvironmentLighting(scene, null, undefined, { skybox: true });
   return sky;
 }

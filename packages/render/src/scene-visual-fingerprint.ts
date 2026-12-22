@@ -10,7 +10,7 @@ import {
   isDefaultSpriteLook, parseSpriteLook,
   POST_PROCESSING_PANEL_CLASS_ID,
   parseFogVolumeProperties, parseDecalProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
-  parseReflectionProbeProperties, parseSkyboxFaces, parseSkyboxSize, parseSpringArmProperties, parseText2DProperties,
+  parseReflectionProbeProperties, parseSkyboxProperties, parseSpringArmProperties, parseText2DProperties,
   parseText3DProperties,
   parseLayerComponentProperties, SKYBOX_FACE_KEYS, SPRING_ARM_COMPONENT_CLASS_ID, waterKindForClass, type SerializedActor,
   type SerializedComponent,
@@ -99,9 +99,10 @@ function componentVisualKind(
   }
   if (component.classId === "AudioComponent") return editorBillboardKind("audio");
   if (component.classId === "SkyboxComponent") {
-    const size = parseSkyboxSize(component.properties.size);
-    const faces = parseSkyboxFaces(component.properties.faces);
-    return `skybox:${size}:${SKYBOX_FACE_KEYS.map((key) => faces[key] ?? "").join(",")}`;
+    const { sky, atmosphere, size, faces } = parseSkyboxProperties(component.properties);
+    return sky === "atmosphere"
+      ? `skybox:atmosphere:${atmosphere.haze}:${atmosphere.clouds}:${atmosphere.groundColor.join(",")}`
+      : `skybox:${size}:${SKYBOX_FACE_KEYS.map((key) => faces[key] ?? "").join(",")}`;
   }
   // Draw Size, Pivot and Space shape the quad; its source's preview texture is the same object for one source and size.
   if (component.classId === "LayerComponent") {

@@ -1,5 +1,4 @@
-import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
-import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
+import type { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Material } from "@babylonjs/core/Materials/material";
 import { Matrix, Quaternion } from "@babylonjs/core/Maths/math.vector";
@@ -11,7 +10,7 @@ import { sceneRenderingSettings } from "./render-settings";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { resourceCacheForEngine, type TextureResources, type ResourceLease } from "./resource-cache";
 import { ownEnvironmentIrradiance } from "./environment-irradiance";
-import { isSkyboxMesh } from "./skybox";
+import { isSkyboxMesh, skyboxLightingCube } from "./skybox";
 import { retainFilteredEnvironment, type FilteredEnvironment } from "./environment-prefilter";
 
 const controllers = new WeakMap<Scene, EnvironmentLighting>();
@@ -348,11 +347,9 @@ class EnvironmentLighting {
 
   /** The ready cube of the first enabled, visible Skybox, or null. */
   private skyCube(): CubeTexture | null {
-    const mesh = this.visibleSky();
-    const texture = mesh?.material instanceof PBRMaterial ? mesh.material.reflectionTexture : null;
-    const cube = texture instanceof CubeTexture && !texture.loadingError ? texture : null;
-    this.skyPending = !!cube && !cube.isReady();
-    return cube && !this.skyPending ? cube : null;
+    const { cube, pending } = skyboxLightingCube(this.visibleSky());
+    this.skyPending = pending;
+    return cube;
   }
 
   /** Scanned only after the mesh list changed: this runs every frame. */

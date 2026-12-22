@@ -13,22 +13,43 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import "@babylonjs/core/Shaders/ShadersInclude/fogFragmentDeclaration";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { skyFogGlow } from "./sky-fog";
 
 /** The scene's fog (mode, start, end, density), for Babylon's fog factor (`emitSceneFogFactor`). */
 const SCENE_FOG_UNIFORM = "sceneFogInfo";
-/** The scene's fog colour, linear, as surfaces mix toward it. */
-export const SCENE_FOG_COLOR_UNIFORM = "sceneFogColor";
+/** The scene's fog colour, linear, as surfaces mix toward it (`sceneFogTint` adds the sun's glow). */
+const SCENE_FOG_COLOR_UNIFORM = "sceneFogColor";
+/** What fog that takes the sky's colour adds towards the sun, linear, and the direction to the sun in view space. */
+const SCENE_FOG_GLOW_UNIFORM = "sceneFogGlow";
+const SCENE_FOG_SUN_UNIFORM = "sceneFogToSun";
 const linearFog = new Color3();
+const viewSun = new Vector3();
 
 /** Binds `SCENE_FOG_UNIFORM`. Allocation-free. */
 export function bindSceneFog(effect: Effect, scene: Scene): void {
   effect.setFloat4(SCENE_FOG_UNIFORM, scene.fogMode, scene.fogStart, scene.fogEnd, scene.fogDensity);
 }
 
-/** Binds `SCENE_FOG_COLOR_UNIFORM`: the scene's fog colour, linear as the shader's `toLinearSpace` makes it. Allocation-free. */
+/** Binds what `sceneFogTint` reads: the scene's fog colour, linear as the shader's `toLinearSpace` makes it, and the sky's glow. Allocation-free. */
 export function bindSceneFogColor(effect: Effect, scene: Scene): void {
   scene.fogColor.toLinearSpaceToRef(linearFog, scene.getEngine().useExactSrgbConversions);
   effect.setFloat4(SCENE_FOG_COLOR_UNIFORM, linearFog.r, linearFog.g, linearFog.b, 0);
+  const sky = skyFogGlow(scene);
+  if (!sky) {
+    effect.setFloat4(SCENE_FOG_GLOW_UNIFORM, 0, 0, 0, 0);
+    effect.setFloat4(SCENE_FOG_SUN_UNIFORM, 0, 0, 0, 0);
+    return;
+  }
+  Vector3.TransformNormalToRef(sky.toSun, scene.getViewMatrix(), viewSun);
+  effect.setFloat4(SCENE_FOG_GLOW_UNIFORM, sky.glow.r, sky.glow.g, sky.glow.b, 0);
+  effect.setFloat4(SCENE_FOG_SUN_UNIFORM, viewSun.x, viewSun.y, viewSun.z, 0);
+}
+
+/** The glow's share at the cosine to the sun: a wide lobe and a narrow one, close to haze's own phase. The shader has the same. */
+export function sceneFogGlowShare(cosine: number): number {
+  const toward = Math.max(0, cosine) ** 4;
+  return 0.4 * toward + 0.6 * toward ** 6;
 }
 
 /**
@@ -47,8 +68,27 @@ export function emitSceneFogFactor(state: NodeMaterialBuildState): void {
 }
 
 /**
+ * Declares the linear colour the scene's fog takes a surface toward along its view ray (`sceneFogTint`): the fog colour,
+ * brighter towards the sun where the fog takes the sky's colour, so far ground meets the sky behind it. Meaningful
+ * under `FOG`.
+ */
+export function emitSceneFogTint(state: NodeMaterialBuildState): void {
+  for (const uniform of [SCENE_FOG_COLOR_UNIFORM, SCENE_FOG_GLOW_UNIFORM, SCENE_FOG_SUN_UNIFORM]) state._emitUniformFromString(uniform, Types.Vector4);
+  state._emitFunction("sceneFogTint", `#ifdef FOG
+vec3 sceneFogTint(vec3 viewPosition) {
+  float toward = max(dot(viewPosition, ${SCENE_FOG_SUN_UNIFORM}.xyz) / max(length(viewPosition), 0.0001), 0.0);
+  toward *= toward;
+  toward *= toward;
+  float narrow = toward * toward * toward;
+  return ${SCENE_FOG_COLOR_UNIFORM}.rgb + ${SCENE_FOG_GLOW_UNIFORM}.rgb * (0.4 * toward + 0.6 * narrow * narrow);
+}
+#endif
+`, "");
+}
+
+/**
  * Scene Fog: the scene's fog over a surface's linear colour, by the one rule every surface fogs by (`sceneFogKeep`,
- * Babylon PBR's linear-space fog factor) toward the scene's linear fog colour. The compiler adds it to every Surface
+ * Babylon PBR's linear-space fog factor) toward the scene's linear fog colour (`sceneFogTint`). The compiler adds it to every Surface
  * Material; the water nodes that undo or read the fog use the same factor.
  */
 export class SceneFogBlock extends NodeMaterialBlock {
@@ -92,15 +132,17 @@ export class SceneFogBlock extends NodeMaterialBlock {
     state.sharedData.blocksWithDefines.push(this);
     state.sharedData.bindableBlocks.push(this);
     emitSceneFogFactor(state);
-    state._emitUniformFromString(SCENE_FOG_COLOR_UNIFORM, Types.Vector4);
+    emitSceneFogTint(state);
     const output = this.output.associatedVariableName, input = this.input.associatedVariableName;
     const keep = state._getFreeVariableName("fogKeep");
     const linear = this.displaySpace ? `toLinearSpace(${input}.rgb)` : `${input}.rgb`;
-    const target = this.toward === "black" ? "vec3(0.0)" : this.toward === "white" ? "vec3(1.0)" : `${SCENE_FOG_COLOR_UNIFORM}.rgb`;
+    const position = state._getFreeVariableName("fogPosition");
+    const target = this.toward === "black" ? "vec3(0.0)" : this.toward === "white" ? "vec3(1.0)" : `sceneFogTint(${position})`;
     const fogged = `${keep} * ${linear} + (1.0 - ${keep}) * ${target}`;
     state.compilationString += `${state._declareOutput(this.output)} = ${input}.rgb;\n#ifdef FOG\n`
-      + `${state._declareLocalVar(keep, Types.Float)} = sceneFogKeep(${this.viewPosition.isConnected ? this.viewPosition.associatedVariableName
-        : `(${this.view.associatedVariableName} * vec4(${this.worldPosition.associatedVariableName}.xyz, 1.0))`}.xyz);\n`
+      + `vec3 ${position} = ${this.viewPosition.isConnected ? this.viewPosition.associatedVariableName
+        : `(${this.view.associatedVariableName} * vec4(${this.worldPosition.associatedVariableName}.xyz, 1.0))`}.xyz;\n`
+      + `${state._declareLocalVar(keep, Types.Float)} = sceneFogKeep(${position});\n`
       + `${output} = ${this.displaySpace ? `toGammaSpace(${fogged})` : fogged};\n#endif\n`;
     return this;
   }

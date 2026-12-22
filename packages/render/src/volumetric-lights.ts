@@ -1,5 +1,6 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
+import { sunTint } from "./sun-tint";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { SpotLight } from "@babylonjs/core/Lights/spotLight";
 import type { Effect } from "@babylonjs/core/Materials/effect";
@@ -195,11 +196,12 @@ export function bindVolumetricLights(
         spot ? Math.cos(light.angle / 2) : -1,
       );
       const intensity = light.isEnabled() ? light.getScaledIntensity() : 0;
+      const tint = light instanceof DirectionalLight ? sunTint(light) : null;
       effect.setFloat4(
         `volumeColor${i}`,
-        light.diffuse.r * intensity,
-        light.diffuse.g * intensity,
-        light.diffuse.b * intensity,
+        light.diffuse.r * intensity * (tint?.[0] ?? 1),
+        light.diffuse.g * intensity * (tint?.[1] ?? 1),
+        light.diffuse.b * intensity * (tint?.[2] ?? 1),
         Math.min(1e6, light.range),
       );
       effect.setFloat2(

@@ -4,6 +4,7 @@
  */
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
+import { sunTint } from "./sun-tint";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
@@ -131,8 +132,9 @@ function sceneWaterLighting(scene: Scene, out: WaterLighting): void {
   if (sun) {
     const d = sun.direction, length = Math.hypot(d.x, d.y, d.z) || 1, up = Math.max(0, -d.y / length) * sun.intensity * 0.55;
     toSun[0] = -d.x / length; toSun[1] = -d.y / length; toSun[2] = -d.z / length; toSun[3] = sun.intensity;
-    sunColor[0] = sun.diffuse.r; sunColor[1] = sun.diffuse.g; sunColor[2] = sun.diffuse.b;
-    ar += sun.diffuse.r * up; ag += sun.diffuse.g * up; ab += sun.diffuse.b * up;
+    const tint = sunTint(sun);
+    sunColor[0] = sun.diffuse.r * tint[0]; sunColor[1] = sun.diffuse.g * tint[1]; sunColor[2] = sun.diffuse.b * tint[2];
+    ar += sunColor[0]! * up; ag += sunColor[1]! * up; ab += sunColor[2]! * up;
   } else {
     toSun[0] = -0.4; toSun[1] = 0.8; toSun[2] = 0.45; toSun[3] = 0;
     sunColor[0] = sunColor[1] = sunColor[2] = 1;

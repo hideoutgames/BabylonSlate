@@ -5,6 +5,7 @@ import {
   type SerializedComponent,
 } from "./scene";
 import type { QuaternionTuple } from "./euler";
+import { DEFAULT_SKY_ATMOSPHERE, parseSkyAtmosphere, type SkyAtmosphereSettings } from "./sky-atmosphere";
 import { UNITS_PER_METRE } from "./world-units";
 
 /** Babylon CubeTexture face order: +X, +Y, +Z, -X, -Y, -Z. */
@@ -59,6 +60,27 @@ export function skyboxFaceGuids(faces: SkyboxFaces): string[] {
   return guids;
 }
 
+/** What a Skybox draws: the air lit by the scene's sun, or six pictures. */
+export const SKYBOX_KINDS = ["atmosphere", "cubemap"] as const;
+export type SkyboxKind = (typeof SKYBOX_KINDS)[number];
+
+/** A SkyboxComponent's properties, complete. */
+export interface SkyboxProperties {
+  sky: SkyboxKind;
+  /** The Atmosphere's settings; kept, unused, while Sky is Cubemap. */
+  atmosphere: SkyAtmosphereSettings;
+  /** Cubemap: the sky cube's edge length and pictures. */
+  size: number;
+  faces: SkyboxFaces;
+}
+
+/** A component that names no Sky but has a face picture is a Cubemap. */
+export function parseSkyboxProperties(properties: Record<string, unknown> | undefined): SkyboxProperties {
+  const faces = parseSkyboxFaces(properties?.faces);
+  const sky = SKYBOX_KINDS.find((kind) => kind === properties?.sky) ?? (skyboxFaceGuids(faces).length ? "cubemap" : "atmosphere");
+  return { sky, atmosphere: parseSkyAtmosphere(properties), size: parseSkyboxSize(properties?.size), faces };
+}
+
 export function createSkyboxComponent(
   id: string,
   size = DEFAULT_SKYBOX_SIZE,
@@ -66,7 +88,10 @@ export function createSkyboxComponent(
   return {
     id,
     classId: "SkyboxComponent",
-    properties: { size, faces: emptySkyboxFaces() },
+    properties: {
+      sky: "atmosphere", haze: DEFAULT_SKY_ATMOSPHERE.haze, clouds: DEFAULT_SKY_ATMOSPHERE.clouds,
+      groundColor: [...DEFAULT_SKY_ATMOSPHERE.groundColor], size, faces: emptySkyboxFaces(),
+    },
     parentId: null,
     transform: identitySerializedTransform(),
   };
@@ -95,10 +120,10 @@ export const DEFAULT_SCENE_SUN_COMPONENT_ID = "component-sun";
 const DEFAULT_SCENE_SKYBOX_COMPONENT_ID = "component-skybox";
 
 /** Warm daylight for the default day sky. */
-const DEFAULT_SCENE_SUN_COLOR: [number, number, number] = [
+export const DEFAULT_SCENE_SUN_COLOR: [number, number, number] = [
   1, 0.96, 0.88,
 ];
-const DEFAULT_SCENE_SUN_INTENSITY = 1.5;
+export const DEFAULT_SCENE_SUN_INTENSITY = 4;
 
 /**
  * About 45° up and 35° left of the default camera's line (-Z), so surfaces

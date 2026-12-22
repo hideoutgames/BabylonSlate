@@ -3,6 +3,7 @@ import "./babylon-registrations";
 import { ownSceneFrameGraph, releaseSceneFrameGraph } from "./scene-frame-graphs";
 import type { Material } from "@babylonjs/core/Materials/material";
 import { isEditorHelperMesh } from "./helper-mesh";
+import { atmosphereSkyOf } from "./atmosphere-sky";
 import { rewriteRenderList } from "./observed-render-list";
 import { activeRenderFrameCapture } from "./render-frame-report";
 import { pausedSceneRedrawIssue, renderSceneWithGameTime } from "./scene-game-time";
@@ -277,7 +278,7 @@ const writesColourOnly = (material: Material | null): boolean => {
  * What a spatial geometry pass draws of a view's culled meshes: everything but editor and Play helper visuals, and the
  * Scene Layer visuals of a layer's editor view (Text and User Interface Materials), which write no geometry targets.
  */
-const isWorldMesh = (mesh: AbstractMesh): boolean => !isEditorHelperMesh(mesh) && !writesColourOnly(mesh.material);
+const isWorldMesh = (mesh: AbstractMesh): boolean => !isEditorHelperMesh(mesh) && !writesColourOnly(mesh.material) && !atmosphereSkyOf(mesh);
 /** What a spatial geometry pass seeded from the scene's depth draws of them: the meshes that depth lacks. */
 const isWorldMeshSceneDepthLacks = (mesh: AbstractMesh): boolean => isWorldMesh(mesh) && !writesSceneDepth(mesh);
 const isShown = (mesh: AbstractMesh): boolean => !isRevealPending(mesh);
@@ -842,7 +843,7 @@ export class ForwardSceneFrameGraph {
     const spatial = this.effectsGraph?.spatial;
     const geometry = new Set<FrameGraphTask>([
       ...this.postProcessGraph?.geometryTasks ?? [],
-      ...spatial ? [spatial.geometry, ...spatial.geometryProbe ? [spatial.geometryProbe] : [], ...spatial.screenShadows ? [spatial.screenShadows.task] : []] : [],
+      ...spatial?.geometry ? [spatial.geometry, ...spatial.geometryProbe ? [spatial.geometryProbe] : [], ...spatial.screenShadows ? [spatial.screenShadows.task] : []] : [],
     ]);
     const post = new Set<FrameGraphTask>([...this.postProcessGraph?.postProcessTasks ?? [], ...this.effectsGraph?.tasks ?? []]);
     if (this.outputCopy && (this.postProcessGraph || this.effectsGraph)) post.add(this.outputCopy);
@@ -1796,6 +1797,7 @@ export class ForwardSceneFrameGraph {
             outputHeight: chainAtView ? viewSize.height : output.height,
             samples,
             geometryOverSceneDepth: this.seedsFromSceneDepth ? { authoredDepthTexture: this.postProcessGraph?.depthTexture ?? undefined } : undefined,
+            authoredDepthTexture: this.postProcessGraph?.depthTexture ?? undefined,
             // The outlines land on the chain's display image before antialiasing: composited by its Display Color pass
             // where it has one, else blended onto that image by their own pass, onto the view's output itself when no
             // FXAA or FSR follows and the stage before them can draw into it (`SceneEffectsGraph.outputWriter`).
@@ -1860,7 +1862,7 @@ export class ForwardSceneFrameGraph {
           if (samples > 1) this.objects.resolveMSAADepth = true;
         }
         // A seeded spatial geometry pass samples it too.
-        if (this.effectsGraph?.spatial?.seeded && samples > 1) this.objects.resolveMSAADepth = true;
+        if ((this.effectsGraph?.spatial?.seeded || this.effectsGraph?.spatial?.readsSceneDepth) && samples > 1) this.objects.resolveMSAADepth = true;
         if (decalDemand && samples > 1) this.objects.resolveMSAADepth = true;
         if (waterDemand > 0) {
           // The water scene copy samples the scene depth after this pass: resolve it too.
@@ -1935,7 +1937,7 @@ export class ForwardSceneFrameGraph {
         const spatialGeometry = this.effectsGraph?.spatial;
         // A geometry pass seeded from the scene's depth follows the passes that write it; any other precedes the
         // objects, which read Screen-Space Shadows.
-        if (spatialGeometry && !spatialGeometry.seeded) {
+        if (spatialGeometry?.geometry && !spatialGeometry.seeded) {
           if (spatialGeometry.geometryProbe) this.graph.addTask(spatialGeometry.geometryProbe);
           this.graph.addTask(spatialGeometry.geometry);
           if (spatialGeometry.screenShadows) this.graph.addTask(spatialGeometry.screenShadows.task);
@@ -1948,7 +1950,7 @@ export class ForwardSceneFrameGraph {
         // The opaque copy and transparent pass precede every chain and the output copy.
         for (const task of this.water?.afterObjects ?? []) this.graph.addTask(task);
         for (const task of this.decalSplit?.afterObjects ?? []) this.graph.addTask(task);
-        if (spatialGeometry?.seeded) {
+        if (spatialGeometry?.geometry && spatialGeometry.seeded) {
           if (spatialGeometry.geometryProbe) this.graph.addTask(spatialGeometry.geometryProbe);
           this.graph.addTask(spatialGeometry.geometry);
         }
@@ -2510,11 +2512,12 @@ export class ForwardSceneFrameGraph {
       geometry.objectList = this.cull!.outputObjectList;
       geometry.camera = this.objects!.camera;
     }
-    this.cull!.publishesWorld = !!this.effectsGraph?.spatial;
+    const spatialGeometry = this.effectsGraph?.spatial?.geometry;
+    this.cull!.publishesWorld = !!spatialGeometry;
     this.cull!.worldOverSceneDepth = this.effectsGraph?.spatial?.seeded === true;
-    if (this.effectsGraph?.spatial) {
-      this.effectsGraph.spatial.geometry.objectList = this.cull!.worldObjectList;
-      this.effectsGraph.spatial.geometry.camera = this.objects!.camera;
+    if (spatialGeometry) {
+      spatialGeometry.objectList = this.cull!.worldObjectList;
+      spatialGeometry.camera = this.objects!.camera;
     }
   }
 

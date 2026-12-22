@@ -3,7 +3,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  emptySkyboxFaces,
+  parseSkyboxProperties,
   parseOverlayPanelProperties,
   parseText2DProperties,
   parseText3DProperties,
@@ -352,10 +352,7 @@ function beginAssignMesh(
   if (command.skybox) {
     binding.skyboxProps.set(command.slotId, command.skybox);
   } else if (meshKind === "skybox") {
-    binding.skyboxProps.set(command.slotId, {
-      size: 1000,
-      faces: emptySkyboxFaces(),
-    });
+    binding.skyboxProps.set(command.slotId, parseSkyboxProperties(undefined));
   }
   if (command.light) binding.lightProps.set(command.slotId, command.light);
   if (command.text3d) {

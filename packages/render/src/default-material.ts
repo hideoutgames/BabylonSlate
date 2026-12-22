@@ -19,8 +19,11 @@ const ENGINE_DEFAULT_MATERIAL_NAME = "engineDefaultMaterial";
  * (1.5 m box and plane, 10 m ground) at whole-metre positions.
  */
 export const ENGINE_DEFAULT_CHECKER_CELLS_PER_UNIT = 4 / UNITS_PER_METRE;
-/** The checker's greys in sRGB: a new surface Material's Base Color (0.8) and a slightly darker one. */
-export const ENGINE_DEFAULT_CHECKER_GREYS = [204 / 255, 166 / 255] as const;
+/**
+ * The checker's greys in sRGB: two close mid-greys, so a scene blocked out in primitives shows its light and shadow
+ * rather than its pattern, and sunlit ground keeps clear of white.
+ */
+export const ENGINE_DEFAULT_CHECKER_GREYS = [166 / 255, 148 / 255] as const;
 /** 0 in 3D; 1 in 2D, where the Material emits its checker. */
 const ENGINE_DEFAULT_EMISSION_PARAMETER = "Emission";
 

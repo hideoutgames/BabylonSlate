@@ -26,7 +26,9 @@ import {
   ambientOcclusionBlurShader,
   ambientOcclusionShader,
   ambientOcclusionSquareBlurShader,
+  OCCLUSION_DEPTH_UNIFORM,
   projectionUnprojectParams,
+  sceneDepthTerms,
 } from "./ambient-occlusion-shader";
 import { spatialComposeShader } from "./spatial-compose-shader";
 import { retireOwnedEffect } from "./owned-effect-retirement";
@@ -107,6 +109,21 @@ export function hasSpatialEffects(plan: SceneEffectsPlan | null): plan is SceneE
   return !!plan && !!(plan.ambientOcclusion || plan.reflections || plan.volumetricLighting || plan.screenShadows);
 }
 
+/**
+ * Whether the plan's occlusion can read the depth the view's own objects pass wrote: it is the only effect that needs
+ * a depth, so no geometry pass draws the scene again for it. Reflections, volumetric lighting and Screen-Space Shadows
+ * read what only that pass gives (reflectivity, blended surfaces, caster marks before the objects draw).
+ */
+export function occludesFromSceneDepth(plan: SceneEffectsPlan | null): boolean {
+  return !!plan?.ambientOcclusion && !plan.reflections && !plan.volumetricLighting && !plan.screenShadows;
+}
+
+/** Binds what the occlusion passes turn the scene's raw depth into distances with. */
+export function bindSceneDepthTerms(effect: Effect, camera: Camera): void {
+  const terms = sceneDepthTerms(camera.getProjectionMatrix(), camera.mode === Camera.ORTHOGRAPHIC_CAMERA);
+  effect.setFloat4(OCCLUSION_DEPTH_UNIFORM, terms[0], terms[1], terms[2], terms[3]);
+}
+
 /** Reserve MRTs, color/depth and effect targets before any native allocation.
  * Scaled targets use rounded dimensions, just like their allocation recipes. */
 export function reserveSpatialEffects(
@@ -116,6 +133,10 @@ export function reserveSpatialEffects(
   height: number,
   /** The graph's own scene colour and depth samples (MSAA), each sample counted beside the resolved texture. */
   sceneSamples = 1,
+  /** Occlusion reads the scene's own depth (`occludesFromSceneDepth`): no geometry targets. */
+  sceneDepth = false,
+  /** The Display Color pass applies the occlusion: no compose target. */
+  composedElsewhere = false,
 ) {
   const pixels = width * height;
   const quality =
@@ -124,14 +145,14 @@ export function reserveSpatialEffects(
     Math.max(1, Math.round(width * Math.max(0.25, scale * quality))) *
     Math.max(1, Math.round(height * Math.max(0.25, scale * quality))) *
     pixelBytes;
-  // The graph's scene color/depth and geometry Z.
-  let bytes = pixels * 20;
+  // The graph's scene color/depth and geometry Z with its view depth.
+  let bytes = pixels * (sceneDepth ? 12 : 20);
   // Multisampled scene colour (at most half-float) and depth32 store every sample.
   if (sceneSamples > 1) bytes += pixels * sceneSamples * (8 + 4);
   // Reflections and occlusion share the encoded world-normal attachment.
-  if (plan.ambientOcclusion && !plan.reflections) bytes += pixels * 4;
+  if (plan.ambientOcclusion && !plan.reflections && !sceneDepth) bytes += pixels * 4;
   // The one RGBA16F compose of them all.
-  if (plan.ambientOcclusion || plan.reflections || plan.volumetricLighting) bytes += pixels * 8;
+  if (!composedElsewhere && (plan.ambientOcclusion || plan.reflections || plan.volumetricLighting)) bytes += pixels * 8;
   // Occlusion's R16F march and blurs.
   if (plan.ambientOcclusion) bytes += scaledBytes(plan.ambientOcclusion.resolutionScale, 2) * 3;
   // The normal and reflectivity attachments, and the trace and its blurs.
@@ -244,8 +265,11 @@ export function createSpatialStages(
   width: number,
   height: number,
   failure?: EffectCompileFailure,
+  /** Occlusion's depth is the scene's own; with `composedElsewhere` another pass applies its result. */
+  from: { sceneDepth?: boolean; composedElsewhere?: boolean } = {},
 ): SpatialStage[] {
   if (spatialEffectsUnsupported(scene)) return [];
+  const depthFrom = from.sceneDepth ? "scene" as const : "geometry" as const;
   const stages: SpatialStage[] = [];
   const wrappers: EffectWrapper[] = [];
   const own = <T extends EffectWrapper>(wrapper: T): T => {
@@ -273,13 +297,14 @@ export function createSpatialStages(
       const texelWidth = 1 / Math.max(1, Math.round(width * scale)),
         texelHeight = 1 / Math.max(1, Math.round(height * scale));
       const name = "Scene Ambient Occlusion";
-      const uniforms = ["aoProject", "aoUnproject", "aoView", "aoSettings", "aoCamera", "aoTexelSize"];
-      const samplers = ["depthSampler", "normalSampler"];
+      const depthUniforms = from.sceneDepth ? [OCCLUSION_DEPTH_UNIFORM] : [];
+      const uniforms = ["aoProject", "aoUnproject", "aoView", "aoSettings", "aoCamera", "aoTexelSize", ...depthUniforms];
+      const samplers = from.sceneDepth ? ["depthSampler"] : ["depthSampler", "normalSampler"];
       // The march and blurs write visibility to every colour channel, and each reader (the blurs, the compose) takes
       // red alone: one half-float channel holds it, at a quarter of RGBA16F's bytes and fetch bandwidth.
       stages.push({
         name,
-        wrapper: own(customWrapper(scene, name, ambientOcclusionShader(occlusion.samples), uniforms, samplers, failure)),
+        wrapper: own(customWrapper(scene, name, ambientOcclusionShader(occlusion.samples, depthFrom), uniforms, samplers, failure)),
         scale,
         format: Constants.TEXTUREFORMAT_R,
         geometry: true,
@@ -300,6 +325,7 @@ export function createSpatialStages(
             Math.min(occlusion.maxDistance, camera.maxZ || occlusion.maxDistance),
             occlusion.radius * 0.025,
           );
+          if (from.sceneDepth) bindSceneDepthTerms(effect, camera);
           effect.setFloat2("aoCamera", zSign, orthographic ? 1 : 0);
           effect.setFloat2("aoTexelSize", texelWidth, texelHeight);
         },
@@ -307,15 +333,15 @@ export function createSpatialStages(
       // Two separable 9-tap passes, or at reduced detail one 3 × 3 pass (`ambientOcclusionSquareBlurShader`) whose taps
       // lie 1.5 texels apart, its step both axes' texel times 1.5.
       const blurs: readonly (readonly [string, string, number, number])[] = occlusion.singleBlur
-        ? [["Scene Ambient Occlusion Blur", ambientOcclusionSquareBlurShader(), texelWidth * 1.5, texelHeight * 1.5]]
-        : [["Scene Ambient Occlusion Blur X", ambientOcclusionBlurShader(), texelWidth, 0], ["Scene Ambient Occlusion Blur Y", ambientOcclusionBlurShader(), 0, texelHeight]];
+        ? [["Scene Ambient Occlusion Blur", ambientOcclusionSquareBlurShader(depthFrom), texelWidth * 1.5, texelHeight * 1.5]]
+        : [["Scene Ambient Occlusion Blur X", ambientOcclusionBlurShader(depthFrom), texelWidth, 0], ["Scene Ambient Occlusion Blur Y", ambientOcclusionBlurShader(depthFrom), 0, texelHeight]];
       for (const [blurName, blurShader, x, y] of blurs) {
         const blur = own(
           customWrapper(
             scene,
             blurName,
             blurShader,
-            ["aoBlurStep"],
+            ["aoBlurStep", ...depthUniforms],
             ["depthSampler"],
             failure,
           ),
@@ -326,12 +352,18 @@ export function createSpatialStages(
           scale,
           format: Constants.TEXTUREFORMAT_R,
           geometry: true,
-          bind: (effect) => effect.setFloat2("aoBlurStep", x, y),
+          bind: (effect) => {
+            effect.setFloat2("aoBlurStep", x, y);
+            if (from.sceneDepth) bindSceneDepthTerms(effect, camera);
+          },
         });
       }
       reads.aoSampler = stages.length - 1;
-      composeUniforms.push("aoTexelSize");
-      composeBinds.push((effect) => effect.setFloat2("aoTexelSize", texelWidth, texelHeight));
+      composeUniforms.push("aoTexelSize", ...depthUniforms);
+      composeBinds.push((effect) => {
+        effect.setFloat2("aoTexelSize", texelWidth, texelHeight);
+        if (from.sceneDepth) bindSceneDepthTerms(effect, camera);
+      });
     }
     if (reflections) {
       const scale = Math.max(0.25, reflections.resolutionScale * quality);
@@ -484,7 +516,7 @@ export function createSpatialStages(
         effect.setFloat("fogActive", marchIdle ? 0 : 1);
       });
     }
-    if (plan.ambientOcclusion || reflections || volume) {
+    if (!from.composedElsewhere && (plan.ambientOcclusion || reflections || volume)) {
       const compose = own(
         customWrapper(
           scene,
@@ -497,6 +529,7 @@ export function createSpatialStages(
             volumetricLighting: !!volume,
             linear: plan.sceneLinear,
             sharedUpsample: occlusionScale !== null && occlusionScale === fogScale,
+            occlusionDepth: depthFrom,
           }),
           composeUniforms,
           [...composeSamplers, ...Object.keys(reads)],

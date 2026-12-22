@@ -5,7 +5,9 @@ import {
   parseMirrorProperties,
   parseOutlineProperties,
   parseReflectionProbeProperties,
-  parseSkyboxSize,
+  parseSkyboxProperties,
+  DEFAULT_SKY_ATMOSPHERE,
+  SKY_ATMOSPHERE_LIMITS,
   REFLECTION_PROBE_RESOLUTIONS,
   SKYBOX_FACE_KEYS,
   type SerializedComponent,
@@ -39,19 +41,30 @@ export function skyboxPropertyRows(
   update: ComponentPropertyUpdate,
   context: ComponentPropertyContext,
 ): PropertyRow[] {
+  const { sky, atmosphere, size } = parseSkyboxProperties(component.properties);
+  const kind: PropertyRow = {
+    kind: "enum", id: rowId(actorId, component.id, "sky"), label: "Sky", value: sky, defaultValue: "atmosphere",
+    description: "Atmosphere is computed from the scene's sun light; Cubemap shows six pictures.",
+    options: [{ value: "atmosphere", label: "Atmosphere" }, { value: "cubemap", label: "Cubemap" }],
+    onChange: (next) => update("sky", next),
+  };
+  const rest = genericRows(actorId, component, update, new Set(["sky", "haze", "clouds", "groundColor", "size", "faces"]));
+  if (sky === "atmosphere") {
+    return [
+      kind,
+      sliderRow(actorId, component.id, "clouds", "Clouds", atmosphere.clouds, ...SKY_ATMOSPHERE_LIMITS.clouds, update, 0.01, DEFAULT_SKY_ATMOSPHERE.clouds),
+      sliderRow(actorId, component.id, "haze", "Haze", atmosphere.haze, ...SKY_ATMOSPHERE_LIMITS.haze, update, 0.01, DEFAULT_SKY_ATMOSPHERE.haze),
+      {
+        kind: "color", id: rowId(actorId, component.id, "groundColor"), label: "Ground Color", value: atmosphere.groundColor,
+        defaultValue: [...DEFAULT_SKY_ATMOSPHERE.groundColor], description: "Shows below the horizon and tints the light bounced up from the ground.",
+        onChange: (next) => update("groundColor", next),
+      },
+      ...rest,
+    ];
+  }
   return [
-    {
-      ...sliderRow(
-        actorId,
-        component.id,
-        "size",
-        "Size",
-        parseSkyboxSize(component.properties.size),
-        UNITS_PER_METRE,
-        10_000 * UNITS_PER_METRE,
-        update,
-      ),
-    },
+    kind,
+    sliderRow(actorId, component.id, "size", "Size", size, UNITS_PER_METRE, 10_000 * UNITS_PER_METRE, update),
     // A face defaults to none: the engine's own face shows.
     ...SKYBOX_FACE_KEYS.map((key): PropertyRow => ({
       ...assetRow(
@@ -67,12 +80,7 @@ export function skyboxPropertyRows(
       ),
       defaultValue: null,
     }) as PropertyRow),
-    ...genericRows(
-      actorId,
-      component,
-      update,
-      new Set(["size", "faces"]),
-    ),
+    ...rest,
   ];
 }
 

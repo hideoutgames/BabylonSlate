@@ -27,8 +27,7 @@ import {
   parseOverlayPanelProperties,
   parseOverlayVisualStyle,
   parseSceneLayerHitTest,
-  parseSkyboxFaces,
-  parseSkyboxSize,
+  parseSkyboxProperties,
   parseSpringArmProperties,
   parseText2DProperties,
   overlayButtonCurrentMaterial,
@@ -420,10 +419,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
           : {}),
         ...(skyboxComp
           ? {
-              skybox: {
-                size: parseSkyboxSize(skyboxComp.getVariable("size")),
-                faces: parseSkyboxFaces(skyboxComp.getVariable("faces")),
-              },
+              skybox: parseSkyboxProperties(Object.fromEntries(skyboxComp.variables)),
             }
           : {}),
         ...(text3dComp

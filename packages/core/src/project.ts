@@ -211,13 +211,17 @@ const NEW_PROJECT_RENDER_SETTINGS: RenderProjectSettings = {
 };
 
 /**
- * A new 3D project's colour: Scene Linear with Neutral tone mapping, so lighting keeps its range and colours their
- * saturation. 2D and Pixel Art Optimized projects stay on Display Space, which leaves sprite colours exactly as drawn.
+ * A new 3D project's look: Scene Linear with Neutral tone mapping, so lighting keeps its range and colours their
+ * saturation; Ambient Occlusion, which grounds objects where they touch; and a light Bloom around what is brighter
+ * than white. 2D and Pixel Art Optimized projects stay on Display Space with no effects, which leaves sprite colours
+ * exactly as drawn.
  */
-const NEW_3D_PROJECT_EFFECTS = {
+export const NEW_3D_PROJECT_EFFECTS = {
   ...DEFAULT_RENDER_EFFECTS,
   colorPipeline: { mode: "sceneLinear" },
   toneMapping: "neutral",
+  bloom: { enabled: true, threshold: 1, weight: 0.12, kernel: 96, scale: 0.25 },
+  ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true, strength: 1.2 },
 } as const satisfies RenderEffectsSettings;
 
 export interface ProjectSettings {
@@ -1285,8 +1289,10 @@ export function createEmptyScene(
 const DEFAULT_3D_ENVIRONMENT_COLOR: [number, number, number] = [
   0.45, 0.62, 0.85,
 ];
-/** The default sky's horizon (`engine-content/skybox`): far objects fade into the sky, not into grey. */
+/** Fog Color once the scene has no Atmosphere to take it from: a light sky blue, never grey. */
 const DEFAULT_3D_FOG_COLOR: [number, number, number] = [0.68, 0.77, 0.95];
+/** A clear day's haze (0.0015 per metre): nothing near shows it, half a kilometre of air turns ground into sky. */
+const DEFAULT_3D_FOG_DENSITY = 0.0015 / UNITS_PER_METRE;
 
 /** `framing` (`projectSceneCameraFraming`) replaces the default camera's Orthographic Size and Layer Camera bounds. */
 export function createDefaultScene(
@@ -1312,7 +1318,10 @@ export function createDefaultScene(
       ...createDefaultSceneSettings(viewportMode),
       ...(framing ? { cameraBounds2D: { ...framing.cameraBounds2D } } : {}),
       ...(viewportMode === "3d"
-        ? { environmentColor: DEFAULT_3D_ENVIRONMENT_COLOR, environmentSource: "skybox" as const, fogColor: DEFAULT_3D_FOG_COLOR }
+        ? {
+            environmentColor: DEFAULT_3D_ENVIRONMENT_COLOR, environmentSource: "skybox" as const,
+            fogEnabled: true, fogMode: "exponential" as const, fogDensity: DEFAULT_3D_FOG_DENSITY, fogColor: DEFAULT_3D_FOG_COLOR,
+          }
         : {}),
       defaultCameraActorId: camera.id,
     },
