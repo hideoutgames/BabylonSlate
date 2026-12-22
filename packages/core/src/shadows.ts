@@ -81,7 +81,7 @@ export const SHADOW_PROFILES = {
     ...SHADOW_PROFILE_COMMON,
     reflections: false,
     screenShadows: "off",
-    distance: 120 * UNITS_PER_METRE,
+    distance: 80 * UNITS_PER_METRE,
     mapSize: 2048,
     cascades: 2,
     filterQuality: "low",
@@ -92,9 +92,9 @@ export const SHADOW_PROFILES = {
     ...SHADOW_PROFILE_COMMON,
     reflections: false,
     screenShadows: "off",
-    distance: 250 * UNITS_PER_METRE,
+    distance: 150 * UNITS_PER_METRE,
     mapSize: 2048,
-    cascades: 3,
+    cascades: 4,
     filterQuality: "medium",
     localMapSize: 1024,
     maxLocalLights: 2,
@@ -103,7 +103,7 @@ export const SHADOW_PROFILES = {
     ...SHADOW_PROFILE_COMMON,
     reflections: false,
     screenShadows: "medium",
-    distance: 350 * UNITS_PER_METRE,
+    distance: 250 * UNITS_PER_METRE,
     mapSize: 2048,
     cascades: 4,
     filterQuality: "high",
@@ -114,7 +114,7 @@ export const SHADOW_PROFILES = {
     ...SHADOW_PROFILE_COMMON,
     reflections: true,
     screenShadows: "high",
-    distance: 600 * UNITS_PER_METRE,
+    distance: 400 * UNITS_PER_METRE,
     mapSize: 4096,
     cascades: 4,
     filterQuality: "high",
@@ -204,7 +204,7 @@ export function normalizeShadowOverrides(value: unknown): ShadowOverrides {
  * Per shadow quality level, how many of the sun's last cascades get a tile of half the map size's edge: far cascades
  * cover more ground per texel anyway, and their shadows are seen small. The first cascade always keeps the full size.
  */
-export const SHADOW_HALF_TILE_CASCADES = { low: 0, medium: 1, high: 1, ultra: 2 } as const satisfies Record<ShadowProfile, number>;
+export const SHADOW_HALF_TILE_CASCADES = { low: 0, medium: 2, high: 1, ultra: 2 } as const satisfies Record<ShadowProfile, number>;
 
 /**
  * Per shadow quality level, the smallest caster a sun cascade after the first draws: its bounding sphere's diameter in

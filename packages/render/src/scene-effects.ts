@@ -232,6 +232,11 @@ export function sceneEffectsImageProcessingConfiguration(
     : ImageProcessingConfiguration.TONEMAPPING_STANDARD;
   config.exposure = linear ? effects.exposure : 1;
   config.contrast = linear ? effects.contrast : 1;
+  // A gradient (a sky, fog) spans many pixels per step of eight-bit colour: noise of a step hides the bands.
+  if (linear) {
+    config.ditheringEnabled = true;
+    config.ditheringIntensity = 1 / 255;
+  }
   if (linear && effects.whiteBalance.enabled) {
     config.whiteBalanceEnabled = true;
     config.temperature = effects.whiteBalance.temperature;

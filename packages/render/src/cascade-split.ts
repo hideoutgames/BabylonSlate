@@ -13,8 +13,11 @@ import { UNITS_PER_METRE } from "@haptic/core";
  * near plane.
  */
 
-/** The near distance the log split starts from (4 m). */
-export const CASCADE_LOG_ANCHOR = 4 * UNITS_PER_METRE;
+/**
+ * The near distance the log split starts from (2 m): closer spends more of the texels right at the camera, where one
+ * covers the most pixels, and shortens every cascade.
+ */
+export const CASCADE_LOG_ANCHOR = 2 * UNITS_PER_METRE;
 /** The mix Babylon's split keeps where the log split does not apply. */
 export const CASCADE_UNIFORM_LAMBDA = 0.7;
 /** k² · q above which cascade 0's sphere contains the eye with room to spare (1 is the boundary). */

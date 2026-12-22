@@ -25,7 +25,7 @@ export interface SkyAtmosphereSettings {
 
 export const SKY_ATMOSPHERE_LIMITS = { haze: [0, 10], clouds: [0, 1] } as const;
 
-export const DEFAULT_SKY_ATMOSPHERE: Readonly<SkyAtmosphereSettings> = { haze: 1, clouds: 1, groundColor: [0.17, 0.165, 0.15] };
+export const DEFAULT_SKY_ATMOSPHERE: Readonly<SkyAtmosphereSettings> = { haze: 1, clouds: 1, groundColor: [0.15, 0.16, 0.18] };
 
 const GROUND_RADIUS = 6360;
 const TOP_RADIUS = 6460;
@@ -38,6 +38,8 @@ const MIE_EXTINCTION = 3.33e-2;
 const MIE_HEIGHT = 1.2;
 /** Haze scatters light mostly forwards: the glow around the sun. */
 export const SKY_HAZE_ANISOTROPY = 0.8;
+/** The glow's share of its computed light: whole, it would white out a tenth of the sky around the sun. */
+const HAZE_GLOW = 0.4;
 /** Ozone only absorbs, mostly green and red, in a layer 25 km up: it keeps a twilight zenith blue. */
 const OZONE: Rgb = [0.65e-3, 1.881e-3, 0.085e-3];
 
@@ -285,7 +287,7 @@ export function computeSkyTable(settings: SkyAtmosphereSettings, sunSine: number
           const extinction = Math.max(1e-9, medium[c]!), kept = Math.exp(-extinction * dt), scattering = medium[3 + c]!;
           const share = ((through[c]! * (1 - kept)) / extinction) * above;
           data[at + c]! += share * (sunScratch[c]! * scattering * rayleigh + multipleScratch[c]! * (scattering + mie));
-          data[hazeAt + c]! += share * sunScratch[c]! * mie;
+          data[hazeAt + c]! += share * sunScratch[c]! * mie * HAZE_GLOW;
           through[c]! *= kept;
         }
       }

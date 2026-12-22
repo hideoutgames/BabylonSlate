@@ -223,6 +223,7 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, dP
   // cascade, a local light's requested size), medium at 5 × 5, and a view with coarser texels (its record's eighth vector:
   // the reference texel over its own, \`shadowKernelRatio\`) takes the kernel nearest that width in the world. Low
   // quality always takes 3 × 3: one bilinear tap steps with the texels wherever a texel spans several pixels.
+  // The two wider ones stop after five taps where those agree (a shadow thinner than a texel or two can slip between).
 #ifdef HAPTIC_SHADOW_NARROW
   float texelsWide = 3.0;
 #else
@@ -248,23 +249,34 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, dP
     vec2 a = corner + (3.0 - 2.0 * st) / w0 - 2.0;
     vec2 b = corner + (3.0 + st) / 7.0;
     vec2 c = corner + st / w2 + 2.0;
-    lit = (w0.x * w0.y * hapticPlaneTap(tile, layer, vec2(a.x, a.y), texels, depth, gradient, maximum)
-      + 7.0 * w0.y * hapticPlaneTap(tile, layer, vec2(b.x, a.y), texels, depth, gradient, maximum)
-      + w2.x * w0.y * hapticPlaneTap(tile, layer, vec2(c.x, a.y), texels, depth, gradient, maximum)
-      + w0.x * 7.0 * hapticPlaneTap(tile, layer, vec2(a.x, b.y), texels, depth, gradient, maximum)
-      + 49.0 * hapticPlaneTap(tile, layer, vec2(b.x, b.y), texels, depth, gradient, maximum)
-      + w2.x * 7.0 * hapticPlaneTap(tile, layer, vec2(c.x, b.y), texels, depth, gradient, maximum)
-      + w0.x * w2.y * hapticPlaneTap(tile, layer, vec2(a.x, c.y), texels, depth, gradient, maximum)
-      + 7.0 * w2.y * hapticPlaneTap(tile, layer, vec2(b.x, c.y), texels, depth, gradient, maximum)
-      + w2.x * w2.y * hapticPlaneTap(tile, layer, vec2(c.x, c.y), texels, depth, gradient, maximum)) / 144.0;
+    // The corners and the middle first: where they agree, as everywhere but at a shadow's edge, so does the rest.
+    vec4 corners = vec4(hapticPlaneTap(tile, layer, vec2(a.x, a.y), texels, depth, gradient, maximum),
+      hapticPlaneTap(tile, layer, vec2(c.x, a.y), texels, depth, gradient, maximum),
+      hapticPlaneTap(tile, layer, vec2(a.x, c.y), texels, depth, gradient, maximum),
+      hapticPlaneTap(tile, layer, vec2(c.x, c.y), texels, depth, gradient, maximum));
+    lit = hapticPlaneTap(tile, layer, vec2(b.x, b.y), texels, depth, gradient, maximum);
+    float agreed = dot(corners, vec4(1.0)) + lit;
+    if (agreed > 0.0 && agreed < 5.0) {
+      lit = (dot(corners, vec4(w0.x * w0.y, w2.x * w0.y, w0.x * w2.y, w2.x * w2.y)) + 49.0 * lit
+        + 7.0 * w0.y * hapticPlaneTap(tile, layer, vec2(b.x, a.y), texels, depth, gradient, maximum)
+        + w0.x * 7.0 * hapticPlaneTap(tile, layer, vec2(a.x, b.y), texels, depth, gradient, maximum)
+        + w2.x * 7.0 * hapticPlaneTap(tile, layer, vec2(c.x, b.y), texels, depth, gradient, maximum)
+        + 7.0 * w2.y * hapticPlaneTap(tile, layer, vec2(b.x, c.y), texels, depth, gradient, maximum)) / 144.0;
+    }
   } else {
     vec2 w[4] = vec2[4](5.0 * st - 6.0, 11.0 * st - 28.0, -(11.0 * st + 17.0), -(5.0 * st + 1.0));
     vec2 o[4] = vec2[4]((4.0 * st - 5.0) / w[0] - 3.0, (4.0 * st - 16.0) / w[1] - 1.0, -(7.0 * st + 5.0) / w[2] + 1.0, -st / w[3] + 3.0);
-    lit = 0.0;
-    for (int j = 0; j < 4; j++)
-      for (int i = 0; i < 4; i++)
-        lit += w[i].x * w[j].y * hapticPlaneTap(tile, layer, corner + vec2(o[i].x, o[j].y), texels, depth, gradient, maximum);
-    lit /= 2704.0;
+    // As above, its four corners and the middle before the sixteen.
+    lit = hapticPlaneTap(tile, layer, texels, texels, depth, gradient, maximum);
+    float agreed = lit;
+    for (int i = 0; i < 4; i++) agreed += hapticPlaneTap(tile, layer, corner + vec2(o[3 * (i & 1)].x, o[3 * (i >> 1)].y), texels, depth, gradient, maximum);
+    if (agreed > 0.0 && agreed < 5.0) {
+      lit = 0.0;
+      for (int j = 0; j < 4; j++)
+        for (int i = 0; i < 4; i++)
+          lit += w[i].x * w[j].y * hapticPlaneTap(tile, layer, corner + vec2(o[i].x, o[j].y), texels, depth, gradient, maximum);
+      lit /= 2704.0;
+    }
   }
 #endif
 #ifdef HAPTIC_CEL
@@ -685,7 +697,9 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
         vec3 sunColor = record.rgb * (record.w > 0.5 ? sunShadow : 1.0);
 #endif
         diffuse += sunColor * (NdotL / HAPTIC_PI);
-        specular += hapticSpecular(surface, N, V, L, NdotL, surface.roughness) * sunColor;
+        // The sun is a disc, not a point: the smoothest surface mirrors one about as wide, never a spark past what the
+        // colour buffer holds.
+        specular += hapticSpecular(surface, N, V, L, NdotL, max(surface.roughness, 0.07)) * sunColor;
       }
       continue;
     }
@@ -995,7 +1009,14 @@ float hapticDielectricF0 = 0.08 * clamp(${input.specular}, 0.0, 1.0);
 hapticSurface hapticS;
 hapticS.diffuse = ${input.baseColor} * ((1.0 - hapticDielectricF0) * (1.0 - hapticMetallic));
 hapticS.F0 = mix(vec3(hapticDielectricF0), ${input.baseColor}, hapticMetallic);
-hapticS.roughness = clamp(${input.roughness}, 0.0, 1.0);
+// A normal that turns within the pixel (a far normal map, a small curve) reflects as a rougher surface does: its
+// highlights then hold still as the view moves (Kaplanyan and Tokuyoshi's variance of the normal, in GGX alpha squared).
+vec3 hapticNdx = dFdx(hapticN);
+vec3 hapticNdy = dFdy(hapticN);
+float hapticTurn = min(0.5 * (dot(hapticNdx, hapticNdx) + dot(hapticNdy, hapticNdy)), 0.18);
+float hapticSmoothness = clamp(${input.roughness}, 0.0, 1.0);
+hapticSmoothness *= hapticSmoothness;
+hapticS.roughness = sqrt(sqrt(min(hapticSmoothness * hapticSmoothness + hapticTurn, 1.0)));
 hapticS.NdotV = abs(hapticNdotVUnclamped) + HAPTIC_EPSILON;
 vec3 hapticBrdf = hapticBrdfLookup(hapticS.NdotV, hapticS.roughness);
 vec3 hapticEnergy = vec3(1.0) + hapticS.F0 * (1.0 / hapticBrdf.y - 1.0);

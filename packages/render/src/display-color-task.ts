@@ -29,7 +29,7 @@ export const DISPLAY_COLOR_SHADER = "hapticDisplayColor";
 /**
  * One full-screen pass, its stages in the order the separate passes they replace ran, each behind its define:
  * - `OCCLUSION`: ambient occlusion where it is the view's only spatial effect (`SpatialEffectsGraph.occlusion`), the
- *   compose's depth-weighted upsample of it (`occlusionUpsampleGlsl`), multiplying the scene's light before anything
+ *   compose's depth-weighted upsample of it (`occlusionUpsampleGlsl`), darkening the scene's light before anything
  *   is added to it.
  * - `BLOOM`: Babylon's bloom merge (`bloomMerge.fragment`), the blurred highlights added at `bloomWeight`, then rounded
  *   as the merge pass's own target (of the source's type) stored it: clamped to [0, 1] and rounded half to even in 1/255
@@ -66,7 +66,7 @@ uniform float bloomWeight;
 void main(void) {
   vec4 result = texture2D(textureSampler, vUV);
 #ifdef OCCLUSION
-  result.rgb *= occlusionVisibility(vUV);
+  result.rgb = occluded(result.rgb, occlusionVisibility(vUV));
 #endif
 #ifdef BLOOM
   vec3 blurred = texture2D(bloomBlur, vUV).rgb;
