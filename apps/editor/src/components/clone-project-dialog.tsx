@@ -178,12 +178,14 @@ export default function CloneProjectDialog({
           <DialogTitle>Clone Project</DialogTitle>
         </DialogHeader>
         <FieldGroup className="gap-3">
-          <div className="flex items-center gap-2">
+          {/* A phone puts the account under the hosts, which would cut it to a few letters beside them. */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <ToggleGroup
               aria-label="Host"
               variant="outline"
               size="sm"
               spacing={0}
+              className="w-full *:flex-1 sm:w-auto sm:*:flex-none"
               value={[host]}
               disabled={busy}
               onValueChange={(value) => {
@@ -205,7 +207,6 @@ export default function CloneProjectDialog({
                 URL
               </ToggleGroupItem>
             </ToggleGroup>
-            <span className="flex-1" />
             {origin ? <HostAccountState origin={origin} credential={credential} data-testid="clone-account" /> : null}
           </div>
           {host === "url" ? (
