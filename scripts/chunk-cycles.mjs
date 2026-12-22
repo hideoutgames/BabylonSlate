@@ -12,9 +12,9 @@
 // are exempt, except as an `extends` base. Reads inside function bodies run later and are ignored. Exits 1 when any
 // reported read exists; a cycle without one is listed but passes.
 //
-// It also fails when a chunk statically imports a bundled worker's entry file (a file some chunk starts with
-// `new Worker(new URL(...))`). Such a chunk is a lazy chunk of that worker: WebKit does not resolve its import to the
-// module the worker started from and evaluates the whole worker a second time.
+// It also fails when a chunk imports a bundled worker's entry file (a file some chunk starts with
+// `new Worker(new URL(...))`), statically or with `import()`. Safari's WebKit does not resolve that import to the module
+// the worker started from and evaluates the whole worker a second time.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
@@ -37,6 +37,9 @@ function listChunks(dir, top = true) {
 
 /** Text that may hold a static relative import or re-export (`from"./x.js"`, `import"../x.js"`). */
 const RELATIVE_SPECIFIER = /\b(?:from|import)\s*["'`]\.{1,2}\//;
+
+/** Each relative module a chunk's text imports: `from"./x.js"`, `import"../x.js"`, ``import(`./x.js`)``. */
+export const RELATIVE_IMPORT = /\b((?:from|import)\s*\(?\s*["'`])(\.{1,2}\/[^"'`]+)/g;
 
 function chunkName(root, fromPath, specifier) {
   return relative(root, resolve(dirname(fromPath), specifier)).split(sep).join(posix.sep);
@@ -76,6 +79,11 @@ function readChunk(sourceFile, path, root) {
 
 /** File names some chunk starts a bundled worker with: `new Worker(new URL(`/assets/w-1.js`, …))`, or a nested URL. */
 const WORKER_START = /new\s+Worker\(\s*new\s+URL\(\s*(?:new\s+URL\(\s*)?["'`]([^"'`]+\.m?js)["'`]/g;
+
+/** The names, without their folder, of the bundled worker entry files that the script `text` starts. */
+export function workerEntryNames(text) {
+  return [...text.matchAll(WORKER_START)].map((match) => posix.basename(match[1]));
+}
 
 /** Tarjan's strongly connected components over `graph` (Map<node, node[]>); returns components of 2+ nodes. */
 export function stronglyConnected(graph) {
@@ -192,20 +200,22 @@ export function findChunkCycles(roots) {
     // names no relative module cannot import another chunk and is not parsed at all (vendored scripts, workers).
     const chunks = new Map();
     const workerFiles = new Set();
+    const imported = new Map();
     const parse = (name, path, text) =>
       ts.createSourceFile(name, text ?? readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
     for (const path of listChunks(root)) {
       const name = relative(root, path).split(sep).join(posix.sep);
       const text = readFileSync(path, "utf8");
-      for (const match of text.matchAll(WORKER_START)) workerFiles.add(posix.basename(match[1]));
+      for (const worker of workerEntryNames(text)) workerFiles.add(worker);
+      imported.set(name, new Set([...text.matchAll(RELATIVE_IMPORT)].map((match) => chunkName(root, path, match[2]))));
       chunks.set(name, RELATIVE_SPECIFIER.test(text)
         ? { path, ...readChunk(parse(name, path, text), path, root) }
         : { path, imports: [], exports: new Map(), hoisted: new Set() });
     }
     const graph = new Map([...chunks].map(([name, chunk]) => [name, chunk.imports.map((entry) => entry.from)]));
-    for (const [name, targets] of graph)
-      for (const worker of new Set(targets))
-        if (worker !== name && workerFiles.has(posix.basename(worker))) workerImports.push({ root: rootArg, chunk: name, worker });
+    for (const [name, targets] of imported)
+      for (const worker of targets)
+        if (workerFiles.has(posix.basename(worker))) workerImports.push({ root: rootArg, chunk: name, worker });
     for (const component of stronglyConnected(graph)) {
       cycles.push({ root: rootArg, chunks: component });
       const members = new Set(component);
