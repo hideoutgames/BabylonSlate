@@ -11,6 +11,7 @@ import {
 } from "@haptic/ui/components/select";
 import { cn } from "@haptic/ui/lib/utils";
 import { CollisionResponsesField } from "./collision-responses-field";
+import { CommitTextInput } from "./commit-text-input";
 import { ListRowActions } from "./list-row-actions";
 
 export interface CollisionPresetsFieldProps {
@@ -114,10 +115,12 @@ export function CollisionPresetsField({
         <div className="flex w-72 flex-col gap-1.5" data-testid={`${testId}-editor`}>
           <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
             Name
-            <Input
+            {/* Applies once per edit: the settings trim the stored name, which would drop the space being typed. */}
+            <CommitTextInput
+              id={`${testId}-name`}
               className={ROW_CONTROL}
               value={selected.name}
-              onChange={(event) => patch(selectedIndex, { name: event.target.value })}
+              onCommit={(text) => { if (text.trim()) patch(selectedIndex, { name: text.trim() }); }}
               data-testid={`${testId}-name`}
             />
           </label>
