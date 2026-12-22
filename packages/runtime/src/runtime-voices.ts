@@ -2,6 +2,7 @@ import { clampAudioGain, clampPitchMultiplier, type AudioMixerPayload } from "@h
 import type { CommandMessage } from "@haptic/bridge";
 import { createSeededRng, type Rng } from "@haptic/core";
 import type { TraceAudioState, TraceVoice } from "@haptic/debugger";
+import type { ActorComponent } from "@haptic/object-model";
 
 type LiveVoice = Omit<TraceVoice, "elapsedSeconds"> & { startedAt: number };
 /** A volume ramp (Fade In / Fade Out Sound): `from` to `to` over `seconds`, then a stop when `stopAtEnd`. */
@@ -22,6 +23,15 @@ const VOICE_STREAM_SALT = 0x564f4943;
  * seeded stream of its own, so a run with the same seed plays the same clips
  * and pitches and traces record the choice.
  */
+/**
+ * The voice an Audio component plays as. Every copy of a Scene Layer holds components of the same guid, so a voice there
+ * names its actor too.
+ */
+export function componentVoiceId(component: ActorComponent): string {
+  const owner = component.owner;
+  return owner?.sceneLayerId ? `${owner.guid}:${component.guid}` : component.guid;
+}
+
 export class RuntimeVoices {
   private readonly live = new Map<string, LiveVoice>();
   private readonly fades = new Map<string, VoiceFade>();

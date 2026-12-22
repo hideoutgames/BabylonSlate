@@ -7,6 +7,7 @@ import {
   type Transform,
 } from "@haptic/core";
 import {
+  colliderHasVolume,
   multiplyQuat,
   parseColliderProperties,
   rotateQuatVec,
@@ -241,18 +242,29 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     });
   }
 
-  /** Every collider an actor's own components supply, sized by its world `scale`. */
+  /** Whether a scale of 0 leaves colliders no volume in this world. */
+  private flat(scale: Vec3): boolean {
+    return !colliderHasVolume(this.backend.kind === "2d" ? "box2d" : "box", scale);
+  }
+
+  /**
+   * Every collider an actor's own components supply, sized by its world `scale`. An actor or component shrunk to 0 on an
+   * axis (Tween Actor Scale) supplies none until it grows again; a Blocking Volume keeps its least thickness.
+   */
   private collectOwnColliders(
     actor: Actor,
     bodyId: string,
     scale: Vec3,
     colliders: Map<string, ColliderDesc>,
   ): void {
+    const shrunkAway = this.flat(scale);
     for (const component of actor.components) {
       if (
         component.classId !== "ColliderComponent" ||
         component.destroyed ||
-        component.owner !== actor
+        component.owner !== actor ||
+        shrunkAway ||
+        this.flat(component.transform.scale)
       ) {
         continue;
       }
@@ -290,13 +302,14 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     );
     if (blocking)
       this.collectBlockingVolumeCollider(actor, bodyId, blocking, scale, colliders);
+    if (shrunkAway) return;
     this.tiles.collectTilemap(actor, bodyId, scale, colliders);
     this.meshes.collectMeshColliders(actor, bodyId, scale, colliders);
     this.meshes.collectLandscapeColliders(actor, bodyId, scale, colliders);
     this.meshes.collectDynamicMeshColliders(actor, bodyId, scale, colliders);
     // Adding buoyancy alone is enough for a physical float. Authored collision wins.
     const buoyancy = actor.components.find((c) => c.classId === "WaterBuoyancyComponent" && !c.destroyed && c.owner === actor);
-    if (this.backend.kind === "3d" && colliders.size === 0 && buoyancy) {
+    if (this.backend.kind === "3d" && colliders.size === 0 && buoyancy && !this.flat(buoyancy.transform.scale)) {
       const props = normalizeWaterBuoyancy(Object.fromEntries(buoyancy.variables));
       const collider = parseColliderProperties({}, "3d");
       const transform = { ...buoyancy.transform, position: { ...buoyancy.transform.position } };

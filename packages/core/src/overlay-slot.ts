@@ -445,7 +445,7 @@ const HELPER_CLASSES: ReadonlySet<string> = new Set(["2DButtonComponent", "2DFoc
  * A helper actor that decorates its parent and occupies no slot: only Masks, Focus Targets, and a 2D Button
  * that is interaction-only because its parent draws a surface.
  */
-export function isOverlayHelperActor(actor: SlotActor, parent: SlotActor | undefined): boolean {
+export function isOverlayHelperActor(actor: Pick<SlotActor, "components">, parent: Pick<SlotActor, "components"> | undefined): boolean {
   const components = live(actor);
   if (components.length === 0 || !components.every((component) => HELPER_CLASSES.has(component.classId))) return false;
   return !components.some((component) => component.classId === "2DButtonComponent") ||

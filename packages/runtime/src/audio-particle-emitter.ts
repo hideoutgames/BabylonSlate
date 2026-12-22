@@ -3,7 +3,7 @@ import { parseParticleRetrigger } from "@haptic/core";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 import type { OwnerAdmission } from "./owner-admission";
 import { particleComponentOverrides } from "./particle-parameter-bindings";
-import type { RuntimeVoices } from "./runtime-voices";
+import { componentVoiceId, type RuntimeVoices } from "./runtime-voices";
 import type { ScriptHostServices } from "./script-host";
 
 interface AudioParticleEmitterHost {
@@ -45,7 +45,7 @@ export class AudioParticleEmitter {
         volume: Number.isFinite(volume) ? volume : 1,
         frameId: this.host.frameId(),
         loop: component.getVariable("loop") === true,
-        voiceId: component.guid,
+        voiceId: componentVoiceId(component),
         emitterActorGuid: actor.guid,
       });
     }
@@ -56,7 +56,7 @@ export class AudioParticleEmitter {
     const volume = Number(component.getVariable("volume") ?? 1);
     this.host.emit({
       type: "setVoiceGain",
-      voiceId: component.guid,
+      voiceId: componentVoiceId(component),
       volume: Number.isFinite(volume) ? volume : 1,
     });
   }
@@ -64,7 +64,7 @@ export class AudioParticleEmitter {
   stopAudio(actor: Actor): void {
     for (const component of actor.components) {
       if (component.classId !== "AudioComponent") continue;
-      this.host.emit({ type: "stopSound", voiceId: component.guid });
+      this.host.emit({ type: "stopSound", voiceId: componentVoiceId(component) });
     }
   }
 

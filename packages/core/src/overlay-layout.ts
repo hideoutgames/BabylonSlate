@@ -200,13 +200,20 @@ const SAME = 1e-9;
 /** The smallest Width, Height or Radius (pixels) layout writes into a component it resizes. */
 const MIN_RESIZED_PIXELS = 0.1;
 
-/** Measured text layouts by source (or none), font face, style and wrap: steady frames measure nothing. */
-const textLayoutCache = new WeakMap<object, Map<string, Text2DLayout>>();
+/**
+ * Measured text sizes by source (or none), font face, style and wrap: steady frames measure nothing. A whole layout
+ * holds an object per letter, so only those a Size to Revealed reveal reads are kept, and few: a game rewrites long texts
+ * (a clock, a log) many times.
+ */
+const textMeasureCache = new WeakMap<object, { sizes: Map<string, TextExtent>; layouts: Map<string, Text2DLayout> }>();
+type TextExtent = Pick<Text2DLayout, "width" | "height">;
 const NO_SOURCE = {};
 const TEXT_CACHE_LIMIT = 4096;
+const TEXT_LAYOUT_CACHE_LIMIT = 64;
 const msdfIds = new WeakMap<object, number>();
 let nextMsdfId = 0;
-function cachedTextLayout(properties: Record<string, unknown>, rich: boolean, text: OverlayLayoutText | undefined, wrapWidth: number | undefined): Text2DLayout {
+/** The text's measured size, or that of the letters `started` has revealed. */
+function measuredTextExtent(properties: Record<string, unknown>, rich: boolean, text: OverlayLayoutText | undefined, wrapWidth: number | undefined, started?: number): TextExtent {
   const parsed = parseText2DProperties(properties, { rich });
   const face = resolveText2DFontFace(parsed, text?.fonts);
   let msdf = 0;
@@ -214,14 +221,25 @@ function cachedTextLayout(properties: Record<string, unknown>, rich: boolean, te
   const size = face.pixelSize > 0 ? face.pixelSize * parsed.pixelScale : parsed.size;
   const key = [face.stack, face.pixelSize, msdf, rich ? 1 : 0, size, parsed.bold ? 1 : 0, parsed.italic ? 1 : 0, parsed.outline, wrapWidth ?? parsed.wrapWidth, parsed.wrapHeight, parsed.text].join("\u0000");
   const owner = text?.source ?? NO_SOURCE;
-  let cache = textLayoutCache.get(owner);
-  if (!cache) { cache = new Map(); textLayoutCache.set(owner, cache); }
-  const hit = cache.get(key);
+  let cache = textMeasureCache.get(owner);
+  if (!cache) { cache = { sizes: new Map(), layouts: new Map() }; textMeasureCache.set(owner, cache); }
+  const hit = started === undefined ? cache.sizes.get(key) : undefined;
   if (hit) return hit;
-  const layout = layoutText2DComponent(properties, { rich, fonts: text?.fonts, source: text?.source, wrapWidth, measure: true });
-  if (cache.size >= TEXT_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
-  cache.set(key, layout);
-  return layout;
+  const known = cache.layouts.get(key);
+  const layout = known ?? layoutText2DComponent(properties, { rich, fonts: text?.fonts, source: text?.source, wrapWidth, measure: true });
+  if (started !== undefined) {
+    if (!known) remember(cache.layouts, key, layout, TEXT_LAYOUT_CACHE_LIMIT);
+    return text2DRevealedExtent(layout, started);
+  }
+  const extent = { width: layout.width, height: layout.height };
+  remember(cache.sizes, key, extent, TEXT_CACHE_LIMIT);
+  return extent;
+}
+
+/** Adds an entry, dropping the oldest one past `limit`. */
+function remember<T>(cache: Map<string, T>, key: string, value: T, limit: number): void {
+  if (cache.size >= limit) cache.delete(cache.keys().next().value!);
+  cache.set(key, value);
 }
 
 /** How far a text's unwrapped lines may run past its Wrap Width before the Wrap Width counts as breaking them. */
@@ -234,7 +252,7 @@ function slottedTextWrap(properties: Record<string, unknown>, classId: string, o
   const rich = classId === "2DRichTextComponent";
   const parsed = parseText2DProperties(properties, { rich });
   if (!(parsed.wrapWidth > 0)) return 0;
-  const open = cachedTextLayout(properties, rich, options.text, 0);
+  const open = measuredTextExtent(properties, rich, options.text, 0);
   return open.width > parsed.wrapWidth + TEXT_CAP_TOLERANCE ? parsed.wrapWidth : 0;
 }
 
@@ -256,10 +274,9 @@ function overlayTextLinesSize(properties: Record<string, unknown>, classId: stri
   const rich = classId === "2DRichTextComponent";
   const parsed = parseText2DProperties(properties, { rich });
   const wrap = width !== undefined ? width : slotted ? slottedTextWrap(properties, classId, options) : parsed.wrapWidth;
-  const layout = cachedTextLayout(properties, rich, options.text, width !== undefined || slotted ? wrap : undefined);
   const started = properties[OVERLAY_LAYOUT_REVEALED_KEY];
   // The runtime sets the key only while a Size to Revealed reveal plays (`Text2DAppearRuntime.revealedUnits`).
-  const extent = rich && typeof started === "number" ? text2DRevealedExtent(layout, started) : layout;
+  const extent = measuredTextExtent(properties, rich, options.text, width !== undefined || slotted ? wrap : undefined, rich && typeof started === "number" ? started : undefined);
   return [wrap > 0 ? wrap : extent.width, !slotted && parsed.wrapHeight > 0 ? parsed.wrapHeight : extent.height];
 }
 
