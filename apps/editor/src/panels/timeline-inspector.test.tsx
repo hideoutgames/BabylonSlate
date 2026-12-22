@@ -68,11 +68,14 @@ function renderInspector(selection: Selection = {}, documentation: Documentation
     keys: [{ id: "ek", time: 1, values: { Text: "Hello" } }],
   }] };
   harness.scene = { actors: [createActor("door", "Door")], settings: {}, timelineClips: [withEvents] } as unknown as SerializedScene;
-  return render(
+  const ui = () => (
     <DocumentationContext.Provider value={documentation}>
       <SceneToolsProvider><Select {...selection} /><TimelineInspector /></SceneToolsProvider>
-    </DocumentationContext.Provider>,
+    </DocumentationContext.Provider>
   );
+  const view = render(ui());
+  /** Shows the scene the last edit left, as the open document would. */
+  return { ...view, refresh: () => view.rerender(ui()) };
 }
 
 afterEach(() => {
@@ -193,6 +196,33 @@ describe("TimelineInspector", () => {
     fireEvent.change(within(values).getByLabelText("Location Y"), { target: { value: "1" } });
     expect(lastClip().objects[0]!.tracks[0]!.keys.at(-1)).toMatchObject({ Time: 3, Value: { x: 9, y: 1, z: 0 } });
     expect((within(values).getByLabelText("Location X") as HTMLInputElement).value).toBe("9");
+  });
+
+  it("takes back the key an edit added when Escape ends it, and keeps a finished edit's key", async () => {
+    const view = renderInspector({ row: "t-loc", time: 3, unkeyed: [["t-loc", { x: 9, y: 0, z: 0 }]] });
+    const x = await screen.findByDisplayValue("9");
+    const keysNow = () => lastClip().objects[0]!.tracks[0]!.keys.map((entry) => [entry.Time, (entry.Value as { x: number }).x]);
+    const typeKeys = (values: string[], end: string) => {
+      x.focus();
+      for (const value of values) {
+        fireEvent.change(x, { target: { value } });
+        view.refresh();
+      }
+      const live = keysNow();
+      fireEvent.keyDown(x, { key: end });
+      view.refresh();
+      return live;
+    };
+    // Keyed live, so the viewport follows the typing.
+    expect(typeKeys(["1", "12"], "Escape")).toEqual([[0, 0], [2, 4], [3, 12]]);
+    expect(keysNow()).toEqual([[0, 0], [2, 4]]);
+    // The unkeyed change the edit replaced is back too.
+    expect((x as HTMLInputElement).value).toBe("9");
+
+    typeKeys(["5"], "Enter");
+    typeKeys(["9"], "Enter");
+    typeKeys(["7"], "Escape");
+    expect(keysNow()).toEqual([[0, 0], [2, 4], [3, 9]]);
   });
 
   it("opens its rows at the Timeline page's Inspector section", () => {

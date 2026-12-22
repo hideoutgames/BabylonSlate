@@ -46,6 +46,7 @@ import {
 } from "../lib/save-game-catalog";
 import { useDataCatalog } from "../lib/use-data-catalog";
 import { shouldApplyAssetDocumentChange } from "../lib/asset-document-change";
+import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
 
 /** Add Field and Type choices. TagContainer is a Structure field that holds `engine:TagContainer`. */
 const FIELD_PICKER_TYPES = [
@@ -198,7 +199,7 @@ function DefaultValueEditor({ field, value, onChange, label = "Default Value" }:
       return <FieldSet className="gap-1">
         <FieldLegend variant="label">{label}</FieldLegend>
         <PropertyGrid rows={[
-          { id: `${id}-location`, kind: "vector3", label: "Location", value: [transform.position.x, transform.position.y, transform.position.z], onChange: ([x, y, z]) => change({ position: { x, y, z } }) },
+          { id: `${id}-location`, kind: "vector3", label: "Location", ...WORLD_LENGTH_ROW, value: [transform.position.x, transform.position.y, transform.position.z], onChange: ([x, y, z]) => change({ position: { x, y, z } }) },
           { id: `${id}-rotation`, kind: "vector3", label: "Rotation", unit: "deg", axes: ["Pitch", "Yaw", "Roll"], value: [rotator.pitch, rotator.yaw, rotator.roll], onChange: ([pitch, yaw, roll]) => change({ rotation: rotatorToQuat({ pitch, yaw, roll }) }) },
           { id: `${id}-scale`, kind: "vector3", label: "Scale", value: [transform.scale.x, transform.scale.y, transform.scale.z], onChange: ([x, y, z]) => change({ scale: { x, y, z } }) },
         ]} />

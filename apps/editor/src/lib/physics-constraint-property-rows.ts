@@ -3,6 +3,7 @@ import type { PropertyRow } from "@haptic/editor-kit";
 import { parseConstraintProperties } from "@haptic/physics";
 import type { ComponentPropertyContext } from "./component-property-rows";
 import { rotationField } from "./rotation-angles";
+import { WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 
 /** Scene and Class authoring share the same serialized constraint properties. */
 export function physicsConstraintPropertyRows(
@@ -46,6 +47,7 @@ export function physicsConstraintPropertyRows(
         ? `${description} 2D anchors must have Z = 0; editing either coordinate corrects Z.`
         : description
       : directionProblem(key) ?? description,
+    ...(key === "anchorA" || key === "anchorB" ? WORLD_LENGTH_ROW : {}),
     value: [parsed[key].x, parsed[key].y, parsed[key].z],
     defaultValue: [defaults[key].x, defaults[key].y, defaults[key].z],
     axes: twoD && (key === "anchorA" || key === "anchorB") ? ["X", "Y"] : ["X", "Y", "Z"],
@@ -145,7 +147,7 @@ export function physicsConstraintPropertyRows(
   }
   if (parsed.kind === "distance" && !twoD) rows.push({
     kind: "number", id: id("distance"), label: "Distance",
-    value: parsed.distance, min: 0,
+    ...WORLD_LENGTH_ROW, value: parsed.distance, min: 0,
     description: "Exact separation between the local anchors.",
     onChange: (value) => update("distance", Math.max(0, value)),
   });

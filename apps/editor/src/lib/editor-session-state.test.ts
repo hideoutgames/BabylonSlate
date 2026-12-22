@@ -117,6 +117,15 @@ describe("EditorSessionState", () => {
     expect(state.readCopiedClassMembers()!.variables[0]!.member.name).toBe("Health");
   });
 
+  it("keeps one graph clipboard per kind of graph", () => {
+    const state = new EditorSessionState();
+    const clip = { nodes: [{ id: "log", position: { x: 0, y: 0 }, data: {} }], edges: [] };
+    state.graphClipboard("script").write(clip);
+    expect(state.graphClipboard("script").read()).toBe(clip);
+    expect(state.graphClipboard("material").read()).toBeNull();
+    expect(state.graphClipboard("extension:a/dialogue")).not.toBe(state.graphClipboard("extension:b/dialogue"));
+  });
+
   it("keeps one copied component as a snapshot that pastes only onto its own class", () => {
     const state = new EditorSessionState();
     expect(state.hasCopiedComponent("2DRichTextComponent")).toBe(false);

@@ -314,6 +314,18 @@ describe("ModelColliders", () => {
     expect(screen.getByText("No Colliders")).toBeTruthy();
   });
 
+  it("turns a collider only on the axis typed, past 90 degrees", () => {
+    render(<ColliderHarness />);
+    fireEvent.click(screen.getByTestId("model-add-collider"));
+    fireEvent.click(screen.getByTestId("model-add-collider-box"));
+    const axis = (name: string) => screen.getByTestId<HTMLInputElement>(`property-rotation-${name}`);
+    for (const value of ["95", "120"]) {
+      fireEvent.change(axis("x"), { target: { value } });
+      fireEvent.blur(axis("x"));
+    }
+    expect(["x", "y", "z"].map((name) => Number.parseFloat(axis(name).value))).toEqual([120, 0, 0]);
+  });
+
   it("shows Move Rotate Scale tools after a collider is selected", () => {
     render(<ColliderHarness sourceBytes={encodeTriangleGlb()} />);
     fireEvent.click(screen.getByTestId("model-add-collider"));

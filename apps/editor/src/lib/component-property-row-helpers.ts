@@ -231,6 +231,15 @@ export function sliderRow(
  */
 export const LAYOUT_PIXEL_ROW = { unit: "px", sensitivity: 1 } as const;
 
+/**
+ * What a world length, speed or acceleration row (stored in centimetres) adds to a number, vector or range row: a drag of
+ * one centimetre per pointer pixel. It shows no unit.
+ */
+export const WORLD_LENGTH_ROW = { sensitivity: 1 } as const;
+
+/** `WORLD_LENGTH_ROW` for a length of a few centimetres (a cable's width, a bone's radius): one millimetre per pixel. */
+export const FINE_LENGTH_ROW = { sensitivity: 0.1 } as const;
+
 export function marginRow(
   actorId: string,
   componentId: string,

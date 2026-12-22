@@ -44,6 +44,23 @@ function physicsEditor(classId: string, properties: Record<string, unknown>, wor
   };
 }
 
+describe("dragging a length", () => {
+  it.each([
+    ["ColliderComponent", { shape: { kind: "sphere", radius: 50 } }, "shape-radius", "55"],
+    ["LightComponent", { range: 1000 }, "range", "1005"],
+    ["WaterLakeComponent", { width: 3000 }, "width", "3005"],
+    ["CableComponent", { cableLength: 400 }, "cableLength", "405"],
+    ["CableComponent", { cableWidth: 5 }, "cableWidth", "5.5"],
+  ] as const)("%s %o changes it by a centimetre per pixel, or a millimetre where it is thin", (classId, properties, property, shown) => {
+    const editor = physicsEditor(classId, properties);
+    const handle = editor.getByTestId(`property-actor-physics-${property}-scrub`);
+    fireEvent.pointerDown(handle, { clientX: 0, isPrimary: true });
+    fireEvent.pointerMove(handle, { clientX: 5 });
+    fireEvent.pointerUp(handle, { clientX: 5 });
+    expect(editor.getByTestId<HTMLInputElement>(`property-actor-physics-${property}`).value).toBe(shown);
+  });
+});
+
 describe("physics Details authoring", () => {
   it("tunes Movement and input conversion while preserving Class reset values", () => {
     const editor = physicsEditor("MovementComponent", {}, "3d", {

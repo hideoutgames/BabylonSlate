@@ -75,6 +75,7 @@ import { ParticleMaterialPicker } from "../components/particle-material-picker";
 import { ParticlePreviewCanvas } from "../components/particle-preview-canvas";
 import { asRecord } from "../lib/as-record";
 import { usePreviewLoopActive } from "../lib/preview-loop";
+import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
@@ -259,6 +260,7 @@ function scalarRow(field: ScalarField): PropertyRow {
     id: field.id,
     label: field.label,
     unit: display.unit,
+    sensitivity: display.sensitivity,
     labelAccessory:
       options.length > 1 ? (
         <ValueModeField
@@ -528,6 +530,7 @@ function shapeRows(shape: ParticleEmitterShape, set: SetShape): PropertyRow[] {
         id: "boxMin",
         kind: "vector3",
         label: "Box Min",
+        ...WORLD_LENGTH_ROW,
         value: shape.min,
         onChange: (value) => set({ ...shape, min: vec3(value) }, "shape.min"),
       },
@@ -535,6 +538,7 @@ function shapeRows(shape: ParticleEmitterShape, set: SetShape): PropertyRow[] {
         id: "boxMax",
         kind: "vector3",
         label: "Box Max",
+        ...WORLD_LENGTH_ROW,
         value: shape.max,
         onChange: (value) => set({ ...shape, max: vec3(value) }, "shape.max"),
       },
@@ -545,6 +549,7 @@ function shapeRows(shape: ParticleEmitterShape, set: SetShape): PropertyRow[] {
     id: "radius",
     kind: "number",
     label: "Radius",
+    ...WORLD_LENGTH_ROW,
     value: shape.radius,
     min: limits.radius.min,
     max: limits.radius.max,
@@ -589,6 +594,7 @@ function shapeRows(shape: ParticleEmitterShape, set: SetShape): PropertyRow[] {
         id: "height",
         kind: "number",
         label: "Height",
+        ...WORLD_LENGTH_ROW,
         value: shape.height,
         min: limits.height.min,
         max: limits.height.max,

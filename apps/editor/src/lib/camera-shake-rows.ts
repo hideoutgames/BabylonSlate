@@ -5,6 +5,7 @@ import {
   type CameraShakePattern,
   type CameraShakePayload,
 } from "@haptic/core";
+import { FINE_LENGTH_ROW } from "./component-property-row-helpers";
 
 /** The Camera Shake fields that name a curve asset, and the curve type each accepts. */
 export const CAMERA_SHAKE_CURVE_FIELDS = {
@@ -65,7 +66,7 @@ export function cameraShakeDetailRows(
     const { locationAmplitude: la, locationFrequency: lf, rotationAmplitude: ra, rotationFrequency: rf } = shake;
     rows.push(
       {
-        id: "locationAmplitude", kind: "vector3", label: "Location Amplitude", value: [la.x, la.y, la.z],
+        id: "locationAmplitude", kind: "vector3", label: "Location Amplitude", ...FINE_LENGTH_ROW, value: [la.x, la.y, la.z],
         description: "Along the view's right, up and forward axes.",
         onChange: ([x, y, z]) => commit({ ...shake, locationAmplitude: { x: x!, y: y!, z: z! } }, "locationAmplitude"),
       },

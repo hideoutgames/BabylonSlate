@@ -40,6 +40,7 @@ import {
   isPosePlayerType,
 } from "@haptic/anim-graph";
 import { ANIM_POSE_MAX_INPUTS, animPoseInputCount } from "@haptic/scripting-nodes";
+import { FINE_LENGTH_ROW, WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 
 /** The asset pick a clip node's Animation row opens; the pick writes the node's clip, not a pin default. */
 export const ANIM_POSE_CLIP_PICK = "__animClip";
@@ -220,7 +221,8 @@ function springBonesRows(data: Record<string, unknown>, onPatch: (patch: Record<
     onChange: (value) => onPatch({ [key]: Math.min(1, Math.max(0, value)) }),
   });
   const distance = (key: "radius" | "teleportDistance" | "tipLength" | "windStrength", label: string, description?: string): PropertyRow => ({
-    kind: "number", id: key, label, min: 0, value: settings[key], defaultValue: d[key], ...(description ? { description } : {}),
+    kind: "number", id: key, label, min: 0, ...(key === "radius" || key === "tipLength" ? FINE_LENGTH_ROW : WORLD_LENGTH_ROW),
+    value: settings[key], defaultValue: d[key], ...(description ? { description } : {}),
     onChange: (value) => onPatch({ [key]: Math.max(0, value) }),
   });
   const angle = (key: "limitDegrees" | "teleportDegrees", label: string, description?: string): PropertyRow => ({
@@ -228,7 +230,7 @@ function springBonesRows(data: Record<string, unknown>, onPatch: (patch: Record<
     onChange: (value) => onPatch({ [key]: Math.min(180, Math.max(0, value)) }),
   });
   const vector = (key: "gravity" | "windDirection", label: string, description?: string): PropertyRow => ({
-    kind: "vector3", id: key, label, value: settings[key] as [number, number, number], defaultValue: d[key] as [number, number, number],
+    kind: "vector3", id: key, label, ...(key === "gravity" ? WORLD_LENGTH_ROW : {}), value: settings[key] as [number, number, number], defaultValue: d[key] as [number, number, number],
     ...(description ? { description } : {}),
     onChange: (value) => onPatch({ [key]: [value[0], value[1], value[2]] }),
   });
@@ -286,12 +288,12 @@ function footPlacementRows(data: Record<string, unknown>, bones: readonly string
       onChange: (next) => onPatch({ pelvisBone: next || undefined }),
     },
     {
-      kind: "number", id: "traceUp", label: "Trace Up", min: 0, value: settings.traceUp, defaultValue: 0.5 * UNITS_PER_METRE,
+      kind: "number", id: "traceUp", label: "Trace Up", ...WORLD_LENGTH_ROW, min: 0, value: settings.traceUp, defaultValue: 0.5 * UNITS_PER_METRE,
       description: "How far above each foot its trace for the ground starts.",
       onChange: (traceUp) => onPatch({ traceUp: Math.max(0, traceUp) }),
     },
     {
-      kind: "number", id: "traceDown", label: "Trace Down", min: 0, value: settings.traceDown, defaultValue: 0.5 * UNITS_PER_METRE,
+      kind: "number", id: "traceDown", label: "Trace Down", ...WORLD_LENGTH_ROW, min: 0, value: settings.traceDown, defaultValue: 0.5 * UNITS_PER_METRE,
       description: "How far below each foot its trace looks for ground.",
       onChange: (traceDown) => onPatch({ traceDown: Math.max(0, traceDown) }),
     },

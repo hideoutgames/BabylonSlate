@@ -2,9 +2,13 @@ import type { SerializedGraph } from "@haptic/core";
 import { formatEventMemberName, formatEventTitle } from "@haptic/editor-kit";
 import type { GraphPasteElements, GraphPasteResult } from "@haptic/graph-ui";
 import { isEventEntryNodeType, singletonEventKey } from "@haptic/scripting";
+import { scriptGraphTakesNode } from "../services/script-palette";
+import type { ScriptPaletteOptions } from "../services/script-palette-members";
+import { classAncestorGraphs, remapPastedNodes } from "./class-member-clipboard";
 import { canRenameCustomEvent } from "./class-members";
 import { eventNameKeys, freeCustomEventName } from "./custom-event-names";
 import { withoutAutoDisabled } from "./graph-node-states";
+import { copiesFromElsewhere, titleList, unavailableNodesNotice } from "./graph-paste-elsewhere";
 
 type PasteNode = GraphPasteElements["nodes"][number];
 type PasteEdge = GraphPasteElements["edges"][number];
@@ -18,12 +22,6 @@ function canvasTypeId(node: PasteNode): string {
 /** Nodes with a wire into their Input Binding pin, whose asset is unknown until run time. */
 function bindingWiredNodes(edges: readonly PasteEdge[]): Set<string> {
   return new Set(edges.filter((edge) => edge.targetHandle === "binding").map((edge) => edge.target));
-}
-
-function titleList(titles: readonly string[]): string {
-  return titles.length > 1
-    ? `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`
-    : titles[0]!;
 }
 
 function leftOutNotice(titles: readonly string[]): string {
@@ -54,13 +52,19 @@ function pastedTitle(node: PasteNode, typeId: string): string {
  *
  * A copy of a default event that was still auto-disabled is an event the user
  * added: it loses the mark and runs. A user-set node state is copied as it is.
+ *
+ * With a `target`, nodes copied in another graph are left out when this one's
+ * palette does not offer their type, and copies name this Class's members as
+ * the nodes of a pasted function do.
  */
 export function prepareClassGraphPaste(
   pasted: GraphPasteElements,
   current: GraphPasteElements,
   classGraph: SerializedGraph | null,
   activeFunctionId: string | null,
+  target?: { idMap: ReadonlyMap<string, string>; palette: ScriptPaletteOptions },
 ): GraphPasteResult {
+  const foreign = target ? copiesFromElsewhere(current, target.idMap) : new Set<string>();
   const present = new Set<string>();
   const currentWired = bindingWiredNodes(current.edges);
   const takenNames = new Set<string>();
@@ -99,16 +103,23 @@ export function prepareClassGraphPaste(
   const nodes: PasteNode[] = [];
   const leftOut: string[] = [];
   const eventsLeftOut: string[] = [];
+  const unavailable: string[] = [];
+  const pastedEvents = new Map<string, { id: string; name: string }>();
   for (const node of pasted.nodes) {
     const typeId = canvasTypeId(node);
     if (activeFunctionId && isEventEntryNodeType(typeId)) {
       eventsLeftOut.push(pastedTitle(node, typeId));
       continue;
     }
+    if (foreign.has(node.id) && !scriptGraphTakesNode(typeId, node.data, target!.palette)) {
+      unavailable.push(pastedTitle(node, typeId));
+      continue;
+    }
     const name = formatEventMemberName(String(node.data.name ?? node.data.title ?? ""));
     if (typeId === CUSTOM_EVENT && name && canRenameCustomEvent(pastedGraph, node.id)) {
       const unique = freeCustomEventName(name, takenNames);
       claim(typeId, { name: unique });
+      if (foreign.has(node.id)) pastedEvents.set(name, { id: node.id, name: unique });
       nodes.push({
         ...node,
         data: { ...node.data, name: unique, title: formatEventTitle(unique) },
@@ -130,10 +141,21 @@ export function prepareClassGraphPaste(
   }
   const notices = [
     ...(eventsLeftOut.length > 0 ? [eventsLeftOutNotice(eventsLeftOut)] : []),
+    ...(unavailable.length > 0 ? [unavailableNodesNotice(unavailable)] : []),
     ...(leftOut.length > 0 ? [leftOutNotice(leftOut)] : []),
   ];
-  const kept = nodes.map((node) => {
-    const data = withoutAutoDisabled(node.data);
+  const named = target && classGraph
+    ? remapPastedNodes(nodes.map((node) => ({ ...node, type: canvasTypeId(node) })), {
+        graph: classGraph,
+        // As the palette's own rows name it.
+        classId: target.palette.classId ?? "Object",
+        ancestors: classAncestorGraphs(target.palette),
+        functionId: activeFunctionId,
+        events: pastedEvents,
+      })
+    : nodes;
+  const kept = nodes.map((node, index) => {
+    const data = withoutAutoDisabled(named[index]!.data);
     return data === node.data ? node : { ...node, data };
   });
   return { nodes: kept, ...(notices.length > 0 ? { notice: notices.join(" ") } : {}) };

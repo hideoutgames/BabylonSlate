@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { buildMinimalGlbFixture } from "@haptic/assets/test-support/glb-fixtures";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
@@ -179,5 +179,29 @@ describe("Skeleton editor", () => {
     const removed = documents.applyAssetDocumentChange.mock.calls.at(-1)![1] as typeof withSocket;
     expect(removed.sockets).toEqual([]);
     expect(canvas.getAttribute("data-selected-socket")).toBeNull();
+  });
+
+  it("turns a socket only on the axis typed, past 90 degrees", () => {
+    const socket = { name: "Grip", bone: "spine", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    const show = (content: unknown) => {
+      documents.open = [{ id: "rig", ref: { path: "assets/Hero_Skeleton.hasset" }, content }];
+      return (
+        <DocumentWorkspaceProvider documentId="rig">
+          <SkeletonEditingProvider>
+            <SkeletonDetailsPanel {...panelProps} />
+          </SkeletonEditingProvider>
+        </DocumentWorkspaceProvider>
+      );
+    };
+    documents.assets = [skeletonAsset, model("hero", "Hero", "rig-guid")];
+    const view = render(show({ ...HERO_SKELETON, sockets: [socket] }));
+    tapRow("socket:Grip");
+    const axis = (name: string) => screen.getByTestId<HTMLInputElement>(`property-socket-rotation-${name}`);
+    for (const value of ["95", "120"]) {
+      fireEvent.change(axis("x"), { target: { value } });
+      view.rerender(show(documents.applyAssetDocumentChange.mock.calls.at(-1)![1]));
+      fireEvent.blur(axis("x"));
+    }
+    expect(["x", "y", "z"].map((name) => Number.parseFloat(axis(name).value))).toEqual([120, 0, 0]);
   });
 });

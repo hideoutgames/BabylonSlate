@@ -115,7 +115,7 @@ For the clip's selection, the Inspector shows:
 - **Custom Event Track**: **Event Name**, its number of keys, and **Inputs**.
 - **Timeline Clip**: **Name**, **Length**, **Frame Rate**, **Play Rate**, **Loop Mode**, **Auto Play** and **When Finished**.
 
-Below a track or an actor's row, **Values** shows the value at the playhead: the track's property, or every track of the actor. Editing a value there sets a key at the playhead, replacing the key already on that frame, whether **Auto Key** is on or not; a change made in the viewport but not yet keyed shows here, and editing it keys it.
+Below a track or an actor's row, **Values** shows the value at the playhead: the track's property, or every track of the actor. Editing a value there sets a key at the playhead, replacing the key already on that frame, whether **Auto Key** is on or not; pressing <kbd>Esc</kbd> while you type takes a key it added back. A change made in the viewport but not yet keyed shows here, and editing it keys it.
 
 **Interpolation** offers **Constant**, **Linear**, **Auto**, **Ease In**, **Ease Out**, **Ease In Out**, every other easing curve and your [custom easing curves](../scripting/curves-and-ranges.md#custom-easing-curves), each listed as its Class name followed by **(Custom)**; the key menu lists the custom ones under **More Curves**. The viewport preview draws a custom curve as Linear until you play. Enum and Asset values are set on the property itself, then keyed.
 

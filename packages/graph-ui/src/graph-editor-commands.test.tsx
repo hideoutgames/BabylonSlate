@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -8,6 +8,7 @@ import {
   type OpenDocumentationOptions,
 } from "@haptic/editor-kit";
 import { GraphEditor, type GraphPasteElements, type GraphPasteResult } from "./graph-editor";
+import { createGraphClipboard } from "./graph-clipboard";
 import { useGraphEditorContext, type GraphEditorContextValue } from "./graph-editor-context";
 import { DEFAULT_GRAPH_KEYBINDS, GraphKeybindsContext } from "./graph-keybinds";
 import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
@@ -766,6 +767,39 @@ describe("host paste hook", () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(selectedIds(container)).toEqual(["log-a"]);
     expect(screen.getByTestId("graph-notice").textContent).toBe("Everything is already in this graph.");
+  });
+});
+
+describe("shared clipboard", () => {
+  const editor = (view: ReturnType<typeof render>) => within(view.container).getByTestId("graph-editor");
+
+  it("pastes what another canvas with the same clipboard copied, also once that canvas is gone", () => {
+    const clipboard = createGraphClipboard();
+    const onChange = vi.fn();
+    const source = render(<GraphEditor initialGraph={wiredGraph()} clipboard={clipboard} />);
+    const target = render(<GraphEditor initialGraph={{ nodes: [], edges: [] }} clipboard={clipboard} onChange={onChange} />);
+    const paste = within(target.container).getByTestId("graph-paste") as HTMLButtonElement;
+    expect(paste.disabled).toBe(true);
+    fireEvent.pointerDown(editor(source));
+    selectNodes(source.container, "log-a", "log-b");
+    browserKeepsKey(ctrl("C"));
+    expect(paste.disabled).toBe(false);
+    source.unmount();
+    fireEvent.click(paste);
+    const graph = lastGraph(onChange);
+    expect(graph.nodes.map((node) => node.type)).toEqual(["debug.log", "debug.log"]);
+    // The wire between them came along.
+    expect(graph.edges.map((edge) => [edge.source, edge.target])).toEqual([[graph.nodes[0]!.id, graph.nodes[1]!.id]]);
+  });
+
+  it("keeps a clipboard of its own without one", () => {
+    const source = render(<GraphEditor initialGraph={wiredGraph()} />);
+    const other = render(<GraphEditor initialGraph={wiredGraph()} />);
+    fireEvent.pointerDown(editor(source));
+    selectNodes(source.container, "log-a");
+    browserKeepsKey(ctrl("C"));
+    expect((within(source.container).getByTestId("graph-paste") as HTMLButtonElement).disabled).toBe(false);
+    expect((within(other.container).getByTestId("graph-paste") as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

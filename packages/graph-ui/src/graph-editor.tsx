@@ -84,6 +84,7 @@ import { PIN_MENU_OPEN_ATTRIBUTE } from "./use-node-menu";
 import { GraphEditorProvider, type GraphPreviewedNode } from "./graph-editor-context";
 import { GraphNodeBodyContext, GraphNodeStateStore, stablePinDisplayTypes } from "./graph-node-state";
 import { buildReferencePins, buildWiredPins } from "./pin-connections";
+import { createGraphClipboard, type GraphClip, type GraphClipboard } from "./graph-clipboard";
 import {
   canonicalGraphSignature,
   createEdgeId,
@@ -512,6 +513,12 @@ export interface GraphEditorProps {
   pinTypeNames?: PinTypeNames;
   /** Registers client hit-test / flow conversion for Class-member drops. */
   onCanvasApi?: (api: GraphCanvasDropApi | null) => void;
+  /**
+   * Where Copy keeps its nodes for Paste: shared by canvases that take each
+   * other's, with `preparePaste` leaving out what this graph cannot hold.
+   * Unset keeps a clipboard of this canvas's own.
+   */
+  clipboard?: GraphClipboard;
   /**
    * Host rewrite of the copies a Paste or Duplicate is about to add: they
    * already carry new ids and offset positions, with the wires between them.
@@ -1050,7 +1057,6 @@ function ghostWirePath(source: { x: number; y: number }, target: { x: number; y:
   })[0];
 }
 
-type GraphClip = { nodes: CanvasNode[]; edges: Edge[] };
 /** A pointer's client point and `pointerType`. */
 type GraphPointer = { x: number; y: number; type: string };
 
@@ -1507,6 +1513,7 @@ function GraphEditorCanvas({
   addNodeHistoryScope,
   pinTypeNames,
   onCanvasApi,
+  clipboard: hostClipboard,
   preparePaste,
   preparePaletteNode,
   onPaletteNodeAdded,
@@ -1644,8 +1651,9 @@ function GraphEditorCanvas({
     height: number;
   } | null>(null);
   const [marqueeArmed, setMarqueeArmed] = useState(false);
-  const [hasClipboard, setHasClipboard] = useState(false);
-  const clipboardRef = useRef<GraphClip | null>(null);
+  const [ownClipboard] = useState(createGraphClipboard);
+  const clipboard = hostClipboard ?? ownClipboard;
+  const copied = useSyncExternalStore(clipboard.subscribe, clipboard.read, clipboard.read);
   // A fresh object per hint, so a second one restarts the timer.
   const [notice, setNotice] = useState<{ message: string } | null>(null);
   const showNotice = useCallback((message: string) => setNotice({ message }), []);
@@ -1675,7 +1683,16 @@ function GraphEditorCanvas({
       document.removeEventListener("pointermove", record, true);
     };
   }, []);
+  // The click that ends a marquee, or a wire a second finger cancels, is no tap on the empty canvas. It may never come
+  // (a release outside the canvas, a touch whose moves were cancelled), so the next press stops waiting for it.
   const skipPaneClickRef = useRef(false);
+  useEffect(() => {
+    const onPress = () => {
+      skipPaneClickRef.current = false;
+    };
+    document.addEventListener("pointerdown", onPress, true);
+    return () => document.removeEventListener("pointerdown", onPress, true);
+  }, []);
   const membersRef = useRef(initialGraph.members);
   const componentsRef = useRef(initialGraph.components);
   useLayoutEffect(() => {
@@ -3903,10 +3920,9 @@ function GraphEditorCanvas({
   const copySelection = useCallback((): boolean => {
     const clip = clipFromSelection();
     if (!clip) return false;
-    clipboardRef.current = clip;
-    setHasClipboard(true);
+    clipboard.write(clip);
     return true;
-  }, [clipFromSelection]);
+  }, [clipFromSelection, clipboard]);
 
   // The flow point a paste lands on: a mouse's point, moved inside the canvas when the
   // mouse is outside it; for touch, pen, no pointer or no pointer given, the centre of the
@@ -4016,8 +4032,8 @@ function GraphEditorCanvas({
 
   // Pastes at `pointer` when it is a mouse, else at the centre of the view.
   const pasteClipboard = useCallback(
-    (pointer: GraphPointer | null): boolean => pasteClip(clipboardRef.current, pasteTargetFor(pointer)),
-    [pasteClip, pasteTargetFor],
+    (pointer: GraphPointer | null): boolean => pasteClip(clipboard.read(), pasteTargetFor(pointer)),
+    [clipboard, pasteClip, pasteTargetFor],
   );
 
   // Copy and paste in one step; the clipboard keeps what it held.
@@ -4587,7 +4603,7 @@ function GraphEditorCanvas({
       );
       // The menu resolves when it opens, so this is the pointer that opened it.
       const openedBy = lastPointerRef.current;
-      const canPaste = (clipboardRef.current?.nodes ?? []).some(
+      const canPaste = (clipboard.read()?.nodes ?? []).some(
         (node) => !isProtectedNode(node),
       );
       const hasLinks =
@@ -4649,6 +4665,7 @@ function GraphEditorCanvas({
     },
     [
       breakSelectionLinks,
+      clipboard,
       commandBindings,
       copySelection,
       deleteSelection,
@@ -5491,7 +5508,7 @@ function GraphEditorCanvas({
       id: "paste" as const,
       label: "Paste",
       icon: <ClipboardPasteIcon />,
-      disabled: !hasClipboard,
+      disabled: !copied,
       // The pointer is on the button, not on a place in the graph.
       onClick: () => pasteClipboard(null),
       testId: "graph-paste",

@@ -24,9 +24,10 @@ import {
   type PropertyRow,
   type ScrollMemoryBinding,
 } from "@haptic/editor-kit";
-import type { Dispatch, SetStateAction } from "react";
+import { useRef, type Dispatch, type SetStateAction } from "react";
 import { useRegistryState } from "../context/document-context";
 import { useTimelineClip, useTimelinePropertyContext } from "../context/use-timeline-clip";
+import { jsonEqual } from "../lib/component-overrides";
 import { sceneActorDisplayNames } from "../lib/scene-actor-names";
 import { timelineInterpolationOptions } from "../lib/timeline-interpolation";
 import { useProjectCustomEasingCurves } from "../lib/use-custom-easing-curves";
@@ -37,12 +38,14 @@ import { useTimelinePlayheadTime, type TimelinePlayhead } from "../lib/timeline-
 import { authoredTimelineValue, type TimelinePropertyContext } from "../lib/timeline-property-catalog";
 import {
   INTERPOLATED_VALUE_TYPES,
+  deleteTimelineKeys,
   findTimelineTrack,
   setTimelineKeyInterpolation,
   setTimelineKeyTime,
   setTimelineKeyValue,
   setTimelineKeys,
   setTimelineTrackMuted,
+  timelineKeyAt,
   timelineKeyValueAt,
   withTimelineClip,
   type TrackKeyRef,
@@ -152,12 +155,14 @@ interface TrackValuesProps {
  */
 function TimelineTrackValues({ title, testId, entries, actor, context, clip, commitClip, assetName, playhead, unkeyed, setUnkeyed }: TrackValuesProps) {
   const time = Math.min(clip.length, Math.max(0, useTimelinePlayheadTime(playhead)));
-  const rows = entries.map(({ id, label, track }) => {
+  // The key the edit going on added, and what its row showed before: Escape sends that again, which takes the key back.
+  const added = useRef<{ keyId: string; shown: unknown; unkeyed: ReadonlyMap<string, unknown> } | null>(null);
+  const rows = entries.map(({ id, label, track }): PropertyRow => {
     // An unkeyed change is what the viewport shows, so it is the value shown here.
     const value = unkeyed.has(track.id) ? unkeyed.get(track.id)
       : timelineKeyValueAt(track, time, actor ? authoredTimelineValue(actor, track.target, track.valueType, context) : undefined);
-    return valueRow(track.valueType, id, label, value, (next) => {
-      commitClip(setTimelineKeys(clip, [{ trackId: track.id, time, value: next }], newId));
+    const row = valueRow(track.valueType, id, label, value, (next) => {
+      commitClip(setTimelineKeys(clip, [{ trackId: track.id, time, value: next }], () => added.current?.keyId ?? newId()));
       setUnkeyed((current) => {
         if (!current.has(track.id)) return current;
         const rest = new Map(current);
@@ -165,6 +170,26 @@ function TimelineTrackValues({ title, testId, entries, actor, context, clip, com
         return rest;
       });
     }, assetName);
+    if (row.kind !== "number" && row.kind !== "vector3" && row.kind !== "text") return row;
+    const key = timelineKeyAt(track, time, clip.frameRate);
+    const setKey = row.onChange as (next: unknown) => void;
+    return {
+      ...row,
+      onChange: (next: unknown) => {
+        const edit = key && added.current?.keyId === key.id ? added.current : null;
+        if (edit && jsonEqual(next, edit.shown)) {
+          added.current = null;
+          commitClip(deleteTimelineKeys(clip, [{ trackId: track.id, keyId: edit.keyId }]));
+          setUnkeyed(edit.unkeyed);
+          return;
+        }
+        if (!edit) added.current = key ? null : { keyId: newId(), shown: row.value, unkeyed };
+        setKey(next);
+      },
+      onCommit: () => {
+        added.current = null;
+      },
+    } as PropertyRow;
   });
   return <div className="flex flex-col gap-2">
     <PropertyGrid title={title} rows={rows} data-testid={testId} />

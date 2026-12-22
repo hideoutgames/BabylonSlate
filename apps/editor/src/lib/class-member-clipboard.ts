@@ -410,7 +410,11 @@ type ReferenceTargets = {
  * left naming its old id, so validation reports it; no member is created. Only references to the running
  * object qualify; a node that wires in its target object keeps its binding.
  */
-function remapReferences(node: GraphNode, fn: FunctionPaste, refs: ReferenceTargets): GraphNode {
+function remapReferences(
+  node: GraphNode,
+  fn: Pick<FunctionPaste, "locals"> & { source: Pick<ClipboardFunction, "sourceClassId"> },
+  refs: ReferenceTargets,
+): GraphNode {
   const data = node.data;
   const sourceClassId = fn.source.sourceClassId;
   const isSelf = data.implicitSelf !== false && !data.componentId;
@@ -651,6 +655,76 @@ function remapComponentReferences(
   return mapped;
 }
 
+/** The members a graph's nodes can name: its own, then its parents', nearest first. */
+function referenceTargets({ graph, classId, ancestors }: Pick<ClassMemberPasteOptions, "graph" | "classId"> & {
+  ancestors: ReadonlyArray<{ classId: string; graph: SerializedGraph }>;
+}): ReferenceTargets {
+  return {
+    classId,
+    pastedVariablesById: new Map(),
+    pastedComponents: new Map(),
+    pastedFunctionsById: new Map(),
+    pastedEventsById: new Map(),
+    pastedDispatchersById: new Map(),
+    pastedComponentEvents: new Map(),
+    variables: [
+      ...declaredMembers(graph, "variable").map((member) => ({ member, classId })),
+      ...ancestors.flatMap((ancestor) =>
+        declaredMembers(ancestor.graph, "variable").map((member) => ({ member, classId: ancestor.classId })),
+      ),
+    ],
+    functions: [
+      ...declaredMembers(graph, "function").map((member) => ({ member, classId })),
+      ...ancestors.flatMap((ancestor) =>
+        declaredMembers(ancestor.graph, "function").map((member) => ({ member, classId: ancestor.classId })),
+      ),
+    ],
+    events: [
+      ...customEventsFromGraph(graph).map((event) => ({ ...event, classId })),
+      ...ancestors.flatMap((ancestor) =>
+        customEventsFromGraph(ancestor.graph).map((event) => ({ ...event, classId: ancestor.classId })),
+      ),
+    ],
+    dispatchers: [
+      ...declaredMembers(graph, "dispatcher").map((member) => ({ member, classId })),
+      ...ancestors.flatMap((ancestor) =>
+        declaredMembers(ancestor.graph, "dispatcher").map((member) => ({ member, classId: ancestor.classId })),
+      ),
+    ],
+  };
+}
+
+/**
+ * Canvas nodes copied in another graph, naming this Class's members as those of a pasted function do; a local variable
+ * can only be one of `functionId`, and `events` are the custom events pasted with them, by the name their Calls use.
+ * They keep their pins, which the canvas draws: a member takes over with its type only.
+ */
+export function remapPastedNodes(
+  nodes: readonly GraphNode[],
+  { functionId, events, ...target }: Parameters<typeof referenceTargets>[0] & {
+    functionId: string | null;
+    events: ReadonlyMap<string, { id: string; name: string }>;
+  },
+): GraphNode[] {
+  const refs = referenceTargets(target);
+  for (const { type, data } of nodes) {
+    const event = type === "flow.event.call" ? events.get(formatEventMemberName(String(data.name ?? ""))) : undefined;
+    if (event) refs.pastedEventsById.set(String(data.memberId ?? ""), { ...event, classId: target.classId });
+  }
+  const own = functionId
+    ? (target.graph.members ?? []).filter((member) => member.kind === "variable" && member.functionId === functionId)
+    : [];
+  const locals = new Map(nodes.flatMap(({ data }) => {
+    const local = own.find((member) => member.name === data.variableName && typeKey(member) === typeKey(data));
+    return local ? [[String(data.variableId), local] as const] : [];
+  }));
+  return nodes.map((node) => {
+    const sourceClassId = typeof node.data.classId === "string" ? node.data.classId : undefined;
+    const named = remapReferences(node, { source: { sourceClassId }, locals }, refs);
+    return named === node || !node.data.__pins ? named : { ...named, data: { ...named.data, __pins: node.data.__pins } };
+  });
+}
+
 /**
  * Paste the snapshot into a Class as duplicates, in one graph change.
  *
@@ -695,39 +769,7 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
     else if (member.kind === "function") takenFunctions.add(member.name);
   }
 
-  const refs: ReferenceTargets = {
-    classId,
-    pastedVariablesById: new Map(),
-    pastedComponents: new Map(),
-    pastedFunctionsById: new Map(),
-    pastedEventsById: new Map(),
-    pastedDispatchersById: new Map(),
-    pastedComponentEvents: new Map(),
-    variables: [
-      ...declaredMembers(options.graph, "variable").map((member) => ({ member, classId })),
-      ...ancestors.flatMap((ancestor) =>
-        declaredMembers(ancestor.graph, "variable").map((member) => ({ member, classId: ancestor.classId })),
-      ),
-    ],
-    functions: [
-      ...declaredMembers(options.graph, "function").map((member) => ({ member, classId })),
-      ...ancestors.flatMap((ancestor) =>
-        declaredMembers(ancestor.graph, "function").map((member) => ({ member, classId: ancestor.classId })),
-      ),
-    ],
-    events: [
-      ...customEventsFromGraph(options.graph).map((event) => ({ ...event, classId })),
-      ...ancestors.flatMap((ancestor) =>
-        customEventsFromGraph(ancestor.graph).map((event) => ({ ...event, classId: ancestor.classId })),
-      ),
-    ],
-    dispatchers: [
-      ...declaredMembers(options.graph, "dispatcher").map((member) => ({ member, classId })),
-      ...ancestors.flatMap((ancestor) =>
-        declaredMembers(ancestor.graph, "dispatcher").map((member) => ({ member, classId: ancestor.classId })),
-      ),
-    ],
-  };
+  const refs = referenceTargets({ graph: options.graph, classId, ancestors });
 
   // Local variables go into one function of the target; a component variable
   // brings a copy of its component. Neither is a member row of the Class.

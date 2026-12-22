@@ -7,6 +7,7 @@ import {
   type SoundAttenuationFalloff,
   type SoundAttenuationPayload,
 } from "@haptic/assets";
+import { WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 
 const DEFAULT_CONE = {
   innerAngle: 90,
@@ -39,6 +40,7 @@ export function soundAttenuationDetailRows(
       id: "innerRadius",
       kind: "number",
       label: "Inner Radius",
+      ...WORLD_LENGTH_ROW,
       value: attenuation.innerRadius,
       min: 0,
       onChange: (innerRadius) =>
@@ -48,6 +50,7 @@ export function soundAttenuationDetailRows(
       id: "maxRadius",
       kind: "number",
       label: "Max Radius",
+      ...WORLD_LENGTH_ROW,
       value: attenuation.maxRadius,
       min: 0,
       onChange: (maxRadius) =>

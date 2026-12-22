@@ -27,6 +27,7 @@ import { useSceneTools } from "../context/scene-tools-context";
 import { isMaterialAssetType, materialDomainsFromAssets } from "../lib/content-browser-helpers";
 import { materialDomainMatches, materialSlotRowState } from "../lib/material-asset-filters";
 import { landscapeCellSizeDescription, landscapeSize } from "../lib/landscape-property-rows";
+import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
 
 const NEW_LANDSCAPE_CELLS = 64;
 const MODEL_VISUAL = resolveTypeVisual({ assetType: "Model" });
@@ -139,7 +140,7 @@ export function LandscapeSettingsPanel(_props: IDockviewPanelProps) {
   const brush = tools.landscapeBrush;
   const tool = tools.landscapeTool;
   const brushRows = landscapeBrushRows(brush, tools.setLandscapeBrush);
-  if (tool === "flatten") brushRows.push({ id: "height", label: "Flatten Height", kind: "number", value: brush.height, onChange: (height) => tools.setLandscapeBrush({ ...brush, height }) });
+  if (tool === "flatten") brushRows.push({ id: "height", label: "Flatten Height", ...WORLD_LENGTH_ROW, kind: "number", value: brush.height, onChange: (height) => tools.setLandscapeBrush({ ...brush, height }) });
   if (tool === "paint") brushRows.push({ id: "layer", label: "Paint Layer", kind: "enum", value: String(brush.layer), options: [0, 1, 2, 3].map((i) => ({ value: String(i), label: `Layer ${i + 1}` })), onChange: (layer) => tools.setLandscapeBrush({ ...brush, layer: Number(layer) }) });
   const domains = materialDomainsFromAssets(assetRegistry?.list() ?? [], materialDocuments);
   const materials = (assetRegistry?.list() ?? []).filter((entry) => isMaterialAssetType(entry.header.type)).filter((entry) => domains[entry.header.guid] === "landscape").map((entry) => ({ guid: entry.header.guid, name: entry.header.name, path: entry.path, type: entry.header.type }));
@@ -241,9 +242,9 @@ export function FoliageGroupsPanel(_props: IDockviewPanelProps) {
                 updateModel(index, min !== model.minScale ? { minScale, maxScale: Math.max(minScale, maxScale) } : { maxScale, minScale: Math.min(minScale, maxScale) });
               } },
               { id: "material", label: "Material Override", kind: "asset", value: model.materialGuid, displayLabel: assets.find((asset) => asset.guid === model.materialGuid)?.name, displayType: "Material", visual: { assetType: "Material" }, placeholder: "Model Materials", assetTypes: ["Material", "MaterialInstance"], ...materialSlotRowState("surface", model.materialGuid, domainOf), onPick: () => setPicker(index), onChange: (materialGuid) => updateModel(index, { materialGuid }) },
-              { id: "cullDistance", label: "Cull Distance", description: "0 never culls.", kind: "number", value: model.cullDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (cullDistance) => updateModel(index, { cullDistance }) },
-              { id: "fadeRange", label: "Fade Range", kind: "number", value: model.fadeRange, min: 0, max: MAX_FOLIAGE_FADE_RANGE, onChange: (fadeRange) => updateModel(index, { fadeRange }) },
-              { id: "shadowDistance", label: "Shadow Distance", description: "0 follows Cull Distance.", kind: "number", value: model.shadowDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (shadowDistance) => updateModel(index, { shadowDistance }) },
+              { id: "cullDistance", label: "Cull Distance", description: "0 never culls.", ...WORLD_LENGTH_ROW, kind: "number", value: model.cullDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (cullDistance) => updateModel(index, { cullDistance }) },
+              { id: "fadeRange", label: "Fade Range", ...WORLD_LENGTH_ROW, kind: "number", value: model.fadeRange, min: 0, max: MAX_FOLIAGE_FADE_RANGE, onChange: (fadeRange) => updateModel(index, { fadeRange }) },
+              { id: "shadowDistance", label: "Shadow Distance", description: "0 follows Cull Distance.", ...WORLD_LENGTH_ROW, kind: "number", value: model.shadowDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (shadowDistance) => updateModel(index, { shadowDistance }) },
             ]} />
           </li>;
         })}

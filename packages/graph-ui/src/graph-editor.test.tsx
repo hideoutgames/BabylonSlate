@@ -5214,6 +5214,29 @@ describe("GraphEditor", () => {
     expect(onSelectionChange).toHaveBeenCalledWith(["log-a"]);
   });
 
+  it("takes the first tap on the empty canvas after a marquee that brought no click", () => {
+    const onEmptyCanvasClick = vi.fn();
+    const { container } = render(<GraphEditor initialGraph={graphWithPins()} onEmptyCanvasClick={onEmptyCanvasClick} />);
+    const pane = container.querySelector(".react-flow__pane")!;
+    vi.useFakeTimers();
+    act(() => {
+      dispatchPointerEvent(pane, "pointerdown", { clientX: 20, clientY: 20 });
+      vi.advanceTimersByTime(DRAG_ARM_MS);
+    });
+    // Released outside the canvas, so the browser sends the pane no click.
+    act(() => {
+      dispatchPointerEvent(pane, "pointermove", { clientX: 140, clientY: 110 });
+      dispatchPointerEvent(document.body, "pointerup", { clientX: 1400, clientY: 110 });
+    });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+      dispatchPointerEvent(pane, "pointerdown", { clientX: 200, clientY: 200 });
+      dispatchPointerEvent(pane, "pointerup", { clientX: 200, clientY: 200 });
+    });
+    fireEvent.click(pane, { clientX: 200, clientY: 200 });
+    expect(onEmptyCanvasClick).toHaveBeenCalledTimes(1);
+  });
+
   it("does not deliver pane touchmove after the marquee hold arms", () => {
     const { container } = render(
       <GraphEditor initialGraph={graphWithPins()} />,

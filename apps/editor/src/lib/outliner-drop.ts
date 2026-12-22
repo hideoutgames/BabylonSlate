@@ -63,12 +63,13 @@ export function applyOutlinerRowSelect(
   options: TreeSelectOptions | undefined,
   visibleRowIds: readonly string[],
   selectedRowIds: readonly string[],
+  /** Where a Shift range starts (`useRangeAnchor`). */
+  anchorRowId = selectedRowIds[selectedRowIds.length - 1],
 ): { folderIds: string[]; actorIds: string[] } {
   const target = outlinerRowTarget(rowId);
   if (!target) return { folderIds: [], actorIds: [] };
   if (options?.range) {
-    const from = selectedRowIds[selectedRowIds.length - 1];
-    return splitOutlinerRowIds(rangeSelectTreeIds(visibleRowIds, from, rowId));
+    return splitOutlinerRowIds(rangeSelectTreeIds(visibleRowIds, anchorRowId, rowId));
   }
   if (options?.additive) {
     const next = selectedRowIds.includes(rowId)
