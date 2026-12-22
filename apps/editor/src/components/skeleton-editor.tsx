@@ -43,6 +43,7 @@ import { useModelSourceBytes } from "../lib/use-model-source-bytes";
 import { ModelSourceReadError } from "./model-editor";
 import { SkeletonPreviewCanvas } from "./skeleton-preview-canvas";
 import { asRecord } from "../lib/as-record";
+import { FINE_LENGTH_ROW } from "../lib/component-property-row-helpers";
 
 function sameSockets(a: readonly SkeletonSocket[], b: readonly SkeletonSocket[]): boolean {
   if (a === b) return true;
@@ -241,6 +242,7 @@ function socketPropertyRows(
       id: "socket-position",
       kind: "vector3",
       label: "Position",
+      ...FINE_LENGTH_ROW,
       value: rounded3(socket.position),
       defaultValue: [0, 0, 0],
       disabled: actions.disabled,

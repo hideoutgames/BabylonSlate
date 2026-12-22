@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { commitOnFocusLeave, useEditorReadOnly, useTextDraft } from "@haptic/editor-kit";
+import { draftArea, useEditorReadOnly, useTextDraft } from "@haptic/editor-kit";
 import { Textarea } from "@haptic/ui/components/textarea";
 import { cn } from "@haptic/ui/lib/utils";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
@@ -113,7 +113,7 @@ function TextEditorPage({ session, active }: { session: TextEditorSession; activ
       className={cn("gap-2 bg-background", !code && "p-3")}
       data-testid="text-editor-workspace"
       data-mode={session.mode}
-      onBlur={commitOnFocusLeave(commit)}
+      {...draftArea(commit)}
     >
       {state ? (
         <p role="status" className={cn("text-sm text-muted-foreground", code && "px-3 pt-2")} data-testid="text-editor-workspace-state">

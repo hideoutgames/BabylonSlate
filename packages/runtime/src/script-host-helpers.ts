@@ -19,8 +19,8 @@ export async function saveGameUnavailable<T>(): Promise<SaveGameResult<T>> {
 
 /**
  * The live components of `classId` or a subclass on live actors, in world order: appended to `into`, or with no list
- * the first one. A host with a world answers from its component index (`componentsOfClass`); one that only lists
- * actors is walked.
+ * the first one. A host with a world answers from its component index (`componentsOfClass`), without the actors of a
+ * Scene that is still loading; one that only lists actors is walked.
  */
 export function componentsOfType(
   services: ScriptHostServices,
@@ -30,7 +30,7 @@ export function componentsOfType(
   const target = String(classId ?? "");
   if (!target) return null;
   const world = services.getWorld?.();
-  if (world) return componentsOfClass(world, services.classRegistry, target, into);
+  if (world) return componentsOfClass(world, services.classRegistry, target, into, services.loadingActors?.());
   for (const actor of services.getActors?.() ?? []) {
     if (actor.destroyed) continue;
     for (const component of actor.components) {

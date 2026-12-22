@@ -603,6 +603,8 @@ type Layout = {
   graph: GraphIndex;
   positions: Map<string, Position>;
   placed: ReadonlyMap<string, Position>;
+  /** Whether a parameter may sit level with a node of an earlier chain that feeds it. */
+  levelWithPlaced: boolean;
   /** Boxes of this chain's nodes, by id. */
   boxes: BoxList<Obstacle>;
   /** Straight wires and escape lanes, as zero-height boxes. */
@@ -715,7 +717,7 @@ function placeMember(
   let level: Box | undefined;
   for (const edge of graph.dataEdgesIn.get(id) ?? []) {
     if (block.members.has(edge.source)) continue;
-    const at = located(layout, edge.source);
+    const at = layout.positions.get(edge.source) ?? (layout.levelWithPlaced ? layout.placed.get(edge.source) : undefined);
     if (!at) continue;
     const source = graph.byId.get(edge.source)!;
     const sourceRight = at.x + nodeSize(source).width;
@@ -855,8 +857,10 @@ const RELAYOUTS = 3;
  * `placed` and its boxes in `earlier`, and returns its nodes and bounds (none when it placed nothing). A
  * block that has to move to keep clear of the blocks before it (`blockOffset`) is laid out again
  * that much lower, so it never bends around the blocks it moves away from and a repeat Format
- * finds it as it left it; after `RELAYOUTS` tries, or when laying it out lower does not move it (a
- * root placed by an earlier block anchors it), it moves down as it is.
+ * finds it as it left it. A member level with a node of an earlier block stays there however low
+ * the block is laid out, and every Format would send the rest further down: such a block starts
+ * over, level with its own nodes only. After `RELAYOUTS` tries, or when even that does not move it
+ * (a root placed by an earlier block anchors it), it moves down as it is.
  */
 function layoutChain(
   startIds: readonly string[],
@@ -866,8 +870,9 @@ function layoutChain(
   blocks: readonly Box[],
 ): { ids: string[]; bounds: Box } | undefined {
   let down = 0;
+  let levelWithPlaced = true;
   for (let tries = 0, top = -Infinity; ; tries++) {
-    const layout = layoutBlock(startIds, graph, placed, earlier, down);
+    const layout = layoutBlock(startIds, graph, placed, earlier, down, levelWithPlaced);
     const moving = [...layout.positions].filter(([id]) => !placed.has(id));
     if (moving.length === 0) return undefined;
     const bounds = boundsOf(moving.map(([id, position]) => boxAt(graph, id, position)));
@@ -875,6 +880,13 @@ function layoutChain(
     if (offset > 0 && tries < RELAYOUTS && bounds.y > top) {
       top = bounds.y;
       down += offset;
+      continue;
+    }
+    if (offset > 0 && levelWithPlaced) {
+      levelWithPlaced = false;
+      down = 0;
+      tries = -1;
+      top = -Infinity;
       continue;
     }
     for (const [id, position] of moving) {
@@ -893,12 +905,13 @@ function layoutBlock(
   placed: ReadonlyMap<string, Position>,
   earlier: BoxList<Obstacle>,
   down: number,
+  levelWithPlaced: boolean,
 ): Layout {
   const startId = startIds[0]!;
   const start = graph.byId.get(startId)!;
   const origin = placed.get(startId) ?? { x: start.position.x, y: start.position.y + down };
   const walk = chainWalkKind(startId, graph);
-  const layout: Layout = { graph, positions: new Map(), placed, boxes: boxList(), lanes: boxList(), earlier };
+  const layout: Layout = { graph, positions: new Map(), placed, levelWithPlaced, boxes: boxList(), lanes: boxList(), earlier };
   if (walk === "data") {
     layoutSinks(layout, startIds, down);
     return layout;

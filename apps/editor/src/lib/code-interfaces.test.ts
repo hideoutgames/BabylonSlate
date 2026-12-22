@@ -16,9 +16,9 @@ import { loadCodeTools } from "./code-tools";
 import { scriptContextMemberNames } from "./code-completions";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
-import { codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { codeGraphCompileClasses, codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
 import { codeParentCatalog } from "./code-header";
-import { compileGraphDocument } from "../services/script-compiler";
+import { compileGraphDocument, compileGraphDocuments } from "../services/script-compiler";
 import { docsCodeBlock } from "../testing/code-docs-examples";
 
 const GUID = "iface-interactable";
@@ -313,6 +313,52 @@ describe("a Code class implementing a Script Interface", () => {
   });
 });
 
+describe("the arrays Engine.Interfaces.call passes and gives back", () => {
+  it("are copies, as when Code calls the graph's function itself", async () => {
+    const LIST = { typeId: "string", container: "array" as const };
+    const given: GraphClassMemberPin = { name: "List", ...LIST, direction: "in" }, shown: GraphClassMemberPin = { name: "All", ...LIST, direction: "out" };
+    const store = { guid: "iface-store", name: "Store", methods: [{ id: "Keep", name: "Keep", pins: [given] }, { id: "Show", name: "Show", pins: [shown] }] };
+    const kept = (id: string, type: string) => node(id, type, { variableName: "Kept", ...LIST, implicitSelf: true });
+    const body = (pins: GraphClassMemberPin[]) => [node("in", "flow.function.input", { __protected: true, pins: [...EXEC, ...pins] }), node("out", "flow.function.output", { __protected: true, pins: [...EXEC, ...pins] })];
+    const implementing = (methodId: string) => ({ implementsInterface: { assetGuid: store.guid, methodId } });
+    const { bundles, diagnostics } = await compileCode([{ name: "Looter", parent: "Actor", source: `export default class Looter extends Actor {
+  chest: any = null;
+  items: string[] = ["mine"];
+  override beginPlay() {
+    Engine.Interfaces.call(this.chest, Store, "keep", this.items);
+    this.log(this.items.join(), this.chest.kept.join());
+    Engine.Interfaces.call(this.chest, Store, "show").push("taken");
+    this.log(this.chest.kept.join());
+  }
+}
+` }], ["Chest"], [{ path: "assets/Store.scriptinterface.hasset", header: { type: "ScriptInterface", name: "Store", guid: store.guid, payload: store } } as unknown as typeof INTERFACE_ASSET]);
+    expect(diagnostics.filter((d) => d.severity === "error").map((d) => d.message)).toEqual([]);
+    // Keep sets Kept to List and appends to Kept; Show returns Kept.
+    const chest = compileGraphDocuments([{ path: "assets/Chest.class.hasset", parentClassId: "Actor", content: {
+      nodes: [], edges: [],
+      members: [
+        { id: "i", kind: "interface", name: "Store", assetGuid: store.guid }, { id: "v", kind: "variable", name: "Kept", ...LIST, defaultValue: [] },
+        { id: "fn-keep", kind: "function", name: "Keep", pins: [...EXEC, given], ...implementing("Keep") }, { id: "fn-show", kind: "function", name: "Show", pins: [...EXEC, shown], ...implementing("Show") },
+      ],
+      functionGraphs: {
+        "fn-keep": {
+          nodes: [...body([given]), kept("set", "variables.set"), kept("get", "variables.get"), node("add", "array.append", { "default:item": "chest" })],
+          edges: [edge("in", "exec", "set", "execIn"), edge("in", "List", "set", "value"), edge("set", "execOut", "add", "execIn"), edge("get", "value", "add", "target"), edge("add", "execOut", "out", "then")],
+        },
+        "fn-show": { nodes: [...body([shown]), kept("get", "variables.get")], edges: [edge("in", "exec", "out", "then"), edge("get", "value", "out", "All")] },
+      },
+    } }], { codeClasses: codeGraphCompileClasses(bundles), scriptInterfaces: [store] });
+    const s = await session([...chest, ...bundles]);
+    try {
+      s.runtime.spawnScriptedActor({ classId: "Looter", variables: { Chest: s.runtime.spawnScriptedActor({ classId: "Chest" })! } });
+      expect(s.errors()).toEqual([]);
+      expect(s.logs()).toEqual(["mine mine,chest", "mine,chest"]);
+    } finally {
+      s.runtime.stop();
+    }
+  });
+});
+
 describe("an interface function named like an engine member", () => {
   it("is an error, as the method would only be the engine's entry point and Call Interface would run nothing", async () => {
     const touchable = { path: "assets/Touchable.scriptinterface.hasset", header: { type: "ScriptInterface", name: "Touchable", guid: "iface-touchable", payload: {
@@ -329,6 +375,31 @@ describe("an interface function named like an engine member", () => {
       ["code.interface_engine_member", "error", "Line 1: Pad implements Touchable, but its Begin Play function would be beginPlay, which is Actor's Begin Play; rename the function in Touchable."],
     ]);
     expect(bundles).toEqual([]);
+  });
+
+  it("runs beside the engine event whose compiled name it has", async () => {
+    const clock = { guid: "iface-clock", name: "Clock", methods: [{ id: "onBeginPlay", name: "onBeginPlay", pins: [] }, { id: "onTick", name: "onTick", pins: [] }] };
+    const { bundles, diagnostics } = await compileCode([{ name: "Timer", parent: "Actor", source: `export default class Timer extends Actor implements Clock {
+  override beginPlay() {
+    this.log("began");
+    Engine.Interfaces.call(this.self, Clock, "onBeginPlay");
+    Engine.Interfaces.call(this.self, Clock, "onTick");
+  }
+  override tick() { this.log("ticked"); }
+  onBeginPlay() { this.log("clock began"); }
+  onTick() { this.log("clock ticked"); }
+}
+` }], [], [{ path: "assets/Clock.scriptinterface.hasset", header: { type: "ScriptInterface", name: "Clock", guid: clock.guid, payload: clock } }]);
+    expect(diagnostics.filter((d) => d.severity === "error").map((d) => d.message)).toEqual([]);
+    const s = await session(bundles);
+    try {
+      s.runtime.spawnScriptedActor({ classId: "Timer" });
+      s.runtime.tick();
+      expect(s.errors()).toEqual([]);
+      expect(s.logs()).toEqual(["began", "clock began", "clock ticked", "ticked"]);
+    } finally {
+      s.runtime.stop();
+    }
   });
 });
 

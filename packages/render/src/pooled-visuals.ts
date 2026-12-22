@@ -12,6 +12,8 @@ import { isPoolMember, materialIneligibility, sceneInstancePool } from "./instan
  */
 
 const leaves = new WeakMap<AbstractMesh, InstancedMesh>();
+/** The mesh of its own that draws a root whose leaf left the pool. */
+const ownLeaves = new WeakMap<AbstractMesh, Mesh>();
 
 /** Records `leaf` as the pooled drawn leaf of `root`. */
 export function attachPooledLeaf(root: Mesh, leaf: InstancedMesh): void {
@@ -46,6 +48,7 @@ export function ejectPooledLeaf(root: AbstractMesh): Mesh | undefined {
   if (!leaf) return undefined;
   leaves.delete(root);
   const mesh = sceneInstancePool(root.getScene()).eject(leaf);
+  ownLeaves.set(root, mesh);
   for (const listener of [...ejectListeners.get(root.getScene()) ?? []]) listener(root);
   return mesh;
 }
@@ -62,6 +65,7 @@ export function setActorMeshMaterial(mesh: AbstractMesh, material: Material | nu
   if (materialIneligibility(leaf.sourceMesh, material ?? mesh.getScene().defaultMaterial)) {
     const own = sceneInstancePool(mesh.getScene()).eject(leaf);
     leaves.delete(mesh);
+    ownLeaves.set(mesh, own);
     own.material = material;
     for (const listener of [...ejectListeners.get(mesh.getScene()) ?? []]) listener(mesh);
     return own;
@@ -90,11 +94,11 @@ export function setDrawnMaterial(mesh: AbstractMesh, material: Material | null):
 }
 
 /**
- * Gives `root`'s pooled leaf the visibility and picking written to `root`, which draws nothing itself: Babylon
- * inherits neither flag, and the leaf is what draws and what a pick meets.
+ * Gives `root`'s pooled leaf, or the mesh that replaced it, the visibility and picking written to `root`, which draws
+ * nothing itself: Babylon inherits neither flag, and the leaf is what draws and what a pick meets.
  */
 export function syncPooledLeafFlags(root: AbstractMesh): void {
-  const leaf = pooledLeafOf(root);
+  const leaf = pooledLeafOf(root) ?? ownLeaves.get(root);
   if (!leaf) return;
   leaf.isVisible = root.isVisible;
   leaf.isPickable = root.isPickable;

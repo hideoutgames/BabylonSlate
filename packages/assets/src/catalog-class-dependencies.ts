@@ -25,20 +25,22 @@ export function buildClassAliasIndex(assets: Iterable<AssetClassCatalogEntry>): 
   return classes;
 }
 
-/** Resolve symbolic authored class IDs from catalog headers without opening documents. */
-export function resolveAssetCatalogDependencies(
-  header: HassetHeader,
-  assets: readonly AssetClassCatalogEntry[],
-  required = false,
-): string[] {
-  return resolveDependenciesWithClassAliases(header, () => buildClassAliasIndex(assets), required);
+/** The alias index of a whole catalog, built once and only when some header names a Class. */
+export function lazyClassAliasIndex(assets: Iterable<AssetClassCatalogEntry>): () => ClassAliasIndex {
+  let index: ClassAliasIndex | undefined;
+  return () => index ??= buildClassAliasIndex(assets);
 }
 
-/** As `resolveAssetCatalogDependencies`, with the alias index supplied (and built only when the header needs it). */
+/**
+ * Resolve symbolic authored class IDs from catalog headers without opening documents. `aliases` is asked only when the
+ * header names a Class; resolving many headers shares one (`lazyClassAliasIndex`).
+ */
 export function resolveDependenciesWithClassAliases(
   header: HassetHeader,
   aliases: () => ClassAliasIndex,
   required = false,
+  /** Told of each required Class no asset, or more than one, answers to; without it, the first one throws. */
+  unresolved?: (classId: string) => void,
 ): string[] {
   const dependencies = new Set(required ? header.requiredDependencies : header.dependencies);
   const references = required ? header.requiredClassReferences : header.classReferences;
@@ -49,11 +51,10 @@ export function resolveDependenciesWithClassAliases(
       || (header.type === "BehaviourTree" && isBuiltinBehaviourTreeClassId(classId))) continue;
     if (/^scene:/i.test(classId)) { dependencies.add(classId.slice(6)); continue; }
     const matches = classes.get(classId);
-    if (!matches?.size) {
-      if (required) throw new Error(`Asset ${header.guid} requires missing Class ${classId}; restore the Class asset or update its reference`);
-      continue;
-    }
-    if (required && matches.size > 1) throw new Error(`Asset ${header.guid} requires ambiguous Class ${classId}; give its Class assets distinct names`);
+    if (required && matches?.size !== 1 && unresolved) unresolved(classId);
+    else if (required && !matches?.size) throw new Error(`Asset ${header.guid} requires missing Class ${classId}; restore the Class asset or update its reference`);
+    else if (required && matches!.size > 1) throw new Error(`Asset ${header.guid} requires ambiguous Class ${classId}; give its Class assets distinct names`);
+    if (!matches) continue;
     for (const guid of matches) dependencies.add(guid);
   }
   return [...dependencies].sort();

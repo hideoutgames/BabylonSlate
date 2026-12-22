@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { applyTimelineClipToScene, createActor, createTimelineClip, type SerializedScene, type SerializedTimelineClip, type TimelineKey } from "@haptic/core";
+import {
+  applyTimelineClipToScene, createActor, createTimelineClip, eulerDegreesToQuaternion, type EulerDegrees, type SerializedScene,
+  type SerializedTimelineClip, type SerializedTransform, type TimelineKey,
+} from "@haptic/core";
 import { timelineInspectorEdit, timelineTransformEdit } from "./timeline-transform-edit";
+import { spatialTransformPropertyRows } from "./transform-property-rows";
 
 const key = (id: string, Time: number, Value: unknown): TimelineKey => ({ id, Time, Value, Interpolation: "linear", ArriveTangent: 0, LeaveTangent: 0 });
 const identity: [number, number, number, number] = [0, 0, 0, 1];
@@ -49,6 +53,19 @@ describe("timelineTransformEdit", () => {
     expect((edit.unkeyed.get("rot") as { yaw: number }).yaw).toBeCloseTo(190, 3);
   });
 
+  it.each<[string, EulerDegrees, EulerDegrees]>([
+    ["X past 90 degrees", [80, 0, 0], [100, 0, 0]],
+    ["X back from past 90 degrees", [100, 20, 0], [85, 20, 0]],
+    ["Y past half a turn, X past 90 degrees", [120, 175, 0], [120, 190, 0]],
+  ])("keys a turn of %s on from where it was", (_name, [pitch, yaw, roll], turned) => {
+    const value = clip();
+    value.objects[0]!.tracks[1]!.keys = [key("r0", 0, { pitch, yaw, roll })];
+    const live = { actorId: "door", position: [2, 0, 0] as [number, number, number], rotation: eulerDegreesToQuaternion(turned), scale: [1, 1, 1] as [number, number, number] };
+    const edit = timelineTransformEdit(scene(value), value, 1, [live], { autoKey: false, unkeyed: new Map(), newId: ids() });
+    const keyed = edit.unkeyed.get("rot") as { pitch: number; yaw: number; roll: number };
+    [keyed.pitch, keyed.yaw, keyed.roll].forEach((angle, axis) => expect(angle).toBeCloseTo(turned[axis]!, 3));
+  });
+
   it("edits the document for a muted track's channel", () => {
     const muted = clip(true);
     const base = scene(muted);
@@ -86,6 +103,29 @@ describe("timelineInspectorEdit", () => {
     expect(tracks.map((track) => track.keys.map((entry) => [entry.Time, entry.Value]))).toEqual([[[0, true], [1, false]], [[0, 10], [1, 12]]]);
     expect([...edit.keyed].sort()).toEqual(["range", "vis"]);
     expect(edit.unkeyed.size).toBe(0);
+  });
+
+  it.each<[string, EulerDegrees, EulerDegrees]>([
+    ["past 90 degrees", [120, 0, 0], [60, 0, 0]],
+    ["past half a turn", [0, 200, 0], [0, 100, 0]],
+    ["of two turns", [0, 0, 720], [0, 0, 360]],
+  ])("keys a Rotation typed %s as typed, so the clip turns only that axis", (_name, typed, halfway) => {
+    const value: SerializedTimelineClip = { ...clip(), length: 2 };
+    value.objects[0]!.tracks = [{ ...value.objects[0]!.tracks[1]!, keys: [key("r0", 0, { pitch: 0, yaw: 0, roll: 0 })] }];
+    const authored = scene(value);
+    const shown = applyTimelineClipToScene(authored, value, 2);
+    let transform: SerializedTransform = shown.actors[0]!.transform;
+    const row = spatialTransformPropertyRows("actor", "3d", transform, (next) => { transform = next; }, { rotation: { field: "door" } }).find((entry) => entry.id === "actor-rotation");
+    if (row?.kind !== "vector3") throw new Error("The Rotation row is missing");
+    row.onChange([...typed]);
+    const edit = timelineInspectorEdit(authored, shown, { ...shown, actors: [{ ...shown.actors[0]!, transform }] }, value, 2,
+      { autoKey: true, unkeyed: new Map(), newId: ids(), context });
+    const saved = edit.scene.timelineClips![0]!;
+    const [pitch, yaw, roll] = typed;
+    expect(saved.objects[0]!.tracks[0]!.keys.find((entry) => entry.Time === 2)!.Value).toEqual({ pitch, yaw, roll });
+    const middle = applyTimelineClipToScene(edit.scene, saved, 1).actors[0]!.transform.rotation;
+    const expected = eulerDegreesToQuaternion(halfway);
+    expect(Math.abs(middle.reduce((sum, part, index) => sum + part * expected[index]!, 0))).toBeCloseTo(1, 5);
   });
 
   it("returns the document itself when only an unkeyed value changed", () => {

@@ -8,6 +8,7 @@ import type { SerializedTransform, ViewportMode } from "@haptic/core";
 import { createGizmoHost, type GizmoSnapSettings, type GizmoTool } from "./gizmo-host";
 import { markEditorHelperMesh } from "./helper-mesh";
 import type { PointerCanvasSize } from "./pick-coords";
+import { decomposeWorldAsAuthored } from "./render-transform";
 import type { RenderScheduler } from "./render-scheduler";
 
 export interface RuntimeTransformChange {
@@ -107,7 +108,7 @@ export function createRuntimeTransformTools(
     // Scene meshes remain in absolute world space. Babylon subtracts its
     // floating origin only at shader submission; adding it here would double it.
     matrix.copyFrom(binding.mesh.computeWorldMatrix(true));
-    if (!matrix.decompose(scale, rotation, position)) return;
+    if (!decomposeWorldAsAuthored(matrix, binding.mesh, scale, rotation, position)) return;
     proxy.position.copyFrom(position);
     proxy.rotationQuaternion!.copyFrom(rotation);
     proxy.scaling.copyFrom(scale);

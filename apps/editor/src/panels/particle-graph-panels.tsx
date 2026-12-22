@@ -91,6 +91,7 @@ import {
   useParticleGraphEditing,
   type ParticleGraphBuildDiagnostic,
 } from "../context/particle-graph-editing-context";
+import { useEditorSessionState } from "../context/editor-session-state-context";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import {
   PARTICLE_BILLBOARD_LABELS,
@@ -1281,6 +1282,7 @@ function renamedParameterOf(document: ParticleGraphDocument, nodeId: string) {
 function ParticleGraphCanvas() {
   const editing = useParticleGraphEditing();
   const { document, commit, documentId, setSelectedNodeIds } = editing;
+  const clipboard = useEditorSessionState().graphClipboard("particle");
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(documentId);
   const globalParameters = useGlobalParameterCatalog();
   const initialGraph = useMemo(
@@ -1379,6 +1381,7 @@ function ParticleGraphCanvas() {
         documentation={PARTICLE_GRAPH_DOCUMENTATION}
         pinCompatibility={particlePinsAreCompatible}
         addNodeHistoryScope="particle"
+        clipboard={clipboard}
         canConnect={canConnect}
         sessionViewport={sessionViewport}
         onSessionViewportChange={onSessionViewportChange}

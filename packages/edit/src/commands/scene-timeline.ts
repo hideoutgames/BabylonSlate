@@ -1,4 +1,5 @@
 import type { SerializedScene, SerializedTimelineClip } from "@haptic/core";
+import { sameSnapshot } from "../changed-paths";
 import type { EditCommand } from "../command";
 import { snapshotBytes } from "../snapshot-bytes";
 
@@ -73,10 +74,16 @@ export class SetTimelineClipCommand implements EditCommand<SerializedScene> {
   readonly clipId: string;
   readonly from: SerializedTimelineClip;
   readonly to: SerializedTimelineClip;
-  #byteSize?: number;
-  /** Retained snapshot cost, measured on first read and memoised. */
+  #fromBytes?: number;
+  #toBytes?: number;
+  /**
+   * Retained snapshot cost. Each side is measured on first read and memoised,
+   * and inverting or coalescing carries the measured sides.
+   */
   get byteSize(): number {
-    return (this.#byteSize ??= snapshotBytes({ from: this.from, to: this.to }));
+    this.#fromBytes ??= snapshotBytes(this.from);
+    this.#toBytes ??= snapshotBytes(this.to);
+    return this.#fromBytes + this.#toBytes;
   }
 
   constructor(clipId: string, from: SerializedTimelineClip, to: SerializedTimelineClip, mergeKey?: string) {
@@ -92,7 +99,24 @@ export class SetTimelineClipCommand implements EditCommand<SerializedScene> {
   }
 
   invert(): SetTimelineClipCommand {
-    return new SetTimelineClipCommand(this.clipId, this.to, this.from, this.mergeKey);
+    const inverse = new SetTimelineClipCommand(this.clipId, this.to, this.from, this.mergeKey);
+    inverse.#fromBytes = this.#toBytes;
+    inverse.#toBytes = this.#fromBytes;
+    return inverse;
+  }
+
+  /** A gesture keeps only its first `from` and its latest `to`. */
+  coalesce(next: EditCommand<SerializedScene>): SetTimelineClipCommand | undefined {
+    if (!(next instanceof SetTimelineClipCommand) || next.mergeKey !== this.mergeKey) return undefined;
+    const merged = new SetTimelineClipCommand(this.clipId, this.from, next.to, this.mergeKey);
+    merged.#fromBytes = this.#fromBytes;
+    merged.#toBytes = next.#toBytes;
+    return merged;
+  }
+
+  /** The gesture ended where it began. */
+  unchanged(): boolean {
+    return sameSnapshot(this.from, this.to);
   }
 }
 

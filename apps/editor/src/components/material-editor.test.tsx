@@ -100,6 +100,7 @@ vi.mock("../context/material-editing-context", () => ({
   }),
 }));
 
+const { EditorSessionStateProvider } = await import("../context/editor-session-state-context");
 const { KeybindProvider } = await import("../context/keybind-context");
 const {
   MaterialCompilerResultsPanel,
@@ -891,6 +892,29 @@ describe("Material graph panel", () => {
       type: "param.vec3",
       properties: { name: "Tint_1", value: [0.5, 0.5, 0.5] },
     });
+  });
+  it("pastes nodes copied in another Material, without those its Material Domain cannot use", async () => {
+    const fog = createDefaultMaterialDocument("Fog", "postProcess");
+    fog.nodes.push(
+      { id: "depth", type: "input.sceneDepth", position: { x: 0, y: 300 }, properties: {} },
+      { id: "scale", type: "math.multiply", position: { x: 300, y: 300 }, properties: {} },
+    );
+    harness.content = fog as unknown as Record<string, unknown>;
+    const session = (canvas: ReactNode) => <EditorSessionStateProvider>{canvas}</EditorSessionStateProvider>;
+    const view = render(session(<MaterialGraphPanel key="fog" {...panelProps} />));
+    await waitFor(() => expect(view.container.querySelector('.react-flow__node[data-id="scale"]')).not.toBeNull());
+    fireEvent.keyDown(document.body, { key: "Control", code: "ControlLeft" });
+    for (const id of ["depth", "scale"]) fireEvent.click(view.container.querySelector(`.react-flow__node[data-id="${id}"]`)!);
+    fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" });
+    fireEvent.click(screen.getByTestId("graph-copy"));
+
+    harness.content = createDefaultMaterialDocument("Rock") as unknown as Record<string, unknown>;
+    view.rerender(session(<MaterialGraphPanel key="rock" {...panelProps} />));
+    fireEvent.click(screen.getByTestId("graph-paste"));
+    const types = lastCommit().nodes.map((node) => node.type);
+    expect(types).toContain("math.multiply");
+    expect(types).not.toContain("input.sceneDepth");
+    expect(screen.getByTestId("graph-notice").textContent).toBe("Scene Depth isn't available in this graph.");
   });
   it("names a parameter added from Add Node without asking", () => {
     const doc = createDefaultMaterialDocument();

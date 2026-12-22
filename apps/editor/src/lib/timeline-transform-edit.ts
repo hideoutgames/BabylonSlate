@@ -1,12 +1,13 @@
 import {
   evaluateTimelineTrack,
-  quaternionToEulerDegrees,
+  type QuaternionTuple,
   type SerializedActor,
   type SerializedScene,
   type SerializedTimelineClip,
   type TimelinePropertyTrack,
 } from "@haptic/core";
 import { applyLiveGizmoToActor, type LiveGizmoTransform } from "./gizmo-drag-commit";
+import { anglesNear, enteredAngles } from "./rotation-angles";
 import { authoredTimelineValue, type TimelinePropertyContext } from "./timeline-property-catalog";
 import { setTimelineKeys, withTimelineClip, type NewId } from "./timeline-track-edits";
 
@@ -33,11 +34,10 @@ const num = (value: unknown, name: string) => {
   return typeof field === "number" && Number.isFinite(field) ? field : 0;
 };
 
-/** The authored rotator nearest `previous`, so a turn past 180° keys as 190, not -170. */
-function unwrappedRotator(quaternion: readonly [number, number, number, number], previous: unknown) {
-  const [pitch, yaw, roll] = quaternionToEulerDegrees([...quaternion] as [number, number, number, number]);
-  const near = (value: number, target: number) => value + 360 * Math.round((target - value) / 360);
-  return { pitch: near(pitch, num(previous, "pitch")), yaw: near(yaw, num(previous, "yaw")), roll: near(roll, num(previous, "roll")) };
+/** The rotator typed in the Inspector, or the one of `quaternion` nearest `previous`, so a turn past 180° keys as 190, not -170. */
+function rotatorOf(quaternion: QuaternionTuple, previous: unknown) {
+  const [pitch, yaw, roll] = enteredAngles(quaternion) ?? anglesNear(quaternion, [num(previous, "pitch"), num(previous, "yaw"), num(previous, "roll")]);
+  return { pitch, yaw, roll };
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
@@ -48,7 +48,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 function liveChannelValue(channel: Channel, live: LiveGizmoTransform, previous: unknown): unknown {
   if (channel === "location") return vec(live.position);
   if (channel === "scale") return vec(live.scale);
-  return unwrappedRotator(live.rotation, previous);
+  return rotatorOf(live.rotation, previous);
 }
 
 export function timelineTransformEdit(

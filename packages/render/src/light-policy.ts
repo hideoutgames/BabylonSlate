@@ -14,6 +14,9 @@ const authoredEnabled = new WeakMap<
 >();
 const excluded = new WeakSet<Light>();
 const forwardExcluded = new WeakSet<Light>();
+/** Lights whose actor is hidden (`setLightHidden`): off, whatever they were authored. */
+const hidden = new WeakSet<Light>();
+const authoredOrder = new WeakMap<Light, number>();
 const forwardSelections = new WeakMap<Scene, Set<Light>>();
 /** An admitted light ranks this much nearer (squared distance divided by it), so a slightly nearer one cannot displace it. */
 const INCUMBENT_DISTANCE_BONUS = 1.15;
@@ -39,12 +42,17 @@ export function lightsInCreationOrder(lights: readonly Light[]): Light[] {
   return lights.slice().sort(compareLightCreation);
 }
 
-export function isAuthoredLightEnabled(light: Light): boolean {
+/** Authored Enabled as stored, whether or not the light's actor is hidden. */
+function storedEnabled(light: Light): boolean {
   const current = light.isEnabled(false);
   const previous = authoredEnabled.get(light);
   return !previous || current !== previous.effective
     ? current
     : previous.enabled;
+}
+
+export function isAuthoredLightEnabled(light: Light): boolean {
+  return !hidden.has(light) && storedEnabled(light);
 }
 
 /** Authored Enabled, positive intensity and an enabled parent, before any budget. */
@@ -60,6 +68,7 @@ function effectiveEnabled(light: Light, enabled: boolean): boolean {
   return (
     enabled &&
     light.intensity > 0 &&
+    !hidden.has(light) &&
     !excluded.has(light) &&
     !forwardExcluded.has(light)
   );
@@ -89,6 +98,19 @@ export function setAuthoredLightEnabled(
   if (syncPolicy) syncDirectionalLightPolicy(light.getScene());
 }
 
+/**
+ * Turns a light off while its actor is hidden and back on as authored once it shows; returns whether that changed it.
+ * A light something turned on by hand meanwhile (a stream's publish) goes off again.
+ */
+export function setLightHidden(light: Light, hide: boolean): boolean {
+  if (hidden.has(light) === hide && !(hide && light.isEnabled(false))) return false;
+  const enabled = storedEnabled(light);
+  if (hide) hidden.add(light);
+  else hidden.delete(light);
+  setAuthoredLightEnabled(light, enabled);
+  return true;
+}
+
 export function isDirectionalLightExcluded(light: Light): boolean {
   return excluded.has(light);
 }
@@ -97,16 +119,29 @@ export function isForwardLightExcluded(light: Light): boolean {
   return forwardExcluded.has(light) && isAuthoredLightEnabled(light);
 }
 
-/** Stable scene order selects one enabled sun, regardless of shadow settings. */
+/**
+ * Places a light in its document's order, which picks the one sun and the one fill, and which an edit creates lights
+ * out of (an undone deletion, an insert). Lights never placed, Play's, are created in it.
+ */
+export function setAuthoredLightOrder(light: Light, order: number): void {
+  authoredOrder.set(light, order);
+}
+
+function compareAuthoredOrder(a: Light, b: Light): number {
+  return (authoredOrder.get(a) ?? 0) - (authoredOrder.get(b) ?? 0);
+}
+
+/** The first enabled sun in scene order lights the Scene alone, regardless of shadow settings. */
 export function syncDirectionalLightPolicy(scene: Scene): void {
   let owner: Light | undefined;
   for (const light of scene.lights) {
+    if (!(light instanceof DirectionalLight) || !isIlluminatingLight(light)) continue;
+    if (!owner || compareAuthoredOrder(light, owner) < 0) owner = light;
+  }
+  for (const light of scene.lights) {
     if (!(light instanceof DirectionalLight)) continue;
-    const enabled = isAuthoredLightEnabled(light);
-    const illuminating = isIlluminatingLight(light);
-    const blocked = illuminating && owner !== undefined;
-    if (illuminating && !owner) owner = light;
-    if (blocked) excluded.add(light);
+    const enabled = storedEnabled(light);
+    if (light !== owner && isIlluminatingLight(light)) excluded.add(light);
     else excluded.delete(light);
     applyEnabled(light, enabled);
   }
@@ -165,7 +200,7 @@ export function syncForwardLightPolicy(
         if (!candidateSet.has(light)) limited.push(light);
       } else forwardExcluded.delete(light);
       lights.push(light);
-      authored.push(isAuthoredLightEnabled(light));
+      authored.push(storedEnabled(light));
     }
     for (let index = 0; index < lights.length; index++)
       applyEnabled(lights[index]!, authored[index]!);
@@ -252,6 +287,7 @@ export function sortLightsByAdmission(
         Number(isGlobalLight(b)) - Number(isGlobalLight(a)) ||
         (Number.isFinite(b.renderPriority) ? b.renderPriority : 0) -
           (Number.isFinite(a.renderPriority) ? a.renderPriority : 0) ||
+        (isGlobalLight(a) ? compareAuthoredOrder(a, b) : 0) ||
         distances.get(a)! - distances.get(b)! ||
         a.uniqueId - b.uniqueId,
     );

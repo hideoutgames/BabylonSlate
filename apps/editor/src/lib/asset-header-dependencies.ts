@@ -5,7 +5,8 @@
  */
 import {
   collectAssetDependencyMetadata,
-  resolveAssetCatalogDependencies,
+  lazyClassAliasIndex,
+  resolveDependenciesWithClassAliases,
   type AssetDependencyMetadata,
   type IndexedAsset,
 } from "@haptic/assets";
@@ -66,6 +67,11 @@ export function assetHeaderDependencyMetadata(
     }] : []),
     scriptInterfaces: classes.flatMap(asset => asset.header.type === "ScriptInterface" && asset.header.guid ? [{ guid: asset.header.guid, name: asset.header.name }] : []),
     definitionFields: guid => definitions.get(guid),
+    blackboardKeys: guid => {
+      const keys = classes.find(asset => asset.header.guid === guid)?.header.payload?.keys;
+      return Array.isArray(keys) ? keys : undefined;
+    },
+    isAsset: guid => classes.some(asset => asset.header.guid === guid),
     graphPins: (type, properties) => defaultNodeRegistry().get(typeof properties.__nodeType === "string" ? properties.__nodeType : type)?.pins(properties),
   });
 }
@@ -87,8 +93,9 @@ export function assetDependenciesIncludingOpenDocuments(
 ): Map<string, string[]> {
   const result = new Map<string, string[]>();
   const documentsByPath = new Map(openDocuments.map((doc) => [doc.ref.path, doc]));
+  const aliases = lazyClassAliasIndex(assets);
   for (const asset of assets) {
-    const dependencies = new Set(resolveAssetCatalogDependencies(asset.header, assets));
+    const dependencies = new Set(resolveDependenciesWithClassAliases(asset.header, aliases));
     const open = documentsByPath.get(asset.path);
     if (open?.content && typeof open.content === "object") {
       for (const dependency of assetHeaderDependencies(

@@ -93,6 +93,8 @@ export class SceneLayerFocusNavigation {
   private readonly host: FocusNavigationHost;
   private focused: Candidate | null = null;
   private pressed: Candidate | null = null;
+  /** Counts the `setFocus` calls that found their target: one made by an event of a running transition replaces it. */
+  private requests = 0;
   private direction: FocusDirection | null = null;
   private repeatRemaining = 0;
   private initialLayer: string | null = null;
@@ -254,13 +256,15 @@ export class SceneLayerFocusNavigation {
 
   private transition(target: Candidate | null): void {
     if (target?.component === this.focused?.component) return;
-    const previous = this.focused;
-    this.focused = null;
+    const previous = this.focused, requests = this.requests;
     const pressed = this.pressed;
     this.pressed = null;
     if (pressed) this.host.activation?.(pressed.component, false);
+    // The press ends while the focus is still there; its handler may ask for the focus itself (Set Focus) or clear it.
     if (pressed?.component.classId === "2DButtonComponent") this.emit(pressed, "onPressEnd");
-    if (previous) {
+    if (this.requests !== requests) return;
+    if (previous && this.focused?.component === previous.component) {
+      this.focused = null;
       previous.component.setVariable("focused", false);
       this.emit(previous, "onFocusLeave");
     }
@@ -295,6 +299,7 @@ export class SceneLayerFocusNavigation {
     const candidate = candidates.find((entry) => target instanceof ActorComponent ? entry.component === target
       : target instanceof Actor ? entry.actor === target : false);
     if (!candidate) return false;
+    this.requests++;
     this.transition(candidate);
     return this.focused?.component === candidate.component;
   }
@@ -374,9 +379,11 @@ export class SceneLayerFocusNavigation {
     const activate = this.settings.activateInputGuid
       ? mapped?.inputs[this.settings.activateInputGuid]
       : defaults?.inputs.focusActivate;
-    // Scene Only (Set Input Mode): no focus and no navigation.
+    // Scene Only (Set Input Mode): no focus and no navigation. A menu hidden meanwhile is active anew when it shows
+    // again, so its Initial Focus is given again.
     if (!takesInput) {
       this.clearFocus();
+      if (this.initialLayer !== null && !this.hasCandidate(this.initialLayer)) this.initialLayer = null;
       return;
     }
     // A tick without focus input only revalidates the focus; where that needs the focused target alone, it reads no other.
@@ -418,6 +425,17 @@ export class SceneLayerFocusNavigation {
     if (activate?.released && (!releaseBeforeStart || !activate.held)) this.releaseActivation();
   }
 
+  private hasCandidate(layerId: string): boolean {
+    const found = this.focusedScratch;
+    for (const entry of this.focusTargets().byLayer.get(layerId) ?? []) {
+      this.collect(entry, found);
+      if (found.length > 0) break;
+    }
+    const any = found.length > 0;
+    found.length = 0;
+    return any;
+  }
+
   /**
    * An idle tick's `refreshed()` when its answer is known from the focused target alone, which it then refreshes; false
    * (nothing done) otherwise. That holds while the focus targets and their first `focused` values are those of the
@@ -451,7 +469,7 @@ export class SceneLayerFocusNavigation {
     return true;
   }
 
-  /** The focused actor's candidates, collected by an idle tick (`revalidateFocusedAlone`). */
+  /** One actor's candidates, collected by an idle tick (`revalidateFocusedAlone`) or in Scene Only (`hasCandidate`). */
   private readonly focusedScratch: Candidate[] = [];
 
   private releaseActivation(): void {

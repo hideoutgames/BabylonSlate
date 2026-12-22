@@ -1,3 +1,5 @@
+import type { SessionBoundaryRequest } from "@haptic/bridge";
+
 export type PlayPauseTarget = {
   pause: () => void;
   resume: () => void;
@@ -37,6 +39,10 @@ export function createPlayPauseGate(target: PlayPauseTarget) {
           throw error;
         },
       );
+    },
+    /** The user's Pause or Resume through a session boundary while Play boots: it decides how the game starts. */
+    follow({ action }: Pick<SessionBoundaryRequest, "action">) {
+      if (booting && action.kind === "pause" && action.reason === "user") pauseWhenReady = action.paused;
     },
     setPaused(paused: boolean) {
       if (booting) {

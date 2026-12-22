@@ -20,6 +20,7 @@ import {
   type MemberPinRow,
   pinTypeForVariable,
 } from "./member-pins";
+import { shareIfContainerType } from "./cow-helpers";
 
 /** A Call of a Pure function (`pure` copied from its member): no exec pins, evaluated where its outputs are read. */
 function isPureCall(properties: Record<string, unknown>): boolean {
@@ -124,7 +125,8 @@ export const functionCallNodes: NodeDefinition[] = [
         ) {
           continue;
         }
-        args.push(`${objectLiteralKey(pinDef.name)}: ${ctx.input(pinDef.id)}`);
+        const value = ctx.input(pinDef.id);
+        args.push(`${objectLiteralKey(pinDef.name)}: ${byReference.has(pinDef.name) ? value : shareIfContainerType(ctx, pinDef.type, value)}`);
         if (byReference.has(pinDef.name) && ctx.reference) {
           references.push(`${objectLiteralKey(pinDef.name)}: ${ctx.reference(pinDef.id)}`);
         }
@@ -182,7 +184,8 @@ export const functionCallNodes: NodeDefinition[] = [
       const byReference = new Set(memberPinRows(ctx.node.properties).filter(isByReferenceRow).map((row) => row.name));
       for (const pinDef of ctx.node.pins) {
         if (pinDef.direction !== "in" || pinDef.kind === "exec") continue;
-        args.push(`${objectLiteralKey(pinDef.name)}: ${ctx.input(pinDef.id)}`);
+        const value = ctx.input(pinDef.id);
+        args.push(`${objectLiteralKey(pinDef.name)}: ${byReference.has(pinDef.name) ? value : shareIfContainerType(ctx, pinDef.type, value)}`);
         if (byReference.has(pinDef.name) && ctx.reference) {
           references.push(`${objectLiteralKey(pinDef.name)}: ${ctx.reference(pinDef.id)}`);
         }

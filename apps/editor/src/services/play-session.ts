@@ -174,7 +174,10 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   let pauseRequests = 0;
   const boundaryClient = createSessionBoundaryClient(options.sessionGeneration ?? 0, (request) => {
     if (worker) worker.postControl({ type: "sessionBoundary", ...request });
-    else if (runtime) void runtime.requestSessionBoundary(request).then((result) => boundaryClient.receive(result));
+    else if (runtime) {
+      pauseGate?.follow(request);
+      void runtime.requestSessionBoundary(request).then((result) => boundaryClient.receive(result));
+    }
     else throw new Error("The game runtime is unavailable");
   });
   const inspectorClient = new RuntimeInspectorClient({

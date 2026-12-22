@@ -602,6 +602,15 @@ it("includes textures from disabled and duplicate post-process entry overrides i
   expect(postProcessTextureGuidsFromScenes([null, scene, scene])).toEqual(['mask']);
 });
 
+it("loads the Texture of a Sprite made from one for the editor's views", () => {
+  const scene = createDefaultScene();
+  scene.actors = [createActor("robot", "Robot", { components: [
+    { id: "body", classId: "SpriteComponent", properties: { assetGuid: "texture-sprite:robot-texture" } },
+    { id: "hat", classId: "SpriteComponent", properties: { assetGuid: "hat-sprite" } },
+  ] })];
+  expect(overlayTextureGuidsFromScene(scene)).toEqual(["robot-texture"]);
+});
+
 it("prepares retained surface textures only for the current component assignment", () => {
   const scene = createDefaultScene();
   scene.actors = [createActor("actor", "Actor", { components: [

@@ -24,7 +24,9 @@ Shows or hides what the component draws. It keeps its place, so attached compone
 ## Notes
 
 - A hidden component keeps its place, so components attached to it still follow it and stay visible unless **Propagate to Children** is on.
-- Hiding a Light component turns its light off.
+- Hiding a mesh, sprite, tilemap or text applies at once, also while its actor loads something new, such as a Mesh or a Material. Showing it again then waits for that, so a look you replaced while it was hidden never shows.
+- Hiding a light component of any kind turns its light off, and hiding an Outline component removes the outline.
+- A hidden [Particle](../../components/particle.md) component draws nothing and emits nothing new until it shows again. Its effect runs on meanwhile.
 - Collision, sound and physics are unchanged.
 - [Set Actor Hidden in Game](set-actor-hidden-in-game.md) hides a whole actor.
 - On a 2D component it sets its [Visibility](../../scenes/scene-layers.md#visibility): false is Collapsed, which also hides the components attached beneath it, true is Visible. [Set Element Visibility](set-element-visibility.md) sets any of the five states.

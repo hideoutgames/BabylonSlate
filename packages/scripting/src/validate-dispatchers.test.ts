@@ -85,6 +85,14 @@ describe("Event Dispatcher validation", () => {
       .toEqual(["delegate.missing_member"]);
   });
 
+  it("reads Create Event's function from the Class it names, not from another Code class whose method has the same id", () => {
+    const open = (classId: string, pins: ClassMemberSymbol["pins"]): ClassMemberSymbol => ({ id: "code:open", name: "Open", kind: "function", classId, pins });
+    const by = { name: "By", typeId: "float", direction: "in" as const };
+    const gate = { classId: "Gate", memberId: "code:open", memberName: "Open", memberKind: "function", pins: [by] };
+    expect(codes(bindGraph(gate), [ON_HIT, open("Door", []), open("Gate", [by])])).toEqual([]);
+    expect(codes(bindGraph(gate), [ON_HIT, open("Door", [by]), open("Gate", [])])).toEqual(["delegate.signature_mismatch"]);
+  });
+
   it("reports a dispatcher a child declares again, but not the parent's alone", () => {
     const again: ClassMemberSymbol = { ...ON_HIT, id: "again", classId: "Hero" };
     const other: ClassMemberSymbol = { ...ON_HIT, id: "other", name: "On Heal", classId: "Hero" };

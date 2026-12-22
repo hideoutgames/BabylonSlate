@@ -31,6 +31,7 @@ export { applyAttachToBone } from "./bone-attachment";
 import { slotKeysOf, type SnapshotSceneBinding } from "./snapshot-binding";
 import {
   appliedPlayVisibilityOf,
+  isPlaySlotHidden,
   setPlayVisualVisibility,
   sweepWorldOverlayLeftovers,
 } from "./snapshot-visibility";
@@ -43,6 +44,7 @@ import {
 import {
   hasActorIllumination,
   refreshPlayActiveCamera,
+  setPlayLightsHidden,
   snapPlayCameraToPixelGrid,
   updateComponentIllumination,
 } from "./snapshot-illumination";
@@ -93,6 +95,7 @@ export {
 } from "./snapshot-illumination";
 export {
   isPlayConsoleVizSkipMesh,
+  isPlaySlotHidden,
   disposeWorldOverlayLeftovers,
 } from "./snapshot-visibility";
 export {
@@ -108,7 +111,7 @@ export {
 } from "./snapshot-component-commands";
 export { createPlayMesh, isPlayHelperMeshKind } from "./snapshot-visual-factory";
 export { applyTilemapCellsCommand } from "./tilemap-cells";
-export { applyAssignMesh, rebuildSlotForLoadedClip } from "./snapshot-assign-mesh";
+export { applyAssignMesh, hideWaitingComponents, rebuildSlotForLoadedClip } from "./snapshot-assign-mesh";
 
 /** Scratch math objects — never allocate per actor per frame. */
 const scratchPos = new Vector3();
@@ -183,6 +186,8 @@ export function retirePlaySlot(
   binding.meshes.get(slotId)?.dispose();
   binding.meshes.delete(slotId);
   binding.seenSlots.delete(slotId);
+  // The next actor in the slot waits unseen for a row of its own.
+  binding.liveSlots.delete(slotId);
   binding.meshKinds.delete(slotId);
   binding.meshAssetGuids.delete(slotId);
   binding.meshParts.delete(slotId);
@@ -427,22 +432,21 @@ export function applySnapshotToScene(
     const mesh = binding.snapshotMeshes[i];
     if (!mesh) continue;
     writeActorTransform(mesh, actor);
+    const visible = (actor.flags & SNAPSHOT_FLAG_VISIBLE) === SNAPSHOT_FLAG_VISIBLE;
     const fogVolumes = hasFogVolumes ? binding.fogVolumes.get(actor.slotId) : undefined;
-    if (fogVolumes) setFogVolumesVisible(scene, fogVolumes.actorId,
-      (actor.flags & SNAPSHOT_FLAG_VISIBLE) === SNAPSHOT_FLAG_VISIBLE);
+    if (fogVolumes) setFogVolumesVisible(scene, fogVolumes.actorId, visible);
     const decals = hasDecals ? binding.decals.get(actor.slotId) : undefined;
-    if (decals) setDecalsVisible(scene, decals.actorId,
-      (actor.flags & SNAPSHOT_FLAG_VISIBLE) === SNAPSHOT_FLAG_VISIBLE);
+    if (decals) setDecalsVisible(scene, decals.actorId, visible);
     if (hasSlotLightGroups) {
-      binding.areaLights.get(actor.slotId)?.setWorld(mesh.getWorldMatrix());
-      binding.lights2D.get(actor.slotId)?.setWorld(mesh.getWorldMatrix());
+      const areaLights = binding.areaLights.get(actor.slotId);
+      areaLights?.setWorld(mesh.getWorldMatrix());
+      areaLights?.setHidden(!visible);
+      const lights2D = binding.lights2D.get(actor.slotId);
+      lights2D?.setWorld(mesh.getWorldMatrix());
+      lights2D?.setHidden(!visible);
       binding.occluders2D.get(actor.slotId)?.setWorld(mesh.getWorldMatrix());
     }
-    setPlayVisualVisibility(
-      binding,
-      mesh,
-      (actor.flags & SNAPSHOT_FLAG_VISIBLE) === SNAPSHOT_FLAG_VISIBLE,
-    );
+    setPlayVisualVisibility(binding, mesh, visible);
     if (!hasUnheldIllumination || !unheldIllumination.has(actor.slotId)) continue;
     const light = binding.lights.get(actor.slotId);
     const camera = binding.cameras.get(actor.slotId);
@@ -466,7 +470,9 @@ export function applySnapshotToScene(
   updateHostClockPoses(binding);
   for (const slotId of binding.illuminatedSlots) {
     const root = binding.meshes.get(slotId);
-    if (root) updateComponentIllumination(root);
+    if (!root) continue;
+    updateComponentIllumination(root);
+    setPlayLightsHidden(root, isPlaySlotHidden(binding, slotId));
   }
   refreshPlayActiveCamera(scene, binding);
   updateCameraDependentPasses(scene, binding);

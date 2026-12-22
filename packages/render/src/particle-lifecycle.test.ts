@@ -48,14 +48,14 @@ function graphLibrary(edit?: (document: ParticleGraphDocument) => void): Particl
 
 /** Material leases whose readiness the test controls; `complete()` settles every pending lease. */
 function fixture(pending = false, sceneForSlot?: (slot: number) => Scene | null, upload?: Promise<void> | (() => Promise<void> | undefined),
-  statsScope: "global" | "local" = "global") {
+  statsScope: "global" | "local" = "global", slotHidden?: (slot: number) => boolean) {
   const host = createTestEngine();
   const release = vi.fn();
   let acquisitions = 0;
   const waiting: Array<() => void> = [];
   const diagnostics: Array<{ code: string }> = [];
   const ended: ParticlePlaybackEndedReport[] = [];
-  const service = new ParticleService({ scene: host.scene, gpuSupported: false, sceneForSlot, statsScope,
+  const service = new ParticleService({ scene: host.scene, gpuSupported: false, sceneForSlot, statsScope, slotHidden,
     onPlaybackEnded: (report) => ended.push(report),
     acquireMaterial: (_guid, owner) => {
       acquisitions += 1;
@@ -544,6 +544,36 @@ describe("playback ended reports", () => {
     expect(empty.ended).toHaveLength(2);
   });
 
+  it("plays a component whose last Play failed again, and reports every Play that fails", async () => {
+    let compiles: () => Promise<void> = () => Promise.reject(new Error("the driver stalled"));
+    const f = fixture(false, undefined, () => compiles());
+    f.service.handleCommand(assign(1));
+    await vi.waitFor(() => expect(f.ended).toEqual([report(1, "failed")]));
+    f.service.handleCommand(play(true, 2));
+    await vi.waitFor(() => expect(f.ended).toEqual([report(1, "failed"), report(2, "failed")]));
+    expect(f.state()).toBe("failed");
+    compiles = () => Promise.resolve();
+    f.service.handleCommand(play(true, 3));
+    await vi.waitFor(() => expect(f.state()).toBe("playing"));
+    expect(f.ended).toHaveLength(2);
+  });
+
+  it("asks the library again on each Play of a component whose Particle System it lacked", async () => {
+    const f = fixture();
+    f.service.handleCommand(assign(1, "later"));
+    f.service.handleCommand(play(true, 2));
+    expect(f.ended).toEqual([report(1, "failed"), report(2, "failed")]);
+    const library = libraryOf();
+    f.service.setLibrary({ ...library, systems: new Map([["later", library.systems.get("system")!]]) });
+    f.service.handleCommand(play(true, 3));
+    await vi.waitFor(() => expect(f.state()).toBe("playing"));
+    // Its actor gone, nothing is left to play.
+    f.service.handleCommand(assign(4, "unknown"));
+    f.service.handleCommand({ type: "despawn", slotId: 1, actorGuid: "actor" });
+    f.service.handleCommand(play(true, 5));
+    expect(f.ended.map((entry) => entry.generation)).toEqual([1, 2, 4]);
+  });
+
   it("never reports for previews, Play's load warm-up, retire or despawn", async () => {
     const preview = fixture(false, undefined, undefined, "local");
     preview.service.setLibrary(libraryOf({ flash: { emitter: { loop: "once", duration: 0.25 } } }));
@@ -568,6 +598,52 @@ describe("playback ended reports", () => {
     play.service.handleCommand(assign(5));
     play.service.resetSession();
     expect(play.ended).toEqual([]);
+  });
+});
+
+describe("a hidden effect", () => {
+  const assign = { type: "assignParticle" as const, actorGuid: "actor", componentId: "particle", slotId: 1, particleSystemGuid: "system", play: true, generation: 1 };
+  async function hideable(payload: Record<string, unknown>, by: "actor" | "component" = "actor") {
+    let hidden = false;
+    const f = fixture(false, undefined, undefined, "global", () => hidden);
+    f.service.setLibrary(libraryOf({ smoke: payload }));
+    f.service.handleCommand(assign);
+    const system = f.scene.particleSystems[0] as ParticleSystem;
+    await vi.waitFor(() => expect(system.isStarted()).toBe(true));
+    const run = (frames: number) => { for (let i = 0; i < frames; i += 1) { f.frame(); simulate([system], 1); } };
+    const hide = (value: boolean) => {
+      if (by === "actor") hidden = value;
+      else f.service.handleCommand({ type: "setParticleHidden", slotId: 1, actorGuid: "actor", componentId: "particle", hidden: value });
+    };
+    return { ...f, system, run, hide };
+  }
+
+  it.each(["actor", "component"] as const)("draws and emits nothing until its %s shows, while the particles already out die", async (by) => {
+    const f = await hideable({ spawn: { rate: { mode: "constant", value: 60 } }, initialize: { lifetime: { mode: "constant", value: 1 } } }, by);
+    // The view's cull drops the particles of a hidden emitter.
+    const drawn = () => (f.system.emitter as Mesh).isVisible;
+    f.run(30);
+    const out = f.system.getActiveCount();
+    expect([drawn(), out > 20]).toEqual([true, true]);
+    f.hide(true);
+    f.run(1);
+    const hiddenAt = f.system.getActiveCount();
+    f.service.handleCommand({ type: "emitParticleBurst", actorGuid: "actor", count: 100 });
+    f.run(15);
+    expect([drawn(), f.system.getActiveCount()]).toEqual([false, hiddenAt]);
+    f.run(60);
+    expect([f.system.getActiveCount(), f.state(), f.ended]).toEqual([0, "playing", []]);
+    f.hide(false);
+    f.run(20);
+    expect([drawn(), f.system.getActiveCount() > 10, f.system.getActiveCount() < 30]).toEqual([true, true, true]);
+  });
+
+  it("ends and reports a one-shot that runs out unseen", async () => {
+    const f = await hideable({ emitter: { loop: "once", duration: 0.25 }, initialize: { lifetime: { mode: "constant", value: 0.5 } } });
+    f.hide(true);
+    f.run(60);
+    expect(f.state()).toBe("ready-stopped");
+    expect(f.ended).toEqual([{ actorGuid: "actor", componentId: "particle", generation: 1, reason: "finished" }]);
   });
 });
 

@@ -11,6 +11,7 @@ export * from "./graph-connect";
 export * from "./pin-type-description";
 export { docsPinLabel, type DocsPinSource } from "./docs-pin-label";
 export * from "./graph-canvas-api";
+export { createGraphClipboard, type GraphClipboard } from "./graph-clipboard";
 export * from "./graph-value-drop";
 export * from "./graph-model";
 export * from "./graph-types";

@@ -34,6 +34,20 @@ describe("layerComponentPreviews", () => {
     expect(new Set(contentActors.map((actor) => actor.id)).size).toBe(contentActors.length);
   });
 
+  it("previews a Class's Button beside its label while the Button names a state Material", () => {
+    const colored = { ...button, properties: { normalMaterialGuid: "blue" } };
+    const { entries } = layerComponentPreviews([createActor("a", "A", { components: [layer("l1", { layerActorClassId: "Colored" })] })],
+      { ...sources, classOf: () => ({ components: [text, colored], properties: {}, switcher: false, name: "Colored" }) });
+    expect(entries[0]!.scene.actors.flatMap((actor) => actor.components.map((component) => component.classId))).toContain("2DButtonComponent");
+  });
+
+  it("previews a Class's labelled Buttons where its box places them, Material or not", () => {
+    const menu: SerializedComponent[] = [{ id: "column", classId: "2DVerticalBoxComponent", properties: {} }, { ...button, parentId: "column" }, { ...text, parentId: button.id }];
+    const { entries } = layerComponentPreviews([createActor("a", "A", { components: [layer("l1", { layerActorClassId: "Menu" })] })],
+      { ...sources, classOf: () => ({ components: menu, properties: {}, switcher: false, name: "Menu" }) });
+    expect(entries[0]!.scene.actors.map((actor) => [actor.id, actor.parentId])).toEqual(expect.arrayContaining([[button.id, "column"], [text.id, button.id]]));
+  });
+
   it("previews nothing for a missing source or one still loading", () => {
     const { entries } = layerComponentPreviews([
       createActor("a", "A", { components: [layer("l1", { layerActorClassId: "Door" }), layer("l2", { layerAssetGuid: "loading" }), layer("l3", {})] }),

@@ -62,6 +62,7 @@ import {
   formatStateMachineLayout,
   formatStateMachineSides,
   type GraphFormatLayout,
+  type GraphPasteElements,
   type PaletteNode,
 } from "@haptic/graph-ui";
 import { ANIM_STATE_MACHINE_DEBUG_GRAPH_ID, type BreakpointLocation } from "@haptic/bridge";
@@ -93,6 +94,8 @@ import {
 } from "../shell/function-graph-panels";
 import { InspectorPanel } from "../panels/inspector-panel";
 import { useValidation } from "../context/validation-context";
+import { useEditorSessionState } from "../context/editor-session-state-context";
+import { prepareClassGraphPaste } from "../lib/graph-paste";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import {
   defaultNodeRegistry,
@@ -108,6 +111,7 @@ import {
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
 import { refreshScriptGraphNodes } from "../services/refresh-graph-nodes";
+import type { ScriptPaletteOptions } from "../services/script-palette-members";
 import { useBreakpointStore } from "../context/breakpoints-context";
 import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-editor";
 import { stateMachineBreakpointView } from "../lib/state-machine-breakpoints";
@@ -597,6 +601,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
   const { activeDocumentId } = useActiveDocumentState();
   const { typeCatalog, dataAssets, pinTypeNames, members: ruleMembers, defaultZoom, hierarchy, classesRelated } = useAnimScriptCanvas(doc);
   const ruleSurface = openTransitionId ? `rule:${openTransitionId}` : "machine";
+  const ruleClipboard = useEditorSessionState().graphClipboard("anim-rule");
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(
     documentId,
     ruleSurface,
@@ -739,6 +744,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
   };
   const rulePaletteInputRef = useRef(rulePaletteInput);
   rulePaletteInputRef.current = rulePaletteInput;
+  const prepareRulePaste = usePrepareAnimScriptPaste(rulePaletteInputRef);
   const rulePaletteKey = scriptPaletteInjectorKey(rulePaletteInput);
   const rulePalette = useMemo(
     () =>
@@ -842,6 +848,8 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
           <GraphEditor
             key={openTransition.id}
             initialGraph={ruleGraph}
+            clipboard={ruleClipboard}
+            preparePaste={prepareRulePaste}
             commitPositionsOnDragEnd
             documentation={SCRIPT_GRAPH_DOCUMENTATION}
             paletteNodes={rulePalette}
@@ -942,6 +950,15 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
   );
 }
 
+/** What a rule's or state graph's canvas pastes: nodes copied in another Animation Graph read this one's variables. */
+function usePrepareAnimScriptPaste(palette: { readonly current: ScriptPaletteOptions & { graph: SerializedGraph } }) {
+  return useCallback(
+    (pasted: GraphPasteElements, current: GraphPasteElements, idMap: ReadonlyMap<string, string>) =>
+      prepareClassGraphPaste(pasted, current, palette.current.graph, null, { idMap, palette: palette.current }),
+    [palette],
+  );
+}
+
 /**
  * One state's graph in its own tab beside the State Machine, as a Class's functions open beside its Event Graph: the
  * players, blends and selections whose pose (3D) or frame (2D) reaches the state's Output. A deleted state closes its
@@ -957,6 +974,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
   const { setSelectedNodeIds } = useGraphEditing();
   const { activeDocumentId } = useActiveDocumentState();
   const { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated } = useAnimScriptCanvas(doc);
+  const clipboard = useEditorSessionState().graphClipboard(`anim-pose-${dimension}`);
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(documentId, `state:${stateId}`);
   const { setDiagnostics, diagnostics } = useValidation();
   const [shown, setShown] = useState(() => api.isVisible);
@@ -998,6 +1016,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
   };
   const posePaletteInputRef = useRef(posePaletteInput);
   posePaletteInputRef.current = posePaletteInput;
+  const preparePosePaste = usePrepareAnimScriptPaste(posePaletteInputRef);
   const posePaletteKey = scriptPaletteInjectorKey(posePaletteInput);
   const [posePaletteOpen, setPosePaletteOpen] = useState(false);
   const posePaletteCacheRef = useRef(new ScriptPaletteCache());
@@ -1057,6 +1076,8 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
           <GraphEditor
             key={stateId}
             initialGraph={poseGraph}
+            clipboard={clipboard}
+            preparePaste={preparePosePaste}
             commitPositionsOnDragEnd
             documentation={SCRIPT_GRAPH_DOCUMENTATION}
             paletteNodes={posePalette}

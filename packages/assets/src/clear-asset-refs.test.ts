@@ -27,6 +27,13 @@ describe("clearDeletedAssetRefs", () => {
     });
   });
 
+  it("clears a Sprite made from a deleted Texture", () => {
+    expect(clearDeletedAssetRefs({ assetGuid: "texture-sprite:tex-1", other: "texture-sprite:tex-2" }, deleted)).toEqual({
+      value: { assetGuid: null, other: "texture-sprite:tex-2" },
+      changed: true,
+    });
+  });
+
   it("does not substring-replace a guid inside other text", () => {
     expect(clearDeletedAssetRefs("prefix-tex-1-suffix", deleted)).toEqual({
       value: "prefix-tex-1-suffix",

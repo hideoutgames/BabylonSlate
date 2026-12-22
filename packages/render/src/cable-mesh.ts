@@ -3,7 +3,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Scene } from "@babylonjs/core/scene";
-import { CableSimulation, cablePropertiesEqual, parseCableProperties, writeCableRestShape, type CableProperties } from "@haptic/core";
+import { CableSimulation, cablePropertiesEqual, DEFAULT_GRAVITY, parseCableProperties, writeCableRestShape, type CableProperties } from "@haptic/core";
 import { updateDynamicMaterialBounds } from "./material-bounds";
 
 const HISTORY_SIZE = 16;
@@ -56,7 +56,6 @@ const sampledFrames = new WeakMap<Scene, number>();
 // Editor (non-Play) cable meshes by name. Replacement visuals can briefly share
 // a name with their predecessor, so each name keeps every live candidate.
 const editorMeshes = new WeakMap<Scene, Map<string, Set<Mesh>>>();
-const DEFAULT_GRAVITY: readonly number[] = [0, -9.81, 0];
 const previewStart = new Float64Array(3);
 const previewAcceleration = new Float64Array(3);
 

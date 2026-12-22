@@ -7,7 +7,7 @@ import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
-import { FOLIAGE_FLOATS_PER_INSTANCE, UNITS_PER_METRE, foliageBatchInfos, foliageInstancesFingerprint, parseFoliageProperties, type FoliageBatch, type FoliageBatchInfo, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { DEFAULT_FOLIAGE_CULL_DISTANCE, FOLIAGE_FLOATS_PER_INSTANCE, UNITS_PER_METRE, foliageBatchInfos, foliageInstancesFingerprint, parseFoliageProperties, type FoliageBatch, type FoliageBatchInfo, type SerializedActor, type SerializedScene } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
 import { acquireGlbContainer, prepareInstanceMaterials } from "./glb-anim";
 import { DEFAULT_MODEL_IMPORT_SCALE, installAssetBytes, normalizeModelImportScale } from "@haptic/assets";
@@ -139,7 +139,8 @@ function pickFoliageLodIndex(
   previous: number,
 ): number {
   if (lodCount <= 1) return 0;
-  const span = effectiveCull > 0 ? effectiveCull : 120 * lodDistanceScale;
+  // A Model that never culls changes levels as one with the default Cull Distance.
+  const span = effectiveCull > 0 ? effectiveCull : DEFAULT_FOLIAGE_CULL_DISTANCE * lodDistanceScale;
   const thresholds = lodCount === 2
     ? [span * 0.45]
     : [span * 0.35, span * 0.65];

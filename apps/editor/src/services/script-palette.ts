@@ -5,7 +5,7 @@
  */
 import { isEditorGraphHost, type SerializedGraph } from "@haptic/core";
 import { engineParentOf, formatEventTitle, walkAncestry } from "@haptic/editor-kit";
-import { isPureAnimGraphHost } from "../lib/class-event-catalog";
+import { isInjectedScriptNode, isOwnedGetNode, isPureAnimGraphHost } from "../lib/class-event-catalog";
 import {
   ANIM_NOTIFY_EVENT_TYPE,
   EXTENSION_NODE_TYPE_PREFIX,
@@ -30,7 +30,7 @@ import {
   RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,
   sceneAssetClassId,
 } from "@haptic/object-model";
-import { GLOBAL_EVENT_NODE_TYPE_IDS, globalEventNodeTitle } from "@haptic/scripting-nodes";
+import { GLOBAL_EVENT_NODE_TYPE_IDS, globalEventNodeTitle, isGlobalEventNodeType } from "@haptic/scripting-nodes";
 import type { PaletteNode, SerializedPin } from "@haptic/graph-ui";
 import { classLineageIncludesAny, isScriptCatalogNodeAllowed, nativeEventStubs } from "../lib/class-members";
 import { newCustomEventName } from "../lib/custom-event-names";
@@ -51,6 +51,7 @@ import {
   defaultActorDispatcherPaletteNodes,
   dispatcherPaletteNodes,
   functionRows,
+  otherClassAllowedOnHost,
   subsystemGetPaletteNodes,
   ownedGetPaletteNodes,
   timelineClipPaletteNodes,
@@ -467,34 +468,57 @@ export function scriptCatalogPaletteNode(
   return def ? catalogPaletteRow(def) : undefined;
 }
 
+/** Whether the palette of the host's graph lists a catalog node. */
+function catalogNodeListed(def: NodeDefinition, options?: ScriptPaletteOptions): boolean {
+  if (def.internal) return false;
+  if ((def.id.startsWith("saveGame.") || def.id === "flow.event.gameLoaded" || def.id === "flow.event.saveMigration") && isEditorGraphHost(options ?? {})) return false;
+  // Events, custom ones included, belong in the Event Graph; a function runs from its own entry node.
+  if (options?.activeFunctionId && isEventEntryNodeType(def.id)) return false;
+  if ((isInputEvent(def.id) || def.id === "input.onAnyKeyPressed" || isTouchEventNodeType(def.id)) &&
+    (options?.animationGraphHost || !nativeEventStubs(options).some((node) => node.eventType === "flow.event.tick"))) return false;
+  if (def.editorOnly && !isEditorGraphHost(options ?? {})) {
+    return false;
+  }
+  // Extension nodes call a game library, which editor graphs and Animation Graphs never load.
+  if (def.id.startsWith(EXTENSION_NODE_TYPE_PREFIX) && (isEditorGraphHost(options ?? {}) || options?.animationGraphHost)) {
+    return false;
+  }
+  if (def.hosts?.length && !classLineageIncludesAny(def.hosts, options)) {
+    return false;
+  }
+  if (isPureAnimGraphHost(options?.animationGraphHost) && def.pure !== true) {
+    return false;
+  }
+  return isScriptCatalogNodeAllowed(def.id, options);
+}
+
+/**
+ * Whether the host's graph takes a node copied in another one: a type its palette lists, also by member (a Get of a
+ * variable, a Call). Whether this Class has that member, or the component of an event, is for Compiler Results to say.
+ */
+export function scriptGraphTakesNode(
+  typeId: string,
+  data: Record<string, unknown>,
+  options: ScriptPaletteOptions,
+  nodeRegistry: NodeRegistry = defaultNodeRegistry(),
+): boolean {
+  const def = nodeRegistry.get(typeId);
+  if (!def || def.internal) return true;
+  if (typeId === ANIM_NOTIFY_EVENT_TYPE) return options.animationGraphHost === "object";
+  if (typeId === ANIM_POSE_USE_CACHED_TYPE) return options.animationGraphHost === "pose";
+  if (!isInjectedScriptNode(typeId)) return catalogNodeListed(def, options);
+  if (isOwnedGetNode(typeId)) return options.ownedActors !== undefined;
+  if (isGlobalEventNodeType(typeId)) return !isEditorGraphHost(options);
+  return typeof data.classId !== "string" || otherClassAllowedOnHost(data.classId, options);
+}
+
 function scriptPaletteCatalogNodes(
   nodeRegistry: NodeRegistry,
   options?: ScriptPaletteOptions,
 ): PaletteNode[] {
   const rows = nodeRegistry
     .list()
-    .filter((def) => {
-      if (def.internal) return false;
-      if ((def.id.startsWith("saveGame.") || def.id === "flow.event.gameLoaded" || def.id === "flow.event.saveMigration") && isEditorGraphHost(options ?? {})) return false;
-      // Events, custom ones included, belong in the Event Graph; a function runs from its own entry node.
-      if (options?.activeFunctionId && isEventEntryNodeType(def.id)) return false;
-      if ((isInputEvent(def.id) || def.id === "input.onAnyKeyPressed" || isTouchEventNodeType(def.id)) &&
-        (options?.animationGraphHost || !nativeEventStubs(options).some((node) => node.eventType === "flow.event.tick"))) return false;
-      if (def.editorOnly && !isEditorGraphHost(options ?? {})) {
-        return false;
-      }
-      // Extension nodes call a game library, which editor graphs and Animation Graphs never load.
-      if (def.id.startsWith(EXTENSION_NODE_TYPE_PREFIX) && (isEditorGraphHost(options ?? {}) || options?.animationGraphHost)) {
-        return false;
-      }
-      if (def.hosts?.length && !classLineageIncludesAny(def.hosts, options)) {
-        return false;
-      }
-      if (isPureAnimGraphHost(options?.animationGraphHost) && def.pure !== true) {
-        return false;
-      }
-      return isScriptCatalogNodeAllowed(def.id, options);
-    })
+    .filter((def) => catalogNodeListed(def, options))
     .map(catalogPaletteRow);
   // Wherever custom events can go, Create New Custom Event… leads the rows it
   // ties with: first in its category, in a search tier and among pin suggestions.

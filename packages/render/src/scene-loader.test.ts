@@ -6,6 +6,7 @@ import {
   createActor,
   createDefaultScene,
   createMeshComponent,
+  createSceneStreamingActor,
   type SerializedComponent,
   type SerializedScene,
 } from "@haptic/core";
@@ -147,6 +148,19 @@ describe("scene-loader", () => {
     actors[1] = streaming("labelled", "BBBBBBBB");
     applySceneToBabylonScene(scene, sceneWithActors(actors));
     expect(scene.getMeshByName(editorMeshName("labelled-label"))!.getBoundingInfo().boundingBox.extendSize.x).toBeGreaterThan(width);
+  });
+
+  it("draws a Scene Streaming component's label as high and as large as a placed Scene Streaming actor's", () => {
+    const { scene } = createHandle();
+    const placed = createSceneStreamingActor("placed", "other", "Cave");
+    const added = createActor("added", "Added", { components: [{ id: "streaming", classId: "SceneStreamingComponent", properties: { sceneGuid: "other", sceneName: "Cave" } }] });
+    applySceneToBabylonScene(scene, sceneWithActors([placed, added]));
+    const label = (actorId: string, componentId: string) => {
+      const mesh = scene.getMeshByName(editorComponentMeshName(actorId, componentId))!;
+      return { height: mesh.position.y, letters: Math.round(mesh.getBoundingInfo().boundingBox.extendSize.y * 20) / 10 };
+    };
+    expect(label("placed", "placed-scene-name")).toEqual({ height: 80, letters: 17.5 });
+    expect(label("added", "streaming:label")).toEqual({ height: 80, letters: 17.5 });
   });
 
   it("answers actor-relative visual rules from an index exactly as from the raw actor list", () => {
@@ -1063,6 +1077,34 @@ describe("scene-loader", () => {
     const child = scene.getMeshByName(editorMeshName("child"));
     expect(child?.visibility).toBe(0);
     expect(child?.isPickable).toBe(false);
+  });
+
+  it("adds a 2DButton quad beside a sibling visual while the button names a state Material, never one that makes its parent clickable", () => {
+    const { scene } = createHandle();
+    const button = { id: "btn", classId: "2DButtonComponent", properties: { normalMaterialGuid: "ui" } };
+    applySceneToBabylonScene(scene, sceneWithActors([
+      createActor("dialog", "Dialog", { components: [{ id: "bg", classId: "2DPanelComponent", properties: {} }] }),
+      createActor("ok", "OK", { parentId: "dialog", components: [button, { id: "label", classId: "2DTextComponent", properties: { text: "OK" } }] }),
+      createActor("hit", "Hit", { parentId: "dialog", components: [button] }),
+    ]));
+    expect(scene.getMeshByName(editorComponentMeshName("ok", "btn"))).not.toBeNull();
+    expect(scene.getMeshByName(editorComponentMeshName("ok", "label"))).not.toBeNull();
+    expect(scene.getMeshByName(editorMeshName("hit"))?.isPickable).toBe(false);
+  });
+
+  it("adds a quad for each 2DButton of a Class that holds its label or draws a Material on its panel, a Prefab preview's stand-in too", () => {
+    const { scene } = createHandle();
+    const button = (id: string, parentId: string | null, properties: Record<string, unknown> = {}) => ({ id, classId: "2DButtonComponent", parentId, properties });
+    const label = (id: string) => ({ id: `${id}-label`, classId: "2DTextComponent", parentId: id, properties: { text: id } });
+    const panel = { id: "panel", classId: "2DPanelComponent", properties: {} };
+    applySceneToBabylonScene(scene, sceneWithActors([
+      createActor("menu", "Menu", { components: [{ id: "column", classId: "2DVerticalBoxComponent", properties: {} }, button("play", "column"), label("play"), button("quit", "column"), label("quit")] }),
+      createActor("panel", "Panel", { components: [panel] }),
+      createActor("tinted", "Tinted", { parentId: "panel", components: [button("tinted", null, { normalMaterialGuid: "ui" })] }),
+      createActor("plain", "Plain", { parentId: "panel", components: [button("plain", null)] }),
+    ]));
+    expect(["play", "quit"].map((id) => scene.getMeshByName(editorComponentMeshName("menu", id))?.isPickable)).toEqual([true, true]);
+    expect(["tinted", "plain"].map((id) => scene.getMeshByName(editorMeshName(id))?.isPickable)).toEqual([true, false]);
   });
 });
 

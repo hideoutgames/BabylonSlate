@@ -10,6 +10,7 @@ import {
   OVERLAY_VISIBILITY_STATES,
   overlayVisibilityFromVisible,
   rotatorToQuat,
+  type OverlayVisibility,
   type RotatorObject,
   type TagContainer,
   type Transform,
@@ -163,12 +164,18 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     else writeObservedRotation(target.transform, v.x, v.y, v.z, v.w);
     services.teleportActor?.(target);
   };
+  /** A Visibility decides what its element's layer lays out, so what reads the layout later this frame needs a new one. */
+  const setLayerVisibility = (element: Actor | ActorComponent, state: OverlayVisibility) =>
+    writeLayerVisibility(element, state, (name, value) => {
+      element.setVariable(name, value);
+      services.requestSceneLayerLayout?.();
+    });
   return {
     // On a Scene Layer element the Bool nodes read and write its Visibility: hidden is Collapsed, shown Visible.
     setActorHidden: (actor, hidden) => {
       const target = asActor(actor);
       if (!target || target.destroyed) return;
-      if (hasLayerVisibility(target)) writeLayerVisibility(target, overlayVisibilityFromVisible(hidden !== true));
+      if (hasLayerVisibility(target)) setLayerVisibility(target, overlayVisibilityFromVisible(hidden !== true));
       else target.setVariable("visible", hidden !== true);
     },
     isActorHidden: (actor) => {
@@ -179,7 +186,7 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
       const component = spatialComponent(target);
       if (!component) return;
       for (const entry of propagate === true ? withDescendants(component) : [component]) {
-        if (hasLayerVisibility(entry)) { writeLayerVisibility(entry, overlayVisibilityFromVisible(visible === true)); continue; }
+        if (hasLayerVisibility(entry)) { setLayerVisibility(entry, overlayVisibilityFromVisible(visible === true)); continue; }
         if ((entry.getVariable("visible") !== false) === (visible === true)) continue;
         entry.setVariable("visible", visible === true);
         services.refreshComponent?.(entry, "visible");
@@ -201,7 +208,7 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
         services.log("warning", "Script", `Set Element Visibility does not know "${value}", so it changes nothing. Use ${optionNames(OVERLAY_VISIBILITY_STATES)}.`);
       }
       if (!element || element.destroyed || !hasLayerVisibility(element) || !(OVERLAY_VISIBILITY_STATES as readonly unknown[]).includes(value)) return;
-      writeLayerVisibility(element, normalizeOverlayVisibility(value));
+      setLayerVisibility(element, normalizeOverlayVisibility(value));
     },
     componentTransform: (target, space) => {
       const component = spatialComponent(target);

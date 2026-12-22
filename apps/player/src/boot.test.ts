@@ -324,6 +324,29 @@ describe("player startup and Stop ownership", () => {
     expect(pauses().at(-1)).toEqual({ type: "setPaused", paused: true });
   });
 
+  it("pauses an exported player's runtime for a hidden page under its own reason, so showing it keeps the console's pause", async () => {
+    const { game, canvas, handle } = await fixture();
+    const session = startPlayer({ game, canvas });
+    sessions.push(session);
+    const worker = TestWorker.instances[0]!;
+    const pauses = () => worker.messages.flatMap(entry => entry.channel === "control" && entry.payload.type === "setPaused" ? [entry.payload] : []);
+    const show = (shown: boolean) => window.dispatchEvent(new CustomEvent("haptic:appstate", { detail: { isActive: shown } }));
+    show(false);
+    expect(pauses().at(-1)).toEqual({ type: "setPaused", paused: true, reason: "lifecycle" });
+    worker.command({ channel: "command", payload: { type: "sessionPaused", paused: true } });
+    expect(pauses().at(-1)).toEqual({ type: "setPaused", paused: true });
+    show(true);
+    expect(pauses().at(-1)).toEqual({ type: "setPaused", paused: false, reason: "lifecycle" });
+    expect(handle.setPaused).toHaveBeenLastCalledWith(true);
+    // Resumed while hidden, the game's own pause ends at once; the page's holds the view until it shows.
+    show(false);
+    worker.command({ channel: "command", payload: { type: "sessionPaused", paused: false } });
+    expect(pauses().at(-1)).toEqual({ type: "setPaused", paused: false });
+    expect(handle.setPaused).toHaveBeenLastCalledWith(true);
+    show(true);
+    expect(handle.setPaused).toHaveBeenLastCalledWith(false);
+  });
+
   it("sends an exported player's held stick again when its Pause ends, with the held button still released", async () => {
     const { game, canvas, input } = await fixture();
     const session = startPlayer({ game, canvas });
@@ -798,6 +821,30 @@ describe("player startup and Stop ownership", () => {
     expect(stateMessages()).toBe(published);
     releaseSecond();
     release();
+  });
+  it("reads only a sound's own load states while its Scene or another voice holds it, and keeps it once they go", async () => {
+    const { game, canvas } = await fixture(false, undefined, "attenuated");
+    sessions.push(startPlayer({ game, canvas }));
+    const worker = TestWorker.instances[0]!;
+    await vi.waitFor(() => expect(publishedState(worker, "jump")).toBe("unloaded"));
+    const prepare = vi.mocked(rendering.createGameEngine).mock.calls.at(-1)![1]!.prepareAudioAsset!;
+    const request = { consumer: "voice", signal: new AbortController().signal };
+    // The Scene's hold, as a preload's: its closure is jump, near and fade.
+    worker.command({ channel: "command", payload: { type: "assetPreload", preloadId: "scene", ownerId: "scene", assetGuids: ["jump"], priority: "preload" } });
+    await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "scene", success: true, progress: 1 } }));
+    const reads = vi.spyOn(game.assets, "getLoadState");
+    const statesRead = () => [...new Set(reads.mock.calls.splice(0).map(([guid]) => guid))].sort();
+    const releaseFirst = await prepare("jump", request);
+    const releaseSecond = await prepare("jump", request);
+    expect(statesRead()).toEqual(["fade", "jump", "near"]);
+    // The Scene goes, then the first voice: the second plays on from its own hold.
+    worker.command({ channel: "command", payload: { type: "assetPreloadRelease", preloadId: "scene" } });
+    reads.mock.calls.splice(0);
+    releaseFirst();
+    expect(statesRead()).toEqual(["fade", "jump", "near"]);
+    expect(publishedState(worker, "jump")).toBe("ready");
+    expect(game.audioPayloads.has("jump")).toBe(true);
+    releaseSecond();
   });
   it("shares a held preload for command source loads it covers, holding its sources until the last of them goes", async () => {
     const { game, canvas, handle } = await fixture(false, undefined, "attenuated");

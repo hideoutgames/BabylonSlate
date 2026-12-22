@@ -348,22 +348,31 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
   };
   const asyncMethods = new Set(analysis.methods.filter((method) => method.isAsync).map((method) => method.name));
   const memberNames = new Set(input.members.map((member) => member.name));
+  // A method that implements an interface function is that function to graphs: its name, its pins (by the interface's
+  // input and output names), as a graph implementation is; Call Interface and a graph's Call run the same export.
+  const declaredInterfaces = input.interfaces ?? [];
+  const implementing = codeInterfaceFunctions([...declaredInterfaces, ...input.inheritedInterfaces ?? []]);
+  // Functions are called by their export's name, events by their own: an event exported as a function is gives way.
+  const interfaceExports = new Set([...implementing.values()].map(codeInterfaceExportName));
+  const eventExport = (event: string): string => interfaceExports.has(event) ? eventExport(`${event}_`) : event;
   for (const member of input.members) {
     const defined = own.has(member.name) || inherited.has(member.name);
     if (member.eventType === "flow.event.tick") {
       if (!defined) continue;
       // The instance's `tickEnabled` and `tickInterval` decide each step (`CodeClassTable.tick`).
-      exportsText.push(`export function onTick(ctx) { return ctx.codeTick(ctx); }`);
-      entryPoints.push({ name: "onTick", event: "onTick", isAsync: asyncMethods.has("tick"), title: "Tick" });
+      const exportName = eventExport("onTick");
+      exportsText.push(`export function ${exportName}(ctx) { return ctx.codeTick(ctx); }`);
+      entryPoints.push({ name: exportName, event: "onTick", isAsync: asyncMethods.has("tick"), title: "Tick" });
       continue;
     }
     if (!defined) continue;
     const args = member.eventType === "flow.event.commandRun"
       ? commandArguments(methodFor(member.name, analysis, input.ancestors)?.params ?? [])
       : member.params.map(memberArgument);
-    exportsText.push(`export function ${member.entry}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(member.name)}, [${args.join(", ")}], ${callConstant(member.result)}); }`);
+    const exportName = member.eventType ? eventExport(member.entry) : member.entry;
+    exportsText.push(`export function ${exportName}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(member.name)}, [${args.join(", ")}], ${callConstant(member.result)}); }`);
     entryPoints.push({
-      name: member.entry,
+      name: exportName,
       ...(member.eventType ? { event: member.entry } : {}),
       isAsync: asyncMethods.has(member.name),
       title: member.title,
@@ -372,10 +381,6 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
       ...(member.unboundToo ? { unboundToo: true } : {}),
     });
   }
-  // A method that implements an interface function is that function to graphs: its name, its pins (by the interface's
-  // input and output names), as a graph implementation is; Call Interface and a graph's Call run the same export.
-  const declaredInterfaces = input.interfaces ?? [];
-  const implementing = codeInterfaceFunctions([...declaredInterfaces, ...input.inheritedInterfaces ?? []]);
   const interfaceExport = (fn: CodeInterfaceFunction, isAsync: boolean) => {
     const exportName = codeInterfaceExportName(fn);
     const args = fn.inputs.map((pin) => `ctx.args[${JSON.stringify(pin.name)}]`).join(", ");

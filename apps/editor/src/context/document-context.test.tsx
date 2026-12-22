@@ -34,7 +34,7 @@ import { createFakeWebLocks } from "@haptic/vfs/test-support/fake-web-locks";
 import { createFakeBroadcastChannels } from "@haptic/vfs/test-support/fake-broadcast-channel";
 import {
   AssetRegistry, AUDIO_REVERB_CHUNK_ID, appendJournalLines, createDefaultPluginSettings, createFontPayload, decodeAssetDocument, encodeAssetDocument,
-  normalizeAudioPayload, readJournalLines, sealJournalForRecovery, withoutFontMsdfAtlas, writeProjectPlugin,
+  normalizeAudioPayload, readJournalLines, sealJournalForRecovery, writeProjectPlugin,
 } from "@haptic/assets";
 import { readHassetHeader } from "@haptic/assets/hasset";
 import { SetActorTransformCommand, SetSceneNameCommand, commandToJournalPayload, resolveJournalLines, serializeJournalLine } from "@haptic/edit";
@@ -53,7 +53,6 @@ import { onEncodeQueuePause } from "../services/encode-queue-pause";
 import type { OpenDocument } from "../services/document-service";
 import { ProjectService } from "../services/project-service";
 import { classIdForGraphPath } from "../services/script-compiler";
-import { classLineageAuthoredComponents } from "../lib/class-asset-lookup";
 import { SourceControlSyncService } from "../services/source-control-sync";
 import {
   installMemoryOpfs,
@@ -294,6 +293,43 @@ describe("DocumentProvider actions and route", () => {
     expect(openScene(MAIN_SCENE_ID).name).toBe("Typed Name");
     expect(documents().dirtyDocuments).toEqual([]);
     expect(document.activeElement).toBe(editor);
+  });
+
+  it("Save All lists what a Behaviour Tree's and a Scene's values name by the types saved with them, whichever tab opened first", async () => {
+    const actions = await openProject();
+    const create = async (type: "Class" | "Blackboard" | "BehaviourTree", name: string) => {
+      const asset = await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type, name, ...(type === "Class" ? { parentClass: "Actor" } : {}) }));
+      act(() => actions.noteAssetsCreated());
+      return { path: asset.path, guid: asset.header.guid };
+    };
+    const goblin = await create("Class", "Goblin"), hero = await create("Class", "Hero"), board = await create("Blackboard", "Board"), hunt = await create("BehaviourTree", "Hunt");
+    const open = async (kind: DocumentRef["kind"], path: string) => {
+      const ref: DocumentRef = { kind, path, label: path };
+      await act(() => actions.openDocument(ref));
+      return documentId(ref);
+    };
+    const content = (id: string) => actions.getOpenDocuments().find((doc) => doc.id === id)!.content as Record<string, unknown>;
+    // The tabs that hold the values open first.
+    await open("scene", MAIN_SCENE_FILE);
+    const huntId = await open("behaviour-tree", hunt.path), boardId = await open("blackboard", board.path), heroId = await open("graph", hero.path);
+    const declare = async (typeId: "string" | "class") => {
+      const type = typeId === "class" ? { kind: "classRef", classId: "Actor" } : { kind: "string" };
+      await act(() => actions.applyAssetDocumentChange(boardId, { ...content(boardId), keys: [{ name: "Prey", type }] }));
+      await act(() => actions.applyGraphChange(heroId, { ...content(heroId), members: [{ id: "prey", kind: "variable", name: "Prey", typeId, ...(typeId === "class" ? { typeClassId: "Actor" } : {}) }] } as unknown as SerializedGraph));
+    };
+    await declare("string");
+    await act(() => actions.saveAll());
+    // Both become Classes, and both holders name one.
+    await declare("class");
+    await act(() => actions.applyAssetDocumentChange(huntId, { ...content(huntId), blackboardGuid: board.guid, nodes: [
+      { id: "set", kind: "task", classId: "bt.task.setBlackboard", children: [], decorators: [], services: [], properties: { key: "Prey", value: "Goblin" } },
+    ] }));
+    const scene = openScene(MAIN_SCENE_ID);
+    await act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...scene, actors: [...scene.actors, { ...createActor("hero", "Hero", { classId: "Hero" }), variables: { prey: "Goblin" } }] }));
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    const registry = documents().assetRegistry!;
+    const loadsGoblin = (path: string) => registry.requiredDependenciesFor(registry.getByPath(path)!.header.guid).includes(goblin.guid);
+    expect([loadsGoblin(hunt.path), loadsGoblin(MAIN_SCENE_FILE)]).toEqual([true, true]);
   });
 
   it("Save All remembers an open viewport's editor camera in layout.json, keeps the Scene clean and restores it on reopen", async () => {
@@ -650,14 +686,15 @@ describe("DocumentProvider actions and route", () => {
     const heroRows = () => openScene(MAIN_SCENE_ID).actors.find((actor) => actor.id === "hero")!.components.map((component) => component.sourceId ?? component.id);
     expect(heroRows()).toEqual(["gone-mesh", "hero-own"]);
 
-    // What the Content Browser's delete reads before deleting.
-    const authoredParents = new Set(["Gone"].filter((classId) => classLineageAuthoredComponents(classId, registry.list())));
+    // The Content Browser's delete, with Replace Class left on None.
     await act(async () => {
+      const deleting = new Set([gone.header.guid]);
+      await actions.replaceClassReferencesBeforeDelete([{ guid: gone.header.guid, classId: "Gone", replacement: null }], deleting);
       await registry.deleteAsset(gone.header.guid);
-      await actions.repairAfterAssetDelete(new Set([gone.header.guid]), new Set(["Gone"]), undefined, [], authoredParents);
+      await actions.repairAfterAssetDelete(deleting, new Set(["Gone"]));
     });
 
-    expect(registry.getByPath(sidekick.path)?.header.parentClass).toBe("Object");
+    expect(documents().assetRegistry!.getByPath(sidekick.path)?.header.parentClass).toBe("Actor");
     // Sidekick left a lineage with components: it is an empty template, not a new Class with the starter Box.
     expect((actions.getOpenDocuments().find((doc) => doc.id === documentId(mainRef))!.content as SerializedGraph).components).toEqual([]);
     expect(heroRows()).toEqual(["hero-own"]);
@@ -2552,7 +2589,7 @@ describe("DocumentProvider Save All and files someone else has locked", () => {
     await settleJournal();
     const saveDocument = ProjectService.prototype.saveDocument;
     const save = vi.spyOn(ProjectService.prototype, "saveDocument").mockImplementation(function (this: ProjectService, ...args) {
-      if (args[1] === stats.path) return Promise.reject(new DOMException("The quota has been exceeded.", "QuotaExceededError"));
+      if (args[1] === MAIN_SCENE_FILE) return Promise.reject(new DOMException("The quota has been exceeded.", "QuotaExceededError"));
       return saveDocument.apply(this, args);
     });
     try {
@@ -2560,10 +2597,10 @@ describe("DocumentProvider Save All and files someone else has locked", () => {
     } finally {
       save.mockRestore();
     }
-    // Main was written: clean, and its records discarded so a crash never replays them onto the saved file.
-    expect(dirtyIds()).toEqual([statsId]);
+    // Stats was written first: clean, and its records discarded so a crash never replays them onto the saved file.
+    expect(dirtyIds()).toEqual([MAIN_SCENE_ID]);
     await settleJournal();
-    expect(await recoverable()).toEqual([statsId]);
+    expect(await recoverable()).toEqual([MAIN_SCENE_ID]);
     expect(await act(() => actions.saveAll())).toBe("saved");
     expect(dirtyIds()).toEqual([]);
   });
@@ -2844,6 +2881,24 @@ describe("DocumentProvider closed document history", () => {
     expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual(closed ? [] : [MAIN_SCENE_ID]);
   });
 
+  it("brings no old Class id back with Undo of a transition that eased along a custom easing curve before its Class was renamed", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const snap = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Snap", parentClass: "CustomEasingCurve" }));
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    const ease = (appearTransition: string) => act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...openScene(MAIN_SCENE_ID), actors: [
+      { ...createActor("sign", "Sign"), components: [{ id: "text", classId: "2DRichTextComponent", properties: { appearTransition } }] },
+    ] }));
+    await ease("class:Snap");
+    await act(() => actions.saveAll());
+    await ease("linear");
+    await act(() => actions.renameAsset(snap.header.guid, "Pop"));
+    act(() => actions.setActiveDocument(MAIN_SCENE_ID));
+    act(() => actions.undoActiveDocument());
+    expect(openScene(MAIN_SCENE_ID).actors[0]!.components[0]!.properties.appearTransition).toBe("linear");
+  });
+
   it("brings no deleted Material back with Undo of the swap that replaced it, and shows the swap as unsaved", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;
@@ -2941,6 +2996,87 @@ describe("DocumentProvider closed document history", () => {
     expect([clips(), dirty()]).toEqual([["source"], [id]]);
   });
 
+  it.each(["Font", "Skeleton"] as const)("saves what an import added to an open %s together with the tab's unsaved edits, and reports neither as changed on disk", async (type) => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+    const rig = (joints: string[]) => json({
+      asset: { version: "2.0" },
+      nodes: [
+        ...joints.map((name, index) => ({ name, translation: [0, 0.5, 0], ...(index + 1 < joints.length ? { children: [index + 1] } : {}) })),
+        { name: "Body", mesh: 0, skin: 0 },
+      ],
+      meshes: [{ primitives: [] }],
+      skins: [{ joints: joints.map((_, index) => index) }],
+    });
+    const socket = { name: "Hand", bone: "Spine", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    const asset = type === "Font"
+      ? await act(() => registry.createAsset("project", "Display.hasset", {
+        type: "Font", name: "Display", guid: "display-1", version: 1, dependencies: [], payload: createFontPayload("Display", { representations: { source: true } }) as unknown as Record<string, unknown>,
+        chunks: [{ id: "source", kind: "font", mime: "font/woff2", data: new Uint8Array([1]) }],
+      }))
+      : (await act(() => registry.importFile("project", "", "knight.gltf", rig(["Hips", "Spine"])))).find((entry) => entry.header.type === "Skeleton")!;
+    const ref = { kind: type === "Font" ? "font" as const : "skeleton" as const, path: asset.path, label: type };
+    const id = documentId(ref);
+    await act(() => actions.openDocument(ref));
+    await act(() => actions.applyAssetDocumentChange(id, {
+      ...actions.getOpenDocuments().find((doc) => doc.id === id)!.content as Record<string, unknown>, ...(type === "Font" ? { fallbackGuids: ["fallback"] } : { sockets: [socket] }),
+    }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+
+    // Content Browser: Import MSDF Atlas, and a Model whose rig has one more bone.
+    await act(() => type === "Font"
+      ? registry.importFile("project", "", "Display-msdf.json", json({ pages: ["Display-msdf.png"], chars: [] }), { sidecars: { "Display-msdf.png": new Uint8Array([9]) } })
+      : registry.importFile("project", "", "rogue.gltf", rig(["Hips", "Spine", "Head"])));
+    const added = (content: unknown) => {
+      const value = content as { representations?: { msdf: boolean }; fallbackGuids?: string[]; bones?: Array<{ name: string }>; sockets?: unknown[] };
+      return type === "Font" ? [value.representations!.msdf, value.fallbackGuids] : [value.bones!.map((bone) => bone.name), value.sockets];
+    };
+    const expected = type === "Font" ? [true, ["fallback"]] : [["Hips", "Spine", "Head"], [socket]];
+    expect(added(actions.getOpenDocuments().find((doc) => doc.id === id)!.content)).toEqual(expected);
+    act(() => { for (const listener of folderWatch) listener(); });
+    await waitFor(() => expect(documents().assetRegistry).not.toBe(registry));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(documents().externalChangePrompt).toBeNull();
+    await act(() => actions.saveAll());
+    act(() => actions.closeDocument(id));
+    expect(added(await actions.loadAssetDocument(ref.kind, asset.path))).toEqual(expected);
+  });
+
+  it("shows an open asset of a plugin as the plugin imported over it has it, asks about one with unsaved edits, and brings no file of a deleted plugin back", async () => {
+    const actions = await openProject();
+    const amount = (defaultValue: number) => ({ kind: "dataDefinition", fields: [{ id: "mm", name: "Amount", typeId: "float", defaultValue }] });
+    const plugin = await act(() => actions.createProjectPlugin("Pack"));
+    await act(() => actions.applyPluginOverrides({ [plugin.pluginGuid]: { enabled: true } }));
+    const rain = await act(() => documents().assetRegistry!.createAsset(`plugin:${plugin.pluginGuid}`, "Rain.hasset", {
+      type: "DataDefinition", name: "Rain", guid: "rain-1", version: 1, dependencies: [], payload: amount(1), chunks: [],
+    }));
+    const zip = await act(() => actions.exportPlugin(plugin.pluginGuid));
+    const ref = { kind: "data-definition" as const, path: rain.path, label: "Rain" };
+    const id = documentId(ref);
+    await act(() => actions.openDocument(ref));
+    const tab = () => actions.getOpenDocuments().find((doc) => doc.id === id);
+    const importOver = async () => { await act(async () => { expect((await actions.importPlugin(zip, "replace")).status).toBe("imported"); }); };
+
+    await act(() => actions.applyAssetDocumentChange(id, amount(2)));
+    await act(() => actions.saveAll());
+    await importOver();
+    expect([tab()!.content, tab()!.dirty, documents().externalChangePrompt]).toEqual([amount(1), false, null]);
+
+    await act(() => actions.applyAssetDocumentChange(id, amount(2)));
+    await act(() => actions.saveAll());
+    await act(() => actions.applyAssetDocumentChange(id, amount(3)));
+    await importOver();
+    expect([tab()!.content, documents().externalChangePrompt]).toMatchObject([amount(3), { kind: "dirty-disk", dirtyChangedPaths: [rain.path] }]);
+    act(() => actions.dismissExternalChange());
+
+    await act(() => actions.deleteProjectPlugin(plugin.pluginGuid));
+    await act(() => actions.saveAll());
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    expect([tab(), await storage.exists(plugin.folderPath)]).toEqual([undefined, false]);
+  });
+
   it("keeps an open Font's flags those of its file when its MSDF atlas is removed, with nothing to undo", async () => {
     const actions = await openProject();
     const font = await act(() => documents().assetRegistry!.createAsset("project", "Display.hasset", {
@@ -2951,10 +3087,7 @@ describe("DocumentProvider closed document history", () => {
     await act(() => actions.openDocument({ kind: "font", path: font.path, label: "Display" }));
     const atlas = () => (actions.getOpenDocuments().find((doc) => doc.id === id)!.content as { representations: { msdf: boolean } }).representations.msdf;
     expect(atlas()).toBe(true);
-    await act(async () => {
-      await documents().assetRegistry!.removeFontMsdfAtlas(font.header.guid);
-      await actions.followAssetFileRewrite(id, (content) => withoutFontMsdfAtlas(content, "Display"));
-    });
+    await act(() => documents().assetRegistry!.removeFontMsdfAtlas(font.header.guid));
     act(() => actions.setActiveDocument(id));
     act(() => actions.undoActiveDocument());
     expect([atlas(), documents().dirtyDocuments]).toEqual([false, []]);

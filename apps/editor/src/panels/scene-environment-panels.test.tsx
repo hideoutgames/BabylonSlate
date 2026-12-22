@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { createActor, identitySerializedTransform, packFoliageTransforms, parseLandscapeProperties, type FoliageGroup, type SerializedScene } from "@haptic/core";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { FoliageGroupsPanel, LandscapeOutlinerPanel, LandscapeSettingsPanel } from "./scene-environment-panels";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
@@ -62,6 +63,17 @@ describe("Landscape Settings", () => {
     expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
     const land = harness.applySceneChange.mock.calls[0]![1].actors[0]!.components[0]!;
     expect(parseLandscapeProperties(land.properties).subdivisions).toBe(128);
+  });
+
+  it("scrubs Size by a centimetre per pixel", () => {
+    setTools({ landscapeSelection: "hills/land" });
+    harness.actors = [createActor("hills", "Hills", { components: [{ id: "land", classId: "LandscapeComponent", properties: { width: 6400, depth: 6400, subdivisions: 64 } }] })];
+    render(<LandscapeSettingsPanel {...panel} />);
+    const handle = screen.getByTestId("property-size-w-scrub");
+    act(() => dispatchPointerEvent(handle, "pointerdown", { clientX: 0 }));
+    act(() => dispatchPointerEvent(handle, "pointermove", { clientX: 5 }));
+    const land = harness.applySceneChange.mock.calls.at(-1)![1].actors[0]!.components[0]!;
+    expect(parseLandscapeProperties(land.properties)).toMatchObject({ width: 6405, depth: 6400 });
   });
 });
 

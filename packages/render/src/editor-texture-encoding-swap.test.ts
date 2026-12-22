@@ -7,7 +7,7 @@ import { createActor, createDefaultScene, createMeshComponent, type SerializedSc
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { createTestEngine } from "./test-support/test-engine";
 import { EditorSceneSync } from "./editor-scene-sync";
-import { MaterialLibrary } from "./material-library";
+import { MaterialLibrary, ownedMaterialPreparation } from "./material-library";
 import { installTextureBytes, type MeshAssetContext } from "./mesh-assets";
 import { acquireMaterialTexture, ResourceCache } from "./resource-cache";
 import { sampledTextureDocument } from "./sampled-texture-material-fixture";
@@ -168,7 +168,7 @@ describe("swapping a Texture's stored encoding", () => {
     sync.apply(sceneWith([createActor("a", "A", { components: [component] })]));
     const root = sync.meshForActor("a")!;
     const first = root.material as NodeMaterial;
-    await vi.waitFor(() => expect(library.isReady(scene, "mat", document)).toBe(true), { timeout: 5000 });
+    expect(await ownedMaterialPreparation(first)).toEqual([]);
     const sampled = (material: NodeMaterial) => (material.getBlockByName(nodeBlockName(document, "sample")) as TextureBlock).texture;
     const before = sampled(first);
     const meshes = scene.meshes.length;
@@ -178,7 +178,7 @@ describe("swapping a Texture's stored encoding", () => {
 
     await vi.waitFor(() => expect(root.material).not.toBe(first), { timeout: 5000 });
     const next = root.material as NodeMaterial;
-    await vi.waitFor(() => expect(library.isReady(scene, "mat", document)).toBe(true), { timeout: 5000 });
+    expect(await ownedMaterialPreparation(next)).toEqual([]);
     expect(sampled(next)).toBeTruthy();
     expect(sampled(next)).not.toBe(before);
     expect(sync.meshForActor("a")).toBe(root);

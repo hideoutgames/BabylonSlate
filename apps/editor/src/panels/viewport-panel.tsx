@@ -52,6 +52,7 @@ import { SceneLoadingDialog } from "../components/scene-loading-dialog";
 import { isTestModeEnabled } from "@haptic/vfs";
 import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
 import { useEditorAudioDebug } from "../lib/use-editor-audio-debug";
+import { useViewportFocus } from "../lib/use-viewport-focus";
 import {
   applyLiveGizmoToActor,
   withGizmoDesignPoses,
@@ -200,7 +201,8 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     enabled: selectedActorIds.length > 0,
     scopeRef: panelRef,
   });
-  // Copy, Paste, Duplicate and Delete act on the selection with focus in the viewport (a pick focuses its canvas), as
+  const focusOnPress = useViewportFocus();
+  // Copy, Paste, Duplicate and Delete act on the selection with focus in the viewport (a press focuses its canvas), as
   // in the Outliner, but not while a pointer is down: a gizmo, box or marquee drag is moving the actors they edit.
   const pointerDownRef = useRef(false);
   useEffect(() => {
@@ -735,7 +737,8 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
         ref={canvasRef}
         // A view paused for a session (kept under Play, shown again when Play stops at a breakpoint) takes no pointer
         // input: a pick or gizmo drag would change what it shows while it draws nothing and the documents are locked.
-        className="h-full min-h-0 min-w-0 w-full flex-1 touch-none"
+        className="h-full min-h-0 min-w-0 w-full flex-1 touch-none outline-none"
+        {...focusOnPress}
         style={editorViewsPaused ? { pointerEvents: "none" } : undefined}
         data-testid="viewport-canvas"
       />

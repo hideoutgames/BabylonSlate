@@ -141,6 +141,18 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect(hard()).toEqual([]);
   });
 
+  it("draws a World host with Manual Redraw once more when its text's edges turn hard or smooth", () => {
+    let pixelated = false;
+    const { compositor, create } = compositorWithWorld(undefined, undefined, undefined, () => pixelated);
+    create("sign", host({ manualRedraw: true }));
+    const draws = () => { compositor.beforeWorld(); return compositor.worldHostDrawCount; };
+    expect([draws(), draws()]).toEqual([1, 0]);
+    pixelated = true;
+    expect([draws(), draws()]).toEqual([1, 0]);
+    pixelated = false;
+    expect([draws(), draws()]).toEqual([1, 0]);
+  });
+
   it("rasterises bitmap text in a HUD layer or Screen host at the layer scale, and in a World host at the device scale", () => {
     const original = (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;
     (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = 2;
@@ -223,6 +235,19 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect([draws(), draws()]).toEqual([0, 0]);
     compositor.requestRedraw("sign");
     expect(draws()).toBe(1);
+  });
+
+  it("hides a World host's quad past its Max Draw Distance, and draws its target no more there", () => {
+    const { compositor, create, worldScene, node } = compositorWithWorld();
+    create("sign", host({ maxDrawDistance: 400 }));
+    compositor.beforeWorld();
+    const at = (z: number) => {
+      node.position.z = z;
+      node.computeWorldMatrix(true);
+      compositor.beforeWorld();
+      return [worldScene.getMeshByName("layerComponentQuad:sign")!.isEnabled(), compositor.worldHostDrawCount];
+    };
+    expect([at(500), at(300), at(401)]).toEqual([[false, 0], [true, 1], [false, 0]]);
   });
 
   it("hits a World host's button through its quad, unless nearer world geometry hides it", () => {

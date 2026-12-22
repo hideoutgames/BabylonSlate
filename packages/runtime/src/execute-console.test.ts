@@ -269,6 +269,27 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     runtime.stop();
   });
 
+  it("tells of the user's pause alone while the page is hidden, and of one a script asks for during a tick", () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command) });
+    const told = () => commands.splice(0).flatMap((command) => command.type === "sessionPaused" ? [command.paused] : []);
+    runtime.start();
+    runtime.executeConsoleCommand("pause");
+    runtime.pause("lifecycle");
+    runtime.executeConsoleCommand("resume");
+    expect(told()).toEqual([true, false]);
+    runtime.resume("lifecycle");
+    runtime.getWorld().spawnActorNow(runtime.getWorld().createActor({
+      guid: "pauser", classId: "Actor", hooks: { onTick: () => { runtime.executeConsoleCommand("pause"); } },
+    }));
+    const before = runtime.getWorld().clock.tickIndex;
+    runtime.tick();
+    expect(told()).toEqual([true]);
+    runtime.tick();
+    expect(runtime.getWorld().clock.tickIndex).toBe(before + 1);
+    runtime.stop();
+  });
+
   it("emits sessionPaused from pause and resume without treating overlay pause as a console command", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({

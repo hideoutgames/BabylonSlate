@@ -1,0 +1,92 @@
+import type { GraphNode } from "./ir";
+import type { StructuredFlowMeta } from "./structured-flow";
+import { entryPinMatches, execSuccessorEdges, stripExecSuccessors, type ExecTarget } from "./compile-graph-index";
+import type { CodegenState, ExecInput, ExecPath } from "./compile-codegen-state";
+
+/** `node` as a chain reaches it through exec input `pinId`, by default its first. */
+export function execInput(node: GraphNode, pinId?: string): ExecInput {
+  const input = pinId ?? node.pins.find((pin) => pin.kind === "exec" && pin.direction === "in")?.id;
+  return { key: JSON.stringify([node.id, input]), nodeId: node.id, pinId: input };
+}
+
+/** Inputs that only set a node's state and end the chain that reaches them. */
+function controlPins(flow: StructuredFlowMeta | undefined): readonly string[] {
+  if (flow?.kind === "doOnce" || flow?.kind === "doN") return [flow.resetPin];
+  return flow?.kind === "gate" ? [flow.openPin, flow.closePin, flow.togglePin] : [];
+}
+
+/**
+ * The wires `input`'s node can hand its chain on to, one per run: the last of each exec output. What runs before more
+ * code of the chain (a loop body, every output of a Sequence but the last) ends there instead. One too many here only
+ * costs a merge that nothing uses.
+ */
+function continuations(s: CodegenState, input: ExecInput): ExecTarget[] {
+  const node = s.index.node(input.nodeId);
+  if (!node) return [];
+  if (s.shouldStrip(node)) return stripExecSuccessors(s.index, node).slice(-1);
+  if (node.typeId === "flow.sequence") return execSuccessorEdges(s.index, node.id).slice(-1);
+  const flow = s.options.registry.get(node.typeId)?.structuredFlow;
+  if (flow && "completedPin" in flow) return execSuccessorEdges(s.index, node.id, flow.completedPin).slice(-1);
+  if (controlPins(flow).some((pin) => entryPinMatches(node, pin, input.pinId))) return [];
+  return node.pins.flatMap((pin) => pin.kind === "exec" && pin.direction === "out"
+    ? execSuccessorEdges(s.index, node.id, pin.id).slice(-1) : []);
+}
+
+/**
+ * Where the exclusive chains from `start` meet again: by the last node all of them pass (the immediate dominator), the
+ * inputs that several of its wires lead to, each before those it leads to itself. A wire back to `visited`, or to a node
+ * every chain that takes it already passed, repeats that node and is no merge.
+ */
+export function execMerges(s: CodegenState, start: ExecInput, visited: ExecPath): ReadonlyMap<string, readonly ExecInput[]> {
+  const merges = new Map<string, ExecInput[]>();
+  if (!s.hasExecMerges) return merges;
+  const next = new Map<string, ExecInput[]>();
+  const order: ExecInput[] = [];
+  const stack: Array<{ input: ExecInput; at: number }> = [];
+  const enter = (input: ExecInput) => {
+    next.set(input.key, continuations(s, input).flatMap((edge) => {
+      const node = s.index.node(edge.targetNodeId);
+      const target = node && execInput(node, edge.targetPinId);
+      return target && !visited.has(target.key) ? [target] : [];
+    }));
+    stack.push({ input, at: 0 });
+  };
+  enter(start);
+  while (stack.length > 0) {
+    const top = stack.at(-1)!;
+    const target = next.get(top.input.key)![top.at++];
+    if (target === undefined) order.push(stack.pop()!.input);
+    else if (!next.has(target.key)) enter(target);
+  }
+  order.reverse();
+
+  // Dominators as positions in reverse post order (Cooper, Harvey and Kennedy).
+  const position = new Map(order.map((input, index) => [input.key, index]));
+  const arrivals: number[][] = order.map(() => []);
+  order.forEach((input, index) => {
+    for (const target of next.get(input.key)!) arrivals[position.get(target.key)!]!.push(index);
+  });
+  const dominator: Array<number | undefined> = [0];
+  const nearest = (a: number, b: number): number => {
+    while (a !== b) {
+      if (a > b) a = dominator[a]!;
+      else b = dominator[b]!;
+    }
+    return a;
+  };
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let index = 1; index < order.length; index++) {
+      const found = arrivals[index]!.filter((from) => dominator[from] !== undefined).reduce(nearest);
+      if (dominator[index] === found) continue;
+      dominator[index] = found;
+      changed = true;
+    }
+  }
+  for (let index = 1; index < order.length; index++) {
+    if (arrivals[index]!.filter((from) => nearest(from, index) !== index).length < 2) continue;
+    const { key } = order[dominator[index]!]!;
+    merges.set(key, [...(merges.get(key) ?? []), order[index]!]);
+  }
+  return merges;
+}

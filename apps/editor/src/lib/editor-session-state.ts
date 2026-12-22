@@ -1,4 +1,5 @@
 import type { SerializedActor, SerializedTimelineClip } from "@haptic/core";
+import { createGraphClipboard, type GraphClipboard } from "@haptic/graph-ui";
 import type { EditorCameraSessionState } from "@haptic/render";
 import type { ClassMemberClipboard } from "./class-member-clipboard";
 import type { CopiedComponent } from "./component-clipboard";
@@ -9,6 +10,13 @@ import type { PlaceActorsView } from "./place-actors";
 import { DEFAULT_SCENE_ASSET_KINDS, type SceneAssetKind } from "./scene-assets";
 
 export type GraphSessionViewport = { x: number; y: number; zoom: number };
+
+/**
+ * Graphs of one kind paste each other's nodes: every Class graph with its functions and the scripts of Scenes and Scene
+ * Layers, Materials with Material Functions, Particle Graphs, one Extension's graph type, transition rules, and the
+ * state graphs of 2D or of 3D Animation Graphs.
+ */
+export type GraphClipboardKind = "script" | "material" | "particle" | `extension:${string}` | "anim-rule" | "anim-pose-2d" | "anim-pose-3d";
 
 const NO_PREVIEW_ENTRIES: ReadonlyMap<string, number> = new Map();
 
@@ -38,8 +46,8 @@ export type AssetsPanelPreferences = {
  * camera poses, graph pan/zoom per surface and particle module cards the
  * user closed, plus the clipboards of the Outliner (actors), the Inspector's
  * component cards (one component's data, shared by Scene, Scene Layer, Class and
- * Prefab Inspectors), the Class tree (members), the Clips window (Timeline Clips) and the Timeline window (keys
- * and tracks), which outlive the document they were copied from, and the
+ * Prefab Inspectors), the Class tree (members), the Clips window (Timeline Clips), the Timeline window (keys
+ * and tracks) and the graph canvases (nodes, by kind of graph), which outlive the document they were copied from, and the
  * Place Actors view (search, category, filters, sort and scroll) for Scenes
  * and for Scene Layers, and the Assets panel's view choices. Nothing here is
  * persisted: it lives in memory only.
@@ -137,6 +145,14 @@ export class EditorSessionState {
 
   readCopiedClassMembers(): ClassMemberClipboard | null {
     return this.classMemberClipboard ? structuredClone(this.classMemberClipboard) : null;
+  }
+
+  private readonly graphClipboards = new Map<GraphClipboardKind, GraphClipboard>();
+
+  graphClipboard(kind: GraphClipboardKind): GraphClipboard {
+    let clipboard = this.graphClipboards.get(kind);
+    if (!clipboard) this.graphClipboards.set(kind, (clipboard = createGraphClipboard()));
+    return clipboard;
   }
 
   /** Keyed by host kind: Scene Layers list other categories than Scenes. */

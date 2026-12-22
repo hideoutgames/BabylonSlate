@@ -7,7 +7,7 @@ import {
   localShapeBounds,
 } from "./contact-shape";
 import type { BodyRecord, ColliderRecord } from "./havok-records";
-import { checked, embindEnumValue, fromHavokLength } from "./havok-wasm-memory";
+import { checked, checkedValue, embindEnumValue, fromHavokLength } from "./havok-wasm-memory";
 
 /** Bit of each contact kind in `HavokContacts.pendingKinds`. */
 const KIND_BIT: Readonly<Record<PhysicsContactEvent["kind"], number>> = { hit: 1, overlapBegin: 2, overlapEnd: 4 };
@@ -16,6 +16,17 @@ function contactDistance(collider: ColliderRecord, x: number, y: number, z: numb
   if (collider.bounds === undefined && (collider.desc.shape.kind === "convex" || collider.desc.shape.kind === "mesh"))
     collider.bounds = localShapeBounds(collider.desc.shape);
   return colliderSignedDistance(collider.desc, collider.bounds ?? null, x, y, z);
+}
+
+type HitEvent = Extract<PhysicsContactEvent, { kind: "hit" }>;
+
+/** An actor pair's key in ordered (`a` before `b`) overlap maps. */
+function overlapKey(a: string, b: string): string {
+  return a < b ? `${a.length}:${a}${b}` : `${b.length}:${b}${a}`;
+}
+
+function copyHit(hit: HitEvent): HitEvent {
+  return { ...hit, location: { ...hit.location }, normal: { ...hit.normal } };
 }
 
 /** What the contact pipeline reads from the backend that owns the world; it never calls back. */
@@ -38,6 +49,7 @@ export class HavokContacts {
   private readonly collisionStarted: number;
   private readonly collisionContinued: number;
   private readonly collisionFinished: number;
+  private readonly triggerEntered: number;
   private readonly triggerExited: number;
   /** Contact reporting changes waiting for the body's open trigger overlaps to end (`requestReporting`). */
   private readonly pendingReporting = new Map<BodyRecord, boolean>();
@@ -69,6 +81,18 @@ export class HavokContacts {
       refreshing: boolean;
     }
   >();
+  /**
+   * Each touching actor pair's latest hit (a copy: scripts get an event's own vectors), its bodies and the step that
+   * last saw it, by ordered actor pair.
+   */
+  private readonly touching = new Map<string, Map<string, { hit: HitEvent; bodies: readonly [number, number]; step: number }>>();
+  /** Counts native steps, to tell the pairs of `touching` this one saw. */
+  private step = 0;
+  /**
+   * Open overlaps Havok reported no entry for (`holdOverlap`), by pair key: each is one contact of its pair. `ending`:
+   * Havok reported the exit of a compound's last shape, and another it missed may still be inside.
+   */
+  private readonly heldOverlaps = new Map<string, { a: BodyRecord; b: BodyRecord; ending: boolean }>();
 
   constructor(host: HavokContactHost) {
     this.host = host;
@@ -77,6 +101,7 @@ export class HavokContacts {
     this.collisionContinued = embindEnumValue(et.COLLISION_CONTINUED);
     this.collisionFinished = embindEnumValue(et.COLLISION_FINISHED);
     // Havok 1.3.14 WASM emits 8 (TRIGGER_ENTERED) / 16 (TRIGGER_EXITED) without exposing them on runtime `EventType`.
+    this.triggerEntered = 8;
     this.triggerExited = 16;
     this.collideEventMask = this.collisionStarted | this.collisionContinued | this.collisionFinished;
   }
@@ -105,6 +130,7 @@ export class HavokContacts {
    * first, then triggers, the order Babylon's `HavokPlugin` reported them in.
    */
   drainNativeEvents(): void {
+    this.step++;
     const havok = this.host.havok;
     const worldId = this.host.worldId;
     const worldAddr = Number(worldId[0]);
@@ -182,6 +208,89 @@ export class HavokContacts {
     this.recordNativeContact(otherHpBodyId, kinematicHpBodyId, this.collisionStarted, false, point, normal, 0);
   }
 
+  /**
+   * Havok raises no event for a pair asleep in contact, though it still touches: its hit repeats every step, as it
+   * does awake, until one of them wakes. Whatever parts them wakes them first.
+   */
+  repeatRestingHits(): void {
+    this.touching.forEach((others, actorAId) => {
+      others.forEach((touch, actorBId) => {
+        if (touch.step === this.step) return;
+        if (!this.asleepTogether(touch.bodies)) {
+          others.delete(actorBId);
+          if (!others.size) this.touching.delete(actorAId);
+          return;
+        }
+        touch.step = this.step;
+        if (this.isPending("hit", actorAId, actorBId)) return;
+        const hit = copyHit(touch.hit);
+        this.enqueueContact(hit);
+        this.hitBodies.set(hit, touch.bodies);
+      });
+    });
+  }
+
+  /** Whether the pair still exists and reports, and each dynamic body of it (at least one) sleeps. */
+  private asleepTogether(bodies: readonly [number, number]): boolean {
+    let dynamic = false, reporting = false;
+    for (const hpBodyId of bodies) {
+      const record = this.host.bodies.get(this.host.bodyIdByHpId.get(hpBodyId) ?? "");
+      if (!record) return false;
+      reporting ||= record.reporting;
+      if (record.desc.motionType !== "dynamic") continue;
+      dynamic = true;
+      const state = checkedValue(this.host.havok, this.host.havok.HP_Body_GetActivationState(record.hpBodyId), "body activation");
+      if (state !== this.host.havok.ActivationState.INACTIVE) return false;
+    }
+    return dynamic && reporting;
+  }
+
+  private noteTouch(hit: HitEvent, bodies: readonly [number, number]): void {
+    let others = this.touching.get(hit.actorAId);
+    if (!others) this.touching.set(hit.actorAId, (others = new Map()));
+    const touch = others.get(hit.actorBId);
+    if (!touch) {
+      others.set(hit.actorBId, { hit: copyHit(hit), bodies, step: this.step });
+      return;
+    }
+    Object.assign(touch.hit.location, hit.location);
+    Object.assign(touch.hit.normal, hit.normal);
+    touch.hit.colliderAId = hit.colliderAId;
+    touch.hit.colliderBId = hit.colliderBId;
+    touch.bodies = bodies;
+    touch.step = this.step;
+  }
+
+  /** Whether the bodies' actors overlap, confirmed since a teleport or a new shape of either. */
+  overlapOpen(a: BodyRecord, b: BodyRecord): boolean {
+    return this.activeTriggerPairs.get(overlapKey(a.desc.actorId, b.desc.actorId))?.refreshing === false;
+  }
+
+  /** Opens, or confirms, an overlap that Havok raises no entry event for; `releaseHeldOverlaps` gives it up. */
+  holdOverlap(a: BodyRecord, b: BodyRecord): void {
+    this.recordNativeContact(Number(a.hpBodyId[0]), Number(b.hpBodyId[0]), this.triggerEntered, true, null, null, 0);
+    // Not opened between a host and the trigger of an actor it hosts.
+    if (this.overlapOpen(a, b)) this.heldOverlaps.set(overlapKey(a.desc.actorId, b.desc.actorId), { a, b, ending: false });
+  }
+
+  /**
+   * Gives up each held overlap that Havok has entered by now, and ends each whose bodies no longer `overlap`; `entry`
+   * asks for one deep enough to open, not only to stay open.
+   */
+  releaseHeldOverlaps(overlap: (a: BodyRecord, b: BodyRecord, entry: boolean) => boolean): void {
+    for (const [key, held] of this.heldOverlaps) {
+      const pair = this.activeTriggerPairs.get(key);
+      if (pair?.contacts === 1 && overlap(held.a, held.b, held.ending)) {
+        held.ending = false;
+        continue;
+      }
+      this.heldOverlaps.delete(key);
+      if (!pair || --pair.contacts > 0) continue;
+      this.activeTriggerPairs.delete(key);
+      this.pushOverlapEnd(pair);
+    }
+  }
+
   /** After the native step: overlap exits naming actors refreshed or retired before it are no longer ignored. */
   nativeStepEnded(): void {
     this.resetTriggerActors.clear();
@@ -202,6 +311,8 @@ export class HavokContacts {
   clear(): void {
     this.pendingReporting.clear();
     this.activeTriggerPairs.clear();
+    this.heldOverlaps.clear();
+    this.touching.clear();
     this.clearPendingContacts();
     this.resetTriggerActors.clear();
   }
@@ -286,7 +397,11 @@ export class HavokContacts {
     // Other bodies name their actor's first collider. On a trigger actor route
     // overlap events to its trigger component, even after a blocking collider.
     const swapped = a > b;
-    if (kind === "hit" && (swapped ? this.isPending(kind, b, a) : this.isPending(kind, a, b))) return;
+    if (kind === "hit" && (swapped ? this.isPending(kind, b, a) : this.isPending(kind, a, b))) {
+      const touch = swapped ? this.touching.get(b)?.get(a) : this.touching.get(a)?.get(b);
+      if (touch) touch.step = this.step;
+      return;
+    }
     colliderAId ??= this.firstColliderIdForActor(a, isTriggerEvent);
     colliderBId ??= this.firstColliderIdForActor(b, isTriggerEvent);
     if (swapped) {
@@ -300,7 +415,7 @@ export class HavokContacts {
     if (kind === "overlapBegin" || kind === "overlapEnd") {
       // Havok reports each overlapping child-shape pair. Keep the actor overlap
       // alive until its final shape leaves, including events on later ticks.
-      const pairKey = `${a.length}:${a}${b}`;
+      const pairKey = overlapKey(a, b);
       const pair = this.activeTriggerPairs.get(pairKey);
       if (kind === "overlapBegin") {
         if (pair) {
@@ -323,6 +438,13 @@ export class HavokContacts {
         if (!pair) return;
         pair.contacts -= 1;
         if (pair.contacts > 0) return;
+        const bodyA = this.host.bodies.get(this.host.bodyIdByHpId.get(bodyAHpId)!)!;
+        const bodyB = this.host.bodies.get(this.host.bodyIdByHpId.get(bodyBHpId)!)!;
+        if (bodyA.colliders.size > 1 || bodyB.colliders.size > 1) {
+          pair.contacts = 1;
+          this.heldOverlaps.set(pairKey, { a: bodyA, b: bodyB, ending: true });
+          return;
+        }
         this.activeTriggerPairs.delete(pairKey);
         // End on the colliders the begin event named.
         colliderAId = pair.colliderAId;
@@ -341,7 +463,7 @@ export class HavokContacts {
       return;
     }
     const sign = swapped ? -1 : 1;
-    const hit: PhysicsContactEvent = {
+    const hit: HitEvent = {
       kind,
       ...pair,
       location: {
@@ -356,7 +478,9 @@ export class HavokContacts {
       },
     };
     this.enqueueContact(hit);
-    this.hitBodies.set(hit, [bodyAHpId, bodyBHpId]);
+    const bodies = [bodyAHpId, bodyBHpId] as const;
+    this.hitBodies.set(hit, bodies);
+    this.noteTouch(hit, bodies);
   }
 
   /** Ends an actor overlap with the colliders its begin event named. */
@@ -472,10 +596,11 @@ export class HavokContacts {
     this.retainPendingContacts(
       (event) => event.kind !== "hit" || !this.pendingHitInvolves(event, record),
     );
-    for (const pair of this.activeTriggerPairs.values()) {
+    for (const [key, pair] of this.activeTriggerPairs) {
       if (pair.actorAId !== actorId && pair.actorBId !== actorId) continue;
       pair.contacts = 0;
       pair.refreshing = true;
+      this.heldOverlaps.delete(key);
     }
     this.resetTriggerActors.add(actorId);
   }
@@ -507,6 +632,7 @@ export class HavokContacts {
     for (const [key, pair] of this.activeTriggerPairs) {
       if (pair.actorAId !== actorId && pair.actorBId !== actorId) continue;
       this.activeTriggerPairs.delete(key);
+      this.heldOverlaps.delete(key);
       this.pushOverlapEnd(pair);
     }
     this.resetTriggerActors.add(actorId);

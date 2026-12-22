@@ -84,7 +84,7 @@ export function applyWorldDeltaToMesh(
   }
   const whole = decomposeAsAuthored(local, mesh, scratchScale, scratchRotation, scratchPosition);
   mesh.position.copyFrom(scratchPosition);
-  // One shrunk to 0 only moves: its turn and scale cannot be read back.
+  // Shrunk to 0 on two axes or more it only moves: its turn and scale cannot be read back.
   if (!whole) return;
   mesh.rotationQuaternion ??= new Quaternion();
   mesh.rotationQuaternion.copyFrom(scratchRotation);

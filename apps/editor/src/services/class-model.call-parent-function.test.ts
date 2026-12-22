@@ -9,6 +9,7 @@ import {
 import { CALL_PARENT_FUNCTION_NODE_ID } from "@haptic/scripting-nodes";
 import { loadCodeTools } from "../lib/code-tools";
 import { codeHeaderForSave, compileCodeDocumentsWith } from "./code-compiler";
+import { GraphScriptCompileCache } from "./script-compiler";
 import { codeParentCatalog } from "../lib/code-header";
 import { classGraphFromHeaderPayload, withOpenClassGraphs } from "../lib/logic-graph-document";
 import { addParentFunctionCall } from "../lib/parent-function-call";
@@ -138,6 +139,19 @@ describe("Call Parent Function", () => {
     } finally {
       session.stop();
     }
+  });
+
+  it("waits for the parent's Delay in Play after Compile on Save compiled the child without its parent", () => {
+    const base = grand();
+    const slice = base.graph.functionGraphs![DESCRIBE.id]!;
+    slice.nodes.push(node("g-delay", "timers.delay", { "default:duration": 0.05 }));
+    slice.edges.push(exec(slice.nodes.find((entry) => entry.id === "g-log")!, slice.nodes.find((entry) => entry.id === "g-delay")!));
+    const child = level("Child", "Grand");
+    const cache = new GraphScriptCompileCache();
+    const spawnClassGraphs = { Grand: base.graph, Child: child.graph };
+    compileDocs([child], { cache, spawnClassGraphs });
+    const played = compileDocs([base, child], { cache, spawnClassGraphs });
+    expect(played.find((entry) => entry.classId === "Child")!.source).toContain('(yield ctx.invokeParentFunction("Grand", "Describe"');
   });
 
   it("passes by-reference inputs through: the parent writes the caller's variable", async () => {

@@ -1,6 +1,6 @@
 import type { OverlayLayoutCanvas, OverlaySafeAreaInsets, OverlayVisibility, SerializedActor, Transform, VirtualizedItem } from "@haptic/core";
 import { ActorComponent, type Actor } from "@haptic/object-model";
-import { actorLayoutName, actorLayoutParentId, actorLayoutVisibility, sameActorLayoutBlocks, sameActorVirtualItem, sameLayoutProperties, type ActorLayoutBlocks, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
+import { actorLayoutName, actorLayoutParentId, actorLayoutVisibility, holdsLayoutDesign, sameActorLayoutBlocks, sameActorVirtualItem, sameLayoutProperties, type ActorLayoutBlocks, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
 
 type Owner = Actor | ActorComponent;
 type TextureSizes = Readonly<Record<string, { width: number; height: number }>>;
@@ -46,13 +46,16 @@ interface Recorded {
   properties: Array<Readonly<Record<string, unknown>> | undefined>;
   /** Per owner: position, rotation and scale as the layout left them. */
   poses: Float64Array;
+  /** Per owner: whether that pose stands for a design pose (`holdsLayoutDesign`). */
+  designs: boolean[];
   safeArea: unknown[];
   /** Each textured component's guid and the size the layout measured for it. */
   textureGuids: string[];
   textureWidths: unknown[];
   textureHeights: unknown[];
-  /** The text inputs' revision (drawn texts, revealed counts, layout fonts) the layout read. */
-  textRevision: number | undefined;
+  /** The text inputs' revisions the layout read (`SceneLayerTextInputs`). */
+  fontsRevision: number | undefined;
+  revealRevision: number | undefined;
   /** The canvas and view the layout laid out for (`OverlayLayoutCanvas`), as a key; "" without one. */
   canvas: string;
 }
@@ -80,7 +83,7 @@ export class SceneLayerLayoutGate {
     texturePixelSizes: TextureSizes, safeAreaInsets: Partial<OverlaySafeAreaInsets>, text?: SceneLayerTextInputs, canvas?: OverlayLayoutCanvas): boolean {
     const recorded = this.layers.get(layerId);
     if (!recorded || owners === undefined || recorded.owners !== owners || recorded.actors.length !== actors.length) return false;
-    if (recorded.textRevision !== text?.revision) return false;
+    if (recorded.fontsRevision !== text?.fontsRevision) return false;
     if (recorded.canvas !== canvasKey(canvas)) return false;
     const safe = recorded.safeArea;
     if (!same(safe[0], safeAreaInsets.left) || !same(safe[1], safeAreaInsets.right) || !same(safe[2], safeAreaInsets.top) || !same(safe[3], safeAreaInsets.bottom)) return false;
@@ -88,7 +91,9 @@ export class SceneLayerLayoutGate {
       const size = texturePixelSizes[recorded.textureGuids[index]!];
       if (!same(size?.width, recorded.textureWidths[index]) || !same(size?.height, recorded.textureHeights[index])) return false;
     }
-    const { poses, revisions, transformRevisions, parentIds, properties } = recorded;
+    const { poses, designs, revisions, transformRevisions, parentIds, properties } = recorded;
+    // Some text revealed letters or draws another text: it lays out only the layers whose own Rich Texts changed.
+    const revealed = recorded.revealRevision !== text?.revealRevision;
     let cursor = 0;
     for (let index = 0; index < actors.length; index++) {
       const actor = actors[index]!;
@@ -106,7 +111,7 @@ export class SceneLayerLayoutGate {
       if (role === 1) continue;
       if (owners[cursor] !== actor) return false;
       if (actor.transformRevision !== transformRevisions[cursor]) {
-        if (!samePose(actor.transform, poses, cursor * POSE_LENGTH)) return false;
+        if (designs[cursor] && !holdsLayoutDesign(actor) || !samePose(actor.transform, poses, cursor * POSE_LENGTH)) return false;
         transformRevisions[cursor] = actor.transformRevision;
       }
       cursor++;
@@ -117,7 +122,7 @@ export class SceneLayerLayoutGate {
           if (!samePose(component.transform, poses, cursor * POSE_LENGTH)) return false;
           transformRevisions[cursor] = component.transformRevision;
         }
-        if (component.variablesRevision !== revisions[cursor]) {
+        if (component.variablesRevision !== revisions[cursor] || revealed && component.classId === "2DRichTextComponent") {
           const read = properties[cursor];
           if (!read || !sameLayoutProperties(component, read, text)) return false;
           revisions[cursor] = component.variablesRevision;
@@ -125,7 +130,9 @@ export class SceneLayerLayoutGate {
         cursor++;
       }
     }
-    return cursor === owners.length;
+    if (cursor !== owners.length) return false;
+    recorded.revealRevision = text?.revealRevision;
+    return true;
   }
 
   /**
@@ -139,10 +146,11 @@ export class SceneLayerLayoutGate {
     const poses = previous?.poses.length === owners.length * POSE_LENGTH ? previous.poses : new Float64Array(owners.length * POSE_LENGTH);
     const recorded: Recorded = previous ?? {
       actors: [], roles: [], actorRevisions: [], actorNames: [], actorParentIds: [], actorVisibility: [], actorBlocks: [], actorItems: [],
-      owners, revisions: [], transformRevisions: [], parentIds: [], properties: [], poses,
-      safeArea: [], textureGuids: [], textureWidths: [], textureHeights: [], textRevision: undefined, canvas: "",
+      owners, revisions: [], transformRevisions: [], parentIds: [], properties: [], poses, designs: [],
+      safeArea: [], textureGuids: [], textureWidths: [], textureHeights: [], fontsRevision: undefined, revealRevision: undefined, canvas: "",
     };
-    recorded.textRevision = text?.revision;
+    recorded.fontsRevision = text?.fontsRevision;
+    recorded.revealRevision = text?.revealRevision;
     recorded.canvas = canvasKey(canvas);
     recorded.actors.length = recorded.roles.length = recorded.actorRevisions.length = actors.length;
     recorded.actorNames.length = recorded.actorParentIds.length = recorded.actorVisibility.length = recorded.actorItems.length = actors.length;
@@ -170,7 +178,7 @@ export class SceneLayerLayoutGate {
     recorded.poses = poses;
     recorded.safeArea.length = 0;
     recorded.safeArea.push(safeAreaInsets.left, safeAreaInsets.right, safeAreaInsets.top, safeAreaInsets.bottom);
-    recorded.revisions.length = recorded.transformRevisions.length = recorded.parentIds.length = owners.length;
+    recorded.revisions.length = recorded.transformRevisions.length = recorded.parentIds.length = recorded.designs.length = owners.length;
     recorded.textureGuids.length = recorded.textureWidths.length = recorded.textureHeights.length = 0;
     let exact = true;
     for (let cursor = 0; cursor < owners.length; cursor++) {
@@ -180,6 +188,7 @@ export class SceneLayerLayoutGate {
       writePose(owner.transform, poses, cursor * POSE_LENGTH);
       // A Float64Array coerces; an owner whose transform is not made of numbers cannot be compared exactly.
       if (!samePose(owner.transform, poses, cursor * POSE_LENGTH)) exact = false;
+      recorded.designs[cursor] = !(owner instanceof ActorComponent) && holdsLayoutDesign(owner);
       if (!(owner instanceof ActorComponent)) { recorded.parentIds[cursor] = null; continue; }
       recorded.parentIds[cursor] = owner.parentId;
       const guid = owner.getVariable("textureGuid");

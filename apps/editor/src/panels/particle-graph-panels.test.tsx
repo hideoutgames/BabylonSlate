@@ -450,6 +450,18 @@ describe("ParticleGraphDetails", () => {
     }>;
     expect(stops[0]).toEqual({ position: 0, value: [1, 2, 1] });
   });
+
+  it("moves a vector Gradient stop once, where its typed Position ends, past the stops on the way", () => {
+    const doc = createDefaultParticleGraphDocument("Embers");
+    const stops = [{ position: 0, value: [1, 0, 0] }, { position: 0.5, value: [2, 0, 0] }, { position: 1, value: [3, 0, 0] }];
+    nodeOf(doc, "gradient").properties = { ...nodeOf(doc, "gradient").properties, valueType: "vec3", stops };
+    const history = renderDetails(doc, "gradient");
+    const field = screen.getByTestId("property-stop-2-position");
+    for (const value of ["0", "0.", "0.7", "0.75"]) fireEvent.change(field, { target: { value } });
+    fireEvent.blur(field);
+    expect(nodeOf(history.read(), "gradient").properties.stops).toEqual([stops[0], stops[1], { position: 0.75, value: [3, 0, 0] }]);
+    expect(history.changes()).toBe(1);
+  });
 });
 
 describe("ParticleGraphDetails with several nodes selected", () => {

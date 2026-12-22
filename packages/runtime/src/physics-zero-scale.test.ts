@@ -42,6 +42,9 @@ describe.each(Object.keys(backends))("a scale of 0 in a %s world", (name) => {
   it.each([
     ["on every axis", { x: 0, y: 0, z: 0 }],
     ["on one axis", { x: 0, y: 1, z: 1 }],
+    // A script that multiplies a scale every tick stays this close to 0 for seconds.
+    ["almost, on every axis,", { x: 1e-20, y: 1e-20, z: 1e-20 }],
+    ["almost, on one axis and mirrored,", { x: -5e-5, y: 1, z: 1 }],
   ])("%s takes the actor out of collision until it grows again", async (_axes, flat) => {
     const backend = await backends[name]!();
     const sync = new PhysicsWorldSync(backend);
@@ -57,6 +60,56 @@ describe.each(Object.keys(backends))("a scale of 0 in a %s world", (name) => {
       Object.assign(actor.transform.scale, { x: 1, y: 1, z: 1 });
       sync.step(1 / 60, world);
       expect(hit()).toBe(true);
+    } finally { sync.dispose(); }
+  });
+
+  it.each([
+    ["on every axis", { x: 0, y: 0, z: 0 }],
+    ["on one axis", { x: 0, y: 1, z: 1 }],
+    ["almost, on every axis,", { x: 3e-8, y: 3e-8, z: 3e-8 }],
+    ["almost, on one axis and mirrored,", { x: -3e-8, y: 1, z: 1 }],
+  ])("%s on a parent leaves a kinematic child its place and rotation once it grows again", async (_axes, flat) => {
+    const backend = await backends[name]!();
+    const sync = new PhysicsWorldSync(backend);
+    const world = newWorld();
+    try {
+      const parent = spawn(world, "parent", planar);
+      const child = spawn(world, "child", planar, { parentId: "parent", x: 300, motionType: "kinematic" });
+      Object.assign(child.transform.position, { y: 40 });
+      Object.assign(child.transform.rotation, { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 });
+      sync.step(1 / 60, world);
+      for (const scale of [flat, flat, { x: 1, y: 1, z: 1 }, { x: 1, y: 1, z: 1 }]) {
+        Object.assign(parent.transform.scale, scale);
+        sync.step(1 / 60, world);
+      }
+      const { position, rotation } = child.transform;
+      expect(position.x).toBeCloseTo(300, 2);
+      expect(position.y).toBeCloseTo(40, 2);
+      expect(Math.abs(rotation.z)).toBeCloseTo(Math.SQRT1_2, 5);
+      expect(Math.abs(rotation.w)).toBeCloseTo(Math.SQRT1_2, 5);
+      expect(backend.getBodyTransform("body:child")!.position.x).toBeCloseTo(300, 2);
+    } finally { sync.dispose(); }
+  });
+
+  it.each([
+    ["shrinks away", (size: number) => ({ x: size, y: size, z: size })],
+    ["turns over", (size: number) => ({ x: size, y: 1, z: 1 })],
+  ])("goes on simulating at every size towards it while a coin of 24 corners, 1 across, %s", async (_how, scaled) => {
+    const backend = await backends[name]!();
+    const sync = new PhysicsWorldSync(backend);
+    const world = newWorld();
+    try {
+      const coin = spawn(world, "coin", planar, { motionType: "kinematic" });
+      const ring = (z?: number) => Array.from({ length: 24 }, (_, i) => ({ x: Math.cos((i * Math.PI) / 12) / 2, y: Math.sin((i * Math.PI) / 12) / 2, ...(z === undefined ? {} : { z }) }));
+      coin.components.find((component) => component.classId === "ColliderComponent")!
+        .setVariable("shape", planar ? { kind: "polygon", points: ring() } : { kind: "convex", points: [...ring(-0.05), ...ring(0.05)] });
+      const hit = () => backend.lineTrace({ x: -10, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }).hit;
+      for (const size of [1, 0.1, 0.012, 0.005, 5e-4, 1.1e-4, 0, -1.1e-4, -0.005, -0.1, -1]) {
+        Object.assign(coin.transform.scale, scaled(size));
+        sync.step(1 / 60, world);
+        // In between it is too small for a trace to find.
+        if (size === 0 || Math.abs(size) >= 0.1) expect(hit()).toBe(size !== 0);
+      }
     } finally { sync.dispose(); }
   });
 

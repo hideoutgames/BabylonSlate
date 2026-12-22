@@ -14,6 +14,7 @@ import {
   objectLiteralKey,
   type MemberPinRow,
 } from "./member-pins";
+import { shareIfContainerType } from "./cow-helpers";
 
 /** A method signature row that becomes a Call Interface pin. */
 export function isCallInterfaceMethodPin(row: MemberPinRow | undefined): boolean {
@@ -92,7 +93,7 @@ export const interfaceNodes: NodeDefinition[] = [
         ) {
           continue;
         }
-        args.push(`${objectLiteralKey(pinDef.name)}: ${ctx.input(pinDef.id)}`);
+        args.push(`${objectLiteralKey(pinDef.name)}: ${shareIfContainerType(ctx, pinDef.type, ctx.input(pinDef.id))}`);
       }
       const call = `ctx.callInterface(${targetExpr}, ${jsonProp(properties, "interfaceGuid")}, ${jsonProp(properties, "method")}, { ${args.join(", ")} })`;
       const outPins = ctx.node.pins.filter(

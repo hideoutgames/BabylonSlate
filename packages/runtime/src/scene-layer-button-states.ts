@@ -6,9 +6,12 @@ export type OverlayButtonPointerEvent = "onMouseEnter" | "onMouseLeave" | "onCli
 
 /** One button's pointer state: what the pointer does (`over`) and what the button shows of it. */
 type ButtonState = {
-  /** The pointer is over it (the host's hover, Is Enabled aside): Hovered while it takes input. */
-  over: boolean;
-  pressed: boolean;
+  /** What the host's events name the hover over it by (Is Enabled aside), null while none is: Hovered while it takes input. */
+  over: string | null;
+  /** On Mouse Enter ran for the hover, so On Mouse Leave ends it. */
+  entered: boolean;
+  /** What the host's events name the press on it by, null while none holds it. */
+  pressed: string | null;
   /** Focus navigation's Activate input holds it down (keyboard or gamepad): Pressed too while it takes input. */
   activated: boolean;
   /** The press was refused or ended by the button (it stopped taking input): the release runs no On Click. */
@@ -54,38 +57,51 @@ export class SceneLayerButtonStates {
     return layerActorTakesPointer(owner, (guid) => this.host.findActor(guid)) && layerComponentTakesInput(button);
   }
 
+  /** The live button that heard the hover or press `event` ends begin under the name `source`, whichever actor it is on now. */
+  begun(event: OverlayButtonPointerEvent, source: string): ActorComponent | undefined {
+    const field = event === "onMouseLeave" ? "over" : event === "onPressEnd" ? "pressed" : undefined;
+    if (field) for (const [button, state] of this.states) if (state[field] === source && button.owner && !button.owner.destroyed) return button;
+    return undefined;
+  }
+
   private stateOf(button: ActorComponent): ButtonState {
     let state = this.states.get(button);
-    if (!state) { state = { over: false, pressed: false, activated: false, cancelled: false }; this.states.set(button, state); }
+    if (!state) { state = { over: null, entered: false, pressed: null, activated: false, cancelled: false }; this.states.set(button, state); }
     return state;
   }
 
-  /** A pointer event the host sent for `button`: updates its state, and runs the event when the button takes it. */
-  pointer(button: ActorComponent, event: OverlayButtonPointerEvent): void {
+  /**
+   * A pointer event the host sent for `button`, naming it by `source`: updates its state, and runs the event when the
+   * button takes it.
+   */
+  pointer(button: ActorComponent, event: OverlayButtonPointerEvent, source: string): void {
     const state = this.stateOf(button);
     const takes = this.takesInput(button);
     switch (event) {
       case "onMouseEnter": {
-        const was = state.over;
-        state.over = true;
-        if (takes && !was) this.host.event(button, event);
+        const was = state.over !== null;
+        state.over = source;
+        if (!takes || was) break;
+        state.entered = true;
+        this.host.event(button, event);
         break;
       }
       case "onMouseLeave": {
-        const was = state.over;
-        state.over = false;
-        if (takes && was) this.host.event(button, event);
+        const { entered } = state;
+        state.over = null;
+        state.entered = false;
+        if (takes && entered) this.host.event(button, event);
         break;
       }
       case "onPressStart":
         state.cancelled = !takes;
         if (!takes) break;
-        state.pressed = true;
+        state.pressed = source;
         this.host.event(button, event);
         break;
       case "onPressEnd":
-        if (!state.pressed) break;
-        state.pressed = false;
+        if (state.pressed === null) break;
+        state.pressed = null;
         this.host.event(button, event);
         break;
       case "onClick":
@@ -131,18 +147,20 @@ export class SceneLayerButtonStates {
     if (!state) return;
     if (button.destroyed || !button.owner || button.owner.destroyed) { this.states.delete(button); return; }
     const takes = this.takesInput(button);
-    if (state.pressed && !takes) {
-      state.pressed = false;
+    // Scene Only: the host has let go of every pointer, and the session drops the leaves it sends for them.
+    if (!this.host.layersTakeInput()) { state.over = null; state.entered = false; }
+    if (state.pressed !== null && !takes) {
+      state.pressed = null;
       state.cancelled = true;
       if (this.host.canRun(button)) this.host.event(button, "onPressEnd");
     }
     // An activation that stops taking input ends with the button's focus, which navigation drops then (no Click).
     if (state.activated && !takes) state.activated = false;
-    const hovered = state.over && takes, pressed = (state.pressed || state.activated) && takes;
+    const hovered = state.over !== null && takes, pressed = (state.pressed !== null || state.activated) && takes;
     if (button.getVariable("hovered") !== hovered) { button.setVariable("hovered", hovered); changed = true; }
     if (button.getVariable("pressed") !== pressed) { button.setVariable("pressed", pressed); changed = true; }
     // The state Material follows the state (`overlayButtonCurrentMaterial` of the variables just written).
     if (changed && overlayButtonHasMaterial(Object.fromEntries(button.variables))) this.host.material(button);
-    if (!state.over && !state.pressed && !state.activated && !state.cancelled) this.states.delete(button);
+    if (state.over === null && state.pressed === null && !state.activated && !state.cancelled) this.states.delete(button);
   }
 }

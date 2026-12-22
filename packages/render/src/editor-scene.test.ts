@@ -10,7 +10,14 @@ import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
-import { embedGlbExternalImages, encodeGlbJsonBin } from "@haptic/assets";
+import {
+  createDefaultSpritePayload,
+  createDefaultTilemapPayload,
+  embedGlbExternalImages,
+  encodeGlbJsonBin,
+  normalizeTilesetPayload,
+  textureSpriteId,
+} from "@haptic/assets";
 import {
   createActor,
   createDefaultScene,
@@ -55,6 +62,8 @@ import {
   GIZMO_ROTATION_THICKNESS,
   GIZMO_SHAFT_THICKNESS,
 } from "./gizmo-host";
+import { FontRegistry, type FontFaceLike } from "./font-registry";
+import type { MeshAssetContext } from "./mesh-assets";
 import { RenderScheduler } from "./render-scheduler";
 import { isEditorModelPlaceholder } from "./glb-anim";
 import { isColliderVisualMesh } from "./collider-visual";
@@ -1212,7 +1221,7 @@ describe("EditorSceneSync", () => {
   it("rebuilds meshes when setMeshAssets payloads actually change", () => {
     const { scene } = createHandle();
     const sync = new EditorSceneSync(scene);
-    sync.apply(sceneWith([createActor("a", "A")]));
+    sync.apply(sceneWith([createActor("a", "A", { components: [{ id: "c", classId: "2DTextureComponent", properties: { textureGuid: "tex-1" } }] })]));
     sync.setMeshAssets({
       textureBytes: new Map([["tex-1", new Uint8Array([1, 2, 3, 4])]]),
     });
@@ -1226,10 +1235,77 @@ describe("EditorSceneSync", () => {
     expect(before!.isDisposed()).toBe(true);
   });
 
+  describe("an install that changed", () => {
+    const visual = (classId: string, properties: Record<string, unknown>) => [{ id: "c", classId, properties }];
+    const actors = [
+      createActor("crate", "Crate", { components: [createMeshComponent("c", "box")] }),
+      createActor("hero", "Hero", { components: visual("SpriteComponent", { assetGuid: "hero-sprite" }) }),
+      createActor("door", "Door", { components: visual("SpriteComponent", { assetGuid: textureSpriteId("door-texture") }) }),
+      createActor("ground", "Ground", { components: visual("TilemapComponent", { assetGuid: "map" }) }),
+      createActor("photo", "Photo", { components: visual("2DTextureComponent", { textureGuid: "photo-texture" }) }),
+      createActor("caption", "Caption", { components: visual("2DRichTextComponent", { text: "Taken [img=photo-texture] here" }) }),
+      createActor("sign", "Sign", { components: visual("2DTextComponent", { text: "Exit" }) }),
+    ];
+    const sprite = { ...createDefaultSpritePayload(), textureGuid: "hero-texture", width: 8, height: 8 };
+    const tileset = normalizeTilesetPayload({ textureGuid: "atlas-texture" });
+    const textures = ["hero", "door", "photo", "atlas"].map((name, index): [string, Uint8Array] => [`${name}-texture`, new Uint8Array([index, 1, 2, 3])]);
+    const installed: MeshAssetContext = {
+      pixelsPerUnit: 16,
+      fontCssStack: "sans-serif",
+      textureBytes: new Map(textures),
+      spritePayloads: new Map([["hero-sprite", sprite]]),
+      tilesets: new Map([["tiles", tileset]]),
+      tilemaps: new Map([["map", { ...createDefaultTilemapPayload(), tilesets: [{ guid: "tiles", firstGid: 1, tileCount: 1 }] }]]),
+    };
+    const edited = (guid: string) => ({ textureBytes: new Map([...textures, [guid, new Uint8Array([9, 9])] as const]) });
+
+    it.each<[string, Partial<MeshAssetContext>, string[]]>([
+      ["a Sprite's Texture", edited("hero-texture"), ["hero"]],
+      ["a Sprite", { spritePayloads: new Map([["hero-sprite", { ...sprite, pivot: { x: 0, y: 0 } }]]) }, ["hero"]],
+      ["a Texture shown as a Sprite", edited("door-texture"), ["door"]],
+      ["a Tileset's Texture", edited("atlas-texture"), ["ground"]],
+      ["a Tileset", { tilesets: new Map([["tiles", { ...tileset, tileWidth: 8 }]]) }, ["ground"]],
+      ["a Texture an image and a text show", edited("photo-texture"), ["photo", "caption"]],
+      ["that Texture, by removing it", { textureBytes: new Map(textures.filter(([guid]) => guid !== "photo-texture")) }, ["photo", "caption"]],
+      ["the Default Font", { fontCssStack: "serif" }, ["caption", "sign"]],
+      ["Pixels per Unit", { pixelsPerUnit: 32 }, ["hero", "door", "ground"]],
+      ["only an asset nothing draws", edited("new-texture"), []],
+    ])("%s rebuilds the actors that draw it and keeps the others' meshes", (_name, change, rebuilt) => {
+      const { scene } = createHandle();
+      const sync = new EditorSceneSync(scene);
+      sync.setMeshAssets(installed);
+      sync.apply(sceneWith(actors));
+      const before = actors.map((actor) => sync.meshForActor(actor.id));
+      expect(sync.setMeshAssets({ ...installed, ...change })).toBe(rebuilt.length > 0);
+      expect(actors.filter((actor, index) => sync.meshForActor(actor.id) !== before[index]).map((actor) => actor.id)).toEqual(rebuilt);
+    });
+  });
+
+  it("builds a 2D Text again at the next install when its Font loaded after it was drawn, and nothing else", async () => {
+    const { scene } = createHandle();
+    const sync = new EditorSceneSync(scene);
+    const install = () => sync.setMeshAssets({ fontCssStackByGuid: new Map([["title-font", '"Title", sans-serif']]) });
+    install();
+    sync.apply(sceneWith([
+      createActor("title", "Title", { components: [{ id: "c", classId: "2DTextComponent", properties: { text: "Hi", fontAssetGuid: "title-font" } }] }),
+      createActor("crate", "Crate", { components: [createMeshComponent("c", "box")] }),
+    ]));
+    const [title, crate] = [sync.meshForActor("title"), sync.meshForActor("crate")];
+    expect(install()).toBe(false);
+
+    const face: FontFaceLike = { family: "Title", load: () => Promise.resolve(face) };
+    const fonts = new FontRegistry({ create: () => face, add: () => {} });
+    await fonts.register({ guid: "title-font", family: "Title", bytes: new Uint8Array([1]) });
+    expect(install()).toBe(true);
+    expect(sync.meshForActor("title")).not.toBe(title);
+    expect(sync.meshForActor("crate")).toBe(crate);
+    expect(install()).toBe(false);
+  });
+
   it("serializes a Tilemap payload once across installs while its revision holds, and rebuilds when the revision moves", () => {
     const { scene } = createHandle();
     const sync = new EditorSceneSync(scene);
-    sync.apply(sceneWith([createActor("a", "A")]));
+    sync.apply(sceneWith([createActor("a", "A", { components: [{ id: "c", classId: "TilemapComponent", properties: { assetGuid: "map" } }] })]));
     let serialized = 0;
     // The host re-reads and re-normalizes payloads, so each install brings new objects.
     const install = (cell: number, revision: string) => sync.setMeshAssets({

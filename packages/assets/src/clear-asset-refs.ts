@@ -1,4 +1,5 @@
 import { foliageBatchInfos, parseFoliageProperties, serializeFoliageProperties, type ProjectSettings } from "@haptic/core";
+import { spriteValueAssetGuid } from "./texture-sprite";
 import { removeTilemapTileset, type TilemapPayload } from "./tilemap-payload";
 import { isDataAssetPayload, isDataGraphNodePayload, mapDataAssetReferences, mapDataGraphReferences, mapDataGraphLiteralReferences, type DataDefinitionFieldsResolver } from "./data-asset-refs";
 
@@ -14,7 +15,7 @@ function isDeletedAssetRef(
   value: string,
   deletedGuids: ReadonlySet<string>,
 ): boolean {
-  return deletedGuids.has(value);
+  return deletedGuids.has(spriteValueAssetGuid(value));
 }
 
 /**

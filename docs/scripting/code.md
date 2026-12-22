@@ -262,6 +262,7 @@ Here `clickSound` is a field of the class holding an Audio asset (`clickSound: A
 - **Results**: a node with no outputs returns nothing, one with one output returns that value, and one with several returns an object with a field per output, named in camelCase: `Engine.Physics.lineTrace` returns `{ hitResult, hit, location, normal, distance, actor }`. A node that ends in **Completed** or **Failed** returns its outputs either way; its `error` is empty on success. [Cast to](class/cast-to.md) ends in **Success** or **Failed** and returns its **Result** either way, which is None when the cast fails.
 - **Waiting**: a node that takes time, such as **Delay**, a tween or **Load Asset (Async)**, is an `async` function. Call it with `await` inside an `async` method; calling one without `await` in a method that is not `async` is reported as a problem. If the object is destroyed while it waits, the method stops there, as a graph does. A tween that is cancelled stops the method at its `await` too, as its node never runs **Completed**: one whose Target is empty or cannot be tweened (which is also reported), or one a newer tween of the same value replaces. A tween you start without `await` is left to run, and its cancel stops nothing.
 - **Values** are plain JavaScript: numbers, strings, booleans, `{ x, y, z }` vectors, `{ pitch, yaw, roll }` rotators, arrays and `Map`s. A function never changes an array or `Map` you pass it. To change your own, use JavaScript: `push`, `splice`, `sort`, `reverse` and `length = 0` on an array, `set`, `delete` and `clear` on a `Map`.
+- **Copies**: the engine keeps a copy of a vector, Structure, array or `Map` you pass, and what it gives you is yours to change. After `const at = this.getActorLocation()`, `at.x += 1` moves nothing until you call `this.setActorLocation(at)`. Only `Engine.SaveGame.getSaveData()` gives the [live record](#save-games-in-code).
 - **Add**, **Subtract**, **Multiply**, **Divide** and **Negate** take numbers and vectors: two numbers give a number, two vectors of one size that size, and a vector with a number (on either side) that vector, so `Engine.Math.add({ x: 1, y: 2 }, 3)` is a Vector2 and `Engine.Math.add(1, 2)` a number. Your code editor knows which.
 - **Tags** functions take and return Tags as graphs hold them, such as a Tag variable's value, and know your project's Tags: `Engine.Tags.matchesTag(this.team, this.enemyTag)`.
 - **Development Only** functions, such as `Engine.Debug.printString` and the Draw Debug functions, do nothing in a packaged game that leaves Development Only nodes out, as those nodes do in graphs.
@@ -493,6 +494,16 @@ A field's type comes from its annotation, else from a `new Map<K, V>()` or `new 
 | Anything else: another name, a union, an Array of Arrays, an empty `[]` or `new Map()` with no annotation | Wildcard |
 
 A starting `new Map([["a", 1]])` of literal pairs is the Map variable's default, as a graph Map variable's is; `this.lookup.get("a")` reads it, and graphs' Map nodes read the same entries. A starting value that is not a literal (`this.makeItems()`) is worked out for each object when it starts, and its type still comes from the annotation.
+
+### Values between graphs and code
+
+Arrays, `Map`s, vectors and Structures are [copied by value](variables.md#copied-by-value) between graphs and your class, as between graphs. What a graph passes to a method, what a method returns to a graph and what an [Event Dispatcher](#event-dispatchers) hands to your handler are copies: change them in place, and the other side keeps its own. So are what your code passes to a graph's function and gets back, also through `Engine.Interfaces.call`.
+
+A field is the variable itself: `this.items.push(3)` and `this.velocity.y = 5` change it, and graphs read the change. A graph that sets another variable from it copies what it holds at that moment. A [Global Event](#global-events-in-code) hands the same array or `Map` to every receiver, so copy one before you change it; its vectors and Structures are copies.
+
+An array, `Map`, vector or Structure you take from a field stays the field's own. After `const queue = this.queue`, `queue` has every item that graphs add with nodes such as [Append Array Item](class/append-array-item.md), also after an `await`. The same goes for another object's variables, such as `door.target`. Setting the variable gives it a new value: after **Set Queue** in a graph, or `this.queue = []` in code, read the field again.
+
+Put a copy in a field when your code keeps using the array itself, such as a constant: `this.items = [...START]`.
 
 ### Async methods
 

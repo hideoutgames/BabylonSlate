@@ -1,11 +1,11 @@
 import type { Scene } from "@babylonjs/core/scene";
-import { HeldUntilReleased, inputModeReachesLayers, sceneLayerCanvasToLayer, type InputMode } from "@haptic/core";
+import { HeldUntilReleased, inputModeReachesLayers, sceneLayerCanvasToLayer, type InputMode, type OverlayLayoutEntry } from "@haptic/core";
 import type { CreateEngineOptions } from "./create-engine-types";
 import type { Joystick2DInput } from "./joystick2d-input";
-import type { OverlayLayoutRenderer } from "./overlay-layout-render";
+import { overlayScrollFit, type OverlayLayoutRenderer, type OverlayScroll } from "./overlay-layout-render";
 import { mapCanvasPointer } from "./pick-coords";
 import type { attachPlayCursor } from "./play-cursor";
-import type { SceneLayerCompositor } from "./scene-layer-compositor";
+import type { SceneLayerCompositor, SceneLayerView } from "./scene-layer-compositor";
 import { applyOverlayPointer, releaseOverlayPointers, type OverlayPointerPhase, type OverlayPointerState } from "./scene-layer-pointer";
 import type { UIControls2DInput } from "./ui-controls2d-input";
 
@@ -71,44 +71,57 @@ export function createPlayGameInput({
       y: event.clientY - rect.top,
     };
   };
-  const scrollTargetAt = (x: number, y: number) => {
+  /** A canvas point in a layer's units; a World Layer Component's layer maps it through its quad. */
+  const layerPoint = (layer: SceneLayerView, x: number, y: number) => {
+    const size = pointerCanvas();
+    return layer.canvasToLayer
+      ? layer.canvasToLayer(x, y, size.width, size.height)
+      : sceneLayerCanvasToLayer(x, y, size.width, size.height, layer.viewBounds, layer.cameraState);
+  };
+  /**
+   * The scrolling box under a canvas point that a scroll moves: the one it fits best (`overlayScrollFit`), of equals the
+   * innermost on the topmost layer. So a page scrolls under a strip or a short list that cannot move that way.
+   */
+  const scrollTargetAt = (x: number, y: number, fit: (scroll: OverlayScroll, layer: SceneLayerView) => number) => {
     const size = pointerCanvas();
     const mapped = mapCanvasPointer(scene, x, y, size);
     const blockingLayer = sceneLayerCompositor?.pickHits(mapped.x, mapped.y).find(hit => hit.hitTest === "block")?.layerId;
+    let best: { target: OverlayLayoutEntry; layer: SceneLayerView; fit: number; scaleX: number; scaleY: number } | undefined;
     for (const layer of [...(sceneLayerCompositor?.sortedLayers() ?? [])].reverse()) {
       if (layerLoads.get(layer.layerId)?.ready === false) continue;
       // A World Layer Component's panel scrolls only where it shows: not behind geometry or another panel.
       if (sceneLayerCompositor && !sceneLayerCompositor.pointerReaches(layer.layerId, mapped.x, mapped.y)) continue;
-      // A World Layer Component's layer maps the pointer through its quad.
-      const point = layer.canvasToLayer
-        ? layer.canvasToLayer(x, y, size.width, size.height)
-        : sceneLayerCanvasToLayer(x, y, size.width, size.height, layer.viewBounds, layer.cameraState);
+      const point = layerPoint(layer, x, y);
       if (!point) continue;
-      const target = overlayLayouts.scrollAt(layer.layerId, point.x, point.y);
+      const target = overlayLayouts.scrollAt(layer.layerId, point.x, point.y, (scroll) => fit(scroll, layer));
+      const targetFit = target?.componentId && target.scroll ? fit(target.scroll, layer) : -1;
       // Wheel steps: layer units per screen pixel at the camera's zoom, along the box's own axes.
       const zoom = layer.cameraState.zoom;
-      if (target?.componentId) return { target, layer, scaleX: layer.viewBounds.width / Math.max(1, size.width) / zoom / (target.scroll?.scaleX || 1), scaleY: layer.viewBounds.height / Math.max(1, size.height) / zoom / (target.scroll?.scaleY || 1) };
+      if (target && targetFit > (best?.fit ?? -1)) best = { target, layer, fit: targetFit, scaleX: layer.viewBounds.width / Math.max(1, size.width) / zoom / (target.scroll?.scaleX || 1), scaleY: layer.viewBounds.height / Math.max(1, size.height) / zoom / (target.scroll?.scaleY || 1) };
       if (layer.layerId === blockingLayer) break;
     }
-    return undefined;
+    return best;
   };
-  let scrollDrag: { pointerId: number; startX: number; startY: number; x: number; y: number; active: boolean; target: NonNullable<ReturnType<typeof scrollTargetAt>> } | null = null;
+  /** A press that may drag a scrolling box; `target` is the box it drags once it has moved far enough to tell its direction. */
+  let scrollDrag: { pointerId: number; startX: number; startY: number; x: number; y: number; target: NonNullable<ReturnType<typeof scrollTargetAt>> | null } | null = null;
   const activeGamePointers = new Set<number>();
   const activeControlKeys = new Set<string>();
   const ownsGamePointer = (pointerId: number) =>
-    joysticks.owns(pointerId) || uiControls.owns(pointerId) || (scrollDrag?.pointerId === pointerId && scrollDrag.active);
+    joysticks.owns(pointerId) || uiControls.owns(pointerId) || (scrollDrag?.pointerId === pointerId && scrollDrag.target !== null);
   const onOverlayWheel = (event: WheelEvent) => {
     if (!acceptsGameInput() || !layersTakeInput) return;
     const rect = canvas.getBoundingClientRect();
-    const hit = scrollTargetAt(event.clientX - rect.left, event.clientY - rect.top);
-    if (!hit) return;
-    event.preventDefault();
-    const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
     // A horizontal box or Shift+wheel scrolls sideways by the dominant axis: a
     // native horizontal swipe keeps deltaX, and a vertical wheel with a little
     // horizontal jitter still scrolls by deltaY.
-    const sideways = event.shiftKey || hit.target.scroll?.axis === "horizontal";
-    const deltaX = sideways && Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+    const scrollsSideways = (scroll: OverlayScroll | undefined) => event.shiftKey || scroll?.axis === "horizontal";
+    const dominant = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+    const hit = scrollTargetAt(event.clientX - rect.left, event.clientY - rect.top, (scroll) =>
+      scrollsSideways(scroll) ? overlayScrollFit(scroll, dominant, 0) : overlayScrollFit(scroll, event.deltaX, event.deltaY));
+    if (!hit) return;
+    event.preventDefault();
+    const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
+    const deltaX = scrollsSideways(hit.target.scroll) ? dominant : event.deltaX;
     options.onSceneLayerScroll?.({ layerId: hit.layer.layerId, actorId: hit.target.actorId, componentId: hit.target.componentId!, deltaX: deltaX * factor * hit.scaleX, deltaY: event.shiftKey ? 0 : event.deltaY * factor * hit.scaleY });
   };
   const releaseCapture = (pointerId: number) => {
@@ -149,8 +162,8 @@ export function createPlayGameInput({
     if (scrollDrag && activeGamePointers.has(scrollDrag.pointerId)) return;
     // A finger, a pen or the left mouse button drags a Scroll Box, all past the same 8 px slop (`onPointerMove`).
     const dragScrolls = event.pointerType === "touch" || event.pointerType === "pen" || event.button === 0;
-    const scrollTarget = dragScrolls ? scrollTargetAt(x, y) : undefined;
-    if (scrollTarget) scrollDrag = { pointerId: event.pointerId, startX: x, startY: y, x, y, active: false, target: scrollTarget };
+    // Over boxes that all fit what they hold there is nothing to drag, and the press stays the button's.
+    if (dragScrolls && scrollTargetAt(x, y, (scroll) => overlayScrollFit(scroll, 0, 0))?.fit) scrollDrag = { pointerId: event.pointerId, startX: x, startY: y, x, y, target: null };
   };
   const onPointerMove = (event: PointerEvent) => {
     if (!acceptsGameInput() || ((event.pointerType === "touch" || event.buttons > 0) && !activeGamePointers.has(event.pointerId))) return;
@@ -158,23 +171,29 @@ export function createPlayGameInput({
     if (!layersTakeInput || heldAcrossModes.has(event.pointerId)) { playCursor?.notePointer(event.pointerType ?? "mouse", x, y); return; }
     if (joysticks.move(event.pointerId, x, y)) return;
     if (scrollDrag?.pointerId === event.pointerId) {
-      if (!scrollDrag.active && Math.hypot(x - scrollDrag.startX, y - scrollDrag.startY) >= 8) {
-        uiControls.cancelForScroll(event.pointerId);
-        scrollDrag.active = true;
-        cancelOverlayPress(event.pointerId);
+      const { startX, startY } = scrollDrag;
+      // The drag in layer units through the layer camera, so it follows a moved, turned or zoomed view.
+      const dragged = (layer: SceneLayerView, fromX: number, fromY: number) => {
+        const from = layerPoint(layer, fromX, fromY), to = layerPoint(layer, x, y);
+        return from && to ? { x: from.x - to.x, y: to.y - from.y } : null;
+      };
+      if (!scrollDrag.target && Math.hypot(x - startX, y - startY) >= 8) {
+        const target = scrollTargetAt(startX, startY, (scroll, layer) => {
+          const by = dragged(layer, startX, startY);
+          return by ? overlayScrollFit(scroll, by.x, by.y) : 0;
+        });
+        if (target?.fit) {
+          uiControls.cancelForScroll(event.pointerId);
+          scrollDrag.target = target;
+          cancelOverlayPress(event.pointerId);
+        }
       }
-      if (scrollDrag.active) {
+      if (scrollDrag.target) {
         const { target, layer } = scrollDrag.target;
-        // The drag in layer units through the layer camera, so it follows a moved, turned or zoomed view.
-        const size = pointerCanvas();
-        const map = (px: number, py: number) => layer.canvasToLayer
-          ? layer.canvasToLayer(px, py, size.width, size.height)
-          : sceneLayerCanvasToLayer(px, py, size.width, size.height, layer.viewBounds, layer.cameraState);
-        const from = map(scrollDrag.x, scrollDrag.y);
-        const to = map(x, y);
-        if (!from || !to) return;
+        const by = dragged(layer, scrollDrag.x, scrollDrag.y);
+        if (!by) return;
         options.onSceneLayerScroll?.({ layerId: layer.layerId, actorId: target.actorId, componentId: target.componentId!,
-          deltaX: (from.x - to.x) / (target.scroll?.scaleX || 1), deltaY: (to.y - from.y) / (target.scroll?.scaleY || 1) });
+          deltaX: by.x / (target.scroll?.scaleX || 1), deltaY: by.y / (target.scroll?.scaleY || 1) });
         scrollDrag.x = x; scrollDrag.y = y;
         return;
       }
@@ -187,7 +206,7 @@ export function createPlayGameInput({
     if (!activeGamePointers.delete(event.pointerId)) return;
     if (!acceptsGameInput()) { releasePausedPointer(event.pointerId); return; }
     const point = overlayPointerCanvasCoords(event);
-    const wasScrolling = scrollDrag?.pointerId === event.pointerId && scrollDrag.active;
+    const wasScrolling = scrollDrag?.pointerId === event.pointerId && scrollDrag.target !== null;
     if (scrollDrag?.pointerId === event.pointerId) scrollDrag = null;
     if (wasScrolling) return;
     if (!layersTakeInput || heldAcrossModes.delete(event.pointerId)) { playCursor?.notePointer(event.pointerType ?? "mouse", point.x, point.y); return; }

@@ -2,6 +2,7 @@ import { normalizeParticleParameterValues } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
 import { resizeParticleParameterValue } from "@haptic/core";
 import type { Actor, ActorComponent } from "@haptic/object-model";
+import { particleSystemGuidOf } from "./component-assets";
 import type { RuntimeParticles } from "./runtime-particles";
 import type { ScriptHostServices } from "./script-host";
 import { vec3Arg } from "./script-host-helpers";
@@ -16,13 +17,6 @@ interface ParticleParameterDeps {
 
 type Target = { component: ActorComponent; systemGuid: string };
 
-/** The Particle System a ParticleComponent plays, or null without one. */
-export function particleComponentSystemGuid(component: ActorComponent): string | null {
-  const variable = component.getVariable("particleSystemGuid");
-  const guid = typeof variable === "string" && variable ? variable : component.assetGuid;
-  return typeof guid === "string" && guid ? guid : null;
-}
-
 /** A ParticleComponent's authored Parameter Overrides by name. */
 export function particleComponentOverrides(component: ActorComponent): Record<string, number[]> {
   return normalizeParticleParameterValues(component.getVariable("parameterOverrides"));
@@ -34,7 +28,7 @@ function targets(actor: Actor | undefined, componentId: string | undefined): Tar
   for (const component of actor.components) {
     if (component.destroyed || component.classId !== "ParticleComponent") continue;
     if (componentId && component.guid !== componentId) continue;
-    const systemGuid = particleComponentSystemGuid(component);
+    const systemGuid = particleSystemGuidOf(component);
     if (systemGuid) found.push({ component, systemGuid });
   }
   return found;

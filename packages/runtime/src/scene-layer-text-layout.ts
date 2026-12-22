@@ -32,13 +32,14 @@ export interface SceneLayerTextLayoutOptions {
  * fonts, such as headless tests) glyphs take the bundled face's cells, as a renderer without a canvas draws them.
  *
  * A glyph, face or variant the table lacks (a script wrote a character no load measured) is estimated for that layout
- * and asked of the host once per session (`flushGlyphRequests`); its answer merges into the table and moves `revision`,
- * so the layout gate runs that layout once more, exactly. The table lives as long as the session's runtime.
+ * and asked of the host once per session (`flushGlyphRequests`); its answer merges into the table and moves
+ * `fontsRevision`, so the layout gate runs that layout once more, exactly. The table lives as long as the session's runtime.
  */
 export class SceneLayerTextLayout implements SceneLayerTextInputs {
   private fonts: Text2DLayoutFonts | undefined;
   private layoutText: OverlayLayoutText = {};
-  private fontsRevision = 0;
+  /** Moves whenever the font table changes. */
+  fontsRevision = 0;
   private pendingFonts: boolean;
   private readonly reveals: () => SceneLayerTextReveals | undefined;
   private readonly requestGlyphs: ((requests: Text2DGlyphRequest[]) => void) | undefined;
@@ -53,9 +54,9 @@ export class SceneLayerTextLayout implements SceneLayerTextInputs {
     if (options.fonts) this.add(options.fonts);
   }
 
-  /** Moves whenever a font table, a drawn text or a revealed count changes. */
-  get revision(): number {
-    return this.fontsRevision + (this.reveals()?.layoutRevision ?? 0);
+  /** Moves whenever a drawn text or a revealed count changes. */
+  get revealRevision(): number {
+    return this.reveals()?.layoutRevision ?? 0;
   }
 
   /** The host has yet to send the layout fonts it measures after the load. */

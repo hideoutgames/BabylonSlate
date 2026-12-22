@@ -2,6 +2,7 @@ import type { ScriptBundleDispatcher } from "@haptic/bridge";
 import { defaultJsValue, jsIdent, pinTypeForVariable } from "@haptic/scripting";
 import { EngineObject } from "@haptic/object-model";
 import type { CodeApiScope } from "./code-api";
+import { copyValue } from "./code-values";
 
 /**
  * An Event Dispatcher as Code reaches it: `this.died` on a Code class that declares `died = new EventDispatcher<[…]>()`,
@@ -56,7 +57,7 @@ export class CodeEventDispatcher {
     const ctx = this.#scope.ctx();
     const pins = this.#spec.pins;
     // A value left out (or undefined) is its input's default; values past the inputs are not passed.
-    const passed = pins.map((pin, index) => values[index] === undefined ? pinDefault(pin) : values[index]);
+    const passed = pins.map((pin, index) => values[index] === undefined ? pinDefault(pin) : copyValue(values[index]));
     ctx.callDispatcher(this.#owner, this.#ident, passed);
   }
 

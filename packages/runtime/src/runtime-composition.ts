@@ -1,4 +1,5 @@
 import type { LayerComponents } from "./layer-components";
+import type { LoadingDeadlines } from "./loading-deadlines";
 import type { RuntimeGlobalParameters } from "./runtime-global-parameters";
 import { isThenable } from "./tick-wait";
 import type { TimelineRuntime } from "./timeline-runtime";
@@ -105,6 +106,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly paused: boolean;
   readonly pauseReasons: Set<SessionPauseReason>;
   readonly pendingPauseChanges: Map<SessionPauseReason, boolean>;
+  readonly loadingDeadlines: LoadingDeadlines;
   /** Advanced by the tick phases and the inspector. */
   frameId: number;
   readonly commandRevision: number;

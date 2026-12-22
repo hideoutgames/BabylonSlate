@@ -64,6 +64,27 @@ export default class Door<T = number> extends Actor implements Options {
       .toEqual([["open", ["by:number:false", "label:string:true"], "Promise<void>", 11]]);
   });
 
+  it("reads the annotation of each parameter and field, whatever types, defaults, comments and letters come before it", async () => {
+    const tools = await loadCodeTools();
+    const analysis = tools.analyze(`export default class Launcher extends Actor {
+  onDone: (() => void) | null = null;
+  score: number = 0; // points, per round
+  add(done: () => void, priority: number): void {}
+  join(separator: string = "(", quote = "\\"", count: number = 1): void {}
+  move(amount /* m/s, don't scale */: number, by: Map<string, (step: number) => void>, last: boolean): void {}
+  färben(größe: number, farbe?: string): void {}
+}
+`, "Actor");
+    expect(analysis.diagnostics).toEqual([]);
+    expect(analysis.fields.map((field) => [field.name, field.annotation])).toEqual([["onDone", "(() => void) | null"], ["score", "number"]]);
+    expect(analysis.methods.map((method) => [method.name, ...method.params.map((param) => `${param.name}${param.optional ? "?" : ""}: ${param.annotation}`)])).toEqual([
+      ["add", "done: () => void", "priority: number"],
+      ["join", "separator?: string", "quote?: ", "count?: number"],
+      ["move", "amount: number", "by: Map<string, (step: number) => void>", "last: boolean"],
+      ["färben", "größe: number", "farbe?: string"],
+    ]);
+  });
+
   it("reads which methods are async, and literal parameter defaults", async () => {
     const tools = await loadCodeTools();
     const analysis = tools.analyze(`export default class Loader extends Actor {

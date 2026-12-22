@@ -72,3 +72,26 @@ describe("Execute Script Inspector", () => {
     expect(state.graph.nodes[0]!.data).toEqual({});
   });
 });
+
+describe("Switch Inspector", () => {
+  it.each([
+    ["flow.switchInt", [0, 1, 2], ["2", "1o", " "], "7", [0, 7, 2]],
+    ["flow.switchString", ["idle", "run", "jump"], ["jump", " "], "walk", ["idle", "walk", "jump"]],
+  ] as const)("keeps every case of %s when one is given a value the node cannot take", (type, cases, refused, name, renamed) => {
+    state.graph = { nodes: [{ id: "switch", type, position: { x: 0, y: 0 }, data: { cases: [...cases] } }], edges: [], members: [] } as SerializedGraph;
+    const host = () => <PrefabEditingProvider initialSelectedId={null}><GraphEditingProvider initialSelectedNodeIds={["switch"]}><InspectorPanel {...({} as IDockviewPanelProps)} /></GraphEditingProvider></PrefabEditingProvider>;
+    const view = render(host());
+    const second = () => screen.getByTestId<HTMLInputElement>("inspector-flow-switch-cases-1-value");
+    const enter = (value: string) => {
+      fireEvent.change(second(), { target: { value } });
+      fireEvent.blur(second());
+      view.rerender(host());
+    };
+    for (const value of refused) {
+      enter(value);
+      expect([state.graph.nodes[0]!.data.cases, second().value]).toEqual([cases, String(cases[1])]);
+    }
+    enter(name);
+    expect(state.graph.nodes[0]!.data.cases).toEqual(renamed);
+  });
+});

@@ -5,6 +5,7 @@ import type { IndexedAsset } from "@haptic/assets";
 import { documentId, isDataTreeAsset, type DataDefinitionField, type DocumentRef } from "@haptic/core";
 import { createDataEntryForDefinition } from "@haptic/scripting";
 import { TagProvider } from "@haptic/editor-kit";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import type { OpenDocument } from "../services/document-service";
 import { DataAssetEditingProvider, useDataAssetEditing } from "../context/data-asset-editing-context";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
@@ -112,6 +113,35 @@ it.each(["sorted", "searched"])("keeps a cell on its entry while typing moves it
   expect(tree().entries.map((entry) => [entry.name, entry.values.damage])).toEqual([["Apple", 25], ["Bread", 20], ["Candle", 100]]);
   // Leaving the cells sorts and filters the table by the new value.
   expect(rowIds()).toEqual((table === "sorted" ? ["bread", "apple", "candle"] : ["candle"]).map((id) => `data-tree-entry-${id}`));
+});
+
+it.each([
+  { edit: "a number, applied as it is typed", typeId: "float", values: [10, 20, 100], typed: "25", stored: 25 },
+  { edit: "a text, applied by the press", typeId: "string", values: ["a", "b", "z"], typed: "c", stored: "c" },
+])("sorts a table by $edit once the press that left the cell has clicked, so the click lands on the row pressed", async ({ typeId, values, typed, stored }) => {
+  configureEntries([{ id: "rank", name: "Rank", typeId }], ["Apple", "Bread", "Candle"].map((name, index) => ({ id: name.toLowerCase(), name, values: { rank: values[index] } })));
+  const view = render(<TreeViewFixture />);
+  fireEvent.click(screen.getByRole("button", { name: "Sort by Rank" }));
+  const grid = screen.getByRole("grid", { name: "Branch Entries" });
+  const rowIds = () => within(grid).getAllByRole("row").slice(1).map((row) => row.getAttribute("data-testid"));
+  const cell = screen.getByRole("textbox", { name: "Apple Rank" });
+  act(() => cell.focus());
+  await act(async () => { fireEvent.change(cell, { target: { value: typed } }); });
+  view.rerender(<TreeViewFixture />);
+  const bread = screen.getByTestId("data-tree-entry-bread");
+  await act(async () => dispatchPointerEvent(bread, "pointerdown", { pointerType: "mouse" }));
+  expect(tree().entries[0]!.values).toEqual({ rank: stored });
+  view.rerender(<TreeViewFixture />);
+  fireEvent.mouseDown(bread);
+  // The press's default action: focus goes to the grid, the row's nearest focusable ancestor.
+  act(() => grid.focus());
+  view.rerender(<TreeViewFixture />);
+  // A browser clicks only an element that is still there on release.
+  expect(bread.isConnected).toBe(true);
+  fireEvent.mouseUp(bread);
+  fireEvent.click(bread);
+  await waitFor(() => expect(rowIds()).toEqual(["data-tree-entry-bread", "data-tree-entry-apple", "data-tree-entry-candle"]));
+  expect(screen.getByTestId("data-tree-entry-bread").getAttribute("aria-selected")).toBe("true");
 });
 
 it("hides columns and validation selects and reveals the affected row and field", async () => {

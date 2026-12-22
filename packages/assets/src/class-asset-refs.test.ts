@@ -64,6 +64,69 @@ describe("Class reference replacement", () => {
     expect(cleared.nodes[0]!.properties["default:classId"]).toBeNull();
   });
 
+  it("follows the values other declarations type as a Class, and leaves the same word in a text", () => {
+    const boss = { id: "f-boss", name: "Boss", typeId: "class" };
+    const types = {
+      parentClass: "Spawner",
+      classVariables: (classId: string) => classId !== "Spawner" ? [] : [
+        { id: "m-enemy", name: "Enemy", typeId: "class" }, { id: "m-wave", name: "Wave", typeId: "class", container: "array" },
+        { id: "m-loot", name: "Loot", typeId: "int", container: "map", keyTypeId: "class" },
+        { id: "m-info", name: "Info", typeId: "struct", typeClassId: "wave" }, { id: "m-note", name: "Note", typeId: "string" },
+      ],
+      definitionFields: (guid: string) => guid === "wave" || guid === "save-fields" ? [boss] : undefined,
+      graphPins: (type: string) => type === "select.class" ? [{ id: "index", type: { kind: "bool" } }, { id: "true", type: { kind: "classRef" } }] : undefined,
+      blackboardKeys: (guid: string) => guid === "board" ? [{ name: "Prey", type: { kind: "classRef" } }, { name: "Cry", type: { kind: "string" } }] : undefined,
+    };
+    const document = (id: string) => {
+      const variables = { "m-enemy": id, "m-wave": [id, "Keep"], "m-loot": [...(id ? [{ key: id, value: 3 }] : []), { key: "Keep", value: 4 }], "m-info": { "f-boss": id }, "m-note": "Hero" };
+      return {
+        actors: [{ id: "a", classId: "Spawner", components: [], variables, properties: { sceneLayerActors: [id, { classId: "Spawner", defaults: {}, variables }] } }],
+        classDefaults: { "m-enemy": id, "m-note": "Hero" },
+        members: [{ kind: "variable", name: "Info", typeId: "struct", typeClassId: "wave", defaultValue: { "f-boss": id } }],
+        blackboardGuid: "board",
+        nodes: [{ id: "n", type: "select.class", data: { "default:true": id, "default:index": "Hero" } },
+          { id: "cry", classId: "bt.task.setBlackboard", properties: { key: "Cry", value: "Hero" }, decorators: [
+            { id: "prey", classId: "bt.decorator.compareBlackboardValue", properties: { key: "Prey", op: "eq", value: id } },
+          ] }],
+        keys: [{ name: "boss", type: { kind: "classRef", classId: "Actor" }, defaultValue: id }],
+        saves: { dataDefinitionId: "save-fields", defaults: { "f-boss": id || null }, fields: [
+          { id: "s", name: "Boss", type: "class", defaultValue: id || null }, { id: "t", name: "Title", type: "string", defaultValue: "Hero" },
+        ] },
+        eventTracks: [{ inputs: [{ id: "i", name: "Boss", typeId: "class" }, { id: "j", name: "Title", typeId: "string" }], keys: [{ Time: 0, values: { Boss: id, Title: "Hero" } }] }],
+        list: { itemClassId: id || null, componentClassId: id || null },
+      };
+    };
+    const source = document("Hero");
+    expect(replaceClassAssetReferences(source, [{ ...hero, replacement }], types).value).toEqual(document("NPC"));
+    expect(replaceClassAssetReferences(source, [{ ...hero, replacement: null }], types).value).toEqual(document(""));
+    expect(replaceClassAssetReferences(source, [{ guid: "other", classId: "Other", replacement }], types).value).toBe(source);
+  });
+
+  it("keeps one entry in a Map keyed by a Class that is replaced by another of its keys", () => {
+    const loot = (...defaultValue: Array<{ key: string; value: number }>) => ({ typeId: "int", container: "map", keyTypeId: "class", defaultValue });
+    expect(replaceClassAssetReferences(loot({ key: "Hero", value: 1 }, { key: "NPC", value: 2 }), [{ ...hero, replacement }]).value)
+      .toEqual(loot({ key: "NPC", value: 2 }));
+  });
+
+  it("follows a Class named as `class:<id>` in curve values, Appear Modes and Enum nodes, whose settings keep one that is deleted", () => {
+    const document = (id: string) => ({
+      components: [{ classId: "2DRichTextComponent", properties: { appearModes: ["fade", `class:${id}`], appearTransition: `class:${id}`, text: "class:Hero" } }],
+      tracks: [{ keys: [{ Time: 0, Value: 1, Interpolation: `class:${id}` }] }],
+      members: [{ typeId: "enum", typeClassId: "engine:EasingCurve", defaultValue: `class:${id}` }, { typeId: "string", defaultValue: "class:Hero" }],
+      nodes: [
+        { id: "make", type: "enum.make", data: { enumGuid: "engine:EasingCurve", value: `class:${id}`, members: [{ name: "linear", value: 0 }, { name: `class:${id}`, value: 31 }] } },
+        { id: "select", type: "enum.select", data: { enumGuid: "engine:EasingCurve", [`default:option:class%3A${id}`]: 2 } },
+      ],
+      edges: [
+        { source: "switch", sourceHandle: `case:class:${id}`, target: "select", targetHandle: `option:class%3A${id}` },
+        { source: "text", sourceHandle: "case:class%3AHero", target: "make", targetHandle: "execIn" },
+      ],
+    });
+    const source = document("Hero");
+    expect(replaceClassAssetReferences(source, [{ ...hero, replacement }]).value).toEqual(document("NPC"));
+    expect(replaceClassAssetReferences(source, [{ ...hero, replacement: null }]).value).toBe(source);
+  });
+
   it("rewrites Class arrays, map keys and values, and custom pin defaults without touching text entries", () => {
     const value = { members: [
       { container: "array", typeId: "class", defaultValue: ["Hero", "Keep"] },
