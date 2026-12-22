@@ -102,10 +102,10 @@ describe("the sun's drawn cascades", () => {
     expect(generator).toBeInstanceOf(CascadedShadowGenerator);
     expect(generator.lambda).toBe(1);
     // Babylon's own `_viewSpaceFrustumsZ`, as the map last bound.
-    generator.cascadeEnds.forEach((end, index) => expect(end).toBeCloseTo([1587.4, 6299.6, 25_000][index]!, 0));
+    generator.cascadeEnds.forEach((end, index) => expect(end).toBeCloseTo([1000, 5000, 25_000][index]!, 0));
     // Its stabilized cascade boxes give the texel densities the helper predicts for this 2:1 view, each over its own
     // tile: Medium's last cascade has half the edge.
-    const predicted = cascadeSplit({ fov: 0.8, aspect: 2, near: 10, far: 100_000, distance: 25_000, cascades: 3, tile: 1024, anchor: 400 });
+    const predicted = cascadeSplit({ fov: 0.8, aspect: 2, near: 10, far: 100_000, distance: 25_000, cascades: 3, tile: 1024, anchor: 200 });
     // Within 0.1%: Babylon rounds a stabilized radius up to 1/16 unit, a centimetre's sixteenth, which no longer hides
     // the float32 noise of the frustum corners it unprojects (at metre scale a sixteenth of a metre did).
     generator.cascadeDensity.forEach((cascade, index) =>
@@ -153,6 +153,6 @@ describe("the sun's drawn cascades", () => {
     expect(capture[0]!.texelsPerMetre).toBeCloseTo(first!.texelsPerMetre, 4);
     const shadowLights = shadowLightDiagnostics(scene, sceneShadowController(scene));
     const text = lightsDebugText({ shadowLights } as RenderDiagnostics);
-    expect(text).toContain(`cascades 15.9 m @ ${Math.round(first!.texelsPerMetre)}/m, 63.0 m @ `);
+    expect(text).toContain(`cascades 10.0 m @ ${Math.round(first!.texelsPerMetre)}/m, 50.0 m @ `);
   });
 });

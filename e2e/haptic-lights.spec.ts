@@ -234,7 +234,8 @@ test("HapticLightingBlock shades graph Materials as its model predicts, and ligh
       expect(entry.newLitEffects, label).toBe(0);
       expect(entry.blocked, label).toBeGreaterThan(100);
       expect(entry.open, label).toBeGreaterThan(1000);
-      expect(entry.lighting, label).toBeGreaterThan(20);
+      // The light lights what it blocks: at least one CEL band of the dark floor, which a low sun lifts by about 13.
+      expect(entry.lighting, label).toBeGreaterThan(10);
       expect(entry.blockedLit, label).toBe(0);
       expect(entry.openShadowed, label).toBe(0);
     }

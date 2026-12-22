@@ -1395,9 +1395,11 @@ describe("SceneDetailsPanel authoring", () => {
   });
 
   it("reveals mode-specific controls when fog is enabled and keeps volumetric guidance searchable", () => {
+    Object.assign(scene().settings, { fogEnabled: false, fogMode: "linear" });
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(screen.getByTestId("property-scene-fog")).toBeTruthy();
     expect(screen.queryByTestId("property-scene-fog-mode")).toBeNull();
+    expect(screen.queryByTestId("property-scene-fog-matches-sky")).toBeNull();
     expect(screen.queryByTestId("property-scene-fog-color")).toBeNull();
     expect(screen.queryByTestId("property-scene-fog-start")).toBeNull();
     expect(screen.queryByTestId("property-scene-fog-end")).toBeNull();
@@ -1416,6 +1418,8 @@ describe("SceneDetailsPanel authoring", () => {
     expect(scene().settings.fogEnabled).toBe(true);
     expect(screen.getByTestId("property-scene-fog-mode").textContent).toContain("Linear");
     expect(screen.getByTestId("property-scene-fog-color")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("property-scene-fog-matches-sky"));
+    expect(harness.applySceneChange.mock.calls.at(-1)![1].settings.fogMatchesSky).toBe(false);
     // Fog distances are world lengths (centimetres), shown as plain numbers with no unit suffix.
     expect((screen.getByTestId("property-scene-fog-start") as HTMLInputElement).value).toMatch(/^[\d.]+$/);
     expect((screen.getByTestId("property-scene-fog-end") as HTMLInputElement).value).toMatch(/^[\d.]+$/);
@@ -1535,7 +1539,7 @@ describe("SceneDetailsPanel authoring", () => {
   });
 
   it("keeps linear fog distances ordered when either distance crosses the other", () => {
-    Object.assign(scene().settings, { fogEnabled: true, fogStart: 10, fogEnd: 20 });
+    Object.assign(scene().settings, { fogEnabled: true, fogMode: "linear", fogStart: 10, fogEnd: 20 });
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.change(screen.getByTestId("property-scene-fog-start"), {
       target: { value: "30" },

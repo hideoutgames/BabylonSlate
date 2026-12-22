@@ -143,6 +143,14 @@ export function markTwoDViewCamera(camera: Camera): void {
   twoDViewCameras.add(camera);
 }
 
+/**
+ * Whether `camera` is a 2D view in any Scene (`markTwoDViewCamera`): Play's Layer Camera or the editor viewport's 2D
+ * camera. It stands wherever its depth fits, so its distance to anything means nothing.
+ */
+export function isTwoDViewCamera(camera: Camera): boolean {
+  return camera.mode === Camera.ORTHOGRAPHIC_CAMERA && twoDViewCameras.has(camera);
+}
+
 /** Records whether `scene`'s document is a 2D Scene (`applySceneEnvironment`), whose orthographic cameras fit depth. */
 export function setSceneTwoD(scene: Scene, twoD: boolean): void {
   if (twoD) twoDScenes.add(scene);

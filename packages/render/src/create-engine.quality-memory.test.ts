@@ -37,11 +37,11 @@ class FakeCanvas {
 }
 
 /**
- * The project's High level with every screen effect on, as the Feature Test main scene plays: multisampled scene
- * colour and depth, the geometry pass with ambient occlusion, reflections, volumetrics and Screen-Space Shadows, bloom.
+ * High with every screen effect on, as the Feature Test main scene plays, and Ultra's Screen-Space Shadows: multisampled
+ * scene colour and depth, the geometry pass with ambient occlusion, reflections, volumetrics and those shadows, bloom.
  */
 const HIGH: RenderSettings = (() => {
-  const high = applyScalabilityPatch(normalizeRenderSettings({}), qualityPresetPatch("high"));
+  const high = applyScalabilityPatch(normalizeRenderSettings({}), { ...qualityPresetPatch("high"), shadows: { ...qualityPresetPatch("high").shadows, screenShadows: "medium" } });
   const on = <T extends { enabled: boolean }>(effect: T) => ({ ...effect, enabled: true });
   return { ...high, quality: normalizeRenderingQuality(high.quality),
     effects: { ...DEFAULT_RENDER_EFFECTS, bloom: on(DEFAULT_RENDER_EFFECTS.bloom),
@@ -191,11 +191,11 @@ describe("Play quality changes", () => {
     const nothing = { created: 0, grown: { textures: 0, bytes: 0 }, graphBuilds: 0, held: 0 };
     // No session override to clear: the session sends the renderer nothing.
     expect(await step("quality reset")).toEqual(nothing);
-    // Reflection Shadows are already off at High: only the shadow level's label changes, to Custom and back.
-    expect(await step("quality shadows reflections off")).toEqual(nothing);
-    expect(session.snapshot()).toMatchObject({ appliedRevision: 1, effective: { render: { shadows: { reflections: false, preset: "custom" } } } });
+    // Mirrors already draw everything at High: only the geometry level's label changes, to Custom and back.
+    expect(await step("quality geometry mirrors everything")).toEqual(nothing);
+    expect(session.snapshot()).toMatchObject({ appliedRevision: 1, effective: { render: { quality: { geometry: { mirrorReflections: "everything", preset: "custom" } } } } });
     expect(await step("quality reset")).toEqual(nothing);
-    expect(session.snapshot()).toMatchObject({ appliedRevision: 2, effective: { render: { shadows: { reflections: false, preset: "high" } } } });
+    expect(session.snapshot()).toMatchObject({ appliedRevision: 2, effective: { render: { quality: { geometry: { mirrorReflections: "everything", preset: "high" } } } } });
     // A game's Set Scalability writes the Resolution Scale the level already has: the resolution group turns Custom,
     // then back. The resolution level Engine Settings moved the view to since stays.
     play.scaling.setSettingsLevel(1.25);

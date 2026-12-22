@@ -99,6 +99,8 @@ export async function runSharedOutlineProof(
     image: string;
     lanes: { red: number; green: number; blue: number }[];
     redCoverage: number[];
+    /** Pixels a red stroke covers in part (a fifth to four fifths), per lane. */
+    partlyRed: number[];
     coveredPartialRed: number;
     coveredBoundaryRed: number;
     drawingBuffer: { width: number; height: number };
@@ -134,13 +136,16 @@ export async function runSharedOutlineProof(
     const pixels = context.getImageData(0, 0, captureWidth, captureHeight).data;
     const lanes = Array.from({ length: 3 }, () => ({ red: 0, green: 0, blue: 0 }));
     const redCoverage = [0, 0, 0];
+    const partlyRed = [0, 0, 0];
     let coveredPartialRed = 0;
     let coveredBoundaryRed = 0;
     for (let y = 0; y < captureHeight; y++) for (let x = 0; x < captureWidth; x++) {
       const offset = (y * captureWidth + x) * 4;
       const r = pixels[offset]!, g = pixels[offset + 1]!, b = pixels[offset + 2]!;
       const lane = lanes[Math.min(2, Math.floor(x / (captureWidth / 3)))]!;
-      redCoverage[Math.min(2, Math.floor(x / (captureWidth / 3)))]! += Math.max(0, r - Math.max(g, b)) / 255;
+      const red = Math.max(0, r - Math.max(g, b)) / 255;
+      redCoverage[Math.min(2, Math.floor(x / (captureWidth / 3)))]! += red;
+      if (red > 0.2 && red < 0.8) partlyRed[Math.min(2, Math.floor(x / (captureWidth / 3)))]!++;
       if (r > 200 && g < 40 && b < 40) {
         lane.red++;
         // Right half of the middle receiver, well inside the nearer occluder.
@@ -153,7 +158,7 @@ export async function runSharedOutlineProof(
       if (b > 200 && r < 40 && g < 40) lane.blue++;
     }
     const snapshot = {
-      name, image: copy.toDataURL("image/png"), lanes, redCoverage, coveredPartialRed, coveredBoundaryRed,
+      name, image: copy.toDataURL("image/png"), lanes, redCoverage, partlyRed, coveredPartialRed, coveredBoundaryRed,
       drawingBuffer: { width: captureWidth, height: captureHeight },
       draws: readEngineDrawCalls(engine), tasks: renderer.taskNames(),
       outline: renderer.sharedOutlineDiagnostics(),
@@ -225,6 +230,10 @@ export async function runSharedOutlineProof(
     for (let repeat = 0; repeat < 8; repeat++)
       for (const key of ["global", "component", "selection"]) mount(key);
     await capture("identical-requests");
+    instances[0]!.rotation.z = 0.35;
+    await capture("slanting-silhouette");
+    instances[0]!.rotation.z = 0;
+    await capture("upright-again");
     mount("global", { ...contributions.global!, targets, distanceFade: { start: 6, end: 10 } });
     await capture("fade-near");
     camera.position.z = -8;

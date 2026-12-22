@@ -248,8 +248,8 @@ it("plans Screen-Space Shadows only for a world view's Scene, and tells listener
   const state = sceneRenderingSettings(scene);
   const seen: boolean[] = [];
   state.listeners.add(() => seen.push(state.effectsPlan?.screenShadows != null));
-  // High shadows ask for Medium screen shadows; a Scene not marked as a world view's plans none.
-  state.qualityOverrides = qualityPresetPatch("high");
+  // Ultra shadows ask for High screen shadows; a Scene not marked as a world view's plans none.
+  state.qualityOverrides = qualityPresetPatch("ultra");
   updateSceneRenderingSettings(scene);
   expect(state.effectsPlan?.screenShadows ?? null).toBeNull();
   // A device that cannot draw the depth pass plans none either, and says so.
@@ -260,10 +260,10 @@ it("plans Screen-Space Shadows only for a world view's Scene, and tells listener
   supported = true;
   updateSceneRenderingSettings(scene);
   // Enabled at any level, they add the depth pass themselves.
-  expect(state.effectsPlan?.screenShadows).toBe("medium");
+  expect(state.effectsPlan?.screenShadows).toBe("high");
   expect(sceneEffectsQualityLimits(scene)).toEqual([]);
-  // Medium shadows leave them off.
-  state.qualityOverrides = qualityPresetPatch("medium");
+  // High shadows leave them off.
+  state.qualityOverrides = qualityPresetPatch("high");
   updateSceneRenderingSettings(scene);
   expect(state.effectsPlan).toBeNull();
   state.qualityOverrides = qualityPresetPatch("ultra");
@@ -273,7 +273,7 @@ it("plans Screen-Space Shadows only for a world view's Scene, and tells listener
   updateSceneRenderingSettings(scene);
   // Low's Anti-Aliasing (FXAA) alone makes the world view's plan.
   expect(state.effectsPlan).toMatchObject({ screenShadows: null, fxaa: true });
-  // The light block's defines follow the device's support alone: a tier that turns them on or off (off at Medium, on
+  // The light block's defines follow the device's support alone: a tier that turns them on or off (off at High, on
   // at Ultra, off at Low) is no change to them, so the lit programs stay as compiled.
   expect(seen).toEqual([true]);
 });

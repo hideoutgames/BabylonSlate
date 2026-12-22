@@ -1,31 +1,24 @@
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
-import { emptySkyboxFaces } from "@haptic/core";
+import { parseSkyboxProperties } from "@haptic/core";
 import { applyEnvironmentLighting } from "./environment-lighting";
-import { createSkyboxMesh, resolveSkyboxCubeTexture } from "./skybox";
+import { createSkyboxMeshFor } from "./skybox";
 
 export const PREVIEW_SKYBOX_MESH_NAME = "previewSkybox";
 
 /**
- * Interactive previews (Model, Animation, Skeleton, Material, Camera Shake,
- * opt-in Particle) share the engine default skybox — the same cube the default
- * Scene's SkyboxComponent resolves through `resolveSkyboxCubeTexture`, so
- * the per-engine texture is shared rather than re-uploaded per preview.
+ * Interactive previews (Model, Animation, Skeleton, Material, Camera Shake, opt-in Particle) show the sky a new
+ * Skybox does, the Atmosphere, with the default sun where the preview has no Directional Light. Its clouds' pictures
+ * are the Engine's one shared upload.
  *
- * The sky also lights the preview, as a Scene with Environment Source Skybox
- * does: without it a metal reflects nothing and draws black. Frame readiness
- * therefore waits for the sky's upload and filtering, so reflections never
- * appear after the first frame.
+ * The sky also lights the preview, as a Scene with Environment Source Skybox does: without it a metal reflects nothing
+ * and draws black. Frame readiness therefore waits for the sky's upload and filtering, so reflections never appear
+ * after the first frame.
  *
- * Prefab Preview opts out (black clear); thumbnail and hidden retarget
- * hosts never call this.
+ * Prefab Preview opts out (black clear); thumbnail and hidden retarget hosts never call this.
  */
 export function installPreviewEnvironment(scene: Scene): Mesh {
-  const sky = createSkyboxMesh(
-    scene,
-    PREVIEW_SKYBOX_MESH_NAME,
-    resolveSkyboxCubeTexture(scene, emptySkyboxFaces()),
-  );
+  const sky = createSkyboxMeshFor(scene, PREVIEW_SKYBOX_MESH_NAME, parseSkyboxProperties(undefined));
   applyEnvironmentLighting(scene, null, undefined, { skybox: true });
   return sky;
 }

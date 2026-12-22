@@ -21,7 +21,7 @@ describe("shadow settings", () => {
       distance: 35000,
       normalBias: 2,
     });
-    expect(normalizeShadowSettings(undefined).distance).toBe(25000);
+    expect(normalizeShadowSettings(undefined).distance).toBe(15000);
   });
   it("preserves user budgets and PBR filters without hardware policy caps", () => {
     const requested = normalizeShadowSettings({
@@ -70,7 +70,7 @@ describe("shadow settings", () => {
       normalBias: NaN,
       filter: "pcss",
     });
-    expect(requested.distance).toBe(25000);
+    expect(requested.distance).toBe(15000);
     expect(
       effectiveShadowSettings(requested, false, "cel").settings,
     ).toMatchObject({ cascades: 1, filter: "pcf" });
@@ -78,7 +78,7 @@ describe("shadow settings", () => {
   });
   it("gives Screen-Space Shadows by level, keeps a valid authored level and turns them off in CEL", () => {
     expect((["low", "medium", "high", "ultra"] as const).map((profile) => normalizeShadowSettings({ profile }).screenShadows))
-      .toEqual(["off", "off", "medium", "high"]);
+      .toEqual(["off", "off", "off", "high"]);
     expect(normalizeShadowOverrides({ screenShadows: "high" })).toEqual({ screenShadows: "high" });
     expect(normalizeShadowOverrides({ screenShadows: "ultra" })).toEqual({});
     const requested = normalizeShadowSettings({ profile: "low", screenShadows: "medium" });

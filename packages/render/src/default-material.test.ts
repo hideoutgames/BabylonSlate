@@ -4,18 +4,19 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { DerivativeBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/derivativeBlock";
 import {
   componentCount,
-  createDefaultMaterialDocument,
   lowerMaterialDocument,
   type MaterialDocument,
   type MaterialOperand,
 } from "@haptic/shader-graph";
 import {
   ENGINE_DEFAULT_CHECKER_GREYS,
+  ENGINE_DEFAULT_FLAT_BRIGHTNESS,
   createEngineDefaultMaterial,
   engineDefaultMaterialDocument,
   installEngineDefaultMaterial,
@@ -24,6 +25,7 @@ import {
 } from "./default-material";
 import { ViewportShadingOverlay } from "./viewport-shading-mode";
 import { HapticLightingBlock } from "./haptic-lighting-block";
+import { sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
 import { createPrimitiveMesh } from "./scene-loader";
 import { applySceneEnvironment } from "./scene-illumination";
 import { createDefaultScene, metres } from "@haptic/core";
@@ -127,16 +129,13 @@ function rawScene(): Scene {
 }
 
 describe("engine default material", () => {
-  it("is a lit checker Material whose light grey is a new surface Material's Base Color", async () => {
+  it("is a lit checker Material", async () => {
     const scene = rawScene();
     new HemisphericLight("fill", Vector3.Up(), scene);
     const material = createEngineDefaultMaterial(scene);
     // Its colour comes from the graph, not the Material Output's constants.
     const lowered = lowerMaterialDocument(engineDefaultMaterialDocument());
     expect(lowered.ok && [lowered.plan.outputs.baseColor?.kind, lowered.plan.outputs.emissive?.kind]).toEqual(["operation", "operation"]);
-    const newMaterialBaseColor = createDefaultMaterialDocument().nodes.find((node) => node.type === "const.color")!.properties.value;
-    expect(newMaterialBaseColor).toEqual([ENGINE_DEFAULT_CHECKER_GREYS[0], ENGINE_DEFAULT_CHECKER_GREYS[0], ENGINE_DEFAULT_CHECKER_GREYS[0]]);
-    expect(ENGINE_DEFAULT_CHECKER_GREYS.map((grey) => Math.round(grey * 255))).toEqual([204, 166]);
     const box = createPrimitiveMesh(scene, "box", "box");
     scene.defaultMaterial = material;
     // Its shaders load asynchronously.
@@ -255,6 +254,37 @@ describe("engine default material", () => {
     const onLayer = installEngineDefaultMaterial(layer) as NodeMaterial;
     syncEngineDefaultMaterialEmission(layer, true);
     expect((onLayer.attachedBlocks.find((block) => block.name === emissionBlock) as { value?: unknown }).value).toBe(1);
+  });
+
+  it("draws its greys brighter where no exposure lifts them: in CEL, in 2D and Unlit, and a Scene already in CEL from the start", () => {
+    const brightnessBlock = nodeBlockName(engineDefaultMaterialDocument(), "brightness");
+    const brightness = (material: NodeMaterial) => (material.attachedBlocks.find((block) => block.name === brightnessBlock) as { value?: unknown } | undefined)?.value;
+    const scene = rawScene();
+    const material = installEngineDefaultMaterial(scene) as NodeMaterial;
+    createPrimitiveMesh(scene, "box", "box");
+    expect(brightness(material)).toBe(1);
+    updateSceneRenderingSettings(scene, { mode: "cel" });
+    expect(brightness(material)).toBe(ENGINE_DEFAULT_FLAT_BRIGHTNESS);
+    updateSceneRenderingSettings(scene, { mode: "pbr" });
+    expect(brightness(material)).toBe(1);
+    applySceneEnvironment(scene, createDefaultScene("2d"));
+    expect(brightness(material)).toBe(ENGINE_DEFAULT_FLAT_BRIGHTNESS);
+    applySceneEnvironment(scene, createDefaultScene("3d"));
+    const shading = new ViewportShadingOverlay(scene);
+    shading.setMode("unlit");
+    expect(brightness(material)).toBe(ENGINE_DEFAULT_FLAT_BRIGHTNESS);
+    shading.setMode("pbr");
+    expect(brightness(material)).toBe(1);
+    // The lighter grey is then a new surface Material's Base Color: the graph multiplies linear light.
+    const linear = new Color3(ENGINE_DEFAULT_CHECKER_GREYS[0], 0, 0).toLinearSpace(true).r;
+    expect(new Color3(linear * ENGINE_DEFAULT_FLAT_BRIGHTNESS, 0, 0).toGammaSpace(true).r).toBeCloseTo(0.8, 2);
+
+    const cel = rawScene();
+    updateSceneRenderingSettings(cel, { mode: "cel" });
+    const inCel = createEngineDefaultMaterial(cel);
+    expect(brightness(inCel)).toBe(ENGINE_DEFAULT_FLAT_BRIGHTNESS);
+    inCel.dispose();
+    expect(sceneRenderingSettings(cel).listeners.size).toBe(0);
   });
 
   it("installs as scene.defaultMaterial and reuses the same instance", () => {

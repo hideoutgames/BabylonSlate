@@ -4,16 +4,16 @@ import { prefersReducedMotion } from "@haptic/editor-kit";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import {
-  DEFAULT_SKYBOX_SIZE,
   SKYBOX_FACE_KEYS,
   emptySkyboxFaces,
+  parseSkyboxProperties,
   type SkyboxFaceKey,
 } from "@haptic/core";
 import {
   attachMaterialPreviewGestures,
   createMaterialPreviewPresenter,
   createMaterialPreviewScene,
-  createSkyboxMeshForFaces,
+  createSkyboxMeshFor,
   resourceCacheForEngine,
 } from "@haptic/render";
 import { useOptionalPlay } from "../context/play-context";
@@ -85,11 +85,10 @@ export function SkyboxCreatorPreviewCanvas({
         faces[key] = guid;
         textureBytes.set(guid, facePngs[key]!);
       }
-      createSkyboxMeshForFaces(
+      createSkyboxMeshFor(
         host.scene,
         "skybox-creator-preview",
-        faces,
-        DEFAULT_SKYBOX_SIZE,
+        parseSkyboxProperties({ sky: "cubemap", faces }),
         { textureBytes: installTextureBytes(textureBytes), resourceCache: cache },
       );
     } catch {

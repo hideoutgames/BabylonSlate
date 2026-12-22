@@ -13,7 +13,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import {
   DEFAULT_SORTING_LAYERS,
-  emptySkyboxFaces,
+  parseSkyboxProperties,
   OVERLAY_SURFACE_SIZE,
   parseMirrorProperties,
   parseOverlayPanelProperties,
@@ -62,7 +62,7 @@ import {
   createTilemapMeshes,
   worldTileSize,
 } from "./tilemap-mesh";
-import { createSkyboxMesh, resolveSkyboxCubeTexture } from "./skybox";
+import { createSkyboxMeshFor } from "./skybox";
 import { createText3DMesh } from "./text3d-mesh";
 import { createText2DMesh, text2DBitmapBytes } from "./text2d-mesh";
 import { createJoystick2DMesh } from "./joystick2d-mesh";
@@ -549,13 +549,7 @@ export function createPlayMesh(
     return finishPlayWorldMesh(root);
   }
   if (meshKind === "skybox") {
-    const props = binding?.skyboxProps.get(slotId);
-    const texture = resolveSkyboxCubeTexture(
-      scene,
-      props?.faces ?? emptySkyboxFaces(),
-      binding,
-    );
-    return createSkyboxMesh(scene, name, texture, props?.size ?? 1000);
+    return createSkyboxMeshFor(scene, name, binding?.skyboxProps.get(slotId) ?? parseSkyboxProperties(undefined), binding);
   }
   if (meshKind?.startsWith("collider:")) {
     return finishPlayWorldMesh(

@@ -64,6 +64,7 @@ import {
   engineCommandBus,
   requestEditorDrop,
   parseCableProperties,
+  parseSkyboxProperties,
   parseText2DProperties,
   parseJoystick2DProperties,
   parseUIControl2DProperties,
@@ -6358,7 +6359,9 @@ describe("Play createEngine view", () => {
       { sharedEngine: engine, editor: true },
     );
     handles.push(editor);
-    editor.loadScene(createDefaultScene());
+    const document = createDefaultScene();
+    Object.assign(document.actors.find((actor) => actor.id === "actor-skybox")!.components[0]!.properties, { sky: "cubemap" });
+    editor.loadScene(document);
     editor.setMeshAssets({
       resourceCache: editor.resourceCache,
       textureBytes: new Map([["tex-albedo", new Uint8Array([1, 2, 3, 4])]]),
@@ -6375,17 +6378,7 @@ describe("Play createEngine view", () => {
       slotId: 3,
       meshAssetGuid: null,
       meshKind: "skybox",
-      skybox: {
-        size: 1000,
-        faces: {
-          px: null,
-          py: null,
-          pz: null,
-          nx: null,
-          ny: null,
-          nz: null,
-        },
-      },
+      skybox: parseSkyboxProperties({ sky: "cubemap", size: 1000 }),
     });
     play.dispose();
     expect(isDisposedGpuTexture(cube!)).toBe(false);

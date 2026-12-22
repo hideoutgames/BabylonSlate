@@ -71,6 +71,13 @@ test("shared production outlines preserve consumers, occlusion and bounded work"
   expect(original.lanes[0]!.red).toBeGreaterThan(0);
   expect(original.lanes[1]!.blue).toBeGreaterThan(0);
   expect(original.lanes[2]!.green).toBeGreaterThan(0);
+  // An upright silhouette's stroke is whole pixels but for its four rounded corners. A slanting one's follows the edge
+  // between them: its steps are covered in part, and it is as wide as the upright one.
+  const slanting = at("slanting-silhouette");
+  expect(original.partlyRed).toEqual([4, 0, 0]);
+  expect(slanting.partlyRed[0]).toBeGreaterThan(40);
+  expect(Math.abs(slanting.redCoverage[0]! / original.redCoverage[0]! - 1)).toBeLessThan(0.1);
+  expect(at("upright-again").lanes).toEqual(original.lanes);
   const fadeNear = at("fade-near"), fadeMiddle = at("fade-middle"), fadeSubpixel = at("fade-subpixel"), fadeFar = at("fade-far");
   expect(fadeNear.lanes).toEqual(original.lanes);
   expect(fadeMiddle.redCoverage[0]).toBeLessThan(fadeNear.redCoverage[0]!);

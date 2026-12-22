@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   emptySkyboxFaces,
   parseSkyboxFaces,
+  parseSkyboxProperties,
   parseSkyboxSize,
   patchComponentProperties,
   skyboxFaceGuids,
@@ -60,6 +61,15 @@ describe("SkyboxComponent helpers", () => {
   });
 });
 
+describe("a Skybox's Sky", () => {
+  it("is the Atmosphere unless the component names the Cubemap", () => {
+    expect(parseSkyboxProperties(undefined).sky).toBe("atmosphere");
+    expect(parseSkyboxProperties({ sky: "plasma" }).sky).toBe("atmosphere");
+    // The other Sky's settings stay with the component.
+    expect(parseSkyboxProperties({ sky: "cubemap", haze: 3, size: 250 })).toMatchObject({ size: 250, atmosphere: { haze: 3 } });
+  });
+});
+
 describe("createDefaultScene skybox", () => {
   it("seeds a locked Skybox and an unlocked directional light in 3D", () => {
     const scene = createDefaultScene();
@@ -75,7 +85,7 @@ describe("createDefaultScene skybox", () => {
     expect(light?.classId).toBe("LightComponent");
     expect(light?.properties.lightKind).toBe("directional");
     expect(light?.properties.color).toEqual([1, 0.96, 0.88]);
-    expect(light?.properties.intensity).toBe(1.5);
+    expect(light?.properties.intensity).toBe(4);
     expect(light?.properties.castShadows).toBe(true);
     expect(scene.actors.some((actor) => actor.name === "Cube")).toBe(false);
     expect(scene.actors.some((actor) => actor.name === "Actor")).toBe(true);

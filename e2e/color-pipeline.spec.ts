@@ -290,9 +290,9 @@ test("editor viewport applies project bloom through Post-Processing settings", a
   const postProcessing = page.getByTestId("settings-modal").getByRole("button", { name: "Post-Processing", exact: true });
   // Sub-categories start open; a collapse remembered on this device is reopened.
   if ((await postProcessing.getAttribute("aria-expanded")) !== "true") await postProcessing.click();
-  await page.getByTestId("project-effects-bloom").click();
-  // Match the packed spec's bloom signature; the default weight is tuned for
-  // a subtle look and cannot lift the ring on a viewport this size.
+  // A new 3D project starts with Bloom on, tuned for a subtle look that cannot lift the ring on a viewport this size:
+  // match the packed spec's bloom signature.
+  await expect(page.getByTestId("project-effects-bloom")).toBeChecked();
   await page.getByTestId("project-effects-bloom-weight").fill("2");
   await page.getByTestId("project-effects-bloom-kernel").fill("48");
   await page

@@ -3,6 +3,7 @@ import {
   createActor,
   createDefaultScene,
   createMeshComponent,
+  DEFAULT_SCENE_SUN_ACTOR_ID,
   defaultActorClass,
   type SerializedComponent,
 } from "@haptic/core";
@@ -23,6 +24,18 @@ import {
 } from "./place-actors";
 
 const ORIGIN: [number, number, number] = [0, 0, 0];
+
+it("places a Directional Light as a sun, high and shadowed, and a Point Light as a lamp", () => {
+  const scene = createDefaultScene();
+  const place = (id: string) => spawnPlacedActor(scene, ENGINE_PLACE_ACTORS.find((item) => item.id === id)!, id, [100, 200, 300]);
+  const sun = place("light-directional"), lamp = place("light-point");
+  const seeded = scene.actors.find((actor) => actor.id === DEFAULT_SCENE_SUN_ACTOR_ID)!;
+  expect(sun.transform).toMatchObject({ position: [100, 200, 300], rotation: seeded.transform.rotation });
+  const { intensity, color, castShadows } = seeded.components[0]!.properties;
+  expect(sun.components[0]!.properties).toMatchObject({ lightKind: "directional", intensity, color, castShadows });
+  expect(lamp.transform.rotation).toEqual([0, 0, 0, 1]);
+  expect(lamp.components[0]!.properties).toMatchObject({ lightKind: "point", intensity: 1, castShadows: false });
+});
 
 it("places a Sprite directly or from a project Sprite asset", () => {
   const scene = createDefaultScene();

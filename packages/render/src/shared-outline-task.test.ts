@@ -214,9 +214,11 @@ it("composed externally, records only the masks and binds the stroke for the com
   task.setStrokeSampling(context);
   expect(sampling).toEqual([Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURE_NEAREST_SAMPLINGMODE]);
   const groups: number[][] = [];
+  const areas: number[][] = [];
   const textures: string[] = [];
   const effect = {
     setFloat: () => {}, setFloat2: () => {}, setMatrix: () => {},
+    setArray4: (name: string, values: number[]) => { if (name === "strokeAreas") areas.push([...values]); },
     setFloat3: (name: string, ...values: number[]) => { if (name === "activeGroups") groups.push(values); },
     setTexture: (name: string) => textures.push(name),
   } as unknown as Effect;
@@ -226,6 +228,17 @@ it("composed externally, records only the masks and binds the stroke for the com
   task.bindStroke(context, effect);
   // The strict group reads its own mask and depth; the groups without targets read their style tables, never a target.
   expect(groups.at(-1)).toEqual([1, 0, 0]);
+  // Strokes are looked for in the member's own part of the 16 × 8 pixels, four around it; everywhere without a cull.
+  const half = 16 * 0.25 * (0.5 / (3.5 * Math.tan((scene.activeCamera as FreeCamera).fov / 2)));
+  expect(areas.at(-1)!.slice(0, 4).map((value) => +value.toFixed(3))).toEqual([8 - half - 4, 0, 8 + half + 4, 8].map((value) => +value.toFixed(3)));
+  scene.skipFrustumClipping = true;
+  task.onBeforeTaskExecute.notifyObservers(task);
+  task.bindStroke(context, effect);
+  expect(areas.at(-1)!.slice(0, 4)).toEqual([0, 0, 16, 8]);
+  scene.skipFrustumClipping = false;
+  task.onBeforeTaskExecute.notifyObservers(task);
+  bound.length = 0; textures.length = 0;
+  task.bindStroke(context, effect);
   expect(bound).toEqual(["strictMask", "strictDepth"]);
   expect(textures).toEqual(["strictStyle", "throughMask", "throughStyle", "selectionMask", "selectionStyle"]);
   // Far beside the view: the masks are not drawn, and the pass reads none of them (every group inactive).

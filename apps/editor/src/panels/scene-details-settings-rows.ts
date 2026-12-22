@@ -161,6 +161,16 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
               })),
           },
           {
+            kind: "boolean" as const,
+            id: "scene-fog-matches-sky",
+            label: "Match Sky",
+            description: "Fog takes the haze of an Atmosphere sky instead of Fog Color.",
+            value: scene.settings.fogMatchesSky ?? true,
+            defaultValue: defaults.fogMatchesSky ?? true,
+            onChange: (fogMatchesSky: boolean) =>
+              changeScene((current) => ({ ...current, settings: { ...current.settings, fogMatchesSky } })),
+          },
+          {
             kind: "color" as const,
             id: "scene-fog-color",
             label: "Fog Color",

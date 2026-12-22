@@ -50,6 +50,37 @@ export function projectionUnprojectParams(
   };
 }
 
+/**
+ * What occlusion reads its depth from: the spatial geometry pass's view depth beside its world normals (`geometry`), or
+ * the depth the view's own objects pass wrote (`scene`), whose faces give the normals too, so no mesh draws again.
+ */
+export type OcclusionDepth = "geometry" | "scene";
+
+/** The uniform that turns the scene's raw depth into a distance along the view (`sceneDepthTerms`). */
+export const OCCLUSION_DEPTH_UNIFORM = "aoDepthTerms";
+
+/**
+ * `aoDepthTerms` for a projection: a raw depth `d` lies at `x / (d - y)`, or under an orthographic one (z 1) at
+ * `x * (d - y)`. WebGL's depth range, not reversed.
+ */
+export function sceneDepthTerms(projection: Pick<Matrix, "m">, orthographic: boolean): [number, number, number, number] {
+  const m = projection.m;
+  return orthographic ? [2 / (m[10] || 1), (1 + m[14]!) / 2, 1, 0] : [m[14]! / 2 / (m[11] || 1), (1 + m[10]! / (m[11] || 1)) / 2, 0, 0];
+}
+
+/** Declares `aoDistance`, the distance along the view of the depth texel at a uv; nothing drawn there is very far. */
+export function occlusionDepthGlsl(depth: OcclusionDepth, sampler = "depthSampler"): string {
+  return depth === "geometry" ? `float aoDistance(vec2 at) { return abs(texture2D(${sampler}, at).r); }\n` : `uniform vec4 ${OCCLUSION_DEPTH_UNIFORM};
+float aoRaw(vec2 at) { return texture2D(${sampler}, at).r; }
+float aoRawDistance(float raw) {
+  if (raw >= 1.0) return 1e9;
+  float from = raw - ${OCCLUSION_DEPTH_UNIFORM}.y;
+  return abs(${OCCLUSION_DEPTH_UNIFORM}.z > 0.5 ? from * ${OCCLUSION_DEPTH_UNIFORM}.x : ${OCCLUSION_DEPTH_UNIFORM}.x / from);
+}
+float aoDistance(vec2 at) { return aoRawDistance(aoRaw(at)); }
+`;
+}
+
 /** Shared GLSL syntax helpers for the ambient occlusion and other spatial passes. */
 export function syntax() {
   const v2 = "vec2",
@@ -90,11 +121,14 @@ export function syntax() {
  * lies within twice the radius of the centre (so an object far in front
  * leaves no halo on the surface behind it).
  *
+ * With the scene's own depth (`OcclusionDepth`) the face's plane is the only one there is: that depth is exact, where
+ * the geometry pass's may be a coarse half float whose faces are too noisy to go by alone.
+ *
  * Uniforms: `aoProject`, `aoUnproject`, `aoView`,
  * `aoSettings` (radius, strength, max distance, depth bias),
  * `aoCamera` (handedness sign, orthographic flag) and `aoTexelSize`.
  */
-export function ambientOcclusionShader(samples: number): string {
+export function ambientOcclusionShader(samples: number, from: OcclusionDepth = "geometry"): string {
   const { v2, v3, v4, f, uv, u, decl, field, texture, texelUv, sample, loop, output, main } = syntax();
   const kernelEntries = Array.from({ length: samples }, (_, i) => {
     const t = (i + 0.5) / samples;
@@ -111,11 +145,22 @@ export function ambientOcclusionShader(samples: number): string {
     decl(v3, name, `aoUnprojectPoint(${at}, ${depth})`);
   /** Declares the depth and view-space point of the depth texel `offset` texels from the centre's. */
   const neighbour = (name: string, offset: string) => `
-${decl(f, `${name}Depth`, `abs(${sample("depthSampler", `centreUv + ${offset} * depthTexel`)}.r)`)}
+${decl(f, `${name}Depth`, `aoDistance(centreUv + ${offset} * depthTexel)`)}
 ${point(`${name}Point`, `(centreUv + ${offset} * depthTexel)`, `${name}Depth`)}`;
+  /**
+   * Declares `name`, the centre's face along the depth texels' `axis`, from the scene's own depth: exact, and linear in
+   * the image across any flat face. So the side whose two texels extrapolate to the centre's depth lies on the centre's
+   * face, where the nearer of the two sides may lie on the next one, and two axes on two faces make a plane of neither.
+   */
+  const alongFace = (name: string, axis: string) => `
+${decl(v2, `${name}Step`, `${axis} * depthTexel`)}
+${decl(f, `${name}Before`, `aoRaw(centreUv - ${name}Step)`)}
+${decl(f, `${name}After`, `aoRaw(centreUv + ${name}Step)`)}
+${decl(f, `${name}Side`, `abs(centreRaw - 2.0 * ${name}After + aoRaw(centreUv + 2.0 * ${name}Step)) <= abs(centreRaw - 2.0 * ${name}Before + aoRaw(centreUv - 2.0 * ${name}Step)) ? 1.0 : -1.0`)}
+${decl(v3, name, `(aoUnprojectPoint(centreUv + ${name}Side * ${name}Step, aoRawDistance(${name}Side > 0.0 ? ${name}After : ${name}Before)) - viewPosition) * ${name}Side`)}`;
   const header = `varying vec2 vUV;
-${texture("depthSampler")}${texture("normalSampler")}
-${field(v4, "aoProject")}${field(v4, "aoUnproject")}
+${texture("depthSampler")}${from === "geometry" ? texture("normalSampler") : ""}
+${occlusionDepthGlsl(from)}${field(v4, "aoProject")}${field(v4, "aoUnproject")}
 ${field("mat4", "aoView")}
 ${field(v4, "aoSettings")}${field(v2, "aoCamera")}${field(v2, "aoTexelSize")}
 const vec3 aoKernel[${samples}] = vec3[${samples}](${kernelEntries});
@@ -129,29 +174,33 @@ vec3 aoUnprojectPoint(vec2 at, float d) {
 // does (seen edge-on, a surface's depth changes greatly within one texel).
 ${decl(v2, "depthTexel", texelUv("depthSampler"))}
 ${decl(v2, "centreUv", `(floor(${uv} / depthTexel) + ${v2}(0.5)) * depthTexel`)}
-${decl(f, "depth", `abs(${sample("depthSampler", "centreUv")}.r)`)}
+${from === "scene" ? decl(f, "centreRaw", "aoRaw(centreUv)") : ""}
+${decl(f, "depth", from === "scene" ? "aoRawDistance(centreRaw)" : "aoDistance(centreUv)")}
 if (depth < 0.000001 || depth >= ${u("aoSettings")}.z) { ${output(`${v4}(1.0)`)} }
 ${decl(f, "radius", `${u("aoSettings")}.x`)}
 ${point("viewPosition", "centreUv", "depth")}
 ${decl(v3, "toCamera", "-viewPosition")}
 if (${u("aoCamera")}.y > 0.5) { toCamera = ${v3}(0.0, 0.0, -${u("aoCamera")}.x); }
-${decl(v3, "worldNormal", `${sample("normalSampler", uv)}.xyz * 2.0 - ${v3}(1.0)`)}
+${from === "geometry" ? `${decl(v3, "worldNormal", `${sample("normalSampler", uv)}.xyz * 2.0 - ${v3}(1.0)`)}
 if (dot(worldNormal, worldNormal) < 0.0001) { ${output(`${v4}(1.0)`)} }
 ${decl(v3, "surfaceNormal", `normalize((${u("aoView")} * ${v4}(normalize(worldNormal), 0.0)).xyz)`)}
-if (dot(surfaceNormal, toCamera) < 0.0) { surfaceNormal = -surfaceNormal; }
+if (dot(surfaceNormal, toCamera) < 0.0) { surfaceNormal = -surfaceNormal; }` : ""}
 // The plane of the face the centre lies on, from the depth beside it: a low-poly mesh's smooth normal tilts by up to
-// half the angle between its faces, so its tangent plane cuts through the faces beside a convex edge. Each axis takes
-// the neighbour nearer in depth, which lies on the centre's face; either face of an edge keeps the other below it.
+// half the angle between its faces, so its tangent plane cuts through the faces beside a convex edge.
+${from === "scene" ? `${alongFace("alongX", `${v2}(1.0, 0.0)`)}${alongFace("alongY", `${v2}(0.0, 1.0)`)}` : `
+// Each axis takes the neighbour nearer in depth, which mostly lies on the centre's face; either face of an edge keeps
+// the other below it. A coarse depth (half float) is too noisy to extrapolate.
 ${neighbour("left", `${v2}(-1.0, 0.0)`)}
 ${neighbour("right", `${v2}(1.0, 0.0)`)}
 ${neighbour("down", `${v2}(0.0, -1.0)`)}
 ${neighbour("up", `${v2}(0.0, 1.0)`)}
 ${decl(v3, "alongX", "mix(viewPosition - leftPoint, rightPoint - viewPosition, step(abs(rightDepth - depth), abs(leftDepth - depth)))")}
-${decl(v3, "alongY", "mix(viewPosition - downPoint, upPoint - viewPosition, step(abs(upDepth - depth), abs(downDepth - depth)))")}
+${decl(v3, "alongY", "mix(viewPosition - downPoint, upPoint - viewPosition, step(abs(upDepth - depth), abs(downDepth - depth)))")}`}
 ${decl(v3, "faceNormal", "cross(alongX, alongY)")}
-if (dot(faceNormal, faceNormal) < 1e-20) { faceNormal = surfaceNormal; }
+if (dot(faceNormal, faceNormal) < 1e-20) { ${from === "geometry" ? "faceNormal = surfaceNormal;" : output(`${v4}(1.0)`)} }
 faceNormal = normalize(faceNormal);
 if (dot(faceNormal, toCamera) < 0.0) { faceNormal = -faceNormal; }
+${from === "scene" ? decl(v3, "surfaceNormal", "faceNormal") : ""}
 ${decl(v2, "pixel", `floor(${uv} / ${u("aoTexelSize")})`)}
 ${decl(f, "angle", "6.2831853 * fract(52.9829189 * fract(dot(pixel, " + v2 + "(0.06711056, 0.00583715))))")}
 ${decl(v3, "noise", `${v3}(cos(angle), sin(angle), 0.0)`)}
@@ -168,7 +217,7 @@ ${loop("i", 0, samples)} {
   ${decl(v2, "sampleUv", `(${u("aoCamera")}.y > 0.5 ? samplePosition.xy : samplePosition.xy / clipW) * ${u("aoProject")}.xy + ${u("aoProject")}.zw`)}
   if (sampleUv.x < 0.0 || sampleUv.y < 0.0 || sampleUv.x > 1.0 || sampleUv.y > 1.0) { continue; }
   ${decl(v2, "sceneUv", `(floor(sampleUv / depthTexel) + ${v2}(0.5)) * depthTexel`)}
-  ${decl(f, "sceneDepth", `abs(${sample("depthSampler", "sceneUv")}.r)`)}
+  ${decl(f, "sceneDepth", "aoDistance(sceneUv)")}
   if (sceneDepth < 0.000001) { continue; }
   // The surface point the sample's depth texel shows, in the same view space as the centre's.
   ${point("scenePoint", "sceneUv", "sceneDepth")}
@@ -196,11 +245,11 @@ ${output(`${v4}(visibility, visibility, visibility, 1.0)`)}
  * the separable pass it is unrolled with constant spatial weights (a Gaussian of σ one tap), its centre tap at weight 1
  * without a depth read, and a tap across a depth edge is rejected as there.
  */
-export function ambientOcclusionSquareBlurShader(): string {
+export function ambientOcclusionSquareBlurShader(from: OcclusionDepth = "geometry"): string {
   const { v2, v4, f, uv, u, decl, field, texture, sample, output, main } = syntax();
   const header = `varying vec2 vUV;
 ${texture("textureSampler")}${texture("depthSampler")}${field(v2, "aoBlurStep")}
-`;
+${occlusionDepthGlsl(from)}`;
   const taps = [-1, 0, 1]
     .flatMap((j) => [-1, 0, 1].map((i) => [i, j] as const))
     .filter(([i, j]) => i !== 0 || j !== 0)
@@ -208,7 +257,7 @@ ${texture("textureSampler")}${texture("depthSampler")}${field(v2, "aoBlurStep")}
       const spatial = Math.exp(-(i * i + j * j) / 2).toFixed(7);
       return `{
   ${decl(v2, "tap", `${uv} + ${u("aoBlurStep")} * ${v2}(${i.toFixed(1)}, ${j.toFixed(1)})`)}
-  ${decl(f, "tapDepth", `abs(${sample("depthSampler", "tap")}.r)`)}
+  ${decl(f, "tapDepth", "aoDistance(tap)")}
   ${decl(f, "weight", `${spatial} / (1.0 + abs(tapDepth - centerDepth) * invCenter)`)}
   total += ${sample("textureSampler", "tap")}.r * weight;
   weights += weight;
@@ -216,7 +265,7 @@ ${texture("textureSampler")}${texture("depthSampler")}${field(v2, "aoBlurStep")}
     })
     .join("\n");
   const body = `
-${decl(f, "centerDepth", `abs(${sample("depthSampler", uv)}.r)`)}
+${decl(f, "centerDepth", `aoDistance(${uv})`)}
 ${decl(f, "invCenter", `50.0 / max(centerDepth, ${AO_BLUR_DEPTH_FLOOR})`)}
 ${decl(f, "total", `${sample("textureSampler", uv)}.r`)}
 ${decl(f, "weights", "1.0")}
@@ -231,17 +280,17 @@ ${output(`${v4}(visibility, visibility, visibility, 1.0)`)}
  * Separable depth-aware blur at occlusion resolution. `aoBlurStep` is one
  * occlusion texel along the blur axis; taps across a depth edge are rejected.
  */
-export function ambientOcclusionBlurShader(): string {
+export function ambientOcclusionBlurShader(from: OcclusionDepth = "geometry"): string {
   const { v2, v4, f, uv, u, decl, field, texture, sample, output, main } = syntax();
   const header = `varying vec2 vUV;
 ${texture("textureSampler")}${texture("depthSampler")}${field(v2, "aoBlurStep")}
-`;
+${occlusionDepthGlsl(from)}`;
   const taps = [-4, -3, -2, -1, 1, 2, 3, 4]
     .map((offset) => {
       const spatial = Math.exp(-(offset * offset) / 8).toFixed(7);
       return `{
   ${decl(v2, "tap", `${uv} + ${u("aoBlurStep")} * ${offset.toFixed(1)}`)}
-  ${decl(f, "tapDepth", `abs(${sample("depthSampler", "tap")}.r)`)}
+  ${decl(f, "tapDepth", "aoDistance(tap)")}
   ${decl(f, "weight", `${spatial} / (1.0 + abs(tapDepth - centerDepth) * invCenter)`)}
   total += ${sample("textureSampler", "tap")}.r * weight;
   weights += weight;
@@ -249,7 +298,7 @@ ${texture("textureSampler")}${texture("depthSampler")}${field(v2, "aoBlurStep")}
     })
     .join("\n");
   const body = `
-${decl(f, "centerDepth", `abs(${sample("depthSampler", uv)}.r)`)}
+${decl(f, "centerDepth", `aoDistance(${uv})`)}
 ${decl(f, "invCenter", `50.0 / max(centerDepth, ${AO_BLUR_DEPTH_FLOOR})`)}
 ${decl(f, "total", `${sample("textureSampler", uv)}.r`)}
 ${decl(f, "weights", "1.0")}

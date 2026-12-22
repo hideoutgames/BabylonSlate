@@ -48,9 +48,15 @@ describe("editor skybox mesh", () => {
     return handle;
   }
 
-  it("builds an unlit skybox at the actor transform, not camera-locked", () => {
+  const cubemapScene = () => {
+    const document = createDefaultScene();
+    Object.assign(document.actors.find((actor) => actor.id === "actor-skybox")!.components[0]!.properties, { sky: "cubemap" });
+    return document;
+  };
+
+  it("builds an unlit skybox of pictures at the actor transform, not camera-locked", () => {
     const { scene } = createHandle();
-    applySceneToBabylonScene(scene, createDefaultScene());
+    applySceneToBabylonScene(scene, cubemapScene());
     const mesh = scene.getMeshByName(
       editorMeshName("actor-skybox"),
     ) as Mesh | null;
@@ -93,9 +99,9 @@ describe("editor skybox mesh", () => {
 
   it("draws a large skybox beyond the authored far clip and restores normal clipping", () => {
     const { scene } = createHandle();
-    const actor = createActor("sky", "Skybox", {
-      components: [createSkyboxComponent("sky-comp", 10000)],
-    });
+    const component = createSkyboxComponent("sky-comp", 10000);
+    component.properties.sky = "cubemap";
+    const actor = createActor("sky", "Skybox", { components: [component] });
     applySceneToBabylonScene(scene, {
       ...createDefaultScene(),
       actors: [actor],
@@ -180,9 +186,9 @@ describe("editor skybox mesh", () => {
       return internal;
     });
     const sync = new EditorSceneSync(scene);
-    const actor = createActor("sky", "Skybox", {
-      components: [createSkyboxComponent("sky-comp")],
-    });
+    const component = createSkyboxComponent("sky-comp");
+    component.properties.sky = "cubemap";
+    const actor = createActor("sky", "Skybox", { components: [component] });
     const sceneData = { ...createDefaultScene(), actors: [actor] };
     sync.apply(sceneData);
     const before = scene.getMeshByName(editorMeshName("sky"));

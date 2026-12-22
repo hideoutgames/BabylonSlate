@@ -12,6 +12,7 @@ import {
 } from "@haptic/shader-graph";
 import { UNITS_PER_METRE } from "@haptic/core";
 import { compileMaterialPlan, type CompiledMaterial } from "./material-compiler";
+import { sceneRenderingSettings } from "./render-settings";
 
 const ENGINE_DEFAULT_MATERIAL_NAME = "engineDefaultMaterial";
 /**
@@ -19,8 +20,18 @@ const ENGINE_DEFAULT_MATERIAL_NAME = "engineDefaultMaterial";
  * (1.5 m box and plane, 10 m ground) at whole-metre positions.
  */
 export const ENGINE_DEFAULT_CHECKER_CELLS_PER_UNIT = 4 / UNITS_PER_METRE;
-/** The checker's greys in sRGB: a new surface Material's Base Color (0.8) and a slightly darker one. */
-export const ENGINE_DEFAULT_CHECKER_GREYS = [204 / 255, 166 / 255] as const;
+/**
+ * The checker's greys in sRGB: two close mid-greys, so a scene blocked out in primitives shows its light and shadow
+ * rather than its pattern, and sunlit ground keeps clear of white.
+ */
+export const ENGINE_DEFAULT_CHECKER_GREYS = [166 / 255, 148 / 255] as const;
+/**
+ * How much brighter (in linear light) the greys are drawn where they reach the screen as they are, without PBR's lit
+ * exposure: in CEL, in 2D, on a Scene Layer and in the Unlit viewport mode. The lighter one is then a new surface
+ * Material's Base Color (0.8 in sRGB).
+ */
+export const ENGINE_DEFAULT_FLAT_BRIGHTNESS = 1.58;
+const ENGINE_DEFAULT_BRIGHTNESS_PARAMETER = "Brightness";
 /** 0 in 3D; 1 in 2D, where the Material emits its checker. */
 const ENGINE_DEFAULT_EMISSION_PARAMETER = "Emission";
 
@@ -140,10 +151,14 @@ export function engineDefaultMaterialDocument(): MaterialDocument {
   wire("light", "out", "checker", "a");
   wire("dark", "out", "checker", "b");
   wire("odd", "out", "checker", "alpha");
-  wire("checker", "out", "output", "baseColor");
+  node("brightness", "param.float", { name: ENGINE_DEFAULT_BRIGHTNESS_PARAMETER, value: [1] });
+  node("shown", "math.multiply");
+  wire("checker", "out", "shown", "a");
+  wire("brightness", "out", "shown", "b");
+  wire("shown", "out", "output", "baseColor");
   node("emission", "param.float", { name: ENGINE_DEFAULT_EMISSION_PARAMETER, value: [0] });
   node("glow", "math.multiply");
-  wire("checker", "out", "glow", "a");
+  wire("shown", "out", "glow", "a");
   wire("emission", "out", "glow", "b");
   wire("glow", "out", "output", "emissive");
   return { ...doc, nodes, edges };
@@ -169,8 +184,14 @@ export function createEngineDefaultMaterial(scene: Scene): NodeMaterial {
   GetEnvironmentBRDFTexture(scene);
   const result = compileMaterialPlan(engineDefaultPlan(), { scene, name: ENGINE_DEFAULT_MATERIAL_NAME });
   if (!result.ok) throw new Error(`The engine default material does not compile: ${result.diagnostics.map((row) => row.message).join("; ")}`);
-  compiled.set(result.material, result);
-  return result.material;
+  const { material } = result;
+  compiled.set(material, result);
+  const { listeners, mode } = sceneRenderingSettings(scene);
+  const follow = (next: typeof mode) => writeLook(material, { cel: next === "cel" });
+  listeners.add(follow);
+  material.onDisposeObservable.addOnce(() => listeners.delete(follow));
+  follow(mode);
+  return material;
 }
 
 export function installEngineDefaultMaterial(scene: Scene): Material {
@@ -184,13 +205,17 @@ export function installEngineDefaultMaterial(scene: Scene): Material {
   return material;
 }
 
-/** Per default Material: whether its Scene asks it to emit (2D, a layer) and whether the Unlit viewport mode draws it. */
-const emission = new WeakMap<Material, { emit: boolean; unlit: boolean }>();
+/** How a default Material is drawn: in CEL, asked by its Scene to emit (2D, a layer), or by the Unlit viewport mode. */
+type DefaultLook = { cel: boolean; emit: boolean; unlit: boolean };
+const looks = new WeakMap<Material, DefaultLook>();
 
-function writeEmission(material: Material, state: { emit: boolean; unlit: boolean }): void {
-  emission.set(material, state);
+function writeLook(material: Material, change: Partial<DefaultLook>): void {
+  const look = { cel: false, emit: false, unlit: false, ...looks.get(material), ...change };
+  looks.set(material, look);
+  const { setParameter } = compiled.get(material)!;
   // Unlit draws Base Color as it is and still adds the emission, which would show the checker twice as bright.
-  compiled.get(material)!.setParameter(ENGINE_DEFAULT_EMISSION_PARAMETER, { kind: "float", value: state.emit && !state.unlit ? 1 : 0 });
+  setParameter(ENGINE_DEFAULT_EMISSION_PARAMETER, { kind: "float", value: look.emit && !look.unlit ? 1 : 0 });
+  setParameter(ENGINE_DEFAULT_BRIGHTNESS_PARAMETER, { kind: "float", value: look.cel || look.emit || look.unlit ? ENGINE_DEFAULT_FLAT_BRIGHTNESS : 1 });
 }
 
 /**
@@ -200,13 +225,10 @@ function writeEmission(material: Material, state: { emit: boolean; unlit: boolea
  */
 export function syncEngineDefaultMaterialEmission(scene: Scene, emit: boolean): void {
   const material = scene.materials.find(isEngineDefaultMaterial);
-  if (material) writeEmission(material, { emit, unlit: emission.get(material)?.unlit ?? false });
+  if (material) writeLook(material, { emit });
 }
 
 /** Tells the default Material whether the Unlit viewport mode draws it (`ViewportShadingOverlay`); others are left alone. */
 export function setEngineDefaultMaterialViewportUnlit(material: Material, unlit: boolean): void {
-  if (!compiled.has(material)) return;
-  const state = emission.get(material);
-  if (state?.unlit === unlit) return;
-  writeEmission(material, { emit: state?.emit ?? false, unlit });
+  if (compiled.has(material) && looks.get(material)?.unlit !== unlit) writeLook(material, { unlit });
 }

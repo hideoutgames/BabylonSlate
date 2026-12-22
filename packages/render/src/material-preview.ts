@@ -31,6 +31,7 @@ import type { MaterialLibrary } from "./material-library";
 import type { AttachedPostProcessStack, PostProcessStackDiagnostic } from "./post-process-material";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { createPreviewLighting } from "./preview-lighting";
+import { isSkyboxMesh } from "./skybox";
 import { previewMeshesReady, waitUntilReady } from "./preview-readiness";
 import { globalParameterDefaults } from "./global-parameter-values";
 import { createText2DMesh } from "./text2d-mesh";
@@ -255,7 +256,13 @@ export function createMaterialPreviewScene(
   const disposeParticles = () => { particlePlane?.dispose(); particlePlane = null; syncMeshEnabled(); };
   // The flat state (a User Interface Material, or the 2D mesh): its quad, and the orbit camera it replaced.
   let orbit: { alpha: number; beta: number; radius: number; target: Vector3 } | null = null;
+  // The flat view looks straight at the horizon, almost white: an unlit User Interface Material's pale shapes would
+  // vanish in front of it, so they show over the plain dark backdrop.
+  const showSky = (shown: boolean) => {
+    for (const sky of scene.meshes) if (isSkyboxMesh(sky)) sky.isVisible = shown;
+  };
   const showFlat = (material: Material | null) => {
+    showSky(material?.metadata?.materialDomain !== "ui");
     if (!flatQuad) {
       orbit = { alpha: camera.alpha, beta: camera.beta, radius: camera.radius, target: camera.target.clone() };
       // A unit quad under a unit orthographic window fills the view at any aspect: the projection stretches the
@@ -279,6 +286,7 @@ export function createMaterialPreviewScene(
     if (!flatQuad) return;
     flatQuad.dispose();
     flatQuad = null;
+    showSky(true);
     camera.mode = Camera.PERSPECTIVE_CAMERA;
     camera.orthoLeft = camera.orthoRight = camera.orthoBottom = camera.orthoTop = null;
     if (orbit) {

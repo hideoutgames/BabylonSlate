@@ -1643,8 +1643,9 @@ export class ProjectService {
     if (kind === "empty" || kind === "feature-test") {
       await createInputAssets(this.starterHost());
       progress?.advance();
-      // FeatureTest pins import scale so the workload ignores Engine Settings.
-      await scaffoldKenneyMannequinEmpty(this.starterHost(), document, kind === "feature-test" ? 1 : undefined);
+      // Feature Test pins the import scale so the workload ignores Engine Settings, and lays its own floors.
+      await scaffoldKenneyMannequinEmpty(this.starterHost(), document,
+        kind === "feature-test" ? { modelImportScale: 1, floor: false } : { floor: true });
       progress?.advance();
     }
     if (kind === "2d") {

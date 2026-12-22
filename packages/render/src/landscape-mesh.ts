@@ -16,8 +16,14 @@ import { sceneRenderingSettings } from "./render-settings";
 import { markSmoothNormalShadowCaster } from "./shadow-bias";
 
 const CHUNK_CELLS = 32;
-/** Camera distances for transitioning from LOD0 -> LOD1 -> LOD2 -> LOD3 at `lodDistanceScale = 1` (45, 110 and 240 m). */
+/** The least camera distances for transitioning from LOD0 -> LOD1 -> LOD2 -> LOD3 at `lodDistanceScale = 1` (45, 110 and 240 m). */
 export const LANDSCAPE_LOD_DISTANCES: readonly number[] = [45, 110, 240].map((metres) => metres * UNITS_PER_METRE);
+/**
+ * How many widths of its own cells away a coarser LOD first draws, at `lodDistanceScale = 1`: a cell then covers about 20
+ * pixels of a 1080-line view. Any nearer, the paint and normals it spreads over its cells show, most of all beside a chunk
+ * that draws a finer one.
+ */
+const LOD_CELL_WIDTHS = 48;
 const LOD_HYSTERESIS = 0.05;
 /** The squared camera move (0.5 m) below which chunk LODs are not reconsidered. */
 const CAMERA_MOVE_THRESHOLD_SQ = (0.5 * UNITS_PER_METRE) ** 2;
@@ -43,6 +49,8 @@ type Chunk = {
   z: number;
   width: number;
   depth: number;
+  /** The longer side of its full-resolution cells, in the landscape's own units. */
+  cell: number;
   /** Edges with a skirt (`NORTH | SOUTH | WEST | EAST`). */
   skirts: number;
   positions: Float32Array;
@@ -219,6 +227,7 @@ function fillChunkBuffers(data: LandscapeProperties, chunk: Chunk): void {
   const side = data.subdivisions + 1;
   const dx = data.width / data.subdivisions;
   const dz = data.depth / data.subdivisions;
+  chunk.cell = Math.max(dx, dz);
   const halfW = data.width * 0.5;
   const halfD = data.depth * 0.5;
   const skirtDepth = chunk.skirts ? 2 * maxSkirtedEdgeError(data, chunk) + Math.max(dx, dz) * SKIRT_MARGIN_CELLS : 0;
@@ -320,15 +329,17 @@ function applyChunkLod(chunk: Chunk, lodIndex: number): void {
   chunk.activeLod = clamped;
 }
 
+/** The LOD for a chunk `dist` away whose full-resolution cells are `cell` long, both in world units. */
 function pickLandscapeLodIndex(
   dist: number,
+  cell: number,
   scale: number,
   lodCount: number,
   currentLod: number,
 ): number {
   let target = 0;
   for (let i = 0; i < lodCount - 1 && i < LANDSCAPE_LOD_DISTANCES.length; i++) {
-    const base = LANDSCAPE_LOD_DISTANCES[i]! * scale;
+    const base = Math.max(LANDSCAPE_LOD_DISTANCES[i]!, LOD_CELL_WIDTHS * cell * LOD_STRIDES[i + 1]!) * scale;
     const threshold = currentLod > i
       ? base * (1 - LOD_HYSTERESIS)
       : base * (1 + LOD_HYSTERESIS);
@@ -409,7 +420,8 @@ export function updateLandscapeLods(
     }
     const sphere = chunk.mesh.getBoundingInfo().boundingSphere;
     const dist = Math.max(0, Vector3.Distance(cam, sphere.centerWorld) - sphere.radiusWorld);
-    const targetLod = pickLandscapeLodIndex(dist, scale, chunk.layout.lods.length, chunk.activeLod);
+    const cell = chunk.cell * (sphere.radius > 0 ? sphere.radiusWorld / sphere.radius : 1);
+    const targetLod = pickLandscapeLodIndex(dist, cell, scale, chunk.layout.lods.length, chunk.activeLod);
     applyChunkLod(chunk, targetLod);
   }
 }
@@ -475,6 +487,7 @@ export function createLandscapeMesh(scene: Scene, name: string, properties: unkn
         z,
         width: w,
         depth: d,
+        cell: 0,
         skirts,
         positions: new Float32Array(vertexCount * 3),
         normals: new Float32Array(vertexCount * 3),

@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SNAPSHOT_FLAG_OVERLAY, SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
 import { createDefaultSpritePayload, createDefaultTilemapPayload, embedGlbExternalImages, normalizeTilesetPayload, setTile, textureSpriteId } from "@haptic/assets";
 import { decodeHasset, encodeHasset } from "@haptic/assets/hasset";
-import { createDefaultWaterDefinition, DEFAULT_SORTING_LAYERS, identityTransform, normalizeWaterBody, parseText2DProperties } from "@haptic/core";
+import { createDefaultWaterDefinition, DEFAULT_SORTING_LAYERS, identityTransform, normalizeWaterBody, parseSkyboxProperties, parseText2DProperties } from "@haptic/core";
 import { applyAnimStateToScene, sceneAnimHostFromBinding } from "./anim-apply";
 import { createTestEngine } from "./test-support/test-engine";
 import { isUnlitMaterial } from "./unlit-material";
@@ -2207,17 +2207,7 @@ describe("createPlayMesh", () => {
       slotId: 3,
       meshAssetGuid: null,
       meshKind: "skybox",
-      skybox: {
-        size: 1000,
-        faces: {
-          px: null,
-          py: null,
-          pz: null,
-          nx: null,
-          ny: null,
-          nz: null,
-        },
-      },
+      skybox: parseSkyboxProperties({ sky: "cubemap", size: 1000 }),
     });
     const mesh = scene.getMeshByName("actor-3") as Mesh | null;
     expect(mesh).not.toBeNull();
@@ -2261,17 +2251,7 @@ describe("createPlayMesh", () => {
       slotId: 5,
       meshAssetGuid: null,
       meshKind: "skybox" as const,
-      skybox: {
-        size: 250,
-        faces: {
-          px: null,
-          py: null,
-          pz: null,
-          nx: null,
-          ny: null,
-          nz: null,
-        },
-      },
+      skybox: parseSkyboxProperties({ sky: "cubemap", size: 250 }),
     };
     applyAssignMesh(scene, binding, command);
     applyAssignMesh(scene, binding, command);
