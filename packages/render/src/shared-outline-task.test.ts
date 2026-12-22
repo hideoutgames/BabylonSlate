@@ -8,9 +8,10 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { managedRenderReservations } from "./managed-render-resources";
-import { SharedOutlineOwner } from "./shared-outline";
+import { SHARED_OUTLINE_MAX_WIDTH, SharedOutlineOwner } from "./shared-outline";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import { SHARED_OUTLINE_COMPOSE_SHADER } from "./shared-outline-shaders";
+import { SHARED_OUTLINE_TILE, strokeTileReach } from "./shared-outline-stroke";
 import type { FrameGraphRenderContext } from "@babylonjs/core/FrameGraph/frameGraphRenderContext";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { removeOutlineContribution, setOutlineContribution } from "./test-support/shared-outline-contributions";
@@ -61,8 +62,9 @@ async function outlineGraph(sceneDepth?: { width: number; height: number }, othe
 
 it("gives the through and selection masks one depth target, since the compose samples only the strict group's", async () => {
   const { engine, task } = await outlineGraph(undefined, true);
-  // Reserved: an RGBA8 mask and a DEPTH32F target of 16 × 8 texels for each of the three groups, at most.
-  expect(managedRenderReservations(engine).pendingBytes).toBe(3 * 16 * 8 * 8);
+  // Reserved: an RGBA8 mask and a DEPTH32F target of 16 × 8 texels for each of the three groups, at most, and one RGBA8
+  // texel for each block of 8 × 8.
+  expect(managedRenderReservations(engine).pendingBytes).toBe(3 * 16 * 8 * 8 + 2 * 4);
   task.reconcileResources();
   // Two DEPTH32F targets of 16 × 8 texels for the three groups: the strict group's and one the other two draw into in turn.
   expect(managedRenderReservations(engine).categoryBytes.depth).toBe(2 * 16 * 8 * 4);
@@ -84,7 +86,7 @@ it("creates targets and passes only for the groups active as it is built, and re
   // A game's view: an Outline component's strict group only, never a selection.
   const { engine, scene, view, task } = await outlineGraph();
   expect(task.groups).toEqual(["strict"]);
-  expect(managedRenderReservations(engine).pendingBytes).toBe(16 * 8 * 8);
+  expect(managedRenderReservations(engine).pendingBytes).toBe(16 * 8 * 8 + 2 * 4);
   task.reconcileResources();
   // One RGBA8 mask and one DEPTH32F target of 16 × 8 texels.
   expect(managedRenderReservations(engine).categoryBytes.depth).toBe(16 * 8 * 4);
@@ -93,7 +95,7 @@ it("creates targets and passes only for the groups active as it is built, and re
   setOutlineContribution(view, "selection", { kind: "selection", color: [1, 1, 0], width: 2, targets: [{ key: "member", meshes: [scene.getMeshByName("member")!] }] });
   expect(view.groupActive("selection")).toBe(true);
   expect(task.coversActiveGroups()).toBe(false);
-  expect([task.drawingPassCount, task.renderRecordCount]).toEqual([2, 3]);
+  expect([task.drawingPassCount, task.renderRecordCount]).toEqual([3, 4]);
   // A group that deactivates keeps its targets until the next build, so toggling it costs no rebuild.
   removeOutlineContribution(view, "selection");
   expect(task.coversActiveGroups()).toBe(true);
@@ -101,7 +103,7 @@ it("creates targets and passes only for the groups active as it is built, and re
   removeOutlineContribution(both.view, "selection");
   expect(both.task.groups).toEqual(["strict", "through", "selection"]);
   expect(both.task.coversActiveGroups()).toBe(true);
-  expect([both.task.drawingPassCount, both.task.renderRecordCount]).toEqual([3, 5]);
+  expect([both.task.drawingPassCount, both.task.renderRecordCount]).toEqual([4, 6]);
 });
 
 it("draws a through group's members that can show in a steady frame, and all of them in a frame without view culling", async () => {
@@ -125,10 +127,10 @@ it("draws a through group's members that can show in a steady frame, and all of 
 
 it("seeds the strict mask from a scene depth of its own size: one depth copy, and only the meshes that depth lacks", async () => {
   const own = await outlineGraph();
-  // The compose and the strict mask; a clear and a draw per mask.
-  expect([own.task.drawingPassCount, own.task.renderRecordCount]).toEqual([2, 3]);
+  // The compose, the strict mask and its blocks; a clear and a draw per mask.
+  expect([own.task.drawingPassCount, own.task.renderRecordCount]).toEqual([3, 4]);
   const { scene, camera, view, task } = await outlineGraph({ width: 16, height: 8 });
-  expect([task.drawingPassCount, task.renderRecordCount]).toEqual([3, 4]);
+  expect([task.drawingPassCount, task.renderRecordCount]).toEqual([4, 5]);
   const narrowed = vi.spyOn(view, "strictOccludersFor"), listed = vi.spyOn(view, "meshesForGroup");
   task.onBeforeTaskExecute.notifyObservers(task);
   expect(narrowed).toHaveBeenLastCalledWith(camera, 16, 8, true);
@@ -146,34 +148,34 @@ it("draws none of its passes in a frame where no outlined member can show, and a
   const { scene, task } = await outlineGraph({ width: 16, height: 8 });
   const internals = task as unknown as {
     masks: { group: string; clearPass?: { disabled: boolean }; seedPass?: { disabled: boolean }; drawPass?: { disabled: boolean } }[];
-    composePass?: { disabled: boolean };
+    tilePass?: { disabled: boolean }; composePass?: { disabled: boolean };
   };
-  /** Which passes run: the strict group's clear, depth copy and mask, then the compose. */
+  /** Which passes run: the strict group's clear, depth copy and mask, then the blocks and the compose. */
   const running = () => {
     const strict = internals.masks.find((record) => record.group === "strict")!;
-    return [strict.clearPass, strict.seedPass, strict.drawPass, internals.composePass].map((pass) => !pass!.disabled);
+    return [strict.clearPass, strict.seedPass, strict.drawPass, internals.tilePass, internals.composePass].map((pass) => !pass!.disabled);
   };
   const member = scene.getMeshByName("member")!;
   task.onBeforeTaskExecute.notifyObservers(task);
-  expect(running()).toEqual([true, true, true, true]);
+  expect(running()).toEqual([true, true, true, true, true]);
   // Far beside the view: no mask would hold an identity, so the compose would blend nothing.
   member.position.x = 100; member.computeWorldMatrix(true);
   task.onBeforeTaskExecute.notifyObservers(task);
-  expect(running()).toEqual([false, false, false, false]);
+  expect(running()).toEqual([false, false, false, false, false]);
   // The frame without view culling draws everything, and so does a frame with the member back in view.
   scene.skipFrustumClipping = true;
   task.onBeforeTaskExecute.notifyObservers(task);
-  expect(running()).toEqual([true, true, true, true]);
+  expect(running()).toEqual([true, true, true, true, true]);
   scene.skipFrustumClipping = false;
   member.position.x = 0; member.computeWorldMatrix(true);
   task.onBeforeTaskExecute.notifyObservers(task);
-  expect(running()).toEqual([true, true, true, true]);
+  expect(running()).toEqual([true, true, true, true, true]);
 });
 
 it("keeps drawing its own occluders when the scene depth is not the mask's pixels", async () => {
   // An authored chain at half resolution: its depth is another size than the outline's target.
   const { camera, view, task } = await outlineGraph({ width: 8, height: 4 });
-  expect([task.drawingPassCount, task.renderRecordCount]).toEqual([2, 3]);
+  expect([task.drawingPassCount, task.renderRecordCount]).toEqual([3, 4]);
   const narrowed = vi.spyOn(view, "strictOccludersFor");
   task.onBeforeTaskExecute.notifyObservers(task);
   expect(narrowed).toHaveBeenLastCalledWith(camera, 16, 8, false);
@@ -198,13 +200,13 @@ it("waits for the depth copy's program only where the strict mask is seeded", as
 it("composed externally, records only the masks and binds the stroke for the composing pass, idle where no stroke can show", async () => {
   const createEffect = vi.spyOn(NullEngine.prototype, "createEffect");
   const { scene, task } = await outlineGraph({ width: 16, height: 8 }, false, true);
-  // The strict group's clear, depth copy and mask: no composition pass and no composition program.
-  expect(task.passes.map((pass) => pass.name)).toEqual(["Outlines strict Clear", "Outlines strict Depth Seed", "Outlines strict Mask"]);
+  // The strict group's clear, depth copy and mask, and its blocks: no composition pass and no composition program.
+  expect(task.passes.map((pass) => pass.name)).toEqual(["Outlines strict Clear", "Outlines strict Depth Seed", "Outlines strict Mask", "Outlines Tiles"]);
   expect(createEffect.mock.calls.map(([path]) => (path as { fragment?: string }).fragment)).not.toContain(SHARED_OUTLINE_COMPOSE_SHADER);
-  expect([task.drawingPassCount, task.renderRecordCount]).toEqual([2, 3]);
+  expect([task.drawingPassCount, task.renderRecordCount]).toEqual([3, 4]);
   expect(task.isReady()).toBe(true);
-  // What the composing pass declares and samples: the mask and the strict depth.
-  expect(task.strokeTextures).toHaveLength(2);
+  // What the composing pass declares and samples: the mask, its blocks and the strict depth.
+  expect(task.strokeTextures).toHaveLength(3);
   const sampling: number[] = [];
   const bound: string[] = [];
   const context = {
@@ -212,12 +214,14 @@ it("composed externally, records only the masks and binds the stroke for the com
     bindTextureHandle: (_: unknown, name: string) => bound.push(name),
   } as unknown as FrameGraphRenderContext;
   task.setStrokeSampling(context);
-  expect(sampling).toEqual([Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURE_NEAREST_SAMPLINGMODE]);
+  // One filtered read of the blocks mixes the four nearest; identities and depths are never filtered.
+  expect(sampling).toEqual([Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURE_NEAREST_SAMPLINGMODE]);
   const groups: number[][] = [];
   const areas: number[][] = [];
   const textures: string[] = [];
+  const pairs = new Map<string, number[]>();
   const effect = {
-    setFloat: () => {}, setFloat2: () => {}, setMatrix: () => {},
+    setFloat: () => {}, setFloat2: (name: string, ...values: number[]) => { pairs.set(name, values); }, setMatrix: () => {},
     setArray4: (name: string, values: number[]) => { if (name === "strokeAreas") areas.push([...values]); },
     setFloat3: (name: string, ...values: number[]) => { if (name === "activeGroups") groups.push(values); },
     setTexture: (name: string) => textures.push(name),
@@ -228,6 +232,7 @@ it("composed externally, records only the masks and binds the stroke for the com
   task.bindStroke(context, effect);
   // The strict group reads its own mask and depth; the groups without targets read their style tables, never a target.
   expect(groups.at(-1)).toEqual([1, 0, 0]);
+  expect(pairs.get("tilePixels")).toEqual([16, 8]);
   // Strokes are looked for in the member's own part of the 16 × 8 pixels, four around it; everywhere without a cull.
   const half = 16 * 0.25 * (0.5 / (3.5 * Math.tan((scene.activeCamera as FreeCamera).fov / 2)));
   expect(areas.at(-1)!.slice(0, 4).map((value) => +value.toFixed(3))).toEqual([8 - half - 4, 0, 8 + half + 4, 8].map((value) => +value.toFixed(3)));
@@ -239,7 +244,7 @@ it("composed externally, records only the masks and binds the stroke for the com
   task.onBeforeTaskExecute.notifyObservers(task);
   bound.length = 0; textures.length = 0;
   task.bindStroke(context, effect);
-  expect(bound).toEqual(["strictMask", "strictDepth"]);
+  expect(bound).toEqual(["strokeTiles", "strictMask", "strictDepth"]);
   expect(textures).toEqual(["strictStyle", "throughMask", "throughStyle", "selectionMask", "selectionStyle"]);
   // Far beside the view: the masks are not drawn, and the pass reads none of them (every group inactive).
   member.position.x = 100; member.computeWorldMatrix(true);
@@ -254,4 +259,23 @@ it("composed externally, records only the masks and binds the stroke for the com
   task.bindStroke(context, effect);
   expect(groups.at(-1)).toEqual([1, 0, 0]);
   expect(createEffect.mock.calls.map(([path]) => (path as { fragment?: string }).fragment)).not.toContain(SHARED_OUTLINE_COMPOSE_SHADER);
+});
+
+it("looks far enough around each block that a pixel's one filtered read covers every pixel its stroke search reads", () => {
+  const tile = SHARED_OUTLINE_TILE;
+  for (let width = 1; width <= SHARED_OUTLINE_MAX_WIDTH; width++) {
+    // The search steps out while the radius is under width + 1.5 (`reach`): this many whole pixels.
+    const search = width + 1, reach = strokeTileReach(width);
+    for (let pixel = 0; pixel < tile; pixel++) {
+      // The two blocks a filtered read at this pixel's centre mixes, and the lesser of their weights in an 8-bit filter.
+      const at = (pixel + 0.5) / tile - 0.5, first = Math.floor(at), weight = Math.min(at - first, 1 - (at - first));
+      expect(weight * 255, `pixel ${pixel}`).toBeGreaterThan(1);
+      expect(first * tile - reach, `width ${width}, pixel ${pixel}`).toBeLessThanOrEqual(pixel - search);
+      expect((first + 2) * tile - 1 + reach, `width ${width}, pixel ${pixel}`).toBeGreaterThanOrEqual(pixel + search);
+    }
+    // Neighbouring blocks look at common pixels, so unmarked ones hold the same identity.
+    expect(reach).toBeGreaterThanOrEqual(1);
+  }
+  // The strokes most outlines use cost the least: one pixel around.
+  expect([1, 2, 3].map(strokeTileReach)).toEqual([1, 1, 1]);
 });

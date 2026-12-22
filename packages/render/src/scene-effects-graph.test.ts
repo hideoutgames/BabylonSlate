@@ -188,12 +188,12 @@ it.each([
   expect(tasks).toEqual([task]);
   expect(task!.externalCompose).toBe(true);
   expect(chain.outlines).toBe(task);
-  // The outline task records its masks and their clears alone; no composition pass, program or output copy.
-  expect(task!.passes.map((pass) => pass.name).filter((name) => !/ (Clear|Mask)$/.test(name))).toEqual([]);
+  // The outline task records its masks, their clears and their blocks alone; no composition pass, program or output copy.
+  expect(task!.passes.map((pass) => pass.name).filter((name) => !/ (Clear|Mask|Tiles)$/.test(name))).toEqual([]);
   expect(fragments(SHARED_OUTLINE_COMPOSE_SHADER)).toEqual([]);
   expect(display.passes.map((pass) => pass.name)).toEqual([display.name]);
   // The pass declares every texture the stroke reads, so the masks are drawn before it and live until it has drawn.
-  expect(task!.strokeTextures).toHaveLength(4);
+  expect(task!.strokeTextures).toHaveLength(5);
   const pass = display.passes[0] as unknown as { _dependencies: Set<FrameGraphTextureHandle> };
   for (const handle of task!.strokeTextures) expect(pass._dependencies.has(handle)).toBe(true);
   // One program: bloom's merge, image processing and the stroke, rounding where a stroke lands as the target it writes
@@ -287,7 +287,7 @@ it.each([
   chain.disposeTasks();
 });
 
-it("binds at most ten samplers in the fused pass, none of them its own target", async () => {
+it("binds at most eleven samplers in the fused pass, none of them its own target", async () => {
   const { scene, graph, requests } = host();
   // The worst case: bloom, a LUT and every outline group, with the strict group's depth.
   const lut = RawTexture.CreateRGBATexture(new Uint8Array(4 * 4 * 4), 4, 4, scene);
@@ -300,9 +300,10 @@ it("binds at most ten samplers in the fused pass, none of them its own target", 
   for (const task of chain.tasks) graph.addTask(task);
   await graph.buildAsync();
   const [request] = requests(DISPLAY_COLOR_SHADER);
-  // Scene colour, the bloom blur, the LUT, three masks, three style tables and the strict depth: within WebGL2's 16.
-  expect(request!.samplers).toHaveLength(10);
-  expect(new Set(request!.samplers).size).toBe(10);
+  // Scene colour, the bloom blur, the LUT, three masks, their blocks, three style tables and the strict depth: within
+  // WebGL2's 16.
+  expect(request!.samplers).toHaveLength(11);
+  expect(new Set(request!.samplers).size).toBe(11);
   // The pass draws into its own intermediate before FXAA; nothing it samples may be that texture.
   const display = chain.tasks.find((task) => task instanceof FrameGraphDisplayColorTask) as FrameGraphDisplayColorTask;
   const textures = graph.textureManager;

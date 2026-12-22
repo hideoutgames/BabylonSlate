@@ -3,13 +3,15 @@ import { EngineStore } from "@babylonjs/core/Engines/engineStore";
 import { selectionVertexShader } from "@babylonjs/core/Shaders/selection.vertex";
 import "@babylonjs/core/Shaders/selection.fragment";
 import "@babylonjs/core/Shaders/postprocess.vertex";
-import { SHARED_OUTLINE_ATTRIBUTE } from "./shared-outline";
-import { SHARED_OUTLINE_STROKE_INCLUDE } from "./shared-outline-stroke";
+import { SHARED_OUTLINE_ATTRIBUTE, SHARED_OUTLINE_GROUPS } from "./shared-outline";
+import { SHARED_OUTLINE_STROKE_INCLUDE, SHARED_OUTLINE_TILE } from "./shared-outline-stroke";
 import { checkedShader } from "./checked-shader";
 import { latticeShaderDeclarations, latticeShaderFunctions, LATTICE_WORLD_POSITION_PATTERN, latticeWorldPositionCode } from "./lattice-deformer-shader";
 
 export const SHARED_OUTLINE_MASK_SHADER = "hapticSharedOutlineMask";
 export const SHARED_OUTLINE_COMPOSE_SHADER = "hapticSharedOutlineCompose";
+/** Marks the blocks of pixels a silhouette runs through or beside (`SHARED_OUTLINE_TILE`), one channel a group. */
+export const SHARED_OUTLINE_TILES_SHADER = "hapticSharedOutlineTiles";
 /** Copies the scene's depth into the strict mask's own, so its pass draws no occluder that depth holds. */
 export const SHARED_OUTLINE_DEPTH_SEED_SHADER = "hapticSharedOutlineDepthSeed";
 
@@ -69,6 +71,30 @@ uniform sampler2D sceneDepth;
 void main(void) {
   gl_FragColor = vec4(0.0);
   gl_FragDepth = texture2DLodEXT(sceneDepth, vUV, 0.0).r;
+}`;
+  ShaderStore.ShadersStore[`${SHARED_OUTLINE_TILES_SHADER}PixelShader`] = `
+uniform vec2 screenSize;
+uniform vec3 activeGroups;
+// How far around its block a tile looks for each group (\`strokeTileReach\`).
+uniform vec3 tileReach;
+uniform vec4 strokeAreas[${SHARED_OUTLINE_GROUPS.length}];
+${SHARED_OUTLINE_GROUPS.map((group) => `uniform sampler2D ${group}Mask;`).join("\n")}
+// Whether the mask holds more than one identity, or one and none, in the block at \`first\` and \`reach\` around it.
+float outlineTileMark(sampler2D mask, ivec2 first, int reach) {
+  ivec2 last = ivec2(screenSize) - 1;
+  vec3 own = texelFetch(mask, clamp(first, ivec2(0), last), 0).rgb;
+  for (int y = -reach; y < ${SHARED_OUTLINE_TILE} + reach; ++y)
+    for (int x = -reach; x < ${SHARED_OUTLINE_TILE} + reach; ++x)
+      if (texelFetch(mask, clamp(first + ivec2(x, y), ivec2(0), last), 0).rgb != own) return 1.0;
+  return 0.0;
+}
+void main(void) {
+  ivec2 first = ivec2(gl_FragCoord.xy) * ${SHARED_OUTLINE_TILE};
+  vec2 from = vec2(first), to = from + ${SHARED_OUTLINE_TILE}.0;
+  vec3 marks = vec3(0.0);
+  ${SHARED_OUTLINE_GROUPS.map((group, index) => `if (activeGroups[${index}] > 0.5 && all(lessThanEqual(from, strokeAreas[${index}].zw)) && all(greaterThanEqual(to, strokeAreas[${index}].xy)))
+    marks[${index}] = outlineTileMark(${group}Mask, first, int(tileReach[${index}]));`).join("\n  ")}
+  gl_FragColor = vec4(marks, 1.0);
 }`;
   ShaderStore.ShadersStore[`${SHARED_OUTLINE_MASK_SHADER}VertexShader`] =
     maskVertex(selectionVertexShader.shader);
