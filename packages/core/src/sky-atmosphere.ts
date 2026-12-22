@@ -25,7 +25,7 @@ export interface SkyAtmosphereSettings {
 
 export const SKY_ATMOSPHERE_LIMITS = { haze: [0, 10], clouds: [0, 1] } as const;
 
-export const DEFAULT_SKY_ATMOSPHERE: Readonly<SkyAtmosphereSettings> = { haze: 1, clouds: 1, groundColor: [0.3, 0.31, 0.33] };
+export const DEFAULT_SKY_ATMOSPHERE: Readonly<SkyAtmosphereSettings> = { haze: 1, clouds: 1, groundColor: [0.25, 0.3, 0.37] };
 
 const GROUND_RADIUS = 6360;
 const TOP_RADIUS = 6460;
@@ -238,7 +238,7 @@ const REFERENCE_SINE = Math.SQRT1_2;
  * Brightens the computed sky over the sunlight it scatters. An eye adapts to a sky a camera at the sunlit ground's
  * exposure would show nearly black overhead; shade lit by it keeps its detail.
  */
-const SKY_BRIGHTNESS = 3.4;
+const SKY_BRIGHTNESS = 2.4;
 /** Steps along a view ray; they grow with distance, since the dense air near the eye holds most of the detail. */
 const SKY_STEPS = 24;
 

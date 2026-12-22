@@ -1587,7 +1587,7 @@ describe("p7-play-scene-load", () => {
         meshKind: "skybox",
         skybox: {
           sky: "atmosphere",
-          atmosphere: { haze: 1, clouds: 1, groundColor: [0.3, 0.31, 0.33] },
+          atmosphere: { haze: 1, clouds: 1, groundColor: [0.25, 0.3, 0.37] },
           size: 100000,
           faces: {
             px: null,

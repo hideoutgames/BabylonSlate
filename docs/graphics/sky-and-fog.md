@@ -17,7 +17,7 @@ A **Basic 3D** project's scene includes a locked **Skybox** actor; a new Scene h
 | --- | --- | --- |
 | **Haze** | 1 | Atmosphere. Dust and moisture in the air, 0 to 10. 1 is a clear day. |
 | **Clouds** | 1 | Atmosphere. How much of the engine's cloud pictures shows, 0 to 1. |
-| **Ground Color** | Grey | Atmosphere. The color below the horizon, which also tints the light the ground bounces back up. |
+| **Ground Color** | Bluish grey | Atmosphere. The color below the horizon, which also tints the light the ground bounces back up. |
 | **Size** | 100,000 | Cubemap. Edge length of the sky cube, in centimetres, 100 to 1,000,000 (1 m to 10 km). |
 | **Positive X** … **Negative Z** | Engine Default | Cubemap. One Texture per cube face. An empty face uses the engine's sky picture. |
 

@@ -57,7 +57,7 @@ vec3 skyAir(vec3 d, float cosine) {
   float elevation = asin(clamp(d.y, -1.0, 1.0));
   vec3 light = skyTableLight(elevation, azimuth, phase);
   if (d.y >= 0.0) return light;
-  float haze = 1.0 - smoothstep(0.0, 0.16, -d.y);
+  float haze = 1.0 - smoothstep(0.0, 0.32, -d.y);
   return mix(light, skyTableLight(0.004, azimuth, phase), haze * haze);
 }
 

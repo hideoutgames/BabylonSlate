@@ -191,6 +191,8 @@ export class AtmosphereSky {
     this.tableTexture = new RawTexture(this.tableData, SKY_TABLE_WIDTH, SKY_TABLE_HEIGHT * 2, Constants.TEXTUREFORMAT_RGBA, scene, false, false,
       Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT);
     this.tableTexture.name = "Atmosphere sky table";
+    // Numbers to interpolate, not a picture seen at a slope.
+    this.tableTexture.anisotropicFilteringLevel = 1;
     this.tableTexture.wrapU = this.tableTexture.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE;
     const material = new ShaderMaterial(`${name}:atmosphere`, scene, { vertex: SKY_SHADER, fragment: SKY_SHADER }, {
       shaderLanguage: ShaderLanguage.GLSL,
@@ -355,9 +357,10 @@ export class AtmosphereSky {
           effect.setFloat3("axisY", y[0], y[1], y[2]);
           effect.setFloat3("axisZ", z[0], z[1], z[2]);
           renderer.draw();
-          // The last face's unbind makes the mips the lighting filter reads.
-          engine.unBindFramebuffer(target, face !== FACE_AXES.length - 1);
+          engine.unBindFramebuffer(target, true);
         });
+        // The lighting filter reads rougher lobes from smaller mips. No unbind makes a cube's: Babylon leaves them out.
+        engine.generateMipMapsForCubemap(target.texture!);
       } finally {
         renderer.dispose();
       }

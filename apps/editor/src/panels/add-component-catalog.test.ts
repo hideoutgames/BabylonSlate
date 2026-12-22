@@ -165,7 +165,7 @@ describe("Add Component catalog", () => {
       sky: "atmosphere",
       haze: 1,
       clouds: 1,
-      groundColor: [0.3, 0.31, 0.33],
+      groundColor: [0.25, 0.3, 0.37],
       size: 100000,
       faces: {
         px: null,

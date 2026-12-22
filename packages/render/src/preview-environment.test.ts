@@ -48,6 +48,7 @@ describe("installPreviewEnvironment", () => {
     handle.engine.getCaps().textureHalfFloatRender = true;
     enableHeadlessCubeTargets(handle.engine);
     vi.spyOn(handle.engine, "updateTextureWrappingMode").mockImplementation(() => {});
+    const mips = vi.spyOn(handle.engine, "generateMipMapsForCubemap").mockImplementation(() => {});
 
     const skybox = installPreviewEnvironment(host.scene);
 
@@ -56,6 +57,8 @@ describe("installPreviewEnvironment", () => {
       const lit = skyboxLightingCube(skybox).cube?.getInternalTexture();
       expect(lit).toBeTruthy();
       expect(host.scene.environmentTexture?.getInternalTexture()).toBe(lit);
+      // Rough surfaces read the sky's smaller mips, which nothing makes unasked for a cube drawn face by face.
+      expect(mips).toHaveBeenCalledWith(lit);
     });
     host.dispose();
   });

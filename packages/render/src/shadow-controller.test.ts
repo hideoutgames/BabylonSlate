@@ -480,6 +480,8 @@ describe("shared shadow lifecycle", () => {
       const wrapper = shadowAtlasTexture(first.scene).renderTarget!;
       const depth = wrapper.depthStencilTexture;
       expect([allocations.made, live(engine, depth)]).toEqual([1, true]);
+      // Anisotropic filtering would take several comparisons where a shadow read asks for one, made or handed over.
+      expect(shadowAtlasTexture(first.scene).anisotropicFilteringLevel).toBe(1);
       first.scene.dispose();
       // Parked: no Scene holds it, and its depth texture lives on.
       expect(live(engine, depth)).toBe(true);
@@ -489,6 +491,7 @@ describe("shared shadow lifecycle", () => {
       const map = second.controller.generator(second.sun)!.getShadowMap()!;
       expect(shadowAtlasTexture(second.scene).getScene()).toBe(second.scene);
       expect(shadowAtlasTexture(second.scene).renderTarget).toBe(wrapper);
+      expect(shadowAtlasTexture(second.scene).anisotropicFilteringLevel).toBe(1);
       expect(map.renderTarget).toBe(wrapper);
       expect(shadowAtlasBytes(second.scene)).toBe(4096 ** 2 * 4);
       expect(allocations.made).toBe(1);

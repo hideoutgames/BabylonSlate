@@ -17,7 +17,7 @@ Select an actor, then choose **Add Component > Rendering > Skybox**. You can als
 | Sky | **Atmosphere** (the default) computes the sky from the scene's sun light: its height, color and brightness. **Cubemap** shows six pictures. |
 | Haze | Atmosphere only. Dust and moisture in the air, 0 to 10. 1 is a clear day; higher values whiten the horizon and widen the glow around the sun. Default 1. |
 | Clouds | Atmosphere only. How much of the engine's cloud pictures shows, 0 (a clear sky) to 1. Default 1. |
-| Ground Color | Atmosphere only. The color below the horizon. It also tints the light the ground bounces back up. Default a neutral grey. |
+| Ground Color | Atmosphere only. The color below the horizon. It also tints the light the ground bounces back up. Default a bluish grey, like hazy ground far below. |
 | Size | Cubemap only. Edge length of the sky cube, in centimetres, 100 to 1,000,000. Default 100,000 (1 km). |
 | Positive X, Positive Y, Positive Z | Cubemap only. The Texture for each positive cube face. Empty shows the engine's sky picture for that face. |
 | Negative X, Negative Y, Negative Z | Cubemap only. The Texture for each negative cube face. Empty shows the engine's sky picture for that face. |
