@@ -87,6 +87,7 @@ import { isInfiniteLoopError } from "@haptic/debugger";
 import { EMPTY_ASSET_CATALOG } from "./asset-catalog";
 import { encodeTileGid, getTile, textureSpriteId, tileInBounds, tilemapPivot, tilemapTileIdentity } from "@haptic/assets";
 import { componentWorldTransform } from "./tween-transforms";
+import { copyPlainData } from "./plain-data";
 import { captureActorReferences, captureComponent, captureProperties, setCaptureProperty } from "./render-targets";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { DispatcherBindings } from "./script-dispatchers";
@@ -330,18 +331,22 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
   };
   /**
    * The live world's actors of `classId` or a subclass, in world order: appended to `into`, or with
-   * no list the first one. A host with a world answers from its class index (`actorsOfClassIn`). One
-   * that only lists actors is walked: neighbouring actors are usually of one Class, so the answer for
-   * the last Class seen is reused instead of walking its ancestry again.
+   * no list the first one. A host with a world answers from its class index (`actorsOfClassIn`), without
+   * the actors of a Scene that is still loading. One that only lists actors is walked: neighbouring
+   * actors are usually of one Class, so the answer for the last Class seen is reused instead of walking
+   * its ancestry again.
    */
   const actorsOfClass = (classId: unknown, into: Actor[] | null): Actor | null => {
     const target = String(classId ?? "");
     if (!target) return null;
     const world = services.getWorld?.();
     if (world) {
-      const matching = actorsOfClassIn(world, services.classRegistry, target);
-      if (!into) return matching[0] ?? null;
-      for (const actor of matching) into.push(actor);
+      const loading = services.loadingActors?.();
+      for (const actor of actorsOfClassIn(world, services.classRegistry, target)) {
+        if (loading?.(actor)) continue;
+        if (!into) return actor;
+        into.push(actor);
+      }
       return null;
     }
     const actors = services.getActors?.() ?? [];
@@ -877,8 +882,9 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         : { position: { x: 0, y: 0 }, size: { x: 0, y: 0 } };
     },
     setLayoutBlock: (target, block, fields) => setScriptLayoutBlock(target, layoutBlockName(block), fields ?? {}, (owner, name, value) => {
-      if (owner instanceof ActorComponent) host.writeComponentVariable(owner, name, value);
-      else owner.setVariable(name, value);
+      if (owner instanceof ActorComponent) { host.writeComponentVariable(owner, name, value); return; }
+      owner.setVariable(name, value);
+      services.requestSceneLayerLayout?.();
     }, services.getWorld?.(), (message) => {
       // A layout write in a loop would repeat its warning every frame: each is reported once.
       if (layoutWarnings.has(message)) return;
@@ -906,7 +912,9 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     captureRenderTarget: (target) => {
       const component = captureComponent(target);
-      if (component?.owner && host.canInvokeOwner(component)) services.captureRenderTarget?.(component.owner);
+      if (!component?.owner) return;
+      if (host.canInvokeOwner(component)) services.captureRenderTarget?.(component.owner);
+      else services.runOnceSpawned?.(component, () => members.captureRenderTarget(target));
     },
     recaptureReflectionProbes: () => services.recaptureReflectionProbes?.(),
     getRenderTargetCaptureProperty: (target, key) => {
@@ -919,7 +927,12 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     setRenderTargetCaptureProperty: (target, key, value) => {
       const component = captureComponent(target);
-      if (!component || !host.canInvokeOwner(component)) return;
+      if (!component) return;
+      if (!host.canInvokeOwner(component)) {
+        const given = copyPlainData(value);
+        services.runOnceSpawned?.(component, () => members.setRenderTargetCaptureProperty(target, key, given));
+        return;
+      }
       const write = () => {
         if (setCaptureProperty(component, key, value, (id) => services.findActor?.(id))) host.applyComponentVariable(component, key, value);
       };

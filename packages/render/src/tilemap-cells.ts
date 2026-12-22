@@ -2,15 +2,17 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { CommandMessage } from "@haptic/bridge";
 import { setTiles } from "@haptic/assets";
 import { applyTilemapAlbedoTextures, spritePixelsPerUnit } from "./mesh-assets";
+import { stampOverlayPick } from "./snapshot-assign-mesh";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
-import { playVisualComponentsOf, pendingVisualReplacement } from "./snapshot-component-commands";
+import { playVisualComponentsOf, pendingVisualReplacement, visualAssignmentOf } from "./snapshot-component-commands";
 import { reapplyPlayVisualVisibility } from "./snapshot-visibility";
 import { applyPlayVisualSorting, playTilemapOf, tilemapCopyKey } from "./snapshot-visual-factory";
 import { patchTilemapMeshes, worldTileSize } from "./tilemap-mesh";
 
 /**
  * Set Tile in Play: the component's copy takes the cells, and its live (and prepared) chunk meshes rebuild only the
- * chunks those cells are in, in the frame that applies the command, bound to their atlas, lit, sorted and hidden as before.
+ * chunks those cells are in, in the frame that applies the command, bound to their atlas, lit, sorted, hidden and hit by
+ * taps as before.
  */
 export function applyTilemapCellsCommand(binding: SnapshotSceneBinding, command: Extract<CommandMessage, { type: "setTilemapCells" }>): void {
   const previous = playTilemapOf(binding, command.slotId, command.componentId, command.assetGuid);
@@ -36,6 +38,9 @@ export function applyTilemapCellsCommand(binding: SnapshotSceneBinding, command:
       applyTilemapAlbedoTextures(mesh, mesh.getScene(), binding, made, shadingMode);
       applyPlayVisualSorting(root, command.slotId, binding);
       reapplyPlayVisualVisibility(binding, root);
+      // Only a Scene Layer's assignment says how taps hit it.
+      const assignment = visualAssignmentOf(binding, command.slotId);
+      if (assignment?.hitTest) stampOverlayPick(root, assignment);
     }
   }
 }

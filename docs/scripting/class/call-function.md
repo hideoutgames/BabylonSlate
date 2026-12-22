@@ -25,4 +25,5 @@ Calls a function defined on a class and continues when it returns.
 - If the function waits (for example it contains a [**Delay**](delay.md), or it is an `async` method of a [Code](../code.md#async-methods) class), **Out** runs after it finishes.
 - A Call of a [Pure function](../functions.md#pure-functions) has no **In** or **Out**. It runs when a node that reads its outputs runs, once for each such node.
 - If the target is empty or invalid, nothing runs and the outputs return their defaults. An empty **Target** also logs an error.
+- On an actor that the same **Event Tick** has just spawned, the function runs right after that actor's **Event Begin Play**, later in the same frame. Its outputs return their defaults, which the **Output Log** reports; see [**Spawn Actor**](spawn-actor.md).
 - A function of another class needs its **Target** connected.

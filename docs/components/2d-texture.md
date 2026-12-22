@@ -26,7 +26,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Common > 2D Text
 - Placed inside another element it keeps that size, as an Image in Unreal, and its **Size** row sets it; **Size to Content** stays an option that sizes it to its children instead. A [2D Panel](2d-panel.md) or [2D Button](2d-button.md) placed the same way has no size of its own.
 - Inside a box, such as a [2D Vertical Box](2d-vertical-box.md), the box places the image, and a **Fill** alignment in its Slot rows stretches it to its cell ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 - The image is unlit, so lights have no effect on it.
-- **Opacity** and **Tint** are also variables for graphs. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).
+- **Texture**, **Opacity** and **Tint** are also variables for graphs. Setting **Texture** swaps the image. Animate Opacity and Tint with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).
 - Add a [2D Button](2d-button.md) to the same actor to make the image clickable. Without one, the image receives no click or hover events.
 - For an image that stretches without distorting its corners, use a [2D Panel](2d-panel.md).
 - **Clipping** in the **Layout** section of its card decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).

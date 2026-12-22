@@ -210,6 +210,7 @@ import {
   applyAttachToBone,
   applySetMaterialParameter,
   applyAssignMesh,
+  hideWaitingComponents,
   rebuildSlotForLoadedClip,
   applyPainter2DCommand,
   applyUIControl2DCommand,
@@ -3593,7 +3594,11 @@ function initializeEngine(
         applyingPreparedCommand = true;
         try { engineHandle.applyCommand(prepared); }
         finally { applyingPreparedCommand = false; }
-      })) return;
+      })) {
+        // Hiding a component does not wait for what its actor loads.
+        if (command.type === "assignMesh") hideWaitingComponents(binding, command);
+        return;
+      }
       streamAdmission?.receive(command);
       if (command.type === "snapshotLayout") {
         refreshPositions();

@@ -14,6 +14,12 @@ export type CommandSourceLoader = (guids: readonly string[], options: {
 }) => Promise<() => void>;
 
 type Assignment = Extract<CommandMessage, { type: "assignMesh" | "assignMaterial" | "assignParticle" }>;
+/** What plays, stops or changes an actor's effects: every one of them, or the one of a component it names. */
+type EffectCommand = Extract<CommandMessage, { type: "setParticlePlaying" | "setParticleHidden" | "emitParticleBurst" | "setParticleParameter" }>;
+interface Follower {
+  command: CommandMessage;
+  apply: (command: CommandMessage) => void;
+}
 interface Request {
   key: string;
   slotId: number;
@@ -26,6 +32,8 @@ interface Request {
   resolve: () => void;
   reject: (error: unknown) => void;
   apply: (command: CommandMessage) => void;
+  /** What the effect it assigns was sent since: it applies right after it, and not at all once a newer one replaces it. */
+  followers: Follower[];
   preparedRelease?: () => void;
 }
 
@@ -35,7 +43,7 @@ interface SlotSources {
   pending: Map<string, Request>;
   retained: Map<string, { release: () => void; representationKey: string }>;
   failures: Map<string, Error>;
-  followers: Array<{ command: CommandMessage; apply: (command: CommandMessage) => void }>;
+  followers: Follower[];
   /** The actor whose effects it holds. */
   particleActor?: string;
 }
@@ -59,7 +67,7 @@ export class CommandSourcePreparation {
   private loader: CommandSourceLoader | null = null;
   /** By slot, so an actor's commands and its despawn cost what it holds, not what every actor holds. */
   private readonly slots = new Map<number, SlotSources>();
-  /** The slot of each actor with an effect here, for the particle commands, which name the actor. */
+  /** The slot of each actor with an effect here, for the commands that name only the actor. */
   private readonly particleSlots = new Map<string, number>();
   private readonly shared = new Map<string, SharedLoad>();
   private readonly queue: Request[] = [];
@@ -89,8 +97,8 @@ export class CommandSourcePreparation {
       return true;
     }
     if (command.type !== "assignMesh" && command.type !== "assignMaterial" && command.type !== "assignParticle") {
-      const slotId = this.slotAddressed(command);
-      const waiting = slotId === undefined ? undefined : this.slots.get(slotId);
+      if (isEffectCommand(command)) return this.followEffects(command, apply);
+      const waiting = "slotId" in command && command.slotId !== null ? this.slots.get(command.slotId) : undefined;
       if (!waiting?.pending.size) return false;
       waiting.followers.push({ command, apply });
       return true;
@@ -107,6 +115,7 @@ export class CommandSourcePreparation {
     const existing = slot.pending.get(key);
     if (existing && existing.representationKey === representationKey) {
       existing.command = command;
+      existing.followers = [];
       return true;
     }
     // The slot already holds exactly these sources and nothing is queued or failed
@@ -126,7 +135,7 @@ export class CommandSourcePreparation {
     let reject!: (error: unknown) => void;
     const promise = new Promise<void>((done, fail) => { resolve = done; reject = fail; });
     void promise.catch(() => undefined);
-    const request: Request = { key, slotId: command.slotId, command, guids, fontModes, representationKey, controller: new AbortController(), promise, resolve, reject, apply };
+    const request: Request = { key, slotId: command.slotId, command, guids, fontModes, representationKey, controller: new AbortController(), promise, resolve, reject, apply, followers: [] };
     slot.pending.set(key, request);
     if (guids.length || fontModes.size) { this.queue.push(request); this.pump(); }
     else { request.preparedRelease = () => undefined; this.publishSlot(command.slotId); }
@@ -170,11 +179,21 @@ export class CommandSourcePreparation {
 
   dispose(): void { this.disposed = true; this.clear(); this.loader = null; }
 
-  /** The slot `command` is for: its own, or that of the actor whose effect it plays, stops or changes. */
-  private slotAddressed(command: CommandMessage): number | undefined {
-    if ("slotId" in command) return command.slotId ?? undefined;
-    const particles = command.type === "setParticlePlaying" || command.type === "emitParticleBurst" || command.type === "setParticleParameter";
-    return particles ? this.particleSlots.get(command.actorGuid) : undefined;
+  /** An effect's command waits only for that effect's assignment, whatever else its actor's slot still loads. */
+  private followEffects(command: EffectCommand, apply: Follower["apply"]): boolean {
+    const slotId = this.particleSlots.get(command.actorGuid);
+    const slot = slotId === undefined ? undefined : this.slots.get(slotId);
+    if (!slot) return false;
+    let waits = false;
+    for (const { command: assignment, followers } of slot.pending.values()) {
+      if (assignment.type !== "assignParticle" || (command.componentId && command.componentId !== assignment.componentId)) continue;
+      followers.push({ command: { ...command, componentId: assignment.componentId }, apply });
+      waits = true;
+    }
+    if (!waits) return false;
+    // Sent to every effect of the actor: the ones that do not wait take it now.
+    if (!command.componentId && [...slot.retained.keys()].some((key) => key.startsWith("assignParticle:") && !slot.pending.has(key))) apply(command);
+    return true;
   }
 
   private slotOf(slotId: number): SlotSources {
@@ -274,7 +293,8 @@ export class CommandSourcePreparation {
         slot.pending.delete(request.key);
         const error = new Error(`Assets ${request.guids.join(", ")} for actor slot ${request.slotId} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
         slot.failures.set(request.key, error);
-        for (const pending of [...slot.pending.values()]) this.cancel(pending);
+        slot.followers.push(...request.followers);
+        this.giveUp(slot);
         request.reject(error);
         this.onError(error);
         // The previous visual stays valid; commands queued behind it still apply.
@@ -297,7 +317,7 @@ export class CommandSourcePreparation {
         const error = new Error(`Prepared assignment for actor slot ${slotId} failed: ${String(cause)}`, { cause });
         const failed = this.slotOf(slotId);
         failed.failures.set(request.key, error);
-        for (const pending of [...failed.pending.values()]) this.cancel(pending);
+        this.giveUp(failed);
         this.onError(error);
         this.flushFollowers(slotId);
         return;
@@ -310,8 +330,17 @@ export class CommandSourcePreparation {
       try { previous?.release(); }
       catch (error) { this.onError(new Error(`Source cleanup for actor slot ${slotId} failed: ${String(error)}`, { cause: error })); }
       request.resolve();
+      for (const follower of request.followers.splice(0)) follower.apply(follower.command);
     }
     this.flushFollowers(slotId);
+  }
+
+  /** One of the slot's assignments failed: the others are given up, and what waited for them applies to what it shows. */
+  private giveUp(slot: SlotSources): void {
+    for (const pending of [...slot.pending.values()]) {
+      slot.followers.push(...pending.followers);
+      this.cancel(pending);
+    }
   }
 
   private flushFollowers(slotId: number): void {
@@ -340,6 +369,11 @@ function commandFontModes(command: Assignment): CommandFontModes {
     if (part.text3d?.fontAssetGuid) add(part.text3d.fontAssetGuid, "facetype");
   }
   return new Map([...fonts].sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function isEffectCommand(command: CommandMessage): command is EffectCommand {
+  return command.type === "setParticlePlaying" || command.type === "setParticleHidden" || command.type === "emitParticleBurst" ||
+    command.type === "setParticleParameter";
 }
 
 /** An assignment's place among its slot's: its kind and component. */

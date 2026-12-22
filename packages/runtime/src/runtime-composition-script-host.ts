@@ -59,6 +59,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
   const slot = (actor: Actor): number | undefined => rt.actorSlot(actor);
   const canRun = (owner: EngineObject): boolean => rt.admission.canRun(owner);
   const continueSimulation = (owner: EngineObject | null): Promise<void> | undefined => rt.waits.continueSimulation(owner);
+  const runOnceSpawned = (object: EngineObject, call: () => void): boolean => rt.admission.runOnceSpawned(object, call);
   // Editor Play sends the unpackaged assets (perhaps none); exported games send nothing and never warn.
   const warnedFolders = new Set<string>();
   const assetCatalog = new RuntimeAssetCatalog(options.assetCatalog, options.unpackagedAssetCatalog ? {
@@ -76,6 +77,8 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     getAssetCatalog: () => assetCatalog,
     seed: options.seed,
     canRunOwner: (owner) => rt.admission.canRun(owner),
+    loadingActors: () => rt.admission.loadingActors(),
+    runOnceSpawned,
     inputBindings: rt.resolver.bindings,
     // The input mode decides which side of the game reads the device: the other reads idle input.
     getInputState: (input, owner) => rt.inputMode.inputState(owner, input),
@@ -237,7 +240,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     }),
     setGlobalParameter: (collection, name, value, types) => rt.globalParameters.set(collection, name, value, types) !== null,
     getGlobalParameter: (collection, name, types) => rt.globalParameters.get(collection, name, types),
-    ...createNavigationHostBindings({ navigation: () => rt.navigation }),
+    ...createNavigationHostBindings({ navigation: () => rt.navigation, runOnceSpawned }),
     // A move's end resumes its On Finished in the tick it is reported, through the session boundary.
     waitMoveTo: (handle, owner) => {
       const ended = rt.navigation.waitMove(handle, (owner instanceof ActorComponent ? owner.owner : owner)?.guid);

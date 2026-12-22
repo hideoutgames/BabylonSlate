@@ -219,8 +219,9 @@ export class RuntimePropertyWrites {
       }
       else if (component.classId !== "PhysicsConstraintComponent" && component.classId !== "RagdollComponent" && component.classId !== "MovementComponent") renderEmitter.emitMeshAssignment(owner, slotId);
     }
-    if (component.classId === "ParticleComponent") {
-      this.host.audioParticles().emitParticles(owner);
+    // An effect plays where its actor is: assigned again for a move of its component, it would only start anew.
+    if (component.classId === "ParticleComponent" && propertyName !== "transform") {
+      this.host.audioParticles().emitParticles(owner, component);
     }
     if (component.classId === "AudioComponent") {
       this.host.audioParticles().emitVoiceGain(component);

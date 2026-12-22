@@ -69,6 +69,19 @@ describe("Visibility nodes", () => {
       .toEqual([["body", true, null], ["hat", false, "body"]]);
   });
 
+  it("hide and show the only component an actor draws", async () => {
+    const graph = beginPlay([
+      { node: graphNode(registry, "hide", "component.setVisibility") },
+      { node: graphNode(registry, "show", "component.setVisibility", { "default:visible": true }) },
+    ], [meshOf("mesh")], [wire("mesh", "out", "hide", "target"), wire("mesh", "out", "show", "target")]);
+    const scenario = await play(graph, [createActor("probe", "Probe", { classId: "Probe", components: [component("body", [0, 0, 0])] })]);
+    scenario.stop();
+
+    expect(scenario.diagnostics()).toEqual([]);
+    expect(scenario.commands.flatMap((command) => command.type === "assignMesh" ? [[command.primaryComponentId, command.hidden === true]] : []))
+      .toEqual([["body", false], ["body", true], ["body", false]]);
+  });
+
   it("switch off a hidden light, decal, fog volume or outline, and hide a Particle without starting it again", async () => {
     const kinds = ["LightComponent", "AreaRectLightComponent", "Light2DComponent", "DecalComponent", "FogVolumeComponent", "OutlineComponent", "ParticleComponent"];
     const steps = (visible: boolean) => kinds.map((classId) =>

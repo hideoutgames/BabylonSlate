@@ -89,17 +89,18 @@ function componentMatches(world: World, registry: ClassRegistry | undefined, tar
 
 /**
  * The live components of `target` or a subclass on live actors, in world order then attachment order: appended to
- * `into`, or with no list the first one.
+ * `into`, or with no list the first one. An actor `leftOut` names is passed over.
  */
 export function componentsOfClass(
   world: World,
   registry: ClassRegistry | undefined,
   target: string,
   into: ActorComponent[] | null,
+  leftOut?: ((actor: Actor) => boolean) | null,
 ): ActorComponent | null {
   const { owners, only, classIds } = componentMatches(world, registry, target);
   for (const actor of owners) {
-    if (actor.destroyed) continue;
+    if (actor.destroyed || leftOut?.(actor)) continue;
     for (const component of actor.components) {
       if (component.destroyed) continue;
       if (only !== null ? component.classId !== only : !classIds.has(component.classId)) continue;

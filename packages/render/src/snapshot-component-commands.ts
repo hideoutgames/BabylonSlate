@@ -53,6 +53,17 @@ export function recordVisualAssignment(binding: SnapshotSceneBinding, command: A
   assignments.set(command.slotId, command);
 }
 
+/** What an assignment says of each component it draws, by component id. */
+export function componentAssignmentsOf(command: AssignMeshCommand): Map<string, AssignMeshCommand | AssignMeshPart> {
+  if (command.parts?.length) return new Map(command.parts.map((part) => [part.componentId, part]));
+  return new Map(command.primaryComponentId ? [[command.primaryComponentId, command]] : []);
+}
+
+/** The components an assignment hides (Set Visibility). */
+export function hiddenComponentIds(command: AssignMeshCommand | undefined): Set<string> {
+  return new Set(command ? [...componentAssignmentsOf(command)].flatMap(([componentId, { hidden }]) => hidden ? [componentId] : []) : []);
+}
+
 /** The latest assignMesh recorded for the slot. */
 export function visualAssignmentOf(binding: SnapshotSceneBinding, slotId: number): AssignMeshCommand | undefined {
   return visualAssignments.get(binding)?.get(slotId);

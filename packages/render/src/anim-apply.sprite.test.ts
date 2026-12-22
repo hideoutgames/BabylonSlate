@@ -64,19 +64,29 @@ describe("animated Sprites", () => {
     expect(overlay(true)).toEqual(unbatched);
   });
 
-  it("animates the Sprite of an actor that has another visual component", () => {
+  it.each([
+    ["Sprite before a Mesh", ["body", "weapon"]],
+    ["Sprite after a Mesh", ["weapon", "body"]],
+    ["Sprite after two Meshes", ["weapon", "crate", "body"]],
+    // The runtime's sprite collision follows the actor's first Sprite too.
+    ["first Sprite of two", ["weapon", "body", "shadow"]],
+  ])("animates an actor's %s", (_name, components) => {
     const { scene, binding, animate, dispose } = setup();
-    const part = (componentId: string, meshKind: string, meshAssetGuid: string | null) => ({ componentId, meshKind, meshAssetGuid, castShadows: false,
-      position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+    const parts = components.map((componentId) => ({ componentId, meshKind: componentId === "body" || componentId === "shadow" ? "sprite" : "box",
+      meshAssetGuid: componentId === "body" || componentId === "shadow" ? "hero" : null, castShadows: false,
+      position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] }));
     // As the runtime sends it: the primary component's asset beside every component's part.
-    applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, meshKind: "sprite", meshAssetGuid: "hero", castShadows: false,
-      parts: [part("body", "sprite", "hero"), part("weapon", "box", null)] });
-    const body = binding.meshes.get(1)!.getChildMeshes().find((mesh) => mesh.name === "actor-1|body")!;
-    const uv = () => [...body.getVerticesData(VertexBuffer.UVKind)!];
-    const still = uv();
-    animate([{ id: "walk", weight: 1 }]);
-    const playing = uv();
+    applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, meshKind: parts[0]!.meshKind, meshAssetGuid: parts[0]!.meshAssetGuid, castShadows: false, parts });
+    const uvs = () => Object.fromEntries(["body", "shadow"].flatMap((id) => {
+      const mesh = binding.meshes.get(1)!.getChildMeshes().find((entry) => entry.name === `actor-1|${id}`);
+      return mesh ? [[id, String(mesh.getVerticesData(VertexBuffer.UVKind))]] : [];
+    }));
+    const still = uvs();
+    animate([{ id: "walk", weight: 0.5 }, { id: "run", weight: 0.5 }]);
+    const playing = uvs();
+    const crossfades = binding.spriteOverlays!.get(1)?.parent?.name;
     dispose();
-    expect(playing).not.toEqual(still);
+    expect(Object.keys(playing).filter((id) => playing[id] !== still[id])).toEqual(["body"]);
+    expect(crossfades).toBe("actor-1|body");
   });
 });

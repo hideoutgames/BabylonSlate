@@ -14,7 +14,7 @@ Select an actor, then choose **Add Component > Particles > Particle**. You can a
 
 | Setting | Description |
 | --- | --- |
-| Particle System | The [Particle System](../assets/particle-system.md) to play. |
+| Particle System | The [Particle System](../assets/particle-system.md) to play. A graph that sets it plays the new one at once; set to None, the effect goes. |
 | Play on Start | Starts the effect when Play begins. Default on. |
 | Retrigger | What **Play** does while the effect is still on screen. **Overlap** (default) lets the earlier run finish while a new run starts, keeping up to three earlier runs; a looping system that is playing keeps playing. **Restart** cuts the effect and starts again. |
 | Sorting Layer | The layer the particles draw on. Default **Default**. |

@@ -851,6 +851,8 @@ export type CommandMessage =
       actorGuid?: string | null;
       /** Stable component identity when one visual uses the optimized actor mesh. */
       primaryComponentId?: string;
+      /** Set Visibility turned that component off, as `hidden` says of one of `parts`. */
+      hidden?: boolean;
       overlayStyle?: import("@haptic/core").OverlayVisualStyle;
       /** Overlay HitTest for the actor visual (`ignore` is not pickable). */
       hitTest?: "ignore" | "block" | "passThrough";
@@ -911,6 +913,8 @@ export type CommandMessage =
         componentId: string;
         /** Set Visibility turned this component off: it keeps its place (children still follow it) but draws nothing. */
         hidden?: boolean;
+        /** How this component takes a hit and which 2D Button it clicks, where that is not what `hitTest`, `hasButton` and `buttonComponentId` say of the actor. */
+        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string };
         overlayStyle?: import("@haptic/core").OverlayVisualStyle;
         castShadows?: boolean;
         receiveShadows?: boolean;

@@ -51,12 +51,17 @@ const hiddenComponentParts = new WeakSet<VisualNode>();
 export function rememberComponentPartVisibility(parts: ReadonlyMap<string, Mesh>, hidden: ReadonlySet<string>): void {
   for (const [componentId, mesh] of parts) {
     componentPartRoots.add(mesh);
-    if (hidden.has(componentId)) hiddenComponentParts.add(mesh);
-    else hiddenComponentParts.delete(mesh);
+    if (!hidden.has(componentId)) hiddenComponentParts.delete(mesh);
   }
+  hideComponentParts(parts, hidden);
+}
+
+/** Hides the component parts named by `hidden`, and what they draw now, leaving every other as it is. */
+export function hideComponentParts(parts: ReadonlyMap<string, Mesh>, hidden: ReadonlySet<string>): void {
   for (const componentId of hidden) {
     const part = parts.get(componentId);
     if (!part) continue;
+    hiddenComponentParts.add(part);
     const pending: VisualNode[] = [part];
     for (let node = pending.pop(); node; node = pending.pop()) {
       if (node !== part && componentPartRoots.has(node)) continue;

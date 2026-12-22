@@ -6,7 +6,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createMeshComponent } from "@haptic/core";
 import { createDefaultSpritePayload, createDefaultTilemapPayload, normalizeTilesetPayload, setTile, type TilemapPayload } from "@haptic/assets";
 import { createTestEngine } from "./test-support/test-engine";
@@ -304,6 +304,55 @@ describe("tilemap rendering", () => {
     expect(sync.meshForActor(actor.id)).not.toBe(root);
     expect(sync.meshForActor(actor.id)!.getChildMeshes()).toHaveLength(0);
     expect(sync.meshForActor(box.id)).toBe(boxRoot);
+    sync.dispose();
+  });
+
+  it("keeps Scene Layer elements as their layout places and hides them through a live Tilemap edit", () => {
+    const { assets, actor, tilemap } = content();
+    const sync = new EditorSceneSync(handle.scene);
+    sync.setMeshAssets(assets);
+    const frame = createActor("frame", "Frame", { components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] });
+    frame.transform.scale = [6, 3, 1];
+    sync.apply({ ...createDefaultScene("2d"), overlayEditor: true, actors: [frame,
+      { ...actor, parentId: "frame", layoutSlot: { horizontalAlignment: "left" } }, { ...actor, id: "hidden", visibility: "hidden" }] });
+    const drawn = () => {
+      const mesh = sync.meshForActor(actor.id)!;
+      mesh.computeWorldMatrix(true);
+      return { scale: mesh.absoluteScaling.asArray().map((axis) => Math.round(axis * 1000) / 1000), hidden: !chunk(sync.meshForActor("hidden")!).isVisible };
+    };
+    // A slotted element draws at its own size inside a scaled parent.
+    expect(drawn()).toEqual({ scale: [1, 1, 1], hidden: true });
+    sync.setLiveTilemap("tilemap", setTile(tilemap, "layer-1", 1, 0, 2), "open:1");
+    expect(drawn()).toEqual({ scale: [1, 1, 1], hidden: true });
+    sync.dispose();
+  });
+
+  it("keeps a live edit made while the actor's new visual waits for its reimported atlas", async () => {
+    const { assets, actor, tilemap } = content();
+    const acquire = cache.acquireTexture.bind(cache);
+    let load!: () => void;
+    const loaded = new Promise<void>((resolve) => { load = resolve; });
+    let reimported = false;
+    const acquiring = vi.spyOn(cache, "acquireTexture").mockImplementation((...args) => {
+      const lease = acquire(...args);
+      return reimported ? Object.create(lease, { ready: { value: loaded } }) as typeof lease : lease;
+    });
+    const sync = new EditorSceneSync(handle.scene);
+    sync.setMeshAssets(assets);
+    sync.apply({ ...createDefaultScene(), actors: [actor] });
+    const root = sync.meshForActor(actor.id)!;
+    const tiles = () => sync.meshForActor(actor.id)!.getChildMeshes().reduce((count, mesh) => count + mesh.getTotalIndices() / 6, 0);
+    expect(tiles()).toBe(1);
+    reimported = true;
+    sync.setMeshAssets({ ...assets, textureBytes: new Map([["atlas", new Uint8Array([5, 6, 7, 8])]]) });
+    sync.setLiveTilemap("tilemap", setTile(tilemap, "layer-1", 1, 0, 2), "open:1");
+    expect(sync.meshForActor(actor.id)).toBe(root);
+    expect(tiles()).toBe(2);
+    load();
+    await sync.whenEditorModelsReady();
+    expect(sync.meshForActor(actor.id)).not.toBe(root);
+    expect(tiles()).toBe(2);
+    acquiring.mockRestore();
     sync.dispose();
   });
 

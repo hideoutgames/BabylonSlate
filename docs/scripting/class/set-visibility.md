@@ -24,6 +24,7 @@ Shows or hides what the component draws. It keeps its place, so attached compone
 ## Notes
 
 - A hidden component keeps its place, so components attached to it still follow it and stay visible unless **Propagate to Children** is on.
+- Hiding a mesh, sprite, tilemap or text applies at once, also while its actor loads something new, such as a Mesh or a Material. Showing it again then waits for that, so a look you replaced while it was hidden never shows.
 - Hiding a light component of any kind turns its light off, and hiding an Outline component removes the outline.
 - A hidden [Particle](../../components/particle.md) component draws nothing and emits nothing new until it shows again. Its effect runs on meanwhile.
 - Collision, sound and physics are unchanged.

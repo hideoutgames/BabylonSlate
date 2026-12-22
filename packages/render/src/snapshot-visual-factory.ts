@@ -97,11 +97,13 @@ import {
 } from "./snapshot-illumination";
 import { attachPlaySpringArms } from "./snapshot-spring-arms";
 import {
+  hiddenComponentIds,
   notePlayVisualAttachment,
   rememberPlayVisualAncestors,
   playVisualComponentsOf,
   rememberPlayVisualComponents,
   restoreComponentPoses,
+  visualAssignmentOf,
 } from "./snapshot-component-commands";
 
 function applyPartTransform(mesh: Mesh, part: AssignMeshPart): void {
@@ -223,11 +225,6 @@ function parsePlayColliderShape(encoded: string): AuthoredColliderShape {
   return parseColliderProperties({}, "3d").shape;
 }
 
-/** The component ids of the parts Set Visibility turned off. */
-function hiddenPartIds(parts: readonly AssignMeshPart[] | undefined): Set<string> {
-  return new Set((parts ?? []).flatMap((part) => part.hidden ? [part.componentId] : []));
-}
-
 export function createPlayVisual(
   scene: Scene,
   slotId: number,
@@ -246,7 +243,7 @@ export function createPlayVisual(
       if (style) applyOverlayVisualStyle(mesh, style);
       const components = new Map([[componentId, mesh]]);
       rememberPlayVisualComponents(mesh, components);
-      rememberComponentPartVisibility(components, hiddenPartIds(parts));
+      rememberComponentPartVisibility(components, hiddenComponentIds(visualAssignmentOf(binding, slotId)));
     }
     restoreComponentPoses(binding, slotId, mesh);
     applyPlayVisualSorting(mesh, slotId, binding);
@@ -316,7 +313,7 @@ export function createPlayVisual(
       }
     }
     attachPlaySpringArms(binding, root, slotId, parts ?? [], meshes);
-    rememberComponentPartVisibility(meshes, hiddenPartIds(parts));
+    rememberComponentPartVisibility(meshes, hiddenComponentIds(visualAssignmentOf(binding, slotId)));
     if (illumination.length) setActorIllumination(root, illumination);
     if (!targets && illumination.some(helper => helper.light)) applyPlayShadows(scene);
     rememberPlayVisualComponents(root, meshes);

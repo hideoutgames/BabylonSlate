@@ -7,11 +7,12 @@ import { rotateVector } from "./actor-world-transform";
 import { AudioParticleEmitter } from "./audio-particle-emitter";
 import { BehaviourTreeRuntime } from "./behaviour-tree-runtime";
 import { CableWorldSync } from "./cable-sync";
+import { particleSystemGuidOf } from "./component-assets";
 import { SpringArmProbeSync } from "./spring-arm-probe";
 import type { RuntimeDriverOptions } from "./driver-types";
 import { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
 import { MovementWorldSync } from "./movement";
-import { createParticleParameterBindings, particleComponentSystemGuid } from "./particle-parameter-bindings";
+import { createParticleParameterBindings } from "./particle-parameter-bindings";
 import { RagdollWorldSync } from "./ragdoll-sync";
 import type { PhysicsWorldSync } from "./physics-sync";
 import { RenderCommandEmitter } from "./render-command-emitter";
@@ -231,7 +232,7 @@ export function createInspector(rt: RuntimeComposition, options: RuntimeDriverOp
         emit: (command) => rt.emit(command), warn: (message) => rt.reportLog(message, "warning", "Particles") });
       return {
         declared: (component) => {
-          const systemGuid = particleComponentSystemGuid(component);
+          const systemGuid = particleSystemGuidOf(component);
           return systemGuid ? rt.particles.parameters(systemGuid) : [];
         },
         get: (component, name) => {
@@ -345,8 +346,7 @@ export function createConsole(rt: RuntimeComposition, options: RuntimeDriverOpti
     pause: () => rt.pause(),
     resume: () => rt.resume(),
     tick: () => rt.tick(),
-    paused: () => rt.paused,
-    userPaused: () => rt.pauseReasons.has("user"),
+    userPaused: () => rt.pendingPauseChanges.get("user") ?? rt.pauseReasons.has("user"),
     timeDilation: () => rt.timeDilation,
     setTimeDilation: (rate) => rt.setTimeDilation(rate),
     objectLifetime: () => rt.objectLifetime,
@@ -372,7 +372,10 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
     dt: rt.dt,
     classRegistry: registry,
     guidFactory: () => `rt-${++guidSeq}`,
-    onPhase: (phase) => rt.ticks.markPhase(phase),
+    onPhase: (phase) => {
+      rt.admission.flushSpawnCalls();
+      rt.ticks.markPhase(phase);
+    },
     canTickScene: () => !rt.stopped && !rt.blocks.active,
     canTickActor: (actor) => rt.admission.canTickActor(actor),
     componentHooksFor: (classId) => rt.actors.componentHooks(classId),

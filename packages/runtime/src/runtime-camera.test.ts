@@ -473,4 +473,18 @@ describe("RuntimeCamera Layer Component projection", () => {
     f.cursor.x = 60;
     expect(f.camera.projectCursorToLayerComponent(f.component, f.layer).canvasPosition.x).toBeCloseTo(200 + 10 * 1080 / 100);
   });
+
+  it.each(["world", "screen"] as const)("misses a %s component while it or its actor is hidden", (space) => {
+    const f = layerFixture(space);
+    f.cursor.x = 50;
+    f.cursor.y = 50;
+    const hit = () => f.camera.projectCursorToLayerComponent(f.component, f.layer).hit;
+    for (const target of [f.component, f.component.owner!]) {
+      expect(hit()).toBe(true);
+      target.setVariable("visible", false);
+      expect(hit()).toBe(false);
+      target.setVariable("visible", true);
+    }
+    expect(hit()).toBe(true);
+  });
 });

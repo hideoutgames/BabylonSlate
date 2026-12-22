@@ -463,11 +463,18 @@ export async function prepareInstanceMaterials(
     : [material];
   try {
     // An instance draws in its source's batch, which may stand outside `root`: each source compiles once.
-    const batches = new Set(root.getChildMeshes().map((mesh) => mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh));
-    for (const mesh of batches) {
-      if (!(mesh instanceof Mesh) || !mesh.getTotalVertices()) continue;
+    const batchOf = (part: AbstractMesh) => part instanceof InstancedMesh ? part.sourceMesh : part;
+    const compiled = new Set<AbstractMesh>();
+    let parts = root.getChildMeshes();
+    for (let index = 0; index < parts.length; index++) {
       for (;;) {
         check();
+        // Asked again each pass: a Material published meanwhile moves an instance to the batch drawn with it, or puts a
+        // mesh of its own in the instance's place.
+        const part = parts[index]!;
+        if (part.isDisposed()) { parts = root.getChildMeshes(); index = -1; break; }
+        const mesh = batchOf(part);
+        if (!(mesh instanceof Mesh) || !mesh.getTotalVertices() || compiled.has(mesh)) break;
         const assigned = mesh.material ?? mesh.getScene().defaultMaterial;
         const materials = materialsOf(assigned);
         // Capture before awaiting: a later request cannot substitute its generation.
@@ -481,6 +488,7 @@ export async function prepareInstanceMaterials(
           if (diagnostics.length) throw new Error(diagnostics.map((entry) => entry.message).join("; "));
         }
         const stillAssigned = () => {
+          if (part.isDisposed() || batchOf(part) !== mesh) return false;
           const current = mesh.material ?? mesh.getScene().defaultMaterial;
           if (current !== assigned) return false;
           const leaves = materialsOf(current);
@@ -488,7 +496,7 @@ export async function prepareInstanceMaterials(
         };
         if (!stillAssigned()) continue;
         // A held load compiles this mesh in its own warm-up, once lighting is final.
-        if (instanceCompileHolds.get(mesh.getScene())?.()) break;
+        if (instanceCompileHolds.get(mesh.getScene())?.()) { compiled.add(mesh); break; }
         // Each mesh's deadline renews only for what compiles in its own windows.
         compiles.restart();
         const deadline = createStallDeadline((unit) => `Model material preparation stalled${unit ? ` at ${unit}` : ""}`, SCENE_SHADER_WARM_TIMEOUT_MS, () => compiles.renew(), budget);
@@ -497,6 +505,7 @@ export async function prepareInstanceMaterials(
         await deadline.race(Promise.race([(async () => {
           for (const material of materials) {
             check();
+            if (!stillAssigned()) return;
             if (!mesh.getScene().materials.includes(material)) throw new Error(`Model material "${material.name}" was retired during preparation`);
             const hotSwap = material.allowShaderHotSwapping;
             try {
@@ -508,16 +517,26 @@ export async function prepareInstanceMaterials(
               }
               if (drawn.instanced) {
                 deadline.advance(`material "${material.name}" for instances of "${mesh.name}"`);
-                await material.forceCompilationAsync(mesh, { useInstances: true });
+                await compileInstancedVariant(material, mesh);
                 check();
               }
             } finally { material.allowShaderHotSwapping = hotSwap; }
           }
         })(), cancellation]));
-        if (stillAssigned()) break;
+        if (stillAssigned()) { compiled.add(mesh); break; }
       }
     }
   } finally { finished = true; }
+}
+
+/** Compiles what draws `mesh`'s instances. A Material disposed meanwhile ends the wait, which Babylon's poll does not. */
+async function compileInstancedVariant(material: Material, mesh: Mesh): Promise<void> {
+  let gone!: () => void;
+  const disposed = new Promise<void>((resolve) => { gone = resolve; });
+  const observer = material.onDisposeObservable.addOnce(gone);
+  try {
+    await Promise.race([material.forceCompilationAsync(mesh, { useInstances: true }), disposed]);
+  } finally { material.onDisposeObservable.remove(observer); }
 }
 
 type PreparedModelInstance = {
@@ -598,13 +617,12 @@ export function beginSlotModelAnimLoad(
   priority?: NativePreparationPriority,
 ): Promise<void> {
   const { importScale, autoLod, key } = slotModelLoadKey(binding, clipAssetGuid, bytes);
-  const meta = asPlaceholderMeta(placeholder);
-  if (installedLoadSatisfies(meta, key)) return Promise.resolve();
+  if (installedLoadSatisfies(asPlaceholderMeta(placeholder), key)) return Promise.resolve();
   const pending = pendingModelLoads.get(placeholder);
   if (pending?.key === key && pending.isCurrent()) {
     const adopted = pending.promise.then(() => {
       if (!placeholder.isDisposed() && ownsLoad?.() !== false &&
-        meta[MODEL_LOAD_KEY] === key && meta[MODEL_INSTANCE_KEY]) onAdopted?.(placeholder);
+        installedLoadSatisfies(asPlaceholderMeta(placeholder), key)) onAdopted?.(placeholder);
     });
     void adopted.catch(() => {});
     return adopted;
@@ -716,6 +734,8 @@ export function beginSlotModelAnimLoad(
         if (!request.isCurrent()) throw new Error("Model preparation was cancelled");
       }, cancellation));
       if (!request.isCurrent()) return;
+      // Read only now: picking and sorting give a visual a new metadata object while its model loads.
+      const meta = asPlaceholderMeta(placeholder);
       const previousInstance = meta[MODEL_INSTANCE_KEY];
       const previousClips = new Set(previousInstance?.clips ?? []);
       prepared.clips = wrapped;
@@ -751,7 +771,7 @@ export function beginSlotModelAnimLoad(
       // Levels share the master's buffers and materials, so their effects are
       // already compiled. A replaced or despawned instance keeps none.
       void lods?.then((set) => {
-        if (set && meta[MODEL_INSTANCE_KEY] === current && !current.wrapper.isDisposed())
+        if (set && asPlaceholderMeta(placeholder)[MODEL_INSTANCE_KEY] === current && !current.wrapper.isDisposed())
           attachModelLods(current.wrapper, set);
       });
     } catch (error) {

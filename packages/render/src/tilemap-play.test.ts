@@ -98,6 +98,22 @@ describe("Tilemap Play presentation", () => {
       expect([pair.chunks("|floor").some((mesh) => mesh.isVisible), pair.chunks("|walls").every((mesh) => mesh.isVisible)]).toEqual([false, true]);
     });
 
+    it.each([["ignore", false], ["block", true]] as const)("is hit by taps as its Hit Test %s says", (hitTest, pickable) => {
+      const { scene, binding, chunks, setTiles } = setup();
+      applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, sceneLayerId: "hud", actorGuid: "board", hitTest, meshKind: "tilemap", meshAssetGuid: "ground", primaryComponentId: "tiles" });
+      const answers = () => chunks().map((mesh) => [mesh.isPickable, mesh.metadata.overlayHitTest, mesh.metadata.overlayActorGuid]);
+      expect(answers()).toEqual([[pickable, hitTest, "board"]]);
+      setTiles("tiles");
+      expect(answers()).toEqual([[pickable, hitTest, "board"]]);
+
+      // A part beside others can say otherwise than its actor.
+      const pair = setup();
+      applyAssignMesh(pair.scene, pair.binding, { type: "assignMesh", slotId: 1, sceneLayerId: "hud", actorGuid: "board", hitTest: "passThrough", meshKind: null, meshAssetGuid: null, parts: [
+        { ...placed, componentId: "floor", meshKind: "tilemap", meshAssetGuid: "ground", pick: { hitTest, hasButton: false } }, { ...placed, componentId: "walls", meshKind: "tilemap", meshAssetGuid: "ground" }] });
+      pair.setTiles("floor");
+      expect(pair.chunks("|floor").map((mesh) => [mesh.isPickable, mesh.metadata.overlayHitTest])).toEqual([[pickable, hitTest]]);
+    });
+
     it("keeps its component's Shading Mode beside another one", () => {
       const { scene, binding, chunks, setTiles } = setup();
       applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, meshKind: null, meshAssetGuid: null, parts: [

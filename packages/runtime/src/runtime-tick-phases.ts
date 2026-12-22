@@ -123,6 +123,7 @@ function tickWorld(rt: RuntimeComposition, simDt: number): void {
     // World committed actors queued by this tick; deliver their deferred
     // notifications after actor and component creation hooks have completed.
     rt.admission.flush();
+    rt.admission.flushSpawnCalls();
     if (!gamePaused && rt.admission.canTickScene()) rt.streams.tickScenes(simDt, () => rt.admission.canTickScene());
     // The main Scene's SceneScript and each ready Scene Layer's SceneLayerScript; while the game is
     // paused, only the scripts of Scene Layers with Tick on Pause.

@@ -777,6 +777,23 @@ describe("p7-play-scene-load", () => {
     runtime.stop();
   });
 
+  it("places an actor's only visual where the undrawn component holding it puts it", async () => {
+    const at = (y: number) => ({ position: [0, y, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+    const crate = (id: string, y: number) => createActor(id, id, { components: [
+      { id: "hull", classId: "ColliderComponent", properties: {}, transform: at(y) }, { ...createMeshComponent("box", "box"), parentId: "hull" }] });
+    const commands: CommandMessage[] = [];
+    const runtime = createRuntimeFromLoad(
+      { type: "load", sceneAssetGuid: "assets/crates.scene.hasset", scene: { ...createDefaultScene(), actors: [crate("raised", 50), crate("level", 0)] } },
+      (command) => commands.push(command),
+    );
+    await runtime.realizePlayWorld();
+    const sent = (id: string) => commands.find((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && command.actorGuid === id)!;
+    expect(sent("raised").parts).toEqual([expect.objectContaining({ componentId: "box", parentTransforms: [expect.objectContaining({ position: { x: 0, y: 50, z: 0 } })] })]);
+    // Nothing places it apart from its actor: it stays the actor's own mesh.
+    expect(sent("level")).toMatchObject({ meshKind: "box", primaryComponentId: "box" });
+    runtime.stop();
+  });
+
   it("leaves unlit visuals out of shadow maps unless their Cast Shadows is set", async () => {
     const commands: CommandMessage[] = [];
     const visual = (id: string, classId: string, properties: Record<string, unknown>) =>
@@ -950,7 +967,7 @@ describe("p7-play-scene-load", () => {
                 {
                   id: "audio-comp",
                   classId: "AudioComponent",
-                  properties: {},
+                  properties: { audioAssetGuid: "horn" },
                 },
               ],
             }),
@@ -972,8 +989,10 @@ describe("p7-play-scene-load", () => {
             }),
           ],
         }),
+        // Its sound is no Model for the renderer to load, wherever the component sits.
         expect.objectContaining({
           meshKind: "audio",
+          parts: [expect.objectContaining({ componentId: "audio-comp", meshAssetGuid: null })],
         }),
       ]),
     );
@@ -1364,6 +1383,24 @@ describe("p7-play-scene-load", () => {
     runtime.executeConsoleCommand("changescene Level2");
     expect(runtime.getWorld().getActors().map((a) => a.guid)).toEqual(["other"]);
     runtime.stop();
+  });
+
+  it("lets a Game Instance find the Scene's actors once the Scene has loaded, not while it loads", async () => {
+    const found: string[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, deferSceneModelsReady: true, gameInstanceClass: "Game",
+      playSceneGuid: "level", playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero" })] },
+      onCommand: (command) => { if (command.type === "log" && command.category === "found") found.push(command.message); } });
+    await runtime.loadScripts([{ classId: "Game", parentClassId: "GameInstance", assetGuid: "game", anchors: [],
+      source: `export function look(ctx) { ctx.log("log", "found", String(ctx.getActorOfClass("Hero") !== null)); }`,
+      entryPoints: [{ name: "look", event: "onTick", isAsync: false }] }]);
+    try {
+      runtime.realizePlayWorld();
+      runtime.start();
+      runtime.tick();
+      runtime.notifySceneModelsReady("level", 1);
+      runtime.tick();
+      expect(found).toEqual(["false", "true"]);
+    } finally { runtime.stop(); }
   });
 
   it("emits activeScene before spawn so the host can swap before assignMesh", () => {

@@ -45,6 +45,9 @@ import {
 } from "./snapshot-binding";
 import {
   appliedPlayVisibilityOf,
+  hideComponentParts,
+  reapplyPlayVisualVisibility,
+  rememberComponentPartVisibility,
   setPlayVisualVisibility,
 } from "./snapshot-visibility";
 import {
@@ -66,7 +69,9 @@ import {
 } from "./snapshot-illumination";
 import {
   cancelPendingVisualReplacement,
+  componentAssignmentsOf,
   hasPendingVisualReplacement,
+  hiddenComponentIds,
   pendingVisualReplacement,
   pendingVisualReplacementsOf,
   playVisualComponentsOf,
@@ -124,18 +129,21 @@ interface AssignMeshContext {
 /**
  * Remember (and rebuild) the Play mesh for a slot from an assignMesh command. The runtime re-sends an actor's visual
  * with every component property write, unchanged when the value was (a script writing a Text3D's text every tick), so
- * a command asking for the visual the slot already shows, or is preparing, in `scene` keeps it (`showsAssignment`): a
+ * a command asking for the visual the slot already shows, or is preparing, in `scene` keeps it (`standingAssignment`): a
  * rebuild would replace a drawn mesh with one that has not drawn, which a world view hides until its variants are known
  * ready, and would restart a staged visual's preparation before it ever adopts. A command that changes only what a 2D
- * Text says redraws the text with that visual (`redrawTextInPlace`).
+ * Text says redraws the text with that visual (`redrawTextInPlace`), and one that only hides or shows components does
+ * so in it (`showComponentsInPlace`).
  */
 export function applyAssignMesh(
   scene: Scene,
   binding: SnapshotSceneBinding,
   command: AssignMeshCommand,
 ): void {
-  if (showsAssignment(scene, binding, command)) return;
+  const standing = standingAssignment(scene, binding, command.slotId);
+  if (standing && sameJson(standing, command)) return;
   if (redrawTextInPlace(scene, binding, command)) return;
+  if (showComponentsInPlace(scene, binding, command)) return;
   assignVisual(scene, binding, command);
 }
 
@@ -173,20 +181,19 @@ export function rebuildSlotForLoadedClip(binding: SnapshotSceneBinding, slotId: 
 }
 
 /**
- * Whether `command` is the assignment the slot's visual in `scene` was built for, and that visual is still the one the
- * slot shows or is preparing: equal, as later commands left that assignment (style, control state, painter and text
- * reveal commands update it and the visual in place), built with the installed assets the binding holds now, and its
- * model load not failed. Anything else rebuilds: a retired slot, a visual moved to another host Scene or rebuilt from
- * the slot's state, a preparation or model load that failed (the same assignment tries again).
+ * The assignment the slot's visual in `scene` was built for, while that visual is still the one the slot shows or is
+ * preparing: as later commands left that assignment (style, control state, painter, text reveal and visibility commands
+ * update it and the visual in place), built with the installed assets the binding holds now, and its model load not
+ * failed. None for a retired slot, a visual moved to another host Scene or rebuilt from the slot's state, a preparation
+ * or model load that failed (the same assignment tries again).
  */
-function showsAssignment(scene: Scene, binding: SnapshotSceneBinding, command: AssignMeshCommand): boolean {
-  const current = visualAssignmentOf(binding, command.slotId);
+function standingAssignment(scene: Scene, binding: SnapshotSceneBinding, slotId: number): AssignMeshCommand | undefined {
+  const current = visualAssignmentOf(binding, slotId);
   const built = current && builtVisuals.get(current);
   const visual = built?.visual?.deref();
-  if (!current || !built || !visual || built.failed || built.revision !== meshAssetInstallRevision(binding)) return false;
-  const shown = pendingVisualReplacement(binding, command.slotId) ?? binding.meshes.get(command.slotId);
-  if (shown !== visual || shown.isDisposed() || shown.getScene() !== scene) return false;
-  return sameJson(current, command);
+  if (!built || !visual || built.failed || built.revision !== meshAssetInstallRevision(binding)) return undefined;
+  const shown = pendingVisualReplacement(binding, slotId) ?? binding.meshes.get(slotId);
+  return shown === visual && !shown.isDisposed() && shown.getScene() === scene ? current : undefined;
 }
 
 /** Builds the slot's visual for `command`, then records what it built (`builtVisuals`). */
@@ -226,6 +233,59 @@ function sameButText(previous: AssignMeshCommand, next: AssignMeshCommand): bool
   if (!before || !after) return !before && !after;
   return before.length === after.length && before.every((part, index) =>
     sameJsonObject(part, after[index]!, partTextCarrier) && sameButTextContent(part.text2d, after[index]!.text2d));
+}
+
+const visibilityCarriers: ReadonlySet<string> = new Set(["hidden", "parts"]);
+const partVisibility: ReadonlySet<string> = new Set(["hidden"]);
+
+/** Whether two assignments ask for the same visual but for which of its components are hidden. */
+function sameButVisibility(previous: AssignMeshCommand, next: AssignMeshCommand): boolean {
+  if (!sameJsonObject(previous, next, visibilityCarriers)) return false;
+  const before = previous.parts, after = next.parts;
+  if (!before || !after) return !before && !after;
+  return before.length === after.length && before.every((part, index) => sameJsonObject(part, after[index]!, partVisibility));
+}
+
+/**
+ * A command that only hides or shows components (Set Visibility) does so in the visual the slot shows or is preparing,
+ * whose preparation goes on. False when it asks for more.
+ */
+function showComponentsInPlace(scene: Scene, binding: SnapshotSceneBinding, command: AssignMeshCommand): boolean {
+  const { slotId } = command;
+  const current = standingAssignment(scene, binding, slotId);
+  if (!current || !sameButVisibility(current, command)) return false;
+  // Written into the slot's own assignment: a restarted preparation builds from that object.
+  const next = componentAssignmentsOf(command);
+  for (const [componentId, assigned] of componentAssignmentsOf(current)) assigned.hidden = next.get(componentId)!.hidden;
+  const prepared = pendingVisualReplacement(binding, slotId);
+  const loadsInto = !prepared && materialPreparationRestarts(binding).has(slotId);
+  if (prepared || loadsInto) hideWaitingComponents(binding, current);
+  if (!loadsInto) applyComponentVisibility(binding, prepared ?? binding.meshes.get(slotId)!, current);
+  return true;
+}
+
+/** Hides and shows the components of `root`, a visual its slot keeps, as `assignment` says. */
+function applyComponentVisibility(binding: SnapshotSceneBinding, root: Mesh, assignment: AssignMeshCommand): void {
+  const components = playVisualComponentsOf(root);
+  if (!components) return;
+  rememberComponentPartVisibility(components, hiddenComponentIds(assignment));
+  reapplyPlayVisualVisibility(binding, root);
+}
+
+/**
+ * What an assignment that waits, for its assets or for the visual it prepares, hides of the one its slot shows
+ * meanwhile: at once. What it shows again comes with what the actor still loads, so a look replaced while hidden never
+ * shows.
+ */
+export function hideWaitingComponents(binding: SnapshotSceneBinding, command: AssignMeshCommand): void {
+  const hidden = hiddenComponentIds(command);
+  if (!hidden.size) return;
+  const assigned = visualAssignmentOf(binding, command.slotId);
+  if (assigned) for (const [componentId, component] of componentAssignmentsOf(assigned)) if (hidden.has(componentId)) component.hidden = true;
+  for (const root of [binding.meshes.get(command.slotId), pendingVisualReplacement(binding, command.slotId)]) {
+    const components = root && playVisualComponentsOf(root);
+    if (components) hideComponentParts(components, hidden);
+  }
 }
 
 /**
@@ -398,7 +458,7 @@ function beginAssignMesh(
   return { scene, binding, command, meshKind, previousParts, reusable, componentHelpers, retireRemovedMaterials };
 }
 
-/** Light and camera property changes update a multipart actor's existing helpers. */
+/** Light, camera and visibility changes update a multipart actor's existing helpers and parts. */
 function reuseIlluminationHelpers(assign: AssignMeshContext): boolean {
   const { scene, binding, command, previousParts, reusable, componentHelpers } = assign;
   const existingRoot = binding.meshes.get(command.slotId);
@@ -419,6 +479,7 @@ function reuseIlluminationHelpers(assign: AssignMeshContext): boolean {
       }
     }
     if (selectedCamera) binding.cameras.set(command.slotId, selectedCamera);
+    applyComponentVisibility(binding, existingRoot, command);
     stampOverlayPick(existingRoot, command);
     applyPlayVisualSorting(existingRoot, command.slotId, binding);
     // A part whose Cast or Receive Shadows changed waits for a sync; anything else is the frame's own shadow work.
@@ -467,6 +528,7 @@ function loadIntoModelPlaceholder(
     const guid = command.meshAssetGuid;
     if (isSlotModelInstalled(binding, guid, modelSource, existing)) {
       // Nothing loads, so register no preparation: same-tick material commands apply directly.
+      applyComponentVisibility(binding, existing, command);
       stampOverlayPick(existing, command);
       applyPlayVisualSorting(existing, command.slotId, binding);
       if (hasRetainedMaterialOwners(binding, command.slotId)) {
@@ -478,6 +540,7 @@ function loadIntoModelPlaceholder(
       }
       return true;
     }
+    hideWaitingComponents(binding, command);
     const refreshes = materialPreparationRestarts(binding);
     // A material command restarts the preparation for the same assignment: it rebuilds, whatever the slot shows.
     const restart = () => assignVisual(scene, binding, command);
@@ -487,6 +550,7 @@ function loadIntoModelPlaceholder(
       () => {
         stampOverlayPick(existing, command);
         applyPlayVisualSorting(existing, command.slotId, binding);
+        applyComponentVisibility(binding, existing, command);
         // Adopted glTF parts inherit the last snapshot flag, not live membership.
         setPlayVisualVisibility(binding, existing,
           appliedPlayVisibilityOf(existing) ?? binding.liveSlots.has(command.slotId), true);
@@ -523,6 +587,7 @@ function stagePreparedVisual(
   if (stagesModels || (existing && (ownsTexture(meshKind) || command.parts?.some((part) => ownsTexture(part.meshKind))))) {
     const working = existing ?? createModelActorRoot(scene, `actor-${command.slotId}`);
     if (!existing) binding.meshes.set(command.slotId, working);
+    else hideWaitingComponents(binding, command);
     // Staged models never record or compare rejections. Other preparations keep
     // the request-time asset state: installs replace the binding's asset maps,
     // so a shallow copy is enough to key a later asynchronous rejection.
@@ -683,17 +748,26 @@ function rebuildVisual(assign: AssignMeshContext, existing: Mesh | undefined): v
   binding.onVisualChanged?.(command.slotId);
 }
 
-function stampOverlayPick(mesh: Mesh, command: AssignMeshCommand): void {
+/** Gives a visual, again once an update in place adds meshes to it, its assignment's Hit Test and what a tap answers. */
+export function stampOverlayPick(mesh: Mesh, command: AssignMeshCommand): void {
   if (!command.hitTest && !command.actorGuid) return;
+  // Each part's meshes, down to the next part's, take that part's pick (an element button's) or else the actor's.
+  const components = playVisualComponentsOf(mesh), parts = new Map<unknown, AssignMeshPart["pick"]>();
+  if (command.parts?.some((part) => part.pick)) for (const part of command.parts) parts.set(components?.get(part.componentId), part.pick);
+  const pickOf = (target: AbstractMesh) => {
+    for (let at: AbstractMesh["parent"] = target; parts.size && at; at = at.parent) if (parts.has(at)) return parts.get(at) ?? command;
+    return command;
+  };
   const apply = (target: AbstractMesh) => {
+    const { hitTest, hasButton, buttonComponentId } = pickOf(target);
     target.metadata = {
       ...(typeof target.metadata === "object" && target.metadata
         ? target.metadata
         : {}),
-      overlayHitTest: command.hitTest,
+      overlayHitTest: hitTest,
       overlayActorGuid: command.actorGuid,
-      overlayHasButton: command.hasButton === true,
-      overlayButtonComponentId: command.buttonComponentId,
+      overlayHasButton: hasButton === true,
+      overlayButtonComponentId: buttonComponentId,
     };
     const control = uiControl2DMesh(target);
     if (control) {
@@ -713,8 +787,8 @@ function stampOverlayPick(mesh: Mesh, command: AssignMeshCommand): void {
       target.isPickable = joystick.properties.enabled;
     } else if (target.metadata?.joystick2DThumb) {
       target.isPickable = false;
-    } else if (command.hitTest) {
-      target.isPickable = command.hitTest !== "ignore";
+    } else if (hitTest) {
+      target.isPickable = hitTest !== "ignore";
     }
   };
   apply(mesh);
@@ -747,12 +821,12 @@ function disposeSlotVisuals(
 
 function sameComponentVisuals(previous: readonly AssignMeshPart[], next: readonly AssignMeshPart[]): boolean {
   if (previous.length !== next.length) return false;
-  // Illumination property writes must not replace an actor's working meshes or
-  // reset its spring-arm lag. Every other part field still requires assignment.
+  // Illumination and visibility writes must not replace an actor's working meshes
+  // or reset its spring-arm lag. Every other part field still requires assignment.
   return previous.every((part, index) => sameJsonObject(part, next[index]!, illuminationFields));
 }
 
-const illuminationFields: ReadonlySet<string> = new Set(["light", "camera"]);
+const illuminationFields: ReadonlySet<string> = new Set(["light", "camera", "hidden"]);
 
 const jsonOmitted = (value: unknown): boolean => value === undefined || typeof value === "function" || typeof value === "symbol";
 const jsonNull = (value: unknown): boolean => value === null || typeof value === "number" && !Number.isFinite(value);

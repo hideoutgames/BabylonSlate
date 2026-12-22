@@ -111,7 +111,7 @@ export {
 } from "./snapshot-component-commands";
 export { createPlayMesh, isPlayHelperMeshKind } from "./snapshot-visual-factory";
 export { applyTilemapCellsCommand } from "./tilemap-cells";
-export { applyAssignMesh, rebuildSlotForLoadedClip } from "./snapshot-assign-mesh";
+export { applyAssignMesh, hideWaitingComponents, rebuildSlotForLoadedClip } from "./snapshot-assign-mesh";
 
 /** Scratch math objects — never allocate per actor per frame. */
 const scratchPos = new Vector3();
@@ -186,6 +186,8 @@ export function retirePlaySlot(
   binding.meshes.get(slotId)?.dispose();
   binding.meshes.delete(slotId);
   binding.seenSlots.delete(slotId);
+  // The next actor in the slot waits unseen for a row of its own.
+  binding.liveSlots.delete(slotId);
   binding.meshKinds.delete(slotId);
   binding.meshAssetGuids.delete(slotId);
   binding.meshParts.delete(slotId);

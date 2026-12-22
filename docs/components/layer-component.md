@@ -65,7 +65,7 @@ With **Receive Input** on, the pointer reaches the content in both spaces: hover
 | Get Layer Actor | The Scene Layer Actor it shows, for a Class source. Empty for a Scene Layer source. |
 | Get Scene Layer | The Scene Layer its content runs in, for either source. Use it with the [Scene Layer](../scenes/scene-layers.md) nodes, such as Get Layer Camera. |
 | Request Redraw | Draws a World panel again on the next frame, for **Manual Redraw**. |
-| Project Cursor to Layer Component | Where the cursor lands on the canvas as the last frame showed it: **Hit**, **Layer Location** (in the layer's units), **Canvas Position** (design pixels from the canvas's top left) and **Distance**. On a World panel, a physics body in front of it blocks the hit. |
+| Project Cursor to Layer Component | Where the cursor lands on the canvas as the last frame showed it: **Hit**, **Layer Location** (in the layer's units), **Canvas Position** (design pixels from the canvas's top left) and **Distance**. On a World panel, a physics body in front of it blocks the hit. A hidden component, or one of a hidden actor, is never hit. |
 | Project Touch to Layer Component | The same for a finger. |
 | Space, Draw Size, Pivot and the other settings | Readable and settable; a change applies at once. |
 

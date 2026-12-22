@@ -61,6 +61,31 @@ describe("Spawn Particles", () => {
     runtime.stop();
   });
 
+  it.each(["onBeginPlay", "onTick"])("takes a parameter, a burst and Stop in the frame %s spawned it", async (event) => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, assetCatalog: catalog,
+      particleParameterCatalog: { sparks: [{ name: "Heat", type: "float", defaultValue: [1] }] },
+      playScene: { name: "Test", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [createActor("hero", "Hero", { classId: "Hero" })] },
+      onCommand: (command) => commands.push(command) });
+    await runtime.loadScripts([{ assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [], source: `
+export function ${event}(ctx) {
+  const effect = ctx.spawnParticlesAtLocation("sparks", { x: 1, y: 2, z: 3 });
+  const particle = ctx.getComponent(effect, "ParticleComponent");
+  ctx.callComponentFunction(particle, "setParticleFloatParameter", { name: "Heat", value: 7 });
+  ctx.callComponentFunction(particle, "emitParticleBurst", { count: 5, slot: -1 });
+  ctx.callComponentFunction(particle, "stopParticles", {});
+}`, entryPoints: [{ name: event, event, isAsync: false }] }]);
+    runtime.start();
+    runtime.realizePlayWorld();
+    runtime.tick();
+    runtime.stop();
+    const effect = assignments(commands)[0]!.actorGuid;
+    expect(commands.flatMap((command) => !("actorGuid" in command) || command.actorGuid !== effect ? []
+      : command.type === "setParticlePlaying" ? [command.playing ? "play" : "stop"]
+      : command.type === "setParticleParameter" ? [`${command.name} ${command.value}`]
+      : command.type === "emitParticleBurst" ? [`burst ${command.count}`] : [])).toEqual(["play", "Heat 7", "burst 5", "stop"]);
+  });
+
   it("keeps an effect without Auto Destroy, and ignores a stale report", async () => {
     const commands: CommandMessage[] = [];
     const runtime = await session([

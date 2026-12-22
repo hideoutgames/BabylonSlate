@@ -110,6 +110,46 @@ describe("cold command source preparation", () => {
     preparation.dispose();
   });
 
+  it("holds an effect's commands back for that effect alone, and drops them once a newer one replaces it", async () => {
+    const loads = new Map<string, ReturnType<typeof deferred<() => void>>>();
+    const preparation = new CommandSourcePreparation();
+    preparation.setLoader(([guid]) => { const load = deferred<() => void>(); loads.set(guid!, load); return load.promise; });
+    const applied: string[] = [];
+    const send = (command: CommandMessage) => {
+      const apply = (prepared: CommandMessage) => { applied.push(prepared.type === "assignParticle" ? prepared.particleSystemGuid! : prepared.type); };
+      if (!preparation.receive(command, apply)) apply(command);
+    };
+    const effect = (particleSystemGuid: string, play: boolean) =>
+      send({ type: "assignParticle", slotId: 7, actorGuid: "torch", componentId: "flame", particleSystemGuid, play });
+    const settle = async (guid: string, failure?: Error) => {
+      if (failure) loads.get(guid)!.reject(failure); else loads.get(guid)!.resolve(() => undefined);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    };
+    effect("sparks", true);
+    await settle("sparks");
+    send(mesh("handle"));
+    send({ type: "emitParticleBurst", actorGuid: "torch", componentId: "flame", count: 5 });
+    expect(applied).toEqual(["sparks", "emitParticleBurst"]);
+    await settle("handle");
+
+    // As a Begin Play does that picks another system for the effect its actor spawned with.
+    applied.length = 0;
+    effect("smoke", false);
+    send({ type: "setParticlePlaying", actorGuid: "torch", componentId: "flame", playing: true, generation: 2 });
+    effect("embers", true);
+    await settle("smoke");
+    await settle("embers");
+    expect(applied).toEqual(["embers"]);
+
+    // The effect that shows takes what was meant for one that cannot load.
+    applied.length = 0;
+    effect("missing", false);
+    send({ type: "setParticlePlaying", actorGuid: "torch", playing: false });
+    await settle("missing", new Error("Missing source file"));
+    expect(applied).toEqual(["setParticlePlaying"]);
+    preparation.dispose();
+  });
+
   it("still applies commands queued behind a replacement whose sources fail", async () => {
     const preparation = new CommandSourcePreparation();
     preparation.setLoader(async () => { throw new Error("Missing source file"); });

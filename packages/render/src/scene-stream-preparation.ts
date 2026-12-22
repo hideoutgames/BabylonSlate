@@ -10,29 +10,72 @@ import type { SnapshotSceneBinding } from "./snapshot-apply";
 import { isBuiltInWaterMesh } from "./water-mesh";
 import { batchedSpriteOf, findWorldSpriteBatcher } from "./world-sprite-batcher";
 
-/** Prepare an additive actor batch; parent and sibling resources are not load dependencies. */
+interface SceneStreamPreparation {
+  signal: AbortSignal;
+  assertCurrent: () => void;
+  onProgress?: (progress: number) => void;
+  pendingParticles?: (slots: ReadonlySet<number>) => string[];
+}
+
+/** The visual of the actor in `slot` was replaced, rebuilt or removed while it was being prepared. */
+class StaleVisual extends Error {
+  readonly slot: number;
+  constructor(slot: number) {
+    super("Streamed actor visuals changed during loading.");
+    this.slot = slot;
+  }
+}
+
+/** An actor whose visual changed this often no longer holds its Scene: it shows its next one as any loaded actor does. */
+const MAX_VISUAL_CHANGES = 8;
+
+/**
+ * Prepare an additive actor batch; parent and sibling resources are not load dependencies. An actor changed meanwhile
+ * is prepared again, and one destroyed meanwhile leaves the batch, whoever has its slot since.
+ */
 export async function prepareSceneStream(
   scene: Scene,
   binding: SnapshotSceneBinding,
   slotIds: readonly number[],
-  options: {
-    signal: AbortSignal;
-    assertCurrent: () => void;
-    onProgress?: (progress: number) => void;
-    pendingParticles?: (slots: ReadonlySet<number>) => string[];
-  },
+  options: SceneStreamPreparation,
 ): Promise<void> {
-  const slots = new Set(slotIds);
+  const owners = new Map([...new Set(slotIds)].map((slot) => [slot, binding.meshSorting.get(slot)?.actorGuid]));
+  const changes = new Map<number, number>();
+  for (;;) {
+    for (const [slot, owner] of owners) {
+      if (owner !== undefined && binding.meshSorting.get(slot)?.actorGuid !== owner) owners.delete(slot);
+    }
+    const assignments = new Map([...owners.keys()].map((slot) => [slot, binding.meshSorting.get(slot)]));
+    try {
+      await prepareVisuals(scene, binding, assignments, options);
+      return;
+    } catch (error) {
+      // What failed may be the visual that was replaced.
+      const stale = error instanceof StaleVisual ? error.slot : [...assignments.keys()].find((slot) => binding.meshSorting.get(slot) !== assignments.get(slot));
+      if (stale === undefined) throw error;
+      const count = (changes.get(stale) ?? 0) + 1;
+      changes.set(stale, count);
+      if (count >= MAX_VISUAL_CHANGES) owners.delete(stale);
+    }
+  }
+}
+
+/** One pass over the visuals `assignments` names; throws `StaleVisual` when one of them is no longer its slot's. */
+async function prepareVisuals(
+  scene: Scene,
+  binding: SnapshotSceneBinding,
+  assignments: ReadonlyMap<number, unknown>,
+  options: SceneStreamPreparation,
+): Promise<void> {
+  const slots = new Set(assignments.keys());
   let active = true;
-  const assignments = new Map([...slots].map((slot) => [slot, binding.meshSorting.get(slot)]));
   const check = () => {
     if (!active) throw new Error("Scene streaming preparation has ended.");
     options.signal.throwIfAborted();
     options.assertCurrent();
   };
   const checkAssignment = (slot: number) => {
-    if (binding.meshSorting.get(slot) !== assignments.get(slot))
-      throw new Error("Streamed actor visuals were replaced during loading.");
+    if (binding.meshSorting.get(slot) !== assignments.get(slot)) throw new StaleVisual(slot);
   };
   const checkAssignments = () => {
     check();
@@ -97,7 +140,7 @@ export async function prepareSceneStream(
     let lastProgress = Date.now();
     for (;;) {
       checkAssignments();
-      for (const mesh of meshSlots.keys()) if (mesh.isDisposed()) throw new Error("Streamed actor was removed during loading.");
+      for (const [mesh, slot] of meshSlots) if (mesh.isDisposed()) throw new StaleVisual(slot);
       const pending = options.pendingParticles?.(slots) ?? [];
       for (const material of materials) {
         if (material instanceof NodeMaterial && !nodeMaterialTexturesSampleReady(material))

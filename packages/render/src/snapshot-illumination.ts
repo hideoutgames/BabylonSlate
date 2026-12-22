@@ -7,7 +7,7 @@ import { Quaternion, Vector3, type Matrix } from "@babylonjs/core/Maths/math.vec
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { sceneShadowController } from "./shadow-controller";
-import { isAuthoredLightEnabled, setLightHidden } from "./light-policy";
+import { isAuthoredLightEnabled, setAuthoredLightEnabled, setLightHidden } from "./light-policy";
 import {
   AUTHORED_CAMERA_PREFIX,
   AUTHORED_LIGHT_PREFIX,
@@ -140,7 +140,8 @@ export function createPlayHelperMesh(
     if (!lights.has(slotId)) lights.set(slotId, light);
     helper.light = light;
     helper.lightProperties = props;
-    if (targets) light.setEnabled(false);
+    // Off as authored: only switched off, a sun prepared behind another would light the Scene once that one hides.
+    if (targets) setAuthoredLightEnabled(light, false);
     else if (!illuminationPart) applyPlayShadows(scene);
   }
   if (meshKind === "camera" && binding) {
