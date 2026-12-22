@@ -572,8 +572,10 @@ export function Homepage({
                   : view === "projects"
                   ? `${projects.length} ${projects.length === 1 ? "Project" : "Projects"}`
                   : `${templateCount} ${templateCount === 1 ? "Template" : "Templates"}`}
-                <span aria-hidden="true">·</span>
-                {storageLocationLabel(hostPlatform)}
+                <span className="homepage-status-location">
+                  <span aria-hidden="true"> · </span>
+                  {storageLocationLabel(hostPlatform)}
+                </span>
               </p>
             )}
           </div>

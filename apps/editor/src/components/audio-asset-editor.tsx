@@ -79,15 +79,16 @@ export function AttenuationFalloffPlot({
       return `${index === 0 ? "M" : "L"} ${x(point.distance).toFixed(2)} ${y.toFixed(2)}`;
     })
     .join(" ");
+  // The plot stretches to the window's width at one height; its lines keep their thickness.
   return (
     <svg
       viewBox="0 0 200 64"
-      className="w-full"
+      preserveAspectRatio="none"
+      className="h-32 w-full rounded-lg bg-background"
       data-testid="attenuation-falloff-plot"
       role="img"
       aria-label="Attenuation falloff"
     >
-      <rect width="200" height="64" fill="transparent" />
       {[attenuation.innerRadius, attenuation.maxRadius].map((radius, index) => (
         <line
           key={index}
@@ -97,10 +98,11 @@ export function AttenuationFalloffPlot({
           y2={60}
           stroke="currentColor"
           strokeOpacity={0.25}
-          strokeDasharray="2 2"
+          strokeDasharray="3 3"
+          vectorEffect="non-scaling-stroke"
         />
       ))}
-      <path d={path} fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
@@ -176,7 +178,7 @@ export function AudioMixerDetailsPanel(_props: IDockviewPanelProps) {
 
   return (
     <PanelFrame data-testid="audio-mixer-details-panel">
-      <div className="flex flex-col gap-3 p-2">
+      <div className="flex max-w-[43rem] flex-col gap-3 p-2">
         <PropertyGrid rows={rows} />
         {mixer.channels.length === 0 ? (
           <FieldDescription data-testid="audio-mixer-empty-channels">
@@ -241,7 +243,7 @@ export function AudioChannelDetailsPanel(_props: IDockviewPanelProps) {
 
   return (
     <PanelFrame data-testid="audio-channel-details-panel">
-      <div className="flex flex-col gap-3 p-2">
+      <div className="flex max-w-[43rem] flex-col gap-3 p-2">
         <PropertyGrid
           rows={[
             {
@@ -352,7 +354,7 @@ export function SoundAttenuationDetailsPanel(_props: IDockviewPanelProps) {
 
   return (
     <PanelFrame data-testid="sound-attenuation-details-panel">
-      <div className="flex flex-col gap-3 p-2">
+      <div className="flex max-w-[43rem] flex-col gap-3 p-2">
         <AttenuationFalloffPlot attenuation={{ ...attenuation, curve }} />
         <PropertyGrid rows={rows} />
         {attenuation.falloff !== "custom" && createAsset?.canCreate("FloatCurve") ? (

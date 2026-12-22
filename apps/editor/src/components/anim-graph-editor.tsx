@@ -1520,7 +1520,6 @@ export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
             <ModuleStage
               id="anim-graph-transitions"
               title={selected || selectedAlias ? "Transitions" : "Transition"}
-              accentRole="flow"
             >
               {transitionBlocks.map((block) => (
                 <ModuleCard

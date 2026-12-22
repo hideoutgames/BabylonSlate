@@ -20,7 +20,6 @@ import {
   convertScalarValueMode,
   type ParticleScalarValue,
 } from "@haptic/assets";
-import { basicParticleStageRole } from "@haptic/ui/lib/data-types";
 
 const GALLERY_SCALAR_MODES = [VALUE_MODE_CONSTANT, VALUE_MODE_RANGE, VALUE_MODE_CURVE];
 
@@ -112,7 +111,7 @@ export function GalleryModuleStack() {
     >
       <PanelFrame title="Module stack">
         <ModuleStack>
-          <ModuleStage id="spawn" title="Spawn" accentRole={basicParticleStageRole("spawn")}>
+          <ModuleStage id="spawn" title="Spawn">
             <ModuleCard id="spawnRate" title="Spawn Rate" summary={`${rate} /s`} {...cardOpen("spawnRate")}>
               <PropertyGrid
                 rows={[
@@ -156,7 +155,6 @@ export function GalleryModuleStack() {
           <ModuleStage
             id="initialize"
             title="Initialize"
-            accentRole={basicParticleStageRole("initialize")}
           >
             <ModuleCard
               id="initialize"
@@ -167,7 +165,7 @@ export function GalleryModuleStack() {
               <PropertyGrid rows={[galleryLifetimeRow(lifetime, setLifetime)]} />
             </ModuleCard>
           </ModuleStage>
-          <ModuleStage id="overLife" title="Over Life" accentRole={basicParticleStageRole("overLife")}>
+          <ModuleStage id="overLife" title="Over Life">
             <ModuleCard id="size" title="Size" summary="Curve" {...cardOpen("size")}>
               <PropertyGrid
                 rows={[

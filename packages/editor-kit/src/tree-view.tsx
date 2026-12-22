@@ -27,6 +27,8 @@ import {
 
 /** Row height matches `--chrome-row` (28px). */
 export const TREE_ROW_HEIGHT = 28;
+/** How far a line turns in toward a row, short of its disclosure and icon. */
+const TREE_BRANCH_WIDTH = 8;
 /** Horizontal swipe distance that adds a row to the selection (touch target). */
 export const TREE_SWIPE_ADD_PX = 44;
 /** Top/bottom band that inserts as a sibling instead of nesting into the row. */
@@ -920,8 +922,7 @@ export function TreeView({
                             passes || turns ? "border-l-foreground/45" : "border-l-foreground/20",
                             turns ? "border-b-foreground/45" : "border-b-foreground/20",
                           )}
-                          // Up to the row's own disclosure, or to its icon.
-                          style={{ left, width: node.hasChildren ? 9 : disclosureSize / 2 + 14, height: "calc(50% + 1.5px)" }}
+                          style={{ left, width: TREE_BRANCH_WIDTH, height: "calc(50% + 1.5px)" }}
                         />
                       ) : null}
                       {segment === "full" ? (

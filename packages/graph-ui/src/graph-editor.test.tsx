@@ -19,7 +19,6 @@ import { estimateGraphNodeSize } from "./graph-virtualize";
 import { treeNodeTypes } from "./tree-node";
 import { animGraphEdgeTypes } from "./anim-graph-nodes";
 import { nodeRoleClass, type NodeVisualRole } from "./node-theme";
-import { basicParticleStageRole } from "@haptic/ui/lib/data-types";
 import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
 import { getAddNodeHistory } from "./add-node-history";
 import { useGraphEditorContext } from "./graph-editor-context";
@@ -6926,7 +6925,7 @@ describe("Particle Graph canvas", () => {
 
       // Generic rules would draw the Update header in the function colour.
       const headerRole = update.querySelector("[data-node-role]")!.getAttribute("data-node-role");
-      expect(headerRole).toBe(basicParticleStageRole("overLife"));
+      expect(headerRole).toBe("pure");
       fireEvent.click(getByTestId("graph-add-node"));
       const chip = getByTestId("node-palette-item-update.color").querySelector('[class*="bg-node-"]');
       expect(chip?.className).toContain(nodeRoleClass(headerRole as NodeVisualRole));

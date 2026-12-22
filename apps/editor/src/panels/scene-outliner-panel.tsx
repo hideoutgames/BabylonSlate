@@ -39,6 +39,7 @@ import {
   type SerializedScene,
 } from "@haptic/core";
 import { isSceneWorkspaceKind } from "@haptic/core";
+import { cn } from "@haptic/ui/lib/utils";
 import { Button } from "@haptic/ui/components/button";
 import {
   AlertDialog,
@@ -198,7 +199,7 @@ const ActorRowActions = memo(function ActorRowActions({
         onClick={() => actions.toggleFlag(actorId, "visible")}
         data-testid={`outliner-visibility-${actorId}`}
         aria-pressed={!muted}
-        className="outliner-flag"
+        className={cn("outliner-flag", QUIET_ROW_ACTION)}
         data-active={muted}
       >
         {muted ? <EyeOffIcon /> : <EyeIcon />}
@@ -210,7 +211,7 @@ const ActorRowActions = memo(function ActorRowActions({
         onPressedChange={() => actions.toggleFlag(actorId, "locked")}
         data-testid={`outliner-lock-${actorId}`}
         pressed={locked}
-        className="outliner-flag px-0"
+        className={cn("outliner-flag px-0", QUIET_ROW_ACTION)}
         data-active={locked}
       >
         {locked ? <LockIcon /> : <UnlockIcon />}
@@ -263,6 +264,7 @@ const FolderRowActions = memo(function FolderRowActions({
           variant="ghost"
           size={actionSize}
           aria-label={`Folder menu for ${label}`}
+          className={QUIET_ROW_ACTION}
           data-testid={`outliner-menu-${rowId}`}
         >
           <MoreHorizontalIcon />

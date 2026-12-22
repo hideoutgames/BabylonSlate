@@ -15,6 +15,7 @@ import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
 import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
+import { useResultsDrawer } from "../shell/results-drawer";
 import { primaryDockPanel } from "../shell/window-catalog";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
@@ -580,6 +581,7 @@ export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
   const detailsOf = (row: (typeof diagnostics)[number]) =>
     diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: locationOf(row) });
   const revealGraph = useRevealResultWindow(props, primaryDockPanel("behaviour-tree"));
+  useResultsDrawer(props, diagnostics.length === 0);
   const [selectedDiagnostic, setSelectedDiagnostic] = useState<(typeof diagnostics)[number] | null>(null);
   const selected = selectedDiagnostic && diagnostics.some((row) => row.code === selectedDiagnostic.code && row.message === selectedDiagnostic.message && row.nodeId === selectedDiagnostic.nodeId) ? selectedDiagnostic : null;
   const choose = (row: (typeof diagnostics)[number], open: boolean) => {

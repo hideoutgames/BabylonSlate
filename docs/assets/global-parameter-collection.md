@@ -12,7 +12,7 @@ In the **Content Browser**, choose **New Asset > Data > Global Parameter Collect
 
 ## Editor
 
-Double-tap a collection to open it. The **Parameters** window lists its parameters. Tap **Add Parameter** to add one.
+Double-tap a collection to open it. The **Parameters** window lists its parameters in a table, one row each. Tap **Add Parameter** to add one.
 
 | Setting | Description |
 | --- | --- |

@@ -85,7 +85,6 @@ import {
 import { Empty, EmptyDescription, EmptyTitle } from "@haptic/ui/components/empty";
 import { Button } from "@haptic/ui/components/button";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
-import { PARTICLE_STAGE_ROLE } from "@haptic/ui/lib/data-types";
 import { useRegistryState } from "../context/document-context";
 import {
   useParticleGraphEditing,
@@ -106,6 +105,7 @@ import { MessageDetails } from "../components/message-details";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
 import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
+import { useResultsDrawer } from "../shell/results-drawer";
 import { primaryDockPanel } from "../shell/window-catalog";
 import { ParticlePreviewCanvas } from "../components/particle-preview-canvas";
 import { useSpawnPreviewEmitters } from "../lib/use-spawn-preview-emitters";
@@ -776,7 +776,6 @@ function ParticleNodeDetails({
         <ModuleStage
           id="node"
           title={PARTICLE_UNSUPPORTED_V1_TYPES[node.type] ?? node.type}
-          accentRole={PARTICLE_STAGE_ROLE.value}
         >
           <p className="px-2 py-1 text-xs text-muted-foreground">
             This node is not available in Particle Graphs. Remove it to build the graph.
@@ -794,7 +793,6 @@ function ParticleNodeDetails({
         id="node"
         title={definition.title}
         hint={docs?.nodeSummary("particle", node.type)}
-        accentRole={PARTICLE_STAGE_ROLE[definition.role]}
       >
         {parameterMissing ? (
           <p className="px-2 py-1 text-xs text-destructive" data-testid="particle-parameter-missing">
@@ -855,13 +853,11 @@ function ParticleNodesDetails({
     { batch: edit.batch },
   );
   rowsRef.current = rows;
-  const role = definitions[0]?.role;
   return (
     <ModuleStack data-testid="particle-graph-node-details">
       <ModuleStage
         id="node"
         title={`${nodes.length} Nodes`}
-        accentRole={PARTICLE_STAGE_ROLE[role && definitions.every((definition) => definition?.role === role) ? role : "value"]}
       >
         {rows.length > 0 ? <NodeDocumentation graph="particle" nodeIds={nodes.map((node) => node.type)}><PropertyGrid rows={rows} /></NodeDocumentation> : null}
         {assets.picker}
@@ -1053,7 +1049,6 @@ function ParticleGraphSettingsDetails({
         <ModuleStage
           id="emitter-output"
           title="Emitter Output"
-          accentRole={PARTICLE_STAGE_ROLE.output}
         >
           <PropertyGrid rows={rows} />
         </ModuleStage>
@@ -1468,6 +1463,7 @@ export function ParticleGraphCompilerResultsPanel(props: IDockviewPanelProps) {
     () => [...editing.diagnostics, ...editing.buildDiagnostics],
     [editing.buildDiagnostics, editing.diagnostics],
   );
+  useResultsDrawer(props, rows.length === 0);
   return (
     <PanelFrame className="flex-1" data-testid="particle-graph-compiler-results">
       <ParticleGraphCompilerResults

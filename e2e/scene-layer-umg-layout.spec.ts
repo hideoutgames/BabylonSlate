@@ -366,6 +366,7 @@ test("a Hidden element keeps its place in a Vertical Box, a Collapsed one closes
   await save("p2-visibility-collapsed-viewport", viewport);
   await save("p2-visibility-collapsed-inspector", inspector);
   // The Outliner's eye shows it again: Visible, back in its place.
+  await workspace.getByTestId("tree-row-actor:middle").hover();
   await workspace.getByTestId("outliner-visibility-middle").click();
   await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === "middle")?.visibility).toBeUndefined();
   await expect.poll(between).toBeCloseTo(120, 3);
@@ -373,10 +374,12 @@ test("a Hidden element keeps its place in a Vertical Box, a Collapsed one closes
   // The eye on a 2D Text hides and shows its glyphs, which the bounds measure while they draw.
   const noteVisibility = async () => (await layerActors(page)).find((actor) => actor.id === "note")?.visibility;
   await expect.poll(() => bounds(page, "note")).not.toBeNull();
+  await workspace.getByTestId("tree-row-actor:note").hover();
   await workspace.getByTestId("outliner-visibility-note").click();
   await expect.poll(noteVisibility).toBe("collapsed");
   await expect.poll(() => bounds(page, "note")).toBeNull();
   await save("p2-visibility-text-hidden-viewport", viewport);
+  await workspace.getByTestId("tree-row-actor:note").hover();
   await workspace.getByTestId("outliner-visibility-note").click();
   await expect.poll(noteVisibility).toBeUndefined();
   await expect.poll(() => bounds(page, "note")).not.toBeNull();

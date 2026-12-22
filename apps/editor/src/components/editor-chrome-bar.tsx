@@ -173,8 +173,8 @@ interface SortableTabProps {
 }
 
 /**
- * A tab's select button: type icon, name (cut with an ellipsis in a
- * fixed-width tab), unsaved "*", lock glyph, and the name, type and lock
+ * A tab's select button: type icon, name (cut with an ellipsis at the
+ * tab's widest), unsaved "*", lock glyph, and the name, type and lock
  * holder as its tooltip. Only it re-renders when the document's lock changes.
  */
 function DocumentTabLabel({
@@ -282,7 +282,7 @@ function SourceControlTabCount() {
   );
 }
 
-/** Content Browser, the Scene and Source Control. Only the Scene, an asset, takes the fixed document tab width. */
+/** Content Browser, the Scene and Source Control. Only the Scene, an asset, takes the document tab's width limit. */
 function PinnedDocumentTab({
   doc,
   icon,
@@ -1290,7 +1290,7 @@ export function EditorChromeBar({
             </div>
 
             <div
-              className="editor-chrome-tabs-scroll"
+              className="editor-chrome-tabs-scroll scroll-fade-x"
               data-testid="document-tab-scroll"
             >
               <DndContext

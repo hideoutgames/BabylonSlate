@@ -851,7 +851,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       return (
         <FieldLabel
           htmlFor={`property-${row.id}`}
-          className="flex min-h-[var(--chrome-row,28px)] w-full items-center gap-2 has-data-checked:bg-transparent dark:has-data-checked:bg-transparent"
+          className="flex min-h-[var(--property-control-height,var(--chrome-row,28px))] w-full items-center gap-2 has-data-checked:bg-transparent dark:has-data-checked:bg-transparent"
         >
           <Checkbox
             id={`property-${row.id}`}
@@ -870,7 +870,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       );
     case "info":
       return (
-        <span id={`property-${row.id}`} className="flex min-h-[var(--chrome-row,28px)] min-w-0 items-center px-2 text-sm text-muted-foreground tabular-nums" data-testid={`property-${row.id}`}>
+        <span id={`property-${row.id}`} className="flex min-h-[var(--property-control-height,var(--chrome-row,28px))] min-w-0 items-center px-2 text-sm text-muted-foreground tabular-nums" data-testid={`property-${row.id}`}>
           <SelectableText className="min-w-0 truncate">{row.value}</SelectableText>
         </span>
       );
@@ -886,7 +886,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           <SelectTrigger
             id={`property-${row.id}`}
             size="sm"
-            className="min-h-[var(--chrome-row,28px)] w-full px-2 text-xs"
+            className="min-h-[var(--property-control-height,var(--chrome-row,28px))] w-full px-2 text-xs"
             disabled={row.disabled}
             data-testid={`property-${row.id}`}
           >
@@ -1014,7 +1014,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
             }}
             data-testid={`property-${row.id}-slider`}
           />
-          <div className="w-20 shrink-0">
+          <div className="w-16 shrink-0">
             <NumericDragField
               id={`property-${row.id}`}
               value={row.value}
@@ -1063,7 +1063,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
             id={`property-${row.id}`}
             variant="outline"
             size="sm"
-            className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start px-2 text-xs font-normal"
+            className="h-auto min-h-[var(--property-control-height,var(--chrome-row,28px))] w-full justify-start px-2 text-xs font-normal"
             disabled={row.disabled}
             onClick={row.onPick}
             data-testid={`property-${row.id}`}

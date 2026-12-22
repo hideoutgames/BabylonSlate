@@ -15,9 +15,7 @@ import {
   PropertyGrid,
   PropertySectionTitle,
   TreeView,
-  TypeColorMark,
   assetRowIdentity,
-  pinPickerColorVar,
   type PropertyRow,
 } from "@haptic/editor-kit";
 import {
@@ -213,7 +211,7 @@ export function BlackboardKeys({ payload, documentPath, onChange, selected, onSe
           expanded: false,
           renamable: true,
           draggable: false,
-          icon: <TypeColorMark colorVar={pinPickerColorVar(keyPickerType(entry))} />,
+          // The picker carries the type's color, so the name has no second mark.
           trailing: (
             <PinTypePicker
               compact
@@ -366,7 +364,7 @@ export function BlackboardInspector({ payload, onChange, selected }: BlackboardE
         <PropertySectionTitle>Key</PropertySectionTitle>
         <PropertyGrid rows={keyRows.slice(0, 1)} />
         <div className="flex items-center justify-between gap-2 px-2 py-1">
-          <span className="text-sm font-medium leading-snug text-foreground">Type</span>
+          <span className="text-sm leading-snug text-foreground/75">Type</span>
           <PinTypePicker
             labels={{ struct: "Structure / Data Definition" }}
             value={keyPickerType(key)}

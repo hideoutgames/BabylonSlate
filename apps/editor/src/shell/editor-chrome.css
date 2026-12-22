@@ -200,9 +200,14 @@
   margin-inline-start: 4px;
 }
 
+/* Tabs scrolled out fade at the edge, clear of the pinned tab beside them (`scroll-fade-x`). */
 .editor-chrome-tabs-scroll {
+  --scroll-fade-size: 20px;
+  --scroll-fade-reveal: 20px;
   display: flex;
   min-width: 0;
+  margin-inline-start: 2px;
+  scroll-padding-inline: 20px;
   flex: 1;
   align-items: stretch;
   overflow-x: auto;
@@ -341,11 +346,10 @@
   flex-shrink: 0;
 }
 
-/* Every document tab has one width, so a long name is cut with an ellipsis
-   (the name only: its "*", lock and close button stay) and a short one leaves
-   space before the close button. Chrome tabs keep their natural width. */
+/* A document tab is as wide as its name, up to a limit where an ellipsis cuts
+   the name (only the name: its "*", lock and close button stay). */
 .chrome-tab-document {
-  width: var(--chrome-document-tab-width, 162px);
+  max-width: var(--chrome-document-tab-max-width, 200px);
 }
 
 .chrome-tab-document .chrome-tab-label {
@@ -563,6 +567,11 @@
   width: 100%;
 }
 
+/* The sheet has the room the bar lacks, so every tool shows its name. */
+.editor-tools-sheet-actions .chrome-wide-label {
+  display: inline;
+}
+
 :where(.touch-ui) .editor-tools-sheet-actions > [data-slot="button"],
 :where(.touch-ui) .editor-tools-sheet-actions > [data-slot="badge"],
 :where(.touch-ui) .editor-tools-sheet-actions > [data-slot="dropdown-menu-trigger"] {
@@ -613,6 +622,17 @@
  * (visible, unlocked) is a faint outline icon; hidden and locked actors show
  * the icon at full ink, so they stand out in long lists.
  */
+/* `QUIET_ROW_ACTION`: a row's controls take room only on a selected, hovered or focused row, and while their menu is
+   open; a set flag stays. The tree says which pointer is in use, so a touch leaves no hover behind. */
+[role="treeitem"]:not([aria-selected="true"], :focus-within) .quiet-row-action:not([data-active="true"], [data-popup-open]) {
+  display: none;
+}
+
+[data-pointer="mouse"] [role="treeitem"]:hover .quiet-row-action,
+[data-pointer="pen"] [role="treeitem"]:hover .quiet-row-action {
+  display: inline-flex;
+}
+
 .outliner-flag[data-active="false"] {
   color: color-mix(in oklch, var(--muted-foreground) 42%, transparent);
 }

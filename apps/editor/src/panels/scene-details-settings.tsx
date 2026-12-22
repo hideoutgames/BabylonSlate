@@ -214,7 +214,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
         />
       ) : null}
       {showPostProcess ? (
-        <div className="px-2 pb-3">
+        <div className="px-2 pt-3 pb-3">
           {overlay ? (
             // Not a per-layer override: the Project Setting itself, so an edit here is an edit there.
             <PostProcessPassList

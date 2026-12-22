@@ -25,7 +25,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@haptic/ui/components/empty";
-import { SearchInput, TypeVisualIcon, stopPlainKeyPropagation } from "@haptic/editor-kit";
+import { SearchInput, TypeVisualIcon, stopPlainKeyPropagation, useTouchUi } from "@haptic/editor-kit";
 import { Separator } from "@haptic/ui/components/separator";
 import { useProjectSearch } from "../context/project-search-context";
 import {
@@ -53,6 +53,7 @@ export function GlobalSearchDialog({
   const inputRef = useRef<HTMLInputElement>(null);
   const activeResultRef = useRef<HTMLButtonElement>(null);
   const pending = searchStatus === "pending";
+  const touchUi = useTouchUi();
 
   useEffect(() => {
     if (open) {
@@ -172,7 +173,7 @@ export function GlobalSearchDialog({
                 </EmptyMedia>
                 <EmptyTitle>Indexing Project</EmptyTitle>
                 <EmptyDescription>
-                  Building the search snapshot.
+                  Results appear in a moment.
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -262,21 +263,23 @@ export function GlobalSearchDialog({
           <span aria-live="polite">
             {pending ? "Indexing…" : `${hasQuery ? entries.length : 0} Results`}
           </span>
-          <span className="flex items-center gap-3">
-            <span className="flex items-center gap-1">
-              <Kbd>↑</Kbd>
-              <Kbd>↓</Kbd>
-              Navigate
+          {touchUi ? null : (
+            <span className="flex items-center gap-3">
+              <span className="flex items-center gap-1">
+                <Kbd>↑</Kbd>
+                <Kbd>↓</Kbd>
+                Navigate
+              </span>
+              <span className="flex items-center gap-1">
+                <Kbd>Enter</Kbd>
+                Open
+              </span>
+              <span className="flex items-center gap-1">
+                <Kbd>Esc</Kbd>
+                Close
+              </span>
             </span>
-            <span className="flex items-center gap-1">
-              <Kbd>Enter</Kbd>
-              Open
-            </span>
-            <span className="flex items-center gap-1">
-              <Kbd>Esc</Kbd>
-              Close
-            </span>
-          </span>
+          )}
         </div>
       </DialogContent>
     </Dialog>

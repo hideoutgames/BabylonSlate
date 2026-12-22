@@ -77,6 +77,8 @@ export type PlaceActorKind =
       path?: string;
       assetType?: string;
       classId?: string;
+      /** A Class asset's bases, most specific first, for the icon the Content Browser shows. */
+      ancestry?: string[];
       components?: SerializedComponent[];
     };
 
@@ -368,6 +370,9 @@ export function projectPlaceActors(
                 header: { type: asset.header.type ?? "Class", name: asset.header.name },
               })
             : undefined,
+        ...(asset.header.type === "Class"
+          ? { ancestry: walkAncestry(asset.header.parentClass ?? "Object", parentOf) }
+          : {}),
         components: prefabForGuid?.(asset.header.guid),
       },
     }));
@@ -461,7 +466,7 @@ export function visualForPlaceActor(item: PlaceActorItem): TypeVisual {
     return resolveTypeVisual({ classId: kind.classId, family: "class" });
   }
   if (kind.type === "asset") {
-    return resolveTypeVisual({ assetType: kind.assetType });
+    return resolveTypeVisual({ assetType: kind.assetType, ancestry: kind.ancestry });
   }
   return resolveActorTypeVisual({ classId: "Actor" });
 }

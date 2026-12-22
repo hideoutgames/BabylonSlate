@@ -84,10 +84,12 @@ function Slider({
     >
       <SliderPrimitive.Control
         className={cn(
-          "relative flex w-full items-center select-none data-disabled:opacity-[var(--label-disabled-control-opacity,50%)] data-horizontal:min-h-[var(--touch-target,44px)] data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col",
+          "relative flex w-full items-center select-none data-disabled:opacity-[var(--label-disabled-control-opacity,50%)] data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col",
+          // A track that takes touches is tall enough for a finger; elsewhere the thumb's own press area is, and the
+          // slider is as tall as the field beside it.
           trackJumpOnTouch
-            ? "touch-none"
-            : "data-horizontal:touch-pan-y data-vertical:touch-pan-x",
+            ? "touch-none data-horizontal:min-h-[var(--touch-target,44px)]"
+            : "data-horizontal:min-h-[var(--chrome-row,28px)] data-horizontal:touch-pan-y data-vertical:touch-pan-x",
         )}
         onPointerDown={(event) => {
           // Touch and pen change the value only from the thumb; a mouse click

@@ -42,6 +42,7 @@ import { copiesFromElsewhere, unavailableNodesNotice } from "../lib/graph-paste-
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import { useMaterialPinMenu } from "../lib/material-pin-menu";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
+import { useResultsDrawer } from "../shell/results-drawer";
 import { useDockPanelShown } from "../lib/use-dock-panel-shown";
 import { primaryDockPanel } from "../shell/window-catalog";
 import { isMaterialSamplerTextureAsset } from "../lib/content-browser-helpers";
@@ -1666,6 +1667,7 @@ export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
   }, [doc?.content, editing.functions, editing.instance, isFunction, isInstance, textureExists, globalParameters]);
 
   const rows = [...diagnostics, ...editing.compileDiagnostics];
+  useResultsDrawer(props, rows.length === 0);
   const graphNodes = useMemo(() => {
     if (isInstance) return [];
     const payload = (doc?.content ?? {}) as Record<string, unknown>;

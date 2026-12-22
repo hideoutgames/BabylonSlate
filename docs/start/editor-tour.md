@@ -40,7 +40,9 @@ A scene opens with these windows:
 | Outliner | Every actor in the scene, in folders and parent–child order. |
 | Inspector | Settings for the selected actor and its components. |
 | Output Log | Messages from the editor and from Play. |
-| Compiler Results | Errors and warnings from compiling scripts. |
+| Compiler Results | Errors and warnings from compiling scripts. While there are none it shows only its tab; the first one opens it. |
+
+The arrow at the end of the **Output Log** and **Compiler Results** tabs collapses and opens their window. Tapping one of the tabs opens it too.
 
 Tap a result in **Compiler Results** to select its node or actor, and double-tap it to open the graph or viewport that shows it, framed on the problem. A result Play reported for another class opens that class. Right-click or hold a result for **Open**, **Copy Error** (or **Copy Warning**) and **Copy Details**.
 

@@ -5,6 +5,7 @@ import {
   type PlaceActorItem,
   type PlaceActorsPage,
 } from "./place-actors";
+import { ASSETS_ROOT, ASSETS_ROOT_LABEL } from "./content-browser-tree";
 import { RECENTLY_USED_LABEL, uiPaletteSections, uiSearchRank, type UIGroupId } from "./ui-palette";
 
 export interface PlaceGroup {
@@ -81,7 +82,7 @@ function assetFolder(item: PlaceActorItem): string {
 /** A folder as the Content Browser names it: `assets/props` is `Content / props`. */
 function folderLabel(folder: string): string {
   const [root = "", ...rest] = folder.split("/");
-  return [root === "assets" || root === "" ? "Content" : root, ...rest].join(" / ");
+  return [root === ASSETS_ROOT || root === "" ? ASSETS_ROOT_LABEL : root, ...rest].join(" / ");
 }
 
 /** An asset's type, as one of them is called. */

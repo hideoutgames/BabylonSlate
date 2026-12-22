@@ -40,6 +40,7 @@ test.describe("Scene Outliner folders", () => {
     await expect(folderRow).toHaveAttribute("aria-expanded", "true");
     await expect(actorRow).toHaveAttribute("aria-level", "2");
 
+    await page.getByTestId("tree-row-folder:folder-1").hover();
     await page.getByTestId("outliner-menu-folder:folder-1").click();
     await page.getByTestId("outliner-rename-folder-folder-1").click();
     await page.getByTestId("name-prompt-input").fill("Lighting");

@@ -223,7 +223,7 @@ export function AnimationEventsEditor({
         .map((asset) => ({ guid: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path }))
     : [];
   return (
-    <ModuleStage id={`${mergeKeyPrefix}-events`} title="Events" accentRole="flow">
+    <ModuleStage id={`${mergeKeyPrefix}-events`} title="Events">
       <div data-testid={testId} className="flex flex-col gap-1">
         {events.map((event) => (
           <div

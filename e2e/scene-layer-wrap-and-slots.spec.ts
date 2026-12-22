@@ -75,6 +75,7 @@ test("Wrap With puts two Outliner siblings in a Vertical Box in one Undo step, a
 
   await outliner.getByTestId("tree-row-actor:score").click();
   await outliner.getByTestId("tree-row-actor:lives").click({ modifiers: ["ControlOrMeta"] });
+  await outliner.getByTestId("tree-row-actor:lives").hover();
   await outliner.getByTestId("outliner-menu-lives").click();
   await page.getByTestId("outliner-lives-wrap-with").click();
   const submenu = page.getByTestId("outliner-lives-wrap-with-menu");
@@ -104,6 +105,7 @@ test("Wrap With puts two Outliner siblings in a Vertical Box in one Undo step, a
 
   await outliner.getByTestId("tree-row-actor:score").click();
   await outliner.getByTestId("tree-row-actor:lives").click({ modifiers: ["ControlOrMeta"] });
+  await outliner.getByTestId("tree-row-actor:score").hover();
   await outliner.getByTestId("outliner-menu-score").click();
   await page.getByTestId("outliner-score-wrap-with").click();
   await page.getByTestId("outliner-score-wrap-2DVerticalBoxComponent").click();
@@ -111,6 +113,7 @@ test("Wrap With puts two Outliner siblings in a Vertical Box in one Undo step, a
   const secondId = await containerId();
   expect((await layerActors(page)).filter((actor) => actor.parentId === secondId)).toHaveLength(2);
 
+  await outliner.getByTestId(`tree-row-actor:${secondId}`).hover();
   await outliner.getByTestId(`outliner-menu-${secondId}`).click();
   await page.getByTestId(`outliner-${secondId}-replace-with`).click();
   await page.getByTestId(`outliner-${secondId}-replace-2DHorizontalBoxComponent`).click();

@@ -36,6 +36,7 @@ import {
 } from "./function-graph-panels";
 import { profileComponents } from "../lib/render-profile";
 import { HapticDockTab } from "./dock-tab";
+import { ResultsDrawerToggle } from "./results-drawer-toggle";
 import { DockAssetTypeContext, dockAssetType, dockDocumentationOwner } from "./dock-documentation";
 import { DocumentationOwnerContext } from "@haptic/editor-kit";
 import { withoutUnknownPanels } from "./restored-dock-layout";
@@ -362,6 +363,7 @@ export function DockviewShell({
               onReady={handleReady}
               components={profiledDockPanelComponents()}
               defaultTabComponent={HapticDockTab}
+              rightHeaderActionsComponent={ResultsDrawerToggle}
             />}
           </DocumentationOwnerContext.Provider>
         </DockAssetTypeContext.Provider>

@@ -49,10 +49,6 @@ import {
   type ParticleVec3Tuple,
 } from "@haptic/assets";
 import {
-  basicParticleStageRole,
-  type BasicParticleStage,
-} from "@haptic/ui/lib/data-types";
-import {
   useDocumentActions,
   useOpenDocument,
   useRegistryState,
@@ -699,6 +695,8 @@ type ModuleCardSpec = {
   body: ReactNode;
 };
 
+/** The emitter's stages, in their fixed display order. */
+type BasicParticleStage = "emitter" | "spawn" | "shape" | "initialize" | "overLife" | "forces" | "render";
 type StageSpec = { id: BasicParticleStage; title: string; modules: ModuleCardSpec[] };
 
 /**
@@ -1088,7 +1086,6 @@ export function ParticleEmitterEditor({
             key={stage.id}
             id={stage.id}
             title={stage.title}
-            accentRole={basicParticleStageRole(stage.id)}
           >
             {stage.modules.map((module) => {
               const summary = particleModuleSummary(

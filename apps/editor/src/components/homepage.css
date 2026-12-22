@@ -277,6 +277,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Plain text, so what does not fit ends in an ellipsis. */
+.homepage-status-summary {
+  display: block;
+}
+/* A phone has room for the count only. */
+@media (max-width: 480px) {
+  .homepage-status-location {
+    display: none;
+  }
+}
 .homepage-status-operation {
   color: var(--foreground);
   font-variant-numeric: tabular-nums;

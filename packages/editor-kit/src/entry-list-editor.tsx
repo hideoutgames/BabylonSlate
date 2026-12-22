@@ -26,6 +26,11 @@ export type EntryListEditorProps<T> = {
   countNoun?: { one: string; other: string };
   /** Compact desktop actions with separate coarse-pointer targets. */
   touchAdaptive?: boolean;
+  /**
+   * Column headings, which make the entries table rows: a hairline between them in place of a box around each.
+   * `renderItem` lays its cells out in the same columns.
+   */
+  columnHeadings?: ReactNode;
   "data-testid"?: string;
 } & (
   { onCreate: () => T; onAdd?: never } | { onCreate?: never; onAdd: () => void }
@@ -56,6 +61,7 @@ export function EntryListEditor<T>({
   addLabel = "Add",
   countNoun = { one: "item", other: "items" },
   touchAdaptive = !!renderItemHeader,
+  columnHeadings,
   "data-testid": testId,
 }: EntryListEditorProps<T>) {
   const rootId = testId ?? "entry-list";
@@ -66,6 +72,7 @@ export function EntryListEditor<T>({
   return (
     <div className="flex flex-col gap-1" data-testid={rootId}>
       {title ? <div className="text-sm font-medium">{title}</div> : null}
+      {items.length > 0 ? columnHeadings : null}
       {items.map((item, index) => {
         const args: EntryListItemRenderArgs<T> = {
           item,
@@ -80,7 +87,11 @@ export function EntryListEditor<T>({
           <FieldGroup
             key={getItemKey?.(item, index) ?? index}
             data-testid={`${rootId}-${index}-row`}
-            className="rounded-md border border-border px-1 py-0.5 gap-1"
+            className={
+              columnHeadings
+                ? "gap-1 border-b border-border/60 pb-1"
+                : "gap-1 rounded-md border border-border px-1 py-0.5"
+            }
           >
             {renderItemHeader?.(args)}
             <div

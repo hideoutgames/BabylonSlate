@@ -3,7 +3,7 @@ import {
   windowedSlice,
 } from "@haptic/editor-kit";
 
-/** Matches `grid-cols-[repeat(auto-fill,9rem)]` at a 16px root. */
+/** The narrowest tile: a row takes as many as fit and widens them to its width, as `repeat(auto-fill,minmax(9rem,1fr))` does. */
 export const CONTENT_BROWSER_TILE_WIDTH_PX = 144;
 /** A 116px picture plus a 52px title/type panel; statuses overlay the picture. */
 export const CONTENT_BROWSER_TILE_HEIGHT_PX = 168;
@@ -114,23 +114,22 @@ export function contentBrowserTileStyle(
   columnCount: number,
 ): {
   position: "absolute";
-  left: number;
+  left: string;
   top: number;
-  width: number;
+  width: string;
   height: number;
 } {
   const columns = Math.max(1, columnCount);
   const col = index % columns;
   const row = Math.floor(index / columns);
+  const width = `(100% - ${CONTENT_BROWSER_GRID_PAD_PX * 2 + (columns - 1) * CONTENT_BROWSER_GRID_GAP_PX}px) / ${columns}`;
   return {
     position: "absolute",
-    left:
-      CONTENT_BROWSER_GRID_PAD_PX +
-      col * (CONTENT_BROWSER_TILE_WIDTH_PX + CONTENT_BROWSER_GRID_GAP_PX),
+    left: `calc(${CONTENT_BROWSER_GRID_PAD_PX + col * CONTENT_BROWSER_GRID_GAP_PX}px + ${col} * ${width})`,
     top:
       CONTENT_BROWSER_GRID_PAD_PX +
       row * (CONTENT_BROWSER_TILE_HEIGHT_PX + CONTENT_BROWSER_GRID_GAP_PX),
-    width: CONTENT_BROWSER_TILE_WIDTH_PX,
+    width: `calc(${width})`,
     height: CONTENT_BROWSER_TILE_HEIGHT_PX,
   };
 }

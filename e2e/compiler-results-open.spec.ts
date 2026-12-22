@@ -74,6 +74,36 @@ test.describe("Compiler Results", () => {
     await expect(branch).toBeVisible();
   });
 
+  test("the window keeps to its tabs while there is nothing to report; its arrow, its tab and a first result open it", async ({ page }) => {
+    await openTestProject(page);
+    await setMannequinGraph(page, MISMATCHED_BRANCH);
+    await openMainScene(page);
+    const drawer = (workspace: string) => {
+      const toggle = page.getByTestId(workspace).getByTestId("results-drawer-toggle");
+      const group = page.getByTestId(workspace).locator(".dv-groupview", { has: toggle });
+      return { toggle, group, height: async () => (await group.boundingBox())?.height ?? 0 };
+    };
+    const scene = drawer("document-workspace-scene");
+    await expect(scene.toggle).toHaveAttribute("aria-expanded", "false");
+    const tabs = await scene.group.locator(".dv-tabs-and-actions-container").boundingBox();
+    expect(Math.abs(await scene.height() - tabs!.height)).toBeLessThan(1);
+
+    await scene.toggle.click();
+    await expect.poll(scene.height).toBeGreaterThan(120);
+    await expect(scene.group.getByText("No Issues")).toBeVisible();
+    await scene.toggle.click();
+    await expect.poll(scene.height).toBeLessThan(40);
+    await scene.group.locator(".dv-tab", { hasText: "Compiler Results" }).click();
+    await expect.poll(scene.height).toBeGreaterThan(120);
+
+    // The Class's broken wire is a result as soon as it opens.
+    await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
+    const graph = drawer("document-workspace-graph");
+    await expect(graph.toggle).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
+    await expect(graph.group.getByTestId("compiler-result-row").first()).toBeVisible();
+    await expect.poll(graph.height).toBeGreaterThan(120);
+  });
+
   test("Open on a result Play reported for a Class opens that Class, and the Scene keeps its results", async ({ page }) => {
     await openTestProject(page);
     await setMannequinGraph(page, UNWIRED_ASSERT);

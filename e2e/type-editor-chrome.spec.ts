@@ -227,6 +227,7 @@ test.describe("Type-asset editors and hierarchy chrome", () => {
     await dragTreeRow(page, `actor:${placedId}`, "actor:actor-1");
     await expect(placed).toHaveAttribute("data-depth", "1");
 
+    await page.getByTestId(`tree-row-actor:${placedId}`).hover();
     await page.getByTestId(`outliner-menu-${placedId}`).click();
     await page.getByTestId(`outliner-delete-${placedId}`).click();
     await expect(placed).toHaveCount(0);

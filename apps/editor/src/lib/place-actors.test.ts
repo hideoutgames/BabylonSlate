@@ -241,6 +241,13 @@ describe("ENGINE_PLACE_ACTORS", () => {
     }
   });
 
+  it("shows a Class with the icon the Content Browser gives it, by its engine base", () => {
+    const base = { path: "assets/Hero.class.hasset", header: { guid: "hero", name: "Hero", type: "Class", parentClass: "Actor" } };
+    const derived = { path: "assets/Boss.class.hasset", header: { guid: "boss", name: "Boss", type: "Class", parentClass: "Hero" } };
+    const icons = projectPlaceActors([base, derived]).map((item) => visualForPlaceActor(item).icon);
+    expect(icons).toEqual([resolveTypeVisual({ classId: "Actor" }).icon, resolveTypeVisual({ classId: "Actor" }).icon]);
+  });
+
   it("strips Camera Light and Skybox when placing an overlay Class prefab", () => {
     const item: PlaceActorItem = {
       id: "asset-hud",

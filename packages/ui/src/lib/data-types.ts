@@ -72,14 +72,7 @@ export const NODE_ROLE_COLOR_VAR = {
 
 export type NodeRole = keyof typeof NODE_ROLE_COLOR_VAR;
 
-export function nodeRoleColorVar(role: NodeRole): string {
-  return NODE_ROLE_COLOR_VAR[role];
-}
-
-/**
- * Particle stages shared by Basic Particle Emitter stage accents and Particle
- * Graph node headers, so both editors show the same colour sequence.
- */
+/** The stages of a Particle Graph's nodes, whose headers and Add Node rows are coloured by them. */
 export type ParticleStage =
   | "output"
   | "create"
@@ -96,30 +89,6 @@ export const PARTICLE_STAGE_ROLE: Record<ParticleStage, NodeRole> = {
   input: "variable",
   value: "flow",
 };
-
-/** Basic Particle Emitter module-stack stages, in their fixed display order. */
-export type BasicParticleStage =
-  | "emitter"
-  | "spawn"
-  | "shape"
-  | "initialize"
-  | "overLife"
-  | "forces"
-  | "render";
-
-export const BASIC_PARTICLE_STAGE: Record<BasicParticleStage, ParticleStage> = {
-  emitter: "output",
-  spawn: "output",
-  shape: "shape",
-  initialize: "create",
-  overLife: "update",
-  forces: "update",
-  render: "output",
-};
-
-export function basicParticleStageRole(stage: BasicParticleStage): NodeRole {
-  return PARTICLE_STAGE_ROLE[BASIC_PARTICLE_STAGE[stage]];
-}
 
 export type AssetColorFamily =
   | "scene"

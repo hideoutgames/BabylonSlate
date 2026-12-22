@@ -947,7 +947,7 @@ export function CurveEditor({
       disabled={keys.length === 0} onClick={() => setUserView(null)} data-testid={`${testId}-fit`}>
       <Maximize2Icon data-icon="inline-start" aria-hidden="true" />
       Fit
-      {isWindow && fitShortcut ? <ShortcutKeys chord={fitShortcut} decorative className="ml-0.5" /> : null}
+      {isWindow && fitShortcut && !touch ? <ShortcutKeys chord={fitShortcut} decorative className="ml-0.5" /> : null}
     </Button>
   );
 
