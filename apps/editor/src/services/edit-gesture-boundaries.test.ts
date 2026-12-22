@@ -261,7 +261,9 @@ describe("a slider row", () => {
     vi.useFakeTimers();
     restorePointerCapture = stubPointerCapture();
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      return this.dataset.slot === "slider-thumb" ? new DOMRect(42, 2, 16, 16) : new DOMRect(0, 0, 100, 20);
+      return this.dataset.slot === "slider-thumb"
+        ? new DOMRect(this.querySelector("input")!.valueAsNumber, 2, 16, 16)
+        : new DOMRect(0, 0, 100, 20);
     });
     history = openNode({ label: "", size: 42 });
     /** As an Inspector does, each field writes the whole data it was rendered with, and its own change. */
@@ -329,6 +331,13 @@ describe("a slider row", () => {
     type("property-size", "10");
     drag(part("track"), "mouse", 60, []);
     expect(undoSizes()).toEqual([60, 10, 42]);
+  });
+
+  it.each(["mouse", "touch"] as const)("keeps the thumb under the %s when a typed value commits as it is grabbed", (pointerType) => {
+    // Out of range, so the field sends nothing until it loses focus, then clamps to 84 and moves the thumb there.
+    type("property-size", "999");
+    drag(part("thumb"), pointerType, 42, [50, 60, 70]);
+    expect(undoSizes()).toEqual([70, 84, 42]);
   });
 
   it.each([
