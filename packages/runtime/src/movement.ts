@@ -14,6 +14,8 @@ type MovementState = {
   frameInput: Vec3;
   velocity: Vec3;
   grounded: boolean;
+  /** How fast the ground raises it: the climb of the slope it runs up, or of a lift. */
+  climb: number;
   moving: boolean;
   /** The last step was in free movement (its gravity was zero): it steered every axis, and its speed includes Y. */
   free: boolean;
@@ -110,7 +112,7 @@ export class MovementWorldSync {
     let state = this.states.get(component);
     if (!state) {
       state = { input: zero(), addedInput: zero(), frameInput: zero(), velocity: zero(), grounded: false,
-        moving: false, free: false, sinceGround: Infinity, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
+        climb: 0, moving: false, free: false, sinceGround: Infinity, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
         frameRootMotion: null, unavailable: false,
         placement: { actor: null, revision: -1, listed: false, ahead: NO_MOTORS } };
       this.states.set(component, state);
@@ -297,7 +299,9 @@ export class MovementWorldSync {
       jumped = true;
     }
     if (!free) {
-      if (state.grounded && state.velocity.y <= 0) state.velocity.y = 0;
+      // A jump, or a velocity a script added, leaves the ground with the speed the ground rises at: the climb of a
+      // slope or of a lift. It never leaves with less for ground that goes down.
+      if (state.grounded) state.velocity.y = state.velocity.y > 0 ? state.velocity.y + state.climb : 0;
       state.velocity.y = Math.max(-props.maxFallSpeed, state.velocity.y - Math.max(0, this.host.gravity(actor)) * props.gravityScale * dt);
     }
     const translation = { x: state.velocity.x * dt, y: state.velocity.y * dt, z: state.velocity.z * dt };
@@ -305,10 +309,9 @@ export class MovementWorldSync {
     if (!moved) { this.unavailable(component, state); return; }
     state.unavailable = false;
     state.velocity = { ...moved.velocity };
-    // A jump leaves the ground even where the slope it runs up climbs faster than it rises.
     const grounded = !free && moved.grounded && !jumped;
-    if (!free && moved.grounded) state.velocity.y = 0;
-    if (grounded) state.sinceGround = 0;
+    state.climb = grounded ? moved.climb : 0;
+    if (grounded) { state.velocity.y = 0; state.sinceGround = 0; }
     else state.sinceGround += dt;
     if (state.jumpRequested) {
       state.jumpRemaining -= dt;
