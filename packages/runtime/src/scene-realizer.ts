@@ -55,6 +55,8 @@ interface SceneRealizerHost {
   deferModelsReady(): boolean;
   /** The host acknowledges the loading paint itself (`notifyLoadingPainted`). */
   deferLoadingPaint(): boolean;
+  /** Calls `expire` when the host's page has not answered in time (`LoadingDeadlines.start`); the result ends it. */
+  loadingDeadline(expire: () => void): () => void;
   physics(): Pick<RuntimePhysicsWorlds, "kind" | "gravity" | "main" | "syncLayers" | "replacesNative" | "acquireNative" | "installScene" | "prepareScene">;
   navigation(): Pick<RuntimeNavigation, "needsInitialization" | "prepareScene" | "registerAgents" | "registerObstacles">;
   layers(): Pick<SceneLayers, "createSteps" | "ownedReady">;
@@ -322,10 +324,10 @@ export class SceneRealizer implements RuntimeSubsystem {
     // authored loading screen is shown yet, so there is nothing to hide before
     // realizing. The host begins its loading transaction at `activeScene`.
     if (!work.departure) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let endDeadline = () => {};
     const painted = this.host.deferLoadingPaint() ? new Promise<void>((resolve, reject) => {
       work.painted = resolve;
-      timer = setTimeout(() => reject(new Error("Scene Loading did not paint before the loading deadline.")), 30_000);
+      endDeadline = this.host.loadingDeadline(() => reject(new Error("Scene Loading did not paint before the loading deadline.")));
     }) : Promise.resolve();
     try {
       // Install the latch before emitting: the in-process host can acknowledge immediately.
@@ -333,7 +335,7 @@ export class SceneRealizer implements RuntimeSubsystem {
       await waitForSceneWork(painted, work.controller.signal);
       this.checkRealization(work);
     } finally {
-      clearTimeout(timer);
+      endDeadline();
       work.painted = null;
     }
   }

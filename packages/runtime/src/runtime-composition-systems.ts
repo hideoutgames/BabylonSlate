@@ -222,6 +222,7 @@ export function createInspector(rt: RuntimeComposition, options: RuntimeDriverOp
     sceneRealizer: () => rt.sceneRealizer,
     physics: () => rt.physics,
     ragdolls: () => rt.ragdolls,
+    navigation: () => rt.navigation,
     assetPreloads: () => rt.assetPreloads,
     refreshComponent: (component, propertyName) => rt.propertyWrites.refreshComponent(component, propertyName),
     setMaterialParameter: (material, name, value) => rt.propertyWrites.setMaterialParameter(material, name, value, true),

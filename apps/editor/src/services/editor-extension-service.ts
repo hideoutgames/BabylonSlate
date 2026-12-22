@@ -726,8 +726,12 @@ export class EditorExtensionService {
     }
   }
 
-  /** Runs a command; resolves to the message it returned, if any. */
-  run(extensionId: string, commandId: string, values: Readonly<Record<string, unknown>>, context: ExtensionMenuContext = {}): Promise<string | undefined> {
-    return this.serialize(() => this.host.run(extensionId, commandId, values, context));
+  /**
+   * Runs a command; resolves to the message it returned, if any. The queue only starts it: a command that waits, for a
+   * file picker or a server, holds up neither Play nor closing the project, and stopping its extension stops it.
+   */
+  async run(extensionId: string, commandId: string, values: Readonly<Record<string, unknown>>, context: ExtensionMenuContext = {}): Promise<string | undefined> {
+    const { result } = await this.serialize(async () => ({ result: this.host.run(extensionId, commandId, values, context) }));
+    return result;
   }
 }

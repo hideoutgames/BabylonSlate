@@ -116,14 +116,12 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
         if (!owner || !assetGuid || !base) return;
         const next = setTiles(base, layerId, [{ x, y, id: gid }]);
         if (next === base) return;
-        setTilemapCellsCopy(component, next);
-        const slotId = rt.renderSlots.recordedSlot(owner);
-        if (slotId !== undefined) {
-          rt.emit({ type: "setTilemapCells", slotId, componentId: component.guid, assetGuid, writes: [{ layerId, x, y, gid }] });
-          // Its 2D light shadows follow its cells.
-          rt.renderEmitter.emitActorOccluders2D(owner, slotId);
-        }
-        rt.physics.forActor(owner)?.applyComponent(component);
+        setTilemapCellsCopy(component, assetGuid, next);
+        const first = rt.renderEmitter.queueTilemapCell(component, assetGuid, { layerId, x, y, gid });
+        // Outside a tick (after a latent node) the cells go once the script that writes them returns.
+        if (first && !rt.ticks.processing) queueMicrotask(() => { if (!rt.stopped) rt.renderEmitter.flushTilemapCells(); });
+        // The next physics step rebuilds its collision once, however many cells were written.
+        rt.physics.forActor(owner)?.markActorsDirty([owner]);
       },
     },
     physicsWorldKindOf: (actor) => (actor.sceneLayerId ? "2d" : rt.physics.kind),

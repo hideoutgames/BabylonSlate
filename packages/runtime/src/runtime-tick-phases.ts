@@ -19,7 +19,7 @@ import type { RuntimeComposition } from "./runtime-composition";
  *    animation time, behaviour trees and the crowd. The tick also ends here
  *    when one of them stopped the session.
  * 4. Garbage collection (timed): `RuntimeObjectLifetime.afterTick`, when a pass is due.
- * 5. Component commands changed during the tick: painters, text reveal, deformers.
+ * 5. Component commands changed during the tick: painters, text reveal, deformers, component transforms, tiles.
  * 6. Publish: advance the frame id, then the pose snapshot and debug views;
  *    `TickPipeline` records stats and the trace frame last.
  */
@@ -164,6 +164,7 @@ function flushComponentCommands(rt: RuntimeComposition): void {
   flushTextAppear(rt);
   rt.renderEmitter.flushDeformers();
   rt.renderEmitter.flushComponentTransforms();
+  rt.renderEmitter.flushTilemapCells();
 }
 
 /** Tick phase 5, after the frame id advanced. */
