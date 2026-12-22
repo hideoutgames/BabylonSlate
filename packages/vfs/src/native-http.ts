@@ -1,5 +1,6 @@
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { decodeBase64, encodeBase64 } from "./capacitor-scoped-storage";
+import { callMain } from "./electron-call";
 import type {
   NativeHttp,
   NativeHttpImageUpload,
@@ -20,7 +21,7 @@ export function createNativeHttp(): NativeHttp | null {
   if (isElectronHost()) {
     const bridge = getElectronHttpBridge();
     if (!bridge) return null;
-    return (request) => bridge.fetch(electronRequest(request));
+    return (request) => callMain(() => bridge.fetch(electronRequest(request)));
   }
   return null;
 }

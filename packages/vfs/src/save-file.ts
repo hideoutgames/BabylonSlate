@@ -3,6 +3,7 @@ import {
   type BabylonSlateFileExportPlugin,
 } from "./capacitor-file-export";
 import { encodeBase64 } from "./capacitor-scoped-storage";
+import { callMain } from "./electron-call";
 import {
   getElectronFileBridge,
   getHostPlatform,
@@ -92,7 +93,8 @@ async function saveFromDesktop(name: string, data: Blob): Promise<SaveFileResult
     downloadWithAnchor(name, data);
     return "downloaded";
   }
-  return (await bridge.save(name, await data.arrayBuffer())) ? "saved" : "cancelled";
+  const bytes = await data.arrayBuffer();
+  return (await callMain(() => bridge.save(name, bytes))) ? "saved" : "cancelled";
 }
 
 function shareableFile(name: string, data: Blob): File | null {
