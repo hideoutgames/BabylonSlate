@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { remapImportResultGuids } from "./importers/guid-remap";
 import { parseSpritePayload, spriteWorldSize, type SpritePayload } from "./sprite-payload";
 import { resolveSpritePayload, spriteValueAssetGuid, textureGuidOfSpriteId, textureSpriteId } from "./texture-sprite";
 
@@ -15,6 +16,19 @@ describe("texture-backed Sprite values", () => {
     expect(textureSpriteId("  ")).toBe("");
     expect(spriteValueAssetGuid(id)).toBe("0b9f3c1e-hero");
     expect(spriteValueAssetGuid("sprite-guid")).toBe("sprite-guid");
+  });
+
+  it("follow their Texture to the id that a folder copy or an import gives it", () => {
+    const [scene, texture] = remapImportResultGuids([
+      { type: "Scene", name: "Yard", guid: "yard", version: 1, dependencies: ["hero"], chunks: [],
+        payload: { actors: [{ components: [{ classId: "SpriteComponent", properties: { assetGuid: textureSpriteId("hero") } }] }] } },
+      { type: "Texture", name: "Hero", guid: "hero", version: 1, dependencies: [], payload: {}, chunks: [] },
+    ], new Set(["hero"]));
+    expect(texture!.guid).not.toBe("hero");
+    expect(scene).toMatchObject({
+      dependencies: [texture!.guid],
+      payload: { actors: [{ components: [{ properties: { assetGuid: textureSpriteId(texture!.guid) } }] }] },
+    });
   });
 });
 

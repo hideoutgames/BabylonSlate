@@ -200,4 +200,185 @@ describe("Havok contact reporting", () => {
       expect(hits[0]).toBeLessThan(32);
     } finally { backend.dispose(); }
   });
+
+  it.each(["3d", "2d"] as const)("in %s a box asleep on the ground hits it every step, until it is lifted off", async (kind) => {
+    const box = (x: number, y: number) => kind === "3d"
+      ? { kind: "box" as const, halfExtents: { x, y, z: 1 } } : { kind: "box2d" as const, halfExtents: { x, y } };
+    const backend = await createPhysicsBackend({ kind, gravity: { x: 0, y: -9.81 * M, z: 0 } });
+    try {
+      spawn(backend, "ground", "static", { x: 0, y: -0.5, z: 0 }, box(5, 0.5));
+      spawn(backend, "box", "dynamic", { x: 0, y: 0.5, z: 0 }, box(0.5, 0.5));
+      backend.updateBody("box", { gravityScale: 1 });
+      const step = () => {
+        backend.step(1 / 60);
+        return backend.pollContacts().flatMap((event) => event.kind === "hit" ? [event] : []);
+      };
+      // It falls asleep after about a second.
+      for (let i = 0; i < 180; i++) step();
+      for (let i = 0; i < 60; i++) {
+        const hits = step();
+        expect(hits).toHaveLength(1);
+        expect(hits[0]!.location.y).toBeCloseTo(0, 0);
+        expect(hits[0]!.normal.y).toBeCloseTo(-1, 2);
+        // A script may change the vectors it is given; the next step's are its own.
+        hits[0]!.location.y = hits[0]!.normal.y = 1000;
+      }
+      backend.teleportBody("box", { position: { x: 0, y: 3 * M, z: 0 }, rotation: identity });
+      expect([step(), step(), step()]).toEqual([[], [], []]);
+    } finally { backend.dispose(); }
+  });
+});
+
+describe("overlaps Havok does not report as a body enters the world", () => {
+  /** "step kind" of every overlap event over `steps` steps; `move` sets the scene up for each one. */
+  const overlaps = (backend: PhysicsBackend, steps: number, move: (step: number) => void = () => {}) => {
+    const seen: string[] = [];
+    for (let step = 1; step <= steps; step++) {
+      move(step);
+      backend.step(1 / 60);
+      for (const event of backend.pollContacts()) if (event.kind !== "hit") seen.push(`${step} ${event.kind}`);
+    }
+    return seen;
+  };
+  const cube = (half: number) => ({ kind: "box" as const, halfExtents: { x: half, y: half, z: half } });
+  const world = () => createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: 0, z: 0 } });
+  const at = (x: number) => ({ position: { x: x * M, y: 0, z: 0 }, rotation: identity });
+
+  it.each(["dynamic", "kinematic"] as const)("begins at once with a trigger that appears around a %s body running out of it, and ends as it gets out", async (motion) => {
+    const backend = await world();
+    try {
+      // 6 m/s, a tenth of a metre a step.
+      spawn(backend, "runner", motion, { x: 1, y: 0, z: 0 }, cube(0.5));
+      let x = 1;
+      const run = () => {
+        x += 0.1;
+        if (motion === "kinematic") backend.setBodyTargetTransform("runner", at(x));
+        else backend.setBodyLinearVelocity("runner", { x: 6 * M });
+      };
+      expect(overlaps(backend, 5, run)).toEqual([]);
+      spawn(backend, "blast", "static", { x: 0, y: 0, z: 0 }, cube(3), { isTrigger: true });
+      // From 1.5 m, its back face passes the trigger's at 3.5 m: 20 steps.
+      const [begin, end, ...more] = overlaps(backend, 40, run);
+      expect(begin).toBe("1 overlapBegin");
+      expect(["20 overlapEnd", "21 overlapEnd"]).toContain(end);
+      expect(more).toEqual([]);
+    } finally { backend.dispose(); }
+  });
+
+  it.each([
+    ["a body teleported into a trigger", "body", "zone", 1],
+    ["a trigger teleported into a solid", "zone", "body", 1],
+    ["a solid placed in a passing trigger", "body", "zone", 0],
+  ] as const)("begins at once for %s that it leaves again at 6 m/s", async (_name, entering, trigger, moves) => {
+    const backend = await world();
+    try {
+      // What enters is a metre from the middle of a 6 m cube, and one of the two moves away from the other.
+      const other = entering === "body" ? "zone" : "body";
+      const mover = moves ? entering : other;
+      spawn(backend, other, mover === other ? "dynamic" : "static", { x: 0, y: 0, z: 0 }, cube(3), { isTrigger: trigger === other });
+      spawn(backend, entering, mover === entering ? "dynamic" : "static", { x: 50, y: 0, z: 0 }, cube(0.5), { isTrigger: trigger === entering });
+      const move = () => backend.setBodyLinearVelocity(mover, { x: (mover === entering ? 6 : -6) * M });
+      expect(overlaps(backend, 3, move)).toEqual([]);
+      const at0 = backend.getBodyTransform(other)!.position.x;
+      backend.teleportBody(entering, { position: { x: at0 + M, y: 0, z: 0 }, rotation: identity });
+      // 2.5 m to go before its near face passes the cube's: 25 steps.
+      const [begin, end, ...more] = overlaps(backend, 40, move);
+      expect(begin).toBe("1 overlapBegin");
+      expect(["25 overlapEnd", "26 overlapEnd"]).toContain(end);
+      expect(more).toEqual([]);
+    } finally { backend.dispose(); }
+  });
+
+  it.each(["spawned around it", "brought over it step by step"] as const)("begins for a crate asleep on the ground with a trigger %s, and ends once it is thrown out", async (how) => {
+    const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: -9.81 * M, z: 0 } });
+    try {
+      spawn(backend, "ground", "static", { x: 0, y: -0.5, z: 0 }, { kind: "box", halfExtents: { x: 20, y: 0.5, z: 20 } });
+      spawn(backend, "crate", "dynamic", { x: 0, y: 0.5, z: 0 }, cube(0.5));
+      backend.updateBody("crate", { gravityScale: 1 });
+      // It falls asleep after about a second.
+      expect(overlaps(backend, 180)).toEqual([]);
+      const from = how === "spawned around it" ? 0 : 5;
+      spawn(backend, "blast", "static", { x: from, y: 0, z: 0 }, cube(2), { isTrigger: true });
+      const seen = overlaps(backend, 60, (step) => { if (from) backend.teleportBody("blast", at(Math.max(0, from - step / 10))); });
+      expect(seen).toHaveLength(1);
+      // A tenth of a metre a step closes the 2.5 m between their faces in 25.
+      expect(from ? ["25 overlapBegin", "26 overlapBegin"] : ["1 overlapBegin"]).toContain(seen[0]);
+      backend.setBodyLinearVelocity("crate", metres({ x: 6, y: 3 }));
+      const thrown = overlaps(backend, 40);
+      expect(thrown).toHaveLength(1);
+      // The faces part in step 26; an exit Havok reports itself comes a step later.
+      expect(["26 overlapEnd", "27 overlapEnd"]).toContain(thrown[0]);
+    } finally { backend.dispose(); }
+  });
+
+  it("begins when the range of a chaser, moved with it every step, reaches someone running away, and stays open", async () => {
+    const backend = await world();
+    try {
+      spawn(backend, "runner", "dynamic", { x: 4, y: 0, z: 0 }, cube(0.4));
+      spawn(backend, "range", "static", { x: 0, y: 0, z: 0 }, cube(2), { isTrigger: true });
+      // 6 m/s after 4 m/s: the 1.6 m between their faces closes in 48 steps.
+      expect(overlaps(backend, 100, (step) => {
+        backend.setBodyLinearVelocity("runner", { x: 4 * M });
+        backend.teleportBody("range", at(step / 10));
+      })).toEqual(["49 overlapBegin"]);
+    } finally { backend.dispose(); }
+  });
+
+  it.each([
+    ["kinematic", "dynamic", []],
+    ["dynamic", "kinematic", []],
+    ["static", "dynamic", ["1 overlapBegin"]],
+    ["static", "kinematic", ["1 overlapBegin"]],
+  ] as const)("holds an overlap with a zone for a crate in it turned from %s to %s as it is thrown out", async (from, to, begins) => {
+    const backend = await world();
+    try {
+      spawn(backend, "zone", "static", { x: 0, y: 0, z: 0 }, cube(3), { isTrigger: true });
+      spawn(backend, "crate", from, { x: 1, y: 0, z: 0 }, cube(0.5));
+      // Two Static bodies never meet.
+      expect(overlaps(backend, 3)).toEqual(from === "static" ? [] : ["1 overlapBegin"]);
+      backend.updateBody("crate", { motionType: to });
+      let x = 1;
+      const seen = overlaps(backend, 40, () => {
+        x += 0.1;
+        if (to === "kinematic") backend.setBodyTargetTransform("crate", at(x));
+        else backend.setBodyLinearVelocity("crate", { x: 6 * M });
+      });
+      // From 1 m, its back face passes the zone's at 3.5 m: 25 steps.
+      const end = seen.pop();
+      expect(["25 overlapEnd", "26 overlapEnd"]).toContain(end);
+      expect(seen).toEqual(begins);
+    } finally { backend.dispose(); }
+  });
+
+  it("begins and ends once for a body that stops inside and runs on", async () => {
+    const backend = await world();
+    try {
+      spawn(backend, "runner", "dynamic", { x: 1, y: 0, z: 0 }, cube(0.5));
+      backend.setBodyLinearVelocity("runner", { x: 6 * M });
+      backend.step(1 / 60);
+      spawn(backend, "blast", "static", { x: 0, y: 0, z: 0 }, cube(3), { isTrigger: true });
+      const seen = overlaps(backend, 80, (step) => backend.setBodyLinearVelocity("runner", { x: step > 10 && step <= 40 ? 0 : 6 * M }));
+      expect(seen.map((event) => event.split(" ")[1])).toEqual(["overlapBegin", "overlapEnd"]);
+      // 10 steps, 30 still, and 14 more to 3.5 m.
+      expect(Number(seen[1]!.split(" ")[0])).toBeGreaterThanOrEqual(53);
+    } finally { backend.dispose(); }
+  });
+
+  it("ends with the last shape of a body that has several", async () => {
+    const backend = await world();
+    try {
+      spawn(backend, "zone", "static", { x: -0.6, y: 0, z: 0 }, cube(1), { isTrigger: true });
+      spawn(backend, "probe", "dynamic", { x: 0, y: 0, z: 0 }, cube(0.1));
+      backend.createCollider({
+        id: "probe-feeler", bodyId: "probe", friction: 0.5, restitution: 0, shape: cube(0.2 * M), isTrigger: true, layer: 1, mask: 0xffffffff,
+        translation: { x: 0.3 * M, y: 0, z: 0 }, rotation: identity,
+      });
+      backend.setBodyLinearVelocity("probe", { x: 6 * M });
+      // The feeler ahead is out after 3 steps, the body behind it after 5.
+      const [begin, end, ...more] = overlaps(backend, 20);
+      expect(begin).toBe("1 overlapBegin");
+      expect(["5 overlapEnd", "6 overlapEnd"]).toContain(end);
+      expect(more).toEqual([]);
+    } finally { backend.dispose(); }
+  });
 });

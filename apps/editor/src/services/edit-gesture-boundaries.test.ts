@@ -282,7 +282,7 @@ describe("a slider row", () => {
         history.write(next);
         setData(next);
       };
-      return createElement("div", { tabIndex: -1, "data-testid": "panel" },
+      return createElement("div", { tabIndex: -1, "data-testid": "panel", style: { overflowY: "auto" } },
         createElement(CommitTextInput, { value: data.label, onCommit: (label) => write({ ...data, label }), "data-testid": "label" }),
         createElement(PropertyGrid, {
           rows: [{
@@ -365,7 +365,11 @@ describe("a slider row", () => {
 
   it("leaves the typed text alone when a touch swipe on its track scrolls the panel", () => {
     type("label", "Title");
-    drag(part("track"), "touch", 20, [25, 30]);
+    const swipe = (kind: "pointerdown" | "pointermove" | "pointercancel", value: number) => act(() => dispatchPointerEvent(part("track"), kind, { pointerType: "touch", ...at(value), buttons: 1 }));
+    swipe("pointerdown", 20);
+    swipe("pointermove", 25);
+    // The browser takes the touch from the page once it scrolls with it.
+    swipe("pointercancel", 25);
     expect(document.activeElement).toBe(screen.getByTestId("label"));
     expect(history.undoAll()).toEqual([{ label: "", size: 42 }]);
   });

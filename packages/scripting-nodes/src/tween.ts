@@ -11,6 +11,9 @@ const space = enumRef(ENGINE_TWEEN_SPACE_ENUM_ID);
 const actor = objectRef("Actor");
 const component = objectRef("ActorComponent");
 const layerCamera = objectRef("LayerCamera");
+const scrollBox = objectRef("2DScrollBoxComponent");
+/** They scroll like a 2D Scroll Box, so its tween takes them too. */
+const VIRTUALIZED_LISTS = ["2DVirtualizedListComponent", "2DVirtualizedGridComponent"];
 /** A Scene Layer actor or component (Render Transform tweens); unwired, the object running the graph. */
 const renderTarget = objectRef("Object");
 const identityTransform = {
@@ -32,7 +35,7 @@ function tweenNode(
       pin("execOut", "Completed", "out", EXEC),
       target === actor ? selfActorPin("target", "Target")
         : target === renderTarget ? selfPin("target", "Target", renderTarget)
-        : target?.kind === "objectRef" ? componentTargetPin("target", "Target", target.classId)
+        : target?.kind === "objectRef" ? componentTargetPin("target", "Target", target.classId, target === scrollBox ? VIRTUALIZED_LISTS : [])
         : { ...pin("target", "Target", "in", value), reference: "required" as const },
       pin("a", "A", "in", value, "data", true, initial),
       pin("b", "B", "in", value, "data", true, initial),
@@ -73,7 +76,7 @@ export const tweenNodes: NodeDefinition[] = [
   tweenNode("componentTransform", "Component Transform", TRANSFORM, component, "component.transform", true),
   tweenNode("opacity", "2D Opacity", FLOAT, component, "overlay.opacity"),
   tweenNode("tint", "2D Tint", COLOR, component, "overlay.tint"),
-  tweenNode("scrollOffset", "Scroll Offset", VEC2, objectRef("2DScrollBoxComponent"), "scroll.offset"),
+  tweenNode("scrollOffset", "Scroll Offset", VEC2, scrollBox, "scroll.offset"),
   tweenNode("layoutSize", "Layout Size", VEC2, component, "layout.size"),
   tweenNode("textFontSize", "Text Font Size", FLOAT, component, "text.fontSize"),
   tweenNode("textColor", "Text Color", COLOR, component, "text.color"),

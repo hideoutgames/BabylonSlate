@@ -33,7 +33,7 @@ Select an actor, then choose **Add Component > Rendering > Sprite**. You can als
 - Sorting Layers are listed back to front in **Project Settings > Game > Sorting Layers**. Layers further down the list draw in front.
 - Sprites use cut-out transparency, so semi-transparent pixels do not blend.
 - To show a Texture without making a Sprite asset, set **Asset** from a script with Set Sprite and [Convert to Sprite](../scripting/class/convert-to-sprite.md). It shows the whole image as a new Sprite would: centred pivot, one collision box over the image.
-- To animate a sprite, add an [Animation Graph](animation-graph.md) that plays a [Sprite Animation](../assets/sprite-animation.md).
+- To animate a sprite, add an [Animation Graph](animation-graph.md) that plays a [Sprite Animation](../assets/sprite-animation.md). It plays on the actor's first Sprite; other Sprites on the actor keep their own image.
 - To make it solid, add a [Collider](collider.md) and a [Rigid Body](rigid-body.md).
 - Tint and the flips change only the picture. The quad keeps its size and its pivot stays on the actor's origin, and a Collider on the actor (Sprite Collision included), child actors and child components do not change or move.
 - A flip combines with an Animation Graph's **Flip Frame**: both on mirrors the image back. A Sprite Animation keeps playing flipped and tinted.

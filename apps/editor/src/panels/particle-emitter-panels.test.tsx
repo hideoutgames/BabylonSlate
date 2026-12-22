@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DocumentEditStack, SetAssetDocumentCommand } from "@haptic/edit";
 import { UNITS_PER_METRE } from "@haptic/core";
 import {
@@ -8,6 +8,7 @@ import {
   normalizeParticleEmitterPayload,
   type ParticleEmitterPayload,
 } from "@haptic/assets";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { ParticleEmitterEditor, ParticleEmitterPreview } from "./particle-emitter-panels";
 
@@ -123,6 +124,16 @@ describe("ParticleEmitterEditor", () => {
       expect(screen.queryByTestId(`value-mode-${id}-curve`)).toBeNull();
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     }
+  });
+
+  it("scrubs Gravity by a centimetre per second squared per pixel", () => {
+    const payload = createDefaultParticleEmitterPayload();
+    payload.forces.gravity = { ...payload.forces.gravity, enabled: true, acceleration: [0, -981, 0] };
+    const history = renderWithHistory(payload);
+    const handle = screen.getByTestId("property-gravity-y-scrub");
+    act(() => dispatchPointerEvent(handle, "pointerdown", { clientX: 0 }));
+    act(() => dispatchPointerEvent(handle, "pointermove", { clientX: -5 }));
+    expect(history.read().forces.gravity.acceleration).toEqual([0, -986, 0]);
   });
 
   it("keeps burst entries while the Bursts module is off", () => {

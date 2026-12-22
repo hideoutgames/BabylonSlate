@@ -15,13 +15,16 @@ import {
   emitEpoch,
   emitJump,
   loopCheck,
+  ownRegion,
   traceProbe,
   emitComment,
   type CodegenState,
+  type ExecInput,
   type ExecPath,
-  type ExecScope,
   type ForkFrame,
+  type JumpBlock,
 } from "./compile-codegen-state";
+import { execInput, execMerges } from "./compile-exec-merges";
 import { ensurePure, makeCtx, type NodeOutputs } from "./compile-expressions";
 import { deadReference } from "./compile-pin-values";
 import { emitExecProbes, emitStatementNode } from "./compile-statements";
@@ -39,10 +42,42 @@ import { emitInputEventEntry } from "./compile-input-events";
 function emitAlong(s: CodegenState, edges: ExecTarget[], visited: ExecPath) {
   const scoped = edges.length > 1;
   for (const edge of edges) {
+    const emit = () => emitExecChain(s, edge.targetNodeId, new Map(visited), edge.targetPinId, traceEdgeIds(edge));
     if (scoped) emitBody(s, "  {");
-    emitExecChain(s, edge.targetNodeId, new Map(visited), edge.targetPinId, traceEdgeIds(edge));
+    if (edge === edges.at(-1)) emit();
+    else ownRegion(s, emit);
     if (scoped) emitBody(s, "  }");
   }
+}
+
+function jumpBlock(s: CodegenState, name: string): JumpBlock {
+  return { label: `__${name}_${s.nextLabel++}`, opening: emitBody(s, ""), used: false };
+}
+
+/** Leaves `block`, which opens it when this is its first jump. */
+function leaveBlock(s: CodegenState, block: JumpBlock) {
+  block.used = true;
+  block.opening.text = `  ${block.label}: {`;
+  emitBody(s, `  break ${block.label};`);
+}
+
+/**
+ * Opens a block for each of `inputs`, where the chains of the node emitted next meet again, the first innermost. Returns
+ * what closes them, each followed by its input's chain; a chain that ends in one goes on after all of them.
+ */
+function openMerges(s: CodegenState, inputs: readonly ExecInput[], visited: ExecPath): () => void {
+  const { merges, end } = s.region;
+  const blocks = [...inputs].reverse().map((input) => ({ ...input, ...jumpBlock(s, "merge") }));
+  merges.push(...blocks);
+  return () => {
+    for (const block of blocks.reverse()) {
+      merges.pop();
+      if (!block.used) continue;
+      leaveBlock(s, end!);
+      emitBody(s, "  }");
+      emitExecChain(s, block.nodeId, new Map(visited), block.pinId);
+    }
+  };
 }
 
 export function emitExecChain(
@@ -56,7 +91,16 @@ export function emitExecChain(
   let current: string | undefined = startId;
   let currentEntryPin = entryPinId;
   let currentVia = viaEdgeIds;
-  const scopes: ExecScope[] = [];
+  /** Closes the blocks this chain opened, in the order they opened. */
+  const closings: Array<() => void> = [];
+  const start = s.index.node(startId);
+  if (start && !s.region.after) {
+    s.region.after = execMerges(s, execInput(start, entryPinId), visited);
+    if (s.region.after.size > 0) {
+      const end = s.region.end = jumpBlock(s, "end");
+      closings.push(() => { if (end.used) emitBody(s, "  }"); });
+    }
+  }
   while (current) {
     const node = s.index.node(current);
     if (!node) break;
@@ -65,11 +109,7 @@ export function emitExecChain(
     if (s.traceExecution && currentVia !== undefined) {
       for (const edgeId of currentVia) emitBody(s, traceProbe(`__dbg.edge(${JSON.stringify(edgeId)})`));
     }
-    // Control inputs (Gate Open/Close, Do Once Reset) are distinct states.
-    const input = currentEntryPin ?? node.pins.find(
-      (pin) => pin.kind === "exec" && pin.direction === "in",
-    )?.id;
-    const key = JSON.stringify([node.id, input]);
+    const { key } = execInput(node, currentEntryPin);
     const anchor = {
       column: 1,
       assetGuid: s.options.assetGuid,
@@ -84,6 +124,11 @@ export function emitExecChain(
       emitJump(s, "continue", previous.label, previous.fork, anchor);
       break;
     }
+    const merge = s.region.merges.find((block) => block.key === key);
+    if (merge) {
+      leaveBlock(s, merge);
+      break;
+    }
     // Reserve an opening; only back-edge targets need a loop wrapper.
     // Native loops keep await, output slots and function locals in this invocation.
     const scope = {
@@ -93,7 +138,13 @@ export function emitExecChain(
       fork: s.forks.length,
     };
     visited.set(key, scope);
-    scopes.push(scope);
+    closings.push(() => {
+      if (!scope.repeats) return;
+      emitBody(s, `  break ${scope.label};`);
+      emitBody(s, "  }");
+    });
+    const merges = s.region.after?.get(key);
+    if (merges) closings.push(openMerges(s, merges, visited));
     if (s.shouldStrip(node)) {
       const targets = stripExecSuccessors(s.index, node);
       if (targets.length === 0) break;
@@ -294,12 +345,7 @@ export function emitExecChain(
     emitAlong(s, edges, visited);
     break;
   }
-  for (const scope of scopes.reverse()) {
-    if (scope.repeats) {
-      emitBody(s, `  break ${scope.label};`);
-      emitBody(s, "  }");
-    }
-  }
+  for (const close of closings.reverse()) close();
 }
 
 /** How a node runs its own output chains (`runOutputIf`, `forkOutputIf`, `joinOutput`) and ends a function (`returnValue`). */
@@ -310,7 +356,7 @@ function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: (
   const run = (expression: string, pinId: string) => {
     ran();
     emitBody(s, `  if (${expression}) {`, anchor);
-    emitAlong(s, execSuccessorEdges(s.index, node.id, pinId), visited);
+    ownRegion(s, () => emitAlong(s, execSuccessorEdges(s.index, node.id, pinId), visited));
     emitBody(s, "  }", anchor);
   };
   const returnValue = (expression: string) => {
@@ -322,10 +368,10 @@ function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: (
     run,
     returnValue,
     fork(expression, pinId) {
+      // Of its block alone: a chain that runs at the same time can reach this node too, and waits for its own.
       const name = `__fork_${jsIdent(node.id)}_${jsIdent(pinId)}`;
       const frame: ForkFrame = { jumps: new Map(), returns: false };
-      s.outputDecls.set(name, `  let ${name};`);
-      emitBody(s, `  ${name} = __latent((function* () {`, anchor);
+      emitBody(s, `  const ${name} = __latent((function* () {`, anchor);
       s.forks.push(frame);
       run(expression, pinId);
       s.forks.pop();
@@ -341,8 +387,7 @@ function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: (
       }
       // How the chain left, when it did not just end: a jump by name, or a function's outputs.
       const left = `${name}_left`;
-      s.outputDecls.set(left, `  let ${left};`);
-      emitBody(s, `  ${left} = yield ${name};`, anchor);
+      emitBody(s, `  const ${left} = yield ${name};`, anchor);
       for (const [jump, { keyword, label, fork }] of frame.jumps) {
         emitBody(s, `  if (${left} === ${JSON.stringify(jump)}) {`, anchor);
         emitJump(s, keyword, label, fork, anchor);

@@ -13,6 +13,7 @@ import type {
   LineTraceOptions,
   OverlapResult,
   PhysicsTransform,
+  Quat,
   Vec3,
 } from "./types";
 import { multiplyQuat, rotateQuatVec } from "./collider-bake";
@@ -259,6 +260,77 @@ export class HavokQueries {
       this.touchNormal.y = hitWorld[4][1];
       this.touchNormal.z = hitWorld[4][2];
       touch(Number(hitWorld[0][0]), this.touchPoint, this.touchNormal);
+    }
+  }
+
+  /** How far the body's shapes reach from its origin, however it is turned. */
+  reach(record: BodyRecord): number {
+    if (record.reach !== null) return record.reach;
+    if (!record.attachedShape) return 0;
+    const havok = this.host.havok;
+    const [min, max] = checkedValue(havok, havok.HP_Shape_GetBoundingBox(record.attachedShape, [ZERO_HAVOK_VEC3, IDENTITY_HAVOK_QUAT]), "shape bounds");
+    return record.reach = fromHavokLength(Math.hypot(
+      Math.max(-min[0], max[0]), Math.max(-min[1], max[1]), Math.max(-min[2], max[2]),
+    ));
+  }
+
+  /** Whether two bodies overlap by at least `depth`, as `overlapping` finds them. */
+  overlap(a: BodyRecord, b: BodyRecord, depth: number): boolean {
+    // The one with fewer shapes asks fewer times, and the smaller one meets fewer others.
+    const [from, to] = (a.colliders.size - b.colliders.size || this.reach(a) - this.reach(b)) <= 0 ? [a, b] : [b, a];
+    let found = false;
+    this.overlapping(from, depth, (other) => { found ||= other === to; });
+    return found;
+  }
+
+  /**
+   * Calls `visit`, once or more, with each body that `record` overlaps by at least `depth`, as native trigger events
+   * pair them: shapes whose filters admit each other, a trigger or an overlap proxy on either side.
+   */
+  overlapping(record: BodyRecord, depth: number, visit: (other: BodyRecord) => void): void {
+    if (!record.inWorld) return;
+    const { position, rotation } = record.pose;
+    // A compound's own query meets no triggers, so each of its shapes asks by itself.
+    for (const { desc, shape, proxy } of record.colliders.values()) {
+      const offset = rotateQuatVec(rotation, desc.translation!);
+      const at = { x: position.x + offset.x, y: position.y + offset.y, z: position.z + offset.z };
+      const turned = multiplyQuat(rotation, desc.rotation!);
+      this.shapeOverlaps(record, shape, at, turned, desc.isTrigger, depth, visit);
+      if (proxy) this.shapeOverlaps(record, proxy, at, turned, true, depth, visit);
+    }
+  }
+
+  private shapeOverlaps(
+    record: BodyRecord,
+    shape: HP_ShapeId,
+    position: Vec3,
+    rotation: Quat,
+    isTrigger: boolean,
+    depth: number,
+    visit: (other: BodyRecord) => void,
+  ): void {
+    const havok = this.host.havok;
+    checked(
+      havok,
+      havok.HP_World_ShapeProximityWithCollector(this.host.worldId, this.touchCollector, [
+        shape, toHavokPoint(position), toHavokQuat(rotation), 0, true, record.hpBodyId,
+      ]),
+      "overlap proximity",
+    );
+    const hits = checkedValue(havok, havok.HP_QueryCollector_GetNumHits(this.touchCollector), "overlap count");
+    for (let i = 0; i < hits; i++) {
+      const [distance, , hit] = checkedValue(
+        havok,
+        havok.HP_QueryCollector_GetShapeProximityResult(this.touchCollector, i),
+        "overlap result",
+      );
+      if (distance > -toHavokLength(depth)) continue;
+      const otherId = this.host.bodyIdByHpId.get(Number(hit[0][0]));
+      const other = otherId === undefined ? undefined : this.host.bodies.get(otherId);
+      if (!other) continue;
+      const hitShape = hit[1][0];
+      const met = isTrigger ? undefined : shapeCollider(other, hitShape);
+      if (isTrigger || met?.desc.isTrigger || met?.proxy?.[0] === hitShape) visit(other);
     }
   }
 

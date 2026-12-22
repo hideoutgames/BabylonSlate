@@ -249,6 +249,34 @@ export function useExternalChanges({
     [applyOpenDocuments, documentService, readOpenDocuments],
   );
 
+  /**
+   * After the editor itself replaced the files in `folder` (a plugin or extension imported over the one the project had):
+   * an open document whose file changed takes it, or closes when it is gone. One with unsaved edits asks first, and so
+   * does every one while documents are read-only.
+   */
+  const followReplacedFolder = useCallback(async (folder: string) => {
+    const within = (path: string) => path.startsWith(`${folder}/`);
+    const open = documentService.getOpenDocumentsOrdered().filter(({ ref }) => within(ref.path));
+    const pathOf = new Map(open.map(({ id, ref }) => [id, ref.path]));
+    const reads = await readOpenDocuments([...pathOf.values()]);
+    const contents = reads.contents.filter(({ id, content }) => !documentService.isSavedContent(id, content));
+    const { readOnly } = documentService.getAuthoringLock();
+    const dirty = new Set(documentService.getDirtyDocuments().map((doc) => doc.ref.path));
+    const asks = (path: string) => readOnly || dirty.has(path);
+    applyOpenDocuments({
+      contents: contents.filter(({ id }) => !asks(pathOf.get(id)!)), deleted: reads.deleted.filter((path) => !asks(path)), failed: [],
+    });
+    const changedPaths = [...contents.map(({ id }) => pathOf.get(id)!), ...reads.deleted].filter(asks);
+    const dirtyChangedPaths = changedPaths.filter((path) => dirty.has(path));
+    if (changedPaths.length > 0) {
+      setExternalChangePrompt({
+        kind: dirtyChangedPaths.length > 0 ? "dirty-disk" : "reload-clean", changedPaths, dirtyChangedPaths,
+        cleanChangedPaths: changedPaths.filter((path) => !dirty.has(path)),
+      });
+    }
+    filesChangedOnDiskRef.current((projectService.registry?.list() ?? []).flatMap(({ path }) => within(path) ? [path] : []));
+  }, [applyOpenDocuments, documentService, filesChangedOnDiskRef, projectService, readOpenDocuments]);
+
   const restoreCodeSource = useCallback(async (documentId: string, source: string) => {
     const doc = documentService.getDocument(documentId);
     if (!doc || doc.ref.kind !== "code") return;
@@ -496,15 +524,18 @@ export function useExternalChanges({
       | "confirmExternalChangeReloadDocs"
       | "dismissExternalChange"
       | "discardDocumentChanges"
+      | "followReplacedFolder"
       | "restoreCodeSource"
     > => ({
       confirmExternalChangeReloadProject,
       confirmExternalChangeReloadDocs,
       dismissExternalChange,
       discardDocumentChanges,
+      followReplacedFolder,
       restoreCodeSource,
     }),
     [
+      followReplacedFolder,
       restoreCodeSource,
       confirmExternalChangeReloadProject,
       confirmExternalChangeReloadDocs,

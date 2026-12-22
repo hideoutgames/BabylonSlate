@@ -312,6 +312,20 @@ describe("TilesetPreview", () => {
     expect(screen.getByTestId("tileset-preview-cell-2").getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("keeps a Frame Duration on the tile it was typed for when a finger taps another tile", async () => {
+    const onChange = vi.fn();
+    render(<TilesetHarness initial={twoTilePayload({ textureGuid: "tex-1" })} onChange={onChange} />);
+    await waitFor(() => expect(screen.getByTestId("tileset-preview").querySelector("img")).not.toBeNull());
+    const duration = screen.getByLabelText<HTMLInputElement>("Frame Duration");
+    act(() => duration.focus());
+    fireEvent.change(duration, { target: { value: "250" } });
+    tapAtlasTile("tileset-preview", 2);
+    // A finger moves focus only once it has lifted.
+    act(() => duration.blur());
+    // 100 is the second tile's own, the default.
+    expect(normalizeTilesetPayload(onChange.mock.lastCall![0]).tiles.map((tile) => tile.animationFrameDurationMs)).toEqual([250, 100]);
+  });
+
   it("defaults to Move and pans the atlas with one finger", async () => {
     HTMLElement.prototype.setPointerCapture = () => {};
     render(

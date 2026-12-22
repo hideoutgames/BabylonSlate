@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { classHeaderMeta, createActor, createDefaultScene, createSessionSaveStorage, type SaveGameStorage, type SerializedActor } from "@haptic/core";
+import { classHeaderMeta, createActor, createDefaultScene, createSessionSaveStorage, type SaveGameStorage, type SerializedActor, type SerializedGraph } from "@haptic/core";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
 import {
@@ -718,6 +718,156 @@ describe("a graph Class extending a Code class", () => {
     } finally {
       runtime.stop();
     }
+  });
+
+  /** Plays a graph child of the Code class `source` (Bag) whose Begin Play runs `steps` in order; returns its variables' values. */
+  async function playBag(source: string, members: SerializedGraph["members"], steps: SerializedGraph["nodes"], reads: SerializedGraph["nodes"], wires: SerializedGraph["edges"]) {
+    const code = await compile([{ name: "Bag", parent: "Actor", source }]);
+    expect(code.diagnostics).toEqual([]);
+    const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} };
+    const graph: SerializedGraph = {
+      nodes: [begin, ...steps, ...reads],
+      edges: [
+        ...steps.map((step, index) => ({ id: `run${index}`, source: index === 0 ? "begin" : steps[index - 1]!.id, sourceHandle: "execOut", target: step.id, targetHandle: "execIn" })),
+        ...wires,
+      ],
+      members,
+    };
+    const { runtime, logs, commands } = await session([...code.bundles, ...compileGraphDocuments(
+      [{ path: "assets/GraphBag.class.hasset", content: graph, parentClassId: "Bag" }], { codeClasses: codeGraphCompileClasses(code.bundles) },
+    )]);
+    try {
+      const bag = runtime.spawnScriptedActor({ classId: "GraphBag" })!;
+      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+      return { value: (name: string) => bag.getVariable(name), logs: logs() };
+    } finally {
+      runtime.stop();
+    }
+  }
+  const at = { x: 0, y: 0 };
+  const FLOATS = { typeId: "float", container: "array" as const };
+  const floats = (name: string, defaultValue: number[] = []) => ({ id: name, kind: "variable" as const, name, ...FLOATS, defaultValue });
+  const setVariable = (id: string, variableName: string, data: Record<string, unknown> = FLOATS) => ({ id, type: "variables.set", position: at, data: { variableName, implicitSelf: true, ...data } });
+  const getVariable = (id: string, variableName: string, data: Record<string, unknown> = FLOATS) => ({ id, type: "variables.get", position: at, data: { variableName, implicitSelf: true, ...data } });
+  const callBag = (id: string, functionName: string, pins: Array<Record<string, unknown>> = [], defaults: Record<string, unknown> = {}) =>
+    ({ id, type: "functions.call", position: at, data: { functionName, classId: "Bag", implicitSelf: true, pins, ...defaults } });
+  const wire = (source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id: `${source}-${target}`, source, sourceHandle, target, targetHandle });
+
+  it("gives Code values of its own to change in place: what a graph passes, sets and reads stays as it was", async () => {
+    const bag = await playBag(`export default class Bag extends Actor {
+  items: number[] = [1, 2];
+  velocity: Vector3 = { x: 0, y: 0, z: 0 };
+  add(list: number[], direction: Vector3): number[] {
+    list.push(9);
+    direction.y = 5;
+    this.items.push(3);
+    this.velocity.y -= 1;
+    return this.items;
+  }
+  addMore(): void { this.items.push(4); this.velocity.y -= 1; }
+}`, [floats("Scores", [7]), floats("Backup"), floats("Kept"), { id: "Before", kind: "variable", name: "Before", typeId: "vec3" }], [
+      setVariable("empty", "Items"),
+      setVariable("rise", "Velocity", { typeId: "vec3", "default:value": { x: 0, y: 10, z: 0 } }),
+      callBag("add", "Add", [
+        { name: "List", ...FLOATS, direction: "in" }, { name: "Direction", typeId: "vec3", direction: "in" }, { name: "Return Value", ...FLOATS, direction: "out" },
+      ], { "default:Direction": { x: 1, y: 2, z: 3 } }),
+      setVariable("keep", "Kept"), setVariable("backUp", "Backup"), setVariable("remember", "Before", { typeId: "vec3" }), callBag("addMore", "Add More"),
+    ], [getVariable("scores", "Scores"), getVariable("items", "Items"), getVariable("velocity", "Velocity", { typeId: "vec3" })], [
+      wire("scores", "value", "add", "List"), wire("add", "Return Value", "keep", "value"), wire("items", "value", "backUp", "value"),
+      wire("velocity", "value", "remember", "value"),
+    ]);
+    expect([bag.value("Items"), bag.value("Velocity")]).toEqual([[3, 4], { x: 0, y: 8, z: 0 }]);
+    expect([bag.value("Scores"), bag.value("Kept"), bag.value("Backup"), bag.value("Before")]).toEqual([[7], [3], [3], { x: 0, y: 9, z: 0 }]);
+  });
+
+  it("leaves what graphs copied from a field as it was, however Code goes on changing it, and gives each item of an array its own vector", async () => {
+    const bag = await playBag(`export default class Bag extends Actor {
+  target: Vector3 = { x: 0, y: 0, z: 0 };
+  points: Vector3[] = [];
+  #next: Vector3 = { x: 0, y: 0, z: 0 };
+  place(): void { this.target = this.#next; }
+  move(): void { this.#next.x += 1; this.points[0].x += 1; this.points[1].x += 1; }
+}`, [{ id: "Before", kind: "variable", name: "Before", typeId: "vec3" }, { id: "Home", kind: "variable", name: "Home", typeId: "vec3", defaultValue: { x: 5, y: 0, z: 0 } }], [
+      callBag("place", "Place"),
+      ...["home", "again"].map((id) => ({ id, type: "array.append", position: at, data: {} })),
+      { id: "literal", type: "array.insert", position: at, data: { "default:index": 0, "default:item": { x: 1, y: 0, z: 0 } } },
+      setVariable("remember", "Before", { typeId: "vec3" }), callBag("move", "Move"), callBag("moveAgain", "Move"),
+    ], [
+      getVariable("target", "Target", { typeId: "vec3" }), getVariable("homeItem", "Home", { typeId: "vec3" }),
+      ...["home", "again", "literal"].map((id) => getVariable(`${id}Points`, "Points", { typeId: "vec3", container: "array" })),
+    ], [
+      wire("target", "value", "remember", "value"), wire("homeItem", "value", "home", "item"), wire("homeItem", "value", "again", "item"),
+      ...["home", "again", "literal"].map((id) => wire(`${id}Points`, "value", id, "target")),
+    ]);
+    expect([bag.value("Before"), bag.value("Target"), bag.value("Home")]).toEqual([{ x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }, { x: 5, y: 0, z: 0 }]);
+    expect(bag.value("Points")).toEqual([{ x: 3, y: 0, z: 0 }, { x: 7, y: 0, z: 0 }, { x: 5, y: 0, z: 0 }]);
+  });
+
+  it.each([["its field starts with", `queue: string[] = ["a"];`, ""], ["Code put in its field", "queue: string[] = [];", `this.queue = ["a"];`]])(
+    "keeps the array %s the field across an await, while graphs read, copy and append to it", async (_what, field, put) => {
+      const code = await compile([{ name: "Worker", parent: "Actor", source: `export default class Worker extends Actor {
+  ${field}
+  override async beginPlay(): Promise<void> {
+    ${put}
+    const queue = this.queue;
+    while (queue.length > 0) {
+      this.log(queue.shift());
+      await Engine.Timers.delay(0.05);
+    }
+    this.log("left " + this.queue.length);
+  }
+  add(job: string): void { this.queue.push(job); }
+}` }]);
+      expect(code.diagnostics).toEqual([]);
+      const JOBS = { variableName: "Queue", typeId: "string", container: "array", implicitSelf: false, classId: "Worker" };
+      const jobs = (id: string) => ({ id, type: "variables.get", position: at, data: JOBS });
+      const worker = (id: string) => ({ id, type: "variables.get", position: at, data: { variableName: "Worker", typeId: "object", typeClassId: "Worker", implicitSelf: true } });
+      const boss = compileGraphDocuments([{ path: "assets/Boss.class.hasset", parentClassId: "Actor", content: {
+        nodes: [
+          { id: "tick", type: "flow.event.tick", position: at, data: {} }, setVariable("copy", "Seen", { typeId: "string", container: "array" }), jobs("seen"), worker("w1"),
+          { id: "send", type: "flow.event.custom", position: at, data: { name: "Send" } }, { id: "append", type: "array.append", position: at, data: { "default:item": "c" } }, jobs("sent"), worker("w2"),
+        ],
+        edges: [
+          wire("tick", "execOut", "copy", "execIn"), wire("w1", "value", "seen", "target"), wire("seen", "value", "copy", "value"),
+          wire("send", "execOut", "append", "execIn"), wire("w2", "value", "sent", "target"), wire("sent", "value", "append", "target"),
+        ],
+        members: [{ id: "Seen", kind: "variable", name: "Seen", typeId: "string", container: "array", defaultValue: [] }, { id: "Worker", kind: "variable", name: "Worker", typeId: "object", typeClassId: "Worker" }],
+      } }], { codeClasses: codeGraphCompileClasses(code.bundles) });
+      const { runtime, logs, commands } = await session([...code.bundles, ...boss]);
+      try {
+        const busy = runtime.spawnScriptedActor({ classId: "Worker" })!, chief = runtime.spawnScriptedActor({ classId: "Boss", variables: { Worker: busy } })!;
+        const tick = async (count: number) => { for (let index = 0; index < count; index++) { runtime.tick(); await settle(); } };
+        await tick(1);
+        (runtime as unknown as { scriptHost: { invokeEngineFunction(self: unknown, name: string, args: object): unknown } }).scriptHost.invokeEngineFunction(busy, "Add", { Job: "b" });
+        await tick(1);
+        runtime.invokeScriptEvent("Boss", "Send", chief);
+        expect(chief.getVariable("Seen")).toEqual(["b"]);
+        await tick(14);
+        expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+        expect(logs()).toEqual(["a", "b", "c", "left 0"]);
+      } finally {
+        runtime.stop();
+      }
+    },
+  );
+
+  it("keeps a field the array Code put in it, which a graph's change leaves alone", async () => {
+    const bag = await playBag(`const START = [1];
+export default class Bag extends Actor {
+  items: number[] = [];
+  collect(): void {
+    const found: number[] = [];
+    this.items = found;
+    this.log(this.items === found);
+    found.push(5);
+    this.log(this.items.length);
+    this.items = START;
+  }
+  report(): void { this.log(START.length, this.items.length); }
+}`, [], [
+      callBag("collect", "Collect"), { id: "append", type: "array.append", position: at, data: { "default:item": 2 } }, callBag("report", "Report"),
+    ], [getVariable("items", "Items")], [wire("items", "value", "append", "target")]);
+    expect(bag.logs).toEqual(["true", "1", "1 2"]);
   });
 });
 

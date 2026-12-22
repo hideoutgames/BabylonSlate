@@ -1433,7 +1433,7 @@ describe("SceneLayer runtime compositor", () => {
     /**
      * A 400 px Vertical Box holding a Slider authored 100 px wide, which the stack's Fill cross alignment widens to 400,
      * and a Fill text authored with no Wrap Width. Read logs the Slider's Width and the text's Wrap Width; Bump adds 50
-     * to the Width it reads; Laid sets the Width to the laid-out 400.
+     * to the Width it reads; Laid sets the Width to the laid-out 400, Same to the authored 100.
      */
     async function sizedSession() {
       const commands: CommandMessage[] = [];
@@ -1451,10 +1451,11 @@ describe("SceneLayer runtime compositor", () => {
           `export function read(ctx) { ctx.log("log", "Size", String(ctx.getVariableFrom(${slider}, "width")) + " " + String(ctx.getVariableFrom(${label}, "wrapWidth") ?? 0)); }`,
           `export function bump(ctx) { ctx.setVariableOn(${slider}, "width", ctx.getVariableFrom(${slider}, "width") + 50); }`,
           `export function laid(ctx) { ctx.setVariableOn(${slider}, "width", 400); }`,
+          `export function same(ctx) { ctx.setVariableOn(${slider}, "width", 100); }`,
           // Tween Text Wrap Size with no duration: writes B (the actor's Wrap variable) at once.
           `export function wrap(ctx) { const b = { x: ctx.getVariable("Wrap"), y: 0 }; ctx.tweenProperty(${label}, "text.wrapSize", "vec2", b, b, 0, null); }`,
         ].join("\n"),
-        entryPoints: [{ name: "read", event: "Read", isAsync: false }, { name: "bump", event: "Bump", isAsync: false }, { name: "laid", event: "Laid", isAsync: false },
+        entryPoints: [{ name: "read", event: "Read", isAsync: false }, { name: "bump", event: "Bump", isAsync: false }, { name: "laid", event: "Laid", isAsync: false }, { name: "same", event: "Same", isAsync: false },
           { name: "wrap", event: "Wrap", isAsync: false }],
       }]);
       runtime.realizePlayWorld();
@@ -1485,6 +1486,15 @@ describe("SceneLayer runtime compositor", () => {
         expect(read()).toBe("400 0");
         run("Bump");
         expect(read()).toBe("450 0");
+      } finally { runtime.stop(); }
+    });
+
+    it("draws a control at its slot's size after a script writes the size it already has", async () => {
+      const { runtime, component, read, run } = await sizedSession();
+      try {
+        run("Same");
+        expect(component("slider").getVariable("width")).toBe(400);
+        expect(read()).toBe("100 0");
       } finally { runtime.stop(); }
     });
 
@@ -1645,6 +1655,20 @@ describe("SceneLayer runtime compositor", () => {
       } finally { runtime.stop(); }
     });
 
+    it("runs On Mouse Leave only to end an On Mouse Enter it ran", async () => {
+      const { runtime, button, send, heard } = await buttonSession({ enabled: false });
+      try {
+        // The pointer came over it while it was off.
+        send("onMouseEnter");
+        button.setVariable("enabled", true);
+        runtime.tick();
+        send("onMouseLeave");
+        expect(heard()).toEqual([]);
+        send("onMouseEnter"); send("onMouseLeave");
+        expect(heard()).toEqual(["onMouseEnter", "onMouseLeave"]);
+      } finally { runtime.stop(); }
+    });
+
     it("ends a press with On Press End and no On Click when a script turns Is Enabled off mid-press", async () => {
       const { runtime, button, send, heard, material } = await buttonSession(STATE_MATERIALS);
       try {
@@ -1686,6 +1710,35 @@ describe("SceneLayer runtime compositor", () => {
       };
       expect((await assigned({})).parts).toBeUndefined();
       expect((await assigned({ normalMaterialGuid: "mat-normal" })).parts?.map((part) => part.meshKind)).toEqual(["2dtexture", "2dbutton"]);
+    });
+
+    it("draws the state Materials of a button with its own label under a panel, never those of one that makes the panel clickable", () => {
+      const commands: CommandMessage[] = [];
+      const panel = { id: "bg", classId: "2DPanelComponent", properties: {} };
+      const button = { id: "btn", classId: "2DButtonComponent", properties: STATE_MATERIALS };
+      const hud = overlayLayer();
+      hud.actors = [
+        createActor("dialog", "Dialog", { classId: "SceneLayerActor", components: [panel] }),
+        createActor("ok", "OK", { classId: "SceneLayerActor", parentId: "dialog", components: [button, createText2DComponent("label")] }),
+        createActor("card", "Card", { classId: "SceneLayerActor", components: [panel] }),
+        createActor("card-hit", "Card Hit", { classId: "SceneLayerActor", parentId: "card", components: [button] }),
+      ];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command) });
+      try {
+        runtime.realizePlayWorld();
+        const layer = runtime.createSceneLayer("hud", 0)!;
+        runtime.start(); runtime.tick();
+        const drawn = (id: string) => commands.flatMap((command) => command.type === "assignMesh" && command.actorGuid === inLayer(layer, id) ? [command.parts?.map((part) => part.meshKind) ?? command.meshKind] : []).at(-1);
+        expect(drawn("ok")).toEqual(["2dbutton", "2dtext"]);
+        expect(drawn("card-hit")).toBeUndefined();
+        const hover = (id: string) => {
+          commands.length = 0;
+          runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: layer.guid, actorGuid: inLayer(layer, id), componentId: "btn", event: "onMouseEnter" });
+          return commands.flatMap((command) => command.type === "assignMaterial" ? [command.materialAssetGuid] : []);
+        };
+        expect(hover("ok")).toEqual(["mat-hovered"]);
+        expect(hover("card")).toEqual([]);
+      } finally { runtime.stop(); }
     });
   });
 
@@ -1837,6 +1890,63 @@ describe("SceneLayer runtime compositor", () => {
     ).toBe(false);
   });
 
+  it("sends a resized button and the label it holds as parts of their own, so the label's layout pose keeps its letters' shape", () => {
+    const commands: CommandMessage[] = [];
+    const hud: SerializedSceneLayer = { ...createDefaultSceneLayer(), actors: [createActor("play", "Play", {
+      classId: "SceneLayerActor", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 0.5, 1] },
+      components: [{ id: "btn", classId: "2DButtonComponent", properties: {} }, { ...createText2DComponent("label"), parentId: "btn" }],
+    })] };
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command) });
+    try {
+      runtime.realizePlayWorld();
+      const layer = runtime.createSceneLayer("hud", 0)!;
+      runtime.start(); runtime.tick();
+      const mesh = commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && command.actorGuid === inLayer(layer, "play")).at(-1)!;
+      const layout = commands.filter((command): command is Extract<CommandMessage, { type: "sceneLayerLayout" }> => command.type === "sceneLayerLayout").at(-1)!;
+      expect(mesh.parts?.map((part) => part.componentId)).toEqual(["btn", "label"]);
+      expect(layout.entries.find((entry) => entry.componentId === "label")!.transform!.scale).toEqual([0.25, 2, 1]);
+    } finally { runtime.stop(); }
+  });
+
+  it("draws, clicks and hovers each labelled button of a menu built in one Class as its own, a disabled one never", () => {
+    const commands: CommandMessage[] = [];
+    const hud: SerializedSceneLayer = { ...createDefaultSceneLayer(), actors: [createActor("menu", "Menu", { classId: "SceneLayerActor", components: [
+      { id: "back", classId: "2DPanelComponent", properties: { hitTest: "block" } },
+      { id: "column", classId: "2DVerticalBoxComponent", properties: {}, parentId: "back" },
+      ...["play", "options", "quit"].flatMap((id) => [
+        { id, classId: "2DButtonComponent", properties: { enabled: id !== "options" }, parentId: "column" },
+        { ...createText2DComponent(`${id}-label`), parentId: id },
+      ]),
+    ] })] };
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command) });
+    try {
+      runtime.realizePlayWorld();
+      const layer = runtime.createSceneLayer("hud", 0)!;
+      runtime.start(); runtime.tick();
+      const mesh = commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && command.actorGuid === inLayer(layer, "menu")).at(-1)!;
+      // The panel blocks for itself; a label lets the pointer through to the button it lies on.
+      expect(mesh).toMatchObject({ hitTest: "block", hasButton: false });
+      expect(mesh.buttonComponentId).toBeUndefined();
+      expect(mesh.parts?.map((part) => [part.componentId, part.meshKind, part.pick?.hitTest, part.pick?.buttonComponentId])).toEqual([
+        ["back", "2dpanel", undefined, undefined], ["column", "2dlayout", undefined, undefined],
+        ["play", "2dbutton", "block", "play"], ["play-label", "2dtext", "ignore", "play"],
+        ["options", "2dbutton", "block", "options"], ["options-label", "2dtext", "ignore", "options"],
+        ["quit", "2dbutton", "block", "quit"], ["quit-label", "2dtext", "ignore", "quit"],
+      ]);
+      const on = (name: string) => runtime.getWorld().findActor(inLayer(layer, "menu"))!.components.filter((component) => component.getVariable(name) === true).map((component) => component.guid);
+      const states = ["play", "options", "quit"].map((componentId) => {
+        const send = (...events: Array<"onMouseEnter" | "onMouseLeave" | "onPressStart" | "onPressEnd">) => {
+          for (const event of events) runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: layer.guid, actorGuid: inLayer(layer, "menu"), componentId, event });
+        };
+        send("onMouseEnter", "onPressStart");
+        const state = [on("hovered"), on("pressed"), on("focused")];
+        send("onPressEnd", "onMouseLeave");
+        return state;
+      });
+      expect(states).toEqual([[["play"], ["play"], ["play"]], [[], [], ["play"]], [["quit"], ["quit"], ["quit"]]]);
+    } finally { runtime.stop(); }
+  });
+
   it("plays each copy of a Scene Layer's Audio component as a voice of its own", () => {
     const commands: CommandMessage[] = [];
     const hud: SerializedSceneLayer = { ...createDefaultSceneLayer(), actors: [createActor("jukebox", "Jukebox", {
@@ -1894,6 +2004,85 @@ describe("SceneLayer runtime compositor", () => {
     expect(pressed("ok")).toBe(false);
     press("card");
     expect(pressed("card-hit")).toBe(true);
+  });
+
+  it("sends a picture again as the child whose button makes it clickable is attached, ignored, detached or destroyed", async () => {
+    const commands: CommandMessage[] = [];
+    const hud: SerializedSceneLayer = {
+      ...createDefaultSceneLayer(),
+      actors: [
+        createActor("card", "Card", { classId: "SceneLayerActor", components: [{ id: "picture", classId: "2DTextureComponent", properties: {} }] }),
+        createActor("hit", "Hit", { classId: "CardHit", components: [{ id: "btn", classId: "2DButtonComponent", properties: {} }] }),
+      ],
+    };
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud },
+      onCommand: (command) => commands.push(command),
+    });
+    try {
+      const bodies = {
+        Attach: 'ctx.attachActor(ctx.self, ctx.getFirstComponentOfType("2DTextureComponent").owner);',
+        Ignore: 'ctx.setVariableOn(ctx.getComponentById(ctx.self, "btn"), "hitTest", "ignore");',
+        Detach: "ctx.detachActor(ctx.self);",
+        Destroy: "ctx.destroyActor(ctx.self);",
+      };
+      await runtime.loadScripts([{
+        assetGuid: "card-hit", classId: "CardHit", parentClassId: "SceneLayerActor", anchors: [],
+        source: Object.entries(bodies).map(([event, body]) => `export function ${event}(ctx) { ${body} }`).join("\n"),
+        entryPoints: Object.keys(bodies).map((event) => ({ name: event, event, isAsync: false })),
+      }]);
+      runtime.realizePlayWorld();
+      const layer = runtime.createSceneLayer("hud", 0);
+      runtime.start(); runtime.tick();
+      /** What the last assignments say: whether the picture is clickable and how it takes a hit, and what the child draws. */
+      const sent = () => {
+        const last = (id: string) => commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> =>
+          command.type === "assignMesh" && command.actorGuid === inLayer(layer, id)).at(-1);
+        return [last("card")?.hasButton, last("card")?.hitTest, last("hit")?.meshKind];
+      };
+      const run = (event: keyof typeof bodies) => {
+        runtime.invokeScriptEvent("CardHit", event, runtime.getWorld().findActor(inLayer(layer, "hit"))!);
+        runtime.tick();
+        return sent();
+      };
+      expect(sent()).toEqual([false, "ignore", "2dbutton"]);
+      expect(run("Attach")).toEqual([true, "block", null]);
+      expect(run("Ignore")).toEqual([true, "ignore", null]);
+      expect(run("Detach")).toEqual([false, "ignore", "2dbutton"]);
+      expect(run("Attach")).toEqual([true, "ignore", null]);
+      expect(run("Destroy")).toEqual([false, "ignore", null]);
+    } finally { runtime.stop(); }
+  });
+
+  it("ends a hover and a press on the button they began on when it moves to another card meanwhile", () => {
+    const hud: SerializedSceneLayer = {
+      ...createDefaultSceneLayer(),
+      actors: ["left", "right"].flatMap((id) => [
+        createActor(id, id, { classId: "SceneLayerActor", components: [{ id: "bg", classId: "2DPanelComponent", properties: {} }] }),
+        // Two copies of one Class: their buttons share a component id.
+        createActor(`${id}-hit`, `${id} hit`, { classId: "SceneLayerActor", parentId: id, components: [{ id: "btn", classId: "2DButtonComponent", properties: {} }] }),
+      ]),
+    };
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud }, onCommand: () => {} });
+    try {
+      runtime.realizePlayWorld();
+      const layer = runtime.createSceneLayer("hud", 0)!;
+      runtime.start(); runtime.tick();
+      const actor = (id: string) => runtime.getWorld().findActor(inLayer(layer, id))!;
+      const state = (id: string) => ["hovered", "pressed"].map((name) => actor(id).components[0]!.getVariable(name));
+      const send = (card: string, ...events: Array<"onMouseEnter" | "onMouseLeave" | "onPressStart" | "onPressEnd">) => {
+        for (const event of events) runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: layer.guid, actorGuid: inLayer(layer, card), componentId: "btn", event });
+      };
+      // A finger on each card.
+      send("right", "onMouseEnter", "onPressStart");
+      send("left", "onMouseEnter", "onPressStart");
+      actor("left-hit").setVariable("parentId", inLayer(layer, "right"));
+      runtime.tick();
+      send("left", "onPressEnd", "onMouseLeave");
+      runtime.tick();
+      expect(state("left-hit")).toEqual([false, false]);
+      expect(state("right-hit")).toEqual([true, true]);
+    } finally { runtime.stop(); }
   });
 
   it("uses 2D Text as the 2DButton sibling visual and stamps overlay HitTest", () => {

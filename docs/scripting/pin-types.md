@@ -76,7 +76,7 @@ To String, [Format String](class/format-string.md), [Print](class/print.md) and 
 
 Haptic has two kinds of wildcard pin:
 
-- **Generic pins**, on nodes such as [Get Array Item](class/get-array-item.md), [For Each](class/for-each.md) and [Select](class/select.md), take the type of the first wire you connect. The node's other generic pins then use that type too. Disconnect the wires and they become generic again.
+- **Generic pins**, on nodes such as [Get Array Item](class/get-array-item.md), [For Each](class/for-each.md) and [Select](class/select.md), take the type of the first wire you connect. The node's other generic pins then use that type too. When the wires bring several classes, they use the one that is a parent of all the others, whichever you connected first, so an array of **Actor** also takes objects of your own actor classes. Disconnect the wires and they become generic again.
 - [Make Array](class/make-array.md) and [Make Map](class/make-map.md) start generic, but keep their type once you enter values in them, even after you disconnect their wires. Connecting a wire of another type asks before it changes the type and removes values.
 - **Any pins**, such as the **Value** of [Print](class/print.md), accept every type. To turn an Any value back into a typed value, use a Wildcard to node such as [Wildcard to Float](class/wildcard-to-float.md). It returns **Success** and uses **Fallback** when the value has another type. [Wildcard Type of](class/wildcard-type-of.md) and [Wildcard Is](class/wildcard-is.md) check the type first.
 

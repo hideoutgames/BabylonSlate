@@ -50,7 +50,7 @@ export type {
 } from "./preview-protocol";
 export {
   exportGame,
-  zipExport,
+  zipFileMap,
   parseGameManifest,
   defaultPlayerIndexHtml,
   SAFE_ZIP_MTIME,

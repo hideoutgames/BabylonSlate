@@ -150,16 +150,18 @@ describe("navigation nodes", () => {
       const onBeginPlay = new Function(`${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => unknown;
       const logs: string[] = [];
       const moves: unknown[][] = [];
-      let finish: (result: string) => void = () => {};
+      const waiting = new Map<number, (result: string) => void>();
+      const delays: Array<() => void> = [];
       const entry = onBeginPlay({
         // Target is unwired: the actor running the graph.
         self: { guid: "walker" },
-        moveTo: (...args: unknown[]) => { moves.push(args); return 7; },
-        waitMoveTo: (handle: number) => ({ then: (resolve: (value: string) => void) => { if (handle === 7) finish = resolve; } }),
+        moveTo: (...args: unknown[]) => 6 + moves.push(args),
+        waitMoveTo: (handle: number) => ({ then: (resolve: (value: string) => void) => { waiting.set(handle, resolve); } }),
+        delay: () => ({ then: (resolve: () => void) => { delays.push(resolve); } }),
         formatValue: (value: unknown) => value,
         log: (_severity: string, category: string, value: unknown) => logs.push(`${category}: ${String(value)}`),
       });
-      return { logs, moves, entry, finish: (result: string) => finish(result) };
+      return { logs, moves, delays, entry, finish: (result: string, move = 1) => waiting.get(6 + move)?.(result) };
     }
 
     it("compiles to the plain call, waiting for nothing, while On Finished is unwired", () => {
@@ -182,6 +184,30 @@ describe("navigation nodes", () => {
       finish("Success");
       expect(logs).toEqual(["Then: None", "Done: Success"]);
       expect(ended).toBe(true);
+    });
+
+    it("ends once On Finished has run for each of two moves of one node that were on their way at once", () => {
+      // Both outputs of First lead to Second, whose first output waits for a Delay.
+      const { logs, delays, entry, finish } = run(compileGraph({
+        id: "g",
+        kind: "event",
+        nodes: [
+          node("entry", "flow.event.beginPlay"), node("first", "navigation.moveTo"), node("second", "navigation.moveTo"),
+          node("delay", "timers.delay"), node("done", "debug.log", { category: "Done" }),
+        ],
+        edges: [
+          edge("entry", "execOut", "first", "execIn"), edge("first", "execOut", "second", "execIn"), edge("first", "onFinished", "second", "execIn"),
+          edge("second", "execOut", "delay", "execIn"), edge("second", "onFinished", "done", "execIn"), edge("second", "result", "done", "message"),
+        ],
+      }, { assetGuid: "a", registry }));
+      let ended = false;
+      (entry as PromiseLike<unknown>).then(() => { ended = true; });
+      finish("Success", 1);
+      for (const resume of delays) resume();
+      finish("Success", 3);
+      expect([logs, ended]).toEqual([["Done: Success"], false]);
+      finish("Aborted", 2);
+      expect([logs, ended]).toEqual([["Done: Success", "Done: Aborted"], true]);
     });
   });
 

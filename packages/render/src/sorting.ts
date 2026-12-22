@@ -163,14 +163,9 @@ export function configureCutoutSorting(scene: Pick<Scene, "setRenderingOrder">):
   }
 }
 
-function usesSpriteOrTilemapSorting(actor: {
-  components: ReadonlyArray<{ classId: string }>;
-}): boolean {
-  return actor.components.some(
-    (component) =>
-      component.classId === "SpriteComponent" ||
-      component.classId === "TilemapComponent",
-  );
+/** Components whose visuals draw in their sorting layer's group (`applyComponentSorting`). */
+function sortsByLayer(component: { classId: string }): boolean {
+  return component.classId === "SpriteComponent" || component.classId === "TilemapComponent";
 }
 
 /**
@@ -189,19 +184,24 @@ export function applyWorldVisualGroup(
   actor: { components: ReadonlyArray<{ id?: string; classId: string }> },
   isOtherActor: (node: { name: string }) => boolean = () => false,
 ): void {
-  if (usesSpriteOrTilemapSorting(actor)) return;
-  const underOtherActor = (child: GroupedMesh) => {
-    for (let node: GroupedMesh | null = child; node && node !== mesh; node = (node.parent as GroupedMesh | null) ?? null)
+  const layered = actor.components.some(sortsByLayer);
+  // Whether each component's visual sorts by layer, by its name (`editorComponentMeshName`); its parts hang under it.
+  const visuals = layered ? new Map(actor.components.map((component) => [`${mesh.name}|${component.id}`, sortsByLayer(component)])) : undefined;
+  // A child actor keeps the group its own components give it, and a Sprite or Tilemap its sorting layer's.
+  const keepsGroup = (child: GroupedMesh) => {
+    for (let node: GroupedMesh | null = child; node && node !== mesh; node = (node.parent as GroupedMesh | null) ?? null) {
       if (isOtherActor(node)) return true;
-    return false;
+      const sorted = visuals?.get(node.name);
+      if (sorted !== undefined) return sorted;
+    }
+    return layered;
   };
   const groupOf = overlayVisualGroup(mesh, actor);
-  if (!isEditorHelperBillboard(mesh)) {
+  if (!isEditorHelperBillboard(mesh) && !layered) {
     mesh.renderingGroupId = groupOf(mesh);
   }
   for (const child of mesh.getChildMeshes()) {
-    // A child actor keeps the group its own components give it.
-    if (isEditorHelperBillboard(child) || underOtherActor(child)) continue;
+    if (isEditorHelperBillboard(child) || keepsGroup(child)) continue;
     const group = groupOf(child);
     // A pool member draws in its group's rendering group (its own setter warns and does nothing).
     if (child instanceof InstancedMesh) setMeshRenderingGroup(child, group);

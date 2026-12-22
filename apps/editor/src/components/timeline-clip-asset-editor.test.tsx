@@ -88,6 +88,9 @@ describe("Timeline Clip asset proxies", () => {
     expect(["a", "b", "c"].map(rowSelected)).toEqual(["false", "false", "true"]);
     clickRow("a", { shiftKey: true });
     expect(["a", "b", "c"].map(rowSelected)).toEqual(["true", "true", "true"]);
+    // Another range starts from the same row, not from the end of the last one.
+    clickRow("b", { shiftKey: true });
+    expect(["a", "b", "c"].map(rowSelected)).toEqual(["false", "true", "true"]);
     clickRow("b");
     expect(["a", "b", "c"].map(rowSelected)).toEqual(["false", "true", "false"]);
     expect(within(screen.getByTestId("timeline-clip-inspector-proxy")).getByLabelText("Name")).toHaveProperty("value", "Door 2");

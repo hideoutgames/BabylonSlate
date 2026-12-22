@@ -194,7 +194,7 @@ export class SpriteTileColliders {
   /** The tile installation a TilemapComponent's collision descriptor covers, and its Set Tile cells. */
   pushTilemapDescriptor(descriptor: DescriptorScratch, component: ActorComponent): void {
     descriptor.push(this.tileInstallation);
-    descriptor.push(tilemapCellsCopy(component));
+    descriptor.push(tilemapCellsCopy(component, componentAssetGuid(component)));
   }
 
   /**
@@ -225,7 +225,7 @@ export class SpriteTileColliders {
     );
     if (tilemap && colliderHasVolume("chain", tilemap.transform.scale)) {
       const assetGuid = componentAssetGuid(tilemap);
-      const cells = tilemapCellsCopy(tilemap);
+      const cells = tilemapCellsCopy(tilemap, assetGuid);
       let prepared = this.tilemapCollidersByComponent.get(tilemap);
       if (prepared?.assetGuid !== assetGuid || prepared.cells !== cells) {
         const collected = new Map<string, ColliderDesc>();
@@ -337,7 +337,7 @@ export class SpriteTileColliders {
 
   private tilemapLight(component: ActorComponent, collisionOn: boolean): Occluder2DShape[] {
     const assetGuid = componentAssetGuid(component);
-    const cells = tilemapCellsCopy(component);
+    const cells = tilemapCellsCopy(component, assetGuid);
     let prepared = this.tilemapLightByComponent.get(component);
     if (prepared?.assetGuid !== assetGuid || prepared.cells !== cells) {
       prepared = { assetGuid, cells, on: null, off: null };

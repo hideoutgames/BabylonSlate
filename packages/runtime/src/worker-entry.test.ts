@@ -739,6 +739,28 @@ describe("worker entry snapshot transport", () => {
       expect(serials).toEqual([serials[0], serials[0]! + 1, serials[0]! + 2]);
     });
 
+    it("runs a Start Paused session that was resumed while it still booted", async () => {
+      let finishScripts!: () => void;
+      const prototype = Object.getPrototypeOf(createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true })) as RuntimeDriver;
+      const loading = vi.spyOn(prototype, "loadScripts").mockReturnValue(new Promise((resolve) => { finishScripts = resolve; }));
+      try {
+        const worker = await bootWorker({ type: "load", sceneAssetGuid: "main", frameSource: "host", scene: scene() }, [{ type: "loadScripts", scripts: [] }]);
+        send!({ type: "setPaused", paused: true });
+        const press = (requestId: number, paused: boolean) =>
+          send!({ type: "sessionBoundary", sessionGeneration: 0, requestId, action: { kind: "pause", reason: "user", paused } });
+        // The editor asks for the pause again once its session is up; then the user presses Resume.
+        press(1, true);
+        press(2, false);
+        await vi.waitFor(() => expect(worker.kinds().filter((kind) => kind === "sessionBoundaryResult")).toHaveLength(2));
+        finishScripts();
+        const recycle = await untilRunning(worker, vi.spyOn(worker.runtime, "frame"));
+        const at = worker.runtime.getWorld().clock.tickIndex;
+        worker.sendFrames(3);
+        recycle();
+        expect(worker.runtime.getWorld().clock.tickIndex).toBeGreaterThan(at);
+      } finally { loading.mockRestore(); }
+    });
+
     it("answers every signal while paused and when the frame throws", async () => {
       const worker = await bootWorker({ type: "load", sceneAssetGuid: "main", frameSource: "host", scene: scene() });
       const frame = vi.spyOn(worker.runtime, "frame");

@@ -59,6 +59,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
   const slot = (actor: Actor): number | undefined => rt.actorSlot(actor);
   const canRun = (owner: EngineObject): boolean => rt.admission.canRun(owner);
   const continueSimulation = (owner: EngineObject | null): Promise<void> | undefined => rt.waits.continueSimulation(owner);
+  const runOnceSpawned = (object: EngineObject, call: () => void): boolean => rt.admission.runOnceSpawned(object, call);
   // Editor Play sends the unpackaged assets (perhaps none); exported games send nothing and never warn.
   const warnedFolders = new Set<string>();
   const assetCatalog = new RuntimeAssetCatalog(options.assetCatalog, options.unpackagedAssetCatalog ? {
@@ -76,6 +77,8 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     getAssetCatalog: () => assetCatalog,
     seed: options.seed,
     canRunOwner: (owner) => rt.admission.canRun(owner),
+    loadingActors: () => rt.admission.loadingActors(),
+    runOnceSpawned,
     inputBindings: rt.resolver.bindings,
     // The input mode decides which side of the game reads the device: the other reads idle input.
     getInputState: (input, owner) => rt.inputMode.inputState(owner, input),
@@ -116,14 +119,12 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
         if (!owner || !assetGuid || !base) return;
         const next = setTiles(base, layerId, [{ x, y, id: gid }]);
         if (next === base) return;
-        setTilemapCellsCopy(component, next);
-        const slotId = rt.renderSlots.recordedSlot(owner);
-        if (slotId !== undefined) {
-          rt.emit({ type: "setTilemapCells", slotId, componentId: component.guid, assetGuid, writes: [{ layerId, x, y, gid }] });
-          // Its 2D light shadows follow its cells.
-          rt.renderEmitter.emitActorOccluders2D(owner, slotId);
-        }
-        rt.physics.forActor(owner)?.applyComponent(component);
+        setTilemapCellsCopy(component, assetGuid, next);
+        const first = rt.renderEmitter.queueTilemapCell(component, assetGuid, { layerId, x, y, gid });
+        // Outside a tick (after a latent node) the cells go once the script that writes them returns.
+        if (first && !rt.ticks.processing) queueMicrotask(() => { if (!rt.stopped) rt.renderEmitter.flushTilemapCells(); });
+        // The next physics step rebuilds its collision once, however many cells were written.
+        rt.physics.forActor(owner)?.markActorsDirty([owner]);
       },
     },
     physicsWorldKindOf: (actor) => (actor.sceneLayerId ? "2d" : rt.physics.kind),
@@ -239,7 +240,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     }),
     setGlobalParameter: (collection, name, value, types) => rt.globalParameters.set(collection, name, value, types) !== null,
     getGlobalParameter: (collection, name, types) => rt.globalParameters.get(collection, name, types),
-    ...createNavigationHostBindings({ navigation: () => rt.navigation }),
+    ...createNavigationHostBindings({ navigation: () => rt.navigation, runOnceSpawned }),
     // A move's end resumes its On Finished in the tick it is reported, through the session boundary.
     waitMoveTo: (handle, owner) => {
       const ended = rt.navigation.waitMove(handle, (owner instanceof ActorComponent ? owner.owner : owner)?.guid);

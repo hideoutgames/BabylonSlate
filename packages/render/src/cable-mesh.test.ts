@@ -283,6 +283,15 @@ describe("cable rendering", () => {
     }
   });
 
+  it("hangs in Earth's gravity until its first packet or a Scene's own gravity", () => {
+    const { scene } = setup();
+    // As strong a push to the side as gravity's pull: 4 m of cable between pins 3 m apart hangs 1.177 m out at 45°.
+    const mesh = createCableMesh(scene, "cable", { endPosition: [300, 0, 0], numSegments: 16, numSides: 4, cableForce: [0, 0, 981] });
+    const middle = ringCenters(mesh, 4)[8]!;
+    expect(middle.y).toBeCloseTo(-83.2, 0);
+    expect(middle.z).toBeCloseTo(83.2, 0);
+  });
+
   it("simulates editor cables toward a target dragged without a document apply, then sleeps without uploads", () => {
     const { scene } = setup();
     const sync = new EditorSceneSync(scene);

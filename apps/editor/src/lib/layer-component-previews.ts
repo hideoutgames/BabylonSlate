@@ -8,7 +8,8 @@ import {
   parseLayerComponentProperties,
   sceneLayerToEditorScene,
   type SceneLayerPreviewClass,
-  isUIControl2DClass,
+  overlayButtons,
+  overlaySlotParentComponent,
   type SerializedActor,
   type SerializedComponent,
   type SerializedScene,
@@ -65,17 +66,12 @@ export function layerComponentPreviews(actors: readonly SerializedActor[], sourc
   return { entries: [...entries.values()], contentActors };
 }
 
-/** Components that draw a surface: a Button on an actor with one draws nothing of its own, in Play as in a Scene Layer. */
-const SURFACE_CLASS_IDS = new Set([
-  "2DMaterialComponent", "2DTextureComponent", "2DPanelComponent", "2DTextComponent", "2DRichTextComponent", "SpriteComponent", "MeshComponent",
-  "2DJoystickComponent", "2DPainterComponent",
-]);
-
 /**
  * A Class's components for its preview. The Prefab preview stands each component in as its own actor, which would show
- * a Button's stand-in plane; the Class's one instance draws its Button only when nothing else on it draws a surface.
+ * the stand-in plane of a Button that only makes the Class's visual clickable and draws nothing (`overlayButtons`); one
+ * a box places keeps its place.
  */
 function classPreviewComponents(components: readonly SerializedComponent[]): SerializedComponent[] {
-  const surfaced = components.some((component) => SURFACE_CLASS_IDS.has(component.classId) || isUIControl2DClass(component.classId));
-  return surfaced ? components.filter((component) => component.classId !== "2DButtonComponent") : [...components];
+  const { areas, drawn } = overlayButtons({ components }), byId = new Map(components.map((component) => [component.id, component]));
+  return components.filter((component) => !areas.includes(component.id) || drawn.has(component.id) || overlaySlotParentComponent(component, (id) => byId.get(id)));
 }

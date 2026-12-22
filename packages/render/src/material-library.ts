@@ -820,16 +820,6 @@ export class MaterialLibrary {
     for (const scene of [...this.tracked]) this.releaseScene(scene);
   }
 
-  /** The generation is published: its graph built and its textures were admitted. Its program links later (see `acquire`). */
-  isReady(scene: Scene, assetGuid: string, doc: MaterialDocument, options?: MaterialAcquireOptions): boolean {
-    return this.isReadyPlan(scene, assetGuid, this.planFor(doc, options?.unlit), options);
-  }
-
-  private isReadyPlan(scene: Scene, assetGuid: string, plan: MaterialLowerResult, options?: MaterialAcquireOptions): boolean {
-    const entry = this.scenes.get(scene)?.get(cacheKey(assetGuid, options?.unlit, options?.instanceKey, options?.logicalSceneBuffers));
-    return plan.ok && !!entry && entry.hash === this.generationHash(plan.plan) && !isDisposedNodeMaterial(entry.material, scene);
-  }
-
   /** Recompile changed dependencies while retaining the last usable generation. */
   markDirty(): void {
     for (const scene of this.tracked) {

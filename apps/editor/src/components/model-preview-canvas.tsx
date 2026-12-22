@@ -467,7 +467,7 @@ export function ModelPreviewCanvas({
       </div>
       <canvas
         ref={canvasRef}
-        className="h-full w-full"
+        className="h-full w-full touch-none"
         data-testid="model-preview-canvas"
         aria-busy={!materials.ready}
       />

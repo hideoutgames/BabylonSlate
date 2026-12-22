@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { useEffect } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -7,6 +7,7 @@ import { createDefaultTimelineClipAsset, defaultTimelineProxyPreview, type Seria
 import { TIMELINE_PROXY_SHAPE_CLASS_ID } from "@haptic/render";
 import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-context";
 import { selectProxies, useSelectedProxies } from "../components/timeline-clip-asset-editor";
+import { NumericDragField } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { TimelineClipPreviewPanel } from "./timeline-clip-preview-panel";
 
@@ -181,6 +182,22 @@ describe("TimelineClipPreviewPanel", () => {
     act(() => options.onPickActor(null));
     expect(selected).toEqual([]);
     await waitFor(() => expect(harness.handle.editor.setSelectedActors).toHaveBeenLastCalledWith([]));
+  });
+
+  it("ends a value being typed when a finger presses it, and takes the keyboard from its field when the finger lifts", async () => {
+    const onChange = vi.fn();
+    render(<><NumericDragField aria-label="Radius" value={2} commitOnEnd onChange={onChange} /><SceneToolsProvider><TimelineClipPreviewPanel {...panel} /></SceneToolsProvider></>);
+    await waitFor(() => expect(harness.handle.loadScene).toHaveBeenCalled());
+    const radius = screen.getByLabelText("Radius");
+    act(() => radius.focus());
+    fireEvent.change(radius, { target: { value: "5" } });
+    expect(onChange).not.toHaveBeenCalled();
+    const canvas = screen.getByTestId("timeline-clip-preview-canvas");
+    act(() => dispatchPointerEvent(canvas, "pointerdown"));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(5);
+    expect(document.activeElement).toBe(radius);
+    act(() => dispatchPointerEvent(canvas, "pointerup"));
+    expect(document.activeElement).toBe(canvas);
   });
 
   it("shows the Joystick, whose stick flies the preview camera under a render lease", async () => {

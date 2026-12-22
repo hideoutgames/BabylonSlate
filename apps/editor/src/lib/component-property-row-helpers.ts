@@ -92,6 +92,8 @@ export type ComponentPropertyContext = {
   viewportMode?: import("@haptic/core").ViewportMode;
   /** The project's pixel-matched camera framing (`projectPixelMatchedLens`): Orthographic Size says what it resolves to. */
   pixelMatchedCamera?: import("./pixel-matched-camera-status").PixelMatchedCameraLens | null;
+  /** Several components edited together: the selection a rotation row edits and this one of it (`rotationField`). */
+  rotation?: { field: string; item: string };
 };
 
 export function rowId(actorId: string, componentId: string, key: string): string {
@@ -230,6 +232,15 @@ export function sliderRow(
  * or Padding row: the `px` unit and a drag of one pixel per pointer pixel.
  */
 export const LAYOUT_PIXEL_ROW = { unit: "px", sensitivity: 1 } as const;
+
+/**
+ * What a world length, speed or acceleration row (stored in centimetres) adds to a number, vector or range row: a drag of
+ * one centimetre per pointer pixel. It shows no unit.
+ */
+export const WORLD_LENGTH_ROW = { sensitivity: 1 } as const;
+
+/** `WORLD_LENGTH_ROW` for a length of a few centimetres (a cable's width, a bone's radius): one millimetre per pixel. */
+export const FINE_LENGTH_ROW = { sensitivity: 0.1 } as const;
 
 export function marginRow(
   actorId: string,

@@ -5,7 +5,7 @@
  * keyword, so it is read from the authored source's tokens, `findCodeMemberModifiers`). Pure: the caller passes Sucrase's transform and acorn's parser
  * (`code-tools.ts` loads both lazily), so nothing here type checks or transpiles beyond the strip.
  */
-import { findCodeMemberModifiers, formatMemberName, type CodeMemberName } from "@haptic/core";
+import { findCodeMemberModifiers, formatMemberName, isCodeIdentifier, type CodeMemberName } from "@haptic/core";
 
 type AcornParse = (input: string, options: Record<string, unknown>) => unknown;
 type SucraseTransform = (code: string, options: Record<string, unknown>) => { code: string };
@@ -227,58 +227,82 @@ function findOnLine(source: string, starts: readonly number[], line: number, nam
   const lineStart = starts[line - 1] ?? 0;
   const lineEnd = starts[line] ?? source.length;
   const text = source.slice(lineStart, lineEnd);
-  const pattern = new RegExp(`(?<![\\w$#])${name.replace(/[$]/g, "\\$")}(?![\\w$])`, "g");
+  const pattern = new RegExp(`(?<![\\p{ID_Continue}$#])${name.replace(/[$]/g, "\\$")}(?![\\p{ID_Continue}$])`, "gu");
   pattern.lastIndex = Math.min(fromColumn, text.length);
   const match = pattern.exec(text);
   return match ? lineStart + match.index : -1;
 }
 
-/** The text from `open` (an opening bracket) to its matching closer, and the offset after it. */
-function balanced(source: string, open: number): { inner: string; end: number } | null {
-  const pairs: Record<string, string> = { "(": ")", "<": ">", "[": "]", "{": "}" };
-  const stack: string[] = [];
-  for (let index = open; index < source.length; index++) {
-    const char = source[index]!;
-    if (char === "\"" || char === "'" || char === "`") {
-      const close = source.indexOf(char, index + 1);
-      if (close < 0) return null;
-      index = close;
+const STRING_OR_COMMENT = /(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1|\/\*[\s\S]*?\*\/|\/\/[^\n]*/y;
+
+/** `text` without its comments. */
+function withoutComments(text: string): string {
+  return text.replace(new RegExp(STRING_OR_COMMENT.source, "g"), (found) => found.startsWith("/") ? " " : found);
+}
+
+/**
+ * The characters of `text` from `from` that are code, each with how many brackets are open around it. Strings, comments
+ * and a function type's `=>`, which closes nothing, are left out.
+ */
+function* codeCharacters(text: string, from = 0): Generator<{ char: string; index: number; depth: number }> {
+  const open: string[] = [];
+  for (let index = from; index < text.length; index++) {
+    STRING_OR_COMMENT.lastIndex = index;
+    if (STRING_OR_COMMENT.test(text)) {
+      index = STRING_OR_COMMENT.lastIndex - 1;
       continue;
     }
-    if (pairs[char]) stack.push(pairs[char]!);
-    else if (char === stack[stack.length - 1]) {
-      stack.pop();
-      if (stack.length === 0) return { inner: source.slice(open + 1, index), end: index + 1 };
-    } else if (char === "=" && source[index + 1] === ">" && stack[stack.length - 1] === ">") {
-      index += 1;
+    const char = text[index]!;
+    if (char === "=" && text[index + 1] === ">") {
+      index++;
+      continue;
     }
+    if (")]}".includes(char)) {
+      // A `<` still open where another bracket closes compared two values.
+      while (open.at(-1) === "<") open.pop();
+      open.pop();
+    } else if (char === ">" && open.at(-1) === "<") open.pop();
+    yield { char, index, depth: open.length };
+    if ("([{<".includes(char)) open.push(char);
+  }
+}
+
+/** The text from `open` (an opening bracket) to its matching closer, and the offset after it. */
+function balanced(source: string, open: number): { inner: string; end: number } | null {
+  for (const { index, depth } of codeCharacters(source, open)) {
+    if (index > open && depth === 0) return { inner: source.slice(open + 1, index), end: index + 1 };
   }
   return null;
+}
+
+/** The offset of the first of `chars` in `text` that is code outside every bracket, from `from`; `text`'s length without one. */
+function topLevelOffset(text: string, chars: string, from = 0): number {
+  for (const { char, index, depth } of codeCharacters(text, from)) if (depth === 0 && chars.includes(char)) return index;
+  return text.length;
 }
 
 /** Splits at commas that are not inside brackets. */
 function splitTopLevel(text: string): string[] {
   const parts: string[] = [];
-  let depth = 0;
-  let current = "";
-  for (const char of text) {
-    if ("([{<".includes(char)) depth++;
-    else if (")]}>".includes(char)) depth--;
-    if (char === "," && depth === 0) {
-      parts.push(current);
-      current = "";
-    } else current += char;
+  let start = 0;
+  for (let end = 0; end < text.length; start = end + 1) {
+    end = topLevelOffset(text, ",", start);
+    parts.push(text.slice(start, end));
   }
-  if (current.trim()) parts.push(current);
-  return parts;
+  return parts.filter((part) => part.trim());
 }
 
 /** Reads `name?: Type = default` (modifiers and decorators aside) into its name, annotation and optionality. */
 function readParam(text: string): CodeMethodParam | null {
-  const match = /^\s*(?:(?:public|private|protected|readonly|override)\s+)*(\.\.\.)?\s*([A-Za-z_$][\w$]*)\s*(\?)?\s*(?::\s*([\s\S]*?))?\s*(=[\s\S]*)?$/.exec(text);
-  if (!match) return null;
-  const annotation = (match[4] ?? "").trim();
-  return { name: match[2]!, annotation, optional: Boolean(match[3] || match[5] || match[1]) };
+  const match = /^\s*(?:(?:public|private|protected|readonly|override)\s+)*(\.\.\.)?\s*([^\s?:=]+)\s*(\?)?\s*(:)?/.exec(text);
+  if (!match || !isCodeIdentifier(match[2]!)) return null;
+  const typed = match[0].length;
+  const initialiser = topLevelOffset(text, "=", typed);
+  return {
+    name: match[2]!,
+    annotation: match[4] ? text.slice(typed, initialiser).trim() : "",
+    optional: Boolean(match[1] || match[3] || initialiser < text.length),
+  };
 }
 
 /** The authored parameter list and return annotation of a method written at `offset` (its name). */
@@ -294,7 +318,7 @@ function authoredSignature(source: string, offset: number, name: string): { para
   if (source[index] !== "(") return { params: [], returnAnnotation: "" };
   const list = balanced(source, index);
   if (!list) return { params: [], returnAnnotation: "" };
-  const params = splitTopLevel(list.inner).map(readParam).filter((param): param is CodeMethodParam => param !== null);
+  const params = splitTopLevel(withoutComments(list.inner)).map(readParam).filter((param): param is CodeMethodParam => param !== null);
   const rest = source.slice(list.end);
   const returnMatch = /^\s*:\s*([^{]*?)\s*\{/.exec(rest);
   return { params, returnAnnotation: returnMatch ? returnMatch[1]!.trim() : "" };
@@ -303,8 +327,9 @@ function authoredSignature(source: string, offset: number, name: string): { para
 /** The annotation written after a field's name in the authored source, up to its `=` or `;`. */
 function authoredFieldAnnotation(source: string, offset: number, name: string): string {
   const rest = source.slice(offset + name.length);
-  const match = /^\s*[?!]?\s*:\s*([^=;\n]*?)\s*(?:=|;|\n|$)/.exec(rest);
-  return match ? match[1]!.trim() : "";
+  const colon = /^\s*[?!]?\s*:\s*/.exec(rest);
+  if (!colon) return "";
+  return withoutComments(rest.slice(colon[0].length, topLevelOffset(rest, "=;}\n", colon[0].length))).trim();
 }
 
 /** The type arguments of a `new Map<K, V>(…)` or `new Array<T>(…)` initialiser in the authored source, as `Map<K, V>`. */
@@ -763,9 +788,9 @@ function authoredDispatcherValues(source: string, offset: number, name: string):
   }
   const values: CodeDispatcherValue[] = [];
   for (const element of splitTopLevel(tuple.inner).map((part) => part.trim()).filter(Boolean)) {
-    const spread = /^\.\.\.\s*([A-Za-z_$][\w$]*)?/.exec(element);
+    const spread = /^\.\.\.\s*([\p{ID_Start}$_][\p{ID_Continue}$]*)?/u.exec(element);
     if (spread) return { error: `${name}'s value ${spread[1] ?? element} is a rest element; an Event Dispatcher has a fixed list of values.` };
-    const labelled = /^([A-Za-z_$][\w$]*)\s*(\?)?\s*:(?!:)\s*([\s\S]+)$/.exec(element);
+    const labelled = /^([\p{ID_Start}$_][\p{ID_Continue}$]*)\s*(\?)?\s*:(?!:)\s*([\s\S]+)$/u.exec(element);
     if (labelled?.[2] || (!labelled && element.endsWith("?"))) {
       return { error: `${name}'s value ${labelled?.[1] ?? element} is optional; every value of an Event Dispatcher is passed.` };
     }

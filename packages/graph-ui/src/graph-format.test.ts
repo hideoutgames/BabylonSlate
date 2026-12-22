@@ -1223,6 +1223,27 @@ describe("formatGraphNodes with several blocks", () => {
     expect(again.nodes).toEqual(knotted.nodes);
   });
 
+  it("leaves a loose sink that shares a value with a chain where the first Format put it", () => {
+    // Level with get, which print's block placed, first would sit in that block and take last down with every Format.
+    let next = [
+      node("get", 0, 0, dataOutPins),
+      node("print", 0, 0, execWithValueIn),
+      node("first", 0, 0, dataThruPins),
+      node("last", 220, 60, dataThruPins),
+    ];
+    const edges = [dataEdge("get", "print"), dataEdge("get", "first", "in"), dataEdge("first", "last", "in")];
+    const below = LANE + NODE_H + BLOCK_GAP;
+    for (let round = 0; round < 3; round++) {
+      next = layout(next, edges, []);
+      expect(next.map((entry) => [entry.id, entry.position.x, entry.position.y])).toEqual([
+        ["get", -BLOCK, LANE],
+        ["print", 0, 0],
+        ["first", 0, below],
+        ["last", BLOCK, below],
+      ]);
+    }
+  });
+
   it("formats a whole graph of tangled chains, sinks and lone nodes into separate blocks that overlap nothing", () => {
     const nodes = [
       node("event1", 0, 0),

@@ -40,6 +40,8 @@ const classState = vi.hoisted(() => ({
   /** The open document: the Hero Class, or the Rock Prefab asset. */
   documentId: "graph:assets/Hero.class.hasset",
   heroRootScale: null as [number, number, number] | null,
+  /** Replaces the Hero Class's components, for a test whose edits build on each other. */
+  heroComponents: null as import("@haptic/core").SerializedComponent[] | null,
 }));
 
 vi.mock("../context/document-workspace-context", () => ({
@@ -73,7 +75,7 @@ vi.mock("../context/document-context", async () => {
         members: [
           { id: "var-1", kind: "variable", name: "Health", typeId: "bool" },
         ],
-        components: [
+        components: classState.heroComponents ?? [
           createMeshComponent("prefab-mesh", "box"),
           {
             ...createMeshComponent("prefab-sphere", "sphere"),
@@ -167,7 +169,7 @@ function renderInspector(options?: {
   createAsset?: (request: { type: string }) => Promise<string>;
   documentation?: DocumentationHost;
 }) {
-  const inspector = (
+  const inspector = () => (
     <PrefabEditingProvider
       initialSelectedId={options && "selectedComponentId" in options ? options.selectedComponentId : PREFAB_ROOT_ID}
       initialSelectedIds={options?.selectedComponentIds}
@@ -180,13 +182,16 @@ function renderInspector(options?: {
     </PrefabEditingProvider>
   );
   const createAsset = options?.createAsset;
-  return render(
+  const ui = () => (
     <DocumentationContext.Provider value={options?.documentation ?? null}>
       {createAsset
-        ? <AssetCreateProvider value={{ canCreate: (type) => type === "Material" || type === "MaterialInstance", typeLabel: (type) => type, createAsset }}>{inspector}</AssetCreateProvider>
-        : inspector}
-    </DocumentationContext.Provider>,
+        ? <AssetCreateProvider value={{ canCreate: (type) => type === "Material" || type === "MaterialInstance", typeLabel: (type) => type, createAsset }}>{inspector()}</AssetCreateProvider>
+        : inspector()}
+    </DocumentationContext.Provider>
   );
+  const view = render(ui());
+  /** Shows the open documents as they are now. */
+  return { ...view, refresh: () => view.rerender(ui()) };
 }
 
 afterEach(() => {
@@ -197,6 +202,7 @@ afterEach(() => {
   classState.parentClass = "Actor";
   classState.documentId = "graph:assets/Hero.class.hasset";
   classState.heroRootScale = null;
+  classState.heroComponents = null;
   applyAssetDocumentChange.mockClear();
 });
 
@@ -597,6 +603,25 @@ describe("Inspector prefab component details", () => {
     const components = applyGraphChange.mock.calls[0]![1].components!;
     expect(components.find((component) => component.id === "prefab-mesh")?.transform?.position).toEqual([4, 0, 0]);
     expect(components.find((component) => component.id === "prefab-sphere")?.transform?.position).toEqual([6, 0, 0]);
+  });
+
+  it("turns the frame of every selected Physics Constraint to the X typed, past 90 degrees", () => {
+    classState.heroComponents = ["joint-a", "joint-b"].map((id) => ({ id, classId: "PhysicsConstraintComponent", properties: { kind: "fixed" } }));
+    const { refresh } = renderInspector({ selectedComponentIds: ["joint-a", "joint-b"] });
+    const x = () => screen.getByTestId("property-prefab-root-joint-a-frameA-x");
+    for (const edit of [
+      () => fireEvent.change(x(), { target: { value: "1" } }),
+      () => fireEvent.change(x(), { target: { value: "120" } }),
+      () => fireEvent.blur(x()),
+    ]) {
+      edit();
+      classState.heroComponents = applyGraphChange.mock.calls.at(-1)![1].components!;
+      refresh();
+    }
+    expect(classState.heroComponents.map(({ properties }) => {
+      const { x, y, z, w } = properties.frameA as Record<"x" | "y" | "z" | "w", number>;
+      return [x, y, z, w].map((value) => Number(value.toFixed(4)));
+    })).toEqual([[0.866, 0, 0, 0.5], [0.866, 0, 0, 0.5]]);
   });
 
   it("hides the rows and Transform only one selected component has", () => {

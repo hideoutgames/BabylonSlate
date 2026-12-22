@@ -29,6 +29,7 @@ Select an actor, then choose **Add Component > Rendering > Light**. You can also
 - World scenes only.
 - Spot and directional lights shine along the actor's forward (+Z) axis. Rotate the actor to aim them.
 - Only the first enabled directional light in a scene lights it. Others stay off.
+- A hidden actor's lights are off, in the viewport and in Play.
 - The viewport icon shows the state. White works as set, yellow is limited, and red is disabled or not lighting.
 - Scripts can use [Set Light Enabled](../scripting/class/set-light-enabled.md), [Set Light Color](../scripting/class/set-light-color.md) and [Set Light Intensity](../scripting/class/set-light-intensity.md).
 

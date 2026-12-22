@@ -11,6 +11,19 @@ import type { CommandMessage } from "@haptic/bridge";
 import { noteRenderChange } from "./render-change-journal";
 
 type LayoutCommand = Extract<CommandMessage, { type: "sceneLayerLayout" }>;
+/** A scrolling box's offset and range, as its layout says. */
+export type OverlayScroll = NonNullable<OverlayLayoutEntry["scroll"]>;
+/** Room (pixels) a scroll at its end may keep from rounding. */
+const SCROLL_END_TOLERANCE = 0.01;
+/**
+ * How well a box takes a scroll of `dx`, `dy` along its axes, of which the larger decides: 3 when it can move that way,
+ * 2 when it stands at that end, 1 when it scrolls along its other axis only, 0 when all it holds fits.
+ */
+export function overlayScrollFit(scroll: OverlayScroll, dx: number, dy: number): number {
+  const [delta, at, max] = Math.abs(dx) > Math.abs(dy) ? [dx, scroll.x, scroll.maxX] : [dy, scroll.y, scroll.maxY];
+  if (delta !== 0 && max > 0) return (delta > 0 ? max - at : at) > SCROLL_END_TOLERANCE ? 3 : 2;
+  return scroll.maxX > 0 || scroll.maxY > 0 ? 1 : 0;
+}
 const clips = new WeakMap<Node, OverlayLayoutRect | null>();
 const editorClipOwner = {};
 const virtualDisabled = new WeakMap<AbstractMesh, boolean>();
@@ -312,10 +325,11 @@ export class OverlayLayoutRenderer {
     }
     sceneClips.get(scene)?.refresh();
   }
-  scrollAt(layerId: string, x: number, y: number): OverlayLayoutEntry | undefined {
+  /** The scrolling box at a layer point that takes a scroll best (`fit`, the higher the better), the innermost of equals. */
+  scrollAt(layerId: string, x: number, y: number, fit: (scroll: OverlayScroll) => number = () => 0): OverlayLayoutEntry | undefined {
     const entries = this.layers.get(layerId)?.entries ?? [];
     return entries.filter(e => e.interactive !== false && e.scroll && overlayRectContains(e.rect, x, y) && (!e.clip || overlayRectContains(e.clip, x, y)))
-      .sort((a, b) => b.scrollAncestors.length - a.scrollAncestors.length)[0];
+      .sort((a, b) => fit(b.scroll!) - fit(a.scroll!) || b.scrollAncestors.length - a.scrollAncestors.length)[0];
   }
   remove(layerId: string): void {
     this.layers.delete(layerId);

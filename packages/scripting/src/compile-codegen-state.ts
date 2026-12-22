@@ -1,5 +1,5 @@
 import { generatedCommentText, type TrustGatedNode } from "@haptic/core";
-import type { GraphNode, LogicGraph } from "./ir";
+import type { GraphEdge, GraphNode, LogicGraph } from "./ir";
 import { findPin } from "./ir";
 import { isPureNode, type HoistBodyAnchor, type UnboxedVector } from "./node-registry";
 import { isSkippedNode, wiredNodeIds } from "./node-enabled-state";
@@ -7,7 +7,8 @@ import { createPureExpressions } from "./pure-expressions";
 import { subjectAccessOf } from "./compile-pin-values";
 import type { CompileAnchor, CompileOptions } from "./compile-types";
 import { collapseReroutes } from "./reroute";
-import { COW_HELPERS } from "./cow-helpers";
+import { copyExpression, COW_HELPERS, holdsRecord, isCopiedByValue } from "./cow-helpers";
+import type { PinType } from "./types";
 import {
   execSuccessorEdges,
   indexGraph,
@@ -43,9 +44,27 @@ export type LoopFrame = { label?: string; opening: BodyLine; fork: number };
  */
 export type ForkFrame = { jumps: Map<string, { keyword: "continue" | "break"; label: string; fork: number }>; returns: boolean };
 
+/** The empty lines around one run of an input event's chain, where a waiting entry puts the run's own function. */
+export type InputRun = { start: BodyLine; end: BodyLine };
+
+/** An exec input a chain arrives at. Control inputs (Gate Open/Close, Do Once Reset) are distinct states of their node. */
+export type ExecInput = { key: string; nodeId: string; pinId?: string };
+/** A labelled block, opened only when a chain jumps out of it. */
+export type JumpBlock = { label: string; opening: BodyLine; used: boolean };
 /**
- * Follows exec wires into their chains. compile-exec-chain passes its own, so
- * the flow modules that call it never import that module.
+ * Code that ends where the chains in it end, so exclusive chains that meet again share what follows: each leaves the
+ * `merges` block of the input they meet at, and that input's chain comes after the block, once. `after` holds the inputs
+ * by the node whose outputs part the chains (`execMerges`); `end` closes the whole.
+ */
+export type ExecRegion = {
+  readonly merges: Array<JumpBlock & ExecInput>;
+  after?: ReadonlyMap<string, readonly ExecInput[]>;
+  end?: JumpBlock;
+};
+
+/**
+ * Follows exec wires into their chains. compile-exec-chain passes its own, so the flow modules that call it never import
+ * that module. The last of the chains ends the caller's code: a caller with code after them calls it in `ownRegion`.
  */
 export type EmitAlong = (s: CodegenState, edges: ExecTarget[], visited: ExecPath) => void;
 
@@ -77,17 +96,27 @@ export type CodegenState = {
   readonly hoistedPureHelpers: Map<string, string>;
   /** True when the graph runs an ExecuteScript node (disables shared empty Map sentinel). */
   readonly hasExecuteScript: boolean;
-  /** `variables.get` node ids reading an array/map whose value escapes and must be marked shared. */
+  /** `variables.get` node ids reading an array/map (or what `changedByCode` adds) whose value escapes and must be marked shared. */
   readonly sharedContainerReads: ReadonlySet<string>;
+  /** The others of those reads: the nodes reading the value only look at it, or hand it on (`keptOutputs`). */
+  readonly lookingContainerReads: ReadonlySet<string>;
+  /** Pure outputs (`<node id>:<pin id>`) that can be a variable's own vector or Structure, which Code changes in place, where a node keeps it. */
+  readonly keptOutputs: ReadonlySet<string>;
   /**
    * Array/map data outputs (`<node id>:<pin id>`, Get Variable excluded) that more than one wire
    * reads: their value is marked shared where it is materialised, so no consumer mutates it in place.
    */
   readonly fannedOutContainers: ReadonlySet<string>;
   readonly body: BodyLine[];
+  /** The runs an input event's entry can start in one tick (`emitInputRun`). */
+  readonly inputRuns: InputRun[];
   readonly loopStack: LoopFrame[];
   /** The forks open around what is being emitted, innermost last. */
   readonly forks: ForkFrame[];
+  /** The code being emitted that ends where its chains end (`ownRegion`). */
+  region: ExecRegion;
+  /** Whether several wires lead to one exec input of the graph, so its chains may merge. */
+  readonly hasExecMerges: boolean;
   nextLabel: number;
   /**
    * Whether the compile skips the node (`isSkippedNode`): disabled, an auto-disabled event, or
@@ -175,7 +204,7 @@ export function createCodegenState(
   const dataGraph = withSkippedDataResolved(graph, index, shouldStrip);
   const dataIndex = dataGraph === graph ? index : indexGraph(dataGraph);
   const hasExecuteScript = graph.nodes.some((node) => node.typeId === "debug.executeScript" && !shouldStrip(node));
-  const { sharedContainerReads, fannedOutContainers } = analyzeContainerOwnership(dataGraph, dataIndex, options);
+  const { sharedContainerReads, lookingContainerReads, keptOutputs, fannedOutContainers } = analyzeContainerOwnership(dataGraph, dataIndex, options);
   const hoisted: HoistChunk[] = [];
   const hoistedPureHelpers = new Map<string, string>();
   const hoistPureHelper = (namePrefix: string, source: string): string => {
@@ -199,10 +228,15 @@ export function createCodegenState(
     hoistedPureHelpers,
     hasExecuteScript,
     sharedContainerReads,
+    lookingContainerReads,
+    keptOutputs,
     fannedOutContainers,
     body: [],
+    inputRuns: [],
     loopStack: [],
     forks: [],
+    region: { merges: [] },
+    hasExecMerges: sharesExecInput(graph, index),
     nextLabel: 0,
     shouldStrip,
     instrumentLoops: options.instrumentInfiniteLoops === true,
@@ -244,6 +278,16 @@ export function createCodegenState(
   };
 }
 
+function sharesExecInput(graph: LogicGraph, index: GraphIndex): boolean {
+  const reached = new Set<string>();
+  return graph.edges.some((edge) => {
+    const node = index.node(edge.targetNodeId);
+    if (!node || findPin(node, edge.targetPinId)?.kind !== "exec") return false;
+    const key = `${edge.targetNodeId}\0${edge.targetPinId}`;
+    return reached.has(key) || !reached.add(key);
+  });
+}
+
 /** Nodes that only inspect (or clone) a container pin without retaining an alias to it. */
 const NON_ESCAPING_CONTAINER_CONSUMERS: Readonly<Record<string, ReadonlySet<string>>> = {
   "array.length": new Set(["array"]),
@@ -281,7 +325,8 @@ const FRESH_CONTAINER_PRODUCERS: ReadonlySet<string> = new Set([
 /**
  * Exec nodes that run no script code before they return, so all they can change is the variable they name. A loop body
  * with any other node (a call, a spawn whose Begin Play runs, a dispatcher) iterates a copy of its container: a node
- * missing here costs that copy, while one listed wrongly would let the loop skip or repeat items.
+ * missing here costs that copy, while one listed wrongly would let the loop skip or repeat items. Set Variable is one
+ * only for a variable a Class declares (`isLoopBodyReadOnlyFor`).
  */
 export const ENGINE_ONLY_LOOP_BODY_NODES: ReadonlySet<string> = new Set([
   "flow.branch", "flow.sequence", "flow.break", "flow.flipFlop", "flow.doOnce", "flow.doN", "flow.gate",
@@ -366,6 +411,8 @@ export function isLoopBodyReadOnlyFor(
     if (someDataDependency(s.dataIndex, dataInputSources(s.dataIndex, node), runsScriptCode, dataVisited)) return false;
 
     if (node.typeId === "variables.set") {
+      // An engine property can run an event as it is written (On Text Changed, a control's On Value Changed).
+      if (node.properties.propertyKey) return false;
       const setVarKey = variableIdentityKey(node);
       if (varKey !== undefined && setVarKey === varKey) return false;
       // A non-implicitSelf `variables.set` could target `ctx.self` at runtime.
@@ -457,27 +504,63 @@ function writesWiredReference(index: GraphIndex, node: GraphNode, options: Compi
 /**
  * `variables.get` reads of containers whose references escape to non-observer nodes, and other
  * container outputs that several wires read. A wire into a reference input passes the variable,
- * not its value, so it gives the container no second owner.
+ * not its value, so it gives the container no second owner. In a project with Code classes
+ * (`CompileOptions.changedByCode`), a vector or Structure of a variable, on its own or in a container,
+ * is shared too where a node keeps it: as it is read, or as the pure node that hands it on gives it
+ * (`keptOutputs`), so reading one item of an array copies that item.
  */
 function analyzeContainerOwnership(
   graph: LogicGraph,
   index: GraphIndex,
   options: CompileOptions,
-): { sharedContainerReads: Set<string>; fannedOutContainers: Set<string> } {
-  const sharedContainerReads = new Set<string>();
+): { sharedContainerReads: Set<string>; lookingContainerReads: Set<string>; keptOutputs: Set<string>; fannedOutContainers: Set<string> } {
+  const outputType = (edge: GraphEdge) => {
+    const source = index.node(edge.sourceNodeId);
+    return source && findPin(source, edge.sourcePinId)?.type;
+  };
+  const changedByCode = (node: GraphNode) => options.changedByCode === true && node.typeId === "variables.get" &&
+    node.properties.scope !== "local" && holdsRecord(findPin(node, "value")?.type ?? { kind: "exec" });
+  /** An exec node can store what is wired into it, and a script can that a pure node runs. */
+  const keeps = (node: GraphNode | undefined) => !node || !isPureNode(options.registry.get(node.typeId), node) || runsScriptCode(node);
+  const handing = new Map<string, boolean>();
+  /** Whether a pure node can hand on a variable's own vector (Select, Get Array Item); one that works on components (`codegenUnboxed`) makes a new one. */
+  const handsOn = (node: GraphNode): boolean => {
+    const known = handing.get(node.id);
+    if (known !== undefined) return known;
+    handing.set(node.id, false);
+    const hands = changedByCode(node) || (!keeps(node) && !options.registry.get(node.typeId)?.codegenUnboxed && node.pins.some((pin) => {
+      const edge = pin.direction === "in" && pin.kind === "data" ? index.incoming(node.id, pin.id) : undefined;
+      const source = edge && index.node(edge.sourceNodeId);
+      return !!edge && !!source && isCopiedByValue(outputType(edge)) && handsOn(source);
+    }));
+    handing.set(node.id, hands);
+    return hands;
+  };
+  const keptOutputs = new Set<string>();
+  for (const edge of options.changedByCode ? graph.edges : []) {
+    const source = index.node(edge.sourceNodeId);
+    if (source && source.typeId !== "variables.get" && keeps(index.node(edge.targetNodeId)) && isCopiedByValue(outputType(edge)) && handsOn(source)) {
+      keptOutputs.add(`${source.id}:${edge.sourcePinId}`);
+    }
+  }
+
+  const sharedContainerReads = new Set<string>(), lookingContainerReads = new Set<string>();
   for (const node of graph.nodes) {
     if (node.typeId !== "variables.get") continue;
     const outPin = findPin(node, "value");
-    if (!outPin || !isContainerType(outPin.type)) continue;
+    if (!outPin) continue;
+    const byCode = changedByCode(node);
+    if (!byCode && !isContainerType(outPin.type)) continue;
     const outs = index.outgoing(node.id).filter((edge) => edge.sourcePinId === "value");
     const escapes = outs.some((edge) => {
       const target = index.node(edge.targetNodeId);
       if (!target) return true;
       if (isReferenceInput(target, edge.targetPinId, options)) return false;
+      if (byCode) return keeps(target);
       const safePins = NON_ESCAPING_CONTAINER_CONSUMERS[target.typeId];
       return !safePins || !safePins.has(edge.targetPinId);
     });
-    if (escapes) sharedContainerReads.add(node.id);
+    (escapes ? sharedContainerReads : lookingContainerReads).add(node.id);
   }
 
   // One container value read by several consumers has several owners; Get Variable reads are handled above.
@@ -491,11 +574,15 @@ function analyzeContainerOwnership(
     }
   }
 
-  return { sharedContainerReads, fannedOutContainers };
+  return { sharedContainerReads, lookingContainerReads, keptOutputs, fannedOutContainers };
 }
 
 function isContainerType(type: GraphNode["pins"][number]["type"]): boolean {
   return type.kind === "array" || type.kind === "map";
+}
+
+function hoistCowHelpers(s: CodegenState): void {
+  if (!s.hoisted.some((chunk) => chunk.source === COW_HELPERS)) s.hoisted.push({ nodeId: "", source: COW_HELPERS });
 }
 
 /**
@@ -503,8 +590,14 @@ function isContainerType(type: GraphNode["pins"][number]["type"]): boolean {
  * the value reaches more than one owner, so none may mutate it in place.
  */
 export function cowShared(s: CodegenState, expression: string): string {
-  if (!s.hoisted.some((chunk) => chunk.source === COW_HELPERS)) s.hoisted.push({ nodeId: "", source: COW_HELPERS });
+  hoistCowHelpers(s);
   return `__cowShare(${expression})`;
+}
+
+/** A copy of `expression`, a value of `type` that may be a variable's own, which Code changes in place (`keptOutputs`). */
+export function cowCopied(s: CodegenState, type: PinType, expression: string): string {
+  hoistCowHelpers(s);
+  return copyExpression(type, expression);
 }
 
 function sharedPureOutputs(graph: LogicGraph, index: GraphIndex, options: CompileOptions): Set<string> {
@@ -527,7 +620,14 @@ function sharedPureOutputs(graph: LogicGraph, index: GraphIndex, options: Compil
   return shared;
 }
 
-/** Resets the per-entry fields before an entry point is emitted. */
+/** Emits chains that the caller's code goes on after, such as a loop's body: none of them jumps to a merge around it. */
+export function ownRegion(s: CodegenState, emit: () => void): void {
+  const around = s.region;
+  s.region = { merges: [] };
+  emit();
+  s.region = around;
+}
+
 /** `continue label;` or `break label;`, to a scope opened `fork` forks deep: out of this chain's own forks, by their return. */
 export function emitJump(s: CodegenState, keyword: "continue" | "break", label: string, fork: number, anchor: Parameters<typeof emitBody>[2]): void {
   const jump = `${keyword} ${label}`;
@@ -539,9 +639,12 @@ export function emitJump(s: CodegenState, keyword: "continue" | "break", label: 
   emitBody(s, `  return ${JSON.stringify(jump)};`, anchor);
 }
 
+/** Resets the per-entry fields before an entry point is emitted. */
 export function beginEntry(s: CodegenState): void {
   s.body.length = 0;
+  s.inputRuns.length = 0;
   s.forks.length = 0;
+  s.region = { merges: [] };
   s.outputDecls.clear();
   s.exprCache.clear();
   s.unboxedCache.clear();

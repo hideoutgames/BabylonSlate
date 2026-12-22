@@ -16,6 +16,7 @@
  * variable's name. A value or track whose variable is gone, a value the variable's type no longer takes and a track
  * whose value type no longer matches its variable never reach the game; documents keep them (they are reported).
  */
+import { holdsBlackboardValue } from "@haptic/behaviour-tree/catalog";
 import { walkAncestry } from "@haptic/editor-kit";
 import { CODE_ASSET_TYPE, classIdForAssetPath, timelineValueTypeFor, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
 import {
@@ -185,10 +186,6 @@ export function classVariableValuesForRuntime(
 export const RUNTIME_VALUE_DOCUMENT_TYPES: ReadonlySet<string> = new Set([
   "Scene", "SceneLayer", "DataTree", "DataDefinition", "Structure", "Blackboard", "BehaviourTree",
   "TimelineClip2D", "TimelineClip3D", "ActorDefaults", "Prefab",
-]);
-
-const BLACKBOARD_VALUE_NODES: ReadonlySet<string> = new Set([
-  "bt.task.setBlackboard", "bt.service.setBlackboard", "bt.decorator.compareBlackboardValue",
 ]);
 
 /**
@@ -455,7 +452,7 @@ export function mapDocumentTypedValues(
           if (slot.id && Object.hasOwn(variables, slot.id)) set(variables, slot.id, slot, { kind: "variable", parts: named(record.name, slot.name) });
         }
       }
-      if (blackboardKeys && BLACKBOARD_VALUE_NODES.has(record.classId) && isRecord(record.properties)) {
+      if (blackboardKeys && holdsBlackboardValue(record.classId) && isRecord(record.properties)) {
         const properties = record.properties;
         const key = blackboardKeys.find((entry) => entry.name === properties.key);
         const slot = typedValueSlotOfPinType(key?.type);

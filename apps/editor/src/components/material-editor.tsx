@@ -37,7 +37,8 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@haptic/ui/components/toggle-group";
-import { GraphEditor, type GraphPasteElements, type PaletteNode } from "@haptic/graph-ui";
+import { GraphEditor, type GraphPasteElements, type GraphPasteResult, type PaletteNode } from "@haptic/graph-ui";
+import { copiesFromElsewhere, unavailableNodesNotice } from "../lib/graph-paste-elsewhere";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import { useMaterialPinMenu } from "../lib/material-pin-menu";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
@@ -124,6 +125,7 @@ import {
   useRegistryState,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
+import { useEditorSessionState } from "../context/editor-session-state-context";
 import { useKeybindChord, useKeybindCommand } from "../context/keybind-context";
 import { useMaterialEditing } from "../context/material-editing-context";
 import { documentBatch, type DocumentBatch } from "../lib/document-batch";
@@ -523,10 +525,29 @@ function useMaterialCanvasNaming<T extends MaterialGraphDocument>(
     return [];
   }, [selectDeclaration]);
 
+  // Material and Material Function graphs paste each other's nodes: what this one's Add Node does not offer (a node of
+  // another Material Domain, a Function's Input) and a usage without its declaration are left out.
+  const clipboard = useEditorSessionState().graphClipboard("material");
   const preparePaste = useCallback(
-    (pasted: GraphPasteElements, _current: GraphPasteElements, idMap: ReadonlyMap<string, string>) =>
-      ({ nodes: remapPastedNamedReroutes(pasted.nodes, idMap) }),
-    [],
+    (pasted: GraphPasteElements, current: GraphPasteElements, idMap: ReadonlyMap<string, string>): GraphPasteResult => {
+      const nodes = remapPastedNamedReroutes(pasted.nodes, idMap);
+      const foreign = copiesFromElsewhere(current, idMap);
+      const typeOf = (node: { type?: string; data: Record<string, unknown> }) => String(node.data.__nodeType ?? node.type);
+      const offered = new Set(staticPalette.map((row) => row.id));
+      const declarations = new Set([...current.nodes, ...nodes].filter((node) => isNamedRerouteDeclarationType(typeOf(node))).map((node) => node.id));
+      const takes = (node: (typeof nodes)[number]) => {
+        const type = typeOf(node);
+        if (isNamedRerouteUsageType(type)) return declarations.has(namedRerouteDeclarationId({ properties: node.data }));
+        return offered.has(type) || materialNodeDefinition(type)?.category === "Reroute";
+      };
+      const unavailable = nodes.filter((node) => foreign.has(node.id) && !takes(node));
+      if (unavailable.length === 0) return { nodes };
+      return {
+        nodes: nodes.filter((node) => !unavailable.includes(node)),
+        notice: unavailableNodesNotice(unavailable.map((node) => String(node.data.title ?? materialNodeDefinition(typeOf(node))?.title ?? typeOf(node)))),
+      };
+    },
+    [staticPalette],
   );
 
   return {
@@ -541,6 +562,7 @@ function useMaterialCanvasNaming<T extends MaterialGraphDocument>(
       preparePaletteNode,
       onPaletteNodeAdded,
       onNodeDoubleClick,
+      clipboard,
       preparePaste,
     },
   };

@@ -15,3 +15,4 @@ Runs when the pointer moves off a 2D Button.
 ## Notes
 
 - Belongs to a **2D Button** component. Only in Scene Layer Actor classes.
+- Runs only after [Event On Mouse Enter](event-on-mouse-enter.md) ran: not for a pointer that came over the button while **Is Enabled** was off.

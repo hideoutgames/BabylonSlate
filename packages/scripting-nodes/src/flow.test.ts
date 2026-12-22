@@ -606,3 +606,124 @@ describe("flow nodes", () => {
     expect(compiled.source).toContain("ctx.args");
   });
 });
+
+describe("chains that meet again", () => {
+  const registry = createDefaultNodeRegistry();
+  const wire = (from: string, pin: string, to: string, input = "execIn") =>
+    ({ id: `${from}.${pin}>${to}.${input}`, sourceNodeId: from, sourcePinId: pin, targetNodeId: to, targetPinId: input });
+  const variable = (id: string, name: string, typeId: string) => node(registry, id, "variables.get", { variableName: name, typeId, implicitSelf: true });
+  const log = (id: string) => node(registry, id, "debug.log", { "default:message": id });
+  /** A Branch on the Bool variable named as the node. */
+  const branch = (id: string) => [node(registry, id, "flow.branch"), variable(`${id}_get`, id, "bool")];
+  const condition = (id: string) => wire(`${id}_get`, "value", id, "condition");
+
+  function play(nodes: GraphNode[], edges: LogicGraph["edges"], read: (name: string) => unknown = () => false) {
+    const compiled = compileGraph({ id: "g", kind: "event", nodes: [node(registry, "begin", "flow.event.beginPlay"), ...nodes], edges }, { assetGuid: "a", registry });
+    const logs: string[] = [];
+    const waits: Array<() => void> = [];
+    (loadModule(compiled.source).onBeginPlay as (ctx: unknown) => void)({
+      getVariable: read, formatValue: String,
+      log: (_severity: string, _category: string, message: string) => logs.push(message),
+      delay: () => ({ then: (done: () => void) => waits.push(done) }),
+    });
+    return { source: compiled.source, logs, waits };
+  }
+
+  it("compiles what follows Branches that meet once, however many there are", () => {
+    const steps = Array.from({ length: 14 }, (_, index) => `b${index}`);
+    const { source, logs } = play(
+      [...steps.flatMap((id) => [...branch(id), log(`${id}_true`), log(`${id}_false`)]), log("after")],
+      [
+        wire("begin", "execOut", "b0"),
+        ...steps.flatMap((id, index) => {
+          const next = steps[index + 1] ?? "after";
+          return [condition(id), wire(id, "true", `${id}_true`), wire(id, "false", `${id}_false`), wire(`${id}_true`, "execOut", next), wire(`${id}_false`, "execOut", next)];
+        }),
+      ],
+      (name) => name === "b3",
+    );
+    expect(logs).toEqual([...steps.map((id) => id === "b3" ? "b3_true" : `${id}_false`), "after"]);
+    expect(source.split('"after"')).toHaveLength(2);
+  });
+
+  it.each([
+    [["a"], ["x", "m1", "m2"]],
+    [["b"], ["m1", "m2"]],
+    [["c"], ["m2"]],
+    [[], []],
+  ])("runs what each of three nested Branches leads to, and nothing after an output with no wire: %j true", (on, expected) => {
+    const { logs } = play(
+      [...branch("a"), ...branch("b"), ...branch("c"), log("x"), log("m1"), log("m2")],
+      [
+        wire("begin", "execOut", "a"), ...["a", "b", "c"].map(condition),
+        wire("a", "true", "x"), wire("a", "false", "b"), wire("b", "true", "m1"), wire("b", "false", "c"), wire("c", "true", "m2"),
+        wire("x", "execOut", "m1"), wire("m1", "execOut", "m2"),
+      ],
+      (name) => (on as string[]).includes(name),
+    );
+    expect(logs).toEqual(expected);
+  });
+
+  it("stays inside the pass of a loop, which Break and the end of the chain leave as before", () => {
+    const { logs } = play(
+      [
+        node(registry, "loop", "flow.forLoop", { "default:lastIndex": 4 }), node(registry, "which", "flow.switchInt", { cases: [0, 1, 3] }),
+        log("zero"), node(registry, "stop", "flow.break"), log("each"), log("done"),
+      ],
+      [
+        wire("begin", "execOut", "loop"), wire("loop", "loopBody", "which"), wire("loop", "index", "which", "value"), wire("loop", "completed", "done"),
+        ...node(registry, "which", "flow.switchInt", { cases: [0, 1, 3] }).pins.filter((pin) => pin.kind === "exec" && pin.direction === "out")
+          .map((pin) => wire("which", pin.id, pin.name === "0" ? "zero" : pin.name === "3" ? "stop" : "each")),
+        wire("zero", "execOut", "each"),
+      ],
+    );
+    expect(logs).toEqual(["zero", "each", "each", "each", "done"]);
+  });
+
+  it("can lead back to a node before the Branch, and waits in one arm alone", () => {
+    const again = [true, false];
+    const { logs, waits } = play(
+      [log("try"), ...branch("ready"), node(registry, "wait", "timers.delay"), log("meet"), ...branch("again")],
+      [
+        wire("begin", "execOut", "try"), wire("try", "execOut", "ready"), condition("ready"), condition("again"),
+        wire("ready", "false", "wait"), wire("wait", "execOut", "meet"), wire("ready", "true", "meet"),
+        wire("meet", "execOut", "again"), wire("again", "true", "try"),
+      ],
+      (name) => name === "again" ? again.shift() : false,
+    );
+    expect(logs).toEqual(["try"]);
+    waits.shift()!();
+    expect(logs).toEqual(["try", "meet", "try"]);
+    waits.shift()!();
+    expect(logs).toEqual(["try", "meet", "try", "meet"]);
+    expect(waits).toEqual([]);
+  });
+});
+
+describe("For Loop's Last Index through a disabled node", () => {
+  it("is read before every pass, as through an enabled one", () => {
+    const registry = createDefaultNodeRegistry();
+    const count = { variableName: "Count", typeId: "int", implicitSelf: true };
+    const wire = (from: string, pin: string, to: string, input: string) =>
+      ({ id: `${from}.${pin}>${to}.${input}`, sourceNodeId: from, sourcePinId: pin, targetNodeId: to, targetPinId: input });
+    const source = compileGraph({
+      id: "g", kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"), node(registry, "loop", "flow.forLoop", { "default:firstIndex": 1 }),
+        node(registry, "get", "variables.get", count), node(registry, "abs", "math.abs_int", { enabledState: "disabled" }),
+        node(registry, "set", "variables.set", { ...count, "default:value": 4 }), node(registry, "log", "debug.log"),
+      ],
+      edges: [
+        wire("begin", "execOut", "loop", "execIn"), wire("get", "value", "abs", "value"), wire("abs", "out", "loop", "lastIndex"),
+        wire("loop", "loopBody", "set", "execIn"), wire("set", "execOut", "log", "execIn"), wire("loop", "index", "log", "message"),
+      ],
+    }, { assetGuid: "a", registry }).source;
+    let value: unknown = 2;
+    const visited: unknown[] = [];
+    (loadModule(source).onBeginPlay as (ctx: unknown) => void)({
+      getVariable: () => value, setVariable: (_name: string, next: unknown) => { value = next; },
+      formatValue: (entry: unknown) => entry, log: (_severity: string, _category: string, index: unknown) => visited.push(index),
+    });
+    expect(visited).toEqual([1, 2, 3, 4]);
+  });
+});

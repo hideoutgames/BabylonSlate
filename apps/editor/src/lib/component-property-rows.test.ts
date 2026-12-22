@@ -1895,6 +1895,23 @@ it("edits slider visual asset slots independently and exposes ordered range valu
   expect(lower).toMatchObject({ kind: "number", value: 20, min: 10, max: 40 });
 });
 
+it("turns a Physics Constraint's frame only on the edited axis, past 90 degrees", () => {
+  let component: SerializedComponent = { id: "joint", classId: "PhysicsConstraintComponent", properties: { kind: "fixed" } };
+  const frame = () => {
+    const { rows, update } = rowsFor(component);
+    const row = rows.find((entry) => entry.label === "Local Frame Rotation");
+    if (row?.kind !== "vector3") throw new Error("Missing Local Frame Rotation row");
+    return { row, update };
+  };
+  for (const x of [95, 120]) {
+    const { row, update } = frame();
+    row.onChange([x, row.value[1], row.value[2]]);
+    const [property, value] = update.mock.calls[0]!;
+    component = { ...component, properties: { ...component.properties, [property]: value } };
+  }
+  expect(frame().row.value.map((angle) => Math.round(angle))).toEqual([120, 0, 0]);
+});
+
 it("edits a Landscape's size, cells, collisions and landscape Material without exposing its heights or paint weights", async () => {
   const { parseLandscapeProperties, serializeLandscapeProperties } = await import("@haptic/core");
   const sculpted = serializeLandscapeProperties(parseLandscapeProperties({

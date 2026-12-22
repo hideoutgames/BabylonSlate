@@ -38,6 +38,7 @@ Unloading removes only that actor's copy, including anything it streamed in itse
 
 ## Things to know
 
+- The streamed scene enters the game all at once. While it loads, its actors are not drawn, their events do not run, and nodes that search the game, such as [Get All Actors of Class](../scripting/class/get-all-actors-of-class.md), do not find them. Once it has loaded, its actors appear and their **Event Begin Play** runs.
 - The streamed scene must use the same **Physics World** (3D or 2D) as the parent. Otherwise the load fails with an error in the **Output Log**.
 - A scene cannot stream in itself, the scene that contains it, or any scene above it, up to the scene you play. Such a load fails with an error in the **Output Log**.
 - Scene Streaming works in world scenes only, not in Scene Layers.

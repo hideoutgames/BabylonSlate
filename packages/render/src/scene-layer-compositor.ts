@@ -51,7 +51,7 @@ import { PreparationTimedOut, SceneRenderCoordinator } from "./scene-render-coor
 import { SCENE_PREPARATION_CEILING_MS } from "./stall-deadline";
 import { PostProcessRetirement } from "./post-process-retirement";
 import { configureCutoutSorting, RENDERING_GROUP } from "./sorting";
-import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKey } from "./overlay-paint-order";
+import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKey, overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { deleteOverlayInheritedOpacityPrefix, setOverlayInheritedOpacity } from "./overlay-visual-style";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { beginPremultipliedLayerContent, endPremultipliedLayerContent, setTargetedLayerScene } from "./layer-composite";
@@ -927,7 +927,7 @@ export class SceneLayerCompositor {
   /**
    * World Layer Components draw into their targets before the world samples them: once created, then when Request
    * Redraw or a change asks, and otherwise at their Update Rate while their quad is in view (never with Manual Redraw).
-   * A hidden quad (the component's or its owner's visibility, no node yet) draws nothing.
+   * A hidden quad (the component's or its owner's visibility, no node yet, past Max Draw Distance) draws nothing.
    */
   private drawWorldHosts(presentingLayers: ReadonlySet<string>, draw: (layerId: string, render: () => boolean, fallback: () => void) => void): void {
     this.worldHostDraws = 0;
@@ -943,13 +943,13 @@ export class SceneLayerCompositor {
       if (host.quad?.mesh.isDisposed()) { host.quad.dispose(); host.quad = null; }
       if (!host.quad && this.worldScene) host.quad = new LayerComponentQuad(this.worldScene, `layerComponentQuad:${record.layerId}`);
       const target = host.target;
-      host.quad?.sync(node, props, target?.texture ?? null, host.drawn);
+      host.quad?.sync(node, props, target?.texture ?? null, host.drawn, eye);
       const presenting = presentingLayers.has(record.layerId);
       if (!target || (!this.isLayerReady(record.layerId) && !presenting)) continue;
       host.frames += 1;
       const shown = !!node && node.isEnabled() && props.visible;
       const due = presenting || !host.drawn || host.redraw || (shown && !props.manualRedraw &&
-        host.frames >= updateRateInterval(normalizeUpdateRate(props.updateRate)) && (host.quad?.seenBy(planes, eye, props) ?? false));
+        host.frames >= updateRateInterval(normalizeUpdateRate(props.updateRate)) && (host.quad?.seenBy(planes) ?? false));
       if (!due) continue;
       this.bindHudCamera(record);
       this.fitDepth(record);
@@ -968,7 +968,7 @@ export class SceneLayerCompositor {
         host.drawn = true;
         host.redraw = false;
         host.frames = 0;
-        host.quad?.sync(node, props, target.texture, true);
+        host.quad?.sync(node, props, target.texture, true, eye);
         return result.readyForPresentation;
       }, () => {});
     }
@@ -1332,7 +1332,7 @@ export class SceneLayerCompositor {
   }
 
   /**
-   * Hits in one layer along `ray` (layer space): the front pickable mesh, then (with `minWorld`) every touch target
+   * Hits in one layer along `ray` (layer space): the pickable mesh drawn in front, then (with `minWorld`) every touch target
    * whose widened laid-out box holds `point`. `panelPoint` is the pointer in the pixels the layer draws to (the output,
    * or a World host's target), which Post-Processing Panels clip picks by.
    */
@@ -1359,7 +1359,16 @@ export class SceneLayerCompositor {
     let offered = 0;
     const touchTargets: AbstractMesh[] = [];
     const transformed: AbstractMesh[] = [];
-    const pick = layer.scene.pickWithRay(ray, (mesh, instance = -1) => {
+    // The nearest mesh, and at one depth (one Z-Order) the one the paint order draws last.
+    let picked = null as AbstractMesh | null, pickedDepth = Number.POSITIVE_INFINITY, pickedKey = 0;
+    const consider = (mesh: AbstractMesh, distance: number) => {
+      const depth = quantizeOverlayDepth(distance), key = overlaySortKey(mesh);
+      // An empty 0 × 0 element has no inverse to pick through: Babylon reports every ray as a hit.
+      if (mesh.getWorldMatrix().determinant() === 0) return;
+      if (picked && (depth > pickedDepth || depth === pickedDepth && key < pickedKey)) return;
+      picked = mesh; pickedDepth = depth; pickedKey = key;
+    };
+    const hits = layer.scene.multiPickWithRay(ray, (mesh, instance = -1) => {
       const eligible = pickable(mesh);
       if (touch && instance < 0) {
         offered += 1;
@@ -1371,20 +1380,14 @@ export class SceneLayerCompositor {
         return false;
       }
       return eligible;
-    }, false);
-    let picked = pick?.hit ? pick.pickedMesh : null;
-    if (transformed.length) {
-      let distance = picked ? pick!.distance : Number.POSITIVE_INFINITY;
-      for (const candidate of transformed) {
-        const world = renderLayoutWorldMatrix(candidate, scratchLayoutPick);
-        world.invertToRef(scratchLayoutInverse);
-        Ray.TransformToRef(ray, scratchLayoutInverse, scratchPickRay);
-        const hit = candidate.intersects(scratchPickRay, false, undefined, false, world, true);
-        if (hit.hit && hit.distance < distance) {
-          distance = hit.distance;
-          picked = candidate;
-        }
-      }
+    });
+    for (const hit of hits ?? []) if (hit.pickedMesh) consider(hit.pickedMesh, hit.distance);
+    for (const candidate of transformed) {
+      const world = renderLayoutWorldMatrix(candidate, scratchLayoutPick);
+      world.invertToRef(scratchLayoutInverse);
+      Ray.TransformToRef(ray, scratchLayoutInverse, scratchPickRay);
+      const hit = candidate.intersects(scratchPickRay, false, undefined, false, world, true);
+      if (hit.hit) consider(candidate, hit.distance);
     }
     if (picked) {
       let mesh: {
@@ -1394,21 +1397,21 @@ export class SceneLayerCompositor {
         isPickable?: boolean;
       } | null = picked;
       let slotId: number | null = null;
-      let metadata: OverlayMeshMetadata | null = overlayMetadataOf(mesh);
-      const interactive = metadata?.overlayJoystickMeshName || metadata?.overlayControlMeshName ? metadata : null;
+      let metadata: OverlayMeshMetadata | null = null, stampedGuid: string | undefined;
       while (mesh) {
+        const own = overlayMetadataOf(mesh);
+        // The nearest stamp says what the mesh clicks: a part may click another button than its actor's other parts.
+        if (own?.overlayHitTest) metadata ??= own;
+        stampedGuid ??= own?.overlayActorGuid;
         const match = /^actor-(\d+)$/.exec(mesh.name);
         if (match) {
           slotId = Number(match[1]);
-          metadata = overlayMetadataOf(mesh) ?? metadata;
           break;
         }
-        metadata = overlayMetadataOf(mesh) ?? metadata;
         mesh = (mesh.parent as typeof mesh) ?? null;
       }
-      if (interactive) metadata = { ...metadata, ...interactive };
       const actorGuid =
-        metadata?.overlayActorGuid ??
+        stampedGuid ??
         (slotId != null ? this.slotActor.get(slotId) : undefined) ??
         "";
       if (actorGuid) {

@@ -36,6 +36,7 @@ import { materialClosureRevision } from "../lib/material-closure-revision";
 import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { editorQuiet, subscribeEditorQuiet } from "../lib/editor-quiet";
 import { useRenderSettings } from "../lib/device-render-settings";
+import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
 
 /** Open tabs whose unsaved content a Custom Material's library load reads. */
 const MATERIAL_CLOSURE_KINDS = ["material", "material-instance", "material-function"] as const;
@@ -60,6 +61,9 @@ const surfaceControls = [
   ["foamAmount", 0, 1], ["foamWidth", 0, 20 * M], ["crestFoam", 0, 1], ["surfaceFoam", 0, 1],
   ["contactFoamWidth", 0, 8 * M], ["subsurface", 0, 2], ["density", 1, 20000],
 ] as const satisfies readonly NumberControl[];
+const LENGTH_CONTROLS: ReadonlySet<NumberKey> = new Set<NumberKey>([
+  "depthColorDistance", "waveHeight", "waveLength", "swellHeight", "swellLength", "foamWidth", "contactFoamWidth",
+]);
 const descriptions: Partial<Record<NumberKey, string>> = {
   opacity: "Maximum opacity of deep water. Shallow water near banks stays clearer.",
   roughness: "How far the sun glint and sky reflection spread.",
@@ -121,7 +125,7 @@ export function WaterDetailsPanel(_props: IDockviewPanelProps) {
     const description = descriptions[key];
     return {
       id: `water-${key}`, kind: "number", label: key === "steepness" ? "Choppiness" : humanizePropertyLabel(key), value: water[key],
-      defaultValue: defaults[key], min, max, ...(key === "waveSeed" ? { precision: 0 } : {}),
+      defaultValue: defaults[key], min, max, ...(key === "waveSeed" ? { precision: 0 } : LENGTH_CONTROLS.has(key) ? WORLD_LENGTH_ROW : {}),
       ...(description ? { description } : {}), onChange: (value) => commit({ ...water, [key]: value }, key),
     };
   };

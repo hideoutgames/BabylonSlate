@@ -20,7 +20,7 @@ Built-in Play/export console command catalog, its principles, host wiring and us
 2. Editor Play includes the debug set by default; release exports strip debug implementations.
 3. User `DebugCommand` commands stay core and keep their authored names. Do not prefix them or move them to debug.
 4. Engine names are reserved (`CORE_COMMAND_NAMES ∪ DEBUG_COMMAND_NAMES`, lowercase, stripped names included). `register` refuses overwrite and the Command Name field shows an inline error. Duplicate user names: last compiled wins.
-5. One pause path: console `pause` / `resume` / `step` and overlay buttons share `RuntimeDriver.pause` / `resume` and the overlay step helper. Overlay chrome follows the worker → main `sessionPaused` command.
+5. One pause path: console `pause` / `resume` / `step` and overlay buttons share `RuntimeDriver.pause` / `resume` and the overlay step helper. Overlay chrome follows the worker → main `sessionPaused` command, which tells of the user's pause alone: hosts hold a hidden page's pause themselves.
 6. Optional arguments query: setters print the current value when called bare. Bool flags default to on when omitted, except explicit pairs (`pause` / `resume`).
 7. Every argument is used or refused: `parseCommandArgs` fails a positional token no parameter takes (`unexpected argument "x"`), and when the token before it went to a text parameter it says to quote the name (`possess Hero Ship`). A parameter's `keywords` are words it takes besides its type (`framecap reset`, `volume reset`); completion offers them.
 8. `help` is registry-driven. Registering a builtin (plus its name list) or a user class is enough; do not duplicate help strings.

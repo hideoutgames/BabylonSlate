@@ -55,6 +55,8 @@ async function play(logic: LogicGraph): Promise<GraphScenario> {
 }
 
 const printed = (scenario: GraphScenario) => scenario.commands.flatMap((command) => command.type === "print" ? [command.message] : []);
+/** The cells of each `setTilemapCells`, in order. */
+const sentCells = (scenario: GraphScenario) => scenario.commands.flatMap((command) => command.type === "setTilemapCells" ? [command.writes] : []);
 const self = () => graphNode(registry, "self", "actor.getSelf");
 const targets = (...ids: string[]) => ids.map((id) => wire("self", "out", id, "target"));
 
@@ -98,10 +100,24 @@ describe("Get Tile, Set Tile and Clear Tile", () => {
       .filter((collider) => collider.id.startsWith("tilemap:other:"))).toHaveLength(1);
     scenario.stop();
     expect(printed(scenario)).toEqual(["tileset-1", "1", "true", "false", "true", "false", "true", "false", "true"]);
-    expect(scenario.commands.flatMap((command) => command.type === "setTilemapCells" ? [command.writes] : [])).toEqual([
-      [{ layerId: "layer-1", x: 1, y: 0, gid: 0 }],
-      [{ layerId: "layer-1", x: 1, y: 2, gid: 1 }],
-    ]);
+    expect(sentCells(scenario)).toEqual([[{ layerId: "layer-1", x: 1, y: 0, gid: 0 }, { layerId: "layer-1", x: 1, y: 2, gid: 1 }]]);
+  });
+
+  it("send the cells a loop writes together, in a tick and after a Delay", async () => {
+    const loop = (id: string, y: number): GraphNode[] => [
+      graphNode(registry, id, "flow.forLoop", { "default:firstIndex": 0, "default:lastIndex": 2 }),
+      graphNode(registry, `${id}Set`, "tilemap.setTile", { "default:y": y, "default:tileset": "tileset-1", "default:tileId": 1 }),
+    ];
+    const body = (id: string) => [wire(id, "loopBody", `${id}Set`, "execIn"), wire(id, "index", `${id}Set`, "x"), wire("self", "out", `${id}Set`, "target")];
+    const scenario = await play({ id: "event-graph", kind: "event",
+      nodes: [graphNode(registry, "begin", "flow.event.beginPlay"), self(), ...loop("now", 4), graphNode(registry, "wait", "timers.delay", { "default:duration": 0.05 }), ...loop("later", 6)],
+      edges: [wire("begin", "execOut", "now", "execIn"), ...body("now"), wire("now", "completed", "wait", "execIn"), wire("wait", "execOut", "later", "execIn"), ...body("later")] });
+    await scenario.tick(10);
+    const row = (y: number) => [0, 1, 2].map((x) => ({ layerId: "layer-1", x, y, gid: 1 }));
+    expect(sentCells(scenario)).toEqual([row(4), row(6)]);
+    // The painted row and the two written ones, each one chain.
+    expect(scenario.runtime.getPhysicsSync()!.getBackend().listDebugColliders().filter((collider) => collider.id.startsWith("tilemap:probe:"))).toHaveLength(3);
+    scenario.stop();
   });
 
   it("report a Tileset the map does not use, a layer it does not have and an actor without a Tilemap", async () => {

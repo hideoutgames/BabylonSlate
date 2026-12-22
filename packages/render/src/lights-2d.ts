@@ -36,6 +36,8 @@ export type Light2DRecord = {
   directionY: number;
   /** A transform or attachment error; the light draws nothing. */
   error?: string;
+  /** Its actor is hidden: the light draws nothing. */
+  hidden?: boolean;
 };
 
 /** The block's GLSL declaration; its layout matches `sceneLights2D`'s buffer. */
@@ -240,7 +242,7 @@ const packed: Packed2DLights = { count: 0, ambient: [0, 0, 0], limited: [], shad
  * radius; in record order without a camera), at positions relative to the floating `origin`. The first
  * `SHADOWED_2D_MAXIMUM` of them that cast shadows take shadow map rows in that order (with `shadows`; none without). With lights disabled (the
  * Unlit viewport) it packs a white ambient and no lights, so lit surfaces draw as unlit ones. A disabled light, one of
- * zero intensity or one with an error draws nothing.
+ * zero intensity, one with an error or a hidden actor's draws nothing.
  */
 export function pack2DLights(
   records: Iterable<Light2DRecord>,
@@ -261,7 +263,7 @@ export function pack2DLights(
   candidates.length = 0;
   for (const record of records) {
     const properties = record.properties;
-    if (!properties.enabled || properties.intensity <= 0 || record.error) continue;
+    if (!properties.enabled || properties.intensity <= 0 || record.error || record.hidden) continue;
     if (properties.lightKind === "global") {
       for (let channel = 0; channel < 3; channel++) ambient[channel]! += properties.color[channel]! * properties.intensity;
       continue;

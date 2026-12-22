@@ -145,6 +145,20 @@ export class SceneStreams implements RuntimeSubsystem {
     return this.ready(this.actorStream.get(actor));
   }
 
+  /** Whether any streamed Scene is still loading. */
+  get loading(): boolean {
+    for (const stream of this.streams.values()) if (stream.state === "Loading") return true;
+    return false;
+  }
+
+  /** The actor belongs to a streamed Scene that is still loading, or to one inside such a Scene. */
+  actorLoading(actor: Actor): boolean {
+    for (let owner = this.actorStream.get(actor); owner; owner = this.actorStream.get(owner.actor)) {
+      if (owner.state === "Loading") return true;
+    }
+    return false;
+  }
+
   /** As `actorReady`, for the stream owning a Scene, actor or component. */
   ownerReady(owner?: EngineObject | null): boolean {
     return this.ready(this.streamFor(owner));

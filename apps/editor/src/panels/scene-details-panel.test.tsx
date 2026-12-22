@@ -544,6 +544,31 @@ describe("shared actor Details", () => {
     }
   });
 
+  it.each<[string, string, SerializedComponent, (part: SerializedComponent) => readonly number[]]>([
+    ["Collider", "property-a-part-rotation-x", { id: "part", classId: "ColliderComponent", properties: {}, transform: identitySerializedTransform() },
+      (part) => part.transform!.rotation],
+    ["Physics Constraint's frame", "property-a-part-frameA-x", { id: "part", classId: "PhysicsConstraintComponent", properties: { kind: "fixed" } },
+      (part) => ["x", "y", "z", "w"].map((key) => (part.properties.frameA as Record<string, number>)[key]!)],
+  ])("turns every selected actor's %s to the X typed, past 90 degrees", (_name, field, part, rotationOf) => {
+    harness.scene = { ...scene(), actors: ["a", "b"].map((id) => createActor(id, id, { components: [structuredClone(part)] })) };
+    const panel = () => <SceneDetailsPanel {...({} as IDockviewPanelProps)} />;
+    const view = render(panel());
+    const refresh = () => {
+      harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
+      view.rerender(panel());
+    };
+    for (const value of ["1", "12", "120"]) {
+      fireEvent.change(screen.getByTestId(field), { target: { value } });
+      refresh();
+    }
+    fireEvent.blur(screen.getByTestId(field));
+    refresh();
+    expect(scene().actors.map((actor) => rotationOf(actor.components[0]!).map((value) => Number(value.toFixed(4)))))
+      .toEqual([[0.866, 0, 0, 0.5], [0.866, 0, 0, 0.5]]);
+    // Both read as the angles typed: no axis shows Mixed Values.
+    expect(["x", "y", "z"].map((axis) => Number.parseFloat((screen.getByTestId(field.replace(/x$/, axis)) as HTMLInputElement).value))).toEqual([120, 0, 0]);
+  });
+
   it("shows differing axes as Mixed Values and resets the whole selected property", () => {
     scene().actors[0]!.transform.position = [0, 0, 0];
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);

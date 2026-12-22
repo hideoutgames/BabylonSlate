@@ -164,7 +164,7 @@ export type PaletteSceneDocument = {
   }>;
 };
 
-function otherClassAllowedOnHost(
+export function otherClassAllowedOnHost(
   classId: string,
   options?: ScriptPaletteOptions,
 ): boolean {

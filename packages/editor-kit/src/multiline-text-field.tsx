@@ -7,7 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/t
 import { cn } from "@haptic/ui/lib/utils";
 import { useEditorReadOnly } from "./editor-read-only";
 import { LabelHint } from "./label-hint";
-import { commitOnFocusLeave, useTextDraft } from "./text-draft";
+import { draftArea, useTextDraft } from "./text-draft";
 
 /** The pop-out button's icon, chosen in this one place. */
 const OpenInTabIcon = PictureInPicture2Icon;
@@ -65,7 +65,7 @@ export function MultilineTextField({
     <div
       className={cn("flex min-w-0 flex-col gap-2", className)}
       data-testid={testId}
-      onBlur={commitOnFocusLeave(commit)}
+      {...draftArea(commit)}
     >
       <div className="flex min-w-0 items-center gap-1" data-testid={testId ? `${testId}-label-row` : undefined}>
         {hint ? <LabelHint hint={hint}>{fieldLabel}</LabelHint> : fieldLabel}

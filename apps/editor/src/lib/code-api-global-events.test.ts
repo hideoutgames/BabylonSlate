@@ -141,6 +141,81 @@ describe("Global Events from Code", () => {
     }
   });
 
+  it("leave the array a graph passed the graph's to change, when Code keeps it in a field", async () => {
+    const list = { typeId: "string", container: "array" as const };
+    const items = (id: string, type: string) => ({ id, type, position: { x: 0, y: 0 }, data: { variableName: "Items", ...list, implicitSelf: true } });
+    const team = compileGraphDocuments([{ path: "assets/Team.class.hasset", parentClassId: "Actor", content: {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} }, items("passed", "variables.get"), items("changed", "variables.get"),
+        { id: "call", type: "globalEvent.call", position: { x: 0, y: 0 }, data: { globalEventGuid: SCORED.guid, globalEventName: SCORED.name } },
+        { id: "append", type: "array.append", position: { x: 0, y: 0 }, data: { "default:item": "new" } },
+      ],
+      edges: [
+        { id: "e1", source: "begin", sourceHandle: "execOut", target: "call", targetHandle: "execIn" }, { id: "e2", source: "call", sourceHandle: "execOut", target: "append", targetHandle: "execIn" },
+        { id: "e3", source: "passed", sourceHandle: "value", target: "call", targetHandle: "f-items" }, { id: "e4", source: "changed", sourceHandle: "value", target: "append", targetHandle: "target" },
+      ],
+      members: [{ id: "items", kind: "variable", name: "Items", ...list, defaultValue: ["ann"] }],
+    } }], { globalEvents: [SCORED] });
+    const code = await compileCode([{ name: "Keeper", source: `export default class Keeper extends Actor {
+  roster: string[] = [];
+  override beginPlay() {
+    Engine.GlobalEvents.bind("${REF}", (fields) => { this.roster = fields.Items; this.log(this.roster.length); });
+  }
+}` }]);
+    expect(code.diagnostics).toEqual([]);
+    const { runtime, logs, errors } = await session([...team, ...code.bundles]);
+    try {
+      const keeper = runtime.spawnScriptedActor({ classId: "Keeper" })!;
+      const sender = runtime.spawnScriptedActor({ classId: "Team" })!;
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(["1"]);
+      expect([keeper.getVariable("Roster"), sender.getVariable("Items")]).toEqual([["ann"], ["ann", "new"]]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("copy a vector each way, so neither side moves the one the other holds", async () => {
+    const moved: GlobalEventCatalogEntry = { guid: "ge-moved", name: "Moved", fields: [{ id: "f-point", name: "Point", typeId: "vec3" }] };
+    const ref = `assets/Moved.globalevent.hasset#${moved.guid}`;
+    const vector = (id: string, type: string, variableName: string) => ({ id, type, position: { x: 0, y: 0 }, data: { variableName, typeId: "vec3", implicitSelf: true } });
+    const event = (id: string, type: string) => ({ id, type, position: { x: 0, y: 0 }, data: { globalEventGuid: moved.guid, globalEventName: moved.name } });
+    // Begin Play calls Global Moved with Home; its receiver sets Seen.
+    const marker = compileGraphDocuments([{ path: "assets/Marker.class.hasset", parentClassId: "Actor", content: {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} }, vector("home", "variables.get", "Home"), event("call", "globalEvent.call"),
+        event("on", "globalEvent.event"), vector("see", "variables.set", "Seen"),
+      ],
+      edges: [
+        { id: "e1", source: "begin", sourceHandle: "execOut", target: "call", targetHandle: "execIn" }, { id: "e2", source: "home", sourceHandle: "value", target: "call", targetHandle: "f-point" },
+        { id: "e3", source: "on", sourceHandle: "execOut", target: "see", targetHandle: "execIn" }, { id: "e4", source: "on", sourceHandle: "f-point", target: "see", targetHandle: "value" },
+      ],
+      members: [
+        { id: "home", kind: "variable", name: "Home", typeId: "vec3", defaultValue: { x: 1, y: 0, z: 0 } }, { id: "seen", kind: "variable", name: "Seen", typeId: "vec3", defaultValue: { x: 0, y: 0, z: 0 } },
+      ],
+    } }], { globalEvents: [moved] });
+    const code = await compileCode([{ name: "Mover", source: `export default class Mover extends Actor {
+  #next: Vector3 = { x: 5, y: 0, z: 0 };
+  override beginPlay() {
+    Engine.GlobalEvents.bind("${ref}", (fields) => { fields.Point.x += 1; this.log(fields.Point.x); });
+  }
+  go() { Engine.GlobalEvents.call("${ref}", { Point: this.#next }); this.#next.x += 1; }
+}` }], [moved]);
+    expect(code.diagnostics).toEqual([]);
+    const { runtime, logs, errors } = await session([...marker, ...code.bundles]);
+    try {
+      const mover = runtime.spawnScriptedActor({ classId: "Mover" })!;
+      const mark = runtime.spawnScriptedActor({ classId: "Marker" })!;
+      expect([mark.getVariable("Home"), mark.getVariable("Seen")]).toEqual([{ x: 1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }]);
+      scriptHost(runtime).invokeEngineFunction(mover, "Go", {});
+      expect(mark.getVariable("Seen")).toEqual({ x: 5, y: 0, z: 0 });
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(["2", "6"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("unbind with the function bind returns, bind a handler once, and unbind when the object is destroyed", async () => {
     const code = await compileCode([{ name: "Binder", source: `export default class Binder extends Actor {
   unbind: any = null;

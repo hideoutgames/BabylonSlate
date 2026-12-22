@@ -51,12 +51,17 @@ const hiddenComponentParts = new WeakSet<VisualNode>();
 export function rememberComponentPartVisibility(parts: ReadonlyMap<string, Mesh>, hidden: ReadonlySet<string>): void {
   for (const [componentId, mesh] of parts) {
     componentPartRoots.add(mesh);
-    if (hidden.has(componentId)) hiddenComponentParts.add(mesh);
-    else hiddenComponentParts.delete(mesh);
+    if (!hidden.has(componentId)) hiddenComponentParts.delete(mesh);
   }
+  hideComponentParts(parts, hidden);
+}
+
+/** Hides the component parts named by `hidden`, and what they draw now, leaving every other as it is. */
+export function hideComponentParts(parts: ReadonlyMap<string, Mesh>, hidden: ReadonlySet<string>): void {
   for (const componentId of hidden) {
     const part = parts.get(componentId);
     if (!part) continue;
+    hiddenComponentParts.add(part);
     const pending: VisualNode[] = [part];
     for (let node = pending.pop(); node; node = pending.pop()) {
       if (node !== part && componentPartRoots.has(node)) continue;
@@ -83,6 +88,15 @@ export function appliedPlayVisibilityOf(mesh: Mesh): boolean | undefined {
   return appliedPlayVisibility.get(mesh);
 }
 
+/**
+ * Whether the last snapshot hid the actor in `slotId`: its lights, effects and layers follow. False before its first
+ * row, which its new visual waits for unseen while what it brings (fog, particles, a panel) prepares.
+ */
+export function isPlaySlotHidden(binding: SnapshotSceneBinding, slotId: number): boolean {
+  const root = binding.liveSlots.has(slotId) ? binding.meshes.get(slotId) : undefined;
+  return root !== undefined && appliedPlayVisibility.get(root) === false;
+}
+
 /** Slot roots are named `actor-<slot>`; part, glyph and chunk names never resolve to one. */
 function isOtherSlotRoot(
   binding: SnapshotSceneBinding,
@@ -96,8 +110,9 @@ function isOtherSlotRoot(
 /**
  * Babylon does not inherit `isVisible`, so a hidden actor hides every drawn
  * descendant: parts, glyphs, glTF meshes, tilemap chunks and sprite overlays.
- * Helpers and origins stay hidden. Particle emitters and other actors' roots
- * keep their own visibility. Unchanged values return without a tree walk.
+ * Helpers and origins stay hidden. Particle emitters follow through their
+ * service (`ParticleService`), and other actors' roots keep their own
+ * visibility. Unchanged values return without a tree walk.
  */
 export function setPlayVisualVisibility(
   binding: SnapshotSceneBinding,
@@ -130,6 +145,12 @@ export function setPlayVisualVisibility(
     }
     pending.push(...node.getChildren());
   }
+}
+
+/** Hides what an update in place added to a hidden actor's or component's visual: new meshes start visible. */
+export function reapplyPlayVisualVisibility(binding: SnapshotSceneBinding, root: Mesh): void {
+  const visible = appliedPlayVisibility.get(root);
+  if (visible !== undefined) setPlayVisualVisibility(binding, root, visible, true);
 }
 
 /** `actor-N`, `actor-N-…` or `actor-N|…`, but never `actor-NM…`. */

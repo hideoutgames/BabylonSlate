@@ -12,6 +12,7 @@ import {
 } from "@haptic/object-model";
 import type { OwnerAdmission } from "./owner-admission";
 import type { PhysicsInterpolation } from "./physics-interpolation";
+import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import { SaveGameWorld } from "./save-game-world";
 import type { SceneRealizer } from "./scene-realizer";
@@ -40,6 +41,8 @@ interface SessionBoundariesHost {
   blockingLoadsSettled(): Promise<void>;
   sceneRealizer(): Pick<SceneRealizer, "blocked" | "realizing" | "loadId">;
   physics(): Pick<RuntimePhysicsWorlds, "main">;
+  /** A loaded save places its actors as a script does, a Nav Agent's crowd agent included. */
+  navigation(): Pick<RuntimeNavigation, "placeAgent">;
   /** Layer Components re-host what a loaded save changed (their writes bypass the runtime's property writes). */
   layerComponents(): Pick<LayerComponents, "attach">;
   /** Apply a component property a loaded save changed to what draws and simulates it, as a script write does. */
@@ -172,7 +175,10 @@ export class SessionBoundaries {
       synchronize: (actors, changed) => {
         for (const [component, name] of changed) if (!component.destroyed) this.host.refreshComponent(component, name);
         this.host.physics().main.syncFromWorld(world);
-        for (const actor of actors) this.host.physics().main.teleportActor(actor, world);
+        for (const actor of actors) {
+          this.host.physics().main.teleportActor(actor, world);
+          this.host.navigation().placeAgent(actor);
+        }
         // A Layer Component whose selected variables the save changed (Source, Space, Draw Size) follows them.
         for (const actor of actors) if (!actor.destroyed && actor.world === world) this.host.layerComponents().attach(actor);
         this.host.publishSnapshot();

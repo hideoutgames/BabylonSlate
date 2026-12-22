@@ -476,6 +476,8 @@ export class RuntimeCamera implements RuntimeSubsystem {
 
   private projectPointToLayerComponent(component: ActorComponent, layer: SceneLayer | null, point: { x: number; y: number }) {
     if (!layer || layer.destroyed || component.destroyed) return LAYER_COMPONENT_MISS();
+    // Hidden, by itself or with its actor, it shows no canvas to land on.
+    if (component.getVariable("visible") === false || component.owner?.getVariable("visible") === false) return LAYER_COMPONENT_MISS();
     const properties = parseLayerComponentProperties(Object.fromEntries(component.variables));
     const findActor = (guid: string) => this.host.world().findActor(guid);
     const pose = componentWorldTransform(component, findActor);

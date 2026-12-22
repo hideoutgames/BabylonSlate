@@ -294,7 +294,7 @@ function validatePinTyping(
   incoming: IncomingEdge,
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
-  const wildcards = resolveWildcardPinTypes(graph);
+  const wildcards = resolveWildcardPinTypes(graph, ctx.hierarchy);
   for (const conflict of wildcards.conflicts) {
     out.push(
       diagnostic({
@@ -1020,10 +1020,6 @@ function validateMemberBindings(
       if (stringProp(node.properties, "componentId")) continue;
       const variableId = stringProp(node.properties, "variableId");
       const variableName = stringProp(node.properties, "variableName");
-      const functionId =
-        stringProp(node.properties, "functionId") ??
-        ctx.activeFunctionId ??
-        undefined;
       const local = node.properties.scope === "local";
       const found = variableId
         ? members.find((member) => member.kind === "variable" && member.id === variableId)
@@ -1038,7 +1034,7 @@ function validateMemberBindings(
             graphId: graph.id,
             nodeId: node.id,
           }));
-      } else if (local && found.functionId && found.functionId !== functionId) {
+      } else if (local && found.functionId && found.functionId !== graph.id) {
         out.push(
           diagnostic({
             code: "member.missing_variable",
@@ -1229,9 +1225,7 @@ function validateCreateEvent(
   const memberId = stringProp(node.properties, "memberId");
   const classId = stringProp(node.properties, "classId") ?? ctx.classId;
   const kind = node.properties.memberKind === "function" ? "function" : "event";
-  const member = memberId
-    ? members.find((entry) => entry.kind === kind && entry.id === memberId)
-    : undefined;
+  const member = memberId ? referencedMember(node, kind, memberName ?? "", classId, members, ctx) : undefined;
   const at = { assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: node.id };
   if (!member) {
     return [

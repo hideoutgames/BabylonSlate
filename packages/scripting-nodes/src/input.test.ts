@@ -325,3 +325,61 @@ describe("asset input event compilation", () => {
     expect(compiled.source).toContain('const __inputHeldPhases = ["released", "started", "held"]');
   });
 });
+
+describe("input events that wait", () => {
+  const registry = createDefaultNodeRegistry();
+  /** Runs one tick of `graph` with `input`; `waits` settle its Delays, `failures` are what its result reports. */
+  function tick(nodes: GraphNode[], edges: LogicGraph["edges"], input: Record<string, unknown>) {
+    const compiled = compileGraph({ id: "g", kind: "event", nodes, edges }, { assetGuid: "a", registry });
+    const logs: unknown[] = [];
+    const waits: Array<{ done: () => void; fail: (error: unknown) => void }> = [];
+    const failures: unknown[] = [];
+    const result = (loadModule(compiled.source).onInput as (ctx: unknown) => PromiseLike<unknown> | undefined)({
+      ...input,
+      formatValue: (value: unknown) => value,
+      log: (_severity: string, _category: string, value: unknown) => logs.push(value),
+      delay: () => ({ then: (done: () => void, fail: (error: unknown) => void) => { waits.push({ done, fail }); } }),
+    });
+    void result?.then(undefined, (error) => { failures.push(error); });
+    return { result, logs, waits, failures };
+  }
+
+  const PRESS = [
+    node(registry, "press", "input.actionEvent", { "default:binding": { Input: { Name: "Jump", Asset: "jump" } } }),
+    node(registry, "wait", "timers.delay"), node(registry, "after", "debug.log", { "default:message": "after the wait" }),
+    node(registry, "held", "debug.log", { "default:message": "held" }), node(registry, "released", "debug.log", { "default:message": "released" }),
+  ];
+  const PRESS_WIRES = [
+    edge("1", "press", "started", "wait", "execIn"), edge("2", "wait", "execOut", "after", "execIn"),
+    edge("3", "press", "held", "held", "execIn"), edge("4", "press", "released", "released", "execIn"),
+  ];
+  const pressed = (phases: { started: boolean; held: boolean; released: boolean }) =>
+    ({ getInputState: () => ({ valueType: "button", value: true, heldSeconds: 0, lastHeldSeconds: 0, ...phases }) });
+
+  it("runs Held and Released in their own tick while Started waits", () => {
+    const hold = tick(PRESS, PRESS_WIRES, pressed({ started: true, held: true, released: false }));
+    expect(hold.logs).toEqual(["held"]);
+    hold.waits[0]!.done();
+    expect(hold.logs).toEqual(["held", "after the wait"]);
+    expect(tick(PRESS, PRESS_WIRES, pressed({ started: true, held: false, released: true })).logs).toEqual(["released"]);
+  });
+
+  it("starts nothing in a tick without input", () => {
+    expect(tick(PRESS, PRESS_WIRES, pressed({ started: false, held: false, released: false })).result).toBeUndefined();
+  });
+
+  it("runs every key of a tick with its own Key, and reports each run that fails", () => {
+    const nodes = [node(registry, "key", "input.onAnyKeyPressed"), node(registry, "wait", "timers.delay"), node(registry, "log", "debug.log")];
+    const edges = [edge("1", "key", "execOut", "wait", "execIn"), edge("2", "wait", "execOut", "log", "execIn"), edge("3", "key", "key", "log", "message")];
+    const keys = { getPressedKeys: () => ["KeyA", "KeyB"] };
+    const run = tick(nodes, edges, keys);
+    expect(run.waits).toHaveLength(2);
+    run.waits[1]!.done();
+    run.waits[0]!.done();
+    expect(run.logs).toEqual(["KeyB", "KeyA"]);
+
+    const failing = tick(nodes, edges, keys);
+    failing.waits.forEach(({ fail }, index) => fail(`lost ${index}`));
+    expect(failing.failures).toEqual(["lost 0", "lost 1"]);
+  });
+});

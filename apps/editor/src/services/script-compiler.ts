@@ -37,7 +37,7 @@ import {
   type LatentFunctionSource,
   type LogicGraph,
 } from "@haptic/scripting";
-import { localVariablePreamble } from "@haptic/scripting-nodes";
+import { CALL_PARENT_FUNCTION_NODE_ID, localVariablePreamble } from "@haptic/scripting-nodes";
 import { subsystemBaseClassIdOf } from "@haptic/object-model";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import {
@@ -160,6 +160,8 @@ export function compileGraphDocument(
     dataDefinitions?: HydrateGraphOptions["dataDefinitions"];
     tagRegistry?: TagRegistry;
     latentFunctions?: ReadonlySet<string>;
+    /** The project has Code classes (`CompileOptions.changedByCode`). */
+    changedByCode?: boolean;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
     /** Every project Class's graph or header, for the Expose on Spawn inputs of spawn nodes and the signatures Calls take; `otherClassGraphs` when absent. */
@@ -252,6 +254,7 @@ export function compileGraphDocument(
         stripDevelopmentOnly: options.stripDevelopmentOnly,
         instrumentInfiniteLoops,
         instrumentExecutionTrace: options.instrumentExecutionTrace,
+        changedByCode: options.changedByCode,
         isLatentFunction,
         transformScriptBody: options.transformScriptBody,
       }),
@@ -281,6 +284,7 @@ export function compileGraphDocument(
           stripDevelopmentOnly: options.stripDevelopmentOnly,
           instrumentInfiniteLoops,
           instrumentExecutionTrace: options.instrumentExecutionTrace,
+          changedByCode: options.changedByCode,
           localPreamble: localVariablePreamble(locals.map((local) => withVariableRuntimeDefault(local, runtimeValues.schemas))),
           isLatentFunction,
           transformScriptBody: options.transformScriptBody,
@@ -299,6 +303,7 @@ export function compileGraphDocument(
         stripDevelopmentOnly: options.stripDevelopmentOnly,
         instrumentInfiniteLoops,
         instrumentExecutionTrace: options.instrumentExecutionTrace,
+        changedByCode: options.changedByCode,
         isLatentFunction,
         transformScriptBody: options.transformScriptBody,
       }),
@@ -744,6 +749,7 @@ function graphDocumentCompileCacheKey(
       typesFingerprint?: string;
       dataFingerprint?: string;
       latentFunctions?: ReadonlySet<string>;
+      changedByCode?: boolean;
     },
 ): string {
   const content = isLogicGraphPayload(doc.content)
@@ -774,7 +780,8 @@ function graphDocumentCompileCacheKey(
     types:
       options.typesFingerprint ??
       typeSchemasFingerprint(options.enums, options.structs, options.dataDefinitions),
-    latent: latentCallFingerprint(doc.content, options.latentFunctions, options.parentOf),
+    latent: latentCallFingerprint(doc.content, options.latentFunctions, options.parentOf, doc.parentClassId),
+    changedByCode: options.changedByCode || undefined,
     inputAssets: options.inputAssets ?? [],
     globalEvents: globalEventsFingerprint(options.globalEvents),
     saveGame: saveGameFingerprint(options.saveGameDefinition),
@@ -906,6 +913,7 @@ function compileGraphDocumentCached(
     typesFingerprint?: string;
     dataFingerprint?: string;
     latentFunctions?: ReadonlySet<string>;
+    changedByCode?: boolean;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
     spawnClassGraphs?: Record<string, SerializedGraph>;
@@ -939,6 +947,7 @@ function compileGraphDocumentCached(
       dataDefinitions: options.dataDefinitions,
       tagRegistry: options.tagRegistry,
       latentFunctions: options.latentFunctions,
+      changedByCode: options.changedByCode,
       parentOf: options.parentOf,
       otherClassGraphs: options.otherClassGraphs,
       spawnClassGraphs: options.spawnClassGraphs,
@@ -1022,9 +1031,9 @@ function projectLatentFunctions(
 const CALL_FUNCTION_NODE = "functions.call";
 
 /**
- * Every Call Function in the document with whether this compile awaits it. Latent analysis changes a
- * document's code only through these answers, so the key holds them rather than the compiled set's whole
- * latent set and lineage: the same document compiles to the same key in a closure, in the project and
+ * Every Call Function and Call Parent Function in the document with whether this compile awaits it. Latent
+ * analysis changes a document's code only through these answers, so the key holds them rather than the compiled
+ * set's whole latent set and lineage: the same document compiles to the same key in a closure, in the project and
  * on Compile on Save, while a latent change anywhere it calls (a callee's Delay, a reparented class) still
  * changes it.
  */
@@ -1032,6 +1041,8 @@ function latentCallFingerprint(
   content: SerializedGraph | LogicGraph,
   latentFunctions: ReadonlySet<string> | undefined,
   parentOf: ((classId: string) => string | null | undefined) | undefined,
+  /** The document's parent Class, whose function its Call <Function> Parent nodes run. */
+  parentClassId: string | null | undefined,
 ): string {
   const latent = latentFunctions ?? new Set<string>();
   const nodes: Array<{ typeId: string; properties: Record<string, unknown> }> = isLogicGraphPayload(content)
@@ -1043,8 +1054,9 @@ function latentCallFingerprint(
         })));
   const calls = new Set<string>();
   for (const node of nodes) {
-    if (node.typeId !== CALL_FUNCTION_NODE) continue;
-    const { classId, functionName, runtime } = node.properties;
+    if (node.typeId !== CALL_FUNCTION_NODE && node.typeId !== CALL_PARENT_FUNCTION_NODE_ID) continue;
+    const { functionName, runtime } = node.properties;
+    const classId = node.typeId === CALL_FUNCTION_NODE ? node.properties.classId : parentClassId;
     // Component functions run through the runtime and are never awaited as latent calls.
     if (typeof runtime === "string" && runtime.trim()) continue;
     const target = typeof classId === "string" && classId.trim() ? classId.trim() : "Object";
@@ -1105,6 +1117,7 @@ export function compileGraphDocuments(
       typesFingerprint,
       dataFingerprint,
       latentFunctions: project.latentFunctions,
+      changedByCode: (options.codeClasses?.length ?? 0) > 0,
       parentOf: project.parentOf,
       otherClassGraphs,
       spawnClassGraphs,

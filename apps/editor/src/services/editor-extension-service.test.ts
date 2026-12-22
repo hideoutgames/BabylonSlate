@@ -156,6 +156,38 @@ describe("EditorExtensionService lifecycle", () => {
     expect(await project.readText("code/output.js")).toBe("export const ready = true;");
   });
 
+  it("holds up neither Play nor closing the project while a command waits, and stops it with its extension", async () => {
+    const { project, service } = await fixture();
+    vi.stubGlobal("__waiting", [] as Array<() => void>);
+    await writeProjectExtension(project, "importer", enabledSettings("importer"), `
+      export function activate(api) {
+        api.registerCommand({ id: "import", title: "Import…", async execute() {
+          await new Promise((resolve) => globalThis.__waiting.push(resolve));
+          await api.code.write("code/imported.js", "export {};");
+        } });
+      }
+    `);
+    await service.refresh();
+    const waiting = (globalThis as unknown as { __waiting: Array<() => void> }).__waiting;
+    const run = () => expect(service.run("importer", "import", {})).rejects.toThrow("no longer active");
+
+    let stopped = run();
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    expect(await service.gameLibraries(WEB_PLAY)).toEqual([]);
+    await service.refresh({ importer: { enabled: false } });
+    waiting.pop()!();
+    await stopped;
+    expect(await project.exists("code/imported.js")).toBe(false);
+
+    await service.refresh({});
+    stopped = run();
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    await service.close();
+    waiting.pop()!();
+    await stopped;
+    expect(await project.exists("code/imported.js")).toBe(false);
+  });
+
   it("reports cleanup failures when disabling an extension and keeps independent commands usable", async () => {
     const { project, service, messages } = await fixture();
     await writeProjectExtension(project, "faulty", enabledSettings("faulty"), `

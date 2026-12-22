@@ -90,10 +90,10 @@ describe("WaterDetailsPanel", () => {
     const handle = screen.getByTestId("property-water-waveHeight-scrub");
     // Many small moves from 35 cm, so each one changes the value.
     fireEvent.pointerDown(handle, { clientX: 0 });
-    for (let x = 0.1; x <= 4; x += 0.1) fireEvent.pointerMove(handle, { clientX: x });
+    for (let move = 1; move <= 40; move++) fireEvent.pointerMove(handle, { clientX: move / 10 });
     fireEvent.pointerUp(handle, { clientX: 4 });
 
-    expect(history.read().waveHeight).toBeCloseTo(before.waveHeight + 0.04);
+    expect(history.read().waveHeight).toBeCloseTo(before.waveHeight + 4);
     expect(history.stack.undoDepth).toBe(2);
     history.undo();
     expect(history.read().waveHeight).toBe(before.waveHeight);

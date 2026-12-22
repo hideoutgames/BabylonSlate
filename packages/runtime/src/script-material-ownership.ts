@@ -90,8 +90,9 @@ export class ScriptMaterialOwnership {
     name: string,
     parameter: MaterialParameterValue,
   ): void {
-    if (!this.materialAvailable(material) || typeof name !== "string" || !name.trim()) return;
-    this.host.services.setMaterialParameter?.(material, name.trim(), parameter);
+    if (typeof name !== "string" || !name.trim()) return;
+    if (this.materialAvailable(material)) this.host.services.setMaterialParameter?.(material, name.trim(), parameter);
+    else if (material instanceof MaterialObject) this.host.services.runOnceSpawned?.(material, () => this.setMaterialParameter(material, name, parameter));
   }
 
   materialAvailable(material: unknown): material is MaterialInstanceObject {

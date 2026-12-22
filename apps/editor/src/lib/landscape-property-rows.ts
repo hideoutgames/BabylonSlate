@@ -1,6 +1,6 @@
 import { LANDSCAPE_SIZE_LIMITS, parseLandscapeProperties, resizeLandscape, serializeLandscapeProperties, type LandscapeProperties, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
-import { assetRow, rowId, type ComponentPropertyContext, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import { WORLD_LENGTH_ROW, assetRow, rowId, type ComponentPropertyContext, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 
 /** A Landscape width or depth kept within `LANDSCAPE_SIZE_LIMITS` (1 m to 4096 m). */
 export function landscapeSize(value: number): number {
@@ -29,7 +29,7 @@ export function landscapePropertyRows(
 ): PropertyRow[] {
   const data = parseLandscapeProperties(component.properties);
   return [
-    { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size", axes: ["W", "D"], value: [data.width, data.depth, 0], onChange: ([width, depth]) => update("width", landscapeSize(width), { depth: landscapeSize(depth) }) },
+    { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size", ...WORLD_LENGTH_ROW, axes: ["W", "D"], value: [data.width, data.depth, 0], onChange: ([width, depth]) => update("width", landscapeSize(width), { depth: landscapeSize(depth) }) },
     {
       kind: "number", id: rowId(actorId, component.id, "subdivisions"), label: "Cells", value: data.subdivisions, min: 4, max: 256, sensitivity: 1, description: landscapeCellSizeDescription(data),
       // Resampling keeps the sculpted shape and paint at the new resolution, and loses what fewer cells cannot hold.

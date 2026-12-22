@@ -1,6 +1,7 @@
 import { DEFAULT_CABLE_PROPERTIES, parseCableProperties, UNITS_PER_METRE, type SerializedComponent } from "@haptic/core";
 import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import type { ComponentPropertyContext } from "./component-property-rows";
+import { FINE_LENGTH_ROW, WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 
 function isZeroOffset(value: readonly number[]): boolean {
   return value[0] === 0 && value[1] === 0 && value[2] === 0;
@@ -66,9 +67,9 @@ export function cablePropertyRows(
   const selectedComponent = targetComponents.find((entry) => entry.sourceId === properties.targetComponentId)?.id ?? properties.targetComponentId;
   return [
     boolean("enabled", "Enabled", "Simulate and display this cable. It also simulates gently in editor viewports, without collision."),
-    number("cableLength", "Cable Length", 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE, "Rest length in world units. A length longer than the endpoint separation lets the cable sag."),
+    { ...number("cableLength", "Cable Length", 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE, "Rest length in world units. A length longer than the endpoint separation lets the cable sag."), ...WORLD_LENGTH_ROW },
     number("numSegments", "Segments", 1, 64, "Simulation segments. More segments increase both solver and rendering work.", true),
-    number("cableWidth", "Cable Width", 0.001 * UNITS_PER_METRE, 10 * UNITS_PER_METRE, "Rendered cable diameter in world units."),
+    { ...number("cableWidth", "Cable Width", 0.001 * UNITS_PER_METRE, 10 * UNITS_PER_METRE, "Rendered cable diameter in world units."), ...FINE_LENGTH_ROW },
     number("numSides", "Sides", 3, 12, "Sides around the cable's tube. Fewer sides reduce vertex updates.", true),
     number("tileMaterial", "Tile Material", 0.01, 1000, "Number of texture repeats along the cable."),
     boolean("attachStart", "Attach Start", "Pin the start to this component. Disable to release the start during simulation."),
@@ -95,7 +96,7 @@ export function cablePropertyRows(
     },
     {
       kind: "vector3", id: id("endPosition"), label: "End Position", value: properties.endPosition,
-      defaultValue: defaults.endPosition,
+      defaultValue: defaults.endPosition, ...WORLD_LENGTH_ROW,
       description: "Local offset in the selected target frame. With no target, this is relative to the cable component.",
       onChange: (value) => update("endPosition", value.slice(0, 3)),
     },
@@ -104,7 +105,7 @@ export function cablePropertyRows(
     number("gravityScale", "Gravity Scale", -100, 100, "Multiplier for scene gravity."),
     {
       kind: "vector3", id: id("cableForce"), label: "Cable Force", value: properties.cableForce,
-      defaultValue: defaults.cableForce, description: "Additional world-space acceleration applied to free particles.",
+      defaultValue: defaults.cableForce, ...WORLD_LENGTH_ROW, description: "Additional world-space acceleration applied to free particles.",
       onChange: (value) => update("cableForce", value.slice(0, 3)),
     },
     number("damping", "Damping", 0, 1, "Fraction of velocity removed per 1/60 second; 0 retains motion and 1 removes it."),

@@ -102,6 +102,30 @@ describe("ParticleComponent play-on-start", () => {
     runtime.stop();
   });
 
+  it("leaves an effect a script stopped alone when the script moves its component", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1,
+      preferSoftwarePhysics: true,
+      playScene: { name: "Particles", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [
+        createActor("fx", "Sparks", { classId: "Torch", components: [{ id: "particle-1", classId: "ParticleComponent", properties: { particleSystemGuid: "sys-1" } }] }),
+      ] },
+      onCommand: (command) => commands.push(command),
+    });
+    await runtime.loadScripts([{ assetGuid: "torch-script", classId: "Torch", parentClassId: "Actor", anchors: [], source: `
+export function onTick(ctx) {
+  const flame = ctx.getComponentById(ctx.self, "particle-1");
+  if (ctx.tickIndex === 1) ctx.callComponentFunction(flame, "stopParticles", {});
+  ctx.setComponentTransform(flame, "position", { x: ctx.tickIndex, y: 0, z: 0 }, "relative");
+}`, entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    runtime.stop();
+    expect(commands.flatMap((command) => command.type === "assignParticle" ? ["assign"] : command.type === "setParticlePlaying" ? [command.playing ? "play" : "stop"]
+      : command.type === "setComponentTransforms" ? ["move"] : [])).toEqual(["assign", "play", "move", "stop", "move", "move"]);
+  });
+
   it("emits assignParticle with a null guid on destroy so Play teardown disposes", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({

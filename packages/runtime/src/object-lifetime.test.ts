@@ -75,6 +75,56 @@ describe("object lifetime in Play", () => {
     expect(lifetime.lastPass).toMatchObject({ collected: 1, collectable: 0 });
   });
 
+  it("keeps an event's inputs, and what a For Each has yet to visit, while the event waits", async () => {
+    const objects = { variableName: "Things", typeId: "object", typeClassId: "Object", container: "array", implicitSelf: true };
+    const thing = [{ name: "Thing", typeId: "object", typeClassId: "Object", direction: "out" }];
+    const waiter = compileClassScript({
+      registry,
+      classId: "Keeper",
+      graph: {
+        id: "event-graph",
+        kind: "event",
+        nodes: [
+          graphNode(registry, "use", "flow.event.custom", { name: "Use", pins: thing }),
+          graphNode(registry, "wait", "timers.delay", { "default:duration": 1 }),
+          graphNode(registry, "after", "variables.set", variable("After")),
+          graphNode(registry, "walk", "flow.event.custom", { name: "Walk" }),
+          graphNode(registry, "each", "flow.forEach"),
+          graphNode(registry, "things", "variables.get", objects),
+          graphNode(registry, "pass", "timers.delay", { "default:duration": 0.5 }),
+        ],
+        edges: [
+          wire("use", "execOut", "wait", "execIn"), wire("wait", "execOut", "after", "execIn"), wire("use", "Thing", "after", "value"),
+          wire("walk", "execOut", "each", "execIn"), wire("things", "value", "each", "array"), wire("each", "loopBody", "pass", "execIn"),
+        ],
+      },
+    });
+    scenario = await startGraphScenario({
+      scripts: [waiter], actors: [createActor("keeper-1", "Keeper", { classId: "Keeper" })], dt: 0.25,
+      runtime: { garbageCollectionIntervalSeconds: 0.25 },
+    });
+    const { collector } = (scenario.runtime as unknown as { objectLifetime: RuntimeObjectLifetime }).objectLifetime;
+    const keeperActor = scenario.runtime.getWorld().findActor("keeper-1")!;
+    const [passed, ...things] = ["passed", "first", "second", "third"].map((guid) => {
+      const object = new EngineObject({ classId: "Object", guid });
+      collector.register(object);
+      return object;
+    });
+    scenario.runtime.invokeScriptEvent("Keeper", "Use", keeperActor, { Thing: passed });
+    keeperActor.setVariable("Things", things);
+    scenario.runtime.invokeScriptEvent("Keeper", "Walk", keeperActor);
+    keeperActor.setVariable("Things", []);
+
+    // Passes run every 0.25 s; the first item's wait ends after 0.5 s and the event's after 1 s.
+    await scenario.tick(2);
+    expect([passed, ...things].map((object) => object!.destroyed)).toEqual([false, false, false, false]);
+    await scenario.tick(3);
+    expect(keeperActor.getVariable("After")).toBe(passed);
+    expect(passed!.destroyed).toBe(false);
+    await scenario.tick(3);
+    expect(things.map((object) => object.destroyed)).toEqual([true, true, true]);
+  });
+
   it("sets a stored reference to a destroyed actor to None at the next pass", async () => {
     const { scenario, keeperActor } = await start();
     const doomed = scenario.runtime.getWorld().findActor("keeper-2")!;

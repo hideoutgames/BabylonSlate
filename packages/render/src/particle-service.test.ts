@@ -69,6 +69,7 @@ describe("ParticleService", () => {
     /** `released` settles when that lease is released, as MaterialLibrary cancels a still-preparing Material. */
     ready?: (guid: string, released: Promise<void>) => Promise<void> | undefined;
     sceneForSlot?: (slotId: number) => Scene | null;
+    slotHidden?: (slotId: number) => boolean;
     statsScope?: "global" | "local";
     sortingLayers?: () => readonly string[] | undefined;
     /** Transform-feedback caps: GPU slots are built, but NullEngine never draws them. */
@@ -104,6 +105,7 @@ describe("ParticleService", () => {
       acquireMaterial,
       resolveEmitter: (slotId) => (slotId === 1 ? emitterMesh : null),
       sceneForSlot: options.sceneForSlot,
+      slotHidden: options.slotHidden,
       onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
       statsScope: options.statsScope,
       sortingLayers: options.sortingLayers,
@@ -712,6 +714,36 @@ describe("ParticleService", () => {
     system.onBeforeDrawParticlesObservable.notifyObservers(null);
     frame();
     expect(system.manualEmitCount).toBe(8);
+    service.dispose();
+  });
+
+  it("ages a hidden GPU emitter's particles without the draws that step it", async () => {
+    let hidden = false;
+    const { scene, service, assign, frame, state } = host({ gpu: true, slotHidden: () => hidden });
+    service.setLibrary(library({ "em-1": basic({ initialize: { lifetime: { mode: "constant", value: 0.5 } } }) }));
+    assign();
+    const system = scene.particleSystems[0] as GPUParticleSystem;
+    await vi.waitFor(() => expect(system.isStarted()).toBe(true));
+    const cleared = vi.spyOn(system, "reset").mockImplementation(() => {});
+    const run = (frames: number) => { for (let i = 0; i < frames; i += 1) { frame(); system.animate(); } };
+    // Hidden for a sixth of a second: what was out is still alive and shows again.
+    hidden = true;
+    run(10);
+    hidden = false;
+    run(1);
+    expect([cleared.mock.calls.length, system.manualEmitCount]).toEqual([0, -1]);
+    // Hidden for a second, past every particle's life.
+    hidden = true;
+    run(60);
+    expect([cleared.mock.calls.length, system.manualEmitCount]).toEqual([0, 0]);
+    hidden = false;
+    run(1);
+    expect([cleared.mock.calls.length, system.manualEmitCount]).toEqual([1, -1]);
+    // Stopped while hidden, it still drains and ends.
+    hidden = true;
+    service.handleCommand({ type: "setParticlePlaying", actorGuid: "fx", playing: false });
+    run(60);
+    expect([scene.particleSystems.length, state()]).toEqual([0, "ready-stopped"]);
     service.dispose();
   });
 

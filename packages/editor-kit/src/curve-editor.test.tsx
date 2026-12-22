@@ -113,6 +113,24 @@ describe("CurveEditor", () => {
     ]);
   });
 
+  it("keeps a typed Value on its key when the press that ends it selects another key", () => {
+    const onChange = vi.fn();
+    render(<Stateful initial={curve(key(0, 0), key(0.5, 5), key(1, 10))} constraints={FIXED} onChange={onChange} />);
+    const press = (index: number, clientX: number, clientY: number) => {
+      const handle = screen.getByTestId(`curve-key-${index}`);
+      act(() => dispatchPointerEvent(handle, "pointerdown", { pointerType: "mouse", clientX, clientY }));
+      // A mouse press moves focus after its pointerdown.
+      act(() => (document.activeElement as HTMLElement).blur());
+      act(() => dispatchPointerEvent(handle, "pointerup", { pointerType: "mouse", clientX, clientY }));
+    };
+    press(1, 50, 50);
+    const value = screen.getByTestId("curve-value");
+    act(() => value.focus());
+    fireEvent.change(value, { target: { value: "8" } });
+    press(2, 100, 0);
+    expect(keysOf(onChange.mock.lastCall![0]).map((entry) => entry.Value)).toEqual([0, 8, 10]);
+  });
+
   it("hides tangent handles for Linear keys", () => {
     render(<Stateful initial={curve(key(0, 0, "linear"), key(1, 10))} constraints={FIXED} onChange={vi.fn()} />);
     expect(screen.queryByTestId("curve-tangent-leave")).toBeNull();
@@ -503,6 +521,28 @@ describe("GradientEditor", () => {
     dispatchPointerEvent(end, "pointermove", { clientX: 60 });
     dispatchPointerEvent(end, "pointerup", { clientX: 60 });
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a typed Location on its stop when the press that ends it selects another stop", () => {
+    const color = (x: number) => ({ x, y: 0, z: 0, w: 1 });
+    let shown = curve(key(0, color(0)), key(0.5, color(0.5)), key(1, color(1)));
+    function Host() {
+      const [value, setValue] = useState(shown);
+      return <GradientEditor aria-label="Tint" value={value} constraints={{ fixedTime: true }} onChange={(next) => { shown = next; setValue(next); }} data-testid="tint" />;
+    }
+    render(<Host />);
+    const press = (index: number, clientX: number) => {
+      const stop = screen.getByTestId(`tint-stop-${index}`);
+      act(() => dispatchPointerEvent(stop, "pointerdown", { pointerType: "mouse", clientX }));
+      act(() => (document.activeElement as HTMLElement).blur());
+      act(() => dispatchPointerEvent(stop, "pointerup", { pointerType: "mouse", clientX }));
+    };
+    press(1, 50);
+    const location = screen.getByTestId("tint-location");
+    act(() => location.focus());
+    fireEvent.change(location, { target: { value: "0.3" } });
+    press(2, 100);
+    expect(keysOf(shown).map((entry) => entry.Time)).toEqual([0, 0.3, 1]);
   });
 });
 

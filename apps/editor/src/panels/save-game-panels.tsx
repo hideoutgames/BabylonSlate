@@ -5,9 +5,7 @@ import { PlusIcon } from "lucide-react";
 import {
   cloneSaveGameValue,
   generateSaveGameTypes,
-  quatToRotator,
   assetTypeLabel,
-  rotatorToQuat,
   validateSaveGameDefinition,
   type SaveGameDefinition,
   type SaveGameField,
@@ -19,7 +17,7 @@ import { memberNameError, nextCopyName } from "@haptic/assets";
 import {
   AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, LabelHint, PanelFrame,
   PinShapeGlyph, PinTypeMenu, PinTypePicker, PropertyGrid, SearchInput, TreeView, TypeColorMark,
-  classRowIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, useTouchUi, type PropertyRow,
+  classRowIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, useTouchUi, type PropertyRow, type Vector3Value,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
@@ -46,6 +44,8 @@ import {
 } from "../lib/save-game-catalog";
 import { useDataCatalog } from "../lib/use-data-catalog";
 import { shouldApplyAssetDocumentChange } from "../lib/asset-document-change";
+import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
+import { rotationField } from "../lib/rotation-angles";
 
 /** Add Field and Type choices. TagContainer is a Structure field that holds `engine:TagContainer`. */
 const FIELD_PICKER_TYPES = [
@@ -193,13 +193,18 @@ function DefaultValueEditor({ field, value, onChange, label = "Default Value" }:
     }
     case "transform": {
       const transform = value as TransformValue;
-      const rotator = quatToRotator(transform.rotation);
+      const rotation = rotationField(id);
+      const { x, y, z, w } = transform.rotation;
       const change = (part: Partial<TransformValue>) => onChange({ ...transform, ...part });
+      const turn = ([pitch, yaw, roll]: Vector3Value) => {
+        const next = rotation.rotation([pitch, yaw, roll]);
+        change({ rotation: { x: next[0], y: next[1], z: next[2], w: next[3] } });
+      };
       return <FieldSet className="gap-1">
         <FieldLegend variant="label">{label}</FieldLegend>
         <PropertyGrid rows={[
-          { id: `${id}-location`, kind: "vector3", label: "Location", value: [transform.position.x, transform.position.y, transform.position.z], onChange: ([x, y, z]) => change({ position: { x, y, z } }) },
-          { id: `${id}-rotation`, kind: "vector3", label: "Rotation", unit: "deg", axes: ["Pitch", "Yaw", "Roll"], value: [rotator.pitch, rotator.yaw, rotator.roll], onChange: ([pitch, yaw, roll]) => change({ rotation: rotatorToQuat({ pitch, yaw, roll }) }) },
+          { id: `${id}-location`, kind: "vector3", label: "Location", ...WORLD_LENGTH_ROW, value: [transform.position.x, transform.position.y, transform.position.z], onChange: ([x, y, z]) => change({ position: { x, y, z } }) },
+          { id: `${id}-rotation`, kind: "vector3", label: "Rotation", unit: "deg", axes: ["Pitch", "Yaw", "Roll"], value: rotation.angles([x, y, z, w]), onChange: turn },
           { id: `${id}-scale`, kind: "vector3", label: "Scale", value: [transform.scale.x, transform.scale.y, transform.scale.z], onChange: ([x, y, z]) => change({ scale: { x, y, z } }) },
         ]} />
       </FieldSet>;
