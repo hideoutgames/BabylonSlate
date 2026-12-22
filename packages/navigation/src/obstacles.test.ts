@@ -142,6 +142,51 @@ describe("dynamic obstacles over many tiles", () => {
     expect(refusals).toHaveLength(3);
   });
 
+  it("closes the ground an obstacle far larger than the mesh covers, up to its edge, in a few pieces", async () => {
+    const nav = await bakeWith([floor(0, -1000, 1000, -1000, 1000)], { walkableRadius: 0 });
+    const free = nav.freeObstaclePlaces();
+    for (const size of [1e5, 1e7, 1e300]) {
+      for (const kind of ["box", "cylinder"] as const) {
+        const over = nav.addObstacle(kind, { x: 300, y: 0, z: 0 }, { x: size, y: size, z: size });
+        expect(nav.closestPoint({ x: 0, y: 0, z: 0 })).toBeNull();
+        expect(free - nav.freeObstaclePlaces()).toBeLessThan(40);
+        nav.removeObstacle(over);
+        if (size > 1e9) continue;
+        // Its edge runs through the middle of the floor, which is all but straight there.
+        const half = nav.addObstacle(kind, { x: -size / 2, y: 0, z: 0 }, { x: size, y: 200, z: size });
+        const bulge = kind === "cylinder" ? (z: number) => size / 2 - Math.sqrt((size / 2) ** 2 - z * z) : () => 0;
+        for (const z of [-900, -450, 0, 450, 900]) {
+          for (const [x, open] of [[-900, false], [-60, false], [60, true], [900, true]] as const) {
+            const at = { x: x - bulge(z), y: 0, z };
+            const point = nav.closestPoint(at);
+            expect([kind, size, x, z, !!point && Math.hypot(point.x - at.x, point.z - z) < 1]).toEqual([kind, size, x, z, open]);
+          }
+        }
+        expect(free - nav.freeObstaclePlaces()).toBeLessThan(40);
+        nav.removeObstacle(half);
+      }
+    }
+    expect(nav.closestPoint({ x: 0, y: 0, z: 0 })).toMatchObject({ x: 0, z: 0 });
+  });
+
+  it("refuses an obstacle without a place or a size, and lets one shrink to nothing", async () => {
+    const nav = await bakeWith([floor(0, -500, 500, -500, 500)], {});
+    const reasons: NavObstacleRefusal[] = [];
+    const refused = (reason: NavObstacleRefusal) => { reasons.push(reason); };
+    const at = { x: 0, y: 100, z: 0 }, size = { x: 200, y: 200, z: 200 };
+    for (const [place, extent] of [[{ ...at, x: Number.NaN }, size], [at, { ...size, x: 0 }], [at, { ...size, y: 0 }], [at, { ...size, z: Infinity }]] as const) {
+      expect(nav.addObstacle("box", place, extent, 0, refused)).toBe("");
+    }
+    expect(nav.addObstacle("cylinder", at, { x: 0, y: 200, z: 0 }, 0, refused)).toBe("");
+    expect(reasons).toEqual(Array(5).fill("size"));
+    const id = nav.addObstacle("cylinder", at, { ...size, x: 0 }, 0, refused);
+    expect(id).not.toBe("");
+    expect(nav.moveObstacle(id, "box", at, { ...size, x: 0 }, 0, refused)).toBe(false);
+    expect(reasons).toHaveLength(6);
+    expect(nav.closestPoint({ x: 0, y: 0, z: 0 })).toMatchObject({ x: 0, z: 0 });
+    expect(nav.freeObstaclePlaces()).toBe(1024);
+  });
+
   it("says why a mesh takes no obstacle: a bake without them, or more ground at one height than Detour keeps", async () => {
     const reasons: NavObstacleRefusal[] = [];
     const solo = await bakeWith([floor(0, -500, 500, -500, 500)], { supportDynamicObstacles: false });

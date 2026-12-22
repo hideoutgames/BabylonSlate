@@ -25,7 +25,7 @@ import {
   type NavCostVolume,
   type NavMeshPlane,
   type NavObstacleKind,
-  type NavObstacleRefusal,
+  type NavObstacleRefused,
   type NavPoint,
   type NavigationBackend,
 } from "./types";
@@ -53,6 +53,8 @@ const CROWD_MAX_AGENTS = 128;
 const CROWD_MAX_AGENT_RADIUS = 2 * NAV_UNITS_PER_METRE;
 const MAX_PATH_POLYS = 1024;
 const MIN_OBSTACLE_EXTENT = 0.05 * NAV_UNITS_PER_METRE;
+/** Wider than any mesh; its cells still count exactly. */
+const MAX_OBSTACLE_EXTENT = 1e9;
 /** A hundredth of a cell keeps an obstacle's edge clear of the ground at that cell in single precision. */
 const UNDER_CELL = 0.01;
 /** Recast surfaces sit up to a few cells off the authored floor, so cost volumes reach this far past their box vertically. */
@@ -408,7 +410,7 @@ class RecastNavigationBackend implements NavigationBackend {
   }
 
   addObstacle(
-    kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw = 0, refused?: (reason: NavObstacleRefusal) => void,
+    kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw = 0, refused?: NavObstacleRefused,
   ): string {
     const pieces = this.fittingPieces(this.obstacleVolume(kind, pose, size, yaw), refused);
     if (!pieces) return "";
@@ -419,7 +421,7 @@ class RecastNavigationBackend implements NavigationBackend {
   }
 
   moveObstacle(
-    id: string, kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw = 0, refused?: (reason: NavObstacleRefusal) => void,
+    id: string, kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw = 0, refused?: NavObstacleRefused,
   ): boolean {
     const placed = this.obstacles.get(id);
     const layers = this.loaded?.layers;
@@ -430,6 +432,10 @@ class RecastNavigationBackend implements NavigationBackend {
     this.removeObstacle(id);
     if (pieces) this.placePieces(id, pieces);
     return pieces !== null;
+  }
+
+  freeObstaclePlaces(): number {
+    return (this.loaded?.layers?.maxObstacles ?? 0) - this.obstaclePlaces;
   }
 
   removeObstacle(id: string): void {
@@ -443,9 +449,11 @@ class RecastNavigationBackend implements NavigationBackend {
     this.obstacleQueue.push(...placed.filter(({ obstacle }) => obstacle));
   }
 
-  /** The volume an obstacle closes ground in, in the bake's own terms. */
-  private obstacleVolume(kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw: number): ObstacleVolume {
-    const extent = (value: number) => Math.max(Math.abs(value), MIN_OBSTACLE_EXTENT);
+  /** The volume an obstacle closes ground in, in the bake's own terms; null when it has none. */
+  private obstacleVolume(kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw: number): ObstacleVolume | null {
+    if (![pose.x, pose.y, pose.z, size.x, size.y, size.z].every(Number.isFinite)) return null;
+    if (size.y === 0 || (kind === "cylinder" ? size.x === 0 && size.z === 0 : size.x === 0 || size.z === 0)) return null;
+    const extent = (value: number) => Math.min(Math.max(Math.abs(value), MIN_OBSTACLE_EXTENT), MAX_OBSTACLE_EXTENT);
     const cell = this.loaded?.layers?.cellHeight ?? 0;
     const height = extent(size.y);
     const diameter = Math.max(extent(size.x), extent(size.z));
@@ -478,18 +486,19 @@ class RecastNavigationBackend implements NavigationBackend {
    * all of them.
    */
   private fittingPieces(
-    volume: ObstacleVolume,
-    refused: ((reason: NavObstacleRefusal) => void) | undefined,
+    volume: ObstacleVolume | null,
+    refused: NavObstacleRefused | undefined,
     freed = 0,
   ): ObstaclePiece[] | null {
     const layers = this.loaded?.layers;
     if (!layers) {
-      if (this.navMesh) refused?.("no-tile-cache");
+      if (this.navMesh) refused?.("no-tile-cache", 0);
       return null;
     }
-    const pieces = obstaclePieces(volume, layers);
-    if (!pieces) refused?.("layers");
-    else if (this.obstaclePlaces - freed + pieces.length > layers.maxObstacles) refused?.("full");
+    const pieces = volume && obstaclePieces(volume, layers);
+    if (!volume) refused?.("size", 0);
+    else if (!pieces) refused?.("layers", 0);
+    else if (pieces.length > this.freeObstaclePlaces() + freed) refused?.("full", pieces.length);
     else return pieces;
     return null;
   }
@@ -621,8 +630,7 @@ class RecastNavigationBackend implements NavigationBackend {
     const agent = this.agents.get(id);
     if (!agent) return null;
     const request = agent.raw.targetState;
-    const hasTarget = request !== Detour.DT_CROWDAGENT_TARGET_NONE &&
-      request !== Detour.DT_CROWDAGENT_TARGET_VELOCITY;
+    const hasTarget = this.agentHasTarget(id);
     const position = agent.position();
     const velocity = agent.velocity();
     const target = hasTarget ? agent.target() : null;
@@ -639,6 +647,11 @@ class RecastNavigationBackend implements NavigationBackend {
       path: corners.length > 0 && !arrived ? [position, ...corners] : [],
       state,
     };
+  }
+
+  agentHasTarget(id: string): boolean {
+    const request = this.agents.get(id)?.raw.targetState;
+    return request !== undefined && request !== Detour.DT_CROWDAGENT_TARGET_NONE && request !== Detour.DT_CROWDAGENT_TARGET_VELOCITY;
   }
 
   agentOnNavMesh(id: string): boolean {

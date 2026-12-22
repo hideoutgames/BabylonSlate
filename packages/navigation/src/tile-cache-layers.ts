@@ -29,6 +29,10 @@ export class TileCacheLayers {
   readonly tileSize: number;
   /** Obstacles the tile cache has places for. */
   readonly maxObstacles: number;
+  /** The bounds of all layers: where there is any ground. */
+  readonly extent: LayerBounds = {
+    min: { x: Infinity, y: Infinity, z: Infinity }, max: { x: -Infinity, y: -Infinity, z: -Infinity },
+  };
   private readonly bounds: LayerBounds[] = [];
   /** Layer numbers by tile, `x:z`. */
   private readonly tiles = new Map<string, number[]>();
@@ -52,10 +56,13 @@ export class TileCacheLayers {
       const cell = (offset: number) => view.getUint8(header + offset) * this.cellSize;
       const x = float(header + 20), z = float(header + 28);
       // Detour tightens a layer to its walkable cells.
-      this.bounds.push({
-        min: { x: x + cell(50), y: float(header + 24), z: z + cell(52) },
-        max: { x: x + cell(51) + this.cellSize, y: float(header + 36), z: z + cell(53) + this.cellSize },
-      });
+      const min = { x: x + cell(50), y: float(header + 24), z: z + cell(52) };
+      const max = { x: x + cell(51) + this.cellSize, y: float(header + 36), z: z + cell(53) + this.cellSize };
+      this.bounds.push({ min, max });
+      for (const axis of ["x", "y", "z"] as const) {
+        this.extent.min[axis] = Math.min(this.extent.min[axis], min[axis]);
+        this.extent.max[axis] = Math.max(this.extent.max[axis], max[axis]);
+      }
       const tileX = int(header + 8), tileZ = int(header + 12);
       const tile = this.tiles.get(`${tileX}:${tileZ}`);
       if (tile) tile.push(index);

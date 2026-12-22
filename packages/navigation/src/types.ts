@@ -3,10 +3,13 @@ export type NavPoint = { x: number; y: number; z: number };
 export type NavObstacleKind = "box" | "cylinder";
 
 /**
- * Why a navmesh takes no obstacle: it was baked without Support Dynamic Obstacles, the obstacle needs more places than
- * its tile cache has left, or more than 8 of its layers overlap at one height where the obstacle is.
+ * Why a navmesh takes no obstacle: it was baked without Support Dynamic Obstacles, the obstacle has no size (or one or a
+ * place that is no number), it needs more places than its tile cache has left, or more than 8 of its layers overlap at
+ * one height where the obstacle is.
  */
-export type NavObstacleRefusal = "no-tile-cache" | "full" | "layers";
+export type NavObstacleRefusal = "no-tile-cache" | "size" | "full" | "layers";
+/** Hears why an obstacle was refused and, for `full`, how many free places it needs (`freeObstaclePlaces`). */
+export type NavObstacleRefused = (reason: NavObstacleRefusal, places: number) => void;
 
 /**
  * The world plane a NavMesh lies on, its own Plane setting: `xz` is ground to walk over (Y up, Recast's own axes), `xy`
@@ -67,7 +70,7 @@ export type NavigationBackend = {
    * and tells `refused` why.
    */
   addObstacle(
-    kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw?: number, refused?: (reason: NavObstacleRefusal) => void,
+    kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw?: number, refused?: NavObstacleRefused,
   ): string;
   /**
    * Carve obstacle `id` as this one instead, before the next query; nothing is rebuilt when it closes the same cells.
@@ -75,8 +78,10 @@ export type NavigationBackend = {
    * then gone.
    */
   moveObstacle(
-    id: string, kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw?: number, refused?: (reason: NavObstacleRefusal) => void,
+    id: string, kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw?: number, refused?: NavObstacleRefused,
   ): boolean;
+  /** Places left for obstacles; a large obstacle takes several. */
+  freeObstaclePlaces(): number;
   removeObstacle(id: string): void;
   applyCostVolume(volume: NavCostVolume): void;
   /** Restore the polygons of a volume applied with this id. */
@@ -96,6 +101,8 @@ export type NavigationBackend = {
   agentVelocityInto(id: string, out: NavPoint): boolean;
   /** Actual crowd state and corridor corners; never a fresh path query. */
   agentDebugState(id: string): NavAgentDebugState | null;
+  /** The agent is on its way to a target, or at it; Detour drops one that an obstacle covered with no ground near. */
+  agentHasTarget(id: string): boolean;
   /** The agent stands on a NavMesh polygon; Detour adds one placed off the mesh, but it never moves. */
   agentOnNavMesh(id: string): boolean;
   /**

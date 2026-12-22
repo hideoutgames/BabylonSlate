@@ -655,6 +655,15 @@ export type DebugNavAgent = {
   state: string;
 };
 
+/** A Dynamic NavMesh Blocker's volume in the world: a unit box or cylinder under this transform. */
+export type DebugNavBlocker = {
+  actorGuid: string;
+  kind: "box" | "cylinder";
+  position: DebugDrawVec3;
+  rotation: DebugDrawVec3 & { w: number };
+  scale: DebugDrawVec3;
+};
+
 export type DebugBehaviourTree = {
   actorGuid: string;
   actorName: string;
@@ -1575,6 +1584,8 @@ export type CommandMessage =
   | { type: "setShowCollision"; enabled: boolean }
   /** `navmesh` is the baked navmesh of the Scene in play, or null when it has none. */
   | { type: "setShowNav"; enabled: boolean; navmesh: Uint8Array | null }
+  /** Every live Dynamic NavMesh Blocker where it is now, sent while Show Nav is on. */
+  | { type: "debugNavBlockers"; blockers: readonly DebugNavBlocker[] }
   | { type: "setShowPathfinding"; enabled: boolean }
   | { type: "setShowNavAgent"; enabled: boolean }
   /** `plane` is the one the loaded navmesh was baked on. */

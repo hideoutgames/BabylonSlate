@@ -10,6 +10,9 @@ export const MAX_TOUCHED_LAYERS = 8;
 /** Detour's reach of a turned box around its centre, on both axes, in its longer half (√2, rounded down). */
 const BOX_REACH = 1.41;
 
+/** The furthest a piece reaches from its centre, in cells: single precision, which Detour counts cells in, still holds them. */
+const MAX_REACH_CELLS = 1e5;
+
 /** A box this much of a tile wide reaches no further than one tile, so it touches two along an axis at most. */
 const TILE_FIT = 1 / BOX_REACH;
 
@@ -32,24 +35,30 @@ export type ObstaclePiece = ObstacleVolume & { layers: readonly number[] };
 /**
  * `volume` as pieces that together close the ground it covers, each touching no more layers than Detour keeps: first
  * sliced by height, between storeys, and where that is not enough cut across the ground. None when it touches no
- * layer. Null when some spot has more layers at one height than Detour keeps, which no cut can part.
+ * layer. Null when some spot has more layers at one height than Detour keeps, which no cut can part. The cutting stops
+ * once there are more pieces than the tile cache has places.
  */
 export function obstaclePieces(volume: ObstacleVolume, layers: TileCacheLayers): ObstaclePiece[] | null {
-  if (![volume.x, volume.z, volume.bottom, volume.top, volume.sizeX, volume.sizeZ, volume.yaw].every(Number.isFinite)) return [];
-  const touched = layers.touched(volumeBounds(volume));
-  if (touched.length === 0) return [];
-  if (touched.length <= MAX_TOUCHED_LAYERS) return [{ ...volume, layers: touched }];
-  const slices = sliced(volume, touched, layers);
-  if (slices) return slices;
+  // No ground lies over or under the mesh, however far the volume reaches.
+  const { extent, cellHeight } = layers;
+  const bottom = Math.max(volume.bottom, extent.min.y - cellHeight);
+  const top = Math.min(volume.top, extent.max.y + cellHeight);
   const pieces: ObstaclePiece[] = [];
-  const parts = volume.kind === "box" ? halves(volume, layers) : ring(volume, layers);
-  if (parts.length === 0) return null;
-  for (const part of parts) {
-    const fitting = obstaclePieces(part, layers);
-    if (!fitting) return null;
-    pieces.push(...fitting);
+  return top <= bottom || collectPieces({ ...volume, bottom, top }, layers, pieces) ? pieces : null;
+}
+
+/** Adds the pieces of `volume` to `pieces`; false when it cannot be cut. */
+function collectPieces(volume: ObstacleVolume, layers: TileCacheLayers, pieces: ObstaclePiece[]): boolean {
+  if (pieces.length > layers.maxObstacles) return true;
+  const touched = layers.touched(volumeBounds(volume));
+  if (touched.length === 0) return true;
+  if (reach(volume) <= MAX_REACH_CELLS * layers.cellSize) {
+    if (touched.length <= MAX_TOUCHED_LAYERS) return pieces.push({ ...volume, layers: touched }) > 0;
+    const slices = sliced(volume, touched, layers);
+    if (slices) return pieces.push(...slices) > 0;
   }
-  return pieces;
+  const parts = volume.kind === "box" ? halves(volume, layers) : ring(volume, layers);
+  return parts !== null && parts.every((part) => collectPieces(part, layers, pieces));
 }
 
 /** Whether Detour closes the same cells for `a` and `b`: it rounds a box's centre and any piece's heights to cells. */
@@ -71,10 +80,16 @@ export function sameObstaclePieces(
   });
 }
 
+/** How far from its axis Detour takes an obstacle to go. */
+function reach({ kind, sizeX, sizeZ }: ObstacleVolume): number {
+  return (Math.max(sizeX, sizeZ) / 2) * (kind === "box" ? BOX_REACH : 1);
+}
+
 /** The bounds Detour gives an obstacle (`dtTileCache::getObstacleBounds`). */
-function volumeBounds({ kind, x, z, bottom, top, sizeX, sizeZ }: ObstacleVolume): LayerBounds {
-  const reach = (Math.max(sizeX, sizeZ) / 2) * (kind === "box" ? BOX_REACH : 1);
-  return { min: { x: x - reach, y: bottom, z: z - reach }, max: { x: x + reach, y: top, z: z + reach } };
+function volumeBounds(volume: ObstacleVolume): LayerBounds {
+  const { x, z, bottom, top } = volume;
+  const side = reach(volume);
+  return { min: { x: x - side, y: bottom, z: z - side }, max: { x: x + side, y: top, z: z + side } };
 }
 
 /** `volume` in slices of its height, as few as keep each within the limit; null when no height parts its layers so. */
@@ -100,10 +115,10 @@ function sliced(volume: ObstacleVolume, touched: readonly number[], layers: Tile
   return slices;
 }
 
-/** A box cut in two across its longer side; none once it is no longer than a cell. */
-function halves(volume: ObstacleVolume, { cellSize }: TileCacheLayers): ObstacleVolume[] {
+/** A box cut in two across its longer side; null once it is no longer than a cell. */
+function halves(volume: ObstacleVolume, { cellSize }: TileCacheLayers): ObstacleVolume[] | null {
   const { sizeX, sizeZ, yaw } = volume;
-  if (Math.max(sizeX, sizeZ) <= cellSize) return [];
+  if (Math.max(sizeX, sizeZ) <= cellSize) return null;
   const along = sizeX >= sizeZ;
   const offset = (along ? sizeX : sizeZ) / 4;
   // Detour's turned X axis is (cos, -sin) and its Z axis (sin, cos).
@@ -118,26 +133,45 @@ function halves(volume: ObstacleVolume, { cellSize }: TileCacheLayers): Obstacle
 
 /**
  * A cylinder as a ring of boxes along its rim and a smaller cylinder inside them. Enough boxes for their corners to lie
- * half a cell outside the cylinder at most, which is as far as Detour rounds one out itself.
+ * half a cell outside the cylinder at most, which is as far as Detour rounds one out itself. Only what can touch the
+ * mesh: one that covers all of it is a box over the mesh, and of a wide ring only the boxes toward the mesh are made.
  */
-function ring(volume: ObstacleVolume, { cellSize, tileSize }: TileCacheLayers): ObstacleVolume[] {
+function ring(volume: ObstacleVolume, { cellSize, tileSize, extent }: TileCacheLayers): ObstacleVolume[] {
   const radius = volume.sizeX / 2;
+  // The mesh's sides as seen from the axis.
+  const minX = extent.min.x - volume.x, maxX = extent.max.x - volume.x;
+  const minZ = extent.min.z - volume.z, maxZ = extent.max.z - volume.z;
+  const nearest = Math.hypot(Math.max(minX, 0, -maxX), Math.max(minZ, 0, -maxZ));
+  if (nearest > radius + cellSize) return [];
+  if (Math.hypot(Math.max(-minX, maxX), Math.max(-minZ, maxZ)) <= radius) {
+    return [{ ...volume, kind: "box", x: volume.x + (minX + maxX) / 2, z: volume.z + (minZ + maxZ) / 2, sizeX: maxX - minX, sizeZ: maxZ - minZ, yaw: 0 }];
+  }
   const depth = Math.min(radius, tileSize * TILE_FIT);
   const turn = Math.min(Math.PI / 4, Math.acos(radius / (radius + cellSize / 2)), Math.atan(depth / 2 / radius));
   const count = Math.ceil(Math.PI / turn);
-  const half = Math.PI / count;
-  const boxes = Array.from({ length: count }, (_, index): ObstacleVolume => {
-    const yaw = (index * 2 * Math.PI) / count;
-    return {
+  const step = (2 * Math.PI) / count;
+  let first = 0, last = count - 1;
+  if (nearest > 0) {
+    const middle = Math.atan2(minX + maxX, minZ + maxZ);
+    const corners = [[minX, minZ], [minX, maxZ], [maxX, minZ], [maxX, maxZ]].map(([x, z]) =>
+      Math.atan2(Math.sin(Math.atan2(x!, z!) - middle), Math.cos(Math.atan2(x!, z!) - middle)));
+    const from = Math.floor((middle + Math.min(...corners)) / step) - 1, to = Math.ceil((middle + Math.max(...corners)) / step) + 1;
+    if (to - from < count) [first, last] = [from, to];
+  }
+  const parts: ObstacleVolume[] = [];
+  for (let index = first; index <= last; index += 1) {
+    const yaw = index * step;
+    parts.push({
       ...volume,
       kind: "box",
       x: volume.x + Math.sin(yaw) * (radius - depth / 2),
       z: volume.z + Math.cos(yaw) * (radius - depth / 2),
-      sizeX: 2 * radius * Math.tan(half),
+      sizeX: 2 * radius * Math.tan(step / 2),
       sizeZ: depth,
       yaw,
-    };
-  });
-  const inner = (2 * (radius - depth)) / Math.cos(half);
-  return inner > 0 ? [...boxes, { ...volume, sizeX: inner, sizeZ: inner }] : boxes;
+    });
+  }
+  const inner = (2 * (radius - depth)) / Math.cos(step / 2);
+  if (inner > 0) parts.push({ ...volume, sizeX: inner, sizeZ: inner });
+  return parts;
 }

@@ -347,6 +347,28 @@ describe("play console visualization", () => {
     await vi.waitFor(() => expect(width()).toBeGreaterThan(2000));
     expect(scene.getMeshByName("navmeshDebug:blocker:door")).toBeNull();
     expect(scene.getMeshByName("navmeshDebug:blocker:gate")).not.toBeNull();
+
+    // The Dynamic ones come from the game, where they are now.
+    const moving = (x: number, kind: "box" | "cylinder" = "box") => viz.applyCommand({ type: "debugNavBlockers", blockers: [
+      { actorGuid: "lift", kind, position: { x, y: 1, z: 2 }, rotation: { x: 0, y: 1, z: 0, w: 0 }, scale: { x: 2, y: 3, z: 4 } },
+    ] });
+    const lift = () => scene.getMeshByName("navmeshDebug:blocker:lift");
+    expect(moving(1)).toBe(true);
+    const first = lift()!;
+    first.computeWorldMatrix(true);
+    expect(first.absolutePosition.asArray()).toEqual([1, 1, 2]);
+    expect(first.scaling.asArray()).toEqual([2, 3, 4]);
+    moving(5);
+    expect(lift()).toBe(first);
+    expect(first.position.x).toBe(5);
+    moving(5, "cylinder");
+    expect(lift()).not.toBe(first);
+    expect(first.isDisposed()).toBe(true);
+    viz.applyCommand({ type: "setShowNav", enabled: false, navmesh: null });
+    expect(lift()).toBeNull();
+    // Sent before the view hid the navmesh.
+    expect(moving(1)).toBe(true);
+    expect(lift()).toBeNull();
     viz.dispose();
     engine.dispose();
   });

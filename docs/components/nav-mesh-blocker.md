@@ -28,7 +28,10 @@ Choose **Place Actors > Navigation > NavMesh Blocker**. It is not in the **Add C
 - On a **Ground (X/Z)** NavMesh, a blocker also closes the ground under it where there is less than the NavMesh's **Walkable Height** of room. A floor above it stays walkable when at least one **Cell Height** lies between them; a closer one may close too.
 - Around a static blocker the bake keeps the NavMesh's **Walkable Radius** clear, as around a wall. A Dynamic one closes its own volume only, so agents pass closer to it: make it larger if they should keep away.
 - A static Unwalkable blocker is baked into the [NavMesh](nav-mesh.md), so bake again after you change it.
-- A Dynamic Unwalkable blocker cuts the mesh in Play and takes its hole along as the actor moves. It needs a NavMesh baked with **Support Dynamic Obstacles** that has room for it (see [Add Obstacle](../scripting/class/add-obstacle.md)). Otherwise it blocks nothing, and the **Output Log** says why.
+- A Dynamic Unwalkable blocker cuts the mesh in Play and takes its hole along as the actor moves. It needs a NavMesh baked with **Support Dynamic Obstacles** that has room for it (see [Add Obstacle](../scripting/class/add-obstacle.md)). Otherwise it blocks nothing until there is room, and the **Output Log** says why.
+- A Dynamic Unwalkable blocker on an actor with a [Nav Agent](nav-agent.md), or attached below one, blocks nothing, since it would drive its own agent away. Nav Agents already avoid each other.
+- A blocker on a hidden actor still blocks. Destroy the actor, or set its scale to 0, to open the ground.
+- A blocker that moves rebuilds the mesh around it. That costs little for doors and vehicles, but a blocker tens of metres wide that moves every frame can take most of the frame.
 - A Cost blocker applies in Play. Agents choose cheaper routes around it when they can.
 - Scripts can read **Dynamic** and read or set **Kind**, **Area** and **Cost**. A change applies in Play to a Dynamic blocker; a static one keeps what was baked.
 - The editor draws it as an amber dotted volume.

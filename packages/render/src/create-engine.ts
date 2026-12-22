@@ -2169,7 +2169,7 @@ function initializeEngine(
       refreshPlayActiveCamera(scene, binding);
       if (simulationEditMode) playFreeCam?.setEnabled(true);
       playViz?.applyCommand({ type: "setShowNav", enabled: false, navmesh: null });
-      playViz?.setNavBlockers(navDebugBlockersFromActors(sceneData.actors));
+      playViz?.setNavBlockers(navDebugBlockersFromActors(sceneData.actors, "static"));
       // Play visuals come from assignMesh. Document illumination would plant a
       // second set of lights (`authoredLight:<actorId>`) on changescene.
       applySerializedSceneEnvironment(scene, sceneData, { assets: binding, spawnsLights2D: !options.editor && spawnsLights2D(spawnableLights.values()) });

@@ -211,6 +211,10 @@ describe("navmesh overlay helpers", () => {
       ["pillar", "cylinder"],
       ["door", "box"],
     ]);
+    // Play leaves the Dynamic ones to the game, which knows where they are.
+    const dynamic = { ...actors[0]!, id: "lift", components: [{ id: "lift-blocker", classId: "NavMeshBlockerComponent", properties: { dynamic: true } }] };
+    expect(navDebugBlockersFromActors([...actors, dynamic]).map(({ id }) => id)).toEqual(["pillar", "door", "lift"]);
+    expect(navDebugBlockersFromActors([...actors, dynamic], "static").map(({ id }) => id)).toEqual(["pillar", "door"]);
     const { engine, scene } = createTestEngine();
     const overlay = new NavMeshDebugOverlay(scene);
     await overlay.sync(null, poses.filter((pose) => pose.id === "door"));

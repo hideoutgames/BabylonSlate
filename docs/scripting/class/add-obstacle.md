@@ -28,4 +28,4 @@ Blocks part of the navigation mesh with an unwalkable box or cylinder.
 - Works only when the scene's navigation mesh was baked with **Support Dynamic Obstacles**.
 - The mesh has room for 1024 obstacles at a time, dynamic [NavMesh Blockers](../../components/nav-mesh-blocker.md) included. One wider than about 22 cells (4.5 m at the default **Cell Size**) can take the room of several.
 - On a Ground [NavMesh](../../components/nav-mesh.md) it also closes the ground under the volume where there is less than the NavMesh's **Walkable Height** of room. It does not keep the agents' radius clear around it, so add that to **Size** if they should stay away.
-- An obstacle that cannot be carved whole is not carved at all: **ID** is empty, and the **Output Log** says why, once for each reason.
+- An obstacle that cannot be carved whole is not carved at all: **ID** is empty, and the **Output Log** says why, once for each reason. That includes one whose Size is 0 along an axis.

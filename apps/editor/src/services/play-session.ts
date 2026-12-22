@@ -326,7 +326,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     environmentColor: options.scene?.settings.environmentColor,
     viewportMode: options.scene?.viewportMode,
     navBlockers: options.scene
-      ? navDebugBlockersFromActors(options.scene.actors)
+      ? navDebugBlockersFromActors(options.scene.actors, "static")
       : undefined,
     ktx2BasePath: editorKtx2PublicBase(),
     dracoBasePath: editorDracoPublicBase(),

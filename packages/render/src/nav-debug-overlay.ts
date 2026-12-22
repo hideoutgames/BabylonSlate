@@ -34,9 +34,13 @@ export type NavDebugBlockerPose = {
   world: readonly number[];
 };
 
-/** Each NavMesh Blocker at the world pose the bake carves it, through its parent chain. */
+/**
+ * Each NavMesh Blocker at the world pose the bake carves it, through its parent chain. Play draws only the `static` ones
+ * from here: it sends the Dynamic ones where they are (`debugNavBlockers`).
+ */
 export function navDebugBlockersFromActors(
   actors: readonly SerializedActor[],
+  which: "all" | "static" = "all",
 ): NavDebugBlockerPose[] {
   const poses: NavDebugBlockerPose[] = [];
   let actorsById: Map<string, SerializedActor> | null = null;
@@ -44,7 +48,7 @@ export function navDebugBlockersFromActors(
     const component = actor.components.find(
       (entry) => entry.classId === "NavMeshBlockerComponent",
     );
-    if (!component) continue;
+    if (!component || (which === "static" && component.properties.dynamic === true)) continue;
     actorsById ??= new Map(actors.map((entry) => [entry.id, entry]));
     poses.push({
       id: actor.id,
