@@ -11,6 +11,24 @@ export const DEFAULT_RESOURCE_CAPACITY = Object.freeze({
 });
 /** Every local profile keeps at least this much host memory free. */
 const MINIMUM_RESERVE_GIB = 2;
+/** Jobs a standard host admits at once unless its file sets `maxJobs`. */
+const DEFAULT_JOBS = 3;
+const MAXIMUM_JOBS = 12;
+const MAXIMUM_BROWSERS = 4;
+const MEMORY_PER_JOB_GIB = 2;
+
+/** Never below the defaults, which every workload needs: a build takes two worker slots, a fast coverage run 6 GiB. */
+function capacityFor(maxJobs, maxBrowsers, reserveGiB) {
+  return {
+    workers: Math.max(DEFAULT_RESOURCE_CAPACITY.workers, maxJobs),
+    browsers: maxBrowsers,
+    memoryGiB: Math.max(
+      DEFAULT_RESOURCE_CAPACITY.memoryGiB,
+      maxJobs * MEMORY_PER_JOB_GIB,
+    ),
+    reserveGiB,
+  };
+}
 
 function invalid(path, reason) {
   return new Error(
@@ -87,6 +105,8 @@ export async function readLocalResourceConfig(env = process.env) {
     "version",
     "profile",
     "reserveGiB",
+    "maxJobs",
+    "maxBrowsers",
     "maxHeavy",
     "maxBypasses",
     "cacheDirectory",
@@ -98,6 +118,27 @@ export async function readLocalResourceConfig(env = process.env) {
     throw invalid(path, "profile must be standard or low-memory");
 
   const lowMemory = config.profile === "low-memory";
+  for (const key of ["maxJobs", "maxBrowsers"])
+    if (lowMemory && config[key] !== undefined)
+      throw invalid(path, `${key} needs the standard profile`);
+  const {
+    maxJobs = DEFAULT_JOBS,
+    maxBrowsers = DEFAULT_RESOURCE_CAPACITY.browsers,
+  } = config;
+  if (!Number.isInteger(maxJobs) || maxJobs < 1 || maxJobs > MAXIMUM_JOBS)
+    throw invalid(
+      path,
+      `maxJobs must be an integer from 1 to ${MAXIMUM_JOBS}`,
+    );
+  if (
+    !Number.isInteger(maxBrowsers) ||
+    maxBrowsers < 1 ||
+    maxBrowsers > Math.min(MAXIMUM_BROWSERS, maxJobs)
+  )
+    throw invalid(
+      path,
+      `maxBrowsers must be an integer from 1 to ${MAXIMUM_BROWSERS}, never above maxJobs (${maxJobs})`,
+    );
   const reserveGiB =
     config.reserveGiB === undefined
       ? lowMemory
@@ -105,16 +146,12 @@ export async function readLocalResourceConfig(env = process.env) {
         : 4
       : config.reserveGiB;
   const maxHeavy =
-    config.maxHeavy === undefined ? (lowMemory ? 1 : 3) : config.maxHeavy;
+    config.maxHeavy === undefined ? (lowMemory ? 1 : maxJobs) : config.maxHeavy;
   const maxBypasses = config.maxBypasses === undefined ? 3 : config.maxBypasses;
   if (!Number.isFinite(reserveGiB) || reserveGiB < 1 || reserveGiB > 64)
     throw invalid(path, "reserveGiB must be a number from 1 to 64");
-  if (
-    !Number.isInteger(maxHeavy) ||
-    maxHeavy < 1 ||
-    maxHeavy > DEFAULT_RESOURCE_CAPACITY.workers
-  )
-    throw invalid(path, "maxHeavy must be an integer from 1 to 3");
+  if (!Number.isInteger(maxHeavy) || maxHeavy < 1 || maxHeavy > maxJobs)
+    throw invalid(path, `maxHeavy must be an integer from 1 to ${maxJobs}`);
   if (!Number.isInteger(maxBypasses) || maxBypasses < 0 || maxBypasses > 10)
     throw invalid(path, "maxBypasses must be an integer from 0 to 10");
   const cacheDirectory =
@@ -131,12 +168,13 @@ export async function readLocalResourceConfig(env = process.env) {
   const result = {
     path,
     profile: config.profile,
-    capacity: {
-      ...DEFAULT_RESOURCE_CAPACITY,
-      reserveGiB: Math.max(MINIMUM_RESERVE_GIB, reserveGiB),
-    },
+    capacity: capacityFor(
+      maxJobs,
+      maxBrowsers,
+      Math.max(MINIMUM_RESERVE_GIB, reserveGiB),
+    ),
     maxHeavy: lowMemory ? 1 : maxHeavy,
-    maxRoots: lowMemory ? 1 : 3,
+    maxRoots: lowMemory ? 1 : maxJobs,
     maxBypasses: lowMemory ? 0 : maxBypasses,
     cacheDirectory: cacheDirectory === null ? null : resolve(cacheDirectory),
   };
@@ -164,6 +202,11 @@ async function constrainByHost(result, env) {
         result.hostPath = hostPath;
         result.profile =
           host.profile === "low-memory" ? "low-memory" : result.profile;
+        for (const key of ["workers", "browsers", "memoryGiB"])
+          result.capacity[key] = Math.min(
+            host.capacity[key],
+            result.capacity[key],
+          );
         result.capacity.reserveGiB = Math.max(
           host.capacity.reserveGiB,
           result.capacity.reserveGiB,

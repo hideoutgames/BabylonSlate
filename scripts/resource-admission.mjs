@@ -223,7 +223,14 @@ export async function withAdmissionLock(directory, check, operation) {
   }
 }
 
-/** Per-user admission shared by every worktree. Limits are reservations, not OS quotas. */
+/** Why a run with free capacity waits: an active one in its checkout writes the same outputs. */
+export const SAME_OUTPUTS_REASON =
+  "An active run of the same checkout writes the same outputs";
+
+/**
+ * Per-user admission shared by every worktree. Limits are reservations, not OS quotas.
+ * Runs with the same `options.exclusive` text never overlap, whatever the capacity.
+ */
 export async function acquireResources(request, options = {}) {
   const directory = options.directory ?? admissionDirectory;
   const config =
@@ -240,9 +247,10 @@ export async function acquireResources(request, options = {}) {
   const policy = {
     capacity: { ...config.capacity },
     maxHeavy: config.maxHeavy,
-    maxRoots: config.maxRoots ?? 3,
+    maxRoots: config.maxRoots,
     maxBypasses: config.maxBypasses,
   };
+  const { exclusive } = options;
   const limits = policy.capacity;
   for (const key of ["workers", "browsers", "memoryGiB"]) {
     if (
@@ -276,6 +284,7 @@ export async function acquireResources(request, options = {}) {
       active: false,
       bypasses: 0,
       policy,
+      exclusive,
     });
   });
   let announced = false;
@@ -345,15 +354,19 @@ export async function acquireResources(request, options = {}) {
                 ...policies.map((value) => value.capacity.reserveGiB),
               ),
             },
-            maxRoots: Math.min(...policies.map((value) => value.maxRoots ?? 3)),
+            maxRoots: Math.min(...policies.map((value) => value.maxRoots)),
             maxHeavy: Math.min(...policies.map((value) => value.maxHeavy)),
             maxBypasses: Math.min(
               ...policies.map((value) => value.maxBypasses),
             ),
           };
         };
-        const fits = (candidate, originalPolicy) => {
-          const candidatePolicy = restrictive(originalPolicy);
+        const outputsInUse = (row) =>
+          row.exclusive !== undefined &&
+          active.some((other) => other.exclusive === row.exclusive);
+        const fits = (row) => {
+          const candidate = row.request;
+          const candidatePolicy = restrictive(row.policy);
           // Until resident usage is measured, reserve the complete unallocated
           // promise conservatively. This may queue more work, never less.
           const requiredGiB =
@@ -364,6 +377,7 @@ export async function acquireResources(request, options = {}) {
             Number.isFinite(freeMemory) &&
             freeMemory > 0 &&
             active.length < candidatePolicy.maxRoots &&
+            !outputsInUse(row) &&
             keys.every(
               (key) =>
                 used[key] + candidate[key] <= candidatePolicy.capacity[key],
@@ -375,10 +389,12 @@ export async function acquireResources(request, options = {}) {
             freeMemory >= requiredGiB * 1024 ** 3
           );
         };
-        if (!fits(request, policy)) {
-          waitingReason = active.length
-            ? "Active owned workload or reserved capacity"
-            : "Insufficient or unknown available memory above host reserve";
+        if (!fits({ request, policy, exclusive })) {
+          waitingReason = outputsInUse({ exclusive })
+            ? SAME_OUTPUTS_REASON
+            : active.length
+              ? "Active owned workload or reserved capacity"
+              : "Insufficient or unknown available memory above host reserve";
           await publish(ticket, {
             ...rows.find((row) => row.path === ticket),
             path: undefined,
@@ -392,9 +408,7 @@ export async function acquireResources(request, options = {}) {
           (isHeavy(request) ||
             // Waiting commands retain the policy they started with.
             older.some(
-              (row) =>
-                fits(row.request, row.policy) ||
-                row.bypasses >= row.policy.maxBypasses,
+              (row) => fits(row) || row.bypasses >= row.policy.maxBypasses,
             ))
         )
           return false;
@@ -409,6 +423,7 @@ export async function acquireResources(request, options = {}) {
           token,
           request,
           active: true,
+          exclusive,
           policy: {
             ...restrictive(policy),
             maxBypasses: Math.min(
