@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, type ProjectSettings, type SerializedActor } from "@haptic/core";
+import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, type ProjectSettings, type SerializedActor } from "@haptic/core";
 import { packBakedNavMesh } from "@haptic/navigation/chunk";
 import { createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
 import { exportProjectGameArtifact } from "./export-game-artifact";
@@ -149,9 +149,10 @@ describe("exportProjectGameArtifact reachability-first loading", () => {
 describe("exportProjectGameArtifact content checks", () => {
   const team = { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] };
   /** Exports a startup Scene whose Intro clip has the given event tracks, beside the Team Enum. */
-  async function exportScene(eventTracks: unknown[], { navmesh = null, actors }: { navmesh?: Uint8Array | null; actors?: SerializedActor[] } = {}) {
+  async function exportScene(eventTracks: unknown[], { navmesh = null, actors, defaultFontGuid }: { navmesh?: Uint8Array | null; actors?: SerializedActor[]; defaultFontGuid?: string } = {}) {
     const project = createEmptyProject("Content Checks");
     project.settings.startupSceneGuid = "scene";
+    if (defaultFontGuid !== undefined) project.settings.fonts.defaultFontGuid = defaultFontGuid;
     project.scenes = ["assets/Arena.scene.hasset"];
     const scene = { ...createDefaultScene("3d"), ...(actors ? { actors } : {}), timelineClips: [{ ...createTimelineClip("intro", "Intro"), eventTracks }] };
     const assets = [
@@ -196,6 +197,17 @@ describe("exportProjectGameArtifact content checks", () => {
     expect(await warnings(new Uint8Array([1, 2, 3]), [])).toEqual([expect.stringMatching(/Place a NavMesh and choose Bake NavMesh/)]);
     expect(await warnings(bake, [navMesh])).toEqual([]);
     expect(await warnings(null, [navMesh])).toEqual([]);
+  });
+
+  it("fails on a Default Font that is gone once a text would draw with it, as Play stops on it", async () => {
+    const label = (fontAssetGuid: string | null) => {
+      const text = createText2DComponent("label-text");
+      return createActor("label", "Label", { components: [{ ...text, properties: { ...text.properties, text: "Hi", fontAssetGuid } }] });
+    };
+    expect(await exportScene([], { actors: [label(null)], defaultFontGuid: "deleted" })).toEqual({
+      ok: false, error: "Project Settings > Default Font names an asset that does not exist: deleted.",
+    });
+    expect((await exportScene([], { actors: [], defaultFontGuid: "deleted" })).ok).toBe(true);
   });
 
   it("fails on a Timeline error of a document the game includes, as Play stops on it", async () => {

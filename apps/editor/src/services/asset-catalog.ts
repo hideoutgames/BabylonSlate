@@ -38,9 +38,12 @@ export function playAssetCatalog(options: {
 }): PlayAssetCatalog {
   const { registry, settings, documentOverrides } = options;
   const assets = authoredAssets(registry).map((asset) => {
-    const override = documentOverrides?.get(asset.header.guid);
-    if (!override) return asset;
-    const { dependencies, requiredDependencies, classReferences, requiredClassReferences, packageQueries } = override.metadata;
+    const metadata = documentOverrides?.get(asset.header.guid)?.metadata;
+    const previews = (metadata ?? asset.header).previewDependencies;
+    if (!metadata && !previews) return asset;
+    const { requiredDependencies, classReferences, requiredClassReferences, packageQueries, ...rest } = metadata ?? asset.header;
+    // An export leaves out the Model an asset is only previewed on (`editorPreviewModelGuid`).
+    const dependencies = previews ? rest.dependencies.filter((guid) => !previews.includes(guid)) : rest.dependencies;
     return { ...asset, header: { ...asset.header, dependencies, requiredDependencies, classReferences, requiredClassReferences, packageQueries } };
   });
   const indexed = assetsFromIndexed(assets);

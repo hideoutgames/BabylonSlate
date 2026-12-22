@@ -28,6 +28,7 @@ import {
   type ExportReachability,
   type ExportRootInput,
   type ExportArtifact,
+  editorPreviewModelGuid,
 } from "@haptic/exporter";
 import {
   defaultExportPreset,
@@ -281,7 +282,7 @@ export function leftOutReferenceProblems(options: {
   for (const [ref, from] of reachability.unresolvedRefs) {
     const named = leftOut.get(ref);
     const setting = options.setting(ref);
-    if (setting && (named || from === null)) {
+    if (setting) {
       errors.add(`Project Settings > ${setting.label} names ${named ? `${namedAsset(named)}, which the export leaves out: ${reason(named)}` : `${setting.what} that does not exist: ${ref}`}.`);
     } else if (named && from !== null && !required.has(ref) && !isEditorOnlyAsset({ type: named.type, parentClass: named.parentClass ?? null }, parentOf)) {
       const owner = assets.get(from)!;
@@ -598,6 +599,8 @@ export async function collectAndExportGame(
     if (!bytes && exportAssetForm(asset.type) === "catalog") bytes = new Uint8Array();
     if (bytes) {
       const payload = params.payloadByGuid?.(guid);
+      // The game does not hold the Model an asset is only previewed on, so its entry does not name it either.
+      const preview = editorPreviewModelGuid(asset.type, payload);
       const textureSize = texturePixelSizeFromPayload(payload);
       const font = asset.type === "Font" ? normalizeFontPayload(payload, asset.name) : null;
       const sha256 = storedBytes ? params.sha256ByGuid?.(guid) : undefined;
@@ -605,8 +608,8 @@ export async function collectAndExportGame(
         guid,
         assetPath: asset.path,
         parentClass: asset.parentClass,
-        dependencies: asset.dependencies,
-        requiredDependencies: asset.requiredDependencies?.filter((dependency) => !libraryAssetGuids.has(dependency)),
+        dependencies: asset.dependencies.filter((dependency) => dependency !== preview),
+        requiredDependencies: asset.requiredDependencies?.filter((dependency) => dependency !== preview && !libraryAssetGuids.has(dependency)),
         requiredVariableNames: asset.requiredVariableNames,
         classReferences: asset.classReferences,
         requiredClassReferences: asset.requiredClassReferences,

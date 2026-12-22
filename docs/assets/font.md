@@ -29,7 +29,7 @@ Double-tap a Font to open it. The window has **Preview** and an **Inspector**.
 | Fallbacks | Other Fonts to try, in order, for characters this font lacks. **Add Fallback** picks a Font. |
 | MSDF Atlas | **Generate MSDF Atlas** makes the atlas from the Font's source font file (see [MSDF atlas](#msdf-atlas)). **Import MSDF Atlas** attaches a JSON and PNG pair made with another tool: pick one JSON and the PNG it names. A JSON that names no atlas page pairs only with a PNG of the same name that contains `msdf`, such as `Ui-msdf.png` for `Ui-msdf.json`. A second JSON or any other PNG in the pick is refused. **Remove MSDF Atlas** deletes the atlas after you confirm; text set to MSDF then draws as Bitmap. |
 
-In **Project Settings > Fonts**, **Default Font** is used when a requested font is unavailable, and **Global Fallback** picks the generic family (such as sans-serif) used last. A new project's Default Font is the built-in **Onest**, or **Ark Pixel 12px Proportional** when it is created with **Pixel Art Optimized**. A project created from a template keeps the template's Default Font.
+In **Project Settings > Fonts**, **Default Font** is used when a requested font is unavailable, and **Global Fallback** picks the generic family (such as sans-serif) used last. A new project's Default Font is the built-in **Onest**, or **Ark Pixel 12px Proportional** when it is created with **Pixel Art Optimized**. A project created from a template keeps the template's Default Font. When the project no longer has its Default Font, Play and export stop with an error naming the setting if text would draw with it: pick another Font, or **None** to use the Global Fallback.
 
 ## Built-in Fonts
 

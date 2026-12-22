@@ -190,9 +190,11 @@ Export includes only what the game can reach:
 
 Every export also includes `legal/THIRD-PARTY-NOTICES.txt`, the licences of the open-source software the game runs on. Keep it when you upload or repackage the game.
 
-Editor-only assets, such as Editor Utility Objects, Plugin Settings and Skybox Creator, never ship. Neither does the Model you preview a Material, Animation Graph or Blend Space on, unless the game uses it too, nor content from disabled plugins.
+Editor-only assets, such as Editor Utility Objects, Plugin Settings and Skybox Creator, never ship. Neither does the Model you preview a Material, Animation Graph, Blend Space or Skeleton on, unless the game uses it too, nor content from disabled plugins.
 
 When the game needs something from a disabled plugin, packaging says so instead of leaving it out quietly. A Project Setting, such as **Game Instance** or **Audio Mixer**, or an asset or Class that something loads with it, stops the export with an error that names the content and its plugin. Any other reference, such as a variable set to **Soft (Load on Demand)**, is a warning.
+
+A Project Setting that names an asset the project no longer has stops the export too, as it stops Play. A missing **Default Font** does so only when some text could draw with it.
 
 Asset Registry nodes ([Find Assets](../scripting/class/find-assets.md), **Get Assets by Path**, **Get Assets by Type**, **Get Assets by Class**, **Get Asset by Path**, **Folder Has Assets** and **Get Sub Folders**) list packaged assets only, in Play as in the exported game. A folder, path, type or Class typed on the node packages what it matches, with what those assets use. A query with an empty folder searches every folder, so a by-type or by-Class query with no folder packages every matching asset in the project, and an unfiltered one packages the whole project.
 

@@ -69,6 +69,8 @@ export interface AssetDependencyMetadata {
   dependencies: string[];
   /** Only resources needed to prepare this consumer now. */
   requiredDependencies: string[];
+  /** Those of `dependencies` that only the editor's preview of this asset draws, which no game holds for it. */
+  previewDependencies?: string[];
   /** Typed Class identities can be resolved from a catalog when no GUID context was supplied. */
   classReferences?: string[];
   requiredClassReferences?: string[];
@@ -269,7 +271,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     if (needed) required.add(guid);
   };
   const addMany = (entries: readonly unknown[], needed = true): void => entries.forEach(value => add(value, needed));
-  addMany(context.dependencies ?? [], false);
+  /** The Models the editor previews this asset on. */
+  const previews: unknown[] = [];
   const classes = context.classes ?? [];
   const classMap = new Map(classes.flatMap(entry => [[entry.guid, entry], [entry.classId, entry]] as const));
   const addClass = (id: unknown, needed = true): void => {
@@ -600,16 +603,16 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
   if (assetType === "Material" || assetType === "MaterialFunction") {
     const document = assetType === "MaterialFunction" ? normalizeMaterialFunctionDocument(payload) : normalizeMaterialDocument(payload);
     const refs = materialDependencies(document);
-    addMany(refs.textures); addMany(refs.functions); addMany(refs.meshes, false); addMany(refs.globalParameterCollections);
+    addMany(refs.textures); addMany(refs.functions); previews.push(...refs.meshes); addMany(refs.globalParameterCollections);
   } else if (assetType === "MaterialInstance") addMany(materialInstanceDependencies(normalizeMaterialInstanceDocument(payload)).all);
   else if (assetType === "Model") addMany(modelAssetGuids(payload));
-  else if (assetType === "Skeleton") addMany(skeletonAssetGuids(payload));
+  // Its Model is only the one its editor shows. A game reads its sockets, off the Models that are on it.
+  else if (assetType === "Skeleton") previews.push(...skeletonAssetGuids(payload));
   else if (assetType === "Animation") addMany(animationAssetGuids(payload));
   else if (assetType === "SpriteBlendSpace") addMany(spriteBlendSpaceAssetGuids(payload));
   else if (assetType === "BlendSpace") {
     addMany(blendSpaceAssetGuids(payload));
-    // The Preview window's Model is for the editor only, so a game never loads it.
-    add(payload.previewModelGuid, false);
+    previews.push(payload.previewModelGuid);
   }
   else if (assetType === "SpriteAnimation") addMany(spriteAnimationDependencyGuids(parseSpriteAnimationPayload(payload)));
   else if (assetType === "Sprite" || assetType === "Tileset") add(payload.textureGuid);
@@ -716,8 +719,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     addMany(areaEmissionTextureGuids(payload), false);
   } else if (isAnimGraphAssetType(assetType)) {
     add(payload.skeletonGuid);
-    // The Preview window's Model is for the editor only, so a game never loads it.
-    add(payload.previewModelGuid, false);
+    previews.push(payload.previewModelGuid);
     // Each state's graph: its players' clips, and the data nodes feeding them.
     const poseGraph = (value: unknown): void => {
       for (const node of rows(row(value).nodes)) {
@@ -784,7 +786,13 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
   // A custom easing curve is stored as its Class's name wherever one can be set. Every one loads at startup, so none
   // of these is required.
   forEachText(payload, text => addClass(customEasingCurveClassId(text), false));
+  // A Model the game uses too is more than a preview. What an import or a copy declares does not tell which it is.
+  const used = new Set(all);
+  addMany(previews, false);
+  const previewDependencies = [...all].filter(guid => !used.has(guid)).sort();
+  addMany(context.dependencies ?? [], false);
   return { dependencyMetadataVersion: ASSET_DEPENDENCY_METADATA_VERSION, dependencies: [...all].sort(), requiredDependencies: [...required].sort(),
+    ...(previewDependencies.length > 0 ? { previewDependencies } : {}),
     classReferences: [...classReferences].sort(), requiredClassReferences: [...requiredClassReferences].sort(),
     ...(packageQueries.length > 0 ? { packageQueries: normalizeAssetPackageQueries(packageQueries) } : {}),
     ...(assetType === "Class" ? { consoleCommand: consoleCommandMetadataFromGraph(payload), requiredVariableNames: [...requiredVariableNames].sort() } : {}) };

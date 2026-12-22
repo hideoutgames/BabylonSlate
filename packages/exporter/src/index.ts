@@ -56,7 +56,7 @@ export {
   SAFE_ZIP_MTIME,
 } from "./export-game";
 export { COMPLEX_COLLISION_EXPORT_TYPE, complexCollisionExportGuid, decodeComplexCollisionMesh, encodeComplexCollisionMesh, modelGuidFromComplexCollisionExport } from "./complex-collision";
-export { EXPORT_ASSET_FORMS, exportAssetForm, stripEditorOnlyFields, type ExportAssetForm } from "./export-asset-forms";
+export { EXPORT_ASSET_FORMS, editorPreviewModelGuid, exportAssetForm, stripEditorOnlyFields, type ExportAssetForm } from "./export-asset-forms";
 export type {
   ExportIndexedAsset,
   ExportClosureInput,

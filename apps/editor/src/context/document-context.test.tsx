@@ -332,6 +332,31 @@ describe("DocumentProvider actions and route", () => {
     expect([loadsGoblin(hunt.path), loadsGoblin(MAIN_SCENE_FILE)]).toEqual([true, true]);
   });
 
+  it("Save All lists what a Class's values name by the variables its parent and its components' Classes gained in the same save", async () => {
+    const actions = await openProject();
+    const create = async (name: string, parentClass: string) => {
+      const asset = await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "Class", name, parentClass }));
+      act(() => actions.noteAssetsCreated());
+      const ref: DocumentRef = { kind: "graph", path: asset.path, label: name };
+      return { guid: asset.header.guid, id: documentId(ref), open: () => act(() => actions.openDocument(ref)) };
+    };
+    const goblin = await create("Goblin", "Actor"), wolf = await create("Wolf", "Actor");
+    const hero = await create("Hero", "Actor"), knight = await create("Knight", "Hero"), nose = await create("Nose", "ActorComponent"), hound = await create("Hound", "Actor");
+    // The Classes that hold the values open before the ones that declare the variables.
+    for (const asset of [knight, hound, hero, nose]) await asset.open();
+    const change = (id: string, next: object) => act(() =>
+      actions.applyGraphChange(id, { ...actions.getOpenDocuments().find((doc) => doc.id === id)!.content as SerializedGraph, ...next }));
+    const prey = { members: [{ id: "prey", kind: "variable", name: "Prey", typeId: "class", typeClassId: "Actor" }] };
+    await change(hero.id, prey);
+    await change(nose.id, prey);
+    await change(knight.id, { classDefaults: { prey: "Goblin" } });
+    await change(hound.id, { components: [{ ...createMeshComponent("nose", "box"), classId: "Nose", properties: {}, variables: { prey: "Wolf" } }] });
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    const loads = (asset: { guid: string }) => documents().assetRegistry!.requiredDependenciesFor(asset.guid);
+    expect(loads(knight)).toContain(goblin.guid);
+    expect(loads(hound)).toContain(wolf.guid);
+  });
+
   it("Save All remembers an open viewport's editor camera in layout.json, keeps the Scene clean and restores it on reopen", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
@@ -2996,7 +3021,10 @@ describe("DocumentProvider closed document history", () => {
     expect([clips(), dirty()]).toEqual([["source"], [id]]);
   });
 
-  it.each(["Font", "Skeleton"] as const)("saves what an import added to an open %s together with the tab's unsaved edits, and reports neither as changed on disk", async (type) => {
+  it.each([
+    ["Font", "while it can be edited"], ["Skeleton", "while it can be edited"],
+    ["Font", "while Play is stopped"], ["Skeleton", "while Play is stopped"],
+  ] as const)("saves what an import added to an open %s %s together with the tab's unsaved edits, and reports neither as changed on disk", async (type, when) => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;
     const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -3024,6 +3052,9 @@ describe("DocumentProvider closed document history", () => {
     }));
     await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
 
+    // Documents are read-only while Play is stopped, and the Content Browser still imports.
+    let resume = () => {};
+    if (when === "while Play is stopped") act(() => { resume = actions.lockAuthoring("Read-only while Play is stopped"); });
     // Content Browser: Import MSDF Atlas, and a Model whose rig has one more bone.
     await act(() => type === "Font"
       ? registry.importFile("project", "", "Display-msdf.json", json({ pages: ["Display-msdf.png"], chars: [] }), { sidecars: { "Display-msdf.png": new Uint8Array([9]) } })
@@ -3034,6 +3065,7 @@ describe("DocumentProvider closed document history", () => {
     };
     const expected = type === "Font" ? [true, ["fallback"]] : [["Hips", "Spine", "Head"], [socket]];
     expect(added(actions.getOpenDocuments().find((doc) => doc.id === id)!.content)).toEqual(expected);
+    act(resume);
     act(() => { for (const listener of folderWatch) listener(); });
     await waitFor(() => expect(documents().assetRegistry).not.toBe(registry));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });

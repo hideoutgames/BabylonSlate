@@ -57,7 +57,7 @@ const playerFiles = new Map([
 ]);
 
 describe("collectAndExportGame", () => {
-  it("keeps a Model's Skeleton in the catalog without shipping its document", async () => {
+  it("keeps a Model's Skeleton in the catalog without shipping its document or the Model it is previewed on", async () => {
     const mesh = createMeshComponent("hero-mesh", "box");
     mesh.properties.assetGuid = "hero-model";
     const scene = {
@@ -65,11 +65,13 @@ describe("collectAndExportGame", () => {
       actors: [createActor("hero", "Hero", { components: [mesh] })],
     };
     const model = { skeletonGuid: "hero-skeleton", materialSlots: [] };
-    const skeleton = { modelGuid: "hero-model", kind: "hierarchy", bones: [{ name: "Root", parent: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }] };
+    // The Skeleton is previewed on the first Model imported onto it, which this game does not use.
+    const skeleton = { modelGuid: "mannequin", kind: "hierarchy", bones: [{ name: "Root", parent: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }] };
     const documents: Array<{ guid: string; type: string; payload: Record<string, unknown> }> = [
       { guid: "scene", type: "Scene", payload: scene },
       { guid: "hero-model", type: "Model", payload: model },
       { guid: "hero-skeleton", type: "Skeleton", payload: skeleton },
+      { guid: "mannequin", type: "Model", payload: model },
     ];
     const indexed: IndexedAsset[] = documents.map(({ guid, type, payload }) => ({
       rootId: "project",
@@ -103,7 +105,7 @@ describe("collectAndExportGame", () => {
     expect(catalog.find(entry => entry.guid === "scene")?.requiredDependencies).toEqual(["hero-model"]);
     expect(catalog.find(entry => entry.guid === "hero-model")?.requiredDependencies).toEqual(["hero-skeleton"]);
     const exportedSkeleton = catalog.find(entry => entry.guid === "hero-skeleton")!;
-    expect(exportedSkeleton.requiredDependencies).toEqual(["hero-model"]);
+    expect([exportedSkeleton.dependencies, exportedSkeleton.requiredDependencies]).toEqual([[], []]);
     // Its sockets travel on the Model payload; no game code reads the Skeleton document.
     expect(exportedSkeleton.path).toBeUndefined();
     expect(exportedSkeleton.byteLength).toBe(0);

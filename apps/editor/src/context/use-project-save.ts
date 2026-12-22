@@ -23,6 +23,7 @@ import {
 } from "../lib/nav-bake-save";
 import { persistableDocumentContent } from "../lib/scene-layer-document";
 import { saveAllSceneWriter } from "../lib/locked-writes";
+import { documentsInSaveOrder } from "../lib/save-order";
 import { refreshMtimeSnapshotAfterEditorSave } from "../lib/external-change";
 import { storageFullError } from "../lib/storage-full";
 import type { ProjectSaveState } from "../lib/project-save-state";
@@ -36,7 +37,7 @@ import {
 } from "../lib/dirty-trace";
 import { enqueueModelThumbnailJobs } from "../lib/model-thumbnail-queue";
 import { tileThumbnailJobs } from "../lib/tile-asset-thumbnails";
-import type { DocumentService, OpenDocument } from "../services/document-service";
+import type { DocumentService } from "../services/document-service";
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
@@ -47,14 +48,6 @@ import type {
   SaveFailed,
   SaveFailedPurpose,
 } from "./document-context-types";
-
-/**
- * Kinds whose assets type the values that others hold, which Save All writes first: a file lists what its values name by
- * the types saved then (`assetHeaderDependencyMetadata`), and Play and an export load and ship by that list.
- */
-const TYPING_KINDS: readonly string[] = ["enum", "structure", "data-definition", "blackboard", "graph", "code"];
-const typingRank = ({ ref }: OpenDocument): number =>
-  TYPING_KINDS.includes(ref.kind) ? TYPING_KINDS.indexOf(ref.kind) : TYPING_KINDS.length;
 
 export interface ProjectSaveDeps {
   projectService: ProjectService;
@@ -239,9 +232,9 @@ export function useProjectSave({
           return lock ? [{ doc, lock }] : [];
         });
         // Everything after the writes uses only what this save wrote.
-        const saved: OpenDocument[] = dirtyDocs
-          .filter((doc) => !blocked.some((entry) => entry.doc.id === doc.id))
-          .sort((a, b) => typingRank(a) - typingRank(b));
+        const saved = documentsInSaveOrder(
+          dirtyDocs.filter((doc) => !blocked.some((entry) => entry.doc.id === doc.id)), projectService.registry?.list() ?? [],
+        );
         const savedScene = saved.some((doc) => doc.ref.kind === "scene");
         const savedModels = saved.filter((doc) => doc.ref.kind === "model" || doc.ref.kind === "animation");
         progress.phase("documents");

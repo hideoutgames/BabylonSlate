@@ -71,6 +71,8 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
       refuseIfTheirs: () => null,
     },
     activeDocumentId: "content-browser",
+    authoringLock: { readOnly: false, reason: null as string | null, revision: 0 },
+    getAuthoringLock: () => docs.authoringLock,
     extensionSnapshot: { entries: [], commands: [], assetTypes: [] as unknown[], diagnostics: [] },
     extensionService: {
       subscribe: () => () => {},
@@ -250,6 +252,7 @@ afterEach(async () => {
   docs.projectDocument.settings.gameInstanceClass = null;
   docs.projectDocument.settings.editorUtilityObjects = [];
   docs.projectDocument.settings.startupSceneGuid = "";
+  docs.authoringLock = { readOnly: false, reason: null, revision: 0 };
   docs.replaceClassReferencesBeforeDelete.mockReset().mockResolvedValue(undefined);
   docs.repairAfterAssetDelete.mockClear();
   if (clientWidthDescriptor) {
@@ -701,6 +704,43 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
     await waitFor(() => expect(screen.queryByTestId("content-browser-move-dialog")).toBeNull());
     expect(asset.path).toBe("assets/Characters/tex-0.hasset");
+  });
+
+  it("renames, moves and deletes nothing while Play is stopped, when an open document could not follow, and says why", async () => {
+    const asset = texture(0);
+    installRegistry([asset], ["Characters"]);
+    const change = vi.fn(async () => asset);
+    docs.assetRegistry = { ...(docs.assetRegistry as object), renameAsset: change, moveAsset: change, moveFolder: change, deleteAsset: change, deleteFolder: change };
+    docs.authoringLock = { readOnly: true, reason: "Read-only while Play is stopped", revision: 1 };
+    render(<ContentBrowserWorkspace />);
+    /** The failure as its operation shows it, dismissed with `buttons`. */
+    const refused = async (...buttons: string[]) => {
+      expect(await screen.findByText("Read-only while Play is stopped")).toBeTruthy();
+      expect(change).not.toHaveBeenCalled();
+      for (const name of buttons) fireEvent.click(await screen.findByRole("button", { name }));
+      await waitFor(() => expect(screen.queryByText("Read-only while Play is stopped")).toBeNull());
+    };
+    const menu = (testId: string, action: string) => {
+      fireEvent.contextMenu(screen.getByTestId(testId));
+      fireEvent.click(screen.getByRole("menuitem", { name: action }));
+    };
+    const [item, folder] = ["content-item-assets/tex-0.hasset", "content-folder-assets/Characters"];
+    for (const [target, field] of [[item, "content-item-rename-assets/tex-0.hasset"], [folder, "content-folder-rename-assets/Characters"]] as const) {
+      menu(target, "Rename");
+      fireEvent.change(screen.getByTestId(field), { target: { value: "Renamed" } });
+      fireEvent.keyDown(screen.getByTestId(field), { key: "Enter" });
+      await refused("Dismiss");
+    }
+    menu(item, "Move…");
+    tapTreeRow(within(screen.getByTestId("content-browser-move-dialog")).getByTestId("tree-row-assets/Characters"));
+    fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
+    // A failed Move keeps its dialog for another try; its error stays after that until dismissed.
+    await refused("Cancel", "Dismiss");
+    menu(item, "Delete");
+    await waitFor(() => expect((screen.getByTestId("content-browser-delete-confirm") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
+    await refused("Close");
+    expect(docs.closeDocumentsForPaths).not.toHaveBeenCalled();
   });
 
   it("repairs open paths and refreshes a successful rename even when the lock transfer fails", async () => {

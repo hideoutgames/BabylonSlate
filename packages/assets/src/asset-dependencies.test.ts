@@ -854,6 +854,28 @@ describe("typed asset dependencies", () => {
     expect(scene.requiredDependencies).toEqual([]); // Registry resolves the symbolic identity using header metadata.
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ["Material", { nodes: [], edges: [], preview: { mesh: "custom", customMeshGuid: "statue" } }],
+    ["AnimationGraph3D", { previewModelGuid: "statue", stateMachine: { states: [], transitions: [] } }],
+    ["BlendSpace", { previewModelGuid: "statue", samples: [] }],
+    ["Skeleton", { modelGuid: "statue", kind: "skin", bones: [] }],
+  ])("marks the Model a %s is only previewed on, which nothing has to load", async (type, payload) => {
+    const marked = { dependencies: ["statue"], requiredDependencies: [], previewDependencies: ["statue"] };
+    expect(readHassetHeader(await encodeAssetDocument({ type, guid: "look", name: "Look", version: 1, payload }))).toMatchObject(marked);
+    // An import or a copy passes on what the file listed.
+    expect(collectAssetDependencyMetadata(type, payload, { dependencies: ["statue"] })).toMatchObject(marked);
+  });
+
+  it("does not mark a previewed Model the game uses too, nor anything where there is no preview", () => {
+    const graph = (variables: unknown[]) => collectAssetDependencyMetadata("AnimationGraph3D", {
+      previewModelGuid: "statue", variables, stateMachine: { states: [], transitions: [] },
+    });
+    const held = graph([{ id: "v", name: "Double", typeId: "asset", typeClassId: "Model", defaultValue: "statue", loading: "soft" }]);
+    expect(held).toMatchObject({ dependencies: ["statue"], requiredDependencies: [] });
+    expect(held.previewDependencies).toBeUndefined();
+    expect(collectAssetDependencyMetadata("BlendSpace", { skeletonGuid: "rig", samples: [] }).previewDependencies).toBeUndefined();
+  });
+
   it("requires a Blend Space's Skeleton and every sample's Animation, and a Blend Space Player's Blend Space", () => {
     const blendSpace = collectAssetDependencyMetadata("BlendSpace", {
       skeletonGuid: "rig",
