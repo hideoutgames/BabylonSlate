@@ -345,6 +345,14 @@ export function tracedRead(s: CodegenState, node: GraphNode, p: GraphPin, expres
   return s.traceExecution ? `__dv(__dbg, ${ids}, ${checked})` : checked;
 }
 
+/** What the chain that runs a node offers it for running its own outputs (compile-exec-chain). */
+export interface NodeOutputs {
+  run(expression: string, pinId: string): void;
+  fork(expression: string, pinId: string): string;
+  join(fork: string): void;
+  returnValue(expression: string): void;
+}
+
 /**
  * `bound` names the variables that already hold a node's subject inputs.
  * `boundArgs` gives a pure node's bound names their expressions: a shared
@@ -353,7 +361,7 @@ export function tracedRead(s: CodegenState, node: GraphNode, p: GraphPin, expres
 export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expression: string) => void,
   branch?: (expression: string, truePin: string, falsePin: string) => void,
   bound?: ReadonlyMap<string, string>,
-  runOutput?: (expression: string, pinId: string, fork?: boolean) => string | void,
+  outputs?: NodeOutputs,
   boundArgs?: ReadonlyMap<string, string>,
   usedOutputs?: Set<string>): CodegenContext {
   // Every node's code generation starts here, so whatever reaches the module is recorded.
@@ -409,9 +417,11 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
     },
     continueIf(expression) { continuation?.(expression); },
     branch(expression, truePin, falsePin) { branch?.(expression, truePin, falsePin); },
-    ...(runOutput ? {
-      runOutputIf(expression: string, pinId: string) { runOutput(expression, pinId); },
-      forkOutputIf(expression: string, pinId: string) { return runOutput(expression, pinId, true) as string; },
+    ...(outputs ? {
+      runOutputIf(expression: string, pinId: string) { outputs.run(expression, pinId); },
+      forkOutputIf(expression: string, pinId: string) { return outputs.fork(expression, pinId); },
+      joinOutput(fork: string) { outputs.join(fork); },
+      returnValue(expression: string) { outputs.returnValue(expression); },
     } : {}),
     inputType(pinName) {
       const p = pinForCodegen(node, pinName, "in");

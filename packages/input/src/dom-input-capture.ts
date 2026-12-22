@@ -304,6 +304,9 @@ export function attachInputCapture(
 
   const onPointer = (phase: "down" | "move" | "up" | "cancel") =>
     (event: PointerEvent) => {
+      // A press, or a mouse moving with no button down, shows that a blocked pointer lifted where the page could not see
+      // it, in another app.
+      if (phase === "down" || (phase === "move" && event.buttons === 0)) blockedPointers.delete(event.pointerId);
       if (exclusive && (suppressed || (focusBlocked && phase !== "down") || blockedPointers.has(event.pointerId))) {
         if (phase === "down") blockedPointers.add(event.pointerId);
         if (phase === "up" || phase === "cancel") blockedPointers.delete(event.pointerId);
@@ -409,7 +412,9 @@ export function attachInputCapture(
     }
     if (options.reservedKeyCodes?.includes(event.code)) return;
     if (isSuppressed()) { blockedKeys.add(event.code); return; }
-    if (exclusive && (blockedKeys.has(event.code) || event.repeat)) return;
+    if (exclusive && event.repeat) return;
+    // A press that is no repeat shows that a blocked key was released where the page could not see it, in another app.
+    blockedKeys.delete(event.code);
     if (options.skipPointerAndKeyboard?.()) {
       releaseKeys();
       return;

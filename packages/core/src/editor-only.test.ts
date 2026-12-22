@@ -264,6 +264,7 @@ describe("editor-only assets", () => {
             name: " Launch Trigger ",
             parentId: "mesh-1",
             properties: {},
+            variables: { "member-force": 12 },
             materialInstance,
           },
           // A subclass's override of an inherited row keeps the fields it owns, so a closed subclass layers correctly.
@@ -288,6 +289,7 @@ describe("editor-only assets", () => {
           name: "Launch Trigger",
           parentId: "mesh-1",
           properties: {},
+          variables: { "member-force": 12 },
           materialInstance,
         },
         { id: "inherited-1", classId: "MeshComponent", parentId: null, properties: { meshKind: "sphere" }, overrideKeys: ["meshKind"] },

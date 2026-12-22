@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createActor, createDefaultSceneSettings, createMeshComponent, createTimelineClip, normalizeScene, type SerializedScene } from "@haptic/core";
-import { ClassRegistry, createActorFromSerialized, hydrateScenePropertyReferences, MaterialObject, World, type Actor } from "@haptic/object-model";
+import { ClassRegistry, createActorFromSerialized, EngineObject, hydrateScenePropertyReferences, MaterialObject, World, type Actor } from "@haptic/object-model";
 import { RuntimeMaterialParameters } from "./runtime-material-parameters";
 import { captureSimulationScene, type SimulationSceneCaptureInput, type SimulationSceneCaptureResult } from "./simulation-scene-capture";
 
@@ -9,6 +9,7 @@ function registry(): ClassRegistry {
   registry.register({ id: "Hero", parentClassId: "Actor", kind: "actor", implementedInterfaces: [], variables: [
     { name: "Health", type: "int", defaultValue: 10 },
     { name: "Target", type: "object", typeClassId: "Actor", defaultValue: null },
+    { name: "Swing", type: "object", typeClassId: "Object", defaultValue: null },
     { name: "Parts", type: "object", typeClassId: "ActorComponent", container: "map", keyTypeId: "string", defaultValue: [] },
     { name: "State", type: "struct", typeClassId: "stats", defaultValue: { Score: 0, Target: null } },
     { name: "Note", type: "string", defaultValue: "" },
@@ -27,6 +28,7 @@ function load(scene: SerializedScene): { world: World; actors: Actor[] } {
 }
 function fixture() {
   const mesh = createMeshComponent("mesh", "box");
+  mesh.name = "Body"; mesh.category = "Parts";
   mesh.sourceId = "source-mesh";
   mesh.properties.materialGuid = "mat";
   const deleted = createMeshComponent("removed-part", "sphere");
@@ -156,6 +158,24 @@ describe("complete simulation scene capture", () => {
     hero.setVariable("State", { Score: 0, Target: null });
     hero.components[0]!.setVariable("materialGuid", "not-authored");
     expect(captureSimulationScene(input)).toMatchObject({ ok: false, code: "resource" });
+  });
+
+  it("names the actor, component and property a refusal is about, as the editor shows them", () => {
+    const { input, actors, world } = fixture();
+    const reason = () => {
+      const result = captureSimulationScene(input);
+      return result.ok ? "kept" : result.reason;
+    };
+    const hero = actors[0]!;
+    hero.setVariable("name", "Swing Door");
+    hero.setVariable("Swing", new EngineObject({ classId: "Object" }));
+    expect(reason()).toBe("Swing Door > Swing: It holds an object that exists only while the game runs. A Scene can keep references to its actors and components only.");
+    hero.setVariable("Swing", null);
+    hero.components[0]!.setVariable("materialGuid", "not-authored");
+    expect(reason()).toBe("Swing Door > Body > Material: Asset not-authored is not available to the authored scene.");
+    hero.components[0]!.setVariable("materialGuid", "mat");
+    hero.attachComponent(world.createComponent({ guid: "decal", classId: "DecalComponent", variables: { opacity: 4 } }));
+    expect(reason()).toBe("Swing Door > Decal > Opacity: Captured state cannot round-trip through the scene authoring codec.");
   });
 
   it("keeps a custom easing curve in a curve Enum variable, whether or not its Class exists, and in no other Enum", () => {

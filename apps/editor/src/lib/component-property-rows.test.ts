@@ -2254,4 +2254,13 @@ describe("centimetre limits on water, Cable and Render Target Capture rows", () 
       expect(row.description ?? "").not.toMatch(/metre/i);
     }
   });
+
+  it.each([
+    ["LandscapeComponent", "Cells"],
+    ["SplineComponent", "Path Point Count"],
+    ["DeformerComponent", "Resolution"],
+  ])("applies a %s's %s only when its edit ends, since a value on the way would drop terrain, points or offsets", (classId, label) => {
+    const { rows } = rowsFor({ id: "c", classId, properties: { ...defaultPropertiesFor(classId) } });
+    expect(rows.find((row) => row.label === label)).toMatchObject({ commitOnEnd: true });
+  });
 });

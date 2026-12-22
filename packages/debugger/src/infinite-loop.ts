@@ -135,7 +135,7 @@ export function instrumentJsLoops(source: string, checkCall: string): string {
     if (LOOP_KEYWORDS.has(word) && !isPropertyName(source, code, i)) {
       if (word === "do") {
         const bodyStart = skipWs(source, code, i + 2);
-        if (source[bodyStart] !== ":") {
+        if (!namesMember(source, code, bodyStart)) {
           guardBody(source, bodyStart, call, check, edits);
           const trailer = skipWs(
             source,
@@ -156,6 +156,14 @@ export function instrumentJsLoops(source: string, checkCall: string): string {
   }
 
   return applyEdits(source, edits);
+}
+
+/** Whether a `do` names a member (`do: 1`, `do = 1`, `do() { … }`) rather than starting a loop; `next` is what follows it. */
+function namesMember(source: string, code: boolean[], next: number): boolean {
+  if (source[next] === ":" || source[next] === "=") return true;
+  const close = source[next] === "(" ? matchDelim(source, code, next, "(", ")") : -1;
+  // A loop's `(…)` body is followed by its `while`, never by a block.
+  return close >= 0 && source[skipWs(source, code, close + 1)] === "{";
 }
 
 function guardBody(

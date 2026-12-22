@@ -146,10 +146,13 @@ export function useDocumentTabs({
       documentService.assertAuthoringWritable();
       const pathSet = paths instanceof Set ? paths : new Set(paths);
       // The assets are being deleted: their history, open or kept from a
-      // closed tab, must not reach a new asset created at the same path.
+      // closed tab, must not reach a new asset created at the same path, and a
+      // tab still loading must not open, or its next save would bring the file back.
       for (const path of pathSet) {
         for (const kind of ASSET_DOCUMENT_KINDS) {
-          editSessionRef.current.dropDocument(documentId({ kind, path }));
+          const id = documentId({ kind, path });
+          editSessionRef.current.dropDocument(id);
+          documentService.abortPendingLoad(id);
         }
       }
       const ids: string[] = [];

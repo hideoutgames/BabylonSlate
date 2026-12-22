@@ -7,7 +7,6 @@ import {
   uiGroupElements,
   uiPaletteSections,
   uiSearchRank,
-  uiSectionLabel,
 } from "./ui-palette";
 
 describe("2D UI taxonomy", () => {
@@ -43,8 +42,6 @@ describe("2D UI taxonomy", () => {
     expect(uiGroupElements("input", "place").map((entry) => entry.title)).toEqual([
       "2D Button", "2D Focus Target", "2D Joystick",
     ]);
-    expect(uiSectionLabel("2DButtonComponent")).toBe("Common");
-    expect(uiSectionLabel("2DSliderComponent")).toBe("Form Controls");
   });
 
   it("offers the Scene Layer Actor Switcher to Place Actors only", () => {

@@ -4,6 +4,7 @@ import type { HitResult, LineTraceOptions } from "@haptic/physics";
 import type { MovementWorldSync } from "./movement";
 import type { PhysicsWorldSync } from "./physics-sync";
 import type { RagdollWorldSync } from "./ragdoll-sync";
+import type { RuntimeNavigation } from "./runtime-navigation";
 import type { ScriptHostServices } from "./script-host";
 
 type CursorProjection = ReturnType<NonNullable<ScriptHostServices["projectCursorToScene"]>>;
@@ -19,6 +20,8 @@ interface PhysicsHostDeps {
   ragdolls: Pick<RagdollWorldSync, "addImpulse" | "retireActor">;
   /** Takes the impulse of an actor whose Movement is moved by its character controller. */
   movement: Pick<MovementWorldSync, "addImpulse">;
+  /** Keeps the crowd agent of an actor a script placed where the script put it. */
+  navigation(): Pick<RuntimeNavigation, "placeAgent">;
   /** Simulated water time including the current tick (`WaterClock.time`). */
   waterTime(): number;
   /** The actor's name as the Session Report shows it. */
@@ -174,10 +177,12 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
       const target = actor;
       if (!target) return;
       deps.physicsFor(target)?.moveCharacter(target, translation, dt, offset);
+      deps.navigation().placeAgent(target);
     },
     teleportActor: (actor, options) => {
       deps.ragdolls.retireActor(actor);
       deps.physicsFor(actor)?.teleportActor(actor, deps.world(), options);
+      deps.navigation().placeAgent(actor);
     },
   };
 }

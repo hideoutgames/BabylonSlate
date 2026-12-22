@@ -12,7 +12,8 @@ type SwitcherServices = {
 /** Selection ownership stays independent of rendering and script execution. */
 export class SceneLayerActorSwitchers {
   private readonly initialized = new WeakSet<SceneLayerActorSwitcher>();
-  private readonly switching = new WeakSet<SceneLayerActorSwitcher>();
+  /** Switchers in the middle of a switch, with the index a script asked for meanwhile. */
+  private readonly switching = new Map<SceneLayerActorSwitcher, { next?: number }>();
   private readonly owners = new Map<Actor, SceneLayerActorSwitcher>();
   private readonly children = new Map<SceneLayerActorSwitcher, Actor>();
 
@@ -35,7 +36,24 @@ export class SceneLayerActorSwitchers {
   switchTo(target: unknown, index: unknown): Actor | null {
     if (!(target instanceof SceneLayerActorSwitcher) || !this.services.alive(target) || !target.sceneLayerId) return null;
     const previousActor = this.current(target);
-    if (this.switching.has(target)) return previousActor;
+    const running = this.switching.get(target);
+    if (running) {
+      // A new screen that switches on in its Begin Play goes on once this switch is done.
+      if (typeof index === "number") running.next = index;
+      return previousActor;
+    }
+    const request: { next?: number } = {};
+    let actor = this.switchOnce(target, index, previousActor, request);
+    // Screens that switch to each other stop after each of them had its turn.
+    for (let turns = target.sceneLayerActorEntries.length; request.next !== undefined && turns > 0 && this.services.alive(target); turns--) {
+      const next = request.next;
+      request.next = undefined;
+      actor = this.switchOnce(target, next, this.current(target), request);
+    }
+    return actor;
+  }
+
+  private switchOnce(target: SceneLayerActorSwitcher, index: unknown, previousActor: Actor | null, request: { next?: number }): Actor | null {
     const previousIndex = previousActor ? target.currentIndex : -1;
     if (typeof index !== "number" || !Number.isInteger(index) || index < -1) return previousActor;
     const entries = target.sceneLayerActorEntries;
@@ -43,7 +61,7 @@ export class SceneLayerActorSwitchers {
     if (index !== -1 && (!entry || !this.services.classes.isA(entry.classId, "SceneLayerActor"))) return previousActor;
     if (index === previousIndex && (index === -1 || previousActor)) return previousActor;
     this.initialized.add(target);
-    this.switching.add(target);
+    this.switching.set(target, request);
     try {
       this.services.event(target, "onSceneLayerActorSwitching", { previousActor, currentActor: previousActor, previousIndex, index });
       if (!this.services.alive(target)) return null;

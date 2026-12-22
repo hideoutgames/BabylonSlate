@@ -91,13 +91,6 @@ export interface DocumentsFilesystemApi {
     encoding?: "utf8";
     recursive?: boolean;
   }): Promise<unknown>;
-  /** Moves a staged write over its file. */
-  rename(options: {
-    from: string;
-    to: string;
-    directory?: Directory;
-    toDirectory?: Directory;
-  }): Promise<void>;
   deleteFile(options: {
     path: string;
     directory?: Directory;

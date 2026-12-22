@@ -193,8 +193,8 @@ describe("RuntimeNavigation", () => {
   it("keeps an idle agent's facing and turns a moving 2D agent toward its velocity", async () => {
     const quad = recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M });
     const [x, y, z, w] = eulerDegreesToQuaternion([0, 0, 30]);
-    const runtime = await play([agent("walker", [-4 * M, 0, 0], {
-      transform: { position: [-4 * M, 0, 0], rotation: [x, y, z, w], scale: [1, 1, 1] },
+    const runtime = await play([agent("walker", [-4 * M, 0, -3], {
+      transform: { position: [-4 * M, 0, -3], rotation: [x, y, z, w], scale: [1, 1, 1] },
     })], await generateNavMesh({ ...quad, settings: { plane: "xy" } }), "2d");
     try {
       const walker = runtime.getWorld().findActor("walker")!;
@@ -205,6 +205,46 @@ describe("RuntimeNavigation", () => {
       for (let tick = 0; tick < 30; tick++) runtime.tick();
       expect(walker.transform.position.x).toBeGreaterThan(-4 * M);
       expect(turn(walker.transform.rotation, "z")).toBeCloseTo(0, 0);
+      // The flat navmesh leaves its Z-Order alone.
+      expect(walker.transform.position.z).toBe(-3);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("goes on to its destination from where a script places a walking agent, and past a script that only turns it", async () => {
+    const walker = { ...agent("walker", [-8 * M, 0, -8 * M]), classId: "Walker" };
+    const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, playScene: scene([walker]) });
+    await runtime.loadScripts([{
+      assetGuid: "walker-script", classId: "Walker", parentClassId: "Actor", anchors: [],
+      source: `export function Place(ctx) { ctx.setActorLocation(ctx.self, { x: 0, y: 0, z: ${8 * M} }); }
+export function Turn(ctx) { ctx.setActorRotation(ctx.self, { x: 0, y: 90, z: 0 }); }`,
+      entryPoints: ["Place", "Turn"].map((name) => ({ name, event: name, isAsync: false })),
+    }]);
+    await runtime.loadNavMesh(await generateNavMesh(ground));
+    runtime.start();
+    runtime.realizePlayWorld();
+    try {
+      const actor = runtime.getWorld().findActor("walker")!;
+      const at = () => actor.transform.position;
+      expect(runtime.setNavAgentTarget("walker", { x: 8 * M, y: 0, z: 8 * M })).toBe(true);
+      for (let tick = 0; tick < 10; tick++) runtime.tick();
+      const speed = (() => { const before = at().z; runtime.tick(); return at().z - before; })();
+      expect(speed).toBeGreaterThan(0.1 * M);
+      // Turning it every tick never costs it its speed.
+      const turned = at().z;
+      for (let tick = 0; tick < 5; tick++) {
+        runtime.invokeScriptEvent("Walker", "Turn", actor);
+        runtime.tick();
+      }
+      expect(at().z - turned).toBeGreaterThan(speed * 4);
+      runtime.invokeScriptEvent("Walker", "Place", actor);
+      runtime.tick();
+      expect(at().x).toBeGreaterThan(-0.1 * M);
+      expect(at().x).toBeLessThan(M);
+      expect(at().z).toBeCloseTo(8 * M, -1);
+      for (let tick = 0; tick < 60; tick++) runtime.tick();
+      expect(at().x).toBeGreaterThan(7 * M);
     } finally {
       runtime.stop();
     }
@@ -387,6 +427,32 @@ describe("RuntimeNavigation", () => {
       runtime.getWorld().findActor("mud")!.components[0]!.setVariable("area", "unwalkable");
       runtime.tick();
       expect(route().every((point) => Math.abs(point.z) < 2.5 * M)).toBe(true);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("carves a dynamic blocker once it is switched to Unwalkable, and again as its Kind changes", async () => {
+    const runtime = await play([
+      blocker("pillar", { dynamic: true, kind: "box", area: "cost", cost: 1.01 }, {
+        position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [8, 2, 8],
+      }),
+    ], await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }));
+    try {
+      const pillar = runtime.getWorld().findActor("pillar")!.components[0]!;
+      const set = (name: string, value: string) => {
+        pillar.setVariable(name, value);
+        for (let tick = 0; tick < 3; tick++) runtime.tick();
+      };
+      /** How far the route strays from a line that cuts 0.8 m inside the box's corner and 0.8 m clear of a cylinder its size. */
+      const detour = () => Math.max(...runtime.findNavPath({ x: -8 * M, y: 0, z: 0 }, { x: 0, y: 0, z: 6 * M })
+        .map((point) => Math.abs((point.x + 8 * M) * 6 - point.z * 8) / 10));
+      runtime.tick();
+      expect(detour()).toBeLessThan(0.3 * M);
+      set("area", "unwalkable");
+      expect(detour()).toBeGreaterThan(0.6 * M);
+      set("kind", "cylinder");
+      expect(detour()).toBeLessThan(0.3 * M);
     } finally {
       runtime.stop();
     }
@@ -590,6 +656,51 @@ describe("RuntimeNavigation", () => {
         runtime.stop();
       }
     });
+
+    it.each(planes.flatMap((plane) => worlds.map((physicsWorld) => [plane, physicsWorld] as const)))(
+      "%s: goes on from where a script moves a walking agent along it, and past a script that only turns it, with the Physics World %s", async (plane, physicsWorld) => {
+        const depth = plane === "xy" ? -3 : 0;
+        const at = (x: number, side: number) => ({ ...point(plane, x, side), ...(plane === "xy" ? { z: depth } : {}) });
+        const start = at(-8 * M, -8 * M);
+        const playScene = scene([{ ...agent("walker", [start.x, start.y, start.z]), classId: "Walker" }]);
+        playScene.settings.physicsWorld = physicsWorld;
+        const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, playScene });
+        await runtime.loadScripts([{
+          assetGuid: "walker-script", classId: "Walker", parentClassId: "Actor", anchors: [],
+          source: `export function Place(ctx) { ctx.addActorWorldOffset(ctx.self, ${JSON.stringify(point(plane, 0, 6 * M))}); }
+export function Turn(ctx) { ctx.setActorRotation(ctx.self, ${JSON.stringify(plane === "xy" ? { x: 0, y: 0, z: 90 } : { x: 0, y: 90, z: 0 })}); }`,
+          entryPoints: ["Place", "Turn"].map((name) => ({ name, event: name, isAsync: false })),
+        }]);
+        const floor = plane === "xy" ? recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M }) : ground;
+        await runtime.loadNavMesh(await generateNavMesh({ ...floor, settings: { plane } }));
+        runtime.start();
+        runtime.realizePlayWorld();
+        try {
+          const actor = runtime.getWorld().findActor("walker")!;
+          const side = () => plane === "xy" ? actor.transform.position.y : actor.transform.position.z;
+          expect(runtime.setNavAgentTarget("walker", at(-8 * M, 8 * M))).toBe(true);
+          for (let tick = 0; tick < 10; tick++) runtime.tick();
+          const before = side();
+          runtime.tick();
+          const step = side() - before;
+          expect(step).toBeGreaterThan(0.1 * M);
+          const turned = side();
+          for (let tick = 0; tick < 5; tick++) {
+            runtime.invokeScriptEvent("Walker", "Turn", actor);
+            runtime.tick();
+          }
+          expect(side() - turned).toBeGreaterThan(step * 4);
+          const placedFrom = side();
+          runtime.invokeScriptEvent("Walker", "Place", actor);
+          runtime.tick();
+          expect(side() - placedFrom).toBeGreaterThan(5.9 * M);
+          for (let tick = 0; tick < 40; tick++) runtime.tick();
+          expect(side()).toBeGreaterThan(7 * M);
+          if (plane === "xy") expect(actor.transform.position.z).toBe(depth);
+        } finally {
+          runtime.stop();
+        }
+      });
 
     it("gives scripts points on the 2D plane at the Z they asked from, so placing an actor there keeps its Z-Order", async () => {
       const runtime = await play([], await bake("xy", false), "2d");

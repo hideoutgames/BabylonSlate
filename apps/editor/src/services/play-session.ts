@@ -170,6 +170,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   let acknowledgedPaused = false;
   let lastBoundaryId = 0;
   const requestedPauses = new Set<import("@haptic/bridge").SessionPauseReason>();
+  /** Counts the host's own pause requests, so a console pause never overrules one made after it. */
+  let pauseRequests = 0;
   const boundaryClient = createSessionBoundaryClient(options.sessionGeneration ?? 0, (request) => {
     if (worker) worker.postControl({ type: "sessionBoundary", ...request });
     else if (runtime) void runtime.requestSessionBoundary(request).then((result) => boundaryClient.receive(result));
@@ -230,8 +232,14 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   };
   const setPauseReason: PlaySession["setPauseReason"] = (reason, paused) => {
     if (paused) requestedPauses.add(reason); else requestedPauses.delete(reason);
+    pauseRequests++;
     suppressGameInput();
     return synchronizePauseBoundary({ kind: "pause", reason, paused });
+  };
+
+  /** Stop leaves a pause it overtook unanswered, which is no error. */
+  const reportPauseError = (error: unknown) => {
+    if (!stopped) options.onLog?.(String(error), "error");
   };
 
   const publishScalabilityStatus = (acknowledgement: ScalabilityAcknowledgement) => {
@@ -269,7 +277,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     // While the view holds its image for shaders that are still compiling the game waits, as for a blocking load.
     onCompileHold: (held) => {
       if (stopped || (!worker && !runtime)) return;
-      void setPauseReason("rendering", held).catch((error: unknown) => options.onLog?.(String(error), "error"));
+      void setPauseReason("rendering", held).catch(reportPauseError);
     },
     frameCap: resolvePlayFrameCap(options.frameCap),
     spritePayloads: options.spritePayloads,
@@ -730,7 +738,13 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     if (command.type === "sessionPaused") {
       // Console Pause/Resume already changed the runtime reason. Ask for its
       // completed boundary without rewriting another outstanding pause hold.
-      void synchronizePauseBoundary({ kind: "resetInput" }).catch((error: unknown) => options.onLog?.(String(error), "error"));
+      const requests = pauseRequests;
+      void synchronizePauseBoundary({ kind: "resetInput" }).then((result) => {
+        if (!result.success || requests !== pauseRequests) return;
+        // The game's own Pause or Resume is the user's: a Pause asked for here earlier no longer holds input back.
+        if (result.pauseReasons.includes("user")) requestedPauses.add("user"); else requestedPauses.delete("user");
+        suppressGameInput();
+      }).catch(reportPauseError);
     }
     applyPlaySessionPausedCommand(command, options.onSessionPaused);
     applyPlayHudConsoleCommand(command, {
@@ -933,7 +947,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     runtimeMode,
     diagnostics: performanceDiagnostics,
     setPaused: (paused: boolean) => {
-      void setPauseReason("user", paused).catch((error: unknown) => options.onLog?.(String(error), "error"));
+      void setPauseReason("user", paused).catch(reportPauseError);
     },
     setPauseReason,
     setInputMode: async (mode) => {
@@ -1043,7 +1057,6 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       captureAbort?.abort();
       captureClient.dispose();
       materialEditHost.dispose();
-      simulationSaveStorage?.dispose();
       releaseConsoleCapture();
       window.removeEventListener("error", onWindowError);
       window.removeEventListener("unhandledrejection", onRejection);
@@ -1066,7 +1079,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       }
       sessionDiagnostics.push(...hostDiagnostics.entries());
       droppedDiagnostics += hostDiagnostics.droppedCount();
-      // Settles once no stopped worker can still write saves.
+      // Settles once the stopped session can no longer write saves.
       let workerStopped: Promise<void> = Promise.resolve();
       if (worker) {
         // End Play and On Game End run in the worker's stop phase and may write
@@ -1087,7 +1100,9 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
         });
       } else {
         saveServer.dispose();
+        workerStopped = runtime?.savesSettled() ?? workerStopped;
       }
+      void workerStopped.then(() => simulationSaveStorage?.dispose());
       sourceTracker.dispose();
       const liveAfter = handle.liveObjectCounts();
       // The leak check runs once release confirms, when these Scenes are disposed. One that is not still owns what it holds.

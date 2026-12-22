@@ -73,6 +73,49 @@ describe("Remove Component", () => {
   });
 });
 
+/** The first Tick of a Class holding one `Purse` component runs `step`; Purse's Event Destroyed prints what it can still read. */
+async function endPurse(step: "component.remove" | "actor.destroy") {
+  const coins = { variableName: "Coins", typeId: "int", implicitSelf: true };
+  const purse = chain("flow.event.destroyed", ["again"], [["valid", "out"], ["where", "out"], ["coins", "value"]], "purse");
+  const owner = chain("flow.event.tick", ["once"], [], "owner");
+  const scenario = await startGraphScenario({
+    scripts: [
+      compileClassScript({ registry, classId: "Purse", parentClassId: "ActorComponent", variables: [{ name: "Coins", type: "int", defaultValue: 5 }], graph: {
+        id: "event-graph", kind: "event",
+        nodes: [...purse.nodes, graphNode(registry, "self", "actor.getSelf"), graphNode(registry, "again", "component.remove"),
+          graphNode(registry, "valid", "actor.isValid"), graphNode(registry, "where", "transform.getComponentWorldLocation"), graphNode(registry, "coins", "variables.get", coins)],
+        edges: [...purse.edges, wire("self", "out", "again", "target"), wire("self", "out", "valid", "target"), wire("self", "out", "where", "target")],
+      } }),
+      compileClassScript({ registry, classId: "Owner", graph: {
+        id: "event-graph", kind: "event",
+        nodes: [...owner.nodes, graphNode(registry, "once", "flow.doOnce"), graphNode(registry, "end", step),
+          graphNode(registry, "purse", "component.get", { "default:classId": "Purse" })],
+        edges: [...owner.edges, wire("once", "then", "end", "execIn"), ...(step === "component.remove" ? [wire("purse", "out", "end", "target")] : [])],
+      } }),
+    ],
+    actors: [createActor("parent", "Parent", { transform: { position: [1000, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }), createActor("owner", "Owner", {
+      classId: "Owner", parentId: "parent", transform: { position: [100, 20, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: [{ ...component("purse", "Purse"), transform: { position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }],
+    })],
+  });
+  const purseComponent = scenario.runtime.getWorld().findActor("owner")!.components[0];
+  await scenario.tick(2);
+  const result = {
+    prints: scenario.commands.flatMap((command) => command.type === "print" ? [command.message] : []),
+    diagnostics: scenario.diagnostics().map((diagnostic) => diagnostic.message),
+    leftBehind: purseComponent?.getVariable("Coins"),
+  };
+  scenario.stop();
+  return result;
+}
+
+describe("a component's Event Destroyed", () => {
+  it.each(["component.remove", "actor.destroy"] as const)("on %s reads the component as valid and in place, and removing it again there does nothing", async (step) => {
+    // The parent's 1000, the actor's 100 and the component's own 1 along X.
+    expect(await endPurse(step)).toEqual({ prints: ["true", "{x: 1101, y: 22, z: 3}", "5"], diagnostics: [], leftBehind: undefined });
+  });
+});
+
 describe("Set Collider Shape nodes", () => {
   /** Begin Play sets the shape; the first Tick asks which actors overlap a small sphere 150 units out on X. */
   function probe(setNode: string, properties: Record<string, unknown>): LogicGraph {

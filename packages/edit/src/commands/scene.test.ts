@@ -766,8 +766,9 @@ const componentArb: fc.Arbitrary<SerializedComponent> = fc.record({
   properties: propertiesArb,
   parentId: fc.constantFrom(null, ...COMPONENT_IDS),
   transform: transformArb,
+  variables: fc.dictionary(fc.constantFrom("m1", "m2"), jsonValueArb, { minKeys: 1, maxKeys: 2 }),
   sourceId: fc.constantFrom("p1", "p2"),
-  overrideKeys: fc.subarray(["speed", "transform"], { minLength: 1 }),
+  overrideKeys: fc.subarray(["speed", "transform", "var:m1"], { minLength: 1 }),
   materialInstance: fc.record({
     materialGuid: fc.constantFrom("m1", "m2"),
     parameters: fc.dictionary(fc.constant("Amount"), fc.integer({ min: 0, max: 2 }).map((value) => ({ kind: "float" as const, value }))),
@@ -784,8 +785,14 @@ const actorArb: fc.Arbitrary<SerializedActor> = fc.record({
   locked: fc.boolean(),
   components: fc.uniqueArray(componentArb, { selector: (component) => component.id, maxLength: 3 }),
   properties: propertiesArb,
+  variables: fc.dictionary(fc.constantFrom("m1", "m2"), jsonValueArb, { minKeys: 1, maxKeys: 2 }),
   suppressedComponentSourceIds: fc.subarray(["p1", "p2"]),
   folderId: fc.constantFrom(null, ...FOLDER_IDS),
+  layoutSlot: fc.constantFrom({ paddingLeft: 4 }, { paddingLeft: 8, size: "fill" as const }),
+  layoutContainer: fc.constant({ sizeToContent: true }),
+  layoutSize: fc.constantFrom({ minWidth: 10 }, { maxHeight: 90 }),
+  canvasSlot: fc.constantFrom({ alignmentX: 0 }, { alignmentX: 1, alignmentY: 0 }),
+  visibility: fc.constantFrom("hidden" as const, "collapsed" as const),
 }, { requiredKeys: ["id", "name", "classId", "parentId", "transform", "visible", "locked", "components", "folderId"] });
 
 const folderArb: fc.Arbitrary<SerializedOutlinerFolder> = fc.record({

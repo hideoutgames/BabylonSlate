@@ -1,13 +1,12 @@
 import type { PropertyRow, Vector3Value } from "@haptic/editor-kit";
 import {
   depthFromZOrder,
-  eulerDegreesToQuaternion,
-  quaternionToEulerDegrees,
   type SerializedActor,
   zOrderFromDepth,
 } from "@haptic/core";
 import { positionUnit, type TransformRowsMode } from "./transform-property-rows";
 import { scaleLinkKey, type LinkedScale } from "./linked-scale";
+import { rotationField } from "./rotation-angles";
 
 /**
  * Shared axis edits are absolute values; other axes retain each actor's values.
@@ -27,6 +26,7 @@ export function selectionTransformPropertyRows(
   const planar = mode !== "3d";
   const twoD = mode === "2d";
   const actorIndex = new Map(actors.map((actor, index) => [actor.id, index]));
+  const rotation = rotationField(actors.map((actor) => actor.id).join());
   const rows: PropertyRow[] = [];
   for (const property of ["position", "rotation", "scale"] as const) {
     const axes = property === "position"
@@ -34,7 +34,7 @@ export function selectionTransformPropertyRows(
       : twoD ? (property === "rotation" ? [2] : [0, 1]) : [0, 1, 2];
     const valuesFor = (actor: SerializedActor): [number, number, number] =>
       property === "rotation"
-        ? quaternionToEulerDegrees(actor.transform.rotation)
+        ? rotation.angles(actor.transform.rotation, actor.id)
         : [...actor.transform[property]];
     const primaryValues = valuesFor(primary);
     const mixedAxes = axes.map((axis) =>
@@ -61,7 +61,7 @@ export function selectionTransformPropertyRows(
         ...actor,
         transform: {
           ...actor.transform,
-          [property]: property === "rotation" ? eulerDegreesToQuaternion(next) : next,
+          [property]: property === "rotation" ? rotation.rotation(next, actor.id) : next,
         },
       };
     };

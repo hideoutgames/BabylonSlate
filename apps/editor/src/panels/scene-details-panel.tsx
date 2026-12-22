@@ -29,6 +29,7 @@ import {
   ACTOR_TAGS_PROPERTY,
   DEFAULT_COLLISION_LAYERS,
   DEFAULT_SORTING_LAYERS,
+  newGuid,
   normalizeTagContainer,
   identitySerializedTransform,
   isFocusTargetClass,
@@ -1037,7 +1038,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         transformMode,
         actor.transform,
         (transform) => updateActor((entry) => ({ ...entry, transform })),
-        { scaleLink: linkedScale.link(scaleLinkKey.actor(actor.id)), pixelUnits: overlay },
+        { scaleLink: linkedScale.link(scaleLinkKey.actor(actor.id)), pixelUnits: overlay, rotation: { field: actor.id } },
       ), overlay ? spatialActors : [], sceneActorById, laidOut, updateSelectedActors);
   const transformRows: PropertyRow[] = [
     {
@@ -1311,9 +1312,6 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         physicsWorld={scene.settings.physicsWorld}
         onSelect={(selection) =>
           updateSelectedActors((entry) => {
-            const usedIds = new Set(entry.components.map((component) => component.id));
-            let suffix = entry.components.length + 1;
-            while (usedIds.has(`${entry.id}-component-${suffix}`)) suffix += 1;
             // In a Scene Layer, a 2D element added to one actor goes into its root container.
             const placement = overlay && !multiSelection
               ? addedComponentPlacement(entry.components, selection.classId, selection.ancestry)
@@ -1323,7 +1321,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
               components: [
                 ...entry.components,
                 {
-                  id: `${entry.id}-component-${suffix}`,
+                  id: newGuid(),
                   classId: selection.classId,
                   ...(placement ? { parentId: placement.parentId } : {}),
                   // A box added under a Scroll Box grows with its content along the scroll direction.

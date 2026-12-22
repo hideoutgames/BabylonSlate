@@ -392,6 +392,8 @@ export class Actor extends EngineObject {
    * there, but takes no new component.
    */
   destroying = false;
+  /** Destroy was called for this actor: the World removes it when the current phase ends, and it reads as valid until then. */
+  destroyQueued = false;
   /** Dense position in the World's actor list, reassigned after removals. */
   spawnIndex = -1;
   /**

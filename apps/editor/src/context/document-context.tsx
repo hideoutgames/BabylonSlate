@@ -14,7 +14,7 @@ import type {
   ProjectDocument,
   SerializedGraph,
 } from "@haptic/core";
-import { CODE_ASSET_TYPE, normalizeProjectSettings, remapAlwaysPackageFolders } from "@haptic/core";
+import { CODE_ASSET_TYPE, isAssetDocumentKind, normalizeProjectSettings, remapAlwaysPackageFolders } from "@haptic/core";
 import {
   appendJournalLines,
   type AssetLoadScope,
@@ -23,6 +23,7 @@ import {
 import {
   DEFAULT_EDIT_BYTE_BUDGET,
   EditSession,
+  journalDiscardLine,
 } from "@haptic/edit";
 import { attachJournalFlushOnHide, JournalBuffer } from "../lib/journal-buffer";
 import {
@@ -40,6 +41,7 @@ import type { EditorCameraSessionState } from "@haptic/render/editor-camera-stat
 import {
   DocumentService,
   documentKindsRevision,
+  type DocumentContent,
   type DocumentIdentityListener,
   type EditorCameraActivity,
 } from "../services/document-service";
@@ -64,6 +66,7 @@ import {
 import { tryReparentUserClass } from "../lib/reparent-class";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { prefabAncestors, rehomeOrphanedOverrides } from "../lib/prefab-component-views";
+import { mergePrefabComponents } from "../lib/prefab-preview";
 import { ProjectSaveState } from "../lib/project-save-state";
 import { refusingLockedScenes } from "../lib/locked-writes";
 import {
@@ -297,11 +300,6 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const getAuthoringLock = useCallback(() => documentService.getAuthoringLock(), [documentService]);
   const subscribeAuthoringLock = useCallback((listener: () => void) => documentService.onAuthoringLockChange(listener), [documentService]);
   const lockAuthoringWrites = useCallback<ProjectService["lockAuthoringWrites"]>(reason => projectService.lockAuthoringWrites(reason), [projectService]);
-  // A bake outside Save All never writes a Scene someone else has locked.
-  const withSceneWrite = useCallback<ProjectService["withSceneWrite"]>(
-    work => projectService.withSceneWrite(writer => work(refusingLockedScenes(writer, sourceControlRef.current))),
-    [projectService],
-  );
   useEffect(() => documentService.onAuthoringLockChange(bump), [bump, documentService]);
   /** Plugins, search index or Show Plugin Content changed: advance `registryEpoch`. */
   const bumpRegistry = useCallback(() => setRegistryTick((v) => v + 1), [setRegistryTick]);
@@ -365,6 +363,29 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         appendJournalLines(await ensureDerived(), guid, lines),
       { onPausedChange: () => setJournalPauseTick((tick) => tick + 1) }),
   );
+  /**
+   * A write outside Save All put `content` into the file at `path` (a NavMesh bake, an Audio clip). As after a save, it
+   * is what its open tab compares with, and a tab it leaves clean has nothing to recover.
+   */
+  const noteFileWritten = useCallback((path: string, content: DocumentContent) => {
+    const doc = documentService.getOpenDocumentsOrdered().find((entry) => entry.ref.path === path && isAssetDocumentKind(entry.ref.kind));
+    if (!doc) return;
+    documentService.markAllClean([{ ...doc, content }]);
+    const guid = projectService.guid;
+    if (guid && !doc.dirty) journalBuffer.append(guid, journalDiscardLine(doc.id, new Date().toISOString()));
+    bump();
+  }, [bump, documentService, journalBuffer, projectService]);
+  // A bake outside Save All never writes a Scene someone else has locked. Its navmesh goes into the file with the Scene as it is in the tab.
+  const withSceneWrite = useCallback<ProjectService["withSceneWrite"]>(
+    work => projectService.withSceneWrite(writer => work(refusingLockedScenes({
+      ...writer,
+      writeSceneNavmeshChunk: async (path, bytes, payload) => {
+        await writer.writeSceneNavmeshChunk(path, bytes, payload);
+        noteFileWritten(path, payload);
+      },
+    }, sourceControlRef.current))),
+    [noteFileWritten, projectService],
+  );
   // The project folder, reachable or missing: Auto-Save waits and one banner shows while it is gone.
   const folderBackRef = useRef<() => void>(() => {});
   const [folderPresence] = useState(() => new ProjectFolderPresence({
@@ -383,10 +404,13 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       }
     },
   }, () => folderBackRef.current()));
+  /** Set once the project write queue exists; a rescan waits for a save running beside it. */
+  const projectWritesSettledRef = useRef<() => Promise<void>>(async () => {});
   // Effects after the history-reopen subscription, before source control's.
   const {
     externalChangePrompt,
     captureMtimeSnapshot,
+    captureMtimesAfterSave,
     runForegroundRescanRef,
     resetExternalChanges,
     applyPulledChanges,
@@ -406,6 +430,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     journalBuffer,
     documentsReloadedRef,
     filesChangedOnDiskRef,
+    projectWritesSettledRef,
   });
   // Asset writes that are not saves (a new asset, an import, a move or delete,
   // a Texture encode) advance the registry: Integrated status follows them too.
@@ -419,9 +444,9 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   useCodeIdeFiles(projectService, registryEpoch);
   /** Every editor save ends here: the change snapshot is recaptured and Integrated status runs once the burst settles. */
   const afterEditorSave = useCallback(async () => {
-    await captureMtimeSnapshot();
+    await captureMtimesAfterSave();
     sourceControlSync.noteSaved();
-  }, [captureMtimeSnapshot, sourceControlSync]);
+  }, [captureMtimesAfterSave, sourceControlSync]);
   /** A save kept a Code document whose `.ts` changed on disk unsaved: the rescan offers Reload or Keep Edits. */
   const onCodeSourceConflict = useCallback(() => {
     void runForegroundRescanRef.current();
@@ -562,6 +587,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     resumeAfterRecovery,
     saveAll,
     saveProjectNow,
+    writeProjectInQueue,
     resumeAfterFolderBack,
     actions: saveActions,
   } = useProjectSave({
@@ -582,6 +608,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     folderPresence,
   });
   folderBackRef.current = resumeAfterFolderBack;
+  projectWritesSettledRef.current = () => enqueueProjectWrite(async () => {});
   // Coming back to the window checks the folder: one `exists` call, no polling.
   useEffect(() => {
     const onFocus = () => {
@@ -655,7 +682,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     closeDocumentsForPathsRef,
   });
   const syncAllPrefabInstances = useCallback(() => editing.syncPrefabInstances(), [editing]);
-  const { actions: fileOperationActions } = useAssetFileOperations({
+  const { actions: fileOperationActions, dropHistoryHolding, retireRewrittenHistory } = useAssetFileOperations({
     documentService,
     projectService,
     editSessionRef,
@@ -673,7 +700,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     enqueueProjectWrite,
     cancelDebouncedSave,
     scheduleDebouncedSave,
-    saveProjectNow,
+    writeProjectInQueue,
+    noteFileWritten,
     syncPrefabInstances: syncAllPrefabInstances,
   });
   // Effects after the deferred auto-save, before the open Texture Usage effect.
@@ -727,6 +755,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     bump,
     bumpRegistry,
     scheduleDebouncedSave,
+    noteFileWritten,
   });
 
   const withProjectWrites = useCallback(<T,>(work: () => Promise<T>) => {
@@ -864,8 +893,9 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     [editing],
   );
 
+  // In the project write queue: a Save All between the read and the write below would have its edit written over.
   const reparentClassDocument = useCallback(
-    async (id: string, newParentId: string): Promise<string | null> => {
+    (id: string, newParentId: string): Promise<string | null> => enqueueProjectWrite(async () => {
       const doc = documentService.getState().openDocuments.get(id);
       // A Code class's parent is its source's `extends`, edited in the code.
       if (!doc || doc.ref.kind !== "graph" || !doc.content) {
@@ -886,22 +916,22 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         // The parent is a file operation like a rename: it goes to disk now with
         // the saved document, while the tab's unsaved edits stay unsaved.
         const saved = await projectService.loadDocument(doc.ref.kind, doc.ref.path);
+        const parentOf = classParentLookup(assets);
+        const ancestorsUnder = (parentId: string | null) =>
+          prefabAncestors(classId, (id) => (id === classId ? parentId : parentOf(id)), assets, documentService.getOpenDocumentsOrdered());
+        const ancestors = ancestorsUnder(newParentId);
+        const leftRows = new Set(mergePrefabComponents(ancestorsUnder(parentOf(classId)), []).map((row) => row.id));
+        for (const row of mergePrefabComponents(ancestors, [])) leftRows.delete(row.id);
         // Overrides of rows only the old parent had become this Class's own rows, on disk and in the tab.
-        const ancestors = doc.ref.kind === "graph"
-          ? prefabAncestors(classId, (id) => (id === classId ? newParentId : classParentLookup(assets)(id)), assets, documentService.getOpenDocumentsOrdered())
-          : [];
         const rehome = (graph: SerializedGraph): SerializedGraph => {
           if (!Array.isArray(graph.components)) return graph;
           const components = rehomeOrphanedOverrides(graph.components, ancestors);
           return components === graph.components ? graph : { ...graph, components: [...components] };
         };
-        const savedGraph = doc.ref.kind === "graph" ? rehome(saved as SerializedGraph) : saved;
-        await projectService.saveDocument(doc.ref.kind, doc.ref.path, savedGraph, { parentClass: newParentId });
-        if (doc.ref.kind === "graph") {
-          const current = documentService.getState().openDocuments.get(id)?.content as SerializedGraph | undefined;
-          const next = current ? rehome(current) : undefined;
-          if (current && next !== current) documentService.applyFileRewrite(id, next!);
-        }
+        await projectService.saveDocument(doc.ref.kind, doc.ref.path, rehome(saved as SerializedGraph), { parentClass: newParentId });
+        if (documentService.applyFileRewrite(id, (content) => rehome(content as SerializedGraph))) await retireRewrittenHistory(new Set([id]));
+        // An earlier step holds those rows as overrides, which show nothing under the new parent.
+        else dropHistoryHolding(leftRows, (documentId) => documentId === id);
       } catch (error) {
         return error instanceof Error ? error.message : String(error);
       }
@@ -912,8 +942,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       // Inherited prefab rows changed with the parent: instances of the Class and its subclasses follow.
       await editing.syncPrefabsForSources([doc.ref]);
       return null;
-    },
-    [bump, documentService, editing, projectService],
+    }),
+    [bump, documentService, dropHistoryHolding, editing, enqueueProjectWrite, projectService, retireRewrittenHistory],
   );
 
   const beginSimulationDocument = useCallback<DocumentContextValue["beginSimulationDocument"]>(

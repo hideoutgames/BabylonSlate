@@ -89,6 +89,8 @@ export interface SaveGameServiceOptions<TData extends object = Record<string, Sa
   preview?: boolean;
   defaultProfile?: string;
   defaultSlot?: string;
+  /** A Save Game failed. Its caller hears of it from the result, unless the game that asked has ended. */
+  onSaveFailed?: (error: SaveGameFailure) => void;
   /** Run capture/apply while simulation is suspended at its next boundary. */
   atBoundary?: <T>(operation: () => T | Promise<T>) => Promise<T>;
   captureState?: (data: TData) => SaveGameValue | Promise<SaveGameValue>;

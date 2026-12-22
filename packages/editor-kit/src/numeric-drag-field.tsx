@@ -45,6 +45,13 @@ export interface NumericDragFieldProps {
   /** Additional constraints; invalid typed values are retained as drafts only. */
   validate?: (value: number) => string | undefined;
   disabled?: boolean;
+  /**
+   * Keeps typed and scrubbed values in the field and sends `onChange` once,
+   * when the edit ends; Escape sends nothing. For a value whose change cannot
+   * be taken back by the next one: typing 128 over a map's width must not
+   * crop it to 1 on the way.
+   */
+  commitOnEnd?: boolean;
   onChange: (value: number) => void;
   /**
    * Fired once per scrub and once per submitted typed edit, so callers can
@@ -87,6 +94,7 @@ export function NumericDragField({
   max,
   validate,
   disabled = false,
+  commitOnEnd = false,
   onChange,
   onDragEnd,
   accent,
@@ -115,12 +123,14 @@ export function NumericDragField({
     startX: number;
     startValue: number;
     latest: number;
-    /** Whether this scrub has sent a value through `onChange`. */
+    /** Whether this scrub has moved the value. */
     sent: boolean;
     /** A mixed multi-selection's latest per-item values. */
     items?: number[];
   } | null>(null);
   const [dragging, setDragging] = useState(false);
+  /** The scrubbed value a `commitOnEnd` field shows until the scrub ends. */
+  const [scrubbed, setScrubbed] = useState<number | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The clamping note describes the value its commit produced, so it shows only
@@ -144,7 +154,7 @@ export function NumericDragField({
         onItemsEnd?.(values, "typed");
       } else {
         setError("Invalid expression. Restored the values.");
-        onItemsChange([...itemBaselinesRef.current]);
+        if (!commitOnEnd) onItemsChange([...itemBaselinesRef.current]);
       }
       setDraft(null);
       return values !== undefined;
@@ -209,12 +219,11 @@ export function NumericDragField({
         drag.latest = values[0]!;
         drag.sent = true;
         drag.items = values;
-        onItemsChange(values);
+        if (!commitOnEnd) onItemsChange(values);
         return;
       }
       // Round values hold for a few pixels so they are easy to land on.
-      const scrubbed = scrubValue(drag.startValue, event.clientX - drag.startX, sensitivity, scrubSnapStrength());
-      const next = clamp(scrubbed, min, max);
+      const next = clamp(scrubValue(drag.startValue, event.clientX - drag.startX, sensitivity, scrubSnapStrength()), min, max);
       // A move that leaves the value where it is (vertical drift, a clamped
       // end) sends nothing. A mixed field still sends its first move, which
       // gives every selected item the baseline value.
@@ -222,9 +231,10 @@ export function NumericDragField({
       if (validate?.(next)) return;
       drag.latest = next;
       drag.sent = true;
-      onChange(next);
+      if (commitOnEnd) setScrubbed(next);
+      else onChange(next);
     },
-    [max, min, mixed, onChange, onItemsChange, sensitivity, validate],
+    [commitOnEnd, max, min, mixed, onChange, onItemsChange, sensitivity, validate],
   );
 
   const endDrag = useCallback(
@@ -233,10 +243,15 @@ export function NumericDragField({
       if (!drag || drag.pointerId !== event.pointerId) return;
       dragRef.current = null;
       setDragging(false);
+      setScrubbed(null);
+      if (commitOnEnd && drag.sent) {
+        if (drag.items) onItemsChange?.(drag.items);
+        else if (mixed || drag.latest !== drag.startValue) onChange(drag.latest);
+      }
       if (drag.items) onItemsEnd?.(drag.items, "drag");
       else onDragEnd?.(drag.latest, "drag");
     },
-    [onDragEnd, onItemsEnd],
+    [commitOnEnd, mixed, onChange, onDragEnd, onItemsChange, onItemsEnd],
   );
 
   // The platform took the pointer (system gesture, palm rejection): restore
@@ -247,6 +262,8 @@ export function NumericDragField({
       if (!drag || drag.pointerId !== event.pointerId) return;
       dragRef.current = null;
       setDragging(false);
+      setScrubbed(null);
+      if (commitOnEnd) return;
       if (drag.items && onItemsChange) {
         const start = [...itemBaselinesRef.current];
         onItemsChange(start);
@@ -256,7 +273,7 @@ export function NumericDragField({
       if (drag.latest !== drag.startValue) onChange(drag.startValue);
       onDragEnd?.(drag.startValue, "drag");
     },
-    [onChange, onDragEnd, onItemsChange, onItemsEnd],
+    [commitOnEnd, onChange, onDragEnd, onItemsChange, onItemsEnd],
   );
 
   return (
@@ -310,7 +327,7 @@ export function NumericDragField({
           aria-describedby={error || noticeMessage ? errorId : undefined}
           data-testid={testId}
           disabled={disabled}
-          value={draft ?? (perItem ? mixedLabel : mixed ? "" : withNumberUnit(formatNumericDisplay(value, precision), unit))}
+          value={draft ?? (perItem ? mixedLabel : mixed ? "" : withNumberUnit(formatNumericDisplay(scrubbed ?? value, precision), unit))}
           placeholder={mixed && !perItem ? mixedLabel : undefined}
           onChange={(event) => {
             const raw = event.target.value;
@@ -321,6 +338,7 @@ export function NumericDragField({
             setDraft(raw);
             setError(null);
             setNotice(null);
+            if (commitOnEnd) return;
             if (itemBaselinesRef.current.length > 1 && onItemsChange) {
               const values = evaluateItems(raw, false);
               if (values) onItemsChange(values);
@@ -347,8 +365,10 @@ export function NumericDragField({
               event.stopPropagation();
               cancelledRef.current = true;
               liveRef.current = undefined;
-              if (draft !== null && itemBaselinesRef.current.length > 1 && onItemsChange) onItemsChange([...itemBaselinesRef.current]);
-              else if (draft !== null) onChange(baselineRef.current);
+              if (draft !== null && !commitOnEnd) {
+                if (itemBaselinesRef.current.length > 1 && onItemsChange) onItemsChange([...itemBaselinesRef.current]);
+                else onChange(baselineRef.current);
+              }
               setDraft(null);
               setError(null);
               setNotice(null);

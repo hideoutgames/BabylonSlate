@@ -20,7 +20,7 @@ export function deformerPropertyRows(actorId: string, component: SerializedCompo
     { kind: "slider", id: id("strength"), label: "Strength", value: properties.strength, defaultValue: 1, min: 0, max: 1, step: 0.01,
       onChange: (value) => update("strength", value) },
     { kind: "vector3", id: id("resolution"), label: "Resolution", value: properties.resolution, defaultValue: [2, 2, 2],
-      sensitivity: 1,
+      sensitivity: 1, commitOnEnd: true,
       description: "2–4 control points per axis, up to 64 total. Changing resolution resets control offsets.", onChange: (value) => update("resolution", value.slice(0, 3)) },
     { kind: "boolean", id: id("fitToMesh"), label: "Fit to Mesh", value: properties.fitToMesh, defaultValue: true,
       description: "Fit the cage to the target's undeformed bounds. Disable to author a target-local cage.", onChange: (value) => update("fitToMesh", value) },

@@ -9,6 +9,7 @@ import {
   RemoveNodeCommand,
   SetGraphMembersCommand,
   SetGraphActorDefaultsCommand,
+  SetGraphClassDefaultsCommand,
   SetGraphGameInstanceDefaultsCommand,
   SetGraphOverlayDesignCommand,
   SetGraphComponentsCommand,
@@ -166,6 +167,17 @@ function actorDefaultsEqual(
   return JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 }
 
+/** The variables, by member id, whose Class Default differs. */
+function changedClassDefaults(
+  a: SerializedGraph["classDefaults"],
+  b: SerializedGraph["classDefaults"],
+): string[] {
+  if (a === b) return [];
+  return [...new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])]
+    .filter((id) => a?.[id] !== b?.[id] && JSON.stringify(a?.[id]) !== JSON.stringify(b?.[id]))
+    .sort();
+}
+
 /**
  * Derives minimal graph edit commands from a before/after pair, so the graph
  * editor routes every mutation through the undo stack. Replaying the commands
@@ -186,6 +198,7 @@ export function diffGraphCommands(
   | SetGraphComponentsCommand
   | SetGraphFunctionGraphsCommand
   | SetGraphActorDefaultsCommand
+  | SetGraphClassDefaultsCommand
   | SetGraphGameInstanceDefaultsCommand
   | SetGraphOverlayDesignCommand
 > {
@@ -200,6 +213,7 @@ export function diffGraphCommands(
     | SetGraphComponentsCommand
     | SetGraphFunctionGraphsCommand
     | SetGraphActorDefaultsCommand
+    | SetGraphClassDefaultsCommand
     | SetGraphGameInstanceDefaultsCommand
     | SetGraphOverlayDesignCommand
   > = [];
@@ -273,6 +287,14 @@ export function diffGraphCommands(
         after.actorDefaults,
         changedPathsMergeKey("actorDefaults", before.actorDefaults, after.actorDefaults),
       ),
+    );
+  }
+
+  const classDefaults = changedClassDefaults(before.classDefaults, after.classDefaults);
+  if (classDefaults.length > 0) {
+    commands.push(
+      // Keyed by variable, not by leaf: a drag that first gives a vector its Class Default writes every axis.
+      new SetGraphClassDefaultsCommand(before.classDefaults, after.classDefaults, `classDefaults:${classDefaults.join("|")}`),
     );
   }
 

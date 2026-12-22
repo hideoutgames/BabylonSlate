@@ -56,6 +56,8 @@ export type CompileOptions = {
   /** Project definitions are embedded so numeric Tag matching survives export. */
   tagRegistry?: TagRegistry;
   exportName?: string;
+  /** Export names other modules joined with this one use (a Class's functions): an event of the same name takes another. */
+  reservedExportNames?: Iterable<string>;
   /**
    * Release export compiles skip Development Only nodes (Print defaults to it) exactly as every
    * compile skips a disabled node (`isSkippedNode`): exec continues at `then` / Sequence `then_*`,

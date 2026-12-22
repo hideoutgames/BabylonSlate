@@ -9,6 +9,7 @@ import {
   type TimelinePropertyTrack,
   type TimelineWhenFinished,
 } from "./timeline-clips";
+import { UNITS_PER_METRE } from "./world-units";
 
 /**
  * 2D and 3D Timeline Clip assets: one clip in its own file, animating Proxies
@@ -105,7 +106,7 @@ export function defaultTimelineProxyPreview(index: number): TimelineProxyPreview
   return {
     color: TIMELINE_PROXY_COLORS[index % TIMELINE_PROXY_COLORS.length]!,
     representation: "shape",
-    location: [index * 2, 0, 0],
+    location: [index * 2 * UNITS_PER_METRE, 0, 0],
     rotation: [0, 0, 0],
     scale: [1, 1, 1],
     previewAs: "relative",

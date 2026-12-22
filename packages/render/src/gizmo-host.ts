@@ -1,5 +1,6 @@
 import { UNITS_PER_METRE } from "@haptic/core";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
+import { Gizmo } from "@babylonjs/core/Gizmos/gizmo";
 import { PositionGizmo } from "@babylonjs/core/Gizmos/positionGizmo";
 import { RotationGizmo } from "@babylonjs/core/Gizmos/rotationGizmo";
 import { ScaleGizmo } from "@babylonjs/core/Gizmos/scaleGizmo";
@@ -444,6 +445,9 @@ export function createGizmoHost(
     }
   });
 
+  // A drag writes a mirrored actor's scale back with its own signs, not as a turn and another mirrored axis.
+  Gizmo.PreserveScaling = true;
+  Gizmo.UseAbsoluteScaling = false;
   const position = new PositionGizmo(layer, GIZMO_SHAFT_THICKNESS);
   const rotation = new RotationGizmo(
     layer,

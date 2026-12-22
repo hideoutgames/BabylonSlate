@@ -110,6 +110,19 @@ describe("TreeView", () => {
     } finally { height.mockRestore(); }
   });
 
+  it.each(["touch", "pen", "mouse"] as const)("ends a value being typed before a %s tap selects a row", (pointerType) => {
+    const log: string[] = [];
+    render(<>
+      <input aria-label="Position" onBlur={() => log.push("blur")} />
+      <TreeView nodes={nodes} selectedId="root" onSelect={(id) => log.push(`select ${id}`)} aria-label="Actors" />
+    </>);
+    screen.getByRole("textbox", { name: "Position" }).focus();
+    const row = screen.getByTestId("tree-row-child");
+    act(() => dispatchPointerEvent(row, "pointerdown", { pointerType }));
+    act(() => dispatchPointerEvent(row, "pointerup", { pointerType }));
+    expect(log).toEqual(["blur", "select child"]);
+  });
+
   it("preserves picker arrow focus while selectedId is unchanged and follows a new external selection", () => {
     const onSelect = vi.fn();
     const view = render(<TreeView nodes={nodes} selectedId="root" selectionFollowsFocus={false} onSelect={onSelect} aria-label="Picker" />);

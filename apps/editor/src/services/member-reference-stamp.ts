@@ -175,6 +175,8 @@ export function applyMemberReference(
     if (!member) return;
     properties.name = member.name;
     properties.title = formatEventTitle(member.name, "Inherited");
+    // Inputs are read by name: the parent's current rows, whatever they were called when the override was added.
+    properties.pins = member.pins ?? [];
     return;
   }
   if (typeId === CALL_PARENT_FUNCTION_NODE_ID) {
@@ -198,6 +200,7 @@ export function applyMemberReference(
     const name = formatEventMemberName(member.name);
     properties.eventName = name;
     properties.title = `Call ${name} Parent`;
+    properties.pins = (member.pins ?? []).filter((pin) => pin.typeId !== "exec" && pin.direction !== "in");
   }
 }
 

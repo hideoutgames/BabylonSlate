@@ -868,6 +868,15 @@ describe("panel boxes", () => {
       expect(result.sizes.get("s/c")).toEqual([100, 400]);
     });
 
+    it("lays out what its content holds while it has no room, as an opening panel starts", () => {
+      for (const width of [0, 400]) {
+        const list = component("list", "2DVerticalBoxComponent", { width: 300, height: 100 }, "box");
+        const result = resolveOverlayLayout(scaleBox({ width }, list, visual("row", "list", [1, 1])));
+        const row = laid(result, "s").components.find(c => c.id === "row")!.transform!;
+        expect([...row.position, ...row.scale, ...Object.values(rect(result, "s/row"))].every(Number.isFinite), `width ${width}`).toBe(true);
+      }
+    });
+
     it("lays text out unscaled and scales what it draws", () => {
       const fit = resolveOverlayLayout(scaleBox({ width: 100, height: 100 }, component("text", "2DTextComponent", label("ab cd"), "box")), measured);
       // 92.8 × 33 unwrapped scales by 100 / 92.8 to fit the width.

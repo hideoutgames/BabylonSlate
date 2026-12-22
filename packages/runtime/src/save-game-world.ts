@@ -44,7 +44,8 @@ interface TrackedActor {
   id: string;
   spawned: boolean;
   selection: Selection;
-  initial: SavedActor;
+  /** What New Game puts back: a placed actor's state when it was realized; null for a spawned actor, which New Game removes. */
+  initial: SavedActor | null;
   captured: boolean;
 }
 interface StagedWorldSave {
@@ -154,6 +155,8 @@ export class SaveGameWorld {
   private readonly tracked = new Map<string, TrackedActor>();
   private readonly identity = new WeakMap<Actor, string>();
   private scene = "";
+  /** The world as Play left it, once `keepFinalState` ran: what a capture answers with, and the actors a field may name. */
+  private final: { capture(): SaveGameValue; actorIds: ReadonlySet<string> } | null = null;
 
   constructor(host: SaveGameWorldHost) { this.host = host; }
 
@@ -162,8 +165,27 @@ export class SaveGameWorld {
     return this.identity.get(actor) ?? actor.guid;
   }
 
+  get hasFinalState(): boolean { return this.final !== null; }
+
+  /**
+   * Play stops: the World ends before the boundary of a save requested in Event On End, or still queued, comes, so those
+   * saves store what it holds now. A state no save can hold fails them as it would have failed at their boundary.
+   */
+  keepFinalState(): void {
+    const actorIds = new Set(this.liveTargets().keys());
+    let capture: () => SaveGameValue;
+    try {
+      const state = this.capture();
+      capture = () => state;
+    } catch (error) {
+      capture = () => { throw error; };
+    }
+    this.final = { capture, actorIds };
+  }
+
   validateDataReferences(data: object, definition: SaveGameDefinition, staged?: unknown): void {
-    const targets = staged ? (staged as StagedWorldSave).targets : this.liveTargets();
+    const targets = staged ? (staged as StagedWorldSave).targets : this.final ? null : this.liveTargets();
+    const available = (id: string) => targets ? targets.get(id)?.destroyed === false : this.final!.actorIds.has(id);
     const references: string[] = [];
     for (const field of definition.fields) {
       if (field.type !== "actor") continue;
@@ -172,7 +194,7 @@ export class SaveGameWorld {
         : field.container === "array" && Array.isArray(value) ? value : [value];
       for (const id of ids) {
         if (id === null) continue;
-        if (typeof id !== "string" || !targets.has(id) || targets.get(id)!.destroyed) {
+        if (typeof id !== "string" || !available(id)) {
           throw new SaveGameError("incompatible", `Save Game actor field is unavailable: ${field.name}`);
         }
         references.push(id);
@@ -204,6 +226,9 @@ export class SaveGameWorld {
     const selected = selection(actor);
     if (!selected) {
       if (persistentId !== undefined) throw new SaveGameError("incompatible", "Add a Save Game Component before registering an actor.");
+      // Remove Component took its Save Game Component: it is not saved any more.
+      const id = this.identity.get(actor);
+      if (id && this.tracked.get(id)?.actor === actor) this.tracked.delete(id);
       return;
     }
     if (!this.host.eligible(actor)) throw new SaveGameError("incompatible", "Save Game actors must belong to the main world scene; overlays and streamed scenes are not supported.");
@@ -220,7 +245,6 @@ export class SaveGameWorld {
         this.tracked.delete(previousId!);
         this.identity.set(actor, persistentId);
         tracked.id = persistentId;
-        tracked.initial.id = persistentId;
         this.tracked.set(persistentId, tracked);
       }
       return;
@@ -231,9 +255,22 @@ export class SaveGameWorld {
     if (previous && previous.actor !== actor && !previous.actor.destroyed) throw new SaveGameError("incompatible", `Duplicate persistent actor identity: ${id}`);
     this.assertIdentityFree(id, actor);
     this.identity.set(actor, id);
-    const entry: TrackedActor = { actor, id, spawned, selection: selected, initial: null!, captured: false };
+    const entry: TrackedActor = { actor, id, spawned, selection: selected, initial: null, captured: false };
+    if (!spawned) entry.initial = this.captureInitial(entry);
     this.tracked.set(id, entry);
-    entry.initial = this.captureActor(entry);
+  }
+
+  /**
+   * A placed actor's state as New Game puts it back. Loading a level never depends on what a save could store: an actor
+   * holding a value no save can hold (reported when the game saves) has none, and New Game leaves it as it is.
+   */
+  private captureInitial(entry: TrackedActor): SavedActor | null {
+    try {
+      return this.captureActor(entry);
+    } catch (error) {
+      if (error instanceof SaveGameError) return null;
+      throw error;
+    }
   }
 
   /** A recreated actor takes its persistent identity as its guid, so no other live actor may hold it. */
@@ -302,7 +339,7 @@ export class SaveGameWorld {
       // Initial placed actors are registered before all parents have spawned.
       saved.parent = parent ? this.persistentId(parent) : typeof parentGuid === "string" ? parentGuid : null;
     }
-    // Saved by member id; an entry whose variable is gone saves nothing (the Inspector offers to remove it).
+    // Saved by member id; an entry whose variable or component is gone saves nothing (the Inspector offers to remove it).
     const world = this.host.world;
     for (const entry of selected.variables) {
       const resolved = resolveEntry(world, actor.classId, entry);
@@ -310,7 +347,7 @@ export class SaveGameWorld {
     }
     for (const [id, entries] of Object.entries(selected.components)) {
       const component = findComponent(actor, id);
-      if (!component) throw new SaveGameError("incompatible", `Selected component is unavailable: ${id}`);
+      if (!component) continue;
       const values: Record<string, SaveGameValue> = {};
       for (const entry of entries) {
         const resolved = resolveEntry(world, component.classId, entry);
@@ -322,8 +359,9 @@ export class SaveGameWorld {
   }
 
   capture(): SaveGameValue {
+    if (this.final) return this.final.capture();
     this.updateScene();
-    for (const actor of this.host.world.getActors()) this.register(actor);
+    for (const actor of this.host.world.getActors()) this.register(actor, this.host.isSpawned(actor));
     const actors = [...this.tracked.values()].filter((entry) => !entry.actor.destroyed || entry.selection.destruction)
       .map((entry) => this.captureActor(entry));
     // Validate references before persisting, including references to a destroyed target.
@@ -449,7 +487,12 @@ export class SaveGameWorld {
       for (const [id, variables] of Object.entries(saved.components)) {
         if (!record(variables)) throw new SaveGameError("corrupt", "Invalid component variables.");
         const component = findComponent(actor, id);
-        if (!component) throw new SaveGameError("incompatible", `Saved component selection changed: ${id}`);
+        if (!component) {
+          // Deleted from the actor since the save, or taken off it in this session: ignored, as a deleted variable's value is.
+          delete saved.components[id];
+          problems.push(`${actor.classId} no longer has the component (${id}) that saved values were for; they are ignored.`);
+          continue;
+        }
         plan.components.push([id, this.stageValues(component.classId, `${component.classId} (${id})`, variables, selected.components[id] ?? [], problems)]);
       }
       plans.set(saved.id, plan);
@@ -613,7 +656,7 @@ export class SaveGameWorld {
 
   reset(): void {
     this.updateScene();
-    const snapshot = { version: 1, sceneId: this.scene, actors: [...this.tracked.values()].filter((entry) => !entry.spawned).map((entry) => entry.initial) };
+    const snapshot = { version: 1, sceneId: this.scene, actors: [...this.tracked.values()].flatMap((entry) => entry.spawned || !entry.initial ? [] : [entry.initial]) };
     this.apply(this.stage(snapshot as unknown as SaveGameValue));
   }
 }

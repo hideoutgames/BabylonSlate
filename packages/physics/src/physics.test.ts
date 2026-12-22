@@ -6,6 +6,7 @@ import {
   parseColliderProperties,
   parseRigidBodyProperties,
   scaleColliderShape,
+  type ColliderDesc,
   type PhysicsBackend,
 } from "./index";
 import { resetLoadedBackendModules } from "./create-backend";
@@ -1208,7 +1209,127 @@ describe("@haptic/physics", () => {
     );
     triggerBackend.dispose();
   });
+
+  const flatWorld = (gravityY = 0) => createPhysicsBackend({ kind: "2d", gravity: { x: 0, y: gravityY, z: 0 } });
+  const traceAcross = (backend: PhysicsBackend) => backend.lineTrace({ x: -500, y: 0, z: 0 }, { x: 500, y: 0, z: 0 });
+  /** The event kinds of each of `steps` polls, one after every step. */
+  const kindsPerStep = (backend: PhysicsBackend, steps: number) => Array.from({ length: steps }, () => {
+    backend.step(1 / 60);
+    return backend.pollContacts().map((event) => event.kind);
+  });
+
+  it("Rapier keeps simulating when a body leaves after a query, before the world's first step", async () => {
+    const backend = await flatWorld();
+    placeBox2d(backend, "a", "actor-a", { x: 0, y: 0 }, false);
+    placeBox2d(backend, "b", "actor-b", { x: 900, y: 0 }, false);
+    traceAcross(backend);
+    backend.destroyBody("a");
+    backend.setBodyLinearVelocity("b", { x: 60 });
+    backend.step(1 / 60);
+    expect(backend.getBodyTransform("b")?.position.x).toBeCloseTo(901, 3);
+    backend.dispose();
+  });
+
+  it.each([
+    ["ends an overlap", true, ["overlapEnd"]],
+    ["stops hitting", false, []],
+  ] as const)("Rapier %s when a trace follows the teleport that parts the pair", async (_name, isTrigger, parted) => {
+    const backend = await flatWorld();
+    placeBox2d(backend, "a", "actor-a", { x: 0, y: 0 }, false);
+    placeBox2d(backend, "b", "actor-b", { x: 0.4, y: 0 }, isTrigger);
+    kindsPerStep(backend, 1);
+    backend.teleportBody("b", { position: { x: 50, y: 0, z: 0 }, rotation: identityRotation() });
+    traceAcross(backend);
+    expect(kindsPerStep(backend, 3)).toEqual([parted, [], []]);
+    backend.dispose();
+  });
+
+  it("Rapier restarts an overlap once when both colliders are replaced in a frame, one of them on another layer", async () => {
+    const backend = await flatWorld();
+    placeBox2d(backend, "a", "actor-a", { x: 0, y: 0 }, true);
+    placeBox2d(backend, "b", "actor-b", { x: 0.4, y: 0 }, false);
+    expect(kindsPerStep(backend, 1)).toEqual([["overlapBegin"]]);
+    backend.applyColliderChanges("a", { upsert: [box2dCollider("a", true, { shape: { kind: "box2d", halfExtents: { x: 0.6, y: 0.6 } } })], remove: [] });
+    backend.applyColliderChanges("b", { upsert: [box2dCollider("b", false, { layer: 2 })], remove: [] });
+    expect(kindsPerStep(backend, 3)).toEqual([["overlapEnd", "overlapBegin"], [], []]);
+    backend.dispose();
+  });
+
+  it("Rapier sends no End Overlap for an overlap whose Begin was never polled", async () => {
+    const backend = await flatWorld();
+    placeBox2d(backend, "a", "actor-a", { x: 0, y: 0 }, true);
+    placeBox2d(backend, "b", "actor-b", { x: 50, y: 0 }, false);
+    kindsPerStep(backend, 1);
+    backend.teleportBody("b", { position: { x: 0.4, y: 0, z: 0 }, rotation: identityRotation() });
+    // The trace detects the overlap; the new layer then replaces the collider it began on.
+    traceAcross(backend);
+    backend.applyColliderChanges("b", { upsert: [box2dCollider("b", false, { layer: 2 })], remove: [] });
+    expect(kindsPerStep(backend, 2)).toEqual([["overlapBegin"], []]);
+    backend.dispose();
+  });
+
+  // Pairs are ordered by actor: "ball" comes before "floor" and "zball" after it.
+  it.each([
+    ["a box", "ball", -1],
+    ["a box", "zball", 1],
+    ["a chain", "ball", -1],
+    ["a chain", "zball", 1],
+  ] as const)("Rapier names where a body lands 8 m from the middle of %s, and the normal from A to B (%s)", async (floor, ball, normalY) => {
+    const backend = await flatWorld(-981);
+    const place = (id: string, motionType: "static" | "dynamic", x: number, y: number, collider: Partial<ColliderDesc>) => {
+      backend.createBody({ id, actorId: id, motionType, mass: 1, linearDamping: 0, angularDamping: 0, gravityScale: 1,
+        transform: { position: { x, y, z: 0 }, rotation: identityRotation() } });
+      backend.createCollider(box2dCollider(id, false, collider));
+    };
+    place("floor", "static", 0, 0, floor === "a chain"
+      ? { shape: { kind: "chain", points: [{ x: -1000, y: 0 }, { x: 500, y: 0 }, { x: 1000, y: 0 }] } }
+      : { shape: { kind: "box2d", halfExtents: { x: 1000, y: 25 } }, translation: { x: 0, y: -25, z: 0 } });
+    place(ball, "dynamic", 800, 30, { shape: { kind: "circle", radius: 20 } });
+    for (let i = 0; i < 60; i++) backend.step(1 / 60);
+    const hits = backend.pollContacts().flatMap((event) => event.kind === "hit" ? [event] : []);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.location.x).toBeCloseTo(800, 0);
+    expect(hits[0]!.location.y).toBeCloseTo(0, 0);
+    expect(hits[0]!.normal.x).toBeCloseTo(0, 2);
+    expect(hits[0]!.normal.y).toBeCloseTo(normalY, 2);
+    backend.dispose();
+  });
+
+  it("Rapier raises no hits while no time passes, and still answers traces after a move", async () => {
+    const backend = await flatWorld(-981);
+    backend.createBody({ id: "wall", actorId: "wall", motionType: "static", mass: 1, linearDamping: 0, angularDamping: 0, gravityScale: 0,
+      transform: { position: { x: 0, y: -40, z: 0 }, rotation: identityRotation() } });
+    backend.createCollider(box2dCollider("wall", false, { shape: { kind: "box2d", halfExtents: { x: 40, y: 40 } } }));
+    placeBox2d(backend, "crate", "crate", { x: 0, y: 0.5 }, false);
+    expect(kindsPerStep(backend, 3).at(-1)).toEqual(["hit"]);
+    const frozen = Array.from({ length: 3 }, () => {
+      backend.step(0);
+      return backend.pollContacts();
+    });
+    expect(frozen).toEqual([[], [], []]);
+    backend.destroyBody("crate");
+    for (let x = 0; x < 30; x += 10) {
+      backend.teleportBody("wall", { position: { x, y: -40, z: 0 }, rotation: identityRotation() });
+      backend.step(0);
+      expect(backend.lineTrace({ x: 0, y: 100, z: 0 }, { x: 0, y: -100, z: 0 }).actorId).toBe("wall");
+    }
+    backend.dispose();
+  });
 });
+
+function box2dCollider(bodyId: string, isTrigger: boolean, changes: Partial<ColliderDesc> = {}): ColliderDesc {
+  return {
+    id: `${bodyId}-col`,
+    bodyId,
+    shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } },
+    friction: 0.5,
+    restitution: 0,
+    isTrigger,
+    layer: 1,
+    mask: 0xffffffff,
+    ...changes,
+  };
+}
 
 function identityRotation() {
   return { x: 0, y: 0, z: 0, w: 1 };
@@ -1263,14 +1384,5 @@ function placeBox2d(
       rotation: identityRotation(),
     },
   });
-  backend.createCollider({
-    id: `${bodyId}-col`,
-    bodyId,
-    shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } },
-    friction: 0.5,
-    restitution: 0,
-    isTrigger,
-    layer: 1,
-    mask: 0xffffffff,
-  });
+  backend.createCollider(box2dCollider(bodyId, isTrigger));
 }

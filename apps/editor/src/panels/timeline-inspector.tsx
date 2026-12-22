@@ -234,7 +234,8 @@ export function TimelineInspectorContent({ showClip = true }: { showClip?: boole
     const ref = { trackId, keyId };
     grids.push({ title: "Event Key", testId: "timeline-inspector-event-key", rows: [
       { kind: "text", id: "timeline-event-key-track", label: "Track", value: track.name, disabled: true, onChange: () => {} },
-      { kind: "number", id: "timeline-event-key-time", label: "Time", unit: "s", min: 0, max: clip.length, precision: 2, value: key.time,
+      // A moved key replaces the one it lands on, so it lands once, where the edit ends.
+      { kind: "number", id: "timeline-event-key-time", label: "Time", unit: "s", min: 0, max: clip.length, precision: 2, value: key.time, commitOnEnd: true,
         labelAccessory: <span className="font-mono text-[11px] text-muted-foreground tabular-nums">Frame {frameAt(key.time, clip.frameRate)}</span>,
         onChange: (time) => commitClip(setTimelineEventKeyTime(clip, ref, snapToFrame(time, clip.frameRate, clip.length))) },
       ...track.inputs.map((input, index) => valueRow(input.typeId as TimelineValueType, `timeline-event-key-value-${index}`, input.name,
@@ -245,7 +246,7 @@ export function TimelineInspectorContent({ showClip = true }: { showClip?: boole
     const ref = { trackId, keyId };
     const rows: PropertyRow[] = [
       { kind: "text", id: "timeline-key-track", label: "Track", value: trackTitle(trackId), disabled: true, onChange: () => {} },
-      { kind: "number", id: "timeline-key-time", label: "Time", unit: "s", min: 0, max: clip.length, precision: 2, value: key.Time,
+      { kind: "number", id: "timeline-key-time", label: "Time", unit: "s", min: 0, max: clip.length, precision: 2, value: key.Time, commitOnEnd: true,
         labelAccessory: <span className="font-mono text-[11px] text-muted-foreground tabular-nums">Frame {frameAt(key.Time, clip.frameRate)}</span>,
         onChange: (time) => commitClip(setTimelineKeyTime(clip, ref, snapToFrame(time, clip.frameRate, clip.length))) },
       valueRow(track.valueType, "timeline-key-value", "Value", key.Value, (value) => commitClip(setTimelineKeyValue(clip, ref, value)), assetName),

@@ -27,7 +27,7 @@ In a class written in code, use the `Engine.SaveGame` functions instead ([Save g
 
 Leave **Slot** and **Profile** empty to use the defaults. Other nodes: [List Saves](class/list-saves.md), [Delete Save](class/delete-save.md), [Get Save Data](class/get-save-data.md), [Get Save Field](class/get-save-field.md) and [Set Save Field](class/set-save-field.md).
 
-Save at checkpoints after meaningful progress. Closing or switching away from the app is not a reliable moment to finish a save.
+Save at checkpoints after meaningful progress. You can also save in [Event On End](class/event-on-end.md), which runs when the game quits. Closing or switching away from the app is not a reliable moment to finish a save.
 
 ## Errors
 

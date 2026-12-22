@@ -218,8 +218,10 @@ export function documentValuesForDocument(type: string, payload: unknown, contex
  */
 export function capturedDocumentValues(type: string, captured: unknown, stored: unknown, context: RuntimeValueContext): unknown {
   const translated = documentValuesForDocument(type, captured, context);
-  if (translated === captured) return captured;
-  const handed = documentValuesForDocument(type, documentValuesForRuntime(type, stored, context), context);
+  const played = documentValuesForRuntime(type, stored, context);
+  // Neither translation had anything to change, so the game saw the document as it is stored.
+  if (translated === captured && played === stored) return captured;
+  const handed = documentValuesForDocument(type, played, context);
   const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
   const keyOf = (entry: unknown) => isRecord(entry) && typeof entry.id === "string" ? entry.id : undefined;
   const merge = (next: unknown, original: unknown, before: unknown, depth: number): unknown => {

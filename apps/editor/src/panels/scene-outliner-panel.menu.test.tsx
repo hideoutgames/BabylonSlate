@@ -460,12 +460,13 @@ describe("SceneOutlinerPanel menus", () => {
       fireEvent.click(await screen.findByTestId("outliner-body-wrap-2DHorizontalBoxComponent"));
       expect(applySceneChange).toHaveBeenCalledOnce();
       const written = applySceneChange.mock.calls[0]![1];
+      const containerId = written.actors[1]!.id;
       expect(written.actors.map((actor) => [actor.id, actor.parentId])).toEqual([
-        ["menu", null], ["actor-1", "menu"], ["title", "actor-1"], ["body", "actor-1"], ["free", null],
+        ["menu", null], [containerId, "menu"], ["title", containerId], ["body", containerId], ["free", null],
       ]);
       harness.scene = written;
       view.rerender(panel());
-      await waitFor(() => expect(screen.getByTestId("tree-row-actor:actor-1").getAttribute("aria-selected")).toBe("true"));
+      await waitFor(() => expect(screen.getByTestId(`tree-row-actor:${containerId}`).getAttribute("aria-selected")).toBe("true"));
     });
 
     it("says why actors under different parents cannot be wrapped", async () => {

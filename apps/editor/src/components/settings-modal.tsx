@@ -614,7 +614,9 @@ export function SettingsModal({
               <FieldLabel className="sr-only">Collision Layers</FieldLabel>
               <NamedListEditor
                 values={projectDocument.settings.physics.collisionLayers}
-                onChange={(collisionLayers) =>
+                onChange={(collisionLayers) => {
+                  // A name another layer has is ignored: the project keeps one of each, so every later layer would move a bit.
+                  if (new Set(collisionLayers).size < collisionLayers.length) return;
                   updateProjectSettings({
                     physics: {
                       ...projectDocument.settings.physics,
@@ -623,8 +625,8 @@ export function SettingsModal({
                         MAX_COLLISION_LAYERS,
                       ),
                     },
-                  })
-                }
+                  });
+                }}
                 itemLabel="Collision Layer"
                 addPlaceholder="New Layer"
                 addLabel="Add Layer"

@@ -291,7 +291,7 @@ it("starts a Simulation with the enabled breakpoints and sends it each change", 
  * Editor Play with breakpoints and Pause on Errors, inside the toolbar's controls. Its session's ticks are the
  * test's: `tick()` settles every `afterNextTick` waiting so far, as a completed runtime tick does.
  */
-async function startStoppablePlay() {
+async function startStoppablePlay(mode: "play" | "simulate" = "play") {
   const boundary = (paused: boolean) => ({
     sessionGeneration: 0, requestId: 1, success: true, paused, pauseReasons: paused ? ["user" as const] : [],
     tickIndex: 3, sceneAssetGuid: "scene", sceneLoadId: 0, commandRevision: 0,
@@ -321,7 +321,7 @@ async function startStoppablePlay() {
   const store = new BreakpointStore();
   store.toggle(at("print"), { className: "Hero", graphName: "Event Graph", nodeTitle: "Print" });
   const owner = new GameSessionOwner<PlaySessionResult>();
-  const ticket = owner.begin("play")!;
+  const ticket = owner.begin(mode)!;
   const onPausedAt = vi.fn();
   const onPlayBreak = vi.fn();
   render(
@@ -360,6 +360,18 @@ async function startStoppablePlay() {
     tick: async () => { await act(async () => { settleTicks(true); }); },
   };
 }
+
+it("answers a Simulation the console paused or resumed with one press of Resume or Pause", async () => {
+  const { options, controls, setPauseReason } = await startStoppablePlay("simulate");
+  await act(async () => { options.onSessionPaused?.(true); });
+  expect(controls.current).toMatchObject({ mode: "simulate", paused: true });
+  await act(async () => { controls.current!.togglePause(); });
+  expect(setPauseReason.mock.calls).toEqual([["user", false]]);
+  await act(async () => { options.onSessionPaused?.(true); });
+  await act(async () => { options.onSessionPaused?.(false); });
+  await act(async () => { controls.current!.togglePause(); });
+  expect(setPauseReason.mock.calls).toEqual([["user", false], ["user", true]]);
+});
 
 it("stops editor Play at a breakpoint behind the editor, and Resume returns to the game after a tick that does not stop", async () => {
   const play = await startStoppablePlay();

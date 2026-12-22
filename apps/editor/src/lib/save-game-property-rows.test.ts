@@ -44,6 +44,24 @@ describe("Save Game component selection", () => {
     expect(update).toHaveBeenLastCalledWith("actorVariables", ["v-health"]);
   });
 
+  it("shows the selection of a component the actor no longer has with Remove, which leaves the other components' alone", () => {
+    const update = vi.fn();
+    const rows = componentPropertyRows("hero", { id: "save", classId: "SaveGameComponent",
+      properties: { componentVariables: { layer: ["space"], deleted: ["v-coins"], emptied: [] } } }, update, {
+      ...BASE_CONTEXT,
+      componentSaveVariables: () => null,
+      actorComponents: () => [{ id: "layer", classId: "LayerComponent", properties: {} }],
+    });
+    expect(rows.slice(2).map((row) => [row.label, row.error ?? null])).toEqual([
+      ["Save Layer Space", null],
+      ["Save Unknown Component", "This actor no longer has the component this selection was for. Remove it"],
+    ]);
+    const dangling = rows.at(-1);
+    if (dangling?.kind !== "custom") throw new Error("Missing Remove row");
+    (dangling.render({ id: dangling.id, name: dangling.id, disabled: false }) as { props: { onClick: () => void } }).props.onClick();
+    expect(update).toHaveBeenLastCalledWith("componentVariables", { layer: ["space"], emptied: [] });
+  });
+
   it("gives no prefab default to a variable row named like a Save Game property", () => {
     const properties = { saveTransform: true, persistDestruction: true, actorVariables: [], componentVariables: {} };
     const rows = componentPropertyRows("hero", { id: "save", classId: "SaveGameComponent", sourceId: "tpl", properties }, vi.fn(), {

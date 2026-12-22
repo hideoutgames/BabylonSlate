@@ -1008,6 +1008,8 @@ function initializePlayer(
     if (!target) return;
     if (target !== publishedTo) { publishedTo = target; publishedStates = new Map(); }
     const preparing = new Set([...preparingPreloads.values()].flatMap(ids => [...ids]));
+    // An asset a held scope has prepared stays ready while a preload prepares it again.
+    if (preparing.size) for (const held of heldSources) for (const id of held.closure) preparing.delete(id);
     const states: Array<{ guid: string; state: RuntimeAssetLoadState }> = [];
     for (const entry of manifest.assets) {
       const state = preparing.has(entry.guid) ? "loading" : resourceFailures.has(entry.guid) ? "failed" : game.assets.getLoadState(entry.guid);
@@ -1065,7 +1067,7 @@ function initializePlayer(
       } catch (error) { releaseRender?.(); source.release(); throw error; }
     })().catch((error: unknown) => {
       if (preloads.get(preloadId) !== request) return;
-      for (const id of ids) resourceFailures.add(id);
+      for (const id of ids) if (![...heldSources].some(held => held.closure.has(id))) resourceFailures.add(id);
       releasePreload(preloadId);
       preloadResult({ preloadId, success: false, error: error instanceof Error ? error.message : String(error) });
     });

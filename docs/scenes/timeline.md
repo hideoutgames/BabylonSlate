@@ -108,7 +108,7 @@ For a selected actor, the Inspector shows its values as the viewport does, at th
 
 For the clip's selection, the Inspector shows:
 
-- **Key**: the selected key's track, **Time** (with its frame; a new time lands on the nearest frame), **Value** and **Interpolation**. With several keys selected, **Interpolation** sets theirs together.
+- **Key**: the selected key's track, **Time** (with its frame; when you finish the edit the key moves to the nearest frame, replacing a key already there), **Value** and **Interpolation**. With several keys selected, **Interpolation** sets theirs together.
 - **Event Key**: the selected event key's track, **Time**, and a value for each of the track's inputs.
 - **Track**: the selected track's property, type and number of keys, and **Muted**.
 - **Actor**: the selected actor row's actor and number of tracks.

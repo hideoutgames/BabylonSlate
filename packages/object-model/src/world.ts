@@ -564,6 +564,8 @@ export class World {
   }
 
   destroyActor(guid: Guid): void {
+    const actor = this.actorsByGuid.get(guid);
+    if (actor) actor.destroyQueued = true;
     this.pendingDestroy.push(guid);
   }
 
@@ -574,6 +576,7 @@ export class World {
    */
   destroyActorInstance(actor: Actor): void {
     if (actor.world === this) {
+      actor.destroyQueued = true;
       this.pendingDestroy.push(actor);
       return;
     }

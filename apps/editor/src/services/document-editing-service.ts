@@ -175,7 +175,7 @@ export class DocumentEditingService {
     })!;
     this.documents.updateGraph(id, result.doc);
     this.reportHistoryOutcome(id, result);
-    await this.notifyAppliedCommand(id, result.command);
+    await this.notifyAppliedCommand(id, previous, result.command);
     void afterMutatingApply(this.sourceControl, doc.ref.path);
     if (classTemplateChanged(previous, result.doc)) {
       await this.syncPrefabsForClassPath(doc.ref.path);
@@ -223,7 +223,7 @@ export class DocumentEditingService {
     })!;
     this.documents.updateScene(id, result.doc);
     this.reportHistoryOutcome(id, result);
-    await this.notifyAppliedCommand(id, result.command);
+    await this.notifyAppliedCommand(id, previous, result.command);
     void afterMutatingApply(this.sourceControl, doc.ref.path);
     return true;
   }
@@ -273,7 +273,7 @@ export class DocumentEditingService {
     const result = this.editSession.apply(id, previous, command);
     this.documents.updateAssetDocument(id, result.doc);
     this.reportHistoryOutcome(id, result);
-    await this.notifyAppliedCommand(id, command);
+    await this.notifyAppliedCommand(id, previous, command);
     void afterMutatingApply(this.sourceControl, doc.ref.path);
     if (doc.ref.kind === "prefab") await this.syncPrefabsForPrefabPath(doc.ref.path);
     return true;
@@ -316,7 +316,7 @@ export class DocumentEditingService {
           if (result.status === "applied" && result.command) {
             // The commit is already atomic. Notification failures must never be
             // reported as a failed Keep after the document/history changed.
-            try { await this.notifyAppliedCommand(id, result.command); }
+            try { await this.notifyAppliedCommand(id, lease.baseline.content!, result.command); }
             catch (error) { console.error("Simulation changes applied; editor notification failed", error); }
             void afterMutatingApply(this.sourceControl, path);
           }
@@ -342,7 +342,7 @@ export class DocumentEditingService {
       const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
       if (!result) return;
       this.documents.updateGraph(activeDocumentId, result.doc);
-      void this.notifyAppliedCommand(activeDocumentId, result.command);
+      void this.notifyAppliedCommand(activeDocumentId, content, result.command);
       if (classTemplateChanged(content, result.doc)) {
         void this.syncPrefabsForClassPath(doc.ref.path);
       }
@@ -354,8 +354,11 @@ export class DocumentEditingService {
       const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
       if (!result) return;
       // History recorded before a Class or Prefab changed can hold older copies (a whole-Scene step): they follow their templates again.
-      this.documents.updateScene(activeDocumentId, syncSceneActorsFromPrefabs(result.doc, this.prefabTemplatesForStamping()));
-      void this.notifyAppliedCommand(activeDocumentId, result.command);
+      const next = syncSceneActorsFromPrefabs(result.doc, this.prefabTemplatesForStamping());
+      this.documents.updateScene(activeDocumentId, next);
+      void this.notifyAppliedCommand(activeDocumentId, content, result.command);
+      // Replay runs the step alone, so what followed it is recorded too.
+      this.journalCommands(activeDocumentId, result.doc, planSceneChange(result.doc, next));
       return;
     }
     if (isAssetDocumentKind(doc.ref.kind)) {
@@ -364,7 +367,7 @@ export class DocumentEditingService {
       const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
       if (!result) return;
       this.documents.updateAssetDocument(activeDocumentId, result.doc);
-      void this.notifyAppliedCommand(activeDocumentId, result.command);
+      void this.notifyAppliedCommand(activeDocumentId, content, result.command);
       if (doc.ref.kind === "prefab") void this.syncPrefabsForPrefabPath(doc.ref.path);
     }
   }
@@ -372,9 +375,9 @@ export class DocumentEditingService {
   /**
    * Bring the Class and Prefab instances of every open world Scene and Scene
    * Layer up to date. Not an edit of that document: no Undo step, no change to
-   * its dirty state, no source-control lock (`refreshSceneInstances`). A
-   * document with unsaved edits journals the refresh, so recovery replays its
-   * later edits onto the same copies.
+   * its dirty state, no source-control lock (`refreshSceneInstances`). Recovery
+   * replays edits onto the same copies: a document with unsaved edits journals
+   * the refresh, a clean one a checkpoint before its next edit.
    */
   async syncPrefabInstances(options?: PrefabSyncOptions): Promise<void> {
     if (this.documents.getAuthoringLock().readOnly) return;
@@ -413,13 +416,7 @@ export class DocumentEditingService {
       const next = syncSceneActorsFromPrefabs(scene, templates);
       if (next === scene) continue;
       this.documents.refreshSceneInstances(sceneDoc.id, (content) => content === scene ? next : syncSceneActorsFromPrefabs(content, templates));
-      const guid = this.project.guid;
-      if (guid && this.documents.getDocument(sceneDoc.id)?.dirty) {
-        const at = new Date().toISOString();
-        for (const command of planSceneChange(scene, next)) {
-          this.journal.append(guid, { v: 1, docId: sceneDoc.id, at, command: commandToJournalPayload(command) });
-        }
-      }
+      if (this.documents.getDocument(sceneDoc.id)?.dirty) this.journalCommands(sceneDoc.id, scene, planSceneChange(scene, next));
       this.options.bump();
     }
   }
@@ -648,22 +645,26 @@ export class DocumentEditingService {
     this.options.onHistoryCleared(id);
   }
 
-  /** Chrome and the scheduled save first, then the buffered journal record. */
-  private notifyAppliedCommand(id: string, command: EditCommand<unknown>): Promise<void> {
-    const guid = this.project.guid;
-    const line = {
-      v: 1 as const,
-      docId: id,
-      at: new Date().toISOString(),
-      command: commandToJournalPayload(command),
-    };
+  /** Chrome and the scheduled save first, then the buffered journal record of `command`, made on `before`. */
+  private notifyAppliedCommand(id: string, before: DocumentContent, command: EditCommand<unknown>): Promise<void> {
     return notifyDocumentEdited({
       scheduleDebouncedSave: this.options.scheduleDebouncedSave,
       bump: this.options.bump,
-      journal: async () => {
-        if (guid) this.journal.append(guid, line);
-      },
+      journal: async () => this.journalCommands(id, before, [command]),
     });
+  }
+
+  /**
+   * Buffers journal records of commands made on `before`. Records replay onto
+   * what the document's file holds, so when its instances were refreshed past
+   * that, a checkpoint of `before` goes first (`takeUnrecordedRefresh`).
+   */
+  private journalCommands(id: string, before: DocumentContent, commands: readonly EditCommand<unknown>[]): void {
+    const guid = this.project.guid;
+    if (!guid || commands.length === 0) return;
+    const at = new Date().toISOString();
+    if (this.documents.takeUnrecordedRefresh(id)) this.journal.append(guid, journalCheckpointLine(id, before, at));
+    for (const command of commands) this.journal.append(guid, { v: 1, docId: id, at, command: commandToJournalPayload(command) });
   }
 
   private classGraphsForPrefabSync() {

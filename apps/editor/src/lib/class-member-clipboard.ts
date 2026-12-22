@@ -40,7 +40,6 @@ import {
 import { withoutAutoDisabled } from "./graph-node-states";
 import { eventNameKeys, freeCustomEventName } from "./custom-event-names";
 import { customEventsFromGraph } from "./overridable-functions";
-import { nextPrefabComponentId } from "./prefab-preview";
 
 type GraphNode = SerializedGraph["nodes"][number];
 type GraphEdge = SerializedGraph["edges"][number];
@@ -750,13 +749,15 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
       }
       const label = uniqueName(name, takenVariables);
       const copy: SerializedComponent = {
-        id: nextPrefabComponentId([...target.components, ...pastedComponents.map((entry) => entry.copy)]),
+        id: newId(),
         classId: source.classId,
         ...(renamedComponentName(source.classId, label) ? { name: label } : {}),
         ...(source.category !== undefined ? { category: source.category } : {}),
         properties: structuredClone(source.properties),
+        ...(source.variables ? { variables: structuredClone(source.variables) } : {}),
         parentId: null,
         ...(source.transform ? { transform: structuredClone(source.transform) } : {}),
+        ...(source.materialInstance ? { materialInstance: structuredClone(source.materialInstance) } : {}),
       };
       pastedComponents.push({ source, copy });
       const variable: GraphClassMember = {

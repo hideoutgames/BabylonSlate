@@ -197,11 +197,6 @@ export function layerQuadHit(ray: CursorRay, node: AbstractMesh, host: LayerComp
   return hit;
 }
 
-/** A canvas point's layer location, for a pick in the hosted layer. */
-export function layerHostPoint(canvas: SceneLayerRect, u: number, v: number): { x: number; y: number } {
-  return layerComponentCanvasToLayer(canvas, u, v);
-}
-
 /**
  * A Screen component's view this frame: its usual view (`base`, the output in layer units) moved so its pivot shows at
  * the output pixel its node projects to, rounded so the canvas's top left sits on a whole output pixel, or on a whole

@@ -246,6 +246,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
    * the actor, so this hook covers every removal.
    */
   releaseSlot(slotId: number, owner: Actor | undefined): void {
+    for (const memory of Object.values(this.evalBySlot.get(slotId)?.nodeMemory ?? {})) this.endTaskActivation(memory);
     this.evalBySlot.delete(slotId);
     this.sourceBySlot.delete(slotId);
     this.lastState.delete(slotId);
@@ -668,6 +669,16 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     this.host.setSpriteClip(actor, null);
   }
 
+  /** Ends a custom Task's run, if one is active: it can finish nothing any more and receives no Global Event. */
+  private endTaskActivation(memory: Record<string, unknown>): void {
+    const liveMemory = memory as Record<string | symbol, unknown>;
+    const activation = liveMemory[BT_TASK_ACTIVATION] as BtTaskActivation | undefined;
+    if (!activation) return;
+    activation.active = false;
+    this.host.scripts().forgetGlobalEventReceiver?.(activation);
+    delete liveMemory[BT_TASK_ACTIVATION];
+  }
+
   private abortTask(
     actor: Actor,
     node: { id: string; classId: string },
@@ -675,13 +686,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     memory: Record<string, unknown>,
     dtSeconds: number,
   ): void {
-    const liveMemory = memory as Record<string | symbol, unknown>;
-    const activation = liveMemory[BT_TASK_ACTIVATION] as BtTaskActivation | undefined;
-    if (activation) {
-      activation.active = false;
-      this.host.scripts().forgetGlobalEventReceiver?.(activation);
-    }
-    delete liveMemory[BT_TASK_ACTIVATION];
+    this.endTaskActivation(memory);
     memory.__activated = false;
     delete memory.__btResult;
     delete memory.__moveRequested;

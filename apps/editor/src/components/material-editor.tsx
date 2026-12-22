@@ -1314,7 +1314,8 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
         onCreate={() => ({ position: 0.5, color: [1, 1, 1] as [number, number, number] })}
         onChange={(stops) => setProperties({ stops })}
         renderItem={({ item, onChange }) => <PropertyGrid rows={[
-          { id: "position", kind: "number", label: "Position", value: item.position, min: 0, max: 1, onChange: (position) => onChange({ ...item, position }) },
+          // Stops list by position, so a stop moves once, where the edit ends, and the field stays on its own.
+          { id: "position", kind: "number", label: "Position", value: item.position, min: 0, max: 1, commitOnEnd: true, onChange: (position) => onChange({ ...item, position }) },
           { id: "color", kind: "color", label: "Color", value: item.color, onChange: (color) => onChange({ ...item, color: [color[0], color[1], color[2]] }) },
         ]} />}
       /></div> : null}
