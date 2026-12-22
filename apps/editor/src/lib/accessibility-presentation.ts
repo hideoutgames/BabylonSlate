@@ -2,6 +2,7 @@ import {
   setGestureTiming,
   setReducedMotion,
   setScrubSnapStrength,
+  setTouchTargetScale,
   subscribeSystemReducedMotion,
   systemPrefersReducedMotion,
 } from "@haptic/editor-kit";
@@ -28,6 +29,7 @@ export function applyAccessibilityPresentation(
 ): void {
   if (settings.touchTargetScale === 1) root.style.removeProperty("--touch-target");
   else root.style.setProperty("--touch-target", `${BASE_TOUCH_TARGET_PX * settings.touchTargetScale}px`);
+  setTouchTargetScale(settings.touchTargetScale);
   root.style.fontSize = settings.textSizePercent === 100 ? "" : `${settings.textSizePercent}%`;
   setGestureTiming({ holdMs: settings.holdTimeMs, doubleTapMs: settings.doubleTapTimeMs });
   setScrubSnapStrength(settings.numberSnapStrength);

@@ -276,7 +276,7 @@ describe("SceneOutlinerPanel menus", () => {
     );
     const view = render(panel());
     fireEvent.click(screen.getByTestId("outliner-add-actor"));
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-Project"));
+    fireEvent.click(screen.getByTestId("place-actors-page-project"));
     fireEvent.click(screen.getByTestId("place-actors-item-asset-hero-class"));
 
     // An edit made elsewhere lands while the Class graph loads.
@@ -304,7 +304,7 @@ describe("SceneOutlinerPanel menus", () => {
     const view = render(panel());
 
     fireEvent.click(screen.getByTestId("outliner-add-actor"));
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-Project"));
+    fireEvent.click(screen.getByTestId("place-actors-page-project"));
     expect(screen.getByTestId("place-actors-item-asset-hero-sprite")).toBeTruthy();
     expect(screen.queryByTestId("place-actors-item-asset-villain-sprite")).toBeNull();
     // Placing closes the dialog.
@@ -318,7 +318,7 @@ describe("SceneOutlinerPanel menus", () => {
     harness.registryEpoch += 1;
     view.rerender(panel());
     fireEvent.click(screen.getByTestId("outliner-add-actor"));
-    fireEvent.click(screen.getByTestId("place-actors-catalog-category-Project"));
+    fireEvent.click(screen.getByTestId("place-actors-page-project"));
     expect(screen.getByTestId("place-actors-item-asset-hero-sprite")).toBeTruthy();
     expect(screen.getByTestId("place-actors-item-asset-villain-sprite")).toBeTruthy();
   });

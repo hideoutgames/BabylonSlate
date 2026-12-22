@@ -153,7 +153,7 @@ function SessionReportGroupSection({
         type="button"
         variant="ghost"
         size="sm"
-        className="w-full min-w-0 justify-start gap-2 rounded-none px-2 font-normal pointer-coarse:min-h-11"
+        className="w-full min-w-0 justify-start gap-2 rounded-none px-2 font-normal pointer-coarse:min-h-[var(--touch-control)]"
         aria-expanded={expanded}
         aria-controls={listId}
         data-testid="session-report-group-toggle"

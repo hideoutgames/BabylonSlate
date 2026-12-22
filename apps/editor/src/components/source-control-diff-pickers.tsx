@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
 import type { CommitInfo } from "@haptic/source-control";
-import { TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, useTouchUi, WindowedList } from "@haptic/editor-kit";
+import { WindowedList, useListRowHeight } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
   DropdownMenu,
@@ -25,7 +25,7 @@ function commitLabel(commit: CommitInfo): string {
 function RefPicker({ title, value, onChange, path, testId }: { title: string; value: DiffRef; onChange: (ref: DiffRef) => void; path: string; testId: string }) {
   const sync = useIntegratedSync();
   const snapshot = useIntegratedSyncState();
-  const touch = useTouchUi();
+  const rowHeight = useListRowHeight();
   const [open, setOpen] = useState(false);
   // History's list of the asset: read once (when History or a menu first asks), paged by either.
   const history = sync.commitHistory;
@@ -66,7 +66,7 @@ function RefPicker({ title, value, onChange, path, testId }: { title: string; va
           {/* Past History's first page the rows are windowed in their own scroll region. */}
           {commits.length > HISTORY_PAGE ? (
             <ScrollArea className="h-72" data-testid={`${testId}-commits`}>
-              <WindowedList itemCount={commits.length} rowHeight={touch ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT}>
+              <WindowedList itemCount={commits.length} rowHeight={rowHeight}>
                 {(index) => commitItem(commits[index]!)}
               </WindowedList>
             </ScrollArea>

@@ -53,7 +53,7 @@ export function DebugStepToolbarControls({
           render={
             <Button
               size="icon-sm"
-              variant="ghost"
+              variant="outline"
               className="chrome-icon-button"
               aria-label="Next Frame"
               disabled={stepDisabled}
@@ -89,7 +89,7 @@ function BreakpointStopButton({ stop, onOpenStop }: { stop: BreakpointStop; onOp
           render={
             <Button
               size="sm"
-              variant="ghost"
+              variant="outline"
               className="chrome-action-button min-w-0 max-w-40"
               aria-label={where}
               onClick={() => onOpenStop?.()}
@@ -153,7 +153,7 @@ export function PlayBreakToolbarControls({
           render={
             <Button
               size="sm"
-              variant="ghost"
+              variant="default"
               className="chrome-action-button chrome-play-button"
               aria-label="Resume"
               disabled={controls.pausePending || stopping}
@@ -172,7 +172,7 @@ export function PlayBreakToolbarControls({
           render={
             <Button
               size="sm"
-              variant="ghost"
+              variant="default"
               className="chrome-action-button chrome-stop-button"
               aria-label={stopping ? "Stopping Play" : "Stop Play"}
               disabled={stopping}
@@ -222,7 +222,7 @@ export function SimulationToolbarControls({
           render={
             <Button
               size="icon-sm"
-              variant="ghost"
+              variant="outline"
               className="chrome-icon-button"
               aria-label={paused ? "Resume" : "Pause"}
               aria-pressed={paused}
@@ -241,7 +241,7 @@ export function SimulationToolbarControls({
           render={
             <Button
               size="sm"
-              variant="ghost"
+              variant="default"
               className="chrome-action-button chrome-stop-button"
               aria-label={stopping ? "Stopping Simulation" : stopLabel}
               disabled={stopping}
@@ -260,7 +260,7 @@ export function SimulationToolbarControls({
           render={
             <Button
               size="sm"
-              variant="ghost"
+              variant="outline"
               className="chrome-action-button chrome-simulation-input"
               aria-label={inputMode === "game" ? "Game Input" : "Edit Input"}
               data-input-mode={inputMode}
@@ -293,7 +293,7 @@ export function SimulationToolbarControls({
             render={
               <Button
                 size="icon-sm"
-                variant="ghost"
+                variant="outline"
                 className="chrome-icon-button"
                 aria-label="Return to Scene"
                 onClick={onReturnToScene}

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SHADOW_PROJECT_SETTINGS,
   isShadowProjectField,
   normalizeShadowProjectSettings,
   normalizeShadowSettings,
@@ -6,6 +7,7 @@ import {
   splitShadowOverrides,
   SHADOW_LIMITS,
   SHADOW_CAPACITY_PROFILES,
+  SHADOW_PROFILES,
   type ShadowOverrides,
   type ShadowProjectSettings,
   type ShadowSettings,
@@ -14,7 +16,6 @@ import { LabelHint, NumberField } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Switch } from "@haptic/ui/components/switch";
 import {
-  Field,
   FieldDescription,
   FieldGroup,
   FieldLabel,
@@ -29,6 +30,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@haptic/ui/components/select";
+import { settingReset, type SettingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 
 const options: Partial<Record<keyof ShadowSettings, Record<string, string>>> = {
   localLightMode: { auto: "Auto", manual: "Manual" },
@@ -45,12 +48,14 @@ const options: Partial<Record<keyof ShadowSettings, Record<string, string>>> = {
     4096: "4096",
   },
 };
+type ShadowFieldKey = Exclude<keyof ShadowSettings, "profile" | "preset">;
+
 /**
  * The device's fields (Scalability), then the project's (`SHADOW_PROJECT_FIELDS`). `hint` is the label's tooltip and
  * the control's screen-reader description.
  */
 const fields: {
-  key: Exclude<keyof ShadowSettings, "profile" | "preset">;
+  key: ShadowFieldKey;
   label: string;
   hint?: string;
 }[] = [
@@ -178,6 +183,19 @@ export function ShadowSettingsFields({
       ...(!scene ? { preset: "custom" as const } : {}),
     });
   };
+  /** The project's fields go back to the engine's values, a device's to its quality level (and so do all of them once the last is back). */
+  const reset = (key: ShadowFieldKey): SettingReset | undefined => {
+    if (scene) return undefined;
+    if (isShadowProjectField(key)) {
+      return settingReset<string | number | boolean>(effective[key], DEFAULT_SHADOW_PROJECT_SETTINGS[key], (value) => patch(key, value));
+    }
+    const level = SHADOW_PROFILES[effective.profile];
+    return settingReset<string | number | boolean>(effective[key], level[key], (value) => {
+      const next = { ...splitShadowOverrides(defaults).scalability, [key]: value };
+      const restored = Object.entries(level).every(([field, expected]) => next[field as keyof typeof next] === expected);
+      onChange({ ...next, preset: restored ? effective.profile : "custom" });
+    });
+  };
   return (
     <FieldSet data-testid={`${scope}-shadow-settings`}>
       <FieldLegend className={hideTitle ? "sr-only" : undefined}>
@@ -213,7 +231,7 @@ export function ShadowSettingsFields({
           const describedBy = [hint ? `${id}-description` : "", status ? `${id}-status` : ""].filter(Boolean).join(" ") || undefined;
           const fieldLabel = <FieldLabel htmlFor={id}>{label}</FieldLabel>;
           return (
-            <Field key={key} className={key === "maxLocalLights" ? "settings-field settings-field-dependent" : "settings-field"}>
+            <SettingsField key={key} name={label} dependent={key === "maxLocalLights"} reset={reset(key)}>
               <div className="flex items-center justify-between gap-2">
                 {hint ? <LabelHint hint={hint}>{fieldLabel}</LabelHint> : fieldLabel}
                 {scene ? (
@@ -295,7 +313,7 @@ export function ShadowSettingsFields({
                 <FieldDescription id={`${id}-description`} className="sr-only">{hint}</FieldDescription>
               ) : null}
               {status ? <FieldDescription id={`${id}-status`}>{status}</FieldDescription> : null}
-            </Field>
+            </SettingsField>
           );
         })}
       </FieldGroup>

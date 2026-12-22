@@ -4,7 +4,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { buildDataTreeIndex, type DataTreeEntry } from "@haptic/core";
 import { createDataEntryForDefinition, customEasingCurveEnumLabel, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, curveKindForStruct, rangeKindForStruct, reconcileDataEntry, structFieldKey, type StructField } from "@haptic/scripting";
 import { normalizeTag, type TagContainer } from "@haptic/core";
-import { AssetPicker, CommitTextInput, ContextMenuOverlay, CurvePreview, NestedMenu, NumberField, PanelFrame, PropertySectionTitle, SearchInput, SearchDropdown, TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, resolveTypeVisual, tagDisplayName, primeSoftKeyboard, useContextMenu, useTags, useTouchUi, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode } from "@haptic/editor-kit";
+import { AssetPicker, CommitTextInput, ContextMenuOverlay, CurvePreview, NestedMenu, NumberField, PanelFrame, PropertySectionTitle, SearchInput, SearchDropdown, TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, resolveTypeVisual, tagDisplayName, primeSoftKeyboard, useContextMenu, useTags, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode, useListRowHeight } from "@haptic/editor-kit";
 import { ArrowUpIcon, BetweenHorizontalStartIcon, ChevronDownIcon, DatabaseIcon, ListPlusIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { Checkbox } from "@haptic/ui/components/checkbox";
@@ -29,10 +29,10 @@ function dataEnumLabel(field: Pick<StructField, "typeClassId">, name: string): s
   return customEasingCurveEnumLabel(field.typeClassId, name) ?? humanizePropertyLabel(name);
 }
 
-const TOUCH_ACTION = "pointer-coarse:min-h-11";
-const TOUCH_ICON_ACTION = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const TOUCH_ACTION = "pointer-coarse:min-h-[var(--touch-control)]";
+const TOUCH_ICON_ACTION = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 const DEFINITION_VISUAL = resolveTypeVisual({ assetType: "DataDefinition" });
-const GRID_CONTROL = "h-6 min-h-6 w-full rounded-sm border-transparent bg-transparent px-1 text-xs shadow-none hover:border-input focus-visible:border-ring focus-visible:bg-control focus-visible:ring-1 dark:bg-transparent pointer-coarse:h-11";
+const GRID_CONTROL = "h-6 min-h-6 w-full rounded-sm border-transparent bg-transparent px-1 text-xs shadow-none hover:border-input focus-visible:border-ring focus-visible:bg-control focus-visible:ring-1 dark:bg-transparent pointer-coarse:h-[var(--touch-control)]";
 
 function DefinitionButton({ label, name, assigned, disabled, onClick, testId, touchClassName = TOUCH_ACTION }: {
   label: string; name: string; assigned: boolean; disabled: boolean; onClick: () => void; testId?: string; touchClassName?: string;
@@ -158,7 +158,7 @@ function DataEntryCell({ field, value, label, editable, enums, onChange, preview
     // A value naming a member the Enum no longer has stays until another is chosen.
     const shown = member ? dataEnumLabel(field, member.name) : value === undefined || value === null || value === "" ? "Choose" : "Missing Member";
     return <SearchDropdown title={label} items={members.map((entry) => ({ id: entry.id, label: dataEnumLabel(field, entry.name) }))} onSelect={onChange}>
-      <Button size="xs" variant="ghost" aria-label={label} className="w-full justify-start gap-1 px-1 font-normal pointer-coarse:h-11"><span className={cn("min-w-0 flex-1 truncate text-left", !member && shown === "Missing Member" ? "text-destructive" : undefined)}>{shown}</span><ChevronDownIcon className="size-3 text-muted-foreground" /></Button>
+      <Button size="xs" variant="ghost" aria-label={label} className="w-full justify-start gap-1 px-1 font-normal pointer-coarse:h-[var(--touch-control)]"><span className={cn("min-w-0 flex-1 truncate text-left", !member && shown === "Missing Member" ? "text-destructive" : undefined)}>{shown}</span><ChevronDownIcon className="size-3 text-muted-foreground" /></Button>
     </SearchDropdown>;
   }
   return <span title={preview} className="block truncate px-1 text-muted-foreground">{preview}</span>;
@@ -367,7 +367,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
   const { rows: filtered, rowsProps } = useHeldRows(matching, index?.byId);
   const selected = selectedEntryId ? index?.byId.get(selectedEntryId) : undefined;
   const selectedIndex = filtered.findIndex((entry) => entry.id === selectedEntryId);
-  const rowHeight = useTouchUi() ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT;
+  const rowHeight = useListRowHeight();
   const gridColumns = `minmax(160px, 1.5fr) ${definition ? visibleFields.map(() => "minmax(120px, 1fr)").join(" ") : "minmax(130px, 1fr) minmax(60px, .4fr)"} minmax(105px, 1fr)`;
   useEffect(() => { setDefinitionFilter("auto"); setQuery(""); setFilter("all"); }, [browseBranchId]);
   useEffect(() => {
@@ -418,7 +418,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
           }) },
         ]} />
         <SearchDropdown title="Filter Definition" items={[{ id: "auto", label: "All Definitions" }, ...definitionGuids.map((entry) => ({ id: entry ?? "none", label: entry ? state.definitions.get(entry)?.name ?? "Missing Definition" : "No Definition" }))]} onSelect={setDefinitionFilter}><Button size="sm" variant="ghost" className={cn("max-w-48", TOUCH_ACTION)} aria-label="Filter Definition"><TypeVisualIcon visual={DEFINITION_VISUAL} /><span className="min-w-0 truncate">{definitionFilter === "auto" ? definition?.name ?? "All Definitions" : definition?.name ?? "No Definition"}</span><ChevronDownIcon data-icon="inline-end" /></Button></SearchDropdown>
-        <SearchInput value={query} onChange={setQuery} placeholder="Search Entries" aria-label="Search Entries" className="ml-auto h-7 min-h-7 min-w-32 flex-1 pointer-coarse:min-h-11" />
+        <SearchInput value={query} onChange={setQuery} placeholder="Search Entries" aria-label="Search Entries" className="ml-auto h-7 min-h-7 min-w-32 flex-1 pointer-coarse:min-h-[var(--touch-control)]" />
       </div>
     </div>
     <OperationError message={actions.error} />
@@ -433,9 +433,9 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
       else return;
       event.preventDefault(); state.selectEntry(filtered[next]?.id ?? null, false);
     }}>
-      <div role="row" className="sticky z-10 grid h-7 items-center border-b border-border bg-panel-header text-xs text-muted-foreground pointer-coarse:h-11" style={{ gridTemplateColumns: gridColumns, top: headerHeight }}>
-        <span role="columnheader" aria-sort={sort?.field === "$name" ? sort.direction === 1 ? "ascending" : "descending" : "none"}><Button variant="ghost" size="xs" aria-label="Sort by Entry Name" className="w-full justify-start px-2 pointer-coarse:min-h-11" onClick={() => sortColumn("$name")}>{descendants ? "Path" : "Name"}{sort?.field === "$name" ? sort.direction === 1 ? " ↑" : " ↓" : ""}</Button></span>
-        {definition ? visibleFields.map((field) => <span role="columnheader" key={field.id ?? field.name} aria-sort={sort?.field === structFieldKey(field) ? sort.direction === 1 ? "ascending" : "descending" : "none"}><Button variant="ghost" size="xs" className="w-full justify-start truncate px-2 pointer-coarse:min-h-11" aria-label={`Sort by ${humanizePropertyLabel(field.name)}`} onClick={() => sortColumn(structFieldKey(field))}>{humanizePropertyLabel(field.name)}{sort?.field === structFieldKey(field) ? sort.direction === 1 ? " ↑" : " ↓" : ""}</Button></span>) : <><span role="columnheader" className="px-2">Definition</span><span role="columnheader" className="px-2">Children</span></>}
+      <div role="row" className="sticky z-10 grid h-7 items-center border-b border-border bg-panel-header text-xs text-muted-foreground pointer-coarse:h-[var(--touch-control)]" style={{ gridTemplateColumns: gridColumns, top: headerHeight }}>
+        <span role="columnheader" aria-sort={sort?.field === "$name" ? sort.direction === 1 ? "ascending" : "descending" : "none"}><Button variant="ghost" size="xs" aria-label="Sort by Entry Name" className="w-full justify-start px-2 pointer-coarse:min-h-[var(--touch-control)]" onClick={() => sortColumn("$name")}>{descendants ? "Path" : "Name"}{sort?.field === "$name" ? sort.direction === 1 ? " ↑" : " ↓" : ""}</Button></span>
+        {definition ? visibleFields.map((field) => <span role="columnheader" key={field.id ?? field.name} aria-sort={sort?.field === structFieldKey(field) ? sort.direction === 1 ? "ascending" : "descending" : "none"}><Button variant="ghost" size="xs" className="w-full justify-start truncate px-2 pointer-coarse:min-h-[var(--touch-control)]" aria-label={`Sort by ${humanizePropertyLabel(field.name)}`} onClick={() => sortColumn(structFieldKey(field))}>{humanizePropertyLabel(field.name)}{sort?.field === structFieldKey(field) ? sort.direction === 1 ? " ↑" : " ↓" : ""}</Button></span>) : <><span role="columnheader" className="px-2">Definition</span><span role="columnheader" className="px-2">Children</span></>}
         <span role="columnheader" className="px-2">Status</span>
       </div>
       <div role="rowgroup" {...rowsProps}><WindowedList itemCount={filtered.length} rowHeight={rowHeight} activeIndex={selectedIndex}>{(entryIndex) => {

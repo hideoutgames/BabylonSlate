@@ -113,14 +113,15 @@ export function SettingsCategoryHeader({
 }) {
   const heading = useHeadingDocumentation(page ? { kind: "settings", ...page } : null, (element) => element.closest("h3") !== null);
   return (
-    <div ref={heading.ref} {...heading.bind} className="flex min-h-7 max-w-[64rem] items-center justify-between gap-2">
-      <h3 className="text-base font-medium" data-testid="settings-category-title">{title}</h3>
+    <div ref={heading.ref} {...heading.bind} className="flex min-h-7 items-center justify-between gap-2">
+      <h3 className="truncate text-lg font-semibold tracking-tight" data-testid="settings-category-title">{title}</h3>
       {heading.overlay}
       {host.sectionIds.length > 1 ? (
         <Button
           type="button"
           variant="ghost"
           size="sm"
+          className="text-muted-foreground"
           data-testid="settings-sections-toggle-all"
           onClick={() => host.setAllOpen(!host.allOpen)}
         >

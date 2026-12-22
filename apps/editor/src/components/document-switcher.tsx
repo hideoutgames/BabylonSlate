@@ -143,7 +143,7 @@ export function DocumentSwitcher({
                 key={doc.id}
                 value={doc.id}
                 closeOnClick
-                className="pointer-coarse:min-h-11"
+                className="pointer-coarse:min-h-[var(--touch-control)]"
                 data-document-id={doc.id}
                 aria-keyshortcuts={doc.id === CONTENT_BROWSER_ID && browserChord ? ariaKeyShortcuts(browserChord) : undefined}
               >
@@ -171,7 +171,7 @@ export function DocumentSwitcher({
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuItem
-                className="pointer-coarse:min-h-11"
+                className="pointer-coarse:min-h-[var(--touch-control)]"
                 onClick={() => onClose(active.id)}
                 aria-keyshortcuts={closeChord ? ariaKeyShortcuts(closeChord) : undefined}
               >
@@ -189,7 +189,7 @@ export function DocumentSwitcher({
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuItem
-            className="pointer-coarse:min-h-11"
+            className="pointer-coarse:min-h-[var(--touch-control)]"
             disabled={
               !onCloseAll ||
               !hasClosableDocuments

@@ -11,7 +11,7 @@ import { clampOverlayMenuPosition } from "./clamp-overlay-menu";
 import { usePopupOutsideDismiss } from "./use-popup-outside-dismiss";
 import { humanizePropertyLabel } from "./humanize-property-label";
 import { isCoarsePointerEnvironment } from "./prevent-document-overscroll";
-import { useTouchUi } from "./touch-ui";
+import { useListRowHeight, useTouchUi } from "./touch-ui";
 import { SearchInput } from "./search-input";
 import { WindowedList } from "./windowed-list";
 import { ContextMenuOverlay } from "./context-menu-overlay";
@@ -24,10 +24,6 @@ import {
   type DocumentationTarget,
 } from "./documentation";
 import "./styles/catalog-menu.css";
-
-/** Compact rows match `--chrome-row`; the touch layout uses `--touch-target`. */
-const CATALOG_MENU_ROW_HEIGHT = 28;
-const CATALOG_MENU_TOUCH_ROW_HEIGHT = 44;
 
 const POPUP_WIDTH = 360;
 const POPUP_HEIGHT = 460;
@@ -218,7 +214,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   // The on-screen keyboard would cover the menu only on a touch screen in the touch layout; a touch screen in Compact
   // Mode (a hardware keyboard is likely) and every fine pointer focus the search so typing starts at once.
   const keepKeyboardDown = isCoarsePointerEnvironment() && touchUi;
-  const rowHeight = touchUi ? CATALOG_MENU_TOUCH_ROW_HEIGHT : CATALOG_MENU_ROW_HEIGHT;
+  const rowHeight = useListRowHeight();
 
   // Reset the menu while rendering each time it opens.
   const [wasOpen, setWasOpen] = useState<boolean | null>(null);

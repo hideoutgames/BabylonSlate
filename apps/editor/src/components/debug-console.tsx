@@ -349,7 +349,7 @@ export function DebugConsole({
         onKeyDown={(event) => event.stopPropagation()}
         onKeyUp={(event) => event.stopPropagation()}
       >
-        <SheetHeader className="h-6 flex-row items-center gap-3 border-b bg-panel-header/80 py-0 pr-0.5 pl-2 pointer-coarse:h-11">
+        <SheetHeader className="h-6 flex-row items-center gap-3 border-b bg-panel-header/80 py-0 pr-0.5 pl-2 pointer-coarse:h-[var(--touch-control)]">
           <SheetTitle className="font-mono text-xs font-medium text-muted-foreground">
             Console
           </SheetTitle>
@@ -373,7 +373,7 @@ export function DebugConsole({
               type="button"
               size="xs"
               variant="ghost"
-              className="h-5 font-sans text-[11px] text-muted-foreground pointer-coarse:min-h-11"
+              className="h-5 font-sans text-[11px] text-muted-foreground pointer-coarse:min-h-[var(--touch-control)]"
               data-testid="debug-console-clear"
               onClick={clearTranscript}
             >
@@ -383,7 +383,7 @@ export function DebugConsole({
               type="button"
               size="xs"
               variant="ghost"
-              className="h-5 font-sans text-[11px] text-muted-foreground pointer-coarse:min-h-11"
+              className="h-5 font-sans text-[11px] text-muted-foreground pointer-coarse:min-h-[var(--touch-control)]"
               data-testid="debug-console-copy"
               onClick={() => void copyTranscript()}
             >
@@ -394,7 +394,7 @@ export function DebugConsole({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  className="size-5 text-muted-foreground pointer-coarse:size-11"
+                  className="size-5 text-muted-foreground pointer-coarse:size-[var(--touch-control)]"
                   aria-label="Close"
                   title="Close (Esc)"
                 />
@@ -452,7 +452,7 @@ export function DebugConsole({
                     aria-selected={index === selectedIndex}
                     className={cn(
                       buttonVariants({ variant: "ghost", size: "xs" }),
-                      "flex h-auto min-h-5 w-full justify-start gap-3 rounded-none px-2 py-0 text-left font-mono text-xs font-normal touch-pan-y pointer-coarse:min-h-11",
+                      "flex h-auto min-h-5 w-full justify-start gap-3 rounded-none px-2 py-0 text-left font-mono text-xs font-normal touch-pan-y pointer-coarse:min-h-[var(--touch-control)]",
                       index === selectedIndex && "bg-accent text-accent-foreground",
                     )}
                     data-testid={`debug-console-suggest-${name}`}
@@ -474,7 +474,7 @@ export function DebugConsole({
           ) : null}
         </div>
         <form
-          className="flex h-7 shrink-0 items-center gap-1 border-t pr-0.5 pl-2 pointer-coarse:h-12"
+          className="flex h-7 shrink-0 items-center gap-1 border-t pr-0.5 pl-2 pointer-coarse:h-[calc(var(--touch-control)+4px)]"
           onSubmit={onSubmit}
         >
           <span aria-hidden="true" className="shrink-0 text-muted-foreground">
@@ -483,7 +483,7 @@ export function DebugConsole({
           <div className="relative flex min-w-0 flex-1 items-center">
             <Input
               ref={inputRef}
-              className="h-6 min-w-0 flex-1 rounded-none border-0 bg-transparent px-1 font-mono text-xs caret-transparent shadow-none focus-visible:ring-0 dark:bg-transparent pointer-coarse:min-h-11"
+              className="h-6 min-w-0 flex-1 rounded-none border-0 bg-transparent px-1 font-mono text-xs caret-transparent shadow-none focus-visible:ring-0 dark:bg-transparent pointer-coarse:min-h-[var(--touch-control)]"
               value={draft}
               onChange={(event) => updateDraft(event.target.value)}
               onKeyDown={onKeyDown}
@@ -525,7 +525,7 @@ export function DebugConsole({
             type="submit"
             size="xs"
             variant="ghost"
-            className="h-5 font-sans text-[11px] text-muted-foreground pointer-coarse:min-h-11"
+            className="h-5 font-sans text-[11px] text-muted-foreground pointer-coarse:min-h-[var(--touch-control)]"
             disabled={executing || !draft.trim()}
             data-testid="debug-console-submit"
           >

@@ -101,6 +101,8 @@ import {
   PROJECT_SETTING_FIELDS,
   type SettingSearchField,
 } from "../lib/settings-search";
+import { SettingsField } from "./settings-field";
+import { projectSettingDefaults, settingReset } from "../lib/setting-reset";
 
 export type SettingsScope = "project" | "engine";
 
@@ -311,6 +313,7 @@ export function SettingsModal({
   }, [activeCategoryId, categories, source]);
 
   const twoD = projectDocument?.settings.twoD;
+  const defaults = projectSettingDefaults();
   const showProjectBody =
     scope === "project" && Boolean(projectDocument) && categories.length > 0;
   // Registry headers mutate without replacing the registry, so key on the epoch.
@@ -363,16 +366,15 @@ export function SettingsModal({
       onSearchChange={setSearch}
       searchPlaceholder="Search settings"
       data-testid={resolvedTestId}
-      footer={
-        <div className="flex items-center justify-end gap-2">
-          <Button
-            variant="outline"
-            onClick={() => changeOpen(false)}
-          >
-            Done
-          </Button>
-        </div>
-      }
+      heading={!searching && (scope === "engine" || showProjectBody) ? (
+        <SettingsCategoryHeader
+          title={source.find((category) => category.id === activeCategoryId)?.label ?? ""}
+          host={sections}
+          page={settingsPage}
+        />
+      ) : searching ? (
+        <h3 className="truncate text-lg font-semibold tracking-tight">Search Results</h3>
+      ) : undefined}
     >
       {searching ? (
         searchResults.length === 0 ? (
@@ -412,13 +414,6 @@ export function SettingsModal({
           </div>
         )
       ) : <div ref={settingsBodyRef} tabIndex={-1} className="flex flex-col gap-2 outline-none">
-      {scope === "engine" || showProjectBody ? (
-        <SettingsCategoryHeader
-          title={source.find((category) => category.id === activeCategoryId)?.label ?? ""}
-          host={sections}
-          page={settingsPage}
-        />
-      ) : null}
       <SettingsSectionsProvider value={sections.value} page={settingsPage}>
       {scope === "engine" ? (
         <EngineSettingsForm
@@ -432,14 +427,17 @@ export function SettingsModal({
 
         {showProjectBody &&
         projectDocument &&
-        twoD &&
         activeCategoryId === "general" ? (
         <FieldGroup>
           <SettingsSection id="storage" title="Storage">
             <ProjectStorageCleanup sourceControlOn={(projectDocument.settings.sourceControl?.mode ?? "off") !== "off"} />
           </SettingsSection>
           <SettingsSection id="scripting" title="Scripting">
-              <Field orientation="horizontal" className="settings-field">
+              <SettingsField
+                name="Compile on Save"
+                orientation="horizontal"
+                reset={settingReset(projectDocument.settings.compileOnSave, defaults.compileOnSave, (compileOnSave) => updateProjectSettings({ compileOnSave }))}
+              >
               <FieldLabel htmlFor="settings-compile-on-save">
                   Compile on Save
               </FieldLabel>
@@ -451,8 +449,12 @@ export function SettingsModal({
                 }
                 data-testid="settings-compile-on-save"
               />
-            </Field>
-              <Field orientation="horizontal" className="settings-field">
+            </SettingsField>
+              <SettingsField
+                name="Infinite Loop Detection"
+                orientation="horizontal"
+                reset={settingReset(projectDocument.settings.infiniteLoopDetection, defaults.infiniteLoopDetection, (infiniteLoopDetection) => updateProjectSettings({ infiniteLoopDetection }))}
+              >
               <LabelHint hint={INFINITE_LOOP_HINT}>
                 <FieldLabel htmlFor="settings-infinite-loop-detection">
                   Infinite Loop Detection
@@ -472,8 +474,13 @@ export function SettingsModal({
               <FieldDescription id="settings-infinite-loop-description" className="sr-only">
                 {INFINITE_LOOP_HINT}
               </FieldDescription>
-            </Field>
-              <Field className="settings-field settings-field-dependent" data-disabled={!projectDocument.settings.infiniteLoopDetection}>
+            </SettingsField>
+              <SettingsField
+                name="Loop Count"
+                dependent
+                disabled={!projectDocument.settings.infiniteLoopDetection}
+                reset={settingReset(projectDocument.settings.loopCount, defaults.loopCount, (loopCount) => updateProjectSettings({ loopCount }))}
+              >
                 <FieldLabel htmlFor="settings-loop-count">
                   Loop Count
                 </FieldLabel>
@@ -487,8 +494,11 @@ export function SettingsModal({
                 onChange={(loopCount) => updateProjectSettings({ loopCount })}
                 data-testid="settings-loop-count"
               />
-            </Field>
-              <Field className="settings-field">
+            </SettingsField>
+              <SettingsField
+                name="Garbage Collection Interval"
+                reset={settingReset(projectDocument.settings.garbageCollectionIntervalSeconds, defaults.garbageCollectionIntervalSeconds, (garbageCollectionIntervalSeconds) => updateProjectSettings({ garbageCollectionIntervalSeconds }))}
+              >
                 <LabelHint hint={GARBAGE_COLLECTION_HINT}>
                   <FieldLabel htmlFor="settings-garbage-collection-interval">
                     Garbage Collection Interval
@@ -510,7 +520,7 @@ export function SettingsModal({
               <FieldDescription id="settings-garbage-collection-description" className="sr-only">
                 {GARBAGE_COLLECTION_HINT}
               </FieldDescription>
-            </Field>
+            </SettingsField>
           </SettingsSection>
           <SettingsSection id="editorUtilityObjects" title="Editor Utility Objects">
             <ProjectTrustField id="settings-editor-utility-trust" />
@@ -565,7 +575,10 @@ export function SettingsModal({
         activeCategoryId === "physics" ? (
         <FieldGroup>
           <SettingsSection id="simulation" title="Simulation">
-            <Field className="settings-field">
+            <SettingsField
+              name="Physics Rate"
+              reset={settingReset(projectDocument.settings.physics.physicsRate, defaults.physics.physicsRate, (physicsRate) => updateProjectSettings({ physics: { ...projectDocument.settings.physics, physicsRate } }))}
+            >
               <LabelHint hint={PHYSICS_RATE_HINT}>
                 <FieldLabel htmlFor="settings-physics-rate">Physics Rate</FieldLabel>
               </LabelHint>
@@ -586,8 +599,11 @@ export function SettingsModal({
               <FieldDescription id="settings-physics-rate-description" className="sr-only">
                 {PHYSICS_RATE_HINT}
               </FieldDescription>
-            </Field>
-            <Field className="settings-field">
+            </SettingsField>
+            <SettingsField
+              name="Max Physics Steps per Frame"
+              reset={settingReset(projectDocument.settings.physics.maxPhysicsStepsPerFrame, defaults.physics.maxPhysicsStepsPerFrame, (maxPhysicsStepsPerFrame) => updateProjectSettings({ physics: { ...projectDocument.settings.physics, maxPhysicsStepsPerFrame } }))}
+            >
               <LabelHint hint={MAX_PHYSICS_STEPS_HINT}>
                 <FieldLabel htmlFor="settings-max-physics-steps">Max Physics Steps per Frame</FieldLabel>
               </LabelHint>
@@ -607,7 +623,7 @@ export function SettingsModal({
               <FieldDescription id="settings-max-physics-steps-description" className="sr-only">
                 {MAX_PHYSICS_STEPS_HINT}
               </FieldDescription>
-            </Field>
+            </SettingsField>
           </SettingsSection>
           <SettingsSection id="collisionLayers" title="Collision Layers">
             <Field className="settings-row">
@@ -661,7 +677,10 @@ export function SettingsModal({
       {showProjectBody && projectDocument && activeCategoryId === "fonts" ? (
         <FieldGroup>
           <SettingsSection id="defaults" title="Defaults">
-            <Field className="settings-field">
+            <SettingsField
+              name="Default Font"
+              reset={settingReset(projectDocument.settings.fonts.defaultFontGuid, defaults.fonts.defaultFontGuid, (defaultFontGuid) => updateProjectSettings({ fonts: { ...projectDocument.settings.fonts, defaultFontGuid } }))}
+            >
               <LabelHint hint="Used when a requested font is unavailable.">
                 <FieldLabel>Default Font</FieldLabel>
               </LabelHint>
@@ -692,8 +711,11 @@ export function SettingsModal({
                   )}
                 </Button>
               </AssetPickerControl>
-            </Field>
-              <Field className="settings-field">
+            </SettingsField>
+              <SettingsField
+                name="Global Fallback"
+                reset={settingReset(projectDocument.settings.fonts.globalFallback, defaults.fonts.globalFallback, (globalFallback) => updateProjectSettings({ fonts: { ...projectDocument.settings.fonts, globalFallback } }))}
+              >
               <FieldLabel htmlFor="settings-global-fallback">
                 Global Fallback
               </FieldLabel>
@@ -730,7 +752,7 @@ export function SettingsModal({
                     ))}
                 </SelectContent>
               </Select>
-            </Field>
+            </SettingsField>
           </SettingsSection>
         </FieldGroup>
       ) : null}

@@ -942,6 +942,7 @@ export function Homepage({
         }}
         chooseTemplate={chooseTemplate}
         mode={editTarget ? "edit" : "create"}
+        project={editTarget ?? undefined}
         busy={busy}
         name={name}
         onNameChange={setName}

@@ -429,13 +429,6 @@ export function HomepageAccountCenter({
       searchPlaceholder="Search Account"
       className="settings-dialog homepage-theme homepage-account-center"
       data-testid="homepage-account-center"
-      footer={
-        <div className="flex items-center justify-end gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Done
-          </Button>
-        </div>
-      }
     >
       {content}
     </CatalogDialog>

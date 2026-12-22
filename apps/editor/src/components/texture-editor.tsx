@@ -59,7 +59,7 @@ import { usePanZoomDrive } from "../lib/use-pan-zoom-drive";
 
 const HDR_FACE_SIZE_OPTIONS = HDR_ENVIRONMENT_FACE_SIZES.map((size) => ({ value: String(size), label: `${size} × ${size}` }));
 
-const TOOL_ITEM = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 const CHECKERBOARD =
   "conic-gradient(var(--muted) 0.25turn, var(--background) 0.25turn 0.5turn, var(--muted) 0.5turn 0.75turn, var(--background) 0.75turn)";
 

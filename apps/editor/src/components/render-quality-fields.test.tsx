@@ -212,3 +212,32 @@ it("shows each Post-Processing tier's effect detail and keeps a manual detail Cu
   await select("Anti-Aliasing Quality", "High");
   expect(selected("Post-Processing Quality")).toBe("Custom");
 });
+
+it("resets a field to its group's level, and the group to High", async () => {
+  render(<Fields />);
+  expect(screen.queryAllByRole("button", { name: /^Reset / })).toHaveLength(0);
+  await select("Water Quality", "Low");
+  // A level is one change: its fields match it, so only the levels can be reset.
+  const resets = () => screen.queryAllByRole("button", { name: /^Reset / }).map((button) => button.getAttribute("aria-label"));
+  expect(resets()).toEqual(["Reset Overall Quality", "Reset Water Quality"]);
+  const density = screen.getByLabelText("Water Mesh Density");
+  fireEvent.change(density, { target: { value: "1" } });
+  fireEvent.blur(density);
+  expect(selected("Water Quality")).toBe("Custom");
+  fireEvent.click(screen.getByRole("button", { name: "Reset Water Mesh Density" }));
+  expect(selected("Water Quality")).toBe("Low");
+  fireEvent.click(screen.getByRole("button", { name: "Reset Water Quality" }));
+  expect(selected("Overall Quality")).toBe("High");
+  expect(resets()).toEqual([]);
+});
+
+it("resets a shadow field to its level", async () => {
+  render(<Fields />);
+  const cascades = screen.getByLabelText("Shadow Cascades");
+  fireEvent.change(cascades, { target: { value: "1" } });
+  fireEvent.blur(cascades);
+  expect(selected("Shadows Quality")).toBe("Custom");
+  fireEvent.click(screen.getByRole("button", { name: "Reset Shadow Cascades" }));
+  expect(selected("Shadows Quality")).toBe("High");
+  expect(cascades).toHaveProperty("value", "4");
+});

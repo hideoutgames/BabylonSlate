@@ -98,14 +98,15 @@ test.describe("Scene modes", () => {
     await expect.poll(heightSum).toBe(0);
     await page.getByTestId("redo-document").click();
     await expect.poll(heightSum).toBeGreaterThan(0);
-    if (isMobile) expect((await page.getByRole("button", { name: "Create Landscape", exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    if (isMobile) expect((await page.getByRole("button", { name: "Create Landscape", exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(32);
     const row = page.getByRole("treeitem", { name: /Landscape 1/ });
     await expect(row).toBeInViewport();
     const rowBox = (await row.boundingBox())!;
     const treeBox = (await page.getByRole("tree", { name: "Landscape Components" }).boundingBox())!;
     expect(rowBox.y).toBeGreaterThanOrEqual(treeBox.y);
     expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(treeBox.y + treeBox.height);
-    if (isMobile) expect(rowBox.height).toBeGreaterThanOrEqual(44);
+    // A tablet's rows are the desktop's, as in the Outliner; only phones use 44px ones.
+    expect(rowBox.height).toBe(28);
     await page.screenshot({ path: testInfo.outputPath("landscape.png") });
     await toggleWindow(page, "landscape-outliner");
     await selectMode(page, "Foliage");

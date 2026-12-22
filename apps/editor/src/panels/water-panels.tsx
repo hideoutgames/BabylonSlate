@@ -149,7 +149,7 @@ export function WaterDetailsPanel(_props: IDockviewPanelProps) {
   };
   return <PanelFrame data-testid="water-details-panel"><div className="min-h-0 flex-1 overflow-auto p-2"><PropertyGrid rows={rows} />
     {!water.materialGuid && createAsset?.canCreate("Material") ? <div className="flex flex-col gap-2 pt-2">
-      <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={deriving === "busy"} onClick={editAsMaterial} data-testid="water-edit-as-material">Edit as Material</Button></div>
+      <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={deriving === "busy"} onClick={editAsMaterial} data-testid="water-edit-as-material">Edit as Material</Button></div>
       {deriving && deriving !== "busy" ? <Alert variant="destructive"><AlertTitle>Could Not Create Material</AlertTitle><AlertDescription>{deriving}</AlertDescription></Alert> : null}
     </div> : null}</div>
     <AssetPicker open={picking} onOpenChange={setPicking} allowedTypes={["Material", "MaterialInstance"]} assets={pickerAssets} createTypes={["Material"]} createOptions={{ waterMaterial: true }} onPick={(materialGuid) => { if (materialSlotTakes("surface", materialGuid, domainOf)) commit({ ...water, materialGuid }); setPicking(false); }} />

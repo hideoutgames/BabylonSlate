@@ -1,5 +1,6 @@
 import {
   CEL_SHADING_LIMITS,
+  normalizeCelShadingSettings,
   resolveCelShadingSettings,
   type CelShadingOverrides,
   type CelShadingSettings,
@@ -8,7 +9,6 @@ import { ColorField, colorToHex, LabelHint, NumberField } from "@haptic/editor-k
 import { Button } from "@haptic/ui/components/button";
 import { Switch } from "@haptic/ui/components/switch";
 import {
-  Field,
   FieldDescription,
   FieldGroup,
   FieldLabel,
@@ -23,6 +23,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@haptic/ui/components/select";
+import { settingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
+
+const CEL_SHADING_DEFAULTS = normalizeCelShadingSettings(undefined);
 
 const lightMixingLabels = {
   strongest: "Strongest Light",
@@ -152,7 +156,8 @@ export function CelShadingFields({ project, overrides, onChange, hideTitle = fal
           const describedBy = [hint ? `${id}-description` : "", status ? `${id}-status` : ""].filter(Boolean).join(" ") || undefined;
           const fieldLabel = <FieldLabel htmlFor={id}>{label}</FieldLabel>;
           return (
-            <Field key={key} className="settings-field">
+            <SettingsField key={key} name={label}
+              reset={scene ? undefined : settingReset<CelShadingSettings[keyof CelShadingSettings]>(project[key], CEL_SHADING_DEFAULTS[key], (value) => patch(key, value))}>
               <div className="flex items-center justify-between gap-2">
                 {hint ? <LabelHint hint={hint}>{fieldLabel}</LabelHint> : fieldLabel}
                 {scene ? (
@@ -238,7 +243,7 @@ export function CelShadingFields({ project, overrides, onChange, hideTitle = fal
                 <FieldDescription id={`${id}-description`} className="sr-only">{hint}</FieldDescription>
               ) : null}
               {status ? <FieldDescription id={`${id}-status`}>{status}</FieldDescription> : null}
-            </Field>
+            </SettingsField>
           );
         })}
       </FieldGroup>

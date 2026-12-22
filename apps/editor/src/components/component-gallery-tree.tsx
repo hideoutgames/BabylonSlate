@@ -1,13 +1,13 @@
 import {
   EyeIcon,
   EyeOffIcon,
-  FolderIcon,
   LockIcon,
   UnlockIcon,
 } from "lucide-react";
 import { useState } from "react";
 import {
   PanelFrame,
+  TreeFolderIcon,
   TreeView,
   TypeVisualIcon,
   resolveTypeVisual,
@@ -65,7 +65,6 @@ const createGalleryTreeNodes = (): TreeViewNode[] => [
     depth: 1,
     hasChildren: true,
     expanded: true,
-    icon: <FolderIcon />,
   },
   {
     id: "ground",
@@ -97,7 +96,6 @@ const createGalleryTreeNodes = (): TreeViewNode[] => [
     depth: 2,
     hasChildren: true,
     expanded: true,
-    icon: <FolderIcon />,
   },
   {
     id: "crate",
@@ -131,7 +129,6 @@ const createGalleryTreeNodes = (): TreeViewNode[] => [
     depth: 1,
     hasChildren: true,
     expanded: true,
-    icon: <FolderIcon />,
   },
   {
     id: "sun",
@@ -178,6 +175,7 @@ export function GalleryTreeExample({ touch = false }: { touch?: boolean }) {
     nodes.push({
       ...node,
       id: `${prefix}${node.id}`,
+      icon: node.icon ?? <TreeFolderIcon open={expanded} />,
       expanded,
       muted,
       trailing:

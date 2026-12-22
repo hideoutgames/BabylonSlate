@@ -9,6 +9,8 @@ import { Badge } from "@haptic/ui/components/badge";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@haptic/ui/components/field";
+import { projectSettingDefaults, settingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 import { SettingsTextInput } from "./settings-text-input";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@haptic/ui/components/alert-dialog";
@@ -138,16 +140,19 @@ export function ProjectSaveGamesSettings() {
   const disabled = pending || !service;
   const defaultSlotError = saveIdError("Default Slot", settings.defaultSlot);
   const defaultProfileError = saveIdError("Default Profile", settings.defaultProfile);
+  const defaults = projectSettingDefaults().saveGame;
+  const reset = <K extends keyof typeof settings>(key: K) =>
+    settingReset(settings[key], defaults[key], (value) => updateProjectSettings({ saveGame: { ...settings, [key]: value } }));
   return <FieldGroup className="min-w-0" data-testid="settings-save-games-panel">
     <SettingsSection id="defaults" title="Defaults">
-      <Field className="settings-field"><LabelHint hint="The Save Game asset that defines the typed fields and defaults saves use. Save Game and Load Game use the Default Slot automatically."><FieldLabel htmlFor="settings-save-definition">Default Definition</FieldLabel></LabelHint>
-        <AssetPickerControl value={settings.definitionGuid}><Button id="settings-save-definition" variant="outline" className="w-full justify-start pointer-coarse:min-h-11" onClick={() => setPickerOpen(true)}>{definitionAsset?.header.name ?? "Choose Save Game"}</Button></AssetPickerControl>
-      </Field>
-      <Field className="settings-field" data-invalid={defaultSlotError ? true : undefined}><FieldLabel htmlFor="settings-save-slot">Default Slot</FieldLabel><div className="flex min-w-0 flex-col gap-1"><SettingsTextInput id="settings-save-slot" value={settings.defaultSlot} aria-invalid={defaultSlotError ? true : undefined} aria-describedby={defaultSlotError ? "settings-save-slot-error" : undefined} onChange={(defaultSlot) => updateProjectSettings({ saveGame: { ...settings, defaultSlot } })} />{defaultSlotError ? <FieldError id="settings-save-slot-error">{defaultSlotError}</FieldError> : null}</div></Field>
-      <Field className="settings-field" data-invalid={defaultProfileError ? true : undefined}><FieldLabel htmlFor="settings-save-profile">Default Profile</FieldLabel><div className="flex min-w-0 flex-col gap-1"><SettingsTextInput id="settings-save-profile" value={settings.defaultProfile} aria-invalid={defaultProfileError ? true : undefined} aria-describedby={defaultProfileError ? "settings-save-profile-error" : undefined} onChange={(defaultProfile) => updateProjectSettings({ saveGame: { ...settings, defaultProfile } })} />{defaultProfileError ? <FieldError id="settings-save-profile-error">{defaultProfileError}</FieldError> : null}</div></Field>
+      <SettingsField name="Default Definition" reset={reset("definitionGuid")}><LabelHint hint="The Save Game asset that defines the typed fields and defaults saves use. Save Game and Load Game use the Default Slot automatically."><FieldLabel htmlFor="settings-save-definition">Default Definition</FieldLabel></LabelHint>
+        <AssetPickerControl value={settings.definitionGuid}><Button id="settings-save-definition" variant="outline" className="w-full justify-start pointer-coarse:min-h-[var(--touch-control)]" onClick={() => setPickerOpen(true)}>{definitionAsset?.header.name ?? "Choose Save Game"}</Button></AssetPickerControl>
+      </SettingsField>
+      <SettingsField name="Default Slot" data-invalid={defaultSlotError ? true : undefined} reset={reset("defaultSlot")}><FieldLabel htmlFor="settings-save-slot">Default Slot</FieldLabel><div className="flex min-w-0 flex-col gap-1"><SettingsTextInput id="settings-save-slot" value={settings.defaultSlot} aria-invalid={defaultSlotError ? true : undefined} aria-describedby={defaultSlotError ? "settings-save-slot-error" : undefined} onChange={(defaultSlot) => updateProjectSettings({ saveGame: { ...settings, defaultSlot } })} />{defaultSlotError ? <FieldError id="settings-save-slot-error">{defaultSlotError}</FieldError> : null}</div></SettingsField>
+      <SettingsField name="Default Profile" data-invalid={defaultProfileError ? true : undefined} reset={reset("defaultProfile")}><FieldLabel htmlFor="settings-save-profile">Default Profile</FieldLabel><div className="flex min-w-0 flex-col gap-1"><SettingsTextInput id="settings-save-profile" value={settings.defaultProfile} aria-invalid={defaultProfileError ? true : undefined} aria-describedby={defaultProfileError ? "settings-save-profile-error" : undefined} onChange={(defaultProfile) => updateProjectSettings({ saveGame: { ...settings, defaultProfile } })} />{defaultProfileError ? <FieldError id="settings-save-profile-error">{defaultProfileError}</FieldError> : null}</div></SettingsField>
     </SettingsSection>
     <SettingsSection id="previewSaves" title="Preview Saves">
-      <Field orientation="horizontal" className="settings-field"><LabelHint hint="Clears this project's local preview profiles before each Play session. Exported game saves are kept separately."><FieldLabel htmlFor="settings-save-wipe-on-play">Wipe Preview Saves on Play</FieldLabel></LabelHint><Switch id="settings-save-wipe-on-play" checked={settings.wipeOnPlay} onCheckedChange={(wipeOnPlay) => updateProjectSettings({ saveGame: { ...settings, wipeOnPlay } })} /></Field>
+      <SettingsField name="Wipe Preview Saves on Play" orientation="horizontal" reset={reset("wipeOnPlay")}><LabelHint hint="Clears this project's local preview profiles before each Play session. Exported game saves are kept separately."><FieldLabel htmlFor="settings-save-wipe-on-play">Wipe Preview Saves on Play</FieldLabel></LabelHint><Switch id="settings-save-wipe-on-play" checked={settings.wipeOnPlay} onCheckedChange={(wipeOnPlay) => updateProjectSettings({ saveGame: { ...settings, wipeOnPlay } })} /></SettingsField>
       <div className="settings-row flex min-w-0 flex-col gap-3">
       <FieldDescription>Inspect and manage this project's editor Play data on this device. Browser data can be cleared by the browser or user; export saves you need to keep.</FieldDescription>
       <div className="flex flex-wrap gap-3"><Field className="min-w-36 flex-1"><FieldLabel htmlFor="save-manager-profile">Profile</FieldLabel><Input id="save-manager-profile" value={profile} disabled={pending} onChange={(event) => setProfile(event.target.value)} /></Field><Field className="min-w-36 flex-1"><FieldLabel htmlFor="save-manager-slot">Import Slot</FieldLabel><Input id="save-manager-slot" value={slot} disabled={pending} onChange={(event) => setSlot(event.target.value)} /></Field></div>
@@ -155,16 +160,16 @@ export function ProjectSaveGamesSettings() {
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
       {pending ? <p role="status">Working…</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={disabled} onClick={() => void run(refresh)}>Refresh Saves</Button>
-        <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={disabled} onClick={() => void run(async () => {
+        <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={disabled} onClick={() => void run(refresh)}>Refresh Saves</Button>
+        <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={disabled} onClick={() => void run(async () => {
           const [file] = await pickImportFiles({ multiple: false, accept: ".babsave,.json" });
           if (!file || !service) return;
           const info = resultValue(await service.importSave(new TextDecoder().decode(file.bytes), { profile, slot }));
           setNotice(`Imported ${info.slot}.`);
           await refresh();
         })}>Import Save</Button>
-        <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={pending || !projectGuid} onClick={() => setDeleteTarget("all")}>Reset Preview Saves</Button>
-        <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={disabled} onClick={() => void run(async () => {
+        <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={pending || !projectGuid} onClick={() => setDeleteTarget("all")}>Reset Preview Saves</Button>
+        <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={disabled} onClick={() => void run(async () => {
           if (service) setNotice(resultValue(await service.requestPersistence()) ? "Persistent storage granted for this origin." : "Persistent storage was not granted. Keep exported backups.");
         })}>Request Persistent Storage</Button>
       </div>
@@ -172,7 +177,7 @@ export function ProjectSaveGamesSettings() {
         <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{save.slot}</span><Badge variant="outline">{save.status === "ok" ? save.recovered ? "Recovered" : "Valid" : save.status === "corrupt" ? "Corrupt" : "Incompatible"}</Badge></div>
         <FieldDescription>{save.createdAt ? `${new Date(save.createdAt).toLocaleString()} · Schema ${save.schemaVersion} · Generation ${save.sequence}` : save.error?.message}</FieldDescription>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={disabled || save.status !== "ok"} aria-label={`Inspect ${save.slot}`} onClick={() => void run(async () => {
+          <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={disabled || save.status !== "ok"} aria-label={`Inspect ${save.slot}`} onClick={() => void run(async () => {
             if (!service) return;
             const generation = inspectionGeneration.current;
             const loaded = await service.loadGame(save);
@@ -182,8 +187,8 @@ export function ProjectSaveGamesSettings() {
               ? { slot: save.slot, values: structuredClone(service.getSaveData()) }
               : { slot: save.slot, error: loaded.error.message });
           })}>Inspect</Button>
-          <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={disabled || save.status === "corrupt"} aria-label={`Export ${save.slot}`} onClick={() => void run(async () => { if (service) setNotice(savedFileNotice(`Save ${save.slot}`, await saveExportedSave(resultValue(await service.exportSave(save)), save.slot))); })}>Export Save</Button>
-          <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={disabled} aria-label={`Delete ${save.slot}`} onClick={() => setDeleteTarget(save)}>Delete Save</Button>
+          <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={disabled || save.status === "corrupt"} aria-label={`Export ${save.slot}`} onClick={() => void run(async () => { if (service) setNotice(savedFileNotice(`Save ${save.slot}`, await saveExportedSave(resultValue(await service.exportSave(save)), save.slot))); })}>Export Save</Button>
+          <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={disabled} aria-label={`Delete ${save.slot}`} onClick={() => setDeleteTarget(save)}>Delete Save</Button>
         </div>
         {inspection?.slot === save.slot && inspection.error ? <FieldError>{inspection.error}</FieldError> : null}
         {inspection?.slot === save.slot && inspection.values ? <FieldSet className="gap-2 border-t border-border pt-2"><FieldLegend variant="label">Saved Fields</FieldLegend>{Object.entries(inspection.values).map(([name, value]) => <Field key={name} orientation="horizontal" className="gap-2"><FieldLabel className="shrink-0">{name}</FieldLabel><p className="min-w-0 select-text break-words text-sm">{displayValue(value)}</p></Field>)}{Object.keys(inspection.values).length === 0 ? <FieldDescription>No custom fields in this save.</FieldDescription> : null}</FieldSet> : null}

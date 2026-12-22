@@ -521,13 +521,14 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     }));
     return (
       <>
-        <FieldGroup className="p-4">
-          <Field>
-            <FieldLabel>Parent Class</FieldLabel>
+        <FieldGroup className="px-2 pt-1.5">
+          <Field className="gap-1.5">
+            <FieldLabel className="font-normal text-foreground/74">Parent Class</FieldLabel>
             <Button
               type="button"
               variant="outline"
-              className="min-h-[var(--touch-target,44px)] w-full justify-start"
+              size="sm"
+              className="relative w-full justify-start px-2 text-xs font-normal pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 pointer-coarse:after:content-['']"
               data-testid="inspector-parent-class"
               onClick={() => {
                 setParentClassError(null);

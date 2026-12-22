@@ -4,7 +4,7 @@ A quick tour of the editor window: the toolbar, document tabs, the Content Brows
 
 ## Toolbar
 
-The top bar shows the project name and the document tabs. The toolbar sits below it.
+The toolbar runs along the top of the window, with the document tabs below it.
 
 | Area | Controls |
 | --- | --- |
@@ -93,7 +93,7 @@ Drag a window's tab to dock it somewhere else. See [Windows and Layout](../edito
 
 ## Status bar
 
-The bar at the bottom shows the save state (for example **All Changes Saved** or **2 Unsaved Documents**) and the number of errors. Phones do not show it.
+The bar at the bottom shows the save state (for example **All Changes Saved** or **2 Unsaved Documents**), the number of errors and, at the right, the project's name. Phones do not show it.
 
 ## On a phone
 

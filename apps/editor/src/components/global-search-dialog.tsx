@@ -95,17 +95,17 @@ export function GlobalSearchDialog({
         bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
         data-testid="global-search-dialog"
       >
-        <DialogHeader className="shrink-0 border-b px-4 py-3 pr-12">
+        <DialogHeader className="shrink-0 px-4 pt-3 pb-1 pr-12">
           <DialogTitle>Search Project</DialogTitle>
           <DialogDescription>
             Find assets, actors, graph nodes, classes, and variables.
           </DialogDescription>
         </DialogHeader>
-        <div className="shrink-0 border-b px-4 py-3">
+        <div className="shrink-0 border-b px-4 pt-1 pb-3">
           <SearchInput
             ref={inputRef}
             autoFocus
-            className="min-h-[var(--touch-target,44px)]"
+            className="min-h-[var(--touch-control)]"
             aria-label="Search Project"
             role="combobox"
             aria-autocomplete="list"
@@ -232,7 +232,7 @@ export function GlobalSearchDialog({
                       aria-selected={entry.id === activeEntry?.id}
                       tabIndex={-1}
                       variant="ghost"
-                      className="global-search-result min-h-[var(--touch-target,44px)] w-full justify-between gap-2 text-left"
+                      className="global-search-result min-h-[var(--touch-control)] w-full justify-between gap-2 text-left"
                       onClick={() => {
                         void openSearchResult(entry);
                         onOpenChange(false);

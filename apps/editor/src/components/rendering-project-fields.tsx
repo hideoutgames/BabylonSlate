@@ -6,6 +6,7 @@ import {
   pixelatedUpscaling,
   PLAY_FRAME_CAP_DISPLAY,
   type AntiAliasingMethod,
+  type RenderProjectSettings,
 } from "@haptic/core";
 import {
   AssetPickerControl,
@@ -15,7 +16,7 @@ import {
   selectedPickerIdentity,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@haptic/ui/components/field";
+import { FieldDescription, FieldGroup, FieldLabel } from "@haptic/ui/components/field";
 import {
   Select,
   SelectContent,
@@ -26,8 +27,19 @@ import {
 } from "@haptic/ui/components/select";
 import { Switch } from "@haptic/ui/components/switch";
 import type { RenderingProjectContext } from "./rendering-settings-sections";
+import { projectSettingDefaults, settingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 
 /** Project-only Rendering controls that `RENDERING_SETTINGS_SECTIONS` places. */
+
+/** Resets for render settings, each by the settings its row edits. */
+function renderReset({ render, setRender }: RenderingProjectContext) {
+  const defaults = projectSettingDefaults().render;
+  return (...keys: (keyof RenderProjectSettings)[]) => {
+    const pick = (source: RenderProjectSettings) => Object.fromEntries(keys.map((key) => [key, source[key]]));
+    return settingReset(pick(render), pick(defaults), (values) => setRender({ ...render, ...values }));
+  };
+}
 
 // Label tooltips that also stay their control's screen-reader description.
 const CUSTOM_RESOLUTION_HINT = "Sets the design size for Play and exported games. Overrides Follow System.";
@@ -46,7 +58,10 @@ export function PlayFrameCapField({ projectDocument, updateProjectSettings }: Pi
   const capped = cap > 0;
   return (
     <>
-      <Field className="settings-field">
+      <SettingsField
+        name="Play Frame Cap"
+        reset={settingReset(cap, PLAY_FRAME_CAP_DISPLAY, (playFrameCap) => updateProjectSettings({ playFrameCap }))}
+      >
         <LabelHint hint={PLAY_FRAME_CAP_HINT}>
           <FieldLabel htmlFor="setting-play-frame-cap">Play Frame Cap</FieldLabel>
         </LabelHint>
@@ -64,9 +79,13 @@ export function PlayFrameCapField({ projectDocument, updateProjectSettings }: Pi
           </SelectGroup></SelectContent>
         </Select>
         <FieldDescription id="setting-play-frame-cap-description" className="sr-only">{PLAY_FRAME_CAP_HINT}</FieldDescription>
-      </Field>
+      </SettingsField>
       {capped ? (
-        <Field className="settings-field settings-field-dependent">
+        <SettingsField
+          name="Frames per Second"
+          dependent
+          reset={settingReset(cap, DEFAULT_CUSTOM_FRAME_CAP, (playFrameCap) => updateProjectSettings({ playFrameCap }))}
+        >
           <FieldLabel htmlFor="setting-play-frame-cap-fps">Frames per Second</FieldLabel>
           <NumberField
             id="setting-play-frame-cap-fps"
@@ -77,15 +96,17 @@ export function PlayFrameCapField({ projectDocument, updateProjectSettings }: Pi
             value={cap}
             onChange={(playFrameCap) => updateProjectSettings({ playFrameCap })}
           />
-        </Field>
+        </SettingsField>
       ) : null}
     </>
   );
 }
 
-export function RenderModeField({ render, setRender }: RenderingProjectContext) {
+export function RenderModeField(context: RenderingProjectContext) {
+  const { render, setRender } = context;
+  const reset = renderReset(context);
   return (
-    <Field className="settings-field">
+    <SettingsField name="Render Mode" reset={reset("mode")}>
       <LabelHint hint="CEL uses banded lighting. Scenes can override its style.">
         <FieldLabel htmlFor="setting-render-mode">Render Mode</FieldLabel>
       </LabelHint>
@@ -101,13 +122,15 @@ export function RenderModeField({ render, setRender }: RenderingProjectContext) 
           <SelectItem value="cel">CEL</SelectItem>
         </SelectGroup></SelectContent>
       </Select>
-    </Field>
+    </SettingsField>
   );
 }
 
-export function LargeWorldRenderingField({ render, setRender }: RenderingProjectContext) {
+export function LargeWorldRenderingField(context: RenderingProjectContext) {
+  const { render, setRender } = context;
+  const reset = renderReset(context);
   return (
-    <Field orientation="horizontal" className="settings-field">
+    <SettingsField name="Large World Rendering" orientation="horizontal" reset={reset("largeWorldRendering")}>
       <LabelHint hint={LARGE_WORLD_HINT}>
         <FieldLabel htmlFor="setting-render-large-world">Large World Rendering</FieldLabel>
       </LabelHint>
@@ -119,7 +142,7 @@ export function LargeWorldRenderingField({ render, setRender }: RenderingProject
         data-testid="setting-render-large-world"
       />
       <FieldDescription id="setting-render-large-world-description" className="sr-only">{LARGE_WORLD_HINT}</FieldDescription>
-    </Field>
+    </SettingsField>
   );
 }
 
@@ -128,10 +151,12 @@ const OCCLUSION_CULLING_HINT = "In Play and packaged games, objects wholly hidde
 const antiAliasingMethodLabels: Record<AntiAliasingMethod, string> = { msaa: "MSAA", fxaa: "FXAA", off: "Off" };
 
 /** Anti-Aliasing Method: the technique; each device's Anti-Aliasing Quality (Scalability) decides its cost. */
-export function AntiAliasingMethodField({ render, setRender }: RenderingProjectContext) {
+export function AntiAliasingMethodField(context: RenderingProjectContext) {
+  const { render, setRender } = context;
+  const reset = renderReset(context);
   const method = render.antiAliasing?.method ?? DEFAULT_ANTI_ALIASING_METHOD;
   return (
-    <Field className="settings-field">
+    <SettingsField name="Anti-Aliasing Method" reset={reset("antiAliasing")}>
       <LabelHint hint={ANTI_ALIASING_METHOD_HINT}>
         <FieldLabel htmlFor="setting-anti-aliasing-method">Anti-Aliasing Method</FieldLabel>
       </LabelHint>
@@ -153,13 +178,15 @@ export function AntiAliasingMethodField({ render, setRender }: RenderingProjectC
           Upscaling is Pixelated: the world draws without anti-aliasing.
         </FieldDescription>
       ) : null}
-    </Field>
+    </SettingsField>
   );
 }
 
-export function OcclusionCullingField({ render, setRender }: RenderingProjectContext) {
+export function OcclusionCullingField(context: RenderingProjectContext) {
+  const { render, setRender } = context;
+  const reset = renderReset(context);
   return (
-    <Field orientation="horizontal" className="settings-field">
+    <SettingsField name="Occlusion Culling" orientation="horizontal" reset={reset("occlusionCulling")}>
       <LabelHint hint={OCCLUSION_CULLING_HINT}>
         <FieldLabel htmlFor="setting-occlusion-culling">Occlusion Culling</FieldLabel>
       </LabelHint>
@@ -171,14 +198,16 @@ export function OcclusionCullingField({ render, setRender }: RenderingProjectCon
         data-testid="setting-occlusion-culling"
       />
       <FieldDescription id="setting-occlusion-culling-description" className="sr-only">{OCCLUSION_CULLING_HINT}</FieldDescription>
-    </Field>
+    </SettingsField>
   );
 }
 
-export function ResolutionFields({ render, setRender }: RenderingProjectContext) {
+export function ResolutionFields(context: RenderingProjectContext) {
+  const { render, setRender } = context;
+  const reset = renderReset(context);
   return (
     <FieldGroup className="gap-2">
-      <Field orientation="horizontal" className="settings-field">
+      <SettingsField name="Custom Resolution" orientation="horizontal" reset={reset("customResolution")}>
         <LabelHint hint={CUSTOM_RESOLUTION_HINT}>
           <FieldLabel htmlFor="setting-render-custom">Custom Resolution</FieldLabel>
         </LabelHint>
@@ -190,8 +219,8 @@ export function ResolutionFields({ render, setRender }: RenderingProjectContext)
           data-testid="setting-render-custom"
         />
         <FieldDescription id="setting-render-custom-description" className="sr-only">{CUSTOM_RESOLUTION_HINT}</FieldDescription>
-      </Field>
-      <Field className="settings-field settings-field-dependent">
+      </SettingsField>
+      <SettingsField name="Render Size" dependent disabled={!render.customResolution} reset={reset("width", "height")}>
         <FieldLabel htmlFor="setting-render-width">Render Size</FieldLabel>
         <div className="flex items-center gap-2">
           <NumberField
@@ -218,8 +247,8 @@ export function ResolutionFields({ render, setRender }: RenderingProjectContext)
             aria-label="Render Height"
           />
         </div>
-      </Field>
-      <Field orientation="horizontal" className="settings-field settings-field-dependent" data-disabled={!render.customResolution}>
+      </SettingsField>
+      <SettingsField name="Black Bars" orientation="horizontal" dependent disabled={!render.customResolution} reset={reset("blackBars")}>
         <LabelHint hint={BLACK_BARS_HINT}>
           <FieldLabel htmlFor="setting-render-black-bars">Black Bars</FieldLabel>
         </LabelHint>
@@ -232,9 +261,9 @@ export function ResolutionFields({ render, setRender }: RenderingProjectContext)
           data-testid="setting-render-black-bars"
         />
         <FieldDescription id="setting-render-black-bars-description" className="sr-only">{BLACK_BARS_HINT}</FieldDescription>
-      </Field>
+      </SettingsField>
       {render.customResolution ? (
-        <Field className="settings-field settings-field-dependent">
+        <SettingsField name="Upscaling" dependent reset={reset("upscaling")}>
           <LabelHint hint={UPSCALING_HINT}>
             <FieldLabel htmlFor="setting-render-upscaling">Upscaling</FieldLabel>
           </LabelHint>
@@ -252,10 +281,16 @@ export function ResolutionFields({ render, setRender }: RenderingProjectContext)
             </SelectGroup></SelectContent>
           </Select>
           <FieldDescription id="setting-render-upscaling-description" className="sr-only">{UPSCALING_HINT}</FieldDescription>
-        </Field>
+        </SettingsField>
       ) : null}
       {render.customResolution ? (
-        <Field orientation="horizontal" className="settings-field settings-field-dependent" data-disabled={!pixelatedUpscaling(render)}>
+        <SettingsField
+          name="Native Resolution Scene Layers"
+          orientation="horizontal"
+          dependent
+          disabled={!pixelatedUpscaling(render)}
+          reset={reset("nativeResolutionSceneLayers")}
+        >
           <LabelHint hint={NATIVE_LAYERS_HINT}>
             <FieldLabel htmlFor="setting-render-native-layers">Native Resolution Scene Layers</FieldLabel>
           </LabelHint>
@@ -268,7 +303,7 @@ export function ResolutionFields({ render, setRender }: RenderingProjectContext)
             data-testid="setting-render-native-layers"
           />
           <FieldDescription id="setting-render-native-layers-description" className="sr-only">{NATIVE_LAYERS_HINT}</FieldDescription>
-        </Field>
+        </SettingsField>
       ) : null}
     </FieldGroup>
   );

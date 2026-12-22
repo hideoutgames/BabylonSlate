@@ -318,7 +318,7 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
                 )}
                 <IconActionButton
                   variant="ghost"
-                  className="ml-auto pointer-coarse:min-w-11"
+                  className="ml-auto pointer-coarse:min-w-[var(--touch-control)]"
                   label={`Duplicate Control ${index + 1}`}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -333,7 +333,7 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
                 </IconActionButton>
                 <IconActionButton
                   variant="ghost"
-                  className="pointer-coarse:min-w-11"
+                  className="pointer-coarse:min-w-[var(--touch-control)]"
                   label={`Remove Control ${index + 1}`}
                   onClick={(event) => {
                     event.stopPropagation();

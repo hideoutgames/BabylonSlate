@@ -8,7 +8,7 @@ A flat surface that shows the scene reflected from the current camera.
 
 ## Add it
 
-Select an actor, then choose **Add Component > Rendering > Mirror**. You can also place a ready-made actor from **Place Actors > Rendering > Mirror**.
+Select an actor, then choose **Add Component > Rendering > Mirror**. You can also place a ready-made actor from **Place Actors > Environment > Mirror**.
 
 ## Settings
 

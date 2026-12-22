@@ -13,6 +13,7 @@ import {
   resolveTypeVisual,
 } from "@haptic/editor-kit";
 import { cn } from "@haptic/ui/lib/utils";
+import { GRAPH_NODE_FRAME } from "./node-frame";
 
 type AssetReferenceData = {
   title?: string;
@@ -34,7 +35,8 @@ export function AssetReferenceNode({
   return (
     <div
       className={cn(
-        "asset-reference-node flex h-12 w-56 items-center gap-2.5 rounded-md border border-border bg-graph-node px-2.5 text-card-foreground shadow-sm",
+        "asset-reference-node flex h-12 w-56 items-center gap-2.5 rounded-lg bg-graph-node px-2.5 text-card-foreground",
+        GRAPH_NODE_FRAME,
         data.missing && "border-dashed",
       )}
       title={`${data.title ?? id}\n${typeLabel}\n${data.path ?? id}`}

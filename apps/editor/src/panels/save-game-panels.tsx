@@ -17,8 +17,9 @@ import { memberNameError, nextCopyName } from "@haptic/assets";
 import {
   AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, LabelHint, PanelFrame,
   PinShapeGlyph, PinTypeMenu, PinTypePicker, PropertyGrid, SearchInput, TreeView, TypeColorMark,
-  classRowIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, useTouchUi, type PropertyRow, type Vector3Value,
+  classRowIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, type PropertyRow, type Vector3Value,
 } from "@haptic/editor-kit";
+import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { Button } from "@haptic/ui/components/button";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Empty, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
@@ -269,7 +270,7 @@ export function SaveGameFieldsPanel(_props: IDockviewPanelProps) {
   const [query, setQuery] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null);
-  const touchRows = useTouchUi();
+  const touchRows = usePhoneTouchSizing();
   const needle = query.trim().toLocaleLowerCase();
   const fields = definition?.fields.filter((field) => `${field.name} ${fieldTypeLabel(field)}`.toLocaleLowerCase().includes(needle)) ?? [];
   const source = linked ? dataDefinitions.find((entry) => entry.guid === stored?.dataDefinitionId) : undefined;
@@ -298,10 +299,10 @@ export function SaveGameFieldsPanel(_props: IDockviewPanelProps) {
   return <PanelFrame data-testid="save-game-fields-panel">
     <div className="flex flex-col gap-2 p-2">
       {/* A linked Save Game's fields are edited in their Data Definition. */}
-      <div>{linked ? source ? <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={!openAsset?.canOpen(source.guid)}
+      <div>{linked ? source ? <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={!openAsset?.canOpen(source.guid)}
         onClick={() => openAsset?.openAsset(source.guid)} data-testid="save-game-open-data-definition">Open {source.name}</Button> : null
         : <PinTypeMenu title="Field Type" types={types} labels={FIELD_PICKER_LABELS} onSelect={(type) => addField(type as FieldPickerType)} data-testid="save-game-add-field-menu">
-          <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={!definition} data-testid="save-game-add-field"><PlusIcon data-icon="inline-start" />Add Field</Button>
+          <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={!definition} data-testid="save-game-add-field"><PlusIcon data-icon="inline-start" />Add Field</Button>
         </PinTypeMenu>}</div>
       <SearchInput value={query} onChange={setQuery} placeholder="Search Fields" aria-label="Search Fields" data-testid="save-game-fields-search" />
       {error ? <Alert variant="destructive"><AlertTitle>Invalid Save Definition</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
@@ -462,8 +463,8 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
         </> : null}
         <FieldDefaultEditor field={selectedField} onChange={setDefault}
           onCreateKey={(entries) => nextMapKey(selectedField, entries, catalog.schemas, catalog.enumMembers)} />
-        {linked ? overridden ? <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" onClick={resetDefault} data-testid="save-game-reset-default">Use Data Definition Default</Button></div> : null
-          : <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" aria-label={`Duplicate ${selectedField.name}`} data-testid="save-game-duplicate-field" onClick={() => {
+        {linked ? overridden ? <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" onClick={resetDefault} data-testid="save-game-reset-default">Use Data Definition Default</Button></div> : null
+          : <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" aria-label={`Duplicate ${selectedField.name}`} data-testid="save-game-duplicate-field" onClick={() => {
             const index = stored.fields.findIndex((field) => field.id === selectedField.id);
             const original = stored.fields[index];
             if (!original) return;
@@ -471,7 +472,7 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
             const fields = [...stored.fields];
             fields.splice(index + 1, 0, copy);
             void commit({ ...stored, fields }).then((applied) => { if (applied) select(copy.id); });
-          }}>Duplicate Field</Button><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" aria-label={`Remove ${selectedField.name}`} onClick={() => {
+          }}>Duplicate Field</Button><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" aria-label={`Remove ${selectedField.name}`} onClick={() => {
             // Get and Set Save Field nodes name the field by id, so every script is checked.
             deleteCheck.requestDelete({
               owner: path ? { path, content: stored } : null,
@@ -486,7 +487,7 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
       </FieldSet> : <Empty><EmptyHeader><EmptyTitle>No Field Selected</EmptyTitle></EmptyHeader></Empty>}
       <FieldSet className="gap-2">
         <LabelHint hint="The project default Save Game adds its fields to NodeGraphs."><FieldLegend>Save Setup</FieldLegend></LabelHint>
-        <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={!guid || !projectDocument || isDefault} onClick={() => { if (guid && settings) updateProjectSettings({ saveGame: { ...settings, definitionGuid: guid } }); }}>{isDefault ? "Project Default" : "Use as Project Default"}</Button></div>
+        <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={!guid || !projectDocument || isDefault} onClick={() => { if (guid && settings) updateProjectSettings({ saveGame: { ...settings, definitionGuid: guid } }); }}>{isDefault ? "Project Default" : "Use as Project Default"}</Button></div>
         {isDefault && settings ? <PropertyGrid rows={[
           { id: `${documentId}-save-default-slot`, kind: "text", label: "Default Slot", value: settings.defaultSlot, description: "Save Game and Load Game use this slot when none is specified.", onChange: (defaultSlot) => updateProjectSettings({ saveGame: { ...settings, defaultSlot } }) },
           { id: `${documentId}-save-default-profile`, kind: "text", label: "Default Profile", value: settings.defaultProfile, description: "Keeps each player's saves together.", onChange: (defaultProfile) => updateProjectSettings({ saveGame: { ...settings, defaultProfile } }) },

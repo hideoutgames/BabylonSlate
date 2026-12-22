@@ -86,7 +86,7 @@ export function InlineRenameInput({ value, onDone, validate, className, "aria-la
     autoComplete="off"
     autoCorrect="off"
     enterKeyHint="done"
-    className={cn("h-6 min-h-6 min-w-0 flex-1 rounded-sm px-1 py-0 text-[13px] md:text-[13px] pointer-coarse:h-9", className)}
+    className={cn("h-6 min-h-6 min-w-0 flex-1 rounded-sm px-1 py-0 text-[13px] md:text-[13px] pointer-coarse:h-[calc(var(--touch-control)-4px)]", className)}
     aria-invalid={error ? true : undefined}
     aria-describedby={error ? errorId : undefined}
     onChange={error ? () => setError(null) : undefined}

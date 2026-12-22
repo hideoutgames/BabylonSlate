@@ -319,7 +319,7 @@ export function NumericDragField({
           id={id}
           className={cn(
             // A narrow axis cuts Mixed Values with an ellipsis rather than mid-word.
-            "h-[var(--chrome-row,28px)] min-h-[var(--chrome-row,28px)] w-full min-w-0 text-ellipsis rounded-md border border-input bg-control px-1.5 py-0 text-xs",
+            "h-[var(--chrome-row,28px)] min-h-[var(--chrome-row,28px)] w-full min-w-0 text-ellipsis rounded-md border border-input bg-control px-2 py-0 text-xs outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
             !label && "pr-6",
           )}
           aria-label={ariaLabel ?? (label || undefined)}

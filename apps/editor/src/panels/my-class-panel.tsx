@@ -6,6 +6,7 @@ import {
   ContextMenuOverlay,
   PanelFrame,
   PinTypeMenu,
+  TreeFolderIcon,
   TreeView,
   PinShapeGlyph,
   TypeColorMark,
@@ -83,7 +84,7 @@ import { useDeleteWithReferenceCheck } from "../components/use-delete-with-refer
 import { addDispatcherNodes } from "../lib/class-member-nodes";
 import { spawnInView } from "../lib/class-member-view-spawn";
 import { classMemberReferenceTargets } from "../lib/class-member-references";
-import { FolderIcon, PlusIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { GraphDropHint, NodeKindIcon, nodeKind, type GraphDropHintState, type NodeKind } from "@haptic/graph-ui";
 import {
   useDocumentActions,
@@ -562,7 +563,7 @@ export function blueprintTreeNodes(
           depth,
           hasChildren: true,
           expanded: childExpanded,
-          icon: <FolderIcon />,
+          icon: <TreeFolderIcon open={childExpanded} />,
           draggable: false,
         });
         if (childExpanded) pushFolder(child, depth + 1);
@@ -581,7 +582,7 @@ export function blueprintTreeNodes(
         depth: 1,
         hasChildren: true,
         expanded: open,
-        icon: <FolderIcon />,
+        icon: <TreeFolderIcon open={open} />,
         draggable: false,
       });
       if (open) for (const actor of sceneActors) rows.push(memberTreeNode(actor, section.id, 2));
@@ -999,6 +1000,7 @@ function ClassMembersView({
                 data-testid={`class-add-${section.id}-menu`}
               >
                 <IconActionButton
+                  variant="ghost"
                   label={addLabel}
                   size={touchSizing ? "touch-icon" : "icon-sm"}
                   data-testid={`class-add-${section.id}`}
@@ -1029,6 +1031,7 @@ function ClassMembersView({
                 data-testid={event ? "add-event-menu" : "add-function-menu"}
               >
                 <IconActionButton
+                  variant="ghost"
                   label={addLabel}
                   size={touchSizing ? "touch-icon" : "icon-sm"}
                   data-testid={`class-add-${section.id}`}
@@ -1043,7 +1046,8 @@ function ClassMembersView({
           ...row,
           trailing: (
             <IconActionButton
-              label={addLabel}
+              variant="ghost"
+                  label={addLabel}
               size={touchSizing ? "touch-icon" : "icon-sm"}
               data-testid={`class-add-${section.id}`}
               onClick={(event) => {
@@ -1689,7 +1693,7 @@ export function MyClassPanel(props: MyClassPanelProps) {
     <PanelFrame data-testid="my-class-panel">
       <div className="flex h-full min-h-0 flex-col">
       {className ? (
-        <p className="shrink-0 border-b border-border px-2 py-1 text-xs text-muted-foreground">
+        <p className="shrink-0 px-3 pt-1 pb-1.5 text-xs text-muted-foreground">
           {embedded ? `${embedded.className} ${embedded.parentClass === "Scene" ? "Scene Script" : "Scene Layer Script"}` : className}
         </p>
       ) : null}

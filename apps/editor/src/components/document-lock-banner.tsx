@@ -26,7 +26,7 @@ export function DocumentLockBanner({
           <Button
             type="button"
             variant="outline"
-            className="min-h-[var(--touch-target,44px)]"
+            className="min-h-[var(--touch-control)]"
             data-testid="document-lock-edit-anyway"
             onClick={() => sourceControl.setEditAnyway(path)}
           >

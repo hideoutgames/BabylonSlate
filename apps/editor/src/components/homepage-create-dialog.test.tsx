@@ -461,12 +461,29 @@ describe("Project Composer", () => {
   });
 
   it("keeps the chosen template fixed while project creation is in progress", () => {
-    render(<Composer busy />);
+    const template = (id: string) => screen.getByTestId(`create-project-${id}`).getAttribute("aria-pressed");
+    const { rerender } = render(<Composer busy />);
     expect(
       screen.getByRole("button", { name: "Choose Template" }),
     ).toHaveProperty("disabled", true);
-    fireEvent.click(screen.getByRole("button", { name: "Choose Template" }));
-    expect(screen.queryByTestId("create-project-templates")).toBeNull();
+    fireEvent.click(screen.getByTestId("create-project-2d"));
+    expect([template("empty"), template("2d")]).toEqual(["true", "false"]);
+    rerender(<Composer />);
+    fireEvent.click(screen.getByTestId("create-project-2d"));
+    expect([template("empty"), template("2d")]).toEqual(["false", "true"]);
+  });
+
+  it("previews the project's card as its name, color and hosting are chosen", () => {
+    render(<Composer initialHosting="local" />);
+    const card = screen.getByTestId("project-identity-preview");
+    fireEvent.change(screen.getByTestId("create-project-name"), { target: { value: "Moon Garden" } });
+    fireEvent.click(screen.getByRole("button", { name: "Violet" }));
+    expect(card.textContent).toContain("Moon Garden");
+    expect(card.textContent).toContain("Just now");
+    expect(card.querySelector(".homepage-project-cover")?.getAttribute("data-color")).toBe("violet");
+    expect(card.textContent).not.toContain("Source Control");
+    fireEvent.click(screen.getByTestId("create-project-hosting-remote"));
+    expect(card.textContent).toContain("Source Control");
   });
 
   it("guards submission and Escape dismissal while an edit is saving", async () => {

@@ -8,7 +8,7 @@ Marks where another Scene loads into the running game, so you can stream parts o
 
 ## Add it
 
-Choose **Place Actors > Environment > Scene Streaming**. It is not in the **Add Component** menu.
+Choose **Place Actors > Gameplay > Scene Streaming**. It is not in the **Add Component** menu.
 
 The new actor holds a Scene Streaming component and a 3D Text label that shows the target Scene's name. The label appears only in the editor.
 

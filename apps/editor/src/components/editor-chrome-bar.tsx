@@ -38,7 +38,7 @@ import {
   CircleAlertIcon,
   BookOpenTextIcon,
 } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CONTENT_BROWSER_ID,
   isChromeDocumentId,
@@ -88,7 +88,6 @@ import { usePhoneLayout } from "../shell/use-platform-layout";
 import { TOOLBAR_OVERFLOW_PRIORITY } from "../lib/toolbar-overflow-priority";
 import { useOpenDocumentationPage } from "../lib/documentation-tab";
 import { DOCUMENTATION_HOME } from "../lib/documentation-targets";
-import { ProjectIdentityMark } from "./project-identity-mark";
 import { DocumentSwitcher } from "./document-switcher";
 import { DocumentTitle, documentTooltip, useDocumentLock } from "./document-title";
 import {
@@ -225,6 +224,12 @@ function SortableDocumentTab({
     isDragging,
   } = useSortable({ id: doc.id });
 
+  // A document opened or picked while its tab is scrolled out of the bar brings the tab into view.
+  const tabRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (active) tabRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [active]);
+
   const style = {
     transform: transform
       ? CSS.Transform.toString({ ...transform, y: 0 })
@@ -234,7 +239,10 @@ function SortableDocumentTab({
 
   return (
     <div
-      ref={setNodeRef}
+      ref={(node) => {
+        tabRef.current = node;
+        setNodeRef(node);
+      }}
       style={style}
       data-testid="document-tab"
       data-active={active ? "true" : "false"}
@@ -354,7 +362,7 @@ export function EditorChromeBar({
   const openDocuments = useOpenDocumentTabs();
   const openDocumentationPage = useOpenDocumentationPage();
   const openDocumentationHome = useCallback(() => openDocumentationPage(DOCUMENTATION_HOME.path), [openDocumentationPage]);
-  const { projectName, projectDocument } = useProjectState();
+  const { projectName } = useProjectState();
   const {
     activeDocumentId,
     canUndoActiveDocument,
@@ -592,7 +600,7 @@ export function EditorChromeBar({
         render={
           <Button
             size="sm"
-            variant="ghost"
+            variant="outline"
             data-testid="debug-menu"
             className="chrome-action-button"
             aria-label="Debug"
@@ -832,7 +840,7 @@ export function EditorChromeBar({
           }
         >
           <SettingsIcon data-icon="inline-start" />
-          Settings
+          <span className="chrome-wide-label">Settings</span>
           <ChevronDownIcon data-icon="inline-end" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-max min-w-44 whitespace-nowrap">
@@ -907,148 +915,6 @@ export function EditorChromeBar({
 
   return (
     <div className="editor-chrome-shell" data-phone={phone ? "true" : "false"}>
-      <header className="editor-chrome-bar" data-testid="editor-chrome-bar">
-        {!phone ? (
-          <div
-            className="editor-chrome-title"
-            data-testid="project-name"
-            title={projectName || undefined}
-          >
-            <ProjectIdentityMark
-              appearance={projectDocument?.metadata.appearance}
-              className="editor-chrome-brand"
-            />
-            <span className="editor-chrome-project">
-              {projectName ?? ""}
-            </span>
-          </div>
-        ) : null}
-        {phone ? (
-          <div className="editor-phone-documents">
-            <Button
-              variant="ghost"
-              size={touch ? "touch-icon" : "icon-sm"}
-              aria-label="Content Browser"
-              title="Content Browser"
-              onClick={() => setActiveDocument(CONTENT_BROWSER_ID)}
-              aria-current={
-                activeDocumentId === CONTENT_BROWSER_ID ? "page" : undefined
-              }
-            >
-              <LayoutGridIcon />
-            </Button>
-            {sourceControlDoc ? (
-              <Button
-                variant="ghost"
-                size={touch ? "touch-icon" : "icon-sm"}
-                aria-label="Source Control"
-                title="Source Control"
-                data-testid="phone-source-control"
-                onClick={() => setActiveDocument(SOURCE_CONTROL_ID)}
-                aria-current={
-                  activeDocumentId === SOURCE_CONTROL_ID ? "page" : undefined
-                }
-              >
-                <ChromeDocumentIcon kind="source-control" />
-              </Button>
-            ) : null}
-            <DocumentSwitcher
-              documents={visibleDocuments}
-              resolveVisual={resolveDocumentVisual}
-              activeDocumentId={activeDocumentId}
-              onSelect={setActiveDocument}
-              onClose={onCloseDocument ?? closeDocument}
-              onCloseAll={onCloseAllDocuments}
-              hasClosableDocuments={hasClosableDocuments}
-              compact
-            />
-          </div>
-        ) : (
-          <div className="editor-chrome-tabs" data-testid="document-tab-bar">
-            <div
-              className="editor-chrome-tabs-pinned"
-              data-testid="document-tab-pinned"
-            >
-              {contentBrowserDoc ? (
-                <PinnedDocumentTab
-                  doc={contentBrowserDoc}
-                  icon={kindIcon(contentBrowserDoc.ref, resolveDocumentVisual)}
-                  active={activeDocumentId === CONTENT_BROWSER_ID}
-                  onSelect={() => setActiveDocument(CONTENT_BROWSER_ID)}
-                />
-              ) : null}
-              {pinnedSceneDoc ? (
-                <PinnedDocumentTab
-                  doc={pinnedSceneDoc}
-                  icon={kindIcon(pinnedSceneDoc.ref, resolveDocumentVisual)}
-                  active={activeDocumentId === pinnedSceneDoc.id}
-                  onSelect={() => setActiveDocument(pinnedSceneDoc.id)}
-                  onClose={() =>
-                    onCloseDocument
-                      ? onCloseDocument(pinnedSceneDoc.id)
-                      : closeDocument(pinnedSceneDoc.id)
-                  }
-                />
-              ) : null}
-            </div>
-
-            <div
-              className="editor-chrome-tabs-scroll"
-              data-testid="document-tab-scroll"
-            >
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                onDragEnd={handleDragEnd}
-              >
-                <SortableContext
-                  items={scrollableDocs.map((doc) => doc.id)}
-                  strategy={horizontalListSortingStrategy}
-                >
-                  {scrollableDocs.map((doc) => (
-                    <SortableDocumentTab
-                      key={doc.id}
-                      doc={doc}
-                      icon={kindIcon(doc.ref, resolveDocumentVisual)}
-                      active={doc.id === activeDocumentId}
-                      onSelect={() => setActiveDocument(doc.id)}
-                      onClose={() =>
-                        onCloseDocument
-                          ? onCloseDocument(doc.id)
-                          : closeDocument(doc.id)
-                      }
-                    />
-                  ))}
-                </SortableContext>
-              </DndContext>
-            </div>
-            {sourceControlDoc ? (
-              <div
-                className="editor-chrome-tabs-pinned editor-chrome-tabs-pinned-end"
-                data-testid="document-tab-pinned-end"
-              >
-                <PinnedDocumentTab
-                  doc={sourceControlDoc}
-                  icon={kindIcon(sourceControlDoc.ref, resolveDocumentVisual)}
-                  active={activeDocumentId === SOURCE_CONTROL_ID}
-                  onSelect={() => setActiveDocument(SOURCE_CONTROL_ID)}
-                  badge={<SourceControlTabCount />}
-                />
-              </div>
-            ) : null}
-            <DocumentSwitcher
-              documents={visibleDocuments}
-              resolveVisual={resolveDocumentVisual}
-              activeDocumentId={activeDocumentId}
-              onSelect={setActiveDocument}
-              onClose={onCloseDocument ?? closeDocument}
-              onCloseAll={onCloseAllDocuments}
-              hasClosableDocuments={hasClosableDocuments}
-            />
-          </div>
-        )}
-      </header>
-
       <ToolbarOverflow
         className="editor-global-toolbar"
         data-testid="editor-global-toolbar"
@@ -1263,7 +1129,6 @@ export function EditorChromeBar({
                 render={
                   <Button
                     size="sm"
-                    variant="ghost"
                     data-testid="play-preview"
                     className="chrome-action-button chrome-play-button"
                     aria-label={simulating
@@ -1353,6 +1218,133 @@ export function EditorChromeBar({
           )}
         </ToolbarOverflowTrack>
       </ToolbarOverflow>
+
+      <header className="editor-chrome-bar" data-testid="editor-chrome-bar">
+        {phone ? (
+          <div className="editor-phone-documents">
+            <Button
+              variant="ghost"
+              size={touch ? "touch-icon" : "icon-sm"}
+              aria-label="Content Browser"
+              title="Content Browser"
+              onClick={() => setActiveDocument(CONTENT_BROWSER_ID)}
+              aria-current={
+                activeDocumentId === CONTENT_BROWSER_ID ? "page" : undefined
+              }
+            >
+              <LayoutGridIcon />
+            </Button>
+            {sourceControlDoc ? (
+              <Button
+                variant="ghost"
+                size={touch ? "touch-icon" : "icon-sm"}
+                aria-label="Source Control"
+                title="Source Control"
+                data-testid="phone-source-control"
+                onClick={() => setActiveDocument(SOURCE_CONTROL_ID)}
+                aria-current={
+                  activeDocumentId === SOURCE_CONTROL_ID ? "page" : undefined
+                }
+              >
+                <ChromeDocumentIcon kind="source-control" />
+              </Button>
+            ) : null}
+            <DocumentSwitcher
+              documents={visibleDocuments}
+              resolveVisual={resolveDocumentVisual}
+              activeDocumentId={activeDocumentId}
+              onSelect={setActiveDocument}
+              onClose={onCloseDocument ?? closeDocument}
+              onCloseAll={onCloseAllDocuments}
+              hasClosableDocuments={hasClosableDocuments}
+              compact
+            />
+          </div>
+        ) : (
+          <div className="editor-chrome-tabs" data-testid="document-tab-bar">
+            <div
+              className="editor-chrome-tabs-pinned"
+              data-testid="document-tab-pinned"
+            >
+              {contentBrowserDoc ? (
+                <PinnedDocumentTab
+                  doc={contentBrowserDoc}
+                  icon={kindIcon(contentBrowserDoc.ref, resolveDocumentVisual)}
+                  active={activeDocumentId === CONTENT_BROWSER_ID}
+                  onSelect={() => setActiveDocument(CONTENT_BROWSER_ID)}
+                />
+              ) : null}
+              {pinnedSceneDoc ? (
+                <PinnedDocumentTab
+                  doc={pinnedSceneDoc}
+                  icon={kindIcon(pinnedSceneDoc.ref, resolveDocumentVisual)}
+                  active={activeDocumentId === pinnedSceneDoc.id}
+                  onSelect={() => setActiveDocument(pinnedSceneDoc.id)}
+                  onClose={() =>
+                    onCloseDocument
+                      ? onCloseDocument(pinnedSceneDoc.id)
+                      : closeDocument(pinnedSceneDoc.id)
+                  }
+                />
+              ) : null}
+            </div>
+
+            <div
+              className="editor-chrome-tabs-scroll"
+              data-testid="document-tab-scroll"
+            >
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragEnd={handleDragEnd}
+              >
+                <SortableContext
+                  items={scrollableDocs.map((doc) => doc.id)}
+                  strategy={horizontalListSortingStrategy}
+                >
+                  {scrollableDocs.map((doc) => (
+                    <SortableDocumentTab
+                      key={doc.id}
+                      doc={doc}
+                      icon={kindIcon(doc.ref, resolveDocumentVisual)}
+                      active={doc.id === activeDocumentId}
+                      onSelect={() => setActiveDocument(doc.id)}
+                      onClose={() =>
+                        onCloseDocument
+                          ? onCloseDocument(doc.id)
+                          : closeDocument(doc.id)
+                      }
+                    />
+                  ))}
+                </SortableContext>
+              </DndContext>
+            </div>
+            {sourceControlDoc ? (
+              <div
+                className="editor-chrome-tabs-pinned editor-chrome-tabs-pinned-end"
+                data-testid="document-tab-pinned-end"
+              >
+                <PinnedDocumentTab
+                  doc={sourceControlDoc}
+                  icon={kindIcon(sourceControlDoc.ref, resolveDocumentVisual)}
+                  active={activeDocumentId === SOURCE_CONTROL_ID}
+                  onSelect={() => setActiveDocument(SOURCE_CONTROL_ID)}
+                  badge={<SourceControlTabCount />}
+                />
+              </div>
+            ) : null}
+            <DocumentSwitcher
+              documents={visibleDocuments}
+              resolveVisual={resolveDocumentVisual}
+              activeDocumentId={activeDocumentId}
+              onSelect={setActiveDocument}
+              onClose={onCloseDocument ?? closeDocument}
+              onCloseAll={onCloseAllDocuments}
+              hasClosableDocuments={hasClosableDocuments}
+            />
+          </div>
+        )}
+      </header>
 
       <GlobalSearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
       {featureTestCheck ? (

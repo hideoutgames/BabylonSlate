@@ -5,8 +5,8 @@ import {
 
 /** Matches `grid-cols-[repeat(auto-fill,9rem)]` at a 16px root. */
 export const CONTENT_BROWSER_TILE_WIDTH_PX = 144;
-/** Square thumb plus a 52px title/type panel; statuses overlay the thumb. */
-export const CONTENT_BROWSER_TILE_HEIGHT_PX = 196;
+/** A 116px picture plus a 52px title/type panel; statuses overlay the picture. */
+export const CONTENT_BROWSER_TILE_HEIGHT_PX = 168;
 /** Matches `gap-2`. */
 export const CONTENT_BROWSER_GRID_GAP_PX = 8;
 /** Matches `p-3`. */

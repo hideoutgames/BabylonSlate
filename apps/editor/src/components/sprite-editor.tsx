@@ -76,7 +76,7 @@ export function SpriteDetailsPanel(_props: IDockviewPanelProps) {
   );
 }
 
-const TOOL_ITEM = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 const CHECKERBOARD =
   "conic-gradient(var(--muted) 0.25turn, var(--background) 0.25turn 0.5turn, var(--muted) 0.5turn 0.75turn, var(--background) 0.75turn)";
 /** Surface pixels kept clear around a fitted frame. */

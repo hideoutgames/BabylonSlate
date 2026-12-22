@@ -88,7 +88,7 @@ export function RangeField({
         type="button"
         variant="outline"
         size="sm"
-        className="w-full min-w-0 justify-between gap-2 font-normal tabular-nums pointer-coarse:min-h-11"
+        className="w-full min-w-0 justify-between gap-2 font-normal tabular-nums pointer-coarse:min-h-[var(--touch-control)]"
         aria-expanded={expanded}
         aria-controls={editorId}
         aria-label={`${ariaLabel}, ${formatRangeSummary(kind, value, kind === "rotator" ? "deg" : unit)}`}

@@ -8,7 +8,7 @@ import { assetPickerAllowedTypes, variableDefaultPropertyRows } from "../lib/gra
 import { subclassClassEntries } from "../lib/component-property-rows";
 import type { useDataCatalog } from "../lib/use-data-catalog";
 
-const TOUCH_ACTION = "pointer-coarse:min-h-11";
+const TOUCH_ACTION = "pointer-coarse:min-h-[var(--touch-control)]";
 
 /** Compose the same typed controls as Class defaults without hydrating away retired fields. */
 export function DataValueEditor({ field, value, defaultValue, onChange, label, path, disabled, catalog, issues, depth = 0, visitedDefinitions = new Set<string>() }: {

@@ -46,7 +46,6 @@ import { cn } from "@haptic/ui/lib/utils";
 import type { ThemeColors } from "../lib/editor-themes";
 import { THEME_PREVIEW_HEIGHT, THEME_PREVIEW_WIDTH, ThemePreviewFrame } from "./editor-theme-preview-frame";
 import { IconActionButton } from "./icon-action-button";
-import { ProjectIdentityMark } from "./project-identity-mark";
 import "dockview-react/dist/styles/dockview.css";
 import "../shell/dockview-theme.css";
 import "../shell/editor-chrome.css";
@@ -222,11 +221,55 @@ function PreviewChrome() {
   const classVisual = resolveTypeVisual({ assetType: "Class", ancestry: ["Actor"] });
   return (
     <div className="editor-chrome-shell" data-phone="false">
-      <header className="editor-chrome-bar">
-        <div className="editor-chrome-title">
-          <ProjectIdentityMark className="editor-chrome-brand" />
-          <span className="editor-chrome-project">ShotProject</span>
+      <div className="editor-global-toolbar">
+        <div className="editor-global-toolbar-start">
+          <Button variant="outline" size="icon-sm" tabIndex={-1} disabled className="chrome-action-feedback chrome-icon-button" aria-label="Save All">
+            <SaveAllIcon />
+          </Button>
+          <Button variant="outline" size="icon-sm" tabIndex={-1} disabled className="chrome-action-feedback chrome-icon-button" aria-label="Undo">
+            <Undo2Icon />
+          </Button>
+          <Button variant="outline" size="icon-sm" tabIndex={-1} disabled className="chrome-action-feedback chrome-icon-button" aria-label="Redo">
+            <Redo2Icon />
+          </Button>
+          <Button variant="outline" size="sm" tabIndex={-1} className="chrome-action-feedback chrome-action-button">
+            <HammerIcon data-icon="inline-start" />
+            <span className="chrome-optional-label">Compile</span>
+          </Button>
         </div>
+        <div className="editor-global-toolbar-center">
+          <div className="editor-play-island">
+            <Button size="sm" tabIndex={-1} className="chrome-action-button chrome-play-button">
+              <PlayIcon data-icon="inline-start" fill="currentColor" />
+              Play
+            </Button>
+            <Button size="sm" variant="outline" tabIndex={-1} className="chrome-action-button">
+              <BugIcon data-icon="inline-start" />
+              Debug
+              <ChevronDownIcon data-icon="inline-end" />
+            </Button>
+          </div>
+        </div>
+        <div className="editor-global-toolbar-end">
+          <Button size="sm" variant="outline" tabIndex={-1} className="chrome-action-button">
+            <AppWindowIcon data-icon="inline-start" />
+            <span className="chrome-wide-label">Windows</span>
+            <ChevronDownIcon data-icon="inline-end" />
+          </Button>
+          <Toggle variant="outline" size="sm" tabIndex={-1} pressed={false} className="chrome-icon-button" aria-label="Focus">
+            <Maximize2Icon />
+          </Toggle>
+          <IconActionButton label="Search Project" tabIndex={-1} className="chrome-icon-button">
+            <SearchIcon />
+          </IconActionButton>
+          <Button size="sm" variant="outline" tabIndex={-1} className="chrome-action-button">
+            <SettingsIcon data-icon="inline-start" />
+            <span className="chrome-wide-label">Settings</span>
+            <ChevronDownIcon data-icon="inline-end" />
+          </Button>
+        </div>
+      </div>
+      <header className="editor-chrome-bar">
         <div className="editor-chrome-tabs">
           <div className="editor-chrome-tabs-pinned">
             <ChromeTab icon={<LayoutGridIcon className="size-4 shrink-0" />} label="Content Browser" />
@@ -250,54 +293,6 @@ function PreviewChrome() {
           </Button>
         </div>
       </header>
-      <div className="editor-global-toolbar">
-        <div className="editor-global-toolbar-start">
-          <Button variant="outline" size="icon-sm" tabIndex={-1} disabled className="chrome-action-feedback chrome-icon-button" aria-label="Save All">
-            <SaveAllIcon />
-          </Button>
-          <Button variant="outline" size="icon-sm" tabIndex={-1} disabled className="chrome-action-feedback chrome-icon-button" aria-label="Undo">
-            <Undo2Icon />
-          </Button>
-          <Button variant="outline" size="icon-sm" tabIndex={-1} disabled className="chrome-action-feedback chrome-icon-button" aria-label="Redo">
-            <Redo2Icon />
-          </Button>
-          <Button variant="outline" size="sm" tabIndex={-1} className="chrome-action-feedback chrome-action-button">
-            <HammerIcon data-icon="inline-start" />
-            <span className="chrome-optional-label">Compile</span>
-          </Button>
-        </div>
-        <div className="editor-global-toolbar-center">
-          <div className="editor-play-island">
-            <Button size="sm" variant="ghost" tabIndex={-1} className="chrome-action-button chrome-play-button relative">
-              <PlayIcon data-icon="inline-start" fill="currentColor" />
-              Play
-            </Button>
-            <Button size="sm" variant="ghost" tabIndex={-1} className="chrome-action-button">
-              <BugIcon data-icon="inline-start" />
-              Debug
-              <ChevronDownIcon data-icon="inline-end" />
-            </Button>
-          </div>
-        </div>
-        <div className="editor-global-toolbar-end">
-          <Button size="sm" variant="outline" tabIndex={-1} className="chrome-action-button">
-            <AppWindowIcon data-icon="inline-start" />
-            Windows
-            <ChevronDownIcon data-icon="inline-end" />
-          </Button>
-          <Toggle variant="outline" size="sm" tabIndex={-1} pressed={false} className="chrome-icon-button" aria-label="Focus">
-            <Maximize2Icon />
-          </Toggle>
-          <IconActionButton label="Search Project" tabIndex={-1} className="chrome-icon-button">
-            <SearchIcon />
-          </IconActionButton>
-          <Button size="sm" variant="outline" tabIndex={-1} className="chrome-action-button">
-            <SettingsIcon data-icon="inline-start" />
-            Settings
-            <ChevronDownIcon data-icon="inline-end" />
-          </Button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -324,7 +319,7 @@ function ComponentsPanel(_props: IDockviewPanelProps) {
   return (
     <PanelFrame>
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 items-center gap-1 border-b border-border/60 bg-panel-header px-1 py-1">
+        <div className="flex shrink-0 items-center gap-1 px-2 pt-0.5 pb-1.5">
           <SearchInput className="h-7" placeholder="Search components" value="" onChange={NOOP} tabIndex={-1} />
           <IconActionButton label="Add Component" tabIndex={-1}>
             <PlusIcon />
@@ -340,7 +335,7 @@ function ComponentsPanel(_props: IDockviewPanelProps) {
 
 function addButton(label: string) {
   return (
-    <IconActionButton label={label} tabIndex={-1}>
+    <IconActionButton variant="ghost" label={label} tabIndex={-1}>
       <PlusIcon />
     </IconActionButton>
   );
@@ -392,7 +387,7 @@ function ClassMembersPanel(_props: IDockviewPanelProps) {
   return (
     <PanelFrame>
       <div className="flex h-full min-h-0 flex-col">
-        <p className="shrink-0 border-b border-border px-2 py-1 text-xs text-muted-foreground">Mannequin</p>
+        <p className="shrink-0 px-3 pt-1 pb-1.5 text-xs text-muted-foreground">Mannequin</p>
         <div className="relative min-h-0 flex-1">
           <TreeView nodes={CLASS_ROWS} aria-label="Class" />
         </div>
@@ -505,7 +500,7 @@ function InspectorPanel(_props: IDockviewPanelProps) {
       <FieldGroup className="p-4">
         <Field>
           <FieldLabel>Parent Class</FieldLabel>
-          <Button type="button" variant="outline" tabIndex={-1} className="min-h-[var(--touch-target,44px)] w-full justify-start">
+          <Button type="button" variant="outline" tabIndex={-1} className="min-h-[var(--touch-control)] w-full justify-start">
             Actor
           </Button>
         </Field>

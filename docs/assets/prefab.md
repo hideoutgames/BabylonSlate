@@ -24,7 +24,7 @@ The **Prefab Root** row is the actor's origin: the point that sits at the actor'
 
 ## Notes
 
-- Place a Prefab from **Place Actors**, under **Content > Project**. Editing the Prefab updates every placed copy.
+- Place a Prefab from the **Project** page of **Place Actors**. Editing the Prefab updates every placed copy.
 - Prefabs do not accept your scripted Actor Component classes. Use an Actor Class for those.
 - [Spawn Actor](../scripting/class/spawn-actor.md) creates actors from a Class, not from a Prefab.
 

@@ -6,6 +6,7 @@ import {
   TreeView,
   WindowedList,
   type TreeViewNode,
+  useListRowHeight,
 } from "@haptic/editor-kit";
 import {
   Alert,
@@ -99,7 +100,7 @@ export function TraceSnapshotView({
   }, [searchableChanges, state.query]);
   const change = changes.find((entry) => entry.id === state.changeId);
   const touch = useTraceTouch();
-  const rowHeight = touch ? 44 : 28;
+  const rowHeight = useListRowHeight();
   const treeNodes: TreeViewNode[] = useMemo(
     () =>
       rows.map((row) => ({

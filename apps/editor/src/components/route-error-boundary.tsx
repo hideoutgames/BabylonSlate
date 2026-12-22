@@ -54,7 +54,7 @@ export class RouteErrorBoundary extends Component<
               type="button"
               variant="outline"
               size="sm"
-              className="pointer-coarse:min-h-11"
+              className="pointer-coarse:min-h-[var(--touch-control)]"
               onClick={() => reloadPage("Reload on Couldn't Load Haptic")}
             >
               Reload

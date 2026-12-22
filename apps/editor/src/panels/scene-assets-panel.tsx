@@ -106,11 +106,12 @@ import { useRetainedValue } from "../lib/use-retained-value";
 import { useThumbnailUrls } from "../lib/use-thumbnail-urls";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 
-/** Matches `CatalogCardGrid size="dense"` (`minmax(4.5rem, 1fr)` + `gap-1.5` + `p-2`). */
+/** Matches `CatalogCardGrid` (`minmax(4.5rem, 1fr)` + `gap-1.5` + `p-2`). */
 const SCENE_ASSET_CARD_MIN_WIDTH_PX = 72;
 const SCENE_ASSET_CARD_GAP_PX = 6;
 const SCENE_ASSET_CARD_PAD_PX = 8;
-/** Compact `CatalogCard` header height below the square preview well. */
+/** `CatalogCard` picture height over its width, and the header height below it. */
+const SCENE_ASSET_CARD_PICTURE_RATIO = 3 / 4;
 const SCENE_ASSET_CARD_FOOTER_PX = 28;
 /** Mount every card below this threshold without virtualization overhead. */
 const SCENE_ASSET_VIRTUALIZE_THRESHOLD = 48;
@@ -157,7 +158,7 @@ function computeSceneAssetGridWindow(
     SCENE_ASSET_CARD_MIN_WIDTH_PX,
     (innerWidth - (columns - 1) * SCENE_ASSET_CARD_GAP_PX) / columns,
   );
-  const cardRowHeight = Math.ceil(cardWidth + SCENE_ASSET_CARD_FOOTER_PX);
+  const cardRowHeight = Math.ceil(cardWidth * SCENE_ASSET_CARD_PICTURE_RATIO + SCENE_ASSET_CARD_FOOTER_PX);
   const rows: CardGridRow[] = [];
   for (const section of sections) {
     if (section.label !== null) rows.push({ kind: "heading", label: section.label });
@@ -255,7 +256,6 @@ const AssetCard = memo(function AssetCard({
       title={entry.title}
       visual={entry.visual}
       imageUrl={imageUrl}
-      density="compact"
       selected={selected}
       titleAdornment={entry.pluginName ? <PluginMark name={entry.pluginName} /> : null}
       onSelect={(event) => onSelect(entry.id, event)}
@@ -693,7 +693,6 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
     body = (
         <CatalogCardGrid
           label="Assets"
-          size="dense"
           role="listbox"
           aria-multiselectable
           data-testid="scene-assets-grid"
@@ -732,7 +731,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
   return (
     <PanelFrame data-testid="scene-assets-panel">
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 flex-col gap-1 border-b border-border/60 bg-panel-header px-1 py-1">
+        <div className="flex shrink-0 flex-col gap-1 px-2 pt-0.5 pb-1.5">
           <div className="flex items-center gap-1">
             <SearchInput
               className={touchSizing ? "h-11" : "h-7"}

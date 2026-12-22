@@ -78,7 +78,7 @@ export function CollisionResponsesField({
                       aria-label={`${layer} ${response.label}`}
                       disabled={disabled}
                       data-testid={`${testId}-${index}-${response.value}`}
-                      className="inline-flex size-6 items-center justify-center rounded-full disabled:opacity-50 pointer-coarse:size-9"
+                      className="inline-flex size-6 items-center justify-center rounded-full disabled:opacity-50 pointer-coarse:size-[calc(var(--touch-control)-4px)]"
                       onClick={() => onChange(setCollisionResponse(value, index, response.value))}
                     >
                       <span

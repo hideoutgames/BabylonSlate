@@ -22,7 +22,7 @@ export interface CollisionPresetsFieldProps {
   "data-testid"?: string;
 }
 
-const ROW_CONTROL = "h-6 text-xs pointer-coarse:h-9";
+const ROW_CONTROL = "h-6 text-xs pointer-coarse:h-[calc(var(--touch-control)-4px)]";
 
 const layerIndex = (layer: number) => (layer === 0 ? -1 : Math.clz32(layer & -layer) ^ 31);
 
@@ -65,7 +65,7 @@ export function CollisionPresetsField({
               tabIndex={0}
               data-testid={`${testId}-${row}`}
               className={cn(
-                "group/pin-row flex min-h-[var(--chrome-row,28px)] cursor-default items-center gap-2 rounded-md px-2 text-xs pointer-coarse:min-h-[var(--touch-target,44px)]",
+                "group/pin-row flex min-h-[var(--chrome-row,28px)] cursor-default items-center gap-2 rounded-md px-2 text-xs pointer-coarse:min-h-[var(--touch-control)]",
                 row === selectedIndex ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
               )}
               onClick={() => setSelectedId(preset.id)}

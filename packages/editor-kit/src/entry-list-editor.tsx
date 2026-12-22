@@ -114,7 +114,7 @@ export function EntryListEditor<T>({
           type="button"
           variant="outline"
           size={touchAdaptive ? "sm" : "touch"}
-          className={cn("w-fit", touchAdaptive && "pointer-coarse:min-h-11")}
+          className={cn("w-fit", touchAdaptive && "pointer-coarse:min-h-[var(--touch-control)]")}
           data-testid={`${rootId}-add`}
           disabled={items.length >= maxItems}
           onClick={() => {

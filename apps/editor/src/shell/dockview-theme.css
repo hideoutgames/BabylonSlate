@@ -1,19 +1,19 @@
 .dockview-theme-haptic {
-  --dv-tabs-and-actions-container-height: 26px;
+  --dv-tabs-and-actions-container-height: 28px;
   --dv-group-view-background-color: var(--background);
   --dv-tabs-and-actions-container-background-color: var(--panel-header);
   --dv-tabs-and-actions-container-font-size: 11px;
-  --dv-activegroup-visiblepanel-tab-background-color: var(--card);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--accent);
   --dv-activegroup-hiddenpanel-tab-background-color: transparent;
-  --dv-inactivegroup-visiblepanel-tab-background-color: var(--card);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--accent);
   --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
   --dv-activegroup-visiblepanel-tab-color: var(--foreground);
   --dv-activegroup-hiddenpanel-tab-color: var(--muted-foreground);
   --dv-inactivegroup-visiblepanel-tab-color: var(--foreground);
   --dv-inactivegroup-hiddenpanel-tab-color: var(--muted-foreground);
-  --dv-tab-margin: 0 2px;
-  --dv-tab-divider-color: var(--border);
-  --dv-separator-border: 1px solid var(--border);
+  --dv-tab-margin: 0 1px;
+  --dv-tab-divider-color: transparent;
+  --dv-separator-border: 1px solid transparent;
   --dv-paneview-header-border-color: var(--border);
   --dv-icon-hover-background-color: var(--accent);
   --dv-drag-over-background-color: color-mix(
@@ -25,9 +25,9 @@
 }
 
 /*
- * Tabs are segments inside the strip: the visible tab is a raised card and
- * hidden tabs stay flat until hovered. Wide minimums keep short titles easy to
- * hit; the strip keeps compact heights.
+ * Tabs are segments inside the strip: the visible tab is a filled pill and
+ * hidden tabs are bare text until hovered. The strip shares its panel's surface
+ * and keeps compact heights.
  */
 .dockview-theme-haptic .dv-tabs-and-actions-container {
   box-shadow: none;
@@ -35,22 +35,20 @@
 
 .dockview-theme-haptic .dv-tabs-container {
   align-items: center;
-  padding-inline: 2px;
+  padding-inline: 4px;
 }
 
 .dockview-theme-haptic .dv-tab {
   display: flex;
   align-items: center;
-  height: 20px;
-  min-width: 96px;
-  max-width: 200px;
-  padding-inline: 8px 4px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  height: 24px;
+  min-width: 64px;
+  max-width: 220px;
+  padding-inline: 10px 2px;
+  border-radius: 6px;
   color: var(--muted-foreground);
   transition:
     background-color 120ms ease,
-    border-color 120ms ease,
     color 120ms ease;
 }
 
@@ -95,8 +93,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border-radius: var(--radius-sm);
   opacity: 0;
@@ -108,7 +106,16 @@
   height: 8px;
 }
 
-.dockview-theme-haptic .dv-tab:is(:hover, :focus-visible, .dv-active-tab) .dv-default-tab-action {
+.dockview-theme-haptic .dv-tab:is(:hover, :focus-visible) .dv-default-tab-action {
+  opacity: 0.7;
+}
+
+/* The visible tab keeps a faint one, which also balances its pill. */
+.dockview-theme-haptic .dv-tab.dv-active-tab:not(:hover, :focus-visible) .dv-default-tab-action {
+  opacity: 0.45;
+}
+
+.dockview-theme-haptic .dv-tab .dv-default-tab-action:hover {
   opacity: 1;
 }
 
@@ -119,11 +126,9 @@
   --dv-inactivegroup-hiddenpanel-tab-color: var(--foreground);
 }
 
-/* No weight change: the visible tab's card, border and colour mark it, so its width stays put. */
+/* No weight change: the visible tab's fill and colour mark it, so its width stays put. */
 .dockview-theme-haptic .dv-active-tab {
-  border-color: var(--border);
   color: var(--foreground);
-  box-shadow: 0 1px 1px color-mix(in oklch, var(--foreground) 8%, transparent);
 }
 
 .dockview-theme-haptic .dv-tab:focus-visible {
@@ -140,7 +145,7 @@
 
 .dockview-theme-haptic .dv-tabs-overflow-dropdown-default {
   gap: 2px;
-  height: 20px;
+  height: 24px;
   margin: 0 4px 0 2px;
   padding: 0 5px 0 4px;
   border: 1px solid transparent;
@@ -180,14 +185,11 @@
   max-width: 18rem;
   padding: 4px;
   border: 0;
-  border-radius: var(--radius-lg);
+  border-radius: 10px;
   background-color: var(--popover);
   color: var(--popover-foreground);
   font-size: 12px;
-  box-shadow:
-    0 0 0 1px color-mix(in oklch, var(--foreground) 10%, transparent),
-    0 4px 6px -1px color-mix(in oklch, var(--shadow-color) 10%, transparent),
-    0 2px 4px -2px color-mix(in oklch, var(--shadow-color) 10%, transparent);
+  box-shadow: 0 0 0 1px var(--input), var(--popup-shadow);
   animation: dv-overflow-in 100ms ease-out;
 }
 
@@ -269,31 +271,19 @@
   }
 }
 
-/* The touch layout (Compact Mode off) gets a taller strip, wider tabs, and
- * always-visible close. */
-:where(.touch-ui) .dockview-theme-haptic {
-  --dv-tabs-and-actions-container-height: 30px;
-}
-
-:where(.touch-ui) .dockview-theme-haptic .dv-tab {
-  height: 26px;
-  min-width: 128px;
-  padding-inline: 10px 4px;
-}
-
+/* The touch layout has no hover, so the visible tab shows its close button; a
+ * press on a hidden tab anywhere brings it forward. */
 :where(.touch-ui) .dockview-theme-haptic .dv-tab .dv-default-tab-action {
-  width: 22px;
-  height: 22px;
-  opacity: 1;
+  pointer-events: none;
 }
 
-:where(.touch-ui) .dockview-theme-haptic .dv-tabs-overflow-dropdown-default {
-  height: 26px;
-  padding-inline: 8px;
+:where(.touch-ui) .dockview-theme-haptic .dv-tab.dv-active-tab .dv-default-tab-action {
+  opacity: 0.55;
+  pointer-events: auto;
 }
 
 :where(.touch-ui) .dv-popover-anchor .dv-tabs-overflow-container .dv-tab {
-  min-height: var(--touch-target, 44px);
+  min-height: var(--touch-control);
 }
 
 :where(.touch-ui) .dv-popover-anchor .dv-tabs-overflow-container .dv-default-tab-action {
@@ -333,7 +323,7 @@
 /* Docked groups read as separate panels over the app frame: surface contrast
  * and the gutter separate them, without outlines. */
 .dockview-frame {
-  padding: 4px;
+  padding: 0 5px;
   background: var(--background);
 }
 
@@ -344,7 +334,7 @@
 .dockview-frame .dockview-theme-haptic .dv-groupview {
   overflow: hidden;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--panel-radius, 10px);
   background: var(--sidebar);
 }
 

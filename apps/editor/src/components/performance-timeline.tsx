@@ -11,13 +11,12 @@ import {
   NumberField,
   TimelineChart,
   ToolbarStrip,
-  useTouchUi,
   WindowedList,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
   type TimelineDomain,
   type TimelineSegment,
   type TimelineSelection,
   type TimelineTrack,
+  useListRowHeight,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
@@ -120,7 +119,6 @@ function tickSegments(stream: PerformanceStream, metric: Metric): ProfilerSegmen
  * summarizes it. The table lists one population's samples.
  */
 export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }) {
-  const touch = useTouchUi();
   const [population, setPopulation] = useState<Population>("frames");
   const [selected, setSelected] = useState(0);
   const [metric, setMetric] = useState<Metric>("frameTime");
@@ -185,7 +183,7 @@ export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }
   const columns = sampleColumns(stream.columns.length);
   // Wide enough for every column, so the rows scroll sideways together with the header.
   const tableWidth = `calc(4rem + ${stream.columns.length} * 5.5rem)`;
-  const rowHeight = touch ? WINDOWED_LIST_TOUCH_ROW_HEIGHT : 28;
+  const rowHeight = useListRowHeight();
   const overRows = new Set(overBudget);
   const select = (next: Population, row: number) => {
     setPopulation(next);
@@ -212,9 +210,9 @@ export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }
       {stream.count ? <div className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
         {tableTrack?.threshold !== undefined ? <>
           <span className={cn("tabular-nums", overBudget.length && "text-destructive")}>{overBudget.length} Over Budget</span>
-          <Button variant="ghost" size="icon-sm" aria-label="Previous Over Budget" title="Previous Over Budget" className="pointer-coarse:size-11"
+          <Button variant="ghost" size="icon-sm" aria-label="Previous Over Budget" title="Previous Over Budget" className="pointer-coarse:size-[var(--touch-control)]"
             disabled={previousOver === undefined} onClick={() => { if (previousOver !== undefined) setSelected(previousOver); }}><ChevronsLeftIcon /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Next Over Budget" title="Next Over Budget" className="pointer-coarse:size-11"
+          <Button variant="ghost" size="icon-sm" aria-label="Next Over Budget" title="Next Over Budget" className="pointer-coarse:size-[var(--touch-control)]"
             disabled={nextOver === undefined} onClick={() => { if (nextOver !== undefined) setSelected(nextOver); }}><ChevronsRightIcon /></Button>
           <Separator orientation="vertical" className="mx-1 h-4 self-center" />
         </> : null}

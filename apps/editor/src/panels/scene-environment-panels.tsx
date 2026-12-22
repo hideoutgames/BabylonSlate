@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { createActor, LANDSCAPE_DEFAULT_SIZE, DEFAULT_FOLIAGE_CULL_DISTANCE, DEFAULT_FOLIAGE_FADE_RANGE, DEFAULT_FOLIAGE_SHADOW_DISTANCE, MAX_FOLIAGE_DISTANCE, MAX_FOLIAGE_FADE_RANGE, applyFoliageModelEdit, foliageInstanceCount, identitySerializedTransform, normalizeSerializedLandscapeProperties, parseFoliageProperties, parseLandscapeProperties, resizeLandscape, serializeLandscapeProperties, type SerializedScene, type FoliageGroup, type SerializedComponent } from "@haptic/core";
 import { nextCopyName } from "@haptic/assets";
-import { AssetPicker, PanelFrame, PropertyGrid, PropertySectionTitle, ToolbarStrip, TreeView, TypeVisualIcon, resolveTypeVisual, useTouchUi } from "@haptic/editor-kit";
+import { AssetPicker, PanelFrame, PropertyGrid, PropertySectionTitle, ToolbarStrip, TreeView, TypeVisualIcon, resolveTypeVisual } from "@haptic/editor-kit";
+import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
@@ -71,7 +72,7 @@ export function LandscapeOutlinerPanel(_props: IDockviewPanelProps) { void _prop
 export function FoliageOutlinerPanel(_props: IDockviewPanelProps) { void _props; return <EnvironmentOutliner classId="FoliageComponent" />; }
 
 function EnvironmentOutliner({ classId }: { classId: string }) {
-  const touchRows = useTouchUi();
+  const touchRows = usePhoneTouchSizing();
   const { scene, commit } = useEnvironmentScene();
   const { selectedActorIds, selectActor, frameActor } = useSceneEditing();
   const { landscapeSelection, setLandscapeSelection } = useSceneTools();

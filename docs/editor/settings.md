@@ -26,6 +26,14 @@ Every page groups its settings into sub-categories, such as **Environment Lighti
 - **Collapse All** and **Expand All**, beside the page title, fold or unfold every sub-category on the page.
 - A setting that depends on the one above it is indented under it and is unavailable while that setting is off.
 
+## Reset a setting
+
+A setting you have changed from its default shows a **Reset** button beside its value. Choose it to put that one setting back.
+
+- In **Project Settings**, the default is the value a new project of the same kind starts with.
+- In **Scalability**, a setting inside a quality group goes back to its group's level, and a group goes back to **High**.
+- Lists you fill in yourself, such as collision layers, and values without a default, such as **Startup Scene** or the project's version, have no **Reset**.
+
 ## Engine Settings pages
 
 | Group | Pages |
@@ -65,7 +73,7 @@ Choose the editor's colors in **Manage Account > Application** in the Project Br
 **Compact Mode** sets how large the editor's controls are on this device.
 
 - **On**: small buttons, menus and list rows for a mouse, trackpad or keyboard.
-- **Off**: the touch layout, with larger buttons, menu items and rows that are easy to tap.
+- **Off**: the touch layout. On a tablet, buttons, menus and rows are only a little taller, and each takes taps in a larger area around it. On a phone they are larger.
 
 It is on by default everywhere except on iPhone, iPad and Android. Change it under **Engine Settings > Interface**, or in **Manage Account > Application** in the Project Browser. The editor updates as soon as you switch it.
 

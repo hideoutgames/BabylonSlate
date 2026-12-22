@@ -764,7 +764,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
               type="button"
               size="sm"
               variant="outline"
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              className="pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]"
               data-testid="viewport-load-retry"
               onClick={() => setReloadVersion((version) => version + 1)}
             >

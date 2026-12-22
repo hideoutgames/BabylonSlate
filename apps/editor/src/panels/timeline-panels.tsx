@@ -9,12 +9,12 @@ import {
   ToolbarStrip,
   TreeView,
   useContextMenu,
-  useTouchUi,
   type ContextMenuItem,
   type TreeViewNode,
   useAssetCreate,
   TablerMovieIcon,
 } from "@haptic/editor-kit";
+import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@haptic/ui/components/empty";
 import {
@@ -104,7 +104,7 @@ export function TimelineClipsPanel(_props: IDockviewPanelProps) {
   const [bindError, setBindError] = useState<string | null>(null);
   const session = useEditorSessionState();
   const keybinds = useKeybindings();
-  const touch = useTouchUi();
+  const touch = usePhoneTouchSizing();
   const listRef = useRef<HTMLDivElement>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   // The clipboard is not reactive; a copy re-renders so Paste enables.

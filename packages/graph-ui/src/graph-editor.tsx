@@ -5711,7 +5711,7 @@ function GraphEditorCanvas({
             variant={BackgroundVariant.Dots}
             gap={20}
             size={1}
-            color="var(--border)"
+            color="var(--input)"
             bgColor="var(--graph-canvas)"
           />
           <ConnectionRadiusSync />

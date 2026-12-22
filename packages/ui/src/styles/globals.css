@@ -24,6 +24,13 @@
   initial-value: 0px;
 }
 
+@media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
+  :root,
+  .dark {
+    --touch-control: var(--touch-target);
+  }
+}
+
 @layer utilities {
   .safe-frame {
     padding-left: var(--safe-left);
@@ -162,8 +169,55 @@
   width: min(42rem, calc(100vw - var(--safe-left) - var(--safe-right) - 2 * var(--dialog-edge)));
 }
 
-.settings-dialog [data-slot="field-group"] {
-  max-width: 64rem;
+/* The settings layout of `CatalogDialog`: categories on the frame, the open one on a sheet. The sheet runs to
+ * the screen's bottom edge, so its content and the category list hold the home indicator's inset themselves. */
+.editor-dialog-large.catalog-dialog-sheet {
+  padding-bottom: 0;
+  background: var(--background);
+}
+
+.catalog-dialog-sheet .catalog-sidebar {
+  padding-bottom: calc(0.75rem + var(--safe-bottom));
+}
+
+.catalog-dialog-side {
+  width: 13rem;
+  padding-top: 0.5rem;
+}
+
+.catalog-dialog-side .catalog-sidebar [aria-current="true"] {
+  background: var(--chrome-tab-active);
+}
+
+.catalog-dialog-page {
+  position: relative;
+  margin: 8px 8px 0 0;
+  overflow: hidden;
+  border-radius: 14px 14px 0 0;
+  background: var(--sidebar);
+}
+
+.catalog-dialog-heading {
+  min-height: 3.5rem;
+  padding: 0.5rem 1rem 0 1.5rem;
+}
+
+.catalog-dialog-content {
+  max-width: 60rem;
+  padding: 0.25rem 1.5rem calc(2rem + var(--safe-bottom));
+}
+
+.catalog-dialog-footer {
+  padding: 0.75rem 1.5rem calc(0.75rem + var(--safe-bottom));
+}
+
+/* The category list keeps the density of the editor's trees on every device. */
+.catalog-dialog-sheet .catalog-sidebar [data-slot="button"] {
+  min-height: var(--chrome-row, 28px);
+}
+
+.catalog-dialog-done {
+  min-width: 3.5rem;
 }
 
 .settings-dialog [data-slot="field-set"] {
@@ -189,8 +243,12 @@
   --settings-control-row: 1 / -1;
   --settings-label-order: 0;
   --settings-description-order: 0;
+  --settings-reset-row: 1 / -1;
+  --settings-reset-size: 1.75rem;
+  --settings-reset-height: var(--settings-reset-size);
+  --settings-reset-area: calc((var(--settings-reset-size) - var(--touch-target)) / 2);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(8rem, 40%);
+  grid-template-columns: minmax(0, 1fr) minmax(8rem, min(40%, 17rem));
   align-items: center;
   gap: 0.125rem 1rem;
   border-bottom: 1px solid var(--border);
@@ -216,6 +274,36 @@
 .settings-dialog .settings-field > :not(:first-child, [data-slot="field-description"], [data-slot="field-error"]) {
   grid-column: var(--settings-control-column);
   grid-row: var(--settings-control-row);
+}
+
+/*
+ * Reset, beside the control of a setting that differs from its default. It shares the label's cell, at the end, and
+ * takes no height, so showing it neither resizes the row nor moves the control.
+ */
+.settings-dialog .settings-field > [data-settings-reset] {
+  position: relative;
+  grid-column: 1;
+  grid-row: var(--settings-reset-row);
+  align-self: center;
+  justify-self: end;
+  width: var(--settings-reset-size);
+  height: var(--settings-reset-height);
+  min-height: 0;
+  margin: calc(var(--settings-reset-height) / -2) -0.5rem calc(var(--settings-reset-height) / -2) 0;
+}
+
+.settings-dialog .settings-field[data-changed] > :first-child {
+  padding-right: calc(var(--settings-reset-size) + 0.25rem);
+}
+
+:where(.touch-ui) .settings-dialog .settings-field {
+  --settings-reset-size: var(--touch-control);
+}
+
+:where(.touch-ui) .settings-dialog .settings-field > [data-settings-reset]::after {
+  content: "";
+  position: absolute;
+  inset: var(--settings-reset-area);
 }
 
 .settings-dialog .settings-field:has(> [data-slot="field-description"]:not(.sr-only)) {
@@ -248,7 +336,7 @@
 }
 
 :where(.touch-ui) .settings-dialog .settings-field:has(> [role="switch"]) {
-  min-height: var(--touch-target, 44px);
+  min-height: var(--touch-control);
 }
 
 /* Sub-categories: rows sit flush inside the frame, separated by hairlines. */
@@ -258,8 +346,6 @@
 
 .settings-dialog [data-slot="disclosure-section-content"] {
   padding-block: 0;
-  /* The last row's divider falls under the frame's bottom edge. */
-  margin-bottom: -1px;
 }
 
 .settings-dialog [data-slot="disclosure-section-content"] :is([data-slot="field-group"], [data-slot="field-set"]):not(:is(.settings-field, .settings-row) *) {
@@ -269,6 +355,11 @@
 .settings-dialog [data-slot="disclosure-section-content"] :is(.settings-field, .settings-row) {
   border-bottom: 1px solid color-mix(in oklch, var(--border), transparent 30%);
   padding-block: 0.375rem;
+}
+
+/* No divider under a group's last row. */
+.settings-dialog [data-slot="disclosure-section-content"] :is(.settings-field, .settings-row):last-child {
+  border-bottom-color: transparent;
 }
 
 .settings-dialog [data-slot="disclosure-section-content"] .settings-field > [role="switch"] {
@@ -314,6 +405,10 @@
     --settings-control-row: auto;
     --settings-label-order: -2;
     --settings-description-order: -1;
+    /* On the label's line; the press area reaches up from it, never onto the control below. */
+    --settings-reset-row: 1;
+    --settings-reset-height: 1.5rem;
+    --settings-reset-area: -0.875rem 0 0;
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -346,6 +441,27 @@
   font-size: 12px;
 }
 
+/* Tiles (Content Browser, Assets window, catalogs): one card holds the type glyph
+ * or thumbnail with its name and type. The fill is mixed from the text colour, so
+ * it shows on a panel and on a popup alike. The selected one takes the selection
+ * colour, as the viewport outlines what is selected there. */
+.content-tile {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) {
+  .content-tile:hover {
+    background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  }
+}
+
+.content-tile.content-tile-selected {
+  background: color-mix(in srgb, var(--selection) 9%, transparent);
+  box-shadow: 0 0 0 2px var(--selection);
+}
+
 .catalog-category-picker {
   display: none;
 }
@@ -358,20 +474,16 @@
     [data-slot="input"],
     [data-slot="select-trigger"]
   ) {
-  min-height: var(--touch-target);
-  min-width: var(--touch-target);
+  min-height: var(--touch-control);
+  min-width: var(--touch-control);
 }
 
-/* Text size follows the device, not Compact Mode: iOS zooms into focused
- * fields below 16px. */
-@media (pointer: coarse) {
-  .editor-dialog :is([data-slot="input"], [data-slot="textarea"]) {
-    font-size: 1rem;
-  }
+:where(.touch-ui) .editor-dialog .editor-search-input [data-slot="input"]:not(:placeholder-shown) {
+  padding-right: calc(var(--touch-control) + 0.5rem);
 }
 
-:where(.touch-ui) .editor-dialog .editor-search-input [data-slot="input"] {
-  padding-right: calc(var(--touch-target) + 0.5rem);
+.editor-search-input [data-slot="input"]:placeholder-shown {
+  padding-right: 0.5rem;
 }
 
 :where(.touch-ui) :is(
@@ -382,7 +494,7 @@
   [data-slot="select-item"],
   .catalog-sidebar [data-slot="button"]
 ) {
-  min-height: var(--touch-target);
+  min-height: var(--touch-control);
 }
 
 /* Matches the editor phone layout, including phones held in landscape. */
@@ -414,7 +526,7 @@
     min-height: var(--touch-target);
   }
 
-  /* Keep native phone text entry readable without automatic focus zoom. */
+  /* An iPhone zooms into a focused field whose text is below 16px; an iPad does not. */
   [data-slot="input"],
   [data-slot="textarea"] {
     font-size: 1rem;
@@ -437,6 +549,26 @@
   .catalog-sidebar {
     display: none;
   }
+
+  .catalog-dialog-frame {
+    flex-direction: column;
+  }
+
+  .catalog-dialog-side {
+    width: auto;
+  }
+
+  .catalog-dialog-page {
+    margin: 0;
+  }
+
+  .catalog-dialog-content {
+    padding-inline: 1rem;
+  }
+
+  .catalog-dialog-heading {
+    padding-inline-start: 1rem;
+  }
 }
 
 /* Reduce Motion (the device setting, or the editor's override). */
@@ -447,25 +579,23 @@
 }
 
 :where(.touch-ui) .input-asset-editor button, :where(.touch-ui) .input-asset-editor input, :where(.touch-ui) .input-asset-editor [role="combobox"] {
-  min-height: 44px;
+  min-height: var(--touch-control);
 }
 
-/* Floating toolbar islands over viewports, graphs and previews. One frosted
- * surface; controls inside are borderless so the island reads as one object,
- * and pressed tools are the only filled controls. */
+/* Floating toolbar islands over viewports, graphs and previews. One neutral,
+ * nearly opaque surface, so a bright scene does not tint it; controls inside
+ * are borderless and pressed tools are the only filled ones. */
 .toolbar-island {
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border: 1px solid color-mix(in oklch, var(--border) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--foreground) 9%, transparent);
   border-radius: 10px;
-  background: color-mix(in oklch, var(--popover) 88%, transparent);
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
-  backdrop-filter: blur(12px) saturate(140%);
-  box-shadow:
-    0 1px 0 0 color-mix(in oklch, var(--foreground) 6%, transparent) inset,
-    0 6px 20px -6px rgb(0 0 0 / 45%);
+  background: color-mix(in srgb, var(--sidebar) 92%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 6px 20px -8px rgb(0 0 0 / 50%);
 }
 
 .toolbar-island-vertical {
@@ -499,9 +629,18 @@
 
 .toolbar-island button[aria-pressed="true"],
 .toolbar-island button[aria-pressed="true"]:hover:not(:disabled) {
-  background: color-mix(in oklch, var(--selection) 18%, transparent);
+  background: color-mix(in srgb, var(--selection) 20%, transparent);
   color: var(--selection);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--selection) 45%, transparent);
+  box-shadow: none;
+}
+
+/* Inside an island a segmented group is part of the island, not a track of its own. */
+.toolbar-island [data-slot="toggle-group"] {
+  background: transparent;
+}
+
+.toolbar-island [data-slot="toggle-group-item"]::before {
+  content: none;
 }
 
 /* Menu triggers stay neutral while open; the open menu is the feedback. */
@@ -593,6 +732,19 @@
   color: var(--muted-foreground);
 }
 
+/* The on-screen movement stick: a glass ring the scene shows through. */
+.viewport-joystick {
+  border: 1px solid rgb(255 255 255 / 16%);
+  background: rgb(12 12 12 / 42%);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.viewport-joystick-knob {
+  background: rgb(255 255 255 / 88%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
+}
+
 /* The touch layout gives islands that live over a running game (Play,
  * Preview Build) full touch targets, unlike the dense editor viewport islands. */
 :where(.touch-ui) .toolbar-island-touch button {
@@ -606,9 +758,9 @@
   border: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
   border-radius: 8px;
   padding: 4px 8px;
-  background: color-mix(in oklch, var(--background) 72%, transparent);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--sidebar) 82%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   color: var(--foreground);
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 11px;

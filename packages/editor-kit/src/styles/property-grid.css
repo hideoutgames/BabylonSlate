@@ -3,6 +3,31 @@
   container-name: property-grid;
 }
 
+/*
+ * Values read first: labels are a step quieter than what they name, except on a
+ * rejected row, whose label takes the error colour.
+ */
+[data-slot="property-grid"] [data-slot="field"]:not([data-invalid="true"]) > :first-child [data-slot="field-label"],
+[data-slot="property-grid"] [data-slot="field"]:not([data-invalid="true"]) > [data-slot="field-label"] {
+  color: color-mix(in srgb, var(--foreground) 74%, transparent);
+  font-weight: 400;
+}
+
+/* Reset appears once a value differs from its default; until then it keeps no room. */
+[data-slot="property-grid"] [data-row-reset]:disabled {
+  width: 0;
+  min-width: 0;
+  margin-inline-start: -0.25rem;
+  padding: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+
+/* A row's asset picker is one line: its glyph already carries the type its dialog spells out. */
+[data-slot="property-grid"] [data-slot="picker-description"] {
+  display: none;
+}
+
 /* Every horizontal row shares its label width, independent of the label text. */
 [data-slot="property-grid"] [data-slot="field"][data-orientation="horizontal"] {
   display: grid;

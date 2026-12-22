@@ -84,7 +84,7 @@ With a project open, turning **Enable *Plugin Name* By Default** on or off asks 
 
 ### EditorPrimitives
 
-**EditorPrimitives** is a bundled plugin of basic shape [Models](../assets/model.md) for blocking out levels. It is off by default. Turn it on in **Project Settings > Plugins**, then drag a shape from **Place Actors > Models** or set it as the **Asset** of a [Mesh](../components/mesh.md) component.
+**EditorPrimitives** is a bundled plugin of basic shape [Models](../assets/model.md) for blocking out levels. It is off by default. Turn it on in **Project Settings > Plugins**, then drag a shape from **Place Actors > Project** or set it as the **Asset** of a [Mesh](../components/mesh.md) component.
 
 | Model | Shape |
 | --- | --- |

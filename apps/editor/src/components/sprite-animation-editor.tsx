@@ -69,7 +69,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 
-const TOOL_ITEM = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 
 function useSpriteAnimationSelection(frameCount: number) {
   const ctx = useOptionalSpriteAnimationEditing();

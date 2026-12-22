@@ -26,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@haptic/ui/components/dropdown-menu";
 import { Progress } from "@haptic/ui/components/progress";
-import { useIntegratedSync, useIntegratedSyncState, useSaveState } from "../context/document-context";
+import { useIntegratedSync, useIntegratedSyncState, useProjectState, useSaveState } from "../context/document-context";
 import { useValidation } from "../context/validation-context";
 import { getBuildLabel } from "../lib/build-identity";
 import { branchLabel, changesLabel, commitsLabel, transferLabel } from "../lib/source-control-labels";
@@ -193,10 +193,14 @@ function SourceControlStatus({ snapshot }: { snapshot: SyncSnapshot }) {
 
 export function EditorStatusBar() {
   const { dirtyDocuments, unsavedAssets, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused } = useSaveState();
+  const { projectName } = useProjectState();
   const { errorCount } = useValidation();
   const sync = useIntegratedSyncState();
   const phone = usePhoneLayout();
   if (phone) return null;
+  const project = projectName ? (
+    <span className="editor-status-project" data-testid="project-name" title={projectName}>{projectName}</span>
+  ) : null;
   const dirtyPaths = new Set(dirtyDocuments.map((doc) => doc.ref.path));
   const assets = unsavedAssets.filter((asset) => !dirtyPaths.has(asset.path)).length;
   const errors = errorCount > 0 ? (
@@ -220,6 +224,7 @@ export function EditorStatusBar() {
               Saved
             </span>
           )}
+          {project}
           <span className="editor-status-version">{getBuildLabel()}</span>
         </p>
       </footer>
@@ -239,6 +244,7 @@ export function EditorStatusBar() {
         </span>
         {errors}
       </p>
+      {project}
       <span className="editor-status-version">{getBuildLabel()}</span>
     </footer>
   );

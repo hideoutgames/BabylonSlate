@@ -19,7 +19,7 @@ See [Your First Project](../start/first-project.md) and [Scenes](../scenes/index
 
 ## 2D lighting
 
-Sprites and Tilemaps draw unlit until a scene holds a [2D Light](../components/light-2d.md). Add one from **Place Actors > Lights** (**2D Point Light** or **2D Global Light**) and the scene's Sprites and Tilemaps are lit by its 2D lights, with a **Global** light setting how dark the rest is.
+Sprites and Tilemaps draw unlit until a scene holds a [2D Light](../components/light-2d.md). Add one from **Place Actors > 2D** (**2D Point Light** or **2D Global Light**) and the scene's Sprites and Tilemaps are lit by its 2D lights, with a **Global** light setting how dark the rest is.
 
 Each Sprite and Tilemap has a **Shading Mode**:
 

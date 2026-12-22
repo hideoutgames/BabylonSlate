@@ -19,11 +19,9 @@ import type { CommitInfo } from "@haptic/source-control";
 import {
   PanelFrame,
   resolveTypeVisual,
-  TOUCH_ROW_HEIGHT,
-  TREE_ROW_HEIGHT,
   TypeVisualIcon,
-  useTouchUi,
   WindowedList,
+  useListRowHeight,
 } from "@haptic/editor-kit";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Badge } from "@haptic/ui/components/badge";
@@ -303,7 +301,7 @@ export function ChangesPanelContents() {
   const { sourceControl } = useSourceControl();
   const actions = useSourceControlActions();
   const diffState = useSourceControlDiffState();
-  const touch = useTouchUi();
+  const rowHeight = useListRowHeight();
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   // Each Remove Unused Files request mounts the flow afresh.
   const [unusedFlow, setUnusedFlow] = useState<number | null>(null);
@@ -418,7 +416,7 @@ export function ChangesPanelContents() {
               </p>
             ) : (
               <div role="list" aria-label="Changes" data-testid="changes-list">
-                <WindowedList itemCount={rows.length} rowHeight={touch ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT}>
+                <WindowedList itemCount={rows.length} rowHeight={rowHeight}>
                   {(index) => {
                     const row = rows[index]!;
                     return (

@@ -256,7 +256,7 @@ export function FrameReportView({ report }: { report: RenderFrameReport }) {
             const width = (entry.submissionMs ?? 0) / span * 100;
             const active = selected === entry.id;
             return <Button key={entry.id} variant="ghost" size="sm" title={`${entry.name} · ${humanizePropertyLabel(entry.kind)} · starts +${format(entry.startedAtMs - origin)} ms · ${format(entry.submissionMs)} ms`}
-              className={cn("grid h-7 w-full grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.4fr)_4rem] items-center gap-2 rounded-none px-2 text-left text-xs font-normal pointer-coarse:min-h-11", row % 2 === 1 && "bg-list-stripe", active && "bg-accent text-accent-foreground hover:bg-accent")} aria-pressed={active} onClick={() => setSelected(entry.id)}>
+              className={cn("grid h-7 w-full grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.4fr)_4rem] items-center gap-2 rounded-none px-2 text-left text-xs font-normal pointer-coarse:min-h-[var(--touch-control)]", row % 2 === 1 && "bg-list-stripe", active && "bg-accent text-accent-foreground hover:bg-accent")} aria-pressed={active} onClick={() => setSelected(entry.id)}>
               <span className="text-right font-mono text-[11px] text-muted-foreground tabular-nums">{entry.id + 1}</span>
               <span className="truncate" style={{ paddingLeft: `${depth(entry) * 0.75}rem` }}>{entry.name}</span>
               <span className="relative h-3">
@@ -352,7 +352,7 @@ export default function DiagnosticResultsDialog({ store }: { store: DiagnosticRe
       <div className="flex h-8 shrink-0 items-center gap-2 border-b bg-panel-header pr-1 pl-2">
         <DialogTitle className="text-sm font-medium">Profiler and Frame Debugger</DialogTitle>
         <span className={cn("text-xs", state.active ? "text-destructive" : "text-muted-foreground")}>{status}</span>
-        <Button size="icon-xs" variant="ghost" className="ml-auto pointer-coarse:size-11" aria-label="Close" onClick={() => store.close()}><XIcon /></Button>
+        <Button size="icon-xs" variant="ghost" className="ml-auto pointer-coarse:size-[var(--touch-control)]" aria-label="Close" onClick={() => store.close()}><XIcon /></Button>
       </div>
       <ToolbarStrip className="gap-1 py-1">
         {state.active === "profile" ? <Button size="sm" variant="outline" disabled={state.busy} onClick={() => void store.stopProfile()}><SquareIcon data-icon="inline-start" className="fill-destructive text-destructive" />Stop Recording</Button>
@@ -365,11 +365,11 @@ export default function DiagnosticResultsDialog({ store }: { store: DiagnosticRe
           <ToggleGroupItem value="scripts">Scripts</ToggleGroupItem><ToggleGroupItem value="frame">Frame Report</ToggleGroupItem>
         </ToggleGroup>
         <div className="ml-auto flex items-center">
-          <Button size="icon-sm" variant="ghost" aria-label="Open Saved Result" title="Open Saved Result" className="pointer-coarse:size-11"
+          <Button size="icon-sm" variant="ghost" aria-label="Open Saved Result" title="Open Saved Result" className="pointer-coarse:size-[var(--touch-control)]"
             disabled={!!state.active || state.busy} onClick={() => input.current?.click()}><FolderOpenIcon /></Button>
-          <Button size="icon-sm" variant="ghost" aria-label="Copy" title="Copy Diagnostic JSON" className="pointer-coarse:size-11"
+          <Button size="icon-sm" variant="ghost" aria-label="Copy" title="Copy Diagnostic JSON" className="pointer-coarse:size-[var(--touch-control)]"
             disabled={!shown} onClick={() => void exported(true)}><CopyIcon /></Button>
-          <Button size="icon-sm" variant="ghost" aria-label="Export" title="Export Diagnostic JSON" className="pointer-coarse:size-11"
+          <Button size="icon-sm" variant="ghost" aria-label="Export" title="Export Diagnostic JSON" className="pointer-coarse:size-[var(--touch-control)]"
             disabled={!shown} onClick={() => void exported(false)}><DownloadIcon /></Button>
         </div>
       </ToolbarStrip>

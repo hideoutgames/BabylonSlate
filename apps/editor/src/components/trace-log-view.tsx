@@ -4,6 +4,7 @@ import {
   SearchInput,
   SelectableText,
   WindowedList,
+  useListRowHeight,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
@@ -26,7 +27,6 @@ import {
   TraceCopyButton,
   TraceEmptyState,
 } from "./trace-inspection-controls";
-import { useTraceTouch } from "../lib/use-trace-touch";
 
 const severityLabel = (severity: string) =>
   severity === "warn"
@@ -68,7 +68,7 @@ export function TraceLogView({
     () => filterTraceLogs(windowLines, state.query, state.severity),
     [windowLines, state.query, state.severity],
   );
-  const touch = useTraceTouch();
+  const rowHeight = useListRowHeight();
   const first =
     payload.frames[Math.max(0, index - TRACE_LOG_WINDOW_FRAMES + 1)]?.tickIndex;
   const last = payload.frames[index]?.tickIndex;
@@ -143,7 +143,7 @@ export function TraceLogView({
           />
         ) : (
           <div data-testid="trace-playback-log">
-            <WindowedList itemCount={lines.length} rowHeight={touch ? 44 : 28}>
+            <WindowedList itemCount={lines.length} rowHeight={rowHeight}>
               {(i) => {
                 const line = lines[i]!;
                 return (

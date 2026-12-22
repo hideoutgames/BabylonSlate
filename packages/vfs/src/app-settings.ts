@@ -73,7 +73,7 @@ function steppedNumber(min: number, max: number, step: number, fallback: number)
 }
 /** Linked Inspector Scale fields remembered on this device; linking another forgets the oldest. */
 const MAX_LINKED_SCALE_KEYS = 1000;
-/** Entries a Scene Layer Recently Used list keeps; adding another forgets the oldest. */
+/** Entries a Recently Used list keeps; adding another forgets the oldest. */
 export const MAX_RECENTLY_USED_ENTRIES = 6;
 
 /** A Recently Used list: ids newest first, bounded; anything malformed reads as empty. */
@@ -344,6 +344,8 @@ export const engineSettingsSchema = z.object({
     .catch([])
     .default([])
     .transform((keys) => keys.slice(-MAX_LINKED_SCALE_KEYS)),
+  /** Place Actors items last placed in a Scene, by place item id, newest first. */
+  sceneRecentPlaceActors: recentlyUsedIds(),
   /** Place Actors items last placed in a Scene Layer, by place item id, newest first. */
   sceneLayerRecentPlaceActors: recentlyUsedIds(),
   /** Add Component items last added in a Scene Layer host, by catalog item id, newest first. */

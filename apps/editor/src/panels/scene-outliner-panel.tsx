@@ -27,6 +27,7 @@ import {
   type TreeViewNode,
   TablerMovieIcon,
   TablerClickIcon,
+  resolveActorTypeVisual,
 } from "@haptic/editor-kit";
 import {
   actorSubtree,
@@ -336,13 +337,9 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   const [search, setSearch] = useState("");
   const [placeOpen, setPlaceOpen] = useState(false);
   const [placeAnchor, setPlaceAnchor] = useState<{ x: number; y: number } | null>(null);
+  /** The container a Scene Layer's entries go into: the one selected as Place Actors opened, so it can take several. */
+  const [placeContainerId, setPlaceContainerId] = useState<string | null>(null);
   const addActorButtonRef = useRef<HTMLButtonElement>(null);
-  /** Place Actors pops up under the Add Actor button, from a click or its shortcut. */
-  const openPlaceActors = useCallback(() => {
-    const button = addActorButtonRef.current;
-    setPlaceAnchor(button && button.getClientRects().length > 0 ? anchorBelow(button) : null);
-    setPlaceOpen(true);
-  }, []);
   const outlinerRef = useRef<HTMLDivElement>(null);
   const [renameFolderId, setRenameFolderId] = useState<string | null>(null);
   const [renamingRowId, setRenamingRowId] = useState<string | null>(null);
@@ -534,21 +531,53 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     );
   }, [selectedActorIds, structureScene]);
 
-  // In a Scene Layer, a pick goes into the one selected container.
-  const placeContainer = overlay && scene ? selectedPlaceContainer(scene.actors, selectedActorIds) : null;
-  const placeContainerId = placeContainer?.id ?? null;
+  /** Place Actors pops up under the Add Actor button, from a click or its shortcut. */
+  const openPlaceActors = useCallback(() => {
+    const button = addActorButtonRef.current;
+    setPlaceAnchor(button && button.getClientRects().length > 0 ? anchorBelow(button) : null);
+    // In a Scene Layer, a pick goes into the one selected container.
+    const actors = overlay ? sceneRef.current?.actors : undefined;
+    setPlaceContainerId(actors ? selectedPlaceContainer(actors, selectedActorIds)?.id ?? null : null);
+    setPlaceOpen(true);
+  }, [overlay, selectedActorIds]);
+  const placeContainer = placeContainerId ? scene?.actors.find((actor) => actor.id === placeContainerId) ?? null : null;
+  // The dialog keeps focus until its exit animation ends, outside the
+  // outliner's focus gate, so an immediate Delete would be ignored.
+  const focusTree = useCallback(
+    () => outlinerRef.current?.querySelector<HTMLElement>('[role="tree"]')?.focus({ preventScroll: true }),
+    [],
+  );
   const addActor = useCallback(
-    (item: PlaceActorItem) => {
+    (item: PlaceActorItem, { keepOpen }: { keepOpen: boolean }) => {
       const placement = viewportDropApi?.placementAtViewCenter() ??
         { position: FALLBACK_PLACE_POSITION, normal: null };
       placeItems([item], [placement.position], () => {
+        if (keepOpen) return;
         setPlaceOpen(false);
-        // The dialog keeps focus until its exit animation ends, outside the
-        // outliner's focus gate, so an immediate Delete would be ignored.
-        outlinerRef.current?.querySelector<HTMLElement>('[role="tree"]')?.focus({ preventScroll: true });
+        focusTree();
       }, placement.normal, { containerId: placeContainerId });
     },
-    [placeContainerId, placeItems, viewportDropApi],
+    [focusTree, placeContainerId, placeItems, viewportDropApi],
+  );
+  const canDropActor = useCallback(
+    (clientX: number, clientY: number) => viewportDropApi?.containsClientPoint(clientX, clientY) ?? false,
+    [viewportDropApi],
+  );
+  const dropActor = useCallback(
+    (item: PlaceActorItem, clientX: number, clientY: number, { keepOpen }: { keepOpen: boolean }) => {
+      if (!keepOpen) setPlaceOpen(false);
+      const placement = viewportDropApi?.placementAtClient(clientX, clientY);
+      if (placement) placeItems([item], [placement.position], keepOpen ? undefined : focusTree, placement.normal);
+    },
+    [focusTree, placeItems, viewportDropApi],
+  );
+  const placeTarget = useMemo(
+    () => placeContainer ? {
+      name: placeContainer.name,
+      visual: resolveActorTypeVisual({ classId: placeContainer.classId, components: placeContainer.components }),
+      onClear: () => setPlaceContainerId(null),
+    } : null,
+    [placeContainer],
   );
 
   const toggleFlag = useCallback(
@@ -1129,7 +1158,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   return (
     <PanelFrame data-testid="scene-outliner-panel">
       <div ref={outlinerRef} className="flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 items-center gap-1 border-b border-border/60 bg-panel-header px-1 py-1">
+        <div className="flex shrink-0 items-center gap-1 px-2 pt-0.5 pb-1.5">
           <PanelHeaderSearch
             ref={searchRef}
             placeholder="Search actors"
@@ -1166,8 +1195,10 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         open={placeOpen}
         onOpenChange={setPlaceOpen}
         anchor={placeAnchor}
-        title={placeContainer ? `Place in ${placeContainer.name}` : "Place Actors"}
-        onSelect={addActor}
+        target={placeTarget}
+        onPlace={addActor}
+        onDrop={dropActor}
+        canDropAt={canDropActor}
         projectItems={projectItems}
         overlay={overlay}
         loadThumbnail={loadAssetThumbnail}

@@ -6,10 +6,9 @@ import {
   PanelFrame,
   resolveTypeVisual,
   SelectableText,
-  TOUCH_ROW_HEIGHT,
   TypeVisualIcon,
-  useTouchUi,
   WindowedList,
+  useListRowHeight,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
@@ -215,9 +214,9 @@ export function HistoryPanelContents() {
   const snapshot = useIntegratedSyncState();
   const { historyPath } = useSourceControlActions();
   const { assetRegistry } = useRegistryState();
-  const touch = useTouchUi();
   const [scope, setScope] = useState<Scope>("asset");
   const [selected, setSelected] = useState<string | null>(null);
+  const rowHeight = Math.max(useListRowHeight(), HISTORY_ROW_HEIGHT);
   const lookup = useMemo(() => registryChangeLookup(assetRegistry), [assetRegistry]);
   // Compare and Revert act on an asset's `.hasset` or on Project Settings, never on a folder marker.
   const asset = useMemo(() => (historyPath && hasVersionHistory(historyPath) ? describe(historyPath, lookup) : null), [historyPath, lookup]);
@@ -249,7 +248,6 @@ export function HistoryPanelContents() {
     );
   }
 
-  const rowHeight = touch ? TOUCH_ROW_HEIGHT : HISTORY_ROW_HEIGHT;
   return (
     <PanelFrame data-testid="history-panel">
       <div className="flex h-full min-h-0 flex-col">

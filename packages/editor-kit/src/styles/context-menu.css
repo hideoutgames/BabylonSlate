@@ -21,13 +21,11 @@
   max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 16px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--input);
+  border-radius: 10px;
   background: var(--popover);
   padding: 4px;
-  box-shadow:
-    0 1px 2px color-mix(in oklch, black 12%, transparent),
-    0 8px 24px color-mix(in oklch, black 18%, transparent);
+  box-shadow: var(--popup-shadow);
   outline: none;
   animation: context-menu-in 100ms ease-out;
 }
@@ -46,7 +44,7 @@
   width: 100%;
   align-items: center;
   gap: 8px;
-  border-radius: var(--radius-sm);
+  border-radius: 6px;
   padding-inline: 8px;
   text-align: start;
   font-size: 0.8125rem;
@@ -56,7 +54,7 @@
 }
 
 :where(.touch-ui) .context-menu-item {
-  min-height: var(--touch-target, 44px);
+  min-height: var(--touch-control);
   padding-inline: 10px;
 }
 

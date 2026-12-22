@@ -40,6 +40,7 @@ export function TemplatePickCard({
   title,
   description,
   selected = false,
+  action = false,
   disabled = false,
   testId,
   imageUrl,
@@ -50,6 +51,8 @@ export function TemplatePickCard({
   title: string;
   description?: string;
   selected?: boolean;
+  /** An action among the templates (Add Template) rather than one of them. */
+  action?: boolean;
   disabled?: boolean;
   testId: string;
   imageUrl?: string;
@@ -73,13 +76,13 @@ export function TemplatePickCard({
       size="sm"
       role="button"
       tabIndex={disabled ? -1 : 0}
-      aria-pressed={selected}
+      aria-pressed={action ? undefined : selected}
       aria-disabled={disabled || undefined}
       data-testid={testId}
       data-selected={selected ? "true" : "false"}
+      data-action={action || undefined}
       className={cn(
         "homepage-template-card w-52 shrink-0 cursor-pointer gap-0 py-0",
-        selected ? "ring-2 ring-primary" : "",
         disabled && "cursor-default opacity-50",
         className,
       )}

@@ -113,7 +113,7 @@ export function ModuleCard({
       />
       <div
         className={cn(
-          "flex min-h-[var(--chrome-row,28px)] items-center gap-1 bg-panel-header px-1 pointer-coarse:min-h-[var(--touch-target)]",
+          "flex min-h-[var(--chrome-row,28px)] items-center gap-1 bg-panel-header px-1 pointer-coarse:min-h-[var(--touch-control)]",
           expanded && "border-b border-border/60",
         )}
       >
@@ -121,7 +121,7 @@ export function ModuleCard({
           type="button"
           variant="ghost"
           size="sm"
-          className="min-w-0 flex-1 justify-start px-1 disabled:opacity-100 pointer-coarse:min-h-11"
+          className="min-w-0 flex-1 justify-start px-1 disabled:opacity-100 pointer-coarse:min-h-[var(--touch-control)]"
           aria-expanded={expanded}
           aria-controls={expanded ? bodyId : undefined}
           disabled={off}

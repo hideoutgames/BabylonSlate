@@ -95,7 +95,7 @@ export function ContentBrowserAssetPane({
 }: ContentBrowserAssetPaneProps) {
   return (
     <>
-      <div className="shrink-0 border-b border-border/60 bg-sidebar px-1 py-0.5">
+      <div className="shrink-0 px-1.5 pt-1">
         <FolderBreadcrumbs
           root={{ path: folderRoot.pathPrefix, label: folderRoot.id === PROJECT_CONTENT_ROOT_ID ? "Content" : folderRoot.label }}
           path={selectedFolderPath}

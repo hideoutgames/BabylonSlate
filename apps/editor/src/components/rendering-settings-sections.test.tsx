@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import {
   createDefaultSceneSettings,
+  createEmptyProject,
   DEFAULT_RENDER_EFFECTS,
   defaultScalabilitySettings,
   normalizeRenderProjectSettings,
@@ -45,7 +46,7 @@ const deviceShadows = normalizeShadowSettings({ enabled: true, localLightMode: "
 const renderSettings = resolveRenderSettings(projectRender, { ...defaultScalabilitySettings(), shadows: deviceShadows });
 
 const projectContext: RenderingProjectContext = {
-  projectDocument: { settings: { render: projectRender } } as ProjectDocument,
+  projectDocument: { settings: { ...createEmptyProject("Test").settings, render: projectRender } } as ProjectDocument,
   render: projectRender,
   setRender: () => {},
   updateProjectSettings: () => {},

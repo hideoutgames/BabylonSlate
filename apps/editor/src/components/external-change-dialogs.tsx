@@ -73,13 +73,13 @@ export function ExternalChangeDialogs({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel
-              className="min-h-[var(--touch-target,44px)]"
+              className="min-h-[var(--touch-control)]"
               data-testid="external-change-reload-project-cancel"
             >
               Keep Open
             </AlertDialogCancel>
             <AlertDialogAction
-              className="min-h-[var(--touch-target,44px)]"
+              className="min-h-[var(--touch-control)]"
               data-testid="external-change-reload-project-confirm"
               onClick={onReloadProject}
             >
@@ -106,14 +106,14 @@ export function ExternalChangeDialogs({
             <Button
               type="button"
               variant="secondary"
-              className="min-h-[var(--touch-target,44px)]"
+              className="min-h-[var(--touch-control)]"
               data-testid="external-change-keep-edits"
               onClick={onKeepEdits}
             >
               Keep Edits
             </Button>
             <AlertDialogAction
-              className="min-h-[var(--touch-target,44px)]"
+              className="min-h-[var(--touch-control)]"
               data-testid="external-change-reload-from-disk"
               onClick={() => onReloadDocs(prompt.dirtyChangedPaths)}
             >
@@ -137,13 +137,13 @@ export function ExternalChangeDialogs({
         <ChangedFileList paths={prompt.cleanChangedPaths} testId="external-change-reload-clean-files" />
         <AlertDialogFooter>
           <AlertDialogCancel
-            className="min-h-[var(--touch-target,44px)]"
+            className="min-h-[var(--touch-control)]"
             data-testid="external-change-reload-clean-cancel"
           >
             Keep Open
           </AlertDialogCancel>
           <AlertDialogAction
-            className="min-h-[var(--touch-target,44px)]"
+            className="min-h-[var(--touch-control)]"
             data-testid="external-change-reload-clean-confirm"
             onClick={() => onReloadDocs(prompt.cleanChangedPaths)}
           >

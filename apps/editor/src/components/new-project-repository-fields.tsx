@@ -151,6 +151,8 @@ export default function NewProjectRepositoryFields({
           <Field>
             <FieldLabel id="create-project-remote-visibility-label">Visibility</FieldLabel>
             <ToggleGroup
+              variant="outline"
+              spacing={0}
               aria-labelledby="create-project-remote-visibility-label"
               value={[visibility]}
               disabled={disabled}

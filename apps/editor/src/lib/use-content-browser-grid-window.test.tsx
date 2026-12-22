@@ -120,7 +120,7 @@ describe("useContentBrowserGridWindow", () => {
     ).toBeNull();
   });
 
-  // Four 144px columns and two 196px rows visible; rows are 204px apart.
+  // Four columns and two rows visible.
   const FOUR_COLUMNS_WIDE =
     CONTENT_BROWSER_GRID_PAD_PX * 2 +
     CONTENT_BROWSER_TILE_WIDTH_PX * 4 +
@@ -129,6 +129,10 @@ describe("useContentBrowserGridWindow", () => {
     CONTENT_BROWSER_GRID_PAD_PX * 2 +
     CONTENT_BROWSER_TILE_HEIGHT_PX * 2 +
     CONTENT_BROWSER_GRID_GAP_PX;
+
+  /** Scroll offset of this many rows, gaps included. */
+  const rows = (count: number) =>
+    Math.round(count * (CONTENT_BROWSER_TILE_HEIGHT_PX + CONTENT_BROWSER_GRID_GAP_PX));
 
   function mountedRange(): [number, number] {
     const indices = Array.from(
@@ -151,15 +155,15 @@ describe("useContentBrowserGridWindow", () => {
     // Rows 0-2 are in view plus four overscan rows below.
     expect(mountedRange()).toEqual([0, 27]);
 
-    scrollGridTo(150);
+    scrollGridTo(rows(0.7));
     expect(mountedRange()).toEqual([0, 27]);
 
     // The viewport bottom enters the fourth row.
-    scrollGridTo(200);
+    scrollGridTo(rows(0.98));
     expect(mountedRange()).toEqual([0, 31]);
 
     // Row 5 is at the top: one overscan row above leaves row 0 behind.
-    scrollGridTo(1100);
+    scrollGridTo(rows(5.4));
     expect(mountedRange()).toEqual([4, 47]);
 
     scrollGridTo(0);

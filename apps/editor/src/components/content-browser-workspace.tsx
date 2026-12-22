@@ -1060,7 +1060,7 @@ function ContentBrowserWorkspaceBody({
               style={{ overflow: "hidden" }}
             >
               <aside
-                className="flex h-full min-h-0 flex-col gap-1 overflow-hidden bg-sidebar p-2"
+                className="flex h-full min-h-0 flex-col gap-1 overflow-hidden bg-sidebar px-0.5 py-1.5"
                 data-testid="content-browser-sidebar"
               >
                 {folderNavigation}

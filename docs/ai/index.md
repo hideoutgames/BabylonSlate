@@ -13,7 +13,7 @@ Haptic builds game AI from Behaviour Trees that decide what to do, Blackboards t
 | [Nav Agent](../components/nav-agent.md) component | Lets an actor walk the NavMesh and avoid other agents. |
 | [NavMesh Blocker](../components/nav-mesh-blocker.md) | Removes an area from the NavMesh or makes it costly to cross. |
 
-Behaviour Trees and Blackboards are created from **New Asset > AI**. NavMesh and NavMesh Blocker actors come from **Place Actors > Navigation**. The Behaviour Tree and Nav Agent components are under **Add Component > AI**.
+Behaviour Trees and Blackboards are created from **New Asset > AI**. NavMesh and NavMesh Blocker actors come from **Place Actors > Gameplay**. The Behaviour Tree and Nav Agent components are under **Add Component > AI**.
 
 ## A patrolling guard
 

@@ -16,6 +16,7 @@
   --homepage-badge-stone: var(--project-stone);
   --launcher-shadow: color-mix(in oklch, var(--shadow-color, #000) 22%, transparent);
   --launcher-ease: cubic-bezier(0.2, 0.75, 0.2, 1);
+  --launcher-control: 28px;
   color: var(--foreground);
 }
 
@@ -43,18 +44,16 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: 200px;
+  width: 208px;
   flex-shrink: 0;
-  padding: 12px 8px calc(8px + var(--safe-bottom));
-  border-right: 1px solid var(--border);
-  background: var(--sidebar);
+  padding: 14px 10px calc(10px + var(--safe-bottom));
 }
 .homepage-brand {
   display: flex;
   align-items: center;
   height: 28px;
   padding-inline: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 .homepage-brand img {
   width: auto;
@@ -71,11 +70,11 @@
 .homepage-navigation [data-slot="toggle-group-item"] {
   justify-content: flex-start;
   width: 100%;
-  height: var(--chrome-row, 28px);
-  gap: 8px;
-  padding: 0 8px;
+  height: 30px;
+  gap: 9px;
+  padding: 0 9px;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: 8px;
   background: transparent;
   color: var(--muted-foreground);
   font-size: 12px;
@@ -85,15 +84,15 @@
     color 120ms ease;
 }
 .homepage-navigation [data-slot="toggle-group-item"] svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
 }
 .homepage-navigation [data-slot="toggle-group-item"]:hover {
-  background: var(--muted);
+  background: var(--card);
   color: var(--foreground);
 }
 .homepage-navigation [data-slot="toggle-group-item"][aria-pressed="true"] {
-  background: var(--accent);
+  background: var(--chrome-tab-active);
   color: var(--foreground);
 }
 .homepage-navigation [data-slot="toggle-group-item"]:focus-visible {
@@ -115,8 +114,6 @@
   flex-direction: column;
   gap: 2px;
   margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
 }
 /* Sidebar badges: stacked above the account divider. */
 .homepage-sidebar-badges {
@@ -221,14 +218,15 @@
   z-index: 1;
   padding: 2px 6px;
   border-radius: var(--radius-sm);
-  background: color-mix(in oklch, var(--background) 80%, transparent);
-  color: var(--muted-foreground);
+  background: color-mix(in srgb, var(--sidebar) 80%, transparent);
+  color: color-mix(in srgb, var(--muted-foreground) 75%, transparent);
   font-size: 11px;
   white-space: nowrap;
   pointer-events: none;
 }
 
 /* Content: page heading with the primary actions, then the library. */
+/* The library is one raised sheet on the frame, open at the bottom edge so cards scroll out of view there. */
 .homepage-content {
   position: relative;
   flex: 1;
@@ -236,6 +234,10 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  margin: 8px 8px 0 0;
+  overflow: hidden;
+  border-radius: 14px 14px 0 0;
+  background: var(--sidebar);
 }
 .homepage-header {
   display: flex;
@@ -243,7 +245,7 @@
   justify-content: space-between;
   gap: 12px;
   flex-shrink: 0;
-  padding: 16px 20px 12px;
+  padding: 20px 24px 16px;
 }
 .homepage-heading {
   display: flex;
@@ -252,10 +254,10 @@
   min-width: 0;
 }
 .homepage-heading h2 {
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 600;
-  line-height: 24px;
-  letter-spacing: -0.01em;
+  line-height: 28px;
+  letter-spacing: -0.02em;
 }
 .homepage-header-actions {
   display: flex;
@@ -329,21 +331,20 @@
   display: flex;
   flex-direction: column;
   isolation: isolate;
-  background: var(--background);
 }
 
 .homepage-panel-toolbar,
 .homepage-template-toolbar {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex-shrink: 0;
   min-height: var(--chrome-row, 28px);
-  padding: 0 20px 8px;
+  padding: 0 24px 14px;
 }
 .homepage-panel-toolbar > .editor-search-input,
 .homepage-template-toolbar > .editor-search-input {
-  flex: 0 1 320px;
+  flex: 0 1 280px;
   margin-right: auto;
 }
 .homepage-panel-toolbar [data-slot="input"],
@@ -355,7 +356,7 @@
 .homepage-notice {
   /* The Alert's full width plus these margins would run past the right edge. */
   width: auto;
-  margin: 0 20px 12px;
+  margin: 0 24px 14px;
 }
 
 /* -------------------------------------------------------------- Gallery */
@@ -379,15 +380,15 @@
   outline-offset: -3px;
 }
 .homepage-gallery-grid {
-  --gallery-min: 240px;
+  --gallery-min: 200px;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--gallery-min), 1fr));
   align-content: start;
-  gap: 16px;
-  padding: 4px 20px calc(32px + var(--safe-bottom));
+  gap: 14px;
+  padding: 4px 24px calc(36px + var(--safe-bottom));
 }
 .homepage-gallery[data-layout="small"] .homepage-gallery-grid {
-  --gallery-min: 176px;
+  --gallery-min: 140px;
   gap: 12px;
 }
 .homepage-gallery[data-layout="list"] .homepage-gallery-grid {
@@ -397,16 +398,16 @@
 .homepage-gallery-item {
   min-width: 0;
   /* Off-screen cards skip rendering in long libraries. That also clips
-   * paint to the item, so it keeps room for the 2px hover lift. */
+   * paint to the item, so it keeps room for the selection ring. */
   content-visibility: auto;
-  margin-top: -2px;
-  padding-top: 2px;
-  contain-intrinsic-size: auto 240px;
+  margin: -4px;
+  padding: 4px;
+  contain-intrinsic-size: auto 175px;
   animation: launcher-card-in 420ms var(--launcher-ease) both;
   animation-delay: calc(var(--item-index, 0) * 35ms);
 }
 .homepage-gallery[data-layout="small"] .homepage-gallery-item {
-  contain-intrinsic-size: auto 150px;
+  contain-intrinsic-size: auto 130px;
 }
 .homepage-gallery[data-layout="list"] .homepage-gallery-item {
   contain-intrinsic-size: auto 48px;
@@ -421,33 +422,28 @@
   gap: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius-lg) + 2px);
+  overflow: visible;
+  border: 0;
+  border-radius: 12px;
   background: var(--card);
-  box-shadow: 0 1px 0 color-mix(in oklch, var(--foreground) 4%, transparent) inset;
-  transition:
-    transform 220ms var(--launcher-ease),
-    border-color 160ms ease,
-    box-shadow 220ms var(--launcher-ease);
+  box-shadow: none;
+  --tw-ring-shadow: 0 0 #0000;
+  transition: background-color 140ms ease;
 }
 .homepage-project-well,
 .homepage-card-well {
   position: relative;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 16 / 9;
   min-height: 0;
   display: grid;
   padding: 0;
   overflow: hidden;
   isolation: isolate;
+  /* The card's top corners; the name and details below stay on the same card. */
+  border-radius: 12px 12px 0 0;
 }
 .homepage-card-well {
   place-items: center;
-  background: radial-gradient(
-    120% 90% at 50% 0%,
-    oklch(0.255 0.005 75),
-    oklch(0.17 0.004 75) 75%
-  );
 }
 .homepage-card-well img {
   width: 100%;
@@ -469,13 +465,11 @@
   flex-direction: column;
   justify-content: center;
   align-items: stretch;
-  gap: 2px;
+  gap: 1px;
   flex-shrink: 0;
-  min-height: 48px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
+  min-height: 0;
+  padding: 10px 12px 11px;
   border-radius: 0;
-  background: var(--card);
 }
 .homepage-project-caption [data-slot="card-title"],
 .homepage-template-card [data-slot="card-title"] {
@@ -519,15 +513,13 @@
   top: 6px;
   right: 6px;
   color: var(--foreground);
-  background: color-mix(in oklch, var(--card) 78%, transparent);
-  backdrop-filter: blur(4px);
 }
 .homepage-template-card {
   cursor: pointer;
 }
 .homepage-template-card[data-selected="true"],
 .homepage-project-card[data-selected="true"] {
-  border-color: var(--foreground);
+  box-shadow: 0 0 0 2px var(--selection);
 }
 /* Selection mode: a circle on each card, filled when the project is selected.
  * It does not take pointer input; the card-wide button toggles the selection. */
@@ -539,15 +531,15 @@
   place-items: center;
   width: 20px;
   height: 20px;
-  border: 1.5px solid var(--foreground);
+  border: 1.5px solid color-mix(in srgb, var(--foreground) 70%, transparent);
   border-radius: 50%;
-  background: color-mix(in oklch, var(--card) 60%, transparent);
-  box-shadow: 0 1px 3px oklch(0 0 0 / 45%);
-  color: var(--background);
+  background: rgb(0 0 0 / 35%);
+  color: var(--play-foreground);
   pointer-events: none;
 }
 .homepage-project-select[data-selected="true"] {
-  background: var(--foreground);
+  border-color: var(--selection);
+  background: var(--selection);
 }
 .homepage-project-select svg {
   width: 13px;
@@ -556,22 +548,15 @@
 }
 .homepage-project-card[data-touch-pressed="true"],
 .homepage-template-card[data-touch-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--ring);
+  filter: brightness(1.2);
   transition-duration: 0ms;
 }
 .homepage-gallery[data-layout="small"] .homepage-project-caption,
 .homepage-gallery[data-layout="small"] .homepage-template-card [data-slot="card-header"] {
-  min-height: 38px;
-  padding-block: 5px;
+  padding: 8px 10px 9px;
 }
 
-.homepage-project-caption {
-  border-top: 0;
-}
-
-/* The thumbnail: the user's picture, or the project icon, framed in the
- * project colour like Content Browser asset tiles. */
+/* The thumbnail: the user's picture, or the project icon on a tint of the project colour. */
 .homepage-project-cover {
   position: relative;
   display: flex;
@@ -580,10 +565,10 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border: 2px solid var(--project-badge-color);
-  border-radius: calc(var(--radius-lg) + 1px) calc(var(--radius-lg) + 1px) 0 0;
+  border-radius: inherit;
   color: var(--project-badge-color);
-  background: oklch(0.17 0.004 75);
+  background: color-mix(in srgb, var(--project-badge-color) 11%, var(--card));
+  transition: background-color 140ms ease;
 }
 .homepage-project-cover > svg {
   position: relative;
@@ -605,15 +590,13 @@
   object-fit: cover;
   transition: transform 420ms var(--launcher-ease);
 }
-.homepage-project-caption [data-slot="card-title"],
-.homepage-composer-preview-name {
+.homepage-project-caption [data-slot="card-title"] {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
-.homepage-project-caption [data-slot="card-title"] > span:last-child,
-.homepage-composer-preview-name > span:last-child {
+.homepage-project-caption [data-slot="card-title"] > span:last-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -624,7 +607,12 @@
   flex-direction: row;
   align-items: center;
   min-height: 44px;
-  border-radius: var(--radius-md);
+  border-radius: 9px;
+  background: transparent;
+}
+.homepage-project-card[data-layout="list"] .homepage-project-well {
+  border-radius: 7px;
+  overflow: visible;
 }
 .homepage-project-card[data-layout="list"] .homepage-project-well {
   aspect-ratio: auto;
@@ -702,14 +690,13 @@
 }
 /* The actions button sits at the caption's right edge. */
 .homepage-project-card:not([data-layout="list"]) .homepage-project-caption {
-  padding-right: 40px;
+  padding-right: 42px;
 }
 .homepage-project-card:not([data-layout="list"]) .homepage-project-actions {
   top: auto;
-  bottom: 9px;
-  right: 6px;
+  bottom: 10px;
+  right: 8px;
   background: transparent;
-  backdrop-filter: none;
   color: var(--muted-foreground);
 }
 .homepage-project-card:not([data-layout="list"]) .homepage-project-actions:hover,
@@ -774,10 +761,9 @@
   width: 28px;
   height: 28px;
   overflow: hidden;
-  border: 2px solid var(--project-badge-color);
-  border-radius: var(--radius-md);
+  border-radius: 7px;
   color: var(--project-badge-color);
-  background: oklch(0.17 0.004 75);
+  background: color-mix(in srgb, var(--project-badge-color) 14%, var(--card));
 }
 .homepage-project-badge svg {
   width: 15px;
@@ -816,26 +802,13 @@
 
 /* Fine pointers get hover motion; touch stays still and uses press color. */
 @media (hover: hover) and (pointer: fine) {
-  .homepage-project-card:not([data-touch-input="true"]):hover,
-  .homepage-template-card:not([data-touch-input="true"]):hover {
-    transform: translateY(-2px);
-    border-color: color-mix(in oklch, var(--foreground) 30%, var(--border));
-    box-shadow: 0 18px 36px -20px oklch(0 0 0 / 70%);
+  :is(.homepage-project-card, .homepage-template-card):not([data-touch-input="true"]):hover {
+    background: color-mix(in srgb, var(--foreground) 5%, var(--card));
   }
-  .homepage-project-card:not([data-touch-input="true"]):hover
-    .homepage-project-cover
-    > svg {
-    transform: scale(1.08);
+  .homepage-project-card:not([data-touch-input="true"]):hover .homepage-project-cover {
+    background: color-mix(in srgb, var(--project-badge-color) 18%, var(--card));
   }
-  .homepage-project-card:not([data-touch-input="true"]):hover
-    .homepage-project-cover
-    > img {
-    transform: scale(1.04);
-  }
-  .homepage-template-card:not([data-touch-input="true"]):hover
-    .homepage-card-well
-    > svg {
-    transform: translateY(-3px) scale(1.06);
+  .homepage-template-card:not([data-touch-input="true"]):hover .homepage-card-well > svg {
     color: var(--foreground);
   }
   /* A card with keyboard focus inside shows its actions: the card's own `:has()` sets the opacity they read,
@@ -857,8 +830,7 @@
   .homepage-project-card[data-layout="list"]:not(
       [data-touch-input="true"]
     ):hover {
-    transform: none;
-    background: var(--accent);
+    background: var(--card);
   }
 }
 
@@ -922,7 +894,7 @@
   overflow: hidden;
   border: 0;
   border-radius: 14px;
-  background: oklch(0.195 0.004 75);
+  background: var(--card);
   color: var(--foreground);
   font: inherit;
   text-align: left;
@@ -986,7 +958,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .homepage-welcome-tile:not(:disabled, [data-picture="true"]):hover {
-    background: oklch(0.225 0.004 75);
+    background: var(--accent);
   }
   .homepage-welcome-tile:not(:disabled):hover > svg {
     color: var(--foreground);
@@ -1096,36 +1068,37 @@
   height: var(--homepage-visible-height, 100dvh);
   max-width: none;
   max-height: var(--homepage-visible-height, 100dvh);
-  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  /* Its sheets run to the bottom edge; what is inside them holds the inset. */
+  --composer-bottom: var(--safe-bottom);
+  padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
   border: 0;
   border-radius: 0;
   box-shadow: none;
   --tw-ring-shadow: 0 0 #0000;
-  background: var(--popover);
+  background: var(--background);
 }
 /* The keyboard covers the home indicator, so no inset is kept above it. */
 .homepage-theme.homepage-composer[data-keyboard-open] {
-  padding-bottom: 0;
+  --composer-bottom: 0px;
 }
 .homepage-composer-header {
   position: relative;
-  min-height: 40px;
+  min-height: 44px;
   flex-shrink: 0;
-  padding: 0 44px 0 12px;
+  padding: 0 44px 0 18px;
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
   gap: 6px;
   text-align: left;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel-header);
 }
 .homepage-composer-header [data-slot="dialog-title"] {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
+  letter-spacing: -0.01em;
 }
 /* Absolute positioning ignores the frame's safe-area padding, so the close
  * button adds the insets itself to stay in the header row, clear of the
@@ -1134,156 +1107,112 @@
   top: calc(var(--safe-top) + 6px);
   right: calc(var(--safe-right) + 6px);
 }
-.homepage-template-step {
-  display: flex;
-  flex: 1;
-  min-height: 0;
+/* The chosen template, named beside the title where the details show alone (phones). */
+.homepage-composer-back,
+.homepage-composer-template {
+  display: none;
 }
-.homepage-template-step .homepage-gallery {
-  flex: 1;
-}
-.homepage-template-browser[data-composing="true"] {
-  flex-direction: row;
-  animation: launcher-arrive 260ms var(--launcher-ease) both;
-}
-.homepage-template-sidebar {
-  width: 220px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px;
-  border-right: 1px solid var(--border);
-  background: var(--background);
-}
-.homepage-template-sidebar > .editor-search-input {
-  flex: none;
-}
-.homepage-template-sidebar [data-slot="input"] {
-  height: var(--chrome-row, 28px);
-  font-size: 12px;
-}
-.homepage-template-categories {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.homepage-template-category {
-  justify-content: flex-start;
-  width: 100%;
-  color: var(--muted-foreground);
-  font-weight: 500;
-}
-.homepage-template-category > span:first-of-type {
-  flex: 1;
-  text-align: left;
-}
-.homepage-template-category[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--accent-foreground);
-}
-.homepage-template-category-count {
-  color: var(--muted-foreground);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.homepage-template-sidebar > .homepage-template-import {
-  margin-top: auto;
-  width: 100%;
-}
-.homepage-template-results {
-  flex: 1;
+.homepage-composer-template {
   min-width: 0;
-  display: flex;
-  flex-direction: column;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.homepage-template-results-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  min-height: calc(var(--chrome-row, 28px) + 8px);
-  padding: 4px 6px 4px 14px;
-}
-.homepage-template-results-header h3 {
-  font-size: 12px;
-  font-weight: 600;
-}
-.homepage-template-results-header [data-slot="dropdown-menu-trigger"],
-.homepage-template-results-header > button {
-  margin-left: auto;
-}
-.homepage-template-results .homepage-gallery-grid {
-  --gallery-min: 190px;
-  gap: 12px;
-  padding: 4px 14px 14px;
-}
-
+/* Two sheets on the frame: where to start from, and the project it makes. */
 .homepage-composer-layout {
   display: flex;
   flex: 1;
   min-height: 0;
+  gap: 8px;
+  padding-inline: 8px;
   animation: launcher-arrive 260ms var(--launcher-ease) both;
 }
-.homepage-composer-preview {
-  position: relative;
-  width: 36%;
+.homepage-composer-templates,
+.homepage-composer-details {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  padding: 24px;
-  overflow: hidden;
-  isolation: isolate;
-  border-right: 1px solid var(--border);
-  background:
-    radial-gradient(
-      ellipse 70% 55% at 50% 50%,
-      color-mix(in oklch, var(--project-badge-color, var(--foreground)) 22%, transparent),
-      transparent 72%
-    ),
-    var(--background);
-  transition: background 200ms ease;
-}
-.homepage-composer-preview-card {
-  width: min(100%, 360px);
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--card);
-  box-shadow: 0 18px 36px -24px var(--launcher-shadow);
-  animation: launcher-arrive 360ms var(--launcher-ease) both;
-}
-.homepage-composer-preview-card .homepage-project-cover {
-  aspect-ratio: 16 / 10;
-  height: auto;
-}
-.homepage-composer-preview-name {
-  padding: 10px 12px;
-  border-top: 1px solid var(--border);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 12px;
-  font-weight: 600;
-}
-.homepage-composer-details {
-  flex: 1;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  border-radius: 14px 14px 0 0;
+  background: var(--sidebar);
+}
+.homepage-composer-templates {
+  flex: 1;
+}
+.homepage-composer-templates-header {
   display: flex;
-  flex-direction: column;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 14px 10px 20px;
+}
+.homepage-composer-templates-header h3 {
+  margin-right: auto;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.homepage-composer-templates-header .editor-search-input {
+  flex: 0 1 240px;
+}
+.homepage-composer-templates-header [data-slot="input"] {
+  height: var(--chrome-row, 28px);
+  font-size: 12px;
+}
+.homepage-composer-templates .homepage-gallery,
+.homepage-composer-templates .homepage-gallery-scroll {
+  flex: 1 1 0px;
+}
+.homepage-gallery-heading {
+  padding: 10px 20px 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+.homepage-composer-templates .homepage-gallery-grid {
+  --gallery-min: 190px;
+  gap: 12px;
+  padding: 0 20px 14px;
+}
+.homepage-composer-templates .homepage-gallery-grid:last-child {
+  padding-bottom: calc(20px + var(--composer-bottom));
+}
+/* Add Template: an outlined place for one more card. */
+.homepage-template-card[data-action="true"] {
+  background: transparent;
+  outline: 1px dashed var(--input);
+  outline-offset: -1px;
+}
+.homepage-composer-details {
+  flex: 0 0 372px;
+}
+/* The project's own card, as its first field: it follows every choice below it. */
+.homepage-project-card-preview {
+  flex-shrink: 0;
+  margin-bottom: 20px;
+}
+.homepage-project-card-preview .homepage-project-caption {
+  padding-right: 12px;
 }
 .homepage-composer-form {
   min-height: 0;
   flex: 1;
-  padding: 16px;
+  padding: 20px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 .homepage-composer-form [data-slot="field-group"] {
-  gap: 16px;
+  gap: 18px;
+}
+/* Choices share the form's width. */
+.homepage-composer-form [data-slot="toggle-group"][data-spacing="0"] {
+  width: 100%;
+}
+.homepage-composer-form [data-slot="toggle-group-item"][data-spacing="0"] {
+  flex: 1;
 }
 .homepage-composer-form [data-slot="field-label"],
 .homepage-composer-form [data-slot="field-legend"] {
@@ -1301,15 +1230,16 @@
 }
 .homepage-composer-color-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 10px;
 }
-.homepage-composer-color-grid {
-  flex: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+/* Eight across: the colours in one row, the icons in two. */
+.homepage-composer-color-grid,
+.homepage-composer-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(8, auto);
+  justify-content: space-between;
+  gap: 8px 0;
 }
 .homepage-color-choice {
   padding: 0;
@@ -1336,12 +1266,6 @@
   width: 11px;
   height: 11px;
 }
-.homepage-composer-icon-grid {
-  flex: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
 .homepage-icon-choice {
   color: var(--project-badge-color);
 }
@@ -1366,9 +1290,8 @@
 }
 .homepage-composer-upload {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   align-items: center;
-  margin-left: auto;
 }
 .homepage-composer-inline-preview {
   display: none;
@@ -1420,7 +1343,50 @@
 .homepage-composer-footer {
   flex-shrink: 0;
   margin: 0;
-  padding: 12px 16px 16px;
+  padding: 12px 20px calc(16px + var(--composer-bottom));
+}
+/* Create takes the row Cancel leaves. */
+.homepage-composer:not([data-mode="edit"]) .homepage-composer-footer {
+  flex-direction: row;
+}
+.homepage-composer:not([data-mode="edit"]) .homepage-composer-footer > button:last-child {
+  flex: 1;
+}
+
+/* Edit Project is one small dialog where there is room: the card beside its name and look. */
+@media (min-width: 701px) and (min-height: 521px) {
+  .homepage-theme.homepage-composer[data-mode="edit"] {
+    --composer-bottom: 0px;
+    width: min(42rem, calc(100vw - 2rem));
+    height: auto;
+    max-height: calc(var(--homepage-visible-height, 100dvh) - var(--safe-top) - 2rem);
+    padding: 0;
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px var(--input), var(--popup-shadow);
+    background: var(--sidebar);
+  }
+  .homepage-composer[data-mode="edit"] [data-slot="dialog-close"] {
+    top: 6px;
+    right: 6px;
+  }
+  .homepage-composer[data-mode="edit"] .homepage-composer-layout {
+    padding: 0;
+  }
+  .homepage-composer[data-mode="edit"] .homepage-composer-details {
+    flex: 1;
+    border-radius: 0;
+    background: transparent;
+  }
+  .homepage-composer[data-mode="edit"] .homepage-composer-form {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+    padding: 6px 20px 8px;
+  }
+  .homepage-composer[data-mode="edit"] .homepage-project-card-preview {
+    margin: 0;
+  }
 }
 
 /* ------------------------------------------------- Profile and account */
@@ -2105,14 +2071,14 @@ body [data-slot="alert-dialog-overlay"] {
     [data-slot="alert-dialog-cancel"],
     [data-slot="toggle-group-item"]
   ):not(.homepage-card-open) {
-  min-height: 32px;
+  min-height: var(--launcher-control);
   min-width: 0;
 }
 :where(.touch-ui) .homepage-theme
   :is([data-slot="button"], [data-slot="dropdown-menu-trigger"]):not(
     .homepage-card-open
   ):is(:has(> svg:only-child), :has(> img:only-child)) {
-  min-width: 32px;
+  min-width: var(--launcher-control);
 }
 :where(.touch-ui) .homepage-theme
   :is(
@@ -2133,7 +2099,7 @@ body [data-slot="alert-dialog-overlay"] {
     [data-slot="alert-dialog-action"],
     [data-slot="alert-dialog-cancel"],
     [data-slot="toggle-group-item"]
-  ):not(.homepage-card-open)::before {
+  ):not(.homepage-card-open, [data-spacing="0"])::before {
   content: "";
   position: absolute;
   left: 50%;
@@ -2142,17 +2108,17 @@ body [data-slot="alert-dialog-overlay"] {
   height: max(100%, var(--touch-target, 44px));
   transform: translate(-50%, -50%);
 }
-:where(.touch-ui) .homepage-header-actions,
-:where(.touch-ui) .homepage-panel-toolbar,
-:where(.touch-ui) .homepage-template-toolbar,
-:where(.touch-ui) .homepage-composer-upload {
-  gap: 8px;
+/* A segmented control draws its chip in `::before`, so its taller hit area is `::after`. */
+:where(.touch-ui) .homepage-theme [data-slot="toggle-group-item"][data-spacing="0"]::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--launcher-control) - var(--touch-target, 44px)) / 2) 0;
 }
-:where(.touch-ui) .homepage-theme [data-slot="dialog-close"] {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
+:where(.touch-ui) .homepage-theme [data-slot="dialog-close"]:not(.catalog-dialog-done) {
+  width: var(--launcher-control);
+  min-width: var(--launcher-control);
+  height: var(--launcher-control);
+  min-height: var(--launcher-control);
 }
 :where(.touch-ui) .homepage-theme
   :is([data-slot="button"], [data-slot="dropdown-menu-trigger"]):not(
@@ -2164,33 +2130,30 @@ body [data-slot="alert-dialog-overlay"] {
   transition-duration: 0ms;
 }
 :where(.touch-ui) .homepage-theme [role^="menuitem"] {
-  min-height: var(--touch-target, 44px);
+  min-height: var(--touch-control);
 }
-:where(.touch-ui) .homepage-navigation [data-slot="toggle-group-item"] {
-  height: var(--touch-target, 44px);
+/* Neighbouring rows and choices split the space between them instead of overlapping. */
+:where(.touch-ui) :is(.homepage-navigation, .homepage-composer-color-grid, .homepage-composer-icon-grid) {
+  --touch-target: 36px;
 }
 :where(.touch-ui) .homepage-panel-toolbar [data-slot="input"],
 :where(.touch-ui) .homepage-template-toolbar [data-slot="input"],
-:where(.touch-ui) .homepage-template-sidebar [data-slot="input"],
+:where(.touch-ui) .homepage-composer-templates-header [data-slot="input"],
 :where(.touch-ui) .homepage-composer-form [data-slot="input"],
 :where(.touch-ui) .homepage-account-center [data-slot="input"],
 :where(.touch-ui) .homepage-delete-projects [data-slot="input"] {
-  min-height: 32px;
+  min-height: var(--launcher-control);
 }
-/* Text size follows the device, not Compact Mode: iOS zooms into focused
-   fields below 16px. */
-@media (pointer: coarse) {
+/* An iPhone zooms into a focused field whose text is below 16px; an iPad does not. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
   .homepage-panel-toolbar [data-slot="input"],
   .homepage-template-toolbar [data-slot="input"],
-  .homepage-template-sidebar [data-slot="input"],
+  .homepage-composer-templates-header [data-slot="input"],
   .homepage-composer-form [data-slot="input"],
   .homepage-account-center [data-slot="input"],
   .homepage-delete-projects [data-slot="input"] {
     font-size: 16px;
   }
-}
-:where(.touch-ui) .homepage-template-categories {
-  gap: 12px;
 }
 :where(.touch-ui) .homepage-project-card[data-layout="list"] .homepage-project-badges {
   margin-right: 48px;
@@ -2203,35 +2166,36 @@ body [data-slot="alert-dialog-overlay"] {
   top: calc(var(--safe-top) + 6px);
   right: calc(var(--safe-right) + 6px);
 }
-:where(.touch-ui) .homepage-composer-color-row {
-  row-gap: 12px;
-}
-:where(.touch-ui) .homepage-composer-color-grid {
-  flex-basis: 100%;
-  gap: 12px;
-}
-:where(.touch-ui) .homepage-composer-upload {
-  margin-left: 0;
-}
 :where(.touch-ui) .homepage-color-choice {
-  width: 32px;
-  height: 32px;
-}
-:where(.touch-ui) .homepage-color-blob {
-  width: 22px;
-  height: 22px;
-}
-:where(.touch-ui) .homepage-project-options summary {
-  min-height: var(--touch-target, 44px);
+  width: var(--launcher-control);
+  height: var(--launcher-control);
 }
 
 /* ---------------------------------------------------------------- Phone */
+/* Phones held either way get larger controls, and the space for their press areas. */
+@media (max-width: 700px), (max-height: 520px) {
+  .homepage-theme {
+    --launcher-control: 32px;
+  }
+  :where(.touch-ui) :is(.homepage-navigation, .homepage-composer-color-grid, .homepage-composer-icon-grid) {
+    --touch-target: 44px;
+  }
+  :where(.touch-ui) :is(.homepage-composer-color-grid, .homepage-composer-icon-grid) {
+    row-gap: 12px;
+  }
+  :where(.touch-ui) .homepage-navigation [data-slot="toggle-group-item"] {
+    height: 36px;
+  }
+  :where(.touch-ui) .homepage-project-options summary {
+    min-height: var(--touch-target, 44px);
+  }
+}
 @media (max-width: 700px) {
   /* Labels collapse to 32px icons here; 12px gaps keep 44px hit areas apart. */
   .homepage-header-actions,
   .homepage-panel-toolbar,
   .homepage-template-toolbar,
-  .homepage-template-sidebar {
+  .homepage-composer-templates-header {
     gap: 12px;
   }
   .homepage-optional-label,
@@ -2244,6 +2208,9 @@ body [data-slot="alert-dialog-overlay"] {
   .homepage {
     flex-direction: column;
   }
+  .homepage-content {
+    margin: 0;
+  }
   .homepage-sidebar {
     flex-direction: row;
     align-items: center;
@@ -2251,7 +2218,6 @@ body [data-slot="alert-dialog-overlay"] {
     gap: 12px;
     padding: 4px 12px;
     border-right: 0;
-    border-bottom: 1px solid var(--border);
   }
   .homepage-brand {
     margin: 0;
@@ -2312,53 +2278,8 @@ body [data-slot="alert-dialog-overlay"] {
   .homepage-gallery[data-layout="small"] .homepage-gallery-grid {
     --gallery-min: 140px;
   }
-  .homepage-template-step {
-    padding-bottom: var(--safe-bottom);
-  }
-  .homepage-template-browser[data-composing="true"] {
-    flex-direction: column;
-  }
-  .homepage-template-sidebar {
-    width: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 8px;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .homepage-template-sidebar > .editor-search-input {
-    flex: 1 1 100%;
-  }
-  .homepage-template-categories {
-    flex: 1;
-    flex-direction: row;
-    gap: 2px;
-    min-width: 0;
-    overflow-x: auto;
-  }
-  .homepage-template-category {
-    width: auto;
-  }
-  .homepage-template-category svg,
-  .homepage-template-category .homepage-template-category-count,
-  .homepage-template-results-header > :not([data-slot="dropdown-menu-trigger"]) {
-    display: none;
-  }
-  .homepage-template-sidebar > .homepage-template-import {
-    margin-top: 0;
-    width: auto;
-  }
-  .homepage-composer-preview {
-    display: none;
-  }
-  .homepage-composer-inline-preview {
-    display: grid;
-  }
-  /* The frame's padding already holds the bottom inset. */
   .homepage-composer-footer {
-    padding: 10px 16px;
+    padding: 10px 16px calc(10px + var(--composer-bottom));
     flex-direction: row;
   }
   .homepage-composer-footer > button:first-child {
@@ -2366,6 +2287,46 @@ body [data-slot="alert-dialog-overlay"] {
   }
   .homepage-composer-footer > button:last-child {
     flex: 1;
+  }
+}
+
+/* Phones, held either way: one sheet at a time, full width. */
+@media (max-width: 700px), (max-height: 520px) {
+  .homepage-composer-layout {
+    padding-inline: 0;
+  }
+  .homepage-composer[data-step="templates"] .homepage-composer-details,
+  .homepage-composer[data-step="details"] .homepage-composer-templates,
+  .homepage-composer-form > .homepage-project-card-preview {
+    display: none;
+  }
+  .homepage-composer-details {
+    flex: 1;
+  }
+  .homepage-composer-back {
+    display: inline-flex;
+  }
+  .homepage-composer-template {
+    display: block;
+  }
+  .homepage-composer-inline-preview {
+    display: grid;
+  }
+  .homepage-composer-templates-header {
+    padding: 12px 12px 6px 16px;
+  }
+  .homepage-composer-templates-header h3 {
+    display: none;
+  }
+  .homepage-composer-templates-header .editor-search-input {
+    flex: 1;
+  }
+  .homepage-gallery-heading {
+    padding-inline: 16px;
+  }
+  .homepage-composer-templates .homepage-gallery-grid {
+    --gallery-min: 150px;
+    padding-inline: 16px;
   }
 }
 
@@ -2381,9 +2342,6 @@ body [data-slot="alert-dialog-overlay"] {
   .homepage-template-card [data-slot="card-header"] {
     min-height: 40px;
     padding-block: 4px;
-  }
-  .homepage-composer-preview {
-    display: none;
   }
   .homepage-empty {
     padding-block: 8px;

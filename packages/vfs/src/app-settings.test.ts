@@ -93,7 +93,7 @@ describe("app settings", () => {
     expect(engineSettingsSchema.parse({ linkedScaleKeys: [1, 2] }).linkedScaleKeys).toEqual([]);
   });
 
-  it.each(["sceneLayerRecentPlaceActors", "sceneLayerRecentComponents"] as const)(
+  it.each(["sceneRecentPlaceActors", "sceneLayerRecentPlaceActors", "sceneLayerRecentComponents"] as const)(
     "starts %s empty, keeps its six newest entries and drops an unreadable list",
     (key) => {
       expect(engineSettingsSchema.parse({})[key]).toEqual([]);

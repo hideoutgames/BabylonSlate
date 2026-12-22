@@ -42,7 +42,7 @@ Select **Prefab Root** to see its **Transform** in the **Inspector**, with one *
 
 ## Place a prefab
 
-Open a scene, tap **+** in the **Outliner** and find the Prefab or Class under **Content > Project** in **Place Actors**. Classes that belong in [Scene Layers](scene-layers.md) appear only when a Scene Layer is open.
+Open a scene, tap **+** in the **Outliner** and find the Prefab or Class on the **Project** page of **Place Actors**. Classes that belong in [Scene Layers](scene-layers.md) appear only when a Scene Layer is open.
 
 ## How copies stay in sync
 

@@ -168,15 +168,3 @@ export function assetColorVar(family: string): string {
   }
   return ASSET_COLOR_VAR.unknown;
 }
-
-export function typeColorThumbAccent(colorVar: string): {
-  border: string;
-  borderTopLeftRadius: string;
-  borderTopRightRadius: string;
-} {
-  return {
-    border: `2px solid ${colorVar}`,
-    borderTopLeftRadius: "calc(var(--radius-xl) - 2px)",
-    borderTopRightRadius: "calc(var(--radius-xl) - 2px)",
-  };
-}

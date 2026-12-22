@@ -131,7 +131,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
             id={id}
             variant="outline"
             size="sm"
-            className="w-full min-w-0 justify-start pointer-coarse:min-h-11"
+            className="w-full min-w-0 justify-start pointer-coarse:min-h-[var(--touch-control)]"
             title={
               asset ? `${asset.name} — ${asset.path}` : `Missing Asset: ${guid}`
             }
@@ -191,7 +191,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
             id={control.id}
             variant="outline"
             size="sm"
-            className="w-full min-w-0 justify-start pointer-coarse:min-h-11"
+            className="w-full min-w-0 justify-start pointer-coarse:min-h-[var(--touch-control)]"
             aria-describedby={control.describedBy}
             disabled={control.disabled}
             data-testid={control.id}
@@ -284,7 +284,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
               <FieldGroup className="flex-row flex-wrap items-center gap-1">
                 <Field
                   orientation="horizontal"
-                  className="w-fit min-h-7 px-3 pointer-coarse:min-h-11"
+                  className="w-fit min-h-7 px-3 pointer-coarse:min-h-[var(--touch-control)]"
                 >
                   <FieldLabel
                     className="sr-only"
@@ -314,7 +314,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
                   <NumberField
                     id={`scene-layer-${index}-z`}
                     data-testid={`scene-layer-${index}-z-order`}
-                    className="h-7 w-12 px-1.5 pointer-coarse:h-11"
+                    className="h-7 w-12 px-1.5 pointer-coarse:h-[var(--touch-control)]"
                     aria-label={`Layer ${index + 1} Z-Order`}
                     value={item.zOrder}
                     onChange={(zOrder) => onChange({ ...item, zOrder })}

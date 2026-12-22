@@ -47,7 +47,7 @@ import {
 
 type DockviewLayout = ReturnType<DockviewApi["toJSON"]>;
 
-const SPACED_THEME: DockviewTheme = { ...themeAbyss, gap: 4 };
+const SPACED_THEME: DockviewTheme = { ...themeAbyss, gap: 5 };
 let dockPanelComponents:
   | Record<string, FunctionComponent<IDockviewPanelProps>>
   | undefined;

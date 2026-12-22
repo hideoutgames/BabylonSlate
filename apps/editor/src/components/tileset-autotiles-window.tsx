@@ -1325,7 +1325,7 @@ function ListRow({
   return (
     <div
       className={cn(
-        "flex h-7 items-center gap-0.5 rounded-md pr-0.5 pointer-coarse:h-11",
+        "flex h-7 items-center gap-0.5 rounded-md pr-0.5 pointer-coarse:h-[var(--touch-control)]",
         indent && "pl-4",
         selected ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
       )}
@@ -1395,7 +1395,7 @@ function BlockToggle({
         render={
           <Toggle
             size="sm"
-            className="size-7 min-w-7 px-0 text-muted-foreground pointer-coarse:size-11"
+            className="size-7 min-w-7 px-0 text-muted-foreground pointer-coarse:size-[var(--touch-control)]"
             pressed={pressed}
             onPressedChange={onPressedChange}
             aria-label={label}

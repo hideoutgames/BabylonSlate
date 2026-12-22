@@ -2460,7 +2460,7 @@ describe("GraphEditor", () => {
         expect(queryByTestId("node-palette-body")).toBeNull();
         expect(queryByTestId("pending-connection-wire")).toBeNull();
         expect(onChange).not.toHaveBeenCalled();
-        expect(source.className).not.toContain("ring-primary");
+        expect(source.className).not.toContain("ring-selection");
         expect(container.querySelectorAll(".react-flow__node.selected")).toHaveLength(0);
       } finally {
         restoreLayout();
@@ -2958,10 +2958,10 @@ describe("GraphEditor", () => {
 
     const shell = container.querySelector("[data-node-role]");
     expect(shell?.className).toMatch(/\boverflow-hidden\b/);
-    expect(shell?.className).toMatch(/\brounded-lg\b/);
+    expect(shell?.className).toMatch(/\brounded-xl\b/);
 
     const title = getByText("Log");
-    expect(title.className).toMatch(/\brounded-t-lg\b/);
+    expect(title.className).toMatch(/\brounded-t-xl\b/);
 
     const badge = getByLabelText("1 Error");
     expect(shell?.contains(badge)).toBe(false);
@@ -3129,7 +3129,7 @@ describe("GraphEditor", () => {
     expect(eventNode?.className).toMatch(/min-w-80/);
     expect(eventNode?.className).toMatch(/\bw-max\b/);
     expect(eventNode?.className).not.toMatch(/max-w-\[32rem\]/);
-    const titleBar = eventNode?.querySelector(".rounded-t-lg");
+    const titleBar = eventNode?.querySelector(".rounded-t-xl");
     expect(titleBar?.className).toMatch(/text-base/);
     expect(titleBar?.className).toMatch(/whitespace-nowrap/);
     expect(titleBar?.className).not.toMatch(/break-words/);
@@ -3635,7 +3635,7 @@ describe("GraphEditor", () => {
     expect(pill?.className).toMatch(/\bgap-4\b/);
     expect(pill?.className).toMatch(/min-h-14/);
     expect(pill?.className).not.toMatch(/min-w-80/);
-    expect(pill?.querySelector(".rounded-t-lg")).toBeNull();
+    expect(pill?.querySelector(".rounded-t-xl")).toBeNull();
     expect(pill?.querySelector("[data-pin-default]")).toBeNull();
     expect(
       pill?.querySelector('[data-pin-label="Health"]')?.textContent,
@@ -3683,7 +3683,7 @@ describe("GraphEditor", () => {
       '[data-id="get-other"] [data-node-kind="variable-get"]',
     );
     expect(pill).not.toBeNull();
-    expect(pill?.querySelector(".rounded-t-lg")).toBeNull();
+    expect(pill?.querySelector(".rounded-t-xl")).toBeNull();
     expect(pill?.querySelector("[data-pin-default]")).toBeNull();
     expect(pill?.querySelector('[data-handleid="target"]')).not.toBeNull();
     expect(pill?.querySelector('[data-handleid="value"]')).not.toBeNull();
@@ -3729,7 +3729,7 @@ describe("GraphEditor", () => {
     );
     expect(shell).not.toBeNull();
     expect(shell?.getAttribute("data-node-kind")).not.toBe("variable-get");
-    expect(shell?.querySelector(".rounded-t-lg")?.textContent).toMatch(
+    expect(shell?.querySelector(".rounded-t-xl")?.textContent).toMatch(
       /Validated Get/,
     );
     expect(shell?.className).toMatch(/min-w-80/);
@@ -3914,7 +3914,7 @@ describe("GraphEditor", () => {
     expect(shell?.contains(banner)).toBe(true);
     expect(shell?.contains(badge)).toBe(false);
     expect(shell?.className).toMatch(/\boverflow-hidden\b/);
-    expect(shell?.className).toMatch(/\brounded-lg\b/);
+    expect(shell?.className).toMatch(/\brounded-xl\b/);
   });
 
   it("shows an Editor Only tape when __editorOnly is set", () => {

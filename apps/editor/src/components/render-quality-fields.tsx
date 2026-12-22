@@ -31,6 +31,7 @@ import {
   type ScalabilitySettings,
   type QualityGroup,
   type QualityLevel,
+  type RenderingQuality,
   type WaterReflectionMode,
   type WaterShadingDetail,
   MIRROR_REFLECTS,
@@ -43,7 +44,6 @@ import {
 } from "@haptic/core";
 import { LabelHint, NumberField } from "@haptic/editor-kit";
 import {
-  Field,
   FieldLabel,
   FieldDescription,
   FieldSet,
@@ -59,6 +59,8 @@ import {
   SelectValue,
 } from "@haptic/ui/components/select";
 import { Switch } from "@haptic/ui/components/switch";
+import { settingReset, type SettingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 
 const labels = {
   shadows: "Shadows",
@@ -99,6 +101,9 @@ const reflectionLabels: Record<WaterReflectionMode, string> = {
   screenSpace: "Screen Space",
   planar: "Planar",
 };
+/** The level a device starts with (`defaultScalabilitySettings`). */
+const DEFAULT_LEVEL: QualityLevel = "high";
+
 /** This device's Scalability presets and quality fields (Engine Settings → Scalability). */
 export function RenderQualityFields({
   settings,
@@ -136,6 +141,21 @@ export function RenderQualityFields({
   const overall = groupLabels.every((value) => value === groupLabels[0])
     ? groupLabels[0]!
     : "custom";
+  /** A quality level goes back to High. */
+  const levelReset = (group?: QualityGroup): SettingReset => ({
+    changed: (group ? qualityGroupLabel(effective, group) : overall) !== DEFAULT_LEVEL,
+    restore: () => apply(DEFAULT_LEVEL, group),
+  });
+  /** A field goes back to its group's level, and the group with it once its last changed field is back. */
+  const fieldReset = <G extends Exclude<QualityGroup, "shadows">>(group: G, key: keyof RenderingQuality[G]): SettingReset => {
+    const level = effective[group].profile ?? DEFAULT_LEVEL;
+    const expected = qualityPresetPatch(level, group)[group] as unknown as Record<PropertyKey, unknown>;
+    const own = effective[group] as unknown as Record<PropertyKey, unknown>;
+    return settingReset(own[key], expected[key], (value) => {
+      if (Object.keys(expected).every((field) => field === key || field === "preset" || own[field] === expected[field])) apply(level, group);
+      else edit(group, { [key]: value } as Parameters<typeof qualitySettingPatch<G>>[1]);
+    });
+  };
   const water = effective.water;
   // Refraction and Screen Space reflections (also Planar's fallback) share one scene copy.
   const sceneCopy = water.refraction || water.reflections !== "sky";
@@ -152,7 +172,7 @@ export function RenderQualityFields({
               </FieldLabel>
             );
             return (
-              <Field key={group ?? "all"} className="settings-field">
+              <SettingsField key={group ?? "all"} name={group ? `${labels[group]} Quality` : "Overall Quality"} reset={levelReset(group)}>
                 {group ? label : (
                   <LabelHint hint="Low targets a budget Android phone, Medium an Apple A16, and Ultra a high-end gaming PC.">
                     {label}
@@ -185,12 +205,12 @@ export function RenderQualityFields({
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-              </Field>
+              </SettingsField>
             );
           },
         )}
         <h4 className="settings-group-heading">Resolution</h4>
-        <Field className="settings-field">
+        <SettingsField name="Resolution Scale" reset={fieldReset("resolution", "scale")}>
           <LabelHint hint="Fraction of the target width and height.">
             <FieldLabel htmlFor="quality-resolution-scale">
               Resolution Scale
@@ -210,9 +230,9 @@ export function RenderQualityFields({
               draw at full resolution, so Resolution Scale does not apply.
             </FieldDescription>
           ) : null}
-        </Field>
+        </SettingsField>
         <h4 className="settings-group-heading">Textures</h4>
-        <Field className="settings-field">
+        <SettingsField name="Texture LOD Bias" reset={fieldReset("textures", "lodBias")}>
           <FieldLabel htmlFor="quality-textures-lod">
             Texture LOD Bias
           </FieldLabel>
@@ -223,8 +243,8 @@ export function RenderQualityFields({
             value={effective.textures.lodBias}
             onChange={(lodBias) => edit("textures", { lodBias })}
           />
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField name="Texture Anisotropy" reset={fieldReset("textures", "anisotropy")}>
           <FieldLabel htmlFor="quality-textures-anisotropy">
             Texture Anisotropy
           </FieldLabel>
@@ -235,8 +255,8 @@ export function RenderQualityFields({
             value={effective.textures.anisotropy}
             onChange={(anisotropy) => edit("textures", { anisotropy })}
           />
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField name="Texture Budget (MiB)" reset={fieldReset("textures", "byteBudget")}>
           <LabelHint hint="Unused textures are released above this budget.">
             <FieldLabel htmlFor="quality-textures-budget">
               Texture Budget (MiB)
@@ -250,9 +270,9 @@ export function RenderQualityFields({
               edit("textures", { byteBudget: mib * 1024 ** 2 })
             }
           />
-        </Field>
+        </SettingsField>
         <h4 className="settings-group-heading">Geometry</h4>
-        <Field className="settings-field">
+        <SettingsField name="Auto LOD" reset={fieldReset("geometry", "autoLod")}>
           <LabelHint hint="Distant models draw simplified meshes. Each Model's Auto LOD controls whether levels are generated.">
             <FieldLabel htmlFor="quality-geometry-lod">Auto LOD</FieldLabel>
           </LabelHint>
@@ -261,8 +281,8 @@ export function RenderQualityFields({
             checked={effective.geometry.autoLod}
             onCheckedChange={(autoLod) => edit("geometry", { autoLod })}
           />
-        </Field>
-        <Field className="settings-field settings-field-dependent">
+        </SettingsField>
+        <SettingsField name="LOD Distance Scale" dependent disabled={!effective.geometry.autoLod} reset={fieldReset("geometry", "lodDistanceScale")}>
           <LabelHint hint="Higher values keep full detail farther away.">
             <FieldLabel htmlFor="quality-geometry-distance">
               LOD Distance Scale
@@ -277,8 +297,8 @@ export function RenderQualityFields({
             disabled={!effective.geometry.autoLod}
             onChange={(lodDistanceScale) => edit("geometry", { lodDistanceScale })}
           />
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField name="Mirror Reflections" reset={fieldReset("geometry", "mirrorReflections")}>
           <LabelHint hint="The most a Mirror draws live, whatever its own Reflects asks. Everything leaves each Mirror as authored.">
             <FieldLabel htmlFor="quality-geometry-mirrors">Mirror Reflections</FieldLabel>
           </LabelHint>
@@ -302,9 +322,9 @@ export function RenderQualityFields({
               </SelectGroup>
             </SelectContent>
           </Select>
-        </Field>
+        </SettingsField>
         <h4 className="settings-group-heading">Water</h4>
-        <Field className="settings-field">
+        <SettingsField name="Water Shading Detail" reset={fieldReset("water", "shadingDetail")}>
           <LabelHint hint="Built-in water shading terms. Buoyancy and wave queries never change.">
             <FieldLabel htmlFor="quality-water-shading">Water Shading Detail</FieldLabel>
           </LabelHint>
@@ -328,8 +348,8 @@ export function RenderQualityFields({
               </SelectGroup>
             </SelectContent>
           </Select>
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField name="Water Mesh Density" reset={fieldReset("water", "meshDensity")}>
           <LabelHint hint="Multiplies each body's Surface Resolution.">
             <FieldLabel htmlFor="quality-water-mesh">Water Mesh Density</FieldLabel>
           </LabelHint>
@@ -341,8 +361,8 @@ export function RenderQualityFields({
             value={water.meshDensity}
             onChange={(meshDensity) => edit("water", { meshDensity })}
           />
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField name="Contact Resolution" reset={fieldReset("water", "contactResolution")}>
           <LabelHint hint="Maximum contact foam cells per side.">
             <FieldLabel htmlFor="quality-water-contact">Contact Resolution</FieldLabel>
           </LabelHint>
@@ -354,8 +374,8 @@ export function RenderQualityFields({
             value={water.contactResolution}
             onChange={(contactResolution) => edit("water", { contactResolution })}
           />
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField name="Water Refraction" reset={fieldReset("water", "refraction")}>
           <FieldLabel htmlFor="quality-water-refraction">Water Refraction</FieldLabel>
           <Switch
             id="quality-water-refraction"
@@ -363,8 +383,8 @@ export function RenderQualityFields({
             checked={water.refraction}
             onCheckedChange={(refraction) => edit("water", { refraction })}
           />
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField name="Refraction Resolution" disabled={!sceneCopy} reset={fieldReset("water", "refractionScale")}>
           <LabelHint hint="Scene copy scale, shared with Screen Space reflections.">
             <FieldLabel htmlFor="quality-water-refraction-scale">Refraction Resolution</FieldLabel>
           </LabelHint>
@@ -377,8 +397,8 @@ export function RenderQualityFields({
             disabled={!sceneCopy}
             onChange={(refractionScale) => edit("water", { refractionScale })}
           />
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField name="Water Reflections" reset={fieldReset("water", "reflections")}>
           <LabelHint hint="Planar mirrors flat water and uses Screen Space elsewhere.">
             <FieldLabel htmlFor="quality-water-reflections">Water Reflections</FieldLabel>
           </LabelHint>
@@ -402,8 +422,8 @@ export function RenderQualityFields({
               </SelectGroup>
             </SelectContent>
           </Select>
-        </Field>
-        <Field className="settings-field settings-field-dependent">
+        </SettingsField>
+        <SettingsField name="Reflection Steps" dependent disabled={water.reflections === "sky"} reset={fieldReset("water", "reflectionSteps")}>
           <FieldLabel htmlFor="quality-water-reflection-steps">Reflection Steps</FieldLabel>
           <NumberField
             id="quality-water-reflection-steps"
@@ -414,8 +434,8 @@ export function RenderQualityFields({
             disabled={water.reflections === "sky"}
             onChange={(reflectionSteps) => edit("water", { reflectionSteps })}
           />
-        </Field>
-        <Field className="settings-field settings-field-dependent">
+        </SettingsField>
+        <SettingsField name="Planar Resolution" dependent disabled={water.reflections !== "planar"} reset={fieldReset("water", "planarScale")}>
           <FieldLabel htmlFor="quality-water-planar-scale">Planar Resolution</FieldLabel>
           <NumberField
             id="quality-water-planar-scale"
@@ -426,8 +446,8 @@ export function RenderQualityFields({
             disabled={water.reflections !== "planar"}
             onChange={(planarScale) => edit("water", { planarScale })}
           />
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField name="FFT Size" reset={fieldReset("water", "fftSize")}>
           <FieldLabel htmlFor="quality-water-fft-size">FFT Size</FieldLabel>
           <Select
             value={String(water.fftSize)}
@@ -448,8 +468,8 @@ export function RenderQualityFields({
               </SelectGroup>
             </SelectContent>
           </Select>
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField name="FFT Cascades" reset={fieldReset("water", "fftCascades")}>
           <LabelHint hint="Short-wave detail the GPU ocean draws; floating objects follow the same waves on every tier.">
             <FieldLabel htmlFor="quality-water-fft-cascades">FFT Cascades</FieldLabel>
           </LabelHint>
@@ -461,9 +481,9 @@ export function RenderQualityFields({
             value={water.fftCascades}
             onChange={(fftCascades) => edit("water", { fftCascades })}
           />
-        </Field>
+        </SettingsField>
         <h4 className="settings-group-heading">Post-Processing</h4>
-        <Field className="settings-field">
+        <SettingsField name="Post-Processing Resolution Scale" reset={fieldReset("postprocessing", "resolutionScale")}>
           <LabelHint hint="Applies to passes with Scalable Resolution.">
             <FieldLabel htmlFor="quality-postprocessing-scale">
               Post-Processing Resolution Scale
@@ -479,8 +499,8 @@ export function RenderQualityFields({
               edit("postprocessing", { resolutionScale })
             }
           />
-        </Field>
-        <Field className="settings-field">
+        </SettingsField>
+        <SettingsField name="Anti-Aliasing Quality" reset={fieldReset("postprocessing", "antiAliasingQuality")}>
           <LabelHint hint="How much the project's Anti-Aliasing Method may cost. With MSAA: Low draws FXAA, Medium MSAA 2x and High MSAA 4x.">
             <FieldLabel htmlFor="quality-postprocessing-antialiasing">Anti-Aliasing Quality</FieldLabel>
           </LabelHint>
@@ -509,9 +529,9 @@ export function RenderQualityFields({
               effect.
             </FieldDescription>
           ) : null}
-        </Field>
+        </SettingsField>
         {postProcessingEffects.map(({ field, label, hint }) => (
-          <Field key={field} className="settings-field">
+          <SettingsField key={field} name={label} reset={fieldReset("postprocessing", field)}>
             <LabelHint hint={hint}>
               <FieldLabel htmlFor={`quality-postprocessing-${field}`}>{label}</FieldLabel>
             </LabelHint>
@@ -521,10 +541,10 @@ export function RenderQualityFields({
               checked={effective.postprocessing[field]}
               onCheckedChange={(allowed) => edit("postprocessing", { [field]: allowed })}
             />
-          </Field>
+          </SettingsField>
         ))}
         {postProcessingDetails.map(({ field, id, label, hint }) => (
-          <Field key={field} className="settings-field">
+          <SettingsField key={field} name={label} reset={fieldReset("postprocessing", field)}>
             <LabelHint hint={hint}>
               <FieldLabel htmlFor={`quality-postprocessing-${id}`}>{label}</FieldLabel>
             </LabelHint>
@@ -547,10 +567,10 @@ export function RenderQualityFields({
                 </SelectGroup>
               </SelectContent>
             </Select>
-          </Field>
+          </SettingsField>
         ))}
         <h4 className="settings-group-heading">Lighting</h4>
-        <Field className="settings-field">
+        <SettingsField name="Local Light Budget Mode" reset={fieldReset("lighting", "localLightMode")}>
           <LabelHint hint="Sun and fill lights use separate slots.">
             <FieldLabel htmlFor="quality-lighting-mode">
               Local Light Budget Mode
@@ -583,9 +603,9 @@ export function RenderQualityFields({
               ? `Auto follows the ${QUALITY_TARGET_LABELS[effective.lighting.profile ?? "medium"]} target.`
               : null}
           </FieldDescription>
-        </Field>
+        </SettingsField>
         {effective.lighting.localLightMode === "manual" ? (
-          <Field className="settings-field settings-field-dependent">
+          <SettingsField name="Local Light Budget" dependent reset={fieldReset("lighting", "maxLocalLights")}>
             <FieldLabel htmlFor="quality-lighting-budget">
               Local Light Budget
             </FieldLabel>
@@ -597,7 +617,7 @@ export function RenderQualityFields({
                 edit("lighting", { maxLocalLights })
               }
             />
-          </Field>
+          </SettingsField>
         ) : null}
       </FieldGroup>
     </FieldSet>

@@ -8,7 +8,7 @@ Settings for baking the walkable surface that Nav Agents use to find paths.
 
 ## Add it
 
-Choose **Place Actors > Navigation > NavMesh**. It is not in the **Add Component** menu. The Inspector lists it as Nav Mesh Component.
+Choose **Place Actors > Gameplay > NavMesh**. It is not in the **Add Component** menu. The Inspector lists it as Nav Mesh Component.
 
 ## Bake it
 

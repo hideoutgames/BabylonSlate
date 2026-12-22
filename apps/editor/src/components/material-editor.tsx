@@ -832,7 +832,7 @@ export function MaterialPreviewSurface({
             type="button"
             variant="ghost"
             size="xs"
-            className="ml-auto shrink-0 text-(--warning) hover:bg-(--warning)/20 hover:text-(--warning) pointer-coarse:h-[var(--touch-target,44px)]"
+            className="ml-auto shrink-0 text-(--warning) hover:bg-(--warning)/20 hover:text-(--warning) pointer-coarse:h-[var(--touch-control)]"
             onClick={onStopPreviewingNode}
             data-testid="material-preview-node-stop"
           >
@@ -1356,7 +1356,7 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
             <Button
               type="button"
               variant="outline"
-              className="min-h-[var(--touch-target,44px)] h-auto w-full justify-start"
+              className="min-h-[var(--touch-control)] h-auto w-full justify-start"
               onClick={() => setPickOpen(true)}
               data-testid="material-node-texture"
             >
@@ -1442,7 +1442,7 @@ function MaterialFunctionPicker<T extends MaterialGraphDocument>({
         <Button
           type="button"
           variant="outline"
-          className="min-h-[var(--touch-target,44px)] h-auto w-full justify-start"
+          className="min-h-[var(--touch-control)] h-auto w-full justify-start"
           onClick={() => setOpen(true)}
           data-testid="material-node-function"
         >

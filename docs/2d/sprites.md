@@ -19,8 +19,8 @@ The **Preview** shows the image with a crosshair at the pivot and its collision 
 
 ## Place a sprite
 
-- In **Place Actors**, choose **Rendering > Sprite**, then set **Asset** on its Sprite component.
-- Or pick your Sprite under **Content > Project**; it is placed with the asset already set.
+- In **Place Actors**, choose **2D > Sprite**, then set **Asset** on its Sprite component.
+- Or pick your Sprite on the **Project** page; it is placed with the asset already set.
 - Or select any actor and choose **Add Component > Rendering > Sprite**.
 
 The [Sprite](../components/sprite.md) component has **Asset**, **Sorting Layer** and **Order in Layer**. It works in scenes and in Scene Layers. See [2D](index.md) for draw order.

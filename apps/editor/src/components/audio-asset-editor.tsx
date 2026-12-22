@@ -191,7 +191,7 @@ export function AudioMixerDetailsPanel(_props: IDockviewPanelProps) {
         <Button
           type="button"
           variant="outline"
-          className="min-h-[var(--touch-target,44px)]"
+          className="min-h-[var(--touch-control)]"
           data-testid="audio-mixer-add-channel"
           onClick={() => setPickTarget("new")}
         >
@@ -360,7 +360,7 @@ export function SoundAttenuationDetailsPanel(_props: IDockviewPanelProps) {
             <Button
               size="sm"
               variant="outline"
-              className="pointer-coarse:min-h-11"
+              className="pointer-coarse:min-h-[var(--touch-control)]"
               disabled={deriving === "busy"}
               onClick={createFalloffCurve}
               data-testid="sound-attenuation-create-curve"

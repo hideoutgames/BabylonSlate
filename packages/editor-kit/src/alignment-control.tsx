@@ -129,7 +129,7 @@ export function AlignmentControl({
                     aria-describedby={isInherited ? inheritedId : undefined}
                     data-inherited={isInherited || undefined}
                     className={cn(
-                      "min-w-0 flex-1 px-0 pointer-coarse:min-h-[var(--touch-target)]",
+                      "min-w-0 flex-1 px-0 pointer-coarse:min-h-[var(--touch-control)]",
                       // The inherited option reads as chosen, but faintly: it is what unset resolves to.
                       "data-inherited:border-primary/40 data-inherited:bg-accent/40 data-inherited:text-muted-foreground",
                     )}
@@ -274,7 +274,7 @@ export function AnchorGridControl({
                   aria-label={option.label}
                   className={cn(
                     "size-5 min-w-0 rounded-none border-0 p-0 hover:bg-muted aria-pressed:bg-accent",
-                    "focus-visible:z-10 focus-visible:ring-inset pointer-coarse:size-[var(--touch-target)]",
+                    "focus-visible:z-10 focus-visible:ring-inset pointer-coarse:size-[var(--touch-control)]",
                   )}
                   data-testid={testId ? `${testId}-${option.value}` : undefined}
                 />

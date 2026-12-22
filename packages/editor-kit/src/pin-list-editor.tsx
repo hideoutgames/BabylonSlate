@@ -276,7 +276,7 @@ export function PinListEditor({
         type="button"
         variant="outline"
         size="sm"
-        className="pointer-coarse:min-h-11"
+        className="pointer-coarse:min-h-[var(--touch-control)]"
         data-testid={`${testIdPrefix}-${testSuffix}`}
       >
         <PlusIcon data-icon="inline-start" />
@@ -295,7 +295,7 @@ export function PinListEditor({
         type="button"
         variant="outline"
         size="sm"
-        className="pointer-coarse:min-h-11"
+        className="pointer-coarse:min-h-[var(--touch-control)]"
         disabled={selectedIndex < 0}
         onClick={() => commitDuplicate(selectedIndex)}
         data-testid={`${testIdPrefix}-duplicate`}
@@ -358,7 +358,7 @@ export function PinListEditor({
             <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div
               className={cn(
-                "flex min-h-[var(--chrome-row,28px)] items-center gap-1.5 rounded-sm pl-2 pr-0.5 transition-colors motion-reduce:transition-none pointer-coarse:min-h-11",
+                "flex min-h-[var(--chrome-row,28px)] items-center gap-1.5 rounded-sm pl-2 pr-0.5 transition-colors motion-reduce:transition-none pointer-coarse:min-h-[var(--touch-control)]",
                 selected ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
               )}
               data-testid={`${testIdPrefix}-row-${row.id}`}

@@ -27,7 +27,7 @@ export interface NamedListEditorProps {
 }
 
 const ROW_CONTROL =
-  "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--touch-target,44px)]";
+  "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--touch-control)]";
 
 function moveItem(values: readonly string[], index: number, delta: number): string[] {
   const nextIndex = index + delta;

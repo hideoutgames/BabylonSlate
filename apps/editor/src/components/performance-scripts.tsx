@@ -85,7 +85,7 @@ export function PerformanceScripts({ profile, onOpen }: {
           return <tr key={cost.key} className="h-7 even:bg-list-stripe hover:bg-accent/50" data-testid="profile-script-entry">
             <th className="pl-4 font-normal whitespace-nowrap">
               {location
-                ? <Button variant="ghost" size="xs" className="h-6 max-w-72 justify-start truncate px-2 font-normal pointer-coarse:min-h-11"
+                ? <Button variant="ghost" size="xs" className="h-6 max-w-72 justify-start truncate px-2 font-normal pointer-coarse:min-h-[var(--touch-control)]"
                   title={`Open ${cost.label} in ${row.label}`} onClick={() => onOpen(location)}>{cost.label}</Button>
                 : <span className="block max-w-72 truncate px-2">{cost.label}</span>}
             </th>

@@ -5,10 +5,10 @@ Create, open, save and close projects from the Project Browser, the screen Hapti
 ## Create a project
 
 1. In the Project Browser, choose **New Project**.
-2. In the **New Project** dialog, pick a starter or an installed template.
+2. In the **New Project** dialog, pick a starter or an installed template. On a phone its details open next, and the arrow at the top goes back to the templates.
 3. Enter a **Name**. If you leave it empty, Haptic uses the suggested name shown in the field.
 4. In the iPad, iPhone, Android and desktop apps, choose **Hosting**: **Local** keeps the project on this device; **Remote** also creates a new repository for it on GitHub or GitLab and syncs it there ([Create a Remote project](../projects/source-control.md#create-a-remote-project)). Haptic remembers your last choice on this device.
-5. Optionally pick a **Color** and an **Icon** for the project card, or choose **Upload Picture** (PNG, JPEG or WebP). After uploading, switch between the picture and an icon at any time without uploading again.
+5. Optionally pick a **Color** and an **Icon** for the project card, or choose **Upload Picture** (PNG, JPEG or WebP). The card above the name shows how it will look in the Project Browser. After uploading, switch between the picture and an icon at any time without uploading again.
 6. Optionally open **Options** to change where the project is stored and its resolution.
 7. Choose **Create**. The editor opens with the **Content Browser**.
 

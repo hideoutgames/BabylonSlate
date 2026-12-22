@@ -442,7 +442,7 @@ export function Collision2DShapeList({
               tabIndex={0}
               data-testid={`${testId}-row-${index}`}
               className={cn(
-                "flex min-h-[var(--chrome-row,28px)] cursor-default items-center gap-2 rounded-md px-2 text-xs pointer-coarse:min-h-[var(--touch-target,44px)]",
+                "flex min-h-[var(--chrome-row,28px)] cursor-default items-center gap-2 rounded-md px-2 text-xs pointer-coarse:min-h-[var(--touch-control)]",
                 index === active ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
               )}
               onClick={() => onSelect(index)}
@@ -460,7 +460,7 @@ export function Collision2DShapeList({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  className="pointer-coarse:size-11"
+                  className="pointer-coarse:size-[var(--touch-control)]"
                   aria-label={`Duplicate ${name}`}
                   disabled={shapes.length >= COLLISION_2D_SHAPE_LIMIT}
                   data-testid={`${testId}-row-${index}-duplicate`}
@@ -477,7 +477,7 @@ export function Collision2DShapeList({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  className="pointer-coarse:size-11"
+                  className="pointer-coarse:size-[var(--touch-control)]"
                   aria-label={`Delete ${name}`}
                   data-testid={`${testId}-row-${index}-delete`}
                   onClick={(event) => {
@@ -503,7 +503,7 @@ export function Collision2DShapeList({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="self-start pointer-coarse:min-h-11"
+                className="self-start pointer-coarse:min-h-[var(--touch-control)]"
                 disabled={shapes.length >= COLLISION_2D_SHAPE_LIMIT}
                 data-testid={`${testId}-add`}
               />

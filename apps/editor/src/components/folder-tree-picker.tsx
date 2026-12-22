@@ -1,7 +1,6 @@
 import { useMemo, useState, type Ref } from "react";
-import { FolderIcon } from "lucide-react";
 import type { FolderNode } from "@haptic/assets";
-import { SearchInput, TreeView } from "@haptic/editor-kit";
+import { SearchInput, TreeFolderIcon, TreeView } from "@haptic/editor-kit";
 import { filterFolderTreeRows, flattenFolderTree } from "../lib/content-browser-helpers";
 
 export interface FolderTreePickerProps {
@@ -44,7 +43,7 @@ export function FolderTreePicker({
       hasChildren: row.hasChildren,
       expanded: searching ? true : row.expanded,
       muted: isDisabled?.(row.path) ?? false,
-      icon: <FolderIcon />,
+      icon: <TreeFolderIcon open={row.hasChildren && (searching || row.expanded)} />,
     }));
   }, [collapsed, folderTrees, isDisabled, search]);
 

@@ -18,6 +18,8 @@ import {
 } from "@haptic/ui/components/field";
 import { LabelHint } from "@haptic/editor-kit";
 import { Switch } from "@haptic/ui/components/switch";
+import type { SettingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 
 /**
  * Engine Settings > Graph: the Add Node History switch and its separate Clear
@@ -26,9 +28,11 @@ import { Switch } from "@haptic/ui/components/switch";
 export function AddNodeHistoryFields({
   enabled,
   onEnabledChange,
+  reset,
 }: {
   enabled: boolean;
   onEnabledChange: (enabled: boolean) => void;
+  reset: SettingReset;
 }) {
   const [empty, setEmpty] = useState(true);
   const [confirming, setConfirming] = useState(false);
@@ -46,7 +50,7 @@ export function AddNodeHistoryFields({
 
   return (
     <>
-      <Field orientation="horizontal" className="settings-field">
+      <SettingsField name="Add Node History" orientation="horizontal" reset={reset}>
         <LabelHint hint="Nodes you add often are listed first, from a pin and under Suggested. Turning this off keeps the saved history.">
           <FieldLabel htmlFor="setting-graph-add-node-history">
             Add Node History
@@ -58,7 +62,7 @@ export function AddNodeHistoryFields({
           checked={enabled}
           onCheckedChange={(checked) => onEnabledChange(checked === true)}
         />
-      </Field>
+      </SettingsField>
       <Field orientation="horizontal" className="settings-field justify-between">
         <FieldDescription>
           Forgets every node Add Node learned on this device.

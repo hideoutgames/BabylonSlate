@@ -1147,7 +1147,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   return (
     <PanelFrame data-testid="scene-details-panel" scrollMemory={view(`actors:${sortedIdsKey(selectedActors.map((entry) => entry.id))}`)}>
       {propertySearch}
-      <div className="flex flex-col gap-3 pb-4">
+      <div className="flex flex-col gap-2 pb-4">
         {visibleTransformRows.length > 0 ? (
           <DocumentationOwnerContext.Provider value={overlay ? GUIDE_OWNERS.sceneLayerActor : GUIDE_OWNERS.actor}>
             <PropertyGrid

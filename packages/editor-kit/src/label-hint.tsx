@@ -102,7 +102,7 @@ export function LabelHint({
         {...(delay !== undefined ? { delay } : {})}
         className={cn(
           "cursor-help",
-          underline && "underline decoration-muted-foreground/60 decoration-dotted underline-offset-[3px]",
+          underline && "underline decoration-foreground/22 decoration-dotted underline-offset-[4px]",
           className,
         )}
         onPointerDown={(event) => {
