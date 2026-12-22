@@ -51,6 +51,8 @@ jobs:
         env:
           HAPTIC_GAME_SHELLS: linux-x64
           HAPTIC_GAME_SHELL_OWN: windows-x64
+      - name: Package and start a Windows game that ends with Quit Game
+        run: node apps/desktop/scripts/smoke-desktop-game.mjs apps/editor/dist
       - run: pnpm --filter desktop build:host
       - run: pnpm --filter desktop package:windows
       - name: Exercise installed desktop package
@@ -82,8 +84,8 @@ jobs:
       - run: pnpm --filter editor build
         env:
           HAPTIC_GAME_SHELLS: windows-x64,linux-x64,macos-arm64
-      - name: Package, sign ad-hoc and launch a macOS game
-        run: node apps/desktop/scripts/smoke-mac-game.mjs apps/editor/dist
+      - name: Package, sign ad-hoc and start a macOS game that ends with Quit Game
+        run: node apps/desktop/scripts/smoke-desktop-game.mjs apps/editor/dist
       - run: pnpm --filter desktop build:host
       - run: pnpm --filter desktop package:macos
       - name: Exercise installed desktop package
@@ -112,6 +114,8 @@ jobs:
         env:
           HAPTIC_GAME_SHELLS: windows-x64
           HAPTIC_GAME_SHELL_OWN: linux-x64
+      - name: Package and start a Linux game that ends with Quit Game
+        run: xvfb-run -a node apps/desktop/scripts/smoke-desktop-game.mjs apps/editor/dist
       - run: pnpm --filter desktop build:host
       - run: pnpm --filter desktop package:linux
       - name: Exercise installed desktop package
