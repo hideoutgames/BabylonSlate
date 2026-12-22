@@ -38,6 +38,8 @@ describe("packaged renderer boundary", () => {
   it("serves an exported game only from its own folder at app://game/", () => {
     expect(gameFile("app://game/index.html", "game")).toBe(resolve("game/index.html"));
     expect(gameFile("app://game/", "game")).toBe(resolve("game/index.html"));
+    // The address of a game that restarted itself (`apps/player/src/startup-restart.ts`).
+    expect(gameFile("app://game/index.html?haptic-restarted", "game")).toBe(resolve("game/index.html"));
     expect(gameFile("app://game/assets/My%20Song.ogg", "game")).toBe(resolve("game/assets/My Song.ogg"));
     for (const url of ["app://babylonslate/index.html", "app://game/%2e%2e/secret", "app://game/..%5csecret", "app://game/C:/secret", "file:///etc/passwd"]) {
       expect(() => gameFile(url, "game")).toThrow();
@@ -47,6 +49,7 @@ describe("packaged renderer boundary", () => {
   });
   it("lets an exported game use full screen and pointer lock, stay on its origin and open web links outside", () => {
     expect(isGameUrl("app://game/index.html")).toBe(true);
+    expect(isGameUrl("app://game/index.html?haptic-restarted")).toBe(true);
     expect(isGameUrl("app://babylonslate/index.html")).toBe(false);
     expect(isGameUrl("https://game/")).toBe(false);
     expect(allowsGamePermission("fullscreen", "app://game/index.html")).toBe(true);
