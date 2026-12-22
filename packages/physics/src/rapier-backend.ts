@@ -27,7 +27,7 @@ import type {
   Vec3,
   PhysicsContactEvent,
 } from "./types";
-import { DEFAULT_CHARACTER_GROUND_SNAP, sameAxisLocks } from "./types";
+import { sameAxisLocks } from "./types";
 import { listDebugCollidersFromRecords } from "./debug-colliders";
 import { quatToPlanarAngle } from "./collider-bake";
 import { ownIgnoredActors, queryAdmitsEveryShape, queryAdmitsShape, queryIgnoresActor } from "./query-filter";
@@ -35,7 +35,7 @@ import { copyColliderDesc, linearSweepPoses, normalizedPhysicsPose } from "./col
 import { colliderPairResponse } from "./collision-response";
 import { UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
 import { copyConstraintDesc } from "./constraint-validation";
-import { CharacterSolver, type CharacterFooting, type CharacterLimits } from "./character-solver";
+import { characterLimits, CharacterSolver, newFooting, type CharacterFooting, type CharacterLimits } from "./character-solver";
 import { RapierCharacterQueries } from "./rapier-characters";
 
 type RapierEventQueue = {
@@ -254,8 +254,6 @@ type CharacterRecord = {
   position: { x: number; y: number };
 };
 
-/** Rapier's cast normals are exact to about this on colliders up to 400 m long, so a slope at Max Slope Angle stays ground. */
-const NORMAL_NOISE_DEGREES = 0.25;
 /** A teleport shorter than this leaves a character on the ground it stands on (a script that turns it writes its pose). */
 const TELEPORT_EPS = 0.001 * UNITS_PER_METRE;
 
@@ -1025,18 +1023,11 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   createCharacterController(desc: CharacterControllerDesc): void {
     const at = this.bodies.get(desc.bodyId)?.body.translation();
     if (!at) return;
-    const skin = Math.max(0, desc.offset), free = desc.free === true;
     this.characters.set(desc.id, {
       desc: { ...desc },
-      limits: {
-        skin,
-        maxSlopeCosine: Math.cos((Math.min(89.9, (desc.maxSlopeAngle ?? 50) + NORMAL_NOISE_DEGREES) * Math.PI) / 180),
-        snap: desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP,
-        free,
-        // A top-down character held against a wall stands still, where one that ends inside the skin is pushed back out.
-        lookahead: free ? skin * 2 : 0,
-      },
-      footing: { grounded: false, ground: { x: 0, y: 1, z: 0 } },
+      // A top-down character held against a wall stands still, where one that ends inside the skin is pushed back out.
+      limits: characterLimits(desc, 2),
+      footing: newFooting(),
       position: { x: at.x, y: at.y },
     });
   }
@@ -1099,6 +1090,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       ...pose,
       velocity: { x: solver.own.x * inverseDt, y: solver.own.y * inverseDt, z: 0 },
       grounded: solver.grounded,
+      climb: solver.climb * inverseDt,
     };
   }
 

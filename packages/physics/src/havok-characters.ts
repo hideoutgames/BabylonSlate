@@ -8,13 +8,15 @@ import type {
 } from "@babylonjs/havok";
 import { UNITS_PER_METRE } from "@haptic/core";
 import {
-  DEFAULT_CHARACTER_GROUND_SNAP, DEFAULT_CHARACTER_HEIGHT, DEFAULT_CHARACTER_RADIUS,
+  DEFAULT_CHARACTER_HEIGHT, DEFAULT_CHARACTER_RADIUS,
   type CharacterControllerDesc, type CharacterMovementResult, type PhysicsTransform, type Vec3,
 } from "./types";
 import { normalizedPhysicsPose } from "./collider-validation";
 import { rotateQuatVec } from "./collider-bake";
 import {
+  characterLimits,
   CharacterSolver,
+  newFooting,
   type CharacterFooting,
   type CharacterLimits,
   type CharacterQueries,
@@ -23,7 +25,6 @@ import {
 import {
   releaseHavokShape,
   setShapeFilterMasks,
-  setShapeMembershipMask,
   type BodyRecord,
 } from "./havok-records";
 import {
@@ -51,6 +52,8 @@ type CharacterRecord = {
 
 /** Hits one character query asks for. */
 const MAX_HITS = 16;
+/** Two contact points closer than this are one (0.1 mm). */
+const SAME_POINT = 1e-4 * UNITS_PER_METRE;
 /** A teleport shorter than this leaves a character on the ground it stands on (a script that turns it writes its pose). */
 const TELEPORT_EPS = 0.001 * UNITS_PER_METRE;
 /** Character solves shorter than this push bodies as if they took the fixed physics step (a discrete move with dt 0). */
@@ -98,7 +101,7 @@ export class HavokCharacters implements CharacterQueries {
   private readonly solver = new CharacterSolver();
   private readonly proximityCollector: HP_CollectorId;
   private readonly castCollector: HP_CollectorId;
-  private readonly memberships = new Map<HP_ShapeId, { membership: number; collide: number | null }>();
+  private readonly memberships = new Map<HP_ShapeId, { membership: number; collide: number }>();
   private readonly touched: CharacterContact[] = [];
   /** The contact points behind `surfaces`. */
   private readonly points: ContactPoint[] = [];
@@ -172,14 +175,8 @@ export class HavokCharacters implements CharacterQueries {
     this.characters.set(desc.id, {
       desc: { ...desc },
       shape,
-      limits: {
-        skin: Math.max(0, desc.offset),
-        maxSlopeCosine: Math.cos(((desc.maxSlopeAngle ?? 50) * Math.PI) / 180),
-        snap: desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP,
-        free: desc.free === true,
-        lookahead: 0,
-      },
-      footing: { grounded: false, ground: { x: 0, y: 1, z: 0 } },
+      limits: characterLimits(desc),
+      footing: newFooting(),
       position: { ...record.pose.position },
       filterLayer: -1,
       filterMask: -1,
@@ -260,7 +257,8 @@ export class HavokCharacters implements CharacterQueries {
       character.filterMask = mask;
     }
 
-    // Mask the actor's own compound shapes so self-collision is excluded even when hosted shapes exist.
+    // Mask the actor's own shapes, hosted ones included. The container that holds several, or a tilted one, has no
+    // filter of its own.
     const memberships = this.memberships;
     memberships.clear();
     const touched = this.touched;
@@ -280,9 +278,6 @@ export class HavokCharacters implements CharacterQueries {
           memberships.set(collider.proxy, { membership: collider.membershipMask, collide: collider.proxyCollideMask });
         }
       }
-      if (body.attachedShape && !memberships.has(body.attachedShape)) {
-        memberships.set(body.attachedShape, { membership: setShapeMembershipMask(havok, body.attachedShape, 0), collide: null });
-      }
 
       solver.move(this, character.limits, character.footing, character.position, translation);
 
@@ -294,8 +289,7 @@ export class HavokCharacters implements CharacterQueries {
     } finally {
       try {
         for (const [shape, saved] of memberships) {
-          if (saved.collide !== null) setShapeFilterMasks(havok, shape, saved.membership, saved.collide);
-          else setShapeMembershipMask(havok, shape, saved.membership);
+          setShapeFilterMasks(havok, shape, saved.membership, saved.collide);
         }
       } finally {
         memberships.clear();
@@ -303,7 +297,7 @@ export class HavokCharacters implements CharacterQueries {
       }
     }
 
-    const { x, y, z, own, grounded } = solver;
+    const { x, y, z, own, climb, grounded } = solver;
     character.position.x = x;
     character.position.y = y;
     character.position.z = z;
@@ -319,6 +313,7 @@ export class HavokCharacters implements CharacterQueries {
       ...pose,
       velocity: dt > 0 ? { x: own.x / dt, y: own.y / dt, z: own.z / dt } : { x: 0, y: 0, z: 0 },
       grounded,
+      climb: dt > 0 ? climb / dt : 0,
     };
   }
 
@@ -347,7 +342,30 @@ export class HavokCharacters implements CharacterQueries {
       );
       this.keep(i, point, fromHavokLength(distance));
     }
-    return hits;
+    let count = 0;
+    for (let i = 0; i < hits; i++) {
+      if (this.surfaces[i]!.distance < 0 && this.reversed(i, hits)) continue;
+      if (i > count) {
+        [this.surfaces[count], this.surfaces[i]] = [this.surfaces[i]!, this.surfaces[count]!];
+        [this.points[count], this.points[i]] = [this.points[i]!, this.points[count]!];
+      }
+      count++;
+    }
+    return count;
+  }
+
+  /**
+   * Whether the last `near` also met the same body at the same point from the other side, and less deep: Havok can
+   * report an edge of a mesh from both sides, and the character is not on this one.
+   */
+  private reversed(index: number, hits: number): boolean {
+    const a = this.surfaces[index]!, body = this.points[index]![0][0];
+    for (let i = 0; i < hits; i++) {
+      const b = this.surfaces[i]!;
+      if (b.distance > a.distance && this.points[i]![0][0] === body && a.nx * b.nx + a.ny * b.ny + a.nz * b.nz < -0.9 &&
+        Math.hypot(a.px - b.px, a.py - b.py, a.pz - b.pz) < SAME_POINT) return true;
+    }
+    return false;
   }
 
   sweep(x: number, y: number, z: number, dx: number, dy: number, dz: number): number {
@@ -382,10 +400,13 @@ export class HavokCharacters implements CharacterQueries {
 
   private keep(index: number, point: ContactPoint, distance: number): void {
     // A collector can return more hits than it was created for.
-    const surface = (this.surfaces[index] ??= { nx: 0, ny: 0, nz: 0, distance: 0, dynamic: false });
+    const surface = (this.surfaces[index] ??= { nx: 0, ny: 0, nz: 0, px: 0, py: 0, pz: 0, distance: 0, dynamic: false });
     surface.nx = point[4][0];
     surface.ny = point[4][1];
     surface.nz = point[4][2];
+    surface.px = fromHavokLength(point[3][0]);
+    surface.py = fromHavokLength(point[3][1]);
+    surface.pz = fromHavokLength(point[3][2]);
     surface.distance = distance;
     const bodyId = this.host.bodyIdByHpId.get(Number(point[0][0]));
     surface.dynamic = bodyId !== undefined && this.host.bodies.get(bodyId)?.desc.motionType === "dynamic";

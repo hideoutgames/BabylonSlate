@@ -412,6 +412,29 @@ it.each(["havok", "rapier"] as const)("%s keeps a character on the slope it stan
   }
 });
 
+it.each(["havok", "rapier"] as const)("%s does not push a character through the wall that another wall crushes it against", async (kind) => {
+  for (const speed of [0.2, 1, 6]) {
+    const { backend, move, place } = await standing(kind);
+    try {
+      body(backend, "still", { x: 2.55, y: 1.5, z: 0 });
+      box(backend, "still", { x: 0.05, y: 1.5, z: 20 });
+      body(backend, "crusher", { x: -1, y: 1.5, z: 0 }, true);
+      box(backend, "crusher", { x: 0.5, y: 1.4, z: 20 });
+      // The crusher's face goes from x = -0.5 to the other wall's face at 2.5, where it stays.
+      let result = move(0);
+      for (let i = 1; i <= (3 * 60) / speed + 30; i++) {
+        place("crusher", -1 + Math.min(3, (i * speed) / 60), 1.5);
+        result = move(0);
+        expect(Number.isFinite(result.position.x) && Number.isFinite(result.position.y)).toBe(true);
+        expect(result.position.x / M).toBeLessThan(2.6);
+      }
+      expect(Math.abs(result.velocity.x / M)).toBeLessThan(0.01);
+    } finally {
+      backend.dispose();
+    }
+  }
+});
+
 it.each(["havok", "rapier"] as const)("%s keeps a running character on a floor that rises", async (kind) => {
   const { backend, move, place } = await standing(kind);
   try {
@@ -507,6 +530,111 @@ it.each([[1, 0], [1, 0.3], [0.5, 1]])("Havok character pressed into a narrowing 
     // It keeps the 40 cm radius clear of both walls, give or take the 1 cm skin.
     expect(-x * Math.sin(angle) - Math.abs(z) * Math.cos(angle)).toBeGreaterThan(40);
     expect(-x * Math.sin(angle) - Math.abs(z) * Math.cos(angle)).toBeLessThan(43);
+  } finally {
+    backend.dispose();
+  }
+});
+
+/** Movement's motor, held toward a unit direction (x, z): 30 m/s2 toward 5 m/s, 0.35 of it in the air, jumps at 6 m/s. */
+function motor(backend: PhysicsBackend, x: number, z: number) {
+  let velocity: Vec3 = { x: 0, y: 0, z: 0 }, grounded = false, climb = 0;
+  return (jump = false) => {
+    const dx = 5 * M * x - velocity.x, dz = 5 * M * z - velocity.z, gap = Math.hypot(dx, dz);
+    const share = gap > 0 ? Math.min(1, (30 * M * (grounded ? 1 : 0.35)) / 60 / gap) : 0;
+    const rise = (grounded ? (jump ? 6 * M + climb : 0) : velocity.y) + PULL * 60;
+    const moved = backend.moveCharacter("motor", { x: (velocity.x + dx * share) / 60, y: rise / 60, z: (velocity.z + dz * share) / 60 }, 1 / 60)!;
+    backend.step(1 / 60);
+    ({ velocity, climb } = moved);
+    grounded = moved.grounded && !jump;
+    return moved;
+  };
+}
+
+it.each([
+  ["smooth", 0.5, 0], ["rough", 0.5, 0.005], ["smooth", 0.1, 0], ["rough", 0.1, 0.005],
+])("Havok character falls freely and jumps to its full height in the corner of a %s mesh wall with %s m triangles", async (_, cell, rough) => {
+  const backend = await characterBackend("havok");
+  try {
+    body(backend, "floor", { x: 0, y: -0.5, z: 0 });
+    box(backend, "floor", { x: 20, y: 0.5, z: 20 });
+    // The mesh faces -Z at z = 1, from x = -3 to 4 and up to y = 12; the other wall meets it at x = 3, turned by 30 degrees.
+    const columns = Math.round(7 / cell), rows = Math.round(12 / cell), positions: number[] = [], indices: number[] = [];
+    let seed = 5;
+    for (let row = 0; row <= rows; row++) {
+      for (let column = 0; column <= columns; column++) {
+        seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+        positions.push((column * cell - 3) * M, row * cell * M, (1 + rough * ((2 * seed) / 0x7fffffff - 1)) * M);
+        const a = row * (columns + 1) + column, b = a + columns + 1;
+        if (row < rows && column < columns) indices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+    body(backend, "mesh", { x: 0, y: 0, z: 0 });
+    backend.createCollider({ id: "mesh:shape", bodyId: "mesh", shape: { kind: "mesh", positions: new Float32Array(positions), indices: new Uint32Array(indices) },
+      friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff });
+    const angle = Math.PI / 6;
+    backend.createBody({ id: "wall", actorId: "wall", motionType: "static", mass: 1, linearDamping: 0, angularDamping: 0, gravityScale: 0,
+      transform: { position: cm({ x: 3, y: 6, z: 1 }), rotation: { x: 0, y: Math.sin(angle / 2), z: 0, w: Math.cos(angle / 2) } } });
+    box(backend, "wall", { x: 0.2, y: 6, z: 4 });
+    for (const [x, z] of [[0.8, 0.6], [0.6, 0.8], [1, 0.05]] as const) {
+      body(backend, "player", { x: 0, y: 10, z: 0 }, true);
+      capsule(backend, "player");
+      backend.createCharacterController({ id: "motor", bodyId: "player", offset: 0.01 * M, radius: 0.4 * M, height: 1.8 * M });
+      const tick = motor(backend, x / Math.hypot(x, z), z / Math.hypot(x, z));
+      let result = tick(), ticks = 1;
+      while (!result.grounded && ticks < 200) {
+        result = tick();
+        ticks++;
+      }
+      // Free fall over 9.09 m takes 81 ticks: 0.13625 k (k + 1) cm.
+      expect(result.position.y / M).toBeCloseTo(0.91, 1);
+      expect(Math.abs(ticks - 82)).toBeLessThanOrEqual(2);
+      for (let i = 0; i < 100; i++) result = tick();
+      const from = result.position.y;
+      let peak = tick(true).position.y;
+      for (let i = 0; i < 50; i++) peak = Math.max(peak, tick().position.y);
+      expect(peak - from).toBeGreaterThan(174);
+      expect(peak - from).toBeLessThan(180);
+      backend.destroyBody("player");
+    }
+  } finally {
+    backend.dispose();
+  }
+});
+
+it.each([0.0001, 0.0003, 0.001, 0.01])("Rapier character with an Offset of %s m slides down a wall of tiles it is moved into", async (offset) => {
+  const backend = await characterBackend("rapier");
+  try {
+    for (let i = -20; i < 5; i++) {
+      body(backend, `tile${i}`, { x: 0.25, y: i / 2, z: 0 });
+      box(backend, `tile${i}`, { x: 0.25, y: 0.25, z: 1 });
+    }
+    body(backend, "player", { x: -0.4 - offset, y: 0, z: 0 }, true);
+    capsule(backend, "player");
+    backend.createCharacterController({ id: "motor", bodyId: "player", offset: offset * M });
+    for (let i = 1; i <= 100; i++) {
+      const { position } = backend.moveCharacter("motor", { x: 8, y: -8, z: 0 }, 1 / 60)!;
+      backend.step(1 / 60);
+      expect(Math.abs(position.y + 8 * i)).toBeLessThan(0.5);
+    }
+  } finally {
+    backend.dispose();
+  }
+});
+
+it.each(["havok", "rapier", "software3d", "software2d"] as const)("%s reports how fast a rising floor lifts a character, and nothing for one that sinks", async (kind) => {
+  const { backend, move, place } = await standing(kind);
+  try {
+    let result;
+    for (let i = 1; i <= 30; i++) {
+      place("floor", 0, -0.5 + i / 60);
+      result = move(0);
+    }
+    expect(result!.climb / M).toBeCloseTo(1, 1);
+    for (let i = 1; i <= 10; i++) {
+      place("floor", 0, -i / 60);
+      result = move(0);
+    }
+    expect(result!.climb).toBe(0);
   } finally {
     backend.dispose();
   }

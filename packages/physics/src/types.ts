@@ -239,6 +239,8 @@ export const DEFAULT_CHARACTER_GROUND_SNAP = 0.1 * UNITS_PER_METRE;
 export type CharacterMovementResult = PhysicsTransform & {
   velocity: Vec3;
   grounded: boolean;
+  /** How fast its ground raises the character: up the slope it runs, or with a rising floor. Zero going down and in the air. */
+  climb: number;
 };
 
 type PhysicsContactPair = {

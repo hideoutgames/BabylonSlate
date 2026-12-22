@@ -138,9 +138,12 @@ export interface PhysicsBackend {
    * whole horizontal displacement over walkable ground (no steeper than
    * `maxSlopeAngle`), up, down and across it. Height follows the surface, and
    * a character that was grounded stays on it over crests and kinks and down
-   * drops within `groundSnapDistance`. Walls and steeper slopes block it, and
-   * only a character held between two of them stands on them. A positive
-   * `translation.y` leaves the ground, unless the ground climbs faster.
+   * drops within `groundSnapDistance`. Walls and steeper slopes block it. It
+   * slides down those it falls on, and stands where they hold it: a fall that
+   * is blocked is grounded. A positive `translation.y` leaves the ground,
+   * unless the ground climbs faster; the edge of a step is no such ground.
+   * `climb` is how fast the ground raises a grounded character, up a slope it
+   * runs or with a rising floor, and never negative.
    * On the native backends a teleport takes a character off its ground, unless
    * it keeps the position and only turns it.
    *

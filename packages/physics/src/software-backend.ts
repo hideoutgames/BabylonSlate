@@ -1077,6 +1077,7 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
       return [aabbForCollider(c.desc, other.transform)];
     });
     const axes = this.kind === "3d" ? ["x", "z", "y"] as const : ["x", "y"] as const;
+    const startY = body.transform.position.y;
     if (self) for (const b of obstacles) {
       const a = aabbForCollider(self.desc, body.transform);
       if (!axes.every((axis) => a.min[axis] < b.max[axis] && a.max[axis] > b.min[axis])) continue;
@@ -1125,6 +1126,7 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
     character.grounded = grounded;
     return {
       ...cloneTransform(body.transform), grounded,
+      climb: grounded ? Math.max(0, before.y - startY) * inverseDt : 0,
       velocity: {
         x: (body.transform.position.x - before.x) * inverseDt,
         y: (body.transform.position.y - before.y) * inverseDt,

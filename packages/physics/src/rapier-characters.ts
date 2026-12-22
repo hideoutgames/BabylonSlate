@@ -72,6 +72,32 @@ function halfExtents(shape: ColliderShape, angle: number): Point {
   }
 }
 
+type Chain = ColliderShape & { kind: "chain" };
+
+/** The bounding boxes (left, bottom, right, top) of runs of `size` edges of a chain: a query skips the runs far from it. */
+type ChainRuns = { size: number; boxes: Float64Array };
+const chainRuns = new WeakMap<Chain["points"], ChainRuns>();
+
+function runsOf(points: Chain["points"], edges: number): ChainRuns {
+  let runs = chainRuns.get(points);
+  if (runs) return runs;
+  const size = Math.max(1, Math.ceil(Math.sqrt(edges))), boxes = new Float64Array(Math.ceil(edges / size) * 4);
+  for (let run = 0; run < boxes.length; run += 4) {
+    let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
+    const first = (run / 4) * size, last = Math.min(first + size, edges);
+    for (let i = first; i <= last; i++) {
+      const { x, y } = points[i % points.length]!;
+      left = Math.min(left, x);
+      bottom = Math.min(bottom, y);
+      right = Math.max(right, x);
+      top = Math.max(top, y);
+    }
+    boxes.set([left, bottom, right, top], run);
+  }
+  chainRuns.set(points, (runs = { size, boxes }));
+  return runs;
+}
+
 /**
  * Answers `CharacterSolver`'s queries on a Rapier world, without Rapier's own character controller: that one casts at
  * the skin distance (`targetDistance`), where Rapier reports arbitrary normals and stops short. Casts here stop at
@@ -87,13 +113,26 @@ export class RapierCharacterQueries implements CharacterQueries {
     this.candidates.push(collider);
     return true;
   };
-  /** The body behind each of `surfaces`, and where it was met. */
+  /** The body behind each of `surfaces`. */
   private readonly bodies: Array<RapierCharacterBody | null> = [];
-  private readonly points: Point[] = [];
-  /** Colliders the current sweep looks behind. */
+  /** Colliders the current sweep looks behind, and the chains it answers itself. */
   private readonly passed: number[] = [];
-  private readonly inTheWay = (collider: RapierCharacterCollider): boolean =>
-    !this.passed.includes(collider.handle) && this.obstacle(collider) !== null;
+  private readonly chains: RapierCharacterCollider[] = [];
+  private readonly inTheWay = (collider: RapierCharacterCollider): boolean => {
+    if (this.passed.includes(collider.handle)) return false;
+    const desc = this.obstacle(collider);
+    if (desc?.shape.kind !== "chain" || this.halfCore < 0) return desc !== null;
+    if (!this.chains.includes(collider)) this.chains.push(collider);
+    return false;
+  };
+  /** The edges of a chain near the character, by the index of their first point. */
+  private readonly edges: number[] = [];
+  /** The nearest point of the edge last measured, and the way from there to the character's core. */
+  private readonly nearest = { square: 0, dx: 0, dy: 0, x: 0, y: 0 };
+  /** The corners of the parallelogram an edge and the character's core span. */
+  private readonly corners = new Float64Array(8);
+  /** The character in the frame of the chain it is near: its centre, half its core, and how the chain is turned. */
+  private readonly local = { x: 0, y: 0, ax: 0, ay: 0, c: 1, s: 0 };
   /** The character being moved: its shape, turned and offset from the position the solver works on. */
   private shape!: Shape;
   /**
@@ -158,91 +197,169 @@ export class RapierCharacterQueries implements CharacterQueries {
     return count;
   }
 
-  /** Each segment of a chain within `reach`: Rapier only reports the nearest, and a character stands in its corners. */
-  private nearChain(count: number, collider: RapierCharacterCollider, shape: ColliderShape & { kind: "chain" }, at: Point, reach: number): number {
-    // In the chain's frame the character's core is a segment around (x, y) that reaches (ax, ay) to either side.
-    const origin = collider.translation(), turn = collider.rotation(), c = Math.cos(turn), s = Math.sin(turn);
-    const x = c * (at.x - origin.x) + s * (at.y - origin.y), y = c * (at.y - origin.y) - s * (at.x - origin.x);
-    const ax = -Math.sin(this.angle - turn) * this.halfCore, ay = Math.cos(this.angle - turn) * this.halfCore;
-    const radius = this.inset * 2, far = reach + radius;
-    const left = x - Math.abs(ax) - far, right = x + Math.abs(ax) + far, bottom = y - Math.abs(ay) - far, top = y + Math.abs(ay) + far;
-    const { points } = shape;
-    const edges = shape.loop ? points.length : points.length - 1;
-    for (let i = 0; i < edges; i++) {
-      const p = points[i]!, q = points[(i + 1) % points.length]!;
-      if ((p.x < left && q.x < left) || (p.x > right && q.x > right) || (p.y < bottom && q.y < bottom) || (p.y > top && q.y > top)) continue;
-      let best = far * far, nx = 0, ny = 0, px = 0, py = 0;
-      // Two segments that do not cross are nearest at an end of one of them.
-      for (let end = 0; end < 4; end++) {
-        let onCoreX: number, onCoreY: number, onEdgeX: number, onEdgeY: number;
-        if (end < 2) {
-          onCoreX = end ? x + ax : x - ax;
-          onCoreY = end ? y + ay : y - ay;
-          const t = along(p.x, p.y, q.x, q.y, onCoreX, onCoreY);
-          onEdgeX = p.x + (q.x - p.x) * t;
-          onEdgeY = p.y + (q.y - p.y) * t;
-        } else {
-          onEdgeX = end === 2 ? p.x : q.x;
-          onEdgeY = end === 2 ? p.y : q.y;
-          const t = along(x - ax, y - ay, x + ax, y + ay, onEdgeX, onEdgeY) * 2 - 1;
-          onCoreX = x + ax * t;
-          onCoreY = y + ay * t;
-        }
-        const dx = onCoreX - onEdgeX, dy = onCoreY - onEdgeY, square = dx * dx + dy * dy;
-        if (square >= best || square === 0) continue;
-        best = square;
-        nx = dx;
-        ny = dy;
-        px = onEdgeX;
-        py = onEdgeY;
+  /**
+   * Enters the frame of a chain, and fills `edges` with the edges within `reach` of the character on its way by
+   * (dx, dy) in that frame. Chains are measured here, edge by edge: Rapier only reports the nearest, and a character
+   * stands in the corners between them.
+   */
+  private approach(collider: RapierCharacterCollider, { points, loop }: Chain, at: Point, reach: number, move?: Point): void {
+    const { local, edges } = this;
+    const origin = collider.translation(), turn = collider.rotation();
+    const c = local.c = Math.cos(turn), s = local.s = Math.sin(turn);
+    const x = local.x = c * (at.x - origin.x) + s * (at.y - origin.y), y = local.y = c * (at.y - origin.y) - s * (at.x - origin.x);
+    const ax = local.ax = -Math.sin(this.angle - turn) * this.halfCore, ay = local.ay = Math.cos(this.angle - turn) * this.halfCore;
+    const dx = move ? c * move.x + s * move.y : 0, dy = move ? c * move.y - s * move.x : 0;
+    const wide = Math.abs(ax) + reach, tall = Math.abs(ay) + reach;
+    const left = x + Math.min(0, dx) - wide, right = x + Math.max(0, dx) + wide;
+    const bottom = y + Math.min(0, dy) - tall, top = y + Math.max(0, dy) + tall;
+    edges.length = 0;
+    const count = loop ? points.length : points.length - 1;
+    const { size, boxes } = runsOf(points, count);
+    for (let run = 0; run < boxes.length; run += 4) {
+      if (boxes[run]! > right || boxes[run + 1]! > top || boxes[run + 2]! < left || boxes[run + 3]! < bottom) continue;
+      const first = (run / 4) * size, last = Math.min(first + size, count);
+      for (let i = first; i < last; i++) {
+        const p = points[i]!, q = points[(i + 1) % points.length]!;
+        if ((p.x < left && q.x < left) || (p.x > right && q.x > right) || (p.y < bottom && q.y < bottom) || (p.y > top && q.y > top)) continue;
+        edges.push(i);
       }
-      if (best >= far * far) continue;
-      const distance = Math.sqrt(best);
-      nx /= distance;
-      ny /= distance;
-      this.keep(count++, { x: c * nx - s * ny, y: s * nx + c * ny }, distance - radius, collider.parent(),
-        { x: origin.x + c * px - s * py, y: origin.y + s * px + c * py });
+    }
+  }
+
+  /** The nearest point of an edge to the character at (x, y): fills `nearest` with it and the way from there. */
+  private measure(p: Point, q: Point, x: number, y: number): number {
+    const { nearest, local: { ax, ay } } = this;
+    nearest.square = Infinity;
+    // Two segments that do not cross are nearest at an end of one of them.
+    for (let end = 0; end < 4; end++) {
+      let coreX: number, coreY: number, edgeX: number, edgeY: number;
+      if (end < 2) {
+        coreX = end ? x + ax : x - ax;
+        coreY = end ? y + ay : y - ay;
+        const t = along(p.x, p.y, q.x, q.y, coreX, coreY);
+        edgeX = p.x + (q.x - p.x) * t;
+        edgeY = p.y + (q.y - p.y) * t;
+      } else {
+        edgeX = end === 2 ? p.x : q.x;
+        edgeY = end === 2 ? p.y : q.y;
+        const t = along(x - ax, y - ay, x + ax, y + ay, edgeX, edgeY) * 2 - 1;
+        coreX = x + ax * t;
+        coreY = y + ay * t;
+      }
+      const dx = coreX - edgeX, dy = coreY - edgeY, square = dx * dx + dy * dy;
+      if (square >= nearest.square || square === 0) continue;
+      nearest.square = square;
+      nearest.dx = dx;
+      nearest.dy = dy;
+      nearest.x = edgeX;
+      nearest.y = edgeY;
+    }
+    return Math.sqrt(nearest.square);
+  }
+
+  private nearChain(count: number, collider: RapierCharacterCollider, shape: Chain, at: Point, reach: number): number {
+    const radius = this.inset * 2;
+    this.approach(collider, shape, at, reach + radius);
+    for (const i of this.edges) {
+      const distance = this.measure(shape.points[i]!, shape.points[(i + 1) % shape.points.length]!, this.local.x, this.local.y);
+      if (distance < reach + radius) this.keepLocal(count++, collider, distance - radius, distance);
     }
     return count;
   }
 
   /**
+   * What the character meets on each edge of a chain. Moving a capsule against an edge is moving a point against the
+   * parallelogram that the edge and the capsule's core span, `radius` wide all around.
+   */
+  private sweepChain(count: number, collider: RapierCharacterCollider, shape: Chain, at: Point, move: Point, length: number): number {
+    const radius = this.inset * 2, { local, nearest, corners } = this;
+    this.approach(collider, shape, at, radius, move);
+    const { x, y, ax, ay, c, s } = local;
+    const ux = (c * move.x + s * move.y) / length, uy = (c * move.y - s * move.x) / length;
+    for (const i of this.edges) {
+      const p = shape.points[i]!, q = shape.points[(i + 1) % shape.points.length]!;
+      let travel = length;
+      if (this.measure(p, q, x, y) <= radius) travel = 0;
+      else {
+        corners[0] = p.x - ax - x;
+        corners[1] = p.y - ay - y;
+        corners[2] = q.x - ax - x;
+        corners[3] = q.y - ay - y;
+        corners[4] = q.x + ax - x;
+        corners[5] = q.y + ay - y;
+        corners[6] = p.x + ax - x;
+        corners[7] = p.y + ay - y;
+        for (let k = 0; k < 8; k += 2) {
+          const fromX = corners[k]!, fromY = corners[k + 1]!;
+          const sideX = corners[(k + 2) % 8]! - fromX, sideY = corners[(k + 3) % 8]! - fromY, span = Math.hypot(sideX, sideY);
+          // The round corner, then the side to the next one.
+          const ahead = fromX * ux + fromY * uy, aside = fromX * uy - fromY * ux;
+          if (ahead > 0 && Math.abs(aside) < radius) {
+            const t = ahead - Math.sqrt(radius * radius - aside * aside);
+            if (t >= 0) travel = Math.min(travel, t);
+          }
+          if (span === 0) continue;
+          const turn = fromX * sideY - fromY * sideX > 0 ? 1 / span : -1 / span;
+          const nx = -sideY * turn, ny = sideX * turn, into = -(ux * nx + uy * ny);
+          const t = (-(fromX * nx + fromY * ny) - radius) / into;
+          const reached = ((ux * t - fromX) * sideX + (uy * t - fromY) * sideY) / span;
+          if (into > 0 && t >= 0 && reached >= 0 && reached <= span) travel = Math.min(travel, t);
+        }
+        if (travel === length) continue;
+        this.measure(p, q, x + ux * travel, y + uy * travel);
+      }
+      if (-(ux * nearest.dx + uy * nearest.dy) > 0) this.keepLocal(count++, collider, travel, Math.sqrt(nearest.square));
+    }
+    return count;
+  }
+
+  /** Keeps the edge last measured, `length` the way to it, in world space. */
+  private keepLocal(index: number, collider: RapierCharacterCollider, distance: number, length: number): void {
+    const { nearest: { x, y, dx, dy }, local: { c, s } } = this;
+    const origin = collider.translation();
+    this.keep(index, { x: (c * dx - s * dy) / length, y: (s * dx + c * dy) / length }, distance, collider.parent(),
+      { x: origin.x + c * x - s * y, y: origin.y + s * x + c * y });
+  }
+
+  /**
    * Rapier returns one hit per cast, so each surface behind it takes another. A cast leaves out what the move does not
-   * go into: Rapier can report a very long collider that the shape moves along as touched at the start.
+   * go into: Rapier can report a very long collider that the shape moves along as touched at the start. Both pass over
+   * a whole collider, which no convex one hides anything of; chains are answered edge by edge.
    */
   sweep(x: number, y: number, _z: number, dx: number, dy: number, _dz: number, floor = -1): number {
-    const { passed } = this;
-    const length = Math.hypot(dx, dy);
-    passed.length = 0;
-    for (let count = 0; ;) {
+    const { passed, chains } = this;
+    const length = Math.hypot(dx, dy), at = { x: x + this.offset.x, y: y + this.offset.y }, move = { x: dx, y: dy };
+    passed.length = chains.length = 0;
+    let count = 0;
+    for (;;) {
       const hit = this.world.castShape(
-        { x: x + this.offset.x, y: y + this.offset.y }, this.angle, { x: dx, y: dy }, this.shape, 0, 1, false,
-        undefined, undefined, undefined, undefined, this.inTheWay,
+        at, this.angle, move, this.shape, 0, 1, false, undefined, undefined, undefined, undefined, this.inTheWay,
       );
-      if (!hit) return count;
+      if (!hit) break;
       if (-(hit.normal1.x * dx + hit.normal1.y * dy) > GRAZING * length) {
         this.keep(count++, hit.normal1, hit.time_of_impact * length, hit.collider.parent(), hit.witness1);
-        if (hit.normal1.y >= floor) return count;
+        if (hit.normal1.y >= floor) break;
       }
       passed.push(hit.collider.handle);
     }
+    for (const chain of chains) count = this.sweepChain(count, chain, this.obstacle(chain)!.shape as Chain, at, move, length);
+    return count;
   }
 
   carry(index: number, out: Vec3): void {
-    const body = this.bodies[index], point = this.points[index]!;
-    out.x = body?.isKinematic() ? (body.linvel().x - body.angvel() * (point.y - body.worldCom().y)) * this.dt : 0;
+    const body = this.bodies[index];
+    out.x = body?.isKinematic() ? (body.linvel().x - body.angvel() * (this.surfaces[index]!.py - body.worldCom().y)) * this.dt : 0;
   }
 
   private keep(index: number, normal: Point, distance: number, body: RapierCharacterBody | null, point: Point): void {
-    const surface = (this.surfaces[index] ??= { nx: 0, ny: 0, nz: 0, distance: 0, dynamic: false });
+    const surface = (this.surfaces[index] ??= { nx: 0, ny: 0, nz: 0, px: 0, py: 0, pz: 0, distance: 0, dynamic: false });
     surface.nx = normal.x;
     surface.ny = normal.y;
+    surface.px = point.x;
+    surface.py = point.y;
     surface.distance = distance;
     surface.dynamic = body?.isDynamic() === true;
     this.bodies[index] = body;
-    const at = (this.points[index] ??= { x: 0, y: 0 });
-    at.x = point.x;
-    at.y = point.y;
   }
 }
 
