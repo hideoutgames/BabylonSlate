@@ -23,6 +23,7 @@ import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene, ScenePerformancePriority } from "@babylonjs/core/scene";
+import type { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -53,7 +54,7 @@ import { verifyScopedReadinessProbes } from "./readiness-scope";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { setSceneOutputScale } from "./scene-output-scale";
 import { ParticleService } from "./particle-service";
-import { createParticleReadinessTexture } from "./particle-system-factory";
+import { createBabylonParticleSystem, createParticleReadinessTexture } from "./particle-system-factory";
 import {
   allowSceneScreenShadows,
   excludeSceneSpatialEffects,
@@ -1016,6 +1017,40 @@ it("re-probes strict readiness exactly once after each invalidating change", asy
   graph.dispose();
 });
 
+it("asks no mesh for a GPU particle system that joins, plays and leaves, whose tables only its own programs read", async () => {
+  const { engine, scene, camera } = host();
+  vi.spyOn(engine, "getCaps").mockReturnValue({ ...engine.getCaps(), supportTransformFeedbacks: true });
+  const kept = MeshBuilder.CreateBox("kept", {}, scene);
+  kept.material = new StandardMaterial("kept", scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  const asked = vi.spyOn(kept.material, "isReadyForSubMesh");
+  const steady = async () => {
+    // Past the task on which Babylon announces what was added.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    asked.mockClear();
+    expect(probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera))).toBe(true);
+    expect(asked).not.toHaveBeenCalled();
+  };
+  const textures = scene.textures.length;
+  const system = createBabylonParticleSystem("burst", scene, 16, true) as GPUParticleSystem;
+  system.addColorGradient(0, new Color4(1, 1, 1, 1));
+  system.addColorGradient(1, new Color4(1, 1, 1, 0));
+  system.addSizeGradient(0, 1);
+  system.addSizeGradient(1, 0);
+  await steady();
+  // Its gradient tables are baked as it first plays.
+  const made = scene.textures.length;
+  system._recreateUpdateEffect();
+  expect(scene.textures.length).toBe(made + 2);
+  await steady();
+  system.dispose();
+  expect(scene.textures.length).toBe(textures);
+  await steady();
+  graph.dispose();
+});
+
 it("probes nothing for what leaves the Scene, nor for a particle system's readiness placeholder", async () => {
   const { scene, camera } = host();
   MeshBuilder.CreateBox("kept", {}, scene);
@@ -1181,6 +1216,21 @@ it("asks only the meshes a change named in a steady frame, and every mesh otherw
     expect(askedSpawned).not.toHaveBeenCalled();
     expect(scoped()).toBe(settled + 1);
 
+    // Another Material on one mesh asks that mesh alone, before it draws with it.
+    const swapped = new StandardMaterial("swapped", scene);
+    expect(steadyProbe()).toBe(true);
+    const askedSwapped = vi.spyOn(swapped, "isReadyForSubMesh");
+    const beforeSwap = scoped();
+    askedKept.mockClear();
+    spawned.material = swapped;
+    expect(probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera))).toBe(true);
+    expect(askedSwapped).toHaveBeenCalled();
+    expect(askedKept).not.toHaveBeenCalled();
+    expect(scoped()).toBe(beforeSwap + 1);
+    spawned.material = spawnedMaterial;
+    expect(steadyProbe()).toBe(true);
+    const named = scoped();
+
     // A change that can touch any mesh asks them all, also when one that named its meshes came first.
     graph.markReadinessDirty("meshAdded", [spawned]);
     graph.markReadinessDirty("renderSettings");
@@ -1192,7 +1242,7 @@ it("asks only the meshes a change named in a steady frame, and every mesh otherw
     askedKept.mockClear();
     expect(graph.sceneStrictlyReady(camera)).toBe(true);
     expect(askedKept).toHaveBeenCalled();
-    expect(scoped()).toBe(settled + 1);
+    expect(scoped()).toBe(named);
   } finally {
     graph.dispose();
   }

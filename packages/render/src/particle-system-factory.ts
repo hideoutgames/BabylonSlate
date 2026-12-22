@@ -29,7 +29,7 @@ import type {
 import { prewarmMaterial } from "./material-compiler";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { prepareNodeMaterialParticleBindings, syncParticleBlendProgram } from "./node-material-particles";
-import { createParticleReadinessPlaceholder } from "./particle-readiness-texture";
+import { creatingParticleTextures } from "./particle-own-textures";
 import { PARTICLE_BILLBOARD_MODES, PARTICLE_BLEND_MODES } from "./particle-render-modes";
 import { markSceneReadinessDirty } from "./scene-perf";
 import type { SceneReadinessScope } from "./scene-readiness-signal";
@@ -55,7 +55,7 @@ export function particleSimBackend(engine: AbstractEngine, requested = true): Pa
  */
 export function createParticleReadinessTexture(scene: Scene): BaseTexture {
   // A view of the Engine's one white texel: its disposal gives back its reference, never the texel.
-  return createParticleReadinessPlaceholder(scene, () => sharedTextureView(
+  return creatingParticleTextures(scene, () => sharedTextureView(
     engineSolidTexture(scene.getEngine(), [255, 255, 255, 255], Constants.TEXTURE_NEAREST_SAMPLINGMODE, (engine) =>
       RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, engine, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE)),
     scene, "haptic:particleReadiness"));
@@ -179,6 +179,12 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
     }
   }
 
+  /** Babylon 9.40 bakes the tables its programs read (gradients, a mesh shape's) here, as they are first needed. */
+  override _recreateUpdateEffect(): ReturnType<GPUParticleSystem["_recreateUpdateEffect"]> {
+    const scene = this.getScene();
+    return scene ? creatingParticleTextures(scene, () => super._recreateUpdateEffect()) : super._recreateUpdateEffect();
+  }
+
   /** Babylon 9.40's animate clock, including prewarm. */
   override animate(preWarm = false): void {
     super.animate(preWarm);
@@ -273,7 +279,9 @@ export function createBabylonParticleSystem(
   capacity: number,
   gpu: boolean,
 ): IParticleSystem {
-  const system = gpu ? new OwnedGPUParticleSystem(name, capacity, scene) : new ParticleSystem(name, capacity, scene);
+  const system = gpu
+    ? creatingParticleTextures(scene, () => new OwnedGPUParticleSystem(name, capacity, scene))
+    : new ParticleSystem(name, capacity, scene);
   system.particleTexture = createParticleReadinessTexture(scene);
   return system;
 }

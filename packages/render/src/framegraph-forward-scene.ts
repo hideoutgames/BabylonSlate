@@ -60,7 +60,7 @@ import { lastProbedMesh, verifiesScopedReadinessProbes, withReadinessProbeScope 
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 import { collectReadinessBlockers, noteReadinessBlocker } from "./readiness-blockers";
 import { drawingMesh } from "./instance-source";
-import { isParticleReadinessTexture, particleReadinessTextureCount } from "./particle-readiness-texture";
+import { isParticleOwnTexture, particleOwnTextureCount } from "./particle-own-textures";
 import { admittedSceneMeshes, admittedSceneParticles } from "./scene-stream-admission";
 import { layerDrawableMeshes } from "./layer-drawable-meshes";
 import { attachLayerDrawList, type LayerDrawList } from "./layer-draw-list";
@@ -174,8 +174,8 @@ const membershipCounts: readonly ((scene: Scene) => number)[] = [
   (scene) => scene.meshes.length,
   (scene) => scene.materials.length,
   (scene) => scene.lights.length,
-  // Not the placeholders particle systems hold for Babylon's readiness: nothing draws one.
-  (scene) => scene.textures.length - particleReadinessTextureCount(scene),
+  // Not the ones only particle systems read: no mesh draws with one.
+  (scene) => scene.textures.length - particleOwnTextureCount(scene),
   (scene) => scene.cameras.length,
   (scene) => scene.skeletons.length,
   (scene) => scene.particleSystems.length,
@@ -703,12 +703,12 @@ export class ForwardSceneFrameGraph {
     watch(scene.onMaterialRemovedObservable, mark("materialRemoved"));
     watch(scene.onNewLightAddedObservable, (light) => { this.watchLight(light); this.markReadinessDirty("lightAdded"); });
     watch(scene.onLightRemovedObservable, (light) => { this.unwatchLight(light); this.markReadinessDirty("lightRemoved"); });
-    // A particle system's readiness placeholder is drawn by nothing (`particle-readiness-texture.ts`).
+    // No mesh draws with a particle system's own textures (`particle-own-textures.ts`).
     watch(scene.onNewTextureAddedObservable, (texture) => {
-      if (!isParticleReadinessTexture(texture)) this.markReadinessDirty("textureAdded");
+      if (!isParticleOwnTexture(texture)) this.markReadinessDirty("textureAdded");
     });
     watch(scene.onTextureRemovedObservable, (texture) => {
-      if (!isParticleReadinessTexture(texture)) this.markReadinessDirty("textureRemoved");
+      if (!isParticleOwnTexture(texture)) this.markReadinessDirty("textureRemoved");
     });
     watch(scene.onNewCameraAddedObservable, mark("cameraAdded"));
     watch(scene.onCameraRemovedObservable, mark("cameraRemoved"));
@@ -1306,7 +1306,7 @@ export class ForwardSceneFrameGraph {
     if (this.meshMaterialObservers.has(mesh)) return;
     this.meshMaterialObservers.set(
       mesh,
-      mesh.onMaterialChangedObservable.add(() => this.markReadinessDirty("meshMaterial")),
+      mesh.onMaterialChangedObservable.add(() => this.markReadinessDirty("meshMaterial", [mesh])),
     );
   }
 
