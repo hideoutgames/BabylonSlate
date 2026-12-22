@@ -115,6 +115,23 @@ describe("NavMesh Plane", () => {
     expect(rowOf(ground, "Walkable Climb")).toMatchObject({ value: 400 });
   });
 
+  it("offers no Reset for Bake Bounds an instance shares with its Class on 2D, where the Class's stored Z is not shown", () => {
+    const component: SerializedComponent = { id: "nav", classId: "NavMeshComponent", properties: { ...defaultPropertiesFor("NavMeshComponent", "2d"), bakeBoundsMin: { x: -100, y: -200, z: -300 } } };
+    const { rows } = rowsFor(component, { physicsWorld: "2d" });
+    const reset = (shared: SerializedComponent, label: string) => {
+      const row = applyPrefabPropertyDefaults(rows, shared).find((entry) => entry.label === label);
+      if (row?.kind !== "vector3") throw new Error(`${label} is not a vector row`);
+      return { value: row.value, target: row.defaultValue };
+    };
+    for (const label of ["Bake Bounds Min", "Bake Bounds Max"]) {
+      const { value, target } = reset(structuredClone(component), label);
+      expect(target).toEqual(value);
+    }
+    // The Class's own X still is a target.
+    const moved = { ...component, properties: { ...component.properties, bakeBoundsMin: { x: -7, y: -200, z: 55 } } };
+    expect(reset(moved, "Bake Bounds Min")).toEqual({ value: [-100, -200, 0], target: [-7, -200, 0] });
+  });
+
   it("says what a Detail Sample Distance between 0 and one cell bakes as", () => {
     const status = (detailSampleDist: number) => rowOf(navMesh({ detailSampleDist }), "Detail Sample Distance")?.status;
     expect([status(0), status(0.5), status(1), status(6)]).toEqual([undefined, "Under one cell, so it bakes as 1.", undefined, undefined]);
@@ -549,7 +566,7 @@ describe("componentPropertyRows", () => {
       .toMatchObject({ value: "always" });
   });
 
-  it("offers a 3D MeshComponent's Affects Navigation, Auto by default, and no such row in 2D", () => {
+  it("offers a MeshComponent's Affects Navigation, Auto by default, whatever the Physics World", () => {
     const { rows, update } = rowsFor({ id: "mesh", classId: "MeshComponent", properties: { meshKind: "box" } }, { physicsWorld: "3d" });
     const navigation = rows.find((row) => row.id.endsWith("-affectsNavigation"));
     if (navigation?.kind !== "enum") throw new Error("Missing Affects Navigation row");
@@ -560,8 +577,9 @@ describe("componentPropertyRows", () => {
     const stored = rowsFor({ id: "mesh", classId: "MeshComponent", properties: { affectsNavigation: "always" } }, { physicsWorld: "3d" }).rows
       .filter((row) => row.id.endsWith("-affectsNavigation"));
     expect(stored.map((row) => row.kind === "enum" && row.value)).toEqual(["always"]);
+    // A Ground NavMesh bakes meshes in a 2D Physics World too.
     expect(rowsFor({ id: "mesh", classId: "MeshComponent", properties: { affectsNavigation: "always" } }, { physicsWorld: "2d" }).rows
-      .some((row) => row.id.endsWith("-affectsNavigation"))).toBe(false);
+      .find((row) => row.id.endsWith("-affectsNavigation"))).toMatchObject({ label: "Affects Navigation", value: "always" });
   });
 
   it("exposes MeshComponent.assetGuid as a Model asset pick", () => {

@@ -23,6 +23,7 @@ import {
 } from "../lib/content-browser-helpers";
 import { contentBrowserFolderOps, type ContentBrowserRoot } from "../lib/plugin-ui";
 import { collectClassGraphsForPalette, collectGraphTypeAssets, typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
+import { physicsWorldFromOpenDocuments } from "../panels/add-component-catalog";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { createExtensionAsset, createProjectAsset, isNewClassParentAllowed } from "../lib/create-project-asset";
 import { classParentLookup, newAssetFileSuffix } from "../lib/class-asset-lookup";
@@ -227,6 +228,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
               })
             : undefined,
         viewportMode: type === "Prefab" || type === "Class" ? openSceneViewportMode(getOpenDocuments(), activeDocumentId) : undefined,
+        physicsWorld: type === "Class" ? physicsWorldFromOpenDocuments(getOpenDocuments()) : undefined,
         timelineAsset,
         skeletonGuid: type === "AnimationGraph3D" || type === "BlendSpace" ? newSkeleton : undefined,
         sceneCameraFraming: type === "Scene" ? sceneCameraFraming : undefined,

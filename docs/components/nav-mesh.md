@@ -42,7 +42,7 @@ Advanced shape settings, which you can usually leave alone: **Max Edge Length** 
 - On the 2D plane the floor is flat and walls have no top, so the Ground only settings and the detail settings are hidden and the bake uses their defaults. The values you stored come back when you choose Ground again.
 - When **Plane** does not match the Scene's Physics World, the NavMesh still bakes and finds paths, but characters may not be able to follow them. The Inspector says so under **Plane**.
 - A Scene keeps one baked mesh: baking a second NavMesh actor replaces it, plane included. Streamed Scenes use the mesh of the Scene they load into, not their own.
-- Works in world scenes and in Scene Layers.
+- Bakes in scenes only. A Scene Layer has no NavMesh of its own, so place it in the scene.
 - Match **Walkable Height** and **Walkable Radius** to your [Nav Agents](nav-agent.md)' **Height** and **Radius**.
 - The bake measures in cells, so it rounds the Walkable settings to whole cells: Walkable Height and Walkable Radius round up, Walkable Climb rounds down. With the default 20 cells a Walkable Radius of 50 keeps 60 from walls, so a doorway or corridor narrower than about 120 between walls has no walkable path through it: lower Walkable Radius (and your Nav Agents' Radius) for narrower ones. Walkable Height is at least three Cell Heights. A row shows what it bakes as when the cells change it more than that, such as a Walkable Climb under one Cell Height, which bakes as 0.
 - The advanced shape settings are counted in cells, so they scale with Cell Size and Cell Height.
