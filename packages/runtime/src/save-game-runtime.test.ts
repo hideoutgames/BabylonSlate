@@ -353,6 +353,45 @@ describe("runtime Save Game", () => {
     expect(storage.files.size).toBe(0);
   });
 
+  /** A Game Instance that saves as the game ends, after its Scene and actors have gone. */
+  const saveOnEnd: CompiledScript = {
+    assetGuid: "game-instance-asset", classId: "GameInstance", parentClassId: "GameInstance", anchors: [],
+    entryPoints: [{ name: "end", event: "onEnd", isAsync: false }],
+    source: "export function end(ctx) { ctx.getSaveData().coins = 7; ctx.saveGame().catch(() => {}); }",
+  };
+
+  it("saves the fields and the actors as Play left them when Event On End saves", async () => {
+    const storage = new MemoryStorage();
+    const ended = await boot(storage, { gameInstance: saveOnEnd });
+    hero(ended.runtime).setVariable("health", 42);
+    hero(ended.runtime).transform.position.x = 300;
+    ended.runtime.tick();
+    ended.runtime.stop();
+    await ended.runtime.savesSettled();
+
+    const next = await boot(storage);
+    try {
+      expect(await next.service.loadGame()).toMatchObject({ ok: true });
+      expect(next.service.getSaveData()).toEqual({ coins: 7 });
+      expect(hero(next.runtime).getVariable("health")).toBe(42);
+      expect(hero(next.runtime).transform.position.x).toBe(300);
+      expect(next.runtime.getWorld().findActor("door")).toBeDefined();
+    } finally { next.runtime.stop(); }
+  });
+
+  it("reports a save that fails as the game ends, when no graph is left to run Failed", async () => {
+    const storage = new MemoryStorage();
+    storage.write = async () => { throw Object.assign(new Error("full"), { name: "QuotaExceededError" }); };
+    const commands: CommandMessage[] = [];
+    const { runtime } = await boot(storage, { gameInstance: saveOnEnd, onCommand: (command) => commands.push(command) });
+    runtime.stop();
+    await runtime.savesSettled();
+    expect(commands.filter((command) => command.type === "diagnostic")).toEqual([expect.objectContaining({
+      code: "save.not_saved", severity: "warning",
+      message: "The game ended without saving. There is not enough storage to save the game. The previous save is preserved.",
+    })]);
+  });
+
   it("rejects incompatible scenes without changing live values or discarding the checkpoint", async () => {
     const storage = new MemoryStorage();
     const first = await boot(storage);

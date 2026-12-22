@@ -74,6 +74,7 @@ describe.each(["worker", "in-process"] as const)(
         onSceneLoadFailed?: () => void;
         onSessionEnded?: () => void;
         onRuntimeLog?: (entry: { category: string; severity: string; message: string }) => void;
+        onLog?: (message: string) => void;
         scenes?: Parameters<typeof startPlaySession>[0]["scenes"];
         prepareSceneStream?: () => Promise<void>;
         applyCommand?: (command: CommandMessage) => void;
@@ -255,6 +256,7 @@ describe.each(["worker", "in-process"] as const)(
         onSceneLoadFailed: options.onSceneLoadFailed,
         onSessionEnded: options.onSessionEnded,
         onRuntimeLog: options.onRuntimeLog,
+        onLog: options.onLog,
         acquireAssetSources: options.acquireAssetSources,
         getSourceControls: options.getSourceControls,
         acquireSceneSources: options.sceneSources,
@@ -295,6 +297,25 @@ describe.each(["worker", "in-process"] as const)(
       expect(capture.setSuppressed).toHaveBeenLastCalledWith(true);
       await session!.setPauseReason("user", false);
       expect(capture.setSuppressed).toHaveBeenLastCalledWith(false);
+    });
+
+    it("returns input to the game when the console resumes a Play pause", async () => {
+      const runtime = await play();
+      await session!.setPauseReason("user", true);
+      expect(capture.setSuppressed).toHaveBeenLastCalledWith(true);
+      runtime.executeConsoleCommand("resume");
+      await vi.waitFor(() => expect(capture.setSuppressed).toHaveBeenLastCalledWith(false));
+    });
+
+    it("logs no error for a pause that Stop left unanswered", async () => {
+      const onLog = vi.fn();
+      await play({ onLog });
+      onLog.mockClear();
+      session!.setPaused(true);
+      session!.stop();
+      session = undefined;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(onLog).not.toHaveBeenCalled();
     });
 
     it("stops game time for a render hold without taking input from the game", async () => {

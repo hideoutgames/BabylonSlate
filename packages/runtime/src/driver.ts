@@ -1223,6 +1223,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   getSaveGameService(): SaveGameService | undefined { return this.boundaries.saveGameService; }
 
+  /** Every save requested so far, Event On End's included, has been written, or has failed and was reported. */
+  savesSettled(): Promise<void> { return this.boundaries.savesSettled(); }
+
   registerSaveActor(actor: EngineObject, persistentId?: string): void {
     this.boundaries.registerSaveActor(actor, persistentId);
   }
@@ -1243,8 +1246,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   /**
    * Ends the session once, in order:
-   * - Still running: dispose asset preloads, end the console lifetime and
-   *   reject Scene Layer readiness waiters.
+   * - Still running: keep the world state saves requested from here on store,
+   *   dispose asset preloads, end the console lifetime and reject Scene Layer
+   *   readiness waiters.
    * - Mark stopped, then end diagnostics, the inspector queue, the boundary
    *   queue, pending pause changes, tweens and the overlay.
    * - Cancel: invalidate in-flight async loads (lifecycle id), cancel a Scene
@@ -1262,6 +1266,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   stop(): void {
     if (this.stopped) return;
     // Still running.
+    this.boundaries.keepFinalState();
     this.assetPreloads.dispose();
     this.console.stop();
     this.layers.rejectWaiters();

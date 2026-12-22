@@ -113,6 +113,16 @@ describe("capturedDocumentValues (Keep Simulation Changes)", () => {
     expect(capturedDocumentValues("Scene", captured, scene, context)).toEqual(scene);
   });
 
+  it("keeps a deleted variable's Timeline track when what the game wrote needs no translation", () => {
+    const scene = {
+      actors: [{ id: "hero", classId: "Hero", properties: {}, components: [] }],
+      timelineClips: [{ id: "clip", objects: [{ id: "o", actorId: "hero", tracks: [
+        { id: "gone", target: { kind: "variable", property: "gone" }, valueType: "float", keys: [{ id: "k", Time: 0, Value: 3 }] }] }], eventTracks: [] }],
+    };
+    const captured = { ...scene, timelineClips: [{ id: "clip", objects: [{ id: "o", actorId: "hero", tracks: [] }], eventTracks: [] }] };
+    expect(capturedDocumentValues("Scene", captured, scene, context)).toEqual(scene);
+  });
+
   it("writes a value the simulation really changed, also where a dangling id was stored", () => {
     const captured = { actors: [
       { id: "ann", classId: "Hero", properties: {}, variables: { side: "Navy" }, components: [] },

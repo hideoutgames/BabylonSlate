@@ -43,7 +43,7 @@ The **Debug** menu next to **Play** decides which controls appear. **Overlays** 
 | **Recent Traces** | Opens one of the project's kept [traces](profiler.md#trace-recording) again. |
 | **Run Git Benchmark…** | iPad, iPhone and Android, with **Engine Settings > Debugger > Debug Mode** on. Times Git on this device against a repository you can push to and shows the results to copy. It pushes a new `haptic-benchmark-…` branch there as your signed-in account; delete it afterwards. |
 
-**Simulate** needs an open world scene. Whether its changes are kept when you stop is set by **Keep Simulation Changes** in **Engine Settings > Debugger**.
+**Simulate** needs an open world scene. Whether its changes are kept when you stop is set by **Keep Simulation Changes** in **Engine Settings > Debugger**. When something cannot be kept, such as a variable that holds an object created while the game ran, a dialog names the actor, component and property, and you can retry or discard the changes.
 
 ## Simulate controls
 

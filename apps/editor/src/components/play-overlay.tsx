@@ -1183,7 +1183,7 @@ function PlayOverlayView({
           onSceneLoading,
           onSceneLoadFailed: () => setSceneLoadFailed(true),
           onSessionPaused: (next, cause) => {
-            if (!simulating) userPausedRef.current = next;
+            userPausedRef.current = next;
             setPaused(next);
             if (!next) {
               breakResume.cancel();

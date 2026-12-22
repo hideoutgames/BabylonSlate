@@ -141,11 +141,11 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
    * Field values are the ones the data holds when this is called, so a later Set in the same frame is not saved;
    * actor state is captured at the simulation boundary when the queued write runs.
    */
-  saveGame(options: SaveGameOptions = {}): Promise<SaveGameResult<SaveGameInfo>> {
+  async saveGame(options: SaveGameOptions = {}): Promise<SaveGameResult<SaveGameInfo>> {
     let fields: Record<string, SaveGameValue> | undefined;
     let invalid: unknown;
     try { fields = this.captureFields(); } catch (error) { invalid = error; }
-    return this.run(async () => {
+    const result = await this.run(async () => {
       const snapshot = fields;
       if (!snapshot) throw invalid;
       const address = this.address(options);
@@ -158,6 +158,8 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
       });
       return this.commit(address, captured, existing);
     });
+    if (!result.ok) this.options.onSaveFailed?.(result.error);
+    return result;
   }
 
   loadGame(options: SaveGameOptions = {}): Promise<SaveGameResult<SaveGameInfo>> {
@@ -263,6 +265,15 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
 
   requestPersistence(): Promise<SaveGameResult<boolean>> {
     return this.run(async () => this.options.storage.requestPersistence ? this.options.storage.requestPersistence() : false, false);
+  }
+
+  /** Resolves once every operation requested so far has finished, those requested meanwhile included. */
+  async whenIdle(): Promise<void> {
+    let last: Promise<unknown>;
+    do {
+      last = this.queue;
+      await last;
+    } while (last !== this.queue);
   }
 
   private run<T>(operation: () => Promise<T>, locked = true): Promise<SaveGameResult<T>> {

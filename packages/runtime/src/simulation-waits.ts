@@ -62,13 +62,15 @@ interface SimulationWaitsHost {
  */
 export class SimulationWaits {
   private readonly waiters = new Set<() => void>();
+  /** A released pause lets the continuations it held go on, until the next task, even if the game pauses again. */
+  private admitting = false;
   private readonly host: SimulationWaitsHost;
 
   constructor(host: SimulationWaitsHost) { this.host = host; }
 
   private blocked(owner: EngineObject | null): boolean {
-    return (this.host.blocks().active || this.host.paused() || this.host.boundaries().pausePending ||
-      this.host.pauseChangePending()) && !this.host.stopped() && !owner?.destroyed;
+    const paused = !this.admitting && (this.host.paused() || this.host.boundaries().pausePending || this.host.pauseChangePending());
+    return (this.host.blocks().active || paused) && !this.host.stopped() && !owner?.destroyed;
   }
 
   private async wait(owner: EngineObject | null): Promise<void> {
@@ -102,6 +104,11 @@ export class SimulationWaits {
   /** Resume continuations waiting on the simulation, unless a blocking load still holds it. */
   resumeWaiters(): void {
     if (this.host.blocks().active) return;
+    // Next Frame resumes, ticks and pauses in one call, before the continuations it released can run.
+    if (this.waiters.size > 0 && !this.host.paused()) {
+      this.admitting = true;
+      setTimeout(() => { this.admitting = false; }, 0);
+    }
     const waiters = [...this.waiters];
     this.waiters.clear();
     for (const resume of waiters) resume();
