@@ -41,8 +41,8 @@ export const REFLECTION_PROBE_RECAPTURE_DELAY_MS = 750;
 const NEAR = 0.05 * UNITS_PER_METRE;
 
 /**
- * A capture's targets under one lease: the raw half-float cube its faces are written into, display-referred, and the
- * scene colour target, with its depth, each face is first drawn in with the view's own programs.
+ * A capture's targets under one lease: the raw half-float cube its faces are written into, and the scene colour target,
+ * with its depth, each face is first drawn in with the view's own programs.
  */
 type ProbeCapture = { texture: RenderTargetTexture; face: RenderTargetTexture; lease: ManagedRenderLease };
 
@@ -127,7 +127,7 @@ export class ReflectionProbes {
   private capturing = false;
   /** The cube face the capture under way is drawing. */
   private face = 0;
-  /** The pass that stores a drawn face display-referred; made at the first capture. */
+  /** The pass that stores a drawn face in the cube; made at the first capture. */
   private conversion: DisplayConversion | null = null;
   private dirtyAt = -1;
   private disposed = false;
@@ -140,6 +140,8 @@ export class ReflectionProbes {
   private readonly lookAt = new Vector3();
   private readonly viewMatrix = Matrix.Identity();
   private projection = Matrix.Identity();
+  /** `projection` without a far plane, for a sky that reaches past any. */
+  private unbounded = Matrix.Identity();
   private readonly viewProjection = Matrix.Identity();
   private readonly planes = Frustum.GetPlanes(Matrix.Identity());
   private readonly beforeRender = () => this.update();
@@ -385,8 +387,6 @@ export class ReflectionProbes {
         generateMipMaps: true, isCube: true, doNotChangeAspectRatio: true, generateDepthBuffer: false, type,
         samplingMode: Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
       });
-      // Stored display-referred, like a Fast Render Target Capture; the filter decodes it.
-      texture.gammaSpace = true;
       face = new RenderTargetTexture(`${name}:face`, size, this.scene, {
         generateMipMaps: false, doNotChangeAspectRatio: true, type, samplingMode: Constants.TEXTURE_NEAREST_SAMPLINGMODE,
       });
@@ -486,8 +486,9 @@ export class ReflectionProbes {
     Matrix.LookAtLHToRef(center, this.lookAt, Vector3.Up(), this.viewMatrix);
     const far = Math.max(this.scene.activeCamera?.maxZ ?? DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_FAR_CLIP);
     const engine = this.scene.getEngine();
-    this.projection = Matrix.PerspectiveFovLH(Math.PI / 2, 1, engine.useReverseDepthBuffer ? far : NEAR,
-      engine.useReverseDepthBuffer ? NEAR : far);
+    const reverse = engine.useReverseDepthBuffer;
+    this.projection = Matrix.PerspectiveFovLH(Math.PI / 2, 1, reverse ? far : NEAR, reverse ? NEAR : far);
+    this.unbounded = Matrix.PerspectiveFovLH(Math.PI / 2, 1, reverse ? 0 : NEAR, reverse ? NEAR : 0);
     return center;
   }
 
@@ -523,9 +524,13 @@ export class ReflectionProbes {
     // index: Babylon answers a list's own methods by dirtying every mesh's lights.
     const seen = meshes.slice();
     face.renderList = seen;
-    // Each face draws with the view's own programs, then one pass stores it display-referred: a capture that drew
-    // with image processing in its Materials compiled every one of them a second time.
+    // Each face draws with the view's own programs, then one pass stores it: a capture that drew with image processing
+    // in its Materials compiled every one of them a second time. A Scene Linear view's faces are kept as drawn, so a
+    // lamp and the sky stay as bright in reflections as they are, where the cube can hold more than white; the filter
+    // decodes any other.
     const linear = this.scene.imageProcessingConfiguration.applyByPostProcess;
+    const asDrawn = linear && texture.textureType === Constants.TEXTURETYPE_HALF_FLOAT;
+    texture.gammaSpace = !asDrawn;
     const conversion = this.conversion ??= new DisplayConversion(this.scene.getEngine());
     let drawn: boolean;
     this.capturing = true;
@@ -537,20 +542,30 @@ export class ReflectionProbes {
           // Babylon's check announces a draw of the target to ask its meshes, so it needs a face to look along: the
           // loop below leaves none.
           this.face = 0;
-          ready = conversion.ready(linear) && face.isReadyForRendering();
+          ready = conversion.ready(linear && !asDrawn) && face.isReadyForRendering();
           if (!ready) return;
           const cube = texture.renderTarget!;
-          for (this.face = 0; this.face < 6; this.face += 1) {
-            // The pass before leaves its own state: a clear writes depth only where depth writes are on.
-            engine.setAlphaMode(Constants.ALPHA_DISABLE);
-            engine.setDepthBuffer(true);
-            engine.setDepthWrite(true);
-            engine.setColorWrite(true);
-            this.listFace(probe, this.face, meshes, seen);
-            face.render(false);
-            engine.bindFramebuffer(cube, this.face, undefined, undefined, true);
-            conversion.draw(face);
-            engine.unBindFramebuffer(cube, true);
+          // Babylon draws a mesh that ignores the far clip (a cubemap sky) between two resets of the view to the
+          // scene camera's, the first with that camera's far clip at zero. A face looks its own way: it answers them,
+          // or the sky and all that draws after it would show what that camera sees.
+          const scene = this.scene as { updateTransformMatrix?: Scene["updateTransformMatrix"] } & Pick<Scene, "setTransformMatrix" | "activeCamera">;
+          scene.updateTransformMatrix = () =>
+            scene.setTransformMatrix(this.viewMatrix, scene.activeCamera?.maxZ === 0 ? this.unbounded : this.projection);
+          try {
+            for (this.face = 0; this.face < 6; this.face += 1) {
+              // The pass before leaves its own state: a clear writes depth only where depth writes are on.
+              engine.setAlphaMode(Constants.ALPHA_DISABLE);
+              engine.setDepthBuffer(true);
+              engine.setDepthWrite(true);
+              engine.setColorWrite(true);
+              this.listFace(probe, this.face, meshes, seen);
+              face.render(false);
+              engine.bindFramebuffer(cube, this.face, undefined, undefined, true);
+              conversion.draw(face);
+              engine.unBindFramebuffer(cube, true);
+            }
+          } finally {
+            delete scene.updateTransformMatrix;
           }
           engine.generateMipMapsForCubemap(texture.getInternalTexture()!);
         }, { restoreAlpha: true, wrapDrawFailure: false, message: "Reflection probe capture failed." });

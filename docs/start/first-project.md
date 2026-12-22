@@ -21,7 +21,7 @@ While Haptic creates and opens the project, the loading screen names the step it
 | Starter | What you get |
 | --- | --- |
 | Blank | An empty project with one empty scene. |
-| Basic 3D | A 3D scene with a sky, a sun, a camera and an animated Mannequin character, plus ready-made Input Actions and Axes (Jump, Confirm, Move, Look). |
+| Basic 3D | A 3D scene with a daylight sky, a sun, a floor, a camera and an animated Mannequin character, plus ready-made Input Actions and Axes (Jump, Confirm, Move, Look). |
 | Basic 2D | A 2D scene with a camera and a robot character: a starter Class whose Sprite shows the robot, placed where the camera looks. The robot's Texture and Sprite are in **Robot** in the Content Browser (Kenney's toon robot, CC0). |
 | Feature Test | A large showcase of every engine feature. Listed only when **Debug Mode** is on (see below). |
 

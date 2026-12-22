@@ -115,6 +115,8 @@ export function createSkyboxMesh(
   };
   try {
     mesh = CreateBox(name, { size: parseSkyboxSize(size) }, scene);
+    // A box of its own size, drawn past any far clip.
+    mesh.ignoreCameraMaxZ = true;
     material = new PBRMaterial(`${name}:skybox`, scene);
     const ownedMaterial = material;
     const ownedMesh = mesh;
@@ -155,9 +157,8 @@ export function createSkyboxMesh(
   }
 }
 
-/** What every sky mesh is, whatever it draws: behind the scene, past any far clip, never fogged, shadowed or picked. */
+/** What every sky mesh is, whatever it draws: behind the scene, never culled, fogged, shadowed or picked. */
 function markSkybox(mesh: Mesh): Mesh {
-  mesh.ignoreCameraMaxZ = true;
   // It surrounds the eye wherever its actor stands.
   mesh.alwaysSelectAsActiveMesh = true;
   mesh.receiveShadows = false;

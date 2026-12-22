@@ -10,7 +10,7 @@ A 3D or 2D world: the actors you place, plus settings for the environment, physi
 
 In the **Content Browser**, choose **New Asset > World > Scene**. A new Scene is 3D and empty: the **Outliner** has no actors, there is no sky, light or Default Camera, and the **Environment** colour is black. Add actors from **Place Actors**.
 
-The **Basic 3D** starter in the Project Browser begins with a Scene that holds a Mannequin character (an animated model in a capsule collider), a skybox, a directional light and a camera set as the Default Camera. The **Basic 2D** starter begins with a 2D Scene that holds only a camera. The **Blank** starter's Scene is empty, like a new one.
+The **Basic 3D** starter in the Project Browser begins with a Scene that holds a Mannequin character (an animated model in a capsule collider), a 100 m floor, a skybox, a directional light and a camera set as the Default Camera. The **Basic 2D** starter begins with a 2D Scene that holds only a camera. The **Blank** starter's Scene is empty, like a new one.
 
 ## Editor
 
@@ -33,7 +33,7 @@ Clear the selection to show **Scene Settings** in the **Inspector**.
 | Viewport | **3D** or **2D**. The same as the toolbar button. |
 | Physics World | **3D (Havok)** or **2D (Rapier)**. A Scene uses one or the other. Changing Viewport does not change it. |
 | Environment | Background colour. |
-| Fog | Turns on distance fog. Shows **Fog Mode** (**Linear**, **Exponential** or **Exponential Squared**) and **Fog Color**, then **Fog Start** and **Fog End** for Linear, or **Fog Density** for the others. |
+| Fog | Turns on distance fog. On in a new 3D Scene. Shows **Fog Mode** (**Linear**, **Exponential** or **Exponential Squared**), **Match Sky** and **Fog Color**, then **Fog Start** and **Fog End** for Linear, or **Fog Density** for the others. |
 | Default Camera | The placed actor Play looks through when the Scene starts. **None** starts on the Layer Camera. |
 | Gravity | In world units per second squared. Default 0, −981, 0 (9.81 m/s² down). See [Units and Scale](../start/units.md). |
 | Grid Snap | Distance moved actors snap to while snapping is on. The same as **Grid Snap** in the viewport toolbar. Default 100 (1 m). |

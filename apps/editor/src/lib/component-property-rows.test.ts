@@ -1107,6 +1107,7 @@ describe("componentPropertyRows", () => {
         id: "sky",
         classId: "SkyboxComponent",
         properties: {
+          sky: "cubemap",
           size: 1000,
           faces: {
             px: "tex-right",
@@ -1128,6 +1129,11 @@ describe("componentPropertyRows", () => {
       label: "Size",
       value: 1000,
     });
+    expect(skybox.rows.filter((row) => ["Haze", "Clouds", "Ground Color"].includes(row.label))).toEqual([]);
+    // An Atmosphere has no pictures and surrounds the camera: neither they nor a size apply.
+    const atmosphere = rowsFor({ id: "sky", classId: "SkyboxComponent", properties: { haze: 2 } });
+    expect(atmosphere.rows.map((row) => row.label)).toEqual(["Sky", "Haze", "Clouds", "Ground Color"]);
+    expect(atmosphere.rows.find((row) => row.label === "Haze")).toMatchObject({ kind: "slider", value: 2 });
     const px = skybox.rows.find((row) => row.id.endsWith("-faces.px"));
     expect(px).toMatchObject({
       kind: "asset",

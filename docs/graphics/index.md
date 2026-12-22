@@ -32,14 +32,14 @@ Play keeps the shaders it compiled when you stop it, so the next Play in the sam
 
 **Scalability** sets quality per group: **Shadows**, **Resolution**, **Textures**, **Geometry**, **Water**, **Post-Processing** and **Lighting**. Pick a level for all groups with **Overall Quality**, or set groups individually. When groups differ, Overall Quality shows **Custom**.
 
-Scalability belongs to the device, not the project: set it in **Engine Settings > Scalability**. A device starts at High. The editor, Play and Preview Build use this device's Scalability, and a game you package starts with the Scalability of the device that packaged it. The project decides methods and values that depend on its content (its **Anti-Aliasing Method**, shadow look and **Occlusion Culling**, in **Project Settings > Rendering**); the device decides quality and cost. See [Scalability](../editor/settings.md#scalability) in Settings.
+Scalability belongs to the device, not the project: set it in **Engine Settings > Scalability**. A phone or tablet starts at Medium, any other device at High. The editor, Play and Preview Build use this device's Scalability, and a game you package starts with the Scalability of the device that packaged it; on a phone or tablet, any group packaged above Medium starts at Medium, while a **Custom** group keeps its values. The project decides methods and values that depend on its content (its **Anti-Aliasing Method**, shadow look and **Occlusion Culling**, in **Project Settings > Rendering**); the device decides quality and cost. See [Scalability](../editor/settings.md#scalability) in Settings.
 
 | Level | Target device | Resolution Scale | Texture Budget | Local lights | Shadow Distance | Screen-Space Shadows | Reflection Shadows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Low | Budget Android phone | 0.75 | 384 MiB | 6 | 120 | Off | Off |
-| Medium | Apple A16 | 0.85 | 768 MiB | 32 | 250 | Off | Off |
-| High | Performance desktop | 1 | 1024 MiB | 64 | 350 | Medium | Off |
-| Ultra | High-end gaming PC | 1 | 2048 MiB | 256 | 600 | High | On |
+| Low | Budget Android phone | 0.75 | 384 MiB | 6 | 80 | Off | Off |
+| Medium | Apple A16 | 0.85 | 768 MiB | 32 | 150 | Off | Off |
+| High | Performance desktop | 1 | 1024 MiB | 64 | 250 | Off | Off |
+| Ultra | High-end gaming PC | 1 | 2048 MiB | 256 | 400 | High | On |
 
 Targets are guides, not guarantees. Profile on the devices you ship to.
 

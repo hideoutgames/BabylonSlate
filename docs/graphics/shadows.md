@@ -4,7 +4,7 @@ Real-time shadows come from lights with **Cast Shadows** on and fall on meshes t
 
 ## Turn on shadows
 
-1. Select a light actor and turn on **Cast Shadows** on its [Light](../components/light.md) component. New lights start with it off; the Directional Light in a **Basic 3D** project's scene has it on.
+1. Select a light actor and turn on **Cast Shadows** on its [Light](../components/light.md) component. New lights start with it off; the Directional Light in a **Basic 3D** project's scene, and one you place from **Place Actors**, have it on.
 2. Check the meshes involved. Each [Mesh](../components/mesh.md) component has **Cast Shadows** and **Receive Shadows**, both on by default.
 
 Point, spot and directional lights can cast shadows. [Hemispheric Fill Light](../components/hemispheric-fill-light.md) and [Rectangular Area Light](../components/area-rect-light.md) never do. Skyboxes and editor helpers neither cast nor receive.
@@ -41,17 +41,17 @@ Shadow settings live in two places:
 
 ### Device shadow settings
 
-The defaults below are the High level, which a device starts with.
+The defaults below are the High level, which desktops and laptops start with. Phones and tablets start at Medium.
 
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Shadows Enabled** | On | Lets eligible lights cast real-time shadows. |
-| **Shadow Distance** | 35,000 | Directional shadow coverage around the camera, in world units (350 m). |
+| **Shadow Distance** | 25,000 | Directional shadow coverage around the camera, in world units (250 m). A shorter distance gives every shadow in it more detail. |
 | **Directional Map Size** | 2048 | Resolution per cascade, 256 to 8192. 8192 needs a 1 GiB shadow map; see [8192 directional maps](#8192-directional-maps). |
 | **First Cascade Detail** | Map Size | **Map Size** or **Twice Map Size**: the resolution of the cascade nearest the camera. See [First cascade detail](#first-cascade-detail). |
 | **Shadow Cascades** | 4 | Splits directional coverage, 1 to 4, to keep detail near the camera. |
-| **Shadow Filter Quality** | High | Low, Medium or High. **Low** blends edges over about 3 shadow-map texels, the narrowest smooth edge. **Medium** blends them over about 5 and **High** over about 7, for softer, wider edges at a higher GPU cost. Edges keep the same softness in the world near and far, except where far shadows have too little detail for it. Water always takes Low's edge, without Contact Hardening: on its moving surface a wider edge barely shows, and it would cost up to four times the shadow reads over the whole surface. |
-| **Screen-Space Shadows** | Medium | **Off**, **Low**, **Medium** or **High**. Adds the sun's small contact shadows the shadow map misses, near the camera. See [Screen-Space Shadows](#screen-space-shadows). |
+| **Shadow Filter Quality** | High | Low, Medium or High. **Low** blends edges over about 3 shadow-map texels, the narrowest smooth edge. **Medium** blends them over about 5 and **High** over about 7, for softer, wider edges at a higher GPU cost, most of it only where a shadow has an edge. Edges keep the same softness in the world near and far, except where far shadows have too little detail for it. Water always takes Low's edge, without Contact Hardening: on its moving surface a wider edge barely shows, and it would cost up to four times the shadow reads over the whole surface. |
+| **Screen-Space Shadows** | Off | **Off**, **Low**, **Medium** or **High**. Adds the sun's small contact shadows the shadow map misses, near the camera. See [Screen-Space Shadows](#screen-space-shadows). |
 | **Reflection Shadows** | Off | Mirrors and planar water reflections show the directional light's shadow, at the cost of a directional shadow render for each reflection that draws. See [Shadows in reflections](#shadows-in-reflections). |
 | **Local Shadow Budget Mode** | Auto | **Auto** follows the quality level. **Manual** sets an upper limit. |
 | **Local Shadow Light Budget** | 4 | Manual only. Point and spot lights that can cast shadows at once. |
@@ -74,10 +74,10 @@ The **Shadows Quality** setting in **Engine Settings > Scalability** applies one
 
 | Level | Distance (m) | Map size | First cascade detail | Cascades | Half-size far cascades | Filter quality | Local shadow lights | Local map size | Smallest far caster | Screen-Space Shadows | Reflection Shadows |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Low | 120 | 2048 | Map Size | 2 | 0 | Low | 1 | 512 | 3 texels | Off | Off |
-| Medium | 250 | 2048 | Map Size | 3 | 1 | Medium | 2 | 1024 | 2 texels | Off | Off |
-| High | 350 | 2048 | Map Size | 4 | 1 | High | 4 | 2048 | 1.5 texels | Medium | Off |
-| Ultra | 600 | 4096 | Map Size | 4 | 2 | High | 8 | 2048 | 1 texel | High | On |
+| Low | 80 | 2048 | Map Size | 2 | 0 | Low | 1 | 512 | 3 texels | Off | Off |
+| Medium | 150 | 2048 | Map Size | 4 | 2 | Medium | 2 | 1024 | 2 texels | Off | Off |
+| High | 250 | 2048 | Map Size | 4 | 1 | High | 4 | 2048 | 1.5 texels | Off | Off |
+| Ultra | 400 | 4096 | Map Size | 4 | 2 | High | 8 | 2048 | 1 texel | High | On |
 
 Applying a level also resets a Manual **Local Shadow Light Budget** to that level's count.
 
@@ -102,7 +102,7 @@ At a larger map size the first cascade keeps the map size: twice would leave no 
 
 ### How cascades split the distance
 
-At Medium, High and Ultra, cascades get longer with distance: the first ends 12 to 16 metres from the camera, and each next one is a few times longer, up to **Shadow Distance**. Shadows near the camera get about two to three times the detail of an even split, and the far end keeps its detail. Shadows at some middle distances can be slightly softer than an even split would draw them.
+At Medium, High and Ultra, cascades get longer with distance: the first ends 6 to 8 metres from the camera, and each next one is a few times longer, up to **Shadow Distance**. Shadows close to the camera are sharp enough to look at from arm's length, and the far end keeps its detail. Shadows at some middle distances can be slightly softer than an even split would draw them.
 
 At Low, when the camera's far clip is short, and for orthographic cameras, cascades split the distance more evenly.
 

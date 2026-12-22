@@ -1270,11 +1270,11 @@ const DEFAULT_3D_ENVIRONMENT_COLOR: [number, number, number] = [
 /** Fog Color once the scene has no Atmosphere to take it from: a light sky blue, never grey. */
 const DEFAULT_3D_FOG_COLOR: [number, number, number] = [0.68, 0.77, 0.95];
 /**
- * What the air does in a new 3D scene: its Skybox lights it, and a clear day's haze (0.0015 per metre) shows on nothing
- * near while half a kilometre of it turns ground into sky.
+ * What the air does in a new 3D scene: its Skybox lights it, and a clear day's haze (0.0015 per metre, squared) leaves
+ * everything within a hundred metres its own colours while a kilometre of it turns ground into sky.
  */
 const DEFAULT_3D_ATMOSPHERE = {
-  environmentSource: "skybox", fogEnabled: true, fogMode: "exponential", fogDensity: 0.0015 / UNITS_PER_METRE,
+  environmentSource: "skybox", fogEnabled: true, fogMode: "exponentialSquared", fogDensity: 0.0015 / UNITS_PER_METRE,
 } as const satisfies Partial<SceneSettings>;
 
 /**

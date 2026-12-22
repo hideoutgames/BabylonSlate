@@ -812,9 +812,9 @@ function placeGlobals(ctx: FeatureTestContext, refs: RenderingRefs): void {
   }
 
   scene.settings.fogEnabled = true;
-  scene.settings.fogMode = "exponential";
-  // Exponential fog density per world unit (0.003 per metre), in the sky's own colour.
-  scene.settings.fogDensity = 0.003 / m(1);
+  scene.settings.fogMode = "exponentialSquared";
+  // Fog density per world unit (0.002 per metre), in the sky's own colour: each area is clear, the farthest ones hazy.
+  scene.settings.fogDensity = 0.002 / m(1);
   scene.settings.fogMatchesSky = true;
   const postProcess = requireRef(ctx.assets.materials.postProcess, "the post-process Material");
   scene.settings.postProcessStack = [

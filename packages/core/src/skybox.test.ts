@@ -62,10 +62,8 @@ describe("SkyboxComponent helpers", () => {
 });
 
 describe("a Skybox's Sky", () => {
-  it("draws pictures where a component names faces and no Sky, else the Atmosphere, and keeps the named one", () => {
+  it("is the Atmosphere unless the component names the Cubemap", () => {
     expect(parseSkyboxProperties(undefined).sky).toBe("atmosphere");
-    expect(parseSkyboxProperties({ faces: { py: "tex-up" } }).sky).toBe("cubemap");
-    expect(parseSkyboxProperties({ sky: "atmosphere", faces: { py: "tex-up" } }).sky).toBe("atmosphere");
     expect(parseSkyboxProperties({ sky: "plasma" }).sky).toBe("atmosphere");
     // The other Sky's settings stay with the component.
     expect(parseSkyboxProperties({ sky: "cubemap", haze: 3, size: 250 })).toMatchObject({ size: 250, atmosphere: { haze: 3 } });

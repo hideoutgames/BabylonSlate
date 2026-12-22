@@ -128,7 +128,7 @@ describe("cold command source preparation", () => {
     expect(peak).toBe(1);
     expect(commandSourceGuids({ ...mesh("model"), text3d: {
       text: "Label", size: 1, color: [1, 1, 1], alignment: "left", fontAssetGuid: "font",
-    }, skybox: parseSkyboxProperties({ faces: { px: "texture" } }) })).toEqual(["font", "model", "texture"]);
+    }, skybox: parseSkyboxProperties({ sky: "cubemap", faces: { px: "texture" } }) })).toEqual(["font", "model", "texture"]);
     preparation.dispose();
   });
 

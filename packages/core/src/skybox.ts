@@ -74,11 +74,13 @@ export interface SkyboxProperties {
   faces: SkyboxFaces;
 }
 
-/** A component that names no Sky but has a face picture is a Cubemap. */
 export function parseSkyboxProperties(properties: Record<string, unknown> | undefined): SkyboxProperties {
-  const faces = parseSkyboxFaces(properties?.faces);
-  const sky = SKYBOX_KINDS.find((kind) => kind === properties?.sky) ?? (skyboxFaceGuids(faces).length ? "cubemap" : "atmosphere");
-  return { sky, atmosphere: parseSkyAtmosphere(properties), size: parseSkyboxSize(properties?.size), faces };
+  return {
+    sky: SKYBOX_KINDS.find((kind) => kind === properties?.sky) ?? "atmosphere",
+    atmosphere: parseSkyAtmosphere(properties),
+    size: parseSkyboxSize(properties?.size),
+    faces: parseSkyboxFaces(properties?.faces),
+  };
 }
 
 export function createSkyboxComponent(

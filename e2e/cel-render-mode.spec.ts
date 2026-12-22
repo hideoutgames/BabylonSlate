@@ -117,7 +117,7 @@ async function setupCelColorFixture(page: Page, saveTimeout?: number) {
       components: [mesh],
     }),
     // No material assigned: the box draws with the engine default material,
-    // a graph Material with a procedural 204/166 grey checker.
+    // a graph Material with a procedural 166/148 grey checker.
     createActor("native-actor", "Native Texture", {
       transform: {
         position: [150, 0, 0],
@@ -155,7 +155,7 @@ test("CEL preserves authored colors through Play and unlit scene overrides", asy
     .poll(() => pixelsNear(viewport, authored), { timeout: 30_000 })
     .toBeGreaterThan(500);
   // The engine default must keep both checker greys, not one flat grey.
-  for (const texel of [[204, 204, 204], [166, 166, 166]]) {
+  for (const texel of [[166, 166, 166], [148, 148, 148]]) {
     await expect
       .poll(() => pixelsNear(viewport, texel))
       .toBeGreaterThan(100);

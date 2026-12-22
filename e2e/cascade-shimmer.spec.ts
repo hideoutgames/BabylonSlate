@@ -58,9 +58,9 @@ test("the sun's log-split cascades keep shadow edges where they belong while the
   await testInfo.attach("cascade-shimmer", { body: JSON.stringify(report, null, 2), contentType: "application/json" });
   console.log(JSON.stringify(report));
   expect(errors).toEqual([]);
-  // Medium's log split: the first cascade ends at 4 · (250 / 4)^(1/3) m, in centimetres.
+  // Medium's log split: the first of its four cascades ends at 2 · (150 / 2)^(1/4) m, in centimetres.
   expect(report.lambda).toBe(1);
-  expect(result.cascades[0]!.end).toBeCloseTo(1587.401, 2);
+  expect(result.cascades[0]!.end).toBeCloseTo(588.566, 2);
   // Every frame draws the shadows' outlines (thousands of edge pixels over the run) within a pixel of the ray-cast one,
   // and no pixel off an outline flickers as the camera moves.
   expect(report.edgePixels).toBeGreaterThan(1000);

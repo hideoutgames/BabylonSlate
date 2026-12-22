@@ -4,19 +4,19 @@ Post-processing changes the rendered image after the scene is drawn: colour, glo
 
 ## Project effects
 
-Open **Project Settings > Rendering > Post-Processing**. Every effect is off in new projects.
+Open **Project Settings > Rendering > Post-Processing**. New 3D projects start with **Ambient Occlusion** and a light **Bloom** on; every other effect starts off. 2D and Pixel Art Optimized projects start with every effect off.
 
 | Effect | Settings | Description |
 | --- | --- | --- |
 | **Ambient Occlusion** | **Occlusion Radius**, **Occlusion Strength**, **Occlusion Distance**, **Occlusion Resolution Scale**, **Occlusion Samples** | Darkens creases and contact points between PBR surfaces. Built-in water is never darkened. |
 | **Real-Time Reflections** | **Reflection Resolution Scale**, **Reflection Steps**, **Reflection Distance**, **Reflection Thickness**, **Reflection Strength** | Reflects visible objects on lit metal and smooth surfaces; unlit surfaces never reflect. It applies in PBR and CEL alike. Environment lighting still covers what is off screen. Built-in water keeps its own [Water Reflections](water.md#water-quality) instead. |
 | **Volumetric Fog** | See [Sky and Fog](sky-and-fog.md#volumetric-fog) | Fog lit by scene lights. |
-| **Bloom** | **Bloom Threshold** (0.9), **Bloom Weight** (0.15), **Bloom Kernel** (64), **Bloom Scale** (0.5) | Glow around bright surfaces. |
+| **Bloom** | **Bloom Threshold** (0.9), **Bloom Weight** (0.15), **Bloom Kernel** (64), **Bloom Scale** (0.5) | Glow around bright surfaces. A new 3D project's glow starts at white (Threshold 1). In CEL and **Display Space** nothing is brighter than white, so a Threshold of 1 or more shows no glow there. |
 | **Vignette** | **Vignette Weight** (1.5), **Vignette Color** (black) | Darkens the frame edges. |
 | **Color Grading** | **LUT Texture** | Remaps final colours through a lookup table. |
 | **FSR Upscaling** | **Render Scale** (0.67), **Sharpness** (0.2) | Renders at a lower resolution, then upscales and sharpens with AMD FSR 1. In Play with Scene Layers on a high-density screen, it upscales to the view's size and the result is stretched to the device's pixels; Scene Layers stay at the device's resolution. Stays off while **Upscaling** is **Pixelated**, even when a scene turns it on. |
 
-Ambient occlusion, reflections and volumetric fog draw a depth pass of the scene. [Screen-Space Shadows](shadows.md#screen-space-shadows) use the same pass, or add it when none of these is on.
+Reflections, volumetric fog and [Screen-Space Shadows](shadows.md#screen-space-shadows) share one extra depth pass of the scene, which draws every visible object once more. Ambient occlusion uses that pass when one of them is on; on its own it reads the depth the scene already drew and adds no draws.
 
 Ambient occlusion, reflections and volumetric fog are applied to the image together, in one full-screen pass. Reflections show the scene as it was before ambient occlusion darkened it, so a reflected crease or contact is not darkened in the reflection.
 
@@ -52,7 +52,7 @@ Post-processing cost follows the **Post-Processing** group in **Engine Settings 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Low | 0.75 | Low | Off | Off | Off | Reduced | Reduced |
 | Medium | 1 | Medium | On | On | Off | Reduced | Reduced |
-| High | 1 | Medium | On | On | On | Reduced | Reduced |
+| High | 1 | High | On | On | On | Reduced | Reduced |
 | Ultra | 1 | High | On | On | On | Full | Full |
 
 An **Allow** switch never turns an effect on; the effect also has to be on in **Post-Processing**. **Post-Processing Resolution Scale** applies to passes marked **Scalable**.

@@ -172,7 +172,7 @@ float outlineDistance(sampler2D mask, vec2 pixel, float id, vec2 nearest, float 
 }
 // The share of a pixel that lies within \`width\` outside a silhouette \`distance\` from its centre.
 float outlineCoverage(float distance, float width) {
-  return clamp(distance + 0.5, 0.0, 1.0) * clamp(width - distance + 0.5, 0.0, 1.0);
+  return max(min(distance + 0.5, width) - max(distance - 0.5, 0.0), 0.0);
 }
 vec4 ${SHARED_OUTLINE_STROKE_INCLUDE}(vec2 pixelUV) {
   vec4 result = vec4(0.0);

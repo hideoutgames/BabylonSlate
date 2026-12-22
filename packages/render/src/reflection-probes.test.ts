@@ -4,7 +4,7 @@ import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine, NullEngineOptions } from "@babylonjs/core/Engines/nullEngine";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
-import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { type Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Scene } from "@babylonjs/core/scene";
 import { SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -181,6 +181,10 @@ function recordedCapture(scene: Scene, conversionReady: boolean) {
   /** The meshes each check asked and each draw drew, by name. */
   const asked: string[] = [];
   const lists: string[] = [];
+  /** What a sky past the far clip draws with in each face, and the view it leaves. */
+  const skies: { view: string; farPlane: number }[] = [];
+  const after: string[] = [];
+  const rounded = (matrix: Matrix) => matrix.asArray().map((value) => Math.round(value)).join(",");
   const names = (texture: RenderTargetTexture) => (texture.renderList ?? []).map((mesh) => mesh.name).join(",");
   vi.mocked(drawOutsideSceneView).mockImplementation((_scene, run) => run());
   // As Babylon's own check: it announces a draw of the target, with nothing drawn, to ask its meshes.
@@ -192,9 +196,19 @@ function recordedCapture(scene: Scene, conversionReady: boolean) {
   });
   vi.spyOn(RenderTargetTexture.prototype, "render").mockImplementation(function (this: RenderTargetTexture) {
     this.onBeforeRenderObservable.notifyObservers(0);
-    views.push(scene.getViewMatrix().asArray().map((value) => Math.round(value)).join(","));
+    views.push(rounded(scene.getViewMatrix()));
     lists.push(names(this));
     order.push(`draw ${this.name}`);
+    // As Babylon draws a mesh that ignores the far clip: the view is reset with no far clip before it, and after it.
+    const camera = scene.activeCamera;
+    if (!camera) return;
+    const farClip = camera.maxZ;
+    camera.maxZ = 0;
+    scene.updateTransformMatrix(true);
+    skies.push({ view: rounded(scene.getViewMatrix()), farPlane: scene.getProjectionMatrix().m[10]! });
+    camera.maxZ = farClip;
+    scene.updateTransformMatrix(true);
+    after.push(rounded(scene.getViewMatrix()));
   });
   vi.spyOn(engine, "bindFramebuffer").mockImplementation((target, face) => { order.push(`bind ${target.label ?? "cube"} face ${face}`); });
   vi.spyOn(engine, "unBindFramebuffer").mockImplementation(() => {});
@@ -202,11 +216,38 @@ function recordedCapture(scene: Scene, conversionReady: boolean) {
   vi.spyOn(engine, "generateMipMapsForCubemap").mockImplementation((texture) => { order.push(`mips ${texture.isCube ? "cube" : "other"}`); });
   vi.spyOn(DisplayConversion.prototype, "ready").mockImplementation((linear) => { order.push(`conversion from linear: ${linear}`); return conversionReady; });
   vi.spyOn(DisplayConversion.prototype, "draw").mockImplementation((source) => { order.push(`convert ${source.name}`); });
-  return { order, views, asked, lists };
+  return { order, views, asked, lists, skies, after };
 }
 
-it("draws each face with the view's programs, then stores it display-referred in the cube's face", async () => {
+it("keeps each face's own view around a sky that ignores the far clip, which draws without one", async () => {
   const { scene, publish } = fixture();
+  scene.activeCamera = new FreeCamera("camera", new Vector3(300, 50, -500), scene);
+  const { views, skies, after } = recordedCapture(scene, true);
+  await publish([800, 400, 800]);
+  expect(new Set(views).size).toBe(6);
+  expect(skies.map((sky) => sky.view)).toEqual(views);
+  expect(after).toEqual(views);
+  for (const sky of skies) expect(sky.farPlane).toBe(1);
+  // Afterwards the Scene answers for its camera again.
+  scene.updateTransformMatrix(true);
+  expect(scene.getViewMatrix().equals(scene.activeCamera.getViewMatrix())).toBe(true);
+});
+
+it("stores a Scene Linear view's faces as they are drawn where the cube can hold more than white", async () => {
+  const { scene, publish } = fixture();
+  scene.getEngine().getCaps().textureHalfFloatRender = true;
+  scene.imageProcessingConfiguration.applyByPostProcess = true;
+  const { order } = recordedCapture(scene, true);
+  let stored: boolean | undefined;
+  vi.mocked(filterEnvironment).mockImplementationOnce(async (_engine, source) => { stored = source.gammaSpace; });
+  await publish([800, 400, 800]);
+  expect(order[0]).toBe("conversion from linear: false");
+  expect(stored).toBe(false);
+});
+
+it("draws each face with the view's programs, then stores it display-referred in an eight-bit cube's face", async () => {
+  const { scene, publish } = fixture();
+  scene.getEngine().getCaps().textureHalfFloatRender = false;
   scene.imageProcessingConfiguration.applyByPostProcess = true;
   const { order, views } = recordedCapture(scene, true);
   await publish([800, 400, 800]);
