@@ -84,7 +84,7 @@ describe("gizmo touch areas", () => {
     camera.setTarget(mesh.position.clone());
     scene.activeCamera = camera;
     mesh.computeWorldMatrix(true);
-    camera.computeWorldMatrix(true);
+    camera.computeWorldMatrix();
     const host = createGizmoHost(scene, { tool });
     host.attachTo(mesh);
     const utility = host.layer.utilityLayerScene;
