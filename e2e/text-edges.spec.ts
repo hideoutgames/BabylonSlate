@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import type { runOutlineGapProof, runPixelGlyphProof, runTextEdgeProof } from "../apps/editor/src/testing/text-edge-proof";
+import type { runInkWeightProof, runOutlineGapProof, runPixelGlyphProof, runTextEdgeProof } from "../apps/editor/src/testing/text-edge-proof";
 import { encodeRgbaPng } from "../packages/render/src/png-encode";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -112,6 +112,16 @@ test("Bitmap Text glyphs are drawn with a texel for each device pixel on a high-
   }
   // And that is most of twice as tall: only the ink a rasteriser spreads past the outline does not double.
   expect(inkRows(dense)).toBeGreaterThan(inkRows(standard) * 1.5);
+});
+
+test("Bitmap Text has the weight of its Font's outline on every platform", async ({ page }) => {
+  await page.goto("/?test=1&textEdgeProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __inkWeightProof?: unknown }).__inkWeightProof === "function");
+  const weights = await page.evaluate(() => (window as unknown as { __inkWeightProof: typeof runInkWeightProof }).__inkWeightProof());
+  expect(weights).toHaveLength(8);
+  // A glyph's cell rounds its edges' coverage to 1/255 a texel; the bold a canvas makes by widening a regular face comes
+  // out a little heavier small than large.
+  for (const { name, ratio } of weights) expect(Math.abs(ratio - 1), `${name}: ${ratio.toFixed(3)}`).toBeLessThan(name.startsWith("the canvas's") ? 0.09 : 0.04);
 });
 
 test("a wide outline leaves no gap around a letter's dot", async ({ page }) => {
