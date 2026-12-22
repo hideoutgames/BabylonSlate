@@ -45,6 +45,7 @@ import { particleAssetDependencies } from "./particle-payload";
 import { skeletonAssetGuids } from "./skeleton-payload";
 import { skyboxCreatorAssetDependencies } from "./skybox-creator-payload";
 import { parseSpriteAnimationPayload, spriteAnimationDependencyGuids } from "./sprite-animation-payload";
+import { spriteValueAssetGuid } from "./texture-sprite";
 
 /** Header dependency metadata layout this engine writes and reads (`.hasset` headers, export catalogs). */
 export const ASSET_DEPENDENCY_METADATA_VERSION = 1;
@@ -247,7 +248,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
   const packageQueries: AssetPackageQuery[] = [];
   const add = (value: unknown, needed = true): void => {
     if (typeof value !== "string" || !value.trim() || value.startsWith("engine:")) return;
-    const guid = value.trim();
+    // A Sprite made from a Texture, which Keep Simulation Changes can store, needs that Texture.
+    const guid = spriteValueAssetGuid(value.trim());
     all.add(guid);
     if (needed) required.add(guid);
   };

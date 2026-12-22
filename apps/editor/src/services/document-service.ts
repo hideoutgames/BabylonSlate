@@ -1036,6 +1036,13 @@ export class DocumentService {
     this.advanceKinds(changed);
   }
 
+  /** Whether `content`, just read from the tab's file, is what the tab last read or wrote there. */
+  isSavedContent(id: string, content: DocumentContent): boolean {
+    const doc = this.state.openDocuments.get(id);
+    const saved = doc && this.savedContent.get(doc);
+    return saved !== undefined && sameDocumentContent(saved, content);
+  }
+
   replaceLoadedContent(id: string, content: DocumentContent): void {
     this.assertAuthoringWritable();
     const doc = this.state.openDocuments.get(id);

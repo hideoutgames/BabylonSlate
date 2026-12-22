@@ -23,6 +23,7 @@ import {
 import { validateClassDeletionReplacements } from "../lib/class-deletion";
 import { classIdFromClassAsset, isEngineClassId } from "../lib/class-asset-lookup";
 import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
+import { storedValueTypes } from "./member-reference-scan";
 import type { ProjectService } from "./project-service";
 
 /** Stored payloads requested at once by a delete repair: the document being repaired plus the three after it. */
@@ -52,6 +53,7 @@ async function planClassReferenceReplacements(
   const registry = host.registry();
   if (!registry) throw new Error("The asset registry is unavailable.");
   const assets = registry.list();
+  const typesOf = storedValueTypes(registry);
   const plans: Array<{
     kind: AssetDocumentKind;
     path: string;
@@ -64,10 +66,7 @@ async function planClassReferenceReplacements(
     if (!kind || kind === "trace") continue;
     await onProgress?.(asset.path);
     const content = await host.loadDocument(kind, asset.path);
-    const walked = replaceClassAssetReferences(content, replacements, (guid) => {
-      const payload = registry.getByGuid(guid)?.header;
-      return payload && ["DataDefinition", "Structure"].includes(payload.type) && Array.isArray(payload.payload.fields) ? payload.payload.fields : undefined;
-    });
+    const walked = replaceClassAssetReferences(content, replacements, typesOf(asset.path));
     const header = replaceClassAssetReferences({
       parentClass: asset.header.parentClass ?? null,
       dependencies: asset.header.dependencies,

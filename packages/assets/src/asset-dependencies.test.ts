@@ -41,6 +41,13 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredDependencies).toEqual(["environment", "font", "hero", "hud", "material", "model", "sound", "spark"]);
   });
 
+  it("requires the Texture of a Sprite made from one, on a component or in a variable", () => {
+    const metadata = collectAssetDependencyMetadata("Scene", { actors: [{ classId: "Robot", variables: { "m-badge": "texture-sprite:badge" }, components: [
+      { classId: "SpriteComponent", properties: { assetGuid: "texture-sprite:photo" } },
+    ] }] }, { classes: [{ guid: "robot", classId: "Robot", members: [{ id: "m-badge", name: "Badge", kind: "variable", typeId: "asset", typeClassId: "Sprite" }] }] });
+    expect(metadata.requiredDependencies).toEqual(["badge", "photo", "robot"]);
+  });
+
   it("requires the Texture a 2D Rich Text image names, and nothing for a new 2D Rich Text", () => {
     const actor = (text?: string) => ({ classId: "Actor", components: [
       text === undefined ? createRichText2DComponent("rich") : { classId: "2DRichTextComponent", properties: { text } },

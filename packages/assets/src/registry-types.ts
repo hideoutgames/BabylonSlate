@@ -38,12 +38,15 @@ export type ThumbnailWriter = (
 
 /**
  * The registry rewrote an asset file itself (Texture encode state, committed
- * encode, derived chunk): its mtime just before and after that write.
+ * encode, derived chunk, an import added to it): its mtime just before and
+ * after that write.
  */
 export interface OwnAssetWrite {
   path: string;
   previousMtime: number | null;
   mtime: number | null;
+  /** What the write changed in the asset's document, when a save of the open document would not keep it. */
+  rewrite?: (payload: Record<string, unknown>) => Record<string, unknown>;
 }
 
 /** Marker file so empty folders survive Git and remount scans. */
@@ -157,6 +160,7 @@ export interface RegistryHost extends Pick<
   | "reconcileTextureAlignment"
   | "newAssetPath"
   | "isAssetNameTaken"
+  | "freeAssetName"
 > {
   readonly byGuid: Map<string, IndexedAsset>;
   readonly byPath: Map<string, IndexedAsset>;

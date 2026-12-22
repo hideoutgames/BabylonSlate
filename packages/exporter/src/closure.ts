@@ -35,6 +35,7 @@ import {
 } from "@haptic/object-model";
 import { dataAssetDependencies, dataGraphAssetDependencies } from "@haptic/assets";
 import { MISSING_STARTUP_SCENE_MESSAGE } from "./constants";
+import { editorPreviewModelGuid } from "./export-asset-forms";
 import type {
   ExportClosureInput,
   ExportIndexedAsset,
@@ -316,7 +317,7 @@ function walkClosure(
   const bySceneGuid = new Map<string, Set<string>>();
   const pendingScenes = [...scenes].reverse();
   const traversedScenes = new Set<string>();
-  const unresolvedRefs = new Set<string>();
+  const unresolvedRefs = new Map<string, string | null>();
 
   while (pendingScenes.length) {
     const sceneRoot = pendingScenes.pop()!;
@@ -328,9 +329,12 @@ function walkClosure(
     const pending = rootAsset && isIncluded(rootAsset, input) ? [sceneRoot] : [];
     const seen = new Set<string>([sceneRoot]);
 
-    const enqueue = (ref: string): void => {
+    const enqueue = (ref: string, owner: string | null = null): void => {
       const asset = resolveReference(input, index, ref);
-      if (!asset) { unresolvedRefs.add(ref); return; }
+      if (!asset) {
+        if (!unresolvedRefs.has(ref)) unresolvedRefs.set(ref, owner);
+        return;
+      }
       if (asset.type === "Scene" && asset.guid !== sceneRoot) {
         if (!traversedScenes.has(asset.guid)) pendingScenes.push(asset.guid);
         return;
@@ -358,7 +362,7 @@ function walkClosure(
       // An Asset Registry query with literal arguments ships what it matches, and what that reaches in turn.
       for (const query of asset.packageQueries ?? []) for (const guid of index.queryMatches(query)) refs.add(guid);
       reached.add(asset.guid);
-      for (const next of [...refs].sort()) enqueue(next);
+      for (const next of [...refs].sort()) enqueue(next, asset.guid);
     }
   }
 
@@ -454,6 +458,8 @@ export function collectExportReachability(
           for (const guid of text2dImageGuidsFromScene(payload as SerializedScene)) refs.add(guid);
         }
       }
+      const previewModel = editorPreviewModelGuid(asset.type, payload);
+      if (previewModel) refs.delete(previewModel);
     }
   };
   return walkClosure(input, index, [startup], expand);

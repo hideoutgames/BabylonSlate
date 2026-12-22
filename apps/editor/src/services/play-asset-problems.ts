@@ -260,13 +260,14 @@ export function findAssetReference(payload: Json, guid: string): PlayAssetRefere
   return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== undefined)) as PlayAssetReferenceLocation;
 }
 
-/** The Project Settings row that names a Play root, when one does. */
+/** The Project Settings row that names a root of Play or an export, when one does. */
 export function projectSettingNaming(project: ProjectDocument, guid: string): { label: string; what: string } | null {
   const { settings } = project;
   if (settings.startupSceneGuid === guid) return { label: "Startup Scene", what: "an asset" };
   if (settings.gameInstanceClass === guid) return { label: "Game Instance", what: "a Class" };
   if (settings.audio.audioMixerGuid === guid) return { label: "Audio Mixer", what: "an asset" };
   if (settings.fonts.defaultFontGuid === guid) return { label: "Default Font", what: "an asset" };
+  if (settings.saveGame.definitionGuid === guid) return { label: "Default Definition", what: "an asset" };
   if (renderEffectsAssetGuids(settings.render.effects).includes(guid)) return { label: "LUT Texture", what: "an asset" };
   if (sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack).includes(guid))
     return { label: "Scene Layer Post-Processing", what: "an asset" };

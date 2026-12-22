@@ -8,6 +8,7 @@ import {
   remapDataPayloadGuids,
   type DataDefinitionFieldsResolver,
 } from "../data-asset-refs";
+import { TEXTURE_SPRITE_ID_PREFIX } from "../texture-sprite";
 import type { ImportResult } from "./types";
 
 const DATA_TYPES = new Set(["DataDefinition", "DataTree", "Structure", "Enum"]);
@@ -46,15 +47,16 @@ function mapArray(entries: unknown[], transform: (entry: unknown) => unknown): u
   return changed ? mapped : entries;
 }
 
-/** A remapped asset id, alone or as a Class's `scene:` reference. */
+/** What an asset id can follow in a reference: a Class's Scene, or the Texture a Sprite value was made from. */
+const REFERENCE_PREFIXES = ["scene:", TEXTURE_SPRITE_ID_PREFIX];
+
+/** A remapped asset id, alone or after one of the `REFERENCE_PREFIXES`. */
 function remapReference(value: string, remap: ReadonlyMap<string, string>): string {
   const direct = remap.get(value);
   if (direct) return direct;
-  if (value.startsWith("scene:")) {
-    const scene = remap.get(value.slice(6));
-    if (scene) return `scene:${scene}`;
-  }
-  return value;
+  const prefix = REFERENCE_PREFIXES.find((start) => value.startsWith(start));
+  const guid = prefix && remap.get(value.slice(prefix.length));
+  return guid ? `${prefix}${guid}` : value;
 }
 
 /**

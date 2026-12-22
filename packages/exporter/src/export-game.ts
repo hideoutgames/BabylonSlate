@@ -510,10 +510,6 @@ export function zipFileMap(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
   return zipSync(record, { level: 6, mtime: SAFE_ZIP_MTIME });
 }
 
-export function zipExport(artifact: ExportArtifact): Uint8Array {
-  return zipFileMap(artifact.files);
-}
-
 const OUTDATED_MANIFEST = "rebuild this game with the current exporter.";
 
 /** The Global Fallback CSS family, `sans-serif` when missing or blank, as Project Settings normalizes it. */

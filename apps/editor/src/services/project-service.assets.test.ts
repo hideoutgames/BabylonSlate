@@ -485,6 +485,47 @@ describe("project documents as .hasset", () => {
     expect(reloaded.guidForPath(sourcePath)).toBeNull();
   });
 
+  it.each(["rename", "replacement", "None"] as const)("follows a Class's %s in the values its variables, Structures, Save Games and nodes hold", async (operation) => {
+    const { service, storage } = await scaffolded();
+    const paths = { spawner: "assets/Spawner.class.hasset", child: "assets/Boss_Spawner.class.hasset", save: "assets/Progress.savegame.hasset", wave: "assets/Wave.hasset" };
+    for (const name of ["Goblin", "Orc"]) await service.saveDocument("graph", `assets/${name}.class.hasset`, { nodes: [], edges: [] }, { parentClass: "Actor" });
+    await service.saveDocument("structure", paths.wave, { kind: "structure", fields: [{ id: "f-boss", name: "Boss", typeId: "class", typeClassId: "Actor" }] });
+    const variable = (id: string, name: string, type: object) => ({ id, kind: "variable", name, ...type });
+    const documents = (id: string) => ({
+      spawner: { nodes: [
+        { id: "select", type: "select.class", position: { x: 0, y: 0 }, data: { "default:true": id } },
+        { id: "child-of", type: "object.classIsChildOf", position: { x: 0, y: 0 }, data: { "default:testClass": id } },
+        { id: "make", type: "literal.makeClass", position: { x: 0, y: 0 }, data: { "default:in": id } },
+      ], edges: [], members: [
+        variable("m-enemy", "Enemy", { typeId: "class", typeClassId: "Actor", defaultValue: id }),
+        variable("m-info", "Info", { typeId: "struct", typeClassId: service.guidForPath(paths.wave), defaultValue: { "f-boss": id } }),
+        variable("m-note", "Note", { typeId: "string", defaultValue: "Goblin" }),
+      ] },
+      child: { nodes: [], edges: [], classDefaults: { "m-enemy": id, "m-note": "Goblin" } },
+      save: { id: "progress", schemaVersion: 1, fields: [{ id: "boss", name: "Boss", type: "class", defaultValue: id || null }] },
+      placed: { "m-enemy": id, "m-info": { "f-boss": id }, "m-note": "Goblin" },
+    });
+    const before = documents("Goblin");
+    await service.saveDocument("graph", paths.spawner, before.spawner as unknown as SerializedGraph, { parentClass: "Actor" });
+    await service.saveDocument("graph", paths.child, before.child as unknown as SerializedGraph, { parentClass: "Spawner" });
+    await service.saveDocument("save-game", paths.save, before.save);
+    await service.saveDocument("scene", MAIN_SCENE_FILE, { ...createDefaultScene(), actors: [{ ...createActor("one", "Goblin", { classId: "Boss_Spawner" }), variables: before.placed }] });
+
+    const guid = service.guidForPath("assets/Goblin.class.hasset")!;
+    if (operation === "rename") await service.renameAsset(guid, "Ogre");
+    else await service.replaceClassReferencesBeforeDelete([
+      { guid, classId: "Goblin", replacement: operation === "None" ? null : { guid: service.guidForPath("assets/Orc.class.hasset")!, classId: "Orc" } },
+    ], new Set([guid]));
+
+    const after = documents(operation === "rename" ? "Ogre" : operation === "None" ? "" : "Orc");
+    const reloaded = new ProjectService(storage);
+    await reloaded.loadCurrentProject();
+    expect(await reloaded.loadDocument("graph", paths.spawner)).toMatchObject(after.spawner);
+    expect(await reloaded.loadDocument("graph", paths.child)).toMatchObject(after.child);
+    expect(await reloaded.loadDocument("save-game", paths.save)).toMatchObject(after.save);
+    expect((await reloaded.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene).actors[0]).toMatchObject({ name: "Goblin", variables: after.placed });
+  });
+
   it("rejects descendant replacements before changing any saved reference", async () => {
     const { service, storage } = await scaffolded();
     const sourcePath = "assets/Hero.class.hasset";

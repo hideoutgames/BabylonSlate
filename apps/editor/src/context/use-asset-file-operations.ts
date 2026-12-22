@@ -1,6 +1,6 @@
 import { isClassAssetType } from "@haptic/core";
 import { enumMemberId, structFieldKey } from "@haptic/scripting";
-import { useCallback, useMemo, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, type RefObject } from "react";
 import type { AssetDocumentKind, ProjectDocument } from "@haptic/core";
 import { documentId, removeAlwaysPackageFolders, isAssetDocumentKind } from "@haptic/core";
 import {
@@ -9,6 +9,7 @@ import {
   normalizeAudioPayload,
   replaceClassAssetReferences,
   type ClassAssetReplacement,
+  type OwnAssetWrite,
 } from "@haptic/assets";
 import { journalCheckpointLine, journalDiscardLine, journalRepathLine, type EditSession } from "@haptic/edit";
 import {
@@ -25,7 +26,7 @@ import type { DocumentContent, DocumentService, OpenDocument } from "../services
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
-import { typeMemberValueRewriter, typedValueHolderGuids } from "../services/member-reference-scan";
+import { storedValueTypes, typeMemberValueRewriter, typedValueHolderGuids } from "../services/member-reference-scan";
 import type { DocumentActions, TypeMemberValuesRewrite } from "./document-context-types";
 
 /** Thrown from `beforeWrite` when the Enum or Structure is the only asset a member rewrite would write. */
@@ -205,11 +206,20 @@ export function useAssetFileOperations({
     await journalRewritten(ids);
   }, [editSessionRef, journalRewritten]);
 
-  const followAssetFileRewrite = useCallback(async (id: string, rewrite: (content: Record<string, unknown>) => Record<string, unknown>) => {
-    documentService.applyFileRewrite(id, (content) => rewrite(content as Record<string, unknown>));
-    await retireRewrittenHistory(new Set([id]));
+  /** An operation on one asset changed its file at once: its open tab follows, keeping its unsaved edits, and loses its Undo history. */
+  const followAssetFileRewrite = useCallback(async (path: string, rewrite: NonNullable<OwnAssetWrite["rewrite"]>) => {
+    const doc = documentService.getOpenDocumentsOrdered().find((entry) => isAssetDocumentKind(entry.ref.kind) && entry.ref.path === path);
+    if (!doc) return;
+    documentService.applyFileRewrite(doc.id, (content) => rewrite(content as Record<string, unknown>));
+    await retireRewrittenHistory(new Set([doc.id]));
     bump();
   }, [bump, documentService, retireRewrittenHistory]);
+
+  // An import adds to the file of an asset the project has: a Font's MSDF atlas, the bones a rig adds to its Skeleton.
+  useEffect(() => projectService.onOwnAssetWrite(({ path, rewrite }) => {
+    if (!rewrite) return;
+    followAssetFileRewrite(path, rewrite).catch((error: unknown) => { console.error("[editor] an open document could not follow its file", error); });
+  }), [followAssetFileRewrite, projectService]);
 
   // Clip writes put the tab's settings into the file with the clip's sound, at once.
   const writeAudioClipChunk = useCallback<DocumentActions["writeAudioClipChunk"]>((path, chunkId, bytes, mime, payload) => enqueueProjectWrite(async () => {
@@ -223,14 +233,12 @@ export function useAssetFileOperations({
     await projectService.removeAudioClipChunk(path, chunkId, payload);
     noteFileWritten(path, payload);
     // The sound is gone from the file, and its chunk id goes to the next clip added: Undo must not list the clip again.
-    const doc = documentService.getOpenDocumentsOrdered().find((entry) => entry.ref.kind === "audio" && entry.ref.path === path);
-    if (!doc) return;
-    await followAssetFileRewrite(doc.id, (content) => {
+    await followAssetFileRewrite(path, (content) => {
       const audio = normalizeAudioPayload(content);
       const clips = audio.clips.filter((clip) => clip.chunkId !== chunkId);
       return clips.length === audio.clips.length ? content : { ...audio, clips };
     });
-  }), [documentService, enqueueProjectWrite, followAssetFileRewrite, noteFileWritten, projectService, sourceControlRef]);
+  }), [enqueueProjectWrite, followAssetFileRewrite, noteFileWritten, projectService, sourceControlRef]);
 
   const replaceClassReferencesBeforeDelete = useCallback((
     replacements: readonly ClassAssetReplacement[],
@@ -238,13 +246,12 @@ export function useAssetFileOperations({
     onProgress?: (currentName: string) => Promise<void>,
   ) => enqueueProjectWrite(async () => {
     const registry = projectService.registry;
-    const schemas = collectGraphTypeSchemas();
-    const definitionFields = (guid: string) => schemas.structs?.[guid]?.fields;
+    const typesOf = storedValueTypes(registry, documentService.getOpenDocumentsOrdered());
     const openChanges = documentService.getOpenDocumentsOrdered().flatMap((doc) => {
       if (!isAssetDocumentKind(doc.ref.kind) || doc.ref.kind === "trace" || !doc.content) return [];
       const asset = registry?.getByPath(doc.ref.path);
       if (asset && deletingGuids.has(asset.header.guid)) return [];
-      const walked = replaceClassAssetReferences(doc.content, replacements, definitionFields);
+      const walked = replaceClassAssetReferences(doc.content, replacements, typesOf(doc.ref.path));
       if (!walked.changed) return [];
       if ((asset && registry?.getRoot(asset.rootId)?.readOnly) || isPluginDocumentReadOnly(projectService.plugins, doc.ref.path)) {
         throw new Error(`${doc.ref.path} is read-only and still references a selected Class.`);
@@ -266,7 +273,7 @@ export function useAssetFileOperations({
     await retireRewrittenHistory(followFileRewrite((content, doc) => {
       const guid = registry?.getByPath(doc.ref.path)?.header.guid;
       if (guid && deletingGuids.has(guid)) return content;
-      const walked = replaceClassAssetReferences(content, replacements, definitionFields);
+      const walked = replaceClassAssetReferences(content, replacements, typesOf(doc.ref.path));
       return walked.changed ? walked.value : content;
     }));
     bump();
@@ -280,7 +287,7 @@ export function useAssetFileOperations({
         setProjectDocument(next);
       }
     }
-  }), [bump, collectGraphTypeSchemas, documentService, enqueueProjectWrite, followFileRewrite, projectService, retireRewrittenHistory, setProjectDocument, projectDocumentRef, sourceControlRef, writeProjectInQueue]);
+  }), [bump, documentService, enqueueProjectWrite, followFileRewrite, projectService, retireRewrittenHistory, setProjectDocument, projectDocumentRef, sourceControlRef, writeProjectInQueue]);
 
   const rewriteTypeMemberValues = useCallback((request: TypeMemberValuesRewrite) => enqueueProjectWrite(async () => {
     cancelDebouncedSave();
@@ -366,11 +373,11 @@ export function useAssetFileOperations({
       const replacements: ClassAssetReplacement[] = isClassAssetType(before.header.type)
         ? [{ guid, classId: classIdFromClassAsset(before), replacement: { guid, classId: classIdFromClassAsset({ ...before, path: nextPath }) } }]
         : [];
-      const schemas = collectGraphTypeSchemas();
-      const definitionFields = (definitionGuid: string) => schemas.structs?.[definitionGuid]?.fields;
+      // Read before the rename: the tabs still hold values typed by the Classes' ids of now.
+      const typesOf = storedValueTypes(registry, documentService.getOpenDocumentsOrdered());
       const openChanges = documentService.getOpenDocumentsOrdered().flatMap((doc) => {
         if (!doc.content || !isAssetDocumentKind(doc.ref.kind) || doc.ref.kind === "trace") return [];
-        const walked = replaceClassAssetReferences(doc.content, replacements, definitionFields);
+        const walked = replaceClassAssetReferences(doc.content, replacements, typesOf(doc.ref.path));
         if (!walked.changed) return [];
         const asset = registry.getByPath(doc.ref.path);
         if ((asset && registry.getRoot(asset.rootId)?.readOnly) || isPluginDocumentReadOnly(projectService.plugins, doc.ref.path)) {
@@ -402,8 +409,8 @@ export function useAssetFileOperations({
       await refreshMtimeSnapshotAfterEditorSave(captureMtimeSnapshot);
       // Every open tab, from its current content: an edit or a first read
       // while the rename wrote can add a reference the walk above missed.
-      const rewritten = new Set([...openChanges.map(({ doc }) => doc.id), ...followFileRewrite((content) => {
-        const walked = replaceClassAssetReferences(content, replacements, definitionFields);
+      const rewritten = new Set([...openChanges.map(({ doc }) => doc.id), ...followFileRewrite((content, doc) => {
+        const walked = replaceClassAssetReferences(content, replacements, typesOf(doc.ref.path));
         return walked.changed ? walked.value : content;
       })]);
       // Content Browser file operations are not undoable. Old edit commands,
@@ -441,7 +448,7 @@ export function useAssetFileOperations({
     } finally {
       if (documentService.getDirtyDocuments().length || projectSaveState.current.isDirty(projectDocumentRef.current)) scheduleDebouncedSave();
     }
-  }), [bump, cancelDebouncedSave, captureMtimeSnapshot, collectGraphTypeSchemas, documentService, dropHistoryHolding, enqueueProjectWrite, followFileRewrite, journalBuffer, projectService, retireRewrittenHistory, scheduleDebouncedSave, setProjectDocument, editSessionRef, projectDocumentRef, projectSaveState, sourceControlRef]);
+  }), [bump, cancelDebouncedSave, captureMtimeSnapshot, documentService, dropHistoryHolding, enqueueProjectWrite, followFileRewrite, journalBuffer, projectService, retireRewrittenHistory, scheduleDebouncedSave, setProjectDocument, editSessionRef, projectDocumentRef, projectSaveState, sourceControlRef]);
 
   const repairAfterAssetDelete = useCallback(
     (
@@ -538,7 +545,6 @@ export function useAssetFileOperations({
       | "replaceClassReferencesBeforeDelete"
       | "repairAfterAssetDelete"
       | "rewriteTypeMemberValues"
-      | "followAssetFileRewrite"
       | "writeAudioClipChunk"
       | "removeAudioClipChunk"
     > => ({
@@ -547,7 +553,6 @@ export function useAssetFileOperations({
       replaceClassReferencesBeforeDelete,
       repairAfterAssetDelete,
       rewriteTypeMemberValues,
-      followAssetFileRewrite,
       writeAudioClipChunk,
       removeAudioClipChunk,
     }),
@@ -557,7 +562,6 @@ export function useAssetFileOperations({
       replaceClassReferencesBeforeDelete,
       repairAfterAssetDelete,
       rewriteTypeMemberValues,
-      followAssetFileRewrite,
       writeAudioClipChunk,
       removeAudioClipChunk,
     ],

@@ -10,9 +10,10 @@
  * metadata only until shown), are read from storage; one that cannot be read
  * is counted as unchecked instead of failing the delete.
  */
-import type { AssetRegistry, IndexedAsset } from "@haptic/assets";
-import { CODE_ASSET_TYPE } from "@haptic/core";
+import type { AssetRegistry, IndexedAsset, StoredValueTypes } from "@haptic/assets";
+import { CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
+import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { defaultNodeRegistry } from "./graph-hydration";
 import {
@@ -118,11 +119,11 @@ export function registryReferenceOptions(assets: readonly IndexedAsset[]): Membe
   return { graphPins: catalogPins, classVariables: headerClassVariables(assets), structFields: headerStructFields(assets) };
 }
 
-/** Class variables from stored Class headers, for actors whose Class is not among the scanned documents. */
+/** Class variables from stored Class and Code headers, for actors whose Class is not among the scanned documents. */
 function headerClassVariables(assets: readonly IndexedAsset[]): (classId: string) => MemberReferenceSlot[] | undefined {
   const byClass = new Map<string, MemberReferenceSlot[]>();
   for (const asset of assets) {
-    if (asset.header.type !== "Class") continue;
+    if (!isClassAssetType(asset.header.type)) continue;
     const variables = (asset.header.payload as { variables?: unknown } | undefined)?.variables;
     if (Array.isArray(variables)) byClass.set(classIdFromClassAsset(asset), variables as MemberReferenceSlot[]);
   }
@@ -264,6 +265,23 @@ async function readCandidates(
   return { read, unchecked };
 }
 
+type ReferenceAssets = Pick<AssetRegistry, "list" | "getByPath"> | null;
+type OpenReferenceDocuments = ReadonlyArray<{ ref: { path: string; label?: string }; content: unknown }>;
+
+function asReferenceDocument(registry: ReferenceAssets, path: string, content: unknown): MemberReferenceDocument {
+  const asset = registry?.getByPath(path);
+  return { assetGuid: asset?.header.guid ?? path, assetName: asset?.header.name ?? path, isThisAsset: false, selfClassId: selfClassIdOf(asset), content };
+}
+
+/** The types stored values have by the registry and by the open documents as they are now. */
+function currentReferenceOptions(registry: ReferenceAssets, openDocuments: OpenReferenceDocuments): MemberReferenceOptions {
+  const assets = registry?.list() ?? [];
+  return documentsScanOptions(
+    openDocuments.flatMap((doc) => doc.content ? [asReferenceDocument(registry, doc.ref.path, doc.content)] : []),
+    { ...registryReferenceOptions(assets), parentOf: classParentLookup(assets) },
+  );
+}
+
 /**
  * Rewrites one document's stored values that hold a deleted Enum member or Structure field, as the delete does
  * (`rewriteTypeMemberValues`), typed by the registry and by the open documents as they are now. `null` content:
@@ -271,20 +289,34 @@ async function readCandidates(
  */
 export function typeMemberValueRewriter(
   removal: TypeMemberRemoval,
-  registry: Pick<AssetRegistry, "list" | "getByPath"> | null,
-  openDocuments: ReadonlyArray<{ ref: { path: string; label?: string }; content: unknown }>,
+  registry: ReferenceAssets,
+  openDocuments: OpenReferenceDocuments,
 ): (content: unknown, path: string) => { content: unknown; keptMapKeys: number } {
-  const assets = registry?.list() ?? [];
-  const asDocument = (path: string, content: unknown): MemberReferenceDocument => {
-    const asset = registry?.getByPath(path);
-    return { assetGuid: asset?.header.guid ?? path, assetName: asset?.header.name ?? path, isThisAsset: false, selfClassId: selfClassIdOf(asset), content };
-  };
-  const options = documentsScanOptions(
-    openDocuments.flatMap((doc) => doc.content ? [asDocument(doc.ref.path, doc.content)] : []),
-    { ...registryReferenceOptions(assets), parentOf: classParentLookup(assets) },
-  );
+  const options = currentReferenceOptions(registry, openDocuments);
   return (content, path) => {
-    const [result] = rewriteTypeMemberValues(removal, [asDocument(path, content)], options, { includeUnchanged: true });
+    const [result] = rewriteTypeMemberValues(removal, [asReferenceDocument(registry, path, content)], options, { includeUnchanged: true });
     return { content: result && result.count > 0 ? result.content : null, keptMapKeys: result?.keptMapKeys ?? 0 };
   };
+}
+
+/**
+ * What types the Class references in the stored values of the document at a path (`replaceClassAssetReferences`): the
+ * registry and the open documents as they are now. A rename asks for it before it changes the class ids it goes by.
+ */
+export function storedValueTypes(registry: ReferenceAssets, openDocuments: OpenReferenceDocuments = []): (path: string) => StoredValueTypes {
+  const options = currentReferenceOptions(registry, openDocuments);
+  const parentOf = options.parentOf ?? (() => null);
+  const parents = new Map((registry?.list() ?? []).map((asset) => [asset.path, asset.header.parentClass] as const));
+  const engineStructs = mergeEngineTypeSchemas().structs;
+  const variables = new Map<string, readonly MemberReferenceSlot[]>();
+  const shared: StoredValueTypes = {
+    definitionFields: (guid) => options.structFields?.(guid) ?? engineStructs[guid]?.fields,
+    classVariables: (classId) => {
+      let slots = variables.get(classId);
+      if (!slots) variables.set(classId, slots = walkAncestry(classId, parentOf).flatMap((id) => options.classVariables?.(id) ?? []));
+      return slots;
+    },
+    graphPins: (type, data) => options.graphPins?.(typeof data.__nodeType === "string" ? data.__nodeType : type, data),
+  };
+  return (path) => ({ ...shared, parentClass: parents.get(path) });
 }

@@ -2,7 +2,7 @@ import { buildDataTreeIndex, isDataTreeAsset, structFieldKey } from "@haptic/cor
 
 /** Data values are authored text unless their saved field schema says otherwise. */
 type ReferenceKind = "asset" | "class";
-type ReferenceMapper = (reference: string, kind: ReferenceKind) => string | null;
+export type ReferenceMapper = (reference: string, kind: ReferenceKind) => string | null;
 /** Resolves a Definition or an explicitly nested Structure when no snapshot exists. */
 export type DataDefinitionFieldsResolver = (guid: string) => readonly unknown[] | undefined;
 
@@ -55,10 +55,26 @@ export function mapDataAssetReferences<T>(value: T, map: ReferenceMapper, defini
   return next as T;
 }
 
-function mapReference(value: unknown, kind: ReferenceKind, map: ReferenceMapper): unknown {
+function mapReference(value: unknown, kind: ReferenceKind, map: ReferenceMapper, none: unknown = ""): unknown {
   // Typed values use the graph's empty-reference sentinel. Null is reserved for
   // a tree's missing Definition selection, not an optional field value.
-  return typeof value === "string" ? map(value, kind) ?? "" : value;
+  return typeof value === "string" ? map(value, kind) ?? none : value;
+}
+
+const CLASS_REF = /^(?:case:)?class:(.+)$/;
+const CLASS_REF_OPTION = /^(?:default:)?option:class%3A(.+)$/;
+
+/**
+ * A text naming a Class as `class:<id>`, with that id mapped: a value (a custom easing curve or Appear Mode), or the
+ * id of the pin an Enum node has for it (a Switch case, a Select option) and that pin's value key. One naming a deleted
+ * Class stays, as the setting still shows it.
+ */
+export function mapClassRefText(text: string, map: (classId: string) => string | null): string {
+  const option = CLASS_REF_OPTION.exec(text)?.[1];
+  const id = option === undefined ? CLASS_REF.exec(text)?.[1] : decodeURIComponent(option);
+  const next = id === undefined ? null : map(id);
+  if (id === undefined || next === null || next === id) return text;
+  return option === undefined ? text.slice(0, -id.length) + next : text.slice(0, -option.length) + encodeURIComponent(next);
 }
 
 function mapArray(entries: unknown[], transform: (entry: unknown) => unknown): unknown[] {
@@ -72,8 +88,10 @@ function mapArray(entries: unknown[], transform: (entry: unknown) => unknown): u
 }
 
 function mapScalarValue(value: unknown, field: Record<string, unknown>, map: ReferenceMapper, definitionFields?: DataDefinitionFieldsResolver): unknown {
-  if (field.typeId === "asset") return mapReference(value, "asset", map);
-  if (field.typeId === "class") return mapReference(value, "class", map);
+  if (field.typeId === "asset") return mapReference(value, "asset", map, field.none);
+  if (field.typeId === "class") return mapReference(value, "class", map, field.none);
+  // An Enum value is a member, or for an easing curve a Class.
+  if (field.typeId === "enum") return typeof value === "string" ? mapClassRefText(value, (classId) => map(classId, "class")) : value;
   // InputType has a typed asset component and a display name; preserve display text.
   if (field.typeId === "struct" && field.typeClassId === "engine:InputType") {
     const input = record(value);
@@ -90,13 +108,25 @@ function mapScalarValue(value: unknown, field: Record<string, unknown>, map: Ref
   return value;
 }
 
-function mapFieldValue(value: unknown, field: Record<string, unknown>, map: ReferenceMapper, definitionFields?: DataDefinitionFieldsResolver): unknown {
+/**
+ * A value of the type `field` declares, with its asset and Class references mapped at any depth. `field` is a variable's
+ * or field's row (`typeId`, `typeClassId`, `container`, `keyTypeId`), with `fields` for a record no Structure declares
+ * and `none` for a format whose cleared reference is not the empty text.
+ */
+export function mapFieldValue(value: unknown, field: Record<string, unknown>, map: ReferenceMapper, definitionFields?: DataDefinitionFieldsResolver): unknown {
   if (field.container === "array") {
     return Array.isArray(value) ? mapArray(value, (entry) => mapScalarValue(entry, field, map, definitionFields)) : value;
   }
   if (field.container === "map") {
     if (!Array.isArray(value)) return value;
     const keyField = { typeId: field.keyTypeId, typeClassId: field.keyTypeClassId, fields: field.keyFields };
+    const mapKey = (key: unknown) => typeof key === "string" && (keyField.typeId === "asset" || keyField.typeId === "class")
+      ? map(key, keyField.typeId === "asset" ? "asset" : "class")
+      : mapScalarValue(key, keyField, map, definitionFields);
+    const taken = new Set(value.flatMap((entry) => {
+      const pair = record(entry);
+      return pair && mapKey(pair.key) === pair.key ? [pair.key] : [];
+    }));
     let changed = false;
     const next: unknown[] = [];
     for (const entry of value) {
@@ -104,10 +134,10 @@ function mapFieldValue(value: unknown, field: Record<string, unknown>, map: Refe
       if (!pair) { next.push(entry); continue; }
       // A deleted asset/Class key has no identity. Remove that pair instead of
       // creating duplicate empty keys; values and array slots retain their place.
-      const key = typeof pair.key === "string" && (keyField.typeId === "asset" || keyField.typeId === "class")
-        ? map(pair.key, keyField.typeId === "asset" ? "asset" : "class")
-        : mapScalarValue(pair.key, keyField, map, definitionFields);
-      if (key === null && pair.key !== null) { changed = true; continue; }
+      // A key replaced by one the Map already has goes the same way.
+      const key = mapKey(pair.key);
+      if (key !== pair.key && (key === null || taken.has(key))) { changed = true; continue; }
+      taken.add(key);
       const mapped = mapScalarValue(pair.value, field, map, definitionFields);
       if (key !== pair.key || mapped !== pair.value) {
         changed = true;

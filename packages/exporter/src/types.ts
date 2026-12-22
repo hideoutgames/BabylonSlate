@@ -19,6 +19,8 @@ export type ExportIndexedAsset = {
   requiredVariableNames?: string[];
   classReferences?: string[];
   requiredClassReferences?: string[];
+  /** The required Classes no asset, or more than one, answers to: an export that ships this asset fails. */
+  unresolvedRequiredClasses?: string[];
   consoleCommand?: ConsoleCommandMetadata;
   /** Asset Registry queries with literal arguments: every included asset each matches ships with this one. */
   packageQueries?: readonly AssetPackageQuery[];
@@ -74,10 +76,11 @@ export type ExportReachability = {
    */
   startupGuids: ReadonlySet<string>;
   /**
-   * References the walk met that name no included asset: engine class ids, guids of missing assets, or content of a
-   * disabled plugin. Callers check the ones that must resolve, such as built-in Engine Content.
+   * References the walk met that name no included asset (engine class ids, guids of missing assets, content of a
+   * disabled plugin), each with the guid of the first asset naming it, or null for a root. Callers check the ones that
+   * must resolve: Project Settings, built-in Engine Content, content of a plugin the export leaves out.
    */
-  unresolvedRefs: ReadonlySet<string>;
+  unresolvedRefs: ReadonlyMap<string, string | null>;
 };
 
 export type ExportAssetBytes = {

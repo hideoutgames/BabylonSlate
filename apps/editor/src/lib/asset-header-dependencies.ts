@@ -5,7 +5,8 @@
  */
 import {
   collectAssetDependencyMetadata,
-  resolveAssetCatalogDependencies,
+  lazyClassAliasIndex,
+  resolveDependenciesWithClassAliases,
   type AssetDependencyMetadata,
   type IndexedAsset,
 } from "@haptic/assets";
@@ -87,8 +88,9 @@ export function assetDependenciesIncludingOpenDocuments(
 ): Map<string, string[]> {
   const result = new Map<string, string[]>();
   const documentsByPath = new Map(openDocuments.map((doc) => [doc.ref.path, doc]));
+  const aliases = lazyClassAliasIndex(assets);
   for (const asset of assets) {
-    const dependencies = new Set(resolveAssetCatalogDependencies(asset.header, assets));
+    const dependencies = new Set(resolveDependenciesWithClassAliases(asset.header, aliases));
     const open = documentsByPath.get(asset.path);
     if (open?.content && typeof open.content === "object") {
       for (const dependency of assetHeaderDependencies(

@@ -1,4 +1,7 @@
-import { isDataAssetPayload, isDataGraphNodePayload, mapDataAssetReferences, mapDataGraphReferences, mapDataGraphLiteralReferences, type DataDefinitionFieldsResolver } from "./data-asset-refs";
+import {
+  isDataAssetPayload, isDataGraphNodePayload, mapClassRefText, mapDataAssetReferences, mapDataGraphLiteralReferences,
+  mapDataGraphReferences, mapFieldValue, type DataDefinitionFieldsResolver, type ReferenceMapper,
+} from "./data-asset-refs";
 
 export interface ClassAssetReference {
   guid: string;
@@ -9,56 +12,135 @@ export interface ClassAssetReplacement extends ClassAssetReference {
   replacement: ClassAssetReference | null;
 }
 
+type Row = Record<string, unknown>;
+
+/** What types the values a document stores apart from their declaration. A value whose type is not known here is left as it is. */
+export interface StoredValueTypes {
+  /** A Structure's or Data Definition's fields, by guid. */
+  definitionFields?: DataDefinitionFieldsResolver;
+  /** The variables a Class has, its own and inherited, by class id: instances hold values of them by member id. */
+  classVariables?: (classId: string) => readonly unknown[];
+  /** The parent of the Class the document is, whose variables its Class Defaults hold values of. */
+  parentClass?: string | null;
+  /** A node's pins, from the host's node catalog. */
+  graphPins?: (type: string, properties: Row) => ReadonlyArray<{ id: string; type?: unknown }> | undefined;
+}
+
+/** Fields that hold a Class id in every document, whatever holds them. */
 const CLASS_FIELDS = new Set([
-  "class", "classId", "classRef", "actorClass", "componentClass",
+  "class", "classId", "classRef", "actorClass", "componentClass", "componentClassId", "parentClassId",
+  "sceneActorClassId", "sceneComponentClassId", "timelineProxyClassId",
   "typeClassId", "keyTypeClassId", "valueTypeClassId", "parentClass",
-  "gameInstanceClass", "editorUtilityObjects", "layerActorClassId",
+  "gameInstanceClass", "editorUtilityObjects", "layerActorClassId", "itemClassId",
 ]);
 
+type PinTypes = ReadonlyMap<string, Row>;
+const NO_PINS: PinTypes = new Map();
+
+function isRow(value: unknown): value is Row {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 /**
- * Rewrites actual Class identifiers once, without matching display names or source text, and
- * preserves unrelated values and serialized instances.
+ * Rewrites Class identifiers once: in the fields that hold one and in values typed as one, without matching display
+ * names, source text or other strings, and preserves unrelated values and serialized instances.
  */
 export function replaceClassAssetReferences<T>(
   value: T,
   replacements: readonly ClassAssetReplacement[],
-  definitionFields?: DataDefinitionFieldsResolver,
+  types: StoredValueTypes = {},
 ): { value: T; changed: boolean } {
-  const next = transform(value, replacements, definitionFields);
+  const next = transform(value, replacements, types);
   return { value: next, changed: next !== value };
+}
+
+/** A pin type as the row a variable of that type has. */
+function pinField(type: unknown): Row | undefined {
+  if (!isRow(type)) return undefined;
+  switch (type.kind) {
+    case "array": return { ...pinField(type.element), container: "array" };
+    case "map": {
+      const key = pinField(type.key);
+      return { ...pinField(type.value), container: "map", keyTypeId: key?.typeId, keyTypeClassId: key?.typeClassId };
+    }
+    case "classRef": return { typeId: "class" };
+    case "assetRef": return { typeId: "asset" };
+    case "enumRef": return { typeId: "enum" };
+    case "structRef": return { typeId: "struct", typeClassId: type.guid };
+    default: return undefined;
+  }
+}
+
+/** `inherited` and the types of the pin values (`default:<pin id>`) of the graph node `record` is, from the node catalog or its stored pins. */
+function pinTypes(record: Row, inherited: PinTypes, types: StoredValueTypes): PinTypes {
+  const catalog = isRow(record.data) && typeof record.type === "string" ? types.graphPins?.(record.type, record.data) : undefined;
+  const pins: readonly unknown[] = catalog ?? (Array.isArray(record.pins) ? record.pins : []);
+  const found = pins.flatMap((pin) => {
+    if (!isRow(pin) || typeof pin.id !== "string") return [];
+    const field = typeof pin.typeId === "string" ? pin : pinField(pin.type);
+    return field ? [[`default:${pin.id}`, field] as const] : [];
+  });
+  return found.length > 0 ? new Map([...inherited, ...found]) : inherited;
+}
+
+const recordOf = (fields: readonly unknown[] | undefined): Row | undefined => fields && { typeId: "struct", fields };
+/** The curve Enums and the Appear Modes, whose value can be a Class (`class:<id>`). */
+const CLASS_OR_MEMBER: Row = { typeId: "enum" };
+
+/** The type a document format gives what `record` holds at `key`, for `mapFieldValue`; undefined where it declares none. */
+function declaredType(record: Row, key: string, types: StoredValueTypes): Row | undefined {
+  switch (key) {
+    case "defaultValue":
+      if (typeof record.typeId === "string") return record;
+      if (typeof record.type !== "string") return pinField(record.type);
+      // A Save Game field, whose empty reference is None.
+      return {
+        typeId: record.type, typeClassId: record.structId, container: record.container,
+        keyTypeId: record.keyType, keyTypeClassId: record.keyStructId, none: null,
+      };
+    // On a placed actor, a component or an Actor Switcher entry.
+    case "variables": return typeof record.classId === "string" ? recordOf(types.classVariables?.(record.classId)) : undefined;
+    case "classDefaults": return types.parentClass ? recordOf(types.classVariables?.(types.parentClass)) : undefined;
+    // A Save Game's values for the fields of its Data Definition.
+    case "defaults":
+      return typeof record.dataDefinitionId === "string"
+        ? recordOf(types.definitionFields?.(record.dataDefinitionId)?.map((field) => isRow(field) ? { ...field, none: null } : field)) : undefined;
+    // A Timeline event track's: each key holds values by input name.
+    case "keys":
+      return Array.isArray(record.inputs)
+        ? { ...recordOf([{ name: "values", ...recordOf(record.inputs.map((input) => isRow(input) ? { ...input, id: undefined } : input)) }]), container: "array" }
+        : undefined;
+    case "appearModes": return { ...CLASS_OR_MEMBER, container: "array" };
+    case "appearTransition":
+    case "Interpolation": return CLASS_OR_MEMBER;
+    // An Enum node's member, and the members it copied.
+    case "value": return typeof record.enumGuid === "string" ? CLASS_OR_MEMBER : undefined;
+    case "members": return typeof record.enumGuid === "string" ? { ...recordOf([{ name: "name", ...CLASS_OR_MEMBER }]), container: "array" } : undefined;
+    default: return undefined;
+  }
 }
 
 function transform<T>(
   value: T,
   classes: readonly ClassAssetReplacement[],
-  definitionFields?: DataDefinitionFieldsResolver,
+  types: StoredValueTypes,
 ): T {
   const guids = new Map(classes.map((entry) => [entry.guid, entry]));
   const names = new Map(classes.map((entry) => [entry.classId, entry]));
-  const walk = (current: unknown, key?: string, owner?: Record<string, unknown>, pinDefaults: ReadonlySet<string> = new Set()): unknown => {
-    if (isDataGraphNodePayload(current)) {
-      return mapDataGraphReferences(current, (reference, kind) => {
-        const byGuid = guids.get(reference);
-        const match = byGuid ?? (kind === "class" ? names.get(reference) : undefined);
-        if (!match) return reference;
-        return match.replacement ? (byGuid ? match.replacement.guid : match.replacement.classId) : null;
-      }, definitionFields);
-    }
-    if (isDataAssetPayload(current)) {
-      return mapDataAssetReferences(current, (reference, kind) => {
-        const byGuid = guids.get(reference);
-        const match = byGuid ?? (kind === "class" ? names.get(reference) : undefined);
-        if (!match) return reference;
-        return match.replacement ? (byGuid ? match.replacement.guid : match.replacement.classId) : null;
-      }, definitionFields);
-    }
+  const map: ReferenceMapper = (reference, kind) => {
+    const byGuid = guids.get(reference);
+    const match = byGuid ?? (kind === "class" ? names.get(reference) : undefined);
+    if (!match) return reference;
+    return match.replacement ? (byGuid ? match.replacement.guid : match.replacement.classId) : null;
+  };
+  const mapClassId = (classId: string) => map(classId, "class");
+  const walk = (current: unknown, key?: string, owner?: Row, inherited: PinTypes = NO_PINS): unknown => {
+    if (isDataGraphNodePayload(current)) return mapDataGraphReferences(current, map, types.definitionFields);
+    if (isDataAssetPayload(current)) return mapDataAssetReferences(current, map, types.definitionFields);
     if (typeof current === "string") {
-      const byGuid = guids.get(current);
-      const field = key?.replace(/^default:/, "");
-      const typedDefault = key === "defaultValue" && owner?.typeId === "class";
-      const match = byGuid ?? (field && (CLASS_FIELDS.has(field) || typedDefault || pinDefaults.has(key!)) ? names.get(current) : undefined);
-      if (!match) return current;
-      if (match.replacement) return byGuid ? match.replacement.guid : match.replacement.classId;
+      if (key === "sourceHandle" || key === "targetHandle") return mapClassRefText(current, mapClassId);
+      const next = map(current, key !== undefined && CLASS_FIELDS.has(key.replace(/^default:/, "")) ? "class" : "asset");
+      if (next !== null) return next;
       if (key === "parentClass") return "Object";
       if (key === "classId" && owner) {
         if (Array.isArray(owner.components)) return "Actor";
@@ -72,44 +154,30 @@ function transform<T>(
       let changed = false;
       const next: unknown[] = [];
       for (const entry of current) {
-        const result = walk(entry, key, owner, pinDefaults);
+        const result = walk(entry, key, owner, inherited);
         changed ||= result !== entry;
         if (typeof entry !== "string" || result !== null) next.push(result);
       }
       return changed ? next : current;
     }
-    if (current && typeof current === "object") {
-      const record = current as Record<string, unknown>;
-      const mapped = mapDataGraphLiteralReferences(record, (reference, kind) => {
-        const byGuid = guids.get(reference);
-        const match = byGuid ?? (kind === "class" ? names.get(reference) : undefined);
-        if (!match) return reference;
-        return match.replacement ? (byGuid ? match.replacement.guid : match.replacement.classId) : null;
-      }, definitionFields);
-      const localDefaults = new Set(pinDefaults);
-      if (Array.isArray(record.pins)) for (const pin of record.pins) {
-        if (pin && typeof pin === "object" && (pin.type?.kind === "classRef" || pin.typeId === "class")) {
-          if (typeof pin.id === "string") localDefaults.add(`default:${pin.id}`);
-        }
-      }
-      let changed = mapped !== record;
-      const next: Record<string, unknown> = {};
-      for (const [childKey, entry] of Object.entries(record)) {
+    if (isRow(current)) {
+      const literals = mapDataGraphLiteralReferences(current, map, types.definitionFields);
+      const pins = pinTypes(current, inherited, types);
+      let changed = literals !== current;
+      const next: Row = {};
+      for (const [childKey, entry] of Object.entries(current)) {
         let result: unknown;
-        if (Array.isArray(record.dataSchema) && (childKey === "dataSchema" || childKey === "default:values")) {
-          result = mapped[childKey];
-        } else if (childKey === "defaultValue" && record.container === "map" && Array.isArray(entry)) {
-          const entries = entry.map((row: unknown) => {
-            if (!row || typeof row !== "object") return row;
-            const pair = row as Record<string, unknown>;
-            const mapKey = walk(pair.key, record.keyTypeId === "class" ? "class" : "key");
-            const mapValue = walk(pair.value, record.typeId === "class" ? "class" : "value");
-            return mapKey === pair.key && mapValue === pair.value ? row : { ...pair, key: mapKey, value: mapValue };
-          });
-          result = entries.some((row, index) => row !== entry[index]) ? entries : entry;
-        } else result = walk(entry, childKey, record, localDefaults);
-        changed ||= result !== entry;
-        next[childKey] = result;
+        if (Array.isArray(current.dataSchema) && (childKey === "dataSchema" || childKey === "default:values")) {
+          result = literals[childKey];
+        } else {
+          const type = pins.get(childKey) ?? declaredType(current, childKey, types);
+          result = type ? mapFieldValue(entry, type, map, types.definitionFields) : entry;
+          // What its type does not reach (a record inside it, an unknown Structure) still holds named fields and guids.
+          if (result === entry) result = walk(entry, childKey, current, pins);
+        }
+        const nextKey = childKey.startsWith("default:") ? mapClassRefText(childKey, mapClassId) : childKey;
+        changed ||= result !== entry || nextKey !== childKey;
+        next[nextKey] = result;
       }
       return changed ? next : current;
     }

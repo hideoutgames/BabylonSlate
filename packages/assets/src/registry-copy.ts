@@ -1,4 +1,4 @@
-import { classIdForAssetPath, CODE_ASSET_TYPE, FALLBACK_FOLDER_NAME, foldNameCase, isClassAssetType, nextAssetCopyName, uniqueAssetFileStem } from "@haptic/core";
+import { classIdForAssetPath, CODE_ASSET_TYPE, FALLBACK_FOLDER_NAME, foldNameCase, isClassAssetType, uniqueAssetFileStem } from "@haptic/core";
 import { readCodeSource } from "./code-asset-files";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
 import { DOCUMENT_CHUNK_ID, stampDocumentChunkName } from "./asset-document";
@@ -65,7 +65,7 @@ export async function duplicateAssetUnlocked(
   const suffix = assetFileSuffix(fileName);
   // The copy's display name follows the source's (`Hero` → `Hero 2`); its file takes that name's safe stem.
   const sourceName = decoded.header.name?.trim() || stripAssetFileSuffix(fileName) || "Asset";
-  const uniqueName = nextAssetCopyName(sourceName, (name) => host.isAssetNameTaken(rootId, targetFolderRelative, name, suffix));
+  const uniqueName = host.freeAssetName(rootId, targetFolderRelative, sourceName, suffix);
   // Pick and claim the copy's path together. A path holding a file the index does not know (on disk, or a
   // Code copy's `.ts`) stays reserved while the next one is picked, so the rule numbers past it.
   const skipped: Array<() => void> = [];
@@ -385,7 +385,7 @@ async function rewriteCopiedReferences(
   }
   // Class ids follow the copies, and so do member ids: a copy naming another copied Class's member names its copy's.
   const replaceClasses = <T>(value: T): T =>
-    remapClassMemberIds(classes.length > 0 ? replaceClassAssetReferences(value, classes, definitionFields).value : value, memberIds);
+    remapClassMemberIds(classes.length > 0 ? replaceClassAssetReferences(value, classes, { definitionFields }).value : value, memberIds);
   const classIdsOf = (entries: readonly string[] | undefined) => entries?.map((entry) => classIds.get(entry) ?? entry);
   // A Code copy's `.ts` is not rewritten: its references, stored and indexed, stay the ones its text names.
   const source = header.type === CODE_ASSET_TYPE ? (await readCodeSource(storage, asset.path))?.source ?? null : null;
