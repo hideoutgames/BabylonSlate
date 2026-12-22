@@ -29,7 +29,7 @@ import {
 } from "@haptic/core";
 import { retainEngineEffect } from "./effect-bridge";
 import { withDrawingState } from "./engine-drawing-state";
-import { isIlluminatingLight } from "./light-policy";
+import { isDirectionalLightExcluded, isIlluminatingLight } from "./light-policy";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal } from "./managed-render-resources";
 import { SKY_CAPTURE_SHADER, SKY_SAMPLERS, SKY_SHADER, SKY_UNIFORMS, skyNeutral } from "./sky-shader";
 import { setSunTint } from "./sun-tint";
@@ -68,7 +68,7 @@ const FACE_AXES = [
 
 const defaultSun = Vector3.FromArray(DEFAULT_SCENE_SUN_POSITION).normalize();
 
-/** The Scene's sun as the sky reads it: the first enabled Directional Light, or the default sun where there is none. */
+/** The Scene's sun as the sky reads it: the one Directional Light that lights it, or the default sun where there is none. */
 interface SkySun {
   toSun: Vector3;
   r: number;
@@ -78,7 +78,7 @@ interface SkySun {
 
 function readSun(scene: Scene, out: SkySun): SkySun {
   for (const light of scene.lights) {
-    if (!(light instanceof DirectionalLight) || !isIlluminatingLight(light)) continue;
+    if (!(light instanceof DirectionalLight) || !isIlluminatingLight(light) || isDirectionalLightExcluded(light)) continue;
     const direction = light.computeTransformedInformation() ? light.transformedDirection : light.direction;
     out.toSun.copyFrom(direction).normalize().scaleInPlace(-1);
     const intensity = light.getScaledIntensity();

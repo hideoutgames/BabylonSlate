@@ -48,7 +48,7 @@ describe("installPreviewEnvironment", () => {
     handle.engine.getCaps().textureHalfFloatRender = true;
     enableHeadlessCubeTargets(handle.engine);
     vi.spyOn(handle.engine, "updateTextureWrappingMode").mockImplementation(() => {});
-    const mips = vi.spyOn(handle.engine, "generateMipMapsForCubemap").mockImplementation(() => {});
+    const mips = vi.spyOn(handle.engine, "generateMipMapsForCubemap");
 
     const skybox = installPreviewEnvironment(host.scene);
 

@@ -35,7 +35,8 @@ export function enableHeadlessCascades(engine: AbstractEngine): void {
 
 /**
  * Babylon 9.40 NullEngine creates a cube render target's texture without attaching it to the target, so a point
- * light's map never reports a texture. Attach it, so a point light can cast shadows headlessly.
+ * light's map never reports a texture. Attach it, so a point light can cast shadows headlessly. It has no GL context to
+ * make a cube's mips with either (`AtmosphereSky`'s lighting cube asks for them), so that call does nothing.
  */
 export function enableHeadlessCubeTargets(engine: AbstractEngine): void {
   const createCube = engine.createRenderTargetCubeTexture.bind(engine);
@@ -45,4 +46,5 @@ export function enableHeadlessCubeTargets(engine: AbstractEngine): void {
     if (!target.texture && created?.isCube) target.setTexture(created, 0, false);
     return target;
   };
+  engine.generateMipMapsForCubemap = () => {};
 }

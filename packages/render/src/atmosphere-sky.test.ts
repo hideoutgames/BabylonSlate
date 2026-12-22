@@ -6,6 +6,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { parseSkyboxProperties } from "@haptic/core";
 import { atmosphereSkyOf } from "./atmosphere-sky";
+import { setAuthoredLightOrder, syncDirectionalLightPolicy } from "./light-policy";
 import { ReflectedContent } from "./reflected-content";
 import { createSkyboxMeshFor, isSkyboxMesh, skyboxLightingCube } from "./skybox";
 import { setSceneFogColor, skyFogGlow } from "./sky-fog";
@@ -39,6 +40,19 @@ it("follows the sun light: a low sun is redder and dimmer on every surface, and 
   expect(g).toBeGreaterThan(b);
   mesh.dispose();
   expect(sunTint(sun)).toEqual([1, 1, 1]);
+});
+
+it("follows the one sun that lights the Scene, not the Directional Light created first", () => {
+  const { scene, sun, sky } = skyScene();
+  setAuthoredLightOrder(sun, 1);
+  const first = new DirectionalLight("first in the document", sun.direction.clone(), scene);
+  first.intensity = 4;
+  lift(first, 3);
+  setAuthoredLightOrder(first, 0);
+  syncDirectionalLightPolicy(scene);
+  sky.follow();
+  const [r, , b] = sunTint(first);
+  expect(b).toBeLessThan(r * 0.9);
 });
 
 it("colours the fog that matches it like its horizon, brighter towards the sun, and gives the authored colour back", () => {
