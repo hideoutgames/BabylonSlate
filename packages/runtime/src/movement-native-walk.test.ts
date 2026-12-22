@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createDefaultTilemapPayload, normalizeTilesetPayload, setTile, type TilemapPayload } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultSceneSettings, UNITS_PER_METRE, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import { createInProcessRuntime } from "./driver";
@@ -77,12 +78,12 @@ type Sample = { x: number; y: number; z: number; speed: number; grounded: boolea
 type Walk = { track: Sample[]; events: string[]; frame?: number };
 
 async function record(kind: Kind, scene: SerializedActor[], walker: [number, number, number], ticks: number,
-  { start = 5, jumpAt = -1 as number | number[], scripts = [] as CompiledScript[], input = { x: 1, y: 0, z: 0 }, motor = {} as Record<string, unknown>, each = "", rotation = IDENTITY } = {}): Promise<Walk> {
+  { start = 5, jumpAt = -1 as number | number[], scripts = [] as CompiledScript[], input = { x: 1, y: 0, z: 0 }, motor = {} as Record<string, unknown>, each = "", rotation = IDENTITY, content = {} as Partial<Parameters<typeof createInProcessRuntime>[0]> } = {}): Promise<Walk> {
   const rec: Walk = { track: [], events: [] };
   (globalThis as { __walk?: unknown }).__walk = rec;
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({
-    seed: 1, physicsWorld: kind, dt: 1 / 60, onCommand: (command) => commands.push(command),
+    ...content, seed: 1, physicsWorld: kind, dt: 1 / 60, onCommand: (command) => commands.push(command),
     playScene: {
       name: "Walk", viewportMode: kind, folders: [],
       settings: { ...createDefaultSceneSettings(), physicsWorld: kind, gravity: [0, -9.81 * M, 0] },
@@ -635,12 +636,83 @@ it.each([0.8, 0.81])("Movement without a Rigid Body walks through a 3D corridor 
 });
 
 /** A static 2D chain through points in centimetres. */
-const chainOf = (points: Array<[number, number]>): SerializedActor => createActor("chain", "chain", {
+const chainOf = (points: Array<[number, number]>, loop = false): SerializedActor => createActor("chain", "chain", {
   transform: { position: [0, 0, 0], rotation: IDENTITY, scale: [1, 1, 1] },
   components: [
     { id: "chain-body", classId: "RigidBodyComponent", properties: { motionType: "static" } },
-    { id: "chain-collider", classId: "ColliderComponent", properties: { shape: { kind: "chain", loop: false, points: points.map(([x, y]) => ({ x, y })) } } },
+    { id: "chain-collider", classId: "ColliderComponent", properties: { shape: { kind: "chain", loop, points: points.map(([x, y]) => ({ x, y })) } } },
   ] as SerializedComponent[],
+});
+
+/** Radius, Height and Max Speed of a 16 pixel hero, two of 32 pixels, and the default walker. */
+const HEROES = [[8, 16, 120], [7, 32, 150], [16, 32, 250], [40, 180, 500]] as const;
+
+it.each(HEROES)("Movement without a Rigid Body walks through a tunnel of one 2D chain exactly as high as itself with Radius %s and Height %s at %s cm/s", async (radius, height, maxSpeed) => {
+  const from = height * 4, to = from + height * 8, far = height * 30, top = height * 20;
+  const level = chainOf([[-far, 0], [far, 0], [far, top], [to, top], [to, height], [from, height], [from, top], [-far, top]], true);
+  for (const start of [0, 1.3, 2.9, 5.1, 7.7]) {
+    const walked = await record("2d", [level], [-radius - start, height / 2 + Math.min(1, radius / 10), 0], Math.ceil(((to + height * 3) / maxSpeed) * 60) + 60, { motor: { radius, height, maxSpeed } });
+    expect(walked.track.at(-1)!.x).toBeGreaterThan(to + radius);
+    expect(airborne(walked, 5)).toEqual(NEVER);
+  }
+});
+
+it.each(HEROES)("Movement without a Rigid Body falls through a shaft of one 2D chain exactly as wide as itself with Radius %s and Height %s", async (radius, height) => {
+  const depth = height * 4, floor = depth + height * 2, far = radius * 20;
+  const level = chainOf([[-far, 0], [-radius, 0], [-radius, -depth], [-far, -depth], [-far, -floor], [far, -floor], [far, -depth], [radius, -depth], [radius, 0], [far, 0], [far, far * 3], [-far, far * 3]], true);
+  for (const start of [0, 0.2, -0.4]) {
+    const { track } = await record("2d", [level], [start, height / 2 + radius, 0], 240, { start: Infinity, motor: { radius, height } });
+    expect(track.at(-1)!.y).toBeLessThan(-floor + height);
+  }
+});
+
+it.each(HEROES)("Movement without gravity enters a corridor of one 2D chain exactly as high as itself with Radius %s and Height %s at %s cm/s", async (radius, height, maxSpeed) => {
+  const from = height * 2, to = from + height * 6, far = to + height * 4;
+  const level = chainOf([[-far, -far], [from, -far], [from, -height / 2], [to, -height / 2], [to, -far], [far, -far], [far, far], [to, far], [to, height / 2], [from, height / 2], [from, far], [-far, far]], true);
+  for (const start of [0, 0.15, -0.3, 0.5]) {
+    const { track } = await record("2d", [level], [0, start, 0], Math.ceil(((to + height * 2) / maxSpeed) * 60) + 60, { motor: { radius, height, maxSpeed, gravityScale: 0 } });
+    expect(track.at(-1)!.x).toBeGreaterThan(to + radius);
+  }
+});
+
+/**
+ * A Tilemap of solid 16 pixel tiles at one unit a pixel: a room 60 tiles wide with a floor at y = 0, and a block from
+ * the ceiling down to `rows` tiles over the floor at x = 8 to 16 tiles.
+ */
+function tilemapRoom(rows: number): { scene: SerializedActor[]; content: Partial<Parameters<typeof createInProcessRuntime>[0]> } {
+  let tilemap: TilemapPayload = { ...createDefaultTilemapPayload(), tilesets: [{ guid: "tiles", firstGid: 1, tileCount: 1 }], tileWidth: 16, tileHeight: 16, unbounded: true, pivot: { x: 0, y: 0 } };
+  const height = 14;
+  for (let x = -10; x < 50; x++) {
+    for (let y = -1; y <= height; y++) {
+      if (y === -1 || y === height || x === -10 || x === 49 || (y >= rows && x >= 8 && x < 16)) tilemap = setTile(tilemap, "layer-1", x, y, 1);
+    }
+  }
+  const tileset = normalizeTilesetPayload({ tileWidth: 16, tileHeight: 16, tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }] });
+  return {
+    scene: [createActor("map", "map", { components: [{ id: "tilemap", classId: "TilemapComponent", properties: { assetGuid: "map" } }] as SerializedComponent[] })],
+    content: { pixelsPerUnit: 1, tilemaps: { map: tilemap }, tilesets: { tiles: tileset } },
+  };
+}
+
+it("Movement without a Rigid Body runs along a Tilemap's floor without a hitch", async () => {
+  // The block ends well over its head.
+  const { scene, content } = tilemapRoom(8);
+  for (const [radius, height, maxSpeed] of [[8, 16, 120], [7, 32, 150], [40, 100, 500]] as const) {
+    const walked = await record("2d", scene, [-90, height / 2 + 2, 0], Math.floor((760 / maxSpeed) * 60), { content, motor: { radius, height, maxSpeed } });
+    const run = walked.track.slice(25);
+    expect(run.at(-1)!.x).toBeGreaterThan(550);
+    expect(run.filter(({ speed, y, grounded }) => !grounded || Math.abs(speed - maxSpeed) > 0.5 || Math.abs(y - run[0]!.y) > 0.05)).toEqual([]);
+    expect(Math.abs(run[0]!.y - height / 2 - Math.min(1, radius / 10))).toBeLessThan(0.05);
+  }
+});
+
+it.each([[8, 16, 120], [7, 32, 150], [16, 32, 250]])("Movement without a Rigid Body walks through a Tilemap's tunnel exactly as high as itself with Radius %s and Height %s at %s cm/s", async (radius, height, maxSpeed) => {
+  const { scene, content } = tilemapRoom(height / 16);
+  for (const start of [0, 1.3, 2.9, 5.1, 7.7]) {
+    const walked = await record("2d", scene, [-start, height / 2 + 1, 0], Math.ceil((400 / maxSpeed) * 60) + 60, { content, motor: { radius, height, maxSpeed } });
+    expect(walked.track.at(-1)!.x).toBeGreaterThan(16 * 16 + radius);
+    expect(airborne(walked, 10)).toEqual(NEVER);
+  }
 });
 
 it("Movement without a Rigid Body runs up and down the corners of one 2D chain at Max Speed, and creeps through them", async () => {

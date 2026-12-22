@@ -284,10 +284,12 @@ export class RapierCharacterQueries implements CharacterQueries {
   }
 
   /**
-   * What the character meets on each edge of a chain. Moving a capsule against an edge is moving a point against the
+   * What the character meets on each edge of a chain, but not what `known` says the move keeps clear of. Moving a capsule against an edge is moving a point against the
    * parallelogram that the edge and the capsule's core span, `radius` wide all around.
    */
-  private sweepChain(count: number, collider: RapierCharacterCollider, shape: Chain, at: Point, move: Point, length: number): number {
+  private sweepChain(
+    count: number, collider: RapierCharacterCollider, shape: Chain, at: Point, move: Point, length: number, known?: CharacterKnows,
+  ): number {
     const radius = this.inset * 2, { local, nearest, corners } = this;
     this.approach(collider, shape, at, radius, move);
     const { x, y, ax, ay, c, s } = local;
@@ -324,7 +326,9 @@ export class RapierCharacterQueries implements CharacterQueries {
         if (travel === length) continue;
         this.measure(p, q, x + ux * travel, y + uy * travel);
       }
-      if (-(ux * nearest.dx + uy * nearest.dy) > 0) this.keepLocal(count++, collider, travel, Math.sqrt(nearest.square));
+      if (-(ux * nearest.dx + uy * nearest.dy) <= 0) continue;
+      this.keepLocal(count, collider, travel, Math.sqrt(nearest.square));
+      if (!known?.(this.surfaces[count]!)) count++;
     }
     return count;
   }
@@ -341,8 +345,8 @@ export class RapierCharacterQueries implements CharacterQueries {
    * Rapier returns one hit per cast, so each surface behind it takes another. A cast leaves out what the move does not
    * go into: Rapier can report a very long collider that the shape moves along as touched at the start. It also leaves
    * out what `known` says the move keeps clear of, also by where `near` found the collider: a cast from next to contact
-   * returns any normal and point. Both pass over a whole collider, which no convex one hides anything of; chains are answered
-   * edge by edge.
+   * returns any normal and point. Both pass over a whole collider, which no convex one hides anything of; chains are
+   * answered edge by edge.
    */
   sweep(
     x: number, y: number, _z: number, dx: number, dy: number, _dz: number, floor = -1,
@@ -379,7 +383,7 @@ export class RapierCharacterQueries implements CharacterQueries {
       }
       passed.push(hit.collider.handle);
     }
-    for (const chain of chains) count = this.sweepChain(count, chain, this.obstacle(chain)!.shape as Chain, at, move, length);
+    for (const chain of chains) count = this.sweepChain(count, chain, this.obstacle(chain)!.shape as Chain, at, move, length, known);
     return count;
   }
 
