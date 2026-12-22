@@ -133,6 +133,18 @@ export interface PhysicsBackend {
    * result through its native target (replacing an earlier target this frame),
    * other bodies by teleport. `dt = 0` still applies the displacement and
    * reports zero velocity.
+   *
+   * Ground: a move that is not free and has `translation.y <= 0` keeps its
+   * whole horizontal displacement over walkable ground (no steeper than
+   * `maxSlopeAngle`), up, down and across it. Height follows the surface, and
+   * a character that was grounded stays on it over crests and kinks and down
+   * drops within `groundSnapDistance`. Walls and steeper slopes block it. A
+   * positive `translation.y` leaves the ground.
+   *
+   * Velocity is the character's own motion over `dt`: a push out of an
+   * overlap, or a moving ground's carry, moves it without being speed, and
+   * leaving the ground turns no slope into a launch or a drop. Free
+   * controllers report their whole motion.
    */
   moveCharacter(
     id: string,

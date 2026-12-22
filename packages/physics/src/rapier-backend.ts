@@ -1,4 +1,5 @@
 import type {
+  CharacterCollision,
   InteractionGroups,
   ImpulseJoint,
   JointData,
@@ -49,6 +50,7 @@ type RapierApi = {
   ActiveHooks: { FILTER_CONTACT_PAIRS: number; FILTER_INTERSECTION_PAIRS: number };
   SolverFlags: { EMPTY: number; COMPUTE_IMPULSE: number };
   CoefficientCombineRule: { Min: number; Max: number };
+  CharacterCollision: new () => CharacterCollision;
   World: new (gravity: { x: number; y: number }) => {
     gravity: { x: number; y: number };
     /** World units per metre, which scales Rapier's length tolerances and sleep thresholds. */
@@ -231,6 +233,8 @@ type RapierCharacterController = {
   ): void;
   computedMovement(): { x: number; y: number };
   computedGrounded(): boolean;
+  numComputedCollisions(): number;
+  computedCollision(index: number, out?: CharacterCollision): CharacterCollision | null;
   setMaxSlopeClimbAngle(angle: number): void;
   setMinSlopeSlideAngle(angle: number): void;
   enableSnapToGround(distance: number): void;
@@ -251,10 +255,23 @@ type ColliderRecord = {
 type CharacterRecord = {
   desc: CharacterControllerDesc;
   controller: RapierCharacterController;
-  /** Whether the last move ended grounded, which lets the next one snap down to the ground. */
+  /** The least upward normal of ground no steeper than Max Slope Angle. */
+  maxSlopeCosine: number;
+  /** Whether the last move ended grounded, which lets the next one follow the ground and snap down to it. */
   grounded: boolean;
+  /** Height the ground the last move ended on gains per unit of +X; read only while `grounded`. */
+  slope: number;
 };
 
+/** What a character solve moved the character by, and how much of that the ground's own motion did. */
+type CharacterMotion = { x: number; y: number; carriedX: number; carriedY: number; grounded: boolean };
+
+/** Times one move along the ground may meet ground that climbs more and turn up it. */
+const MAX_CLIMBS = 4;
+/** Extra height over a whole move below which ground does not climb more than the slope already followed. */
+const MIN_CLIMB = 1e-4 * UNITS_PER_METRE;
+/** Surface normals with less Y than this belong to upright walls. */
+const UPRIGHT_NORMAL_Y = 1e-3;
 
 function miss(): HitResult {
   return {
@@ -285,6 +302,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private readonly dynamicBodies = new Set<BodyRecord>();
   private readonly colliders = new Map<string, ColliderRecord>();
   private readonly characters = new Map<string, CharacterRecord>();
+  /** Reused for every character collision read back from Rapier. */
+  private readonly collision: CharacterCollision;
   private readonly constraints = new Map<string, { desc: ConstraintDesc; joint: ImpulseJoint }>();
   private readonly bodyIdByHandle = new Map<number, string>();
   private readonly colliderIdByHandle = new Map<number, string>();
@@ -305,6 +324,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
 
   private constructor(RAPIER: RapierApi, gravity: Vec3) {
     this.RAPIER = RAPIER;
+    this.collision = new RAPIER.CharacterCollision();
     this.world = new RAPIER.World({ x: gravity.x, y: gravity.y });
     // Rapier's tolerances assume metres; every Haptic world measures in centimetres (a Scene Layer's in design pixels).
     this.world.lengthUnit = UNITS_PER_METRE;
@@ -489,6 +509,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     };
     record.body.setRotation(quatToPlanarAngle(transform.rotation), true);
     this.queriesDirty = true;
+    for (const character of this.characters.values()) if (character.desc.bodyId === bodyId) character.grounded = false;
     if (options.velocity === "reset") {
       record.body.setLinvel({ x: 0, y: 0 }, true);
       record.body.setAngvel(0, true);
@@ -1018,7 +1039,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     controller.setMinSlopeSlideAngle(desc.free ? 0 : angle);
     const snap = desc.free ? 0 : desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
     if (snap > 0) controller.enableSnapToGround(snap);
-    this.characters.set(desc.id, { desc: { ...desc }, controller, grounded: false });
+    this.characters.set(desc.id, { desc: { ...desc }, controller, maxSlopeCosine: Math.cos(angle), grounded: false, slope: 0 });
   }
 
   destroyCharacterController(id: string): void {
@@ -1058,56 +1079,36 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const position = start?.position ?? current;
     const rotation = start ? quatToPlanarAngle(start.rotation) : currentRotation;
     const reposition = position.x !== current.x || position.y !== current.y || rotation !== currentRotation;
-    const solve = (desired: { x: number; y: number }) => {
-      character.controller.computeColliderMovement(collider.collider, desired, undefined, undefined, (candidate) => {
+    const solve = (x: number, y: number) => {
+      character.controller.computeColliderMovement(collider.collider, { x, y }, undefined, undefined, (candidate) => {
         const candidateId = this.colliderIdByHandle.get(candidate.handle);
         const other = candidateId ? this.colliders.get(candidateId)?.desc : undefined;
         return !!other && other.bodyId !== bodyRecord.desc.id && !other.isTrigger &&
           (other.layer & collider.desc.mask) !== 0 && (collider.desc.layer & other.mask) !== 0;
       });
-      return { movement: character.controller.computedMovement(), grounded: character.controller.computedGrounded() };
+      return character.controller.computedMovement();
     };
-    const snap = character.desc.free ? 0 : character.desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
     let moved = reposition;
-    let movement: { x: number; y: number };
-    let grounded: boolean;
+    // Only the character's own shape moves; obstacles come from the flushed tree, so no collision detection runs at
+    // the poses a solve starts from.
+    const place = (x: number, y: number) => {
+      moved = true;
+      bodyRecord.body.setTranslation({ x, y }, true);
+      this.world.propagateModifiedBodyPositionsToColliders();
+    };
+    const walking = !character.desc.free && translation.y <= 0;
+    const motion: CharacterMotion = { x: 0, y: 0, carriedX: 0, carriedY: 0, grounded: false };
     try {
       if (reposition) {
-        // Query from the authored pose, including inherited parent motion. Only
-        // the character's own shape moves; obstacles come from the flushed tree,
-        // so no collision detection runs at this temporary pose.
-        bodyRecord.body.setTranslation(position, true);
+        // Query from the authored pose, including inherited parent motion.
         bodyRecord.body.setRotation(rotation, true);
-        this.world.propagateModifiedBodyPositionsToColliders();
+        place(position.x, position.y);
       }
-      if (!character.desc.free && translation.y <= 0 && translation.x !== 0) {
-        // A move along the ground and the move down onto it are two solves: first along X, then down. One diagonal
-        // move meets the ground and slides the rest from exactly the skin distance, where Rapier's shape cast can
-        // report the flat ground ahead as a wall (a near-horizontal normal) and drop the rest of the step, which
-        // Movement then reads back as its velocity (a stall, or a landing that loses its speed). A grounded
-        // character also moves along from one skin higher, clear of the ground it stands on, and comes back down.
-        const lift = character.grounded ? character.desc.offset : 0;
-        moved = true;
-        if (lift) {
-          bodyRecord.body.setTranslation({ x: position.x, y: position.y + lift }, true);
-          this.world.propagateModifiedBodyPositionsToColliders();
-        }
-        const along = solve({ x: translation.x, y: 0 });
-        bodyRecord.body.setTranslation({ x: position.x + along.movement.x, y: position.y + lift + along.movement.y }, true);
-        this.world.propagateModifiedBodyPositionsToColliders();
-        const down = solve({ x: 0, y: translation.y - lift });
-        movement = { x: along.movement.x + down.movement.x, y: lift + along.movement.y + down.movement.y };
-        grounded = down.grounded;
-      } else ({ movement, grounded } = solve({ x: translation.x, y: translation.y }));
-      if (!grounded && character.grounded && snap > 0 && translation.y <= 0) {
-        // Rapier keeps the ground only within an absolute 5 cm of the start pose (its metre tuning), so a character
-        // walking off a ledge at centimetre scale loses the ground its own snap needs: probe down from the solve.
-        moved = true;
-        bodyRecord.body.setTranslation({ x: position.x + movement.x, y: position.y + movement.y }, true);
-        this.world.propagateModifiedBodyPositionsToColliders();
-        const down = solve({ x: 0, y: -snap });
-        if (down.grounded) movement = { x: movement.x + down.movement.x, y: movement.y + down.movement.y };
-        grounded = down.grounded;
+      if (walking) this.walk(character, translation, motion, solve, (x, y) => place(position.x + x, position.y + y));
+      else {
+        const solved = solve(translation.x, translation.y);
+        motion.x = solved.x;
+        motion.y = solved.y;
       }
     } finally {
       if (moved) {
@@ -1117,11 +1118,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
         this.queriesDirty = true;
       }
     }
-    grounded = !character.desc.free && translation.y <= 0 && grounded;
-    character.grounded = grounded;
     // The solve keeps the start pose's rotation (including any tilt out of the plane).
     const pose: PhysicsTransform = {
-      position: { x: position.x + movement.x, y: position.y + movement.y, z: 0 },
+      position: { x: position.x + motion.x, y: position.y + motion.y, z: 0 },
       rotation: start?.rotation ?? { x: 0, y: 0, z: Math.sin(rotation / 2), w: Math.cos(rotation / 2) },
     };
     // A kinematic body moves to the solved pose as its native target; other
@@ -1131,11 +1130,112 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       bodyRecord.body.setNextKinematicRotation(rotation);
       this.markBodyAwake(bodyRecord);
     } else this.teleportBody(character.desc.bodyId, pose);
+    // After the teleport, which resets the controller's support state.
+    character.grounded = motion.grounded;
+    // Leaving the ground turns neither the climb nor the fall of the slope it followed into a launch or a drop.
+    const rise = walking && !motion.grounded ? Math.min(0, Math.max(translation.y, motion.y)) : motion.y - motion.carriedY;
     return {
       ...pose,
-      velocity: { x: movement.x * inverseDt, y: movement.y * inverseDt, z: 0 },
-      grounded,
+      velocity: { x: (motion.x - motion.carriedX) * inverseDt, y: rise * inverseDt, z: 0 },
+      grounded: motion.grounded,
     };
+  }
+
+  /**
+   * A move that is not free and does not rise: along the ground, then down onto it, as separate solves. One diagonal
+   * move meets the ground and slides the rest from exactly the skin distance, where Rapier's shape cast can report the
+   * ground ahead as a wall (a near-horizontal normal) and drop the rest of the step, which Movement then reads back as
+   * its velocity (a stall, or a landing that loses its speed). So the move along runs one skin higher, clear of the
+   * ground it follows, and comes back down. `place` puts the shape at an offset from the start pose for the next solve.
+   */
+  private walk(
+    character: CharacterRecord,
+    translation: Vec3,
+    motion: CharacterMotion,
+    solve: (x: number, y: number) => { x: number; y: number },
+    place: (x: number, y: number) => void,
+  ): void {
+    const { controller, maxSlopeCosine } = character;
+    const { offset, groundSnapDistance: snap = DEFAULT_CHARACTER_GROUND_SNAP } = character.desc;
+    const wasGrounded = character.grounded;
+    let slope = wasGrounded ? character.slope : 0;
+    let lifted = 0;
+    let left = translation.x;
+    if (left !== 0 && wasGrounded) motion.y = lifted = offset;
+    for (let climbs = 0; left !== 0; climbs++) {
+      if (lifted > 0) place(motion.x, motion.y);
+      let along = solve(left, slope * left);
+      const met = climbs < MAX_CLIMBS && controller.numComputedCollisions() > 0
+        ? controller.computedCollision(0, this.collision) : null;
+      left -= met ? met.translationDeltaApplied.x : left;
+      if (met) {
+        const { normal1: normal, translationDeltaApplied: before } = met;
+        const climb = -normal.x / normal.y;
+        if (normal.y >= maxSlopeCosine && (climb - slope) * left > MIN_CLIMB) {
+          // Walkable ground turns what is left of the move up along itself and takes none of its X.
+          motion.x += before.x;
+          motion.y += before.y + offset;
+          lifted += offset;
+          slope = climb;
+          continue;
+        }
+        if (normal.y > UPRIGHT_NORMAL_Y && normal.y < maxSlopeCosine) {
+          // Ground too steep to walk on ends the move where it would without the lift, which clears more of it.
+          const approach = Math.abs(normal.x + normal.y * slope) || 1;
+          const back = Math.min(1, (lifted * normal.y) / approach / Math.abs(before.x || 1));
+          along = { x: before.x * (1 - back), y: before.y * (1 - back) };
+        } else if (slope * translation.x > 0 && Math.abs(normal.y) < Math.abs(normal.x)) {
+          // Rapier slides a rising move up a wall, so a climb ends where it meets one. Only a ceiling turns it.
+          along = before;
+        }
+      }
+      motion.x += along.x;
+      motion.y += along.y;
+      break;
+    }
+
+    const climbed = Math.max(0, motion.y - lifted);
+    // A cast that starts at the skin distance reports unreliable normals, so a character at rest keeps its slope.
+    const resting = translation.x === 0 && wasGrounded;
+    if (!resting) character.slope = 0;
+    /** Ends the last solve, a move down, at the walkable ground it met; false without any. */
+    const land = (down: { x: number; y: number }): boolean => {
+      let slid = false;
+      for (let i = 0; i < controller.numComputedCollisions(); i++) {
+        const { normal1: normal, translationDeltaApplied: before } = controller.computedCollision(i, this.collision)!;
+        if (normal.y < maxSlopeCosine) {
+          slid ||= normal.y > UPRIGHT_NORMAL_Y;
+          continue;
+        }
+        // What the solve does after it met the ground is the motion of a kinematic body that carries or pushes the
+        // character, which is no speed of its own; after sliding down steep ground, it is a shove along the ground.
+        motion.x += before.x;
+        motion.y += before.y;
+        if (!slid) {
+          motion.x += motion.carriedX = down.x - before.x;
+          motion.y += motion.carriedY = down.y - before.y;
+        }
+        if (!resting) character.slope = -normal.x / normal.y;
+        return true;
+      }
+      return false;
+    };
+    if (translation.x !== 0) place(motion.x, motion.y);
+    const down = solve(0, translation.y - lifted);
+    motion.grounded = land(down);
+    if (motion.grounded) return;
+    motion.x += down.x;
+    motion.y += down.y;
+    // Ground too steep to walk on still holds a character up while it slides, as `computedGrounded` has it. That alone
+    // misses ground the solve stopped at: a cast can end a few millimetres short of the skin, and Rapier only looks an
+    // absolute 0.05 past it.
+    motion.grounded = controller.computedGrounded();
+    for (let i = 0; !motion.grounded && i < controller.numComputedCollisions(); i++)
+      motion.grounded = controller.computedCollision(i, this.collision)!.normal1.y > UPRIGHT_NORMAL_Y;
+    if (motion.grounded || !wasGrounded || snap + climbed <= 0) return;
+    // From the ground the character also comes down what this move climbed plus its ground snap.
+    place(motion.x, motion.y);
+    motion.grounded = land(solve(0, -(snap + climbed)));
   }
 
   private toColliderDesc(desc: ColliderDesc) {
