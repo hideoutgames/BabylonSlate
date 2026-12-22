@@ -29,6 +29,18 @@ function parseTranslate(transform: string): { x: number; y: number } {
   return { x: Number(match?.[1] ?? 0), y: Number(match?.[2] ?? 0) };
 }
 
+/** Waits for the node to arrive: the canvas shows an Undo on the frame after the click, and a reopened tree once it mounts. */
+async function expectNodeAt(
+  page: Page,
+  id: string,
+  expected: { x: number; y: number },
+): Promise<void> {
+  await expect.poll(async () => {
+    const shown = parseTranslate(await flowNodeTransform(page, id));
+    return Math.max(Math.abs(shown.x - expected.x), Math.abs(shown.y - expected.y));
+  }).toBeLessThan(8);
+}
+
 async function dragTreeNode(
   page: Page,
   testId: string,
@@ -71,14 +83,10 @@ test.describe("Behaviour Tree editor UX", () => {
 
     await expect(page.getByTestId("undo-document")).toBeEnabled();
     await page.getByTestId("undo-document").click();
-    const afterFirstUndo = parseTranslate(await flowNodeTransform(page, "task"));
-    expect(Math.abs(afterFirstUndo.x - afterFirst.x)).toBeLessThan(8);
-    expect(Math.abs(afterFirstUndo.y - afterFirst.y)).toBeLessThan(8);
+    await expectNodeAt(page, "task", afterFirst);
 
     await page.getByTestId("undo-document").click();
-    const afterSecondUndo = parseTranslate(await flowNodeTransform(page, "task"));
-    expect(Math.abs(afterSecondUndo.x - before.x)).toBeLessThan(8);
-    expect(Math.abs(afterSecondUndo.y - before.y)).toBeLessThan(8);
+    await expectNodeAt(page, "task", before);
 
     await dragTreeNode(page, "bt-node-task", 80, 40);
     const saved = parseTranslate(await flowNodeTransform(page, "task"));
@@ -91,8 +99,6 @@ test.describe("Behaviour Tree editor UX", () => {
     await expect(page.getByTestId("behaviour-tree-editor")).toHaveCount(0);
     await openAssetFromBrowser(page, "assets/Patrol.bt.hasset");
     await expect(page.getByTestId("behaviour-tree-editor")).toBeVisible();
-    const reopened = parseTranslate(await flowNodeTransform(page, "task"));
-    expect(Math.abs(reopened.x - saved.x)).toBeLessThan(8);
-    expect(Math.abs(reopened.y - saved.y)).toBeLessThan(8);
+    await expectNodeAt(page, "task", saved);
   });
 });

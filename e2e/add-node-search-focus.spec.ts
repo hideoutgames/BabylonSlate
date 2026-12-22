@@ -53,6 +53,9 @@ test("the Add Node menu focuses its search however it opens on a desktop pointer
   await page.mouse.click(point.x, point.y, { button: "right" });
   await expect(page.getByTestId("node-palette")).toHaveAttribute("data-presentation", "popup");
   await expect(search).toBeFocused();
+  // Outside the docks the menu follows the page: the default theme declares itself dark, or the browser draws the
+  // list's scrollbar and its other native parts light.
+  await expect(page.getByTestId("node-palette-body")).toHaveCSS("color-scheme", "dark");
   if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/add-node-context-focused.png` });
   await closeMenu(page);
 

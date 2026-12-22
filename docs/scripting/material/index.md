@@ -7,34 +7,34 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | Node | Description |
 | --- | --- |
 | [Decal Output](decal-output.md) | Receives what a Decal Material draws on the surfaces inside a decal's box. |
-| [Material Output](material-output.md) | Receives the final surface settings of a material, such as colour, roughness and opacity. |
-| [Particle Output](particle-output.md) | Sets the colour and alpha of each particle drawn with the material. |
-| [Post-Process Output](post-process-output.md) | Sets the colour of each pixel in a post-process pass. |
-| [Text Output](text-output.md) | Sets the colour of text drawn with a Text material. |
-| [User Interface Output](user-interface-output.md) | Sets the colour and opacity of a 2D element drawn with a User Interface material. |
+| [Material Output](material-output.md) | Receives the final surface settings of a material, such as color, roughness and opacity. |
+| [Particle Output](particle-output.md) | Sets the color and alpha of each particle drawn with the material. |
+| [Post-Process Output](post-process-output.md) | Sets the color of each pixel in a post-process pass. |
+| [Text Output](text-output.md) | Sets the color of text drawn with a Text material. |
+| [User Interface Output](user-interface-output.md) | Sets the color and opacity of a 2D element drawn with a User Interface material. |
 
 ## Input
 
 | Node | Description |
 | --- | --- |
 | [Camera Position](camera-position.md) | Returns the position of the camera in world space. |
-| [Environment Sample](environment-sample.md) | Returns the colour of the scene's environment lighting in a direction, blurred by roughness. |
+| [Environment Sample](environment-sample.md) | Returns the color of the scene's environment lighting in a direction, blurred by roughness. |
 | [Mirror Reflection](mirror-reflection.md) | Returns the reflection a Mirror component shows at the current point of its surface. |
 | [Object Position](object-position.md) | Returns the position of the mesh's origin in world space, in world units (centimetres). |
-| [Particle Color](particle-color.md) | Returns the colour and alpha the emitter gives to the particle being drawn. |
-| [Scene Color](scene-color.md) | Returns the colour of the rendered scene at a position on the screen. |
+| [Particle Color](particle-color.md) | Returns the color and alpha the emitter gives to the particle being drawn. |
+| [Scene Color](scene-color.md) | Returns the color of the rendered scene at a position on the screen. |
 | [Scene Depth](scene-depth.md) | Returns the linear depth of the rendered scene at a position on the screen. |
 | [Scene Normal](scene-normal.md) | Returns the world-space normal of the scene geometry at a position on the screen. |
 | [Screen Size](screen-size.md) | Returns the width and height of the screen in pixels. |
 | [Screen UV](screen-uv.md) | Returns where the current pixel sits on the screen, from 0 to 1 on each axis. |
 | [Time](time.md) | Returns the elapsed time in seconds, for animating a material. |
 | [UV](uv.md) | Returns the texture coordinates of the surface, particle quad, text glyph or 2D element being drawn. |
-| [Vertex Color](vertex-color.md) | Returns the vertex colour painted on the mesh, including alpha. |
+| [Vertex Color](vertex-color.md) | Returns the vertex color painted on the mesh, including alpha. |
 | [Vertex Normal (Local)](vertex-normal-local.md) | Returns the vertex normal in the mesh's local space, including morph target changes. |
 | [Vertex Position (Local)](vertex-position-local.md) | Returns the vertex position in the mesh's local space, including morph target changes. |
 | [View Direction](view-direction.md) | Returns the direction from the surface point toward the camera, scaled to a length of 1. |
 | [Water Surface](water-surface.md) | Returns water data for the current point: wave height, bank distance, depth, time and flow. |
-| [Water Colors](water-colors.md) | Returns the Water asset's colours and opacity, so a Custom Material follows the asset's **Inspector**, and how strongly the scene lights them. |
+| [Water Colors](water-colors.md) | Returns the Water asset's colors and opacity, so a Custom Material follows the asset's **Inspector**, and how strongly the scene lights them. |
 | [Water Depth Fade](water-depth-fade.md) | Returns how deep the water is below this point, a fade that rises from 0 at the waterline to 1 in deep water, and how much of what lies below shows through. |
 | [Water Foam](water-foam.md) | Returns the foam built-in water draws, as masks from 0 to 1: whitecaps, shorelines and foam around objects. |
 | [Water Reflection](water-reflection.md) | Returns what the water mirrors at this point, and how strongly it reflects. |
@@ -48,7 +48,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
-| [Color](color.md) | Returns a fixed colour, including alpha, that you set in the **Inspector**. |
+| [Color](color.md) | Returns a fixed color, including alpha, that you set in the **Inspector**. |
 | [Float](float.md) | Returns a fixed number that you set in the **Inspector**. |
 | [Vector2](vector2.md) | Returns a fixed Vector2 that you set in the **Inspector**. |
 | [Vector3](vector3.md) | Returns a fixed Vector3 that you set in the **Inspector**. |
@@ -58,7 +58,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
-| [Color Parameter](color-parameter.md) | Outputs a named colour that can be changed at runtime or overridden per Material Instance. |
+| [Color Parameter](color-parameter.md) | Outputs a named color that can be changed at runtime or overridden per Material Instance. |
 | [Float Parameter](float-parameter.md) | Outputs a named Float that can be changed at runtime or overridden per Material Instance. |
 | [Global Parameter](global-parameter.md) | Outputs one parameter of a Global Parameter Collection, a value the whole game shares. |
 | [Texture Parameter](texture-parameter.md) | Outputs a named texture that can be changed at runtime or overridden per Material Instance. |
@@ -172,7 +172,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Flipbook](flipbook.md) | Returns the UV of one cell of a sprite sheet, for playing a sequence of frames from one texture. |
 | [Panner](panner.md) | Scrolls UV coordinates at a steady speed. |
 | [Rotator](rotator.md) | Rotates UV coordinates around a centre point. |
-| [Texture Sample](texture-sample.md) | Samples a texture at UV and returns its colour, its separate channels and the texture itself. |
+| [Texture Sample](texture-sample.md) | Samples a texture at UV and returns its color, its separate channels and the texture itself. |
 | [Texture Sample LOD](texture-sample-lod.md) | Samples a texture at a chosen mip level instead of the level the GPU would pick. |
 | [Transform UV](transform-uv.md) | Scales, rotates and offsets UV coordinates, for tiling, turning and scrolling textures. |
 | [Triplanar](triplanar.md) | Samples a texture along the three world axes and blends the results by the surface normal. |
@@ -182,8 +182,8 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | Node | Description |
 | --- | --- |
 | [Fresnel](fresnel.md) | Returns how much a surface reflects at this angle: low where it faces the camera, rising to 1 at its edges. Matches Unreal's Fresnel node. |
-| [Normal Blend](normal-blend.md) | Combines two normal map colours into one, for adding a detail normal map to a base one. |
-| [Normal Map](normal-map.md) | Turns a normal map colour into a world-space normal that follows the surface's shape. |
+| [Normal Blend](normal-blend.md) | Combines two normal map colors into one, for adding a detail normal map to a base one. |
+| [Normal Map](normal-map.md) | Turns a normal map color into a world-space normal that follows the surface's shape. |
 
 ## Color
 
@@ -191,13 +191,13 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | --- | --- |
 | [Blend Overlay](blend-overlay.md) | Darkens the dark parts of Base and lightens the light parts by Blend. |
 | [Blend Screen](blend-screen.md) | Lightens Base by Blend, as the Screen blend mode of an image editor does. |
-| [Contrast](contrast.md) | Pushes a colour away from or toward mid grey. |
-| [Desaturate](desaturate.md) | Blends a colour toward grey by the amount set in Level. |
-| [Gradient](gradient.md) | Maps a Value from 0 to 1 onto a colour gradient that you edit in the **Inspector**. |
-| [HSL to RGB](hsl-to-rgb.md) | Converts hue, saturation and lightness to a colour. |
-| [Luminance](luminance.md) | Returns how bright a colour is, as one Float. |
+| [Contrast](contrast.md) | Pushes a color away from or toward mid grey. |
+| [Desaturate](desaturate.md) | Blends a color toward grey by the amount set in Level. |
+| [Gradient](gradient.md) | Maps a Value from 0 to 1 onto a color gradient that you edit in the **Inspector**. |
+| [HSL to RGB](hsl-to-rgb.md) | Converts hue, saturation and lightness to a color. |
+| [Luminance](luminance.md) | Returns how bright a color is, as one Float. |
 | [Posterize](posterize.md) | Rounds Value down to a fixed number of even steps, for banded shading. |
-| [RGB to HSL](rgb-to-hsl.md) | Converts a colour to hue, saturation and lightness. |
+| [RGB to HSL](rgb-to-hsl.md) | Converts a color to hue, saturation and lightness. |
 
 ## Landscape
 

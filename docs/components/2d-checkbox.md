@@ -18,7 +18,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Width, Height | Size of the box in pixels. Default 60 by 60. |
 | Checked | Whether the box is checked. Default off. |
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
-| Tint | Colour and alpha multiplied into every part. Default white. |
+| Tint | Color and alpha multiplied into every part. Default white. |
 | Background Material, Background Texture | Replace the default look of the box. A Texture, or a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. A Material wins when both are set. |
 | Indicator Material, Indicator Texture | Replace the mark shown while the box is checked. |
 | Focus Enabled, Initial Focus, Focus Up, Focus Down, Focus Left, Focus Right | Keyboard and gamepad focus. See [Scene Layers](../scenes/scene-layers.md). |

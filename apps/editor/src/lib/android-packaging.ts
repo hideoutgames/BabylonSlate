@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { getElectronGameShellBridge, type AndroidPackagingChange, type AndroidPackagingStatus } from "@haptic/vfs";
+import { callMain, getElectronGameShellBridge, type AndroidPackagingChange, type AndroidPackagingStatus } from "@haptic/vfs";
 
 /**
  * This computer's Android packaging settings as the desktop app's main
@@ -14,9 +14,9 @@ export function useAndroidPackaging(active: boolean): {
 } {
   const [status, setStatus] = useState<AndroidPackagingStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const settle = useCallback(async (request: Promise<AndroidPackagingStatus>, isCurrent: () => boolean = () => true) => {
+  const settle = useCallback(async (request: () => Promise<AndroidPackagingStatus>, isCurrent: () => boolean = () => true) => {
     try {
-      const next = await request;
+      const next = await callMain(request);
       if (isCurrent()) {
         setStatus(next);
         setError(null);
@@ -29,12 +29,12 @@ export function useAndroidPackaging(active: boolean): {
     const bridge = getElectronGameShellBridge();
     if (!active || !bridge?.androidSettings) return;
     let current = true;
-    void settle(bridge.androidSettings(null), () => current);
+    void settle(() => bridge.androidSettings(null), () => current);
     return () => { current = false; };
   }, [active, settle]);
   const change = useCallback(async (next: AndroidPackagingChange) => {
     const bridge = getElectronGameShellBridge();
-    if (bridge?.androidSettings) await settle(bridge.androidSettings(next));
+    if (bridge?.androidSettings) await settle(() => bridge.androidSettings(next));
   }, [settle]);
   return { status, error, change };
 }

@@ -54,7 +54,7 @@ Project backups, game packages, themes, plugins, extensions, saves and profiler 
 | Desktop and Android apps | A save dialog asks where to save the file. |
 | Other browsers | The browser downloads the file. |
 
-A message then says what happened, such as **Project backup saved.** or, after a download, **Project backup downloaded. Check your downloads.** Closing the share sheet or save dialog saves nothing and is not an error.
+A message then says what happened, such as **Project backup saved.**, **Project backup exported.** after the share sheet or, after a download, **Project backup downloaded. Check your downloads.** Closing the share sheet or save dialog saves nothing and is not an error.
 
 ## Import a project
 
