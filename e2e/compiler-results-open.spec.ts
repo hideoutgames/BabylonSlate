@@ -1,5 +1,6 @@
 import { IPAD_TEST_TAG } from "./ipad-tag";
-import { openAssetFromBrowser, openMainScene, openTestProject } from "./open-test-project";
+import { openMinimalTestProject } from "./minimal-project";
+import { createContentBrowserAsset, openAssetFromBrowser, openMainScene, openTestProject } from "./open-test-project";
 import { waitForPlayOverlay } from "./play";
 import { expect, test } from "./profile-context";
 import { saveAllIfEnabled } from "./save-all";
@@ -72,6 +73,27 @@ test.describe("Compiler Results", () => {
     }
     await expect(graph).toBeVisible();
     await expect(branch).toBeVisible();
+  });
+
+  test("a node whose first error opens the window stays in view", async ({ page }) => {
+    await openMinimalTestProject(page);
+    await createContentBrowserAsset(page, "Material", "Sampled");
+    await openAssetFromBrowser(page, "assets/Sampled.material.hasset");
+    const graph = page.getByTestId("material-graph-editor");
+    const toggle = page.getByTestId("document-workspace-material").getByTestId("results-drawer-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // It lands below the Material Output, where the window opens for its unwired Texture.
+    await graph.getByTestId("graph-add-node").click();
+    await page.getByTestId("node-palette-search").fill("Texture Sample");
+    await page.getByTestId("node-palette-item-texture.sample").click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const node = graph.locator('.react-flow__node[data-id^="texture.sample-"]');
+    await expect
+      .poll(async () => {
+        const [box, view] = await Promise.all([node.boundingBox(), graph.boundingBox()]);
+        return box !== null && view !== null && box.y >= view.y && box.y + box.height <= view.y + view.height;
+      })
+      .toBe(true);
   });
 
   test("the window keeps to its tabs while there is nothing to report; its arrow, its tab and a first result open it", async ({ page }) => {
