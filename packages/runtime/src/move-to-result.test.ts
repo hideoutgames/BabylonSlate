@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultSceneSettings, UNITS_PER_METRE, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultSceneSettings, UNITS_PER_METRE, type SerializedActor, type SerializedScene } from "@haptic/core";
 import { initNavigation, mergeNavBakeMeshes } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
 import { compileGraph, type GraphEdge, type GraphNode, type LogicGraph } from "@haptic/scripting";
@@ -59,6 +59,10 @@ async function play(options: {
   agent?: boolean;
   start?: { x: number; z: number };
   ticks?: number;
+  /** Placed beside the walker. */
+  actors?: SerializedActor[];
+  /** Report each warning's code as a line of its own. */
+  warnings?: boolean;
   during?: (runtime: ReturnType<typeof createInProcessRuntime>, tick: number) => void;
 }): Promise<Line[]> {
   const commands: CommandMessage[] = [];
@@ -70,7 +74,7 @@ async function play(options: {
       components: options.agent === false ? [] : [
         { id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } },
       ],
-    })],
+    }), ...(options.actors ?? [])],
   };
   const runtime = createInProcessRuntime({ seed: 1, onCommand: (command) => commands.push(command), playScene: scene });
   const compiled = compileGraph(options.graph, { assetGuid: "hero-graph", registry });
@@ -86,6 +90,7 @@ async function play(options: {
       if (command.type === "log" && command.category !== "Navigation" && command.category !== "Script") {
         lines.push({ category: command.category ?? "", message: command.message, tick });
       }
+      if (options.warnings && command.type === "diagnostic") lines.push({ category: command.severity ?? "", message: command.code, tick });
     }
     seen = commands.length;
   };
@@ -170,6 +175,78 @@ describe("Move to's On Finished and Result", () => {
     expect(summary(lines)).toEqual(["Then: None", "Finished: Aborted"]);
   });
 
+  describe("while Dynamic NavMesh Blockers change the way", () => {
+    let dynamic: Uint8Array;
+    beforeAll(async () => {
+      dynamic = await generateNavMesh({
+        positions: [-10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1],
+        settings: { supportDynamicObstacles: true },
+      });
+    });
+    const AWAY = 100 * M;
+    const blocker = (sizeX: number, sizeZ: number): SerializedActor => createActor("gate", "Gate", {
+      transform: { position: [AWAY, M, 0], rotation: [0, 0, 0, 1], scale: [sizeX, 2, sizeZ] },
+      components: [{ id: "gate-blocker", classId: "NavMeshBlockerComponent", properties: { dynamic: true, kind: "box", area: "unwalkable" } }],
+    });
+    /** Walks from (-8, 0) to (8, 0), about five seconds, while `gate` stands at `x` for the ticks from `shut` to `open`. */
+    const walk = (gate: SerializedActor, x: number, shut: number, open = Infinity, extra: Partial<Parameters<typeof play>[0]> = {}) => play({
+      graph: beginPlayGraph([moveTo("move", at(8 * M), "Finished")]), navmesh: dynamic, start: { x: -8 * M, z: 0 }, ticks: 700, warnings: true, ...extra,
+      actors: [gate, ...(extra.actors ?? [])],
+      during: (runtime, tick) => {
+        extra.during?.(runtime, tick);
+        runtime.getWorld().findActor("gate")!.transform.position.x = tick >= shut && tick < open ? x : AWAY;
+      },
+    });
+
+    it("finishes Failed with a warning once an agent stops at a gate that shut the only way", async () => {
+      const lines = await walk(blocker(1, 24), 2 * M, 60);
+      expect(summary(lines)).toEqual(["Then: None", "warning: nav.unreachable", "Finished: Failed"]);
+      // It walked up to the gate first.
+      expect(lines.at(-1)!.tick).toBeGreaterThan(150);
+    });
+
+    it("goes on through a gate that opens before the agent gave up", async () => {
+      expect(summary(await walk(blocker(1, 24), 2 * M, 60, 170))).toEqual(["Then: None", "Finished: Success"]);
+      expect(summary(await walk(blocker(1, 24), -7 * M, 30, 45))).toEqual(["Then: None", "Finished: Success"]);
+    });
+
+    it("finishes Failed beside a destination that stays covered, and Success at one that is free again in time", async () => {
+      expect(summary(await walk(blocker(5, 5), 8 * M, 60))).toEqual(["Then: None", "warning: nav.unreachable", "Finished: Failed"]);
+      // Covered so widely that the crowd lets go of it.
+      expect(summary(await walk(blocker(12, 24), 8 * M, 60, 80))).toEqual(["Then: None", "Finished: Success"]);
+      expect(summary(await walk(blocker(5, 5), 8 * M, 60, 80))).toEqual(["Then: None", "Finished: Success"]);
+    });
+
+    it("goes on once the ground under an agent is free again, however long a blocker covered it", async () => {
+      expect(summary(await walk(blocker(12, 12), -6 * M, 40, 45))).toEqual(["Then: None", "Finished: Success"]);
+      const lines = await walk(blocker(12, 12), -6 * M, 40, 300);
+      expect(summary(lines)).toEqual(["Then: None", "warning: nav.agent_off_navmesh", "Finished: Success"]);
+      expect(lines.at(-1)!.tick).toBeGreaterThan(400);
+    });
+
+    it("waits as long as it takes behind another agent, though blockers keep changing the navmesh elsewhere", async () => {
+      // A corridor 1.2 m wide in which someone stands.
+      const corridor = await generateNavMesh({
+        positions: [-10, 0, -0.6, 10, 0, -0.6, 10, 0, 0.6, -10, 0, 0.6, -10, 0, 5, 10, 0, 5, 10, 0, 9, -10, 0, 9].map((value) => value * M),
+        indices: [0, 3, 2, 0, 2, 1, 4, 7, 6, 4, 6, 5], settings: { supportDynamicObstacles: true, walkableRadius: 0 },
+      });
+      const guard = createActor("guard", "Guard", {
+        transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        components: [{ id: "nav", classId: "NavAgentComponent", properties: { radius: 0.6 * M, height: 2 * M, maxSpeed: 0.0001, maxAcceleration: 0.0001 } }],
+      });
+      const mover = { ...blocker(1, 1), id: "mover" };
+      const lines = await walk(blocker(1, 1), AWAY, 0, 0, {
+        navmesh: corridor, actors: [guard, mover], ticks: 900,
+        during: (runtime, tick) => {
+          runtime.getWorld().findActor("mover")!.transform.position = { x: ((tick % 60) - 30) * 0.25 * M, y: M, z: 7 * M };
+          if (tick === 500) runtime.getWorld().destroyActor("guard");
+        },
+      });
+      expect(summary(lines)).toEqual(["Then: None", "Finished: Success"]);
+      expect(lines.at(-1)!.tick).toBeGreaterThan(500);
+    });
+  });
+
   it("runs no On Finished for an actor destroyed while it moves", async () => {
     const lines = await play({
       graph: beginPlayGraph([moveTo("move", at(4 * M, 4 * M), "Finished")]),
@@ -236,5 +313,33 @@ describe("Move to's On Finished and Result", () => {
     }
     runtime.stop();
     expect(commands.flatMap((command) => command.type === "log" && command.category === "Squad" ? [command.message] : [])).toEqual(["sent", "sent", "there", "done"]);
+  });
+
+  it("takes one pass a frame, not all at once, in a loop that keeps sending a destroyed actor", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, onCommand: (command) => commands.push(command), playScene: {
+      name: "Squad", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [
+        createActor("unit", "Unit", { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{ id: "nav", classId: "NavAgentComponent", properties: {} }] }),
+      ],
+    } });
+    await runtime.loadNavMesh(ground);
+    runtime.start();
+    runtime.realizePlayWorld();
+    const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+    let passes = 0;
+    const send = () => {
+      passes += 1;
+      // A loop that never ends fails here instead of hanging.
+      if (passes > 200) return;
+      (navigation.waitMove(navigation.beginMove("unit", at(4 * M), true), "commander") as PromiseLike<string>).then(send);
+    };
+    send();
+    for (let tick = 0; tick < 5; tick++) runtime.tick();
+    expect(passes).toBe(1);
+    runtime.getWorld().destroyActor("unit");
+    for (let tick = 0; tick < 10; tick++) runtime.tick();
+    runtime.stop();
+    expect(passes).toBeGreaterThan(5);
+    expect(passes).toBeLessThan(15);
   });
 });

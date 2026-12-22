@@ -656,6 +656,15 @@ export type DebugNavAgent = {
   state: string;
 };
 
+/** A Dynamic NavMesh Blocker's volume in the world: a unit box or cylinder under this transform. */
+export type DebugNavBlocker = {
+  actorGuid: string;
+  kind: "box" | "cylinder";
+  position: DebugDrawVec3;
+  rotation: DebugDrawVec3 & { w: number };
+  scale: DebugDrawVec3;
+};
+
 export type DebugBehaviourTree = {
   actorGuid: string;
   actorName: string;
@@ -1578,10 +1587,14 @@ export type CommandMessage =
   | { type: "setWireframe"; enabled: boolean }
   | { type: "setShowBounds"; enabled: boolean }
   | { type: "setShowCollision"; enabled: boolean }
-  | { type: "setShowNav"; enabled: boolean }
+  /** `navmesh` is the baked navmesh of the Scene in play, or null when it has none. */
+  | { type: "setShowNav"; enabled: boolean; navmesh: Uint8Array | null }
+  /** Every live Dynamic NavMesh Blocker where it is now, sent while Show Nav is on. */
+  | { type: "debugNavBlockers"; blockers: readonly DebugNavBlocker[] }
   | { type: "setShowPathfinding"; enabled: boolean }
   | { type: "setShowNavAgent"; enabled: boolean }
-  | { type: "debugNavigation"; agents: readonly DebugNavAgent[]; world: "2d" | "3d" }
+  /** `plane` is the one the loaded navmesh was baked on. */
+  | { type: "debugNavigation"; agents: readonly DebugNavAgent[]; plane: "xz" | "xy" }
   | { type: "setBehaviourTreeDebug"; enabled: boolean }
   | { type: "behaviourTreeSnapshot"; trees: readonly DebugBehaviourTree[] }
   | { type: "setShowAudioDebug"; enabled: boolean }

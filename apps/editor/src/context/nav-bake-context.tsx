@@ -13,6 +13,7 @@ import { useDocumentActions, useProjectState } from "./document-context";
 import { useDocumentWorkspace } from "./document-workspace-context";
 import { NavBakeDialog } from "../components/nav-bake-dialog";
 import {
+  navBakeExtras,
   runNavBake,
   waitPaintedFrame,
   type NavBakeGeometry,
@@ -23,6 +24,7 @@ import { createNavBakeWorker } from "../services/nav-bake-worker-host";
 import {
   navMeshGenerateSettings,
   parseNavMeshActorSettings,
+  type NavMeshPlane,
 } from "@haptic/navigation";
 import type { NavBakeCollectExtras } from "@haptic/render";
 import type { SerializedScene } from "@haptic/core";
@@ -33,6 +35,7 @@ import {
 } from "../lib/nav-bake-save";
 
 export type NavBakeCollector = (
+  plane: NavMeshPlane,
   extras?: NavBakeCollectExtras,
 ) => NavBakeGeometry;
 
@@ -108,25 +111,18 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
             waitPaintedFrame,
             collect: async () => {
               const scene = doc.content as SerializedScene;
-              const extras: NavBakeCollectExtras = {};
-              if (scene.viewportMode === "2d") {
+              const extras = await navBakeExtras(parsed, async () => {
                 const { tilemaps, tilesets } =
                   await collectPlayTilemapContent(scene);
-                extras.tilemapChains = navBakeTilemapChains(
+                return navBakeTilemapChains(
                   scene,
                   tilemaps,
                   tilesets,
                   resolvePixelsPerUnit(projectDocument?.settings.twoD.pixelsPerUnit),
                 );
-              }
-              if (parsed.bakeBoundsEnabled) {
-                extras.bakeBounds = {
-                  min: parsed.bakeBoundsMin,
-                  max: parsed.bakeBoundsMax,
-                };
-              }
+              });
               return (
-                collectorRef.current?.(extras) ?? { positions: [], indices: [] }
+                collectorRef.current?.(parsed.plane, extras) ?? { positions: [], indices: [] }
               );
             },
             generate: (input) => worker.generate(input),

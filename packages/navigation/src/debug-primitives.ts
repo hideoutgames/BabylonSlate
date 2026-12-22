@@ -1,14 +1,15 @@
 import { DebugDrawerUtils, Raw } from "@recast-navigation/core";
-import { destroyImportedNavMesh, importBakedNavMesh, unwrapTileCacheBytes, walkableTileCacheMeshProcess, type ImportedNavMesh } from "./recast-backend";
+import { readBakedNavMesh } from "./chunk";
+import { destroyImportedNavMesh, importRecastNavMesh, walkableTileCacheMeshProcess, type ImportedNavMesh } from "./recast-backend";
 
-/** Recast debug primitives for editor overlay (no Babylon). */
+/** Recast debug primitives of a bake for the editor overlay (no Babylon), on Recast's axes whatever its plane. */
 export function navMeshDebugPrimitives(bytes: Uint8Array) {
-  const tileBytes = unwrapTileCacheBytes(bytes);
-  const meshProcess = tileBytes ? walkableTileCacheMeshProcess() : null;
+  const { tileCache, data } = readBakedNavMesh(bytes);
+  const meshProcess = tileCache ? walkableTileCacheMeshProcess() : null;
   let imported: ImportedNavMesh | undefined;
   const drawer = new DebugDrawerUtils();
   try {
-    imported = importBakedNavMesh(tileBytes ?? bytes, meshProcess);
+    imported = importRecastNavMesh(data, meshProcess);
     return drawer.drawNavMesh(imported.navMesh);
   } finally {
     drawer.dispose();

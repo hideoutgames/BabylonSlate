@@ -13,11 +13,14 @@ import {
   mergeNavBakeMeshes,
   recastWalkableQuadFromXy,
   solidBlockerMesh,
+  staticBlockerBakeParts,
   type NavCostVolume,
 } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
+import type { CommandMessage } from "@haptic/bridge";
 import { actorGuidIndex, actorWorldTransform, WorldTransformComposer } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
+import { createPlayBootCoordinator } from "./play-boot";
 
 /** Worlds measure in centimetres; lengths below are written in metres and scaled. */
 const M = UNITS_PER_METRE;
@@ -25,6 +28,8 @@ const M = UNITS_PER_METRE;
 const costVolumesReceived = vi.hoisted(() => [] as NavCostVolume[]);
 /** Calls to the backend's agent reads: the allocating ones and the ones that write into a caller's point. */
 const agentReads = vi.hoisted(() => ({ agentPosition: 0, agentVelocity: 0, agentPositionInto: 0, agentVelocityInto: 0 }));
+/** Agents the backend was asked to add in one test: a loop that never ends fails it at the limit instead of hanging. */
+const agentAdds = vi.hoisted(() => ({ count: 0, limit: 500 }));
 /** Calls to the backend's `closestPoint`. */
 const projections = vi.hoisted(() => ({ count: 0 }));
 
@@ -44,6 +49,12 @@ vi.mock("@haptic/navigation", async (importOriginal) => {
       backend.closestPoint = (point) => {
         projections.count += 1;
         return closestPoint(point);
+      };
+      const addAgent = backend.addAgent.bind(backend);
+      backend.addAgent = (position, params) => {
+        agentAdds.count += 1;
+        if (agentAdds.count > agentAdds.limit) throw new Error("The runtime adds agents without end.");
+        return addAgent(position, params);
       };
       const agentPosition = backend.agentPosition.bind(backend);
       const agentVelocity = backend.agentVelocity.bind(backend);
@@ -135,6 +146,7 @@ describe("RuntimeNavigation", () => {
 
   beforeEach(() => {
     costVolumesReceived.length = 0;
+    agentAdds.count = 0;
     resetAgentReads();
   });
 
@@ -193,7 +205,7 @@ describe("RuntimeNavigation", () => {
     const [x, y, z, w] = eulerDegreesToQuaternion([0, 0, 30]);
     const runtime = await play([agent("walker", [-4 * M, 0, -3], {
       transform: { position: [-4 * M, 0, -3], rotation: [x, y, z, w], scale: [1, 1, 1] },
-    })], await generateNavMesh(quad), "2d");
+    })], await generateNavMesh({ ...quad, settings: { plane: "xy" } }), "2d");
     try {
       const walker = runtime.getWorld().findActor("walker")!;
       for (let tick = 0; tick < 5; tick++) runtime.tick();
@@ -286,6 +298,59 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, { x: 0, y: 90, z: 0 }
       expect(x()).toBeLessThan(-7 * M);
       walk(20);
       expect(x()).toBeGreaterThan(-5 * M);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it.each([["arrived", ground, 8 * M], ["gave up", mergeNavBakeMeshes([
+    { positions: [-10, 0, -10, 3, 0, -10, 3, 0, 10, -10, 0, 10].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1] },
+    { positions: [6, 0, -10, 10, 0, -10, 10, 0, 10, 6, 0, 10].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1] },
+  ]), 9 * M]] as const)("stays where a script places it after its move %s", async (how, mesh, x) => {
+    const walker = { ...agent("walker", [0, 0, 0]), classId: "Walker" };
+    const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, playScene: scene([walker]) });
+    await runtime.loadScripts([{
+      assetGuid: "walker-script", classId: "Walker", parentClassId: "Actor", anchors: [],
+      source: `export function Place(ctx) { ctx.setActorLocation(ctx.self, { x: ${x}, y: 0, z: ${-8 * M} }); }`,
+      entryPoints: [{ name: "Place", event: "Place", isAsync: false }],
+    }]);
+    await runtime.loadNavMesh(await generateNavMesh(mesh));
+    runtime.start();
+    runtime.realizePlayWorld();
+    try {
+      const actor = runtime.getWorld().findActor("walker")!;
+      const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+      const results: string[] = [];
+      const goal = { x: how === "arrived" ? 3 * M : 8 * M, y: 0, z: 5 * M };
+      (navigation.waitMove(navigation.beginMove("walker", goal, true)) as PromiseLike<string>).then((result) => { results.push(result); });
+      for (let tick = 0; tick < 80; tick++) runtime.tick();
+      expect(results).toEqual([how === "arrived" ? "Success" : "Failed"]);
+      runtime.invokeScriptEvent("Walker", "Place", actor);
+      for (let tick = 0; tick < 80; tick++) runtime.tick();
+      expect(actor.transform.position).toMatchObject({ x: expect.closeTo(x, -1), z: expect.closeTo(-8 * M, -1) });
+      // The next one starts from there.
+      expect(runtime.setNavAgentTarget("walker", { x, y: 0, z: 0 })).toBe(true);
+      for (let tick = 0; tick < 80; tick++) runtime.tick();
+      expect(Math.abs(actor.transform.position.z)).toBeLessThan(0.75 * M);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("keeps a Behaviour Tree's walk going from where a script places the actor just short of its goal", async () => {
+    const runtime = await play([agent("walker", [-2 * M, 0, 0])], await generateNavMesh(ground), "3d", 0.1);
+    try {
+      const actor = runtime.getWorld().findActor("walker")!;
+      const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+      const memory: Record<string, unknown> = {};
+      const move = () => navigation.tickMoveTo(actor, { properties: { acceptRadius: 10 } }, memory, { x: 0, y: 0, z: 0 });
+      const near = () => Math.hypot(actor.transform.position.x, actor.transform.position.z);
+      while (near() > 0.7 * M) { expect(move()).toBe("running"); runtime.tick(); }
+      actor.transform.position = { x: -5 * M, y: 0, z: -5 * M };
+      navigation.placeAgent(actor);
+      let result = move();
+      for (let tick = 0; tick < 60 && result === "running"; tick++) { runtime.tick(); result = move(); }
+      expect([result, near() < 0.2 * M]).toEqual(["success", true]);
     } finally {
       runtime.stop();
     }
@@ -499,6 +564,338 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, { x: 0, y: 90, z: 0 }
     }
   });
 
+  it.each(["xz", "xy"] as const)("takes a dynamic blocker's obstacle along as it or its parent moves, on the %s plane", async (plane) => {
+    const twoD = plane === "xy";
+    const at = (x: number, side: number, depth = 0): [number, number, number] => twoD ? [x, side, depth] : [x, depth, side];
+    const quad = twoD ? recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M }) : ground;
+    const runtime = await play([
+      createActor("lift", "lift", { transform: { position: at(0, 0), rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }),
+      // 12 m wide, more than one obstacle of the tile cache can hold.
+      blocker("gate", { dynamic: true, kind: "box", area: "unwalkable" }, {
+        position: at(-4 * M, 0), rotation: [0, 0, 0, 1], scale: at(1, 12, 2),
+      }, "lift"),
+    ], await generateNavMesh({ ...quad, settings: { plane, supportDynamicObstacles: true } }), twoD ? "2d" : "3d");
+    try {
+      const world = runtime.getWorld();
+      const xyz = ([x, y, z]: [number, number, number]) => ({ x, y, z });
+      /** Which of the lines across x = -4, 0 and 4 m a gate closes at the middle. */
+      const closed = () => {
+        runtime.tick();
+        return [-4, 0, 4].filter((x) => runtime.findNavPath(xyz(at((x - 1.5) * M, 0)), xyz(at((x + 1.5) * M, 0)))
+          .some((point) => Math.abs(twoD ? point.y : point.z) > 5 * M));
+      };
+      expect(closed()).toEqual([-4]);
+      world.findActor("gate")!.transform.position.x = 0;
+      expect(closed()).toEqual([0]);
+      world.findActor("lift")!.transform.position.x = 4 * M;
+      expect(closed()).toEqual([4]);
+      // Turned along the walk, it no longer stands across it.
+      const [x, y, z, w] = eulerDegreesToQuaternion(twoD ? [0, 0, 90] : [0, 90, 0]);
+      world.findActor("gate")!.transform.rotation = { x, y, z, w };
+      world.findActor("lift")!.transform.position.x = 0;
+      expect(closed()).toEqual([]);
+      world.destroyActor("gate");
+      expect(closed()).toEqual([]);
+      expect(runtime.findNavPath(xyz(at(0, -4 * M)), xyz(at(0, 4 * M)))).toHaveLength(2);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("warns once when a dynamic blocker or a script's obstacle cannot be carved, and why", async () => {
+    const stand = (x: number): SerializedActor["transform"] => ({ position: [x, M, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] });
+    const warningsOf = async (bytes: Uint8Array, add: (runtime: Awaited<ReturnType<typeof play>>) => void) => {
+      const commands: CommandMessage[] = [];
+      const runtime = createInProcessRuntime({
+        seed: 1, playSceneGuid: "level", onCommand: (command) => commands.push(command),
+        playScene: scene([blocker("door", { dynamic: true, kind: "box", area: "unwalkable" }, stand(0)), blocker("wall", { kind: "box", area: "unwalkable" }, stand(4 * M))]),
+      });
+      await runtime.loadNavMesh(bytes);
+      runtime.start();
+      runtime.realizePlayWorld();
+      try {
+        add(runtime);
+        for (let tick = 0; tick < 3; tick++) runtime.tick();
+        return commands.flatMap((command) => command.type === "diagnostic" ? [`${command.severity} ${command.code} [${command.assetGuid}] ${command.message}`] : []);
+      } finally {
+        runtime.stop();
+      }
+    };
+    const pose = { x: -4 * M, y: M, z: 0 }, size = { x: M, y: 2 * M, z: M };
+    const solo = await warningsOf(await generateNavMesh(ground), (runtime) => {
+      for (let call = 0; call < 2; call++) expect(runtime.addNavObstacle("box", pose, size)).toBe("");
+    });
+    expect(solo).toEqual([
+      "warning nav.no_dynamic_obstacles [level] Dynamic NavMesh Blockers and Add Obstacle block nothing: the NavMesh was baked without Support Dynamic Obstacles. Turn it on and bake the NavMesh again.",
+    ]);
+    const full = await warningsOf(await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }), (runtime) => {
+      for (const bad of [{ ...size, x: 0 }, { ...size, y: Number.NaN }, { ...size, z: Infinity }]) expect(runtime.addNavObstacle("box", pose, bad)).toBe("");
+      expect(runtime.addNavObstacle("cylinder", { ...pose, x: Number.NaN }, size)).toBe("");
+      while (runtime.addNavObstacle("box", pose, size));
+      const door = runtime.getWorld().findActor("door")!;
+      // Wide enough for several places, with only its own to use.
+      door.transform.scale = { x: 14, y: 2, z: 14 };
+    });
+    const room = "the NavMesh has no room left for all of it. Use fewer or smaller obstacles, or a larger Cell Size.";
+    expect(full).toEqual([
+      "warning nav.obstacle_size [level] Add Obstacle blocks nothing: its position and size must be finite numbers, and its size more than 0.",
+      `warning nav.too_many_obstacles [level] Add Obstacle blocks nothing: ${room}`,
+      `warning nav.too_many_obstacles [level] NavMesh Blocker: "door" blocks nothing: ${room}`,
+    ]);
+  });
+
+  describe("every live dynamic blocker", () => {
+    let ground20: Uint8Array;
+    beforeAll(async () => { ground20 = await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }); });
+    const box = { dynamic: true, kind: "box", area: "unwalkable" };
+    const stand = (x: number, size: [number, number, number]): SerializedActor["transform"] => ({ position: [x, M, 0], rotation: [0, 0, 0, 1], scale: size });
+    const start = async (actors: SerializedActor[], script?: string) => {
+      const commands: CommandMessage[] = [];
+      const next = { ...scene([]), name: "Next" };
+      const runtime = createInProcessRuntime({
+        seed: 1, playSceneGuid: "level", onCommand: (command) => commands.push(command), playScene: scene(actors),
+        sceneLibrary: { next }, sceneNavmeshBytes: { level: ground20, next: ground20 },
+      });
+      if (script) await runtime.loadScripts([{
+        assetGuid: "script", classId: "Spawner", parentClassId: "Actor", anchors: [], source: script, entryPoints: [{ name: "Run", event: "Run", isAsync: false }],
+      }]);
+      await runtime.loadNavMesh(ground20);
+      runtime.start();
+      runtime.realizePlayWorld();
+      return { runtime, commands, warnings: () => commands.flatMap((command) => command.type === "diagnostic" ? [`${command.severity} ${command.code}`] : []) };
+    };
+    type Runtime = Awaited<ReturnType<typeof start>>["runtime"];
+    /** Whether the ground at (x, 0) is closed after the next tick. */
+    const closed = (runtime: Runtime, x: number) => {
+      runtime.tick();
+      const [first] = runtime.findNavPath({ x, y: 0, z: 0 }, { x, y: 0, z: 9 * M });
+      const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+      const near = navigation.closestNavigablePoint({ x, y: 0, z: 0 });
+      return !first || !near || Math.hypot(near.x - x, near.z) > 0.1 * M;
+    };
+
+    it("is carved when a script spawns it during Play", async () => {
+      const { runtime, warnings } = await start([{ ...createActor("spawner", "spawner", {}), classId: "Spawner" }],
+        `export function Run(ctx) { ctx.spawnActor("NavMeshBlockerActor", { position: { x: 0, y: ${M}, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 4, y: 2, z: 4 } }); }`);
+      try {
+        expect(closed(runtime, 0)).toBe(false);
+        runtime.invokeScriptEvent("Spawner", "Run", runtime.getWorld().findActor("spawner")!);
+        const spawned = () => runtime.getWorld().getActors().find((actor) => actor.components.some((component) => component.classId === "NavMeshBlockerComponent"))!;
+        runtime.tick();
+        const component = spawned().components.find((entry) => entry.classId === "NavMeshBlockerComponent")!;
+        // Its Class leaves Dynamic off, which only the bake knows.
+        expect(closed(runtime, 0)).toBe(false);
+        component.setVariable("dynamic", true);
+        expect(closed(runtime, 0)).toBe(true);
+        runtime.getWorld().destroyActor(spawned().guid);
+        expect(closed(runtime, 0)).toBe(false);
+        expect(warnings()).toEqual([]);
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it("is tried again when it changes or places come free, and warns once while the reason stays", async () => {
+      const { runtime, warnings } = await start([blocker("door", box, stand(0, [2, 2, 2]))]);
+      try {
+        const door = runtime.getWorld().findActor("door")!;
+        const small: string[] = [];
+        for (;;) {
+          const id = runtime.addNavObstacle("box", { x: -9 * M + (small.length % 40) * 5, y: M, z: 9 * M }, { x: 5, y: 2 * M, z: 5 });
+          if (!id) break;
+          small.push(id);
+        }
+        expect(closed(runtime, 0)).toBe(true);
+        // More than the one place it has.
+        door.transform.scale = { x: 14, y: 2, z: 14 };
+        for (let tick = 0; tick < 5; tick++) expect(closed(runtime, 0)).toBe(false);
+        door.transform.scale = { x: 2, y: 2, z: 2 };
+        expect(closed(runtime, 0)).toBe(true);
+        door.transform.scale = { x: 14, y: 2, z: 14 };
+        expect(closed(runtime, 5 * M)).toBe(false);
+        for (const id of small) (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation.removeObstacle(id);
+        expect(closed(runtime, 5 * M)).toBe(true);
+        expect(warnings()).toEqual(["warning nav.too_many_obstacles", "warning nav.too_many_obstacles"]);
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it("carves nothing while a Nav Agent carries it, which it would drive away, and says so once", async () => {
+      const { runtime, warnings } = await start([
+        agent("walker", [-6 * M, 0, 0]),
+        createActor("backpack", "backpack", { parentId: "walker" }),
+        blocker("shield", box, { position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] }, "backpack"),
+      ]);
+      try {
+        const world = runtime.getWorld(), walker = world.findActor("walker")!;
+        expect(runtime.setNavAgentTarget("walker", { x: 6 * M, y: 0, z: 0 })).toBe(true);
+        for (let tick = 0; tick < 300; tick++) runtime.tick();
+        expect(Math.hypot(walker.transform.position.x - 6 * M, walker.transform.position.z)).toBeLessThan(0.5 * M);
+        expect(warnings()).toEqual(["warning nav.blocker_on_agent"]);
+        // Let go, it stands where it was dropped.
+        world.findActor("shield")!.setVariable("parentId", null);
+        world.findActor("shield")!.transform.position = { x: 0, y: M, z: 0 };
+        expect(closed(runtime, 0)).toBe(true);
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it("lets an agent it covered walk again as soon as the ground is free, idle or not", async () => {
+      for (const width of [14, 40]) {
+        const { runtime, warnings } = await start([agent("walker", [0, 0, 0]), blocker("press", box, stand(90 * M, [width, 2, width]))]);
+        try {
+          const press = runtime.getWorld().findActor("press")!, walker = runtime.getWorld().findActor("walker")!;
+          runtime.tick();
+          press.transform.position.x = 0;
+          for (let tick = 0; tick < 5; tick++) runtime.tick();
+          // Nowhere to go: it stays, also when there is ground beside it again.
+          const inPlace = { x: expect.closeTo(0, 1), z: expect.closeTo(0, 1) };
+          expect(walker.transform.position).toMatchObject(inPlace);
+          press.transform.scale = { x: 4, y: 2, z: 4 };
+          for (let tick = 0; tick < 5; tick++) runtime.tick();
+          expect(walker.transform.position).toMatchObject(inPlace);
+          press.transform.position.x = 90 * M;
+          runtime.tick();
+          expect(runtime.setNavAgentTarget("walker", { x: 5 * M, y: 0, z: 0 })).toBe(true);
+          for (let tick = 0; tick < 200; tick++) runtime.tick();
+          expect(walker.transform.position.x).toBeGreaterThan(4.5 * M);
+          expect(warnings()).toEqual([]);
+        } finally {
+          runtime.stop();
+        }
+      }
+      // A script that takes its obstacle away sends the agent off at once.
+      const { runtime, warnings } = await start([agent("walker", [0, 0, 0])]);
+      try {
+        const id = runtime.addNavObstacle("box", { x: 0, y: M, z: 0 }, { x: 40 * M, y: 2 * M, z: 40 * M });
+        for (let tick = 0; tick < 5; tick++) runtime.tick();
+        (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation.removeObstacle(id);
+        expect(runtime.setNavAgentTarget("walker", { x: 5 * M, y: 0, z: 0 })).toBe(true);
+        for (let tick = 0; tick < 200; tick++) runtime.tick();
+        expect(runtime.getWorld().findActor("walker")!.transform.position.x).toBeGreaterThan(4.5 * M);
+        expect(warnings()).toEqual([]);
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    // Pivots over the ground, in centimetres. Detour looks for ground 3 m up and down from an agent's pivot, and a tall
+    // one's is in its middle.
+    it.each([
+      [200, 150, true], [200, 250, true], [400, 250, true], [400, 310, true], [400, 350, false],
+      [700, 350, true], [700, 390, true], [700, 450, false], [1200, 600, true], [1200, 750, false],
+    ])("finds the ground under an agent %i tall with its pivot %i over it, or warns once: %s", async (height, y, stands) => {
+      const { runtime, warnings } = await start([
+        agent("walker", [0, y, 0], { components: [{ id: "nav", classId: "NavAgentComponent", properties: { height } }] }),
+        blocker("door", box, stand(-6 * M, [1, 2, 1])),
+      ]);
+      try {
+        const door = runtime.getWorld().findActor("door")!, walker = runtime.getWorld().findActor("walker")!;
+        // The navmesh changes, which makes the crowd look at its agents again.
+        for (let tick = 0; tick < 5; tick++) { door.transform.position.z += 0.5 * M; runtime.tick(); }
+        const goal = { x: 5 * M, y: 0, z: 0 };
+        expect([runtime.setNavAgentTarget("walker", goal), runtime.setNavAgentTarget("walker", goal)]).toEqual([stands, stands]);
+        for (let tick = 0; tick < 250; tick++) runtime.tick();
+        expect(walker.transform.position.x > 4.5 * M).toBe(stands);
+        expect(warnings()).toEqual(stands ? [] : ["warning nav.agent_off_navmesh"]);
+        // Covered and free again.
+        door.transform.position.x = walker.transform.position.x;
+        door.transform.scale = { x: 40, y: 2, z: 40 };
+        for (let tick = 0; tick < 5; tick++) runtime.tick();
+        door.transform.position.x = 90 * M;
+        runtime.tick();
+        expect(runtime.setNavAgentTarget("walker", { x: 0, y: 0, z: 0 })).toBe(stands);
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it("warns once per Scene, not for each one, when the NavMesh was baked without Support Dynamic Obstacles", async () => {
+      const solo = await generateNavMesh(ground);
+      const commands: CommandMessage[] = [];
+      const blockers = Array.from({ length: 50 }, (_, index) => blocker(`crate-${index}`, box, stand(0, [1, 1, 1])));
+      const next = { ...scene(blockers), name: "Next" };
+      const runtime = createInProcessRuntime({
+        seed: 1, playSceneGuid: "level", onCommand: (command) => commands.push(command), playScene: scene(blockers),
+        sceneLibrary: { next }, sceneNavmeshBytes: { level: solo, next: solo },
+      });
+      try {
+        await runtime.realizePlayWorld();
+        for (let tick = 0; tick < 3; tick++) runtime.tick();
+        expect(runtime.addNavObstacle("box", { x: 0, y: 0, z: 0 }, { x: M, y: M, z: M })).toBe("");
+        const warned = () => commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []);
+        const message = "Dynamic NavMesh Blockers and Add Obstacle block nothing: the NavMesh was baked without Support Dynamic Obstacles. Turn it on and bake the NavMesh again.";
+        expect(warned()).toEqual([message]);
+        runtime.executeConsoleCommand("changescene Next");
+        await runtime.realizePlayWorld();
+        for (let tick = 0; tick < 3; tick++) runtime.tick();
+        expect(warned()).toEqual([message, message]);
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it("holds up an agent nobody waits for, a Behaviour Tree's too, only while it closes the way or the destination", async () => {
+      for (const [x, size] of [[2 * M, [1, 2, 24]], [8 * M, [5, 2, 5]], [8 * M, [14, 2, 24]]] as Array<[number, [number, number, number]]>) {
+        const { runtime, warnings } = await start([agent("walker", [-8 * M, 0, 0]), blocker("gate", box, stand(90 * M, size))]);
+        try {
+          const gate = runtime.getWorld().findActor("gate")!, walker = runtime.getWorld().findActor("walker")!;
+          expect(runtime.setNavAgentTarget("walker", { x: 8 * M, y: 0, z: 0 })).toBe(true);
+          for (let tick = 0; tick < 60; tick++) runtime.tick();
+          gate.transform.position.x = x;
+          for (let tick = 0; tick < 500; tick++) runtime.tick();
+          const left = () => Math.hypot(walker.transform.position.x - 8 * M, walker.transform.position.z);
+          expect(left()).toBeGreaterThan(2 * M);
+          expect(warnings()).toEqual(["warning nav.unreachable"]);
+          gate.transform.position.x = 90 * M;
+          for (let tick = 0; tick < 500; tick++) runtime.tick();
+          expect(left()).toBeLessThan(0.75 * M);
+          expect(warnings()).toHaveLength(1);
+        } finally {
+          runtime.stop();
+        }
+      }
+    });
+
+    it("goes to the view where it is while shownav is on, and only when one changed", async () => {
+      const { runtime, commands } = await start([
+        blocker("door", box, stand(0, [2, 2, 2])), blocker("mud", { dynamic: true, kind: "cylinder", area: "cost", cost: 5 }, stand(4 * M, [1, 2, 1])),
+        blocker("wall", { ...box, dynamic: false }, stand(-4 * M, [1, 2, 1])),
+      ]);
+      const now = vi.spyOn(performance, "now");
+      let time = performance.now() + 1000;
+      now.mockImplementation(() => (time += 250));
+      try {
+        const sent = () => commands.flatMap((command) => command.type === "debugNavBlockers" ? [command.blockers.map((entry) => [entry.actorGuid, entry.kind, entry.position.x])] : []);
+        const door = runtime.getWorld().findActor("door")!;
+        for (let tick = 0; tick < 3; tick++) runtime.tick();
+        expect(sent()).toEqual([]);
+        runtime.executeConsoleCommand("shownav on");
+        for (let tick = 0; tick < 3; tick++) runtime.tick();
+        expect(sent()).toEqual([[["door", "box", 0], ["mud", "cylinder", 4 * M]]]);
+        door.transform.position.x = M;
+        for (let tick = 0; tick < 3; tick++) runtime.tick();
+        expect(sent().slice(1)).toEqual([[["door", "box", M], ["mud", "cylinder", 4 * M]]]);
+        runtime.executeConsoleCommand("shownav off");
+        door.transform.position.x = 2 * M;
+        for (let tick = 0; tick < 3; tick++) runtime.tick();
+        expect(sent()).toHaveLength(2);
+        // Loading a Scene hides it.
+        runtime.executeConsoleCommand("shownav on");
+        const count = sent().length;
+        runtime.executeConsoleCommand("changescene Next");
+        await runtime.realizePlayWorld();
+        for (let tick = 0; tick < 3; tick++) runtime.tick();
+        expect(sent()).toHaveLength(count);
+      } finally {
+        now.mockRestore();
+        runtime.stop();
+      }
+    });
+  });
+
   it("restamps a dynamic cost volume when its blocker moves or its settings change, and only then", async () => {
     const runtime = await play([
       blocker("mud", { dynamic: true, kind: "box", area: "cost", cost: 10 }, {
@@ -569,7 +966,7 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, { x: 0, y: 90, z: 0 }
     ["2d", recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M }), { x: 2 * M, y: -1 * M, z: 0 },
       (point: { x: number; y: number; z: number }) => Math.hypot(point.x - 2 * M, point.y + M)],
   ] as const)("in %s, Get Random Point in Radius keeps within Radius on the ground plane and repeats with the session seed", async (kind, mesh, center, distance) => {
-    const bytes = await generateNavMesh(mesh);
+    const bytes = await generateNavMesh({ ...mesh, settings: { plane: kind === "2d" ? "xy" : "xz" } });
     const draws = async (seed: number) => {
       const runtime = createInProcessRuntime({ seed, playScene: scene([], kind) });
       try {
@@ -587,5 +984,253 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, { x: 0, y: 90, z: 0 }
     expect(Math.max(...first.map(distance))).toBeGreaterThan(2 * M);
     expect(await draws(7)).toEqual(first);
     expect(await draws(8)).not.toEqual(first);
+  });
+
+  describe("on the plane the NavMesh was baked on", () => {
+    const worlds = ["2d", "3d"] as const;
+    const planes = ["xz", "xy"] as const;
+    const point = (plane: "xz" | "xy", x: number, side: number) => plane === "xy" ? { x, y: side, z: 0 } : { x, y: 0, z: side };
+    /** A 6 m wall across the middle of a 20 m floor, baked in as static or carved in Play as dynamic. */
+    const wall = (dynamic: boolean) => blocker("wall", { dynamic, kind: "box", area: "unwalkable" }, {
+      position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [6, 6, 6],
+    });
+    const bake = (plane: "xz" | "xy", dynamic: boolean) => {
+      const floor = plane === "xy" ? recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M }) : ground;
+      return generateNavMesh({
+        ...mergeNavBakeMeshes([floor, ...staticBlockerBakeParts([wall(dynamic)], plane)]),
+        settings: { plane, supportDynamicObstacles: dynamic },
+      });
+    };
+
+    it.each(planes.flatMap((plane) => worlds.flatMap((viewport) => worlds.map((physicsWorld) => [plane, viewport, physicsWorld] as const))))(
+      "%s: every query and the crowd follow it, with the Viewport %s and the Physics World %s", async (plane, viewport, physicsWorld) => {
+        for (const dynamic of [false, true]) {
+          const commands: CommandMessage[] = [];
+          const start = point(plane, -6 * M, 0), goal = point(plane, 6 * M, 0);
+          const playScene = scene([agent("walker", [start.x, start.y, start.z]), wall(dynamic)], viewport);
+          playScene.settings.physicsWorld = physicsWorld;
+          const runtime = createInProcessRuntime({ seed: 1, dt: 1 / 30, playScene, onCommand: (command) => commands.push(command) });
+          try {
+            await runtime.loadNavMesh(await bake(plane, dynamic));
+            runtime.start();
+            runtime.realizePlayWorld();
+            const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+            const side = (at: { y: number; z: number }) => plane === "xy" ? at.y : at.z;
+            // On X/Y a point has no depth; on X/Z the floor lies within a cell or two of Y 0.
+            const expectOnPlane = (at: { y: number; z: number }) => expect(Math.abs(plane === "xy" ? at.z : at.y)).toBeLessThan(plane === "xy" ? 1e-6 : 0.5 * M);
+
+            // Round the wall's 3 m half: a dynamic one is carved to the nearest cell, without the agent's radius.
+            const path = runtime.findNavPath(start, goal);
+            expect(path.some((corner) => Math.abs(side(corner)) > 2.8 * M)).toBe(true);
+            path.forEach(expectOnPlane);
+            // Clear of the wall, along the plane's second axis.
+            const beside = navigation.closestNavigablePoint(point(plane, 0, 6 * M))!;
+            expect(side(beside)).toBeCloseTo(6 * M, 0);
+            expectOnPlane(beside);
+            const random = Array.from({ length: 20 }, () => navigation.randomPointInRadius(point(plane, 0, 7 * M), 2 * M)!);
+            random.forEach(expectOnPlane);
+            expect(Math.max(...random.map(side)) - Math.min(...random.map(side))).toBeGreaterThan(M);
+
+            runtime.executeConsoleCommand("showpathfinding on");
+            expect(runtime.setNavAgentTarget("walker", goal)).toBe(true);
+            const walker = runtime.getWorld().findActor("walker")!;
+            let widest = 0;
+            for (let tick = 0; tick < 240; tick++) {
+              runtime.tick();
+              expectOnPlane(walker.transform.position);
+              widest = Math.max(widest, Math.abs(side(walker.transform.position)));
+              // It turns about the plane's normal only.
+              const { x, y, z } = walker.transform.rotation;
+              expect(Math.hypot(x, plane === "xy" ? y : z)).toBeLessThan(1e-6);
+            }
+            expect(widest).toBeGreaterThan(2.8 * M);
+            expect(Math.hypot(walker.transform.position.x - goal.x, side(walker.transform.position))).toBeLessThan(M);
+            expect(commands.filter((command) => command.type === "debugNavigation").at(-1)).toMatchObject({ plane, agents: [{ actorGuid: "walker" }] });
+          } finally {
+            runtime.stop();
+          }
+        }
+      });
+
+    it("finds no way onto a wide wall of the 2D plane: the nearest navigable point to its middle is beside it", async () => {
+      const runtime = await play([], await bake("xy", false), "2d");
+      try {
+        const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+        const nearest = navigation.closestNavigablePoint({ x: 0, y: 0, z: 0 })!;
+        expect(Math.max(Math.abs(nearest.x), Math.abs(nearest.y))).toBeGreaterThan(3 * M);
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it("leaves agents at their own Z on the 2D plane, their Z-Order, while they walk, idle and ride a parent", async () => {
+      const floor = recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M });
+      const [x, y, z, w] = eulerDegreesToQuaternion([0, 0, 90]);
+      const runtime = await play([
+        agent("back", [-6 * M, -2 * M, 40]),
+        agent("front", [-6 * M, 2 * M, -7]),
+        agent("idle", [6 * M, 6 * M, 3]),
+        // A turned, scaled agent carries another: the child's own Z counts from its parent's.
+        agent("carrier", [-6 * M, -6 * M, -20], { transform: { position: [-6 * M, -6 * M, -20], rotation: [x, y, z, w], scale: [2, 2, 2] } }),
+        agent("rider", [M, 0, -5], { parentId: "carrier" }),
+      ], await generateNavMesh({ ...floor, settings: { plane: "xy" } }), "2d", 1 / 30);
+      try {
+        const world = runtime.getWorld();
+        const own = () => Object.fromEntries(["back", "front", "idle", "carrier", "rider"].map((id) => [id, world.findActor(id)!.transform.position.z]));
+        for (const [id, side] of [["back", 2], ["front", -2], ["carrier", -6], ["rider", 6]] as const) {
+          expect(runtime.setNavAgentTarget(id, { x: 6 * M, y: side * M, z: 0 })).toBe(true);
+        }
+        for (let tick = 0; tick < 60; tick++) {
+          runtime.tick();
+          const at = own();
+          expect(at).toEqual({ back: 40, front: -7, idle: 3, carrier: -20, rider: expect.closeTo(-5, 6) });
+        }
+        // They did walk, past each other.
+        for (const id of ["back", "front", "carrier"]) expect(world.findActor(id)!.transform.position.x).toBeGreaterThan(-3 * M);
+        const rider = actorWorldTransform(world.findActor("rider")!, actorGuidIndex(world.getActors()))!;
+        expect(rider.position.x).toBeGreaterThan(-3 * M);
+        expect(rider.position.z).toBeCloseTo(-30, 6);
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it.each(planes.flatMap((plane) => worlds.map((physicsWorld) => [plane, physicsWorld] as const)))(
+      "%s: goes on from where a script moves a walking agent along it, and past a script that only turns it, with the Physics World %s", async (plane, physicsWorld) => {
+        const depth = plane === "xy" ? -3 : 0;
+        const at = (x: number, side: number) => ({ ...point(plane, x, side), ...(plane === "xy" ? { z: depth } : {}) });
+        const start = at(-8 * M, -8 * M);
+        const playScene = scene([{ ...agent("walker", [start.x, start.y, start.z]), classId: "Walker" }]);
+        playScene.settings.physicsWorld = physicsWorld;
+        const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, playScene });
+        await runtime.loadScripts([{
+          assetGuid: "walker-script", classId: "Walker", parentClassId: "Actor", anchors: [],
+          source: `export function Place(ctx) { ctx.addActorWorldOffset(ctx.self, ${JSON.stringify(point(plane, 0, 6 * M))}); }
+export function Turn(ctx) { ctx.setActorRotation(ctx.self, ${JSON.stringify(plane === "xy" ? { x: 0, y: 0, z: 90 } : { x: 0, y: 90, z: 0 })}); }`,
+          entryPoints: ["Place", "Turn"].map((name) => ({ name, event: name, isAsync: false })),
+        }]);
+        const floor = plane === "xy" ? recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M }) : ground;
+        await runtime.loadNavMesh(await generateNavMesh({ ...floor, settings: { plane } }));
+        runtime.start();
+        runtime.realizePlayWorld();
+        try {
+          const actor = runtime.getWorld().findActor("walker")!;
+          const side = () => plane === "xy" ? actor.transform.position.y : actor.transform.position.z;
+          expect(runtime.setNavAgentTarget("walker", at(-8 * M, 8 * M))).toBe(true);
+          for (let tick = 0; tick < 10; tick++) runtime.tick();
+          const before = side();
+          runtime.tick();
+          const step = side() - before;
+          expect(step).toBeGreaterThan(0.1 * M);
+          const turned = side();
+          for (let tick = 0; tick < 5; tick++) {
+            runtime.invokeScriptEvent("Walker", "Turn", actor);
+            runtime.tick();
+          }
+          expect(side() - turned).toBeGreaterThan(step * 4);
+          const placedFrom = side();
+          runtime.invokeScriptEvent("Walker", "Place", actor);
+          runtime.tick();
+          expect(side() - placedFrom).toBeGreaterThan(5.9 * M);
+          for (let tick = 0; tick < 40; tick++) runtime.tick();
+          expect(side()).toBeGreaterThan(7 * M);
+          if (plane === "xy") expect(actor.transform.position.z).toBe(depth);
+        } finally {
+          runtime.stop();
+        }
+      });
+
+    it("gives scripts points on the 2D plane at the Z they asked from, so placing an actor there keeps its Z-Order", async () => {
+      const runtime = await play([], await bake("xy", false), "2d");
+      try {
+        const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+        const from = { x: -6 * M, y: 0, z: -12 };
+        const path = navigation.findPath(from, { x: 6 * M, y: 0, z: 99 });
+        expect(path.length).toBeGreaterThan(2);
+        const points = [navigation.closestNavigablePoint(from), navigation.randomPointInRadius(from, M), ...path];
+        expect(points.map((point) => point!.z)).toEqual(points.map(() => -12));
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it("moves an agent with a dynamic body along X and Y in a 3D Physics World, which steers such bodies over X/Z only", async () => {
+      const floor = recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M });
+      const bodied = agent("walker", [-4 * M, -4 * M, 0]);
+      bodied.components.push(
+        { id: "walker-body", classId: "RigidBodyComponent", properties: { motionType: "dynamic" } },
+        { id: "walker-collider", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 0.5 * M } } },
+      );
+      const runtime = await play([bodied], await generateNavMesh({ ...floor, settings: { plane: "xy" } }), "3d", 1 / 30);
+      try {
+        expect(runtime.setNavAgentTarget("walker", { x: 4 * M, y: 4 * M, z: 0 })).toBe(true);
+        for (let tick = 0; tick < 150; tick++) runtime.tick();
+        const { x, y, z } = runtime.getWorld().findActor("walker")!.transform.position;
+        expect([x, y, z]).toEqual([expect.closeTo(4 * M, -2), expect.closeTo(4 * M, -2), expect.closeTo(0, 6)]);
+      } finally {
+        runtime.stop();
+      }
+    });
+  });
+
+  describe("a stored navmesh that cannot be read", () => {
+    /** Recast's bare export, as a bake before the header left it. */
+    const old = Uint8Array.from({ length: 400 }, (_, index) => index % 251);
+    let good: Uint8Array;
+    beforeAll(async () => { good = await generateNavMesh(ground); });
+    const navMeshActor = () => createActor("nav", "NavMesh", { components: [{ id: "nav-mesh", classId: "NavMeshComponent", properties: {} }] });
+
+    it.each([
+      ["with a NavMesh", [navMeshActor()], /^The baked NavMesh of "Level" cannot be read.*Select its NavMesh and choose Bake NavMesh/],
+      ["without one", [], /^The baked NavMesh of "Level" cannot be read.*Place a NavMesh and choose Bake NavMesh/],
+    ] as const)("leaves the scene to play on without navigation and warns once: %s", async (_name, extra, message) => {
+      for (const bytes of [old, good.slice(0, 200), new Uint8Array()]) {
+        const commands: CommandMessage[] = [];
+        const playScene = { ...scene([agent("walker", [-4 * M, 0, 0]), ...extra]), name: "Level" };
+        const runtime = createInProcessRuntime({
+          seed: 1, playScene, playSceneGuid: "level", sceneNavmeshBytes: { level: bytes }, pauseOnErrors: true, onCommand: (command) => commands.push(command),
+        });
+        const boot = createPlayBootCoordinator();
+        boot.queueNavMesh(runtime);
+        await boot.play(runtime);
+        try {
+          const before = runtime.getWorld().clock.tickIndex;
+          for (let tick = 0; tick < 3; tick++) runtime.tick();
+          // Pause on Errors has nothing to pause at.
+          expect(runtime.getWorld().clock.tickIndex).toBe(before + 3);
+          expect(runtime.getWorld().findActor("walker")).toBeTruthy();
+          expect(commands.filter((command) => command.type === "diagnostic")).toEqual([
+            expect.objectContaining({ severity: "warning", code: "nav.unreadable_navmesh", assetGuid: "level", message: expect.stringMatching(message) }),
+          ]);
+          // From here on it is a scene without a bake.
+          expect(runtime.setNavAgentTarget("walker", { x: 4 * M, y: 0, z: 0 })).toBe(false);
+          expect(commands.at(-1)).toMatchObject({ type: "diagnostic", severity: "warning", code: "nav.no_navmesh" });
+        } finally {
+          runtime.stop();
+        }
+      }
+    });
+
+    it("stops no Change Scene either", async () => {
+      const commands: CommandMessage[] = [];
+      const first = { ...scene([]), name: "First" }, second = { ...scene([agent("walker", [0, 0, 0])]), name: "Second" };
+      const runtime = createInProcessRuntime({
+        seed: 1, playScene: first, playSceneGuid: "first", sceneLibrary: { first, second },
+        sceneNavmeshBytes: { first: good, second: old }, onCommand: (command) => commands.push(command),
+      });
+      try {
+        await runtime.realizePlayWorld();
+        expect(runtime.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 })).toHaveLength(2);
+        runtime.executeConsoleCommand("changescene Second");
+        await runtime.realizePlayWorld();
+        expect(runtime.getWorld().findActor("walker")).toBeTruthy();
+        expect(runtime.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 })).toEqual([]);
+        expect(commands.filter((command) => command.type === "diagnostic")).toEqual([
+          expect.objectContaining({ severity: "warning", code: "nav.unreadable_navmesh", message: expect.stringContaining('"Second"') }),
+        ]);
+      } finally {
+        runtime.stop();
+      }
+    });
   });
 });
