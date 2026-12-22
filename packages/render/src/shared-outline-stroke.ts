@@ -52,7 +52,9 @@ const candidates = SHARED_OUTLINE_GROUPS.map((group, groupIndex) => {
     float chosen = 1e10;
     vec2 nearest = vec2(0.0);
     vec4 stroke = vec4(0.0);
-    bool edge = false;${strict ? `
+    bool edge = false;
+    // How many of the four pixels beside this one hold another shape than it does.
+    int enclosing = 0;${strict ? `
     // This pixel's own depth, read at its first candidate: once per pixel, and not at all where no neighbour differs.
     float destinationDepth = 0.0;
     bool destinationRead = false;` : ""}
@@ -63,7 +65,7 @@ const candidates = SHARED_OUTLINE_GROUPS.map((group, groupIndex) => {
         // Almost every sample finds this pixel's own shape or none: told by its texel, before anything is decoded.
         vec3 texel = outlineTexel(${mask}, pixel + delta);
         if (texel == own) continue;
-        if (radius == 1) edge = true;
+        if (radius == 1) { edge = true; if (direction < 4) enclosing++; }
         if (texel == vec3(0.0)) continue;
         float id = outlineDecode(texel);
         vec4 style = texture2DLodEXT(${group}Style, idUV(id), 0.0);
@@ -80,6 +82,8 @@ const candidates = SHARED_OUTLINE_GROUPS.map((group, groupIndex) => {
         }
       }
     }
+    // One pixel enclosed by shapes is a hole no line can draw: mostly one a multisampled scene depth hid from the mask.
+    if (center == 0.0 && enclosing == 4) { best = 1e10; stroke = vec4(0.0); }
     // The first pixel outside is covered whole, also where the silhouette passes through it: what shows there beside the
     // stroke is the background, not the shape.
     if (best < 1e9) stroke.a = outlineCoverage(max(outlineDistance(${mask}, pixel, chosen, nearest, reach, ${strict ? "true, destinationDepth, center == 0.0" : "false, 0.0, false"}), 0.5), stroke.a);

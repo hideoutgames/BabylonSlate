@@ -103,6 +103,8 @@ export async function runSharedOutlineProof(
     partlyRed: number[];
     coveredPartialRed: number;
     coveredBoundaryRed: number;
+    /** Pixels a red stroke covers in any part within 0.9 by 0.6 of the view's middle, in the default orthographic view. */
+    middleRed: number;
     drawingBuffer: { width: number; height: number };
     draws: number;
     tasks: ReturnType<SceneRenderCoordinator["taskNames"]>;
@@ -139,6 +141,7 @@ export async function runSharedOutlineProof(
     const partlyRed = [0, 0, 0];
     let coveredPartialRed = 0;
     let coveredBoundaryRed = 0;
+    let middleRed = 0;
     for (let y = 0; y < captureHeight; y++) for (let x = 0; x < captureWidth; x++) {
       const offset = (y * captureWidth + x) * 4;
       const r = pixels[offset]!, g = pixels[offset + 1]!, b = pixels[offset + 2]!;
@@ -146,6 +149,7 @@ export async function runSharedOutlineProof(
       const red = Math.max(0, r - Math.max(g, b)) / 255;
       redCoverage[Math.min(2, Math.floor(x / (captureWidth / 3)))]! += red;
       if (red > 0.2 && red < 0.8) partlyRed[Math.min(2, Math.floor(x / (captureWidth / 3)))]!++;
+      if (red > 0.05 && Math.abs(x / captureWidth - 0.5) < 0.15 && Math.abs(y / captureHeight - 0.5) < 0.2) middleRed++;
       if (r > 200 && g < 40 && b < 40) {
         lane.red++;
         // Right half of the middle receiver, well inside the nearer occluder.
@@ -158,7 +162,7 @@ export async function runSharedOutlineProof(
       if (b > 200 && r < 40 && g < 40) lane.blue++;
     }
     const snapshot = {
-      name, image: copy.toDataURL("image/png"), lanes, redCoverage, partlyRed, coveredPartialRed, coveredBoundaryRed,
+      name, image: copy.toDataURL("image/png"), lanes, redCoverage, partlyRed, coveredPartialRed, coveredBoundaryRed, middleRed,
       drawingBuffer: { width: captureWidth, height: captureHeight },
       draws: readEngineDrawCalls(engine), tasks: renderer.taskNames(),
       outline: renderer.sharedOutlineDiagnostics(),
@@ -392,6 +396,25 @@ export async function runSharedOutlineProof(
     mount("global", allGlobal);
     renderer.invalidate();
     await capture("standing-removed");
+
+    // One shape made of parts at several depths: steps in depth inside it, at many slants, and no silhouette there.
+    for (const instance of instances) instance.setEnabled(false);
+    const back = MeshBuilder.CreateBox("Back", { width: 3, height: 2.4, depth: 0.2 }, scene);
+    const parts = [back, ...Array.from({ length: 7 }, (_, index) => {
+      const bar = MeshBuilder.CreateBox(`Bar ${index}`, { width: 1.6, height: 0.09, depth: 0.1 }, scene);
+      bar.position.set(0, (index - 3) * 0.17, -0.6);
+      bar.rotation.set(0.6, 0.5, 0.08 + index * 0.05);
+      return bar;
+    })];
+    for (const part of parts) part.material = material;
+    mount("global", { ...contributions.global!, targets: [{ key: "parts", meshes: parts }] });
+    renderer.invalidate();
+    await capture("parts-of-one-shape");
+    for (const part of parts) part.dispose();
+    for (const instance of instances) instance.setEnabled(true);
+    mount("global", allGlobal);
+    renderer.invalidate();
+    await capture("parts-removed");
 
     // Forty-eight independent colors use the same visibility-group pass budget.
     mount("component", { ...contributions.component!, throughMeshes: true });

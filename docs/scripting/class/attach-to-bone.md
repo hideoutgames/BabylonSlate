@@ -24,5 +24,5 @@ Attaches an actor to a named bone or socket of another actor's model so it follo
 ## Notes
 
 - **Bone Name** must match the bone or socket exactly, including capitalisation. A socket attaches at its offset from its bone. Nothing happens if the name is empty or either actor is invalid. An **Actor** or **Target** wired to a reference that is empty also logs an error (only an unconnected **Actor** means the actor running the graph).
-- The actor snaps to the bone's origin and keeps its scale. Use [**Set Actor Transform**](set-actor-transform.md) afterwards to add an offset from the bone.
+- The actor snaps to the bone's origin and keeps its scale, whatever the model's **Import Scale**. A [socket's](../../assets/skeleton.md#sockets) **Scale**, and an animation that scales the bone, apply to it. Use [**Set Actor Transform**](set-actor-transform.md) afterwards to add an offset from the bone, in centimetres.
 - [**Detach Actor**](detach-actor.md) releases the attachment.

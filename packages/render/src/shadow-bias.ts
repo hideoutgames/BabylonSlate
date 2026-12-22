@@ -1,4 +1,24 @@
+import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
+import { shadowMapVertexNormalBias } from "@babylonjs/core/Shaders/ShadersInclude/shadowMapVertexNormalBias";
+import { checkedShader } from "./checked-shader";
 import { SHADOW_FILTER_REACH_TEXELS } from "./shadow-filter";
+
+/** The steepest slope (a tangent) the normal bias keeps pace with; past it, a face takes next to no light. */
+const NORMAL_BIAS_STEEPEST = 8;
+
+/**
+ * Babylon takes a caster's vertices in along their normals by the normal bias, which sets each face back from the light
+ * by the bias times the tangent of its angle to it. At a hard edge, whose vertices are split for each face, the faces
+ * also move apart, and light falls through the gap as specks in the shadow. Every caster program (Babylon's, an authored
+ * graph's, the retained casters') sets its vertices back by that same depth along the light's own ray instead: vertices
+ * at one place stay in line with the light, so the map draws no gap between them.
+ */
+ShaderStore.IncludesShadersStore[shadowMapVertexNormalBias.name] = checkedShader(shadowMapVertexNormalBias.shader, "shadow normal bias")
+  // A face turned from the light is set back like one turned to it.
+  .replace(/#ifdef SM_NORMALBIAS_TWOSIDED\s+normalBiasSM\*=sign\(ndlSM\);\s+#endif/, "")
+  // A caster without normals (a zero one) stays where it is.
+  .replace("worldPos.xyz-=vNormalW*normalBiasSM;",
+    `worldPos.xyz-=worldLightDirSM*(normalBiasSM*dot(vNormalW,vNormalW)/max(abs(ndlSM),sinNLSM/${NORMAL_BIAS_STEEPEST.toFixed(1)}));`).value;
 
 export type DirectionalShadowBiasInput = {
   /** Current orthographic projection spans, in world units. */
