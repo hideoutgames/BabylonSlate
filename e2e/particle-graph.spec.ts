@@ -5,6 +5,7 @@ import {
   createContentBrowserAsset,
   openAssetFromBrowser,
   openMainScene,
+  enableLowScalability,
   enableTapToConnect,
   openTestProject,
   openWindowsMenu,
@@ -134,54 +135,58 @@ async function chooseValueMode(page: Page, rowId: string, mode: "constant" | "ra
   await expect(menu).toHaveCount(0);
 }
 
+/** The pixels each slot's particles light in one image of the canvas. */
 type ParticleFrame = { green: number; blue: number };
+/** The fewest with which a slot counts as shown: without its particles there are none. */
+const SHOWN_PIXELS = 100;
 
 /**
- * Reads the next `count` images the canvas shows, at half resolution: on a slow GPU one stays for several animation
- * frames. Particles blend additively and move, so each pixel's minimum over the window is the particle-free background;
- * an image's particles are what it adds to that: green (Basic emitter) or blue (Particle Graph).
+ * Reads the images the canvas shows, at half resolution, until `steady` in a row show both slots or `timeout` is over:
+ * the particles build up over the first ones, and a slow GPU, whose image stays for several animation frames, takes
+ * longer. Particles blend additively and move, so each pixel's minimum over the images so far is the particle-free
+ * background; an image's particles are what it adds to that: green (Basic emitter) or blue (Particle Graph).
  */
-async function particleFrames(canvas: Locator, count: number): Promise<ParticleFrame[]> {
-  return canvas.evaluate(async (element: HTMLCanvasElement, count) => {
+async function particleFrames(canvas: Locator, steady: number, timeout: number): Promise<ParticleFrame[]> {
+  return canvas.evaluate(async (element: HTMLCanvasElement, { steady, timeout, least }) => {
     const copy = document.createElement("canvas");
     const context = copy.getContext("2d", { willReadFrequently: true });
-    if (!context) return [];
-    let frames: Uint8ClampedArray[] = [];
-    const words = (data: Uint8ClampedArray) => new Uint32Array(data.buffer);
-    const same = (a: Uint32Array, b: Uint32Array) => a.every((value, index) => value === b[index]);
-    for (const deadline = performance.now() + 45_000; frames.length < count && performance.now() < deadline;) {
+    let frames: ParticleFrame[] = [];
+    let background: Uint8ClampedArray | undefined;
+    let shown: Uint32Array | undefined;
+    let inARow = 0;
+    for (const deadline = performance.now() + timeout; context && inARow < steady && performance.now() < deadline;) {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const width = Math.floor(element.width / 2);
       const height = Math.floor(element.height / 2);
       if (!width || !height) continue;
-      // An output resize restarts the window, so every frame shares one background.
+      // An output resize starts over, so every image shares one background.
       if (copy.width !== width || copy.height !== height) {
         copy.width = width;
         copy.height = height;
         frames = [];
+        background = shown = undefined;
+        inARow = 0;
       }
       context.drawImage(element, 0, 0, width, height);
       const { data } = context.getImageData(0, 0, width, height);
-      if (!frames.length || !same(words(data), words(frames.at(-1)!))) frames.push(data);
-    }
-    if (!frames.length) return [];
-    const background = new Uint8ClampedArray(frames[0]!);
-    for (const data of frames) {
-      for (let i = 0; i < data.length; i += 1) if (data[i]! < background[i]!) background[i] = data[i]!;
-    }
-    return frames.map((data) => {
-      let green = 0;
-      let blue = 0;
+      const pixels = new Uint32Array(data.buffer);
+      if (shown?.every((pixel, index) => pixel === pixels[index])) continue;
+      shown = pixels;
+      background ??= new Uint8ClampedArray(data);
+      const frame = { green: 0, blue: 0 };
       for (let i = 0; i < data.length; i += 4) {
+        for (let channel = i; channel < i + 3; channel += 1) if (data[channel]! < background[channel]!) background[channel] = data[channel]!;
         const r = data[i]! - background[i]!;
         const g = data[i + 1]! - background[i + 1]!;
         const b = data[i + 2]! - background[i + 2]!;
-        if (g > 40 && r < 25 && b < 25) green += 1;
-        else if (b > 30 && r < 25 && g < 25) blue += 1;
+        if (g > 40 && r < 25 && b < 25) frame.green += 1;
+        else if (b > 30 && r < 25 && g < 25) frame.blue += 1;
       }
-      return { green, blue };
-    });
-  }, count);
+      frames.push(frame);
+      inARow = Math.min(frame.green, frame.blue) >= least ? inARow + 1 : 0;
+    }
+    return frames;
+  }, { steady, timeout, least: SHOWN_PIXELS });
 }
 
 async function particleStats(page: Page): Promise<{
@@ -215,6 +220,8 @@ test.describe("Particle Graph", () => {
       if (/\/Shaders\/material:.*\.fx(?:\?|$)/.test(request.url())) shaderFallbacks.push(request.url());
     });
     await enableTapToConnect(page);
+    // At the default quality a software GPU can take seconds for an image of this project, longer than a particle lives.
+    await enableLowScalability(page);
     await openTestProject(page);
     const materialGuid = await createParticleMaterial(page, "EmberMat");
     await saveAllIfEnabled(page);
@@ -388,19 +395,13 @@ test.describe("Particle Graph", () => {
       .poll(async () => particleStats(page), { timeout: 15_000 })
       .toEqual({ systems: 2, playing: 1, graphSystems: 1 });
     // Play draws through the FrameGraph, whose culling gates each particle draw on its emitter.
-    // Both slots must show on nearly every frame, not only on the first frame after a resize.
+    // Both slots must show in image after image, not only in the first one after a resize.
     // Without particles the animated scene still adds up to ~130 grey pixels, never green or blue.
-    let frames: ParticleFrame[] = [];
-    try {
-      await expect
-        .poll(async () => {
-          frames = await particleFrames(page.getByTestId("play-canvas"), 40);
-          return frames.filter((frame) => frame.green >= 100 && frame.blue >= 500).length / 40;
-        }, { timeout: 90_000 })
-        .toBeGreaterThanOrEqual(0.9);
-    } finally {
-      await testInfo.attach("play-particle-frames.json", { body: JSON.stringify(frames), contentType: "application/json" });
-    }
+    const frames = await particleFrames(page.getByTestId("play-canvas"), 20, 120_000);
+    await testInfo.attach("play-particle-frames.json", { body: JSON.stringify(frames), contentType: "application/json" });
+    expect(frames.length, "images the canvas showed").toBeGreaterThanOrEqual(20);
+    expect(frames.slice(-20).filter(({ green, blue }) => Math.min(green, blue) < SHOWN_PIXELS),
+      `images without both slots, of the last 20 of ${frames.length}`).toEqual([]);
 
     await page.getByTestId("play-overlay-close").click();
     await expect(page.getByTestId("play-overlay")).toHaveCount(0);

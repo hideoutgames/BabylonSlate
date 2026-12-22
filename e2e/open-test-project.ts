@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { applyScalabilityPatch, defaultScalabilitySettings, qualityPresetPatch } from "../packages/core/src/index";
 import { acceptUnsavedPlayPrompts } from "./unsaved-play";
 import { saveAllIfEnabled } from "./save-all";
 
@@ -35,6 +36,22 @@ export async function enableTapToConnect(page: Page): Promise<void> {
 }
 
 /** The editor mounts beneath the splash before it accepts input. */
+/**
+ * The editor and Play draw with this device's Low Scalability on every load, for specs that need Play's images to come
+ * quickly on a software GPU.
+ */
+export async function enableLowScalability(page: Page): Promise<void> {
+  const low = applyScalabilityPatch(defaultScalabilitySettings(false), qualityPresetPatch("low"));
+  await page.addInitScript(({ key, scalability }) => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
+      localStorage.setItem(key, JSON.stringify({ ...stored, scalability }));
+    } catch {
+      // Frames without storage (about:blank) keep their defaults.
+    }
+  }, { key: "haptic:engine-settings", scalability: low });
+}
+
 export async function waitForEditorInteractive(page: Page): Promise<void> {
   await acceptUnsavedPlayPrompts(page);
   await expect(page.getByTestId("editor-chrome-bar")).toBeVisible({
