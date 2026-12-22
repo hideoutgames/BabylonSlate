@@ -103,7 +103,7 @@ export class PhysicsReadback {
             position: { x: 0, y: 0, z: 0 },
             rotation: { x: 0, y: 0, z: 0, w: 1 },
           });
-          if (!this.host.backend.readBodyTransform(bodyId, pose)) continue;
+          if (!this.readBodyPose(actor, bodyId, pose)) continue;
           poses.set(actorId, pose);
           this.posesUsed++;
         }
@@ -157,10 +157,17 @@ export class PhysicsReadback {
       return;
     }
     const pose = (this.posePool[this.posesUsed] ??= { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
-    if (!host.backend.readBodyTransform(bodyId, pose)) return;
+    if (!this.readBodyPose(owner, bodyId, pose)) return;
     this.bodyPoses.set(actorId, pose);
     this.posesUsed++;
   };
+
+  /** A body's native pose. A 2D world has no depth, so its bodies stay at the one their actor has (its Z-Order). */
+  private readBodyPose(actor: Actor, bodyId: string, out: PhysicsTransform): boolean {
+    if (!this.host.backend.readBodyTransform(bodyId, out)) return false;
+    if (this.host.backend.kind === "2d") out.position.z = (this.host.passTransforms().get(actor.guid) ?? actor.transform).position.z;
+    return true;
+  }
 
   /** True if any live ancestor of `actor` was read back as moved in this step. */
   private hasMovedAncestor(actor: Actor): boolean {

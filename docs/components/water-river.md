@@ -22,7 +22,7 @@ Select an actor, then choose **Add Component > Water > Water River**. You can al
 | Flow Speed | Speed of the current along the path, in centimetres per second, -10,000 to 10,000. Default 150. |
 | Surface Resolution | Mesh detail, 8 to 128. Default 48. |
 | Curvature | 0 joins points with straight reaches. 1 bends the river smoothly through every point. Default 1. |
-| Path Point Count | Number of points, 2 to 128. Default 2. |
+| Path Point Count | Number of points, 2 to 128. A smaller number removes the last points. Default 2. |
 | Path Point 1, 2, ... | The position of each point in local space, from upstream to downstream. Y sets the water level. |
 | Path Point 1, 2, ... Width Scale | Multiplies Width at that point, 0.05 to 20. Default 1. |
 

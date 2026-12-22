@@ -1255,6 +1255,25 @@ function validateCreateEvent(
   ];
 }
 
+/** Functions of the Class whose names give one identifier (`Do Thing`, `Do_Thing`): its module can hold only one of them. */
+function validateFunctionNames(graphs: readonly LogicGraph[], ctx: TypeContext): Diagnostic[] {
+  const names = new Map<string, string>();
+  return (ctx.members ?? []).flatMap((member) => {
+    if (member.kind !== "function" || (ctx.classId && member.classId !== ctx.classId)) return [];
+    const ident = jsIdent(member.name);
+    const other = names.get(ident);
+    if (other === undefined) names.set(ident, member.name);
+    return other === undefined ? [] : [diagnostic({
+      code: "function.name_collision",
+      message: other === member.name
+        ? `Function "${member.name}" is declared more than once in this Class. Rename or delete one of them.`
+        : `Functions "${other}" and "${member.name}" compile to the same name "${ident}". Rename one of them.`,
+      assetGuid: ctx.assetGuid,
+      graphId: graphs[0]?.id ?? "",
+    })];
+  });
+}
+
 /**
  * Class-level Event Dispatcher checks, once per `validateGraphs` call: two
  * dispatchers in the class lineage that compile to one runtime name, and
@@ -2099,6 +2118,7 @@ export function validateGraphs(
   diagnostics.push(...validateInterfaceAndOverrides(graphs, ctx));
   diagnostics.push(...validateFunctionExecPins(graphs, ctx));
   diagnostics.push(...validateCustomEventNames(graphs, ctx));
+  diagnostics.push(...validateFunctionNames(graphs, ctx));
   diagnostics.push(...validateDispatcherDeclarations(graphs, ctx));
   diagnostics.push(...validateMemberDeclarations(graphs, ctx));
   // Registered rules see every graph; their node diagnostics follow the same compiled-node filter.

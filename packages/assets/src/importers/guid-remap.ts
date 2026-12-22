@@ -127,8 +127,9 @@ function remapPayload(
  * Rewrite any guid in `results` that collides with `existingGuids`, with
  * every reference in the set (dependencies, header payloads and document
  * chunks, and the entry's own `attachToGuid` when it points inside the same
- * batch) following it. Cross-project import remaps colliding guids; template
- * instantiate keeps guids as-is by never calling this with a colliding set.
+ * batch) following it, and name the guid it had (`copyOf`). Cross-project
+ * import remaps colliding guids; template instantiate keeps guids as-is by
+ * never calling this with a colliding set.
  */
 export function remapImportResultGuids(
   results: ImportResult[],
@@ -141,7 +142,9 @@ export function remapImportResultGuids(
       remap.set(result.guid, newAssetGuid());
     }
   }
-  return applyImportGuidRemap(results, remap);
+  if (remap.size === 0) return results;
+  return applyImportGuidRemap(results, remap)
+    .map((result, index) => remap.has(results[index]!.guid) ? { ...result, copyOf: results[index]!.guid } : result);
 }
 
 /**

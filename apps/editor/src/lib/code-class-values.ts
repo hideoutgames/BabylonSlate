@@ -12,6 +12,7 @@
  * `Minion` to the class itself) and JavaScript's own globals are left alone. A class value is a class id, not a
  * JavaScript class, so `instanceof` on it is a warning.
  */
+import { isCodeIdentifier } from "@haptic/core";
 import type { CodeCompileResult } from "./code-compile";
 import { CODE_API_SCOPE, type CodeApiParse } from "./code-api-compile";
 import { CODE_EVENT_DISPATCHER, type CodeSourceDiagnostic } from "./code-source";
@@ -136,7 +137,7 @@ export function codeClassValues(
   for (const [name, entries] of codeClasses) for (const entry of entries) add(name, classValue(entry.classId));
   for (const classId of graphClasses) add(classId, classValue(classId));
   for (const iface of extras.interfaces ?? []) add(codeInterfaceIdentifier(iface.name), { kind: "interface", iface });
-  return new Map([...found].flatMap(([name, values]) => values.length === 1 && /^[A-Za-z_$][\w$]*$/.test(name) ? [[name, values[0]!] as const] : []));
+  return new Map([...found].flatMap(([name, values]) => values.length === 1 && isCodeIdentifier(name) ? [[name, values[0]!] as const] : []));
 }
 
 /** The JavaScript a bound name's value is, on the module's `__define` line. */

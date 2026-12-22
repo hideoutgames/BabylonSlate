@@ -863,9 +863,9 @@ describe("SettingsModal project authoring", () => {
       <SettingsModal open onOpenChange={() => {}} scope="project" />,
     );
     fireEvent.click(screen.getByTestId("settings-modal-category-game"));
-    fireEvent.change(screen.getByTestId("settings-sorting-layers-0-value"), {
-      target: { value: "Far" },
-    });
+    const layer = screen.getByTestId("settings-sorting-layers-0-value");
+    fireEvent.change(layer, { target: { value: "Far" } });
+    fireEvent.blur(layer);
     expect(updateProjectSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         twoD: expect.objectContaining({

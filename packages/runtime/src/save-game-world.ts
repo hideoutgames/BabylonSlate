@@ -155,6 +155,8 @@ export class SaveGameWorld {
   private readonly tracked = new Map<string, TrackedActor>();
   private readonly identity = new WeakMap<Actor, string>();
   private scene = "";
+  /** The world as Play left it, once `keepFinalState` ran: what a capture answers with, and the actors a field may name. */
+  private final: { capture(): SaveGameValue; actorIds: ReadonlySet<string> } | null = null;
 
   constructor(host: SaveGameWorldHost) { this.host = host; }
 
@@ -163,8 +165,27 @@ export class SaveGameWorld {
     return this.identity.get(actor) ?? actor.guid;
   }
 
+  get hasFinalState(): boolean { return this.final !== null; }
+
+  /**
+   * Play stops: the World ends before the boundary of a save requested in Event On End, or still queued, comes, so those
+   * saves store what it holds now. A state no save can hold fails them as it would have failed at their boundary.
+   */
+  keepFinalState(): void {
+    const actorIds = new Set(this.liveTargets().keys());
+    let capture: () => SaveGameValue;
+    try {
+      const state = this.capture();
+      capture = () => state;
+    } catch (error) {
+      capture = () => { throw error; };
+    }
+    this.final = { capture, actorIds };
+  }
+
   validateDataReferences(data: object, definition: SaveGameDefinition, staged?: unknown): void {
-    const targets = staged ? (staged as StagedWorldSave).targets : this.liveTargets();
+    const targets = staged ? (staged as StagedWorldSave).targets : this.final ? null : this.liveTargets();
+    const available = (id: string) => targets ? targets.get(id)?.destroyed === false : this.final!.actorIds.has(id);
     const references: string[] = [];
     for (const field of definition.fields) {
       if (field.type !== "actor") continue;
@@ -173,7 +194,7 @@ export class SaveGameWorld {
         : field.container === "array" && Array.isArray(value) ? value : [value];
       for (const id of ids) {
         if (id === null) continue;
-        if (typeof id !== "string" || !targets.has(id) || targets.get(id)!.destroyed) {
+        if (typeof id !== "string" || !available(id)) {
           throw new SaveGameError("incompatible", `Save Game actor field is unavailable: ${field.name}`);
         }
         references.push(id);
@@ -338,6 +359,7 @@ export class SaveGameWorld {
   }
 
   capture(): SaveGameValue {
+    if (this.final) return this.final.capture();
     this.updateScene();
     for (const actor of this.host.world.getActors()) this.register(actor, this.host.isSpawned(actor));
     const actors = [...this.tracked.values()].filter((entry) => !entry.actor.destroyed || entry.selection.destruction)

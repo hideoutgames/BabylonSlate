@@ -356,7 +356,7 @@ describe("DocumentService", () => {
       () => service.updateGraph(graphId, { nodes: [], edges: [] }),
       () => service.updateAssetDocument(assetId, { name: "Changed" }),
       () => service.replaceLoadedContent(sceneId, createDefaultScene()),
-      () => service.patchLoadedContent(graphId, { nodes: [], edges: [] }),
+      () => service.applyFileRewrite(graphId, () => ({ nodes: [], edges: [] })),
     ];
     for (const mutation of mutations) expect(mutation).toThrow("Session owns the baseline.");
     expect(service.getOpenDocumentsOrdered()).toEqual(before);
@@ -1268,15 +1268,35 @@ describe("DocumentService", () => {
       edges: [],
     } as never);
     expect(service.getDocument(graphId)?.dirty).toBe(true);
-    service.patchLoadedContent(graphId, {
-      nodes: [{ id: "n1", type: "debug.log", position: { x: 0, y: 0 }, data: { "default:asset": null } }],
-      edges: [],
-    } as never);
+    service.applyFileRewrite(graphId, (content) => ({
+      ...content,
+      nodes: (content as { nodes: Array<{ data: object }> }).nodes.map((node) => ({ ...node, data: { "default:asset": null } })),
+    }));
     expect(service.getDocument(graphId)?.dirty).toBe(true);
     expect(
       (service.getDocument(graphId)?.content as { nodes: Array<{ data: unknown }> })
         .nodes[0]?.data,
     ).toEqual({ "default:asset": null });
+  });
+
+  it("is saved after its file and tab get the same rewrite, and unsaved when the file kept its content", () => {
+    const service = new DocumentService();
+    const id = documentId({ kind: "material", path: "assets/Wall.hasset" });
+    const open = { id, ref: { kind: "material" as const, path: "assets/Wall.hasset", label: "Wall" }, content: { texture: "brick", tint: 1 }, layout: null, dirty: false };
+    service.getState().openDocuments.set(id, open);
+    service.markAllClean([open]);
+    const clear = (content: object) => ({ ...content, texture: null });
+
+    expect(service.applyFileRewrite(id, clear)).toBe(true);
+    expect(service.getDocument(id)).toMatchObject({ content: { texture: null, tint: 1 }, dirty: false });
+    // Back to what the file held before the rewrite is an edit now.
+    service.updateAssetDocument(id, { texture: "brick", tint: 1 });
+    expect(service.getDocument(id)?.dirty).toBe(true);
+
+    service.markAllClean([service.getDocument(id)!]);
+    expect(service.applyFileRewrite(id, clear, false)).toBe(true);
+    expect(service.getDocument(id)?.dirty).toBe(true);
+    expect(service.applyFileRewrite(id, (content) => content)).toBe(false);
   });
 
   it("defers a restored Trace read and reports a missing file when activated", async () => {
@@ -1366,8 +1386,8 @@ describe("DocumentService revisions", () => {
       kinds: ["material"],
     },
     {
-      name: "a quiet patch",
-      act: (f) => f.service.patchLoadedContent(f.scene, { ...createDefaultScene(), name: "Synced" }),
+      name: "a rewrite of its file",
+      act: (f) => f.service.applyFileRewrite(f.scene, (content) => ({ ...content, name: "Synced" })),
       kinds: ["scene"],
     },
     {

@@ -187,7 +187,7 @@ function onCommand(command: CommandMessage): void {
     // player terminates this worker, only once their save writes are answered.
     const rt = runtime;
     const generation = bootGeneration;
-    void saveStorage.whenIdle().then(() => {
+    void whenSavesWritten().then(() => {
       if (runtime === rt && generation === bootGeneration) queueCommand(command);
     });
     return;
@@ -256,6 +256,11 @@ function ensureRuntime(seed = 1): RuntimeDriver {
     });
   }
   return runtime;
+}
+
+/** The runtime's saves have finished, which idle storage alone does not say: a save encodes between its requests. */
+function whenSavesWritten(): Promise<unknown> {
+  return Promise.all([runtime?.savesSettled(), saveStorage.whenIdle()]);
 }
 
 const pauseGate = createPlayPauseGate({
@@ -554,7 +559,7 @@ function handleControl(msg: ControlMessage): void {
       stopConsoleCapture = null;
       // End Play and On Game End may still be writing saves through the host:
       // report the stop once they finish, so the host keeps this worker until then.
-      void saveStorage.whenIdle().then(() => onCommand({ type: "runtimeStopped" }));
+      void whenSavesWritten().then(() => onCommand({ type: "runtimeStopped" }));
       return;
     }
     case "setPaused":

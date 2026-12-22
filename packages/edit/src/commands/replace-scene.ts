@@ -75,7 +75,6 @@ function equalJson(left: unknown, right: unknown): boolean {
  */
 export class ReplaceSceneCommand implements EditCommand<SerializedScene> {
   readonly type = "scene.replace";
-  readonly label = "Apply Simulation Changes";
   static isNoop(from: SerializedScene, to: SerializedScene): boolean { return equalJson(from, to); }
   readonly from: SerializedScene;
   readonly to: SerializedScene;

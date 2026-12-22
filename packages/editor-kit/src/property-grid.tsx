@@ -145,6 +145,8 @@ export type PropertyRow =
       validate?: (value: number) => string | undefined;
       sensitivity?: number;
       precision?: number;
+      /** One `onChange` when a typed edit or scrub ends, for a value whose change the next one cannot take back (`NumericDragField`). */
+      commitOnEnd?: boolean;
       onChange: (value: number) => void;
       onCommit?: (value: number) => void;
       /**
@@ -166,6 +168,8 @@ export type PropertyRow =
       /** Axes shown but not editable (something else sets them); `status` says why. */
       disabledAxes?: boolean[];
       sensitivity?: number;
+      /** As a number row's: one `onChange` when an axis's typed edit or scrub ends. */
+      commitOnEnd?: boolean;
       onChange: (value: Vector3Value) => void;
       /** Optional per-axis edit; `onChange` still handles whole-row reset. */
       onAxisChange?: (axis: number, value: number) => void;
@@ -715,6 +719,7 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
             sensitivity={row.sensitivity}
             unit={inlineUnit(row)}
             disabled={row.disabled || row.disabledAxes?.[index] === true}
+            commitOnEnd={row.commitOnEnd}
             onChange={(next) => {
               if (linked) {
                 editLinked(index, next);
@@ -814,6 +819,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           precision={row.precision}
           unit={inlineUnit(row)}
           disabled={row.disabled}
+          commitOnEnd={row.commitOnEnd}
           onChange={row.onChange}
           onDragEnd={row.onCommit}
           data-testid={`property-${row.id}`}

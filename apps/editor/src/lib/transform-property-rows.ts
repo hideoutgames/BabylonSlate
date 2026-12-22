@@ -1,7 +1,6 @@
 import type { PropertyRow } from "@haptic/editor-kit";
 import {
   depthFromZOrder,
-  eulerDegreesToQuaternion,
   identitySerializedTransform,
   quaternionToEulerDegrees,
   type SerializedTransform,
@@ -9,6 +8,7 @@ import {
   zOrderFromDepth,
 } from "@haptic/core";
 import type { ScaleLink } from "./linked-scale";
+import { rotationField } from "./rotation-angles";
 
 /**
  * `layer3d` is Scene Layer 3D geometry: placed like 2D (Position XY plus
@@ -34,12 +34,16 @@ export function spatialTransformPropertyRows(
     scaleLink?: ScaleLink;
     /** Scene Layer content: Position is in design pixels (layer units) and shows a px unit; world positions show no unit. */
     pixelUnits?: boolean;
+    /** What the Rotation row edits (`rotationField`): needed where `idPrefix` does not name one object, or it is one of a selection. */
+    rotation?: { field: string; item?: string };
   } = {},
 ): PropertyRow[] {
   const planar = mode !== "3d";
   const twoD = mode === "2d";
   const reset = options.defaults ?? identitySerializedTransform();
   const defaultEuler = quaternionToEulerDegrees(reset.rotation);
+  const rotation = rotationField(options.rotation?.field ?? idPrefix);
+  const angles = rotation.angles(transform.rotation, options.rotation?.item);
   const rows: PropertyRow[] = [
     {
       kind: "vector3",
@@ -76,16 +80,15 @@ export function spatialTransformPropertyRows(
       id: `${idPrefix}-rotation`,
       label: "Rotation",
       unit: "deg",
-      value: twoD
-        ? [quaternionToEulerDegrees(transform.rotation)[2], 0, 0]
-        : quaternionToEulerDegrees(transform.rotation),
+      value: twoD ? [angles[2], 0, 0] : angles,
       defaultValue: twoD ? [defaultEuler[2], 0, 0] : defaultEuler,
       axes: twoD ? ["Z"] : ["X", "Y", "Z"],
       onChange: (next) =>
         onUpdateTransform({
           ...transform,
-          rotation: eulerDegreesToQuaternion(
+          rotation: rotation.rotation(
             twoD ? [0, 0, next[0]] : [next[0], next[1], next[2]],
+            options.rotation?.item,
           ),
         }),
     },

@@ -92,6 +92,28 @@ it("searches values and sorts visible entries without reordering stored data", (
   expect(state.apply).not.toHaveBeenCalled();
 });
 
+it.each(["sorted", "searched"])("keeps a cell on its entry while typing moves it in a %s table", async (table) => {
+  configureEntries(fields, [["apple", "Apple", 10], ["bread", "Bread", 20], ["candle", "Candle", 100]].map(([id, name, damage]) => ({ id: String(id), name: String(name), values: { damage } })));
+  const view = render(<TreeViewFixture />);
+  if (table === "sorted") fireEvent.click(screen.getByRole("button", { name: "Sort by Damage" }));
+  else fireEvent.change(screen.getByRole("textbox", { name: "Search Entries" }), { target: { value: "10" } });
+  const rowIds = () => within(screen.getByRole("grid", { name: "Branch Entries" })).getAllByRole("row").slice(1).map((row) => row.getAttribute("data-testid"));
+  const before = rowIds();
+  const cell = screen.getByRole("textbox", { name: "Apple Damage" });
+  act(() => cell.focus());
+  for (const value of ["2", "25"]) {
+    await act(async () => { fireEvent.change(cell, { target: { value } }); });
+    view.rerender(<TreeViewFixture />);
+  }
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Apple Damage");
+  expect(rowIds()).toEqual(before);
+  await act(async () => { cell.blur(); });
+  view.rerender(<TreeViewFixture />);
+  expect(tree().entries.map((entry) => [entry.name, entry.values.damage])).toEqual([["Apple", 25], ["Bread", 20], ["Candle", 100]]);
+  // Leaving the cells sorts and filters the table by the new value.
+  expect(rowIds()).toEqual((table === "sorted" ? ["bread", "apple", "candle"] : ["candle"]).map((id) => `data-tree-entry-${id}`));
+});
+
 it("hides columns and validation selects and reveals the affected row and field", async () => {
   configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: "invalid" } }, { id: "axe", name: "Axe", values: { damage: 15 } }]);
   render(<TreeViewFixture />);

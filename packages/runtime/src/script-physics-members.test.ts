@@ -26,6 +26,7 @@ function physicsContext(world: World, sync: PhysicsWorldSync) {
     physicsFor: () => sync,
     ragdolls: { addImpulse: () => false, retireActor: () => {} },
     movement: { addImpulse: () => false },
+    navigation: () => ({ placeAgent: () => {} }),
     waterTime: () => 0,
     actorName: (actor) => actor.guid,
     warnActor: () => {},
@@ -107,6 +108,26 @@ describe("script physics members", () => {
       expect(ctx.isActorCollisionEnabled(near)).toBe(true);
       expect(published()).toEqual(authored);
       expect(guids(ctx.multiTrace(null, at(0), at(10), "Static"))).toEqual(["near", "far"]);
+    } finally {
+      sync.dispose();
+    }
+  });
+
+  it("collides with an actor spawned under the guid of one destroyed with its collision off, as a restarted Scene does", async () => {
+    const sync = new PhysicsWorldSync(await backendFor("havok"));
+    const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
+    try {
+      const wall = spawnBody(world, "wall", 4, "static");
+      sync.syncFromWorld(world);
+      const ctx = physicsContext(world, sync);
+      ctx.setActorCollisionEnabled(wall, false);
+      expect(ctx.multiTrace(null, at(0), at(10))).toEqual([]);
+      world.destroyActorInstance(wall);
+      world.flushPending();
+      const restarted = spawnBody(world, "wall", 4, "static");
+      expect(ctx.isActorCollisionEnabled(restarted)).toBe(true);
+      sync.syncFromWorld(world);
+      expect(ctx.multiTrace(null, at(0), at(10)).map((hit) => hit.Actor)).toEqual([restarted]);
     } finally {
       sync.dispose();
     }

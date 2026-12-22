@@ -57,6 +57,7 @@ import {
 import { docsContentSecurityPolicy, editorContentSecurityPolicy, inlineScriptHashes, playerContentSecurityPolicy } from "./content-security-policy";
 import { automaticUpdatesEnabled, createDesktopUpdates, updatesSupported, type DesktopUpdateStatus } from "./desktop-updates";
 import { DesktopProjectWatcher } from "./desktop-project-watch";
+import { confirmsDiscardingChanges } from "./desktop-unsaved-changes";
 import { deleteDesktopProject, DesktopLibraries, DesktopProjectRelocation, libraryIpcHandlers, MAX_RELOCATION_MANIFEST_BYTES, OPEN_IN_OTHER_WINDOW_MESSAGE, STORAGE_OPERATIONS, windowWithProject } from "./desktop-storage-ipc";
 import { editorMenuTemplate, hostIdentity } from "./desktop-shell";
 
@@ -192,6 +193,9 @@ async function createWindow(): Promise<void> {
   // Fires once a new main-frame document commits; same-document navigations
   // and navigations that never commit keep the current page's state.
   window.webContents.on("did-navigate", () => releaseOwner(contentsId));
+  window.webContents.on("will-prevent-unload", event => {
+    if (confirmsDiscardingChanges(options => dialog.showMessageBoxSync(window, options))) event.preventDefault();
+  });
   // Windows can terminate an installer during shutdown/logoff. Keep it cached
   // for a subsequent normal exit instead.
   window.on("session-end", () => updates?.setEnabled(false));

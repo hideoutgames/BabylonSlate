@@ -62,4 +62,15 @@ describe("timelineEventKeysInSweeps", () => {
     expect(fired(tracks, advanceTimelinePlayback(playing("pingPong", 1.5), 2, 1))).toEqual(["a@2"]);
     expect(fired(tracks, advanceTimelinePlayback(playing("pingPong", 0.5, -1), 2, 1.75))).toEqual(["a@0", "a@1", "b@1"]);
   });
+
+  it("fires an end once when a step of a Ping Pong stops exactly on it", () => {
+    let state = playing("pingPong", 1.5);
+    const steps = Array.from({ length: 6 }, () => {
+      const result = advanceTimelinePlayback(state, 2, 0.5);
+      state = result.state;
+      return fired(tracks, result);
+    });
+    expect(steps).toEqual([[], ["a@2"], [], ["a@1", "b@1"], [], ["a@0"]]);
+    expect(state).toMatchObject({ time: 0.5, direction: 1 });
+  });
 });

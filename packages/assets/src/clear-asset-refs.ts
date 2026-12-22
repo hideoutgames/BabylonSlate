@@ -1,4 +1,4 @@
-import type { ProjectSettings } from "@haptic/core";
+import { foliageBatchInfos, parseFoliageProperties, serializeFoliageProperties, type ProjectSettings } from "@haptic/core";
 import { removeTilemapTileset, type TilemapPayload } from "./tilemap-payload";
 import { isDataAssetPayload, isDataGraphNodePayload, mapDataAssetReferences, mapDataGraphReferences, mapDataGraphLiteralReferences, type DataDefinitionFieldsResolver } from "./data-asset-refs";
 
@@ -49,6 +49,19 @@ function clearDeletedTilesets<T>(value: T, deletedGuids: ReadonlySet<string>): T
     if (typeof ref?.guid === "string" && deletedGuids.has(ref.guid)) next = removeTilemapTileset(next, ref.guid);
   }
   return next as unknown as T;
+}
+
+/**
+ * A Foliage component's batches of deleted Models removed with their instances, which its data holds by batch order:
+ * a batch left there without its Model would make every other Model's instances unreadable.
+ */
+function clearDeletedFoliage(component: Record<string, unknown>, deletedGuids: ReadonlySet<string>): Record<string, unknown> {
+  if (component.classId !== "FoliageComponent") return component;
+  const deleted = (batch: { modelGuid: string }) => deletedGuids.has(batch.modelGuid);
+  if (!foliageBatchInfos(component.properties).some(deleted)) return component;
+  const foliage = parseFoliageProperties(component.properties);
+  if (foliage.unreadable) return component;
+  return { ...component, properties: serializeFoliageProperties({ ...foliage, batches: foliage.batches.filter((batch) => !deleted(batch)) }) };
 }
 
 /**
@@ -129,11 +142,11 @@ function walk(
     return changed ? next : value;
   }
   if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
+    const record = clearDeletedFoliage(value as Record<string, unknown>, deletedGuids);
     if (typeof record.Name === "string" && typeof record.Asset === "string" && deletedGuids.has(record.Asset)) return { ...record, Name: "", Asset: "" };
     const mapped = mapDataGraphLiteralReferences(record, (reference, kind) =>
       deletedGuids.has(reference) || (kind === "class" && deletedClassNames.has(reference)) ? null : reference, definitionFields);
-    let changed = mapped !== record;
+    let changed = record !== value || mapped !== record;
     const next: Record<string, unknown> = {};
     for (const [childKey, entry] of Object.entries(record)) {
       const walked = Array.isArray(record.dataSchema) && (childKey === "dataSchema" || childKey === "default:values") ? mapped[childKey] : walk(

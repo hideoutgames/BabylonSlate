@@ -35,6 +35,13 @@ describe("pasteComponentData", () => {
       .not.toHaveProperty("materialInstance");
   });
 
+  it("replaces the target's Class variable values with the copy's, and clears them when the copy has none", () => {
+    const gauge: SerializedComponent = { id: "health", classId: "Gauge", properties: {}, variables: { "member-max": 1, "member-min": 0 } };
+    const pasted = pasteComponentData(gauge, copyComponentData({ classId: "Gauge", properties: {}, variables: { "member-max": 250 } }));
+    expect(pasted.variables).toEqual({ "member-max": 250 });
+    expect(pasteComponentData(pasted, copyComponentData({ classId: "Gauge", properties: {} }))).not.toHaveProperty("variables");
+  });
+
   it("keeps no slot the target never had, and leaves a component of another class unchanged", () => {
     const unslotted = { ...target, properties: { text: "Old" } };
     expect(pasteComponentData(unslotted, { classId: "2DRichTextComponent", properties: { text: "New", layoutSlot: { padding: [2, 2, 2, 2] } } }).properties)

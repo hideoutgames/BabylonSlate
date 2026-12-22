@@ -44,6 +44,8 @@ export function pathPropertyRows({
       min: minPoints,
       max: 128,
       description: pointsDescription,
+      // Fewer points drop the last ones.
+      commitOnEnd: true,
       onChange: (count) => {
         if (!Number.isFinite(count)) return;
         const length = Math.max(minPoints, Math.min(128, Math.round(count)));

@@ -104,6 +104,20 @@ export class SessionBoundaries {
     this.saveGameWorld?.forgetTracked();
   }
 
+  /**
+   * Stop begins, with the World still whole: saves requested from now on, or still queued, store it as it is. A game that
+   * stops inside a blocking or Scene load is at no checkpoint, so it keeps none and those saves fail.
+   */
+  keepFinalState(): void {
+    const realizer = this.host.sceneRealizer();
+    if (!this.host.blocks().active && !realizer.blocked && !realizer.realizing) this.saveGameWorld?.keepFinalState();
+  }
+
+  /** Every save requested so far has been written, or has failed and was reported. */
+  savesSettled(): Promise<void> {
+    return this.service?.whenIdle() ?? Promise.resolve();
+  }
+
   /** Play stops: Save Game tracks nothing more. */
   dispose(): void {
     this.saveGameWorld?.forgetTracked();
@@ -170,6 +184,9 @@ export class SessionBoundaries {
     });
     this.saveGameWorld = state;
     for (const actor of world.getActors()) state.register(actor, this.savedActors.has(actor));
+    const assertRunning = () => {
+      if (this.host.stopped()) throw new SaveGameError("unavailable", "The game session has stopped.");
+    };
     const service = new SaveGameService({
       ...options,
       // Save Data's Enum values are member ids in the file and records are keyed by field id; the game has names.
@@ -187,6 +204,10 @@ export class SessionBoundaries {
         },
       },
       onValuesNotRestored: (message) => this.host.reportWarning("save.values_not_restored", `The loaded save has values the game no longer takes. ${message}`),
+      // No graph is left to run Failed once the session has stopped.
+      onSaveFailed: (error) => {
+        if (this.host.stopped()) this.host.reportWarning("save.not_saved", `The game ended without saving. ${error.message}`);
+      },
       atBoundary: async (operation) => {
         // Promise scheduling enters after the entire synchronous tick, including
         // World's deferred spawn/destroy flush, even when called by a Tick graph.
@@ -195,7 +216,8 @@ export class SessionBoundaries {
         // simulation, also one another owner started later in the requesting tick, passes no game time: the
         // checkpoint waits for it, as a latent continuation does, and never captures inside it.
         for (;;) {
-          if (this.host.stopped()) throw new SaveGameError("unavailable", "The game session has stopped.");
+          // The World has ended: only a save goes on, with the final state (`keepFinalState`).
+          if (this.host.stopped()) return operation();
           if (this.host.sceneRealizer().blocked || this.host.sceneRealizer().realizing) {
             throw new SaveGameError("unavailable", "Wait for scene loading to finish before saving or loading.");
           }
@@ -222,6 +244,7 @@ export class SessionBoundaries {
         }
       },
       captureState: (data) => {
+        if (!state.hasFinalState) assertRunning();
         state.validateDataReferences(data, options.definition);
         return state.capture();
       },
@@ -230,8 +253,8 @@ export class SessionBoundaries {
         state.validateDataReferences(data, options.definition, staged);
         return staged;
       },
-      applyState: (staged) => state.apply(staged),
-      resetState: () => state.reset(),
+      applyState: (staged) => { assertRunning(); state.apply(staged); },
+      resetState: () => { assertRunning(); state.reset(); },
       onGameLoaded: (info) => {
         this.pendingGameLoaded = () => {
           // Only the Game Instance and GameSubsystems handle On Game Loaded.

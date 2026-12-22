@@ -199,11 +199,13 @@ export function ProjectGameSettings({
           <FieldLabel className="sr-only">Sorting Layers</FieldLabel>
           <NamedListEditor
             values={twoD.sortingLayers}
-            onChange={(sortingLayers) =>
+            onChange={(sortingLayers) => {
+              // A name another layer has is ignored: the project keeps one of each, so a layer would go.
+              if (new Set(sortingLayers).size < sortingLayers.length) return;
               updateProjectSettings({
                 twoD: { ...twoD, sortingLayers },
-              })
-            }
+              });
+            }}
             itemLabel="Sorting Layer"
             addPlaceholder="New Layer"
             addLabel="Add Layer"

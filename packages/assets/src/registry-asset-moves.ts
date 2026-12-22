@@ -179,8 +179,11 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
     host.repathUnlistedFiles((path) => path === asset.path ? newPath : path);
     return host.indexHeader(asset.rootId, newPath, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, await host.statMtime(storage, newPath));
   }
+  const previousMtime = await host.statMtime(storage, asset.path);
   await storage.writeBinary(asset.path, encoded);
-  return host.indexHeader(asset.rootId, asset.path, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, await host.statMtime(storage, asset.path));
+  const mtime = await host.statMtime(storage, asset.path);
+  host.reportOwnWrite({ path: asset.path, previousMtime, mtime });
+  return host.indexHeader(asset.rootId, asset.path, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, mtime);
 }
 
 /** An unsaved asset moves in memory: nothing is written, and the old path stops existing. */

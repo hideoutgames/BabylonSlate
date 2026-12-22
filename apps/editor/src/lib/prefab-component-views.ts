@@ -80,6 +80,7 @@ export function stripInheritance(
       ...(rest.name ? { name: rest.name } : {}),
       ...(rest.category !== undefined ? { category: rest.category } : {}),
       properties: { ...rest.properties },
+      ...(rest.variables ? { variables: rest.variables } : {}),
       parentId: rest.parentId ?? null,
       ...(rest.transform ? { transform: rest.transform } : {}),
       ...(rest.materialInstance ? { materialInstance: rest.materialInstance } : {}),

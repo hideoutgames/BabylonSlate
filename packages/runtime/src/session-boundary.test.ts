@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createActor, createDefaultScene } from "@haptic/core";
 import type { CommandMessage, SessionBoundaryRequest, SessionBoundaryResult } from "@haptic/bridge";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
+import { compileClassScript, graphNode, startGraphScenario, wire } from "./testing/graph-scenario";
 
 const makeRuntime = (options: Partial<Parameters<typeof createInProcessRuntime>[0]> = {}) =>
   createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 7,
@@ -73,6 +75,32 @@ describe("runtime session boundaries", () => {
       expect(await boundary({ kind: "step" })).toMatchObject({ success: false, paused: true, tickIndex: 3 });
       expect((await boundary({ kind: "pause", reason: "lifecycle", paused: false })).pauseReasons).toEqual(["user"]);
     } finally { runtime.stop(); }
+  });
+
+  it("runs what a finished load was holding on Next Frame, and nothing before it", async () => {
+    const registry = createDefaultNodeRegistry();
+    const loader = compileClassScript({ registry, classId: "Loader", graph: { id: "event-graph", kind: "event", nodes: [
+      graphNode(registry, "begin", "flow.event.beginPlay"), graphNode(registry, "load", "assets.asyncLoad", { "default:asset": "thing" }),
+      graphNode(registry, "log", "debug.log", { category: "Scenario", "default:message": "loaded" }),
+    ], edges: [wire("begin", "execOut", "load", "execIn"), wire("load", "completed", "log", "execIn")] } });
+    const scenario = await startGraphScenario({ scripts: [loader], actors: [createActor("loader", "Loader", { classId: "Loader" })] });
+    try {
+      let requestId = 0;
+      const boundary = async (action: SessionBoundaryRequest["action"]) => {
+        const result = await scenario.runtime.requestSessionBoundary({ sessionGeneration: 0, requestId: ++requestId, action });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return result;
+      };
+      await scenario.tick();
+      await boundary({ kind: "pause", reason: "user", paused: true });
+      const request = scenario.commands.find((command) => command.type === "assetPreload");
+      if (request?.type !== "assetPreload") throw new Error("No load request");
+      scenario.runtime.notifyAssetPreloadResult({ preloadId: request.preloadId, success: true, progress: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(scenario.logs("Scenario")).toEqual([]);
+      expect(await boundary({ kind: "step" })).toMatchObject({ success: true, paused: true });
+      expect(scenario.logs("Scenario")).toEqual(["loaded"]);
+    } finally { scenario.stop(); }
   });
 
   it("holds the game while the view waits for render pipelines and resumes without catching up", async () => {

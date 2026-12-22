@@ -287,6 +287,24 @@ describe("TilemapDetails", () => {
     );
   });
 
+  it("keeps the painted tiles while a wider Map Width is typed, and on Escape", async () => {
+    let initial = mapWithGround();
+    for (let x = 0; x < 64; x += 1) initial = setTile(initial, "layer-1", x, 0, 1);
+    const onChange = vi.fn();
+    render(<TilemapHarness initial={initial as unknown as Record<string, unknown>} onChange={onChange} />);
+    const width = screen.getByTestId("property-mapWidth");
+    act(() => width.focus());
+    fireEvent.change(width, { target: { value: "1" } });
+    fireEvent.keyDown(width, { key: "Escape" });
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => width.focus());
+    for (const value of ["1", "12", "128"]) fireEvent.change(width, { target: { value } });
+    fireEvent.blur(width);
+    const next = normalizeTilemapPayload(onChange.mock.lastCall![0]);
+    expect(next.width).toBe(128);
+    expect(Array.from({ length: 64 }, (_, x) => getTile(next, "layer-1", x, 0))).toEqual(Array(64).fill(1));
+  });
+
   it("adds a second layer and exposes visibility, sorting, and parallax", () => {
     const payload = createDefaultTilemapPayload();
     const onChange = vi.fn();
@@ -653,6 +671,26 @@ describe("TilemapPaint", () => {
     dispatchPointerEvent(canvas, "pointerdown", { pointerId: 1, clientX: 2 * 32 + 16, clientY: 208 });
     dispatchPointerEvent(canvas, "pointerup", { pointerId: 1, clientX: 2 * 32 + 16, clientY: 208 });
     await waitFor(() => expect(canvas.getAttribute("data-terrain")).toBe("ledge"));
+  });
+
+  it.each([["right", 2], ["middle", 1]] as const)("leaves the map alone on a %s-button drag with the Brush", async (_name, button) => {
+    const onChange = vi.fn();
+    render(<TilemapHarness initial={setTile(mapWithGround(), "layer-1", 0, 0, 1) as unknown as Record<string, unknown>} onChange={onChange} />);
+    fireEvent.click(await screen.findByTestId("tilemap-palette-tile-2"));
+    fireEvent.click(screen.getByTestId("tilemap-tool-brush"));
+    const canvas = screen.getByTestId("tilemap-paint-canvas");
+    const drag = (init: { button: number }) => {
+      dispatchPointerEvent(canvas, "pointerdown", { pointerId: 1, pointerType: "mouse", clientX: 16, clientY: 240, ...init });
+      dispatchPointerEvent(canvas, "pointermove", { pointerId: 1, pointerType: "mouse", clientX: 48, clientY: 240, ...init });
+      dispatchPointerEvent(canvas, "pointerup", { pointerId: 1, pointerType: "mouse", clientX: 48, clientY: 240, ...init });
+    };
+    drag({ button });
+    // The primary button's stroke is the first edit.
+    drag({ button: 0 });
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const painted = normalizeTilemapPayload(onChange.mock.lastCall![0]);
+    expect([0, 1, 2].map((x) => getTile(painted, "layer-1", x, 0))).toEqual([2, 2, 0]);
   });
 
   it("re-derives a rectangle from where it started on every move", async () => {

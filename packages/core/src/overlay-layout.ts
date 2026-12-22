@@ -200,13 +200,20 @@ const SAME = 1e-9;
 /** The smallest Width, Height or Radius (pixels) layout writes into a component it resizes. */
 const MIN_RESIZED_PIXELS = 0.1;
 
-/** Measured text layouts by source (or none), font face, style and wrap: steady frames measure nothing. */
-const textLayoutCache = new WeakMap<object, Map<string, Text2DLayout>>();
+/**
+ * Measured text sizes by source (or none), font face, style and wrap: steady frames measure nothing. A whole layout
+ * holds an object per letter, so only those a Size to Revealed reveal reads are kept, and few: a game rewrites long texts
+ * (a clock, a log) many times.
+ */
+const textMeasureCache = new WeakMap<object, { sizes: Map<string, TextExtent>; layouts: Map<string, Text2DLayout> }>();
+type TextExtent = Pick<Text2DLayout, "width" | "height">;
 const NO_SOURCE = {};
 const TEXT_CACHE_LIMIT = 4096;
+const TEXT_LAYOUT_CACHE_LIMIT = 64;
 const msdfIds = new WeakMap<object, number>();
 let nextMsdfId = 0;
-function cachedTextLayout(properties: Record<string, unknown>, rich: boolean, text: OverlayLayoutText | undefined, wrapWidth: number | undefined): Text2DLayout {
+/** The text's measured size, or that of the letters `started` has revealed. */
+function measuredTextExtent(properties: Record<string, unknown>, rich: boolean, text: OverlayLayoutText | undefined, wrapWidth: number | undefined, started?: number): TextExtent {
   const parsed = parseText2DProperties(properties, { rich });
   const face = resolveText2DFontFace(parsed, text?.fonts);
   let msdf = 0;
@@ -214,14 +221,25 @@ function cachedTextLayout(properties: Record<string, unknown>, rich: boolean, te
   const size = face.pixelSize > 0 ? face.pixelSize * parsed.pixelScale : parsed.size;
   const key = [face.stack, face.pixelSize, msdf, rich ? 1 : 0, size, parsed.bold ? 1 : 0, parsed.italic ? 1 : 0, parsed.outline, wrapWidth ?? parsed.wrapWidth, parsed.wrapHeight, parsed.text].join("\u0000");
   const owner = text?.source ?? NO_SOURCE;
-  let cache = textLayoutCache.get(owner);
-  if (!cache) { cache = new Map(); textLayoutCache.set(owner, cache); }
-  const hit = cache.get(key);
+  let cache = textMeasureCache.get(owner);
+  if (!cache) { cache = { sizes: new Map(), layouts: new Map() }; textMeasureCache.set(owner, cache); }
+  const hit = started === undefined ? cache.sizes.get(key) : undefined;
   if (hit) return hit;
-  const layout = layoutText2DComponent(properties, { rich, fonts: text?.fonts, source: text?.source, wrapWidth, measure: true });
-  if (cache.size >= TEXT_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
-  cache.set(key, layout);
-  return layout;
+  const known = cache.layouts.get(key);
+  const layout = known ?? layoutText2DComponent(properties, { rich, fonts: text?.fonts, source: text?.source, wrapWidth, measure: true });
+  if (started !== undefined) {
+    if (!known) remember(cache.layouts, key, layout, TEXT_LAYOUT_CACHE_LIMIT);
+    return text2DRevealedExtent(layout, started);
+  }
+  const extent = { width: layout.width, height: layout.height };
+  remember(cache.sizes, key, extent, TEXT_CACHE_LIMIT);
+  return extent;
+}
+
+/** Adds an entry, dropping the oldest one past `limit`. */
+function remember<T>(cache: Map<string, T>, key: string, value: T, limit: number): void {
+  if (cache.size >= limit) cache.delete(cache.keys().next().value!);
+  cache.set(key, value);
 }
 
 /** How far a text's unwrapped lines may run past its Wrap Width before the Wrap Width counts as breaking them. */
@@ -234,7 +252,7 @@ function slottedTextWrap(properties: Record<string, unknown>, classId: string, o
   const rich = classId === "2DRichTextComponent";
   const parsed = parseText2DProperties(properties, { rich });
   if (!(parsed.wrapWidth > 0)) return 0;
-  const open = cachedTextLayout(properties, rich, options.text, 0);
+  const open = measuredTextExtent(properties, rich, options.text, 0);
   return open.width > parsed.wrapWidth + TEXT_CAP_TOLERANCE ? parsed.wrapWidth : 0;
 }
 
@@ -256,10 +274,9 @@ function overlayTextLinesSize(properties: Record<string, unknown>, classId: stri
   const rich = classId === "2DRichTextComponent";
   const parsed = parseText2DProperties(properties, { rich });
   const wrap = width !== undefined ? width : slotted ? slottedTextWrap(properties, classId, options) : parsed.wrapWidth;
-  const layout = cachedTextLayout(properties, rich, options.text, width !== undefined || slotted ? wrap : undefined);
   const started = properties[OVERLAY_LAYOUT_REVEALED_KEY];
   // The runtime sets the key only while a Size to Revealed reveal plays (`Text2DAppearRuntime.revealedUnits`).
-  const extent = rich && typeof started === "number" ? text2DRevealedExtent(layout, started) : layout;
+  const extent = measuredTextExtent(properties, rich, options.text, width !== undefined || slotted ? wrap : undefined, rich && typeof started === "number" ? started : undefined);
   return [wrap > 0 ? wrap : extent.width, !slotted && parsed.wrapHeight > 0 ? parsed.wrapHeight : extent.height];
 }
 
@@ -973,13 +990,15 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       interactive, ...(drawn ? {} : { drawn: false as const }), ...(hitTestable ? {} : { hitTestable: false as const }) };
     entries.set(n.key, entry);
     const [lsx, lsy] = layoutScale;
-    drawnSizes.set(n.key, [localSize[0] * Math.abs(world.sx) / lsx, localSize[1] * Math.abs(world.sy) / lsy]);
+    // A Scale Box with no room draws at scale 0, where a world size of 0 is 0 layout units rather than 0 / 0.
+    const perX = lsx || 1, perY = lsy || 1;
+    drawnSizes.set(n.key, [localSize[0] * Math.abs(world.sx) / perX, localSize[1] * Math.abs(world.sy) / perY]);
     if (isBox(n)) { n.component!.properties.layoutResolvedWidth = localSize[0]; n.component!.properties.layoutResolvedHeight = localSize[1]; }
     if (n.classId === "2DPanelComponent") {
       // Every panel slices for the size it draws: its own world scale, whichever actor or component holds it. Inside a
       // Scale Box it slices for its unscaled size, so its borders scale with the rest of what the box holds.
-      n.component!.properties.layoutDestWidth = Math.abs(world.sx) / lsx;
-      n.component!.properties.layoutDestHeight = Math.abs(world.sy) / lsy;
+      n.component!.properties.layoutDestWidth = Math.abs(world.sx) / perX;
+      n.component!.properties.layoutDestHeight = Math.abs(world.sy) / perY;
     }
     let childClip = clip, ancestors = scrollAncestors, childMode = mode;
     // The node's rectangle in world units, its padded inner box (padding counts in layout units), and that box's centre.
@@ -1001,7 +1020,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       const scroll = isOverlayScrollClass(n.classId);
       const children = items(n);
       let scrollX = 0, scrollY = 0;
-      const placed = virtual ? { placements: [] as Placement[], content: [0, 0] as Size } : place(n, [innerW / lsx, innerH / lsy]);
+      const placed = virtual ? { placements: [] as Placement[], content: [0, 0] as Size } : place(n, [innerW / perX, innerH / perY]);
       const placements = placed.placements;
       // Clipping: one that always clips does so below (its padded box); a Clip container bounds what it holds by its
       // full laid-out rectangle, padding aside, and its own visual (the actor's own parts) keeps its incoming clip.

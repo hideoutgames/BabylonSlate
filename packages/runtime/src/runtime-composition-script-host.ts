@@ -1,7 +1,7 @@
 import { timelineClipControl, timelineProxyControl } from "./timeline-runtime";
 import type { CommandMessage } from "@haptic/bridge";
 import { createDefaultSceneSettings, DEFAULT_GAME_ENVIRONMENT, resolvePixelsPerUnit } from "@haptic/core";
-import type { Actor, ClassRegistry, EngineObject } from "@haptic/object-model";
+import { ActorComponent, type Actor, type ClassRegistry, type EngineObject } from "@haptic/object-model";
 import { RuntimeAssetCatalog, unpackagedAssetQueryMessage } from "./asset-catalog";
 import { createAudioHostBindings } from "./audio-particle-emitter";
 import type { RuntimeDriverOptions } from "./driver-types";
@@ -170,6 +170,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       physicsFor: (actor) => rt.physics.forActor(actor),
       ragdolls: rt.ragdolls,
       movement: rt.movement,
+      navigation: () => rt.navigation,
       waterTime: () => rt.waterClock.time,
       actorName: debugActorName,
       warnActor: (actor, code, message) => warnActor(rt, actor, code, message),
@@ -241,7 +242,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     ...createNavigationHostBindings({ navigation: () => rt.navigation }),
     // A move's end resumes its On Finished in the tick it is reported, through the session boundary.
     waitMoveTo: (handle, owner) => {
-      const ended = rt.navigation.waitMove(handle);
+      const ended = rt.navigation.waitMove(handle, (owner instanceof ActorComponent ? owner.owner : owner)?.guid);
       if (typeof ended === "string") return ended;
       return ended.then((result) => {
         const pending = continueSimulation(owner ?? null);

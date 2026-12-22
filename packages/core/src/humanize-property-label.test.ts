@@ -60,5 +60,7 @@ describe("formatMemberName", () => {
     expect(formatMemberName("openBy")).toBe("Open By");
     expect(formatMemberName("spawnedAt")).toBe("Spawned At");
     expect(formatMemberName("health")).toBe("Health");
+    // A unit's name, not the one every object carries.
+    expect(formatMemberName("buildConstructor")).toBe("Build Constructor");
   });
 });
