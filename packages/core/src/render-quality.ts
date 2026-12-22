@@ -8,6 +8,7 @@ import {
   type ShadowOverrides,
   type ShadowSettings,
 } from "./shadows";
+import { onOffRefusal, parseOnOff } from "./console-command";
 import { MIRROR_REFLECTS, type MirrorReflects } from "./mirror";
 
 export const QUALITY_LEVELS = ["low", "medium", "high", "ultra"] as const;
@@ -130,8 +131,10 @@ function parseWaterQualitySetting(field: string, value: string): Partial<WaterQu
       const mode = WATER_REFLECTION_MODES.find((entry) => entry.toLowerCase() === lower);
       return mode ? { reflections: mode } : undefined;
     }
-    case "refraction":
-      return lower === "on" || lower === "off" ? { refraction: lower === "on" } : undefined;
+    case "refraction": {
+      const refraction = parseOnOff(value);
+      return refraction === undefined ? undefined : { refraction };
+    }
     case "meshDensity":
       return within(WATER_MESH_DENSITY_MIN, WATER_MESH_DENSITY_MAX) ? { meshDensity: numeric } : undefined;
     case "contactResolution":
@@ -611,6 +614,14 @@ export function qualitySettingPatch<G extends QualityGroup>(
   return { [group]: { ...patch, preset: "custom" } };
 }
 
+/** The settings of `quality <group>` that are on or off, whose refusal names the two. */
+const ON_OFF_QUALITY_SETTINGS: Partial<Record<QualityGroup, readonly string[]>> = {
+  postprocessing: POST_PROCESSING_EFFECT_FIELDS,
+  shadows: ["enabled", "reflections"],
+  geometry: ["lod"],
+  water: ["refraction"],
+};
+
 /** Session overrides survive scene changes; creating a new Play session resets them. */
 export class RenderingQualitySession {
   overrides: QualityOverrides = {};
@@ -668,6 +679,7 @@ export class RenderingQualitySession {
       };
     } else if (choice !== undefined) {
       const numeric = value === undefined ? NaN : Number(value);
+      const flag = value === undefined ? undefined : parseOnOff(value);
       const water = group === "water" && value !== undefined
         ? parseWaterQualitySetting(choice, value)
         : undefined;
@@ -684,11 +696,11 @@ export class RenderingQualitySession {
       else if (
         group === "postprocessing" &&
         (POST_PROCESSING_EFFECT_FIELDS as readonly string[]).includes(choice) &&
-        (value === "on" || value === "off")
+        flag !== undefined
       )
         this.overrides = {
           ...this.overrides,
-          postprocessing: { ...this.overrides.postprocessing, [choice]: value === "on" },
+          postprocessing: { ...this.overrides.postprocessing, [choice]: flag },
         };
       else if (
         group === "postprocessing" &&
@@ -763,29 +775,29 @@ export class RenderingQualitySession {
       else if (
         group === "shadows" &&
         choice === "enabled" &&
-        (value === "on" || value === "off")
+        flag !== undefined
       )
         this.overrides = {
           ...this.overrides,
-          shadows: { ...this.overrides.shadows, enabled: value === "on" },
+          shadows: { ...this.overrides.shadows, enabled: flag },
         };
       else if (
         group === "shadows" &&
         choice === "reflections" &&
-        (value === "on" || value === "off")
+        flag !== undefined
       )
         this.overrides = {
           ...this.overrides,
-          shadows: { ...this.overrides.shadows, reflections: value === "on" },
+          shadows: { ...this.overrides.shadows, reflections: flag },
         };
       else if (
         group === "geometry" &&
         choice === "lod" &&
-        (value === "on" || value === "off")
+        flag !== undefined
       )
         this.overrides = {
           ...this.overrides,
-          geometry: { ...this.overrides.geometry, autoLod: value === "on" },
+          geometry: { ...this.overrides.geometry, autoLod: flag },
         };
       else if (group === "geometry" && choice === "mirrors" && parseMirrorReflections(value))
         this.overrides = {
@@ -818,7 +830,12 @@ export class RenderingQualitySession {
           },
         };
       else
-        return { success: false, output: "Invalid quality setting or value" };
+        return {
+          success: false,
+          output: group && ON_OFF_QUALITY_SETTINGS[group]?.includes(choice)
+            ? onOffRefusal(`quality ${group} ${choice}`, value)
+            : "Invalid quality setting or value",
+        };
       if (group)
         this.overrides = {
           ...this.overrides,
