@@ -25,7 +25,7 @@ export interface SkyAtmosphereSettings {
 
 export const SKY_ATMOSPHERE_LIMITS = { haze: [0, 10], clouds: [0, 1] } as const;
 
-export const DEFAULT_SKY_ATMOSPHERE: Readonly<SkyAtmosphereSettings> = { haze: 1, clouds: 1, groundColor: [0.15, 0.16, 0.18] };
+export const DEFAULT_SKY_ATMOSPHERE: Readonly<SkyAtmosphereSettings> = { haze: 1, clouds: 1, groundColor: [0.3, 0.31, 0.33] };
 
 const GROUND_RADIUS = 6360;
 const TOP_RADIUS = 6460;
@@ -234,6 +234,11 @@ export interface SkyTable {
 
 /** The elevation at which the sun shows its light's own colour. */
 const REFERENCE_SINE = Math.SQRT1_2;
+/**
+ * Brightens the computed sky over the sunlight it scatters. An eye adapts to a sky a camera at the sunlit ground's
+ * exposure would show nearly black overhead; shade lit by it keeps its detail.
+ */
+const SKY_BRIGHTNESS = 3.4;
 /** Steps along a view ray; they grow with distance, since the dense air near the eye holds most of the detail. */
 const SKY_STEPS = 24;
 
@@ -285,7 +290,7 @@ export function computeSkyTable(settings: SkyAtmosphereSettings, sunSine: number
         const mie = medium[6]!;
         for (let c = 0; c < 3; c++) {
           const extinction = Math.max(1e-9, medium[c]!), kept = Math.exp(-extinction * dt), scattering = medium[3 + c]!;
-          const share = ((through[c]! * (1 - kept)) / extinction) * above;
+          const share = ((through[c]! * (1 - kept)) / extinction) * above * SKY_BRIGHTNESS;
           data[at + c]! += share * (sunScratch[c]! * scattering * rayleigh + multipleScratch[c]! * (scattering + mie));
           data[hazeAt + c]! += share * sunScratch[c]! * mie * HAZE_GLOW;
           through[c]! *= kept;

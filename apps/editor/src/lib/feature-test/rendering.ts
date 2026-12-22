@@ -793,7 +793,7 @@ function placeGlobals(ctx: FeatureTestContext, refs: RenderingRefs): void {
     instanceComponents(actorId, refs.cameraTour.components), { classId: refs.cameraTour.ref.classId }));
   scene.settings.defaultCameraActorId = actorId;
 
-  // Exactly one skybox: the Atmosphere of the default scene, which follows the sun. `FT_Animation` shows face Textures.
+  // Exactly one skybox: the Atmosphere of the default scene, which follows the sun. `FT_Occlusion` shows face Textures.
   const skies = scene.actors.filter((entry) => entry.components.some((component) => component.classId === "SkyboxComponent"));
   if (skies.length === 0) ctx.addActor(actor("ft-render-skybox", "Skybox", tf(), [createSkyboxComponent("ft-render-skybox-component")], { locked: true }));
   for (const extra of skies.slice(1)) scene.actors.splice(scene.actors.indexOf(extra), 1);

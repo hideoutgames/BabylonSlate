@@ -1,6 +1,6 @@
 import { mockCubeTextureIO } from "./texture-test-fixtures";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
-import { enableHeadlessCascades } from "./shadow-test-fixtures";
+import { enableHeadlessCascades, enableHeadlessCubeTargets } from "./shadow-test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import {
@@ -62,6 +62,8 @@ describe("textures across a Play cycle", () => {
       depthTextureExtension: true, textureFloatRender: true, textureHalfFloatRender: true,
     });
     enableHeadlessCascades(engine);
+    enableHeadlessCubeTargets(engine);
+    vi.spyOn(engine, "updateTextureWrappingMode").mockImplementation(() => {});
     engines.push(engine);
     return engine;
   }

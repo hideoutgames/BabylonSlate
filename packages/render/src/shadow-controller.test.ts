@@ -212,13 +212,13 @@ describe("shared shadow lifecycle", () => {
   it("draws the sun's far cascades in every second frame only while `shadowdebug farcascades` is off, each keeping the view that drew it", () => {
     const { scene, controller } = fixture();
     const engine = scene.getEngine();
-    updateSceneRenderingSettings(scene, { shadows: normalizeShadowSettings({ cascades: 4, maxLocalLights: 1 }) });
+    updateSceneRenderingSettings(scene, { shadows: normalizeShadowSettings({ profile: "low", cascades: 4, maxLocalLights: 1 }) });
     const sun = new DirectionalLight("sun", new Vector3(0.2, -1, 0.3), scene);
     controller.register(sun, true);
     controller.sync();
     const generator = sun.getShadowGenerator() as AtlasCascadedShadowGenerator;
     const camera = scene.activeCamera!;
-    // The tiles a render cleared, by cascade: each is alone in its page, which its pass clears whole.
+    // The tiles a render cleared, by cascade: each of Low's is alone in its page, which its pass clears whole.
     const passes: number[] = [];
     let pass = -1;
     generator.getShadowMap()!.onBeforeRenderObservable.add((layer) => { pass = layer; });
@@ -357,7 +357,7 @@ describe("shared shadow lifecycle", () => {
   it("gives a level's first cascade the map size and its last cascades tiles of half the edge, never the first two and never below the floor", () => {
     expect((["low", "medium", "high", "ultra"] as const).map((level) =>
       cascadeTileSizes(2048, 4, SHADOW_HALF_TILE_CASCADES[level], normalizeShadowSettings({ profile: level }).firstCascadeScale))).toEqual([
-      [2048, 2048, 2048, 2048], [2048, 2048, 2048, 1024], [2048, 2048, 2048, 1024], [2048, 2048, 1024, 1024],
+      [2048, 2048, 2048, 2048], [2048, 2048, 1024, 1024], [2048, 2048, 2048, 1024], [2048, 2048, 1024, 1024],
     ]);
     // The first two hold the near shadows; a 256 tile is the floor; a stand-in's smaller tiles stay as they are.
     expect([cascadeTileSizes(2048, 1, 2), cascadeTileSizes(2048, 2, 2), cascadeTileSizes(2048, 3, 2), cascadeTileSizes(512, 3, 1),
@@ -715,11 +715,11 @@ describe("shared shadow lifecycle", () => {
     expect(sceneRenderingSettings(scene).shadows).toMatchObject({ profile: "ultra", preset: "ultra", mapSize: 4096, cascades: 4, maxLocalLights: 8 });
   });
   // The sun, admitted first, leaves the atlas room for the planned point light's six faces at the level's local size:
-  // Medium's 4096 atlas keeps 10.5 M texels for its three 2048 cascades (9.4 M, the last at half edge), High's 8192
+  // Medium's 4096 atlas keeps exactly the 10.5 M texels its four 2048 cascades take, the last two at half edge, High's 8192
   // atlas 41.9 M for four 2048 ones (13.6 M, the last at half edge; 26.2 M with the first at twice the edge), and
   // Ultra's exactly the 41.9 M its four 4096 ones take, its last two at half edge.
   it.each([
-    ["medium", {}, 2048, [2048, 2048, 1024]],
+    ["medium", {}, 2048, [2048, 2048, 1024, 1024]],
     ["high", {}, 2048, [2048, 2048, 2048, 1024]],
     ["high", { firstCascadeScale: 2 }, 2048, [4096, 2048, 2048, 1024]],
     ["ultra", {}, 4096, [4096, 4096, 2048, 2048]],

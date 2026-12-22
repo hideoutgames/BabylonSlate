@@ -20,7 +20,7 @@ const float = (value: number) => (Number.isInteger(value) ? `${value}.0` : `${va
  * ground show in its lower half, the haze's glow before its phase in its upper), with the clouds of the engine's sky
  * pictures (`skyPictures`) and the sun's disc.
  *
- * Uniforms: `skyLight` (rgb the sun light's colour times its intensity and the sky's brightness, a 1 for linear output),
+ * Uniforms: `skyLight` (rgb the sun light's colour times its intensity, a 1 for linear output),
  * `skySun` (xyz towards the sun, w the disc's radius as a chord), `skyDisc` (the disc's radiance), `skyClouds` (rgb a
  * white cloud's radiance, a how much of the clouds shows).
  */

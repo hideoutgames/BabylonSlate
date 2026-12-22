@@ -29,7 +29,6 @@ import { animClipCatalogFromAssets } from "../anim-clip-catalog";
 import {
   actor,
   comp,
-  importedSkyFaces,
   meshComp,
   requireRef,
   SCENE_SAVE_ORDER,
@@ -296,10 +295,6 @@ async function placeAnimationScene(ctx: FeatureTestContext, refs: AnimationRefs,
     camera.transform = tf(ANIMATION_SCENE_CAMERA.position, {
       rotation: lookAtRotation(ANIMATION_SCENE_CAMERA.position, ANIMATION_SCENE_CAMERA.target),
     });
-  }
-  // The one sky drawn from six face Textures, and so the one fog of an authored colour.
-  for (const component of scene.actors.flatMap((entry) => entry.components)) {
-    if (component.classId === "SkyboxComponent") component.properties = { ...component.properties, sky: "cubemap", faces: importedSkyFaces(ctx) };
   }
   const add = (entry: SerializedActor) => ctx.addActor(entry, { scene });
   // Box primitives are 1.5 m; the floor is 12 × 8 m. Positions in this scene are written in metres.

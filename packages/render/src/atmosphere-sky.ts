@@ -44,11 +44,6 @@ const CUBE_SIZE = 128;
 const DISC_RADIUS = 0.0085;
 /** The disc's radiance per unit of sun light: far under the sun's, enough to bloom and to glint in smooth water and metal. */
 const DISC_RADIANCE = 22;
-/**
- * Brightens the computed sky over the sunlight it scatters. An eye adapts to a sky a camera at the sunlit ground's
- * exposure would show nearly black overhead; shade lit by it keeps its detail.
- */
-const SKY_BRIGHTNESS = 3.4;
 /** How far the sun may turn before the sky's table (its height, in sine) and the light it gives are worked out again. */
 const TABLE_STEP = 0.0015;
 const CUBE_STEP = 0.006;
@@ -124,13 +119,20 @@ function createSkyCube(engine: AbstractEngine): (SkyCube & { target: RenderTarge
       samplingMode: Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
       label: "Atmosphere sky",
     });
-    engine.updateTextureWrappingMode(target.texture!, Constants.TEXTURE_CLAMP_ADDRESSMODE, Constants.TEXTURE_CLAMP_ADDRESSMODE, Constants.TEXTURE_CLAMP_ADDRESSMODE);
+    const texture = target.texture;
+    // A headless engine makes a target without a texture: it lights nothing.
+    if (!texture) {
+      target.dispose();
+      void releaseManagedRenderLeaseAfterDisposal(engine, lease);
+      return null;
+    }
+    engine.updateTextureWrappingMode(texture, Constants.TEXTURE_CLAMP_ADDRESSMODE, Constants.TEXTURE_CLAMP_ADDRESSMODE, Constants.TEXTURE_CLAMP_ADDRESSMODE);
     cube = new CubeTexture("", engine);
-    target.texture!.incrementReferences();
-    cube._texture = target.texture;
+    texture.incrementReferences();
+    cube._texture = texture;
     cube.gammaSpace = false;
     cube.name = "Atmosphere sky";
-    lease.commit([{ handle: target.texture!, bytes, category: "environment" }]);
+    lease.commit([{ handle: texture, bytes, category: "environment" }]);
   } catch (error) {
     cube?.dispose();
     target?.dispose();
@@ -232,12 +234,11 @@ export class AtmosphereSky {
     const pictures = this.readyPictures();
     effect.setTexture("skyTable", this.tableTexture);
     effect.setTexture("skyPictures", pictures ?? environmentPlaceholder(this.scene));
-    effect.setFloat4("skyLight", r * SKY_BRIGHTNESS, g * SKY_BRIGHTNESS, b * SKY_BRIGHTNESS, linear ? 1 : 0);
+    effect.setFloat4("skyLight", r, g, b, linear ? 1 : 0);
     effect.setFloat4("skySun", toSun.x, toSun.y, toSun.z, DISC_RADIUS);
     effect.setFloat3("skyDisc", r * tint[0] * DISC_RADIANCE, g * tint[1] * DISC_RADIANCE, b * tint[2] * DISC_RADIANCE);
-    const lit = SKY_BRIGHTNESS * CLOUD_SKYLIT;
-    effect.setFloat4("skyClouds", r * (tint[0] * CLOUD_SUNLIT + sky[0] * lit), g * (tint[1] * CLOUD_SUNLIT + sky[1] * lit),
-      b * (tint[2] * CLOUD_SUNLIT + sky[2] * lit), pictures ? this.settings.clouds : 0);
+    effect.setFloat4("skyClouds", r * (tint[0] * CLOUD_SUNLIT + sky[0] * CLOUD_SKYLIT), g * (tint[1] * CLOUD_SUNLIT + sky[1] * CLOUD_SKYLIT),
+      b * (tint[2] * CLOUD_SUNLIT + sky[2] * CLOUD_SKYLIT), pictures ? this.settings.clouds : 0);
   }
 
   private writeTable(): void {
@@ -270,7 +271,7 @@ export class AtmosphereSky {
     const beside = at(Math.PI / 2), behind = at(Math.PI), before = at(0);
     // How much of the glow shows at the horizon under the sun, less the higher it stands.
     const share = Math.max(0.3, sceneFogGlowShare(Math.sqrt(Math.max(0, 1 - this.tableSine * this.tableSine))));
-    const light = [sun.r * SKY_BRIGHTNESS, sun.g * SKY_BRIGHTNESS, sun.b * SKY_BRIGHTNESS];
+    const light = [sun.r, sun.g, sun.b];
     const color = [0, 1, 2].map((c) => ((beside[c]! + behind[c]!) / 2) * light[c]!);
     const glow = [0, 1, 2].map((c) => Math.max(0, before[c]! * light[c]! - color[c]!) / share);
     fog.color.set(color[0]!, color[1]!, color[2]!);

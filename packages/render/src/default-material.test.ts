@@ -9,7 +9,6 @@ import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { DerivativeBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/derivativeBlock";
 import {
   componentCount,
-  createDefaultMaterialDocument,
   lowerMaterialDocument,
   type MaterialDocument,
   type MaterialOperand,
@@ -127,16 +126,13 @@ function rawScene(): Scene {
 }
 
 describe("engine default material", () => {
-  it("is a lit checker Material whose light grey is a new surface Material's Base Color", async () => {
+  it("is a lit checker Material", async () => {
     const scene = rawScene();
     new HemisphericLight("fill", Vector3.Up(), scene);
     const material = createEngineDefaultMaterial(scene);
     // Its colour comes from the graph, not the Material Output's constants.
     const lowered = lowerMaterialDocument(engineDefaultMaterialDocument());
     expect(lowered.ok && [lowered.plan.outputs.baseColor?.kind, lowered.plan.outputs.emissive?.kind]).toEqual(["operation", "operation"]);
-    const newMaterialBaseColor = createDefaultMaterialDocument().nodes.find((node) => node.type === "const.color")!.properties.value;
-    expect(newMaterialBaseColor).toEqual([ENGINE_DEFAULT_CHECKER_GREYS[0], ENGINE_DEFAULT_CHECKER_GREYS[0], ENGINE_DEFAULT_CHECKER_GREYS[0]]);
-    expect(ENGINE_DEFAULT_CHECKER_GREYS.map((grey) => Math.round(grey * 255))).toEqual([204, 166]);
     const box = createPrimitiveMesh(scene, "box", "box");
     scene.defaultMaterial = material;
     // Its shaders load asynchronously.

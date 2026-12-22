@@ -6176,7 +6176,9 @@ describe("Play createEngine view", () => {
       { sharedEngine: engine, editor: true },
     );
     handles.push(editor);
-    editor.loadScene(createDefaultScene());
+    const document = createDefaultScene();
+    Object.assign(document.actors.find((actor) => actor.id === "actor-skybox")!.components[0]!.properties, { sky: "cubemap" });
+    editor.loadScene(document);
     editor.setMeshAssets({
       resourceCache: editor.resourceCache,
       textureBytes: new Map([["tex-albedo", new Uint8Array([1, 2, 3, 4])]]),
