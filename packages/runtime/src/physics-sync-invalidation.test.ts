@@ -135,8 +135,12 @@ it("invalidates dependent scale through a nonphysics parent and rejects shear tr
     expect(() => sync.syncFromWorld(world)).toThrow("shear");
     expect(trace(4.9)).toBe(true);
     actor.transform.rotation = { x: 0, y: 0, z: 0, w: 1 };
+    // Shrunk to nothing it is no error: it has no collider until it grows again.
     collider.transform.scale.x = 0;
-    expect(() => sync.syncFromWorld(world)).toThrow("nonzero");
+    sync.syncFromWorld(world);
+    expect(trace(0)).toBe(false);
+    collider.transform.scale.x = 1;
+    sync.syncFromWorld(world);
     expect(trace(4.9)).toBe(true);
   } finally {
     sync.dispose();
