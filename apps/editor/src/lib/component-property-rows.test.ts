@@ -1259,6 +1259,17 @@ describe("componentPropertyRows", () => {
     expect(agent.find((row) => row.label === "Max Speed")).toMatchObject({ value: 350 });
   });
 
+  it("drags navigation lengths and speeds by the centimetre, cells by the millimetre, and leaves counts and angles alone", () => {
+    const dragged = (classId: string) => Object.fromEntries(
+      rowsFor({ id: "nav", classId, properties: { ...defaultPropertiesFor(classId, "3d") } }, { physicsWorld: "3d" }).rows
+        .flatMap((row) => (row.kind === "number" || row.kind === "vector3") && row.sensitivity !== undefined ? [[row.label, row.sensitivity]] : []),
+    );
+    expect(dragged("NavAgentComponent")).toEqual({ Radius: 1, Height: 1, "Max Speed": 1, "Max Acceleration": 1 });
+    expect(dragged("NavMeshComponent")).toEqual({
+      "Cell Size": 0.1, "Cell Height": 0.1, "Walkable Height": 1, "Walkable Climb": 1, "Walkable Radius": 1, "Bake Bounds Min": 1, "Bake Bounds Max": 1,
+    });
+  });
+
   it("flattens collider shape kind and numeric extents instead of object text", () => {
     const { rows, update } = rowsFor(
       {

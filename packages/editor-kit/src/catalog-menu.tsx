@@ -9,9 +9,9 @@ import {
 import { cn } from "@haptic/ui/lib/utils";
 import { clampOverlayMenuPosition } from "./clamp-overlay-menu";
 import { usePopupOutsideDismiss } from "./use-popup-outside-dismiss";
+import { useSearchFocusOnOpen } from "./use-search-focus-on-open";
 import { humanizePropertyLabel } from "./humanize-property-label";
-import { isCoarsePointerEnvironment } from "./prevent-document-overscroll";
-import { useListRowHeight, useTouchUi } from "./touch-ui";
+import { useListRowHeight } from "./touch-ui";
 import { SearchInput } from "./search-input";
 import { WindowedList } from "./windowed-list";
 import { ContextMenuOverlay } from "./context-menu-overlay";
@@ -210,10 +210,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   const listId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const touchUi = useTouchUi();
-  // The on-screen keyboard would cover the menu only on a touch screen in the touch layout; a touch screen in Compact
-  // Mode (a hardware keyboard is likely) and every fine pointer focus the search so typing starts at once.
-  const keepKeyboardDown = isCoarsePointerEnvironment() && touchUi;
+  const focusesSearch = useSearchFocusOnOpen();
   const rowHeight = useListRowHeight();
 
   // Reset the menu while rendering each time it opens.
@@ -466,13 +463,13 @@ export function CatalogMenu<T extends CatalogMenuItem>({
         data-testid={testId}
         data-presentation={presentation}
         data-popup-picker=""
-        finalFocus={() => !closedForDocumentation.current}
+        finalFocus={!closedForDocumentation}
         portalContainer={panel ? container : undefined}
         showOverlay={!panel}
         showCloseButton={false}
         overlayClassName="catalog-menu-overlay bg-transparent"
         initialFocus={(interaction) =>
-          keepKeyboardDown && interaction !== "keyboard" ? bodyRef.current : searchRef.current
+          focusesSearch(interaction) ? searchRef.current : bodyRef.current
         }
         className={cn(
           "catalog-menu max-w-none translate-x-0 translate-y-0 sm:max-w-none",

@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import type { runPixelGlyphProof, runTextEdgeProof } from "../apps/editor/src/testing/text-edge-proof";
+import type { runInkWeightProof, runOutlineGapProof, runPixelGlyphProof, runTextEdgeProof } from "../apps/editor/src/testing/text-edge-proof";
 import { encodeRgbaPng } from "../packages/render/src/png-encode";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -9,7 +9,7 @@ type Proof = typeof runTextEdgeProof;
 type Result = Awaited<ReturnType<Proof>>;
 
 /** The Feature Test card label drawn by the proof on a page whose device pixel ratio is `ratio`. */
-async function drawn(browser: Browser, baseURL: string | undefined, ratio: number, zoom: number, renderer: "bitmap" | "msdf" = "bitmap"): Promise<Result> {
+async function drawn(browser: Browser, baseURL: string | undefined, ratio: number, zoom: number, renderer: "bitmap" | "msdf" = "bitmap", opacity = 1): Promise<Result> {
   const context = await browser.newContext({ baseURL, deviceScaleFactor: ratio });
   try {
     const page = await context.newPage();
@@ -17,7 +17,8 @@ async function drawn(browser: Browser, baseURL: string | undefined, ratio: numbe
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("/?test=1&textEdgeProof=1");
     await page.waitForFunction(() => typeof (window as unknown as { __textEdgeProof?: unknown }).__textEdgeProof === "function");
-    const result = await page.evaluate(([zoom, renderer]) => (window as unknown as { __textEdgeProof: Proof }).__textEdgeProof({ zoom, renderer }), [zoom, renderer] as const);
+    const result = await page.evaluate(([zoom, renderer, opacity]) =>
+      (window as unknown as { __textEdgeProof: Proof }).__textEdgeProof({ zoom, renderer, opacity }), [zoom, renderer, opacity] as const);
     expect(errors).toEqual([]);
     return result;
   } finally {
@@ -52,6 +53,12 @@ function offEdge(result: Result): Array<{ x: number; y: number }> {
   return found;
 }
 
+/** Pixels between the background and full white: a smooth edge has many shades of them, a hard one none. */
+function edgePixels(result: Result): number {
+  const dark = Math.max(...result.background) + 24;
+  return result.pixels.filter((value, index) => index % 4 === 0 && value > dark && value < 255 - 24).length;
+}
+
 /** Rows of the glyph page holding any ink: the tallest glyph's height in texels. */
 function inkRows(result: Result): number {
   const page = result.page!;
@@ -77,6 +84,17 @@ test("a magnified white Bitmap Text glyph has no grey band along its edges, only
   // The glyph drew: white fills much of the view.
   expect(result.pixels.filter((value, index) => index % 4 === 0 && value >= 231).length).toBeGreaterThan(result.width * result.height / 8);
   expect(offEdge(result)).toEqual([]);
+  // Smoothed, not stepped.
+  expect(edgePixels(result)).toBeGreaterThan(200);
+});
+
+test("a Bitmap Text's edges are as smooth at Opacity 1 as just below it", async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const [full, faded] = [await drawn(browser, baseURL, 1, 1), await drawn(browser, baseURL, 1, 1, "bitmap", 0.99)];
+  expect(edgePixels(full)).toBeGreaterThan(50);
+  // One per cent of the text's brightness, and nothing of its shape: no more than three levels on any pixel.
+  const largest = full.pixels.reduce((most, value, index) => Math.max(most, Math.abs(value - faded.pixels[index]!)), 0);
+  expect(largest).toBeLessThanOrEqual(3);
 });
 
 test("Bitmap Text glyphs are drawn with a texel for each device pixel on a high-density display", async ({ browser, baseURL }) => {
@@ -94,6 +112,29 @@ test("Bitmap Text glyphs are drawn with a texel for each device pixel on a high-
   }
   // And that is most of twice as tall: only the ink a rasteriser spreads past the outline does not double.
   expect(inkRows(dense)).toBeGreaterThan(inkRows(standard) * 1.5);
+});
+
+test("Bitmap Text has the weight of its Font's outline on every platform, and a bold the canvas makes the canvas's own", async ({ page }) => {
+  await page.goto("/?test=1&textEdgeProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __inkWeightProof?: unknown }).__inkWeightProof === "function");
+  const weights = await page.evaluate(() => (window as unknown as { __inkWeightProof: typeof runInkWeightProof }).__inkWeightProof());
+  expect(weights).toHaveLength(8);
+  // How far a bold the canvas makes by widening a regular face is from the widened outline is the platform's own business:
+  // it is held to what this platform's canvas draws by default at the cell's size. The others are held to their outline.
+  // A cell rounds its edges' coverage to 1/255 a texel.
+  for (const { name, ratio, notDefault } of weights) {
+    expect(Math.abs(ratio - 1), `${name}: ${ratio.toFixed(3)}`).toBeLessThan(0.04);
+    // The default is the nearer of the canvas's two weights, or as near, but for the rounding, where a platform draws both alike.
+    if (notDefault !== undefined) expect(Math.abs(ratio - 1), `${name}, not its default: ${notDefault.toFixed(3)}`).toBeLessThan(Math.abs(notDefault - 1) + 0.005);
+  }
+});
+
+test("a wide outline leaves no gap around a letter's dot", async ({ page }) => {
+  await page.goto("/?test=1&textEdgeProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __outlineGapProof?: unknown }).__outlineGapProof === "function");
+  const glyphs = await page.evaluate(() => (window as unknown as { __outlineGapProof: typeof runOutlineGapProof }).__outlineGapProof());
+  expect(glyphs).toHaveLength(24);
+  expect(glyphs.filter(({ gap }) => gap > 0)).toEqual([]);
 });
 
 test("a pixel font fills the texels its outline covers and no others, regular and italic", async ({ page }) => {

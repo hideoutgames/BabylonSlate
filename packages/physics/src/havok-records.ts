@@ -106,14 +106,6 @@ export function releaseHavokShape(
   havok.HP_Shape_Release(shape);
 }
 
-/** Read a native shape's `[membershipMask, collideMask]` filter tuple. */
-function getShapeFilterInfo(
-  havok: HavokPhysicsWithBindings,
-  shape: HP_ShapeId,
-): [number, number] {
-  return checkedValue(havok, havok.HP_Shape_GetFilterInfo(shape), "shape filter read");
-}
-
 /** Write a native shape's `[membershipMask, collideMask]` directly in one WASM call when both are known. */
 export function setShapeFilterMasks(
   havok: HavokPhysicsWithBindings,
@@ -126,17 +118,6 @@ export function setShapeFilterMasks(
     havok.HP_Shape_SetFilterInfo(shape, [membershipMask >>> 0, collideMask >>> 0]),
     "shape filter update",
   );
-}
-
-/** Update only a native shape's membership mask while preserving its collide mask. */
-export function setShapeMembershipMask(
-  havok: HavokPhysicsWithBindings,
-  shape: HP_ShapeId,
-  membershipMask: number,
-): number {
-  const [prevMembership, collideMask] = getShapeFilterInfo(havok, shape);
-  setShapeFilterMasks(havok, shape, membershipMask, collideMask);
-  return prevMembership;
 }
 
 /**

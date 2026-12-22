@@ -1561,6 +1561,9 @@ function initializeEngine(
         // Bitmap 2D Text in a layer rasterises at the locked multiple; not `nativeScale`, which waits for the first layer
         // to composite, after that layer's first text build.
         layerGlyphRasterScale: () => lockedNativeScale,
+        // Upscaling Pixelated shows each framebuffer pixel as a square; Native Resolution Scene Layers draw at the device's
+        // pixels instead, but not the world, nor a World Layer Component in it.
+        enlargedPixels: (worldHost) => pixelatedUpscaling(playOutput) && (worldHost || lockedNativeScale === 1),
         isLayerReady: (layerId) => layerLoads.get(layerId)?.ready !== false,
         // The Scene Layer post-processing passes' Scene follows the world's settings and keeps full quality, as layer Scenes do.
         preparePostProcessScene: (layerScene) => {

@@ -15,7 +15,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 // The engine-wide registrations a shipped Engine loads before it exists (multiple render targets among them).
 import "@haptic/render/babylon-registrations";
 import { engineGlyphAtlasTextures, SceneLayerCompositor } from "@haptic/render/editor-proofs";
-import { createText2DMesh, measureRawPixelLine, rasterizePixelGlyph, ResourceCache } from "@haptic/render";
+import { createText2DMesh, measureRawPixelLine, rasterizeBitmapGlyph, rasterizePixelGlyph, ResourceCache } from "@haptic/render";
 
 const WIDTH = 480;
 const HEIGHT = 360;
@@ -37,6 +37,8 @@ export type TextEdgeProofOptions = {
   /** Which glyph (in drawing order) the camera centres on. */
   glyph?: number;
   renderer?: "bitmap" | "msdf";
+  /** The text's Opacity. */
+  opacity?: number;
 };
 
 /**
@@ -66,6 +68,8 @@ function canvasInkRows(text: string, size: number, bold: boolean): number {
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   ctx.scale(ratio, ratio);
   ctx.font = `${bold ? 700 : 400} ${Math.round(size)}px "${FAMILY}"`;
+  // The outline alone, as the engine draws a glyph.
+  ctx.textRendering = "geometricPrecision";
   ctx.fillStyle = "#fff";
   ctx.fillText(text, size, Math.round(size * 2));
   const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -81,7 +85,7 @@ function canvasInkRows(text: string, size: number, bold: boolean): number {
 }
 
 export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
-  const { text = "Card A", size = 15.6, bold = true, zoom = 24, glyph = 0, renderer = "bitmap" } = options;
+  const { text = "Card A", size = 15.6, bold = true, zoom = 24, glyph = 0, renderer = "bitmap", opacity = 1 } = options;
   const bytes = await (await fetch(ONEST_URL)).arrayBuffer();
   const msdf = renderer === "msdf"
     ? { json: new Uint8Array(await (await fetch(ONEST_MSDF_JSON_URL)).arrayBuffer()), png: new Uint8Array(await (await fetch(ONEST_MSDF_PNG_URL)).arrayBuffer()) }
@@ -108,7 +112,7 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
         rect: { width: WIDTH, height: HEIGHT, center: [0, 0] },
       } });
     const root = createText2DMesh(layer.scene, "label", {
-      text, size, bold, alignment: "center", wrapWidth: 162, wrapHeight: 19.2, fontAssetGuid: FONT_GUID, color: [1, 1, 1], renderer,
+      text, size, bold, alignment: "center", wrapWidth: 162, wrapHeight: 19.2, fontAssetGuid: FONT_GUID, color: [1, 1, 1], renderer, opacity,
     }, {
       fontCssStackByGuid: new Map([[FONT_GUID, `"${FAMILY}"`]]),
       ...(msdf && resourceCache ? { resourceCache, fontMsdfJson: new Map([[FONT_GUID, msdf.json]]), fontMsdfPng: new Map([[FONT_GUID, msdf.png]]) } : {}),
@@ -183,6 +187,95 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
     resourceCache?.dispose();
     engine.dispose();
     canvas.remove();
+    document.fonts.delete(face);
+  }
+}
+
+/**
+ * How much ink the engine's Bitmap glyphs of a few letters hold against their outlines' own area, for the Onest face
+ * registered as Play registers a project Font (regular) and with its weight range. The bold a canvas makes itself of the
+ * regular face is held against that canvas's default drawing at the cell's size instead (`notDefault`: against its other).
+ */
+export async function runInkWeightProof() {
+  const bytes = await (await fetch(ONEST_URL)).arrayBuffer();
+  const faces = [new FontFace("HapticInkRegular", bytes.slice(0)), new FontFace("HapticInkVariable", bytes.slice(0), { weight: "100 900" })];
+  for (const face of faces) document.fonts.add(await face.load());
+  try {
+    const CELL_SCALE = 2, letters = "Hapticx03", canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const engine = (family: string, bold: boolean, italic: boolean, size: number) => {
+      let ink = 0;
+      for (const ch of letters) {
+        const { pixels } = rasterizeBitmapGlyph(ch, { bold, italic, underline: false, color: [1, 1, 1], size, outline: 0, outlineColor: [0, 0, 0] },
+          `"${family}"`, undefined, undefined, undefined, CELL_SCALE);
+        for (let at = 3; at < pixels.length; at += 4) ink += pixels[at]!;
+      }
+      return ink / CELL_SCALE / CELL_SCALE;
+    };
+    /**
+     * The canvas's own drawing at `scale`, by default unless `rendering` says otherwise, in the glyphs' white: macOS
+     * thickens light text more. Past 256 px it fills the outline itself.
+     */
+    const drawn = (family: string, bold: boolean, italic: boolean, size: number, scale: number, rendering: CanvasTextRendering = "auto") => {
+      let ink = 0;
+      for (const ch of letters) {
+        canvas.width = canvas.height = size * 2 * scale;
+        ctx.scale(scale, scale);
+        ctx.font = `${italic ? "italic" : "normal"} ${bold ? 700 : 400} ${size}px "${family}"`;
+        ctx.textRendering = rendering;
+        ctx.fillStyle = "#fff";
+        ctx.fillText(ch, size * 0.5, Math.round(size * 1.4));
+        const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        for (let at = 3; at < data.length; at += 4) ink += data[at]!;
+      }
+      return ink / scale / scale;
+    };
+    const outline = Math.ceil(400 / 16);
+    return [16, 32].flatMap((size): Array<{ name: string; ratio: number; notDefault?: number }> => [
+      { name: `regular ${size}`, ratio: engine("HapticInkRegular", false, false, size) / drawn("HapticInkRegular", false, false, size, outline) },
+      { name: `italic ${size}`, ratio: engine("HapticInkRegular", false, true, size) / drawn("HapticInkRegular", false, true, size, outline) },
+      { name: `the Font's bold ${size}`, ratio: engine("HapticInkVariable", true, false, size) / drawn("HapticInkVariable", true, false, size, outline) },
+      {
+        name: `the canvas's bold ${size}`,
+        ratio: engine("HapticInkRegular", true, false, size) / drawn("HapticInkRegular", true, false, size, CELL_SCALE),
+        notDefault: engine("HapticInkRegular", true, false, size) / drawn("HapticInkRegular", true, false, size, CELL_SCALE, "geometricPrecision"),
+      },
+    ]);
+  } finally {
+    for (const face of faces) document.fonts.delete(face);
+  }
+}
+
+/**
+ * Texels inside an outlined glyph's silhouette that neither its fill nor its outline covers wholly, for characters with
+ * a dot and no opening of their own: whatever the ground around the glyph does not reach through uncovered texels.
+ */
+export async function runOutlineGapProof() {
+  const face = new FontFace(FAMILY, await (await fetch(ONEST_URL)).arrayBuffer(), { weight: "100 900" });
+  await face.load();
+  document.fonts.add(face);
+  try {
+    const found: Array<{ ch: string; size: number; outline: number; gap: number }> = [];
+    for (const ch of "i!.:") for (const size of [16, 32]) for (const outline of [1, 3, 8]) {
+      const { width, height, pixels } = rasterizeBitmapGlyph(ch, {
+        bold: false, italic: false, underline: false, color: [1, 1, 1], size, outline, outlineColor: [1, 0, 0],
+      }, `"${FAMILY}"`, undefined, undefined, undefined, 2);
+      const covered = (at: number) => pixels[at * 4 + 3]! >= 250;
+      const ground = new Uint8Array(width * height), next = [0];
+      ground[0] = 1;
+      while (next.length) {
+        const at = next.pop()!, x = at % width;
+        for (const to of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) {
+          if (to < 0 || to >= ground.length || ground[to] || covered(to)) continue;
+          ground[to] = 1;
+          next.push(to);
+        }
+      }
+      let gap = 0;
+      for (let at = 0; at < ground.length; at += 1) if (!ground[at] && !covered(at)) gap += 1;
+      found.push({ ch, size, outline, gap });
+    }
+    return found;
+  } finally {
     document.fonts.delete(face);
   }
 }

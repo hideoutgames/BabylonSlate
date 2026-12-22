@@ -24,7 +24,7 @@ const STYLE: RichTextStyle = {
   outlineColor: [0, 0, 1],
 };
 
-/** A pixel font's canvas: 6 px advances, a 10 px ascent and 2 px descent, and coverage the test paints, told the context's `textRendering`. */
+/** A pixel font's canvas: 6 px advances, a 10 px ascent and 2 px descent, and coverage the test paints, told the `textRendering` its text was drawn with. */
 function withPixelCanvas(coverage: (x: number, y: number, textRendering: string) => number, run: () => void): void {
   const previous = (globalThis as { document?: unknown }).document;
   (globalThis as { document: unknown }).document = {
@@ -32,6 +32,7 @@ function withPixelCanvas(coverage: (x: number, y: number, textRendering: string)
       width: 1,
       height: 1,
       getContext() {
+        let drawnWith = "auto";
         const context = {
           font: "",
           textRendering: "auto",
@@ -48,12 +49,12 @@ function withPixelCanvas(coverage: (x: number, y: number, textRendering: string)
             fontBoundingBoxDescent: 2,
           }),
           clearRect() {},
-          fillText() {},
+          fillText() { drawnWith = context.textRendering; },
           strokeText() {},
           setTransform() {},
           getImageData: (_x: number, _y: number, w: number, h: number) => {
             const data = new Uint8ClampedArray(w * h * 4);
-            for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[(y * w + x) * 4 + 3] = coverage(x, y, context.textRendering);
+            for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[(y * w + x) * 4 + 3] = coverage(x, y, drawnWith);
             return { data };
           },
         };

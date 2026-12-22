@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { CatalogDialog } from "./catalog-dialog";
+import { CatalogMenu } from "./catalog-menu";
 import { announceDocumentationOpened } from "./documentation";
 
 afterEach(() => {
@@ -29,6 +30,52 @@ describe("CatalogDialog", () => {
     rerender(<CatalogDialog open={false} {...props} />);
     act(() => announceDocumentationOpened());
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  const dialog = (props: { open: boolean; onOpenChange: (open: boolean) => void }) => (
+    <CatalogDialog {...props} title="Pick" categories={[{ id: "all", label: "All" }]} activeCategoryId="all" onCategoryChange={() => {}}
+      search="" onSearchChange={() => {}} data-testid="list">
+      <p>Rows</p>
+    </CatalogDialog>
+  );
+  const menu = (props: { open: boolean; onOpenChange: (open: boolean) => void }) => (
+    <CatalogMenu {...props} title="Pick" items={[]} onSelect={() => {}} searchLabel="Search" searchPlaceholder="Search" treeLabel="Rows" data-testid="list" />
+  );
+
+  it.each([
+    ["dialog", "nothing else", dialog], ["dialog", "a field", dialog], ["dialog", "documentation", dialog],
+    ["menu", "nothing else", menu], ["menu", "a field", menu], ["menu", "documentation", menu],
+  ] as const)("a closing catalog %s gives the focus back to its opener unless it went elsewhere (%s took it)", async (_kind, taker, list) => {
+    // A pending animation keeps the closing popup in the page until the test ends it.
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => { finish = resolve; });
+    Object.defineProperty(Element.prototype, "getAnimations", { configurable: true, value: () => [{ finished }] });
+    onTestFinished(() => { Reflect.deleteProperty(Element.prototype, "getAnimations"); });
+    function Host() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>Open</button>
+          <input aria-label="Field" />
+          {list({ open, onOpenChange: setOpen })}
+        </>
+      );
+    }
+    render(<Host />);
+    const opener = screen.getByText("Open"), field = screen.getByLabelText("Field");
+    opener.focus();
+    fireEvent.click(opener);
+    const popup = await screen.findByTestId("list");
+    await waitFor(() => expect(popup.contains(document.activeElement)).toBe(true));
+    if (taker === "documentation") act(() => announceDocumentationOpened());
+    else fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(popup.hasAttribute("data-closed")).toBe(true));
+    if (taker === "a field") field.focus();
+    await act(async () => { finish(); });
+    await waitFor(() => expect(screen.queryByTestId("list")).toBeNull());
+    await act(async () => {});
+    expect(document.activeElement === opener).toBe(taker === "nothing else");
+    if (taker === "a field") expect(document.activeElement).toBe(field);
   });
 
   it("changes the active category through the compact category picker", () => {

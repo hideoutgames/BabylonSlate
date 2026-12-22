@@ -277,6 +277,56 @@ function cssFontForText2D(style: Pick<RichTextStyle, "bold" | "italic" | "size">
   return `${italic} ${weight} ${size}px ${family}`;
 }
 
+/** The first family a CSS stack names, without its quotes. */
+function firstFamily(stack: string): string {
+  const [, double, single, plain] = /^\s*(?:"([^"]*)"|'([^']*)'|([^,]+))/.exec(stack) ?? [];
+  return (double ?? single ?? plain ?? "").trim();
+}
+
+/** The heaviest weight a face's `weight` descriptor covers ("400", "bold" or a variable font's "100 900"). */
+function heaviestWeight(weight: string): number {
+  return Math.max(...weight.split(/\s+/).map((part) => part === "bold" ? 700 : part === "normal" ? 400 : Number(part) || 400));
+}
+
+/**
+ * Whether the canvas makes the bold of `stack` itself, by widening a regular face: its first family is a face this
+ * document loaded, none of them of a bold weight (600 or more, as CSS picks one). Every project Font is, in Play: its
+ * face registers as regular. A family of the system is taken to bring a bold of its own.
+ */
+function canvasMakesBold(stack: string): boolean {
+  const faces = (document as { fonts?: Partial<Iterable<FontFace>> }).fonts;
+  if (!faces?.[Symbol.iterator]) return false;
+  const family = firstFamily(stack);
+  let loaded = false;
+  for (const face of faces as Iterable<FontFace>) {
+    if (firstFamily(face.family) !== family) continue;
+    if (heaviestWeight(face.weight) >= 600) return false;
+    loaded = true;
+  }
+  return loaded;
+}
+
+/**
+ * The weight a glyph's ink is drawn at: its outline's, the same on every platform, or what the platform's canvas gives
+ * text by default, which macOS thickens, small and light text most. A cut at whole pixels (`overlayHardCutouts`) asks
+ * for the platform's: it drops a texel its stroke covers little of, so a thin stem of the bare outline can go missing.
+ */
+export type BitmapInkWeight = "outline" | "platform";
+
+/**
+ * Draws a glyph's ink with `draw` at `weight`. A bold the canvas makes itself draws at the platform's either way, which
+ * is nearer the widened outline than the other setting is. The canvas's default is put back, since every measure of a
+ * glyph is taken with it: the setting can change an advance.
+ */
+function drawInk(ctx: CanvasRenderingContext2D, bold: boolean, stack: string, weight: BitmapInkWeight, draw: () => void): void {
+  ctx.textRendering = weight === "platform" || (bold && canvasMakesBold(stack)) ? "auto" : "geometricPrecision";
+  try {
+    draw();
+  } finally {
+    ctx.textRendering = "auto";
+  }
+}
+
 export function bitmapGlyphKey(
   ch: string,
   style: RichTextStyle,
@@ -594,6 +644,7 @@ function tryCanvasRasterize(
   limits: BitmapAllocationLimits,
   expected: BitmapGlyphMeasurement,
   scale: number,
+  weight: BitmapInkWeight,
   scratch?: BitmapCanvasScratch,
 ): BitmapGlyphCell | null {
   const target = glyphCanvas(scratch);
@@ -617,15 +668,21 @@ function tryCanvasRasterize(
   ctx.textAlign = "left";
   const x = pad;
   const y = baseline;
-  if (style.outline > 0) {
-    ctx.lineJoin = "round";
-    ctx.miterLimit = 2;
-    ctx.strokeStyle = cssRgb(style.outlineColor);
-    ctx.lineWidth = Math.max(1, style.outline * 2);
-    ctx.strokeText(ch, x, y);
-  }
-  ctx.fillStyle = cssRgb(style.color);
-  ctx.fillText(ch, x, y);
+  drawInk(ctx, style.bold, stack, weight, () => {
+    if (style.outline > 0) {
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      ctx.strokeStyle = cssRgb(style.outlineColor);
+      // The widest stroke draws the outline. A canvas strokes a shape smaller than half that stroke (the dot of an "i",
+      // a full stop) as a ring, with nothing between it and the fill: strokes a pixel narrower on each side cover that.
+      for (let width = Math.max(1, style.outline * 2); width >= 1; width -= 2) {
+        ctx.lineWidth = width;
+        ctx.strokeText(ch, x, y);
+      }
+    }
+    ctx.fillStyle = cssRgb(style.color);
+    ctx.fillText(ch, x, y);
+  });
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const image = ctx.getImageData(0, 0, width, height);
   const texelBounds = letterShapedBounds(image.data, width, height, pad * scale);
@@ -645,20 +702,22 @@ export function rasterizeBitmapGlyph(
   measurement?: BitmapGlyphMeasurement,
   scratch?: BitmapCanvasScratch,
   scale = 1,
+  weight: BitmapInkWeight = "outline",
 ): BitmapGlyphCell {
   const measured = measurement ?? measureBitmapGlyph(ch, style, stack, scratch, scale);
   // The limits are the caller's, so a cached glyph passes them again.
   planBitmapGlyphAtlas([measured], limits);
   const key = bitmapGlyphKey(ch, style, stack);
+  const drawing = `${glyphDrawingKey(ch, style, stack, scale)}|${weight}`;
   const cell = rememberedGlyph(
-    `cell|${glyphDrawingKey(ch, style, stack, scale)}`,
-    () => tryCanvasRasterize(ch, style, stack, key, limits, measured, scale, scratch) ?? rasterizeSoftwareBitmapGlyph(ch, style, key),
+    `cell|${drawing}`,
+    () => tryCanvasRasterize(ch, style, stack, key, limits, measured, scale, weight, scratch) ?? rasterizeSoftwareBitmapGlyph(ch, style, key),
     (drawn) => drawn.pixels.byteLength,
   );
   if (cell.width > measured.width || cell.height > measured.height) {
     throw new BitmapAllocationLimitError("font metrics changed after allocation preflight.");
   }
-  if (!cellIdentities.has(cell)) cellIdentities.set(cell, `${glyphGeneration}|${glyphDrawingKey(ch, style, stack, scale)}`);
+  if (!cellIdentities.has(cell)) cellIdentities.set(cell, `${glyphGeneration}|${drawing}`);
   return cell;
 }
 
@@ -674,16 +733,17 @@ export type PixelGlyphCell = BitmapGlyphCell & { originX: number; advance: numbe
 export const PIXEL_FONT_COVERAGE_CUTOFF = 128;
 
 /**
- * Sets `ctx` up to draw a pixel font at its native size for the coverage its cutoff reads: the outline's own. By default
- * macOS thickens text, by enough of a pixel to fill texels an italic outline covers little of. A bold the canvas makes
- * itself stays at the default: it widens the outline by about half a pixel, and by more under this setting.
+ * Draws `text` in a pixel font at its native size for the coverage its cutoff reads, the outline's own (`drawInk`):
+ * thickened, an italic glyph would fill texels its outline covers little of.
  */
-function setPixelFont(ctx: CanvasRenderingContext2D, style: Pick<RichTextStyle, "bold" | "italic">, stack: string, pixelSize: number): void {
+function drawPixelInk(
+  ctx: CanvasRenderingContext2D, text: string, style: Pick<RichTextStyle, "bold" | "italic">, stack: string, pixelSize: number, x: number, y: number,
+): void {
   ctx.font = cssFontForText2D({ bold: style.bold, italic: style.italic, size: pixelSize }, stack);
-  ctx.textRendering = style.bold ? "auto" : "geometricPrecision";
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
   ctx.fillStyle = "#fff";
+  drawInk(ctx, style.bold, stack, "outline", () => ctx.fillText(text, x, y));
 }
 
 /** A pixel font's line box in native pixels: whole-pixel ascent and descent from the font's own metrics. */
@@ -775,8 +835,7 @@ function drawPixelGlyph(
   canvas.width = width;
   canvas.height = height;
   ctx.clearRect(0, 0, width, height);
-  setPixelFont(ctx, style, stack, pixelSize);
-  ctx.fillText(ch, layout.originX, layout.baseline);
+  drawPixelInk(ctx, ch, style, stack, pixelSize, layout.originX, layout.baseline);
   const coverage = ctx.getImageData(0, 0, width, height).data;
   const fill = new Uint8Array(width * height);
   for (let index = 0; index < fill.length; index++) fill[index] = coverage[index * 4 + 3]! >= PIXEL_FONT_COVERAGE_CUTOFF ? 1 : 0;
@@ -837,8 +896,7 @@ export function rasterizePixelFontLine(
   canvas.width = width;
   canvas.height = height;
   ctx.clearRect(0, 0, width, height);
-  setPixelFont(ctx, { bold: false, italic: false }, stack, pixelSize);
-  ctx.fillText(text, left, ascent);
+  drawPixelInk(ctx, text, { bold: false, italic: false }, stack, pixelSize, left, ascent);
   const coverage = ctx.getImageData(0, 0, width, height).data;
   const alpha = new Uint8Array(width * height);
   for (let index = 0; index < alpha.length; index++) alpha[index] = coverage[index * 4 + 3]! >= PIXEL_FONT_COVERAGE_CUTOFF ? 255 : 0;

@@ -49,12 +49,7 @@ export type TextParityDraw = {
   pixels: string;
 };
 
-export type TextParityResult = {
-  bitmap: TextParityDraw;
-  msdf: TextParityDraw;
-  /** How much heavier this platform's canvas draws the case's letters at Bitmap's size than at the atlas's (`canvasWeight`). */
-  canvasWeight: number;
-};
+export type TextParityResult = { bitmap: TextParityDraw; msdf: TextParityDraw };
 
 /** One-dimensional squared Euclidean distance transform (Felzenszwalb and Huttenlocher). */
 function edt1d(f: Float64Array, n: number, out: Float64Array, v: Int32Array, z: Float64Array): void {
@@ -128,6 +123,8 @@ async function onestAtlas(): Promise<{ json: Uint8Array; png: Uint8Array }> {
     canvas.height = hiH;
     const context = canvas.getContext("2d", { willReadFrequently: true })!;
     context.font = `${ATLAS_EM * SUPERSAMPLE}px "${FAMILY}"`;
+    // The outline alone, as a generated atlas holds it: macOS thickens canvas text by default.
+    context.textRendering = "geometricPrecision";
     context.fillStyle = "#fff";
     context.fillText(ch, (half + left) * SUPERSAMPLE, (half + ascent) * SUPERSAMPLE);
     const coverage = context.getImageData(0, 0, hiW, hiH).data;
@@ -165,30 +162,6 @@ async function onestAtlas(): Promise<{ json: Uint8Array; png: Uint8Array }> {
     chars,
   }));
   return { json, png: new Uint8Array(await blob.arrayBuffer()) };
-}
-
-/**
- * How much heavier this platform's canvas draws `characters` at the size Bitmap rasterizes them than at the size the
- * atlas above is made from, as a ratio of the ink's areas. A canvas that fills the outline gives about 1; macOS thickens
- * letters, by about the same part of a pixel at any size, so the smaller ones come out heavier.
- */
-function canvasWeight(characters: readonly string[], { size, bold, italic }: TextParityCase): number {
-  const area = (px: number) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = px * 2;
-    const context = canvas.getContext("2d", { willReadFrequently: true })!;
-    context.font = `${italic ? "italic" : "normal"} ${bold ? 700 : 400} ${px}px "${FAMILY}"`;
-    context.fillStyle = "#fff";
-    let ink = 0;
-    for (const ch of characters) {
-      context.clearRect(0, 0, canvas.width, canvas.height);
-      context.fillText(ch, px * 0.5, Math.round(px * 1.4));
-      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-      for (let at = 3; at < data.length; at += 4) ink += data[at]!;
-    }
-    return ink / (px * px);
-  };
-  return area(size * devicePixelRatio) / area(ATLAS_EM * SUPERSAMPLE);
 }
 
 function base64(bytes: Uint8Array): string {
@@ -270,9 +243,7 @@ export async function runTextParityProof(cases: TextParityCase[], options: { wid
           await compositor.dispose();
         }
       };
-      const bitmap = await draw("bitmap"), msdf = await draw("msdf");
-      const characters = [...new Set(bitmap.layout.glyphs.map((glyph) => glyph.ch).filter((ch) => ch.trim()))];
-      results.push({ bitmap, msdf, canvasWeight: canvasWeight(characters, entry) });
+      results.push({ bitmap: await draw("bitmap"), msdf: await draw("msdf") });
     }
     return results;
   } finally {

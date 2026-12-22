@@ -514,14 +514,16 @@ describe("SceneOutlinerPanel menus", () => {
     });
   });
 
-  it("moves focus into the outliner while the Place Actors dialog is still closing", async () => {
+  it("moves focus into the outliner while the Place Actors dialog is still closing, and leaves it there", async () => {
     const scene = createDefaultScene();
     scene.actors = [createActor("actor-1", "Cube")];
     harness.scene = scene;
     // A pending animation keeps the closing dialog mounted, as its real exit does.
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => { finish = resolve; });
     Object.defineProperty(Element.prototype, "getAnimations", {
       configurable: true,
-      value: () => [{ finished: new Promise(() => undefined) }],
+      value: () => [{ finished }],
     });
     onTestFinished(() => {
       Reflect.deleteProperty(Element.prototype, "getAnimations");
@@ -532,10 +534,15 @@ describe("SceneOutlinerPanel menus", () => {
       </SceneEditingProvider>,
     );
 
+    // As a press focuses it.
+    screen.getByTestId("outliner-add-actor").focus();
     fireEvent.click(screen.getByTestId("outliner-add-actor"));
     fireEvent.click(await screen.findByTestId("place-actors-item-shape-box"));
 
     await waitFor(() => expect(document.querySelector('[data-slot="dialog-content"][data-closed]')).not.toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("tree"));
+    finish();
+    await waitFor(() => expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull());
     expect(document.activeElement).toBe(screen.getByRole("tree"));
   });
   it("toggles an actor from the menu without replacing other selected actors", async () => {

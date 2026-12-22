@@ -13,7 +13,7 @@ Moves an actor by a distance, sliding along solid colliders instead of passing t
 | In | Exec |  |
 | Target | Actor Reference | Left unconnected the pin shows **Self** and uses the actor running the graph. |
 | Translation | Vector3 |  |
-| Offset | Float | Gap kept from surfaces, in world units. Uses 0.01 unless above 0, and is read only the first time the actor moves. |
+| Offset | Float | Gap kept from surfaces, in world units. Uses 1 unless above 0, and never less than 0.1. It is read only the first time the actor moves. |
 
 ## Outputs
 

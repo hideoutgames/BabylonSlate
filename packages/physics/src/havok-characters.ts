@@ -8,15 +8,24 @@ import type {
 } from "@babylonjs/havok";
 import { UNITS_PER_METRE } from "@haptic/core";
 import {
-  DEFAULT_CHARACTER_GROUND_SNAP, DEFAULT_CHARACTER_HEIGHT, DEFAULT_CHARACTER_RADIUS,
+  DEFAULT_CHARACTER_HEIGHT, DEFAULT_CHARACTER_RADIUS,
   type CharacterControllerDesc, type CharacterMovementResult, type PhysicsTransform, type Vec3,
 } from "./types";
 import { normalizedPhysicsPose } from "./collider-validation";
 import { rotateQuatVec } from "./collider-bake";
 import {
+  characterLimits,
+  CharacterSolver,
+  newFooting,
+  type CharacterFooting,
+  type CharacterKnows,
+  type CharacterLimits,
+  type CharacterQueries,
+  type CharacterSurface,
+} from "./character-solver";
+import {
   releaseHavokShape,
   setShapeFilterMasks,
-  setShapeMembershipMask,
   type BodyRecord,
 } from "./havok-records";
 import {
@@ -29,27 +38,25 @@ import {
   toHavokLength,
   toHavokPoint,
   vec3Cross,
-  vec3Dot,
 } from "./havok-wasm-memory";
 
 type CharacterRecord = {
   desc: CharacterControllerDesc;
   shape: HP_ShapeId;
-  maxSlopeCosine: number;
+  limits: CharacterLimits;
+  footing: CharacterFooting;
+  /** Where its last move ended, or a teleport put it. */
   position: Vec3;
-  grounded: boolean;
   filterLayer: number;
   filterMask: number;
 };
 
-/** Max slide iterations per `moveCharacter` call. */
-const MAX_SLIDE_ITERATIONS = 6;
-/** Lengths below this are no motion (a micrometre). */
-const MOVE_EPS = 1e-6 * UNITS_PER_METRE;
-/** How far below its skin the support cast looks for ground (5 mm). */
-const SUPPORT_PROBE_EXTRA = 0.005 * UNITS_PER_METRE;
-/** Depenetration pushes shorter than this stop the push loop (10 µm). */
-const MIN_PUSH = 1e-5 * UNITS_PER_METRE;
+/** Hits one character query asks for. */
+const MAX_HITS = 16;
+/** Two contact points closer than this are one (0.1 mm). */
+const SAME_POINT = 1e-4 * UNITS_PER_METRE;
+/** A teleport shorter than this leaves a character on the ground it stands on (a script that turns it writes its pose). */
+const TELEPORT_EPS = 0.001 * UNITS_PER_METRE;
 /** Character solves shorter than this push bodies as if they took the fixed physics step (a discrete move with dt 0). */
 const MIN_CHARACTER_SOLVE_DT = 1e-3;
 /** Share of the relative approach speed a push removes, and the penetration recovery rate (Babylon's controller). */
@@ -84,31 +91,37 @@ export interface HavokCharacterHost {
 
 /**
  * Direct Havok WASM character controllers: owns one native capsule `HP_ShapeId` per controller (zero extra bodies or
- * Babylon `TransformNode`s) and solves depenetration, collide-and-slide, slope limits, and ground snapping directly
- * through `HP_World_ShapeProximityWithCollector` and `HP_World_ShapeCastWithCollector`. Dynamic bodies block the move
- * like any surface and are pushed once the solve ends (`pushDynamicBodies`), so the character advances as they give way.
+ * Babylon `TransformNode`s) and answers `CharacterSolver`'s queries through `HP_World_ShapeProximityWithCollector` and
+ * `HP_World_ShapeCastWithCollector`. Dynamic bodies block the move like any surface and are pushed once the solve ends
+ * (`pushDynamicBodies`), so the character advances as they give way.
  */
-export class HavokCharacters {
+export class HavokCharacters implements CharacterQueries {
+  readonly surfaces: CharacterSurface[] = [];
   private readonly host: HavokCharacterHost;
   private readonly characters = new Map<string, CharacterRecord>();
+  private readonly solver = new CharacterSolver();
   private readonly proximityCollector: HP_CollectorId;
   private readonly castCollector: HP_CollectorId;
-  private readonly memberships = new Map<HP_ShapeId, { membership: number; collide: number | null }>();
+  private readonly memberships = new Map<HP_ShapeId, { membership: number; collide: number }>();
   private readonly touched: CharacterContact[] = [];
-  private readonly planes: Vec3[] = [];
+  /** The contact points behind `surfaces`. */
+  private readonly points: ContactPoint[] = [];
   private readonly scratchPos: [number, number, number] = [0, 0, 0];
   private readonly scratchEnd: [number, number, number] = [0, 0, 0];
+  /** The character being moved. */
+  private shape!: HP_ShapeId;
+  private body!: HP_BodyId;
 
   constructor(host: HavokCharacterHost) {
     this.host = host;
     this.proximityCollector = checkedValue(
       host.havok,
-      host.havok.HP_QueryCollector_Create(16),
+      host.havok.HP_QueryCollector_Create(MAX_HITS),
       "character proximity collector creation",
     );
     this.castCollector = checkedValue(
       host.havok,
-      host.havok.HP_QueryCollector_Create(16),
+      host.havok.HP_QueryCollector_Create(MAX_HITS),
       "character cast collector creation",
     );
   }
@@ -123,15 +136,14 @@ export class HavokCharacters {
     }
   }
 
-  /** Moves the controllers driving a teleported body to its new position; the teleport resets their support state. */
+  /** Moves the controllers driving a teleported body to its new position, where they stand on nothing yet unless it is the old one. */
   bodyTeleported(bodyId: string, position: Vec3): void {
-    for (const character of this.characters.values()) {
-      if (character.desc.bodyId === bodyId) {
-        character.position.x = position.x;
-        character.position.y = position.y;
-        character.position.z = position.z;
-        character.grounded = false;
-      }
+    for (const { desc, position: at, footing } of this.characters.values()) {
+      if (desc.bodyId !== bodyId) continue;
+      if (Math.hypot(position.x - at.x, position.y - at.y, position.z - at.z) > TELEPORT_EPS) footing.grounded = false;
+      at.x = position.x;
+      at.y = position.y;
+      at.z = position.z;
     }
   }
 
@@ -164,10 +176,9 @@ export class HavokCharacters {
     this.characters.set(desc.id, {
       desc: { ...desc },
       shape,
-      // Free movement has no floor: every surface counts as one it may slide along, so none becomes a wall.
-      maxSlopeCosine: desc.free ? -Infinity : Math.cos(((desc.maxSlopeAngle ?? 50) * Math.PI) / 180),
+      limits: characterLimits(desc),
+      footing: newFooting(),
       position: { ...record.pose.position },
-      grounded: false,
       filterLayer: -1,
       filterMask: -1,
     });
@@ -230,11 +241,6 @@ export class HavokCharacters {
     }
 
     const havok = this.host.havok;
-    const worldId = this.host.worldId;
-    const keepDistance = Math.max(0, character.desc.offset);
-    const startX = character.position.x;
-    const startY = character.position.y;
-    const startZ = character.position.z;
 
     // Filter the controller's capsule using the actor's own solid collider layer & mask (cached to skip redundant WASM calls).
     let layer = 0xffffffff;
@@ -252,19 +258,15 @@ export class HavokCharacters {
       character.filterMask = mask;
     }
 
-    // Mask the actor's own compound shapes so self-collision is excluded even when hosted shapes exist.
+    // Mask the actor's own shapes, hosted ones included. The container that holds several, or a tilted one, has no
+    // filter of its own.
     const memberships = this.memberships;
     memberships.clear();
-    let grounded = false;
-    let posX = startX;
-    let posY = startY;
-    let posZ = startZ;
     const touched = this.touched;
     touched.length = 0;
-    const planes = this.planes;
-    planes.length = 0;
-    const scratchPos = this.scratchPos;
-    const scratchEnd = this.scratchEnd;
+    const { solver } = this;
+    this.shape = character.shape;
+    this.body = body.hpBodyId;
 
     try {
       for (const collider of body.colliders.values()) {
@@ -277,265 +279,8 @@ export class HavokCharacters {
           memberships.set(collider.proxy, { membership: collider.membershipMask, collide: collider.proxyCollideMask });
         }
       }
-      if (body.attachedShape && !memberships.has(body.attachedShape)) {
-        memberships.set(body.attachedShape, { membership: setShapeMembershipMask(havok, body.attachedShape, 0), collide: null });
-      }
 
-      // 1. Depenetration: resolve any existing overlap within `keepDistance`.
-      for (let depen = 0; depen < 3; depen++) {
-        scratchPos[0] = toHavokLength(posX); scratchPos[1] = toHavokLength(posY); scratchPos[2] = toHavokLength(posZ);
-        checked(
-          havok,
-          havok.HP_World_ShapeProximityWithCollector(worldId, this.proximityCollector, [
-            character.shape,
-            scratchPos,
-            IDENTITY_HAVOK_QUAT,
-            toHavokLength(keepDistance),
-            false,
-            body.hpBodyId,
-          ]),
-          "character depenetration proximity",
-        );
-        const hits = checkedValue(
-          havok,
-          havok.HP_QueryCollector_GetNumHits(this.proximityCollector),
-          "character depenetration count",
-        );
-        if (hits <= 0) break;
-        let deepestDist = keepDistance;
-        let pushNx = 0, pushNy = 0, pushNz = 0;
-        for (let i = 0; i < hits; i++) {
-          const [havokDist, , hitWorld] = checkedValue(
-            havok,
-            havok.HP_QueryCollector_GetShapeProximityResult(this.proximityCollector, i),
-            "character depenetration result",
-          );
-          const dist = fromHavokLength(havokDist);
-          if (depen === 0) this.recordDynamicContact(touched, hitWorld, dist);
-          if (dist < deepestDist) {
-            deepestDist = dist;
-            pushNx = hitWorld[4][0];
-            pushNy = hitWorld[4][1];
-            pushNz = hitWorld[4][2];
-          }
-        }
-        const push = keepDistance - deepestDist;
-        if (push <= MIN_PUSH) break;
-        posX += pushNx * push;
-        posY += pushNy * push;
-        posZ += pushNz * push;
-      }
-
-      // 2. Iterative collide-and-slide across up to MAX_SLIDE_ITERATIONS planes.
-      let remX = Number.isFinite(translation.x) ? translation.x : 0;
-      let remY = Number.isFinite(translation.y) ? translation.y : 0;
-      let remZ = Number.isFinite(translation.z) ? translation.z : 0;
-      let touchedWalkable = false;
-      let endedOnWalkable = false;
-
-      for (let iter = 0; iter < MAX_SLIDE_ITERATIONS; iter++) {
-        const len = Math.hypot(remX, remY, remZ);
-        if (len <= MOVE_EPS) break;
-
-        scratchPos[0] = toHavokLength(posX); scratchPos[1] = toHavokLength(posY); scratchPos[2] = toHavokLength(posZ);
-        scratchEnd[0] = toHavokLength(posX + remX); scratchEnd[1] = toHavokLength(posY + remY); scratchEnd[2] = toHavokLength(posZ + remZ);
-        checked(
-          havok,
-          havok.HP_World_ShapeCastWithCollector(worldId, this.castCollector, [
-            character.shape,
-            IDENTITY_HAVOK_QUAT,
-            scratchPos,
-            scratchEnd,
-            false,
-            body.hpBodyId,
-          ]),
-          "character slide cast",
-        );
-        const numHits = checkedValue(
-          havok,
-          havok.HP_QueryCollector_GetNumHits(this.castCollector),
-          "character slide hit count",
-        );
-        if (numHits <= 0) {
-          if (Math.hypot(remX, remZ) > MOVE_EPS) endedOnWalkable = false;
-          posX += remX;
-          posY += remY;
-          posZ += remZ;
-          break;
-        }
-
-        // Collectors with capacity > 1 are not guaranteed sorted; pick the earliest blocking hit.
-        let minFrac = 2;
-        let hitNx = 0, hitNy = 0, hitNz = 0;
-        let hitPoint: ContactPoint | null = null;
-        for (let i = 0; i < numHits; i++) {
-          const [fraction, , hitWorld] = checkedValue(
-            havok,
-            havok.HP_QueryCollector_GetShapeCastResult(this.castCollector, i),
-            "character slide cast result",
-          );
-          if (fraction < minFrac) {
-            minFrac = fraction;
-            hitNx = hitWorld[4][0];
-            hitNy = hitWorld[4][1];
-            hitNz = hitWorld[4][2];
-            hitPoint = hitWorld;
-          }
-        }
-        if (minFrac > 1) {
-          if (Math.hypot(remX, remZ) > MOVE_EPS) endedOnWalkable = false;
-          posX += remX;
-          posY += remY;
-          posZ += remZ;
-          break;
-        }
-        // Separation along the normal before this cast, measured as Babylon's controller measures a cast contact.
-        if (hitPoint) this.recordDynamicContact(touched, hitPoint, -minFrac * (remX * hitNx + remY * hitNy + remZ * hitNz));
-
-        const dirX = remX / len;
-        const dirY = remY / len;
-        const dirZ = remZ / len;
-        const intoDot = -(dirX * hitNx + dirY * hitNy + dirZ * hitNz);
-        const skinBackoff = intoDot > 1e-4 ? keepDistance / intoDot : keepDistance;
-        const advance = Math.max(0, minFrac * len - skinBackoff);
-        posX += dirX * advance;
-        posY += dirY * advance;
-        posZ += dirZ * advance;
-
-        // Remaining displacement after advancing by `advance` (keeps full tangential slide when already at `keepDistance`).
-        const leftover = Math.max(0, len - advance);
-        remX = dirX * leftover;
-        remY = dirY * leftover;
-        remZ = dirZ * leftover;
-
-        const isWalkableHit = hitNy >= character.maxSlopeCosine;
-        if (isWalkableHit) {
-          touchedWalkable = true;
-        } else if (hitNy > 0 && translation.y <= 0) {
-          // Steep slope: block upward climbing by treating it as a vertical wall.
-          const horiz = Math.hypot(hitNx, hitNz);
-          if (horiz > 1e-5) {
-            hitNx /= horiz;
-            hitNy = 0;
-            hitNz /= horiz;
-          }
-        }
-
-        const planeNormal: Vec3 = { x: hitNx, y: hitNy, z: hitNz };
-        planes.push(planeNormal);
-
-        // Clip remaining displacement against the active constraint planes.
-        const dot = remX * hitNx + remY * hitNy + remZ * hitNz;
-        if (dot < 0) {
-          remX -= hitNx * dot;
-          remY -= hitNy * dot;
-          remZ -= hitNz * dot;
-        }
-
-        // If two non-parallel planes are active, project along their crease line when penetrating an earlier plane.
-        if (planes.length >= 2) {
-          let blocked = false;
-          for (let p = 0; p < planes.length - 1; p++) {
-            const prev = planes[p]!;
-            if (remX * prev.x + remY * prev.y + remZ * prev.z < -MOVE_EPS) {
-              const crease = vec3Cross(prev, planeNormal);
-              const creaseLen = Math.hypot(crease.x, crease.y, crease.z);
-              if (creaseLen > 1e-5) {
-                const cx = crease.x / creaseLen;
-                const cy = crease.y / creaseLen;
-                const cz = crease.z / creaseLen;
-                const proj = remX * cx + remY * cy + remZ * cz;
-                remX = cx * proj;
-                remY = cy * proj;
-                remZ = cz * proj;
-                // Check against a third plane: corner lock stops motion cleanly.
-                for (let k = 0; k < planes.length; k++) {
-                  if (k === p || k === planes.length - 1) continue;
-                  const third = planes[k]!;
-                  if (vec3Dot({ x: remX, y: remY, z: remZ }, third) < -MOVE_EPS) {
-                    blocked = true;
-                    break;
-                  }
-                }
-              } else {
-                blocked = true;
-              }
-              break;
-            }
-          }
-          if (blocked) {
-            endedOnWalkable = isWalkableHit;
-            break;
-          }
-        }
-        endedOnWalkable = isWalkableHit && Math.hypot(remX, remZ) <= MOVE_EPS;
-      }
-
-      // 3 & 4. Combined support check + ground snap down short ledges when moving down/level.
-      // When the final slide iteration stopped directly on walkable ground with no horizontal leftover,
-      // the capsule is already resting at `keepDistance` above the floor so both casts can be skipped.
-      const snap = character.desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
-      const wantsSnap = character.grounded && translation.y <= 0 && snap > 0;
-      if (translation.y <= 0 && !character.desc.free) {
-        if (touchedWalkable) grounded = true;
-        const needsSupportCast = !touchedWalkable;
-        const needsSnapCast = wantsSnap && !endedOnWalkable;
-        if (needsSupportCast || needsSnapCast) {
-          const supportDist = keepDistance + SUPPORT_PROBE_EXTRA;
-          const snapCastDist = snap + keepDistance;
-          const castDist = needsSupportCast && needsSnapCast
-            ? Math.max(supportDist, snapCastDist)
-            : needsSnapCast ? snapCastDist : supportDist;
-          scratchPos[0] = toHavokLength(posX); scratchPos[1] = toHavokLength(posY); scratchPos[2] = toHavokLength(posZ);
-          scratchEnd[0] = toHavokLength(posX); scratchEnd[1] = toHavokLength(posY - castDist); scratchEnd[2] = toHavokLength(posZ);
-          checked(
-            havok,
-            havok.HP_World_ShapeCastWithCollector(worldId, this.castCollector, [
-              character.shape,
-              IDENTITY_HAVOK_QUAT,
-              scratchPos,
-              scratchEnd,
-              false,
-              body.hpBodyId,
-            ]),
-            "character ground cast",
-          );
-          const groundHits = checkedValue(
-            havok,
-            havok.HP_QueryCollector_GetNumHits(this.castCollector),
-            "character ground count",
-          );
-          let bestFrac = 2;
-          let bestNy = -1;
-          for (let i = 0; i < groundHits; i++) {
-            const [fraction, , hitWorld] = checkedValue(
-              havok,
-              havok.HP_QueryCollector_GetShapeCastResult(this.castCollector, i),
-              "character ground result",
-            );
-            const ny = hitWorld[4][1];
-            // Ignore vertical side-wall or ceiling grazing contacts so hugging a wall never masks the floor underneath.
-            if (ny <= 1e-3) continue;
-            if (fraction < bestFrac) {
-              bestFrac = fraction;
-              bestNy = ny;
-            }
-          }
-          if (bestFrac <= 1 && bestNy >= character.maxSlopeCosine) {
-            const hitDist = bestFrac * castDist;
-            if (needsSupportCast && hitDist <= supportDist + MOVE_EPS) {
-              grounded = true;
-            }
-            if (needsSnapCast) {
-              const drop = Math.max(0, hitDist - keepDistance);
-              if (drop <= snap) {
-                posY -= drop;
-                grounded = true;
-              }
-            }
-          }
-        }
-      }
+      solver.move(this, character.limits, character.footing, character.position, translation);
 
       if (touched.length) {
         // The requested velocity; a discrete move (dt 0) pushes as if it took one fixed physics step.
@@ -545,52 +290,140 @@ export class HavokCharacters {
     } finally {
       try {
         for (const [shape, saved] of memberships) {
-          if (saved.collide !== null) setShapeFilterMasks(havok, shape, saved.membership, saved.collide);
-          else setShapeMembershipMask(havok, shape, saved.membership);
+          setShapeFilterMasks(havok, shape, saved.membership, saved.collide);
         }
       } finally {
         memberships.clear();
         touched.length = 0;
-        planes.length = 0;
       }
     }
 
-    character.position.x = posX;
-    character.position.y = posY;
-    character.position.z = posZ;
-
-    const velocity: Vec3 = dt > 0
-      ? {
-          x: (posX - startX) / dt,
-          y: (posY - startY) / dt,
-          z: (posZ - startZ) / dt,
-        }
-      : { x: 0, y: 0, z: 0 };
-
+    const { x, y, z, own, climb, lift, grounded } = solver;
+    character.position.x = x;
+    character.position.y = y;
+    character.position.z = z;
     const pose: PhysicsTransform = {
-      position: { x: posX, y: posY, z: posZ },
+      position: { x, y, z },
       rotation: start?.rotation ?? this.host.getBodyTransform(character.desc.bodyId)!.rotation,
     };
 
     if (body.desc.motionType === "kinematic") this.host.setBodyTargetTransform(character.desc.bodyId, pose);
     else this.host.teleportBody(character.desc.bodyId, pose);
-    // After teleport, which resets the controller's support state.
-    character.grounded = grounded;
 
     return {
       ...pose,
-      velocity,
+      velocity: dt > 0 ? { x: own.x / dt, y: own.y / dt, z: own.z / dt } : { x: 0, y: 0, z: 0 },
       grounded,
+      climb: dt > 0 ? climb / dt : 0,
+      lift: dt > 0 ? lift / dt : 0,
     };
   }
 
+  near(x: number, y: number, z: number, reach: number): number {
+    const { havok, worldId } = this.host;
+    const from = this.scratchPos;
+    from[0] = toHavokLength(x); from[1] = toHavokLength(y); from[2] = toHavokLength(z);
+    checked(
+      havok,
+      havok.HP_World_ShapeProximityWithCollector(worldId, this.proximityCollector, [
+        this.shape,
+        from,
+        IDENTITY_HAVOK_QUAT,
+        toHavokLength(reach),
+        false,
+        this.body,
+      ]),
+      "character proximity",
+    );
+    const hits = checkedValue(havok, havok.HP_QueryCollector_GetNumHits(this.proximityCollector), "character proximity count");
+    for (let i = 0; i < hits; i++) {
+      const [distance, , point] = checkedValue(
+        havok,
+        havok.HP_QueryCollector_GetShapeProximityResult(this.proximityCollector, i),
+        "character proximity result",
+      );
+      this.keep(i, point, fromHavokLength(distance));
+    }
+    let count = 0;
+    for (let i = 0; i < hits; i++) {
+      if (this.surfaces[i]!.distance < 0 && this.reversed(i, hits)) continue;
+      if (i > count) {
+        [this.surfaces[count], this.surfaces[i]] = [this.surfaces[i]!, this.surfaces[count]!];
+        [this.points[count], this.points[i]] = [this.points[i]!, this.points[count]!];
+      }
+      count++;
+    }
+    return count;
+  }
+
+  /**
+   * Whether the last `near` also met the same body at the same point from the other side, and less deep: Havok can
+   * report an edge of a mesh from both sides, and the character is not on this one.
+   */
+  private reversed(index: number, hits: number): boolean {
+    const a = this.surfaces[index]!, body = this.points[index]![0][0];
+    for (let i = 0; i < hits; i++) {
+      const b = this.surfaces[i]!;
+      if (b.distance > a.distance && this.points[i]![0][0] === body && a.nx * b.nx + a.ny * b.ny + a.nz * b.nz < -0.9 &&
+        Math.hypot(a.px - b.px, a.py - b.py, a.pz - b.pz) < SAME_POINT) return true;
+    }
+    return false;
+  }
+
+  sweep(x: number, y: number, z: number, dx: number, dy: number, dz: number, _floor?: number, known?: CharacterKnows): number {
+    const { havok, worldId } = this.host;
+    const from = this.scratchPos, to = this.scratchEnd;
+    from[0] = toHavokLength(x); from[1] = toHavokLength(y); from[2] = toHavokLength(z);
+    to[0] = toHavokLength(x + dx); to[1] = toHavokLength(y + dy); to[2] = toHavokLength(z + dz);
+    checked(
+      havok,
+      havok.HP_World_ShapeCastWithCollector(worldId, this.castCollector, [
+        this.shape,
+        IDENTITY_HAVOK_QUAT,
+        from,
+        to,
+        false,
+        this.body,
+      ]),
+      "character cast",
+    );
+    const hits = checkedValue(havok, havok.HP_QueryCollector_GetNumHits(this.castCollector), "character cast count");
+    const length = hits > 0 ? Math.hypot(dx, dy, dz) : 0;
+    let count = 0;
+    for (let i = 0; i < hits; i++) {
+      const [fraction, , point] = checkedValue(
+        havok,
+        havok.HP_QueryCollector_GetShapeCastResult(this.castCollector, i),
+        "character cast result",
+      );
+      this.keep(count, point, fraction * length);
+      if (!known?.(this.surfaces[count]!)) count++;
+    }
+    return count;
+  }
+
+  private keep(index: number, point: ContactPoint, distance: number): void {
+    // A collector can return more hits than it was created for.
+    const surface = (this.surfaces[index] ??= { nx: 0, ny: 0, nz: 0, px: 0, py: 0, pz: 0, distance: 0, dynamic: false });
+    surface.nx = point[4][0];
+    surface.ny = point[4][1];
+    surface.nz = point[4][2];
+    surface.px = fromHavokLength(point[3][0]);
+    surface.py = fromHavokLength(point[3][1]);
+    surface.pz = fromHavokLength(point[3][2]);
+    surface.distance = distance;
+    const bodyId = this.host.bodyIdByHpId.get(Number(point[0][0]));
+    surface.dynamic = bodyId !== undefined && this.host.bodies.get(bodyId)?.desc.motionType === "dynamic";
+    this.points[index] = point;
+  }
+
   /** Keeps the first contact with each dynamic body; the character never moves other bodies. */
-  private recordDynamicContact(touched: CharacterContact[], point: ContactPoint, distance: number): void {
+  touch(index: number, distance: number): void {
+    if (!this.surfaces[index]!.dynamic) return;
+    const point = this.points[index]!;
     const hpBodyId = point[0];
-    const bodyId = this.host.bodyIdByHpId.get(Number(hpBodyId[0]));
-    if (bodyId === undefined || this.host.bodies.get(bodyId)?.desc.motionType !== "dynamic") return;
-    for (const contact of touched) if (contact.bodyId[0] === hpBodyId[0]) return;
-    touched.push({
+    for (const contact of this.touched) if (contact.bodyId[0] === hpBodyId[0]) return;
+    this.touched.push({
       bodyId: hpBodyId,
       position: fromHavokPoint(point[3]),
       normal: { x: point[4][0], y: point[4][1], z: point[4][2] },

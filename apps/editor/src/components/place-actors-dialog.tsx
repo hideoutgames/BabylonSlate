@@ -17,11 +17,11 @@ import {
   POPUP_PICKER_ATTRIBUTE,
   SearchInput,
   TypeVisualIcon,
-  isCoarsePointerEnvironment,
   popupMenuFrame,
   stopPlainKeyPropagation,
   useCloseOnDocumentationOpened,
   usePopupOutsideDismiss,
+  useSearchFocusOnOpen,
   useTouchUi,
   type ThumbnailVersions,
   type TypeVisual,
@@ -112,6 +112,7 @@ export function PlaceActorsDialog({ open, onOpenChange, anchor, ...panel }: Plac
   const phone = usePhoneLayout();
   usePopupOutsideDismiss(open, () => onOpenChange(false));
   const closedForDocumentation = useCloseOnDocumentationOpened(open, () => onOpenChange(false));
+  const focusesSearch = useSearchFocusOnOpen();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -119,10 +120,8 @@ export function PlaceActorsDialog({ open, onOpenChange, anchor, ...panel }: Plac
         {...{ [POPUP_PICKER_ATTRIBUTE]: "" }}
         showCloseButton={false}
         overlayClassName="bg-transparent data-closed:animate-none"
-        // Typing searches at once, except where the on-screen keyboard would cover the list.
-        initialFocus={(interaction) =>
-          interaction !== "keyboard" && touch && isCoarsePointerEnvironment() ? listRef.current : searchRef.current}
-        finalFocus={() => !closedForDocumentation.current}
+        initialFocus={(interaction) => (focusesSearch(interaction) ? searchRef.current : listRef.current)}
+        finalFocus={!closedForDocumentation}
         className={cn(
           "max-w-none translate-x-0 translate-y-0 rounded-lg sm:max-w-none data-closed:animate-none",
           dragging && "pointer-events-none opacity-0",

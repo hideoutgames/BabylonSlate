@@ -26,6 +26,7 @@ import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "./scene-layer-hud-fixture";
 import { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "./sprite-quad";
 import { compileMaterialPlan } from "./material-compiler";
+import { setOverlayHardCutouts } from "./overlay-paint-order";
 import { RENDERING_GROUP } from "./sorting";
 import { bindTextMaterialGlyph, textMaterialGlyphBinding, type TextMaterialBinding } from "./text-material-block";
 import { noteRenderChange } from "./render-change-journal";
@@ -1058,6 +1059,20 @@ describe("Scene Layer draw batching", () => {
       asked.mockRestore();
       verifyRetainedOverlayBatches(true);
       frame();
+      expect(sceneDrawBatchWork(scene)!.mismatchDetails).toEqual([]);
+    });
+
+    it("reads every member again when the layer's cut-outs turn hard, and batches them as before", async () => {
+      const { engine, compositor, scene } = host();
+      const texture = RawTexture.CreateRGBATexture(new Uint8Array(64 * 64 * 4).fill(255), 64, 64, scene);
+      for (const [index, x] of [-4, -2, 0, 2].entries()) sprite(scene, `glyph${index}`, x, texture).renderingGroupId = RENDERING_GROUP.background;
+      await compositor.prepare("hud", () => {});
+      layerDraws(engine, compositor);
+      const draws = layerDraws(engine, compositor, 1);
+      expect(setOverlayHardCutouts(scene, true)).toBe(true);
+      expect(setOverlayHardCutouts(scene, true)).toBe(false);
+      expect(layerDraws(engine, compositor, 1)).toBe(draws);
+      expect(draws).toBe(1);
       expect(sceneDrawBatchWork(scene)!.mismatchDetails).toEqual([]);
     });
 

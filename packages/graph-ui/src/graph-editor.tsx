@@ -199,6 +199,7 @@ import {
   flowRectFromPoints,
   nodesIntersectingMarquee,
 } from "./graph-marquee";
+import { attachGraphDragClickRelease } from "./graph-drag-click";
 import { attachGraphPanDrag } from "./graph-pan-drag";
 import { startConnectAutoPan, type ConnectAutoPanHandle } from "./graph-connect-auto-pan";
 import { GraphViewportPortal } from "./graph-viewport-portal";
@@ -5028,6 +5029,8 @@ function GraphEditorCanvas({
     });
     return () => handle.dispose();
   }, []);
+
+  useEffect(attachGraphDragClickRelease, []);
 
   // Pan: a drag that starts on a node, a pin, a wire or a knot pans too (empty pane pans in every mode).
   useEffect(() => {

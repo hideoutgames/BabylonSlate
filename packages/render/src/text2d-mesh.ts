@@ -51,6 +51,7 @@ import { bindTextMaterialGlyph } from "./text-material-block";
 import { glyphBatchVertexData, glyphPlanePositions, writeGlyphBatchPositions, type GlyphBatchQuad } from "./text2d-glyph-batch";
 import { parsedText2DMsdfAtlas, text2DMsdfPairJson } from "./text2d-layout-fonts";
 import { sceneGlyphAtlas, type AtlasGlyph, type GlyphAtlasPage } from "./text2d-glyph-atlas";
+import { overlayHardCutouts } from "./overlay-paint-order";
 import { applyOverlayVisualStyle, setOverlayLetterTint } from "./overlay-visual-style";
 import {
   combineText2DEffects,
@@ -631,9 +632,10 @@ function draftText2D(
     bitmap: hasBitmapGlyphs,
   };
   const finish = (): Text2DPlan => {
+    const weight = overlayHardCutouts(scene) ? "platform" : "outline";
     for (const [key, request] of requests) {
       const native = pixelMeasured.has(key) ? rasterizePixelGlyph(request.ch, request.style, fontStack, pixelSize, limits, canvasScratch) : null;
-      bitmapCells.set(key, native ?? rasterizeBitmapGlyph(request.ch, request.style, fontStack, limits, measured.get(key), canvasScratch, rasterScale));
+      bitmapCells.set(key, native ?? rasterizeBitmapGlyph(request.ch, request.style, fontStack, limits, measured.get(key), canvasScratch, rasterScale, weight));
     }
     // The rasterized cells' ink bounds place inline images; sizes are the measured ones.
     if (!options.metrics) layout = layOut();

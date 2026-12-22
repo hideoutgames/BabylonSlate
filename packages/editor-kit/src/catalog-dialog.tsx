@@ -281,10 +281,13 @@ export function CatalogDialog({
       <DialogContent
         data-testid={testId}
         showCloseButton={!sheet}
-        initialFocus={(interaction) =>
-          interaction === "keyboard" ? searchRef.current : bodyRef.current
-        }
-        finalFocus={() => !closedForDocumentation.current}
+        initialFocus={(interaction) => {
+          if (interaction !== "keyboard") return bodyRef.current;
+          // Typing replaces a search the host kept from the last time.
+          searchRef.current?.select();
+          return searchRef.current;
+        }}
+        finalFocus={!closedForDocumentation}
         className={cn(
           "catalog-dialog max-w-none sm:max-w-none",
           "editor-dialog-large",

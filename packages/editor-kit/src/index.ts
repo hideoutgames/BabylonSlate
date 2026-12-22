@@ -14,6 +14,7 @@ export {
   popupMenuFrame,
 } from "./catalog-menu";
 export { POPUP_PICKER_ATTRIBUTE, usePopupOutsideDismiss } from "./use-popup-outside-dismiss";
+export { useSearchFocusOnOpen } from "./use-search-focus-on-open";
 export {
   CatalogCard,
   CatalogCardGrid,
