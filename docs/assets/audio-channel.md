@@ -12,7 +12,10 @@ In the **Content Browser**, choose **New Asset > Audio > Audio Channel**. To use
 
 ## Editor
 
-Double-tap the asset to open it. The window has an **Inspector** only.
+Double-tap the asset to open it.
+
+- **Routing** shows where the channel sits: the channels above and below it, each with its volume on the project's Audio Mixer and its effects, and the Audio assets that play through each, with their Sound Attenuation or **2D**. Double-tap one to open it.
+- **Inspector** holds the settings below.
 
 ## Settings
 

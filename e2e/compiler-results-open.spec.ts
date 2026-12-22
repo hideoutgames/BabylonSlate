@@ -79,8 +79,8 @@ test.describe("Compiler Results", () => {
     await setMannequinGraph(page, MISMATCHED_BRANCH);
     await openMainScene(page);
     const drawer = (workspace: string) => {
-      const toggle = page.getByTestId(workspace).getByTestId("results-drawer-toggle");
-      const group = page.getByTestId(workspace).locator(".dv-groupview", { has: toggle });
+      const group = page.getByTestId(workspace).locator(".dv-groupview", { has: page.getByTestId("results-drawer-toggle") });
+      const toggle = group.getByTestId("results-drawer-toggle");
       return { toggle, group, height: async () => (await group.boundingBox())?.height ?? 0 };
     };
     const scene = drawer("document-workspace-scene");

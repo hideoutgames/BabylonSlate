@@ -187,16 +187,16 @@ const DOCK_PRIMARY_PANEL: Record<DockviewDocumentKind, string> = {
   "save-game": "save-game-fields",
   "input-action": "input-bindings",
   "input-axis": "input-bindings",
-  "audio-mixer": "audio-mixer-details",
-  "audio-channel": "audio-channel-details",
-  "sound-attenuation": "sound-attenuation-details",
+  "audio-mixer": "audio-mixer",
+  "audio-channel": "audio-channel-routing",
+  "sound-attenuation": "sound-attenuation-falloff",
   "camera-shake": "camera-shake-preview",
   "particle-emitter": "particle-emitter-preview",
   "particle-graph": "particle-graph-canvas",
   "particle-system": "particle-system-preview",
   water: "water-preview",
-  "render-target": "render-target-details",
-  "render-target-texture": "render-target-texture-details",
+  "render-target": "render-target-preview",
+  "render-target-texture": "render-target-texture-preview",
   model: "model-preview",
   skeleton: "skeleton-preview",
   animation: "animation-preview",
@@ -1107,27 +1107,27 @@ const PLUGIN_SETTINGS_WINDOWS: DockWindowDefinition[] = [
 ];
 
 const AUDIO_MIXER_WINDOWS: DockWindowDefinition[] = [
-  {
-    id: "audio-mixer-details",
-    component: "audio-mixer-details",
-    title: "Inspector",
-  },
+  { id: "audio-mixer", component: "audio-mixer", title: "Mixer" },
 ];
 
 const AUDIO_CHANNEL_WINDOWS: DockWindowDefinition[] = [
-  {
-    id: "audio-channel-details",
-    component: "audio-channel-details",
-    title: "Inspector",
-  },
+  { id: "audio-channel-routing", component: "audio-channel-routing", title: "Routing" },
+  { id: "audio-channel-details", component: "audio-channel-details", title: "Inspector", defaultPosition: { referencePanelId: "audio-channel-routing", direction: "right", initialWidth: 300 } },
 ];
 
 const SOUND_ATTENUATION_WINDOWS: DockWindowDefinition[] = [
-  {
-    id: "sound-attenuation-details",
-    component: "sound-attenuation-details",
-    title: "Inspector",
-  },
+  { id: "sound-attenuation-falloff", component: "sound-attenuation-falloff", title: "Falloff" },
+  { id: "sound-attenuation-details", component: "sound-attenuation-details", title: "Inspector", defaultPosition: { referencePanelId: "sound-attenuation-falloff", direction: "right", initialWidth: 300 } },
+];
+
+const RENDER_TARGET_WINDOWS: DockWindowDefinition[] = [
+  { id: "render-target-preview", component: "render-target-preview", title: "Preview" },
+  { id: "render-target-details", component: "render-target-details", title: "Inspector", defaultPosition: { referencePanelId: "render-target-preview", direction: "right", initialWidth: 300 } },
+];
+
+const RENDER_TARGET_TEXTURE_WINDOWS: DockWindowDefinition[] = [
+  { id: "render-target-texture-preview", component: "render-target-texture-preview", title: "Preview" },
+  { id: "render-target-texture-details", component: "render-target-texture-details", title: "Inspector", defaultPosition: { referencePanelId: "render-target-texture-preview", direction: "right", initialWidth: 300 } },
 ];
 
 const CAMERA_SHAKE_WINDOWS: DockWindowDefinition[] = [
@@ -1354,8 +1354,8 @@ export function listDockWindows(
     return PARTICLE_GRAPH_WINDOWS;
   }
   if (kind === "water") return WATER_WINDOWS;
-  if (kind === "render-target") return [{ id: "render-target-details", component: "render-target-details", title: "Inspector" }];
-  if (kind === "render-target-texture") return [{ id: "render-target-texture-details", component: "render-target-texture-details", title: "Inspector" }];
+  if (kind === "render-target") return RENDER_TARGET_WINDOWS;
+  if (kind === "render-target-texture") return RENDER_TARGET_TEXTURE_WINDOWS;
   if (kind === "extension-asset") return [{ id: "extension-asset-details", component: "extension-asset-details", title: "Inspector" }];
   if (kind === "extension-graph") return EXTENSION_GRAPH_WINDOWS;
   if (kind === "particle-system") {

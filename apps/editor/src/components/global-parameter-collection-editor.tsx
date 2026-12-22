@@ -19,7 +19,7 @@ import { newParticleParameterId, particleParameterValueRow } from "../lib/partic
 
 /** One row's cells, and their headings: side by side with room, else Name and Type above a full-width Default. */
 const PARAMETER_COLUMNS =
-  "grid min-w-0 grid-cols-2 items-start gap-x-2 *:last:col-span-2 @xl:grid-cols-[minmax(0,15rem)_9rem_minmax(0,1fr)] @xl:*:last:col-span-1";
+  "grid min-w-0 grid-cols-2 items-start gap-x-2 *:last:col-span-2 @xl:grid-cols-[minmax(0,1fr)_9rem_minmax(0,1.6fr)] @xl:*:last:col-span-1";
 
 /**
  * A Global Parameter Collection's parameters as a table: add, rename, retype, reorder and delete them and
@@ -128,7 +128,7 @@ export function GlobalParameterCollectionPanel(_props: IDockviewPanelProps) {
   const collection = normalizeGlobalParameterCollection(doc?.content);
   return (
     <PanelFrame data-testid="global-parameter-collection-panel">
-      <div className="@container max-w-4xl px-2 pb-2">
+      <div className="@container px-2 pb-2">
         <GlobalParameterListEditor
           parameters={collection.parameters}
           onChange={(parameters, mergeKey) => {

@@ -257,6 +257,7 @@ export {
   type CurveEditorConstraints,
   type CurveEditorKind,
   type CurveEditorValue,
+  rulerTicks as valueRulerTicks,
 } from "./curve-editor-model";
 export { RangeField, type RangeFieldProps } from "./range-field";
 export {
