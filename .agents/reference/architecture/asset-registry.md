@@ -78,7 +78,7 @@ Header-indexed asset catalog across content roots: file operations, dependency m
 | `dependencies` | All references: export reachability, Show References, deletion |
 | `requiredDependencies` | Only edges needed to prepare this consumer now |
 | `requiredVariableNames` | Class property keys with a required role; overrides inherit it |
-| `classReferences` / `requiredClassReferences` | Typed Class identities resolved to guids |
+| `classReferences` / `requiredClassReferences` | Typed Class identities resolved to guids; a custom easing curve (`class:<ClassId>`) counts wherever one is stored, never as required (every one loads at startup) |
 | `consoleCommand` | Debug command registration without loading the graph |
 | `packageQueries` | Asset Registry queries with literal arguments (`AssetPackageQuery`, normalized, de-duplicated, sorted); the closures package what they match |
 

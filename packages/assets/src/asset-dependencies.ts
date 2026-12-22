@@ -1,5 +1,5 @@
 import { codeAssetReferences } from "./code-asset-references";
-import { findCodeNames, structFieldKey } from "@haptic/core";
+import { customEasingCurveClassId, findCodeNames, structFieldKey } from "@haptic/core";
 import { assetRegistryPackageQuery, type QueryGraphNode } from "./asset-registry-queries";
 import {
   areaEmissionTextureGuids,
@@ -233,6 +233,18 @@ export function sceneLayerPostProcessAssetGuids(stack: unknown): string[] {
     }
   }
   return [...guids];
+}
+
+/** Calls `visit` with the Class of each custom easing curve in `value`: a curve is stored as its name wherever one can be set. */
+function forEachCustomCurve(value: unknown, visit: (classId: string) => void): void {
+  if (typeof value === "string") {
+    const classId = customEasingCurveClassId(value);
+    if (classId) visit(classId);
+  } else if (typeof value === "object" && value !== null) {
+    // Tile cells and Landscape heights are long lists of numbers.
+    if (Array.isArray(value) && typeof value[0] === "number") return;
+    for (const entry of Array.isArray(value) ? value : Object.values(value)) forEachCustomCurve(entry, visit);
+  }
 }
 
 /**
@@ -751,6 +763,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
   else if (assetType === "ScriptInterface") for (const method of rows(payload.methods)) for (const pin of rows(method.pins)) typeValue(memberType(pin), undefined, false);
   else if (assetType === "GlobalEvent") for (const field of rows(payload.fields)) typeValue(memberType(field), undefined, false);
   else if (assetType === "PluginSettings") for (const dependency of rows(payload.pluginDependencies)) add(dependency.guid);
+  // Every custom curve loads at startup, so none of these is required.
+  forEachCustomCurve(payload, classId => addClass(classId, false));
   return { dependencyMetadataVersion: ASSET_DEPENDENCY_METADATA_VERSION, dependencies: [...all].sort(), requiredDependencies: [...required].sort(),
     classReferences: [...classReferences].sort(), requiredClassReferences: [...requiredClassReferences].sort(),
     ...(packageQueries.length > 0 ? { packageQueries: normalizeAssetPackageQueries(packageQueries) } : {}),

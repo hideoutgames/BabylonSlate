@@ -548,6 +548,19 @@ describe("typed asset dependencies", () => {
     expect(scene.requiredDependencies).toEqual(["badge-class", "hud-layer"]);
   });
 
+  it("lists each Class used as a custom easing curve, on a component, a node or a curve's key, without requiring it", () => {
+    const classes = ["Snap", "Pop", "Bounce", "Unused"].map((classId) => ({ guid: `${classId}-guid`, classId }));
+    const uses = (assetType: string, payload: Record<string, unknown>) => {
+      const { classReferences, requiredClassReferences, dependencies } = collectAssetDependencyMetadata(assetType, payload, { classes });
+      const curves = (ids: readonly string[]) => ids.filter((id) => classes.some((entry) => id === entry.classId || id === entry.guid));
+      return [curves(classReferences ?? []), curves(requiredClassReferences ?? []), curves(dependencies)];
+    };
+    const listed = (classId: string) => [[classId], [], [`${classId}-guid`]];
+    expect(uses("Scene", { actors: [{ classId: "Actor", components: [{ classId: "2DRichTextComponent", properties: { text: "Hi", appearTransition: "class:Snap" } }] }] })).toEqual(listed("Snap"));
+    expect(uses("Class", { nodes: [{ id: "tween", type: "tween.float", data: { "default:curve": "class:Pop" } }], edges: [] })).toEqual(listed("Pop"));
+    expect(uses("FloatCurve", { keys: [{ time: 0, value: 0, interpolation: "class:Bounce" }] })).toEqual(listed("Bounce"));
+  });
+
   it("follows data inputs across several hops and edge spellings, in function graphs too, but not through exec wires", () => {
     // Soft variables, so only a synchronous read makes their values required.
     const read = (id: string) => ({ id, type: "variables.get", data: { variableName: id } });
