@@ -801,7 +801,7 @@ vec3 hapticCelSurfaceLight(hapticCelLight result, float level, vec3 ambient) {
     hue = sum / max(total, 0.00001);
     level = hapticCelParams.y < 1.5 ? total : max(level, ambientStrength);
   }
-  return mix(vec3(hapticCelBands.z), hapticCelTint(hue), min(level, 1.0));
+  return mix(hapticCelShade.rgb, hapticCelTint(hue), min(level, 1.0));
 }
 // Rect i at a fixed roughness of one half, as Babylon's light block evaluates it: its diffuse form factor, and its
 // specular one only where highlights are on (the only read of the LTC table; CEL never reads its Fresnel half).
@@ -894,7 +894,7 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
         vec3 L = normalize(-hapticDirectional[d * 2].xyz);
         vec4 record = hapticDirectional[d * 2 + 1];
         float shadow = record.w > 0.5 ? sunShadow : 1.0;
-        vec3 diffuse = record.rgb * max(dot(N, L), 0.0);
+        vec3 diffuse = hapticCelRadiance(record.rgb) * max(dot(N, L), 0.0);
         hapticCelAdd(result, diffuse, shadow);
         diffuse *= shadow;
         if (highlights) hapticCelHighlight(result, min(dot(N, normalize(V + L)) - hapticCelSpecular.y, hapticCelStrength(diffuse) - hapticCelBands.w), record.rgb);
@@ -907,7 +907,7 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
       vec4 direction = hapticSpot[i * 4 + 1];
       falloff = falloff * hapticConeFalloff(direction.xyz, L, direction.w, hapticSpot[i * 4 + 3].y);
     }
-    vec3 diffuse = color.rgb * (max(dot(N, L), 0.0) * falloff);
+    vec3 diffuse = hapticCelRadiance(color.rgb * falloff) * max(dot(N, L), 0.0);
     hapticCelAdd(result, diffuse, lit);
     diffuse *= lit;
     if (highlights) hapticCelHighlight(result, min(dot(N, normalize(V + L)) - hapticCelSpecular.y, hapticCelStrength(diffuse) - hapticCelBands.w), color.rgb);

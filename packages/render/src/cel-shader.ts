@@ -1,5 +1,6 @@
 import { Constants } from "@babylonjs/core/Engines/constants";
 import type { Effect } from "@babylonjs/core/Materials/effect";
+import type { SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import type { Scene } from "@babylonjs/core/scene";
 import type { CelShadingSettings } from "@haptic/core";
 import { sceneRenderingSettings } from "./render-settings";
@@ -12,10 +13,14 @@ const CEL_ROTATION_UNIFORMS = [
 const CEL_IRRADIANCE_KEYS = ["x", "y", "z", "xx", "yy", "zz", "xy", "yz", "zx"] as const;
 const CEL_IRRADIANCE_UNIFORMS = CEL_IRRADIANCE_KEYS.map((key) => `hapticCelIrradiance_${key}`);
 
+/** The brightest a light counts as: at the default Shadow Threshold and Bands, all within 60 degrees of it is fully lit. */
+const CEL_FULL_LIGHT = "1.5";
+
 export const CEL_UNIFORMS = [
   "hapticCelBands",
   "hapticCelSpecular",
   "hapticCelParams",
+  "hapticCelShade",
   "hapticCelEnvironment",
   ...CEL_ROTATION_UNIFORMS,
   ...CEL_IRRADIANCE_UNIFORMS,
@@ -75,11 +80,31 @@ vec3 hapticCelMixDiffuse(vec3 previous, vec3 incoming, float wins) {
   if (hapticCelParams.y < 0.5) { return mix(previous, incoming, wins); }
   return previous + incoming;
 }
+// A light's colour at a surface, no brighter than \`CEL_FULL_LIGHT\`: its angle to the surface alone then shapes the bands
+// of a strong light, which would otherwise light all of a sphere's near side in the top one.
+vec3 hapticCelRadiance(vec3 color) {
+  return color * min(1.0, ${CEL_FULL_LIGHT} / max(hapticCelStrength(color), 0.00001));
+}
 vec3 hapticCelTint(vec3 color) {
   float strength = max(color.r, max(color.g, color.b));
   return mix(vec3(strength), color, hapticCelParams.x);
 }
 `;
+}
+
+/**
+ * What the unlit part of a surface keeps of its colour: `1 - Shadow Strength`, in the hue of the sky around it (half of
+ * it, by Light Color Influence), so shade reads as shade under that sky rather than as soot. Grey without a sky.
+ */
+function celShade(cel: CelShadingSettings, sky: SphericalPolynomial | null): [number, number, number] {
+  const kept = 1 - cel.shadowStrength;
+  if (!sky) return [kept, kept, kept];
+  // The irradiance's mean over every direction: its squared terms' (the others cancel out).
+  const mean = [sky.xx.x + sky.yy.x + sky.zz.x, sky.xx.y + sky.yy.y + sky.zz.y, sky.xx.z + sky.yy.z + sky.zz.z].map((value) => Math.max(0, value));
+  const luminance = 0.2126 * mean[0]! + 0.7152 * mean[1]! + 0.0722 * mean[2]!;
+  if (!(luminance > 0)) return [kept, kept, kept];
+  const tint = 0.5 * cel.lightColorInfluence;
+  return mean.map((value) => Math.min(1, kept * (1 + (value / luminance - 1) * tint))) as [number, number, number];
 }
 
 /** The CEL settings as the shader reads them (`hapticCelBands`, `hapticCelSpecular`), derived once on the CPU. */
@@ -91,7 +116,7 @@ function celShadingUniforms(cel: CelShadingSettings): { bands: [number, number, 
   const litThreshold = (0.5 / levels) ** (1 / exponent);
   const size = cel.specularSize;
   return {
-    bands: [levels, exponent, 1 - cel.shadowStrength, litThreshold],
+    bands: [levels, exponent, 0, litThreshold],
     // Specular Size is the sine of the highlight's half angle; a rect light keeps its form-factor threshold.
     specular: [cel.specularEnabled ? cel.specularStrength : 0, Math.sqrt(Math.max(0, 1 - size * size)), 1 - size, 0],
   };
@@ -145,6 +170,8 @@ export function bindCelSettings(effect: Effect, scene: Scene): void {
     scene.lightsEnabled ? 0 : 1,
     0,
   );
+  const shade = celShade(cel, environmentLighting.enabled && scene.iblIntensity > 0 ? polynomial : null);
+  effect.setFloat4("hapticCelShade", shade[0], shade[1], shade[2], 0);
   const strength = scene.lightsEnabled && environmentLighting.enabled && polynomial
     ? scene.iblIntensity * environmentLighting.celStrength
     : 0;

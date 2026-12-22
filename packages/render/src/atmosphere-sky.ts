@@ -31,7 +31,7 @@ import { retainEngineEffect } from "./effect-bridge";
 import { withDrawingState } from "./engine-drawing-state";
 import { isIlluminatingLight } from "./light-policy";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal } from "./managed-render-resources";
-import { SKY_CAPTURE_SHADER, SKY_SAMPLERS, SKY_SHADER, SKY_UNIFORMS } from "./sky-shader";
+import { SKY_CAPTURE_SHADER, SKY_SAMPLERS, SKY_SHADER, SKY_UNIFORMS, skyNeutral } from "./sky-shader";
 import { setSunTint } from "./sun-tint";
 import { environmentPlaceholder } from "./haptic-lighting-block";
 import { sceneFogGlowShare } from "./scene-fog-block";
@@ -175,7 +175,8 @@ export class AtmosphereSky {
   private captureFailed = false;
   private disposed = false;
   private readonly fog: SkyFogColors = { color: new Color3(NaN, NaN, NaN), glow: new Color3(), toSun: new Vector3() };
-  /** The sun the fog was last coloured for. */
+  /** Whether the fog was last coloured for a view with a tone curve after it, and the sun it was coloured for. */
+  private fogLinear = false;
   private readonly fogSun: SkySun = { toSun: new Vector3(), r: NaN, g: NaN, b: NaN };
   private readonly restored: ReturnType<AbstractEngine["onContextRestoredObservable"]["add"]>;
 
@@ -261,7 +262,8 @@ export class AtmosphereSky {
       this.tableTexture.update(this.tableData);
       setSunTint(this.scene, this, this.table.sun);
     }
-    if (risen || sun.r !== fogSun.r || sun.g !== fogSun.g || sun.b !== fogSun.b || !sun.toSun.equals(fogSun.toSun)) this.colorFog();
+    const linear = this.scene.imageProcessingConfiguration.applyByPostProcess;
+    if (risen || linear !== this.fogLinear || sun.r !== fogSun.r || sun.g !== fogSun.g || sun.b !== fogSun.b || !sun.toSun.equals(fogSun.toSun)) this.colorFog();
   }
 
   /** Distance fog's colour: the horizon's haze beside and behind the sun, and what is added towards it. */
@@ -272,10 +274,15 @@ export class AtmosphereSky {
     // How much of the glow shows at the horizon under the sun, less the higher it stands.
     const share = Math.max(0.3, sceneFogGlowShare(Math.sqrt(Math.max(0, 1 - this.tableSine * this.tableSine))));
     const light = [sun.r, sun.g, sun.b];
-    const color = [0, 1, 2].map((c) => ((beside[c]! + behind[c]!) / 2) * light[c]!);
+    const color = [0, 1, 2].map((c) => ((beside[c]! + behind[c]!) / 2) * light[c]!) as [number, number, number];
     const glow = [0, 1, 2].map((c) => Math.max(0, before[c]! * light[c]! - color[c]!) / share);
-    fog.color.set(color[0]!, color[1]!, color[2]!);
-    fog.glow.set(glow[0]!, glow[1]!, glow[2]!);
+    this.fogLinear = this.scene.imageProcessingConfiguration.applyByPostProcess;
+    // Without a tone curve after it, fog takes the colours the sky shows (`skyNeutral`), so the two still meet.
+    const shown = this.fogLinear ? color : skyNeutral(color);
+    const towards = [0, 1, 2].map((c) => color[c]! + glow[c]!) as [number, number, number];
+    const bright = this.fogLinear ? towards : skyNeutral(towards);
+    fog.color.set(shown[0], shown[1], shown[2]);
+    fog.glow.set(bright[0] - shown[0], bright[1] - shown[1], bright[2] - shown[2]);
     fog.toSun.copyFrom(sun.toSun);
     fogSun.toSun.copyFrom(sun.toSun);
     fogSun.r = sun.r;

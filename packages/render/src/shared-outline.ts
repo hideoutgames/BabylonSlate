@@ -562,7 +562,7 @@ export class SharedOutlineView {
    */
   strictOccludersFor(camera: Camera, widthPx: number, heightPx: number, overSceneDepth = false): AbstractMesh[] {
     const split = this.strictCandidates();
-    const padding = Math.ceil(this.maximumWidthForGroup("strict")) + 1;
+    const padding = Math.ceil(this.maximumWidthForGroup("strict")) + 2;
     const occludes = overSceneDepth ? lacksSceneDepth : undefined;
     const list = cullPartitionedStrictOccluders(split, camera, widthPx, heightPx, padding, this.strictOccluders,
       this.strictOccluderScratch, occludes, this.strokesStrict, this.strictOutcome);
@@ -617,7 +617,7 @@ export class SharedOutlineView {
     let lists = this.membersInView.get(group);
     if (!lists) this.membersInView.set(group, lists = { out: [], scratch: [] });
     return cullOutlineMembers(this.meshesForGroup(group), camera, widthPx, heightPx,
-      Math.ceil(this.maximumWidthForGroup(group)) + 1, lists.out, lists.scratch);
+      Math.ceil(this.maximumWidthForGroup(group)) + 2, lists.out, lists.scratch);
   }
   diagnostics() {
     return { revision: this.revision, consumerCount: this.contributions.size,

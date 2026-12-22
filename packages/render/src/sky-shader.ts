@@ -87,6 +87,29 @@ vec3 skyRadiance(vec3 d, bool disc) {
 }
 `;
 
+/**
+ * The Neutral tone curve (Khronos PBR Neutral, as Babylon's image processing has it), for a sky in a view that has none
+ * after it (CEL, Display Space): the sky then looks as it does in a Scene Linear view. `skyNeutral` is the same on the CPU.
+ */
+const SKY_NEUTRAL_GLSL = `vec3 skyNeutral(vec3 color) {
+  float low = min(color.r, min(color.g, color.b));
+  color -= low < 0.08 ? low - 6.25 * low * low : 0.04;
+  float peak = max(color.r, max(color.g, color.b));
+  if (peak < 0.76) return color;
+  float shown = 1.0 - 0.0576 / (peak - 0.52);
+  return mix(vec3(shown), color * (shown / peak), 1.0 / (0.15 * (peak - shown) + 1.0));
+}
+`;
+
+export function skyNeutral(color: readonly [number, number, number]): [number, number, number] {
+  const low = Math.min(...color), offset = low < 0.08 ? low - 6.25 * low * low : 0.04;
+  const shifted = color.map((value) => value - offset) as [number, number, number];
+  const peak = Math.max(...shifted);
+  if (peak < 0.76) return shifted;
+  const shown = 1 - 0.0576 / (peak - 0.52), kept = 1 / (0.15 * (peak - shown) + 1);
+  return shifted.map((value) => shown + (value * (shown / peak) - shown) * kept) as [number, number, number];
+}
+
 const store = ShaderStore.ShadersStore;
 
 store[`${SKY_SHADER}VertexShader`] = `
@@ -111,13 +134,11 @@ store[`${SKY_SHADER}FragmentShader`] = store[`${SKY_SHADER}PixelShader`] = `
 precision highp float;
 varying vec3 vDirection;
 ${SKY_FUNCTIONS}
+${SKY_NEUTRAL_GLSL}
 void main(void) {
   vec3 color = skyRadiance(normalize(vDirection), true);
-  if (skyLight.a < 0.5) {
-    // A display-space view has no tone curve after it: roll the brightest off, then encode.
-    vec3 over = max(color - 0.7, 0.0);
-    color = pow(min(color, 0.7) + 0.3 * over / (over + 0.3), vec3(1.0 / 2.2));
-  }
+  // A display-space view has no tone curve after it.
+  if (skyLight.a < 0.5) color = pow(skyNeutral(color), vec3(1.0 / 2.2));
   gl_FragColor = vec4(color, 1.0);
 }
 `;

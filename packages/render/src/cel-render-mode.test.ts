@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
+import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
@@ -139,8 +140,10 @@ describe("CEL render mode", () => {
     const expectClose = (actual: number[], expected: number[]) =>
       expected.forEach((value, index) => expect(actual[index], `${index}`).toBeCloseTo(value, 6));
     material.bindForSubMesh(mesh.computeWorldMatrix(), mesh, subMesh);
-    // Three levels above the darkest; ln 0.5 / ln 0.4; 1 - 0.7; (0.5 / 3) ^ (1 / 0.75647), where the first lit band starts.
-    expectClose(last("hapticCelBands"), [3, 0.7564708, 0.3, 0.0936138]);
+    // Three levels above the darkest; ln 0.5 / ln 0.4; (0.5 / 3) ^ (1 / 0.75647), where the first lit band starts.
+    expectClose(last("hapticCelBands"), [3, 0.7564708, 0, 0.0936138]);
+    // Shade keeps 1 - 0.7 of the surface's colour, grey where the scene has no sky.
+    expectClose(last("hapticCelShade"), [0.3, 0.3, 0.3]);
     // Strength; the cosine of the highlight's half angle, sqrt(1 - 0.25²); a rect light's form factor threshold.
     expectClose(last("hapticCelSpecular"), [0.3, 0.9682458, 0.75, 0]);
     // Highlights off bind a zero strength, which skips them in the shader.
@@ -184,9 +187,37 @@ describe("CEL render mode", () => {
     for (const name of [...pbrBase, ...pcssOnly]) expect(pbrPcss, name).toContain(name);
 
     // CEL's highlights read the Material's Roughness: the same input the PBR program shades with.
-    const roughness = /hapticS\.roughness = clamp\((\w+), 0\.0, 1\.0\);/.exec(pbrPcf)?.[1];
+    const roughness = /hapticSmoothness = clamp\((\w+), 0\.0, 1\.0\);/.exec(pbrPcf)?.[1];
     expect(roughness).toBeTruthy();
     expect(cel).toMatch(new RegExp(`hapticCelLighting\\([^;]*clamp\\(${roughness}, 0\\.0, 1\\.0\\)\\)`));
+  });
+
+  it("shades in the hue of the sky around it, as dark as without one, by Light Color Influence", async () => {
+    const shade = async (lightColorInfluence: number) => {
+      const scene = host();
+      scene.setTransformMatrix(Matrix.Identity(), Matrix.Identity());
+      const sky = new CubeTexture("", scene.getEngine());
+      const polynomial = new SphericalPolynomial();
+      for (const term of [polynomial.xx, polynomial.yy, polynomial.zz]) term.set(0.2, 0.4, 0.8);
+      Object.defineProperty(sky, "sphericalPolynomial", { value: polynomial });
+      vi.spyOn(sky, "isReadyOrNotBlocking").mockReturnValue(true);
+      scene.environmentTexture = sky;
+      setSceneRenderSettings(scene, { mode: "cel", cel: normalizeCelShadingSettings({ shadowStrength: 0.7, lightColorInfluence }) });
+      const compiled = await defaultGraph(scene, "graph-shade");
+      const mesh = MeshBuilder.CreateSphere("sphere", {}, scene);
+      mesh.material = compiled.material;
+      await compiled.material.forceCompilationAsync(mesh);
+      expect(compiled.material.isReadyForSubMesh(mesh, mesh.subMeshes[0]!)).toBe(true);
+      const uniforms = vi.spyOn(mesh.subMeshes[0]!.effect!, "setFloat4");
+      compiled.material.bindForSubMesh(mesh.computeWorldMatrix(), mesh, mesh.subMeshes[0]!);
+      return uniforms.mock.calls.filter(([name]) => name === "hapticCelShade").at(-1)!.slice(1) as number[];
+    };
+    const [r, g, b] = await shade(1);
+    expect(b! / r!).toBeGreaterThan(1.5);
+    expect(0.2126 * r! + 0.7152 * g! + 0.0722 * b!).toBeCloseTo(0.3, 5);
+    const [neutral, ...rest] = await shade(0);
+    expect(neutral).toBeCloseTo(0.3, 6);
+    expect(rest.slice(0, 2).every((value) => Math.abs(value - neutral!) < 1e-6)).toBe(true);
   });
 
   it("binds a CEL program's settings once per Scene and frame, and again on a change", async () => {
@@ -238,7 +269,7 @@ describe("CEL render mode", () => {
     const material = compiled.material;
     expect(material.compiledShaders).toContain("return toLinearSpace(CalcFogFactor(viewPosition, sceneFogInfo));");
     // CEL is a define of the lit graph, whose colour is linear: it fogs toward the linear fog colour, as PBR does.
-    expect(material.compiledShaders).toMatch(/= fogKeep\w* \* \w+\.rgb \+ \(1\.0 - fogKeep\w*\) \* sceneFogColor\.rgb;/);
+    expect(material.compiledShaders).toMatch(/= fogKeep\w* \* \w+\.rgb \+ \(1\.0 - fogKeep\w*\) \* sceneFogTint\(fogPosition\w*\);/);
     expect(material.compiledShaders).not.toMatch(/toGammaSpace\(fogKeep/);
     const mesh = MeshBuilder.CreateSphere("sphere", {}, scene);
     mesh.material = material;
