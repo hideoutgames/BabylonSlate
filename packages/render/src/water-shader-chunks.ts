@@ -239,9 +239,9 @@ export function fftTurnIn(c: number, v: string): string {
  *   side of a face, such as the top of a wall, shorter on screen than one step), one probe where the ray reached
  *   that depth catches it.
  * - Bisection refines the hit, taken where the depth gaps at its bracketing samples interpolate to zero (so it never
- *   depends on where the steps fell), which stands only on the surface its texel holds (within `SSR_THICKNESS`) and takes
- *   that texel's colour: a refinement that settles beside a silhouette misses (the sky stays) instead of reflecting
- *   the background there. A downsampled copy (below full resolution) averages each texel's colour but keeps its
+ *   depends on where the steps fell). It stands where the surface behind which the ray passed lies within the depths the
+ *   ray has between those samples, or up to `SSR_THICKNESS` in front of them, and takes its texel's colour: a ray that
+ *   passes far behind a silhouette misses (the sky stays). A downsampled copy (below full resolution) averages each texel's colour but keeps its
  *   nearest depth, so a silhouette texel blends the object with what lies behind it: the hit then takes the colour
  *   of the neighbouring texel away from the farther side (four depth loads and one texel load, only on a hit). The
  *   hit fades out over the outer half of the thickness rather than ending in a step, so the copy's silhouette texels
@@ -304,15 +304,16 @@ vec4 swMarch(vec3 swOrigin, vec3 swRay) {
     float swMidD = mix(swD0, swD1, swMarchAt(swC0.w, swC1.w, swM)) - swSceneDepth(mix(swN0, swN1, swM) * 0.5 + 0.5);
     if (swMidD > 0.0) { swB = swM; swDB = swMidD; } else { swA = swM; swDA = swMidD; }
   }
-  // The hit is where the depth gaps at A and B interpolate to zero: on a continuous surface the ray meets it there, so
-  // the thickness test below measures the copy's own texel error rather than how far the bisection's last step fell
-  // from the surface (that residual follows the march's step spacing and drew sloped hills and beaches as rings).
-  // Across a silhouette the gaps are large on both sides and the test still rejects the hit.
+  // The hit is where the depth gaps at A and B interpolate to zero: on a continuous surface the ray meets it there.
   float swCross = mix(swA, swB, clamp(swDA / min(swDA - swDB, -0.000001), 0.0, 1.0));
   vec2 swUv = mix(swN0, swN1, swCross) * 0.5 + 0.5;
   float swS = swMarchAt(swC0.w, swC1.w, swCross);
   float swRayZ = mix(swD0, swD1, swS);
   float swThickHit = ${base} + ${slope} * swRayZ;
+  // How far the surface at B lies in front of the ray's whole stretch from A to B: not at all where the ray went through
+  // it. Against the ray's depth at one point instead, the ray's own change over a texel counts, on a distant slope more
+  // than the thickness, and the slope's reflection fell apart into rings.
+  float swFront = mix(swD0, swD1, swMarchAt(swC0.w, swC1.w, swA)) - mix(swD0, swD1, swMarchAt(swC0.w, swC1.w, swB)) + swDB;
   vec4 swHit = swSceneTexel(swUv);
   vec2 swTexel = swSceneTexelUv();
   if (swTexel.x > hapticWaterScreen.x * 1.01) {
@@ -332,7 +333,7 @@ vec4 swMarch(vec3 swOrigin, vec3 swRay) {
   float swSceneY = swEye.y + (swPoint.y - swEye.y) * swHit.a / max(swRayZ, 0.000001);
   vec2 swEdge = min(swUv, vec2(1.0) - swUv);
   float swFade = smoothstep(0.0, 0.06, min(swEdge.x, swEdge.y)) * (1.0 - smoothstep(0.7, 1.0, swS)) * smoothstep(swOrigin.y - ${fm(0.05)}, swOrigin.y + ${fm(0.25)}, swSceneY)
-    * (1.0 - smoothstep(swThickHit * 0.5, swThickHit, abs(swRayZ - swHit.a)));
+    * (1.0 - smoothstep(swThickHit * 0.5, swThickHit, swFront));
   return vec4(swHit.rgb, swFade);
 }`;
 }

@@ -1,7 +1,7 @@
 /**
- * Test-build-only proof of planar reflections on Custom Material water: a red pole standing in a lake, mirrored by a
- * graph Material's Water Reflection node at Planar quality and not at Sky quality, on the real GPU through the Forward
- * FrameGraph.
+ * Test-build-only proof of object reflections on Custom Material water, on the real GPU through the Forward FrameGraph:
+ * a red pole standing in a lake, mirrored by a graph Material's Water Reflection node at Planar quality and not at Sky
+ * quality, and a red bank along still water, which the march at Screen Space quality shows as whole as the mirror does.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -10,6 +10,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
 import { Scene } from "@babylonjs/core/scene";
 import { createDefaultWaterDefinition, normalizeRenderingQuality, normalizeShadowSettings, normalizeWaterBody, type WaterReflectionMode } from "@haptic/core";
 import { compileMaterialPlan, createWaterMesh, setSceneRenderSettings, updateSceneWater } from "@haptic/render";
@@ -21,6 +22,8 @@ import { retainWaterPlanarReflections } from "@haptic/render/editor-proofs";
 async function reflectionMaterial(scene: Scene): Promise<{ material: Material; dispose: () => void }> {
   const doc = createDefaultMaterialDocument("Mirror");
   doc.shadingModel = "unlit";
+  // Among the transparent meshes, as the starter water: only their pass has the scene copy the march reads.
+  doc.blendMode = "translucent";
   doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
   doc.nodes.find((node) => node.id === "output")!.properties[materialPinDefaultPropertyKey("baseColor")] = [0, 0, 0];
   doc.nodes.push({ id: "reflection", type: "input.waterReflection", position: { x: 0, y: 0 }, properties: {} });
@@ -43,13 +46,16 @@ export async function runWaterReflectionProof() {
   const release = retainWaterPlanarReflections(scene);
   try {
     scene.clearColor = new Color4(0.05, 0.05, 0.08, 1);
+    // As the engine's scenes: with a depth clear between groups the view makes no scene copy, which the march reads.
+    for (let group = 1; group < RenderingManager.MAX_RENDERINGGROUPS; group++) scene.setRenderingAutoClearDepthStencil(group, false);
     const camera = new FreeCamera("camera", new Vector3(0, 300, -1000), scene);
     camera.setTarget(new Vector3(0, 0, 400));
     camera.minZ = 10;
     camera.maxZ = 6000;
     scene.activeCamera = camera;
     const settings = (reflections: WaterReflectionMode) => setSceneRenderSettings(scene, {
-      mode: "pbr", quality: normalizeRenderingQuality({ water: { reflections } }), shadows: normalizeShadowSettings({ cascades: 1, maxLocalLights: 0 }),
+      // Medium's march: eight steps through a half-size scene copy.
+      mode: "pbr", quality: normalizeRenderingQuality({ water: { reflections, reflectionSteps: 8, refractionScale: 0.5 } }), shadows: normalizeShadowSettings({ cascades: 1, maxLocalLights: 0 }),
     });
     const pole = MeshBuilder.CreateBox("pole", { width: 100, height: 400, depth: 100 }, scene);
     pole.position.set(0, 200, 600);
@@ -81,9 +87,25 @@ export async function runWaterReflectionProof() {
       captures.push({ reflections, pixels: await draw() });
     }
     lake.dispose();
+    // A slope rising at 45 degrees beside the view and receding from it, seen from low over the water: its depth changes
+    // most over a pixel.
+    pole.setEnabled(false);
+    camera.position.set(0, 150, -1000);
+    camera.setTarget(new Vector3(100, 0, 400));
+    const slope = MeshBuilder.CreateGround("bank", { width: 1200, height: 6000 }, scene);
+    slope.rotation.z = Math.PI / 4;
+    slope.position.set(650, 350, 2000);
+    slope.material = red;
+    const bank: { reflections: WaterReflectionMode; pixels: number[] }[] = [];
+    const pond = createWaterMesh(scene, "still pond", body, { ...water, waveHeight: 0, swellHeight: 0, detailWaves: 0 }, mirror.material);
+    for (const reflections of ["planar", "sky", "screenSpace"] as const) {
+      settings(reflections);
+      bank.push({ reflections, pixels: await draw() });
+    }
+    pond.dispose();
     graph.dispose();
     mirror.dispose();
-    return { width: canvas.width, height: canvas.height, captures };
+    return { width: canvas.width, height: canvas.height, captures, bank };
   } finally {
     release();
     scene.dispose();
