@@ -1874,8 +1874,9 @@ export class ForwardSceneFrameGraph {
           this.outlineTask.sceneDepthTexture = outlineDepth;
           if (samples > 1) this.objects.resolveMSAADepth = true;
         }
-        // A seeded spatial geometry pass samples it too.
-        if ((this.effectsGraph?.spatial?.seeded || this.effectsGraph?.spatial?.readsSceneDepth) && samples > 1) this.objects.resolveMSAADepth = true;
+        // A seeded spatial geometry pass samples it too, and occlusion read from it.
+        const spatialReadsDepth = !!(this.effectsGraph?.spatial?.seeded || this.effectsGraph?.spatial?.readsSceneDepth);
+        if (spatialReadsDepth && samples > 1) this.objects.resolveMSAADepth = true;
         if (decalDemand && samples > 1) this.objects.resolveMSAADepth = true;
         if (waterDemand > 0) {
           // The water scene copy samples the scene depth after this pass: resolve it too.
@@ -1917,6 +1918,10 @@ export class ForwardSceneFrameGraph {
             targetDepth: drawDepth,
           });
         }
+        // Water and other blended surfaces with a depth of their own draw in the split's later pass. Whatever reads the
+        // scene's depth after both needs that one resolved too: until then the water is missing from it.
+        const blended = this.water?.transparent ?? this.decalSplit?.transparent;
+        if (blended && samples > 1 && (outlineDepth !== undefined || spatialReadsDepth)) blended.resolveMSAADepth = true;
         this.water?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
         this.decalSplit?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
         this.objects.neverDraws = this.water && this.skipCopyWater;
