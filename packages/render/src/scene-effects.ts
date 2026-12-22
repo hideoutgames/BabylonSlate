@@ -100,7 +100,8 @@ export function planSceneEffects(
   const fogVolumesPresent = inputs.fogVolumesPresent === true;
   const sceneLinear =
     mode === "pbr" && effects.colorPipeline.mode === "sceneLinear";
-  const bloom = effects.bloom.enabled ? effects.bloom : null;
+  // Display-space colour is never brighter than white, so a Threshold of 1 or more leaves nothing to glow.
+  const bloom = effects.bloom.enabled && (sceneLinear || effects.bloom.threshold < 1) ? effects.bloom : null;
   const vignette = effects.vignette.enabled ? effects.vignette : null;
   const colorGrading = effects.colorGrading.enabled ? inputs.colorGradingTexture ?? null : null;
   // The display stage is required to convert linear HDR scene color, and is

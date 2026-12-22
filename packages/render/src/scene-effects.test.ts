@@ -160,6 +160,15 @@ it("plans bloom and FXAA independently in Display Space", () => {
   expect(plan?.fxaa).toBe(true);
 });
 
+it("plans bloom in Display Space only where its Threshold leaves something to glow", () => {
+  const bright = effects({ bloom: { ...DEFAULT_RENDER_EFFECTS.bloom, enabled: true, threshold: 1 } });
+  expect(planSceneEffects(bright, "cel")).toBeNull();
+  expect(planSceneEffects(bright, "pbr")).toBeNull();
+  expect(planSceneEffects({ ...bright, colorPipeline: { mode: "sceneLinear" } }, "cel")).toBeNull();
+  expect(planSceneEffects({ ...bright, colorPipeline: { mode: "sceneLinear" } }, "pbr")?.bloom?.threshold).toBe(1);
+  expect(planSceneEffects({ ...bright, bloom: { ...bright.bloom, threshold: 0.99 } }, "cel")?.bloom?.threshold).toBe(0.99);
+});
+
 it("runs FXAA for the tier's Anti-Aliasing alone, and keys it", () => {
   const plain = effects();
   expect(planSceneEffects(plain, "cel", true, { fxaa: true })).toMatchObject({ fxaa: true, bloom: null, imageProcessing: null });
