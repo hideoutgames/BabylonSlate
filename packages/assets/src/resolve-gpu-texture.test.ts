@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HassetHeader } from "./hasset";
-import { resolveGpuTexture } from "./resolve-gpu-texture";
+import { resolveGpuTexture, textureEncodeSettingsFor } from "./resolve-gpu-texture";
+import { DEFAULT_TEXTURE_ENCODE_SETTINGS, textureEncodeChunkId } from "./texture-compression";
 import { webpHeader } from "./test-support/image-headers";
 
 function ktx2Header(width: number, height: number): Uint8Array {
@@ -177,6 +178,25 @@ describe("resolveGpuTexture", () => {
       editorLod: { enabled: false, quality: 1 },
     });
     expect(aligned?.chunkId).toBe("ktx2:particle");
+  });
+
+  it.each([false, true])("binds the encode of a Downsample below the LOD floor, not an older one kept beside it (editor LOD %s)", async (enabled) => {
+    // 1/8 of 1024 encodes at 128, below the 256 the editor's LOD stops at.
+    const payload = { usage: "albedo", downsample: 8, width: 1024, height: 1024 };
+    const committed = await textureEncodeChunkId(textureEncodeSettingsFor(payload, DEFAULT_TEXTURE_ENCODE_SETTINGS), "albedo");
+    const byId: Record<string, Uint8Array> = { pixels: new Uint8Array(4), "ktx2:full": ktx2Header(1024, 1024), [committed]: ktx2Header(128, 128) };
+    const asset = header([chunk("pixels", "pixels"), chunk("ktx2:full", "ktx2"), chunk(committed, "ktx2")], { ...payload, ktx2ChunkId: committed });
+    const resolved = await resolveGpuTexture({ header: asset, readChunk: async (id) => byId[id] ?? null, editorLod: { enabled, quality: 0.5 } });
+    expect(resolved).toMatchObject({ kind: "ktx2", chunkId: committed, missingPreferred: false });
+  });
+
+  it("binds the committed encode, not the oldest kept one, while another encode is wanted", async () => {
+    const byId: Record<string, Uint8Array> = { pixels: new Uint8Array(4), "ktx2:oldest": ktx2Header(1024, 1024), "ktx2:committed": ktx2Header(512, 512) };
+    const asset = header([chunk("pixels", "pixels"), chunk("ktx2:oldest", "ktx2"), chunk("ktx2:committed", "ktx2")], {
+      usage: "albedo", downsample: 4, width: 1024, height: 1024, ktx2ChunkId: "ktx2:committed",
+    });
+    const resolved = await resolveGpuTexture({ header: asset, readChunk: async (id) => byId[id] ?? null, editorLod: { enabled: false, quality: 1 } });
+    expect(resolved).toMatchObject({ kind: "ktx2", chunkId: "ktx2:committed", missingPreferred: true });
   });
 
   it("does not bind a full-size KTX2 when editor LOD wants a smaller variant", async () => {
