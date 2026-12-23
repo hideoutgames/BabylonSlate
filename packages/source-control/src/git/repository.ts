@@ -35,7 +35,7 @@ import {
 } from "../sync-port";
 import { ADOPTION_CONFIG } from "./adoption";
 import { installBufferGlobal } from "./buffer-global";
-import { toSyncError } from "./errors";
+import { pushRefusal, toSyncError } from "./errors";
 import { cancellableFiles, cancellableHttp, gitHttp, type TransferCounters } from "./git-http";
 import { relate, type CommitNode, type Relation } from "./history";
 import { LfsTransfer, type LfsObject } from "./lfs-transfer";
@@ -646,7 +646,15 @@ export class GitRepository implements SyncPort {
         }
         throw new SyncError("lfs", `${path} is missing, so it cannot be uploaded.`, { code: "lfs-object-missing" });
       });
-      await git.push({ ...op.git, http: op.http, url: this.url, remote: "origin", ref: this.current, remoteRef: remoteBranch });
+      const said: string[] = [];
+      try {
+        await git.push({ ...op.git, http: op.http, url: this.url, remote: "origin", ref: this.current, remoteRef: remoteBranch, onMessage: (line) => void said.push(line) });
+      } catch (error) {
+        if ((error as { code?: unknown }).code !== "GitPushError") throw error;
+        // The push does not wait for the server's text: all of it is here, still being split into lines.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        throw pushRefusal(error, said);
+      }
       // The first push of a branch makes the remote's its upstream, as `git push -u` does.
       if (remoteBranch === this.current && !(await git.getConfig({ ...op.git, path: `branch.${this.current}.merge` }))) {
         await this.setUpstream(op, this.current);

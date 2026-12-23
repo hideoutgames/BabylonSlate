@@ -121,7 +121,7 @@ A commit takes each asset with the large data it uses. If a save or Texture enco
 
 **Push** sends your commits. Before it does, Haptic checks the locks on what it sends, on the branch it pushes, and refuses if someone else has locked one of those assets, naming who. With **Release Locks After Push** on, a push then releases your locks on the assets it sent, except any you have changed again or have unsaved edits in. Haptic then checks the host for new commits; if that check fails (**Could Not Check for Changes**), the push still went through.
 
-If the host has moved on since your last pull, the push is refused: pull first.
+If the host has moved on since your last pull, the push is refused: pull first. If the host refuses it for another reason, such as a protected branch, **Could Not Push** gives the host's own message.
 
 A commit holds only the assets you chose, as they are in the project folder. If another Git app staged changes in this folder, they show in **Changes** too, and Haptic unstages any you didn't choose before it commits, leaving their files as they are. If that app staged a version of a file that is neither the last commit's nor the file on disk, Haptic refuses the commit and names the file, since unstaging it would lose that version: commit or unstage it in that app first, or choose it, which commits the file on disk.
 
