@@ -14,9 +14,7 @@ export class SceneLayerWrites {
     const note = (actor: Actor): void => {
       const layerId = actor.sceneLayerId;
       if (layerId === null) return;
-      const written = this.byLayer.get(layerId);
-      if (written) written.add(actor);
-      else this.byLayer.set(layerId, new Set([actor]));
+      this.byLayer.get(layerId)?.add(actor);
     };
     world.addChangeObserver({ onActorTransformChanged: note, onActorVariableChanged: note, onActorComponentChanged: note });
   }
@@ -25,9 +23,11 @@ export class SceneLayerWrites {
     return this.byLayer.get(layerId) ?? NO_ACTORS;
   }
 
-  /** The layer's actors as they are now are known: only later writes count. */
+  /** The layer's actors as they are now are known: only later writes count. Before the first call none are noted. */
   take(layerId: string): void {
-    this.byLayer.get(layerId)?.clear();
+    const written = this.byLayer.get(layerId);
+    if (written) written.clear();
+    else this.byLayer.set(layerId, new Set());
   }
 
   remove(layerId: string): void { this.byLayer.delete(layerId); }

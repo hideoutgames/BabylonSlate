@@ -247,4 +247,30 @@ describe("Scene Layer layout by trees", () => {
     expect(f.layout.hasChanges(LAYER)).toBe(true);
     expect(f.layout.takeChanges(LAYER).laid).toEqual(first);
   });
+
+  it("lays out everything after a layout that threw half way, and reports what left before it", () => {
+    const f = layerFixture(), texture = (id: string, textureGuid: string) => f.spawn(createActor(id, id, { classId: "SceneLayerActor",
+      components: [{ id: `${id}-image`, classId: "2DTextureComponent", properties: { textureGuid } }] }));
+    let failing = false;
+    const sizes = { small: { width: 32, height: 32 }, get broken(): { width: number; height: number } { if (failing) throw new Error("no size"); return { width: 64, height: 64 }; } };
+    const update = () => f.layout.update(LAYER, sceneLayerActors(f.world, LAYER), sizes);
+    texture("kept", "small");
+    texture("gone", "small");
+    update();
+    f.layout.takeChanges(LAYER);
+    f.world.destroyActorInstance(f.actor("gone"));
+    f.world.flushPending();
+    f.document.splice(1, 1);
+    texture("added", "broken");
+    failing = true;
+    expect(update).toThrow("no size");
+    f.actor("kept").components[0]!.setVariable("textureGuid", "broken");
+    f.document[0]!.components[0]!.properties.textureGuid = "broken";
+    failing = false;
+    update();
+    const { laid, removed } = f.layout.takeChanges(LAYER);
+    expect([...removed].sort()).toEqual(["gone", "gone/gone-image"]);
+    expect([...laid.keys()].sort()).toEqual(["added", "added/added-image", "kept", "kept/kept-image"]);
+    expect(Object.fromEntries(f.layout.entries(LAYER))).toEqual(Object.fromEntries(resolveOverlayLayout(f.document, { includeUnmanagedBounds: true, textureSize: () => ({ width: 64, height: 64 }) }).entries));
+  });
 });

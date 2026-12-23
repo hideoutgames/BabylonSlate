@@ -56,7 +56,7 @@ describe("actor lists kept from structure changes", () => {
         expect([...worldComponentIndex(world).classIds()].sort()).toEqual([...new Set(live.flatMap((entry) => entry.components.map((component) => component.classId)))].sort());
         expect(physicsParticipantActors(world)).toEqual(live.filter((entry) => entry.components.some((component) => component.classId === "MeshComponent" || component.classId === "RigidBodyComponent")));
         expect(sceneLayerActors(world, "layer-0")).toEqual(live.filter((entry) => entry.sceneLayerId === "layer-0"));
-        expect(worldComponentIndex(world).ownersOfAny(["AudioComponent", "RigidBodyComponent"]))
+        expect(worldComponentIndex(world).ownersOfAny("test", ["AudioComponent", "RigidBodyComponent"]))
           .toEqual(live.filter((entry) => entry.components.some((component) => component.classId === "AudioComponent" || component.classId === "RigidBodyComponent")));
         expect(actorsOfClass(world, undefined, "Class1")).toEqual(live.filter((entry) => entry.classId === "Class1"));
       }
@@ -133,5 +133,22 @@ describe("actor lists kept from structure changes", () => {
     expect(advanced(() => { world.destroyActorInstance(carrier); world.flushPending(); })).toBe(true);
     expect(advanced(() => { element.sceneLayerId = null; })).toBe(true);
     expect(sceneLayerActors(world, "layer")).toEqual([]);
+  });
+
+  it("keeps one answer to a query, whichever classes come into use and go", () => {
+    // The break: an answer kept for every set of classes that were ever in use together, with all the actors in it.
+    const registry = new ClassRegistry(), rng = createSeededRng(3), KINDS = 6;
+    registry.register({ id: "Enemy", parentClassId: "Actor", kind: "actor", variables: [], implementedInterfaces: [] });
+    for (let kind = 0; kind < KINDS; kind++) registry.register({ id: `Enemy${kind}`, parentClassId: "Enemy", kind: "actor", variables: [], implementedInterfaces: [] });
+    const world = new World({ seed: 1, dt: 1 / 60, classRegistry: registry });
+    for (let step = 0; step < 600; step++) {
+      const actors = world.getActors();
+      if (actors.length < 5 || rng.nextFloat() < 0.5) spawn(world, `enemy-${step}`, [], `Enemy${Math.floor(rng.nextFloat() * KINDS)}`);
+      else { world.destroyActorInstance(actors[Math.floor(rng.nextFloat() * actors.length)]!); world.flushPending(); }
+      expect(actorsOfClass(world, registry, "Enemy")).toEqual(world.getActors());
+    }
+    const { merged } = worldComponentIndex(world) as unknown as { merged: Record<"owned" | "classed", Map<string, { actors: readonly Actor[] }>> };
+    expect([...merged.classed.keys()]).toEqual(["Enemy"]);
+    expect(merged.owned.size).toBe(0);
   });
 });

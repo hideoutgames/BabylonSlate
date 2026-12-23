@@ -400,7 +400,7 @@ export class WaterWorld {
   private reactiveActors(actors: readonly Actor[]): readonly Actor[] {
     const world = this.worldOf(actors);
     if (!world) return actors;
-    return this.hasSurfaces(world) ? worldComponentIndex(world).ownersOfAny(this.reactiveClasses) : NO_ACTORS;
+    return this.hasSurfaces(world) ? worldComponentIndex(world).ownersOfAny("water", this.reactiveClasses) : NO_ACTORS;
   }
 
   /**

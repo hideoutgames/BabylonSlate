@@ -30,7 +30,8 @@ interface MergedOwners {
 export class WorldComponentIndex {
   private readonly owned: WorldActorLists;
   private readonly classed: WorldActorLists;
-  private readonly merged = new Map<string, MergedOwners>();
+  /** The last answer to each query that named itself (`merge`): one each, so what it held goes with the next. */
+  private readonly merged = { owned: new Map<string, MergedOwners>(), classed: new Map<string, MergedOwners>() };
   /** The structure the two id lookups below were built for. */
   private idRevision = -1;
   private byComponentId: Map<string, ActorComponent> | null = null;
@@ -48,9 +49,12 @@ export class WorldComponentIndex {
     return this.owned.read(classId);
   }
 
-  /** The actors owning a component of any of `classIds`, each once, in world order; the same array while none joins or leaves. */
-  ownersOfAny(classIds: readonly string[]): readonly Actor[] {
-    return this.merge(this.owned, "owned", classIds);
+  /**
+   * The actors owning a component of any of `classIds`, each once, in world order; the same array while none joins or
+   * leaves. `query` names who asks: its last answer is kept, and `classIds` may change from one call to the next.
+   */
+  ownersOfAny(query: string, classIds: readonly string[]): readonly Actor[] {
+    return this.merge("owned", query, classIds);
   }
 
   /** The component classes some actor owns, in no order. */
@@ -68,9 +72,9 @@ export class WorldComponentIndex {
     return this.classed.read(classId);
   }
 
-  /** The actors of any of `classIds`, in world order; the same array while none spawns or ends. */
-  actorsOfAny(classIds: readonly string[]): readonly Actor[] {
-    return this.merge(this.classed, "classed", classIds);
+  /** The actors of any of `classIds`, in world order; the same array while none spawns or ends. `query` as in `ownersOfAny`. */
+  actorsOfAny(query: string, classIds: readonly string[]): readonly Actor[] {
+    return this.merge("classed", query, classIds);
   }
 
   /** The classes some actor is of, in no order. */
@@ -83,11 +87,12 @@ export class WorldComponentIndex {
     return this.classed.keysRevision;
   }
 
-  private merge(lists: WorldActorLists, kind: string, classIds: readonly string[]): readonly Actor[] {
-    if (classIds.length === 0) return NO_ACTORS;
-    if (classIds.length === 1) return lists.read(classIds[0]!);
-    const key = `${kind}|${classIds.join("|")}`;
-    const last = this.merged.get(key);
+  private merge(kind: "owned" | "classed", query: string, classIds: readonly string[]): readonly Actor[] {
+    const lists = this[kind], merged = this.merged[kind], last = merged.get(query);
+    if (classIds.length <= 1) {
+      if (last) merged.delete(query);
+      return classIds.length === 0 ? NO_ACTORS : lists.read(classIds[0]!);
+    }
     const parts: Array<readonly Actor[]> = [];
     let same = last !== undefined && last.parts.length === classIds.length;
     for (let index = 0; index < classIds.length; index++) {
@@ -99,7 +104,7 @@ export class WorldComponentIndex {
     const members = new Set<Actor>();
     for (const part of parts) for (const actor of part) members.add(actor);
     const actors = members.size === 0 ? NO_ACTORS : [...members].sort((a, b) => a.spawnOrder - b.spawnOrder);
-    this.merged.set(key, { parts, actors });
+    merged.set(query, { parts, actors });
     return actors;
   }
 

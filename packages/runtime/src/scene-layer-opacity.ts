@@ -2,7 +2,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import { overlayInheritedOpacity, supportsOverlayVisualStyle, type OverlayOpacityActor } from "@haptic/core";
 import type { Actor, World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
-import type { SceneLayerStructureChange } from "./scene-layer-structure-changes";
+import { isInWorld, type SceneLayerStructureChange } from "./scene-layer-structure-changes";
 import { sceneLayerActors } from "./world-layer-index";
 
 export interface SceneLayerOpacityHost {
@@ -88,7 +88,7 @@ export class SceneLayerOpacity {
 
   /** Keeps the index of the layers' actors with one that changed, and has its subtree resolved again. */
   private follow(actor: Actor): void {
-    const inLayer = !actor.destroyed && actor.sceneLayerId !== null, before = this.parents.get(actor);
+    const inLayer = isInWorld(this.host.world, actor) && actor.sceneLayerId !== null, before = this.parents.get(actor);
     if (before) {
       const siblings = this.children.get(before)?.filter((entry) => entry !== actor);
       if (siblings?.length) this.children.set(before, siblings); else this.children.delete(before);

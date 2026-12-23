@@ -8,6 +8,8 @@ type Pool = { layerId: string; owner: Actor; classId: string; actors: Map<number
 /** Only visible indices (plus overscan) own Actors, components and render resources. */
 export class SceneLayerVirtualization {
   private readonly pools = new Map<string, Pool>();
+  /** Layers where an item could not be created: its Class may be loaded, or fit under its container, later. */
+  private readonly waiting = new Set<string>();
 
   /**
    * `byId` returns a guid index of `actors` (by default one built from them); a caller that keeps one passes it. It is
@@ -19,6 +21,7 @@ export class SceneLayerVirtualization {
     remove: (actor: Actor) => void,
     byId: () => ReadonlyMap<string, Actor> = () => new Map(actors.map(actor => [actor.guid, actor]))): boolean {
     let changed = false;
+    this.waiting.delete(layerId);
     const live = new Set<string>();
     let index: ReadonlyMap<string, Actor> | undefined;
     const ancestry = (actor: Actor): { depth: number; classes: Set<string> } => {
@@ -64,7 +67,7 @@ export class SceneLayerVirtualization {
           if (pool.actors.has(index)) continue;
           if (liveCount >= OVERLAY_VIRTUALIZED_LAYER_ITEM_LIMIT) break;
           const actor = spawn(owner, p.itemClassId, { itemIndex: index, virtualizedContainerId: component.guid });
-          if (actor && !actor.destroyed) { pool.actors.set(index, actor); liveCount++; changed = true; }
+          if (actor && !actor.destroyed) { pool.actors.set(index, actor); liveCount++; changed = true; } else this.waiting.add(layerId);
         }
       }
     }
@@ -76,8 +79,21 @@ export class SceneLayerVirtualization {
     return changed;
   }
 
+  /**
+   * Whether the layer still holds the items its last `sync` left: none was destroyed since, and none waits to be created.
+   * Otherwise the next `sync` has something to do though its layout did not change.
+   */
+  settled(layerId: string): boolean {
+    if (this.waiting.has(layerId)) return false;
+    for (const pool of this.pools.values()) {
+      if (pool.layerId === layerId) for (const actor of pool.actors.values()) if (actor.destroyed) return false;
+    }
+    return true;
+  }
+
   remove(layerId: string): void {
+    this.waiting.delete(layerId);
     for (const [key, pool] of this.pools) if (pool.layerId === layerId) this.pools.delete(key);
   }
-  clear(): void { this.pools.clear(); }
+  clear(): void { this.pools.clear(); this.waiting.clear(); }
 }

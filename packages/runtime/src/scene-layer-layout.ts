@@ -102,6 +102,8 @@ export class SceneLayerLayout {
   private readonly writes: SceneLayerWrites | undefined;
   /** The last `update` found nothing the layout reads changed since its layer was laid out. */
   unchanged = false;
+  /** A layout since `takeVisibilityChange` read another Visibility of an element than the one before it. */
+  private visibilityChanged = false;
 
   /** With `writes`, a layer is checked only for the actors written since its last layout. */
   constructor(writes?: SceneLayerWrites) {
@@ -238,6 +240,12 @@ export class SceneLayerLayout {
     this.resized.clear();
     return actors;
   }
+  /** Whether an element's Visibility changed since the last call, as laid out: what decides which visuals take a hit. */
+  takeVisibilityChange(): boolean {
+    const changed = this.visibilityChanged;
+    this.visibilityChanged = false;
+    return changed;
+  }
   /** What the layout reads from an actor: its design pose, its layout blocks and its live components. */
   private read(actor: Actor, text: SceneLayerTextInputs | undefined): SerializedActor {
     return {
@@ -258,11 +266,13 @@ export class SceneLayerLayout {
     let state = this.layers.get(layerId);
     if (!state) this.layers.set(layerId, state = createState());
     const { textures } = state;
-    let all = state.traits === null || state.incomplete || state.fontsRevision !== inputs?.fontsRevision || state.canvas !== canvasKey ||
+    // A layout that threw half way: everything is read, laid out and sent again.
+    const retry = state.incomplete;
+    let all = state.traits === null || retry || state.fontsRevision !== inputs?.fontsRevision || state.canvas !== canvasKey ||
       safeArea.some((inset, side) => !sameValue(inset, state.safeArea[side]));
     // Some text revealed letters or draws another text: only the Rich Texts can tell which.
     const revealed = state.revealRevision !== inputs?.revealRevision && state.richText;
-    const written = this.writes?.written(layerId);
+    const written = retry ? undefined : this.writes?.written(layerId);
     const changed: SceneLayerActorRecord[] = [], added: Actor[] = [], left: SceneLayerActorRecord[] = [];
     const inLayer = (actor: Actor) => actor.sceneLayerId === layerId && !actor.destroyed;
     let listed: Actor[] | null = null;
@@ -321,6 +331,7 @@ export class SceneLayerLayout {
       if (record.laid && record.sameComponents() && samePlainData(item, record.item) && this.laysOutAlike(state, record, source, text?.layout)) restored.push(record);
       else dirty.add(record.root);
       if (source.parentId !== record.source.parentId) regroup = true;
+      if (!sameVisibility(source, record.source)) this.visibilityChanged = true;
       record.source = source;
       record.item = item;
     }
@@ -351,6 +362,8 @@ export class SceneLayerLayout {
 
     const gone = new Set<string>();
     for (const [root, tree] of before) if (all || dirty.has(root)) for (const key of tree.keys) gone.add(key);
+    // The trees as they were went with the layout that threw.
+    if (retry) for (const key of state.entries.keys()) gone.add(key);
     const textureSize = (guid: string) => {
       const size = texturePixelSizes[guid];
       textures.set(guid, { width: size?.width, height: size?.height });
@@ -507,6 +520,13 @@ export class SceneLayerLayout {
     this.layers.clear(); this.writes?.clear(); this.poses = new WeakMap(); this.inputStates = new WeakMap();
     this.resized.clear();
   }
+}
+
+/** Whether an actor and its components had the Visibility they were read with before (another list of components does not count). */
+function sameVisibility(source: SerializedActor, before: SerializedActor): boolean {
+  if (source.visibility !== before.visibility) return false;
+  if (source.components.length !== before.components.length) return true;
+  return source.components.every((component, index) => component.properties.visibility === before.components[index]!.properties.visibility);
 }
 
 function createState(): LayerState {

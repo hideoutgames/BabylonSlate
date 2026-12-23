@@ -285,6 +285,11 @@ export class OverlayLayoutRenderer {
   private readonly layers = new Map<string, Map<string, LayoutEntry>>();
   /** Per layer, the mesh each entry was last applied to. */
   private readonly layerMeshes = new Map<string, Map<string, AbstractMesh>>();
+  /**
+   * The entry each mesh was last applied for. A render slot can pass to a new actor before the entry of the one that
+   * had it goes: letting go of that one then leaves the mesh to its new holder.
+   */
+  private readonly holders = new WeakMap<AbstractMesh, string>();
   private readonly bindings = new Map<string, LayoutBinding>();
   private readonly sceneForLayer: (id: string) => Scene | undefined;
   constructor(sceneForLayer: (id: string) => Scene | undefined) { this.sceneForLayer = sceneForLayer; }
@@ -300,6 +305,8 @@ export class OverlayLayoutRenderer {
     for (const entry of entries) {
       const key = overlayLayoutKey(entry.actorId, entry.componentId), before = kept.get(key);
       if (!before || before.slotId !== entry.slotId || !sameClip(before.clip, entry.clip)) clipsChanged = true;
+      // The latest on a slot comes last, and so holds its mesh wherever two entries still name it (`sync`).
+      if (before && before.slotId !== entry.slotId) kept.delete(key);
       kept.set(key, entry);
     }
     const scene = this.sceneForLayer(layerId);
@@ -357,11 +364,13 @@ export class OverlayLayoutRenderer {
     for (const [key, entry] of entries) this.place(binding, meshes, key, entry);
     sceneClips.get(scene)?.refresh();
   }
-  /** Takes an entry's clip and virtual state off the mesh it was applied to. */
+  /** Takes an entry's clip and virtual state off the mesh it was applied to, unless another has taken that over. */
   private release(meshes: Map<string, AbstractMesh>, key: string): void {
     const mesh = meshes.get(key);
     if (!mesh) return;
     meshes.delete(key);
+    if (this.holders.get(mesh) !== key) return;
+    this.holders.delete(mesh);
     clips.delete(mesh);
     restoreVirtualMesh(mesh);
   }
@@ -371,6 +380,7 @@ export class OverlayLayoutRenderer {
     clips.set(mesh, entry.clip);
     setVirtualRealized(mesh, entry.realized !== false);
     meshes.set(key, mesh);
+    this.holders.set(mesh, key);
     if (!entry.componentId || !entry.transform) return;
     if (mesh.position.equalsToFloats(...entry.transform.position) &&
       mesh.rotationQuaternion?.equalsToFloats(...entry.transform.rotation) &&

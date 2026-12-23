@@ -354,6 +354,40 @@ describe("SceneLayer layout rendering", () => {
     expect([late.position.x, overlayClipOf(late)]).toEqual([7, clip]);
   });
 
+  it("keeps a row's clip when the render slot was another row's, whose entry goes only later", () => {
+    const { engine, scene } = createTestEngine();
+    const renderer = new OverlayLayoutRenderer(() => scene);
+    cleanup.push(() => { renderer.dispose(); scene.dispose(); engine.dispose(); });
+    const rect = { x: 0, y: 0, width: 4, height: 4 }, first = { ...rect, height: 1 }, second = { ...rect, height: 2 };
+    const entry = (actorId: string, slotId: number, clip: OverlayLayoutRect | null, realized = true) => ({ actorId, slotId, rect, clip, scrollAncestors: [], realized });
+    const apply = (entries: ReturnType<typeof entry>[], removed?: string[]) => renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries, ...(removed ? { removed } : {}) });
+    new UniversalCamera("camera", Vector3.Zero(), scene);
+    for (const slot of [1, 2]) new Mesh(`actor-${slot}`, scene);
+    const old = new Mesh("actor-13", scene);
+    apply([entry("one", 1, null), entry("row-a", 13, first), entry("two", 2, null), entry("mover", 7, second)]);
+    scene.render();
+    expect(overlayClipOf(old)).toEqual(first);
+    // A list let its row go and another list's row took the slot: the layout of the first list comes after.
+    old.dispose();
+    const mesh = new Mesh("actor-13", scene);
+    apply([entry("two", 2, null), entry("row-b", 13, second)]);
+    scene.render();
+    expect(overlayClipOf(mesh)).toEqual(second);
+    apply([entry("one", 1, null)], ["row-a"]);
+    scene.render();
+    expect(overlayClipOf(mesh)).toEqual(second);
+    // The same with an actor that had another slot, and was laid out before the row whose slot it takes.
+    apply([entry("mover", 13, first)]);
+    new Mesh("unrelated", scene);
+    scene.render();
+    expect(overlayClipOf(mesh)).toEqual(first);
+    apply([], ["row-b"]);
+    scene.render();
+    expect(overlayClipOf(mesh)).toEqual(first);
+    apply([], ["mover"]);
+    expect(overlayClipOf(mesh)).toBeNull();
+  });
+
   it("installs retained clips on a visual that arrives after the layout command", () => {
     const { engine, scene } = createTestEngine();
     const renderer = new OverlayLayoutRenderer(() => scene);

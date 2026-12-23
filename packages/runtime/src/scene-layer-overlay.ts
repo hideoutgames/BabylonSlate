@@ -408,7 +408,7 @@ export class SceneLayerOverlay {
         const canvas = this.layoutCanvas(layer);
         const update = () => this.layout.update(layer.guid, this.layerActors(layer.guid), texturePixelSizes, safeAreaInsets, text, canvas) !== null;
         let laidOut = update();
-        if (!this.layout.unchanged || !this.virtualized.has(layer.guid)) {
+        if (!this.layout.unchanged || !this.virtualized.has(layer.guid) || !this.virtualization.settled(layer.guid)) {
           this.virtualized.delete(layer.guid);
           // Only this layer's actors own its virtual items; the index holds them without scanning the World.
           if (this.virtualization.sync(layer.guid, this.layerActors(layer.guid), this.layout.entries(layer.guid),
@@ -434,6 +434,7 @@ export class SceneLayerOverlay {
       }
       this.deps.render.flushComponentTransforms(true);
       const structure = this.structure.take();
+      if (this.layout.takeVisibilityChange()) this.buttonHelpers.note();
       this.buttonHelpers.sync(structure);
       // After layout: virtualization may have spawned or retired panel content.
       this.postProcessPanels.sync();

@@ -43,7 +43,7 @@ function matching(world: World, registry: ClassRegistry | undefined, target: str
  * them. The returned list is shared: copy it before handing it to a script.
  */
 export function actorsOfClass(world: World, registry: ClassRegistry | undefined, target: string): readonly Actor[] {
-  return worldComponentIndex(world).actorsOfAny(matching(world, registry, target, "actors"));
+  return worldComponentIndex(world).actorsOfAny(target, matching(world, registry, target, "actors"));
 }
 
 /**
@@ -59,7 +59,7 @@ export function componentsOfClass(
 ): ActorComponent | null {
   const classIds = matching(world, registry, target, "components");
   const only = classIds.length === 1 ? classIds[0]! : null;
-  for (const actor of worldComponentIndex(world).ownersOfAny(classIds)) {
+  for (const actor of worldComponentIndex(world).ownersOfAny(target, classIds)) {
     if (actor.destroyed || leftOut?.(actor)) continue;
     for (const component of actor.components) {
       if (component.destroyed) continue;

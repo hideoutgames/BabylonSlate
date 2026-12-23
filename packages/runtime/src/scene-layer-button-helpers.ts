@@ -3,7 +3,7 @@ import type { Actor, World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import { overlaySlotActor } from "./scene-layer-layout-inputs";
-import type { SceneLayerStructureChange } from "./scene-layer-structure-changes";
+import { isInWorld, type SceneLayerStructureChange } from "./scene-layer-structure-changes";
 import { componentOwners } from "./world-component-index";
 
 export interface SceneLayerButtonHelpersHost {
@@ -33,7 +33,7 @@ export class SceneLayerButtonHelpers {
     this.host = host;
   }
 
-  /** A 2D Button's property was written. */
+  /** A 2D Button's property or an element's Visibility was written. */
   note(): void {
     this.dirty = true;
   }
@@ -64,7 +64,7 @@ export class SceneLayerButtonHelpers {
   private read(actor: Actor, affected: Set<Actor>): void {
     const before = this.helpers.get(actor);
     if (before) affected.add(before);
-    if (actor.destroyed || !actor.sceneLayerId || !actor.components.some((component) => component.classId === "2DButtonComponent" && !component.destroyed) ||
+    if (!isInWorld(this.host.world, actor) || !actor.sceneLayerId || !actor.components.some((component) => component.classId === "2DButtonComponent" && !component.destroyed) ||
       overlayActorDraws(overlaySlotActor(actor))) {
       this.helpers.delete(actor);
       return;

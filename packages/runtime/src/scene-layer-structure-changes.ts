@@ -4,9 +4,15 @@ import { actorParentGuid } from "./actor-world-transform";
 /** Past this many changed actors a layer is read again whole: a load, a list refilled, a menu closed. */
 const WHOLE_ABOVE = 128;
 
+/**
+ * Whether an actor a change names is still in the World. One that is ending is not from before its On Destroyed on, where
+ * scripts may have a layout run, and nothing names it again once it is destroyed.
+ */
+export const isInWorld = (world: World, actor: Actor): boolean => !actor.destroyed && world.findActor(actor.guid) === actor;
+
 /** What changed in the structure of the Scene Layers since a reader last looked. */
 export interface SceneLayerStructureChange {
-  /** The actors that spawned, went, moved to another parent or layer, or whose components changed. */
+  /** The actors that spawned, went (`isInWorld`), moved to another parent or layer, or whose components changed. */
   readonly actors: ReadonlySet<Actor>;
   /** The guids of the parents those actors had before and after. */
   readonly parents: ReadonlySet<string>;

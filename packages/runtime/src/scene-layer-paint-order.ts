@@ -25,8 +25,9 @@ interface Placed {
  * Scene Layer 2D paint order, sent as `setOverlayPaintOrder` per actor slot: each layer's actors in hierarchy order
  * (`overlayPaintOrder`: parents before children, siblings in World order, which is authored order for loaded actors
  * and spawn order after) with their components in attach-tree order. The renderer breaks Z-Order ties with it, by which
- * of two ranks is higher and nothing else: actors keep their ranks while those still rise in order, so an actor that
- * spawns, goes or moves sends its own and not every one after it.
+ * of two ranks is higher and nothing else: actors keep their ranks while those still rise in order. One that spawns,
+ * goes or moves later sends its own and not every one after it; one that moves earlier keeps its rank, above which those
+ * it passed take new ones.
  *
  * Read again after a structure change in a layer (a spawn, destroy, re-parent or component change; the world's own leave
  * it), only the layers and the components of the actors it names, or when an actor gets its render slot.

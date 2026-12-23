@@ -21,7 +21,7 @@ const CLASSES: Record<string, SerializedComponent[]> = {
 describe("Scene Layer hierarchy, read where it changed", () => {
   it.each([1, 2, 3, 4])("leaves nothing that reading every layer again would send (seed %i)", { timeout: 20_000 }, async (seed) => {
     // The breaks: a paint order, an inherited Opacity or a click area that a spawn, a destroy, a re-parent or a component
-    // coming or going changed on an actor it did not name.
+    // coming or going changed on an actor it did not name, or that a script's layout during an On Destroyed already read.
     const rng = createSeededRng(seed), pick = <T,>(values: readonly T[]): T => values[Math.floor(rng.nextFloat() * values.length)]!;
     const layer = createDefaultSceneLayer();
     layer.actors = ["Card", "Column", "Label", "Click", "Card", "Empty"].map((classId, index) =>
@@ -32,7 +32,8 @@ describe("Scene Layer hierarchy, read where it changed", () => {
     (globalThis as { __edit?: (ctx: ScriptContext) => void }).__edit = (ctx) => edit?.(ctx);
     try {
       await runtime.loadScripts(Object.entries(CLASSES).map(([classId, components]) => ({ assetGuid: `${classId}.class`, classId, parentClassId: "SceneLayerActor", anchors: [],
-        source: "export function edit(ctx) { globalThis.__edit(ctx); }", entryPoints: [{ name: "edit", event: "edit", isAsync: false }], components }) as unknown as CompiledScript));
+        source: "export function edit(ctx) { globalThis.__edit(ctx); }\nexport function ended() { globalThis.__ended?.(); }",
+        entryPoints: [{ name: "edit", event: "edit", isAsync: false }, { name: "ended", event: "onDestroyed", isAsync: false }], components }) as unknown as CompiledScript));
       runtime.realizePlayWorld();
       const layers = [runtime.createSceneLayer("hud")!, runtime.createSceneLayer("hud")!];
       runtime.start();
@@ -55,6 +56,7 @@ describe("Scene Layer hierarchy, read where it changed", () => {
       ];
       const inside = runtime as unknown as { overlay: SceneLayerOverlay };
       const overlay = inside.overlay as unknown as { structure: SceneLayerStructureChanges; buttonHelpers: SceneLayerButtonHelpers; applyLayouts(): void };
+      (globalThis as { __ended?: () => void }).__ended = () => { if (rng.nextFloat() < 0.5) overlay.applyLayouts(); };
       const ranks = new Map<number, Extract<CommandMessage, { type: "setOverlayPaintOrder" }>>();
       let read = 0, sent = 0;
       for (let step = 0; step < 150; step++) {
@@ -80,6 +82,7 @@ describe("Scene Layer hierarchy, read where it changed", () => {
       expect(sent).toBeLessThan(400);
     } finally {
       delete (globalThis as { __edit?: unknown }).__edit;
+      delete (globalThis as { __ended?: unknown }).__ended;
       runtime.stop();
     }
   });
@@ -108,6 +111,29 @@ describe("Scene Layer hierarchy, read where it changed", () => {
       runtime.getWorld().destroyActorInstance(label);
       runtime.tick();
       expect(clickable()).toBe(true);
+    } finally { runtime.stop(); }
+  });
+
+  it("lets a button that stops taking hits by its Visibility go at once, also a disabled one", () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("click", "Click", { classId: "SceneLayerActor", components: [{ id: "button", classId: "2DButtonComponent", properties: { enabled: false } }] })];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: (command) => commands.push(command) });
+    try {
+      runtime.realizePlayWorld();
+      const { guid } = runtime.createSceneLayer("hud")!;
+      runtime.start();
+      runtime.tick();
+      const hitTest = () => commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && command.actorGuid === `${guid}:click`).at(-1)!.hitTest;
+      const before = hitTest();
+      expect(before).not.toBe("ignore");
+      const { components: [button] } = runtime.getWorld().findActor(`${guid}:click`)!;
+      button!.setVariable("visibility", "selfHitTestInvisible");
+      runtime.tick();
+      expect(hitTest()).toBe("ignore");
+      button!.setVariable("visibility", "visible");
+      runtime.tick();
+      expect(hitTest()).toBe(before);
     } finally { runtime.stop(); }
   });
 });

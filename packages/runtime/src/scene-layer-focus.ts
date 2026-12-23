@@ -6,7 +6,7 @@ import {
 import { Actor, ActorComponent, type SceneLayer, type World } from "@haptic/object-model";
 import { InputResolver, type AxisBinding, type RawInputEvent } from "@haptic/input";
 import { actorParentGuid, actorWorldTransform, composeParentChildTransform } from "./actor-world-transform";
-import { SceneLayerStructureChanges } from "./scene-layer-structure-changes";
+import { isInWorld, SceneLayerStructureChanges } from "./scene-layer-structure-changes";
 import { layerVisibilityOf } from "./scene-layer-visibility";
 import { sceneLayerActors } from "./world-layer-index";
 
@@ -135,7 +135,7 @@ export class SceneLayerFocusNavigation {
     let unset = this.targets.unset;
     /** Reads what an actor offers; whether that is, or was, anything. */
     const read = (actor: Actor): boolean => {
-      const components = actor.destroyed || !actor.sceneLayerId ? [] : actor.components.filter((component) => !component.destroyed && isFocusTargetClass(component.classId));
+      const components = !isInWorld(this.world, actor) || !actor.sceneLayerId ? [] : actor.components.filter((component) => !component.destroyed && isFocusTargetClass(component.classId));
       const had = byActor.delete(actor);
       if (components.length > 0) byActor.set(actor, { actor, components });
       return had || components.length > 0;
