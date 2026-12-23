@@ -364,7 +364,11 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, { x: 0, y: 90, z: 0 }
 
   /** Plays a walker on a tracked Move to; its script puts it at `placed`, read from its own `{ x, y, z }`, as told. */
   async function trackedWalk(walker: SerializedActor, destination: [number, number, number], mesh: Uint8Array, placed: string) {
-    const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, playScene: scene([{ ...walker, classId: "Walker" }]) });
+    const floor = createActor("floor", "Floor", {
+      transform: { position: [0, -0.5 * M, 0], rotation: [0, 0, 0, 1], scale: [20, 1, 20] },
+      components: [{ id: "floor-body", classId: "BlockingVolumeComponent", properties: {} }],
+    });
+    const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, preferSoftwarePhysics: true, playScene: scene([{ ...walker, classId: "Walker" }, floor]) });
     const [x, y, z] = destination;
     await runtime.loadScripts([{
       assetGuid: "walker-script", classId: "Walker", parentClassId: "Actor", anchors: [],
@@ -379,9 +383,10 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
     runtime.start();
     runtime.realizePlayWorld();
     const actor = runtime.getWorld().findActor(walker.id)!;
-    runtime.invokeScriptEvent("Walker", "Go", actor);
+    const go = () => { actor.setVariable("Result", undefined); runtime.invokeScriptEvent("Walker", "Go", actor); };
+    go();
     return {
-      actor, stop: () => runtime.stop(), place: () => runtime.invokeScriptEvent("Walker", "Place", actor),
+      actor, go, stop: () => runtime.stop(), place: () => runtime.invokeScriptEvent("Walker", "Place", actor),
       tick: (count: number) => { for (let tick = 0; tick < count; tick++) runtime.tick(); },
       /** Ticks until the Move to finishes, at most `limit`, and its Result. */
       walk: async (limit: number, each: () => void = () => {}) => {
@@ -409,6 +414,72 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       expect(result).toBe("Success");
       expect(ticks).toBeLessThan(55);
     } finally { walk.stop(); }
+  });
+
+  describe("a Move to repeated after a script puts the actor on an island with no way there", () => {
+    const floor = (minX: number, maxX: number) => ({
+      positions: [minX, 0, -10, maxX, 0, -10, maxX, 0, 10, minX, 0, 10].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1],
+    });
+    // Real gravity over a floor: the body rests on it and falls back to it.
+    const body: SerializedActor["components"] = [
+      { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic" } },
+      {
+        id: "collider", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 0.5 * M }, friction: 0 },
+        transform: { position: [0, 0.5 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      },
+    ];
+
+    it.each([["a plain actor", []], ["an actor with a dynamic body", body]] as const)("finishes Failed for %s, and Success back on its own", async (_what, extra) => {
+      const walker = agent("walker", [-8 * M, 0, 0]);
+      walker.components.push(...structuredClone([...extra]));
+      const islands = await generateNavMesh(mergeNavBakeMeshes([floor(-10, -2), floor(2, 10)]));
+      const start = () => trackedWalk(walker, [-4 * M, 0, 0], islands, "{ x: -x, y, z: z + 300 }");
+      const walk = await start();
+      try {
+        expect((await walk.walk(80)).result).toBe("Success");
+        walk.place();
+        walk.tick(2);
+        expect(walk.actor.transform.position.x).toBeGreaterThan(2 * M);
+        walk.go();
+        expect((await walk.walk(200)).result).toBe("Failed");
+        expect(walk.actor.transform.position.x).toBeGreaterThan(2 * M);
+        walk.place();
+        walk.go();
+        expect((await walk.walk(200)).result).toBe("Success");
+      } finally { walk.stop(); }
+      // And while it walks.
+      const taken = await start();
+      try {
+        expect((await taken.walk(5)).result).toBeUndefined();
+        taken.place();
+        expect((await taken.walk(200)).result).toBe("Failed");
+      } finally { taken.stop(); }
+    });
+
+    it("takes a dynamic body's running Move to along on its own island, and to one it comes down on later", async () => {
+      const walker = agent("walker", [-9 * M, 0, 0]);
+      walker.components.push(...structuredClone(body));
+      const islands = await generateNavMesh(mergeNavBakeMeshes([floor(-10, -2), floor(2, 10)]));
+      for (const [stops, result] of [
+        [[{ x: -9 * M, y: 0, z: 6 * M }], "Success"],
+        [[{ x: 6 * M, y: 0, z: 0 }], "Failed"],
+        // Over 4 m up, no ground is in reach and it leaves the crowd for a while.
+        [[{ x: -6 * M, y: 9 * M, z: 0 }, { x: -9 * M, y: 0, z: 6 * M }], "Success"],
+        [[{ x: -6 * M, y: 9 * M, z: 0 }, { x: 6 * M, y: 0, z: 0 }], "Failed"],
+      ] as const) {
+        const walk = await trackedWalk(walker, [-4 * M, 0, 0], islands, `ctx.self.getVariable("To")`);
+        try {
+          expect((await walk.walk(5)).result).toBeUndefined();
+          for (const to of stops) {
+            walk.actor.setVariable("To", { ...to });
+            walk.place();
+            expect((await walk.walk(5)).result).toBeUndefined();
+            expect(Math.abs(walk.actor.transform.position.x - to.x)).toBeLessThan(2 * M);
+          }
+          expect((await walk.walk(200)).result).toBe(result);
+        } finally { walk.stop(); }
+      }
+    });
   });
 
   it("leaves an agent whose move has ended where a script nudges it", async () => {
@@ -534,6 +605,82 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
     } finally {
       runtime.stop();
     }
+  });
+
+  describe("a Behaviour Tree's walk that something else ends", () => {
+    type Point = { x: number; y: number; z: number };
+    async function tasks() {
+      const mesh = await generateNavMesh(ground);
+      const runtime = await play([agent("walker", [0, 0, 0])], mesh, "3d", 0.1);
+      const actor = runtime.getWorld().findActor("walker")!;
+      const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+      const task = () => {
+        const memory: Record<string, unknown> = {};
+        return (dest: Point | null) => navigation.tickMoveTo(actor, {}, memory, dest);
+      };
+      return { runtime, actor, mesh, task, tick: (count: number) => { for (let tick = 0; tick < count; tick++) runtime.tick(); } };
+    }
+    const right = { x: 8 * M, y: 0, z: 0 }, left = { x: -8 * M, y: 0, z: 0 };
+
+    it.each(["fixed", "moving"] as const)("fails a task with a %s target and lets the other walk go on", async (target) => {
+      const { runtime, actor, task, tick } = await tasks();
+      try {
+        const move = task();
+        const to = (step: number) => ({ ...right, z: target === "moving" ? step * 10 : 0 });
+        // A target that moves is never taken for another walk.
+        for (let step = 0; step < 10; step++) { expect(move(to(step))).toBe("running"); tick(1); }
+        expect(actor.transform.position.x).toBeGreaterThan(M);
+        expect(runtime.setNavAgentTarget("walker", left)).toBe(true);
+        expect(move(to(10))).toBe("failure");
+        tick(60);
+        expect(actor.transform.position.x).toBeLessThan(-7 * M);
+        // The tree runs the task anew, and Stop Movement ends that one too.
+        const again = task();
+        expect(again(right)).toBe("running");
+        tick(5);
+        runtime.stopNavAgent("walker");
+        expect(again(right)).toBe("failure");
+      } finally { runtime.stop(); }
+    });
+
+    it("still succeeds when the walk ends within the accept radius", async () => {
+      const { runtime, task } = await tasks();
+      try {
+        const move = task();
+        expect(move({ x: 60, y: 0, z: 0 })).toBe("success");
+        const near = task();
+        expect(near({ x: 90, y: 0, z: 0 })).toBe("running");
+        while (runtime.getWorld().findActor("walker")!.transform.position.x < 30) runtime.tick();
+        runtime.stopNavAgent("walker");
+        expect(near({ x: 90, y: 0, z: 0 })).toBe("success");
+      } finally { runtime.stop(); }
+    });
+
+    it("fails the first of two tasks that send one actor, without stopping the second", async () => {
+      const { runtime, actor, task, tick } = await tasks();
+      try {
+        const first = task(), second = task();
+        expect(first(left)).toBe("running");
+        expect(second(right)).toBe("running");
+        // Its target is gone too, which stops the walk of a task that still has one.
+        expect([first(left), first(null)]).toEqual(["failure", "failure"]);
+        for (let step = 0; step < 60; step++) { if (second(right) === "success") break; tick(1); }
+        expect(actor.transform.position.x).toBeGreaterThan(7 * M);
+      } finally { runtime.stop(); }
+    });
+
+    it("goes on when the navmesh is replaced under it, which stops no actor", async () => {
+      const { runtime, actor, mesh, task, tick } = await tasks();
+      try {
+        const move = task();
+        expect(move(right)).toBe("running");
+        tick(5);
+        await runtime.loadNavMesh(mesh);
+        let result = move(right);
+        for (let step = 0; step < 60 && result === "running"; step++) { tick(1); result = move(right); }
+        expect([result, actor.transform.position.x > 7 * M]).toEqual(["success", true]);
+      } finally { runtime.stop(); }
+    });
   });
 
   it("places a child agent at its own crowd pose while its parent agent walks", async () => {

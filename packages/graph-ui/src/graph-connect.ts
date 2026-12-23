@@ -565,7 +565,9 @@ function dragConnectPins(node: PaletteNode): SerializedPin[] | undefined {
 /**
  * The pin on a new Add Node row that `dragged` wires to: one of its
  * `dragConnectPinIds` when it names them, else its Target when the drag
- * reaches it, else the first compatible pin.
+ * reaches it, else the first compatible pin. An Any input refuses a value
+ * whose type is still open (Get Array Item before its Array is wired), so a
+ * row dragged from one takes that output before any later one (its Success).
  */
 export function paletteConnectPin(
   node: PaletteNode,
@@ -573,7 +575,9 @@ export function paletteConnectPin(
   rule?: PinCompatibilityRule,
 ): SerializedPin | undefined {
   if (node.dragConnectPinIds) return firstCompatiblePin(dragConnectPins(node), dragged, rule);
-  return draggedReachesTarget(node, dragged, rule) ?? firstCompatiblePin(node.pins, dragged, rule);
+  const match = draggedReachesTarget(node, dragged, rule) ?? firstCompatiblePin(node.pins, dragged, rule);
+  if (!match || dragged.direction !== "in" || dragged.type.kind !== "boxedWildcard") return match;
+  return node.pins!.find((pin) => pin === match || (pin.direction === "out" && pin.type.kind === "resolvingWildcard"));
 }
 
 export function filterPaletteForPin(

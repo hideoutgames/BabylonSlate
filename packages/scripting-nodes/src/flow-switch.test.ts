@@ -30,6 +30,14 @@ function node(
 }
 
 describe("Switch on Int / Switch on String catalog", () => {
+  it("marks the case outputs as the value itself, shown as written, and leaves the fixed pins named by the catalog", () => {
+    const registry = createDefaultNodeRegistry();
+    const literal = (typeId: string, cases: unknown[]) =>
+      registry.get(typeId)!.pins({ cases }).filter((pin) => pin.literalLabel === true).map((pin) => pin.name);
+    expect(literal("flow.switchInt", [-1, 1000])).toEqual(["-1", "1000"]);
+    expect(literal("flow.switchString", ["idle", "maxHP", "open_door"])).toEqual(["idle", "maxHP", "open_door"]);
+  });
+
   it("builds exec in, typed selector, encoded case outs, and Default from cases", () => {
     const registry = createDefaultNodeRegistry();
     const intPins = registry.get("flow.switchInt")!.pins({ cases: [0, 2, 1] });

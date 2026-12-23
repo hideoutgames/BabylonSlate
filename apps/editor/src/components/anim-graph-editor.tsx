@@ -107,6 +107,7 @@ import {
   validateSerializedGraph,
   classHierarchyFromParentOf,
   scriptClassesRelated,
+  scriptPinCompatibility,
 } from "../services/graph-validation";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
@@ -128,6 +129,8 @@ import { SCRIPT_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 const DATA_TREE_KINDS = ["data-tree"] as const;
 const NO_SUBSCRIBE = () => () => {};
 const ANIM_PALETTE_NODES = animPaletteNodes();
+/** One object: the canvas renders every wire when this changes. */
+const TRANSITION_EDGE_OPTIONS = { type: "animTransition" };
 
 const VARIABLE_TYPES = [
   "bool",
@@ -545,7 +548,8 @@ function useAnimScriptCanvas(doc: AnimGraphDocument) {
     return classHierarchyFromParentOf(classParentLookup(assetRegistry?.list() ?? []));
   }, [assetRegistry, registryEpoch]);
   const classesRelated = useMemo(() => scriptClassesRelated(hierarchy), [hierarchy]);
-  return { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated };
+  const pinCompatibility = useMemo(() => scriptPinCompatibility(hierarchy), [hierarchy]);
+  return { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated, pinCompatibility };
 }
 
 /** The graph's Variables as the validator reads a script's members. */
@@ -599,7 +603,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
   } = useAnimGraphEditing();
   const { setSelectedNodeIds } = useGraphEditing();
   const { activeDocumentId } = useActiveDocumentState();
-  const { typeCatalog, dataAssets, pinTypeNames, members: ruleMembers, defaultZoom, hierarchy, classesRelated } = useAnimScriptCanvas(doc);
+  const { typeCatalog, dataAssets, pinTypeNames, members: ruleMembers, defaultZoom, hierarchy, classesRelated, pinCompatibility } = useAnimScriptCanvas(doc);
   const ruleSurface = openTransitionId ? `rule:${openTransitionId}` : "machine";
   const ruleClipboard = useEditorSessionState().graphClipboard("anim-rule");
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(
@@ -853,6 +857,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             commitPositionsOnDragEnd
             documentation={SCRIPT_GRAPH_DOCUMENTATION}
             paletteNodes={rulePalette}
+            pinCompatibility={pinCompatibility}
             classesRelated={classesRelated}
             reroute={scriptGraphReroute()}
             pinTypeNames={pinTypeNames}
@@ -888,9 +893,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
           defaultZoom={defaultZoom}
           sessionViewport={sessionViewport}
           onSessionViewportChange={onSessionViewportChange}
-          defaultEdgeOptions={{
-            type: "animTransition",
-          }}
+          defaultEdgeOptions={TRANSITION_EDGE_OPTIONS}
           diagnostics={graphDiagnostics}
           selectedNodeId={selectedId ?? undefined}
           selectedEdgeId={selectedEdgeId}
@@ -973,7 +976,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
   const state = machine.states.find((row) => row.id === stateId);
   const { setSelectedNodeIds } = useGraphEditing();
   const { activeDocumentId } = useActiveDocumentState();
-  const { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated } = useAnimScriptCanvas(doc);
+  const { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated, pinCompatibility } = useAnimScriptCanvas(doc);
   const clipboard = useEditorSessionState().graphClipboard(`anim-pose-${dimension}`);
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(documentId, `state:${stateId}`);
   const { setDiagnostics, diagnostics } = useValidation();
@@ -1081,6 +1084,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
             commitPositionsOnDragEnd
             documentation={SCRIPT_GRAPH_DOCUMENTATION}
             paletteNodes={posePalette}
+            pinCompatibility={pinCompatibility}
             classesRelated={classesRelated}
             reroute={scriptGraphReroute()}
             pinTypeNames={pinTypeNames}

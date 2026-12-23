@@ -331,6 +331,34 @@ describe("Play createEngine view", () => {
     expect(isDisposedGpuTexture(cube)).toBe(true);
   });
 
+  it("accounts the geometry of primitives, once where actors share it, and lets it go when they despawn", async () => {
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true });
+    handles.push(handle);
+    const spawn = (slotId: number, meshKind: "box" | "sphere", meshAssetGuid: string | null = null) => {
+      handle.applyCommand({ type: "spawn", slotId, actorGuid: `a${slotId}`, classId: "Actor" });
+      handle.applyCommand({ type: "assignMesh", slotId, actorGuid: `a${slotId}`, meshKind, meshAssetGuid });
+    };
+    const empty = handle.accountedGeometryBytes();
+    spawn(1, "box");
+    // 24 vertices of 32 bytes and 36 indices of 4.
+    expect(handle.accountedGeometryBytes() - empty).toBe(24 * 32 + 36 * 4);
+    spawn(2, "sphere");
+    expect(handle.accountedGeometryBytes() - empty).toBeGreaterThan(24 * 32 + 36 * 4);
+    handle.applyCommand({ type: "despawn", slotId: 1, actorGuid: "a1" });
+    handle.applyCommand({ type: "despawn", slotId: 2, actorGuid: "a2" });
+    expect(handle.accountedGeometryBytes()).toBe(empty);
+
+    // The two actors draw the container's own geometry.
+    const release = await handle.acquireSceneSources({ assets: { modelBytes: new Map([["model", encodeTriangleGlb()]]) } }, { prepare: true });
+    const prepared = handle.accountedGeometryBytes();
+    expect(prepared).toBeGreaterThan(empty);
+    for (const slotId of [3, 4]) spawn(slotId, "box", "model");
+    await handle.whenEditorModelsReady();
+    for (const slotId of [3, 4]) expect(visualMeshes(handle.scene.getMeshByName(`actor-${slotId}`)!)).not.toEqual([]);
+    expect(handle.accountedGeometryBytes()).toBe(prepared);
+    release();
+  });
+
   it("installs nothing when a released source scope's keys stay held, and only the keys a released winner held", async () => {
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true });
     handles.push(handle);
@@ -1092,6 +1120,131 @@ describe("Play createEngine view", () => {
     frame();
     expect(handle.renderDiagnostics().presentation!.drawn).toBe(1);
     expect(gate.stats()).toMatchObject({ mode: 2, inFlight: 3, skipped: 1 });
+  });
+
+  /** A prewarmed Play view on `engine` whose drawn frames' times (`engine.getDeltaTime`, as effects read it) collect in `deltas`. */
+  async function timedPlayView(engine: NullEngine, frameCap: number) {
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true, frameCap });
+    handles.push(handle);
+    await handle.prewarmSceneMaterials();
+    const deltas: number[] = [];
+    let ratios = 0;
+    handle.scene.onAfterRenderObservable.add(() => { deltas.push(engine.getDeltaTime()); ratios += handle.scene.getAnimationRatio(); });
+    const line = () => handle.applyCommand({
+      type: "debugDraw", kind: "line", duration: 1, color: { x: 1, y: 1, z: 1, w: 1 }, frameId: 1, start: { x: 0, y: 0, z: 0 }, end: { x: 1, y: 0, z: 0 },
+    });
+    return { handle, deltas, line, total: () => deltas.reduce((sum, delta) => sum + delta, 0), ratios: () => ratios };
+  }
+
+  /** The Engine's own frames on a 60 Hz display, measured by its performance monitor. */
+  function displayFrames(engine: NullEngine) {
+    let now = 10_000;
+    const clocks = [vi.spyOn(performance, "now"), vi.spyOn(Date, "now")].map((clock) => clock.mockImplementation(() => now));
+    handles.push({ dispose: () => { for (const clock of clocks) clock.mockRestore(); } });
+    return (count: number, before = 0) => {
+      now += before;
+      for (let frame = 0; frame < count; frame++) {
+        now += 1000 / 60;
+        engine.beginFrame();
+        engine._renderFrame();
+        engine.endFrame();
+      }
+    };
+  }
+
+  it("gives each view's drawn frames the time since that view last drew, whatever its frame cap", async () => {
+    const engine = sharedEngine();
+    const capped = await timedPlayView(engine, 30);
+    const free = await timedPlayView(engine, 0);
+    // A new Play view turns the others off.
+    capped.handle.setRegisterViewEnabled(true);
+    const run = displayFrames(engine);
+    run(60);
+    for (const view of [capped, free]) view.deltas.length = 0;
+    const ratios = [capped.ratios(), free.ratios()];
+    run(60);
+    expect(capped.deltas).toHaveLength(30);
+    expect(free.deltas).toHaveLength(60);
+    expect(capped.total()).toBeCloseTo(1000, 3);
+    expect(free.total()).toBeCloseTo(1000, 3);
+    // Particles step by the ratio: 60 of them a second.
+    expect(capped.ratios() - ratios[0]!).toBeCloseTo(60, 3);
+    expect(free.ratios() - ratios[1]!).toBeCloseTo(60, 3);
+    // The Engine's own measurement stays its own.
+    expect(engine.getDeltaTime()).toBeCloseTo(1000 / 60, 3);
+    // A debug line lasts its second in both.
+    for (const view of [capped, free]) {
+      const before = view.handle.scene.meshes.length;
+      view.line();
+      expect(view.handle.scene.meshes.length).toBeGreaterThan(before);
+      run(57);
+      expect(view.handle.scene.meshes.length).toBeGreaterThan(before);
+      run(6);
+      expect(view.handle.scene.meshes.length).toBe(before);
+    }
+  });
+
+  it("gives the frame after GPU backpressure the time it held back, up to a second", async () => {
+    let busy = false;
+    const markers = vi.spyOn(gpuBusyProbe, "engineFrameMarkers").mockReturnValue((submitted) => ({ submitted, done: () => !busy, dispose: () => {} }));
+    handles.push({ dispose: () => markers.mockRestore() });
+    const engine = sharedEngine();
+    const { deltas } = await timedPlayView(engine, 0);
+    const run = displayFrames(engine);
+    run(10);
+    const held = (frames: number) => {
+      busy = true;
+      run(4);
+      deltas.length = 0;
+      run(frames);
+      expect(deltas).toEqual([]);
+      busy = false;
+      run(2);
+      return deltas;
+    };
+    // One marker was queued already, so one of the four frames drew: the three held, three more and the frame that
+    // draws again count, once.
+    const [first, second] = held(3);
+    expect(first).toBeCloseTo(7 * 1000 / 60, 3);
+    expect(second).toBeCloseTo(1000 / 60, 3);
+    expect(held(300)[0]).toBe(1000);
+  });
+
+  it.each([
+    ["is paused", (handle: ReturnType<typeof createEngine>, away: boolean) => handle.setPaused(away)],
+    ["is off screen", (handle: ReturnType<typeof createEngine>, away: boolean) => handle.scheduler.setVisible(!away)],
+    ["is covered by a dialog", (handle: ReturnType<typeof createEngine>, away: boolean) => handle.scheduler.setObstructed(away)],
+    ["has its view turned off", (handle: ReturnType<typeof createEngine>, away: boolean) => handle.setRegisterViewEnabled(!away)],
+  ] as const)("keeps no time for a capped view while it %s", async (_case, setAway) => {
+    const engine = sharedEngine();
+    const { handle, deltas, total } = await timedPlayView(engine, 30);
+    const run = displayFrames(engine);
+    run(61);
+    setAway(handle, true);
+    deltas.length = 0;
+    run(300);
+    expect(deltas).toEqual([]);
+    setAway(handle, false);
+    run(60);
+    expect(Math.max(...deltas)).toBeLessThan(2.01 * 1000 / 60);
+    expect(total()).toBeGreaterThan(950);
+    expect(total()).toBeLessThan(1000.01);
+  });
+
+  it("does not count the time the page was hidden", async () => {
+    const engine = sharedEngine();
+    for (const frameCap of [0, 30]) {
+      const { handle, deltas } = await timedPlayView(engine, frameCap);
+      const run = displayFrames(engine);
+      run(61);
+      deltas.length = 0;
+      // No animation frame runs while the page is hidden: the first one after spans it.
+      handle.scheduler.setDocumentVisible(false);
+      handle.scheduler.setDocumentVisible(true);
+      run(60, 5000);
+      expect(Math.max(...deltas)).toBeLessThan(2.01 * 1000 / 60);
+      expect(deltas.reduce((sum, delta) => sum + delta, 0)).toBeGreaterThan(950);
+    }
   });
 
   it("pauses Play's game time but keeps drawing while the world view holds for compiling effects", async () => {
@@ -7446,7 +7599,7 @@ describe("Play createEngine view", () => {
     });
     handle.pushSnapshot(snapshot);
     expect(
-      handle.scene.meshes.some((mesh) => mesh.name.startsWith("playDebugDraw:")),
+      handle.scene.meshes.some((mesh) => mesh.name.startsWith("playDebugDraw:") && mesh.isEnabled()),
     ).toBe(false);
   });
 

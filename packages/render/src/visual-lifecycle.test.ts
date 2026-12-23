@@ -1,6 +1,7 @@
 import { installAssetBytes } from "@haptic/assets";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
@@ -9,7 +10,8 @@ import { createActor, createDefaultScene, createMeshComponent, parseOverlayPanel
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { beginSlotModelAnimLoad, createModelActorRoot, glbContainerLoadCount } from "./glb-anim";
 import * as modelContainer from "./model-container";
-import { encodeTriangleGlb } from "./glb-test-fixtures";
+import { encodeMorphTriangleGlb, encodeTriangleGlb } from "./glb-test-fixtures";
+import { warmSpawnables } from "./spawnable-warm";
 import { applyAssignMesh, createPlayMesh, createSnapshotSceneBinding, retirePlaySlot } from "./snapshot-apply";
 import { createText2DMesh } from "./text2d-mesh";
 import * as bitmap from "./text2d-bitmap";
@@ -169,6 +171,52 @@ describe("visual generation ownership", () => {
     expect(counts()).toEqual(warmed);
     expect(visualMeshes(root)).toHaveLength(1);
   }, 60_000);
+
+  it("retires a despawned instance's morph targets and their texture, leaving the other instances' own", async () => {
+    const { engine, scene } = host();
+    // What Babylon needs to keep morph targets in a texture, as a WebGL2 Engine does.
+    Object.assign(engine.getCaps(), { canUseGLVertexID: true, textureFloat: true, maxVertexTextureImageUnits: 16, texture2DArrayMaxLayerCount: 256, maxTextureSize: 4096 });
+    const create = vi.spyOn(engine, "createRawTexture2DArray");
+    const liveTextures = () => create.mock.results.filter((result) => (result.value as InternalTexture)._references > 0).length;
+    const binding = createSnapshotSceneBinding();
+    const source = installAssetBytes(encodeMorphTriangleGlb());
+    const spawn = async (slot: number) => {
+      const root = createModelActorRoot(scene, `actor-${slot}`);
+      await beginSlotModelAnimLoad(scene, binding, slot, "model", source, root);
+      return root;
+    };
+    const morphsOf = (root: Mesh) => visualMeshes(root).find((mesh) => mesh.morphTargetManager)!.morphTargetManager!;
+    const kept = morphsOf(await spawn(1));
+    const counts = () => ({ managers: scene.morphTargetManagers.length, textures: liveTextures() });
+    const warmed = counts();
+    // The loaded file keeps a texture of its own, and its manager outside the Scene.
+    expect(warmed).toEqual({ managers: 1, textures: 2 });
+    for (let slot = 2; slot < 8; slot += 1) {
+      const root = await spawn(slot);
+      expect(morphsOf(root)).not.toBe(kept);
+      root.dispose();
+    }
+    expect(counts()).toEqual(warmed);
+    expect(scene.morphTargetManagers).toContain(kept);
+    kept.getTarget(1).influence = 0.5;
+    expect(kept.numInfluencers).toBe(1);
+    expect(morphsOf(await spawn(8)).numTargets).toBe(2);
+  });
+
+  it("leaves no morph targets behind when a spawn warm-up stages a Model, kept for its first draw or not", async () => {
+    const { scene } = host();
+    const container = await modelContainer.loadModelContainer(scene, encodeMorphTriangleGlb(), "morph.glb");
+    const sources = { materials: [], containers: [container] };
+    expect(await warmSpawnables(scene, sources)).toBeNull();
+    expect(scene.morphTargetManagers).toHaveLength(0);
+    const release = await warmSpawnables(scene, sources, undefined, { keepForFirstDraw: true });
+    expect(scene.morphTargetManagers).toHaveLength(1);
+    release!();
+    expect(scene.morphTargetManagers).toHaveLength(0);
+    // The loaded file's own targets are still its to instance.
+    expect(container.meshes.find((mesh) => mesh.morphTargetManager)!.morphTargetManager!.numTargets).toBe(2);
+    container.dispose();
+  });
 
   it("preserves a usable Play primitive when model replacement loading fails", async () => {
     const { scene } = host();

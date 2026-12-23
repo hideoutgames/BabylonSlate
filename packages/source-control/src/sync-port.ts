@@ -304,6 +304,8 @@ export type SyncErrorCode =
   | "uncommitted-changes"
   /** Another Git app staged versions of `paths` found in neither HEAD nor the working files; a commit or merge would lose them. */
   | "staged-elsewhere"
+  /** A pull or switch would create `paths` over files stored under another letter case, on a disk that holds the two as one file. */
+  | "case-collision"
   | "nothing-to-commit"
   | "branch-exists"
   | "invalid-branch-name"
@@ -315,7 +317,7 @@ export class SyncError extends Error {
   readonly kind: SyncErrorKind;
   readonly code?: SyncErrorCode;
   readonly status?: number;
-  /** The files a refusal is about (`uncommitted-changes`, `staged-elsewhere`), sorted. */
+  /** The files a refusal is about (`uncommitted-changes`, `staged-elsewhere`, `case-collision`), sorted. */
   readonly paths?: readonly string[];
 
   constructor(kind: SyncErrorKind, message: string, options: { code?: SyncErrorCode; status?: number; paths?: readonly string[]; cause?: unknown } = {}) {
@@ -333,6 +335,22 @@ export class SyncError extends Error {
 export function uncommittedChangesError(branch: string, paths: readonly string[]): SyncError {
   const named = paths.slice(0, 3).join(", ") + (paths.length > 3 ? ` and ${paths.length - 3} more` : "");
   return new SyncError("conflict", `Commit or revert your changes to ${named} before switching to ${branch}.`, { code: "uncommitted-changes", paths });
+}
+
+/**
+ * A pull or switch refused because each incoming `path` would be written over
+ * `existing`, a file here whose name differs only by letter case.
+ */
+export function caseCollisionError(collisions: ReadonlyArray<{ path: string; existing: string }>, action: "pull" | "switch"): SyncError {
+  const sorted = [...collisions].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const named = sorted.slice(0, 3).map(({ path, existing }) => `${path} (here: ${existing})`).join(", ")
+    + (sorted.length > 3 ? ` and ${sorted.length - 3} more` : "");
+  const what = action === "pull" ? "Nothing was pulled" : "The branch was not switched";
+  return new SyncError(
+    "conflict",
+    `This device cannot keep files apart whose names differ only by letter case, and the incoming ${named} would overwrite a file here. ${what}. Rename or remove the file here, then try again.`,
+    { code: "case-collision", paths: sorted.map(({ path }) => path) },
+  );
 }
 
 export function isSyncError(error: unknown): error is SyncError {

@@ -266,18 +266,23 @@ function PlaceActorsPanel({
     }
   };
 
-  const optionProps = (key: string, item: PlaceActorItem) => ({
-    id: optionId(key),
-    active: active?.key === key,
-    onPlace: () => place(item),
-    onPointerDown: (event: ReactPointerEvent) => {
+  // Rows call the latest handlers through one stable object, so a hover or an arrow key renders only the rows it changes.
+  const latest = useRef({ place, byKey, gestures });
+  latest.current = { place, byKey, gestures };
+  const handlers = useMemo<PlaceRowHandlers>(() => ({
+    place: (key) => {
+      const item = latest.current.byKey.get(key);
+      if (item) latest.current.place(item);
+    },
+    press: (key, event) => {
       pressRef.current = { x: event.clientX, y: event.clientY, out: false };
-      gestures.pointerDown(key, event);
+      latest.current.gestures.pointerDown(key, event);
     },
-    onPointerEnter: (event: ReactPointerEvent) => {
-      if (event.pointerType === "mouse") setHovered(item);
+    hover: (key, event) => {
+      if (event.pointerType === "mouse") setHovered(latest.current.byKey.get(key) ?? null);
     },
-  });
+  }), []);
+  const optionProps = (key: string) => ({ id: optionId(key), rowKey: key, active: active?.key === key, handlers });
   const described = hovered ?? active?.item;
   const placed = touch ? "Tap" : "Click";
   const hint = target
@@ -293,7 +298,7 @@ function PlaceActorsPanel({
         {results.map((item) => (
           <PlaceRow
             key={item.id}
-            {...optionProps(item.id, item)}
+            {...optionProps(item.id)}
             item={item}
             data-testid={`place-actors-item-${item.id}`}
             description={item.description}
@@ -328,7 +333,7 @@ function PlaceActorsPanel({
                 {folder.items.map((item) => (
                   <PlaceRow
                     key={item.id}
-                    {...optionProps(entryKey(folder.id, item), item)}
+                    {...optionProps(entryKey(folder.id, item))}
                     item={item}
                     tile
                     thumbnailUrl={item.kind.type === "asset" ? thumbnails[item.kind.guid] : undefined}
@@ -355,7 +360,7 @@ function PlaceActorsPanel({
                   return (
                     <PlaceRow
                       key={key}
-                      {...optionProps(key, item)}
+                      {...optionProps(key)}
                       item={item}
                       data-testid={`place-actors-${group.id === "recent" ? "recent" : "item"}-${item.id}`}
                     />
@@ -505,33 +510,38 @@ function PlaceTitle({ item }: { item: PlaceActorItem }) {
   );
 }
 
+/** What an entry does on a press or a hover, by its key. */
+interface PlaceRowHandlers {
+  place: (key: string) => void;
+  press: (key: string, event: ReactPointerEvent) => void;
+  hover: (key: string, event: ReactPointerEvent) => void;
+}
+
 /**
  * One entry: its icon and title, and in search results what it is for and where it is listed. `tile`, for the
  * project's assets, has room for a thumbnail and a long name.
  */
 const PlaceRow = memo(function PlaceRow({
   id,
+  rowKey,
   item,
   active,
   description,
   detail,
   tile = false,
   thumbnailUrl,
-  onPlace,
-  onPointerDown,
-  onPointerEnter,
+  handlers,
   "data-testid": testId,
 }: {
   id: string;
+  rowKey: string;
   item: PlaceActorItem;
   active: boolean;
   description?: string;
   detail?: string;
   tile?: boolean;
   thumbnailUrl?: string;
-  onPlace: () => void;
-  onPointerDown: (event: ReactPointerEvent) => void;
-  onPointerEnter: (event: ReactPointerEvent) => void;
+  handlers: PlaceRowHandlers;
   "data-testid": string;
 }) {
   const visual = visualForPlaceActor(item);
@@ -546,9 +556,9 @@ const PlaceRow = memo(function PlaceRow({
         tile ? "h-11" : "h-7 pointer-coarse:h-[var(--touch-control)]",
       )}
       title={item.title}
-      onClick={onPlace}
-      onPointerDown={onPointerDown}
-      onPointerEnter={onPointerEnter}
+      onClick={() => handlers.place(rowKey)}
+      onPointerDown={(event) => handlers.press(rowKey, event)}
+      onPointerEnter={(event) => handlers.hover(rowKey, event)}
       data-testid={testId}
     >
       {!tile ? <TypeVisualIcon visual={visual} className="size-4 shrink-0" />

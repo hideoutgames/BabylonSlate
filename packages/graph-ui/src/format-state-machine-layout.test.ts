@@ -256,4 +256,31 @@ describe("formatStateMachineLayout", () => {
     const twice = formatStateMachineLayout({ nodes: once, edges, selectedIds: [] }, { entryId: "idle" });
     expect(apply(once, twice).map((entry) => entry.position)).toEqual(once.map((entry) => entry.position));
   });
+
+  it("stops pushing states apart when some transitions cannot clear", () => {
+    // A 30-state machine with two transitions no move can clear: 8066px high when every round ran to the bound.
+    let seed = 23;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const count = 30;
+    const nodes = Array.from({ length: count }, (_, i) =>
+      state(`s${i}`, Math.floor(random() * 2000), Math.floor(random() * 1500)),
+    );
+    const edges = new Map<string, FormatLayoutEdge>();
+    const add = (from: number, to: number) => {
+      if (from !== to && to >= 0 && to < count) edges.set(`${from}-${to}`, edges.get(`${from}-${to}`) ?? edge(`s${from}`, `s${to}`));
+    };
+    for (let i = 1; i < count; i += 1) add(Math.max(0, i - 1 - Math.floor(random() * 3)), i);
+    while (edges.size < 2 * count) {
+      const from = Math.floor(random() * count);
+      add(from, random() < 0.3 ? 0 : from + Math.floor(random() * 7) - 3);
+    }
+    const rows = [...edges.values()];
+    const once = apply(nodes, formatStateMachineLayout({ nodes, edges: rows, selectedIds: [] }, { entryId: "s0" }));
+    const tops = once.map((entry) => entry.position.y);
+    expect(Math.max(...tops) + 88 - Math.min(...tops)).toBeLessThan(1000);
+    expect(overlapping(once)).toEqual([]);
+    expect(wireClearance(once, rows).tooClose.length).toBeLessThanOrEqual(2);
+    const twice = formatStateMachineLayout({ nodes: once, edges: rows, selectedIds: [] }, { entryId: "s0" });
+    expect(apply(once, twice).map((entry) => entry.position)).toEqual(once.map((entry) => entry.position));
+  });
 });

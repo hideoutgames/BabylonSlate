@@ -126,8 +126,11 @@ describe("navigation nodes", () => {
     });
     const edge = (source: string, sourcePin: string, target: string, targetPin: string) =>
       ({ id: `${source}.${sourcePin}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: targetPin });
-    /** Begin Play → Move to; a log of Result on the first output, and on On Finished when `finished`. */
-    function compileMove(finished: boolean) {
+    /**
+     * Begin Play → Move to; a log of Result on the first output, and on On Finished when `finished`. `wired` connects
+     * Target to Get Owner.
+     */
+    function compileMove(finished: boolean, wired = false) {
       return compileGraph({
         id: "g",
         kind: "event",
@@ -135,17 +138,19 @@ describe("navigation nodes", () => {
           node("entry", "flow.event.beginPlay"),
           node("move", "navigation.moveTo"),
           node("then", "debug.log", { category: "Then" }),
+          ...(wired ? [node("owner", "actor.getOwner")] : []),
           ...(finished ? [node("done", "debug.log", { category: "Done" })] : []),
         ],
         edges: [
           edge("entry", "execOut", "move", "execIn"),
           edge("move", "execOut", "then", "execIn"),
           edge("move", "result", "then", "message"),
+          ...(wired ? [edge("owner", "out", "move", "target")] : []),
           ...(finished ? [edge("move", "onFinished", "done", "execIn"), edge("move", "result", "done", "message")] : []),
         ],
       }, { assetGuid: "a", registry });
     }
-    function run(compiled: ReturnType<typeof compileGraph>) {
+    function run(compiled: ReturnType<typeof compileGraph>, owner: () => { destroyed?: boolean } | null = () => null) {
       const body = compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
       const onBeginPlay = new Function(`${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => unknown;
       const logs: string[] = [];
@@ -155,6 +160,9 @@ describe("navigation nodes", () => {
       const entry = onBeginPlay({
         // Target is unwired: the actor running the graph.
         self: { guid: "walker" },
+        getOwner: owner,
+        nullAccess: () => logs.push("null"),
+        destroyedAccess: () => logs.push("destroyed"),
         moveTo: (...args: unknown[]) => 6 + moves.push(args),
         waitMoveTo: (handle: number) => ({ then: (resolve: (value: string) => void) => { waiting.set(handle, resolve); } }),
         delay: () => ({ then: (resolve: () => void) => { delays.push(resolve); } }),
@@ -184,6 +192,45 @@ describe("navigation nodes", () => {
       finish("Success");
       expect(logs).toEqual(["Then: None", "Done: Success"]);
       expect(ended).toBe(true);
+    });
+
+    it.each([true, false])("goes on after the first output when Target is None or destroyed, with On Finished wired: %s", (finished) => {
+      const compiled = compileMove(finished, true);
+      for (const [owner, report] of [[null, "null"], [{ destroyed: true }, "destroyed"]] as const) {
+        const { logs, moves, entry } = run(compiled, () => owner);
+        expect(logs).toEqual([report, "Then: None"]);
+        expect(moves).toEqual([]);
+        let ended = !finished;
+        if (finished) (entry as PromiseLike<unknown>).then(() => { ended = true; });
+        expect(ended).toBe(true);
+      }
+      const alive = { destroyed: false };
+      const { logs, moves, finish } = run(compiled, () => alive);
+      expect(moves.map((args) => args[0])).toEqual([alive]);
+      finish("Success");
+      expect(logs).toEqual(["Then: None", ...(finished ? ["Done: Success"] : [])]);
+    });
+
+    it("starts no move and reads no old Result when Target was destroyed since the node last ran", () => {
+      // On Finished leads back to the node, whose Target is gone by then.
+      const graph = compileGraph({
+        id: "g", kind: "event",
+        nodes: [
+          node("entry", "flow.event.beginPlay"), node("move", "navigation.moveTo"), node("owner", "actor.getOwner"),
+          node("then", "debug.log", { category: "Then" }),
+        ],
+        edges: [
+          edge("entry", "execOut", "move", "execIn"), edge("owner", "out", "move", "target"), edge("move", "execOut", "then", "execIn"),
+          edge("move", "result", "then", "message"), edge("move", "onFinished", "move", "execIn"),
+        ],
+      }, { assetGuid: "a", registry });
+      const target = { destroyed: false };
+      const { logs, moves, entry, finish } = run(graph, () => target);
+      let ended = false;
+      (entry as PromiseLike<unknown>).then(() => { ended = true; });
+      target.destroyed = true;
+      finish("Success");
+      expect([logs, moves.length, ended]).toEqual([["Then: None", "destroyed", "Then: None"], 1, true]);
     });
 
     it("ends once On Finished has run for each of two moves of one node that were on their way at once", () => {

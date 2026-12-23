@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within, type RenderOptions } from "@testing-library/react";
+import { GraphInteractionSettingsContext } from "@haptic/graph-ui";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   createDefaultAnimGraph,
@@ -280,6 +282,7 @@ function renderAnimGraph(
   payload: AnimGraphDocument = createDefaultAnimGraph(),
   kind: "anim-graph-3d" | "anim-graph-2d" = "anim-graph-3d",
   containerApi?: IDockviewPanelProps["containerApi"],
+  wrapper?: RenderOptions["wrapper"],
 ) {
   store.view.kind = kind;
   store.reset(payload as unknown as Record<string, unknown>);
@@ -298,11 +301,12 @@ function renderAnimGraph(
         </AnimGraphEditingProvider>
       </DocumentWorkspaceProvider>
     </ValidationProvider>,
+    { wrapper },
   );
 }
 
 /** One state's tab beside Details, as the dock shows them. */
-function renderStateTab(payload: AnimGraphDocument, stateId: string, api: ReturnType<typeof fakeTabApi>) {
+function renderStateTab(payload: AnimGraphDocument, stateId: string, api: ReturnType<typeof fakeTabApi>, wrapper?: RenderOptions["wrapper"]) {
   store.view.kind = "anim-graph-3d";
   store.reset(payload as unknown as Record<string, unknown>);
   const tabProps = { api, params: { stateId } } as unknown as IDockviewPanelProps<{ stateId: string }>;
@@ -319,6 +323,7 @@ function renderStateTab(payload: AnimGraphDocument, stateId: string, api: Return
         </AnimGraphEditingProvider>
       </DocumentWorkspaceProvider>
     </ValidationProvider>,
+    { wrapper },
   );
 }
 
@@ -965,6 +970,46 @@ describe("AnimGraphEditor", () => {
     fireEvent.click(screen.getByTestId("anim-graph-open-state-graph"));
     expect(dock.addPanel).toHaveBeenCalledTimes(1);
     expect(dock.opened[0]!.setActive).toHaveBeenCalledTimes(2);
+  });
+
+  it("wires pins by the script graphs' type rule in a rule and in a state's graph: Int into Float, never Bool", async () => {
+    const doc = locoGraph();
+    doc.variables = [{ id: "n", name: "Count", typeId: "int", defaultValue: 0 }, { id: "b", name: "Ready", typeId: "bool", defaultValue: false }];
+    const get = (id: string, variableId: string, variableName: string, typeId: string, y: number) =>
+      ({ id, type: "variables.get", position: { x: 0, y }, data: { variableId, variableName, typeId, title: `Get ${variableName}` } });
+    const nodes = [get("count", "n", "Count", "int", 300), get("ready", "b", "Ready", "bool", 400),
+      { id: "gt", type: "math.greater", position: { x: 400, y: 300 }, data: {} }];
+    machineOf(doc).transitions[0]!.ruleGraph.nodes.push(...structuredClone(nodes));
+    machineOf(doc).states[0]!.stateGraph.nodes.push(...structuredClone(nodes));
+    const intoGreater = async (host: string) => {
+      const handle = (node: string, pin: string) => document.querySelector(`[data-testid="${host}"] [data-id="${node}"] [data-handleid="${pin}"]`)!;
+      await waitFor(() => expect(handle("gt", "b")).not.toBeNull());
+      store.applyAssetDocumentChange.mockClear();
+      for (const [node, pin] of [["ready", "b"], ["count", "a"]] as const) {
+        fireEvent.click(handle(node, "value"));
+        fireEvent.click(handle("gt", pin));
+        fireEvent.keyDown(document.body, { key: "Escape" });
+        await act(async () => {});
+      }
+    };
+    const wired = (edges: ReadonlyArray<{ source: string; target: string; targetHandle?: string }>) =>
+      edges.filter((edge) => edge.target === "gt").map((edge) => [edge.source, edge.targetHandle]);
+    const tapToConnect = { assistantEnabled: true, assistantDistance: 48, shakeEnabled: true, tapToConnectEnabled: true };
+    const withTaps = ({ children }: { children: ReactNode }) => (
+      <GraphInteractionSettingsContext.Provider value={tapToConnect}>{children}</GraphInteractionSettingsContext.Provider>
+    );
+
+    renderAnimGraph(doc, "anim-graph-3d", undefined, withTaps);
+    fireEvent.click(screen.getByTestId("anim-graph-state-idle"));
+    await act(async () => {});
+    fireEvent.click(screen.getByTestId("anim-graph-open-rule-idle-to-run"));
+    await intoGreater("anim-rule-graph");
+    expect(wired(machineOf(lastCommit()).transitions[0]!.ruleGraph.edges)).toEqual([["count", "a"]]);
+
+    cleanup();
+    renderStateTab(doc, "idle", fakeTabApi({ isActive: true }), withTaps);
+    await intoGreater("anim-pose-graph");
+    expect(wired(machineOf(lastCommit()).states[0]!.stateGraph.edges)).toEqual([["count", "a"]]);
   });
 
   it("names a state's Enter, Exit and Fully Blended events, and clears one left empty", () => {

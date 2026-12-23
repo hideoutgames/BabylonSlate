@@ -152,6 +152,8 @@ Folders are named by the same rule, and have no other name: **New Folder**, **Re
 
 A duplicated Class is a new Class with its own variables, functions, events and Event Dispatchers: its graphs use its own copies of them, and nodes in other Classes keep using the original's. Classes copied together by **Copy to Folder…** use each other's copies. **Get Save** and **Set Save** nodes in a copy keep using the project's default [Save Game](../assets/save-game.md).
 
+If something you copy has unsaved changes in an open tab, **Duplicate** and **Copy to Folder…** list it and ask first: **Save All** saves your changes and then makes the copy, and **Cancel** copies nothing.
+
 While **Duplicate** or **Copy to Folder…** runs, a progress window shows the item being copied and how many files are done. Choose **Cancel** to stop; the copies made so far are removed, so the content is left as it was.
 
 A Sprite's thumbnail shows its whole Texture, a Tileset's its whole sheet, and a Tilemap's all the tiles its visible layers paint, over a checkerboard where nothing is drawn. They are drawn again when you save them or a Texture or Tileset they show, and **Create Tileset** draws the new Tileset's. A Sprite or Tileset without a Texture and a Tilemap with nothing painted keep the type icon, and a Sprite Animation always shows its icon.

@@ -36,7 +36,7 @@ Everything on the actor and under it in the Outliner is the panel's content: its
 - Scene Layers only.
 - The editor viewport draws the content without the Material. It runs only in the game.
 - A panel scaled down a long way by a render transform keeps its image within about four screens' worth of pixels: past that, the image covers the same rectangle at a lower resolution.
-- Each enabled panel with a Material costs an image of its size and one pass every frame, and its content no longer shares draw calls with the rest of the layer. Resizing the panel makes a new image. Leave **Enabled** off, or the Material empty, when you do not need it.
+- Each enabled panel with a Material costs an image of its size and one pass every frame, and its content no longer shares draw calls with the rest of the layer. Moving the panel keeps its image. Resizing it makes a new one, and the panel shows the old image at the new size for the few frames until the new one is ready. Leave **Enabled** off, or the Material empty, when you do not need it.
 - Child actors inherit the actor's scale, as under any scaled actor.
 - Change the Material's parameters while the game runs: call **Get Material** on the component, or read its **Material Object** variable, and use [Set Material Float Parameter](../scripting/class/set-material-float-parameter.md) or the other Set Material Parameter nodes. **Get Material** is empty while the panel has no Material.
 - Switch the panel on and off with its **Enabled** variable.

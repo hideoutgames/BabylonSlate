@@ -315,7 +315,7 @@ export async function buildFeatureTestScriptingTypes(ctx: FeatureTestContext): P
   const itemStats = await saveDocumentGuid(ctx, "data-definition", DATA_FOLDER,
     newAssetFileName("DataDefinition", "FT_DataItemStats"), { ...createDataDefinitionAsset(ITEM_FIELDS) });
   const itemsTree = await saveDocumentGuid(ctx, "data-tree", DATA_FOLDER, newAssetFileName("DataTree", "FT_DataItems"),
-    { ...createDataTreeAsset(itemStats, itemEntries(itemStats)) });
+    { ...createDataTreeAsset(itemStats, itemEntries()) });
 
   const curveKey = (Time: number, Value: unknown, zero: unknown) =>
     ({ Time, Value, Interpolation: "linear", ArriveTangent: zero, LeaveTangent: zero });
@@ -513,11 +513,11 @@ async function saveDocumentGuid(
 const itemValues = (damage: number, weight: number, label: string, damageRoll: { Min: number; Max: number }) =>
   ({ [ITEM_FIELD.damage]: damage, [ITEM_FIELD.weight]: weight, [ITEM_FIELD.label]: label, [ITEM_FIELD.damageRoll]: damageRoll });
 
-/** Untyped Weapons / Consumables groups; typed entries name the Definition explicitly. */
-function itemEntries(definitionGuid: string) {
+/** Untyped Weapons / Consumables groups (None); their entries pass them and take the tree's Default Definition. */
+function itemEntries() {
   const schema = ITEM_FIELDS.map(({ id, name, typeId, typeClassId }) => ({ id, name, typeId, ...(typeClassId ? { typeClassId } : {}) }));
   const item = (id: string, name: string, parentId: string, values: Record<string, unknown>) =>
-    createDataTreeEntry({ id, name, parentId, definitionGuid, values, schema });
+    createDataTreeEntry({ id, name, parentId, values, schema });
   return [
     createDataTreeEntry({ id: "ft-data-weapons", name: "Weapons", definitionGuid: null, values: {} }),
     item("ft-data-sword", "Sword", "ft-data-weapons", itemValues(25, 3.5, "Iron Sword", { Min: 20, Max: 30 })),
