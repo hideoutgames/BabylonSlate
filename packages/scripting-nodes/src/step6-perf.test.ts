@@ -129,6 +129,26 @@ describe("zero-closure unboxing and frozen constants", () => {
     expect(destroyedLogs.length).toBeGreaterThanOrEqual(1);
   });
 
+  it("makes no closure per tick for a guarded location that several nodes read", () => {
+    const graph: LogicGraph = {
+      id: "shared", kind: "event",
+      nodes: [
+        node(registry, "tick", "flow.event.tick"), node(registry, "loc", "transform.getLocation"),
+        node(registry, "cross", "vector.cross3", { "default:b": { x: 0, y: 1, z: 0 } }), node(registry, "add", "math.add", { aType: "vec3", bType: "vec3" }),
+        node(registry, "normal", "vector.normalize3"), node(registry, "sum", "math.add", { aType: "vec3", bType: "vec3" }),
+        node(registry, "setLoc", "transform.setLocation"),
+      ],
+      edges: [
+        edge("x1", "tick", "execOut", "setLoc", "execIn"),
+        edge("d1", "loc", "out", "cross", "a"), edge("d2", "loc", "out", "add", "a"), edge("d3", "cross", "out", "add", "b"),
+        edge("d4", "add", "out", "normal", "in"), edge("d5", "normal", "out", "sum", "a"), edge("d6", "loc", "out", "sum", "b"),
+        edge("d7", "sum", "out", "setLoc", "location"),
+      ],
+    };
+    const { source } = compileGraph(graph, { assetGuid: "a", registry, className: "Runner" });
+    expect(source.slice(source.indexOf("export function onTick("))).not.toContain("=>");
+  });
+
   it("preserves full trace output for unboxed chains when debugging is active", () => {
     const graph: LogicGraph = {
       id: "trace",

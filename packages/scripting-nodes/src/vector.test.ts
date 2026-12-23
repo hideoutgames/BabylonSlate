@@ -401,8 +401,8 @@ describe("vector nodes", () => {
           ...ids.slice(1).flatMap((id, index) => ["a", "b"].map((side) => edge(`${id}${side}`, ids[index]!, index === 0 ? "value" : "out", id, side)))],
       }, { assetGuid: "a", registry }).source;
     };
-    const [short, long] = [compiled(4), compiled(16)];
-    expect(long.length).toBeLessThan(5 * short.length);
+    const [short, long] = [compiled(12), compiled(24)];
+    expect(long.length).toBeLessThan(2.5 * short.length);
     if (typeId !== "math.add") return;
     const logs: unknown[] = [];
     (loadModule(compiled(16)).onBeginPlay as (ctx: unknown) => void)({
