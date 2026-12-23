@@ -63,7 +63,8 @@ import { pickRequestAssets, pickRequestTakes } from "../lib/component-property-r
 import { classAssetGuidLookup, classIdFromClassAsset } from "../lib/class-asset-lookup";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
-import { useDataCatalog } from "../lib/use-data-catalog";
+import { useValueRowEditors } from "../lib/use-value-row-editors";
+import { ValueRowPickers } from "../components/value-row-pickers";
 import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import { layerComponentRowContext } from "../lib/layer-component-property-rows";
 import {
@@ -302,14 +303,14 @@ export function PrefabComponentDetails({
   sections.own = applyPrefabPropertyDefaults(sections.own, inherited);
   // A project Class component's values of its Class's variables, by member id (`var:<id>` fields).
   const classGraphs = useClassGraphs();
-  const { schemas: typeSchemas } = useDataCatalog();
+  const { editors: valueRowEditors, picks: valuePicks } = useValueRowEditors();
   const { classLabel } = useTimelinePropertyContext();
   const classVariables = classGraphs[component.classId] ? lineageVariables(component.classId, classGraphs, parentOf) : [];
   sections.own = [...sections.own, ...classVariableValueRows({
     idPrefix: `${PREFAB_ROOT_ID}-${component.id}`,
     ownerLabel: classLabel(actorClassId) ?? actorClassId,
     className: classLabel(component.classId) ?? component.classId,
-    schemas: typeSchemas,
+    editors: valueRowEditors,
     variables: classVariables,
     stored: component.variables,
     showAll: classVariables.length > 0,
@@ -425,6 +426,7 @@ export function PrefabComponentDetails({
         modelMaterials={component.classId === "MeshComponent" && Boolean(component.properties.assetGuid)}
         onPick={(request, guid) => onUpdate(request.property, guid, assetPickAlsoSet(component, request.property, guid, shared))}
       />
+      <ValueRowPickers editors={valueRowEditors} picks={valuePicks} />
     </div>
     </DocumentationOwnerContext.Provider>
   );

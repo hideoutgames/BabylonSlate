@@ -82,8 +82,11 @@ export type Text2DProperties = Text2DAppearProperties & {
   overflowPolicy: Text2DOverflowPolicy;
   /** The least width, pixels, a text its slot lays out asks for; 0 for none. A free text ignores it. */
   minDesiredWidth: number;
-  /** Where lines break when not at `wrapWidth` (pixels, 0 never; `TEXT2D_LINE_WRAP_KEY`), null to break at `wrapWidth`. Written by layout only. */
-  lineWrap: number | null;
+  /**
+   * Where lines break when not at `wrapWidth` (pixels, 0 never), null to break at `wrapWidth`. Written by layout only,
+   * under this same key, so properties parsed twice (Play keeps parsed ones and builds from them) still break there.
+   */
+  [TEXT2D_LINE_WRAP_KEY]: number | null;
 };
 
 function parseRgb(value: unknown, fallback: Rgb): Rgb {
@@ -273,7 +276,7 @@ export function parseText2DProperties(
       ? (source.overflowPolicy as Text2DOverflowPolicy)
       : "overflow",
     minDesiredWidth: nonNegative(source.minDesiredWidth),
-    lineWrap: typeof source[TEXT2D_LINE_WRAP_KEY] === "number" && Number.isFinite(source[TEXT2D_LINE_WRAP_KEY]) && (source[TEXT2D_LINE_WRAP_KEY] as number) >= 0
+    [TEXT2D_LINE_WRAP_KEY]: typeof source[TEXT2D_LINE_WRAP_KEY] === "number" && Number.isFinite(source[TEXT2D_LINE_WRAP_KEY]) && (source[TEXT2D_LINE_WRAP_KEY] as number) >= 0
       ? source[TEXT2D_LINE_WRAP_KEY] as number
       : null,
   };
