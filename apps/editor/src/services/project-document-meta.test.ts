@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TIMELINE_CLIPS_META, createTimelineClip } from "@haptic/core";
+import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
 import { headerMetaForSave } from "./project-document-meta";
 
 describe("headerMetaForSave", () => {
@@ -46,6 +47,27 @@ describe("headerMetaForSave", () => {
       samples: [{ animationGuid: "walk", x: 2, y: 0, rateScale: 1 }],
       eventMode: "highestWeight",
     });
+  });
+
+  it("keeps a Sprite Animation's frames and frame events, which Play's clip catalog reads, without their collision shapes", () => {
+    const payload = headerMetaForSave("SpriteAnimation", {
+      frameDurationMs: 100,
+      source: "frames",
+      frames: [
+        { textureGuid: "step-1", collision: { shapes: [{ kind: "box", x: 0, y: 0, width: 8, height: 8, rotation: 0 }] } },
+        { textureGuid: "step-2", events: [{ name: "Step", triggerWeight: 0 }] },
+        { textureGuid: "step-3", durationMs: 250, durationMsOverride: true },
+      ],
+    })!;
+    const [clip] = animClipCatalogFromAssets([{ header: { guid: "walk", type: "SpriteAnimation", name: "Walk", payload } }]);
+    expect(clip).toMatchObject({ durationMs: 450, frameCount: 3, events: [{ name: "Step", timeMs: 100 }] });
+    expect(payload.atlasTextures).toEqual(["step-1", "step-2", "step-3"]);
+    expect(JSON.stringify(payload)).not.toContain("collision");
+  });
+
+  it("keeps a 3D Animation Graph's Skeleton, which the Inspector compares with the actor's Model's", () => {
+    expect(headerMetaForSave("AnimationGraph3D", { skeletonGuid: "rig", stateMachine: { states: [] } })).toEqual({ skeletonGuid: "rig" });
+    expect(headerMetaForSave("AnimationGraph3D", { skeletonGuid: null, stateMachine: { states: [] } })).toEqual({ skeletonGuid: null });
   });
 
   it("keeps a Sprite Blend Space's layout, hysteresis and Keep Time", () => {

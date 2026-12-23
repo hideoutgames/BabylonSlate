@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import type { AnimEvalState } from "@haptic/anim-graph";
+import { headerMetaForSave } from "../services/project-document-meta";
 import { AnimSpriteFrameView } from "./anim-sprite-frame-view";
 
 /** Each Texture's pixels arrive when the test resolves them, so a test controls what has loaded. */
@@ -9,8 +10,8 @@ const harness = vi.hoisted(() => ({
   readAssetChunk: vi.fn<(path: string, chunk: string) => Promise<Uint8Array>>(),
 }));
 
-/** Idle and Walk each show one Texture frame. */
-const animation = (textureGuid: string) => ({
+/** The saved headers of Idle and Walk, which each show one Texture frame. */
+const animation = (textureGuid: string) => headerMetaForSave("SpriteAnimation", {
   frameDurationMs: 100,
   source: "frames",
   frames: [{ textureGuid, durationMs: 100, pivot: { x: 0.5, y: 0.5 } }],

@@ -188,6 +188,23 @@ export function parseSpriteAnimationPayload(
   };
 }
 
+/**
+ * The Sprite Animation's `.hasset` header payload: every field but its frames' collision shapes, which stay in the
+ * document chunk, plus its length. Readers that need the shapes (Play, export, the editor) load the document.
+ */
+export function spriteAnimationHeaderSummary(payload: unknown): Record<string, unknown> {
+  const parsed = parseSpriteAnimationPayload(payload);
+  return {
+    ...parsed,
+    frames: parsed.frames.map((frame) => {
+      const summary: Partial<SpriteAnimationFrame> = { ...frame };
+      delete summary.collision;
+      return summary;
+    }),
+    durationMs: spriteAnimationDurationMs(parsed),
+  };
+}
+
 /** The sheet's grid as a Tileset, so cells share the Tileset's cell rects and UVs. */
 export function spriteAnimationSheetGrid(
   sheet: SpriteAnimationSheet,

@@ -33,8 +33,7 @@ import {
   atlasTextureGuids,
   DOCUMENT_CHUNK_ID,
   isEnvironmentTexturePayload,
-  parseSpriteAnimationPayload,
-  spriteAnimationDurationMs,
+  spriteAnimationHeaderSummary,
   stripAssetFileSuffix,
   type EncodableChunk,
   type HassetHeader,
@@ -177,10 +176,15 @@ export function headerMetaForSave(
   // Animation Graphs resolve a Blend Space Player's samples from the header, without loading the Blend Space.
   if (type === "BlendSpace") return { ...normalizeBlendSpacePayload(content) };
   if (type === "SpriteBlendSpace") return { ...normalizeSpriteBlendSpacePayload(content) };
+  // An actor's Inspector compares a closed graph's Skeleton with its Model's.
+  if (type === "AnimationGraph3D") {
+    const { skeletonGuid } = content as { skeletonGuid?: unknown };
+    return { skeletonGuid: typeof skeletonGuid === "string" && skeletonGuid ? skeletonGuid : null };
+  }
+  // The clip catalog, Animation Graph previews and event lists read a closed Sprite Animation's frames and events.
   if (type === "SpriteAnimation") {
-    const parsed = parseSpriteAnimationPayload(content);
     return {
-      durationMs: spriteAnimationDurationMs(parsed),
+      ...spriteAnimationHeaderSummary(content),
       [ATLAS_TEXTURES_META]: atlasTextureGuids(type, content as Record<string, unknown>),
     };
   }
