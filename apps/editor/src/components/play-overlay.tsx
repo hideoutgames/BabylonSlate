@@ -368,7 +368,7 @@ function AudioDebugReadout({ running }: { running: boolean }) {
   );
 }
 
-/** The e2e readouts of a test build; the Play session's stats ticks render them alone. */
+/** The e2e readouts of a test build, out of the layout; the Play session's stats ticks render them alone. */
 function PlayTestReadouts({ moveX, actorGuids, actorYs }: {
   moveX: LiveValue<number | null>;
   actorGuids: LiveValue<readonly string[]>;
@@ -391,8 +391,9 @@ function PlayTestReadouts({ moveX, actorGuids, actorYs }: {
       <span
         data-testid="play-actor-guids"
         data-guids={guids.join(",")}
+        className="sr-only"
       />
-      <span data-testid="play-actor-y" data-ys={ys.join(",")} />
+      <span data-testid="play-actor-y" data-ys={ys.join(",")} className="sr-only" />
     </>
   );
 }

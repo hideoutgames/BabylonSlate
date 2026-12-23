@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  createText3DComponent,
   parseText3DAlignment,
   parseText3DColor,
   parseText3DFontAssetGuid,

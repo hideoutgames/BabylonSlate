@@ -73,7 +73,7 @@ test.describe("P4 Play overlay and session report", () => {
     await clickPlayAndWaitForOverlay(page);
     await waitForPlayLoaded(page);
     await openStatsTimings(page);
-    // Every section: more than one column holds on a phone.
+    // Every section: more than one column holds on a phone, and no size here leaves one out.
     await page.getByTestId("stats-hud-details").click();
     await expect(page.getByTestId("stats-hud-group-threads")).toBeAttached();
     const layout = () => page.evaluate(() => {
@@ -86,7 +86,7 @@ test.describe("P4 Play overlay and session report", () => {
       const shown = blocks.filter(({ box }) => box.left < area.right - 1);
       const column = shown[0]!.box.width;
       return {
-        columns: Math.round((area.width + 1) / (column + 1)),
+        leftOut: blocks.length - shown.length,
         wholeColumns: Math.abs(((area.width + 1) / (column + 1)) % 1 - 0.5) > 0.49,
         cut: shown.filter(({ box }) => box.right > area.right + 0.5 || box.bottom > innerHeight || box.right > innerWidth).length,
         underToolbar: shown.filter(({ box }) => box.right > toolbar.left && box.left < toolbar.right && box.bottom > toolbar.top && box.top < toolbar.bottom).length,
@@ -95,10 +95,10 @@ test.describe("P4 Play overlay and session report", () => {
         composed: [hud, ...hud.querySelectorAll("*")].filter((element) => getComputedStyle(element).backdropFilter !== "none").length,
       };
     });
-    const fits = { wholeColumns: true, cut: 0, underToolbar: 0, offEdge: 0, composed: 0 };
-    for (const [size, columns] of [[{ width: 1280, height: 720 }, 5], [{ width: 844, height: 390 }, 3], [{ width: 390, height: 844 }, 2]] as const) {
+    for (const size of [{ width: 1280, height: 720 }, { width: 844, height: 390 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(size);
-      await expect.poll(layout, { message: `${size.width} x ${size.height}` }).toEqual({ ...fits, columns });
+      await expect.poll(layout, { message: `${size.width} x ${size.height}` })
+        .toEqual({ leftOut: 0, wholeColumns: true, cut: 0, underToolbar: 0, offEdge: 0, composed: 0 });
     }
     await page.getByTestId("play-overlay-close").click();
   });

@@ -71,9 +71,18 @@ describe("applyPrintHudCommand expiry", () => {
     // Only this frame's print and the still-live keyed one remain.
     expect(entries.map((entry) => entry.message)).toEqual(["keep", "tick 999"]);
     expect(visiblePrintHudEntries(entries, 999 * 16).map((entry) => entry.message)).toEqual([
-      "keep",
       "tick 999",
+      "keep",
     ]);
+  });
+
+  it("draws the newest prints of a script that prints every frame, and the older ones again once those expire", () => {
+    let entries = applyPrintHudCommand([], { message: "keep", key: "hp", duration: 60 }, 0);
+    for (let frame = 1; frame <= 500; frame += 1) entries = applyPrintHudCommand(entries, { message: `tick ${frame}`, duration: 30 }, frame);
+    const drawn = visiblePrintHudEntries(entries, 500).map((entry) => entry.message);
+    expect(drawn).toHaveLength(100);
+    expect([drawn[0], drawn[99]]).toEqual(["tick 500", "tick 401"]);
+    expect(visiblePrintHudEntries(entries, 40_000).map((entry) => entry.message)).toEqual(["keep"]);
   });
 });
 

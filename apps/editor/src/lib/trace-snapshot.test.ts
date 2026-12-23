@@ -7,7 +7,7 @@ import {
   flattenTraceSnapshot,
   parseTraceSnapshot,
   traceSnapshotRoots,
-  traceTrail,
+  traceTrails,
   traceValuePreview,
 } from "./trace-snapshot";
 import type { TraceFrame } from "@haptic/debugger";
@@ -291,8 +291,8 @@ describe("recorded snapshot values", () => {
       { guid: "aaaaaaaa-1111", classId: "Door", transform: { position: [1, 2, 3] } }, { guid: "bbbbbbbb-2222", classId: "Door" }, { guid: "cccccccc-3333", classId: "Lamp" },
     ] } });
     expect(roots[0]!.children.map((node) => node.label)).toEqual(["Door (aaaaaaaa)", "Door (bbbbbbbb)", "Lamp"]);
-    expect(traceTrail(roots, "/snapshot/actors/guid:aaaaaaaa-1111/transform/position/index:1")).toEqual(["Door (aaaaaaaa)", "Local Transform", "Position", "Y"]);
-    expect(traceTrail(roots, "/snapshot/actors/guid:gone")).toBeNull();
+    expect(traceTrails(roots)("/snapshot/actors/guid:aaaaaaaa-1111/transform/position/index:1")).toEqual(["Door (aaaaaaaa)", "Local Transform", "Position", "Y"]);
+    expect(traceTrails(roots)("/snapshot/actors/guid:gone")).toBeNull();
   });
 
   it("shows a value in a few words", () => {

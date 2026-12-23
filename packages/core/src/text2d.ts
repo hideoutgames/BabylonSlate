@@ -334,10 +334,6 @@ export function createRichText2DComponent(id: string): SerializedComponent {
   };
 }
 
-function isText2DClass(classId: string): boolean {
-  return (TEXT2D_COMPONENT_CLASS_IDS as readonly string[]).includes(classId);
-}
-
 export function text2dImageGuidsFromScene(
   scene: SerializedScene | null | undefined,
 ): string[] {

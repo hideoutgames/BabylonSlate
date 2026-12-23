@@ -42,7 +42,7 @@ export function PrintOverlay({ entries }: PrintOverlayProps) {
       className="play-print-log pointer-events-none flex max-h-[50dvh] min-w-0 flex-col items-start gap-0.5 overflow-hidden"
       data-testid="print-overlay"
     >
-      {[...visible].reverse().map((e) => (
+      {visible.map((e) => (
         <div key={e.key} className="play-print-line max-w-full shrink-0 break-words" style={{ color: e.color }}>
           {printHudRowText(e.message)}
         </div>

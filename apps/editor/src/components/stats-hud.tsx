@@ -190,7 +190,7 @@ export const StatsHud = memo(function StatsHud({
             <IconActionButton
               variant="ghost"
               size="icon-xs"
-              className={cn(PRESS, "-mr-1 ml-1 size-3.5 pointer-coarse:after:-inset-y-4 pointer-coarse:after:-right-2 pointer-coarse:after:-left-6", !open && "text-white/90 drop-shadow-[0_1px_1px_rgb(0_0_0/0.75)]")}
+              className={cn(PRESS, "-mr-1 ml-1 size-[13px] pointer-coarse:after:-inset-y-4 pointer-coarse:after:-right-2 pointer-coarse:after:-left-6", !open && "text-white/90 drop-shadow-[0_1px_1px_rgb(0_0_0/0.75)]")}
               label={open ? "Show FPS Only" : "Show Timings"}
               aria-expanded={open}
               data-testid="stats-hud-expand"
@@ -211,7 +211,7 @@ export const StatsHud = memo(function StatsHud({
             <Button
               variant="ghost"
               size="xs"
-              className={cn(PRESS, "-mx-[5px] mt-0.5 h-3.5 gap-1 px-1 [font:inherit] pointer-coarse:after:-inset-x-1 pointer-coarse:after:-top-3 pointer-coarse:after:-bottom-4")}
+              className={cn(PRESS, "-mx-[5px] mt-0.5 h-[13px] gap-1 px-1 [font:inherit] pointer-coarse:after:-inset-x-1 pointer-coarse:after:-top-3 pointer-coarse:after:-bottom-4")}
               aria-expanded={detailed}
               data-testid="stats-hud-details"
               onMouseDown={keepKeyboard}

@@ -20,7 +20,7 @@ export const STATS_HUD_CSS = `
   column-gap: 1px;
   width: fit-content;
   color: rgb(255 255 255 / 92%);
-  font: 500 11px/14px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font: 500 11px/13px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   font-variant-numeric: tabular-nums;
   text-align: left;
   white-space: nowrap;
