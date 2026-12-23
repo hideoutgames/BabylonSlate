@@ -37,7 +37,7 @@ Editor and launcher theme tokens, semantic color families, density, canvas and o
 - Toolbar `DropdownMenu`s and `SearchDropdown`s default to `modal={false}`. A modal backdrop composites as a full black page over the Babylon canvas on iPad WKWebView. Dialog / AlertDialog stay modal.
 - Do not use full-width bottom `Sheet`s for pick lists or Play chrome.
 - `DropdownMenuLabel` (Base UI `Menu.GroupLabel`) must sit inside `DropdownMenuGroup`; otherwise opening the menu throws and blanks the editor.
-- Each document tab renders inside `WorkspaceErrorBoundary` so a panel throw shows an inline Alert, not a black page. `#root` uses `isolation: isolate` so portals stack above chrome.
+- Each document tab renders inside `WorkspaceErrorBoundary` so a panel throw shows an inline Alert, not a black page. `#root` uses `isolation: isolate` so portals stack above chrome, and so does the element around each dock (`dockview-shell.tsx`): Dockview ranks its splitters at 99 and floating groups at 999, which would otherwise lie over Play, Preview Build (both `z-50`) and notices and take their touches.
 
 ## Composition
 
