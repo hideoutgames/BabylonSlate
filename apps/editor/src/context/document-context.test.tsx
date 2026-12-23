@@ -9,6 +9,7 @@ import {
   PROJECT_FILE,
   createActor,
   createMeshComponent,
+  createText2DComponent,
   documentId,
   isProjectOpenElsewhere,
   StorageNotFoundError,
@@ -801,6 +802,27 @@ describe("DocumentProvider actions and route", () => {
     // Sidekick left a lineage with components: it is an empty template, not a new Class with the starter Box.
     expect((actions.getOpenDocuments().find((doc) => doc.id === documentId(mainRef))!.content as SerializedGraph).components).toEqual([]);
     expect(heroRows()).toEqual(["hero-own"]);
+  });
+
+  it("takes a Class's first component from its open instances with Undo and gives it back with Redo", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    // A Scene Layer Actor Class starts without a component list, unlike a world Actor's.
+    const badge = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Badge", parentClass: "SceneLayerActor" }));
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...openScene(MAIN_SCENE_ID), actors: [createActor("badge", "Badge", { classId: classIdForGraphPath(badge.path) })] }));
+    const ref = { kind: "graph" as const, path: badge.path, label: "Badge" };
+    await act(() => actions.openDocument(ref));
+    const graph = actions.getOpenDocuments().find((doc) => doc.id === documentId(ref))!.content as SerializedGraph;
+    expect(graph.components).toBeUndefined();
+    const rows = () => openScene(MAIN_SCENE_ID).actors[0]!.components.map((component) => component.sourceId);
+    await act(() => actions.applyGraphChange(documentId(ref), { ...graph, components: [createText2DComponent("title")] }));
+    expect(rows()).toEqual(["title"]);
+    act(() => actions.undoActiveDocument());
+    await waitFor(() => expect(rows()).toEqual([]));
+    act(() => actions.redoActiveDocument());
+    await waitFor(() => expect(rows()).toEqual(["title"]));
   });
 
   it("records a SceneLayer switcher entries edit for Undo and crash recovery", async () => {

@@ -19,11 +19,13 @@ import {
   instanceTemplatesForDocuments,
   mergedPrefabComponentsForClass,
   prefabAssetTemplates,
+  prefabTemplatesByClassId,
   stampUserComponentOverrides,
   syncActorComponentsFromPrefab,
   syncSceneActorsFromPrefabs,
 } from "./prefab-instance-sync";
 import { EditSession, commandToJournalPayload, diffSceneCommands, replayJournalLines, serializeJournalLine } from "@haptic/edit";
+import { engineParentOf } from "@haptic/editor-kit";
 import { instantiatePrefabComponents, mergePrefabComponents } from "./prefab-preview";
 import { authoredPrefabComponentsFromViews, rehomeOrphanedOverrides } from "./prefab-component-views";
 import { MODEL_MATERIALS_PICKER_VALUE, patchInspectorComponentProperty } from "./mesh-material-properties";
@@ -510,8 +512,21 @@ describe("mergedPrefabComponentsForClass", () => {
       const own = createMeshComponent("own", "cone");
       const placed = createActor("tip", "Tip", { classId: "Tip", components: [...instantiatePrefabComponents([createMeshComponent("body", "box")], "tip"), own] });
       expect(syncActorComponentsFromPrefab(placed, template!).map((row) => row.id)).toEqual(["own"]);
-      // A lineage that never authored components has no template: instances keep what placement gave them.
+      // A lineage that never authored components has no Class template, so the compiler and the Class tab show none.
       expect(mergedPrefabComponentsForClass({ classId: "Tip", parentOf, graphs: { Root: {}, Mid: {}, Leaf: {}, Tip: {} } })).toBeNull();
+    });
+
+    it("drops what a lineage gave its instances once no Class of it has components, unless an ancestor is not known", () => {
+      const graphs = { Root: {}, Mid: {}, Leaf: {}, Tip: {} };
+      const own = createMeshComponent("own", "cone");
+      const placed = createActor("tip", "Tip", { classId: "Tip", components: [...instantiatePrefabComponents([createMeshComponent("body", "box")], "tip"), own] });
+      const synced = (parents: (id: string) => string | null | undefined) => {
+        const templates = prefabTemplatesByClassId({ classIds: ["Tip"], parentOf: parents, graphs });
+        return syncSceneActorsFromPrefabs({ actors: [placed] }, templates).actors[0]!.components.map((row) => row.sourceId ?? row.id);
+      };
+      expect(synced((id) => parentOf(id) ?? engineParentOf(id))).toEqual(["own"]);
+      // Leaf's file is gone: what it gave Tip is not known, so nothing is dropped.
+      expect(synced((id) => (id === "Tip" ? "Leaf" : null))).toEqual(["body", "own"]);
     });
   });
 
