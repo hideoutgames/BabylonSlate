@@ -651,6 +651,47 @@ describe("SceneOutlinerPanel menus", () => {
     expect((await screen.findByRole("textbox", { name: "Rename North Wall (Mesh)" }) as HTMLInputElement).value).toBe("North Wall");
   });
 
+  it.each(["right-click", "touch hold"])("opens a row's menu with a %s, and keeps the selection", async (gesture) => {
+    const scene = createDefaultScene();
+    scene.folders = [{ id: "props", name: "Props", parentFolderId: null }];
+    scene.actors = [createActor("actor-1", "Cube"), createActor("actor-2", "Ball")];
+    harness.scene = scene;
+    render(
+      <SceneEditingProvider>
+        <SceneOutlinerPanel {...({} as IDockviewPanelProps)} />
+      </SceneEditingProvider>,
+    );
+    fireEvent.click(screen.getByTestId("outliner-menu-actor-1"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Select" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    const openMenu = (row: HTMLElement) => {
+      if (gesture === "right-click") {
+        fireEvent.contextMenu(row, { clientX: 20, clientY: 30 });
+        return;
+      }
+      vi.useFakeTimers();
+      try {
+        fireEvent.pointerDown(row, { pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 20, clientY: 30 });
+        act(() => { vi.advanceTimersByTime(600); });
+        fireEvent.pointerUp(row, { pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 20, clientY: 30 });
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    openMenu(screen.getByTestId("tree-row-folder:props"));
+    expect(screen.getByTestId("outliner-rename-folder-props")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    openMenu(screen.getByTestId("tree-row-actor:actor-2"));
+    expect(screen.getByRole("menuitem", { name: "Select" })).toBeTruthy();
+    expect(screen.getByTestId("tree-row-actor:actor-1").getAttribute("aria-selected")).toBe("true");
+    fireEvent.pointerDown(screen.getByTestId("outliner-duplicate-actor-2"), { pointerType: "mouse" });
+    fireEvent.click(screen.getByTestId("outliner-duplicate-actor-2"));
+    expect(applySceneChange.mock.calls[0]![1].actors.map((actor) => actor.name)).toEqual(["Cube", "Ball", "Ball Copy"]);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
   it("opens Duplicate/Delete from the row menu button", async () => {
     const scene = createDefaultScene();
     scene.actors = [createActor("actor-1", "Cube")];
