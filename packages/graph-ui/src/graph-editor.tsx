@@ -200,6 +200,7 @@ import {
   nodesIntersectingMarquee,
 } from "./graph-marquee";
 import { attachGraphDragClickRelease } from "./graph-drag-click";
+import { attachNodeTouchSlop, NODE_DRAG_THRESHOLD_PX } from "./graph-node-press";
 import { attachGraphPanDrag } from "./graph-pan-drag";
 import { startConnectAutoPan, type ConnectAutoPanHandle } from "./graph-connect-auto-pan";
 import { panForSmallerView } from "./graph-selection-view";
@@ -5112,6 +5113,7 @@ function GraphEditorCanvas({
   }, []);
 
   useEffect(attachGraphDragClickRelease, []);
+  useEffect(() => (wrapperRef.current ? attachNodeTouchSlop(wrapperRef.current) : undefined), []);
 
   // Pan: a drag that starts on a node, a pin, a wire or a knot pans too (empty pane pans in every mode).
   useEffect(() => {
@@ -5716,6 +5718,8 @@ function GraphEditorCanvas({
           edgeTypes={edgeTypes}
           // Pan never moves a node: `attachGraphPanDrag` pans from it instead.
           nodesDraggable={nodesDraggable && toolMode !== "pan"}
+          nodeDragThreshold={NODE_DRAG_THRESHOLD_PX}
+          nodeClickDistance={NODE_DRAG_THRESHOLD_PX}
           nodesConnectable={!readOnly}
           // Every handle routes its taps through onPinTap.
           connectOnClick={false}
