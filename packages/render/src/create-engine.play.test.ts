@@ -7474,7 +7474,7 @@ describe("Play createEngine view", () => {
     });
     handle.pushSnapshot(snapshot);
     expect(
-      handle.scene.meshes.some((mesh) => mesh.name.startsWith("playDebugDraw:")),
+      handle.scene.meshes.some((mesh) => mesh.name.startsWith("playDebugDraw:") && mesh.isEnabled()),
     ).toBe(false);
   });
 

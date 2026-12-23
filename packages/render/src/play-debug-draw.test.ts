@@ -1,6 +1,7 @@
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
+import type { Scene } from "@babylonjs/core/scene";
 import { describe, expect, it, vi } from "vitest";
 import type { CommandMessage, DebugDrawCommand } from "@haptic/bridge";
 import { createTestEngine } from "./test-support/test-engine";
@@ -8,10 +9,10 @@ import { createPlayDebugDraw, PLAY_DEBUG_DRAW_PREFIX } from "./play-debug-draw";
 import { RENDERING_GROUP } from "./sorting";
 import { setupDefaultViewport } from "./viewport";
 
-function overlayMeshes(scene: {
-  meshes: Array<{ name: string; metadata?: unknown; renderingGroupId?: number }>;
-}) {
+/** The debug meshes a render would show; the previous tick's line systems wait hidden for reuse until the next render. */
+function overlayMeshes(scene: Scene) {
   return scene.meshes.filter((mesh) => {
+    if (!mesh.isEnabled()) return false;
     const meta = mesh.metadata as { playDebugOverlay?: boolean } | null;
     return mesh.name.startsWith(PLAY_DEBUG_DRAW_PREFIX) || meta?.playDebugOverlay === true;
   });
@@ -354,6 +355,54 @@ describe("play debug draw", () => {
     engine.dispose();
   });
 
+  it.each(["after", "before"] as const)("reuses every mesh and material of the last tick's one-frame draws, with the tick noted %s them", (noted) => {
+    const { engine, scene } = createTestEngine();
+    setupDefaultViewport(scene);
+    const baseline = { meshes: scene.meshes.length, materials: scene.materials.length };
+    const overlay = createPlayDebugDraw(scene);
+    const shown = () => overlayMeshes(scene).map((mesh) => {
+      const line = mesh as LinesMesh;
+      return { kind: mesh.name.slice(PLAY_DEBUG_DRAW_PREFIX.length).split(":")[0], color: [line.color.r, line.color.g, line.color.b], first: [...line.getVerticesData("position")!.slice(0, 3)],
+        center: line.getBoundingInfo().boundingBox.centerWorld.asArray() };
+    });
+    const tick = (t: number, count: number, kind: "line" | "arrow" = "line") => {
+      if (noted === "before") overlay.noteSimTick(t);
+      const color = { x: t % 2, y: 1, z: 0, w: 1 };
+      for (let i = 0; i < count; i++) overlay.applyCommand(draw({ kind, duration: 0, frameId: t, color, start: { x: i, y: 0, z: t }, end: { x: i, y: 100, z: t } }));
+      overlay.applyCommand(draw({ kind: "box", duration: 0, frameId: t, color, center: { x: 0, y: 0, z: t }, extent: { x: 1, y: 1, z: 1 } }));
+      if (noted === "after") overlay.noteSimTick(t);
+      scene.render();
+    };
+    for (let t = 1; t <= 3; t++) tick(t, 20);
+    const meshes = new Set(scene.meshes), materials = new Set(scene.materials);
+    tick(4, 20);
+    expect(scene.meshes.filter((mesh) => !meshes.has(mesh))).toEqual([]);
+    expect(scene.materials.filter((material) => !materials.has(material))).toEqual([]);
+    const lines = shown().filter((mesh) => mesh.kind === "line").sort((a, b) => a.first[0]! - b.first[0]!);
+    expect(lines).toEqual(Array.from({ length: 20 }, (_, i) => ({ kind: "line", color: [0, 1, 0], first: [i, 0, 4], center: [i, 50, 4] })));
+
+    // Fewer draws show fewer, another kind replaces the shapes, and what no draw took is gone after the render.
+    tick(5, 2);
+    expect(shown().map((mesh) => mesh.kind).sort()).toEqual(["box", "line", "line"]);
+    tick(6, 3, "arrow");
+    expect(shown().map((mesh) => mesh.kind).sort()).toEqual(["arrow", "arrow", "arrow", "box"]);
+    expect(shown().every((mesh) => mesh.color[0] === 0)).toBe(true);
+    scene.render();
+    expect(scene.meshes).toHaveLength(baseline.meshes + 4);
+
+    // A timed draw outlives the ticks around it, and a thick line replaces a thin one.
+    overlay.applyCommand(draw({ kind: "line", duration: 60, frameId: 7, start: { x: 0, y: 0, z: 9 }, end: { x: 1, y: 0, z: 9 } }));
+    overlay.applyCommand(draw({ kind: "line", duration: 0, frameId: 7, thickness: 3, start: { x: 0, y: 0, z: 0 }, end: { x: 1, y: 0, z: 0 } }));
+    tick(8, 1);
+    tick(9, 1);
+    expect(shown().filter((mesh) => mesh.kind === "line").map((mesh) => mesh.first[2]).sort()).toEqual([9, 9]);
+    expect(shown()).toHaveLength(3);
+    overlay.dispose();
+    expect(scene.meshes).toHaveLength(baseline.meshes);
+    expect(scene.materials).toHaveLength(baseline.materials);
+    engine.dispose();
+  });
+
   it("rewrites the previous tick's sphere in place when its layout matches, matching a fresh build", () => {
     const { engine, scene } = createTestEngine();
     const fresh = createTestEngine();
@@ -362,7 +411,7 @@ describe("play debug draw", () => {
     const sphere = (frameId: number, center: { x: number; y: number; z: number }, segments: number) =>
       draw({ kind: "sphere", duration: 0, frameId, center, radius: 2, segments });
     const sphereMeshes = (target: typeof scene) =>
-      target.meshes.filter((mesh): mesh is LinesMesh => mesh.name.startsWith(`${PLAY_DEBUG_DRAW_PREFIX}sphere:`));
+      overlayMeshes(target).filter((mesh): mesh is LinesMesh => mesh.name.startsWith(`${PLAY_DEBUG_DRAW_PREFIX}sphere:`));
     const geometry = (mesh: LinesMesh) => ({ positions: [...mesh.getVerticesData("position")!], indices: [...mesh.getIndices()!] });
 
     overlay.applyCommand(sphere(1, { x: 0, y: 0, z: 0 }, 8));
