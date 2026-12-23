@@ -61,9 +61,13 @@ export function assetHeaderDependencyMetadata(
       parentClassId: asset.header.parentClass,
       requiredVariableNames: asset.header.requiredVariableNames,
       ...(typeof asset.header.payload?.codeClassName === "string" ? { codeClassName: asset.header.payload.codeClassName } : {}),
-      // Saved Class headers carry `classHeaderMeta` variables, not graph members.
+      // Saved Class headers carry `classHeaderMeta` variables, not graph members. A variable's default is a reference
+      // of the Class that declares it, which every holder of an object of the Class already depends on: only an Expose
+      // on Spawn input's default counts for the holder too. A Code field's default is a plain value, never a reference.
       members: (asset.header.payload?.members ?? (Array.isArray(asset.header.payload?.variables)
-        ? asset.header.payload.variables.map(variable => ({ ...variable, kind: "variable" })) : [])) as import("@haptic/core").GraphClassMember[],
+        ? asset.header.payload.variables.map(({ defaultValue, ...variable }: Record<string, unknown>) => ({
+          ...variable, kind: "variable", ...(variable.exposeOnSpawn === true && defaultValue !== undefined ? { defaultValue } : {}),
+        })) : [])) as import("@haptic/core").GraphClassMember[],
     }] : []),
     scriptInterfaces: classes.flatMap(asset => asset.header.type === "ScriptInterface" && asset.header.guid ? [{ guid: asset.header.guid, name: asset.header.name }] : []),
     definitionFields: guid => definitions.get(guid),

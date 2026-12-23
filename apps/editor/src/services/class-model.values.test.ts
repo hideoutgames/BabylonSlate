@@ -11,6 +11,7 @@ import { countMemberReferences } from "../lib/member-references";
 import { classVariableValueRows, lineageVariables, valueTypeMismatchMessage } from "../lib/class-variable-value-rows";
 import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import { codeHeaderForSave } from "./code-compiler";
+import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { pasteSceneActors } from "../lib/scene-actor-clipboard";
 import { syncActorComponentsFromPrefab } from "../lib/prefab-instance-sync";
@@ -287,6 +288,26 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
       stored: undefined, showAll: true, update: () => undefined,
     });
     expect(rows.map((row) => [row.label, row.value, row.error])).toEqual([["Mood", "m-angry", undefined], ["Stats Speed", 9, undefined]]);
+  });
+
+  it("a Scene with an object of a closed Class depends on the Class, not on the defaults its header carries", async () => {
+    const asset = (type: string, guid: string, name: string, payload: unknown) => ({
+      rootId: "project", path: `assets/${name}.hasset`,
+      header: { guid, type, name, parentClass: "Actor", payload, dependencies: [], requiredDependencies: [] },
+    }) as never;
+    const hero = classHeaderMeta({ members: [
+      { id: "v-icon", kind: "variable", name: "Icon", typeId: "asset", typeClassId: "Texture", defaultValue: "tex-default" },
+      { id: "v-skin", kind: "variable", name: "Skin", typeId: "asset", typeClassId: "Texture", defaultValue: "tex-spawn", exposeOnSpawn: true },
+    ] });
+    // A Code field's text is a plain value, whatever its annotation.
+    const kit = (await codeHeaderForSave({ source: "export default class Kit extends Actor {\n  icon: Texture = \"Not An Asset\";\n}\n" }, "Actor", [], "Kit")).meta;
+    const scene = { actors: [
+      { id: "a", name: "A", classId: "Hero", properties: {}, components: [] },
+      { id: "b", name: "B", classId: "Kit", properties: {}, components: [] },
+    ] };
+    const { dependencies, requiredDependencies } = assetHeaderDependencyMetadata("Scene", scene, [asset("Class", "hero-guid", "Hero", hero), asset("Code", "kit-guid", "Kit", kit)]);
+    expect(dependencies).toEqual(["hero-guid", "kit-guid", "tex-spawn"]);
+    expect(requiredDependencies).toEqual(["hero-guid", "kit-guid", "tex-spawn"]);
   });
 
   it("Compiler Results warn, by display names and cause first, about a value whose variable is gone or no longer takes it", () => {
