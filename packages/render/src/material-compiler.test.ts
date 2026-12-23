@@ -36,6 +36,7 @@ import {
   type MaterialDocument,
 } from "@haptic/shader-graph";
 import { isBoundedMaterial, isDrawBatchMaterial, isDrawBatchTextMaterial } from "./draw-batch-world-block";
+import { unlitMaterial } from "./unlit-material";
 import { acquireAuthoredMaterialVariant, compileMaterialPlan, isGpuTextureSampleReady, MATERIAL_BLOCK_PREFIX, NAMED_PROGRAM_CACHE_SIZE, prewarmMaterial } from "./material-compiler";
 import { fnv1a } from "@haptic/core";
 import { nodeBlockName } from "./test-support/material-node-blocks";
@@ -2886,6 +2887,30 @@ describe("material compiler", () => {
     expect(third.material.buildId).not.toBe(first.material.buildId);
   });
 
+  it("warms a Material that is still building in the task that ends its build, without waiting for a compile poll", async () => {
+    const scene = host();
+    const mesh = MeshBuilder.CreateBox("box", {}, scene);
+    disposers.push(() => mesh.dispose());
+    // A Scene's first unlit Material of a kind, as a new Scene Layer's first text makes it: its blocks' code is loading.
+    const material = unlitMaterial(scene, { role: "world", textured: true, backFaceCulling: false, fog: true });
+    mesh.material = material;
+    expect(material.buildIsInProgress).toBe(true);
+    const compile = vi.spyOn(material, "forceCompilationAsync");
+    // No timer fires: Babylon's compile poll (16 ms) would be the only thing left to notice the build.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let warmed = false;
+      const warming = prewarmMaterial(material, mesh).then(() => { warmed = true; });
+      for (let turn = 0; turn < 200 && !warmed; turn += 1) await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(material.buildIsInProgress).toBe(false);
+      expect(warmed).toBe(true);
+      expect(compile).toHaveBeenCalledTimes(1);
+      await warming;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Without KHR_parallel_shader_compile one of Babylon's compile polls links the effect before it returns, and a
   // plain 4 s timer then fires overdue, ahead of the next poll.
   describe("prewarmMaterial while the thread is held", () => {
@@ -2955,6 +2980,25 @@ describe("material compiler", () => {
       expect(outcome()).toBe("The Material's shader took too long to compile. Simplify the Material, or reopen it.");
       expect(elapsed).toBeGreaterThan(SCENE_THREAD_HELD_BUDGET_MS);
       expect(elapsed).toBeLessThanOrEqual(SCENE_SHADER_WARM_TIMEOUT_MS + SCENE_THREAD_HELD_BUDGET_MS + held + 16);
+    });
+
+    it("reports a stall, instead of waiting for good, when a Material's build never ends", async () => {
+      const scene = host();
+      const result = compileMaterialPlan(planFor(createDefaultMaterialDocument()), { scene, name: "endless-build" });
+      if (!result.ok) throw new Error(result.diagnostics.map((row) => row.message).join(", "));
+      disposers.push(() => result.material.dispose());
+      const mesh = MeshBuilder.CreateBox("box", {}, scene);
+      disposers.push(() => mesh.dispose());
+      mesh.material = result.material;
+      // A block whose shader code never arrives leaves the build in progress and announces nothing.
+      vi.spyOn(result.material, "buildIsInProgress", "get").mockReturnValue(true);
+      const clock = installTimerClock();
+      let outcome = "pending";
+      prewarmMaterial(result.material, mesh).then(() => { outcome = "ready"; }, (error: Error) => { outcome = error.message; });
+      await clock.run(SCENE_SHADER_WARM_TIMEOUT_MS - 32);
+      expect(outcome).toBe("pending");
+      await clock.run(64);
+      expect(outcome).toBe("The Material's shader took too long to compile. Simplify the Material, or reopen it.");
     });
 
     // Links shorter than SCENE_THREAD_HELD_MS earn no held-thread credit; each one that finishes is progress.
