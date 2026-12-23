@@ -3689,6 +3689,7 @@ function GraphEditorCanvas({
       connectEndMode,
       edgeBreaksAtPin,
       flushEmissions,
+      hostConnection,
       isValidConnection,
       normalizeConnection,
       pinCompatibility,
