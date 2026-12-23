@@ -23,8 +23,8 @@ vi.mock("../services/code-compiler", async (importOriginal) => {
 });
 // CodeMirror needs a laid-out page; the tab only reads its text.
 vi.mock("./lazy-code-editors", () => ({
-  LazyCodeBodyEditor: ({ value, onChange, marks }: { value: string; onChange: (value: string) => void; marks: unknown }) => (
-    <textarea aria-label="Code" value={value} data-marks={JSON.stringify(marks)} onChange={(event) => onChange(event.target.value)} />
+  LazyCodeBodyEditor: ({ value, onChange, marks, bodyLine }: { value: string; onChange: (value: string) => void; marks: unknown; bodyLine?: number }) => (
+    <textarea aria-label="Code" value={value} data-marks={JSON.stringify(marks)} data-line={bodyLine} onChange={(event) => onChange(event.target.value)} />
   ),
 }));
 vi.mock("../context/document-context", async () =>
@@ -113,6 +113,13 @@ it("marks the line of an error the game threw there, until the source changes", 
   const compiled = marks();
   focus("error");
   expect(marks()).toEqual([...compiled, { line: 3, column: 5, length: "this.boom();".length, severity: "error" }]);
+  // Show Source clears the focus and sets it again, which must move the caret back: the editor follows a changed line.
+  const line = () => screen.getByLabelText("Code").dataset.line;
+  expect(line()).toBe("3");
+  act(() => validation.current!.setFocusDiagnostic(null));
+  expect(line()).toBeUndefined();
+  focus("error");
+  expect(line()).toBe("3");
   await type(`// Hero\n${source}`);
   expect(marks().filter((mark) => (mark as { length: number }).length === "this.boom();".length)).toEqual([]);
 });

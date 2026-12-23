@@ -153,7 +153,8 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
   const draftRef = useRef(draft);
   draftRef.current = draft;
   useEffect(() => {
-    if (focusLine) setJump({ line: focusLine, column: focusColumn });
+    // Choosing the same place again clears the focus first: the jump goes with it, or it would not move back there.
+    setJump(focusLine ? { line: focusLine, column: focusColumn } : undefined);
     setStopped(focusLine && focusError ? { line: focusLine, source: draftRef.current } : null);
   }, [focusLine, focusColumn, focusError]);
   // Problems that name one token are underlined there too.
