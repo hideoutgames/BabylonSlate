@@ -99,6 +99,8 @@ Without the binary transport, the Documents tier crosses the Capacitor bridge on
 ## App settings (Engine Settings)
 
 - Global settings live outside any project; schema and defaults in [`app-settings.ts`](../../../packages/vfs/src/app-settings.ts). Backends: Capacitor Preferences (iOS/Android), `globalThis.haptic.userData` (Electron, `engine-settings.json` replaced atomically), localStorage (web).
+- Every backend stores only the settings someone set (`StoredEngineSettings`, by top-level key); `load` lays them over the running build's defaults, so a new default reaches a device that never touched the setting. `update` marks a key as set when the mutator assigns it, even at its default value, or edits it in place; assigning `undefined` removes it, which is what Reset does (`engineSettingReset`). Never assign a setting nobody chose, as `Object.assign` with a full settings object would.
+- Object settings are stored whole from their first edit: `scalability`, `debuggerDefaults`, `focusKeepPanels`. Later defaults of their other fields do not reach that device. A Debugger row's Reset removes `debuggerDefaults` once every row is back at its default; the Scalability and Focus resets store the default values.
 - `AppSettingsStore.update` is a queued read-mutate-validate-write transaction across store instances; emit change events only after persistence.
 - A refused save keeps settings in memory for the session; an unreadable file keeps `automaticUpdatesEnabled` off (it may hold an opt-out). A failed native Preferences read never overwrites stored settings.
 - `compactMode` stays unset until chosen, so it follows the platform default (`resolveCompactMode`: on except on iOS and Android); Account → Application and Engine Settings → Interface edit it.

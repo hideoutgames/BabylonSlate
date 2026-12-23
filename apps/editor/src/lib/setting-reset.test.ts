@@ -1,6 +1,6 @@
 import { createEmptyProject, type ProjectSettings, type RenderEffectsSettings } from "@haptic/core";
-import { defaultEngineSettings } from "@haptic/vfs";
-import { expect, it, vi } from "vitest";
+import { ElectronAppSettingsStore } from "@haptic/vfs";
+import { expect, it } from "vitest";
 import { engineSettingReset, projectKindDefaults, projectSettingDefaults, settingReset } from "./setting-reset";
 
 /** The settings of a project that differ from what its Resets restore. */
@@ -34,11 +34,16 @@ it.each([["3D", "empty"], ["2D", "2d"]] as const)("offers to reset the one setti
   expect(changedSettings({ ...settings, twoD: { ...settings.twoD, pixelPerfect: !settings.twoD.pixelPerfect } })).toEqual(["twoD.pixelPerfect"]);
 });
 
-it("restores one engine setting to what a new installation has", () => {
-  const onChange = vi.fn();
-  const reset = engineSettingReset({ ...defaultEngineSettings(), viewportFrameCap: 30 }, onChange);
+it("removes a reset engine setting from the device, so it follows later defaults", async () => {
+  let file: string | null = null;
+  const store = new ElectronAppSettingsStore({ readSettings: async () => file, writeSettings: async (json) => { file = json; } });
+  const settings = await store.update((next) => { next.viewportFrameCap = 30; next.viewportShowFps = true; });
+  const pending: Promise<unknown>[] = [];
+  const reset = engineSettingReset(settings, (patch) => { pending.push(store.update((next) => { Object.assign(next, patch); })); });
   expect(reset("viewportFlySpeed").changed).toBe(false);
   expect(reset("viewportFrameCap").changed).toBe(true);
   reset("viewportFrameCap").restore();
-  expect(onChange).toHaveBeenCalledExactlyOnceWith({ viewportFrameCap: 60 });
+  await Promise.all(pending);
+  expect(JSON.parse(file!)).toEqual({ viewportShowFps: true });
+  expect((await store.load()).viewportFrameCap).toBe(60);
 });
