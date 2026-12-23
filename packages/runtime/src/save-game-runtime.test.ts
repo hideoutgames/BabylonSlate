@@ -747,6 +747,53 @@ describe("runtime Save Game", () => {
     });
   });
 
+  describe("where a restored actor's motion stands", () => {
+    const bodyOf = (motion: Record<string, unknown>): SerializedComponent[] => [
+      { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1, gravityScale: 0, linearDamping: 0, angularDamping: 0, ...motion } },
+      { id: "collider", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } },
+    ];
+    const saving = (properties: Record<string, unknown> = {}): SerializedComponent => ({ id: "save", classId: "SaveGameComponent", properties });
+    async function moving() {
+      const at = (x: number) => ({ position: [x, 50, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playSceneGuid: "level", playScene: { ...createDefaultScene(), actors: [
+        createActor("crate", "Crate", { transform: at(0), components: [saving(), ...bodyOf({})] }),
+        createActor("faller", "Faller", { transform: at(20), components: [saving(), { id: "movement", classId: "MovementComponent", properties: {} }] }),
+        createActor("unsaved", "Unsaved", { transform: at(40), components: bodyOf({}) }),
+        createActor("unplaced", "Unplaced", { transform: at(60), components: [saving({ saveTransform: false }), ...bodyOf({})] }),
+      ] } });
+      const service = runtime.configureSaveGame({ projectId: "project", definition, storage: new MemoryStorage() });
+      await runtime.realizePlayWorld();
+      runtime.start();
+      const actor = (id: string) => runtime.getWorld().findActor(id)!;
+      const speed = (id: string) => runtime.getPhysicsSync()!.actorBodyVelocity(id)!;
+      const fall = () => actor("faller").components.find((component) => component.classId === "MovementComponent")!.getVariable("velocity") as { y: number };
+      const push = () => {
+        for (const id of ["crate", "unsaved", "unplaced"]) {
+          runtime.getPhysicsSync()!.setActorLinearVelocity(id, { x: 0, y: 0, z: 4 });
+          runtime.getPhysicsSync()!.setActorAngularVelocity(id, { x: 0, y: 2, z: 0 });
+        }
+        for (let index = 0; index < 20; index++) runtime.tick();
+      };
+      return { runtime, service, actor, speed, fall, push };
+    }
+
+    it.each(["loadGame", "newGame"] as const)("%s puts bodies and Movement at rest, and leaves the actors it does not place moving", async (operation) => {
+      const { runtime, service, actor, speed, fall, push } = await moving();
+      try {
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        push();
+        expect(fall().y).toBeLessThan(-1);
+        expect(speed("crate").linear.z).toBeCloseTo(4);
+        expect(await service[operation]()).toMatchObject({ ok: true });
+        expect(actor("crate").transform.position.z).toBeCloseTo(0);
+        expect(speed("crate")).toMatchObject({ linear: { x: 0, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } });
+        expect(actor("faller").transform.position.y).toBeCloseTo(50);
+        expect(fall()).toEqual({ x: 0, y: 0, z: 0 });
+        for (const id of ["unsaved", "unplaced"]) expect(speed(id).linear.z).toBeCloseTo(4);
+      } finally { runtime.stop(); }
+    });
+  });
+
   describe("Set Save Field", () => {
     const registry = createDefaultNodeRegistry();
     const coins: SaveGameDefinition = { id: "progress", schemaVersion: 1, fields: [{ id: "coins", name: "Coins", type: "int", defaultValue: 0 }] };

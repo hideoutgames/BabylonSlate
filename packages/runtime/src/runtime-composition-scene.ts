@@ -136,6 +136,7 @@ export function createBoundaries(rt: RuntimeComposition): SessionBoundaries {
     blockingLoadsSettled: () => rt.waits.blockingLoadsSettled(),
     sceneRealizer: () => rt.sceneRealizer,
     physics: () => rt.physics,
+    movement: () => rt.movement,
     navigation: () => rt.navigation,
     layerComponents: () => rt.layerComponents,
     refreshComponent: (component, propertyName) => rt.propertyWrites.refreshComponent(component, propertyName),

@@ -68,8 +68,11 @@ export interface SaveGameWorldHost {
   prepare(id: string, classId: string, spawned: boolean): Actor | null;
   realize(actor: Actor): void;
   remove(actor: Actor): void;
-  /** Bring the world's subsystems up to date after a load or its rollback; `changed` lists each component property it set to a new value. */
-  synchronize(actors: readonly Actor[], changed: ReadonlyArray<readonly [ActorComponent, string]>): void;
+  /**
+   * Bring the world's subsystems up to date after a load or its rollback; `changed` lists each component property it set
+   * to a new value, `placed` the actors a committed load put somewhere, which start there at rest.
+   */
+  synchronize(actors: readonly Actor[], changed: ReadonlyArray<readonly [ActorComponent, string]>, placed?: ReadonlySet<Actor>): void;
   /**
    * Fill `out` with the actor's true physics pose when display interpolation shows it at a blend
    * (`PhysicsInterpolation.copyTruePose`); false when its transform is its true pose.
@@ -646,7 +649,9 @@ export class SaveGameWorld {
       }
     }
     this.finishCommit(() => this.host.world.flushPending());
-    this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), []));
+    // Only now: a load that failed and rolled back leaves what was moving in motion.
+    const placed = new Set(snapshot.actors.flatMap((saved) => saved.transform ? [targets.get(saved.id)!] : []));
+    this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), [], placed));
     // One report per load: the load succeeded, but these saved values were not restored as saved.
     if (problems.length) {
       this.finishCommit(() => this.host.reportWarning("save.values_not_restored", `The loaded save has values the game no longer takes. ${problems.join(" ")}`));
