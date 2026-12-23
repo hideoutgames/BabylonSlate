@@ -120,10 +120,13 @@ export interface ViewportSceneLoadDeps {
  * Texture-encoding swaps. React runs its effects in call order, so the panel
  * calls it where these effects have always run.
  */
-/** True when only numbers differ, at any depth: no number names an asset, so asset scans of both values agree. */
+/**
+ * True when only numbers differ, at any depth, and no value appears or goes: no number names an asset, so asset scans
+ * of both values agree. A value that appears is left to the scan, which can read the first of several keys present.
+ */
 function sameExceptNumbers(a: unknown, b: unknown): boolean {
   if (a === b) return true;
-  if ((a === undefined || typeof a === "number") && (b === undefined || typeof b === "number")) return true;
+  if (typeof a === "number" && typeof b === "number") return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
   return Object.keys({ ...a, ...b }).every((key) => sameExceptNumbers(a[key as never], b[key as never]));
 }

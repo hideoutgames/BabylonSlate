@@ -1633,10 +1633,12 @@ describe("ViewportPanel engine", () => {
       const list = assets as unknown as ReturnType<AssetRegistry["list"]>;
       documents.assetRegistry = { list: () => list, getByGuid: (guid) => list.find((entry) => entry.header.guid === guid) };
     };
+    // One settings object for every edit, as an edit of a component keeps the Scene's: only then can an edit skip the scan.
+    const unedited = createDefaultScene();
     const open = (components: SerializedScene["actors"][number]["components"], kind = "scene") => {
       documents.openDocuments = [{
         id: "scene:S", ref: { kind, path: "assets/S.scene.hasset", label: "S" },
-        content: { ...createDefaultScene(), actors: [createActor("actor", "Actor", { components })] },
+        content: { ...unedited, actors: [createActor("actor", "Actor", { components })] },
       }];
     };
     /** Opens the panel, and gives back a render after an edit. */
@@ -1731,6 +1733,10 @@ describe("ViewportPanel engine", () => {
       ["a skybox face", "SkyboxComponent", { properties: { faces: { px: "a" } } }, { properties: { faces: { px: "b" } } }],
       ["a Sprite made from a Texture", "SpriteComponent", { properties: { assetGuid: "sprite" } }, { properties: { assetGuid: textureSpriteId("sprite") } }],
       ["an image in a Rich Text", "2DRichTextComponent", { properties: { text: "[img=11111111-1111-4111-8111-111111111111]" } }, { properties: { text: "[img=22222222-2222-4222-8222-222222222222]" } }],
+      // A number that appears where there was no value is not a scrub: the emission reader takes the first value present.
+      ["a number that takes the place of an emission Texture", "AreaRectLightComponent",
+        { propertyKey: "textureGuid", value: "emission" } as Partial<SerializedComponent>,
+        { propertyKey: "textureGuid", "default:value": 1, value: "emission" } as Partial<SerializedComponent>],
     ])("collects again for %s chosen after a scrub", async (_label, classId, before, after) => {
       const component = (values: Partial<SerializedComponent>, size: number): SerializedComponent =>
         ({ id: "component", classId, ...values, properties: { ...values.properties, size } });
