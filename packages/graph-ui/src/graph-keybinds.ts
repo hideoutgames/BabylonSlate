@@ -57,6 +57,12 @@ export const READ_ONLY_GRAPH_COMMANDS: ReadonlySet<GraphCommand> = new Set([
   "resetZoom",
 ]);
 
+/**
+ * Commands that act on a whole canvas and that no other panel has, so they still reach the canvas last pressed or
+ * focused once a panel beside it, such as the Class window, has the focus.
+ */
+export const LAST_USED_GRAPH_COMMANDS: ReadonlySet<GraphCommand> = new Set(["format", "resetZoom"]);
+
 /** The graph command bound to a key press, or null. */
 export function graphCommandForEvent(
   event: KeybindEvent,

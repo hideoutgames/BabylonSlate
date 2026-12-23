@@ -547,6 +547,17 @@ describe("independent Data Definitions", () => {
     ]));
   });
 
+  it("reports a problem that a field's type and its default share once", () => {
+    const schemas: TypeSchemas = { enums: {}, structs: {}, dataDefinitions: {} };
+    const definition = createDataDefinitionAsset([
+      { id: "mood", name: "Mood", typeId: "enum", defaultValue: "" },
+      { id: "range", name: "Range", typeId: "float", defaultValue: 2, min: 5, max: 1 },
+    ]);
+    const issues = validateDataDefinition(definition, schemas, "definition");
+    expect(issues.filter((entry) => entry.path === "Mood")).toHaveLength(1);
+    expect(issues.filter((entry) => entry.path === "Range" && entry.code === "invalid-range")).toHaveLength(1);
+  });
+
   it("validates per-branch Definitions while keeping untyped groups and owned values", () => {
     const first = createDataDefinitionAsset([{ id: "health", name: "Health", typeId: "int", defaultValue: 10 }]);
     const second = createDataDefinitionAsset([{ id: "label", name: "Label", typeId: "string", defaultValue: "Default" }]);

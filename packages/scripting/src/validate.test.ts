@@ -956,7 +956,9 @@ describe("validateGraphs", () => {
       members: [],
       attachedComponents: [],
     });
-    expect(diags.some((d) => d.code === "event.missing_component")).toBe(true);
+    expect(diags.filter((d) => d.code === "event.missing_component").map((d) => d.message)).toEqual([
+      "Get 3D Text belongs to a component this Class no longer has. Add the component again, or delete the node.",
+    ]);
     expect(diags.some((d) => d.code === "member.missing_variable")).toBe(false);
   });
 
@@ -1823,8 +1825,12 @@ describe("validateGraphs", () => {
     expect(diags.filter((d) => d.code === "type.unbound_struct" && !d.nodeId).map(({ message, memberId }) => [message, memberId])).toEqual([
       ['"Stats" has no Structure chosen. Choose one in the Inspector.', "var-1"],
     ]);
-    expect(diags.some((d) => d.code === "type.unbound_struct" && d.nodeId === "get")).toBe(true);
-    expect(diags.some((d) => d.code === "type.unbound_enum")).toBe(true);
+    expect(diags.filter((d) => d.code === "type.unbound_struct" && d.nodeId === "get").map((d) => d.message)).toEqual([
+      '"Stats" has no Structure chosen. Choose one in the Inspector.',
+    ]);
+    expect(diags.filter((d) => d.code === "type.unbound_enum").map((d) => d.message)).toEqual([
+      "No Enum is chosen here. Choose one in the Inspector.",
+    ]);
   });
 
   it("checks member types once, for the validated class only", () => {
@@ -1885,7 +1891,9 @@ describe("validateGraphs", () => {
         },
       ],
     });
-    expect(diags.some((d) => d.code === "ref.unknown_guid")).toBe(true);
+    expect(diags.filter((d) => d.code === "ref.unknown_guid").map((d) => [d.memberId, d.message])).toEqual([
+      ["var-1", '"Stats" uses a Structure that is no longer in this project. Choose another Structure for it, or delete it.'],
+    ]);
     expect(diags.some((d) => d.code === "member.unknown_class")).toBe(false);
   });
 

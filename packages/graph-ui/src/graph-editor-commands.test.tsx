@@ -425,6 +425,29 @@ describe("Format Graph key", () => {
     expect(position(lastGraph(second), "log-d")).not.toEqual({ x: 37, y: 913 });
   });
 
+  it("still formats the graph last used from a row of a panel used since, where the selection's keys stay the panel's", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    render(
+      <>
+        <GraphEditor initialGraph={twoChains()} onChange={first} />
+        <GraphEditor initialGraph={twoChains()} onChange={second} />
+        <div role="treeitem" tabIndex={0} data-testid="class-row" />
+        <input data-testid="field" />
+      </>,
+    );
+    fireEvent.pointerDown(screen.getAllByTestId("graph-editor")[1]!);
+    const row = screen.getByTestId("class-row");
+    fireEvent.pointerDown(row);
+    row.focus();
+    expect(browserKeepsKey(ctrl("D"), row)).toBe(true);
+    expect(browserKeepsKey(formatKey, screen.getByTestId("field"))).toBe(true);
+    expect(second).not.toHaveBeenCalled();
+    expect(browserKeepsKey(formatKey, row)).toBe(false);
+    expect(first).not.toHaveBeenCalled();
+    expect(position(lastGraph(second), "log-d")).not.toEqual({ x: 37, y: 913 });
+  });
+
   it("does nothing where Format is unavailable, and follows a rebound key", () => {
     const onChange = vi.fn();
     const formatLayout = vi.fn(() => [{ id: "log-d", position: { x: 300, y: 400 } }]);

@@ -221,6 +221,7 @@ const VALUE_DROP_MEASURE_FRAMES = 6;
 /** On a placed value drop's node until it is committed: laid out and measured but not drawn (`hidden` is not measured). */
 const UNSETTLED_NODE_STYLE = { visibility: "hidden" } as const;
 import {
+  LAST_USED_GRAPH_COMMANDS,
   READ_ONLY_GRAPH_COMMANDS,
   GraphKeybindsContext,
   graphCommandForEvent,
@@ -565,6 +566,9 @@ const CHOSEN_PIN_TAP_SLOP_PX = 8;
 /** Keys typed into these keep their meaning (text editing, menu navigation). */
 const KEY_EXEMPT_TARGETS =
   'input, textarea, select, [contenteditable="true"], .nokey, [role="menu"], [role="listbox"], [role="combobox"]';
+
+/** The canvas last pressed or focused, whatever was used since: `LAST_USED_GRAPH_COMMANDS` act on it. */
+let lastUsedCanvas: HTMLElement | null = null;
 
 /** `base`, or `base-2`, `base-3`, … when a node already uses it. */
 function uniqueNodeId(base: string, taken: ReadonlySet<string>): string {
@@ -4644,17 +4648,29 @@ function GraphEditorCanvas({
   // into a text field, menu or foreign dialog keep their meaning, and protected
   // nodes stay. Deleting takes the selected nodes, their wires and the selected
   // wires in one graph change. The listener reads everything through refs, so
-  // a host re-render never un-engages the graph.
+  // a host re-render never un-engages the graph. The commands for a whole graph
+  // (`LAST_USED_GRAPH_COMMANDS`) also reach it from a panel used since.
   useEffect(() => {
     const root = wrapperRef.current;
     if (!root) return;
     let engaged = false;
     const inside = (target: EventTarget | null) => target instanceof Node && root.contains(target);
-    const onPointerDown = (event: PointerEvent) => { engaged = inside(event.target); };
-    const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engaged = true; };
+    const engage = () => {
+      engaged = true;
+      lastUsedCanvas = root;
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (inside(event.target)) engage();
+      else engaged = false;
+    };
+    const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engage(); };
     const onKeyDown = (event: KeyboardEvent) => {
       const { readOnly: locked, bindings, run, docs } = commandRef.current;
-      if (!engaged || event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || event.isComposing) return;
+      if (!engaged) {
+        const wide = lastUsedCanvas === root ? graphCommandForEvent(event, bindings) : null;
+        if (!wide || !LAST_USED_GRAPH_COMMANDS.has(wide)) return;
+      }
       if (event.key === "Escape" && cutToolRef.current) {
         if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
         if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
@@ -4682,6 +4698,7 @@ function GraphEditorCanvas({
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("keydown", onKeyDown);
+      if (lastUsedCanvas === root) lastUsedCanvas = null;
     };
   }, []);
 
