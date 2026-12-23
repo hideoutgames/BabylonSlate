@@ -164,7 +164,7 @@ export function useProjectLifecycle({
   /** Recover Edits was chosen, with whether it goes ahead over documents changed since the project opened. */
   const [recoveryRequested, setRecoveryRequested] = useState<{ replaceChanged: boolean } | null>(null);
 
-  const enterEditor = useCallback(
+  const showInEditor = useCallback(
     async (
       document: ProjectDocument,
       layouts: Awaited<
@@ -266,6 +266,18 @@ export function useProjectLifecycle({
       setSceneDocumentLoad,
     ],
   );
+
+  /** A project that was stored but could not be shown gets its card at once: a new or imported one has no recent yet. */
+  const enterEditor = useCallback(async (...project: Parameters<typeof showInEditor>) => {
+    try {
+      await showInEditor(...project);
+    } catch (error) {
+      await refreshProjectList().catch((refresh: unknown) => {
+        console.warn("[editor] could not refresh the project list", refresh);
+      });
+      throw error;
+    }
+  }, [refreshProjectList, showInEditor]);
 
   /**
    * A new project (`newProject`) copies this computer's Engine Plugins library; its plugins not bundled

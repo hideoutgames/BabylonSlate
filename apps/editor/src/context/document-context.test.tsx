@@ -50,7 +50,7 @@ import { setEditorQuiet } from "../lib/editor-quiet";
 import { receiveActiveAppSettingsUpdate } from "./app-settings-context";
 import { subscribeEditorViewportFrameHold } from "../lib/editor-frame-hold";
 import { onEncodeQueuePause } from "../services/encode-queue-pause";
-import type { OpenDocument } from "../services/document-service";
+import { DocumentService, type OpenDocument } from "../services/document-service";
 import { ProjectService } from "../services/project-service";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { SourceControlSyncService } from "../services/source-control-sync";
@@ -2451,6 +2451,56 @@ describe("DocumentProvider actions and route", () => {
     await new OpfsStorageAdapter().deleteProject(listed);
     act(() => { document.dispatchEvent(new Event("visibilitychange")); });
     await waitFor(() => expect(documents().listedProjects.some((project) => project.id === listed.id)).toBe(false));
+  });
+
+  it("lists a cloned project that cannot be opened, so it can be deleted and cloned again", async () => {
+    render(<DocumentProvider><Probe /></DocumentProvider>);
+    await waitFor(() => expect(documents().homepageReady).toBe(true));
+    const actions = seen.actions!;
+    const original = ProjectService.prototype.cloneProject;
+    // The repository's files, from a newer build; everything around the transfer is real.
+    const clone = vi.spyOn(ProjectService.prototype, "cloneProject").mockImplementation(function (this: ProjectService, options) {
+      return original.call(this, {
+        ...options,
+        clone: (storage) => storage.writeText(PROJECT_FILE, JSON.stringify({
+          version: 9999, guid: "team-game", metadata: { name: "Team Game" }, settings: {}, scenes: [], graphs: [],
+        })).then(() => {}),
+      });
+    });
+    const request = { name: "Cloned", repositoryUrl: "https://example.test/game.git", branch: "main" };
+    const cloneAndOpen = async () => {
+      const handle = await actions.cloneProject(request, {} as Parameters<DocumentActions["cloneProject"]>[1], new AbortController().signal);
+      await actions.openListedProject(handle);
+    };
+    try {
+      await act(async () => { await expect(cloneAndOpen()).rejects.toThrow(/newer/i); });
+      expect(documents().listedProjects.map((project) => [project.id, project.label])).toEqual([["opfs:Cloned", "Team Game"]]);
+      await act(async () => { await expect(cloneAndOpen()).rejects.toThrow("A project with this name already exists."); });
+
+      await act(() => actions.removeListedProject(documents().listedProjects[0]!));
+      expect(documents().listedProjects).toEqual([]);
+      await act(async () => { await expect(cloneAndOpen()).rejects.toThrow(/newer/i); });
+    } finally {
+      clone.mockRestore();
+    }
+  });
+
+  it("lists a new project whose editor could not start", async () => {
+    render(<DocumentProvider><Probe /></DocumentProvider>);
+    await waitFor(() => expect(documents().homepageReady).toBe(true));
+    const actions = seen.actions!;
+    const start = vi.spyOn(DocumentService.prototype, "initializeFromProject").mockRejectedValueOnce(new Error("The tabs could not be restored."));
+    try {
+      await act(async () => {
+        await expect(actions.createEmptyProject("Stable", { kind: "2d" })).rejects.toThrow("The tabs could not be restored.");
+      });
+      const listed = documents().listedProjects;
+      expect(listed.map((project) => project.label)).toEqual(["Stable"]);
+      await act(() => actions.openListedProject(listed[0]!));
+      expect(seen.route).toBe("editor");
+    } finally {
+      start.mockRestore();
+    }
   });
 
   it("keeps a project's picture on its Homepage card after Choose Folder moved the project", async () => {
