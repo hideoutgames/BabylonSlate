@@ -409,6 +409,43 @@ describe("Water contact field", () => {
       field.dispose();
     });
 
+    it.each([["nothing else moves", 0], ["some objects move every frame", 4]])(
+      "keeps the contacts of more objects than one interval slices up with a surface that never stops, while %s", (_name, movers) => {
+        // Starting a re-cut while the last one still slices throws its windows away, so only the nearest would ever be built.
+        setup();
+        // Every window is seen: an unseen one waits longer than the interval on purpose.
+        const camera = new FreeCamera("camera", new Vector3(0, 40 * M, -40 * M), scene);
+        camera.setTarget(Vector3.Zero()); scene.activeCamera = camera;
+        const cones = Array.from({ length: 24 }, (_, i) => {
+          const cone = MeshBuilder.CreateCylinder(`cone ${i}`, { diameterTop: 0, diameterBottom: 2 * M, height: 4 * M, tessellation: 32 }, scene);
+          cone.position.x = (-17 + i * 1.5) * M;
+          return cone;
+        });
+        frame();
+        let level = 0;
+        // A 6 m range: 25 cm cells, whose few windows are built well within the interval.
+        const surface = { ...flatSurface(scene, 0.3, () => 0, 6), surfaceY: () => level };
+        const field = new WaterContactField(scene, surface, { raster: null });
+        field.settle(0);
+        // Each clock read is a millisecond: an update slices two objects, so a re-cut slices for twelve frames (200 ms).
+        let clock = 0;
+        vi.spyOn(performance, "now").mockImplementation(() => clock++);
+        const still = cones.slice(movers).map((cone) => cone.position.x / M + 0.6);
+        const before = still.map((x) => contactAt(field, x, 0, 0));
+        // The water rises a metre in four seconds, up cones whose radius there shrinks from 0.5 to 0.25 m.
+        const frames = 240;
+        for (let i = 1; i <= frames; i++) {
+          level = i / frames * M;
+          surface.mesh.position.y = level; surface.mesh.computeWorldMatrix(true);
+          for (const cone of cones.slice(0, movers)) cone.position.z = (i % 2) * 0.2 * M;
+          frame();
+          field.update(i * 1000 / 60);
+        }
+        const gained = still.map((x, i) => contactAt(field, x, 0, 0) - before[i]!);
+        expect(Math.min(...gained)).toBeGreaterThan(0.12);
+        field.dispose();
+      });
+
     it("rebuilds the cells along the old allocation's edges when a move grows it, so carried cells end as a whole build does", () => {
       setup();
       // A 3 m range: 12.5 cm cells and a 2-cell smoothing radius, whose rounding reaches 4 cells past the distances.
