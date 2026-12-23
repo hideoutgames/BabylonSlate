@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { storedProjectAppearance, type ProjectFolderHandle, type ProjectMetadata, type ProjectStorage } from "@haptic/core";
+import { storedProjectAppearance, type ProjectAppearance, type ProjectFolderHandle, type ProjectMetadata, type ProjectStorage } from "@haptic/core";
 import type { ProjectTemplateCatalogEntry } from "@haptic/assets";
 import type { createAppSettingsStore } from "@haptic/vfs";
 import {
   listedProjectsFromRecents,
-  recentProjectCoverPath,
   recentProjectsWithOpenedProject,
   removeDeletesProject,
   syncRecentProjectCover,
@@ -43,6 +42,15 @@ export function useProjectList({
   const templatesRef = useRef<ProjectTemplateCatalogEntry[]>([]);
   const [templates, setTemplates] = useRefState(templatesRef);
 
+  /** The picture's copy only decorates a card: one that cannot be written or removed never stops an open, edit or delete. */
+  const syncCover = useCallback(async (id: string, appearance: ProjectAppearance | undefined) => {
+    try {
+      await syncRecentProjectCover(await ensureDerived(), id, appearance);
+    } catch (error) {
+      console.warn("[editor] could not update the Homepage's copy of a project picture", error);
+    }
+  }, [ensureDerived]);
+
   const recordRecent = useCallback(
     async (
       handle: ProjectFolderHandle | null,
@@ -50,7 +58,7 @@ export function useProjectList({
       sourceControl: boolean,
     ) => {
       if (!handle) return;
-      await syncRecentProjectCover(await ensureDerived(), handle.id, metadata.appearance);
+      await syncCover(handle.id, metadata.appearance);
       await settingsStore.update((settings) => {
         settings.recents = recentProjectsWithOpenedProject(
           settings.recents,
@@ -61,15 +69,21 @@ export function useProjectList({
         );
       });
     },
-    [ensureDerived, settingsStore],
+    [settingsStore, syncCover],
   );
 
   const refreshProjectList = useCallback(async () => {
     const fromStorage = await projectService.listProjects();
-    const settings = await settingsStore.load();
-    setListedProjects(
-      await withRecentProjectCovers(await ensureDerived(), listedProjectsFromRecents(settings.recents, fromStorage)),
-    );
+    const { recents } = await settingsStore.load();
+    // App storage has no other way in, so every project there is listed, opened from here before or not.
+    const recentIds = new Set(recents.map((recent) => recent.id));
+    const unopened = await Promise.all(fromStorage
+      .filter((project) => project.tier !== "external" && !recentIds.has(project.id))
+      .map((project) => projectService.describeStoredProject(project)));
+    setListedProjects(await withRecentProjectCovers(await ensureDerived(), [
+      ...listedProjectsFromRecents(recents, fromStorage),
+      ...unopened.filter((project) => project !== null),
+    ]));
     setNeedsReconnect(await projectService.needsReconnect());
   }, [ensureDerived, projectService, settingsStore]);
 
@@ -95,7 +109,7 @@ export function useProjectList({
         ...details,
         name: trimmed,
       });
-      if (details.appearance) await syncRecentProjectCover(await ensureDerived(), handle.id, details.appearance);
+      if (details.appearance) await syncCover(handle.id, details.appearance);
       await settingsStore.update((settings) => {
         settings.recents = settings.recents.map((recent) =>
           recent.id === handle.id
@@ -109,7 +123,7 @@ export function useProjectList({
       });
       await refreshProjectList();
     },
-    [ensureDerived, projectService, refreshProjectList, settingsStore],
+    [projectService, refreshProjectList, settingsStore, syncCover],
   );
 
   const removeListedProject = useCallback(
@@ -122,11 +136,10 @@ export function useProjectList({
           (recent) => recent.id !== handle.id,
         );
       });
-      const derived = await ensureDerived();
-      if (await derived.exists(recentProjectCoverPath(handle.id))) await derived.remove(recentProjectCoverPath(handle.id));
+      await syncCover(handle.id, undefined);
       await refreshProjectList();
     },
-    [ensureDerived, projectService, refreshProjectList, settingsStore],
+    [projectService, refreshProjectList, settingsStore, syncCover],
   );
 
   const actions = useMemo(

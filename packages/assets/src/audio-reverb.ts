@@ -49,7 +49,13 @@ export type AudioReverbOccupancy = {
   sizeX: number;
   sizeY: number;
   sizeZ: number;
+  /** One bit per cell a slanted surface touches: a line through it meets the surface. */
   bits: Uint8Array;
+  /**
+   * Per cell, where the surfaces square to X, Y and Z lie along that axis, in 256ths of the cell (0: none), so a line
+   * beside a floor or wall in the same cell does not meet it.
+   */
+  faces: Uint8Array;
 };
 
 export type AudioReverbField = {
@@ -108,7 +114,8 @@ function encodeOccupancy(occupancy: AudioReverbOccupancy): Uint8Array {
   const expectedBits = occupancyBitCount(sizeX, sizeY, sizeZ);
   const bits = new Uint8Array(expectedBits);
   bits.set(occupancy.bits.subarray(0, Math.min(occupancy.bits.length, expectedBits)));
-  const bytes = new Uint8Array(OCCUPANCY_HEADER_BYTES + expectedBits);
+  const faceBytes = sizeX * sizeY * sizeZ * 3;
+  const bytes = new Uint8Array(OCCUPANCY_HEADER_BYTES + expectedBits + faceBytes);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   view.setFloat64(0, occupancy.originX, true);
   view.setFloat64(8, occupancy.originY, true);
@@ -120,6 +127,7 @@ function encodeOccupancy(occupancy: AudioReverbOccupancy): Uint8Array {
   view.setUint16(50, sizeY, true);
   view.setUint16(52, sizeZ, true);
   bytes.set(bits, OCCUPANCY_HEADER_BYTES);
+  bytes.set(occupancy.faces.subarray(0, faceBytes), OCCUPANCY_HEADER_BYTES + expectedBits);
   return bytes;
 }
 
@@ -138,7 +146,9 @@ function decodeOccupancy(
     return undefined;
   }
   const expectedBits = occupancyBitCount(sizeX, sizeY, sizeZ);
-  if (bytes.byteLength < offset + OCCUPANCY_HEADER_BYTES + expectedBits) {
+  const facesAt = offset + OCCUPANCY_HEADER_BYTES + expectedBits;
+  const end = facesAt + sizeX * sizeY * sizeZ * 3;
+  if (bytes.byteLength < end) {
     return undefined;
   }
   return {
@@ -151,36 +161,38 @@ function decodeOccupancy(
     sizeX,
     sizeY,
     sizeZ,
-    bits: bytes.slice(
-      offset + OCCUPANCY_HEADER_BYTES,
-      offset + OCCUPANCY_HEADER_BYTES + expectedBits,
-    ),
+    bits: bytes.slice(offset + OCCUPANCY_HEADER_BYTES, facesAt),
+    faces: bytes.slice(facesAt, end),
   };
 }
 
-function occupancyCellOccupied(
+/**
+ * Where (0..1 along the segment) a line running from `from` to `to` through cell (ix, iy, iz) meets a surface in it, or
+ * -1. `start` and `delta` are the segment's, in cells.
+ */
+function surfaceCrossing(
   occupancy: AudioReverbOccupancy,
-  ix: number,
-  iy: number,
-  iz: number,
-): boolean {
-  if (
-    ix < 0 ||
-    iy < 0 ||
-    iz < 0 ||
-    ix >= occupancy.sizeX ||
-    iy >= occupancy.sizeY ||
-    iz >= occupancy.sizeZ
-  ) {
-    return false;
+  cell: readonly [number, number, number],
+  start: readonly [number, number, number],
+  delta: readonly [number, number, number],
+  from: number,
+  to: number,
+): number {
+  const [ix, iy, iz] = cell;
+  const { sizeX, sizeY, sizeZ } = occupancy;
+  if (ix < 0 || iy < 0 || iz < 0 || ix >= sizeX || iy >= sizeY || iz >= sizeZ) return -1;
+  const index = ix + sizeX * (iy + sizeY * iz);
+  if (((occupancy.bits[index >> 3] ?? 0) >> (index & 7)) & 1) return from;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const face = occupancy.faces[index * 3 + axis];
+    if (!face) continue;
+    const at = (cell[axis]! + face / 256 - start[axis]!) / delta[axis]!;
+    if (at >= from && at <= to) return at;
   }
-  const index = ix + occupancy.sizeX * (iy + occupancy.sizeY * iz);
-  const packed = occupancy.bits[index >> 3];
-  if (packed === undefined) return false;
-  return ((packed >> (index & 7)) & 1) === 1;
+  return -1;
 }
 
-/** Occupied voxels along the emitter→listener segment, saturated after two walls. */
+/** Surfaces the emitter→listener segment meets past its first cell (the emitter's own mesh), saturated after two walls. */
 export function occlusionFactor(
   emitter: { x: number; y: number; z: number },
   listener: { x: number; y: number; z: number },
@@ -233,16 +245,24 @@ export function occlusionFactor(
       ? Number.POSITIVE_INFINITY
       : firstPlane(startZ, stepZ) * tDeltaZ;
   const maxSteps = occupancy.sizeX + occupancy.sizeY + occupancy.sizeZ + 8;
+  const start = [startX, startY, startZ] as const, delta = [dx, dy, dz] as const;
+  // Both faces of one wall, or a face on the border of two cells, are one wall: closer together than half a cell.
+  const wallGap = Math.min(occupancy.voxelX, occupancy.voxelY, occupancy.voxelZ) / 2 /
+    Math.hypot(listener.x - emitter.x, listener.y - emitter.y, listener.z - emitter.z);
   let walls = 0;
-  let skippedStart = false;
+  let lastWall = Number.NEGATIVE_INFINITY;
+  let entered = 0;
   for (let step = 0; step < maxSteps; step += 1) {
-    if (skippedStart && occupancyCellOccupied(occupancy, ix, iy, iz)) {
-      walls += 1;
+    const left = Math.min(1, tMaxX, tMaxY, tMaxZ);
+    const wall = step === 0 ? -1 : surfaceCrossing(occupancy, [ix, iy, iz], start, delta, entered, left);
+    if (wall >= 0) {
+      if (wall - lastWall >= wallGap) walls += 1;
+      lastWall = wall;
       if (walls >= AUDIO_OCCLUSION_WALLS_TO_SATURATE) {
         return 1;
       }
     }
-    skippedStart = true;
+    entered = left;
     if (ix === endIx && iy === endIy && iz === endIz) {
       break;
     }
@@ -512,7 +532,11 @@ export async function collectStaticAudioGeometry(options: {
 }
 
 type InternalGrid = AudioReverbOccupancyGrid & {
+  /** Cells any surface touches. */
   occupied: Uint8Array;
+  /** Cells a slanted surface touches, and `AudioReverbOccupancy.faces`. */
+  slanted: Uint8Array;
+  faces: Uint8Array;
   originX: number;
   originY: number;
   originZ: number;
@@ -527,8 +551,8 @@ function occupancyFromGrid(grid: InternalGrid): AudioReverbOccupancy {
   const sizeZ = Math.max(1, Math.floor(grid.sizeZ));
   const cellCount = sizeX * sizeY * sizeZ;
   const bits = new Uint8Array(occupancyBitCount(sizeX, sizeY, sizeZ));
-  for (let i = 0; i < cellCount && i < grid.occupied.length; i += 1) {
-    if (grid.occupied[i] !== 0) {
+  for (let i = 0; i < cellCount && i < grid.slanted.length; i += 1) {
+    if (grid.slanted[i] !== 0) {
       bits[i >> 3] |= 1 << (i & 7);
     }
   }
@@ -543,6 +567,7 @@ function occupancyFromGrid(grid: InternalGrid): AudioReverbOccupancy {
     sizeY,
     sizeZ,
     bits,
+    faces: grid.faces,
   };
 }
 
@@ -552,6 +577,8 @@ function emptyGrid(): InternalGrid {
     sizeY: 1,
     sizeZ: 1,
     occupied: new Uint8Array(1),
+    slanted: new Uint8Array(1),
+    faces: new Uint8Array(3),
     originX: 0,
     originY: 0,
     originZ: 0,
@@ -600,11 +627,17 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
   const y = clampGridAxis(maxY - minY, AUDIO_OCCUPANCY_GRID_MAX_Y);
   const z = clampGridAxis(maxZ - minZ, AUDIO_OCCUPANCY_GRID_MAX_Z);
   const occupied = new Uint8Array(x.size * y.size * z.size);
+  const slanted = new Uint8Array(occupied.length);
+  const faces = new Uint8Array(occupied.length * 3);
+  /** Share of each cell's cross-section its surfaces square to each axis cover. */
+  const covered = new Float32Array(faces.length);
   const grid: InternalGrid = {
     sizeX: x.size,
     sizeY: y.size,
     sizeZ: z.size,
     occupied,
+    slanted,
+    faces,
     originX: minX,
     originY: minY,
     originZ: minZ,
@@ -617,6 +650,7 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
   const halfX = grid.voxelX / 2;
   const halfY = grid.voxelY / 2;
   const halfZ = grid.voxelZ / 2;
+  const lows = [grid.originX, grid.originY, grid.originZ], sizes = [grid.voxelX, grid.voxelY, grid.voxelZ];
   // Mark the voxels of the triangle's bounds that the triangle itself touches:
   // a slanted wall marks a band of voxels, not the box around it.
   const markTriangle = (triangle: AudioReverbTriangle) => {
@@ -626,9 +660,10 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
     const x1 = Math.max(triangle.ax, triangle.bx, triangle.cx);
     const y1 = Math.max(triangle.ay, triangle.by, triangle.cy);
     const z1 = Math.max(triangle.az, triangle.bz, triangle.cz);
-    const ix0 = Math.max(0, Math.floor((x0 - grid.originX) / grid.voxelX));
-    const iy0 = Math.max(0, Math.floor((y0 - grid.originY) / grid.voxelY));
-    const iz0 = Math.max(0, Math.floor((z0 - grid.originZ) / grid.voxelZ));
+    // A face on the grid's far border belongs to the last cell.
+    const ix0 = Math.min(grid.sizeX - 1, Math.max(0, Math.floor((x0 - grid.originX) / grid.voxelX)));
+    const iy0 = Math.min(grid.sizeY - 1, Math.max(0, Math.floor((y0 - grid.originY) / grid.voxelY)));
+    const iz0 = Math.min(grid.sizeZ - 1, Math.max(0, Math.floor((z0 - grid.originZ) / grid.voxelZ)));
     const ix1 = Math.min(
       grid.sizeX - 1,
       Math.floor((x1 - grid.originX) / grid.voxelX),
@@ -641,23 +676,96 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
       grid.sizeZ - 1,
       Math.floor((z1 - grid.originZ) / grid.voxelZ),
     );
+    const square = squareAxis(triangle);
     for (let iz = iz0; iz <= iz1; iz += 1) {
       for (let iy = iy0; iy <= iy1; iy += 1) {
         for (let ix = ix0; ix <= ix1; ix += 1) {
           const index = indexOf(ix, iy, iz);
-          if (occupied[index]) continue;
-          if (triangleTouchesBox(
+          if (slanted[index]) continue;
+          const center = [
             grid.originX + (ix + 0.5) * grid.voxelX,
             grid.originY + (iy + 0.5) * grid.voxelY,
             grid.originZ + (iz + 0.5) * grid.voxelZ,
-            halfX, halfY, halfZ, triangle,
-          )) occupied[index] = 1;
+          ] as const;
+          if (!triangleTouchesBox(center[0], center[1], center[2], halfX, halfY, halfZ, triangle)) continue;
+          occupied[index] = 1;
+          if (!square) {
+            slanted[index] = 1;
+            continue;
+          }
+          const { axis, at } = square;
+          const cell = [ix, iy, iz][axis]!;
+          // Never on the cell's border, so a line that enters or leaves the cell there still meets it. Of several
+          // surfaces square to one axis the nearest to the origin stands for all, in every cell alike.
+          const face = Math.min(255, Math.max(1, Math.round(((at(center) - lows[axis]!) / sizes[axis]! - cell) * 256)));
+          covered[index * 3 + axis]! += crossSectionCover(triangle, axis, lows, sizes, [ix, iy, iz]);
+          const kept = faces[index * 3 + axis]!;
+          if (!kept || face < kept) faces[index * 3 + axis] = face;
         }
       }
     }
   };
   for (const triangle of geometry.triangles) markTriangle(triangle);
+  // The rim of a floor tile or a wall's end blocks no line that passes above or beside it.
+  for (let index = 0; index < faces.length; index += 1) if (covered[index]! < MIN_FACE_COVER) faces[index] = 0;
   return grid;
+}
+
+/** Cosine (about 14 degrees) within which a surface counts as square to an axis. */
+const SQUARE_COSINE = 0.97;
+
+/** Share of a cell's cross-section that surfaces square to an axis cover before they block a line along it. */
+const MIN_FACE_COVER = 0.5;
+
+/** Share of the cell's cross-section along `axis` that the triangle covers. */
+function crossSectionCover(
+  t: AudioReverbTriangle, axis: number, lows: readonly number[], sizes: readonly number[], cell: readonly number[],
+): number {
+  const u = (axis + 1) % 3, v = (axis + 2) % 3;
+  // In the cell's own units.
+  const along = (x: number, y: number, z: number, on: number) =>
+    ((on === 0 ? x : on === 1 ? y : z) - lows[on]!) / sizes[on]! - cell[on]!;
+  const au = along(t.ax, t.ay, t.az, u), av = along(t.ax, t.ay, t.az, v);
+  const bu = along(t.bx, t.by, t.bz, u), bv = along(t.bx, t.by, t.bz, v);
+  const cu = along(t.cx, t.cy, t.cz, u), cv = along(t.cx, t.cy, t.cz, v);
+  // A triangle within the cell needs no cutting: a dense mesh has many, and the bake has a time limit.
+  if (Math.min(au, av, bu, bv, cu, cv) >= 0 && Math.max(au, av, bu, bv, cu, cv) <= 1)
+    return Math.abs(cu * av - au * cv + au * bv - bu * av + bu * cv - cu * bv) / 2;
+  // Cut to the cell's unit square.
+  let ring: Array<[number, number]> = [[au, av], [bu, bv], [cu, cv]];
+  for (const [on, edge, sign] of [[0, 0, 1], [0, 1, -1], [1, 0, 1], [1, 1, -1]] as const) {
+    ring = ring.flatMap((point, index) => {
+      const before = ring[(index || ring.length) - 1]!;
+      const here = (point[on] - edge) * sign, there = (before[on] - edge) * sign;
+      const cut: Array<[number, number]> = [];
+      if ((here < 0) !== (there < 0)) {
+        const part = there / (there - here);
+        cut.push([before[0] + (point[0] - before[0]) * part, before[1] + (point[1] - before[1]) * part]);
+      }
+      if (here >= 0) cut.push(point);
+      return cut;
+    });
+  }
+  return Math.abs(ring.reduce((sum, point, index) => {
+    const before = ring[(index || ring.length) - 1]!;
+    return sum + before[0] * point[1] - point[0] * before[1];
+  }, 0)) / 2;
+}
+
+/** The axis a triangle is square to and where its plane lies along it beside a point; null for a slanted or empty one. */
+function squareAxis(t: AudioReverbTriangle): { axis: number; at: (point: readonly number[]) => number } | null {
+  const ux = t.bx - t.ax, uy = t.by - t.ay, uz = t.bz - t.az;
+  const vx = t.cx - t.ax, vy = t.cy - t.ay, vz = t.cz - t.az;
+  const normal = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  const length = Math.hypot(normal[0]!, normal[1]!, normal[2]!);
+  const axis = normal.findIndex((value) => Math.abs(value) >= SQUARE_COSINE * length);
+  if (axis < 0 || length === 0) return null;
+  const corner = [t.ax, t.ay, t.az];
+  return { axis, at: (point) => {
+    let offset = 0;
+    for (let other = 0; other < 3; other += 1) if (other !== axis) offset += normal[other]! * (point[other]! - corner[other]!);
+    return corner[axis]! - offset / normal[axis]!;
+  } };
 }
 
 /** Separating-axis triangle / axis-aligned box test; touching counts as overlap. */

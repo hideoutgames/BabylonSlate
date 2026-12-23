@@ -102,6 +102,18 @@ describe("Extension packages", () => {
     expect((await inspectHextension(await exportExtensionZip(target, installed))).settings.extensionGuid).toBe("tools");
   });
 
+  it("leaves an extension's own Git repository out of its package, and ignores one inside a package", async () => {
+    const { source, descriptor } = await extensionPackage();
+    await source.mkdir("extensions/tools/.git", true);
+    await source.writeText("extensions/tools/.git/config", "private");
+    await source.writeText("extensions/tools/assets/.git", "gitdir: private");
+    const packed = decodeProjectZip(await exportExtensionZip(source, descriptor));
+    expect(packed.map((file) => file.path).filter((path) => path.includes(".git"))).toEqual([]);
+
+    const incoming = await inspectHextension(encodeProjectZip([...packed, { path: ".git/hooks/pre-commit", data: text("private") }]));
+    expect(incoming.files.map((file) => file.path).filter((path) => path.includes(".git"))).toEqual([]);
+  });
+
   it("requires replacement for same-version imports and removes obsolete files only after confirmation", async () => {
     const { source, descriptor, incoming } = await extensionPackage();
     await source.writeText("extensions/tools/obsolete.js", "old");

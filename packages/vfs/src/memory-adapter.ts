@@ -1,7 +1,7 @@
 import { checkStorageRevision, checkWriteRevision, StorageReadCounter, validateStorageRange } from "./storage-range";
 import { isStagedWrite } from "./staged-write";
 import { byName, projectRelativePath } from "./project-path";
-import { isStorageNotFound, StorageNotFoundError } from "@haptic/core";
+import { isStorageNotFound, PROJECT_FILE, StorageNotFoundError } from "@haptic/core";
 import type {
   DirEntry,
   FileStat,
@@ -70,6 +70,12 @@ export class MemoryStorageAdapter implements ProjectStorage {
       const name = id.includes(":") ? id.slice(id.indexOf(":") + 1) : id;
       return { id, name, tier: this.tier };
     });
+  }
+
+  async readStoredManifest(handle: ProjectFolderHandle): Promise<string> {
+    const node = this.roots.get(handle.id)?.children.get(PROJECT_FILE);
+    if (node?.kind !== "file") throw new StorageNotFoundError(PROJECT_FILE);
+    return textDecoder.decode(node.data);
   }
 
   getCurrentFolder(): ProjectFolderHandle | null {

@@ -389,12 +389,22 @@ export function overlaySlotSchema(parent: { components: readonly { classId: stri
 /**
  * An actor's own visual when it is one scale-sized element (`overlayActorSizesToContent`): its first root scale-sized
  * component that draws (a 2D Button beside one is interaction-only), else its root 2D Button. The actor's rectangle and
- * this visual are one element: its Size to Content is either one's, and its content both their slotted children.
+ * this visual are one element: its Size to Content is either one's, its Content Padding the visual's
+ * (`overlayActorElementPadding`), and its content both their slotted children.
  */
 export function overlayActorRootVisual<C extends { classId: string; destroyed?: boolean; parentId?: string | null }>(actor: { components: readonly C[] }): C | undefined {
   if (!overlayActorSizesToContent(actor)) return undefined;
   const roots = actor.components.filter((component) => !component.destroyed && !component.parentId && SCALE_SIZED_CLASSES.has(component.classId));
   return roots.find((component) => component.classId !== "2DButtonComponent") ?? roots[0];
+}
+
+/**
+ * An actor element's Content Padding: its root visual's (`overlayActorRootVisual`), one setting for both, which insets
+ * its child actors and the visual's child components alike; without a root visual the actor's own.
+ */
+export function overlayActorElementPadding(actor: Pick<SlotActor, "components"> & { layoutContainer?: unknown }): OverlayLayoutInsets {
+  const visual = overlayActorRootVisual(actor);
+  return overlayContainerPadding(normalizeOverlayLayoutContainer(visual ? visual.properties?.layoutContainer : actor.layoutContainer));
 }
 
 /** Whether an actor's element asks to size itself to its content: Size to Content on the actor or on its root visual. */

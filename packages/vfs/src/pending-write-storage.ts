@@ -62,6 +62,7 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
   readonly needsReconnect?: () => Promise<boolean>;
   readonly reconnectFolder?: (validate?: (candidate: ProjectStorage) => Promise<void>) => Promise<ProjectFolderHandle>;
   readonly deleteProject?: (handle: ProjectFolderHandle) => Promise<void>;
+  readonly readStoredManifest?: (handle: ProjectFolderHandle) => Promise<string>;
   readonly withReadScope?: <T>(operation: (storage: ProjectStorageReader) => Promise<T>) => Promise<T>;
   readonly getReadMetrics?: () => StorageReadMetrics;
   readonly listStagedWrites?: (path: string) => Promise<DirEntry[]>;
@@ -73,6 +74,7 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
     if (inner.needsReconnect) this.needsReconnect = () => inner.needsReconnect!();
     if (inner.reconnectFolder) this.reconnectFolder = (validate) => inner.reconnectFolder!(validate);
     if (inner.deleteProject) this.deleteProject = (handle) => inner.deleteProject!(handle);
+    if (inner.readStoredManifest) this.readStoredManifest = (handle) => inner.readStoredManifest!(handle);
     if (inner.getReadMetrics) this.getReadMetrics = () => inner.getReadMetrics!();
     if (inner.listStagedWrites) this.listStagedWrites = (path) => inner.listStagedWrites!(path);
     if (inner.withReadScope) {

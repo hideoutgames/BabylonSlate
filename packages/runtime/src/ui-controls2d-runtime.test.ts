@@ -297,4 +297,30 @@ describe("SceneLayer control runtime integration", () => {
       expect(actor.getVariable("eventValue")).toBeUndefined();
     } finally { runtime.stop(); }
   });
+
+  it("answers a typed text by its serial, after what a graph made of it and also when the text is refused", async () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("form", "Form", { classId: "Form", components: [{ id: "field", classId: "2DTextInputComponent", properties: {} }] })];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+      playScene: createDefaultScene(), sceneLayerLibrary: { form: layer }, onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.loadScripts([{ assetGuid: "form-script", classId: "Form", parentClassId: "SceneLayerActor", anchors: [],
+        source: `export function Typed(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "field"), "setUIControlText", { text: ctx.args.text.toUpperCase() }); }`,
+        entryPoints: [{ name: "Typed", event: "onUITextChanged", componentId: "field", isAsync: false }],
+      }]);
+      runtime.realizePlayWorld(); const live = runtime.createSceneLayer("form")!; runtime.start();
+      const actor = runtime.getWorld().findActor(`${live.guid}:form`)!;
+      const type = (value: string, serial: number) => {
+        commands.length = 0;
+        runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: live.guid, actorGuid: actor.guid, componentId: "field", action: "change", value, serial });
+        return commands.flatMap((command) => command.type === "setUIControl2D" ? [[command.uiControl.properties.text, command.answers]] : []);
+      };
+      const answers = type("ab", 1);
+      expect(answers.at(-1)).toEqual(["AB", 1]);
+      expect(answers.slice(0, -1).every(([, serial]) => serial === undefined)).toBe(true);
+      actor.components[0]!.setVariable("readOnly", true);
+      expect(type("abc", 2)).toEqual([["AB", 2]]);
+    } finally { runtime.stop(); }
+  });
 });

@@ -17,6 +17,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { ToHalfFloat } from "@babylonjs/core/Misc/textureTools";
 import type { Scene } from "@babylonjs/core/scene";
 import {
+  beginSkyTable,
   computeSkyTable,
   DEFAULT_SCENE_SUN_COLOR,
   DEFAULT_SCENE_SUN_INTENSITY,
@@ -24,6 +25,7 @@ import {
   sampleSkyTable,
   SKY_TABLE_HEIGHT,
   SKY_TABLE_WIDTH,
+  skySunColor,
   type SkyAtmosphereSettings,
   type SkyTable,
 } from "@haptic/core";
@@ -35,6 +37,7 @@ import { drawSkyAfterOpaque } from "./sky-draw-order";
 import { SKY_CAPTURE_SHADER, SKY_SAMPLERS, SKY_SHADER, SKY_UNIFORMS, skyNeutral } from "./sky-shader";
 import { setSunTint } from "./sun-tint";
 import { environmentPlaceholder } from "./haptic-lighting-block";
+import { variantSwapsTolerated } from "./variant-swaps";
 import { sceneFogGlowShare } from "./scene-fog-block";
 import { setSkyFog, type SkyFogColors } from "./sky-fog";
 import type { ResourceLease } from "./resource-cache";
@@ -48,6 +51,14 @@ const DISC_RADIANCE = 22;
 /** How far the sun may turn before the sky's table (its height, in sine) and the light it gives are worked out again. */
 const TABLE_STEP = 0.0015;
 const CUBE_STEP = 0.006;
+/** Table rows worked out per frame while the sun moves: about an eighth of the table, a millisecond or so. */
+const TABLE_ROWS_PER_FRAME = 12;
+/**
+ * A sun this much higher or lower than at the last look (in sine), or not looked at for this long, did not get there
+ * by moving on screen: its whole table is worked out at once.
+ */
+const SUN_CUT = 0.05;
+const SUN_CUT_MS = 250;
 /** A sun that keeps moving renews the light it gives at most this often. */
 const CUBE_INTERVAL_MS = 200;
 
@@ -166,12 +177,23 @@ export class AtmosphereSky {
   private pictures: ResourceLease<CubeTexture> | null;
   private readonly tableTexture: RawTexture;
   private readonly tableData = new Uint16Array(SKY_TABLE_WIDTH * SKY_TABLE_HEIGHT * 2 * 4);
+  /** The sky shown, by the dome and in the light alike, and the height it is for: replaced only by a complete one. */
   private table: SkyTable;
   private tableSine: number;
+  /** The next table, worked out over a moving sun's frames. */
+  private build: { sine: number; advance: ReturnType<typeof beginSkyTable> } | null = null;
+  private builtFrame = -1;
+  private seenSine: number;
+  private seenAt: number;
+  /** What the air leaves of the sunlight, and the sun height it is for: ahead of the table while that is worked out. */
+  private sunColor: SkyTable["sun"];
+  private sunColorSine: number;
   private readonly sun: SkySun = { toSun: defaultSun.clone(), r: 0, g: 0, b: 0 };
   private readonly cubeSun: SkySun = { toSun: new Vector3(), r: NaN, g: NaN, b: NaN };
   private cube: SkyCube | null = null;
   private cubeAt = -Infinity;
+  /** The sun height of the table the cube was drawn with. */
+  private cubeSine = NaN;
   private capture: EffectWrapper | null = null;
   private captureFailed = false;
   private disposed = false;
@@ -186,8 +208,10 @@ export class AtmosphereSky {
     this.settings = settings;
     this.pictures = pictures;
     readSun(scene, this.sun);
-    this.tableSine = this.sun.toSun.y;
+    this.tableSine = this.seenSine = this.sunColorSine = this.sun.toSun.y;
+    this.seenAt = performance.now();
     this.table = computeSkyTable(settings, this.tableSine);
+    this.sunColor = this.table.sun;
     this.writeTable();
     this.tableTexture = new RawTexture(this.tableData, SKY_TABLE_WIDTH, SKY_TABLE_HEIGHT * 2, Constants.TEXTUREFORMAT_RGBA, scene, false, false,
       Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT);
@@ -209,7 +233,7 @@ export class AtmosphereSky {
       if (effect) this.bind(effect, scene.imageProcessingConfiguration.applyByPostProcess);
     });
     this.material = material;
-    setSunTint(scene, this, this.table.sun);
+    setSunTint(scene, this, this.sunColor);
     this.colorFog();
     pictures?.ready?.catch((error: unknown) => {
       if (this.disposed) return;
@@ -232,9 +256,14 @@ export class AtmosphereSky {
     return this.readyPictures() !== null;
   }
 
+  /** The sun height the sky shows: a moving sun's follows it by a few frames. */
+  get shownSine(): number {
+    return this.tableSine;
+  }
+
   private bind(effect: Effect, linear: boolean): void {
     this.follow();
-    const { toSun, r, g, b } = this.sun, tint = this.table.sun, sky = this.table.skyIrradiance;
+    const { toSun, r, g, b } = this.sun, tint = this.sunColor, sky = this.table.skyIrradiance;
     const pictures = this.readyPictures();
     effect.setTexture("skyTable", this.tableTexture);
     effect.setTexture("skyPictures", pictures ?? environmentPlaceholder(this.scene));
@@ -253,17 +282,47 @@ export class AtmosphereSky {
     }
   }
 
+  /**
+   * The table for a sun at `sine` once it is complete, or null: the one shown stands. A world view's steady frames
+   * under a moving sun work it out in parts. Whatever draws once (a load, a preview, a strict readiness probe) and a sun
+   * that jumped get it whole.
+   */
+  private nextTable(sine: number): { sine: number; table: SkyTable } | null {
+    const now = performance.now(), moving = Math.abs(sine - this.seenSine) < SUN_CUT && now - this.seenAt < SUN_CUT_MS;
+    this.seenSine = sine;
+    this.seenAt = now;
+    const stale = Math.abs(sine - this.tableSine) >= TABLE_STEP;
+    if (!moving || !variantSwapsTolerated()) {
+      this.build = null;
+      return stale ? { sine, table: computeSkyTable(this.settings, sine) } : null;
+    }
+    // A table begun is finished for the height it was begun at, or a sun faster than one would never show any.
+    if (!this.build && !stale) return null;
+    const frame = this.scene.getEngine().frameId;
+    if (frame === this.builtFrame) return null;
+    this.builtFrame = frame;
+    const build = this.build ??= { sine, advance: beginSkyTable(this.settings, sine) };
+    const table = build.advance(TABLE_ROWS_PER_FRAME);
+    if (!table) return null;
+    this.build = null;
+    return { sine: build.sine, table };
+  }
+
   /** Reads the sun and works out its sky again once it stands enough higher or lower. */
   follow(): void {
     const { sun, fogSun } = this;
     readSun(this.scene, sun);
-    const sine = sun.toSun.y, risen = Math.abs(sine - this.tableSine) >= TABLE_STEP;
+    const sine = sun.toSun.y, risen = this.nextTable(sine);
     if (risen) {
-      this.tableSine = sine;
-      this.table = computeSkyTable(this.settings, sine);
+      this.tableSine = risen.sine;
+      this.table = risen.table;
       this.writeTable();
       this.tableTexture.update(this.tableData);
-      setSunTint(this.scene, this, this.table.sun);
+    }
+    if (Math.abs(sine - this.sunColorSine) >= TABLE_STEP) {
+      this.sunColorSine = sine;
+      this.sunColor = skySunColor(this.settings, sine);
+      setSunTint(this.scene, this, this.sunColor);
     }
     const linear = this.scene.imageProcessingConfiguration.applyByPostProcess;
     if (risen || linear !== this.fogLinear || sun.r !== fogSun.r || sun.g !== fogSun.g || sun.b !== fogSun.b || !sun.toSun.equals(fogSun.toSun)) this.colorFog();
@@ -306,6 +365,7 @@ export class AtmosphereSky {
     const { sun, cubeSun } = this;
     const strength = Math.max(sun.r, sun.g, sun.b, 1e-6);
     const moved = !(Vector3.DistanceSquared(sun.toSun, cubeSun.toSun) < CUBE_STEP * CUBE_STEP) ||
+      !(Math.abs(this.tableSine - this.cubeSine) < CUBE_STEP) ||
       !(Math.max(Math.abs(sun.r - cubeSun.r), Math.abs(sun.g - cubeSun.g), Math.abs(sun.b - cubeSun.b)) <= strength * 0.01);
     if (this.cube && (!moved || performance.now() - this.cubeAt < CUBE_INTERVAL_MS)) return { cube: this.cube.cube, pending: false };
     if (!this.captureReady()) return { cube: this.cube?.cube ?? null, pending: !this.captureFailed };
@@ -316,11 +376,17 @@ export class AtmosphereSky {
     this.cube?.release();
     this.cube = next;
     this.cubeAt = performance.now();
+    this.cubeSine = this.tableSine;
     cubeSun.toSun.copyFrom(sun.toSun);
     cubeSun.r = sun.r;
     cubeSun.g = sun.g;
     cubeSun.b = sun.b;
     return { cube: next.cube, pending: false };
+  }
+
+  /** Draws the light again at the next `environment()`: the last cube's never arrived. */
+  renewLight(): void {
+    this.cubeSun.r = NaN;
   }
 
   private captureReady(): boolean {

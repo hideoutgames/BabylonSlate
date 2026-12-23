@@ -80,6 +80,7 @@
     "./png-encode": "./src/png-encode.ts",
     "./scene-load-readiness": "./src/scene-load-readiness.ts",
     "./spawnable-lights": "./src/spawnable-lights.ts",
+    "./material-failures": "./src/material-failures.ts",
     "./lifecycle-pause": "./src/lifecycle-pause.ts",
     "./gl-error-trace": "./src/gl-error-trace.ts",
     "./preserve-drawing-buffer-setting": "./src/preserve-drawing-buffer-setting.ts",

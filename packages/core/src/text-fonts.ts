@@ -4,12 +4,27 @@ import { parseText2DProperties } from "./text2d";
 /** How a text draws its Font: 3D Text's facetype glyphs, MSDF 2D Text's atlas, or Bitmap 2D Text's FontFace. */
 export type TextFontMode = "facetype" | "msdf" | "bitmap";
 
-/** A Font a text asks for. `null` is a 2D Text without a Font of its own: it asks for the project Default Font. */
+/** A Font a text asks for. `null` is a 2D Text without a Font of its own, or a UI control's label: it asks for the project Default Font. */
 export type DocumentTextFont = readonly [guid: string | null, mode: TextFontMode];
 
 const TEXT_2D_CLASS_IDS: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichTextComponent"]);
+/** The UI controls that draw a Bitmap label, which has no Font setting. */
+const LABELLED_CONTROL_CLASS_IDS: ReadonlySet<string> = new Set(["2DTextInputComponent", "2DNumericInputComponent", "2DDropdownComponent"]);
 const ENGINE_COMPONENTS: ReadonlySet<string> = new Set(ENGINE_COMPONENT_CLASS_IDS);
 const documentTextFontsCache = new WeakMap<object, readonly DocumentTextFont[]>();
+
+/** The Font a component's text asks for; null for a component that draws none, or draws the bundled 3D face. */
+export function componentTextFont(classId: unknown, properties: Record<string, unknown> | undefined): DocumentTextFont | null {
+  if (classId === "Text3DComponent") {
+    const guid = properties?.fontAssetGuid;
+    return typeof guid === "string" && guid ? [guid, "facetype"] : null;
+  }
+  if (typeof classId !== "string") return null;
+  if (LABELLED_CONTROL_CLASS_IDS.has(classId)) return [null, "bitmap"];
+  if (!TEXT_2D_CLASS_IDS.has(classId)) return null;
+  const text = parseText2DProperties(properties);
+  return [text.fontAssetGuid, text.renderer === "msdf" ? "msdf" : "bitmap"];
+}
 
 /**
  * The Fonts the texts anywhere in `document` (a Scene, Scene Layer, Class graph, Prefab or any payload) ask for, by a
@@ -26,13 +41,8 @@ export function documentTextFonts(document: unknown): readonly DocumentTextFont[
     if (!value || typeof value !== "object") return;
     if (Array.isArray(value)) { for (const child of value) inspect(child); return; }
     const row = value as Record<string, unknown>;
-    const properties = row.properties as Record<string, unknown> | undefined;
-    if (row.classId === "Text3DComponent") {
-      if (typeof properties?.fontAssetGuid === "string" && properties.fontAssetGuid) fonts.push([properties.fontAssetGuid, "facetype"]);
-    } else if (typeof row.classId === "string" && TEXT_2D_CLASS_IDS.has(row.classId)) {
-      const text = parseText2DProperties(properties);
-      fonts.push([text.fontAssetGuid, text.renderer === "msdf" ? "msdf" : "bitmap"]);
-    }
+    const font = componentTextFont(row.classId, row.properties as Record<string, unknown> | undefined);
+    if (font) fonts.push(font);
     for (const child of Object.values(row)) if (child && typeof child === "object") inspect(child);
   };
   inspect(document);
@@ -44,7 +54,7 @@ type GraphNodeLike = { id?: unknown; type?: unknown; data?: Record<string, unkno
 type GraphSliceLike = { nodes?: readonly GraphNodeLike[]; edges?: ReadonlyArray<{ target?: unknown; targetHandle?: unknown }> };
 
 /**
- * Whether a Class graph may add a 2D Text at runtime, which then asks for the Default Font: an Add Component node whose
+ * Whether a Class graph may add a 2D Text or a labelled UI control at runtime, which then asks for the Default Font: an Add Component node whose
  * Class is wired from another node, names a text component, or names anything but an engine component (a component
  * Class may derive from a text one). Conservative: a false "may" only ships a Font the game does not draw.
  */
@@ -59,7 +69,7 @@ export function graphMayAddTextComponents(graph: unknown): boolean {
       const classId = node.data?.["default:classId"];
       const literal = typeof classId === "string" ? classId.trim() : "";
       if (!literal) continue;
-      if (TEXT_2D_CLASS_IDS.has(literal) || !ENGINE_COMPONENTS.has(literal)) return true;
+      if (TEXT_2D_CLASS_IDS.has(literal) || LABELLED_CONTROL_CLASS_IDS.has(literal) || !ENGINE_COMPONENTS.has(literal)) return true;
     }
   }
   return false;
@@ -67,7 +77,7 @@ export function graphMayAddTextComponents(graph: unknown): boolean {
 
 /**
  * Whether anything in `document` draws with, or may create text that draws with, the project Default Font: a 2D Text
- * or 2D Rich Text without a Font of its own, or (for a Class graph) a runtime Add Component that may add one.
+ * or 2D Rich Text without a Font of its own, a UI control's label, or (for a Class graph) a runtime Add Component that may add one.
  */
 export function documentMayUseDefaultFont(document: unknown): boolean {
   return documentTextFonts(document).some(([guid]) => !guid) || graphMayAddTextComponents(document);

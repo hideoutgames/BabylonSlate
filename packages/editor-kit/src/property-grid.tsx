@@ -344,6 +344,10 @@ export type PropertyRow =
       sensitivity?: number;
       onChange: (value: RangeValue) => void;
       onCommit?: (value: RangeValue) => void;
+      /** A multi-selection's own ranges, `value`'s first: while `mixed`, an edit changes that end of each. */
+      itemValues?: RangeValue[];
+      onItemValuesChange?: (values: RangeValue[]) => void;
+      onItemValuesCommit?: (values: RangeValue[]) => void;
     })
   | (PropertyRowBase & {
       /** A built-in range Structure value (`{ Min, Max }`); vector and rotator kinds expand per axis. */
@@ -353,6 +357,10 @@ export type PropertyRow =
       defaultValue?: RangeFieldValue;
       onChange: (value: RangeFieldValue) => void;
       onCommit?: (value: RangeFieldValue) => void;
+      /** As on a `range` row. */
+      itemValues?: RangeFieldValue[];
+      onItemValuesChange?: (values: RangeFieldValue[]) => void;
+      onItemValuesCommit?: (values: RangeFieldValue[]) => void;
     })
   | (PropertyRowBase & {
       /** A built-in curve Structure value (`{ Keys, Before, After }`); expands to the curve editor. */
@@ -391,6 +399,9 @@ export type PropertyRow =
       value: Color4Value;
       defaultValue?: Color4Value;
       onChange: (value: Color4Value) => void;
+      /** A multi-selection's own values, `value`'s first: while `mixed`, an alpha edit keeps each one's color. */
+      itemValues?: Color4Value[];
+      onItemValuesChange?: (values: Color4Value[]) => void;
     })
   | (PropertyRowBase & {
       /** A host-rendered control (an extension's property editor). Never copied or pasted. */
@@ -671,6 +682,8 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
     items?: Vector3Value[];
     latest: Vector3Value;
   } | null>(null);
+  /** The values as a linked edit began, which a cancel puts back; every edit clears it when it ends. */
+  const linkedStartRef = useRef<{ value: Vector3Value; items?: Vector3Value[] } | null>(null);
   // A value changed elsewhere (gizmo, undo) starts the next edit from it.
   useEffect(() => {
     const edit = linkedEditRef.current;
@@ -683,6 +696,7 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
       items: items?.map((item) => [...item] as Vector3Value),
       latest: row.value,
     });
+    linkedStartRef.current ??= { value: row.value, items };
     edit.latest = editVectorAxis(edit.value, index, next, axes.length, primaryLinked);
     if (edit.items && row.onItemValuesChange) {
       row.onItemValuesChange(
@@ -693,6 +707,19 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
     } else {
       row.onChange(edit.latest);
     }
+  };
+  // Scaling back from the edited axis alone would give every item the first one's value there.
+  const cancelLinked = (source: "drag" | "typed") => {
+    const start = linkedStartRef.current;
+    linkedStartRef.current = null;
+    linkedEditRef.current = null;
+    if (start?.items && row.onItemValuesChange) {
+      row.onItemValuesChange(start.items);
+      if (source === "drag") row.onItemValuesCommit?.(start.items);
+      return;
+    }
+    if (start) row.onChange(start.value);
+    if (source === "drag") row.onCommit?.(start?.value ?? row.value, source);
   };
   return (
     <div
@@ -744,6 +771,7 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
               if (linked) {
                 const base = linkedEditRef.current?.value ?? row.value;
                 linkedEditRef.current = null;
+                linkedStartRef.current = null;
                 row.onCommit?.(editVectorAxis(base, index, next, axes.length, primaryLinked), source);
                 return;
               }
@@ -752,6 +780,7 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
               value[index] = next;
               row.onCommit?.(value as typeof row.value, source);
             }}
+            onCancel={linked ? cancelLinked : undefined}
             data-testid={`property-${row.id}-${axis.toLowerCase()}`}
           />
         </div>
@@ -1089,13 +1118,13 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       );
     }
     case "range": {
-      const [low, high] = row.value;
+      const range = ([Min, Max]: RangeValue): RangeFieldValue => ({ Min, Max });
       const tuple = (next: RangeFieldValue): RangeValue => [Number(next.Min), Number(next.Max)];
       return (
         <RangeField
           kind="float"
           aria-label={name}
-          value={{ Min: low, Max: high }}
+          value={range(row.value)}
           mixed={row.mixed}
           min={row.min}
           max={row.max}
@@ -1103,6 +1132,9 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           disabled={row.disabled}
           onChange={(next) => row.onChange(tuple(next))}
           onCommit={(next) => row.onCommit?.(tuple(next))}
+          itemValues={row.itemValues?.map(range)}
+          onItemValuesChange={row.onItemValuesChange && ((next) => row.onItemValuesChange!(next.map(tuple)))}
+          onItemValuesCommit={(next) => row.onItemValuesCommit?.(next.map(tuple))}
           data-testid={`property-${row.id}`}
         />
       );
@@ -1118,6 +1150,9 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           disabled={row.disabled}
           onChange={row.onChange}
           onCommit={row.onCommit}
+          itemValues={row.itemValues}
+          onItemValuesChange={row.onItemValuesChange}
+          onItemValuesCommit={row.onItemValuesCommit}
           data-testid={`property-${row.id}`}
         />
       );
@@ -1166,6 +1201,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       );
     case "color4": {
       const [r, g, b, a] = row.value;
+      const items = row.onItemValuesChange ? row.itemValues : undefined;
       return (
         <ColorField
           id={`property-${row.id}`}
@@ -1174,6 +1210,9 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           alpha={a}
           mixed={row.mixed}
           alphaMixed={row.mixed}
+          alphaItemValues={items?.map((item) => item[3])}
+          onAlphaItemsChange={items && ((alphas) =>
+            row.onItemValuesChange!(items.map((item, index) => [item[0], item[1], item[2], alphas[index] ?? item[3]])))}
           disabled={row.disabled}
           onChange={([nextR, nextG, nextB]) => row.onChange([nextR, nextG, nextB, a])}
           onAlphaChange={(alpha) => row.onChange([r, g, b, alpha])}
@@ -1237,7 +1276,7 @@ function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
   const rowIdRef = useRef<string | null>(null);
   // A right press focuses a field before contextmenu fires, so whether the
   // user was typing is read at the press.
-  const pressRef = useRef<{ target: EventTarget | null; editing: boolean } | null>(null);
+  const pressRef = useRef<{ target: EventTarget | null; editing: boolean; released: boolean } | null>(null);
   const { menu, closeMenu, bind } = useContextMenu({
     items: (): ContextMenuItem[] => {
       const { rows: current, readOnly: locked, docs: host } = latestRef.current;
@@ -1279,15 +1318,24 @@ function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
   };
   const onPointerDown = (event: ReactPointerEvent) => {
     const editing = event.target instanceof Element && isEditingText(event.target);
-    pressRef.current = { target: event.target, editing };
+    pressRef.current = { target: event.target, editing, released: false };
     const id = rowIdFor(event, editing);
     if (!id) return;
     rowIdRef.current = id;
     bind.onPointerDown(event);
     claimContextMenuEvent(event);
   };
+  const onPointerUp = (event: ReactPointerEvent) => {
+    if (pressRef.current) pressRef.current.released = true;
+    bind.onPointerUp(event);
+  };
   const onContextMenu = (event: ReactMouseEvent) => {
     const press = pressRef.current;
+    // Chromium follows a tap that selects a field's text with a contextmenu: that tap edits, only a hold opens the menu.
+    if (press?.released && (event.nativeEvent as PointerEvent).pointerType === "touch") {
+      claimContextMenuEvent(event);
+      return;
+    }
     const editing = press && press.target === event.target
       ? press.editing
       : event.target instanceof Element && isEditingText(event.target);
@@ -1306,7 +1354,7 @@ function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
       onPointerDown,
       onContextMenu,
       onPointerMove: bind.onPointerMove,
-      onPointerUp: bind.onPointerUp,
+      onPointerUp,
       onPointerCancel: bind.onPointerCancel,
     },
   };

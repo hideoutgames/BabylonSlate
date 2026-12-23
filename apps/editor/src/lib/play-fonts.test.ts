@@ -38,6 +38,16 @@ describe("font representation selection", () => {
   });
 });
 
+it("gives the label of a UI control the Default Font's face", () => {
+  const scene = (classId: string) => ({ ...createDefaultScene(), actors: [createActor("menu", "Menu", { components: [{ id: "control", classId, properties: {} }] })] });
+  const sources = [{ guid: "default", path: "default", type: "Font", payload: {} }];
+  for (const classId of ["2DTextInputComponent", "2DNumericInputComponent", "2DDropdownComponent"]) {
+    expect(fontGuidsForSceneRepresentation([scene(classId)], sources, "source", "default")).toEqual(["default"]);
+    expect(fontGuidsForSceneRepresentation([scene(classId)], sources, "msdf", "default")).toEqual([]);
+  }
+  expect(fontGuidsForSceneRepresentation([scene("2DSliderComponent")], sources, "source", "default")).toEqual([]);
+});
+
 describe("collectFontAssetEntries", () => {
   it("loads source bytes for Font assets and skips empty chunks", async () => {
     const entries = await collectFontAssetEntries(

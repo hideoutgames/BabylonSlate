@@ -614,6 +614,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     });
     this.objectLifetime.collector.addRootSource((visit) => this.scriptHost.latentFrames.forEach(visit));
     this.objectLifetime.collector.addRootSource((visit) => this.behaviourTrees.forEachBlackboardValue(visit));
+    this.objectLifetime.collector.addRootSource((visit) => this.scriptHost.code.visitOwnFields(visit));
     // A clip asset instance lives while it plays, even with no reference left.
     this.objectLifetime.collector.addRootSource((visit) => this.timelines.forEachPlayingInstance(visit));
     this.objectLifetime.collector.onRelease((object) => {
@@ -1295,8 +1296,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     for (const actor of this.world.getActors()) {
       for (const component of [...actor.components]) {
         if (!component.destroyed) {
-          component.destroyed = true;
           component.callOnDestroyed();
+          component.destroyed = true;
           this.textAppear.remove(component);
         }
       }

@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateCapsule } from "@babylonjs/core/Meshes/Builders/capsuleBuilder";
 import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
@@ -7,7 +7,7 @@ import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import { animBoneAxisVector, type AnimBoneModifier, type AnimSpringCollider } from "@haptic/core";
-import { actorRootOf, worldPoint, type BoneNode } from "./anim-bone-modifiers";
+import { actorRootOf, removeScale, worldPoint, type BoneNode } from "./anim-bone-modifiers";
 import { markEditorHelperMesh } from "./helper-mesh";
 import { isRigJointNode } from "./skeleton-preview";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
@@ -110,6 +110,7 @@ export function attachSkeletalControlPreview(root: TransformNode, scene: Scene):
     return bones.get(name) ?? null;
   };
   const axis = new Vector3();
+  const axes = new Matrix();
   return {
     update(changes) {
       let usedTargets = 0;
@@ -127,14 +128,14 @@ export function attachSkeletalControlPreview(root: TransformNode, scene: Scene):
           place(node, change.effector, change.effectorSpace, TARGET_COLOR);
           if (change.jointTarget) place(node, change.jointTarget, change.jointTargetSpace, JOINT_TARGET_COLOR);
         } else {
-          // Colliders sit on their bones; their sizes are in actor units, scaled as the actor root scales.
+          // Colliders sit on their bones; their offsets and sizes are in actor units, scaled as the actor root scales.
           const scale = Math.abs((actorRootOf(node as unknown as BoneNode).scaling.x)) || 1;
           for (const collider of change.settings.colliders) {
             const bone = boneOf(collider.bone);
             if (!bone) continue;
-            const world = bone.computeWorldMatrix(true);
+            const world = removeScale(axes.copyFrom(bone.computeWorldMatrix(true)));
             const mesh = colliderMesh(usedColliders++, collider, scale);
-            Vector3.TransformCoordinatesToRef(Vector3.FromArray(collider.offset), world, mesh.position);
+            Vector3.TransformCoordinatesToRef(Vector3.FromArray(collider.offset).scaleInPlace(scale), world, mesh.position);
             Vector3.TransformNormalToRef(Vector3.FromArray(animBoneAxisVector(collider.axis, "y")), world, axis);
             if (axis.lengthSquared() < 1e-12) axis.copyFrom(Vector3.UpReadOnly);
             // Capsules run along their axis (Y as built); a plane's disc faces along its normal (-Z as built).

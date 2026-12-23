@@ -77,9 +77,9 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   layer.actors = [
     { ...createActor("framed", "Framed Button", { classId: "SceneLayerActor", transform: { position: [10, -55, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: [
-        { id: "framed-panel", classId: "2DPanelComponent", properties: { source: "texture", textureGuid: TEXTURE_GUID, layoutContainer: { sizeToContent: true } } },
+        { id: "framed-panel", classId: "2DPanelComponent", properties: { source: "texture", textureGuid: TEXTURE_GUID, layoutContainer: { sizeToContent: true, ...pad } } },
         { id: "framed-hit", classId: "2DButtonComponent", properties: { layoutContainer: { sizeToContent: true } } },
-      ] }), layoutContainer: pad },
+      ] }) },
     createActor("framed-label", "Framed Label", { classId: "SceneLayerActor", parentId: "framed",
       components: [{ ...text, properties: { ...text.properties, text: "Start A New Game" } }] }),
   ];
@@ -147,6 +147,11 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
     return [w - tw, h - th, tw];
   };
   await expect.poll(fitted).toEqual([expect.closeTo(20, 3), expect.closeTo(20, 3), expect.any(Number)]);
+  // The actor and its button are one element with one Content Padding: it is stored on the button, whose card row shows it too.
+  const stored = (await layerActors(page)).find((actor) => actor.id === button.id)!;
+  expect(stored.layoutContainer).toBeUndefined();
+  expect(stored.components[0]!.properties.layoutContainer).toEqual({ sizeToContent: true, paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 });
+  await expect(inspector.getByTestId(`property-${button.id}-${button.components[0]!.id}-padding`)).toHaveValue(await padding.inputValue());
   const short = (await fitted())[2]!;
   expect(short).toBeGreaterThan(20);
   // Zoom the view in about the buttons for the screenshots.
@@ -270,8 +275,8 @@ test("a 2D Panel placed in an Overlay Box hugs its text with no Size to Content,
     createActor("box", "Box", { classId: "SceneLayerActor", components: [{ id: "overlay", classId: "2DOverlayBoxComponent", properties: { width: 360, height: 200 } }] }),
     // Placed in the box, with a stored 3 x 2 scale and no Size to Content: neither is read.
     { ...createActor("card", "Card", { classId: "SceneLayerActor", parentId: "box", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [3, 2, 1] },
-      components: [{ id: "card-panel", classId: "2DPanelComponent", properties: { source: "texture", textureGuid: TEXTURE_GUID } }] }),
-    layoutContainer: { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 } },
+      components: [{ id: "card-panel", classId: "2DPanelComponent", properties: { source: "texture", textureGuid: TEXTURE_GUID,
+        layoutContainer: { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 } } }] }) },
     createActor("caption", "Caption", { classId: "SceneLayerActor", parentId: "card", components: [{ ...text, properties: { ...text.properties, text: "Hello" } }] }),
   ];
   const texture = { width: 8, height: 8, usage: "pixelArt", downsample: 1 };

@@ -152,6 +152,12 @@ export interface ProjectStorage {
   openKnownFolder(handle: ProjectFolderHandle): Promise<ProjectFolderHandle>;
   /** Enumerate known projects on the default Documents / OPFS tier. */
   listProjects(): Promise<ProjectFolderHandle[]>;
+  /**
+   * The `project.json` text of a project `listProjects` enumerates, without
+   * opening it: the bound folder stays, and a project another tab or window has
+   * open can be read. Rejects as not found for a folder that holds none.
+   */
+  readStoredManifest?(handle: ProjectFolderHandle): Promise<string>;
   getCurrentFolder(): ProjectFolderHandle | null;
   /** Release the current folder handle (Close Project). */
   releaseFolder(): Promise<void>;

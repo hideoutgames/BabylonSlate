@@ -8,7 +8,7 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeParticleEmitterPayload, type ParticleLibrary, type ParticleLibraryEmitter } from "@haptic/assets";
-import { createDefaultParticleGraphDocument, type ParticleGraphDocument } from "@haptic/particle-graph";
+import { createDefaultParticleGraphDocument, withParticleSpawnPreset, type ParticleGraphDocument } from "@haptic/particle-graph";
 import { PARTICLE_UPDATE_SPEED } from "@haptic/core";
 import { createTestEngine } from "./test-support/test-engine";
 import { ParticleService, type ParticlePlaybackEndedReport } from "./particle-service";
@@ -184,6 +184,60 @@ describe("particle incarnation and playback ownership", () => {
     f.service.setPaused(false);
     // CPU prewarm runs inside start(): one second at 60 /s is in place before any frame.
     expect(system.getActiveCount()).toBeGreaterThan(50);
+  });
+
+  it("holds Pre Warm until the actor is placed, then runs it there with the parameters written meanwhile", async () => {
+    const start = async (slotPosed?: (slot: number) => boolean) => {
+      const host = createTestEngine();
+      const owner = MeshBuilder.CreateBox("owner", {}, host.scene);
+      const service = new ParticleService({ scene: host.scene, gpuSupported: false, slotPosed, resolveEmitter: () => owner,
+        acquireMaterial: (_guid, lease) => {
+          const resource = new NodeMaterial("prewarm test material", lease.scene);
+          resource.mode = NodeMaterialModes.Particle;
+          resource.createEffectForParticles = () => {};
+          return { key: "material:1", resource, release: () => resource.dispose() };
+        } });
+      cleanups.push(() => { service.dispose(); host.scene.dispose(); host.engine.dispose(); });
+      service.setLibrary(libraryOf({ campfire: { emitter: { prewarm: 1 }, spawn: { rate: { mode: "constant", value: 20 } },
+        initialize: { lifetime: { mode: "constant", value: 2 } }, bindings: [{ target: "spawn.rateScale", parameterName: "Rate" }] } }));
+      service.handleCommand({ type: "assignParticle", actorGuid: "actor", componentId: "particle", slotId: 1, particleSystemGuid: "system", play: true });
+      await new Promise((settled) => setTimeout(settled, 0));
+      const system = host.scene.particleSystems[0] as ParticleSystem;
+      const frame = () => { host.scene.onBeforeRenderObservable.notifyObservers(host.scene); host.scene.onAfterRenderObservable.notifyObservers(host.scene); };
+      return { service, owner, system, frame };
+    };
+    // A preview places nothing: its effect starts without a word about poses.
+    expect((await start()).system.isStarted()).toBe(true);
+
+    let placed = false;
+    const f = await start(() => placed);
+    for (let i = 0; i < 5; i += 1) f.frame();
+    expect(f.system.isStarted()).toBe(false);
+    f.owner.position.x = 5_000;
+    f.owner.scaling.setAll(3);
+    f.service.handleCommand({ type: "setParticleParameter", actorGuid: "actor", componentId: "particle", name: "Rate", value: [3] });
+    placed = true;
+    f.frame();
+    expect(f.system.isStarted()).toBe(true);
+    // One second at 3 × 20 a second.
+    expect(Math.abs(f.system.getActiveCount() - 60)).toBeLessThanOrEqual(2);
+    for (const particle of f.system.particles) expect(Math.abs(particle.position.x - 5_000)).toBeLessThan(2_000);
+    expect([f.system.minScaleX, f.system.particles[0]!.scale.x]).toEqual([3, 3]);
+
+    // Stopped or removed while it waits, it never starts.
+    for (const end of [
+      (service: ParticleService) => service.handleCommand({ type: "setParticlePlaying", actorGuid: "actor", componentId: "particle", playing: false }),
+      (service: ParticleService) => service.handleCommand({ type: "despawn", slotId: 1, actorGuid: "actor" }),
+    ]) {
+      placed = false;
+      const waiting = await start(() => placed);
+      end(waiting.service);
+      placed = true;
+      for (let i = 0; i < 3; i += 1) waiting.frame();
+      expect(waiting.system.isStarted()).toBe(false);
+      expect(waiting.service.stats().systems).toBe(0);
+      expect(waiting.service.needsFrames()).toBe(false);
+    }
   });
 
   it("ignores an old Material rejection after a same-key successor starts", async () => {
@@ -1028,12 +1082,14 @@ describe("Spawn Emitter", () => {
     );
   };
   /** With `shared`, one Material per guid and instance key, held while any lease of it is, as the Material library keeps them. */
-  function spawnService(edit: (document: ParticleGraphDocument) => void, extra: Record<string, ParticleLibraryEmitter> = { spark }, shared = false) {
+  function spawnService(edit: (document: ParticleGraphDocument) => void, extra: Record<string, ParticleLibraryEmitter> = { spark }, shared = false,
+    moved: () => Scene | null = () => null) {
     const host = createTestEngine();
     const diagnostics: Array<{ code: string; assetGuid?: string }> = [];
     const leases: string[] = [];
+    let held = 0;
     const materials = new Map<string, { resource: NodeMaterial; holders: number }>();
-    const service = new ParticleService({ scene: host.scene, gpuSupported: false,
+    const service = new ParticleService({ scene: host.scene, gpuSupported: false, sceneForSlot: () => moved() ?? host.scene,
       acquireMaterial: (guid, owner) => {
         const key = `${guid}|${owner.instanceKey}`;
         leases.push(key);
@@ -1045,16 +1101,18 @@ describe("Spawn Emitter", () => {
           entry = { resource, holders: 0 };
           if (shared) materials.set(key, entry);
         }
-        const held = entry;
-        held.holders += 1;
+        const lent = entry;
+        lent.holders += 1;
+        held += 1;
         let released = false;
-        return { key: `material:${key}`, resource: held.resource, release: () => {
+        return { key: `material:${key}`, resource: lent.resource, release: () => {
           if (released) return;
           released = true;
-          held.holders -= 1;
-          if (held.holders > 0) return;
+          held -= 1;
+          lent.holders -= 1;
+          if (lent.holders > 0) return;
           materials.delete(key);
-          held.resource.dispose();
+          lent.resource.dispose();
         } };
       },
       onDiagnostic: (diagnostic) => diagnostics.push(diagnostic) });
@@ -1063,7 +1121,7 @@ describe("Spawn Emitter", () => {
     service.setLibrary({ ...library, emitters: new Map([...library.emitters, ...Object.entries(extra)]) });
     service.handleCommand({ type: "assignParticle", actorGuid: "actor", componentId: "particle", slotId: 1, particleSystemGuid: "system", play: true });
     const frame = () => { host.scene.onBeforeRenderObservable.notifyObservers(host.scene); host.scene.onAfterRenderObservable.notifyObservers(host.scene); };
-    return { service, scene: host.scene, diagnostics, leases, frame };
+    return { service, scene: host.scene, diagnostics, leases, frame, held: () => held };
   }
   const spawnedNodes = (scene: Scene) => scene.meshes.filter((mesh) => mesh.name.startsWith("particleSpawn:"));
   /** Renders `frames` frames: simulation, then the service's after-render work, then microtasks. */
@@ -1169,4 +1227,188 @@ describe("Spawn Emitter", () => {
     expect(spawnedNodes(scene)).toHaveLength(0);
     expect(scene.particleSystems).toEqual([]);
   });
+
+  /** Rockets: a one-shot graph of a few particles in 0.13 s, each dying after 0.5 s and spawning a spark there. */
+  const rockets = (properties: Record<string, unknown> = {}) => (document: ParticleGraphDocument) => {
+    firing({ limit: 64, ...properties })(document);
+    Object.assign(document, withParticleSpawnPreset(document, "spawn", "death"));
+    document.settings = { ...document.settings, loop: "once", duration: 0.13 };
+    const create = document.nodes.find((node) => node.id === "create")!;
+    create.properties = { ...create.properties, "default:emitRate": [30], "default:lifetime": [0.5] };
+  };
+  /** The rockets, a count of every spark they spawn, and their component's commands. */
+  function launch(properties?: Record<string, unknown>, moved?: () => Scene | null) {
+    const f = spawnService(rockets(properties), { spark }, false, moved);
+    const sparks = new Set<unknown>();
+    f.scene.onNewMeshAddedObservable.add((mesh) => { if (mesh.name.startsWith("particleSpawn:")) sparks.add(mesh); });
+    const target = { actorGuid: "actor", componentId: "particle" };
+    return { ...f, sparks, state: () => f.service.playbackState("actor", "particle"),
+      run: (frames: number) => run(f.scene, f.frame, frames),
+      play: (playing: boolean) => f.service.handleCommand({ type: "setParticlePlaying", ...target, playing }),
+      assign: (guid: string | null) => f.service.handleCommand({ type: "assignParticle", ...target, slotId: 1, particleSystemGuid: guid, play: true }),
+      /** What a visual change on the actor does: its new visual root is bound to the slot. */
+      changeVisual: () => f.service.bindSlot(1, MeshBuilder.CreateBox("visual", {}, f.scene)) };
+  }
+
+  it("spawns for every particle that dies after the emitter stopped, the last one included", async () => {
+    const f = launch();
+    await f.run(20);
+    expect(f.state()).toBe("draining");
+    const flying = (f.scene.particleSystems[0] as ParticleSystem).getActiveCount();
+    expect(flying).toBeGreaterThan(1);
+    expect(f.sparks.size).toBe(0);
+    await f.run(40);
+    expect(f.sparks.size).toBe(flying);
+  });
+
+  it("goes on spawning for the particles of a run that a new Play overlaps", async () => {
+    const alone = launch();
+    await alone.run(120);
+    expect(alone.sparks.size).toBeGreaterThan(1);
+    expect(alone.held()).toBe(0);
+    // Played again while the first rockets fly, after the emitter stopped and while it still runs.
+    for (const frames of [20, 6]) {
+      const f = launch();
+      await f.run(frames);
+      const first = f.scene.particleSystems[0] as ParticleSystem;
+      const flying = first.getActiveCount();
+      expect(flying).toBeGreaterThan(1);
+      f.play(true);
+      expect(first.isStopping() || !first.isAlive()).toBe(true);
+      await f.run(120);
+      expect(f.sparks.size).toBe(flying + alone.sparks.size);
+      expect(f.scene.particleSystems).toEqual([]);
+      expect(f.held()).toBe(0);
+    }
+  });
+
+  it("spaces spawns by Min Interval on the clock of the particles still alive once the emitter has stopped", async () => {
+    // Particles die 1/30 s apart, all of them after the emitter stopped: 0.05 s lets every second one spawn.
+    const every = launch();
+    await every.run(120);
+    const spaced = launch({ minInterval: 0.05 });
+    await spaced.run(120);
+    expect(spaced.sparks.size).toBe(Math.ceil(every.sparks.size / 2));
+    const once = launch({ minInterval: 60 });
+    await once.run(120);
+    expect(once.sparks.size).toBe(1);
+  });
+
+  it("leaves the sparks of a finished effect, and does not build it again, when its actor's visual changes", async () => {
+    const f = launch();
+    // Sparks play 0.2 s, then fade for 0.1 s.
+    await until(f.scene, f.frame, () => f.state() === "ready-stopped" && f.sparks.size > 0);
+    const playing = [...f.scene.particleSystems];
+    const leased = f.leases.length;
+    expect(playing.length).toBeGreaterThan(0);
+    f.changeVisual();
+    f.changeVisual();
+    expect(f.scene.particleSystems).toEqual(playing);
+    expect(f.leases).toHaveLength(leased);
+    expect(f.state()).toBe("ready-stopped");
+    await f.run(60);
+    expect(f.scene.particleSystems).toEqual([]);
+    expect(f.held()).toBe(0);
+    // It still plays again.
+    f.play(true);
+    await f.run(20);
+    expect(f.state()).toBe("draining");
+  });
+
+  it("keeps the overlapped run of a stopped effect when its actor's visual changes", async () => {
+    const f = launch();
+    await f.run(20);
+    const flying = f.scene.particleSystems[0]!;
+    f.play(true);
+    f.play(false);
+    f.changeVisual();
+    expect(f.scene.particleSystems).toContain(flying);
+  });
+
+  it("cuts a finished effect's sparks when its actor moves to another Scene, and plays there on the next Play", async () => {
+    let intended: Scene | null = null;
+    const f = launch({}, () => intended);
+    await until(f.scene, f.frame, () => f.state() === "ready-stopped" && f.sparks.size > 0);
+    const overlay = new Scene(f.scene.getEngine());
+    cleanups.push(() => overlay.dispose());
+    intended = overlay;
+    f.service.bindSlot(1, null);
+    expect(f.scene.particleSystems).toEqual([]);
+    expect(overlay.particleSystems).toEqual([]);
+    expect(f.held()).toBe(0);
+    f.play(true);
+    expect(overlay.particleSystems).toHaveLength(1);
+    f.service.bindSlot(1, null);
+    expect(overlay.particleSystems).toHaveLength(1);
+  });
+
+  it("ends and reports a draining run whose actor moves to another Scene, without building it there", async () => {
+    let intended: Scene | null = null;
+    const f = fixture(false, () => intended ?? f.scene);
+    f.assign();
+    await vi.waitFor(() => expect((f.scene.particleSystems[0] as ParticleSystem).isStarted()).toBe(true));
+    simulate(f.scene.particleSystems, 30);
+    f.play(false);
+    expect(f.state()).toBe("draining");
+    const overlay = new Scene(f.engine);
+    cleanups.push(() => overlay.dispose());
+    intended = overlay;
+    f.service.bindSlot(1, null);
+    expect([...f.scene.particleSystems, ...overlay.particleSystems]).toEqual([]);
+    expect(f.ended).toEqual([expect.objectContaining({ reason: "stopped" })]);
+  });
+
+  it("does not build a failed effect again, or report it again, when its actor's visual changes", () => {
+    const f = fixture();
+    f.service.setLibrary({ emitters: new Map(), systems: new Map([["system", { emitterGuids: ["gone"], space: "world" as const, previewSkybox: true }]]) });
+    f.assign();
+    expect(f.state()).toBe("failed");
+    f.service.bindSlot(1, null);
+    f.service.bindSlot(1, null);
+    expect(f.ended).toHaveLength(1);
+    expect(f.diagnostics).toHaveLength(1);
+  });
+
+  /** An effect's life: how to bring it to each state, and the systems it then holds. */
+  const states: Record<string, (f: ReturnType<typeof launch>) => Promise<void>> = {
+    preparing: async (f) => { expect(f.state()).toBe("preparing"); },
+    playing: async (f) => { await f.run(6); expect(f.state()).toBe("playing"); },
+    draining: async (f) => { await f.run(20); expect(f.state()).toBe("draining"); },
+    finished: async (f) => { await until(f.scene, f.frame, () => f.state() === "ready-stopped" && f.scene.particleSystems.length > 0); },
+    overlapped: async (f) => { await f.run(20); f.play(true); await f.run(6); expect(f.state()).toBe("playing"); expect(f.scene.particleSystems.length).toBeGreaterThan(1); },
+  };
+  const actions: Record<string, (f: ReturnType<typeof launch>, move: () => Scene) => Promise<void> | void> = {
+    reassign: (f) => { f.assign("system"); },
+    play: (f) => { f.play(true); },
+    stop: (f) => { f.play(false); },
+    "a hidden second": async (f) => {
+      f.service.handleCommand({ type: "setParticleHidden", slotId: 1, actorGuid: "actor", componentId: "particle", hidden: true });
+      await f.run(60);
+      f.service.handleCommand({ type: "setParticleHidden", slotId: 1, actorGuid: "actor", componentId: "particle", hidden: false });
+    },
+    "a new visual": (f) => { f.changeVisual(); },
+    "a Scene change": (f, move) => { move(); f.service.bindSlot(1, null); },
+    despawn: (f) => { f.service.handleCommand({ type: "despawn", slotId: 1, actorGuid: "actor" }); },
+  };
+  it.each(Object.keys(states).flatMap((state) => Object.keys(actions).map((action) => [state, action] as const)))(
+    "leaves no system, node or Material lease behind of a %s effect once it has ended after %s", async (state, action) => {
+      let intended: Scene | null = null;
+      const f = launch({}, () => intended);
+      await states[state]!(f);
+      let overlay: Scene | null = null;
+      await actions[action]!(f, () => {
+        overlay = intended = new Scene(f.scene.getEngine());
+        cleanups.push(() => overlay!.dispose());
+        return overlay;
+      });
+      const scenes = () => (overlay ? [f.scene, overlay] : [f.scene]);
+      if (action === "despawn") expect([f.held(), f.scene.particleSystems.length]).toEqual([0, 0]);
+      for (let frames = 0; frames < 200; frames += 1) for (const scene of scenes()) {
+        await run(scene, () => { scene.onBeforeRenderObservable.notifyObservers(scene); scene.onAfterRenderObservable.notifyObservers(scene); }, 1);
+      }
+      expect(scenes().flatMap((scene) => scene.particleSystems)).toEqual([]);
+      expect(scenes().flatMap((scene) => scene.meshes).filter((mesh) => mesh.name.startsWith("particle"))).toEqual([]);
+      expect(f.held()).toBe(0);
+      expect(f.service.needsFrames()).toBe(false);
+    });
 });

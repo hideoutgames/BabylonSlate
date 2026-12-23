@@ -10,9 +10,13 @@ import { sceneRenderingSettings } from "./render-settings";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { resourceCacheForEngine, type TextureResources, type ResourceLease } from "./resource-cache";
 import { ownEnvironmentIrradiance } from "./environment-irradiance";
-import { atmosphereSkyOf } from "./atmosphere-sky";
+import { atmosphereSkyOf, type AtmosphereSky } from "./atmosphere-sky";
 import { isSkyboxMesh, skyboxLightingCube } from "./skybox";
 import { retainFilteredEnvironment, type FilteredEnvironment } from "./environment-prefilter";
+import { noteVariantSwap, variantSwapsTolerated } from "./variant-swaps";
+
+/** A moving sun's new light that has not arrived by then (a lost readback) is given up for another. */
+const RENEWAL_LIMIT_MS = 3000;
 
 const controllers = new WeakMap<Scene, EnvironmentLighting>();
 
@@ -82,6 +86,14 @@ export function isEnvironmentLightingReady(scene: Scene): boolean {
   return controllers.get(scene)?.isReady() ?? true;
 }
 
+/** A cube the Scene can light from: the held source, the Scene's own view of it and its irradiance. */
+interface EnvironmentLight {
+  source: CubeTexture;
+  lease: ResourceLease<CubeTexture>;
+  view: CubeTexture;
+  irradiance: ReturnType<typeof ownEnvironmentIrradiance>;
+}
+
 class EnvironmentLighting {
   readonly samples = new Set<object>();
   private guid: string | null = null;
@@ -102,8 +114,15 @@ class EnvironmentLighting {
   private skyPending = false;
   /** The Skybox cube the published view lights from (filtered or not). */
   private skySource: CubeTexture | null = null;
-  /** GGX filtering of the current sky; while pending it holds readiness and keeps the previous view. */
-  private skyFilter: { sky: CubeTexture; filtered: FilteredEnvironment | null; state: "pending" | "ready" | "failed" } | null = null;
+  /** The Atmosphere the published view lights from; null for any other source. */
+  private litBy: AtmosphereSky | null = null;
+  /**
+   * GGX filtering of the current sky; while pending it holds readiness and keeps the previous view. `refused`: the
+   * filtered cube of a moved sun gave no irradiance, so the previous view stays until another cube is drawn.
+   */
+  private skyFilter: { sky: CubeTexture; filtered: FilteredEnvironment | null; state: "pending" | "ready" | "failed" | "refused"; since: number } | null = null;
+  /** The light of a sun that moved, whose irradiance is on its way: published with it, the previous pair lights until then. */
+  private renewal: (EnvironmentLight & { sky: CubeTexture; atmosphere: AtmosphereSky }) | null = null;
   private skyboxes: AbstractMesh[] = [];
   private skyboxesStale = true;
   private scannedMeshes = 0;
@@ -166,8 +185,10 @@ class EnvironmentLighting {
     const filter = sky ? this.filterSky(sky) : null;
     if (this.skybox && ((!sky && this.skyPending) || filter?.state === "pending") && this.view) {
       // A replaced Skybox keeps lighting with the previous cube until its own uploads and filters.
-    } else if (filter?.state === "pending") {
-      // Nothing lit yet: readiness waits for the first filtered sky.
+    } else if (filter?.state === "pending" || filter?.state === "refused") {
+      // Nothing lit yet: readiness waits for the first filtered sky. A refused one waits for the next cube.
+    } else if (sky && this.renewal?.sky === sky && !this.requestChanged) {
+      // `settleRenewal` publishes it.
     } else if (
       !wanted ||
       (this.skybox
@@ -190,11 +211,20 @@ class EnvironmentLighting {
           const filtered = filter?.state === "ready" ? retainFilteredEnvironment(this.scene.getEngine(), sky) : null;
           // The filtered cube is held through its own handle; an unfiltered sky
           // through a cache lease beside the Skybox's own.
-          this.publish(filtered
+          const next = this.prepare(filtered
             ? { resource: filtered.cube, key: "", ready: undefined, release: () => filtered.release() }
             : cache.acquireExisting(sky), cache);
-          this.skySource = sky;
-          changed = true;
+          const atmosphere = atmosphereSkyOf(this.visibleSky());
+          if (atmosphere && !this.requestChanged && this.renews(atmosphere)) {
+            const renewal = this.renewal = { ...next, sky, atmosphere };
+            // Never published here: a change made inside a frame would keep that frame from being shown.
+            queueMicrotask(() => { if (this.renewal === renewal) this.settleRenewal(); });
+          } else {
+            this.install(next);
+            this.skySource = sky;
+            this.litBy = atmosphere;
+            changed = true;
+          }
         } catch (error) {
           changed = !!this.view || changed;
           this.clear();
@@ -259,7 +289,13 @@ class EnvironmentLighting {
     if (this.skybox) this.followSky();
     this.refresh();
     if (this.preparationError) throw this.preparationError;
-    if (this.pendingLease || this.skyPending || this.skyFilter?.state === "pending") return false;
+    if (this.pendingLease || this.skyPending) return false;
+    if (this.renewal || this.skyFilter?.state === "pending" || this.skyFilter?.state === "refused") {
+      // A moving sun's steady frames go on under the light before; every other probe waits for the new one.
+      if (!variantSwapsTolerated() || !this.renews(atmosphereSkyOf(this.visibleSky()))) return false;
+      noteVariantSwap();
+      return this.view!.isReady();
+    }
     return (
       !this.view ||
       (this.view.isReady() &&
@@ -288,6 +324,8 @@ class EnvironmentLighting {
     if (this.disposed || this.scene.isDisposed) return;
     const settings = sceneRenderingSettings(this.scene).environmentLighting;
     if (!settings.enabled && !this.samples.size) return;
+    // Before the frame's meshes, which draw under the sunlight and fog it sets.
+    atmosphereSkyOf(this.visibleSky())?.follow();
     const sky = this.skyCube();
     if (sky !== this.skySource) this.sync();
     else if (this.view && this.applySkyRotation(settings.rotationYDegrees)) this.rebindFrozenMaterials();
@@ -321,7 +359,7 @@ class EnvironmentLighting {
     } catch (error) {
       console.error("Skybox environment filtering failed", error);
     }
-    const request: NonNullable<EnvironmentLighting["skyFilter"]> = { sky, filtered, state: filtered ? "pending" : "failed" };
+    const request: NonNullable<EnvironmentLighting["skyFilter"]> = { sky, filtered, state: filtered ? "pending" : "failed", since: performance.now() };
     this.skyFilter = request;
     void filtered?.ready.then(() => {
       if (this.skyFilter !== request) return;
@@ -342,13 +380,58 @@ class EnvironmentLighting {
   }
 
   private releaseSkyFilter(): void {
+    this.releaseRenewal();
     this.skyFilter?.filtered?.release();
     this.skyFilter = null;
   }
 
+  /** Whether a new cube of `sky` only renews the published light, which is whole and stays until the new one is. */
+  private renews(sky: AtmosphereSky | null): boolean {
+    return !!sky && this.litBy === sky && !!this.view?.sphericalPolynomial;
+  }
+
+  /** Publish the renewed light once its irradiance is there; one that failed leaves the light before in place. */
+  private settleRenewal(): void {
+    const renewal = this.renewal!;
+    try {
+      if (!renewal.irradiance.isReady()) return;
+    } catch (error) {
+      console.error("Skybox environment lighting failed to follow the sun", error);
+      this.releaseRenewal();
+      // Its filtered cube goes with the sky's own, once that is drawn again: released before, it would be parked.
+      this.skyFilter!.state = "refused";
+      return;
+    }
+    this.renewal = null;
+    this.install(renewal);
+    this.skySource = renewal.sky;
+    this.litBy = renewal.atmosphere;
+    this.applySkyRotation(sceneRenderingSettings(this.scene).environmentLighting.rotationYDegrees);
+    this.invalidateMaterials();
+  }
+
+  private releaseRenewal(): void {
+    const renewal = this.renewal;
+    this.renewal = null;
+    renewal?.irradiance.dispose();
+    renewal?.view.dispose();
+    renewal?.lease.release();
+  }
+
   /** The ready cube of the first enabled, visible Skybox, or null. */
   private skyCube(): CubeTexture | null {
-    const { cube, pending } = skyboxLightingCube(this.visibleSky());
+    const visible = this.visibleSky(), atmosphere = atmosphereSkyOf(visible), filter = this.skyFilter;
+    if (atmosphere && filter && filter.sky !== this.skySource) {
+      if (this.renews(atmosphere)) {
+        // One renewal at a time, or reads slower than the sun's cubes would never finish one.
+        if (!isDisposedGpuTexture(filter.sky) && performance.now() - filter.since < RENEWAL_LIMIT_MS) {
+          this.skyPending = false;
+          return filter.sky;
+        }
+        atmosphere.renewLight();
+      } else if (filter.state === "refused") this.releaseSkyFilter();
+    }
+    const { cube, pending } = skyboxLightingCube(visible);
     this.skyPending = pending;
     return cube;
   }
@@ -381,7 +464,12 @@ class EnvironmentLighting {
     return true;
   }
 
-  private publish(lease: ResourceLease<CubeTexture>, cache: TextureResources = this.cache!): void {
+  private publish(lease: ResourceLease<CubeTexture>): void {
+    this.install(this.prepare(lease, this.cache!));
+  }
+
+  /** The Scene's own view of a held cube, with its irradiance; the lease goes with it, or is released on a failure. */
+  private prepare(lease: ResourceLease<CubeTexture>, cache: TextureResources): EnvironmentLight {
     const source = lease.resource;
     let view: CubeTexture;
     try {
@@ -404,16 +492,22 @@ class EnvironmentLighting {
     let irradiance: ReturnType<typeof ownEnvironmentIrradiance>;
     try {
       irradiance = ownEnvironmentIrradiance(view, source, cache, () => {
-        if (!this.disposed && this.view === view) this.irradianceChanged = true;
+        if (this.disposed) return;
+        if (this.view === view) this.irradianceChanged = true;
+        else if (this.renewal?.view === view) this.settleRenewal();
       });
     } catch (error) { view.dispose(); lease.release(); throw error; }
+    // A Skybox draws its cube in skybox mode; its lighting view samples by direction.
+    view.coordinatesMode = Texture.CUBIC_MODE;
+    return { source, lease, view, irradiance };
+  }
+
+  private install({ source, lease, view, irradiance }: EnvironmentLight): void {
     this.clear();
     this.source = source;
     this.sourceLease = lease;
     this.view = view;
     this.irradiance = irradiance;
-    // A Skybox draws its cube in skybox mode; its lighting view samples by direction.
-    view.coordinatesMode = Texture.CUBIC_MODE;
     this.scene.environmentTexture = view;
     void lease.ready?.catch((error) => this.failInitialPreparation(lease, error));
   }
@@ -428,9 +522,11 @@ class EnvironmentLighting {
   private clear(): void {
     this.pendingLease?.release();
     this.pendingLease = undefined;
+    this.releaseRenewal();
     this.irradiance?.dispose();
     this.irradiance = null;
     this.skySource = null;
+    this.litBy = null;
     this.irradianceChanged = false;
     if (this.scene.environmentTexture === this.view)
       this.scene.environmentTexture = null;

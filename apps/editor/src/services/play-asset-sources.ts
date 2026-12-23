@@ -1,7 +1,7 @@
 import {
   CODE_ASSET_TYPE, SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
-  prefabTemplateComponents, parseText2DProperties, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, text2DLayoutTexts, timelineClipSummaries,
-  type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene,
+  componentTextFont, prefabTemplateComponents, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, text2DLayoutTexts, timelineClipSummaries,
+  type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene, type TextFontMode,
 } from "@haptic/core";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { documentValuesForRuntime, runtimeValueContextFromAssets, runtimeValueContextKey, RUNTIME_VALUE_CONTEXT_TYPES, type RuntimeValueContext } from "../lib/runtime-document-values";
@@ -403,6 +403,7 @@ export function requiredProjectAssets(registry: AssetRegistry, project: ProjectD
  * Bitmap in the Font's own face (and the whole text does, without a complete pair).
  */
 const MSDF_TEXT_FONT_CHUNKS = [FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID, "source"];
+const fontModeChunks = (mode: TextFontMode) => mode === "facetype" ? [FONT_FACETYPE_CHUNK_ID] : mode === "msdf" ? MSDF_TEXT_FONT_CHUNKS : ["source"];
 
 function selectedChunks(asset: IndexedAsset, payload: Record<string, unknown>, fonts: ReadonlyMap<string, ReadonlySet<string>>, emissions: ReadonlySet<string>): string[] {
   const { header } = asset;
@@ -679,20 +680,12 @@ async function acquirePlayAssetSourcesAttempt(
         ...actors.flatMap((actor) => actor.components ?? []),
       ] as Array<{ classId?: string; properties?: Record<string, unknown> }>;
       for (const component of components) {
-        if (component.classId === "Text3DComponent") {
-          const font = component.properties?.fontAssetGuid;
-          if (typeof font === "string") await requireFont(font, [FONT_FACETYPE_CHUNK_ID], guid);
-        } else if (component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent") {
-          const text = parseText2DProperties(component.properties);
-          await requireFont(text2DEffectiveFontGuid(text.fontAssetGuid, project.settings.fonts.defaultFontGuid),
-            text.renderer === "msdf" ? MSDF_TEXT_FONT_CHUNKS : ["source"], guid);
-        }
+        const font = componentTextFont(component.classId, component.properties);
+        if (font) await requireFont(text2DEffectiveFontGuid(font[0], project.settings.fonts.defaultFontGuid), fontModeChunks(font[1]), guid);
       }
     };
     for (const [guid, modes] of options.fontModes ?? []) {
-      const chunks = [...modes].flatMap(mode => mode === "facetype" ? [FONT_FACETYPE_CHUNK_ID]
-        : mode === "msdf" ? MSDF_TEXT_FONT_CHUNKS : ["source"]);
-      await requireFont(text2DEffectiveFontGuid(guid, project.settings.fonts.defaultFontGuid), chunks);
+      await requireFont(text2DEffectiveFontGuid(guid, project.settings.fonts.defaultFontGuid), [...modes].flatMap(fontModeChunks));
     }
     // Documents of the next few required assets are requested while the current one is
     // examined (the loader caps how many read at once). They are consumed in `order`, so

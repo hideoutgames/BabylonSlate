@@ -1,4 +1,6 @@
 import {
+  fnv1a,
+  normalizeProjectAppearance,
   projectCoverDataUrl,
   projectCoverFromDataUrl,
   storedProjectAppearance,
@@ -22,9 +24,12 @@ export type ListedProject = ProjectFolderHandle & {
 
 export type UpdateListedProjectOptions = {
   name: string;
-  /** Omit to preserve the current badge; supply icon/color without image to remove a photo. */
+  /** Omit to preserve the current badge; supply icon/color without image and coverFile to remove a photo. */
   appearance?: ProjectAppearance;
 };
+
+/** Chosen folders the list keeps; Open brings an older one back. Projects in app storage are never dropped: they can only be reached here. */
+export const MAX_EXTERNAL_RECENTS = 20;
 
 /** Cache metadata before entering the editor without changing the folder identity. */
 export function recentProjectsWithOpenedProject(
@@ -34,6 +39,7 @@ export function recentProjectsWithOpenedProject(
   lastOpenedAt: string,
   sourceControl: boolean,
 ): EngineSettings["recents"] {
+  let external = 0;
   return [
     {
       id: handle.id,
@@ -47,12 +53,15 @@ export function recentProjectsWithOpenedProject(
       sourceControl,
     },
     ...recents.filter((recent) => recent.id !== handle.id),
-  ].slice(0, 20);
+  ].filter((recent) => recent.tier !== "external" || ++external <= MAX_EXTERNAL_RECENTS);
 }
 
-/** Derived-storage file holding a recent project's picture, so Homepage shows it without opening the folder. */
+/**
+ * Derived-storage file holding a recent project's picture, so Homepage shows it without opening the folder. Named by a
+ * hash: an id holds the folder's name or whole path, which can be longer than a file name may be.
+ */
 export function recentProjectCoverPath(id: string): string {
-  return `recent-covers/${encodeURIComponent(id)}`;
+  return `recent-covers/${[0, 1, 2, 3].map((index) => fnv1a(`${index}:${id}`)).join("")}`;
 }
 
 /** Writes the recent's picture copy from `appearance.image`, or removes it when there is none. */
@@ -64,6 +73,17 @@ export async function syncRecentProjectCover(derived: ProjectStorage, id: string
     await derived.writeBinary(path, cover.bytes);
   } else if (await derived.exists(path)) {
     await derived.remove(path);
+  }
+}
+
+/** Moves a recent's picture copy to the project's new folder id, as `moveRecentProject` moves its entry. */
+export async function moveRecentProjectCover(derived: ProjectStorage, from: string, to: string): Promise<void> {
+  const [source, target] = [recentProjectCoverPath(from), recentProjectCoverPath(to)];
+  if (await derived.exists(source)) {
+    await derived.writeBinary(target, await derived.readBinary(source));
+    await derived.remove(source);
+  } else if (await derived.exists(target)) {
+    await derived.remove(target);
   }
 }
 
@@ -89,6 +109,7 @@ export function removeDeletesProject(tier: StorageTier): boolean {
   return tier !== "external";
 }
 
+/** The recents that can still be opened, in their order. Stored projects no recent names are listed from their `project.json`. */
 export function listedProjectsFromRecents(
   recents: Array<{
     id: string;
@@ -118,6 +139,21 @@ export function listedProjectsFromRecents(
       ...(recent.sourceControl ? { sourceControl: true } : {}),
     };
   });
+}
+
+/** A stored project with no recent (a clone that never opened, a folder added outside Haptic), from its `project.json` text. */
+export function listedProjectFromManifest(handle: ProjectFolderHandle, manifest: string): ListedProject {
+  const raw = JSON.parse(manifest) as { metadata?: Partial<Record<keyof ProjectMetadata, unknown>>; settings?: { sourceControl?: { mode?: unknown } } } | null;
+  const { name, createdAt, appearance: storedAppearance } = raw?.metadata ?? {};
+  const appearance = normalizeProjectAppearance(storedAppearance);
+  const sourceControl = raw?.settings?.sourceControl?.mode;
+  return {
+    ...handle,
+    label: typeof name === "string" && name.trim() ? name.trim() : handle.name,
+    ...(typeof createdAt === "string" ? { createdAt } : {}),
+    ...(appearance ? { appearance: storedProjectAppearance(appearance) } : {}),
+    ...(typeof sourceControl === "string" && sourceControl !== "off" ? { sourceControl: true } : {}),
+  };
 }
 
 export type HomepageProjectLocationFilter = "on-this-device" | "chosen-folder";

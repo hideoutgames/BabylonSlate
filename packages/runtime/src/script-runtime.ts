@@ -284,9 +284,8 @@ export class ScriptRuntime {
         scene.callOnTick(tickCtx);
       }
     }
-    const layers = world.getSceneLayers();
-    for (let i = 0; i < layers.length; i++) {
-      const layer = layers[i]!;
+    // A copy: a Tick may remove its layer.
+    for (const layer of [...world.getSceneLayers()]) {
       if (gamePaused && !layer.tickOnPause) continue;
       if (!layer.destroyed && layer.ticks && this.admission.isCreated(layer) && this.admission.canRun(layer)) {
         layer.callOnTick(tickCtx);

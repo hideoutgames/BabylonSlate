@@ -7,7 +7,7 @@ import type { Node } from "@babylonjs/core/node";
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import type { RagdollBonePose } from "@haptic/core";
 import type { SnapshotSceneBinding } from "./snapshot-apply";
-import { MODEL_IMPORT_SCALE_NODE_NAME } from "./glb-anim";
+import { MODEL_IMPORT_SCALE_NODE_NAME } from "./skeleton-preview";
 import { invalidatePoseRig } from "./anim-pose";
 
 type Capture = Extract<CommandMessage, { type: "captureRagdollPose" }>;

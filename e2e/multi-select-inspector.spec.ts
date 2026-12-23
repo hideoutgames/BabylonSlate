@@ -96,6 +96,31 @@ test("several selected actors, Class nodes and Material nodes share their Inspec
   await shot(page, "material-nodes-mixed", testInfo);
 });
 
+test("Escape in a linked Scale field of two selected actors gives each its own Scale back", async ({ page }) => {
+  await openMinimalTestProject(page, await minimalProjectFiles());
+  await openMainScene(page);
+  const scene = createDefaultScene();
+  scene.actors = [1, 2].map((size) => createActor(`s${size}`, `Crate ${size}`, {
+    transform: { position: [size, 0, 0], rotation: [0, 0, 0, 1], scale: [size, size, size] },
+    components: [createMeshComponent(`s${size}-mesh`, "box")],
+  }));
+  expect(await page.evaluate((next) => (globalThis as TestHost).__hapticTest.setActiveSceneContent(next), scene)).toBe(true);
+  const rows = [page.getByTestId("tree-row-actor:s1"), page.getByTestId("tree-row-actor:s2")];
+  await rows[0]!.click();
+  await rows[1]!.click({ modifiers: ["ControlOrMeta"] });
+  const link = page.getByTestId("property-actor-scale-link");
+  if ((await link.getAttribute("aria-pressed")) !== "true") await link.click();
+  await expect(link).toHaveAttribute("aria-pressed", "true");
+  const x = page.getByTestId("property-actor-scale-x");
+  await x.click();
+  await x.pressSequentially("5");
+  await x.press("Escape");
+  await rows[0]!.click();
+  await expect(x).toHaveValue("1");
+  await rows[1]!.click();
+  await expect(x).toHaveValue("2");
+});
+
 test("several selected Prefab components share their Inspector rows", async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   // The Empty starter's Mannequin Class holds several components.

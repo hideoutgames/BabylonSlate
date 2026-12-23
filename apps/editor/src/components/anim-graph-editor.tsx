@@ -40,6 +40,7 @@ import {
 } from "@haptic/anim-graph";
 import {
   AssetPicker,
+  CommitTextInput,
   ModuleCard,
   ModuleStage,
   PanelFrame,
@@ -52,7 +53,6 @@ import {
 } from "@haptic/editor-kit";
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
-import { Input } from "@haptic/ui/components/input";
 import { ArrowLeftIcon, CopyPlusIcon, Trash2Icon } from "lucide-react";
 import {
   GRAPH_DEFAULT_ZOOM,
@@ -333,23 +333,22 @@ function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanel
               data-testid={`anim-graph-variable-${variable.id}`}
             >
               <div className="flex min-h-[var(--chrome-row,28px)] items-center gap-1">
-                <Input
-                  className="h-7 min-h-7 min-w-0 flex-1"
+                <CommitTextInput
+                  className="h-7 min-h-7"
                   value={variable.name}
                   aria-label="Variable Name"
                   data-testid={`anim-graph-variable-name-${variable.id}`}
-                  onChange={(event) =>
+                  onCommit={(text) => {
+                    // An empty name is ignored: the field shows the stored one again.
+                    const name = text.trim();
+                    if (!name || name === variable.name) return;
                     commit(
                       commitAnimGraphVariables(
                         doc,
-                        doc.variables.map((row) =>
-                          row.id === variable.id
-                            ? { ...row, name: event.target.value }
-                            : row,
-                        ),
+                        doc.variables.map((row) => (row.id === variable.id ? { ...row, name } : row)),
                       ),
-                    )
-                  }
+                    );
+                  }}
                 />
                 <PinTypePicker
                   value={variable.typeId === "struct" && variable.typeClassId === "engine:TagContainer" ? "tagContainer" : variable.typeId}

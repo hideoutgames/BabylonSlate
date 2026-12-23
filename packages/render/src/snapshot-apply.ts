@@ -230,18 +230,21 @@ export function retirePlaySlot(
 /**
  * Retires the slot a despawn command names. The snapshot the view holds was taken before the command, and a frame can
  * apply it again before the next one arrives (commands and their tick's snapshot are separate deliveries): its row
- * for the slot is of the actor that left. Until a snapshot is received (`notePlaySnapshotReceived`), applying one
- * skips the slot's rows, so that row neither builds a visual for the freed slot nor marks the slot seen. A slot left
+ * for the slot is of the actor that left. Until a snapshot past `serial`, the last one written before the command, is
+ * received (`notePlaySnapshotReceived`), applying one skips the slot's rows, so that row neither builds a visual for the freed slot nor marks the slot seen. A slot left
  * marked seen would have the next actor to take its id retired by a snapshot that predates it.
  */
-export function despawnPlaySlot(binding: SnapshotSceneBinding, slotId: number): void {
+export function despawnPlaySlot(binding: SnapshotSceneBinding, slotId: number, serial = 0): void {
   retirePlaySlot(binding, slotId);
-  binding.despawnedSlots.add(slotId);
+  binding.despawnedSlots.set(slotId, serial);
 }
 
-/** The view received a snapshot: it was taken after every despawn command applied so far, so its rows are current. */
-export function notePlaySnapshotReceived(binding: SnapshotSceneBinding): void {
-  binding.despawnedSlots.clear();
+/**
+ * The view received the snapshot `serial`: the rows of slots freed before it was written are current. One written before
+ * a despawn can come after it, as a script removes actors between ticks too and a post sends the last pose written.
+ */
+export function notePlaySnapshotReceived(binding: SnapshotSceneBinding, serial: number): void {
+  for (const [slotId, last] of binding.despawnedSlots) if (last === 0 || serial > last) binding.despawnedSlots.delete(slotId);
 }
 
 /** Drop world Play visuals/cameras; overlay compositor slots stay. */

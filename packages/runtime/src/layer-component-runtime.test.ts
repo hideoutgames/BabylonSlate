@@ -117,6 +117,30 @@ describe("Layer Component hosted layers", () => {
     } finally { f.runtime.stop(); }
   });
 
+  it("projects the cursor onto a canvas whose Draw Size changed as onto one made at that size", async () => {
+    const shown = async (drawSize: [number, number], changed?: { x: number; y: number }) => {
+      const scene = sceneWith([layerComponent("panel", { layerAssetGuid: "hud", drawSize, pixelsPerUnit: 1 })]);
+      scene.actors[0]!.transform.position = [0, 0, 500];
+      const eye = createActor("eye", "Eye", { components: [{ id: "camera", classId: "CameraComponent", properties: { active: true } }] });
+      const f = await play({ ...scene, actors: [...scene.actors, eye] });
+      try {
+        f.runtime.applySceneLayerResize(100, 100, 100, 100);
+        f.runtime.pushInput([{ kind: "pointer", tick: 0, pointerId: 1, phase: "move", x: 60, y: 45, button: 0, pointerType: "mouse" }]);
+        if (changed) f.set(f.component("panel"), "drawSize", changed);
+        f.runtime.tick();
+        const { hit, layerLocation, canvasPosition } = f.call(f.component("panel"), "projectCursorToLayerComponent") as
+          { hit: boolean; layerLocation: { x: number; y: number }; canvasPosition: { x: number; y: number } };
+        return { hit, layerLocation, canvasPosition };
+      } finally { f.runtime.stop(); }
+    };
+    const made = await shown([600, 400]);
+    expect(made.hit).toBe(true);
+    // The Root is the canvas's centre.
+    expect(made.layerLocation.x).toBeCloseTo(made.canvasPosition.x - 300);
+    expect(made.layerLocation.y).toBeCloseTo(200 - made.canvasPosition.y);
+    expect(await shown([300, 100], { x: 600, y: 400 })).toEqual(made);
+  });
+
   it("shows at most the session cap and logs a warning for the next one", async () => {
     const f = await play(sceneWith([], LAYER_COMPONENT_MAX_LIVE + 1));
     try {

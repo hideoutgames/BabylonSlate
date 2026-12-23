@@ -312,7 +312,7 @@ describe("material library", () => {
     first.material.onError?.(effect, stack);
     await Promise.resolve();
     expect(onTextureError).toHaveBeenCalledTimes(1);
-    expect(onTextureError).toHaveBeenCalledWith({ code: "material.compile.failed", message: log, severity: "error" });
+    expect(onTextureError).toHaveBeenCalledWith({ code: "material.compile.failed", message: log, severity: "error" }, "material");
     // The mesh falls back to the default Material instead of waiting forever on a program that cannot draw.
     expect(mesh.material).toBeNull();
     expect(scene.materials).not.toContain(first.material);

@@ -13,7 +13,7 @@ Sets whether a Scene Layer actor or 2D component in a stack takes its own size o
 | In | Exec |  |
 | Target | Object Reference | A Scene Layer actor or a 2D component. Left unconnected the pin shows **Self** and uses the object running the graph. |
 | Size | String | `auto` takes the size the element asks for along the stack; `fill` shares the space the Auto children leave. |
-| Fill Weight | Float | The share a Fill element takes against the other Fill elements. |
+| Fill Weight | Float | The share a Fill element takes against the other Fill elements. Defaults to 1. |
 
 ## Outputs
 

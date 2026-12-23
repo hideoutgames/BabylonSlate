@@ -247,16 +247,30 @@ const SKY_STEPS = 24;
  * for a sun 45° up, so an authored light keeps its own colour and strength there and reddens and dims as it sets.
  */
 export function computeSkyTable(settings: SkyAtmosphereSettings, sunSine: number): SkyTable {
-  const air = airTables(settings);
-  const muSun = Math.min(1, Math.max(-1, sunSine)), sunX = Math.sqrt(Math.max(0, 1 - muSun * muSun));
-  const groundR = GROUND_RADIUS + 0.001;
-  sunTransmittance(air, groundR, REFERENCE_SINE, sunScratch);
+  return beginSkyTable(settings, sunSine)(SKY_TABLE_HEIGHT)!;
+}
+
+/** The light at the ground of a sun at `sunSine`, as it is and relative to the reference sun (`SkyTable.sun`). */
+function sunAtGround(air: AirTables, sunSine: number): { ground: Rgb; reference: Rgb; sun: Rgb } {
+  sunTransmittance(air, GROUND_RADIUS + 0.001, REFERENCE_SINE, sunScratch);
   const reference: Rgb = [sunScratch[0]!, sunScratch[1]!, sunScratch[2]!];
+  sunTransmittance(air, GROUND_RADIUS + 0.001, sunSine, sunScratch);
+  const ground: Rgb = [sunScratch[0]!, sunScratch[1]!, sunScratch[2]!];
+  return { ground, reference, sun: reference.map((value, c) => ground[c]! / Math.max(1e-6, value)) as Rgb };
+}
+
+/** `SkyTable.sun` alone, for a sun whose table is still being computed. */
+export function skySunColor(settings: SkyAtmosphereSettings, sunSine: number): Rgb {
+  return sunAtGround(airTables(settings), sunSine).sun;
+}
+
+/** `computeSkyTable` in parts: each call computes that many more of its `SKY_TABLE_HEIGHT` rows, the last returns it. */
+export function beginSkyTable(settings: SkyAtmosphereSettings, sunSine: number): (rows: number) => SkyTable | null {
+  const air = airTables(settings), { groundColor } = settings;
+  const muSun = Math.min(1, Math.max(-1, sunSine)), sunX = Math.sqrt(Math.max(0, 1 - muSun * muSun));
+  const { ground: groundSun, reference, sun } = sunAtGround(air, muSun);
   // Sunlight above the air that leaves one unit of brightness at the ground for the reference sun.
   const above = 1 / Math.max(1e-6, 0.2126 * reference[0] + 0.7152 * reference[1] + 0.0722 * reference[2]);
-  sunTransmittance(air, groundR, muSun, sunScratch);
-  const groundSun: Rgb = [sunScratch[0]!, sunScratch[1]!, sunScratch[2]!];
-  const sun = reference.map((value, c) => groundSun[c]! / Math.max(1e-6, value)) as Rgb;
   const texels = SKY_TABLE_WIDTH * SKY_TABLE_HEIGHT;
   const data = new Float32Array(texels * 2 * 3);
   const r = GROUND_RADIUS + VIEW_HEIGHT;
@@ -264,7 +278,7 @@ export function computeSkyTable(settings: SkyAtmosphereSettings, sunSine: number
   const through = new Float64Array(3);
   const lastRow = SKY_TABLE_HEIGHT - 1, lastColumn = SKY_TABLE_WIDTH - 1;
   // From the top down, so the sky's light on the ground is known where the ground shows.
-  for (let y = lastRow; y >= 0; y--) {
+  const computeRow = (y: number) => {
     const elevation = skyTableElevation(y / lastRow);
     const mu = Math.sin(elevation), sine = Math.cos(elevation);
     const ground = distanceToGround(r, mu);
@@ -299,15 +313,19 @@ export function computeSkyTable(settings: SkyAtmosphereSettings, sunSine: number
       if (ground >= 0) {
         const lit = Math.max(0, (r * muSun + ground * cosineSun) / GROUND_RADIUS);
         for (let c = 0; c < 3; c++)
-          data[at + c]! += (through[c]! * settings.groundColor[c]! * (groundSun[c]! * above * lit + skyIrradiance[c]!)) / Math.PI;
+          data[at + c]! += (through[c]! * groundColor[c]! * (groundSun[c]! * above * lit + skyIrradiance[c]!)) / Math.PI;
       }
       if (band > 0) {
         const weight = band * (x === 0 || x === lastColumn ? 0.5 : 1);
         for (let c = 0; c < 3; c++) skyIrradiance[c]! += (data[at + c]! + data[hazeAt + c]! * haze) * weight;
       }
     }
-  }
-  return { data, sun, skyIrradiance };
+  };
+  let next = lastRow;
+  return (rows) => {
+    for (const end = Math.max(-1, next - rows); next > end; next--) computeRow(next);
+    return next < 0 ? { data, sun, skyIrradiance } : null;
+  };
 }
 
 /** The radiance `table` shows towards `elevation` at `azimuth` from the sun (radians), as the sky's shader reads it. */

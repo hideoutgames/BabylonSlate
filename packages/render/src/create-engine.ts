@@ -122,9 +122,11 @@ import {
   type GameFrameSource,
 } from "@haptic/bridge";
 import type {
+  MaterialDiagnostic,
   MaterialDocument,
   MaterialFunctionDocument,
 } from "@haptic/shader-graph";
+import { materialFailureMessage } from "./material-failures";
 import { applyCableFrame, stepEditorCables } from "./cable-mesh";
 import { applySpringArmProbes } from "./snapshot-spring-arms";
 import { createPreviewLighting } from "./preview-lighting";
@@ -669,7 +671,7 @@ function initializeEngine(
   const expirePresentation = (key: string) => {
     const pending = pendingPresentations.get(key);
     if (!pending) return;
-    cancelPresentation(new Error(`The scene did not present a frame before the loading deadline. Ready: ${pending.ready}; draws: ${pending.attempts}; rendered: ${pending.rendered}; GPU pending: ${Boolean(pending.submission)}; copied: ${pending.copied}.`), key);
+    cancelPresentation(withMaterialFailures(new Error(`The scene did not present a frame before the loading deadline. Ready: ${pending.ready}; draws: ${pending.attempts}; rendered: ${pending.rendered}; GPU pending: ${Boolean(pending.submission)}; copied: ${pending.copied}.`)), key);
   };
   /** Names the GPU memory the Engine held: a mobile browser loses the context under memory pressure. */
   const contextLostError = (cause?: unknown) => {
@@ -1218,6 +1220,23 @@ function initializeEngine(
   // The library memoizes lowered plans per functions record identity; every
   // accepted installMaterialDocuments replaces it.
   let materialFunctionRecord = Object.fromEntries(materialFunctions);
+  /** Materials that failed to compile since the world last presented: a possible cause when a load or a presentation then fails. */
+  const failedMaterials = new Map<string, readonly MaterialDiagnostic[]>();
+  const materialFailure = (guid: string, diagnostics: readonly MaterialDiagnostic[], document = materialDocuments.get(guid)) => {
+    const name = options.assetName?.(guid);
+    return materialFailureMessage(name === undefined ? `Material ${guid}` : `Material "${name}"`, diagnostics, document, materialFunctionRecord);
+  };
+  /**
+   * A failed load's or presentation's error, followed by the Materials that failed to compile before it. The error
+   * itself leads: it may have another cause (a model, a lost context), which the Materials must not hide.
+   */
+  const withMaterialFailures = (error: unknown): Error => {
+    const failure = error instanceof Error ? error : new Error(String(error));
+    // An error that names the Material's failure already needs no second copy.
+    const causes = [...failedMaterials].map(([guid, diagnostics]) => materialFailure(guid, diagnostics)).filter((cause) => !failure.message.includes(cause));
+    if (!causes.length) return failure;
+    return new Error(`${failure.message.replace(/\.$/, "")}. Failed to compile earlier: ${causes.join(". ")}`, { cause: failure });
+  };
   const editingMaterialGuids = new Set<string>();
   const freezeLibraryMaterials = (): void => {
     if (options.playMode) return;
@@ -1247,10 +1266,16 @@ function initializeEngine(
       const bytes = binding.textureBytes?.get(guid);
       return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(filter) });
     },
-    onTextureError: (diagnostic) => {
-      options.onMaterialDiagnostic?.(diagnostic);
+    onTextureError: (diagnostic, assetGuid) => {
+      // Only a compile failure is kept as a possible cause: a missing Texture or a cancelled build draws the fallback.
+      const failed = failedMaterials.get(assetGuid) ?? [];
+      if (diagnostic.severity === "error" && diagnostic.code.startsWith("material.compile.") && diagnostic.code !== "material.compile.cancelled" &&
+        !failed.some((entry) => entry.message === diagnostic.message)) failedMaterials.set(assetGuid, [...failed, diagnostic]);
+      const named = options.assetName?.(assetGuid) !== undefined;
+      options.onMaterialDiagnostic?.(named ? { ...diagnostic, message: materialFailure(assetGuid, [diagnostic]) } : diagnostic);
     },
     onMaterialReady: (materialScene, assetGuid) => {
+      failedMaterials.delete(assetGuid);
       // Babylon completes deferred post-process effects on the attached pass.
       // Rebuilding here releases the ready material and starts compilation again.
       // Only the editor actors that resolved this Material are rebound.
@@ -1294,9 +1319,10 @@ function initializeEngine(
         },
         resolveEmitter: (slotId) => binding.meshes.get(slotId) ?? null,
         slotHidden: (slotId) => isPlaySlotHidden(binding, slotId),
+        slotPosed: (slotId) => binding.liveSlots.has(slotId),
         acquireTexture: (guid) => {
           const bytes = binding.textureBytes?.get(guid);
-          return bytes ? acquireMaterialTexture(resourceCache, guid, engine, bytes) : null;
+          return bytes ? acquireMaterialTexture(resourceCache, guid, engine, bytes, { readable: true }) : null;
         },
         acquireModelGeometry: (guid) => {
           const source = binding.modelSources?.get(guid);
@@ -2365,7 +2391,7 @@ function initializeEngine(
   const sharedFrameLimit = () => gameFrames?.gatesSharedPoses ? releasedSnapshotFrame : Number.POSITIVE_INFINITY;
   const syncSharedSnapshot = (): boolean => {
     if (!snapshots.pollShared(sharedFrameLimit())) return false;
-    notePlaySnapshotReceived(binding);
+    notePlaySnapshotReceived(binding, snapshots.serial);
     appliedSnapshotIdentity = null;
     const tick = snapshots.latestTickIndex();
     if (tick !== null) {
@@ -2590,7 +2616,10 @@ function initializeEngine(
     // the view's plan, so a warm-up here would compile one nothing draws, and wait for its link.
     let warmed = { done: 0, total: 0 };
     await warmSceneMaterials(scope.target, scope.assert, isBuiltInWaterMesh,
-      onProgress && ((count) => { warmed = count; onProgress(count); }));
+      onProgress && ((count) => { warmed = count; onProgress(count); })).catch((error: unknown) => {
+      scope.assert();
+      throw withMaterialFailures(error);
+    });
     scope.assert();
     // The graph's own passes (shadow depth, geometry, reflection probes, outlines, screen effects) compile programs
     // no warm-up unit counted, and on software GL they take longer than the warm-up: the count goes on through them.
@@ -2660,6 +2689,7 @@ function initializeEngine(
       if (layer?.loadId === pending.owner.layerLoadId) layer.ready = true;
     } else {
       worldLoading = false;
+      failedMaterials.clear();
       markSessionTrail(`${trailView}: first frame presented`);
       // An edited Scene's Materials come and go: the editor keeps the starting state's Effects only while it draws.
       if (options.editor) endStartingDraw();
@@ -3014,7 +3044,7 @@ function initializeEngine(
           finishPresentation(key, pending);
         }, (error: unknown) => {
           if (pending.submission !== submission) return;
-          if (pendingPresentations.get(key) === pending) cancelPresentation(error instanceof Error ? error : new Error(String(error)), key);
+          if (pendingPresentations.get(key) === pending) cancelPresentation(withMaterialFailures(error), key);
         });
       };
       // Layer Component previews draw into their targets before the editor view samples them.
@@ -3607,7 +3637,7 @@ function initializeEngine(
     pushSnapshot: (buffer: Float32Array) => {
       // Deliveries already queued when the view stopped must not repose it.
       if (disposed) return;
-      if (snapshots.push(buffer)) notePlaySnapshotReceived(binding);
+      if (snapshots.push(buffer)) notePlaySnapshotReceived(binding, snapshots.serial);
       appliedSnapshotIdentity = null;
       // The header's frame id alone: the frame that draws it samples the rows, so a snapshot superseded before then is never decoded.
       const frameId = snapshots.latestFrameId();
@@ -3649,7 +3679,8 @@ function initializeEngine(
       streamAdmission?.receive(command);
       if (command.type === "snapshotLayout") {
         refreshPositions();
-        snapshots.installLayout(command.capacity, command.generation, command.shared);
+        // A new layout holds no snapshot yet, and counts them from 1 again.
+        if (snapshots.installLayout(command.capacity, command.generation, command.shared)) binding.despawnedSlots.clear();
         appliedSnapshotIdentity = null;
         scheduler.invalidate("snapshot");
         return;
@@ -3675,9 +3706,10 @@ function initializeEngine(
         const part = pending?.parts?.find(entry => entry.componentId === command.componentId);
         if (part) part.uiControl = command.uiControl;
         applyUIControl2DCommand(binding, command);
-        if (command.focused !== undefined) {
-          const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
-          if (mesh && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.beginEditing);
+        const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
+        if (mesh) {
+          uiControls.syncText(mesh, command.answers);
+          if (command.focused !== undefined && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.beginEditing);
         }
         scheduler.invalidate("asset");
       }
@@ -3809,7 +3841,7 @@ function initializeEngine(
         insideFrustum?.releaseSlot(command.slotId);
         const previousCamera = scene.activeCamera;
         snapshots.forgetSlot(command.slotId);
-        despawnPlaySlot(binding, command.slotId);
+        despawnPlaySlot(binding, command.slotId, command.serial);
         refreshPlayActiveCamera(scene, binding);
         rebuildIfActiveCameraChanged(previousCamera);
       }
@@ -4505,11 +4537,11 @@ function initializeEngine(
           const acquirePreparedMaterial = async (guid: string, document: MaterialDocument) => {
             check();
             const material = materialLibrary.acquire(scene, guid, document);
-            if (!material.ok) throw new Error(`Material ${guid}: ${material.diagnostics.map((entry) => entry.message).join("; ")}`);
+            if (!material.ok) throw new Error(materialFailure(guid, material.diagnostics, document));
             nativeReleases.push(() => materialLibrary.release(scene, guid));
             const diagnostics = await material.ready;
             if (diagnostics.some((entry) => entry.severity === "error"))
-              throw new Error(`Material ${guid}: ${diagnostics.map((entry) => entry.message).join("; ")}`);
+              throw new Error(materialFailure(guid, diagnostics, document));
             return document.domain === "surface" ? material.material : null;
           };
           const spawnableMaterials = (await prepareTogether(preparation.signal, materials.map(([guid, document]) => (signal) =>

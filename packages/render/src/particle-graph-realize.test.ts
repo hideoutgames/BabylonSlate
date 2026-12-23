@@ -551,7 +551,53 @@ describe("realizeParticleGraph", () => {
     expect(new Set(bare.particles.map((particle) => particle.cellIndex))).toEqual(new Set([0]));
   });
 
-  it("hands Spawn Emitter's sink the firing particle's world position, velocity and the simulated time", () => {
+  it("keeps each particle's Noise push, start cell and Local Variable for its whole life, whichever particles die around it", () => {
+    const doc = withSpine([
+      node("noise", "update.noise", { "default:strength": [600, 600, 600] }),
+      node("sheet", "sprite.setup", { columns: 8, rows: 8, startCell: 0, endCell: 63, framesPerSecond: 10, loop: true, randomStartCell: true }),
+      node("animate", "update.basicSprite"),
+      node("size", "update.size"),
+    ], [
+      node("random", "random.range", { valueType: "float", lock: "everyRead", "default:min": [0], "default:max": [1] }),
+      node("keep", "utility.localVariable", { scope: "particle" }),
+    ], [edge("random", "out", "keep", "value"), edge("keep", "out", "size", "size")]);
+    /** Two bursts of 12 with a step in between: every particle by its order of birth, with what the nodes gave it, after each step. */
+    const run = (dies: (born: number) => boolean) => {
+      let seed = 1;
+      const random = vi.spyOn(Math, "random").mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+      try {
+        const { system } = built(realize(planOf(doc)).result);
+        system.start(0);
+        let first: number | null = null;
+        const steps: Array<Map<number, { cell: number; size: number; direction: number[] }>> = [];
+        for (let frame = 0; frame < 16; frame += 1) {
+          system.manualEmitCount = frame === 0 || frame === 8 ? 12 : 0;
+          step(system);
+          first ??= Math.min(...system.particles.map((particle) => particle.id));
+          // No particle dies in the step that first updates a newborn, so both runs draw their randoms in one order.
+          for (const particle of system.particles) particle.lifeTime = dies(particle.id - first) ? 4.5 / 60 : 10;
+          steps.push(new Map(system.particles.map((particle) => [particle.id - first!,
+            { cell: particle.cellIndex, size: particle.size, direction: particle.direction.asArray() }])));
+        }
+        return steps;
+      } finally {
+        random.mockRestore();
+      }
+    };
+    const undisturbed = run(() => false);
+    // The first, one in the middle, and others whose object a survivor or a newborn takes over.
+    const withDeaths = run((born) => born % 3 === 0);
+    expect(undisturbed.at(-1)!.size).toBe(24);
+    expect([...withDeaths.at(-1)!.keys()].sort((a, b) => a - b)).toEqual([...Array(24).keys()].filter((born) => born % 3 !== 0));
+    // The nodes gave the particles values of their own to lose.
+    for (const value of ["cell", "size"] as const) expect(new Set([...undisturbed.at(-1)!.values()].map((entry) => entry[value])).size).toBeGreaterThan(10);
+    expect(new Set([...undisturbed.at(-1)!.values()].map((entry) => entry.direction[0])).size).toBe(24);
+    withDeaths.forEach((particles, frame) => {
+      for (const [born, values] of particles) expect({ frame, born, ...values }).toEqual({ frame, born, ...undisturbed[frame]!.get(born) });
+    });
+  });
+
+  it("hands Spawn Emitter's sink the firing particle's world position, velocity and the simulated seconds", () => {
     const fires: Array<{ position: number[]; velocity: number[]; now: number }> = [];
     const sink = { fire: (position: { asArray(): number[] }, velocity: { asArray(): number[] }, now: number) =>
       fires.push({ position: position.asArray(), velocity: velocity.asArray(), now }) };
@@ -584,6 +630,39 @@ describe("realizeParticleGraph", () => {
     run(graph(true), "local");
     expect(fires.length).toBeGreaterThan(5);
     for (const fire of fires) expect(fire.position[0]).toBeGreaterThan(300);
+  });
+
+  it("counts the simulated seconds a Spawn Emitter tells its sink through Pre Warm, slower time, gaps, pause and the drain", () => {
+    let now = Number.NaN;
+    const doc = withSpine([node("spawn", "trigger.spawn", { emitterGuid: "spark" })], [node("one", "const.float", { value: [1] })],
+      [edge("one", "out", "spawn", "condition")]);
+    const { scene, emitter } = host();
+    const { system } = built(realizeParticleGraph(planOf(doc, { prewarm: 1 }), { scene, name: "graph", emitter, space: "world",
+      spawn: () => ({ fire: (_position, _velocity, seconds) => { now = seconds; } }) }));
+    system.start(0);
+    expect(now).toBeCloseTo(1, 6);
+    // From here each step is 1/60 s at full speed.
+    system.preWarmStepOffset = 1 / 60 / system.updateSpeed;
+    step(system, 6);
+    expect(now).toBeCloseTo(1.1, 6);
+    system.updateSpeed /= 2;
+    step(system, 12);
+    expect(now).toBeCloseTo(1.2, 6);
+    system.updateSpeed *= 2;
+    system.paused = true;
+    step(system, 60);
+    system.paused = false;
+    // Two seconds without a birth: the last 1.5 s particle dies, and nothing is there to fire.
+    system.manualEmitCount = 0;
+    step(system, 120);
+    expect(system.particles).toEqual([]);
+    expect(now).toBeLessThan(2.8);
+    system.manualEmitCount = 1;
+    step(system, 6);
+    expect(now).toBeCloseTo(3.3, 6);
+    system.stop();
+    step(system, 30);
+    expect(now).toBeCloseTo(3.8, 6);
   });
 
   it("emits fractional and computed Emit Rates", () => {
@@ -816,7 +895,8 @@ describe("Particle Graph update compilation", () => {
     const babylon = seededRun(built(realize(planOf(doc), "world", undefined, undefined, false).result).system, 150);
     expect(babylon.deaths).toBeGreaterThan(0);
     expect(seededRun(compiled, 150)).toEqual(babylon);
-  });
+    // Babylon's side pulls the value a thousand times a particle: a second and a half under coverage on a quiet machine, over five on a busy runner.
+  }, 30_000);
 
   it("keeps Babylon's update, with a warning, for reads too many to generate", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

@@ -153,6 +153,51 @@ describe("ActorComponent lifecycle boundaries", () => {
     }
   });
 
+  it("begins every remaining component once when one removes itself or adds another in Begin Play", async () => {
+    const messages: string[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true,
+      playScene: sceneOf([]),
+      onCommand: (command) => {
+        if (command.type === "log" && command.category === "Lifecycle") messages.push(command.message);
+      },
+    });
+    const says = (classId: string, begin = "") => componentScript(classId, ["onBeginPlay", "onDestroyed"], `
+      export function onBeginPlay(ctx) { ctx.log("log", "Lifecycle", "${classId} begins"); ${begin} }
+      export function onDestroyed(ctx) { ctx.log("log", "Lifecycle", "${classId} ends"); }
+    `);
+    try {
+      await runtime.loadScripts([
+        says("OneShot", "ctx.removeComponent(ctx.self);"),
+        says("Adder", 'ctx.addComponent(ctx.self.owner, "Added");'),
+        // Removes a sibling that has not begun yet: that one never runs.
+        says("Remover", 'ctx.removeComponent(ctx.getComponent(ctx.self.owner, "Unwanted"));'),
+        says("Unwanted"), says("Added"), says("Health"),
+      ]);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      runtime.tick();
+      const world = runtime.getWorld();
+      const owner = world.createActor({ classId: "Actor", guid: "owner" });
+      for (const classId of ["OneShot", "Adder", "Remover", "Unwanted", "OneShot", "Health"]) {
+        owner.attachComponent(world.createComponent({ classId }));
+      }
+
+      world.spawnActorNow(owner);
+      expect(messages).toEqual([
+        "OneShot begins", "OneShot ends", "Adder begins", "Added begins", "Remover begins",
+        "OneShot begins", "OneShot ends", "Health begins",
+      ]);
+
+      messages.length = 0;
+      world.destroyActorInstance(owner);
+      world.flushPending();
+      expect(messages).toEqual(["Added ends", "Health ends", "Remover ends", "Adder ends"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("does not begin remaining components after a cooperative scene change", async () => {
     const messages: string[] = [];
     const runtime = createInProcessRuntime({

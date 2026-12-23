@@ -90,6 +90,7 @@ import { HapticMeshShapeBlock, type ParticleMeshShapeSource } from "./particle-m
 import { HapticSpriteAnimateBlock, HapticSpriteCellBlock, HapticSpriteSheetBlock } from "./particle-sprite-sheet";
 import { HapticSpawnBlock, type ParticleSpawnSink } from "./particle-spawn";
 import { BUILTIN_PARTICLE_NOISE, type ParticleNoiseSource } from "./particle-noise";
+import { particleOwnValues } from "./particle-own-values";
 import { PARTICLE_BILLBOARD_MODES, PARTICLE_BLEND_MODES } from "./particle-render-modes";
 
 /**
@@ -106,12 +107,11 @@ export class HapticSystemBlock extends SystemBlock {
 
 /**
  * Babylon 9.40's Local Variable never drops its per-frame entries in Loop scope, and a second
- * Particle-scope variable replaces the first one's reset hook, so entries pile up. This one keeps,
- * per particle, a value tagged with the particle's id (a reset gives the particle a new id), and
- * in Loop scope only the current frame's value. Read outside a particle, Particle scope acts as Loop.
+ * Particle-scope variable replaces the first one's reset hook, so entries pile up. This one keeps
+ * its value with each particle (`particleOwnValues`), and in Loop scope only the current frame's
+ * value. Read outside a particle, Particle scope acts as Loop.
  */
 export class HapticLocalVariableBlock extends ParticleLocalVariableBlock {
-  private readonly particleValues = new WeakMap<object, { id: number; value: unknown }>();
   private loopValue: { frame: number; value: unknown } | null = null;
 
   override _build(state: NodeParticleBuildState): void {
@@ -128,10 +128,10 @@ export class HapticLocalVariableBlock extends ParticleLocalVariableBlock {
     const read = (current: NodeParticleBuildState) => {
       const particle = current.particleContext;
       if (this.scope === ParticleLocalVariableBlockScope.Particle && particle) {
-        const kept = this.particleValues.get(particle);
-        if (kept?.id === particle.id) return kept.value;
+        const own = particleOwnValues(particle);
+        if (own.has(this)) return own.get(this);
         const value = snapshot(this.input.getConnectedValue(current));
-        this.particleValues.set(particle, { id: particle.id, value });
+        own.set(this, value);
         return value;
       }
       const frame = current.systemContext?.getScene()?.getFrameId() ?? -1;
@@ -155,7 +155,6 @@ export class HapticLocalVariableBlock extends ParticleLocalVariableBlock {
 }
 
 type NoiseCoordinates = { a: Vector3; b: Vector3 };
-type NoiseParticle = Particle & { _properties: Record<string, unknown> };
 type QueueItem = { process: (particle: Particle) => void; previousItem: QueueItem | null; nextItem: QueueItem | null };
 type QueueSystem = ParticleSystem & { _updateQueueStart: QueueItem | null; _tempScaledUpdateSpeed: number;
   _fetchR(u: number, v: number, width: number, height: number, pixels: Uint8Array): number };
@@ -204,11 +203,11 @@ export class HapticNoiseBlock extends NodeParticleBlock {
         state.particleContext = particle;
         state.systemContext = system;
         const strength = this.strength.getConnectedValue(state) as Vector3;
-        const properties = (particle as NoiseParticle)._properties;
-        let coordinates = properties.hapticNoise as NoiseCoordinates | undefined;
+        const own = particleOwnValues(particle);
+        let coordinates = own.get("noise") as NoiseCoordinates | undefined;
         if (!coordinates) {
           coordinates = { a: new Vector3(Math.random(), Math.random(), Math.random()), b: new Vector3(Math.random(), Math.random(), Math.random()) };
-          properties.hapticNoise = coordinates;
+          own.set("noise", coordinates);
         }
         const fetch = (u: number, v: number) => system._fetchR(u, v, pixels.width, pixels.height, pixels.data);
         force.copyFromFloats(

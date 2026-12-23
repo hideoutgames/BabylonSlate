@@ -3,6 +3,7 @@ import { createActor } from "@haptic/core";
 import { ClassRegistry, EngineObject, World } from "@haptic/object-model";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { compileClassScript, graphNode, startGraphScenario, wire, type GraphScenario } from "./testing/graph-scenario";
+import type { CompiledScript, ScriptHost } from "./script-host";
 import { GARBAGE_COLLECTION_SLICE_WORK, RuntimeObjectLifetime } from "./object-lifetime";
 
 const registry = createDefaultNodeRegistry();
@@ -132,6 +133,98 @@ describe("object lifetime in Play", () => {
     scenario.runtime.getWorld().destroyActorInstance(doomed);
     await scenario.tick();
     expect(keeperActor.getVariable("Seed")).toBeNull();
+  });
+});
+
+describe("objects Code classes without an object of their own hold", () => {
+  /** A Code class as the editor compiles it: `kept` and `target` are its public fields, `hidden` a private one it does not list. */
+  function holderScript(classId: string, parentClassId: string, extra: string[] = []): CompiledScript {
+    const call = (name: string, method: string) =>
+      `export function ${name}(ctx) { return ctx.codeInvoke(ctx, "${method}", [], Object.freeze({ classId: "${classId}" })); }`;
+    return {
+      assetGuid: `${classId}-asset`, classId, parentClassId, anchors: [],
+      code: { fields: [{ field: "kept", variable: "Kept" }, { field: "target", variable: "Target" }], methods: ["fill", "check", "empty"] },
+      source: [
+        `export function __define(Parent) { return class ${classId} extends Parent {
+          kept = null; target = null; hidden = null;
+          fill() {
+            const make = (name) => { const item = this.ctx.createObject("Item"); item.setVariable("name", name); return item; };
+            this.kept ??= [make("kept"), this.ctx.getAllActorsOfClass("Doomed")[0]];
+            this.target ??= this.ctx.getAllActorsOfClass("Doomed")[0];
+            this.hidden ??= make("hidden");
+          }
+          check() { this.ctx.log("log", "Held", this.kept.map((item) => item ? item.getVariable("name") : "None").join() + "," + this.target); }
+          empty() { this.kept = null; }
+        } }`,
+        call("Fill", "fill"), call("Check", "check"), call("Empty", "empty"), ...extra,
+      ].join("\n"),
+      entryPoints: [{ name: "__define", isAsync: false }, ...["Fill", "Check", "Empty"].map((name) => ({ name, event: name, isAsync: false }))],
+    };
+  }
+  const plain = (classId: string, parentClassId: string): CompiledScript =>
+    ({ assetGuid: `${classId}-asset`, classId, parentClassId, anchors: [], source: "", entryPoints: [] });
+
+  async function startHolders() {
+    const scripts = [holderScript("Cache", "FunctionLibrary"), holderScript("ChaseTask", "BehaviourTreeTask"), plain("Item", "Object"), plain("Doomed", "Actor")];
+    scenario = await startGraphScenario({
+      scripts, dt: 0.25, runtime: { garbageCollectionIntervalSeconds: 0.25 },
+      actors: [createActor("guard", "Guard"), createActor("doomed", "Doomed", { classId: "Doomed" })],
+    });
+    const { runtime } = scenario;
+    const lifetime = (runtime as unknown as { objectLifetime: RuntimeObjectLifetime }).objectLifetime;
+    const guard = runtime.getWorld().findActor("guard")!;
+    return {
+      scenario, scripts, lifetime, guard,
+      // A Function Library runs with no object, a Behaviour Tree node on the actor its tree runs for.
+      library: (event: string) => runtime.invokeScriptEvent("Cache", event, null),
+      task: (event: string) => runtime.invokeScriptEvent("ChaseTask", event, guard),
+    };
+  }
+
+  it("keeps what a Function Library's and a Behaviour Tree node's public field hold, and clears destroyed objects there", async () => {
+    const { scenario, lifetime, library, task } = await startHolders();
+    library("Fill");
+    task("Fill");
+    expect(lifetime.collector.size).toBe(4);
+    await scenario.tick(3);
+    // Only the private fields' objects went.
+    expect(lifetime.collector.size).toBe(2);
+    scenario.runtime.getWorld().destroyActor("doomed");
+    await scenario.tick(2);
+    library("Check");
+    task("Check");
+    expect(scenario.logs("Held")).toEqual(["kept,None,null", "kept,None,null"]);
+
+    library("Empty");
+    await scenario.tick(2);
+    expect(lifetime.collector.size).toBe(1);
+    task("Empty");
+    await scenario.tick(2);
+    expect(lifetime.collector.size).toBe(0);
+  });
+
+  it("lets go of them when the actor is destroyed and when the scripts are replaced", async () => {
+    const { scenario, scripts, lifetime, library, task } = await startHolders();
+    library("Fill");
+    task("Fill");
+    await scenario.tick(2);
+    expect(lifetime.collector.size).toBe(2);
+    scenario.runtime.getWorld().destroyActor("guard");
+    await scenario.tick(3);
+    expect(lifetime.collector.size).toBe(1);
+
+    // A reload makes new instances, with their fields at their starting values.
+    await scenario.runtime.loadScripts(scripts.map((script) => ({ ...script, source: `${script.source}\n// edited` })));
+    await scenario.tick(2);
+    expect(lifetime.collector.size).toBe(0);
+
+    // Stop holds nothing either.
+    const { scriptHost } = scenario.runtime as unknown as { scriptHost: ScriptHost };
+    const held = () => { const values: unknown[] = []; scriptHost.code.visitOwnFields((value) => values.push(value)); return values.length; };
+    library("Fill");
+    expect(held()).toBe(2);
+    scenario.stop();
+    expect(held()).toBe(0);
   });
 });
 

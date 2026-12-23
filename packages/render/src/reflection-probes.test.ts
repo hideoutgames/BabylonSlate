@@ -1,3 +1,4 @@
+import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { afterEach, expect, it, vi } from "vitest";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
@@ -243,6 +244,33 @@ it("stores a Scene Linear view's faces as they are drawn where the cube can hold
   await publish([800, 400, 800]);
   expect(order[0]).toBe("conversion from linear: false");
   expect(stored).toBe(false);
+});
+
+it.each([
+  ["Scene Linear, faces kept as drawn", true, true, [0.0509, 0.214, 0.5225, 1]],
+  ["Scene Linear, faces stored for display", true, false, [0.0509, 0.214, 0.5225, 1]],
+  ["display space", false, true, [0.25, 0.5, 0.75, 1]],
+] as const)("clears each face with the Scene's background color of that moment, in the space the face draws in (%s)", async (_name, linear, halfFloat, cleared) => {
+  const { scene, frame, publish } = fixture();
+  const engine = scene.getEngine();
+  Object.defineProperty(engine, "useExactSrgbConversions", { value: true });
+  engine.getCaps().textureHalfFloatRender = halfFloat;
+  scene.imageProcessingConfiguration.applyByPostProcess = linear;
+  recordedCapture(scene, true);
+  const clears: number[][] = [];
+  const draw = vi.mocked(RenderTargetTexture.prototype.render).getMockImplementation()!;
+  vi.mocked(RenderTargetTexture.prototype.render).mockImplementation(function (this: RenderTargetTexture, ...args) {
+    clears.push(this.clearColor.asArray().map((channel) => Math.round(channel * 1e4) / 1e4));
+    draw.apply(this, args);
+  });
+  scene.clearColor.set(0.25, 0.5, 0.75, 1);
+  await publish([800, 400, 800]);
+  expect(clears).toEqual(new Array(6).fill(cleared));
+  // A later capture follows another color, one the Scene got as a new object too.
+  scene.clearColor = new Color4(0, 1, 0, 1);
+  MeshBuilder.CreateBox("added", { size: 100 }, scene);
+  frame();
+  expect(clears.slice(6)).toEqual(new Array(6).fill([0, 1, 0, 1]));
 });
 
 it("draws each face with the view's programs, then stores it display-referred in an eight-bit cube's face", async () => {

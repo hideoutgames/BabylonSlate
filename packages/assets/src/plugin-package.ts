@@ -7,7 +7,9 @@ import {
   encodeProjectZip,
   PLUGINS_DIR,
   PLUGIN_MANIFEST_FILE,
+  readPackageTree,
   readProjectTree,
+  withoutGitRepositoryData,
   writeProjectTree,
   type HprojectManifest,
   type ProjectTreeFile,
@@ -173,7 +175,7 @@ async function findPluginSettingsFile(
 export async function inspectHplugin(bytes: Uint8Array): Promise<InspectedHplugin> {
   // iOS pickers show every file; name a wrong pick rather than fail to unzip it.
   if (!isZipArchive(bytes)) throw new Error("Not a .hplugin: the file is not a plugin archive.");
-  const zipFiles = pluginFiles(decodeProjectZip(bytes));
+  const zipFiles = pluginFiles(withoutGitRepositoryData(decodeProjectZip(bytes)));
   const settingsFile = await findPluginSettingsFile(zipFiles);
   if (!settingsFile) {
     throw new Error("Not a .hplugin: missing PluginSettings");
@@ -214,7 +216,7 @@ export async function exportPluginZip(
   storage: ProjectStorage,
   descriptor: PluginDescriptor,
 ): Promise<Uint8Array> {
-  const tree = await readProjectTree(storage, descriptor.folderPath);
+  const tree = await readPackageTree(storage, descriptor.folderPath);
   const files: ProjectTreeFile[] = tree
     .map((file) => ({
       path: stripPrefix(file.path, descriptor.folderPath),
@@ -258,25 +260,28 @@ export function planPluginImport(options: {
   const existing = BUILT_IN_PLUGIN_GUIDS.has(guid) ? undefined : options.existingPlugins.find(
     (plugin) => plugin.pluginGuid === guid,
   );
+  const newFolderName = () => uniquePluginFolderName(
+    options.incoming.settings.displayName,
+    options.existingFolderNames,
+  );
   if (existing) {
+    // An engine plugin's folder is not the project's: the copy that hides it gets a folder of its own.
+    const folderName = existing.source === "project" ? existing.folderName : newFolderName();
     if (existing.settings.version === options.incoming.settings.version) {
       return {
         kind: "conflict",
-        folderName: existing.folderName,
+        folderName,
         existingGuid: guid,
         version: existing.settings.version,
       };
     }
     return {
       kind: "update",
-      folderName: existing.folderName,
+      folderName,
       existingGuid: guid,
     };
   }
-  const folderName = uniquePluginFolderName(
-    options.incoming.settings.displayName,
-    options.existingFolderNames,
-  );
+  const folderName = newFolderName();
   const occupiedGuids = new Set([...BUILT_IN_PLUGIN_GUIDS, ...options.existingPlugins.map((plugin) => plugin.pluginGuid)]);
   for (const asset of options.indexedAssets) {
     if (!asset.placeholder) occupiedGuids.add(asset.header.guid);

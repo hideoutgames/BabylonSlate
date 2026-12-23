@@ -963,6 +963,27 @@ describe("exportGame", () => {
       .toEqual(["hud", "pause-menu"]);
   });
 
+  it.each<["2d" | "3d", unknown, boolean, boolean]>([
+    ["2d", { settings: { physicsWorld: "3d" }, viewportMode: "2d" }, true, true],
+    ["3d", { settings: { physicsWorld: "2d" }, viewportMode: "3d" }, true, true],
+    // A Scene without the setting follows its Viewport, as the player reads it.
+    ["3d", { viewportMode: "2d" }, true, true],
+    ["2d", { settings: { physicsWorld: "2d" }, viewportMode: "3d" }, false, true],
+    ["3d", { settings: { physicsWorld: "3d" }, viewportMode: "2d" }, true, false],
+  ])("packs the engines of a game starting in %s with a second Scene of %j", async (physicsWorld, second, havok, rapier) => {
+    const result = await exportGame({
+      platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
+      physicsWorld, scripts: [], playerFiles: physicsPlayerFiles(),
+      assets: [{ settings: { physicsWorld } }, second].map((scene, index) => ({
+        guid: `scene-${index + 1}`, type: "Scene", sceneGuid: `scene-${index + 1}`, bytes: new TextEncoder().encode(JSON.stringify(scene)),
+      })),
+    });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value.files.has("havok/HavokPhysics.wasm")).toBe(havok);
+    expect(result.value.files.has("assets/rapier.es.js")).toBe(rapier);
+    expect(result.value.manifest.physicsWorld).toBe(physicsWorld);
+  });
+
   it("parses each Scene and Scene Layer document once per export, and keeps Rapier for an unreadable layer", async () => {
     const layer = sceneLayerAsset("hud", false);
     const scene = { guid: "scene-1", type: "Scene", sceneGuid: "scene-1", bytes: new TextEncoder().encode(JSON.stringify({ name: "Level", actors: [] })) };
@@ -973,7 +994,7 @@ describe("exportGame", () => {
         physicsWorld: "3d", scripts: [], assets: [scene, layer], playerFiles: physicsPlayerFiles(),
       });
       if (!result.ok) throw new Error(result.error);
-      // Layer physics, the Complex Collision scan, dependency metadata and editor-only field stripping read one parse.
+      // The physics worlds, the Complex Collision scan, dependency metadata and editor-only field stripping read one parse.
       const parsesOf = (bytes: Uint8Array) => parse.mock.calls.filter(([text]) => text === new TextDecoder().decode(bytes)).length;
       expect(parsesOf(layer.bytes)).toBe(1);
       expect(parsesOf(scene.bytes)).toBe(1);

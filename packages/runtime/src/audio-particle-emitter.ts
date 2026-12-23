@@ -69,17 +69,20 @@ export class AudioParticleEmitter {
     }
   }
 
-  /** Assigns the actor's effects; `written`, a component whose property a write changed, loses its effect with its System. */
+  /**
+   * Assigns the actor's effects, or only that of `written`, a component whose property a write changed: an assignment
+   * starts an effect anew, and without a System `written` loses its effect.
+   */
   emitParticles(actor: Actor, written?: ActorComponent): void {
     const slotId = this.host.slot(actor);
     if (slotId === undefined) return;
     for (const component of actor.components) {
-      if (component.destroyed || component.classId !== "ParticleComponent") {
+      if (component.destroyed || component.classId !== "ParticleComponent" || (written && component !== written)) {
         continue;
       }
       const assetGuid = particleSystemGuidOf(component);
       if (!assetGuid) {
-        if (component === written) this.host.emit({ type: "assignParticle", slotId, actorGuid: actor.guid, componentId: component.guid, particleSystemGuid: null });
+        if (written) this.host.emit({ type: "assignParticle", slotId, actorGuid: actor.guid, componentId: component.guid, particleSystemGuid: null });
         continue;
       }
       const sortingLayer = component.getVariable("sortingLayer");

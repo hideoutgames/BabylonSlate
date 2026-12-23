@@ -4,6 +4,7 @@ import { createActor } from "@haptic/core";
 import type { BehaviourTreeDocument, BlackboardDocument } from "@haptic/behaviour-tree";
 import type { GraphNode, LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import type { BehaviourTreeRuntime } from "./behaviour-tree-runtime";
 import { followBehaviourTree } from "./behaviour-tree-test-fixtures";
 import { compileClassScript, graphNode, startGraphScenario, wire } from "./testing/graph-scenario";
 
@@ -111,6 +112,34 @@ describe("Get and Set Blackboard Value", () => {
       // The first tick already takes the Chase branch: Idle never ran.
       expect(runningNodes(scenario.commands).filter((node) => node !== null)).toEqual(["chase"]);
       expect(scenario.diagnostics()).toEqual([]);
+    } finally { scenario.stop(); }
+  });
+
+  it("a key holding a destroyed actor reads as None after the next periodic collection, without any created object", async () => {
+    const scenario = await startGraphScenario({
+      dt: 0.1,
+      scripts: [],
+      actors: [
+        createActor("guard", "Guard", { components: [{ id: "bt-1", classId: "BehaviourTreeComponent", properties: { treeGuid: "tree-1" } }] }),
+        createActor("prey", "Prey"),
+      ],
+      runtime: {
+        behaviourTrees: { "tree-1": alertTree("board-1") },
+        blackboards: { "board-1": { name: "Guard Board", keys: [...guardBoard.keys, { name: "prey", type: { kind: "objectRef", classId: "Actor" } }] } },
+      },
+    });
+    try {
+      await scenario.tick();
+      const { behaviourTrees } = scenario.runtime as unknown as { behaviourTrees: BehaviourTreeRuntime };
+      const world = scenario.runtime.getWorld();
+      const component = world.findActor("guard")!.components.find((entry) => entry.classId === "BehaviourTreeComponent")!;
+      const prey = world.findActor("prey")!;
+      behaviourTrees.setBlackboardValue(component, "prey", prey);
+      expect(behaviourTrees.blackboardValue(component, "prey").value).toBe(prey);
+
+      world.destroyActorInstance(prey);
+      await scenario.tick(11);
+      expect(behaviourTrees.blackboardValue(component, "prey")).toEqual({ found: true, value: null });
     } finally { scenario.stop(); }
   });
 

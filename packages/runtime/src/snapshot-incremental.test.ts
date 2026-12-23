@@ -177,11 +177,11 @@ function apply(session: Session, actors: Map<string, Actor[]>, op: Op): void {
       if (target?.world === world) session.attach(target, op.helper ? "2DFocusTargetComponent" : "MeshComponent");
       return;
     case "detachAll":
-      // As the runtime ends components: the flag, then On Destroyed.
+      // As the runtime ends components when Play stops: On Destroyed, then the flag.
       if (target?.world === world) {
         for (const component of target.components) {
-          component.destroyed = true;
           component.callOnDestroyed();
+          component.destroyed = true;
         }
       }
       return;

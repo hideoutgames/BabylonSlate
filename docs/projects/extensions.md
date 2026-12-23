@@ -140,7 +140,7 @@ Each extension is a folder in the project's `extensions` folder:
 | `code/` | Files you create with **New Code File** or add with **Add Code File**: `.ts`, `.tsx`, `.js` or `.jsx`. Two names cannot differ only by case. |
 | `assets/` | Content for gameplay extensions. |
 
-You can edit code files in the **Edit Extension** dialog or open the folder in another code editor. Haptic reads the files again when it reloads extensions, when Play starts and when you export.
+You can edit code files in the **Edit Extension** dialog or open the folder in another code editor. Haptic reads the files again when it reloads extensions, when Play starts and when you export. A Git repository of the extension's own (`.git`) is never part of an exported extension.
 
 Files import each other with relative paths, such as `import { clamp } from "./code/math";`. You can leave out `.ts`, `.tsx`, `.js` and `.jsx`, import a `.ts` or `.tsx` file by its `.js` name, and import a folder's `index` file by the folder name. Imports of packages or of files outside the extension are not supported. Type-only imports are ignored, so they can name anything.
 

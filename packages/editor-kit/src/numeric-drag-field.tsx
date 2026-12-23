@@ -60,6 +60,15 @@ export interface NumericDragFieldProps {
    * scrub or a typed edit ended.
    */
   onDragEnd?: (value: number, source: "drag" | "typed") => void;
+  /**
+   * Fired instead when an edit is cancelled (Escape, a mixed draft that ends
+   * invalid, a scrub the platform took), in place of the `onChange` that sends
+   * the starting value back. A caller that keeps where the edit began, or a
+   * draft of its own, restores and drops it here; every edit ends in exactly
+   * one of `onDragEnd`, `onItemsEnd` and this, or sent nothing. Never with
+   * `commitOnEnd`, which has nothing to take back.
+   */
+  onCancel?: (source: "drag" | "typed") => void;
   /** Axis color token: X red, Y green, Z blue. */
   accent?: "x" | "y" | "z";
   /** Shown after the value while idle (`45°`); typing it is optional. */
@@ -97,6 +106,7 @@ export function NumericDragField({
   commitOnEnd = false,
   onChange,
   onDragEnd,
+  onCancel,
   accent,
   unit,
   "data-testid": testId,
@@ -144,6 +154,14 @@ export function NumericDragField({
   const liveRef = useRef<number | undefined>(undefined);
   const selectAll = useSelectAllOnActivate();
 
+  /** Takes back what a typed edit sent. */
+  const restoreTyped = () => {
+    if (commitOnEnd) return;
+    if (onCancel) onCancel("typed");
+    else if (itemBaselinesRef.current.length > 1 && onItemsChange) onItemsChange([...itemBaselinesRef.current]);
+    else onChange(baselineRef.current);
+  };
+
   /** Ends a typed edit as leaving the field does; returns whether it ended one. */
   const finishTyped = (): boolean => {
     if (draft === null) return false;
@@ -154,7 +172,7 @@ export function NumericDragField({
         onItemsEnd?.(values, "typed");
       } else {
         setError("Invalid expression. Restored the values.");
-        if (!commitOnEnd) onItemsChange([...itemBaselinesRef.current]);
+        restoreTyped();
       }
       setDraft(null);
       return values !== undefined;
@@ -264,6 +282,10 @@ export function NumericDragField({
       setDragging(false);
       setScrubbed(null);
       if (commitOnEnd) return;
+      if (onCancel) {
+        onCancel("drag");
+        return;
+      }
       if (drag.items && onItemsChange) {
         const start = [...itemBaselinesRef.current];
         onItemsChange(start);
@@ -273,7 +295,7 @@ export function NumericDragField({
       if (drag.latest !== drag.startValue) onChange(drag.startValue);
       onDragEnd?.(drag.startValue, "drag");
     },
-    [commitOnEnd, onChange, onDragEnd, onItemsChange, onItemsEnd],
+    [commitOnEnd, onCancel, onChange, onDragEnd, onItemsChange, onItemsEnd],
   );
 
   return (
@@ -365,10 +387,7 @@ export function NumericDragField({
               event.stopPropagation();
               cancelledRef.current = true;
               liveRef.current = undefined;
-              if (draft !== null && !commitOnEnd) {
-                if (itemBaselinesRef.current.length > 1 && onItemsChange) onItemsChange([...itemBaselinesRef.current]);
-                else onChange(baselineRef.current);
-              }
+              if (draft !== null) restoreTyped();
               setDraft(null);
               setError(null);
               setNotice(null);
