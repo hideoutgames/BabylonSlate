@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createActor, type SerializedActor } from "@haptic/core";
 import { createDefaultTilemapPayload, normalizeTilesetPayload, setTile, type TilemapPayload } from "@haptic/assets";
 import type { GraphEdge, GraphNode, LogicGraph } from "@haptic/scripting";
@@ -42,7 +42,7 @@ function beginPlay(steps: Array<GraphNode | [string, string]>, sources: GraphNod
   return { id: "event-graph", kind: "event", nodes, edges };
 }
 
-async function play(logic: LogicGraph): Promise<GraphScenario> {
+async function play(logic: LogicGraph, map = groundMap()): Promise<GraphScenario> {
   return startGraphScenario({
     scripts: [
       compileClassScript({ registry, classId: "Probe", graph: logic }),
@@ -50,7 +50,7 @@ async function play(logic: LogicGraph): Promise<GraphScenario> {
       compileClassScript({ registry, classId: "Plain", graph: { id: "event-graph", kind: "event", nodes: [], edges: [] } }),
     ],
     actors: [tilemapActor("probe", 100), tilemapActor("other", -100, "Other"), createActor("plain", "plain", { classId: "Plain" })],
-    runtime: { physicsWorld: "2d", pixelsPerUnit: 16, tilemaps: { "map-1": groundMap() }, tilesets: { "tileset-1": tileset } },
+    runtime: { physicsWorld: "2d", pixelsPerUnit: 16, tilemaps: { "map-1": map }, tilesets: { "tileset-1": tileset } },
   });
 }
 
@@ -118,6 +118,54 @@ describe("Get Tile, Set Tile and Clear Tile", () => {
     // The painted row and the two written ones, each one chain.
     expect(scenario.runtime.getPhysicsSync()!.getBackend().listDebugColliders().filter((collider) => collider.id.startsWith("tilemap:probe:"))).toHaveLength(3);
     scenario.stop();
+  });
+
+  /** Begin Play waits, then a For Loop writes tile 1 into cells (`first`..`last`, `y`). */
+  const writeLater = (first: number, last: number, y: number): LogicGraph => ({ id: "event-graph", kind: "event",
+    nodes: [
+      graphNode(registry, "begin", "flow.event.beginPlay"), self(), graphNode(registry, "wait", "timers.delay", { "default:duration": 0.05 }),
+      graphNode(registry, "loop", "flow.forLoop", { "default:firstIndex": first, "default:lastIndex": last }),
+      graphNode(registry, "set", "tilemap.setTile", { "default:y": y, "default:tileset": "tileset-1", "default:tileId": 1 }),
+    ],
+    edges: [wire("begin", "execOut", "wait", "execIn"), wire("wait", "execOut", "loop", "execIn"), wire("loop", "loopBody", "set", "execIn"),
+      wire("loop", "index", "set", "x"), wire("self", "out", "set", "target")] });
+
+  it("send the physics world only the collider a write changed", async () => {
+    // Three lone blocks after the row, in three chunks; the new tile stands between the first two.
+    let map = groundMap();
+    for (const x of [10, 40, 60]) map = setTile(map, "layer-1", x, 0, 1);
+    const scenario = await play(writeLater(20, 20, 0), map);
+    const backend = scenario.runtime.getPhysicsSync()!.getBackend();
+    const ids = () => backend.listDebugColliders().map((collider) => collider.id).filter((id) => id.startsWith("tilemap:probe:"));
+    await scenario.tick(1);
+    const authored = ids();
+    expect(authored).toHaveLength(4);
+    const changes = vi.spyOn(backend, "applyColliderChanges");
+    await scenario.tick(10);
+    expect(changes.mock.calls.map(([, change]) => [change.upsert.length, change.remove.length])).toEqual([[1, 0]]);
+    expect(ids()).toEqual(expect.arrayContaining(authored));
+    expect(new Set(ids()).size).toBe(5);
+    scenario.stop();
+  });
+
+  it("look up only the chunk they write once the layer is indexed, however many cells a loop writes", async () => {
+    const reads = async (cells: number) => {
+      let map = groundMap();
+      for (let cx = 0; cx < 2; cx++) for (let cy = 0; cy < 2; cy++) map = setTile(map, "layer-1", cx * 32, cy * 32 + 9, 1);
+      let count = 0;
+      for (const chunk of map.layers[0]!.chunks) {
+        const cx = chunk.cx;
+        Object.defineProperty(chunk, "cx", { enumerable: true, get: () => { count++; return cx; } });
+      }
+      const scenario = await play(writeLater(1, cells, 9), map);
+      await scenario.tick(1);
+      count = 0;
+      await scenario.tick(10);
+      scenario.stop();
+      expect(sentCells(scenario).flat()).toHaveLength(cells);
+      return count;
+    };
+    expect(await reads(20)).toBe(await reads(1));
   });
 
   it("report a Tileset the map does not use, a layer it does not have and an actor without a Tilemap", async () => {

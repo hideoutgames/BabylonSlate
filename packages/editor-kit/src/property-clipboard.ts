@@ -107,7 +107,9 @@ export function pastedPropertyValue(row: PropertyRow, entry: PropertyClipboardEn
   switch (row.kind) {
     case "number":
     case "slider":
-      return (kind === "number" || kind === "slider") && isNumber(value) ? clamp(value, row.min, row.max) : undefined;
+      return (kind === "number" || kind === "slider") && isNumber(value)
+        ? clamp(value, row.min, row.kind === "slider" ? row.fieldMax ?? row.max : row.max)
+        : undefined;
     case "vector3":
       return kind === "vector3" && isNumberArray(value, row.value.length) ? (value as Vector3Value) : undefined;
     case "boolean":

@@ -483,6 +483,31 @@ describe("reading input in Code", () => {
 });
 
 describe("the input rules in Code", () => {
+  it("run in calls written over several lines with a trailing comma", async () => {
+    const run = await session(await codeBundles([{ name: "Reader", source: `export default class Reader extends Actor {
+  override beginPlay() {
+    Engine.Input.bindAction(
+      "${JUMP}",
+      { started: () => this.log("jump") }, // once
+    );
+  }
+  override tick(deltaSeconds: number) {
+    const jump = Engine.Input.getActionValue(
+      "${JUMP}",
+    );
+    this.log(jump.held);
+  }
+}
+` }]));
+    try {
+      run.runtime.spawnScriptedActor({ classId: "Reader" });
+      run.step(key("Space", "down"));
+      expect(run.logs()).toEqual(["jump", "true"]);
+    } finally {
+      run.runtime.stop();
+    }
+  });
+
   it("getActionValue and getAxisValue follow the modifier rule, the 2D length clamp and a stick's dead zone; isKeyDown reads the key", async () => {
     const bundles = await codeBundles([{ name: "RuleReader", source: `export default class RuleReader extends Actor {
   override tick(deltaSeconds: number) {

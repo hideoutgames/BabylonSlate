@@ -7,6 +7,10 @@ import { UNITS_PER_METRE } from "@haptic/core";
  * Solid (closed) outlines union: a ray that enters solid is shadowed from where it next leaves all solid, so a
  * caster's own surface is lit and what lies behind it is not; an open chain is a thin wall, shadowed from where the ray
  * crosses it. An outline that contains the light casts nothing for it (a lamp carried inside its holder's collider).
+ *
+ * A tile layer's merged loops (`tiles`) belong together: a "hole" loop takes its inside away from the "solid" one round
+ * it, so a closed room keeps its light in and other light out. A light inside tiles lights its way out of them, and
+ * they shadow what lies behind them from there on.
  */
 
 /** Directions per shadowed light. */
@@ -16,6 +20,8 @@ export const SHADOW_2D_BINS = 512;
 export type WorldOccluder2D = {
   closed: boolean;
   points: Float64Array;
+  /** `Occluder2DShape.tiles`. */
+  tiles?: "solid" | "hole";
   minX: number; minY: number; maxX: number; maxY: number;
 };
 
@@ -42,6 +48,10 @@ type Hit = { t: number; caster: number };
 const hits: Hit[] = [];
 const hitPool: Hit[] = [];
 let insideFlags = new Uint8Array(64);
+/** Per caster, whether the light is inside it: tile loops only, as any other outline round the light is left out. */
+let lightInside = new Uint8Array(64);
+/** The solid tile loops round the light less the holes round it. */
+let solidAtLight = 0;
 /** The casters of the ring being drawn (`polarShadow2D`), emptied after each. */
 const casters: WorldOccluder2D[] = [];
 /** Each bin's ray direction, computed as `shadow2DBinAngle`'s cosine and sine are everywhere else. */
@@ -188,14 +198,19 @@ function bucketSegments(x: number, y: number, radius: number, casters: readonly 
 
 /**
  * Writes the light's ring into `out` (`SHADOW_2D_BINS` values): for each direction, where shadow starts as a share of
- * `radius`, at most 1. `occluders` are every caster; those not within the radius, or containing the light, are skipped.
+ * `radius`, at most 1. `occluders` are every caster; those not within the radius, or containing the light and no tile loop, are skipped.
  * Each direction tests only the segments its ray can cross (`bucketSegments`), in the order it would test them all.
  */
 export function polarShadow2D(x: number, y: number, radius: number, occluders: readonly WorldOccluder2D[], out: Float32Array): void {
   casters.length = 0;
+  solidAtLight = 0;
+  if (lightInside.length < occluders.length) lightInside = new Uint8Array(occluders.length * 2);
   for (const occluder of occluders) {
     if (occluder.maxX < x - radius || occluder.minX > x + radius || occluder.maxY < y - radius || occluder.minY > y + radius) continue;
-    if (occluderContains(occluder, x, y)) continue;
+    const inside = occluderContains(occluder, x, y);
+    if (inside && !occluder.tiles) continue;
+    lightInside[casters.length] = inside ? 1 : 0;
+    if (inside) solidAtLight += occluder.tiles === "hole" ? -1 : 1;
     casters.push(occluder);
   }
   if (!casters.length) {
@@ -258,8 +273,8 @@ function shadowStart(
   }
   if (!hits.length) return radius;
   sortHits(unordered);
-  insideFlags.fill(0, 0, casters.length);
-  let solid = 0;
+  for (let caster = 0; caster < casters.length; caster++) insideFlags[caster] = lightInside[caster]!;
+  let solid = solidAtLight;
   let entered = false;
   for (let start = 0; start < hits.length;) {
     let end = start + 1;
@@ -268,18 +283,25 @@ function shadowStart(
     for (let index = start; index < end; index++) {
       const caster = hits[index]!.caster;
       if (!casters[caster]!.closed) {
-        if (solid === 0) return hits[index]!.t;
+        if (solid <= 0) return hits[index]!.t;
         continue;
       }
-      if (insideFlags[caster] === 0) { insideFlags[caster] = 2; solid++; entered = true; }
+      if (casters[caster]!.tiles === "hole") {
+        // Leaving a hole is entering the tiles round it.
+        if (insideFlags[caster] === 1) { insideFlags[caster] = 2; solid++; entered = true; }
+      } else if (insideFlags[caster] === 0) { insideFlags[caster] = 2; solid++; entered = true; }
     }
     for (let index = start; index < end; index++) {
       const caster = hits[index]!.caster;
       if (!casters[caster]!.closed) continue;
-      if (insideFlags[caster] === 1) { insideFlags[caster] = 0; solid--; }
+      if (casters[caster]!.tiles === "hole") {
+        if (insideFlags[caster] === 0) { insideFlags[caster] = 1; solid--; }
+        else if (insideFlags[caster] === 2) insideFlags[caster] = 0;
+        else { insideFlags[caster] = 0; solid++; }
+      } else if (insideFlags[caster] === 1) { insideFlags[caster] = 0; solid--; }
       else if (insideFlags[caster] === 2) insideFlags[caster] = 1;
     }
-    if (entered && solid === 0) return hits[start]!.t;
+    if (entered && solid <= 0) return hits[start]!.t;
     start = end;
   }
   return radius;

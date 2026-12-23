@@ -107,3 +107,41 @@ export function authoredActorWorldTransform(
     scale: [scale.x, scale.y, scale.z],
   };
 }
+
+/**
+ * `actor`'s transform under `parentId` (null for no parent) that keeps its place in the world. Null when no transform
+ * can: a missing or cyclic parent, or a new parent scaled to zero.
+ */
+export function authoredActorTransformUnder(
+  actors: readonly SerializedActor[],
+  actor: SerializedActor,
+  parentId: string | null,
+): SerializedTransform | null {
+  const parent = parentId ? actors.find((entry) => entry.id === parentId) : undefined;
+  if (parentId && !parent) return null;
+  try {
+    const matrices = authoredActorMatrices(actors);
+    const world = matrices(actor);
+    if (!parent) return tidyTransform(authoredActorWorldTransform(actors, actor));
+    const parentWorld = matrices(parent);
+    const scale = new Vector3(), rotation = new Quaternion(), position = new Vector3();
+    if (parentWorld.determinant() === 0 || !world.multiply(Matrix.Invert(parentWorld)).decompose(scale, rotation, position)) return null;
+    return tidyTransform({
+      position: [position.x, position.y, position.z],
+      rotation: [rotation.x, rotation.y, rotation.z, rotation.w],
+      scale: [scale.x, scale.y, scale.z],
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Without the last digits' rounding noise, so a whole number stays one. */
+function tidyTransform({ position, rotation, scale }: SerializedTransform): SerializedTransform {
+  const tidy = (value: number): number => Math.abs(value) < 1e-10 ? 0 : Number(value.toPrecision(12));
+  return {
+    position: [tidy(position[0]), tidy(position[1]), tidy(position[2])],
+    rotation: [tidy(rotation[0]), tidy(rotation[1]), tidy(rotation[2]), tidy(rotation[3])],
+    scale: [tidy(scale[0]), tidy(scale[1]), tidy(scale[2])],
+  };
+}

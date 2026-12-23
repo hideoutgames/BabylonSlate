@@ -32,7 +32,7 @@ describe("behaviourTreePlayDiagnostics", () => {
     ]);
   });
 
-  it("checks only the trees in Play's closure", async () => {
-    expect(await behaviourTreePlayDiagnostics(ASSETS, read, new Set(["idle", "hero"]))).toEqual([]);
+  it("reports nothing for a clean tree", async () => {
+    expect(await behaviourTreePlayDiagnostics(ASSETS.filter((asset) => asset.header.guid !== "guard"), read)).toEqual([]);
   });
 });

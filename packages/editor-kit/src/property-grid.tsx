@@ -286,7 +286,10 @@ export type PropertyRow =
       value: number;
       defaultValue?: number;
       min: number;
+      /** The track's end, and the field's limit unless `fieldMax` is set. */
       max: number;
+      /** A limit above `max` for typed and scrubbed values; past `max` the thumb rests at the track's end. */
+      fieldMax?: number;
       step?: number;
       onChange: (value: number) => void;
       onCommit?: (value: number) => void;
@@ -1020,7 +1023,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           <Slider
             aria-label={name}
             className="min-w-0 flex-1"
-            value={row.value}
+            value={Math.min(row.value, row.max)}
             min={row.min}
             max={row.max}
             step={row.step ?? (row.max - row.min <= 1 ? 0.01 : 1)}
@@ -1052,7 +1055,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
               onItemsChange={row.onItemValuesChange}
               onItemsEnd={row.onItemValuesCommit}
               min={row.min}
-              max={row.max}
+              max={row.fieldMax ?? row.max}
               unit={inlineUnit(row)}
               disabled={row.disabled}
               onChange={row.onChange}

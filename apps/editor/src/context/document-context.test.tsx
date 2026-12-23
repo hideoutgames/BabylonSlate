@@ -496,6 +496,36 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().assetRegistry?.getByGuid(asset.header.guid)?.path).toBe("assets/Champion.class.hasset");
   });
 
+  it("renames a Class in an open Code tab's unsaved source without Undo bringing the old name back, and refuses a rename that source cannot follow", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const hero = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
+    const code = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Code", name: "Spawner", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    const ref = { kind: "code" as const, path: code.path, label: "Spawner" };
+    const id = documentId(ref);
+    await act(() => actions.openDocument(ref));
+    const content = () => actions.getOpenDocuments().find((doc) => doc.id === id)!.content as { source: string };
+    const spawner = (name: string, field = "") => `export default class Spawner extends Actor {\n  kind = ${name}; // Hero\n${field}}\n`;
+    // Typed, never saved: the file still holds the template, which names no Class.
+    await act(() => actions.applyAssetDocumentChange(id, { ...content(), source: spawner("Hero") }));
+
+    await act(() => actions.renameAsset(hero.header.guid, "Champion"));
+    expect(content().source).toBe(spawner("Champion"));
+    expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([id]);
+    act(() => actions.setActiveDocument(id));
+    act(() => actions.undoActiveDocument());
+    expect(content().source).toBe(spawner("Champion"));
+
+    const taken = spawner("Champion", "  next: Legend | null = null;\n");
+    await act(() => actions.applyAssetDocumentChange(id, { ...content(), source: taken }));
+    await act(async () => {
+      await expect(actions.renameAsset(hero.header.guid, "Legend")).rejects.toThrow(`${code.path} names Champion in its code, which cannot become Legend`);
+    });
+    expect(content().source).toBe(taken);
+    expect(documents().assetRegistry?.getByGuid(hero.header.guid)?.path).toBe("assets/Champion.class.hasset");
+  });
+
   it("offers no recovery after renaming a Class a saved, open Scene uses, and keeps it for one with unsaved edits", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;

@@ -8,7 +8,9 @@ import {
   tilemapLightOutlines,
   tilemapPhysicsShapes,
   tilemapTilesetGuids,
+  TilemapOutlineCache,
   type Collision2D,
+  type Collision2DGeometry,
   type SpriteAnimationPayload,
   type SpritePayload,
   type SpritePayloadSources,
@@ -36,6 +38,25 @@ import {
   type DescriptorScratch,
   type PreparedColliderGeometry,
 } from "./physics-preparation";
+
+/**
+ * What a Tilemap component's shapes were last built for. Set Tile replaces `cells`, and the outline cache then rebuilds
+ * only the chunks it wrote.
+ */
+interface PreparedTilemap<T> {
+  assetGuid: string | null;
+  cells: TilemapPayload | undefined;
+  cache: TilemapOutlineCache<T>;
+}
+
+interface PreparedTilemapLight extends PreparedTilemap<Occluder2DShape> {
+  outlines: Occluder2DShape[];
+}
+
+interface PreparedTilemapColliders extends PreparedTilemap<Collision2DGeometry> {
+  /** Each shape's collider and the number in its id: a shape that outlives an edit keeps both, so its body does too. */
+  byShape: Map<Collision2DGeometry, { number: number; collider: ColliderDesc }>;
+}
 
 /** What `SpriteTileColliders` uses of the collider sets that own it. */
 export interface SpriteTileCollidersHost {
@@ -106,15 +127,9 @@ export class SpriteTileColliders {
   private spriteAnimations = new Map<string, SpriteAnimationPayload>();
   private spriteClipByActor = new WeakMap<Actor, SpriteClipPlayback>();
   /** Tilemap light outlines per component, with Enable Collision on and off; a destroyed component's entry goes with it. */
-  private tilemapLightByComponent = new WeakMap<
-    ActorComponent,
-    { assetGuid: string | null; cells: TilemapPayload | undefined; on: Occluder2DShape[] | null; off: Occluder2DShape[] | null }
-  >();
+  private tilemapLightByComponent = new WeakMap<ActorComponent, { on?: PreparedTilemapLight; off?: PreparedTilemapLight }>();
   /** Tilemap chains per component; a destroyed component's entry goes with it. */
-  private tilemapCollidersByComponent = new WeakMap<
-    ActorComponent,
-    { assetGuid: string | null; cells: TilemapPayload | undefined; colliders: readonly ColliderDesc[] }
-  >();
+  private tilemapCollidersByComponent = new WeakMap<ActorComponent, PreparedTilemapColliders>();
   private pixelsPerUnit = DEFAULT_PIXELS_PER_UNIT;
   /** A Scene Layer's world (`TileContent.layerSpace`): every pixel is one unit. */
   private layerSpace = false;
@@ -228,14 +243,14 @@ export class SpriteTileColliders {
       const cells = tilemapCellsCopy(tilemap, assetGuid);
       let prepared = this.tilemapCollidersByComponent.get(tilemap);
       if (prepared?.assetGuid !== assetGuid || prepared.cells !== cells) {
-        const collected = new Map<string, ColliderDesc>();
-        this.collectTilemapColliders(actor, bodyId, tilemap, collected);
-        prepared = { assetGuid, cells, colliders: [...collected.values()] };
+        const kept = prepared?.assetGuid === assetGuid ? prepared : undefined;
+        const cache = kept?.cache ?? new TilemapOutlineCache();
+        prepared = { assetGuid, cells, cache, byShape: this.tilemapColliders(actor, bodyId, tilemap, cache, kept?.byShape) };
         this.tilemapCollidersByComponent.set(tilemap, prepared);
       }
       // Chains follow the component's local transform and the actor's scale,
       // as the tilemap's visual does.
-      for (const collider of prepared.colliders) {
+      for (const { collider } of prepared.byShape.values()) {
         // A circle tile shape keeps its map-local centre as its translation until the component transform moves it.
         const local = collider.shape.kind === "circle" && collider.translation
           ? placedShape2DCollider({ kind: "circle", center: collider.translation, radius: 0 }, tilemap.transform).local
@@ -338,21 +353,18 @@ export class SpriteTileColliders {
   private tilemapLight(component: ActorComponent, collisionOn: boolean): Occluder2DShape[] {
     const assetGuid = componentAssetGuid(component);
     const cells = tilemapCellsCopy(component, assetGuid);
-    let prepared = this.tilemapLightByComponent.get(component);
-    if (prepared?.assetGuid !== assetGuid || prepared.cells !== cells) {
-      prepared = { assetGuid, cells, on: null, off: null };
-      this.tilemapLightByComponent.set(component, prepared);
-    }
     const key = collisionOn ? "on" : "off";
-    const cached = prepared[key];
-    if (cached) return cached;
+    const both = this.tilemapLightByComponent.get(component);
+    const prepared = both?.[key];
+    if (prepared?.assetGuid === assetGuid && prepared.cells === cells) return prepared.outlines;
+    const cache = (prepared?.assetGuid === assetGuid ? prepared?.cache : undefined) ?? new TilemapOutlineCache<Occluder2DShape>();
     const tilemap = componentTilemap(component, assetGuid, this.tilemaps);
     let outlines: Occluder2DShape[] = [];
     if (tilemap && tilemapTilesetGuids(tilemap).length > 0) {
       const ppu = this.unitPixels();
-      outlines = tilemapLightOutlines(tilemap, this.tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu, { lightOnly: !collisionOn });
+      outlines = tilemapLightOutlines(tilemap, this.tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu, { lightOnly: !collisionOn, cache });
     }
-    prepared[key] = outlines;
+    this.tilemapLightByComponent.set(component, { ...both, [key]: { assetGuid, cells, cache, outlines } });
     return outlines;
   }
 
@@ -389,26 +401,40 @@ export class SpriteTileColliders {
     return this.spriteClipByActor.get(actor);
   }
 
-  private collectTilemapColliders(
+  /** The Tilemap's colliders by shape; a shape already in `previous` keeps its collider, a new one takes a free number. */
+  private tilemapColliders(
     actor: Actor,
     bodyId: string,
-    component: Actor["components"][number],
-    colliders: Map<string, ColliderDesc>,
-  ): void {
-    const guid = componentAssetGuid(component);
-    if (!guid) return;
-    const tilemap = componentTilemap(component, guid, this.tilemaps);
-    if (!tilemap || tilemapTilesetGuids(tilemap).length === 0) return;
+    component: ActorComponent,
+    cache: TilemapOutlineCache<Collision2DGeometry>,
+    previous?: PreparedTilemapColliders["byShape"],
+  ): PreparedTilemapColliders["byShape"] {
+    const byShape: PreparedTilemapColliders["byShape"] = new Map();
+    const tilemap = componentTilemap(component, componentAssetGuid(component), this.tilemaps);
+    if (!tilemap || tilemapTilesetGuids(tilemap).length === 0) return byShape;
     const ppu = this.unitPixels();
     // One outline per layer: solid tiles merge across chunk borders, so no
     // chain edge sits at a border for a body to catch on.
     // In Tilemap-local space with the map's pivot at the origin, as the chunk meshes draw it.
+    const shapes = tilemapPhysicsShapes(tilemap, this.tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu, cache);
+    const taken = new Set<number>();
+    for (const { geometry } of shapes) {
+      const kept = previous?.get(geometry);
+      if (kept) taken.add(kept.number);
+    }
     const identity = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
-    tilemapPhysicsShapes(tilemap, this.tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu).forEach(({ layerId, geometry }, index) => {
+    let free = 0;
+    for (const { layerId, geometry } of shapes) {
+      const kept = previous?.get(geometry);
+      if (kept) {
+        byShape.set(geometry, kept);
+        continue;
+      }
+      while (taken.has(free)) free++;
+      const number = free++;
       const { shape, local } = placedShape2DCollider(geometry, identity);
-      const id = `tilemap:${actor.guid}:${layerId}:${index}`;
-      colliders.set(id, {
-        id,
+      byShape.set(geometry, { number, collider: {
+        id: `tilemap:${actor.guid}:${layerId}:${number}`,
         bodyId,
         // Tilemap-local; the caller bakes the component transform and scale.
         shape,
@@ -418,8 +444,9 @@ export class SpriteTileColliders {
         layer: 1,
         mask: 0xffffffff,
         ...(shape.kind === "circle" ? { translation: { ...local.position } } : {}),
-      });
-    });
+      } });
+    }
+    return byShape;
   }
 }
 

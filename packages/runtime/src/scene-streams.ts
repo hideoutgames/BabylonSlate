@@ -4,7 +4,6 @@ import {
   type SceneStreamingState,
   type SerializedActor,
   type SerializedScene,
-  type Transform,
 } from "@haptic/core";
 import {
   Actor,
@@ -42,7 +41,6 @@ interface SceneStream {
   resolve: () => void;
   reject: (error: unknown) => void;
   unloadPromise?: Promise<void>;
-  origin?: Transform;
   source?: RuntimeSceneSource;
 }
 
@@ -193,6 +191,8 @@ export class SceneStreams implements RuntimeSubsystem {
   /**
    * A script-spawned actor joins the stream of the owner that spawned it. Adoption happens before the actor enters
    * the World and only into a ready stream, so no actor's readiness changes: physics meets the actor as a spawn.
+   * Its transform is relative to the streaming actor, the space a streamed root actor's transform is in (which
+   * already holds the stream component's Transform), so it is kept as given.
    */
   adoptSpawned(owner: EngineObject | null | undefined, actor: Actor): void {
     const stream = this.streamFor(owner);
@@ -200,7 +200,6 @@ export class SceneStreams implements RuntimeSubsystem {
     stream.actors.add(actor);
     this.actorStream.set(actor, stream);
     actor.setVariable("parentId", stream.actor.guid);
-    if (stream.origin) actor.transform = composeParentChildTransform(stream.origin, actor.transform);
   }
 
   /** Each ready streamed Scene's Tick, while the main Scene may still tick. */
@@ -433,7 +432,6 @@ export class SceneStreams implements RuntimeSubsystem {
       origin = composeParentChildTransform(parent.transform, origin);
       parentId = parent.parentId;
     }
-    stream.origin = origin;
     for (const serialized of cloned.actors) {
       checkpoint();
       const actor = this.host.createActor(serialized);

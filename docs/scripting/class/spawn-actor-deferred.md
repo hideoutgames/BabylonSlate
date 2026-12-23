@@ -29,6 +29,7 @@ Creates a new actor from a Class without starting it, so you can set it up befor
 - **Expose on Spawn** variables of the picked Class show as inputs, as on [**Spawn Actor**](spawn-actor.md). Their values are set when the actor is created, so anything you set afterwards replaces them.
 - An actor that never finishes stays out of the game. [**Destroy Actor**](destroy-actor.md) on it cancels the spawn.
 - A Class picked on **Class** loads with the Scene, Scene Layer or Class whose graph holds the node, as every pin's picked value does. When the Class is already loaded, the actor is created in the same frame. Otherwise (a Class connected to **Class** that has not loaded) the Class loads at High priority and game simulation pauses until it can be created, like [**Load Class (Blocking)**](load-class-blocking.md).
+- From a graph in a [streamed Scene](../../scenes/streaming.md), **Transform** is relative to the Scene Streaming actor, the space [Get Actor Location](get-actor-location.md) reads for that Scene's actors, so the location of an actor there creates the new actor on it. Not connected, the actor appears at the Scene Streaming actor. It belongs to the streamed Scene and is removed when it unloads.
 - A Class that inherits from **Scene Layer Actor** is created in the Scene Layer the graph runs in, as with **Spawn Actor**.
 - It waits like a latent node, so it cannot be used in a **Pure** function, but it is drawn as an ordinary call.
 - Returns an empty reference if the actor cannot be created, for example when **Class** is empty.

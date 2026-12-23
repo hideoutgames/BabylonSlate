@@ -8,6 +8,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SaveAllIcon, Undo2Icon } from "lucide-react";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
+import { KeybindProvider } from "../context/keybind-context";
 import { ActionFeedbackButton } from "./action-feedback-button";
 
 afterEach(() => {
@@ -111,5 +112,29 @@ describe("ActionFeedbackButton", () => {
     fireEvent.click(button);
     expect(undo).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("status").textContent).toBe("Undo Complete");
+  });
+  it("runs a disabled button's action from its chord only where the command stays enabled", async () => {
+    const action = vi.fn(async () => true);
+    const saveAll = (commandEnabled?: boolean) => (
+      <KeybindProvider>
+        <TooltipProvider>
+          <ActionFeedbackButton icon={SaveAllIcon} iconOnly label="Save All" command="editor.saveAll" commandEnabled={commandEnabled} disabled onAction={action} />
+        </TooltipProvider>
+      </KeybindProvider>
+    );
+    const chord = { key: "s", code: "KeyS", ctrlKey: true };
+    const view = render(saveAll());
+    fireEvent.keyDown(document.body, chord);
+    expect(action).not.toHaveBeenCalled();
+    view.rerender(saveAll(false));
+    fireEvent.keyDown(document.body, chord);
+    expect(action).not.toHaveBeenCalled();
+    // Save All: text still being typed is not an unsaved change yet, so its key runs while the button is disabled.
+    view.rerender(saveAll(true));
+    fireEvent.click(screen.getByRole("button", { name: "Save All" }));
+    expect(action).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.keyDown(document.body, chord); });
+    expect(action).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole("button", { name: "Save All" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

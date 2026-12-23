@@ -1489,6 +1489,53 @@ describe("p7-play-scene-load", () => {
     runtime.stop();
   });
 
+  /** A session whose Scenes load on demand, with a Hero that asks for `level-2` on every Tick. */
+  async function onDemandSession() {
+    const requests: Array<{ guid: string; signal: AbortSignal; finish: () => void }> = [];
+    const level = (actor: string): SerializedScene => ({ ...createDefaultScene(), name: actor, actors: [createActor(actor, actor)] });
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playSceneGuid: "level-1",
+      playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero" })] },
+      sceneGuidByKey: { "level-2": "level-2", "level-3": "level-3" },
+      acquireScene: (guid, { signal }) => new Promise((resolve) => {
+        requests.push({ guid, signal, finish: () => resolve({ scene: level(`${guid}-actor`), release() {} }) });
+      }) });
+    await runtime.loadScripts([{ classId: "Hero", assetGuid: "hero-class", anchors: [],
+      source: `export function leave(ctx) { ctx.changeScene("level-2"); }`,
+      entryPoints: [{ name: "leave", event: "onTick", isAsync: false }] }]);
+    await runtime.realizePlayWorld();
+    runtime.start();
+    const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const actors = () => runtime.getWorld().getActors().map((actor) => actor.guid);
+    return { runtime, requests, settle, actors };
+  }
+
+  it("changes to a Scene that Tick asks for again while it still loads", async () => {
+    const { runtime, requests, settle, actors } = await onDemandSession();
+    try {
+      for (let tick = 0; tick < 3; tick++) { runtime.tick(); await settle(); }
+      // The later calls join the load already under way instead of restarting it.
+      expect(requests.map((request) => [request.guid, request.signal.aborted])).toEqual([["level-2", false]]);
+      requests[0]!.finish();
+      await settle();
+      expect(actors()).toEqual(["level-2-actor"]);
+    } finally { runtime.stop(); }
+  });
+
+  it("switches to another Scene asked for while one still loads", async () => {
+    const { runtime, requests, settle, actors } = await onDemandSession();
+    try {
+      runtime.tick();
+      await settle();
+      runtime.pause("user");
+      expect(runtime.executeConsoleCommand("changescene level-3").success).toBe(true);
+      await settle();
+      expect(requests.map((request) => [request.guid, request.signal.aborted])).toEqual([["level-2", true], ["level-3", false]]);
+      requests[1]!.finish();
+      await settle();
+      expect(actors()).toEqual(["level-3-actor"]);
+    } finally { runtime.stop(); }
+  });
+
   it("scene-spawned actors inherit ScriptInterface guids registered from loadScripts", async () => {
     const registry = createDefaultNodeRegistry();
     const pins = [

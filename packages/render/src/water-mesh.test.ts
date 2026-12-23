@@ -726,14 +726,83 @@ describe("Water rendering", () => {
       const small = createWaterMesh(scene, "small", normalizeWaterBody({ width: 40 * M, length: 80 * M }, "ocean"), undefined, builtInWaterMaterial(scene));
       const large = createWaterMesh(scene, "large", normalizeWaterBody({ width: 2000 * M, length: 2000 * M, resolution: 96 }, "ocean"), undefined, builtInWaterMaterial(scene));
       updateSceneWater(scene);
-      const buffers = [small, large].map((mesh) => mesh.getVertexBuffer(VertexBuffer.PositionKind)!.getBuffer());
-      const xs = rowXs(small);
+      const buffer = small.getVertexBuffer(VertexBuffer.PositionKind)!.getBuffer();
+      const xs = rowXs(small), gradedXs = rowXs(large);
       camera.position.set((15) * M, (4) * M, (30) * M); updateSceneWater(scene);
-      // The uniform grid is where it was, with its buffers; the graded one moved its dense cells under the camera.
-      expect(small.getVertexBuffer(VertexBuffer.PositionKind)!.getBuffer()).toBe(buffers[0]);
+      // The uniform grid is where it was; the graded one moved its dense cells under the camera.
+      expect(small.getVertexBuffer(VertexBuffer.PositionKind)!.getBuffer()).toBe(buffer);
       expect(rowXs(small)).toEqual(xs);
-      expect(large.getVertexBuffer(VertexBuffer.PositionKind)!.getBuffer()).not.toBe(buffers[1]);
+      expect(rowXs(large)).not.toEqual(gradedXs);
     } finally { scene.dispose(); engine.dispose(); }
+  });
+
+  it.each([["the shader", true, false], ["the CPU", false, false], ["the shader, blending with a Lake on its edge,", true, true]])("recentres an Ocean displaced by %s in its own buffers, as a grid built there", async (_path, gpu, blending) => {
+    // Each Ocean has a scene of its own: two in one scene would blend, which builds both grids again.
+    const view = async (at: Vector3) => {
+      const engine = new NullEngine(), scene = new Scene(engine);
+      const camera = new FreeCamera("camera", at.clone(), scene);
+      // The whole Ocean stays in view, so the CPU path displaces it at every camera position.
+      camera.maxZ = 100000 * M; camera.setTarget(Vector3.Zero());
+      setQuality(scene, "medium"); setSceneWaterTime(scene, 2);
+      const mesh = createWaterMesh(scene, "ocean", normalizeWaterBody({ width: 600 * M, length: 400 * M, resolution: 96 }, "ocean"), undefined,
+        gpu ? builtInWaterMaterial(scene) : await customWaterMaterial(scene, false));
+      mesh.rotation.set(0.1, 0.6, 0); mesh.scaling.set(1.5, 1, 0.8);
+      if (blending) {
+        const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 60 * M, length: 60 * M, waveScale: 0.4, resolution: 24 }), undefined, builtInWaterMaterial(scene));
+        lake.position.copyFrom(Vector3.TransformCoordinates(new Vector3(300 * M, 0, 20 * M), mesh.computeWorldMatrix(true)));
+      }
+      updateSceneWater(scene);
+      expect(mesh.isVerticesDataPresent("hapticWaterBlend")).toBe(blending);
+      return { engine, scene, camera, mesh };
+    };
+    const moved = await view(new Vector3(0, 4 * M, 0));
+    try {
+      const kinds = [VertexBuffer.PositionKind, VertexBuffer.NormalKind, VertexBuffer.UVKind, "hapticWaterData", "hapticWaterFlow", "hapticWaterBaseNormal",
+        ...(blending ? ["hapticWaterBlend", "hapticWaterBlendColors"] : [])];
+      const buffers = kinds.map((kind) => moved.mesh.getVertexBuffer(kind)!.getBuffer()), indices = moved.mesh.getIndices();
+      const created = [vi.spyOn(moved.engine, "createVertexBuffer"), vi.spyOn(moved.engine, "createDynamicVertexBuffer"), vi.spyOn(moved.engine, "createIndexBuffer")];
+      // Over the water, past a corner (where the dense cells stop at the edges), and back across it.
+      for (const [x, z] of [[90, -70], [900, 700], [-260, 120]] as const) {
+        const before = Array.from(moved.mesh.getVerticesData(VertexBuffer.PositionKind)!);
+        moved.camera.position.set(x * M, 4 * M, z * M); moved.camera.setTarget(Vector3.Zero());
+        updateSceneWater(moved.scene);
+        expect(Array.from(moved.mesh.getVerticesData(VertexBuffer.PositionKind)!)).not.toEqual(before);
+        for (const spy of created) expect(spy).not.toHaveBeenCalled();
+        kinds.forEach((kind, i) => expect(moved.mesh.getVertexBuffer(kind)!.getBuffer()).toBe(buffers[i]));
+        expect(moved.mesh.getIndices()).toBe(indices);
+        const fresh = await view(moved.camera.position);
+        try {
+          for (const kind of kinds) {
+            const a = moved.mesh.getVerticesData(kind)!, b = fresh.mesh.getVerticesData(kind)!;
+            expect(a.length).toBe(b.length);
+            let worst = 0;
+            for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(a[i]! - b[i]!));
+            // A built grid measures its spacing between float32 world points: a hundredth of a millimetre apart at most.
+            expect(worst, `${kind} at ${x}, ${z}`).toBeLessThan(kind === "hapticWaterData" ? 0.05 : 1e-6);
+          }
+          expect(Array.from(moved.mesh.getIndices()!)).toEqual(Array.from(fresh.mesh.getIndices()!));
+          const box = moved.mesh.getBoundingInfo().boundingBox, expected = fresh.mesh.getBoundingInfo().boundingBox;
+          expect(Vector3.Distance(box.minimumWorld, expected.minimumWorld)).toBeLessThan(1e-1);
+          expect(Vector3.Distance(box.maximumWorld, expected.maximumWorld)).toBeLessThan(1e-1);
+        } finally { fresh.scene.dispose(); fresh.engine.dispose(); }
+      }
+    } finally { moved.scene.dispose(); moved.engine.dispose(); vi.restoreAllMocks(); }
+  });
+
+  it("leaves an Ocean's grid alone while the camera moves past its edge", () => {
+    const engine = new NullEngine(), scene = new Scene(engine);
+    const camera = new FreeCamera("camera", new Vector3(200 * M, 4 * M, 0), scene);
+    try {
+      setQuality(scene, "medium");
+      const ocean = createWaterMesh(scene, "ocean", normalizeWaterBody({ width: 300 * M, length: 300 * M, resolution: 96 }, "ocean"), undefined, builtInWaterMaterial(scene));
+      updateSceneWater(scene);
+      const uploads = [vi.spyOn(ocean, "updateVerticesData"), vi.spyOn(ocean, "setVerticesData"), vi.spyOn(engine, "updateDynamicVertexBuffer")];
+      for (let metres = 210; metres <= 400; metres += 10) { camera.position.x = metres * M; updateSceneWater(scene); }
+      for (const spy of uploads) expect(spy).not.toHaveBeenCalled();
+      // Back over the water the dense cells follow again.
+      camera.position.x = 0; updateSceneWater(scene);
+      expect(uploads[0]).toHaveBeenCalled();
+    } finally { scene.dispose(); engine.dispose(); vi.restoreAllMocks(); }
   });
 
   it("recentres Global Water as the camera moves by moving a grid offset in the shader and uploading no vertex data", () => {

@@ -1,5 +1,5 @@
 import { isClassAssetType } from "@haptic/core";
-import { remapScenePropertyReferences } from "@haptic/core";
+import { clearScenePropertyReferences, remapScenePropertyReferences } from "@haptic/core";
 import {
   createActor,
   createDefaultScene,
@@ -824,6 +824,28 @@ function applyOverlayPlace(
   };
 }
 
+/** `actor` with `map` run over its properties and Class variable values, its components' too; itself when nothing changes. */
+function mapSceneActorValues(actor: SerializedActor, map: (values: unknown) => unknown): SerializedActor {
+  const values = <T extends Pick<SerializedActor, "properties" | "variables">>(owner: T): T => {
+    const properties = map(owner.properties), variables = map(owner.variables);
+    return properties === owner.properties && variables === owner.variables ? owner
+      : { ...owner, ...(properties ? { properties } : {}), ...(variables ? { variables } : {}) };
+  };
+  const components = actor.components.map(values);
+  const mapped = values(actor);
+  return components.every((component, index) => component === actor.components[index]) ? mapped : { ...mapped, components };
+}
+
+/** `scene` without `actorIds`, and with the references the other actors held to them emptied. */
+export function withoutSceneActors(scene: SerializedScene, actorIds: ReadonlySet<string>): SerializedScene {
+  return {
+    ...scene,
+    actors: scene.actors
+      .filter((actor) => !actorIds.has(actor.id))
+      .map((actor) => mapSceneActorValues(actor, (values) => clearScenePropertyReferences(values, actorIds))),
+  };
+}
+
 function remapFocusNeighbors(component: SerializedComponent, references: ReadonlyMap<string, string>): SerializedComponent {
   if (!isFocusTargetClass(component.classId)) return component;
   const properties = { ...component.properties };
@@ -868,10 +890,7 @@ export function duplicateSceneActor(
   }, focusReferences));
   const actorReferences = new Map([[source.id, copy.id]]);
   const componentReferences = new Map([[source.id, componentIds]]);
-  if (copy.properties) copy.properties = remapScenePropertyReferences(copy.properties, actorReferences, componentReferences) as Record<string, unknown>;
-  copy.components = copy.components.map(component => ({ ...component,
-    properties: remapScenePropertyReferences(component.properties, actorReferences, componentReferences) as Record<string, unknown>,
-  }));
+  Object.assign(copy, mapSceneActorValues(copy, (values) => remapScenePropertyReferences(values, actorReferences, componentReferences)));
   if (options && "parentId" in options) {
     copy.parentId = options.parentId ?? null;
   }
@@ -906,12 +925,10 @@ export function duplicateSceneActors(
     next = { ...next, actors: [...next.actors, copy] };
   }
   const focusReferences = new Map([...actorCopies, ...[...componentCopies.values()].flatMap((ids) => [...ids])]);
-  return copies.map((copy) => ({
+  return copies.map((original) => mapSceneActorValues(original, (values) => remapScenePropertyReferences(values, actorCopies, componentCopies))).map((copy) => ({
     ...copy,
     parentId: copy.parentId ? actorCopies.get(copy.parentId) ?? copy.parentId : null,
-    ...(copy.properties ? { properties: remapScenePropertyReferences(copy.properties, actorCopies, componentCopies) as Record<string, unknown> } : {}),
-    components: copy.components.map((original) => {
-      const component = { ...original, properties: remapScenePropertyReferences(original.properties, actorCopies, componentCopies) as Record<string, unknown> };
+    components: copy.components.map((component) => {
       if (isFocusTargetClass(component.classId)) return remapFocusNeighbors(component, focusReferences);
       if (component.classId === "RenderTargetCaptureComponent" && Array.isArray(component.properties.actorIds)) {
         return { ...component, properties: { ...component.properties, actorIds: component.properties.actorIds.map((id: unknown) => typeof id === "string" ? actorCopies.get(id) ?? id : id) } };

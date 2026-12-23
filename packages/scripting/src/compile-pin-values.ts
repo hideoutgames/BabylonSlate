@@ -254,7 +254,9 @@ export function disconnectedPinLiteral(
     }
     return literal;
   };
-  const prop = readPinDefaultForPin(node.properties, dataPin);
+  const stored = readPinDefaultForPin(node.properties, dataPin);
+  // The null that deleting a picked asset leaves is no pick, as validation reads it (`pin.missing_input`).
+  const prop = stored === null && (dataPin.type.kind === "assetRef" || dataPin.type.kind === "classRef") ? undefined : stored;
   if (prop !== undefined && !pinRejectsStoredDefault(dataPin.type)) {
     if (dataPin.type.kind === "tag") return JSON.stringify(normalizeTag(prop));
     if (dataPin.type.kind === "paletteColor") return maybePool(JSON.stringify(normalizePaletteColorValue(prop)));

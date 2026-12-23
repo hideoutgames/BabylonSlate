@@ -20,7 +20,8 @@ function isDeletedAssetRef(
 
 /**
  * Replace deleted asset guids with None (`null`) in a JSON-like payload.
- * String-array entries are dropped instead of becoming `null`.
+ * A plain list's entry (dependencies, a set of assets) is dropped; an entry of an Array a variable holds becomes None
+ * in its place (`holdsVariableValues`), as the graphs that index it expect.
  */
 export function clearDeletedAssetRefs<T>(
   value: T,
@@ -108,12 +109,18 @@ export function clearDeletedRefsFromProjectSettings(
   return { value: next, changed };
 }
 
+/** Whether `key` holds values of variables: a member's default, or a Class's or an instance's values by member id. */
+function holdsVariableValues(key: string, value: unknown): boolean {
+  return key === "defaultValue" || key === "classDefaults" || (key === "variables" && !Array.isArray(value));
+}
+
 function walk(
   value: unknown,
   deletedGuids: ReadonlySet<string>,
   deletedClassNames: ReadonlySet<string>,
   key?: string,
   definitionFields?: DataDefinitionFieldsResolver,
+  keepEntries = false,
 ): unknown {
   if (isDataGraphNodePayload(value)) {
     return mapDataGraphReferences(value, (reference, kind) =>
@@ -134,9 +141,10 @@ function walk(
     for (const entry of value) {
       if (typeof entry === "string" && isDeletedAssetRef(entry, deletedGuids)) {
         changed = true;
+        if (keepEntries) next.push(null);
         continue;
       }
-      const walked = walk(entry, deletedGuids, deletedClassNames, key, definitionFields);
+      const walked = walk(entry, deletedGuids, deletedClassNames, key, definitionFields, keepEntries);
       if (walked !== entry) changed = true;
       next.push(walked);
     }
@@ -156,6 +164,7 @@ function walk(
         deletedClassNames,
         childKey,
         definitionFields,
+        keepEntries || holdsVariableValues(childKey, entry),
       );
       if (walked !== entry) changed = true;
       next[childKey] = walked;

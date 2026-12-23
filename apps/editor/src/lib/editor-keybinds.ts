@@ -25,6 +25,11 @@ export interface EditorCommandDefinition {
   /** The chord's browser action (Save Page As) never runs, even when the command cannot. */
   blocksBrowserDefault?: boolean;
   /**
+   * Outside a text field the chord's browser action never runs, even when the command cannot: the browser's own Undo
+   * and Redo would change the text of a field that no longer has focus.
+   */
+  blocksBrowserTextHistory?: boolean;
+  /**
    * A click gesture instead of a key press: its chords are modifiers plus `Click` (`Alt+Click`), recorded by clicking,
    * and the surfaces that offer it match them (`chordFromClick`); key presses never run it.
    */
@@ -36,8 +41,8 @@ export const KEY_SEQUENCE_TIMEOUT_MS = 1500;
 
 const COMMAND_LIST = [
   { id: "editor.saveAll", label: "Save All", category: "General", defaultChords: ["Mod+S"], allowInTextInput: true, blocksBrowserDefault: true },
-  { id: "editor.undo", label: "Undo", category: "General", defaultChords: ["Mod+Z"], repeat: true },
-  { id: "editor.redo", label: "Redo", category: "General", defaultChords: ["Mod+Shift+Z", "Mod+Y"], repeat: true },
+  { id: "editor.undo", label: "Undo", category: "General", defaultChords: ["Mod+Z"], repeat: true, blocksBrowserTextHistory: true },
+  { id: "editor.redo", label: "Redo", category: "General", defaultChords: ["Mod+Shift+Z", "Mod+Y"], repeat: true, blocksBrowserTextHistory: true },
   { id: "editor.search", label: "Search Project", category: "General", defaultChords: ["Mod+K"], allowInTextInput: true },
   { id: "editor.focusLayout", label: "Toggle Focus", category: "General", defaultChords: ["Mod+Shift+F"] },
   { id: "editor.resetLayout", label: "Reset Layout", category: "General", defaultChords: [] },

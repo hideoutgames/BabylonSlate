@@ -1,6 +1,7 @@
 import { activeRenderFrameCapture } from "./render-frame-report";
 import { isSceneGameTimePaused } from "./scene-game-time";
-import { pinFloatingOrigin } from "./scene-readiness-signal";
+import { pinFloatingOrigin, sceneReadinessRevision } from "./scene-readiness-signal";
+import { forgetWholePass, reflectionDrewWhole } from "./reflection-pass-readiness";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Constants } from "@babylonjs/core/Engines/constants";
@@ -1145,6 +1146,7 @@ export class RenderTargetCaptures {
     const source = mesh.isAnInstance ? (mesh as InstancedMesh).sourceMesh : mesh;
     if (source.getMaterialForRenderPass(pass) !== material || (material === slots && slots.subMaterials !== children)) {
       target.texture.setMaterialForRendering(mesh, material);
+      forgetWholePass(target.texture);
       return;
     }
     for (const subMesh of source.subMeshes ?? []) {
@@ -1210,6 +1212,9 @@ export class RenderTargetCaptures {
     // A source replacement is uncommon; retiring all this target's wrappers also
     // handles mixed slots whose source-to-wrapper association just changed.
     const pending: Promise<void>[] = [];
+    // Every mesh's wrapper for the pass goes, and with the last one its program, which compiles again: the next draw
+    // asks every mesh, as nothing marks the Scene for a Material's last mesh leaving the capture's view.
+    forgetWholePass(target.texture);
     for (const mesh of this.scene.meshes) for (const subMesh of mesh.subMeshes ?? []) {
       const wrapper = subMesh._getDrawWrapper(target.texture.renderPassId);
       if (!wrapper) continue;
@@ -1254,7 +1259,9 @@ export class RenderTargetCaptures {
       engine.setDepthBuffer(true);
       engine.setDepthWrite(true);
       engine.setColorWrite(true);
-      ready = (!conversion || conversion.ready(output!.linear)) && pass.isReadyForRendering();
+      ready = (!conversion || conversion.ready(output!.linear)) &&
+        (pass.particleSystemList ?? []).every((system) => system.isReady()) &&
+        reflectionDrewWhole(pass, sceneReadinessRevision(this.scene), false);
       if (!ready) return;
       pass.renderPrepared();
       if (!conversion) return;

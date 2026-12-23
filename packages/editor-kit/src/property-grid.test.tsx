@@ -657,6 +657,37 @@ describe("PropertyGrid", () => {
     }
   });
 
+  it("lets a slider row's field go past the track up to its field limit", async () => {
+    // Break caught: a lamp's Intensity typed above the track's end is refused, or dragged back onto the track.
+    const bounds = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 100, 20));
+    const onChange = vi.fn();
+    const row = (value: number) => ({
+      kind: "slider" as const, id: "intensity", label: "Intensity", value, min: 0, max: 16, fieldMax: 1000, onChange,
+    });
+    try {
+      const view = render(<PropertyGrid rows={[row(1)]} />);
+      const field = screen.getByTestId("property-intensity");
+      fireEvent.change(field, { target: { value: "500" } });
+      expect(onChange).toHaveBeenLastCalledWith(500);
+      // Past the field limit the value is still refused.
+      fireEvent.change(field, { target: { value: "5000" } });
+      expect(onChange).not.toHaveBeenCalledWith(5000);
+      fireEvent.blur(field);
+
+      // A value past the track shows as typed, with the thumb at the track's end and nothing written back.
+      onChange.mockClear();
+      view.rerender(<PropertyGrid rows={[row(500)]} />);
+      expect((screen.getByTestId("property-intensity") as HTMLInputElement).value).toBe("500");
+      const thumb = await screen.findByRole("slider", { name: "Intensity" });
+      expect(thumb.getAttribute("aria-valuenow")).toBe("16");
+      expect(onChange).not.toHaveBeenCalled();
+    } finally {
+      bounds.mockRestore();
+    }
+  });
+
   describe("slider pointer input", () => {
     // A 100px control with a 16px edge-aligned thumb: values map to
     // 8px + value * 84px, so 0.5 centres the thumb at 50px.
