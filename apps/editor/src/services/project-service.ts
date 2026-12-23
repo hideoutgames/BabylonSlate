@@ -7,7 +7,7 @@ import { staticAudioGeometryFingerprint } from "../lib/audio-reverb-bake";
 import { clearDownsampledTextureCache } from "../lib/texture-downsample-client";
 import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunctionDocument, validateMaterialParameterNames } from "@haptic/shader-graph";
 import { EditorExtensionService } from "./editor-extension-service";
-import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, withExclusiveWriter, withProjectWriter, type ProjectSceneWriter, type ProjectWriteLease, type ProjectWriteLockOptions } from "./project-write-admission";
+import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, ReadOnlyAssetError, withExclusiveWriter, withProjectWriter, type ProjectSceneWriter, type ProjectWriteLease, type ProjectWriteLockOptions } from "./project-write-admission";
 import { guardProjectAssetRegistry } from "./project-authoring-ports";
 import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionGeneratedRootId, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
 import { generateExtensionAssets } from "../lib/extension-generated-assets";
@@ -1437,7 +1437,7 @@ export class ProjectService {
   /** An extension's generated Classes and Enums follow its manifest, so no write reaches them. */
   private assertNotGeneratedAsset(path: string): void {
     const rootId = this.assetRegistry?.getByPath(path)?.rootId;
-    if (rootId && isExtensionGeneratedRootId(rootId)) throw new Error("Extension classes and enums are read-only.");
+    if (rootId && isExtensionGeneratedRootId(rootId)) throw new ReadOnlyAssetError("Extension classes and enums are read-only.");
   }
 
   /** In-memory storage holding the Class and Enum assets an extension's manifest declares; null when it declares none. */
@@ -2147,7 +2147,7 @@ export class ProjectService {
     const storage = this.storageForPath(path);
     const blobs = this.blobsForPath(path);
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
-      throw new Error("Engine plugin assets are read-only");
+      throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
     const dir = parentDir(path);
@@ -2408,7 +2408,7 @@ export class ProjectService {
     payload: Record<string, unknown>,
   ): Promise<void> {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
-      throw new Error("Engine plugin assets are read-only");
+      throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
     const guid = await this.guidForAsset(path);
@@ -2453,7 +2453,7 @@ export class ProjectService {
     payload: Record<string, unknown>,
   ): Promise<void> {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
-      throw new Error("Engine plugin assets are read-only");
+      throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
     const registry = this.assetRegistry;
@@ -2572,7 +2572,7 @@ export class ProjectService {
     added?: ChunkInput,
   ): Promise<void> {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
-      throw new Error("Engine plugin assets are read-only");
+      throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
     const existing = await readExistingAssetMeta(this.files, path);
