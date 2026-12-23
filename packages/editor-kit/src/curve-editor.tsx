@@ -581,6 +581,8 @@ export function CurveEditor({
     setAddHere(null);
     setHover(null);
     if (pinchesWith(event)) return;
+    // The plot holds the capture: a key that splits or reorders mid-drag re-renders its handle elsewhere.
+    trackRef.current?.setPointerCapture?.(event.pointerId);
     pointerSelectRef.current = true;
     const mode = selectModeOf(event);
     const current = selectionRef.current;
@@ -598,13 +600,13 @@ export function CurveEditor({
       moved: false, collapse: mode === "replace" && already && current.length > 1,
     };
     setFrozenView(view);
-    // The plot holds the capture: a key that splits or reorders mid-drag re-renders its handle elsewhere.
-    trackRef.current?.setPointerCapture?.(event.pointerId);
   };
 
   const onHandlePointerMove = (event: PointerEvent<Element>) => {
     const gesture = gestureRef.current;
     if (!gesture || (gesture.kind !== "key" && gesture.kind !== "tangent") || gesture.pointerId !== event.pointerId) return;
+    // Where a second finger's pinch would start from.
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const point = fraction(event.clientX, event.clientY);
     if (!point) return;
     if (gesture.kind === "key") {

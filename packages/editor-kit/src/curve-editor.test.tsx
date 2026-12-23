@@ -147,9 +147,12 @@ describe("CurveEditor", () => {
     expect(at(1)).toEqual([40, 20]);
     act(() => dispatchPointerEvent(screen.getByTestId(target), "pointerdown", { pointerId: 2, isPrimary: false, clientX: 60, clientY: 20 }));
     expect(at(1)).toEqual([50, 50]);
-    // Twice as far apart about the middle: the keys spread, and none moves in the curve.
+    // The fingers are 20 apart now. A pixel more leaves the keys about where they were; twice as far apart spreads them.
+    act(() => dispatchPointerEvent(handle, "pointermove", { clientX: 39, clientY: 20 }));
+    expect(at(1)[1]).toBeGreaterThanOrEqual(50);
+    expect(at(1)[1]).toBeLessThan(54);
     act(() => dispatchPointerEvent(handle, "pointermove", { clientX: 20, clientY: 20 }));
-    expect(at(1)[0]).not.toBe(50 - 30);
+    expect(at(1)[1]).toBe(80);
     act(() => dispatchPointerEvent(screen.getByTestId(target), "pointerup", { pointerId: 2, isPrimary: false, clientX: 60, clientY: 20 }));
     act(() => dispatchPointerEvent(handle, "pointerup", { clientX: 20, clientY: 20 }));
     expect(onChange).not.toHaveBeenCalled();
@@ -161,6 +164,20 @@ describe("CurveEditor", () => {
     act(() => dispatchPointerEvent(handle, "pointerup", { clientX: 40, clientY: 20 }));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(keysOf(onChange.mock.lastCall![0])[1]).toMatchObject({ Time: 0.4, Value: 8 });
+  });
+
+  it("reads the curve out under the mouse again after a Ctrl press on a selected key ends off the plot", () => {
+    const capture = vi.spyOn(Element.prototype, "setPointerCapture");
+    render(<Stateful initial={curve(key(0, 0), key(0.5, 5), key(1, 10))} constraints={FIXED} onChange={vi.fn()} />);
+    const handle = screen.getByTestId("curve-key-1");
+    const mouse = { pointerType: "mouse", clientX: 50, clientY: 50 } as const;
+    act(() => dispatchPointerEvent(handle, "pointerdown", mouse));
+    act(() => dispatchPointerEvent(handle, "pointerup", mouse));
+    capture.mockClear();
+    act(() => dispatchPointerEvent(handle, "pointerdown", { ...mouse, ctrlKey: true }));
+    // The plot holds the pointer, so it gets the release wherever that is.
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture.mock.contexts[0]).toBe(screen.getByTestId("curve-track"));
   });
 
   it("puts a dragged tangent back when a second finger lands", () => {
