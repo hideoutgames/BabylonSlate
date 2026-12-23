@@ -1,8 +1,11 @@
 import { environmentTextureContainer, readEnvironmentTextureInfo, type EnvironmentTextureInfo } from "./environment-texture";
+import { RAW_RGBA_TEXTURE_HEADER_BYTES, readRawRgbaTextureHeader } from "./raw-rgba-texture";
 import { isKtx2Bytes } from "./texture-loader";
 
 const identities = new WeakMap<Blob, string>();
 const headers = new WeakMap<Blob, Uint8Array>();
+/** Raw RGBA textures behind their installed Blob (`textureSourceBytes`). */
+const rawRgba = new WeakMap<Blob, Uint8Array>();
 const environmentInfo = new WeakMap<Blob, EnvironmentTextureInfo>();
 let nextBlobGeneration = 0;
 /** Bytes of an installed source kept beside its Blob for synchronous header reads (`installedAssetHeader`). */
@@ -28,9 +31,18 @@ export function installAssetBytes(bytes: Uint8Array | Blob, mime = "application/
   return blob;
 }
 
-/** A Texture source installed with the MIME type its container needs (`installAssetBytes`). */
+/**
+ * A Texture source installed with the MIME type its container needs (`installAssetBytes`). Raw RGBA pixels upload
+ * synchronously from memory and no browser decodes them, so they stay out of the Blob, which holds only their header:
+ * `textureSourceBytes` returns the caller's own array, which must not be written to afterwards.
+ */
 export function installTextureSource(bytes: Uint8Array | Blob, identity?: string): Blob {
   if (bytes instanceof Blob) return bytes;
+  if (readRawRgbaTextureHeader(bytes)) {
+    const blob = installAssetBytes(bytes.subarray(0, RAW_RGBA_TEXTURE_HEADER_BYTES), undefined, identity ?? assetContentHash(bytes));
+    rawRgba.set(blob, bytes);
+    return blob;
+  }
   const kind = environmentTextureContainer(bytes);
   const mime = kind === "env" ? "application/vnd.babylon.env" : kind === "dds" ? "image/vnd-ms.dds"
     : isKtx2Bytes(bytes) ? "image/ktx2" : "application/octet-stream";
@@ -43,6 +55,11 @@ export function installTextureSource(bytes: Uint8Array | Blob, identity?: string
  */
 export function assetSourceHeader(source: Uint8Array | Blob): Uint8Array | undefined {
   return source instanceof Blob ? headers.get(source) : source;
+}
+
+/** The bytes of a Texture source that can be read synchronously: an array, or installed raw RGBA. Never write to them. */
+export function textureSourceBytes(source: Uint8Array | Blob): Uint8Array | null {
+  return source instanceof Blob ? rawRgba.get(source) ?? null : source;
 }
 
 /** Bounded copied header for synchronous upload admission; never exposes mutable installed content. */

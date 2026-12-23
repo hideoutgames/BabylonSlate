@@ -25,6 +25,7 @@ import {
   skyboxCubeCacheGuid,
 } from "./skybox";
 import { resourceCacheForEngine } from "./resource-cache";
+import { installTextureBytes } from "./mesh-assets";
 import { RENDERING_GROUP } from "./sorting";
 import { applyAuthoredCameraLens } from "./scene-illumination";
 
@@ -210,7 +211,10 @@ describe("editor skybox mesh", () => {
     sync.dispose();
   });
 
-  it("converts HRGB raw-RGBA skybox face bytes into browser-decodable PNG bytes", () => {
+  it.each([
+    ["raw", (bytes: Uint8Array) => bytes],
+    ["installed", (bytes: Uint8Array) => installTextureBytes(new Map([["tex-face", bytes]]))!.get("tex-face")!],
+  ])("converts %s HRGB raw-RGBA skybox face bytes into browser-decodable PNG bytes", (_kind, source) => {
     const { scene, engine } = createHandle();
     vi.spyOn(engine, "createCubeTexture").mockImplementation((url, _scene, _files, noMipmap) => {
       const internal = engine.createTexture(url, noMipmap ?? false, false, null);
@@ -224,7 +228,7 @@ describe("editor skybox mesh", () => {
     const lease = resolveSkyboxCubeTexture(
       scene,
       { px: "tex-face", py: null, pz: null, nx: null, ny: null, nz: null },
-      { resourceCache: cache, textureBytes: new Map([["tex-face", rawFace]]) },
+      { resourceCache: cache, textureBytes: new Map([["tex-face", source(rawFace)]]) },
     );
     try {
       expect(blobSpy).toHaveBeenCalledTimes(1);
