@@ -104,7 +104,9 @@ export const PlayContext = createContext<PlayContextValue | null>(null);
 // re-renders only when that value changes, not for every `PlayContext` change.
 export const PlaySimulationDocumentIdContext = createContext<string | null>(null);
 export const PlayFocusedNodeIdContext = createContext<string | null>(null);
-export const OutputLogContext = createContext<{ lines: string[] }>({ lines: [] });
+/** The Output Log's lines, kept from one Play to the next until `clear`. */
+export type OutputLog = { lines: string[]; clear: () => void };
+export const OutputLogContext = createContext<OutputLog>({ lines: [], clear: () => {} });
 export type PlayDiagnosticsActions = Pick<PlayContextValue, "appendLog"> & {
   /** Counts a visible Output Log window until the returned release runs. */
   showOutputLogWindow: () => () => void;
@@ -153,7 +155,7 @@ export function usePlayDiagnosticsActions(): Pick<PlayContextValue, "appendLog">
   return actions;
 }
 
-export function useOutputLog(): { lines: string[] } {
+export function useOutputLog(): OutputLog {
   return useContext(OutputLogContext);
 }
 

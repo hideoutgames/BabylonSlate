@@ -287,7 +287,7 @@ Print, Assert and Draw Debug nodes are **Development Only** by default: release 
 
 ## After Play
 
-Errors and warnings from the session appear in the **Output Log** window, which stays on its newest line until you scroll up; scroll back to the end to follow it again. When Play, Simulate or Preview Build stops after errors or warnings, the **Preview Session Report** opens at the top right of the editor (centered on a phone). It lists the entries under the asset that reported each one; the groups start collapsed.
+Errors and warnings from the session appear in the **Output Log** window, which stays on its newest line until you scroll up; scroll back to the end to follow it again. It keeps its newest 500 lines, those of earlier sessions too, until you press **Clear**. When Play, Simulate or Preview Build stops after errors or warnings, the **Preview Session Report** opens at the top right of the editor (centered on a phone). It lists the entries under the asset that reported each one; the groups start collapsed.
 
 - Select an entry to open the asset that caused it. A Class opens at the node, including a node inside a function, a behaviour tree opens at the node, and a Code asset opens at the line.
 - Under its message an entry names the asset, then the node. An error in code adds the line and column, such as **WordTools › Line 12:5**; one in an [Execute Script](../scripting/class/execute-script.md) node adds the line.
