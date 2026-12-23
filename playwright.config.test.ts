@@ -135,6 +135,7 @@ describe("Playwright iPad project filter", () => {
       "Touch shell UX › pointer context menus",
       "Touch shell UX › project long-press stays open after release and can edit",
       "TreeView native touch swipes scroll and a short hold reparents without scrolling",
+      "a tap on a property field edits it; only a hold opens the row's Copy and Paste menu",
       "a touch swipe on a slider track scrolls the panel; only the thumb drags",
       "a touch traces into the Scene where it lands on the Play view (arm camera)",
       "a touch traces into the Scene where it lands on the Play view (lag camera)",
