@@ -3,6 +3,7 @@ import {
   documentKindForAssetType,
   PROJECT_FILE,
   type AssetDocumentKind,
+  type CodeAssetPayload,
   type ProjectDocument,
   type ProjectStorage,
   type SerializedGraph,
@@ -109,6 +110,8 @@ async function planClassReferenceReplacements(
     path: string;
     content: DocumentContent;
     parentClass: string | null;
+    /** The text read from a Code asset's `.ts`, which its rewrite replaces. */
+    rewriteOf?: string;
   }> = [];
   for (const asset of assets) {
     if (deletingGuids.has(asset.header.guid)) continue;
@@ -126,7 +129,8 @@ async function planClassReferenceReplacements(
     if (registry.getRoot(asset.rootId)?.readOnly || isPluginDocumentReadOnly(host.plugins(), asset.path)) {
       throw new Error(`${asset.path} is read-only and still references a selected Class.`);
     }
-    plans.push({ kind, path: asset.path, content: leavesComponents ? withoutParentComponents(walked.value) : walked.value, parentClass });
+    plans.push({ kind, path: asset.path, content: leavesComponents ? withoutParentComponents(walked.value) : walked.value, parentClass,
+      rewriteOf: kind === "code" ? (content as unknown as CodeAssetPayload).source : undefined });
   }
   return plans;
 }
@@ -156,17 +160,16 @@ export async function replaceClassReferencesBeforeDelete(
   const plans = await planClassReferenceReplacements(host, replacements, deletingGuids, onProgress);
   await options?.beforeWrite?.(plans.map((plan) => plan.path));
   // Like a Class rename, the referrers are rewritten together or not at all.
-  // Each plan holds the text just read from its file, so a Code file edited outside is rewritten, not refused.
-  await writePlansTogether(host, plans, "Replacing Class references", onProgress, { fileRewrite: true });
+  // Each plan replaces the text just read from its file, so a Code file edited outside before is rewritten, not refused.
+  await writePlansTogether(host, plans, "Replacing Class references", onProgress);
 }
 
 /** Saves every plan, or, when one save fails, restores the files written so far and rethrows. */
 async function writePlansTogether(
   host: ReferenceRepairHost,
-  plans: ReadonlyArray<{ kind: AssetDocumentKind; path: string; content: DocumentContent; parentClass: string | null }>,
+  plans: ReadonlyArray<{ kind: AssetDocumentKind; path: string; content: DocumentContent; parentClass: string | null; rewriteOf?: string }>,
   operation: string,
   onProgress?: (path: string) => Promise<void>,
-  options?: { fileRewrite?: boolean },
 ): Promise<void> {
   const backups = await backupFiles(host, plans);
   let attempted = 0;
@@ -174,7 +177,7 @@ async function writePlansTogether(
     for (const plan of plans) {
       await onProgress?.(plan.path);
       attempted += 1;
-      await host.saveDocument(plan.kind, plan.path, plan.content, { parentClass: plan.parentClass, fileRewrite: options?.fileRewrite });
+      await host.saveDocument(plan.kind, plan.path, plan.content, { parentClass: plan.parentClass, rewriteOf: plan.rewriteOf });
     }
   } catch (error) {
     const failures: string[] = [];
@@ -262,9 +265,9 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
   await options?.beforeWrite?.([before.path, nextPath, ...plans.map((plan) => plan.path), ...(settings.changed ? [PROJECT_FILE] : [])]);
   const renamed = await registry.renameAsset(guid, newName, rename);
   try {
-    // As before a Class delete, each plan holds its file's own text, so a Code file edited outside is rewritten, not refused.
+    // As before a Class delete, each plan replaces its file's own text, so a Code file edited outside before is rewritten, not refused.
     for (const plan of plans) {
-      await host.saveDocument(plan.kind, plan.path === before.path ? renamed.path : plan.path, plan.content, { parentClass: plan.parentClass, fileRewrite: true });
+      await host.saveDocument(plan.kind, plan.path === before.path ? renamed.path : plan.path, plan.content, { parentClass: plan.parentClass, rewriteOf: plan.rewriteOf });
     }
     if (settings.changed) await host.storage.writeText(PROJECT_FILE, JSON.stringify({ ...project, settings: settings.value }, null, 2));
     return registry.getByGuid(guid)!;

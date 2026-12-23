@@ -354,6 +354,22 @@ describe("project documents as .hasset", () => {
     expect(await storage.readText("assets/Door.ts")).toBe("export default class Door extends Champion {} // theirs\n");
   });
 
+  it.each(["rename", "delete"])("refuses a Class %s when a Code file it rewrites changes outside meanwhile, and keeps that edit", async (operation) => {
+    const { service, storage } = await scaffolded();
+    const create = (name: string) => createProjectAsset({ registry: service.registry!, rootId: "project", folderRelative: "", type: "Class", name, parentClass: "Actor" });
+    const [hero, kept] = [await create("Hero"), await create("Kept")];
+    await service.saveDocument("code", "assets/Door.code.hasset", { source: "export default class Door extends Hero {}\n" });
+    const theirs = "export default class Door extends Hero {} // theirs\n";
+    // The rewrite has read every referrer by now, and written none.
+    const beforeWrite = () => storage.writeText("assets/Door.ts", theirs).then(() => {});
+    await expect(operation === "rename"
+      ? service.renameAsset(hero.header.guid, "Champion", { beforeWrite })
+      : service.replaceClassReferencesBeforeDelete([{ guid: hero.header.guid, classId: "Hero", replacement: { guid: kept.header.guid, classId: "Kept" } }], new Set([hero.header.guid]), undefined, { beforeWrite }),
+    ).rejects.toBeInstanceOf(CodeSourceChangedError);
+    expect(await storage.readText("assets/Door.ts")).toBe(theirs);
+    expect(service.registry!.getByGuid(hero.header.guid)!.path).toBe(hero.path);
+  });
+
   it.each(["rename", "move", "folder move"])("saves an open Code document after a %s of its asset, and still refuses over an outside edit", async (operation) => {
     const { service, storage } = await scaffolded();
     const source = (n: number) => `export default class Door extends Actor {\n  knock(): number { return ${n}; }\n}\n`;

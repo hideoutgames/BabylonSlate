@@ -2026,7 +2026,7 @@ export class ProjectService {
       | SerializedSceneLayer
       | SerializedGraph
       | Record<string, unknown>,
-    options?: { parentClass?: string | null; type?: string; fromTab?: boolean; fileRewrite?: boolean },
+    options?: { parentClass?: string | null; type?: string; fromTab?: boolean; rewriteOf?: string },
   ): Promise<void> {
     return this.withDocumentWrite(path, (currentPath) => this.saveDocumentUnlocked(kind, currentPath, content, options));
   }
@@ -2054,17 +2054,17 @@ export class ProjectService {
    * nothing written) until Keep Edits or a reload. The revision kept afterwards is the one the write
    * returned, so the folder watch's report of this write reads as the editor's own.
    */
-  private async writeCodeDocument(path: string, storage: ProjectStorage, code: CodeAssetPayload, writeAsset: () => Promise<void>, fromTab: boolean, fileRewrite: boolean): Promise<void> {
+  private async writeCodeDocument(path: string, storage: ProjectStorage, code: CodeAssetPayload, writeAsset: () => Promise<void>, fromTab: boolean, rewriteOf: string | undefined): Promise<void> {
     const key = this.codeSourceKey(path);
     const { current, writeSource, conflict, expected } = await this.codeSourceWrite(path, storage, code);
-    // A file rewrite (`fileRewrite`: a Class rename or delete replacing references) saves the text it just read from the file,
-    // so it overwrites no outside change.
-    if (conflict && !fileRewrite) throw new CodeSourceChangedError(path);
+    // A file rewrite (a Class rename or delete replacing references) replaces the text it read from the file (`rewriteOf`),
+    // whatever the tab knows: only a change since that read would be overwritten.
+    if (rewriteOf === undefined ? conflict : writeSource && current?.source !== rewriteOf) throw new CodeSourceChangedError(path);
     let sourceRevision: string | null;
     try {
       ({ sourceRevision } = await writeCodeAsset(storage, path, {
         source: writeSource ? code.source : undefined,
-        expectedSourceRevision: fileRewrite ? current?.revision ?? null : expected,
+        expectedSourceRevision: rewriteOf === undefined ? expected : current?.revision ?? null,
         writeAsset,
       }));
     } catch (error) {
@@ -2155,7 +2155,7 @@ export class ProjectService {
     kind: AssetDocumentKind,
     path: string,
     content: SerializedScene | SerializedSceneLayer | SerializedGraph | Record<string, unknown>,
-    options?: { parentClass?: string | null; type?: string; fromTab?: boolean; fileRewrite?: boolean },
+    options?: { parentClass?: string | null; type?: string; fromTab?: boolean; rewriteOf?: string },
   ): Promise<void> {
     if (kind === "trace" || isTracePath(path)) {
       throw new Error("Trace documents are read-only");
@@ -2305,7 +2305,7 @@ export class ProjectService {
     );
     // Reported as the editor's own write: a save outside Save All (a Class reparent) recaptures no snapshot.
     const writeAsset = () => storeDocumentBytes(this.files, path, stored, bytes, this.assetRegistry, suppliedChunkIds(extraChunks), this.reportOwnAssetWrite);
-    if (code) await this.writeCodeDocument(path, storage, code, writeAsset, options?.fromTab === true, options?.fileRewrite === true);
+    if (code) await this.writeCodeDocument(path, storage, code, writeAsset, options?.fromTab === true, options?.rewriteOf);
     else await writeAsset();
     if (pluginContentChanged && ownerPlugin) {
       // In the settings file's own write queue, so a PluginSettings save is
