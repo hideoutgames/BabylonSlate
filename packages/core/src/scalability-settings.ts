@@ -51,38 +51,30 @@ export function applyScalabilityPatch<T extends { quality: RenderingQuality; sha
   return { ...settings, shadows: { ...settings.shadows, ...splitShadowOverrides(shadows).scalability }, quality };
 }
 
-/** The level every group starts at on a device: High on a desktop or laptop, Medium on a phone or tablet. */
-export function defaultQualityLevel(mobile = isMobileGpuDevice()): QualityLevel {
-  return mobile ? "medium" : "high";
-}
+/** The level every group starts at, on every device. */
+export const DEFAULT_QUALITY_LEVEL: QualityLevel = "medium";
 
-const settingsByLevel = new Map<QualityLevel, ScalabilitySettings>();
+const DEFAULT_SCALABILITY_SETTINGS: ScalabilitySettings = applyScalabilityPatch(
+  { quality: normalizeRenderingQuality(undefined), shadows: normalizeShadowScalabilitySettings(undefined) },
+  qualityPresetPatch(DEFAULT_QUALITY_LEVEL),
+);
 
-/** A device that has never chosen Scalability: `defaultQualityLevel` in every group, Shadows included. */
-export function defaultScalabilitySettings(mobile?: boolean): ScalabilitySettings {
-  const level = defaultQualityLevel(mobile);
-  let settings = settingsByLevel.get(level);
-  if (!settings) {
-    settings = applyScalabilityPatch(
-      { quality: normalizeRenderingQuality(undefined), shadows: normalizeShadowScalabilitySettings(undefined) },
-      qualityPresetPatch(level),
-    );
-    settingsByLevel.set(level, settings);
-  }
-  return structuredClone(settings);
+/** `DEFAULT_QUALITY_LEVEL` in every group, Shadows included: a device that has never chosen Scalability. */
+export function defaultScalabilitySettings(): ScalabilitySettings {
+  return structuredClone(DEFAULT_SCALABILITY_SETTINGS);
 }
 
 /**
- * What a packaged game starts with where it runs: the packaging device's Scalability, but no group above the level this
- * device would start at itself, so a game packaged on a desktop does not open at High on a tablet. A Custom group keeps
- * its values: someone chose them for the game.
+ * What a packaged game starts with where it runs: the packaging device's Scalability, but no group above Medium on a
+ * phone or tablet, so a game packaged at High on a desktop does not open at High there. A Custom group keeps its values:
+ * someone chose them for the game.
  */
 export function startingRenderSettings<T extends { quality: RenderingQuality; shadows: ShadowScalabilitySettings }>(
   packaged: T,
-  mobile?: boolean,
+  mobile = isMobileGpuDevice(),
 ): T {
-  const most = defaultQualityLevel(mobile);
-  if (most === "high") return packaged;
+  if (!mobile) return packaged;
+  const most: QualityLevel = "medium";
   let settings = packaged;
   for (const group of QUALITY_GROUPS) {
     const preset = (group === "shadows" ? packaged.shadows : packaged.quality[group]).preset;
@@ -93,8 +85,8 @@ export function startingRenderSettings<T extends { quality: RenderingQuality; sh
 }
 
 /**
- * A missing quality group or Shadows block takes the device's default (`defaultScalabilitySettings`); a present one
- * normalizes on its own. Fields a device does not own (the project's shadow fields, removed fields) are dropped.
+ * A missing quality group or Shadows block takes the default (Medium); a present one normalizes on its own. Fields a
+ * device does not own (the project's shadow fields, removed fields) are dropped.
  */
 export function normalizeScalabilitySettings(value: unknown): ScalabilitySettings {
   const source = value && typeof value === "object" && !Array.isArray(value)

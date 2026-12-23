@@ -178,9 +178,9 @@ describe("runtime scalability session", () => {
     expect(transactions.at(-1)?.overrides).toEqual({ antiAliasing: { method: "msaa" } });
     expect(renderingApplicationPolicy("antiAliasing.method")).toBe("rebuild");
     settings.request({ kind: "patch", render: { quality: { postprocessing: { antiAliasingQuality: "low" } } } });
-    settings.request({ kind: "preset", preset: "medium" });
+    settings.request({ kind: "preset", preset: "high" });
     expect(settings.requested.render.antiAliasing?.method).toBe("msaa");
-    expect(settings.requested.render.quality.postprocessing.antiAliasingQuality).toBe("medium");
+    expect(settings.requested.render.quality.postprocessing.antiAliasingQuality).toBe("high");
     expect(settings.request({ kind: "patch", render: { antiAliasing: { method: "msaa4" as never } } }).status).toBe("failed");
     expect(settings.request({ kind: "patch", render: { quality: { postprocessing: { antiAliasingQuality: "ultra" as never } } } }).status).toBe("failed");
     // A group reset is the quality's alone.
@@ -188,8 +188,8 @@ describe("runtime scalability session", () => {
     expect(settings.requested.render.antiAliasing?.method).toBe("msaa");
     settings.request({ kind: "reset" });
     expect(settings.requested.render.antiAliasing?.method).toBe("fxaa");
-    // The device's quality, the session's start (High), comes back too.
-    expect(settings.requested.render.quality.postprocessing.antiAliasingQuality).toBe("high");
+    // The device's quality, the session's start (Medium), comes back too.
+    expect(settings.requested.render.quality.postprocessing.antiAliasingQuality).toBe("medium");
   });
   it("sets and queries the Anti-Aliasing Method from the console; a quality reset returns it to the project's", () => {
     const settings = new ScalabilitySession(normalizeRenderSettings({}), 30);

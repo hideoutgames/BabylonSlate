@@ -376,13 +376,13 @@ describe("app settings", () => {
     expect(parsed.recents[0]?.createdAt).toBe("2026-03-15T12:00:00.000Z");
   });
 
-  it("starts this device's Scalability at High in every group and keeps a saved choice through save and load", async () => {
-    const high = normalizeScalabilitySettings(undefined);
-    expect(defaultEngineSettings().scalability).toEqual(high);
-    expect(engineSettingsSchema.parse({ scalability: "broken" }).scalability).toEqual(high);
-    expect(QUALITY_GROUPS.map((group) => qualityGroupLabel(resolveRenderingQuality(high), group)))
-      .toEqual(QUALITY_GROUPS.map(() => "high"));
-    const low = applyScalabilityPatch(high, qualityPresetPatch("low"));
+  it("starts this device's Scalability at Medium in every group and keeps a saved choice through save and load", async () => {
+    const medium = normalizeScalabilitySettings(undefined);
+    expect(defaultEngineSettings().scalability).toEqual(medium);
+    expect(engineSettingsSchema.parse({ scalability: "broken" }).scalability).toEqual(medium);
+    expect(QUALITY_GROUPS.map((group) => qualityGroupLabel(resolveRenderingQuality(medium), group)))
+      .toEqual(QUALITY_GROUPS.map(() => "medium"));
+    const low = applyScalabilityPatch(medium, qualityPresetPatch("low"));
     const store = new MemoryAppSettingsStore();
     await store.save(engineSettingsSchema.parse({ ...defaultEngineSettings(), scalability: low }));
     const loaded = await store.load();

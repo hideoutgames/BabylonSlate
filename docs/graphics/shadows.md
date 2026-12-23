@@ -41,21 +41,21 @@ Shadow settings live in two places:
 
 ### Device shadow settings
 
-The defaults below are the High level, which desktops and laptops start with. Phones and tablets start at Medium.
+The defaults below are the Medium level, which every device starts with.
 
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Shadows Enabled** | On | Lets eligible lights cast real-time shadows. |
-| **Shadow Distance** | 25,000 | Directional shadow coverage around the camera, in world units (250 m). A shorter distance gives every shadow in it more detail. |
+| **Shadow Distance** | 15,000 | Directional shadow coverage around the camera, in world units (150 m). A shorter distance gives every shadow in it more detail. |
 | **Directional Map Size** | 2048 | Resolution per cascade, 256 to 8192. 8192 needs a 1 GiB shadow map; see [8192 directional maps](#8192-directional-maps). |
 | **First Cascade Detail** | Map Size | **Map Size** or **Twice Map Size**: the resolution of the cascade nearest the camera. See [First cascade detail](#first-cascade-detail). |
 | **Shadow Cascades** | 4 | Splits directional coverage, 1 to 4, to keep detail near the camera. |
-| **Shadow Filter Quality** | High | Low, Medium or High. **Low** blends edges over about 3 shadow-map texels, the narrowest smooth edge. **Medium** blends them over about 5 and **High** over about 7, for softer, wider edges at a higher GPU cost, most of it only where a shadow has an edge. Edges keep the same softness in the world near and far, except where far shadows have too little detail for it. Water always takes Low's edge, without Contact Hardening: on its moving surface a wider edge barely shows, and it would cost up to four times the shadow reads over the whole surface. |
+| **Shadow Filter Quality** | Medium | Low, Medium or High. **Low** blends edges over about 3 shadow-map texels, the narrowest smooth edge. **Medium** blends them over about 5 and **High** over about 7, for softer, wider edges at a higher GPU cost, most of it only where a shadow has an edge. Edges keep the same softness in the world near and far, except where far shadows have too little detail for it. Water always takes Low's edge, without Contact Hardening: on its moving surface a wider edge barely shows, and it would cost up to four times the shadow reads over the whole surface. |
 | **Screen-Space Shadows** | Off | **Off**, **Low**, **Medium** or **High**. Adds the sun's small contact shadows the shadow map misses, near the camera. See [Screen-Space Shadows](#screen-space-shadows). |
 | **Reflection Shadows** | Off | Mirrors and planar water reflections show the directional light's shadow, at the cost of a directional shadow render for each reflection that draws. See [Shadows in reflections](#shadows-in-reflections). |
 | **Local Shadow Budget Mode** | Auto | **Auto** follows the quality level. **Manual** sets an upper limit. |
-| **Local Shadow Light Budget** | 4 | Manual only. Point and spot lights that can cast shadows at once. |
-| **Local Shadow Map Size** | 2048 | Resolution of each local shadow map or cube face, 256 to 4096. |
+| **Local Shadow Light Budget** | 2 | Manual only. Point and spot lights that can cast shadows at once. |
+| **Local Shadow Map Size** | 1024 | Resolution of each local shadow map or cube face, 256 to 4096. |
 
 CEL projects always use PCF. Bands and shadow edges in CEL are hard steps.
 
