@@ -51,11 +51,15 @@ describe("PlayOverlayChrome", () => {
     }
   });
 
-  it("names Resume and offers Step only while the game is paused", () => {
+  it("names Resume and offers Step only while the game is paused, on the far side of the toolbar's growth", () => {
     const { onPauseToggle, onStep, update } = renderChrome();
+    /** What stands between Pause and the toolbar's fixed right end: it must not change, or Pause moves under the pointer. */
+    const afterPause = () => screen.getAllByRole("button").map((button) => button.dataset.testid).slice(screen.getAllByRole("button").indexOf(screen.getByTestId("play-overlay-pause")) + 1);
+    const running = afterPause();
     expect(screen.getByTestId("play-overlay-pause").getAttribute("aria-label")).toBe("Pause");
     expect(screen.queryByTestId("play-overlay-step")).toBeNull();
     update({ paused: true });
+    expect(afterPause()).toEqual(running);
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(onPauseToggle).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Step One Tick" }));
