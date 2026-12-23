@@ -834,6 +834,8 @@ export function CurveEditor({
       else onHandlePointerCancel(event);
       return;
     }
+    // A press on a key that started no drag ends here too, as the plot holds its capture.
+    pointerSelectRef.current = false;
     const gesture = gestureRef.current;
     if (event.type === "pointerup" && gesture && gesture.kind !== "pinch" && gesture.pointerId === event.pointerId) {
       if (gesture.kind === "pan" && !gesture.moved) {

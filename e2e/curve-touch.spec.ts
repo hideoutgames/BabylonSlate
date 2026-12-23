@@ -4,7 +4,8 @@ import { IPAD_TEST_TAG } from "./ipad-tag";
 test(
   "a second finger puts a dragged curve key back and zooms, and the next drag works",
   { tag: IPAD_TEST_TAG },
-  async ({ page }) => {
+  async ({ page, hasTouch }) => {
+    test.skip(!hasTouch, "Fingers need a touch screen.");
     await page.goto("/?test=1&gallery=1");
     await expect(page.locator(".haptic-loading")).toHaveCount(0, { timeout: 30_000 });
     // The green channel of the middle key; the first and last keys tell how far the view is zoomed.
@@ -33,9 +34,9 @@ test(
     await touch("touchStart", dragged, second);
     await expect.poll(async () => Math.round((await at(1)).x - rest.x)).toBe(0);
     expect(Math.round((await span()) - width)).toBe(0);
-    // Twice as far apart: twice the zoom.
-    await touch("touchMove", { x: dragged.x - 50, y: dragged.y }, { x: second.x + 50, y: second.y });
-    await expect.poll(async () => Math.round(((await span()) / width) * 10) / 10).toBe(2);
+    // Half as far apart: half the width, with every key still in view.
+    await touch("touchMove", { x: dragged.x + 25, y: dragged.y }, { x: second.x - 25, y: second.y });
+    await expect.poll(async () => Math.round(((await span()) / width) * 10) / 10).toBe(0.5);
     await touch("touchEnd");
 
     await page.getByTestId("gallery-curve-window").getByRole("button", { name: "Fit" }).click();
@@ -51,7 +52,8 @@ test(
 test(
   "a tap on a searchable menu leaves its search unfocused, where the keyboard would cover the rows",
   { tag: IPAD_TEST_TAG },
-  async ({ page }) => {
+  async ({ page, hasTouch }) => {
+    test.skip(!hasTouch, "Taps need a touch screen.");
     await page.goto("/?test=1&gallery=1");
     await expect(page.locator(".haptic-loading")).toHaveCount(0, { timeout: 30_000 });
     await page.getByRole("button", { name: "Open search dropdown" }).tap();

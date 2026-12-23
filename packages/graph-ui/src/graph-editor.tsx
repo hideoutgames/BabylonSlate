@@ -5187,9 +5187,8 @@ function GraphEditorCanvas({
     const onTouchCancel = (event: Event) => {
       const { changedTouches, touches } = event as TouchEvent;
       const session = connectDragRef.current;
-      if (session && !session.connectEndHandled && Array.from(changedTouches).some((touch) => touch.identifier === session.pointerId)) {
-        endConnectSession(session);
-      }
+      const taken = touches.length === 0 || Array.from(changedTouches).some((touch) => touch.identifier === session?.pointerId);
+      if (session && !session.connectEndHandled && taken) endConnectSession(session);
       if (!pinTouched || touches.length > 0) return;
       pinTouched = false;
       document.dispatchEvent(new MouseEvent("mouseup"));

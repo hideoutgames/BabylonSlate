@@ -119,10 +119,10 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       const actorId = sceneFocusActorId(entry.target);
       const reveal = revealAssetFromTarget(entry.target);
       const nodeId = graphFocusNodeId(entry.target);
-      // Shown once the document's tab is there (`PendingSceneSearchFocus`, `PendingScriptSearchFocus`).
-      if (actorId || reveal || entry.target.kind === "script-member" || opensScriptMode(entry.target)) {
-        setPendingTarget(entry.target);
-      }
+      // Shown once the document's tab is there (`PendingSceneSearchFocus`, `PendingScriptSearchFocus`); an earlier
+      // result still waiting for its tab gives way.
+      const waits = actorId || reveal || entry.target.kind === "script-member" || opensScriptMode(entry.target);
+      setPendingTarget(waits ? entry.target : null);
 
       if (dest.kind !== "content-browser") {
         const id = documentId({ kind: dest.kind, path: dest.path });

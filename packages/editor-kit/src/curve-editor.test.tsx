@@ -177,7 +177,12 @@ describe("CurveEditor", () => {
     act(() => dispatchPointerEvent(handle, "pointerdown", { ...mouse, ctrlKey: true }));
     // The plot holds the pointer, so it gets the release wherever that is.
     expect(capture).toHaveBeenCalledTimes(1);
-    expect(capture.mock.contexts[0]).toBe(screen.getByTestId("curve-track"));
+    const track = screen.getByTestId("curve-track");
+    expect(capture.mock.contexts[0]).toBe(track);
+    act(() => dispatchPointerEvent(track, "pointerup", { ...mouse, ctrlKey: true, clientX: 300 }));
+    // The keyboard's next key is selected as it takes focus.
+    act(() => screen.getByTestId("curve-key-2").focus());
+    expect(screen.getByTestId("curve-key-2").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("puts a dragged tangent back when a second finger lands", () => {
