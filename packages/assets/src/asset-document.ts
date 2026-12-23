@@ -178,30 +178,34 @@ function assetDocumentFrom(
 }
 
 /**
- * Rewrite payload `name` in the document JSON chunk on rename/duplicate, for
- * every type whose payload carries one: editor tabs title a document by it.
+ * `header` with `name` as the asset's name on rename and duplicate: its own,
+ * and the payload's `name` for every type whose payload carries one, in the
+ * header's snapshot (pickers and catalogs read closed assets from it) and in
+ * the document JSON chunk (editor tabs title a document by it).
  */
-export function stampDocumentChunkName(
+export function renamedAssetHeader<H extends { payload: Record<string, unknown> }>(
   chunks: Map<string, ChunkInput>,
+  header: H,
   name: string,
-): void {
+): H & { name: string } {
   const chunk = chunks.get(DOCUMENT_CHUNK_ID);
-  if (!chunk) return;
-  let payload: unknown;
-  try {
-    payload = JSON.parse(new TextDecoder().decode(chunk.data));
-  } catch {
-    return;
+  if (chunk) {
+    let payload: unknown;
+    try {
+      payload = JSON.parse(new TextDecoder().decode(chunk.data));
+    } catch {
+      // Not JSON: left as it is.
+    }
+    const renamed = withPayloadName(payload, name);
+    if (renamed !== payload) chunks.set(DOCUMENT_CHUNK_ID, { ...chunk, data: new TextEncoder().encode(JSON.stringify(renamed)) });
   }
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-    return;
-  }
-  if (typeof (payload as Record<string, unknown>).name !== "string") return;
-  (payload as Record<string, unknown>).name = name;
-  chunks.set(DOCUMENT_CHUNK_ID, {
-    ...chunk,
-    data: new TextEncoder().encode(JSON.stringify(payload)),
-  });
+  return { ...header, name, payload: withPayloadName(header.payload, name) };
+}
+
+/** `payload` with `name` in place of the name it carries; itself when it carries none. */
+function withPayloadName<T>(payload: T, name: string): T {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
+  return typeof (payload as Record<string, unknown>).name === "string" ? { ...payload, name } : payload;
 }
 
 /** Header-only read for registry indexing: never touches chunk payloads. */

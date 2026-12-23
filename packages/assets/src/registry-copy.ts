@@ -1,7 +1,7 @@
 import { classIdForAssetPath, CODE_ASSET_TYPE, FALLBACK_FOLDER_NAME, foldNameCase, isClassAssetType, uniqueAssetFileStem } from "@haptic/core";
 import { readCodeSource } from "./code-asset-files";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
-import { DOCUMENT_CHUNK_ID, stampDocumentChunkName } from "./asset-document";
+import { DOCUMENT_CHUNK_ID, renamedAssetHeader } from "./asset-document";
 import { stableStringify } from "./bytes";
 import { replaceClassAssetReferences, type ClassAssetReplacement, type StoredValueTypes } from "./class-asset-refs";
 import { declaredClassMemberIds, declaredTypeMemberIds, remapClassMemberIds } from "./class-copy-ids";
@@ -90,16 +90,15 @@ export async function duplicateAssetUnlocked(
   try {
     const { chunks, ...copiedHeader } = decoded.header;
     void chunks;
-    const headerRest = renewMemberIds(chunksById, copiedHeader, memberIds, {
+    const headerRest = renamedAssetHeader(chunksById, renewMemberIds(chunksById, copiedHeader, memberIds, {
       from: classIdForAssetPath(asset.path),
       to: classIdForAssetPath(candidate),
-    });
-    stampDocumentChunkName(chunksById, uniqueName);
+    }), uniqueName);
     // A Code asset's `.ts`, read once: what the copy gets and what its dependencies come from.
     const companion = await readCompanion(sourceStorage, asset.path);
     const source = companionSource(companion);
     const encoded = await encodeHasset({
-      header: withStoredCodeReferences({ ...headerRest, guid: newGuid, name: uniqueName }, source),
+      header: withStoredCodeReferences({ ...headerRest, guid: newGuid }, source),
       chunks: [...chunksById.values()],
       writeBlob: (sha256, data) => destBlobs.writeBlob(sha256, data),
     });
@@ -297,7 +296,14 @@ export async function copyFolder(
     // After the remap, so a copied Sprite or Tileset already samples its copied Texture.
     await alignCreatedTextures(host, remapped);
   } catch (error) {
-    if (signal?.aborted) await host.deleteFolder(rootId, destRelative);
+    // Canceled or failed, nothing of the copy stays: its references are pointed at its own assets last, so a part of
+    // it would still use the originals.
+    try {
+      await host.deleteFolder(rootId, destRelative);
+    } catch (cleanup) {
+      const text = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+      throw new Error(`${text(error)} The unfinished copy in ${destPath} could not be removed: ${text(cleanup)}`, { cause: error });
+    }
     throw error;
   }
   return destRelative;

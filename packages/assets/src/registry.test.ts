@@ -1400,7 +1400,31 @@ describe("AssetRegistry", () => {
     await expect(copying).rejects.toThrow();
     expect(progress).toEqual([0, 1]);
     expect(registry.list().map((asset) => asset.path).sort()).toEqual(["assets/fx/smoke.hasset", "assets/fx/spark.hasset"]);
-    expect(await storage.exists("assets/fx_1")).toBe(false);
+    expect(await storage.exists("assets/fx_2")).toBe(false);
+  });
+
+  it.each(["a file", "the references"] as const)("deletes the partial copy when writing %s of a folder copy fails", async (stage) => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/fx/smoke.hasset", { guid: "smoke", type: "Material", name: "smoke" });
+    await writeAsset(storage, "assets/fx/spark.hasset", { guid: "spark", type: "Material", name: "spark", dependencies: ["smoke"] });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const write = storage.writeBinary.bind(storage);
+    let copies = 0;
+    // The two copies are written, then the one that names the other again with its new reference.
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (path, data) => {
+      if (path.startsWith("assets/fx_2/") && (copies += 1) === (stage === "a file" ? 2 : 3)) throw new Error("The disk is full.");
+      return write(path, data);
+    });
+
+    await expect(registry.copyFolder("project", "fx", "")).rejects.toThrow("The disk is full.");
+    expect(copies).toBe(stage === "a file" ? 2 : 3);
+    expect(registry.list().map((asset) => asset.path).sort()).toEqual(["assets/fx/smoke.hasset", "assets/fx/spark.hasset"]);
+    expect(await storage.exists("assets/fx_2")).toBe(false);
+    // The name is free again, and the next copy uses its own assets.
+    expect(await registry.copyFolder("project", "fx", "")).toBe("fx_2");
+    const copied = (name: string) => registry.getByPath(`assets/fx_2/${name}.hasset`)!.header;
+    expect(copied("spark").dependencies).toEqual([copied("smoke").guid]);
   });
 
   it("writes nothing for an asset copy canceled before it starts", async () => {
@@ -1903,14 +1927,16 @@ describe("AssetRegistry", () => {
   });
 
   it.each([
-    ["Material", ".material.hasset"],
-    ["Tileset", ".tileset.hasset"],
-  ])("rewrites the payload name when renaming and duplicating a %s", async (type, suffix) => {
+    ["Material", ".material.hasset", undefined],
+    // Pickers and catalogs read these closed: a save keeps what they need, the name included, in the header's payload.
+    ["GlobalEvent", ".event.hasset", { name: "Old", fields: [] }],
+    ["Enum", ".enum.hasset", { name: "Old", members: [] }],
+  ])("rewrites the payload name when renaming and duplicating a %s", async (type, suffix, headerPayload) => {
     const storage = await createStorage();
     await storage.mkdir("assets", true);
     await storage.writeBinary(
       `assets/Old${suffix}`,
-      await encodeAssetDocument({ type, name: "Old", guid: "doc-1", version: 1, payload: { name: "Old", nodes: [] } }),
+      await encodeAssetDocument({ type, name: "Old", guid: "doc-1", version: 1, payload: { name: "Old", nodes: [] } }, { headerMeta: headerPayload }),
     );
     await storage.writeBinary(
       `assets/Plain${suffix}`,
@@ -1920,12 +1946,15 @@ describe("AssetRegistry", () => {
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const renamed = await registry.renameAsset("doc-1", "Fresh");
-    const renamedDoc = await decodeAssetDocument(await storage.readBinary(renamed.path));
-    expect(renamedDoc.payload).toEqual({ name: "Fresh", nodes: [] });
+    const renamedBytes = await storage.readBinary(renamed.path);
+    expect((await decodeAssetDocument(renamedBytes)).payload).toEqual({ name: "Fresh", nodes: [] });
+    const named = (name: string) => headerPayload ? { ...headerPayload, name } : {};
+    expect([renamed.header.payload, readHassetHeader(renamedBytes).payload]).toEqual([named("Fresh"), named("Fresh")]);
     const copy = await registry.duplicateAsset("doc-1", "project", "");
-    const copyDoc = await decodeAssetDocument(await storage.readBinary(copy.path));
-    expect(copyDoc.payload).toEqual({ name: copy.header.name, nodes: [] });
+    const copyBytes = await storage.readBinary(copy.path);
+    expect((await decodeAssetDocument(copyBytes)).payload).toEqual({ name: copy.header.name, nodes: [] });
     expect(copy.header.name).not.toBe("Fresh");
+    expect([copy.header.payload, readHassetHeader(copyBytes).payload]).toEqual([named(copy.header.name), named(copy.header.name)]);
 
     // A payload without a name keeps none: the header holds the asset's name.
     const plain = await registry.renameAsset("doc-2", "Smooth");
