@@ -73,15 +73,16 @@ export function resolveFocusKeepPanelIds(
 }
 
 export interface FocusableDockApi {
-  getPanel: (id: string) => { api: { close: () => void } } | undefined;
+  getPanel: (id: string) => { api: { close: () => void }; group?: { activePanel?: { id: string } } } | undefined;
   panels?: ReadonlyArray<{ id: string }>;
   activePanel?: { id: string };
 }
 
 /**
- * Collapse the dock to keep-listed panels that are already open. When none of
- * them is open, the primary panel, or else the active one, stays so Focus
- * never empties the dock.
+ * Collapse the dock to keep-listed panels that are already open, and the tab in
+ * front of a kept primary panel: the function graph or Prefab the user works in,
+ * not the Event Graph behind it. When none of them is open, the primary panel,
+ * or else the active one, stays so Focus never empties the dock.
  */
 export function applyFocusLayout(
   kind: FocusDocumentKind,
@@ -91,8 +92,10 @@ export function applyFocusLayout(
 ): void {
   const keep = new Set(resolveFocusKeepPanelIds(kind, keepPanelIds, options));
   const openIds = (api.panels ?? []).map((panel) => panel.id);
+  const primary = primaryDockPanel(kind, options);
+  const front = keep.has(primary) ? api.getPanel(primary)?.group?.activePanel?.id : undefined;
+  if (front) keep.add(front);
   if (!openIds.some((id) => keep.has(id))) {
-    const primary = primaryDockPanel(kind, options);
     const fallback = openIds.includes(primary)
       ? primary
       : (api.activePanel?.id ?? openIds[0]);
