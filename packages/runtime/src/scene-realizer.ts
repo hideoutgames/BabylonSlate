@@ -1,9 +1,10 @@
 import type { CommandMessage } from "@haptic/bridge";
 import { assertUniqueSceneActorIds, type SerializedActor, type SerializedScene } from "@haptic/core";
 import { initNavigation } from "@haptic/navigation";
-import { hydrateScenePropertyReferences, type Actor, type LifecycleHooks, type Scene, type SceneLayer, type World } from "@haptic/object-model";
+import { Actor, ActorComponent, hydrateScenePropertyReferences, type EngineObject, type LifecycleHooks, type Scene, type SceneLayer, type World } from "@haptic/object-model";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import type { OwnerAdmission } from "./owner-admission";
+import { callerSceneLayerId } from "./runtime-host-physics";
 import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
@@ -18,6 +19,8 @@ interface SceneDeparture {
   actors: Actor[];
   layers: SceneLayer[];
   sources?: RuntimeSceneSource[];
+  /** Its objects are listed and being removed: nothing they spawn now would be. */
+  retiring?: boolean;
 }
 
 interface SceneRealization {
@@ -141,6 +144,14 @@ export class SceneRealizer implements RuntimeSubsystem {
   get realizing(): boolean { return this.realization !== null && !this.realization.finished; }
   /** The current realization finished its steps. */
   get realizationFinished(): boolean { return this.realization?.finished === true; }
+
+  /** `owner` leaves with the Scene being retired: what it spawns as it dies would end up in the next one. */
+  departing(owner: EngineObject | null | undefined): boolean {
+    const departure = this.realization?.departure;
+    if (!departure?.retiring) return false;
+    const layerId = callerSceneLayerId(owner);
+    return layerId ? departure.layers.some((layer) => layer.guid === layerId) : owner instanceof Actor || owner instanceof ActorComponent;
+  }
 
   /** Stop begins: later scene changes are stale and a pending Scene source acquisition is aborted. */
   cancelSceneChange(): void {
@@ -363,6 +374,7 @@ export class SceneRealizer implements RuntimeSubsystem {
     departure.layers = [...new Set([...departure.layers, ...world.getSceneLayers().filter((layer) => layer.ownerSceneGuid === departure.guid)])];
     const departingLayers = new Set(departure.layers.map((layer) => layer.guid));
     departure.actors = [...new Set([...departure.actors, ...world.getActors().filter((actor) => !actor.sceneLayerId || departingLayers.has(actor.sceneLayerId))])];
+    departure.retiring = true;
     for (const actor of departure.actors) {
       checkpoint();
       this.host.removeActor(actor);

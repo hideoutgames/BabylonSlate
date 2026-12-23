@@ -48,6 +48,8 @@ interface SimulationWaitsHost {
   streams(): Pick<SceneStreams, "ownerReady">;
   blocks(): Pick<SimulationBlocks, "active">;
   boundaries(): Pick<SessionBoundaries, "pausePending">;
+  /** A new task began: ends what `admitScripts` let go on. */
+  nextTask(): void;
 }
 
 /**
@@ -62,11 +64,25 @@ interface SimulationWaitsHost {
  */
 export class SimulationWaits {
   private readonly waiters = new Set<() => void>();
-  /** A released pause lets the continuations it held go on, until the next task, even if the game pauses again. */
   private admitting = false;
   private readonly host: SimulationWaitsHost;
 
   constructor(host: SimulationWaitsHost) { this.host = host; }
+
+  /**
+   * Scripts under way go on, whatever they call, although the game is paused: those a breakpoint stopped in, and what
+   * a released pause held or a stepped tick left (Next Frame pauses again before they run). Until the next task.
+   */
+  get scriptsAdmitted(): boolean { return this.admitting; }
+
+  /** A pause already asked for keeps holding them. */
+  admitScripts(): void {
+    if (this.host.pauseChangePending()) return;
+    this.admitting = true;
+    setTimeout(() => this.host.nextTask(), 0);
+  }
+
+  holdScripts(): void { this.admitting = false; }
 
   private blocked(owner: EngineObject | null): boolean {
     const paused = !this.admitting && (this.host.paused() || this.host.boundaries().pausePending || this.host.pauseChangePending());
@@ -104,11 +120,8 @@ export class SimulationWaits {
   /** Resume continuations waiting on the simulation, unless a blocking load still holds it. */
   resumeWaiters(): void {
     if (this.host.blocks().active) return;
-    // Next Frame resumes, ticks and pauses in one call, before the continuations it released can run.
-    if (this.waiters.size > 0 && !this.host.paused()) {
-      this.admitting = true;
-      setTimeout(() => { this.admitting = false; }, 0);
-    }
+    // Next Frame resumes, ticks and pauses in one call, before the continuations it released, and those of that tick, can run.
+    if (!this.host.paused()) this.admitScripts();
     const waiters = [...this.waiters];
     this.waiters.clear();
     for (const resume of waiters) resume();

@@ -24,7 +24,7 @@ const ktx2Chunk = (sha: string) => chunk("ktx2:abc", "ktx2", sha);
 describe("viewport Texture keys", () => {
   it("stay equal through encode progress and a committed KTX2, and change for a reimport or a setting", async () => {
     const queued = await indexed("Texture", "tex", { usage: "albedo", compressionState: "pending" }, [sourceChunk("a")]);
-    const key = (asset: IndexedAsset) => sceneViewportAssetKey(null, [asset]);
+    const key = (asset: IndexedAsset) => sceneViewportAssetKey([], [asset]);
     const before = key(queued);
 
     const failed = await indexed("Texture", "tex", { usage: "albedo", compressionState: "encode_failed", encodeError: "boom" }, [sourceChunk("a")]);
@@ -42,7 +42,7 @@ describe("viewport Texture keys", () => {
 
   it("still follow every payload field of other resources", async () => {
     const material = (compressionState: string) => indexed("Material", "mat", { compressionState }, []);
-    const key = (asset: IndexedAsset) => sceneViewportAssetKey(null, [asset]);
+    const key = (asset: IndexedAsset) => sceneViewportAssetKey([], [asset]);
     expect(key(await material("a"))).not.toBe(key(await material("b")));
   });
 });
@@ -52,7 +52,7 @@ describe("viewport resource key", () => {
     const material = await indexed("Material", "mat", { value: 1 }, []);
     const texture = await indexed("Texture", "tex", { usage: "albedo", compressionState: "pending" }, [sourceChunk("a")]);
     const sprite = await indexed("Sprite", "sprite", {}, [chunk("frames", "frames", "f")]);
-    const resources = sceneViewportAssetKey(null, [texture, material, sprite]).split("\n")[1];
+    const resources = sceneViewportAssetKey([], [texture, material, sprite]).split("\n")[1];
     expect(resources).toBe(
       '[["mat","Material",{"value":1},[]],["sprite","Sprite",{},[["frames","f"]]],["tex","Texture",[["usage","albedo"]],["pixels:a"]]]',
     );
@@ -65,7 +65,7 @@ describe("viewport resource key", () => {
       ...saved,
       header: { ...saved.header, payload: { toJSON: () => { serialized += 1; return { graph: 1 }; } } },
     };
-    const key = async (value: number) => sceneViewportAssetKey(null, [stable, await indexed("Material", "other", { value }, [])]);
+    const key = async (value: number) => sceneViewportAssetKey([], [stable, await indexed("Material", "other", { value }, [])]);
 
     const first = await key(1);
     const second = await key(2);

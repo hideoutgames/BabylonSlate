@@ -15,7 +15,7 @@ import {
   type SkyboxFaces,
   type SkyboxProperties,
 } from "@haptic/core";
-import { RAW_RGBA_TEXTURE_HEADER_BYTES, readRawRgbaTextureHeader } from "@haptic/assets";
+import { RAW_RGBA_TEXTURE_HEADER_BYTES, readRawRgbaTextureHeader, textureSourceBytes } from "@haptic/assets";
 import { engineDefaultSkyboxFaceUrl } from "./default-skybox/faces";
 import type { MeshAssetContext } from "./mesh-assets";
 import { atmosphereSkyOf, createAtmosphereMesh } from "./atmosphere-sky";
@@ -64,9 +64,10 @@ export function resolveSkyboxCubeTexture(scene: Scene, faces: SkyboxFaces = empt
       const bytes = guid ? assets?.textureBytes?.get(guid) : undefined;
       if (!guid || !bytes) return engineDefaultSkyboxFaceUrl(key);
       // CubeTexture.CreateFromImages decodes through the browser image pipeline; convert HRGB raw-RGBA bytes to PNG.
-      const rawHeader = bytes instanceof Uint8Array ? readRawRgbaTextureHeader(bytes) : null;
-      const decodable = rawHeader && bytes instanceof Uint8Array
-        ? encodeRgbaPng(rawHeader.width, rawHeader.height, bytes.subarray(RAW_RGBA_TEXTURE_HEADER_BYTES))
+      const raw = textureSourceBytes(bytes);
+      const rawHeader = raw && readRawRgbaTextureHeader(raw);
+      const decodable = rawHeader
+        ? encodeRgbaPng(rawHeader.width, rawHeader.height, raw.subarray(RAW_RGBA_TEXTURE_HEADER_BYTES))
         : bytes;
       const lease = cache.acquireBlobUrl(guid, decodable);
       sources.push(lease);

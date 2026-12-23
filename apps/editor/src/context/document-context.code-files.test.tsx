@@ -6,6 +6,7 @@ import { OpfsStorageAdapter } from "@haptic/vfs";
 import { createProjectAsset } from "../lib/create-project-asset";
 import { installMemoryOpfs, unmountDocumentProvider } from "../testing/real-document-provider";
 import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/document-state-probe";
+import { ProjectService } from "../services/project-service";
 import { DocumentProvider, useDocumentActions, type DocumentActions } from "./document-context";
 
 // Stand-ins shared by real-provider tests: see ../testing/real-document-provider.
@@ -164,8 +165,8 @@ describe("Code documents and their .ts file", () => {
     await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: mine }));
     await editOutside("export default class Mover extends Actor {} // theirs\n");
 
-    // A save before any rescan noticed (Auto-Save) leaves the file and the edit alone, and asks.
-    await act(() => actions.saveAll());
+    // A save before any rescan noticed (Auto-Save) leaves the file and the edit alone, says it did not save, and asks.
+    expect(await act(() => actions.saveAll())).toBe("source-changed");
     expect(await (await outside()).readText(SOURCE)).toBe("export default class Mover extends Actor {} // theirs\n");
     expect(codeDirty()).toBe(true);
     await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));
@@ -244,6 +245,24 @@ describe("Code documents and their .ts file", () => {
     expect(decoder.decode(await (await outside()).readBinary(SOURCE))).toBe("export default class Mover extends Actor {} // theirs\n");
   });
 
+  it("asks about a Code document a save refused even when the rescan finds no changed file", async () => {
+    const actions = await openCodeProject();
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// mine\n` }));
+    // The refusal with nothing for the rescan to report: the change snapshot already holds the file's time.
+    const refuse = vi.spyOn(ProjectService.prototype, "saveDocumentUnlessSourceChanged").mockResolvedValueOnce(false);
+    try {
+      expect(await act(() => actions.saveAll())).toBe("source-changed");
+      await waitFor(() => expect(documents().externalChangePrompt).toEqual({ kind: "dirty-disk", changedPaths: [ASSET], dirtyChangedPaths: [ASSET], cleanChangedPaths: [] }));
+      expect(codeDirty()).toBe(true);
+      // Keep Edits: the next save writes the tab's text.
+      await act(async () => { actions.dismissExternalChange(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      expect(codeDirty()).toBe(false);
+    } finally {
+      refuse.mockRestore();
+    }
+  });
+
   it("Auto-Save leaves the file alone too when the .ts changed outside a dirty tab", async () => {
     const actions = await openCodeProject();
     await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// mine\n` }));
@@ -254,7 +273,7 @@ describe("Code documents and their .ts file", () => {
     try {
       act(() => actions.setAutoSavePaused(false));
       await act(() => vi.advanceTimersByTimeAsync(120_000));
-      for (let i = 0; i < 1_000 && documents().autoSaveStatus?.state !== "saved"; i++) {
+      for (let i = 0; i < 1_000 && !documents().externalChangePrompt; i++) {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(100);
           await new Promise((resolve) => setImmediate(resolve));
@@ -263,7 +282,8 @@ describe("Code documents and their .ts file", () => {
     } finally {
       vi.useRealTimers();
     }
-    expect(documents().autoSaveStatus).toEqual({ state: "saved" });
+    // Not "saved": the tab's edits are still unsaved, and the prompt says why.
+    expect(documents().autoSaveStatus).toBeNull();
     expect(await (await outside()).readText(SOURCE)).toBe("export default class Mover extends Actor {} // theirs\n");
     expect(codeDirty()).toBe(true);
     await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));

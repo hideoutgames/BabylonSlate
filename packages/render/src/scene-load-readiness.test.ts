@@ -294,6 +294,36 @@ describe("independent scene owners", () => {
     readiness.dispose();
   });
 
+  it("finishes a hosted layer's load through Clear Scene Layers and cancels every other", async () => {
+    const frame = deferred();
+    const held = new Set<number>();
+    let holds = 0;
+    const layerReady = vi.fn();
+    const failure = vi.fn();
+    const readiness = createSceneLoadReadiness({
+      handle: { whenEditorModelsReady: async () => {}, whenMaterialTexturesReady: async () => {}, prewarmSceneMaterials: async () => {}, presentFirstFrame: () => frame.promise },
+      loading: { acquire: () => { const id = ++holds; held.add(id); return () => held.delete(id); }, painted: () => {}, progress: () => {}, paint: async () => {} },
+      activate: () => {}, onReady: () => {}, onLayerReady: layerReady, onFailed: failure,
+    });
+    const load = (layerId: string, layerLoadId: number, host?: object) => {
+      readiness.receive({ type: "sceneLayerLoading", layerId, layerLoadId, assetGuid: "overlay" });
+      readiness.receive({ type: "sceneLayerCreate", layerId, assetGuid: "overlay", ...(host ? { host } : {}) });
+    };
+    load("bar", 1, {});
+    load("hud", 2);
+    readiness.receive({ type: "sceneLayerRealized", layerId: "hud", layerLoadId: 2 });
+    readiness.receive({ type: "sceneLayerClear" });
+    expect([...held]).toEqual([1]);
+    readiness.receive({ type: "sceneLayerRealized", layerId: "bar", layerLoadId: 1 });
+    frame.resolve();
+    await vi.waitFor(() => expect(layerReady).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(layerReady.mock.calls).toEqual([[{ layerId: "bar", layerLoadId: 1 }]]);
+    expect(failure).not.toHaveBeenCalled();
+    expect(held.size).toBe(0);
+    readiness.dispose();
+  });
+
   it("does not acknowledge a removed layer's delayed frame or a world disposed while it presents", async () => {
     const frame = deferred();
     const worldFrame = deferred();

@@ -4,6 +4,7 @@ import { InternalTexture, InternalTextureSource } from "@babylonjs/core/Material
 import { Scene } from "@babylonjs/core/scene";
 import { expect, it, vi } from "vitest";
 import { ColorGradingSource, lutStripToVolume } from "./color-grading";
+import { installTextureBytes } from "./mesh-assets";
 
 it("reorders a LUT strip into red, green, blue volume order", () => {
   // A 4x2 strip: two 2x2 slices. Each texel stores its own (r, g, b) index.
@@ -27,7 +28,10 @@ it("rejects images that are not square-slice strips", () => {
   expect(lutStripToVolume(new Uint8Array(8), 4, 2)).toBeNull();
 });
 
-it("decodes HRGB raw-RGBA LUT strip bytes without relying on createImageBitmap", async () => {
+it.each([
+  ["raw", (bytes: Uint8Array) => bytes],
+  ["installed", (bytes: Uint8Array) => installTextureBytes(new Map([["lut-1", bytes]]))!.get("lut-1")!],
+])("decodes %s HRGB raw-RGBA LUT strip bytes without relying on createImageBitmap", async (_kind, asSource) => {
   const engine = new NullEngine();
   const scene = new Scene(engine);
   const create3dSpy = vi.spyOn(engine, "createRawTexture3D").mockImplementation(() =>
@@ -47,7 +51,7 @@ it("decodes HRGB raw-RGBA LUT strip bytes without relying on createImageBitmap",
           resolve();
         }
       });
-      source.setAssets({ textureBytes: new Map([["lut-1", hrgb]]) });
+      source.setAssets({ textureBytes: new Map([["lut-1", asSource(hrgb)]]) });
       source.sync("lut-1");
     });
     await ready;

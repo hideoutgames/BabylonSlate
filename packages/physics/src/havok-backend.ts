@@ -675,6 +675,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       record.desc.motionType = tuning.motionType;
       if (tuning.motionType === "static") this.activeMotionBodies.delete(record);
       else this.activeMotionBodies.add(record);
+      this.contacts.noteReporter(record);
     }
     if (typeof tuning.mass === "number" && Number.isFinite(tuning.mass)) {
       record.desc.mass = tuning.mass;
@@ -986,8 +987,9 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       checked(this.havok, this.havok.HP_World_Step(this.worldId, stepTime), "world step");
       this.syncSteppedBodyTransforms();
       this.contacts.drainNativeEvents();
+      const heard = this.contacts.touchesHeard();
       for (const record of this.activeMotionBodies) {
-        if (record.desc.motionType !== "kinematic") continue;
+        if (record.desc.motionType !== "kinematic" || !(heard || record.reporting)) continue;
         this.touchingHpBodyId = Number(record.hpBodyId[0]);
         this.queries.kinematicTouches(record, this.recordTouch);
       }

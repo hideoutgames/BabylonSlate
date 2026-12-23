@@ -737,6 +737,89 @@ describe("BehaviourTreeEditor", () => {
     });
   });
 
+  describe("a composite added from an existing node's parent pin", () => {
+    // jsdom measures nothing: nodes get a size, so React Flow finds the pin the wire starts at.
+    class SizedObserver implements ResizeObserver {
+      private readonly callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element): void {
+        this.callback([{ target, contentRect: { width: 180, height: 80 } } as ResizeObserverEntry], this);
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    let elementFromPoint: PropertyDescriptor | undefined;
+    beforeEach(() => {
+      vi.stubGlobal("ResizeObserver", SizedObserver);
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(180);
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(80);
+      elementFromPoint = Object.getOwnPropertyDescriptor(Document.prototype, "elementFromPoint");
+      Object.defineProperty(Document.prototype, "elementFromPoint", { configurable: true, value: () => null });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      if (elementFromPoint) Object.defineProperty(Document.prototype, "elementFromPoint", elementFromPoint);
+      else Reflect.deleteProperty(Document.prototype, "elementFromPoint");
+    });
+
+    /** Drags from the parent pin of `childId` to empty canvas and picks Selector; returns each node's children, the new one's id as `new`. */
+    async function addSelectorAbove(doc: BehaviourTreeDocument, childId: string, selectedId: string | null) {
+      const { container } = renderTree(doc);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      if (selectedId) fireEvent.click(screen.getByTestId(`bt-node-${selectedId}`));
+      const commits = store.applyAssetDocumentChange.mock.calls.length;
+      const handle = container.querySelector(`.react-flow__node[data-id="${childId}"] .react-flow__handle.target`)!;
+      handle.getBoundingClientRect = () => new DOMRect(16, 16, 12, 12);
+      const to = { clientX: 500, clientY: 22 };
+      act(() => {
+        fireEvent.mouseDown(handle, { clientX: 22, clientY: 22, button: 0 });
+        fireEvent.mouseMove(document, to);
+        fireEvent(document.body, new PointerEvent("pointermove", { bubbles: true, ...to, pointerId: 1, pointerType: "touch" }));
+        fireEvent.mouseUp(document, to);
+      });
+      fireEvent.change(await screen.findByTestId("node-palette-search"), { target: { value: "Selector" } });
+      fireEvent.click(await screen.findByTestId("node-palette-item-bt.composite.selector"));
+      // One change, so one Undo takes the node back out.
+      expect(store.applyAssetDocumentChange.mock.calls.length - commits).toBe(1);
+      const known = new Set(doc.nodes.map((node) => node.id));
+      const label = (id: string) => (known.has(id) ? id : "new");
+      return Object.fromEntries(lastCommit().nodes.map((node) => [label(node.id), node.children.map(label)]));
+    }
+
+    it.each([["the claimed node", "sequence"], ["nothing", null], ["its child", "task"]])(
+      "goes between the root and its child with %s selected",
+      async (_label, selectedId) => {
+        expect(await addSelectorAbove(createDefaultBehaviourTree(), "sequence", selectedId)).toEqual({
+          root: ["new"], new: ["sequence"], sequence: ["task"], task: [],
+        });
+      },
+    );
+
+    it("takes the claimed node's old parent, not the selected composite", async () => {
+      expect(await addSelectorAbove(createDefaultBehaviourTree(), "task", "root")).toEqual({
+        root: ["sequence"], sequence: ["new"], new: ["task"], task: [],
+      });
+    });
+
+    it("runs among its new siblings from left to right", async () => {
+      // Released right of the sibling Wait at x 0.
+      expect(await addSelectorAbove(treeWithMisorderedSiblings(), "task", null)).toEqual({
+        root: ["sequence"], sequence: ["wait", "new"], new: ["task"], task: [], wait: [],
+      });
+    });
+
+    it("joins a loose branch to the root when the selection is inside that branch", async () => {
+      const doc = createDefaultBehaviourTree();
+      doc.nodes[0]!.children = [];
+      expect(await addSelectorAbove(doc, "sequence", "sequence")).toEqual({
+        root: ["new"], new: ["sequence"], sequence: ["task"], task: [],
+      });
+    });
+  });
+
   it("lists a project BTTask in the add-node palette", () => {
     const { container } = renderTree();
     const pane = container.querySelector(".react-flow__pane");

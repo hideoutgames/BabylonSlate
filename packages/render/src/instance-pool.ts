@@ -133,6 +133,8 @@ interface InstanceGroup {
   readonly members: Set<InstancedMesh>;
   /** Some member has drawn: the group's variants exist. */
   drawn: boolean;
+  /** Left empty by the world a load replaces, and not joined since. */
+  expired: boolean;
   release: (() => void) | undefined;
 }
 
@@ -286,9 +288,14 @@ export class SceneInstancePool {
     return mesh;
   }
 
-  /** Disposes the empty groups kept for a respawn: a new world load's, before its meshes arrive. */
-  releaseRetained(): void {
-    for (const group of [...this.retained.values()]) this.dispose(group);
+  /** A new world load: the empty groups the world it replaces left stay for its meshes to join, until `releaseExpired`. */
+  expireRetained(): void {
+    for (const group of this.retained.values()) group.expired = true;
+  }
+
+  /** The load presented: disposes the groups `expireRetained` marked that nothing joined since. */
+  releaseExpired(): void {
+    for (const group of [...this.retained.values()]) if (group.expired) this.dispose(group);
   }
 
   diagnostics(): InstancePoolDiagnostics {
@@ -322,12 +329,13 @@ export class SceneInstancePool {
     const existing = this.groups.get(id);
     if (existing) {
       this.retained.delete(id);
+      existing.expired = false;
       return existing;
     }
     const source = key.geometry.build(this.scene, `instanceSource:${key.geometry.key}#${++this.sourceCount}`);
     configureSource(source, key);
     sources.set(source, key);
-    const group: InstanceGroup = { id, key, source, members: new Set(), drawn: false, release: undefined };
+    const group: InstanceGroup = { id, key, source, members: new Set(), drawn: false, expired: false, release: undefined };
     group.release = key.geometry.retain?.();
     this.groups.set(id, group);
     return group;

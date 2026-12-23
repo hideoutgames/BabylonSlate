@@ -76,8 +76,8 @@ export class ProjectTextureEncoding {
    * own edits, and Textures whose committed encode this session wrote, re-align.
    */
   private sourceControlEnabled = false;
-  /** The Usage an open Texture tab shows, saved or not (the editor sets it). */
-  private openTextureUsage: ((guid: string) => string | undefined) | null = null;
+  /** The payload an open Texture tab shows, saved or not (the editor sets it). */
+  private openTexturePayload: ((guid: string) => Record<string, unknown> | undefined) | null = null;
   /**
    * Texture guid -> sha256 of the KTX2 chunk this project session last wrote
    * for it: an encode it committed, or the one a file it created carries (a
@@ -150,8 +150,8 @@ export class ProjectTextureEncoding {
           if (!current) { succeeded = true; return; }
           // Recheck atlas changes made while this texture encoded, unless an
           // unsaved Details edit selected a different Usage for this result.
-          const saved = current.getByGuid(result.assetGuid)?.header.payload.usage;
-          const usage = this.openTextureUsage?.(result.assetGuid) ?? String(saved ?? "albedo");
+          const shown = this.openTexturePayload?.(result.assetGuid) ?? current.getByGuid(result.assetGuid)?.header.payload;
+          const usage = String(shown?.usage ?? "albedo");
           if (result.usage === undefined || result.usage === usage) {
             this.reconcileInBackground([result.assetGuid]);
           }
@@ -376,7 +376,7 @@ export class ProjectTextureEncoding {
 
   async retryTextureEncoding(
     guid: string,
-    options?: { maxDimension?: number; force?: boolean; usage?: string },
+    options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown> },
   ): Promise<boolean> {
     const registry = this.host.registry();
     if (!registry) return false;
@@ -415,14 +415,14 @@ export class ProjectTextureEncoding {
     const asset = registry?.getByGuid(guid);
     if (!registry || !asset || isPluginDocumentReadOnly(this.host.plugins(), asset.path)) return false;
     return registry.isTextureAlignmentStale(guid, {
-      usage: usage ?? this.openTextureUsage?.(guid),
+      usage: usage ?? (this.openTexturePayload?.(guid)?.usage as string | undefined),
       ktx2SizeCache: this.ktx2SizeCache,
     });
   }
 
-  /** See `ProjectService.setOpenTextureUsage`. */
-  setOpenTextureUsage(usageFor: ((guid: string) => string | undefined) | null): void {
-    this.openTextureUsage = usageFor;
+  /** See `ProjectService.setOpenTexturePayload`. */
+  setOpenTexturePayload(payloadFor: ((guid: string) => Record<string, unknown> | undefined) | null): void {
+    this.openTexturePayload = payloadFor;
   }
 
   /** See `ProjectService.reconcileTextureAlignment`. */
@@ -435,7 +435,7 @@ export class ProjectTextureEncoding {
       const requeued = await registry.reconcileTextureAlignment({
         guids,
         canWrite: (guid, current) => this.alignmentMayWrite(guid, current),
-        usageFor: this.openTextureUsage ?? undefined,
+        payloadFor: this.openTexturePayload ?? undefined,
         ktx2SizeCache: this.ktx2SizeCache,
       });
       this.textureAlignment.runs += 1;

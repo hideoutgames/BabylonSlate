@@ -19,7 +19,7 @@ Opening `index.html` straight from your file system does not work: browsers do n
 
 Publish the new package's files over the old ones, or replace the folder. Players whose browser kept files of the last version get the new version's scenes and assets: the game checks for a new `game.json` each time it starts, and a data file that changed has a new name. Files in `assets` that the new `game.json` does not name are left over from earlier versions and can be deleted.
 
-`index.html`, `player.js` and the other files beside them keep their names, so how soon browsers fetch new ones depends on your host. If players keep an old version after an update, send `Cache-Control: no-cache` with those files: browsers then ask whether each one changed and download only those that did.
+`index.html`, `player.js` and the other files beside them keep their names, so how soon browsers fetch new ones depends on your host. Until then a browser can run the last version's `player.js` with the new scenes and assets, which can fail when the package was made with a newer editor. To rule that out, send `Cache-Control: no-cache` with those files: browsers then ask whether each one changed and download only those that did.
 
 ## Cross-origin isolation
 

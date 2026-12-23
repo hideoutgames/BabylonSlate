@@ -3,6 +3,8 @@ import { act, cleanup, render } from "@testing-library/react";
 import { particleLibraryEmitterKey } from "@haptic/assets";
 import {
   createDefaultParticleGraphDocument,
+  reconcileParticleParameters,
+  withParticleParameter,
   type ParticleGraphDocument,
 } from "@haptic/particle-graph";
 import {
@@ -125,6 +127,24 @@ describe("ParticleGraphEditingProvider", () => {
         "default:lifetime"
       ],
     ).toEqual([3]);
+  });
+
+  it("gives the Preview a parameter's new Default", () => {
+    const base = embers();
+    const doc = reconcileParticleParameters(base, {
+      ...base,
+      nodes: [...base.nodes, { id: "param", type: "input.parameter", position: { x: 0, y: 0 }, properties: { parameterId: "", valueType: "float" } }],
+      edges: [
+        ...base.edges.filter((edge) => edge.targetNodeId !== "create" || edge.targetPinId !== "lifetime"),
+        { id: "param-lifetime", sourceNodeId: "param", sourcePinId: "out", targetNodeId: "create", targetPinId: "lifetime" },
+      ],
+    }, { newId: () => "par-1" });
+    const view = mount(doc);
+    expect(editing.errorCount).toBe(0);
+
+    view.update(withParticleParameter(doc, { ...doc.parameters![0]!, defaultValue: [9] }));
+    expect(editing.errorCount).toBe(0);
+    expect(editing.previewDocument?.parameters?.[0]?.defaultValue).toEqual([9]);
   });
 
   it("keeps the last valid build while the graph has errors and follows the Material", () => {

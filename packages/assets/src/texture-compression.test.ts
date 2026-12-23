@@ -674,7 +674,7 @@ describe("registry encode pipeline", () => {
       [{ id: "ktx2:albedo", kind: "ktx2", mime: "image/ktx2", data: ktx2Header(1, 1) }],
     );
     // Details edits live in the open document, so the saved header still says Albedo.
-    expect(await registry.retryTextureEncoding(guid, { force: true, usage: "particle" })).toBe(true);
+    expect(await registry.retryTextureEncoding(guid, { force: true, payload: { usage: "particle" } })).toBe(true);
     await vi.waitFor(() => {
       const payload = registry.getByGuid(guid)!.header.payload;
       expect(payload.compressionState).toBe("compressed");
@@ -775,7 +775,7 @@ describe("registry encode pipeline", () => {
     expect(await registry.retryTextureEncoding(guid)).toBe(true);
     await vi.waitFor(() => expect(settings).toHaveLength(1));
 
-    expect(await registry.retryTextureEncoding(guid, { force: true, usage: "particle" })).toBe(true);
+    expect(await registry.retryTextureEncoding(guid, { force: true, payload: { usage: "particle" } })).toBe(true);
     encoding.resolve();
     await vi.waitFor(() => expect(registry.getByGuid(guid)!.header.payload.compressionState).toBe("compressed"));
     expect(settings).toHaveLength(2);
@@ -803,7 +803,7 @@ describe("registry encode pipeline", () => {
     await reports[0]!.promise;
 
     // The first encode is done and waits to commit when the newer request arrives.
-    expect(await registry.retryTextureEncoding(guid, { force: true, usage: "particle" })).toBe(true);
+    expect(await registry.retryTextureEncoding(guid, { force: true, payload: { usage: "particle" } })).toBe(true);
     gates[0]!.resolve();
     await reports[1]!.promise;
     expect(commits).toEqual([false]);
@@ -821,7 +821,7 @@ describe("registry encode pipeline", () => {
       height: 1,
     });
     expect(await registry.retryTextureEncoding(guid, { force: true })).toBe(false);
-    expect(await registry.retryTextureEncoding(guid, { force: true, usage: "particle" })).toBe(true);
+    expect(await registry.retryTextureEncoding(guid, { force: true, payload: { usage: "particle" } })).toBe(true);
     await vi.waitFor(() => {
       expect(registry.getByGuid(guid)!.header.payload.compressionState).toBe("compressed");
     });

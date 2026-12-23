@@ -192,6 +192,7 @@ export {
   timelineClipClassId,
   timelineProxyAccepts,
   type TimelineProxyBinding,
+  type TimelineRestore,
 } from "./timeline-clip-object";
 export {
   TIMELINE_CLASS_ID,

@@ -53,6 +53,8 @@ export class HavokContacts {
   private readonly triggerExited: number;
   /** Contact reporting changes waiting for the body's open trigger overlaps to end (`requestReporting`). */
   private readonly pendingReporting = new Map<BodyRecord, boolean>();
+  /** The reporting bodies that are not dynamic: with none of them solid, no touch of a silent kinematic body is wanted. */
+  private readonly fixedReporters = new Set<BodyRecord>();
   private readonly resetTriggerActors = new Set<string>();
   private pendingContacts: PhysicsContactEvent[] = [];
   /**
@@ -116,6 +118,20 @@ export class HavokContacts {
       ),
       "body event mask",
     );
+    this.noteReporter(record);
+  }
+
+  /** Call when the body's motion type changed; a changed `reporting` flag comes through `applyEventMask`. */
+  noteReporter(record: BodyRecord): void {
+    if (record.reporting && record.desc.motionType !== "dynamic") this.fixedReporters.add(record);
+    else this.fixedReporters.delete(record);
+  }
+
+  /** Whether a solid body that is not dynamic reports, so that a silent kinematic body's touch of it must be found. */
+  touchesHeard(): boolean {
+    for (const record of this.fixedReporters)
+      for (const collider of record.colliders.values()) if (!collider.desc.isTrigger) return true;
+    return false;
   }
 
   private refreshHeapViews(): void {
@@ -302,13 +318,15 @@ export class HavokContacts {
       for (const [record, enabled] of [...this.pendingReporting]) this.requestReporting(record, enabled);
   }
 
-  /** Drops a destroyed body's pending reporting change. */
+  /** Drops a destroyed body's reporting, and its pending change. */
   forgetBody(record: BodyRecord): void {
+    this.fixedReporters.delete(record);
     this.pendingReporting.delete(record);
   }
 
   /** Drops every pending contact, open overlap and reporting change; the backend calls it on disposal. */
   clear(): void {
+    this.fixedReporters.clear();
     this.pendingReporting.clear();
     this.activeTriggerPairs.clear();
     this.heldOverlaps.clear();
