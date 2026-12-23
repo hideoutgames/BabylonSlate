@@ -31,6 +31,7 @@ import { encodeTriangleGlb, encodeUvHierarchyGlb } from "./glb-test-fixtures";
 import { SCENE_SHADER_WARM_TIMEOUT_MS } from "./stall-deadline";
 import { installVirtualClock, POLL_MS } from "./virtual-clock-test-fixtures";
 import { visualMeshes } from "./visual-meshes";
+import { setGlobalParameterCatalog } from "./global-parameter-values";
 
 type Listener = (event: Event) => void;
 
@@ -1083,7 +1084,7 @@ describe("material preview presenter", () => {
     async function staticPresenter(
       host: MaterialPreviewScene,
       canvas: FakeCanvas,
-      extra: { suspended?: () => boolean; animating?: () => boolean } = {},
+      extra: { suspended?: () => boolean; animating?: () => boolean; settleWhen?: () => boolean } = {},
     ) {
       let now = 0;
       const presenter = createMaterialPreviewPresenter(
@@ -1160,6 +1161,32 @@ describe("material preview presenter", () => {
       MeshBuilder.CreateBox("late-arrival", { size: 1 }, host.scene);
       presenter.present();
       expect(render).toHaveBeenCalledTimes(2);
+    });
+
+    it("draws again for a change made while a frame's pixels were still being read", async () => {
+      const host = await previewHost();
+      const render = vi.spyOn(host.scene, "render");
+      let loading = true;
+      const presenter = await staticPresenter(host, new FakeCanvas(), { settleWhen: () => !loading });
+      // Neither change is in the frame being read, so that frame settles nothing.
+      presenter.present();
+      loading = false;
+      await readbackDone();
+      presenter.present();
+      expect(render).toHaveBeenCalledTimes(2);
+      setGlobalParameterCatalog({ "11111111-1111-4111-8111-111111111111": [{ id: "tint", name: "Tint", type: "float", defaultValue: [0.5] }] });
+      disposers.push(() => setGlobalParameterCatalog({}));
+      await readbackDone();
+      presenter.present();
+      expect(render).toHaveBeenCalledTimes(3);
+      presenter.setStaticContent(true);
+      await readbackDone();
+      presenter.present();
+      expect(render).toHaveBeenCalledTimes(4);
+
+      await readbackDone();
+      presenter.present();
+      expect(render).toHaveBeenCalledTimes(4);
     });
 
     it("keeps drawing while an animation is running and idles once it ends", async () => {

@@ -31,7 +31,7 @@ import { waitUntilReady } from "./preview-readiness";
 import { PreparationTimedOut } from "./scene-render-coordinator";
 import { createHeldThreadBound, createHeldThreadBudget, SCENE_CAPTURE_CEILING_MS, type HeldThreadBudget } from "./stall-deadline";
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
-import { keepCaptureEffects } from "./effect-bridge";
+import { withCaptureEffects } from "./effect-bridge";
 import { flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
 import { encodeRgbaPngCompressed } from "./png-encode";
 import { thumbnailMiss, type ThumbnailCaptureResult } from "./thumbnail-capture";
@@ -229,6 +229,16 @@ export async function captureAssetThumbnailPng(
   ceilingMs = SCENE_CAPTURE_CEILING_MS,
 ): Promise<ThumbnailCaptureResult> {
   if (!shouldContinue()) return { outcome: "cancelled" };
+  return withCaptureEffects(engine, () => captureThumbnailFrame(engine, request, shouldContinue, maxEdge, ceilingMs));
+}
+
+async function captureThumbnailFrame(
+  engine: AbstractEngine,
+  request: AssetThumbnailRequest,
+  shouldContinue: () => boolean,
+  maxEdge: number,
+  ceilingMs: number,
+): Promise<ThumbnailCaptureResult> {
   // Every wait of this capture credits held time from one budget, so a capture
   // that never becomes ready cannot hold the serialized thumbnail queue for a
   // full budget at each step; one compile watch gives them one ceiling, which
@@ -236,7 +246,6 @@ export async function captureAssetThumbnailPng(
   const compiles = new DriverCompileWatch(engine, undefined, ceilingMs);
   const bounds: CaptureBounds = { budget: createHeldThreadBudget(), compiles, timedOut: false };
   const { budget } = bounds;
-  const endCapture = keepCaptureEffects(engine);
   const host = createMaterialPreviewScene(engine, { mesh: "sphere" });
   const releaseCaptureIcons = trackEditorBillboardTextures(engine);
   const binding = bindResourceCacheToHandle(resourceCacheForEngine(engine));
@@ -342,6 +351,5 @@ export async function captureAssetThumbnailPng(
     binding.dispose();
     // The Engine keeps its icons; those only this capture loaded go with it.
     releaseCaptureIcons();
-    endCapture();
   }
 }

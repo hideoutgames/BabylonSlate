@@ -18,6 +18,7 @@ import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { Scene } from "@babylonjs/core/scene";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import type { MaterialDocument, MaterialPreviewMesh } from "@haptic/shader-graph";
+import { isEngineContextLost } from "./context-lost-error";
 import { createRttCanvasBlitter } from "./flip-read-pixels";
 import { adoptLoadedHierarchy } from "./glb-anim";
 import { loadModelContainer } from "./model-container";
@@ -816,6 +817,8 @@ export function createMaterialPreviewPresenter(
   let pendingForce = false;
   let disposed = false;
   let staticContent = options.staticContent === true;
+  // Counts `setStaticContent`, which tells the presenter that its content is another.
+  let contentRevision = 0;
   // True once a ready frame's pixels reached the canvas; only a static preview settles.
   let settled = false;
   let settledSize = { width: 0, height: 0 };
@@ -876,10 +879,19 @@ export function createMaterialPreviewPresenter(
     return rtt;
   };
 
-  const settle = (size: { width: number; height: number }) => {
-    if (!staticContent || pendingForce || options.settleWhen?.() === false) return;
-    settledSize = size;
-    settledGlobalParameters = globalParameterDefaults.revision;
+  /**
+   * What the frame just drawn settles a static preview on. Taken as it is drawn: its pixels reach the canvas frames
+   * later, and whatever changed meanwhile is not in them.
+   */
+  const drawnFrame = (size: { width: number; height: number }) => ({
+    size, contentRevision, globalParameters: globalParameterDefaults.revision,
+    settles: staticContent && options.settleWhen?.() !== false,
+  });
+
+  const settle = (frame: ReturnType<typeof drawnFrame>) => {
+    if (!frame.settles || pendingForce || frame.contentRevision !== contentRevision) return;
+    settledSize = frame.size;
+    settledGlobalParameters = frame.globalParameters;
     settled = true;
   };
 
@@ -899,6 +911,7 @@ export function createMaterialPreviewPresenter(
   const blit = (texture: RenderTargetTexture, size: { width: number; height: number }) => {
     if (blitInFlight) return;
     blitInFlight = true;
+    const frame = drawnFrame(size);
     const generation = rttGeneration;
     void (async () => {
       try {
@@ -912,8 +925,10 @@ export function createMaterialPreviewPresenter(
         const { width, height } = texture.getSize();
         if (!buffer || buffer.byteLength < width * height * 4) {
           // NullEngine has no GPU readback; its null result is expected.
-          if (host.scene.getEngine() instanceof NullEngine) { reportFailure(); settle(size); }
-          else reportReadback("The material preview readback returned no pixels.");
+          const engine = host.scene.getEngine();
+          if (engine instanceof NullEngine) { reportFailure(); settle(frame); }
+          // A lost context has no pixels to read: the canvas keeps its image, and the frame is drawn again.
+          else if (!isEngineContextLost(engine)) reportReadback("The material preview readback returned no pixels.");
           return;
         }
         if (canvas.width !== width) canvas.width = width;
@@ -921,7 +936,7 @@ export function createMaterialPreviewPresenter(
         blitter.put(ctx, buffer, width, height);
         readbackError = null;
         reportFailure();
-        settle(size);
+        settle(frame);
       } catch (error) {
         reportReadback(
           error instanceof Error ? error.message : String(error),
@@ -977,6 +992,7 @@ export function createMaterialPreviewPresenter(
     },
     setStaticContent: (value) => {
       staticContent = value;
+      contentRevision += 1;
       settled = false;
     },
     dispose: () => {

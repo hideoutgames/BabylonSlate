@@ -34,7 +34,7 @@ export function flipReadPixelsRgba(
 /** How often a fenced read asks whether the GPU has reached it, in ms: a preview's read settles before its next frame. */
 const FENCE_POLL_MS = 2;
 
-/** Settles once the GPU has passed `sync`. A lost context answers at once: its reads then copy nothing. */
+/** Settles once the GPU has passed `sync`, or its context is lost. */
 function fencePassed(gl: WebGL2RenderingContext, sync: WebGLSync): Promise<void> {
   return new Promise((resolve, reject) => {
     const check = () => {
@@ -52,7 +52,7 @@ function fencePassed(gl: WebGL2RenderingContext, sync: WebGLSync): Promise<void>
  * into a pixel buffer behind a fence, which settles once the GPU has drawn the target, where `readPixels` waits there and
  * then for every queued draw and its programs' first use. Other engines read synchronously. The target may be drawn
  * again or disposed at once: the copy is of what it held. `out` (at least the frame's bytes) receives the pixels, which
- * are the start of it; without one they are a new array.
+ * are the start of it; without one they are a new array. Null when the context was lost meanwhile: there are no pixels.
  */
 export function readDrawnTarget(target: RenderTargetTexture, out?: Uint8Array): Promise<ArrayBuffer | ArrayBufferView | null> {
   const engine = target.getScene()?.getEngine() as (Engine & { _lazyClearArmed?: boolean }) | undefined;
@@ -81,7 +81,7 @@ export function readDrawnTarget(target: RenderTargetTexture, out?: Uint8Array): 
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    return pixels;
+    return gl.isContextLost() ? null : pixels;
   }).finally(() => {
     gl.deleteSync(sync);
     gl.deleteBuffer(pack);

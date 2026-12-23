@@ -207,12 +207,12 @@ const captures = new WeakMap<AbstractEngine, { running: number; linger: ReturnTy
 /**
  * Keeps the programs of a one-shot capture (a Content Browser thumbnail) for the captures that follow it, until the
  * returned end and `CAPTURE_EFFECT_LINGER_MS` past it. Each capture draws in a Scene of its own, so with no view open its
- * programs went with it: a new project's hundred thumbnails linked the default Material, the environment table's decode
- * and the frame graph's copies once each. Kept apart from Play's programs, which captures of a large project's Materials
+ * programs would go with it, and the next capture would link the default Material, the environment table's decode and
+ * the frame graph's copies again. Kept apart from Play's programs, which captures of a large project's Materials
  * would otherwise push out. One reference each, as `keepPlayEffects` takes them; the Engine's disposal and a lost
  * context end it.
  */
-export function keepCaptureEffects(engine: AbstractEngine): () => void {
+function keepCaptureEffects(engine: AbstractEngine): () => void {
   if (engine.isDisposed) return () => {};
   const keep = keepFor(engine, captureKeeps, CAPTURE_EFFECT_KEEP_BUDGET);
   let state = captures.get(engine);
@@ -230,6 +230,16 @@ export function keepCaptureEffects(engine: AbstractEngine): () => void {
     shared.running -= 1;
     if (shared.running === 0) shared.linger = setTimeout(() => releaseKept(keep), CAPTURE_EFFECT_LINGER_MS);
   };
+}
+
+/** Runs `capture` with its programs kept for the captures that follow (`keepCaptureEffects`), however it ends. */
+export async function withCaptureEffects<T>(engine: AbstractEngine, capture: () => Promise<T>): Promise<T> {
+  const end = keepCaptureEffects(engine);
+  try {
+    return await capture();
+  } finally {
+    end();
+  }
 }
 
 function forgetCreator(effect: Effect): void {

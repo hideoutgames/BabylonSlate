@@ -82,11 +82,11 @@ describe("readDrawnTarget", () => {
     expect(calls.slice(3)).toEqual(["free fence", "free buffer"]);
   });
 
-  it("answers a lost context's read instead of failing it", async () => {
+  it("answers a lost context's read with no pixels, never a blank image", async () => {
     const { target, lose } = drawnTarget(2);
     const read = readDrawnTarget(target);
     lose();
-    expect(await read).toEqual(new Uint8Array(32));
+    expect(await read).toBeNull();
   });
 
   it("reads directly on an engine without fences", async () => {

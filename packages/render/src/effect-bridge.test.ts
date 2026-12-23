@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { WebGLPipelineContext } from "@babylonjs/core/Engines/WebGL/webGLPipelineContext";
-import { bridgeEngineEffects, EFFECT_BRIDGE_MS, holdCompiledEffects, keepPlayEffects, keptEffectCount, releaseBridgedEffects, releaseKeptEffects, retainEngineEffect } from "./effect-bridge";
+import { bridgeEngineEffects, CAPTURE_EFFECT_LINGER_MS, EFFECT_BRIDGE_MS, holdCompiledEffects, keepPlayEffects, keptEffectCount, releaseBridgedEffects, releaseKeptEffects, retainEngineEffect, withCaptureEffects } from "./effect-bridge";
 
 const engines: NullEngine[] = [];
 afterEach(() => {
@@ -195,4 +195,19 @@ it("retains a compiled utility effect via retainEngineEffect and releases it on 
   releaseKeptEffects(engine);
   expect(utility.isDisposed).toBe(true);
   expect(keptEffectCount(engine)).toBe(0);
+});
+
+it("ends a capture's hold on its programs when the capture fails, as when it finishes", async () => {
+  const engine = new NullEngine();
+  const timers = vi.spyOn(globalThis, "setTimeout");
+  const ends = () => timers.mock.calls.filter(([, delay]) => delay === CAPTURE_EFFECT_LINGER_MS).length;
+  await expect(withCaptureEffects(engine, () => Promise.reject(new Error("no Scene")))).rejects.toThrow("no Scene");
+  expect(ends()).toBe(1);
+  expect(await withCaptureEffects(engine, async () => "image")).toBe("image");
+  expect(ends()).toBe(2);
+  timers.mock.calls.forEach(([, delay], index) => {
+    if (delay === CAPTURE_EFFECT_LINGER_MS) clearTimeout(timers.mock.results[index]!.value as ReturnType<typeof setTimeout>);
+  });
+  timers.mockRestore();
+  engine.dispose();
 });
