@@ -92,14 +92,20 @@ function hasRotation(pose: AudioPose): pose is AudioPose & { qx: number; qy: num
   return pose.qx !== undefined && pose.qy !== undefined && pose.qz !== undefined && pose.qw !== undefined;
 }
 
+/*
+ * Web Audio space is right-handed and the engine's is left-handed, so every pose crosses mirrored in Z: positions and
+ * directions negate Z. Unmirrored, left and right still match, but what is in front of the listener sounds behind it,
+ * which HRTF makes audible.
+ */
+
 /**
- * The way a pose faces, its forward (+Z), which aims its cone; one without a rotation faces +Z. AudioV2 aims a rotation
- * along its +X instead, so the backend gives it this direction and never the emitter's rotation.
+ * The Web Audio direction a pose faces, its forward (+Z), which aims its cone; one without a rotation faces +Z.
+ * AudioV2 aims a rotation along its +X instead, so the backend gives it this direction and never the emitter's rotation.
  */
 function facingToRef(pose: AudioPose | undefined, facing: Vector3): Vector3 {
-  if (!pose || !hasRotation(pose)) return facing.set(0, 0, 1);
+  if (!pose || !hasRotation(pose)) return facing.set(0, 0, -1);
   const { qx, qy, qz, qw } = pose;
-  return facing.set(2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx * qx + qy * qy));
+  return facing.set(2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 2 * (qx * qx + qy * qy) - 1);
 }
 
 function degreesToRadians(degrees: number): number {
@@ -232,7 +238,7 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
           spatialRolloffFactor: 0,
           spatialPanningModel: (spatial.spatialisation === "hrtf" ? "HRTF" : "equalpower") as PanningModelType,
           // Placed before it plays, so its first sample is not panned from the origin.
-          ...(request.pose ? { spatialPosition: new Vector3(request.pose.x, request.pose.y, request.pose.z) } : {}),
+          ...(request.pose ? { spatialPosition: new Vector3(request.pose.x, request.pose.y, -request.pose.z) } : {}),
           spatialOrientation: facingToRef(request.pose, new Vector3()),
           ...(spatial.cone
             ? {
@@ -462,7 +468,7 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     // Reading `spatial` on a non-spatial sound would give it a panner.
     if (!sound || !this.spatialVoices.has(voiceId)) return false;
     const spatial = sound.spatial;
-    spatial.position.set(pose.x, pose.y, pose.z);
+    spatial.position.set(pose.x, pose.y, -pose.z);
     if (hasRotation(pose)) facingToRef(pose, spatial.orientation);
     // In-place writes reach the panner only through `update()` (auto-update is off).
     spatial.update();
@@ -486,15 +492,9 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
   setListenerPose(pose: AudioPose): boolean {
     const listener = this.engine?.listener;
     if (!listener) return false;
-    listener.position.set(pose.x, pose.y, pose.z);
-    if (
-      pose.qx !== undefined &&
-      pose.qy !== undefined &&
-      pose.qz !== undefined &&
-      pose.qw !== undefined
-    ) {
-      listener.rotationQuaternion.set(pose.qx, pose.qy, pose.qz, pose.qw);
-    }
+    listener.position.set(pose.x, pose.y, -pose.z);
+    // AudioV2 faces the listener's rotation along -Z, as Web Audio does; mirrored in Z it is the camera's +Z.
+    if (hasRotation(pose)) listener.rotationQuaternion.set(-pose.qx, -pose.qy, pose.qz, pose.qw);
     // In-place writes reach the AudioContext listener only through `update()` (auto-update is off).
     listener.update();
     return true;
