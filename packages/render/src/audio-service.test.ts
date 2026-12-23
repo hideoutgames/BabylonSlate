@@ -18,6 +18,7 @@ import { AudioBufferCache } from "./audio-buffer-cache";
 import { FakeAudioPlaybackBackend, type AudioPlayRequest, type AudioPose } from "./audio-playback-backend";
 import { attachAudioLifecycle } from "./audio-lifecycle";
 import { AudioService } from "./audio-service";
+import { NativePreparationScheduler } from "./native-preparation";
 
 function library(options?: {
   mixer?: AudioMixerPayload | null;
@@ -145,6 +146,25 @@ describe("AudioService", () => {
       expect(backend.disposedBuffers).toContain(audioClipCacheKey("clip", "source"));
     } finally { service.dispose(); }
   });
+
+  it.each([[100, 1, []], [300, 0, ["audio.budget_exceeded"]]])(
+    "decodes a clip of %i MB on a 64 MB preparation queue only when it fits the 256 MB PCM budget",
+    async (megabytes, plays, codes) => {
+      const backend = new FakeAudioPlaybackBackend();
+      vi.spyOn(backend, "estimateDecodedBytes").mockReturnValue(megabytes * 1024 * 1024);
+      const diagnostics: string[] = [];
+      const service = new AudioService({ backend, preparation: new NativePreparationScheduler(), onDiagnostic: ({ code }) => diagnostics.push(code) });
+      service.setLibrary(library({ audio: { music: createDefaultAudioPayload() } }));
+      service.setSourceBytes("music", new Uint8Array([1]));
+      try {
+        await service.unlockAsync();
+        service.handleCommand({ type: "playSound", assetGuid: "music", volume: 1, frameId: 1 });
+        await service.flush();
+        expect(backend.plays).toHaveLength(plays);
+        expect(diagnostics).toEqual(codes);
+      } finally { service.dispose(); }
+    },
+  );
 
   it("unlocks without creating the engine on the gesture turn after warm", async () => {
     const backend = new FakeAudioPlaybackBackend();

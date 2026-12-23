@@ -192,7 +192,7 @@ function characterDuration(properties: Partial<AppearTiming>): number {
  * Play Reverse runs the same timeline backwards.
  */
 export type Text2DRevealTimeline = {
-  /** Reveal characters: post-format code points and inline images, line breaks excluded. */
+  /** Reveal characters: post-format characters (`text2DCharacters`) and inline images, line breaks excluded. */
   count: number;
   /** Timeline seconds at which each reveal character starts appearing, by reveal index; empty when nothing reveals over time. */
   starts: Float64Array;
@@ -270,6 +270,34 @@ export function text2DCharacterReveal(
   return sampleText2DAppearTransition(transition, local);
 }
 
+const UNDRAWN_CHARACTER = /^\p{Default_Ignorable_Code_Point}$/u;
+const VARIATION_SELECTOR = /^\p{Variation_Selector}$/u;
+
+/**
+ * The characters a 2D text draws `text` with, a line break included, and where each starts in it. A code point Unicode
+ * says to leave undrawn (a zero-width space or joiner, a soft hyphen, a direction mark) is none of them: no font paints
+ * one, so it takes no glyph, room or reveal time. A variation selector picks the look of the symbol before it (as an
+ * emoji or as text), so it stays with that symbol.
+ */
+export function text2DCharacters(text: string): Array<{ ch: string; start: number }> {
+  const characters: Array<{ ch: string; start: number }> = [];
+  /** Whether a variation selector here would belong to the last character. */
+  let selects = false;
+  let start = 0;
+  for (const ch of text) {
+    // Every undrawn code point is a soft hyphen (U+00AD) or comes after it.
+    if (ch >= "\u00ad" && UNDRAWN_CHARACTER.test(ch)) {
+      if (selects && VARIATION_SELECTOR.test(ch)) characters.at(-1)!.ch += ch;
+      selects = false;
+    } else {
+      characters.push({ ch, start });
+      selects = ch.trim() !== "";
+    }
+    start += ch.length;
+  }
+  return characters;
+}
+
 type FormattedStyle = { style: RichTextStyle; effects: RichTextEffects };
 export type Text2DFormattedUnit = FormattedStyle & (
   | { kind: "glyph"; ch: string; index: number }
@@ -290,7 +318,7 @@ const countDefaults: ParseRichTextDefaults = {
   size: 32, outline: 0, outlineColor: [0, 0, 0],
 };
 
-/** Post-format code points share an index with rendering; images occupy one slot. A pause belongs to the next one. */
+/** Post-format characters (`text2DCharacters`) share an index with rendering; images occupy one slot. A pause belongs to the next one. */
 export function text2DFormattedText(
   text: string,
   defaults: ParseRichTextDefaults = countDefaults,
@@ -318,7 +346,7 @@ export function text2DFormattedText(
       units.push({ ...formatted, kind: "image", guid: span.guid, size: span.size, index: index++ });
       continue;
     }
-    for (const ch of span.text) {
+    for (const { ch } of text2DCharacters(span.text)) {
       if (ch === "\n") {
         units.push({ ...formatted, kind: "lineBreak" });
         continue;

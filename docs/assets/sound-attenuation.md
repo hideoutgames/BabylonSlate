@@ -26,7 +26,7 @@ Double-tap the asset to open it.
 | Falloff | How the volume falls between the two radii: **Natural** (default), **Linear**, **Inverse**, **Exponential** or **Custom**. See [Falloff](#falloff). |
 | Falloff Curve | Custom only. The [Float Curve](curve.md) the volume follows. |
 | Spatialisation | **Equal Power** (default) or **HRTF**, which works best on headphones. |
-| Cone | Makes the sound directional. Off by default. |
+| Cone | Makes the sound directional, aimed along the actor's forward (+Z) axis. Off by default. |
 | Inner Angle, Outer Angle, Outer Gain | Cone only. Defaults 90, 120 and 0. |
 | Doppler | Shifts pitch as the sound moves towards or away from the listener. Off by default. |
 | Doppler Factor | Doppler only. Strength of the effect. Default 1. |

@@ -537,7 +537,7 @@ export class AudioService {
     if (cached) return Promise.resolve(cached);
     const pending = this.decodedLoads.get(cacheKey);
     if (pending) return pending;
-    const estimate = this.backend.estimateDecodedBytes?.(source) ?? Math.max(1024 * 1024, source.byteLength * 64);
+    const estimate = this.backend.estimateDecodedBytes(source);
     let reservation: ReturnType<AudioBufferCache["reserveDecode"]> | undefined;
     const decode = async () => {
       if (this.disposed) throw new Error("Audio preparation was disposed.");
@@ -545,8 +545,11 @@ export class AudioService {
       this.publishStats();
       return this.backend.decode(cacheKey, source);
     };
+    // The PCM budget (`reserveDecode`) decides whether a clip is too large; one that fits it but not the shared queue's
+    // smaller budget takes all of the queue's and decodes alone.
     const loading = Promise.resolve().then(() => this.preparation
-      ? this.preparation.schedule({ label: `Audio ${cacheKey}`, temporaryBytes: estimate + source.byteLength,
+      ? this.preparation.schedule({ label: `Audio ${cacheKey}`,
+        temporaryBytes: Math.min(estimate + source.byteLength, this.preparation.snapshot().byteCeiling),
         signal: this.decodeController.signal, priority }, decode) : decode()).then((result) => {
       if (this.disposed) { this.backend.disposeBuffer(cacheKey); throw new Error("Audio preparation was disposed."); }
       if (this.retiredClipKeys.has(cacheKey)) {

@@ -474,13 +474,15 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     }
     return actor;
   };
-  const playScriptSound = (self: EngineObject | null, asset: unknown, volume: unknown, extra: { location?: { x: number; y: number; z: number }; pitch?: number }) => {
+  /** Plays at the actor that runs the graph: the renderer places actors, so a component's sound comes from its actor. */
+  const playScriptSound = (owner: EngineObject | null, asset: unknown, volume: unknown, extra: { location?: { x: number; y: number; z: number }; pitch?: number }) => {
     const sound = String(asset ?? "").trim();
     // No Sound plays nothing: the audio host never sees it, and the Handle (Id 0) names no voice.
     if (!sound) return { Id: 0 };
     const voiceId = services.scriptVoiceId?.();
+    const emitter = owner instanceof ActorComponent ? owner.owner : owner;
     services.playSound?.(sound, Number(volume ?? 1), {
-      emitterActorGuid: self?.guid ?? null,
+      emitterActorGuid: emitter?.guid ?? null,
       ...(voiceId ? { voiceId } : {}),
       ...extra,
     });
@@ -1433,15 +1435,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           );
         },
         playSound(asset, volume, pitch) {
-          const { self } = this;
           const multiplier = Number(pitch ?? 1);
-          return playScriptSound(self, asset, volume, { pitch: Number.isFinite(multiplier) ? multiplier : 1 });
+          return playScriptSound(this.#owner, asset, volume, { pitch: Number.isFinite(multiplier) ? multiplier : 1 });
         },
         playSoundAtLocation(asset, location, volume, pitch) {
-          const { self } = this;
           const position = finiteVector(location as never, 0);
           const multiplier = Number(pitch ?? 1);
-          return playScriptSound(self, asset, volume, {
+          return playScriptSound(this.#owner, asset, volume, {
             ...(position ? { location: position } : {}),
             pitch: Number.isFinite(multiplier) ? multiplier : 1,
           });

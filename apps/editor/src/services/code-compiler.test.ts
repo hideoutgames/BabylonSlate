@@ -884,8 +884,8 @@ describe("codeHeaderMeta", () => {
   _private() {}
 }`, "Actor"));
     expect(meta.variables).toEqual([
-      { id: "code:speed", name: "Speed", typeId: "float" },
-      { id: "code:pos", name: "Pos", typeId: "vec3" },
+      { id: "code:speed", name: "Speed", typeId: "float", defaultValue: 3 },
+      { id: "code:pos", name: "Pos", typeId: "vec3", defaultValue: { x: 0, y: 1, z: 2 } },
     ]);
     expect(meta.functions).toEqual([
       { id: "code:openBy", name: "Open By", overridable: true, pins: [
