@@ -231,6 +231,22 @@ describe("Math Expression formula edits", () => {
     expect(typo.properties).toEqual({ formula: "y = a + c" });
   });
 
+  it.each([
+    ["a built-in name", "y = a + b; pi = 2"],
+    ["a name assigned twice", "y = a + b; y = a"],
+    ["a function used as a value", "y = a + b * sin"],
+  ])("keeps every pin, wire and default while the new formula has %s", (_label, formula) => {
+    const extra = { "default:in_b": 3, wiredInputTypes: { a: "vec3" } };
+    expect(edit("y = a + b", formula, extra)).toEqual({
+      edges: ["e1 out->in_a", "e2 out->in_b", "e3 out_y->in"],
+      data: { formula, pinFormula: "y = a + b", ...extra },
+    });
+    // Another error after it keeps them too, and the valid formula drops the kept one.
+    const again = mathExpressionFormulaEdit({ formula, pinFormula: "y = a + b", ...extra }, "y = a +");
+    expect(again.properties).toEqual({ formula: "y = a +", pinFormula: "y = a + b", ...extra });
+    expect(mathExpressionFormulaEdit(again.properties, "y = a + b").properties).toEqual({ formula: "y = a + b", ...extra });
+  });
+
   it("returns the hydrated pins with the node's data, and nothing for another node", () => {
     const hydrated = { nodes: [{ id: "mx", data: { __nodeType: MATH_EXPRESSION_NODE_ID, __pins: [] } }], edges: [] };
     const result = editMathExpressionFormula(hydrated.nodes, hydrated.edges, "mx", "v * 2", typeIdOf)!;

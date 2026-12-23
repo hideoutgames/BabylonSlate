@@ -8,7 +8,7 @@ import {
   type MathAnalysis,
   type MathType,
 } from "./analyze";
-import { parseMathExpression, type MathExpressionError } from "./parse";
+import type { MathExpressionError } from "./parse";
 
 /** The Math Expression node's catalog id. */
 export const MATH_EXPRESSION_NODE_ID = "math.expression";
@@ -16,8 +16,8 @@ export const MATH_EXPRESSION_NODE_ID = "math.expression";
 /**
  * The node's properties:
  * - `formula`: the text the author typed.
- * - `pinFormula`: while `formula` does not parse, the last formula that did; its pins stay, so
- *   wires survive a typing error. Absent otherwise.
+ * - `pinFormula`: while `formula` does not parse or names a variable wrongly, the last formula
+ *   that gave pins; they stay, so wires survive a typing error. Absent otherwise.
  * - `inputTypes`: an input's type chosen in the Inspector, by variable name; it wins over wires.
  * - `wiredInputTypes`: the type the last wire into an input brought, by variable name; it stays
  *   after the wire is removed, as a numeric operator's operand type does.
@@ -74,7 +74,7 @@ export type MathExpressionNodeState = {
   analysis?: MathAnalysis;
   /** The first error: the parse or name error, else the type error. */
   error?: MathExpressionError;
-  /** The analysis the pins follow: the formula's, else the last formula that parsed. */
+  /** The analysis the pins follow: the formula's, else the last formula that gave pins. */
   pins?: MathAnalysis;
 };
 
@@ -150,7 +150,7 @@ const sameType = (a: GraphPin, b: GraphPin) => a.type.kind === b.type.kind;
 
 /**
  * The node's properties after its formula becomes `formula`, and the pin ids that follow a rename.
- * A formula that does not parse keeps the pins of the last one that did (`pinFormula`). On each side
+ * A formula with a parse or name error keeps the pins of the last one without (`pinFormula`). On each side
  * a variable renamed in place (one name gone, one new at the same position, same type) keeps its
  * wires, stored default and type choices; inputs and outputs that disappear lose theirs.
  */
@@ -160,11 +160,11 @@ export function mathExpressionFormulaEdit(
 ): { properties: Record<string, unknown>; renames: MathExpressionPinRenames } {
   const beforePins = mathExpressionPins(properties);
   let next: Record<string, unknown> = { ...properties, formula };
-  if (parseMathExpression(formula).ok) {
+  if (analyzeMathExpression(formula).ok) {
     delete next.pinFormula;
   } else {
     const previous = mathExpressionFormula(properties);
-    const lastGood = parseMathExpression(previous).ok ? previous : properties.pinFormula;
+    const lastGood = analyzeMathExpression(previous).ok ? previous : properties.pinFormula;
     if (typeof lastGood === "string") next.pinFormula = lastGood;
     else delete next.pinFormula;
     return { properties: next, renames: new Map() };
