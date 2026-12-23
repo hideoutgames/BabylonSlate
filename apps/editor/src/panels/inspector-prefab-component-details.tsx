@@ -59,7 +59,7 @@ import {
 } from "../lib/component-property-rows";
 import { materialDomainsFromAssets } from "../lib/content-browser-helpers";
 import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-asset-filters";
-import { pickRequestAssets, pickRequestTakes } from "../lib/component-property-row-helpers";
+import { pickRequestAssets, pickRequestTakes, updateProperties } from "../lib/component-property-row-helpers";
 import { classAssetGuidLookup, classIdFromClassAsset } from "../lib/class-asset-lookup";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
@@ -212,8 +212,7 @@ function prefabComponentLaidOut(laidOut: OverlayLaidOut): OverlayLaidOut {
 function applyComponentSizeEdit(edit: OverlaySizeEdit, transform: SerializedTransform,
   onUpdateTransform: (transform: SerializedTransform) => void, onUpdate: ComponentPropertyUpdate): void {
   if (edit.scale) onUpdateTransform({ ...transform, scale: edit.scale });
-  const [first, ...rest] = Object.entries({ ...edit.wrap, ...edit.size });
-  if (first) onUpdate(first[0], first[1], rest.length > 0 ? Object.fromEntries(rest) : undefined);
+  updateProperties(onUpdate, Object.entries({ ...edit.wrap, ...edit.size }));
 }
 
 /** Coupled properties an asset pick writes with the asset: a Font without an MSDF pair stores Bitmap in the same edit. */

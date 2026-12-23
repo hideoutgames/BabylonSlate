@@ -17,6 +17,7 @@ import {
 } from "@haptic/object-model";
 import type { PhysicsWorldKind } from "@haptic/physics";
 import { composeParentChildTransform, copyTransform } from "./actor-world-transform";
+import { componentActorTransform } from "./component-actor-transform";
 import type { OwnerAdmission } from "./owner-admission";
 import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
@@ -422,16 +423,7 @@ export class SceneStreams implements RuntimeSubsystem {
     const cloned = yield* cloneSceneStreamingActorsSteps(document.actors, { instanceId: stream.scene.guid, parentActorId: stream.actor.guid });
     stream.idMap = cloned.idMap;
     // The load-time pose: a copy, since the component's live transform changes in place.
-    let origin = copyTransform(component.transform);
-    let parentId = component.parentId;
-    const visited = new Set([component.guid]);
-    while (parentId && !visited.has(parentId)) {
-      visited.add(parentId);
-      const parent = stream.actor.components.find((entry) => entry.guid === parentId);
-      if (!parent) break;
-      origin = composeParentChildTransform(parent.transform, origin);
-      parentId = parent.parentId;
-    }
+    const origin = copyTransform(componentActorTransform(component));
     for (const serialized of cloned.actors) {
       checkpoint();
       const actor = this.host.createActor(serialized);

@@ -8,6 +8,7 @@ import {
   useProjectState,
   useRegistryState,
 } from "./document-context";
+import { usePlayDiagnosticsActions } from "./play-context";
 import { playSceneLibraryPaths } from "../lib/plugin-ui";
 import {
   collectAudioReverbFlushScenes,
@@ -65,6 +66,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
   const { writeSceneAudioReverbChunk, stageSceneAudioReverb, withSceneWrite, loadAssetDocument } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { assetRegistry } = useRegistryState();
+  const { appendLog } = usePlayDiagnosticsActions();
   // Only Scene edits can change static audio geometry.
   const sceneDocuments = useOpenDocumentsOfKinds(SCENE_KINDS);
   const controllerRef = useRef<AudioReverbBakeController | null>(null);
@@ -77,6 +79,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
     loadAssetDocument,
     projectDocument,
     assetRegistry,
+    appendLog,
   };
   const latestRef = useRef(latest);
   useLayoutEffect(() => {
@@ -90,6 +93,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const workers = new Set<AudioReverbWorkerHost>();
+    const onDiagnostic = ({ message }: { message: string }) => latestRef.current.appendLog(message);
     const controller = createAudioReverbBakeController({
       bake: createBakeFn(workers),
       bakeSlots: audioReverbBakeSlots(),
@@ -98,6 +102,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
       write: async (entry) => {
         await latestRef.current.write(entry.path, entry.bytes, entry.payload);
       },
+      onDiagnostic,
     });
     controllerRef.current = controller;
     // Opened Scenes bake into memory only, for Play, through a controller of their own: the file controller's
@@ -105,6 +110,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
     const staging = createAudioReverbBakeController({
       bake: createBakeFn(workers),
       write: async (entry) => latestRef.current.stage(entry.path, entry.bytes, entry.payload),
+      onDiagnostic,
     });
     scheduler.current = createOpenSceneBakeScheduler({
       opened: (path, scene) => staging.schedule(path, scene),

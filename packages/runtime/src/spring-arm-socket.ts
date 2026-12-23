@@ -1,5 +1,6 @@
-import { SPRING_ARM_COMPONENT_CLASS_ID, springArmChildOffset } from "@haptic/core";
+import { SPRING_ARM_COMPONENT_CLASS_ID, identityTransform, springArmChildOffset, type Transform } from "@haptic/core";
 import type { ActorComponent } from "@haptic/object-model";
+import { composeParentChildTransform } from "./actor-world-transform";
 
 /** Socket lengths the Camera Probe shortened this tick, by spring arm component. */
 const probedLengths = new WeakMap<ActorComponent, number>();
@@ -21,4 +22,13 @@ export function springArmSocketOffset(parent: ActorComponent): [number, number, 
   const probed = probedLengths.get(parent);
   if (probed !== undefined) return [0, 0, -probed];
   return springArmChildOffset({ classId: parent.classId, properties: { armLength: parent.getVariable("armLength") } });
+}
+
+/** The world frame `parent`'s children attach to: its own pose under `world`, moved to its socket when it is a spring arm. */
+export function componentChildFrame(world: Transform, parent: ActorComponent): Transform {
+  const frame = composeParentChildTransform(world, parent.transform);
+  const socket = springArmSocketOffset(parent);
+  return socket
+    ? composeParentChildTransform(frame, { ...identityTransform(), position: { x: socket[0], y: socket[1], z: socket[2] } })
+    : frame;
 }

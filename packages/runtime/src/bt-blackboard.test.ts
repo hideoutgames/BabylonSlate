@@ -112,6 +112,13 @@ describe("blackboardTargetPosition", () => {
     expect(blackboardTargetPosition(nestedComp, world)).toEqual(expectedNested);
     expect(blackboardTargetPosition({ guid: nestedComp.guid }, world)).toEqual(expectedNested);
 
+    // Under a Spring Arm it is at the arm's socket, where it is drawn.
+    const arm = new ActorComponent({ guid: "arm", classId: "SpringArmComponent", variables: { armLength: 300 } });
+    childActor.attachComponent(arm);
+    const carried = new ActorComponent({ guid: "carried", classId: "MeshComponent", parentId: "arm" });
+    childActor.attachComponent(carried);
+    expect(blackboardTargetPosition(carried, world)).toEqual({ x: 12, y: 1, z: -300 });
+
     // Component lookup indexes strictly by component.guid, never prefab sourceId.
     expect(blackboardTargetPosition({ guid: "prefab-root-source" }, world)).toBeNull();
     expect(blackboardTargetPosition({ guid: "prefab-nested-source" }, world)).toBeNull();

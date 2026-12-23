@@ -1,13 +1,16 @@
 import { useMemo, useReducer } from "react";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import type {
+  CameraShakeCatalogEntry,
   CollisionTriangleMesh,
+  CurveAssetCatalogEntry,
   DataAssetCatalogEntry,
   RenderTargetPayload,
   RenderTargetTexturePayload,
   RuntimeAssetCatalogEntry,
   SerializedScene,
   SerializedSceneLayer,
+  TimelineClipAssetCatalogEntry,
   WaterDefinition,
 } from "@haptic/core";
 import type { FontAssetEntry, SpawnableLight } from "@haptic/render";
@@ -47,6 +50,9 @@ export interface PlayContent {
   behaviourTrees: PlayBehaviourTreeEntry[];
   blackboards: PlayBlackboardEntry[];
   dataAssets: DataAssetCatalogEntry[];
+  curveAssets: CurveAssetCatalogEntry[];
+  cameraShakeAssets: CameraShakeCatalogEntry[];
+  timelineClipAssets: TimelineClipAssetCatalogEntry[];
   /** The Global Parameter Collections in the Play closure, by guid. */
   globalParameterCatalog: import("@haptic/core").GlobalParameterCatalog;
   assetCatalog: RuntimeAssetCatalogEntry[];
@@ -121,6 +127,9 @@ function emptyPlayContent(fontCssStack = "sans-serif"): PlayContent {
     behaviourTrees: [],
     blackboards: [],
     dataAssets: [],
+    curveAssets: [],
+    cameraShakeAssets: [],
+    timelineClipAssets: [],
     globalParameterCatalog: {},
     assetCatalog: [],
     unpackagedAssetCatalog: [],
@@ -183,6 +192,9 @@ export function preparedPlayContent(
     scenes: [...game.scenes].map(([guid, scene]) => ({ guid, scene })),
     sceneLayers: [...game.sceneLayers].map(([guid, layer]) => ({ guid, layer })),
     dataAssets: content.dataAssets,
+    curveAssets: content.curveAssets,
+    cameraShakeAssets: content.cameraShakeAssets,
+    timelineClipAssets: content.timelineClipAssets,
     globalParameterCatalog: content.globalParameterCatalog,
     ...playAssetCatalog(catalog),
     animGraphs: content.animGraphs,

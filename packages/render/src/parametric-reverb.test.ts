@@ -8,15 +8,23 @@ import {
   parametricReverbTopology,
 } from "./parametric-reverb";
 
+/** A parameter holding what it was last told to reach, and whether it glides there. */
+type MockParam = { value: number; glides: boolean; setValueAtTime: (value: number, at: number) => void; setTargetAtTime: (value: number, at: number, glide: number) => void };
+const mockParam = (): MockParam => ({
+  value: 0, glides: false,
+  setValueAtTime(value) { this.value = value; this.glides = false; },
+  setTargetAtTime(value, _at, glide) { this.value = value; this.glides = glide > 0; },
+});
+
 type MockNode = {
   kind: string;
   connections: MockNode[];
   connect: (dest: MockNode) => MockNode;
   disconnect: (dest?: MockNode) => void;
-  gain: { value: number };
+  gain: MockParam;
   delayTime: { value: number };
   type: string;
-  frequency: { value: number };
+  frequency: MockParam;
   Q: { value: number };
 };
 
@@ -38,10 +46,10 @@ function mockAudioGraph(): {
       disconnect(dest) {
         this.connections = dest ? this.connections.filter((node) => node !== dest) : [];
       },
-      gain: { value: 0 },
+      gain: mockParam(),
       delayTime: { value: 0 },
       type: "",
-      frequency: { value: 0 },
+      frequency: mockParam(),
       // Web Audio's default.
       Q: { value: 1 },
     };
@@ -50,6 +58,7 @@ function mockAudioGraph(): {
   };
   return {
     context: {
+      currentTime: 12,
       createGain: () => create("gain"),
       createDelay: () => create("delay"),
       createBiquadFilter: () => create("filter"),
@@ -133,6 +142,18 @@ describe("parametric reverb topology", () => {
     expect(filters.every((node) => node.frequency.value < 3000)).toBe(true);
     connected.dispose();
     expect(input.connections).toEqual([output]);
+  });
+
+  it("glides between two profiles, but opens and closes at once, so a short sound has its reverb", () => {
+    const { context, input, output, nodes } = mockAudioGraph();
+    const reverb = connectParametricReverb(context, input, output);
+    const wet = (input as unknown as MockNode).connections[0]!;
+    const steps = [0.5, 0.2, 0, 0.5].map((gain) => {
+      reverb.setProfile({ wet: gain, decay: gain, damping: gain });
+      const params = [wet.gain, ...nodes.filter((node) => node.kind === "filter").map((node) => node.frequency)];
+      return [wet.gain.value, ...new Set(params.map((param) => param.glides))];
+    });
+    expect(steps).toEqual([[0.5, false], [0.2, true], [0, false], [0.5, false]]);
   });
 
   it("adds no dry path, as the host already routes the send bus to the main mix", () => {

@@ -140,11 +140,13 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
     const encode = (next: readonly number[]) => wrap(next.slice(0, width) as RuntimeInspectorValue);
     row = { ...base, kind: "vector3", value: [x, y, z], axes: ["X", "Y", "Z"].slice(0, width),
       onChange: next => send(encode(next), false), onCommit: next => send(encode(next)) };
-  } else if (descriptor.typeId === "particle:color" && value && typeof value === "object" && !Array.isArray(value)) {
-    // Particle colors travel as X, Y, Z, W records.
-    const color = value as Record<string, RuntimeInspectorValue>;
-    row = { ...base, kind: "color4", value: [Number(color.x), Number(color.y), Number(color.z), Number(color.w ?? 1)],
-      onChange: ([x, y, z, w]) => sendColor({ x, y, z, w }) };
+  } else if (["color", "particle:color"].includes(descriptor.typeId) && value && typeof value === "object" && !Array.isArray(value) &&
+    typeof value.x === "number") {
+    // Colors travel as X, Y, Z, W records; one without a W, such as a Light's, has no alpha.
+    const rgb: [number, number, number] = [value.x, Number(value.y), Number(value.z)];
+    row = value.w === undefined
+      ? { ...base, kind: "color", value: rgb, onChange: ([x, y, z]) => sendColor({ x, y, z }) }
+      : { ...base, kind: "color4", value: [...rgb, Number(value.w)], onChange: ([x, y, z, w]) => sendColor({ x, y, z, w }) };
   } else if (descriptor.typeId === RUNTIME_VISIBILITY_TYPE_ID && typeof value === "string") {
     // A Scene Layer element's Visibility, as its Inspector row offers it.
     row = { ...base, kind: "enum", value, options: OVERLAY_VISIBILITY_OPTIONS, onChange: next => send(next) };
@@ -156,7 +158,7 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
     row = { ...base, kind: "text", value, readOnly: !writable, disabled: false,
       onChange: next => field.setDraft(wrap(next)), onCommit: next => send(wrap(next)) };
   } else {
-    const vector = value && typeof value === "object" && !Array.isArray(value) && ["vector", "vector2", "vector3", "quaternion", "rotator", "particle:vec2", "particle:vec3"].includes(descriptor.typeId) ? value : null;
+    const vector = value && typeof value === "object" && !Array.isArray(value) && ["vec2", "vec3", "vec4", "quat", "particle:vec2", "particle:vec3"].includes(descriptor.typeId) ? value : null;
     if (vector && typeof vector.x === "number" && typeof vector.y === "number") {
       const count = typeof vector.w === "number" ? 4 : typeof vector.z === "number" ? 3 : 2;
       const encode = (next: [number, number, number] | [number, number, number, number]) => Object.fromEntries(["x", "y", "z", "w"].slice(0, count).map((key, index) => [key, next[index]!])) as RuntimeInspectorValue;

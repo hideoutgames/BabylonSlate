@@ -49,8 +49,8 @@ export function SpritePreviewPanel(_props: IDockviewPanelProps) {
       <SpritePreview
         payload={payload}
         selectionKey={`${documentId}:sprite`}
-        onChange={(next, mergeKey) => {
-          void applyAssetDocumentChange(documentId, next, mergeKey);
+        onChange={(next) => {
+          void applyAssetDocumentChange(documentId, next);
         }}
       />
     </PanelFrame>
@@ -91,8 +91,7 @@ export function SpritePreview({
   selectionKey = "sprite",
 }: {
   payload: Record<string, unknown>;
-  /** A collision drag passes one merge key so the whole drag is one undo step. */
-  onChange?: (next: Record<string, unknown>, mergeKey?: string) => void;
+  onChange?: (next: Record<string, unknown>) => void;
   /** Names the shared shape selection with the Inspector's shape list. */
   selectionKey?: string;
 }) {
@@ -114,10 +113,7 @@ export function SpritePreview({
   const scale = view?.scale ?? 1;
 
   const [selectedShape, selectShape] = useCollision2DSelection(selectionKey);
-  const writeCollision = (next: Collision2D, mergeKey?: string) => {
-    if (!onChange) return;
-    onChange({ ...sprite, collision: next }, mergeKey);
-  };
+  const writeCollision = (next: Collision2D) => onChange?.({ ...sprite, collision: next });
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden" data-testid="sprite-preview">
@@ -214,7 +210,6 @@ export function SpritePreview({
                 selected={selectedShape}
                 onSelect={selectShape}
                 pixels={framePixels}
-                mergeKey="sprite:collision"
                 onChange={onChange ? writeCollision : undefined}
                 data-testid="sprite-collision"
               />

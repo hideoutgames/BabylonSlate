@@ -29,6 +29,38 @@ describe("PropertyGrid", () => {
     cleanup();
   });
 
+  it("sets only the clicked Collision Responses layer on each selected item and shows layers that differ unchecked", () => {
+    const onChange = [vi.fn(), vi.fn()];
+    // Layers 1 to 3: the first blocks all, the second ignores 2 and overlaps 3.
+    const tables = [{ mask: 0b111, overlapMask: 0 }, { mask: 0b001, overlapMask: 0b100 }];
+    const rows = mergePropertyRows(tables.map((value, index): PropertyRow[] => [{
+      kind: "collision-responses", id: "responses", label: "Collision Responses", labels: ["Default", "Props", "Water"], value, onChange: onChange[index]!,
+    }]), { batch: (apply) => apply() });
+    render(<PropertyGrid rows={rows} />);
+    const checked = (name: string) => screen.getByRole("radio", { name }).getAttribute("aria-checked");
+    expect([checked("Default Block"), checked("Props Block"), checked("Props Ignore"), checked("Water Block")]).toEqual(["true", "false", "false", "false"]);
+
+    // Block is what the first item already has: the second takes it, and Water stays each one's own.
+    fireEvent.click(screen.getByRole("radio", { name: "Props Block" }));
+    expect(onChange.map((change) => change.mock.lastCall)).toEqual([[{ mask: 0b111, overlapMask: 0 }], [{ mask: 0b011, overlapMask: 0b100 }]]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Set All Layers to Overlap" }));
+    expect(onChange.map((change) => change.mock.lastCall)).toEqual([[{ mask: 0, overlapMask: 0b111 }], [{ mask: 0, overlapMask: 0b111 }]]);
+  });
+
+  it("toggles one bit on every item of a multi-selection, and Reset clears the bits they do not share", async () => {
+    const onChange = [vi.fn(), vi.fn()];
+    // One item locks X, the other Y: no bit is shared.
+    const rows = mergePropertyRows([0b01, 0b10].map((value, index): PropertyRow[] => [{
+      kind: "flags", id: "lock", label: "Lock Position", labels: ["X", "Y", "Z"], bitCount: 3, value, defaultValue: 0, onChange: onChange[index]!,
+    }]), { batch: (apply) => apply() });
+    render(<PropertyGrid rows={rows} />);
+    fireEvent.click(screen.getByTestId("property-lock-bit-2"));
+    expect(onChange.map((change) => change.mock.lastCall)).toEqual([[0b101], [0b110]]);
+    fireEvent.click(screen.getByRole("button", { name: /Reset Lock Position/ }));
+    expect(onChange.map((change) => change.mock.lastCall)).toEqual([[0], [0]]);
+  });
+
   it("restores a text edit on Escape and does not commit the cancelled draft", () => {
     const onCommit = vi.fn();
     function Editor() {

@@ -49,6 +49,15 @@ describe("Water world caching", () => {
     expect(compose.mock.calls.length).toBeGreaterThan(6);
   });
 
+  it("places a water body under a Spring Arm at the arm's socket", () => {
+    const lake = new Actor({ guid: "lake", classId: "Actor" });
+    lake.attachComponent(new ActorComponent({ guid: "arm", classId: "SpringArmComponent", variables: { armLength: 30 * M } }));
+    lake.attachComponent(new ActorComponent({ classId: "WaterLakeComponent", parentId: "arm", variables: { assetGuid: "water", width: 10 * M, length: 10 * M } }));
+    const water = new WaterWorld();
+    water.setContent({ water: { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0 } });
+    expect([-30 * M, 0].map((z) => water.query([lake], 0, { x: 0, y: -M, z }).found)).toEqual([true, false]);
+  });
+
   it("samples the pose of the last evaluation until the next one picks up a rotated water", () => {
     const lake = new Actor({ guid: "lake", classId: "Actor" });
     lake.attachComponent(new ActorComponent({ classId: "WaterLakeComponent", variables: { assetGuid: "water", width: 10 * M, length: 2 * M } }));

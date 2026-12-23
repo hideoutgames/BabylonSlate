@@ -190,6 +190,8 @@ export class EditorExtensionService {
   /** Extensions active in the current host, which the fingerprint describes. */
   private started = new Set<string>();
   private mutation: Promise<unknown> = Promise.resolve();
+  /** Closes the queue has not reached yet: a refresh ahead of one starts no further extension. */
+  private closing = 0;
   private writeGuard: (path: string) => void = () => {};
   private paletteStore: ExtensionPaletteStore | null = null;
   private readonly services: EditorExtensionServices;
@@ -431,6 +433,7 @@ export class EditorExtensionService {
       const untrusted: string[] = [];
       // Unchanged packages keep running; only those that did not start are retried.
       for (const { entry, files } of modules) {
+        if (this.closing > 0) break;
         if (this.started.has(entry.extensionGuid)) continue;
         if (entry.source === "project" && !trusted) {
           untrusted.push(entry.settings.displayName);
@@ -467,7 +470,11 @@ export class EditorExtensionService {
     // At once, not when the queue reaches it: a closed project's trust never passes another check.
     this.trusted = false;
     this.revoked = false;
+    // At once too: a refresh ahead in the queue may be waiting for an extension to start.
+    this.closing += 1;
+    void this.host.dispose();
     return this.serialize(async () => {
+      this.closing -= 1;
       await this.resetHost();
       this.fingerprint = "";
       this.trusted = false;

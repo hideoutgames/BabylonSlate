@@ -47,4 +47,25 @@ describe("runtime splines", () => {
       expect((rail.getVariable("past") as typeof inside).location.z).toBeCloseTo(-9, 6);
     } finally { runtime.stop(); }
   });
+
+  it("starts a Spline under a Spring Arm at the arm's socket, where it is drawn", async () => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+      playScene: { name: "Paths", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [
+        createActor("rail", "Rail", { classId: "Rider", components: [
+          { id: "arm", classId: "SpringArmComponent", parentId: null, properties: { armLength: 300 } },
+          { id: "path", classId: "SplineComponent", parentId: "arm", properties: { points: [[0, 0, 0], [2, 0, 0]], curvature: 0, closed: false } },
+        ] }),
+      ] } });
+    try {
+      await runtime.loadScripts([{ assetGuid: "rider", classId: "Rider", parentClassId: "Actor", anchors: [],
+        entryPoints: [{ name: "Sample", event: "Sample", isAsync: false }],
+        source: `export function Sample(ctx) {
+          ctx.setVariable("start", ctx.callComponentFunction(ctx.getComponentById(ctx.self, "path"), "getSplineLocationAtDistance", { distance: 0 }).location);
+        }` }]);
+      runtime.realizePlayWorld(); runtime.start();
+      const rail = runtime.getWorld().findActor("rail")!;
+      runtime.invokeScriptEvent("Rider", "Sample", rail);
+      expect(rail.getVariable("start")).toMatchObject({ x: 0, y: 0, z: -300 });
+    } finally { runtime.stop(); }
+  });
 });

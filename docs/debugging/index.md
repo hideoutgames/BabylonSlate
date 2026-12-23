@@ -73,6 +73,7 @@ While the Simulation is paused, a separate group of debugging controls sits to t
 | Control | Does |
 | --- | --- |
 | Asset name | Appears after a breakpoint stopped the Simulation, naming the Class, Behaviour Tree or Animation Graph it stopped in. A long name is cut short with an ellipsis; its tooltip names the event or function, the node and the object. Choose it to open the node again. |
+| Error text | Appears in the same place after an error stopped the Simulation. Its tooltip names the asset and shows the whole text. Choose it to open the node or asset again. |
 | **Step Back** / **Step Forward** | Walk through the nodes the watched object ran, one at a time ([Step through a run](#step-through-a-run)). |
 | **Next Frame** | Advances the Simulation by one tick and pauses again. The view shows the new tick. |
 
@@ -83,13 +84,16 @@ The editor camera you move in **Edit** does not change the game camera. Authored
 While a Simulation runs, the simulated scene's **Inspector** shows the runtime object you select in the **Outliner** or, in **Edit**, in the viewport: its **Local Transform**, then its properties and variables, and for a component the parameters of its Material or particle system. **Search Runtime Properties** filters them; a long list shows one page at a time.
 
 - An edit changes the running game at once. The line under the field reads **Pending…**, then **Applied**, or says why it failed.
+- Numbers, text, checkboxes, vectors and colors can be edited. Lists, maps and objects only show their value.
 - A property marked **Restart Required** only takes a new value in a new session, and a **Read-only** one cannot be changed.
 - Pause before placing a moving actor, so gameplay does not overwrite its pose.
 - **Inspect Value** shows the items of an array or map as they were when you chose it.
 
 ### Pause on errors
 
-When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it; in a Code asset the line is underlined until you change the code. A bar under the toolbar shows the error and where it came from until you resume or stop; **Show Source** opens that place again. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
+When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it; in a Code asset the line is underlined until you change the code. A bar under the toolbar shows the error and where it came from until you resume or stop; **Show Source** opens that place again. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)). The toolbar shows the error's text until you resume.
+
+When a Class cannot be loaded at all, no script runs. The error names that Class, and the editor opens it.
 
 Each node pauses the game only the first time: later errors from the same node add to its count in the **Preview Session Report** without pausing again. In a Code asset, each place that throws counts on its own (its line and column), so a different error in the same Code asset pauses again and gets its own entry; the same error thrown again only adds to its count. Turn this off with **Pause on Errors** in **Engine Settings > Debugger**.
 
@@ -133,7 +137,7 @@ When Play reaches a breakpoint or an error, the game pauses (its time, physics a
 | **Resume** | Returns to the game and carries on. The game runs one tick before it shows again, so if that tick stops at another breakpoint or error, the editor simply moves to the new stop without the game appearing in between. |
 | **Stop** | Ends Play. |
 
-To their left sits the same group of debugging controls as in a paused Simulation: the name of the asset a breakpoint stopped in, **Step Back**, **Step Forward** and **Next Frame** ([Simulate controls](#simulate-controls)). The frame Play stopped in lights up on the graph, even though nothing was watched while the game ran.
+To their left sits the same group of debugging controls as in a paused Simulation: the name of the asset a breakpoint stopped in or the text of the error, **Step Back**, **Step Forward** and **Next Frame** ([Simulate controls](#simulate-controls)). The frame Play stopped in lights up on the graph, even though nothing was watched while the game ran.
 
 The **Debug** menu stays available. Documents are read-only until you choose **Resume** or **Stop**, and the **Content Browser** renames, moves and deletes nothing until then. **Project Settings** can't be changed either. You can still import assets, and add, remove and disable breakpoints. The Scene view does not redraw until Play ends.
 
@@ -277,7 +281,7 @@ Print, Assert and Draw Debug nodes are **Development Only** by default: release 
 
 ## After Play
 
-Errors and warnings from the session appear in the **Output Log** window. When Play, Simulate or Preview Build stops after errors or warnings, the **Preview Session Report** opens at the top right of the editor (centered on a phone). It lists the entries under the asset that reported each one; the groups start collapsed.
+Errors and warnings from the session appear in the **Output Log** window, which stays on its newest line until you scroll up; scroll back to the end to follow it again. When Play, Simulate or Preview Build stops after errors or warnings, the **Preview Session Report** opens at the top right of the editor (centered on a phone). It lists the entries under the asset that reported each one; the groups start collapsed.
 
 - Select an entry to open the asset that caused it. A Class opens at the node, including a node inside a function, a behaviour tree opens at the node, and a Code asset opens at the line.
 - Under its message an entry names the asset, then the node. An error in code adds the line and column, such as **WordTools › Line 12:5**; one in an [Execute Script](../scripting/class/execute-script.md) node adds the line.

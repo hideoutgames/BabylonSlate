@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { trackFirstDraws } from "./first-draw-stats";
 import { markEditorHelperMesh } from "./helper-mesh";
 import { createPrimitiveMesh } from "./scene-component-mesh";
+import { applyAssignMesh, createSnapshotSceneBinding } from "./snapshot-apply";
 import { RENDERING_GROUP } from "./sorting";
 import { normalizeRenderingQuality } from "@haptic/core";
 import { setSceneRenderSettings } from "./scene-render-mode";
@@ -103,6 +104,21 @@ describe("ViewOcclusion", () => {
     expect(meshes).toEqual(input);
     // The far crate is too small on screen to draw as an occluder.
     expect(occlusion.diagnostics).toMatchObject({ tested: 3, culled: 1, occluders: 2, triangles: 24 });
+  });
+
+  it("follows the Occluder a lone Play mesh is assigned with", () => {
+    const { scene, wall, hidden, beside, filter } = view();
+    const binding = createSnapshotSceneBinding();
+    const hides = (occluder?: "always" | "never") => {
+      applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, meshKind: "box", meshAssetGuid: null, primaryComponentId: "mesh",
+        castShadows: true, receiveShadows: true, ...(occluder ? { occluder } : {}) });
+      const root = binding.meshes.get(1)!;
+      root.position.copyFrom(wall.position);
+      root.scaling.copyFrom(wall.scaling);
+      return !names(filter([root, hidden, beside])).includes("hidden");
+    };
+    wall.setEnabled(false);
+    expect([hides(), hides("never"), hides("always"), hides()]).toEqual([true, false, true, true]);
   });
 
   it("rewrites its own list in place for the passes drawing it, so Babylon runs no pass over the Scene's meshes", () => {

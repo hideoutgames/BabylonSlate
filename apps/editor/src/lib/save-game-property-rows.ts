@@ -9,6 +9,7 @@ import type { SerializedComponent, SerializedGraph } from "@haptic/core";
 import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import type { ComponentPropertyContext } from "./component-property-rows";
+import { rowId } from "./component-property-row-helpers";
 import { lineageVariables } from "./class-variable-value-rows";
 
 /** The variables a Save Game Component can select on a Class: `null` for an engine class, whose properties have no member ids. */
@@ -88,12 +89,14 @@ const strings = (value: unknown): string[] => Array.isArray(value) ? value.filte
 export function saveGamePropertyRows(actorId: string, component: SerializedComponent, update: (property: string, value: unknown) => void, context: ComponentPropertyContext): PropertyRow[] {
   const selected = strings(component.properties.actorVariables);
   const byComponent = component.properties.componentVariables && typeof component.properties.componentVariables === "object" ? component.properties.componentVariables as Record<string, string[]> : {};
+  // Under the actor and component, as every other component row: a multi-selection matches rows by what follows them.
+  const id = (key: string) => rowId(actorId, component.id, key);
   const rows: PropertyRow[] = [
-    { id: `${component.id}-save-transform`, kind: "boolean", label: "Save Transform", value: component.properties.saveTransform !== false, defaultValue: true, description: "Save and restore this actor's position, rotation, and scale.", onChange: (value) => update("saveTransform", value) },
-    { id: `${component.id}-persist-destruction`, kind: "boolean", label: "Persist Destruction", value: component.properties.persistDestruction !== false, defaultValue: true, description: "Keep this actor destroyed when loading a later checkpoint.", onChange: (value) => update("persistDestruction", value) },
+    { id: id("save-transform"), kind: "boolean", label: "Save Transform", value: component.properties.saveTransform !== false, defaultValue: true, description: "Save and restore this actor's position, rotation, and scale.", onChange: (value) => update("saveTransform", value) },
+    { id: id("persist-destruction"), kind: "boolean", label: "Persist Destruction", value: component.properties.persistDestruction !== false, defaultValue: true, description: "Keep this actor destroyed when loading a later checkpoint.", onChange: (value) => update("persistDestruction", value) },
   ];
   rows.push(...selectionRows({
-    idPrefix: `${component.id}-actor-variable`, labelPrefix: "Save ",
+    idPrefix: id("actor-variable"), labelPrefix: "Save ",
     available: context.actorSaveVariables?.(actorId) ?? null, selected,
     write: (entries) => update("actorVariables", entries),
   }));
@@ -104,7 +107,7 @@ export function saveGamePropertyRows(actorId: string, component: SerializedCompo
     const key = target.sourceId ?? target.id;
     present.add(key);
     rows.push(...selectionRows({
-      idPrefix: `${component.id}-${key}-variable`, labelPrefix: `Save ${humanizePropertyLabel(target.classId.replace(/Component$/, ""))} `,
+      idPrefix: id(`${key}-variable`), labelPrefix: `Save ${humanizePropertyLabel(target.classId.replace(/Component$/, ""))} `,
       description: `Script variable on ${humanizePropertyLabel(target.classId)} (${key}).`,
       available: context.componentSaveVariables?.(target.classId) ?? null, selected: strings(byComponent[key]),
       write: (entries) => update("componentVariables", { ...byComponent, [key]: entries }),
@@ -112,7 +115,7 @@ export function saveGamePropertyRows(actorId: string, component: SerializedCompo
   }
   for (const key of targets ? Object.keys(byComponent) : []) {
     if (present.has(key) || strings(byComponent[key]).length === 0) continue;
-    rows.push(danglingRow(key, `${component.id}-dangling-component-${key}`, "Save Unknown Component",
+    rows.push(danglingRow(key, id(`dangling-component-${key}`), "Save Unknown Component",
       "This actor no longer has the component this selection was for. Remove it", () => {
         update("componentVariables", Object.fromEntries(Object.entries(byComponent).filter(([id]) => id !== key)));
       }));

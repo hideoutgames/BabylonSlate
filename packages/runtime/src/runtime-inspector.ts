@@ -10,10 +10,14 @@ import {
   Actor, ActorComponent, EngineObject, LIVE_SCALAR_TYPE_IDS, MaterialObject, engineComponentPropertyCapability, engineScriptApiFor, type World,
 } from "@haptic/object-model";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
+import { tweenStorageValue } from "./tween-targets";
 
 const MAX_BATCH_BYTES = 64 * 1024;
 const MAX_VALUE_BYTES = 48 * 1024;
 const PAGE_ROWS = 128;
+const VECTOR_AXES = ["x", "y", "z", "w"] as const;
+/** Axes of each vector type a live write takes. */
+const VECTOR_WIDTHS: Readonly<Record<string, number>> = { vec2: 2, vec3: 3, vec4: 4, quat: 4, color: 4 };
 const FORBIDDEN = new Set(["__proto__", "constructor", "prototype", "parentId", "ownerId", "guid", "classId", "locked", "sourceId", "world"]);
 
 type Target = Actor | ActorComponent;
@@ -202,12 +206,18 @@ export class RuntimeInspector {
     }
     return target.getVariable(descriptor.key);
   }
+  /** The value the Inspector shows: a vector or color as the X, Y, Z, W record scripts use, whichever way it is stored. */
+  private shown(target: Target, descriptor: Descriptor): unknown {
+    const value = this.read(target, descriptor);
+    if (!isVector(descriptor) || !Array.isArray(value) || value.length > VECTOR_AXES.length || !value.every(Number.isFinite)) return value;
+    return Object.fromEntries(value.map((item, index) => [VECTOR_AXES[index]!, item]));
+  }
   private selection(target: Target, identity: RuntimeObjectIdentity, requestedOffset: number | undefined, budget: Budget): RuntimeInspectorPayload {
     const offset = pageOffset(requestedOffset); const descriptors = this.descriptors(target); const properties: RuntimePropertyDescriptor[] = [];
     let index = offset;
     while (index < descriptors.length && properties.length < 64 && budget.remaining > 2048) {
       const descriptor = descriptors[index++]!;
-      properties.push({ ...descriptor, value: this.encode(this.read(target, descriptor), budget, 0, false) });
+      properties.push({ ...descriptor, value: this.encode(this.shown(target, descriptor), budget, 0, false) });
       budget.remaining -= JSON.stringify(descriptor).length * 3;
     }
     const transformReason = this.transformRestriction(target);
@@ -250,20 +260,24 @@ export class RuntimeInspector {
       if (descriptor && target instanceof ActorComponent && descriptor.key.startsWith("particle:")) {
         const value = decodeParticleParameter(descriptor.typeId, action.value);
         if (!value || !this.host.particleParameters.set(target, descriptor.key.slice(9), value)) throw new Error("The particle parameter or typed value is unavailable.");
-        effective = this.read(target, descriptor);
+        effective = this.shown(target, descriptor);
         if (!sequences) { sequences = new Map(); this.sequences.set(target, sequences); }
         sequences.set(key, action.sequence);
         return { kind: "mutation", target: action.target, sequence: action.sequence, effectiveValue: this.encode(effective, budget, 0, true) };
       }
       if (!descriptor || !["live", "rebuild"].includes(descriptor.capability) || descriptor.key.startsWith("material:")) throw new Error("This property is read-only or requires a new session.");
-      const value = this.decode(action.value, descriptor);
+      const decoded = this.decode(action.value, descriptor);
+      const before = descriptor.typeId === "color" ? this.shown(target, descriptor) : null;
+      if (isRecord(before) && before.w !== undefined && isRecord(decoded) && decoded.w === undefined) throw new Error("This color has an alpha: its W is required.");
+      // Engine colors are stored as arrays, a script's vectors as records: a write keeps the property's own form.
+      const value = isVector(descriptor) ? tweenStorageValue(target, descriptor.key, decoded) : decoded;
       validateProperty(target, descriptor.key, value);
       // A Post-Processing Panel's Material is a post-process one; every other assignable Material is a surface.
       const domain = target instanceof ActorComponent && target.classId === POST_PROCESSING_PANEL_CLASS_ID ? "postProcess" : "surface";
       if (descriptor.typeId === "asset" && (value !== null && (typeof value !== "string" || !this.host.materials.acceptsAssignment(value, domain))))
         throw new Error(domain === "postProcess" ? "The material is unavailable or is not a post-process material." : "The material is unavailable or is not a surface material.");
       this.host.applyProperty(target, descriptor.key, value);
-      effective = this.read(target, descriptor);
+      effective = this.shown(target, descriptor);
     } else if (action.kind === "setTransform") {
       const restriction = this.transformRestriction(target);
       if (restriction) throw new Error(restriction);
@@ -329,10 +343,11 @@ export class RuntimeInspector {
       if (type === "asset" && value === null) return null;
       if (typeof value !== "string" || value.length > 8192) throw new Error("A bounded string is required."); return value;
     }
-    const keys = type === "vec2" ? ["x", "y"] : type === "vec3" ? ["x", "y", "z"] : ["vec4", "quat"].includes(type) ? ["x", "y", "z", "w"] : type === "color" ? ["r", "g", "b", "a"] : null;
-    if (keys) {
-      if (Array.isArray(value) && value.length === keys.length && value.every(item => typeof item === "number" && Number.isFinite(item))) return [...value];
-      if (isRecord(value) && keys.every(key => typeof value[key] === "number" && Number.isFinite(value[key]))) return Object.fromEntries(keys.map(key => [key, value[key]]));
+    const width = VECTOR_WIDTHS[type];
+    if (width) {
+      // An engine color without alpha has three axes.
+      const axes = VECTOR_AXES.slice(0, type === "color" && isRecord(value) && value.w === undefined ? 3 : width);
+      if (isRecord(value) && axes.every(axis => typeof value[axis] === "number" && Number.isFinite(value[axis]))) return Object.fromEntries(axes.map(axis => [axis, value[axis]]));
       throw new Error(`A finite ${type} value is required.`);
     }
     throw new Error("No validated live authoring codec is available for this type.");
@@ -366,6 +381,11 @@ export class RuntimeInspector {
     }
     return { $runtime: "unavailable", reason: "Unsupported runtime value" };
   }
+}
+
+/** A single vector or color, not a container of them. */
+function isVector(descriptor: Descriptor): boolean {
+  return descriptor.typeId in VECTOR_WIDTHS && (descriptor.container ?? "single") === "single";
 }
 
 type Budget = { remaining: number; nodes: number; truncated: boolean };

@@ -351,6 +351,10 @@ export type PlaySessionOptions = {
   loopCount?: number;
   inputAssets?: import("@haptic/core").InputAssetDefinition[];
   dataAssets?: import("@haptic/core").DataAssetCatalogEntry[];
+  /** The Curves, Camera Shakes and Timeline Clips scripts read, from the Game Instance's On Init on. */
+  curveAssets?: import("@haptic/core").CurveAssetCatalogEntry[];
+  cameraShakeAssets?: import("@haptic/core").CameraShakeCatalogEntry[];
+  timelineClipAssets?: import("@haptic/core").TimelineClipAssetCatalogEntry[];
   /** Global Parameter Collection defaults for Set and Get Global Parameter. */
   globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
   /** Packaged authored assets the Asset Registry nodes query, snapshotted when Play starts. */

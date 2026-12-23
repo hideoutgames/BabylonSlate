@@ -10,6 +10,7 @@ import {
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { PhysicsBackend } from "@haptic/physics";
 import { actorParentGuid, actorWorldTransforms, composeActorWorldTransformsInto, composeParentChildTransform } from "./actor-world-transform";
+import { componentActorTransform, componentChain } from "./component-actor-transform";
 import { worldComponentIndex, type WorldComponentIndex } from "./world-component-index";
 
 /**
@@ -175,23 +176,9 @@ function collectReactiveActors(actors: readonly Actor[]): Actor[] {
   return reactive;
 }
 
-/** Component attachments have the same transform meaning in physics and rendering. */
-function componentWorldTransform(component: ActorComponent, actor: Actor, world: Transform): Transform {
-  // An unattached component composes its own transform alone; only a parent chain needs the walk.
-  if (!component.parentId) return composeParentChildTransform(world, component.transform);
-  const chain = [component.transform];
-  const seen = new Set([component.guid]);
-  let parentId: string | null = component.parentId;
-  while (parentId && !seen.has(parentId)) {
-    seen.add(parentId);
-    const parent = actor.components.find((c) => c.guid === parentId && !c.destroyed);
-    if (!parent) break;
-    chain.push(parent.transform);
-    parentId = parent.parentId;
-  }
-  let result = world;
-  for (let i = chain.length - 1; i >= 0; i--) result = composeParentChildTransform(result, chain[i]!);
-  return result;
+/** Where a component is in the world, attached as its actor's colliders are (`componentActorTransform`). */
+function componentWorldTransform(component: ActorComponent, world: Transform): Transform {
+  return composeParentChildTransform(world, componentActorTransform(component));
 }
 
 export class WaterWorld {
@@ -378,7 +365,7 @@ export class WaterWorld {
       for (let index = 0; index < sourceActors.length; index++) {
         const actor = sourceActors[index]!, component = sourceComponents[index]!, body = sourceBodies[index];
         if (inputs) this.recordChain(inputs, component, actor);
-        const transform = componentWorldTransform(component, actor, transforms.get(actor.guid)!);
+        const transform = componentWorldTransform(component, transforms.get(actor.guid)!);
         if (body) {
           const definition = body.assetGuid ? (this.definitions.get(body.assetGuid) ?? this.defaultWater) : this.defaultWater;
           bodies.push({ actorId: actor.guid, definition, body, transform });
@@ -426,12 +413,7 @@ export class WaterWorld {
    * up in the guid index `composeSources` filled), so `query` can confirm cheaply that none of them changed.
    */
   private recordChain(inputs: RefreshInputs, component: ActorComponent, actor: Actor): void {
-    inputs.record(component);
-    for (let parentId = component.parentId; parentId;) {
-      const parent = actor.components.find((c) => c.guid === parentId);
-      if (!parent || inputs.has(parent)) break;
-      inputs.record(parent); parentId = parent.parentId;
-    }
+    for (const link of componentChain(component)) if (!inputs.has(link)) inputs.record(link);
     for (let owner: Actor | undefined = actor; owner && !inputs.has(owner);) {
       inputs.record(owner);
       const parentId = actorParentGuid(owner);
@@ -474,7 +456,7 @@ export class WaterWorld {
     const actorTransform = this.stepState.transforms.get(actor.guid);
     const pose = backend.getBodyTransform(bodyId), velocity = backend.getBodyVelocity(bodyId);
     if (!actorTransform || !pose || !velocity) return;
-    const transform = componentWorldTransform(component, actor, { ...actorTransform, ...pose });
+    const transform = componentWorldTransform(component, { ...actorTransform, ...pose });
     const height = props.height * Math.abs(transform.scale.y);
     if (height < 1e-6) return;
     const supports: Array<{

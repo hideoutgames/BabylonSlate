@@ -30,6 +30,16 @@ const CLASS_GRAPH = {
   components: mainClassComponents(),
 } as unknown as SerializedGraph;
 
+/** The same graph with a Log node that writes an Error in place of the Print. */
+const ERROR_GRAPH = {
+  ...CLASS_GRAPH,
+  nodes: [
+    CLASS_GRAPH.nodes[0],
+    node("report", "debug.log", { severity: "error", "default:message": "Health is missing" }, 420, 0),
+  ],
+  edges: [{ id: "tick.execOut>report.execIn", source: "tick", sourceHandle: "execOut", target: "report", targetHandle: "execIn" }],
+} as unknown as SerializedGraph;
+
 const graphPanel = (page: Page) => page.getByTestId("graph-panel");
 const printNode = (page: Page) => graphPanel(page).locator('.react-flow__node[data-id="print"]');
 const tickIndex = (page: Page) => page.evaluate(() => (globalThis as TestHost).__hapticPlayTest.tickIndex());
@@ -43,7 +53,7 @@ const heldNodes = (page: Page) => page.evaluate(() => document.getAnimations()
   .sort());
 const editorQuiet = (page: Page) => page.evaluate(() => (globalThis as TestHost).__hapticTest.editorQuiet());
 
-test("a breakpoint stops editor Play behind the editor at the node, and Resume returns to the game", async ({ page }) => {
+test("a breakpoint stops editor Play behind the editor at the node, Resume returns to the game, and an error stops it with its text", async ({ page }) => {
   test.setTimeout(240_000);
   await openMinimalTestProject(page);
   await openMainScene(page);
@@ -100,6 +110,17 @@ test("a breakpoint stops editor Play behind the editor at the node, and Resume r
   await expect(page.getByTestId("play-break-resume")).toHaveCount(0);
 
   await page.getByTestId("play-overlay-close").click();
+  await expect(overlay).toHaveCount(0, { timeout: 30_000 });
+
+  // An error stops Play the same way. The game that would show it is hidden, so the toolbar says which.
+  expect(await page.evaluate((graph) => (globalThis as TestHost).__hapticTest.setMainGraphContent(graph), ERROR_GRAPH)).toBe(true);
+  await page.getByTestId("play-preview").click();
+  await expect(overlay).toHaveAttribute("data-play-break", "", { timeout: 60_000 });
+  const error = page.getByTestId("debug-step-island").getByTestId("simulation-error-stop");
+  await expect(error).toHaveText("Health is missing");
+  await expect(error).toHaveAttribute("aria-label", "Stopped on an error in Main: Health is missing");
+  await expect(page.getByTestId("focused-graph-node")).toHaveAttribute("data-node-id", "report");
+  await page.getByTestId("play-break-stop").click();
   await expect(overlay).toHaveCount(0, { timeout: 30_000 });
 });
 

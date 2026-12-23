@@ -25,6 +25,9 @@ export type BreakpointStop = {
   objectName?: string;
 };
 
+/** An error a session paused on, for the toolbar: its text, and the asset it happened in when the runtime knows it. */
+export type ErrorStop = { error: string; assetName?: string };
+
 const EVENT_NAMES: Record<BreakpointEvent, string> = {
   started: "Started",
   failed: "Failed",
@@ -88,6 +91,19 @@ export function useBreakpointStop(cause: SessionPauseCause | null | undefined): 
       ...objectName,
     };
   }, [asset, byGuid, cause, doc?.content, isStop, store]);
+}
+
+/** The error a session paused on (Pause on Errors). Null for any other pause. */
+export function useErrorStop(cause: SessionPauseCause | null | undefined): ErrorStop | null {
+  const { assetRegistry, registryEpoch } = useRegistryState();
+  return useMemo(() => {
+    void registryEpoch; // Registry headers mutate without replacing the registry.
+    if (!cause || cause.code === BREAKPOINT_PAUSE_CODE) return null;
+    // A Class script names its asset by path, every other source by guid.
+    const { assetGuid: ref, message } = cause;
+    const asset = ref ? assetRegistry?.getByGuid(ref) ?? assetRegistry?.getByPath(ref) : undefined;
+    return { error: message, ...(asset && !asset.placeholder ? { assetName: asset.header.name } : {}) };
+  }, [assetRegistry, cause, registryEpoch]);
 }
 
 /** One line for the toolbar and its tooltip. */

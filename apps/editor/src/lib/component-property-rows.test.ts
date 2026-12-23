@@ -71,6 +71,13 @@ function rowsFor(
   return { rows, update, onPickAsset };
 }
 
+it("ids every component's rows by actor and component, which a multi-selection matches them after", () => {
+  const strays = ENGINE_COMPONENT_CLASS_IDS.flatMap((classId) =>
+    rowsFor({ id: "part", classId, properties: defaultPropertiesFor(classId) }).rows
+      .filter((row) => !row.id.startsWith("actor-1-part-")).map((row) => `${classId} ${row.id}`));
+  expect(strays).toEqual([]);
+});
+
 describe("NavMesh Plane", () => {
   const navMesh = (properties: Record<string, unknown>, physicsWorld: "2d" | "3d" = "3d") =>
     rowsFor({ id: "nav", classId: "NavMeshComponent", properties }, { physicsWorld });
@@ -1039,9 +1046,16 @@ describe("componentPropertyRows", () => {
     if (position?.kind !== "flags" || rotation?.kind !== "flags") throw new Error("Missing lock rows");
     expect([position.value, position.labels, rotation.value, rotation.labels]).toEqual([0b010, ["X", "Y", "Z"], 0, ["X", "Y", "Z"]]);
     position.onChange(0b011);
-    expect(threeD.update.mock.calls).toEqual([["lockPositionX", true]]);
+    expect(threeD.update.mock.calls).toEqual([["lockPositionX", true, undefined]]);
     rotation.onChange(0b100);
-    expect(threeD.update).toHaveBeenLastCalledWith("lockRotationZ", true);
+    expect(threeD.update).toHaveBeenLastCalledWith("lockRotationZ", true, undefined);
+
+    // Reset unlocks every axis in one edit: a second write would start from the same rendered values and undo the first.
+    const locked = rowsFor(rigid({ lockPositionX: true, lockPositionY: true, lockPositionZ: true }), { physicsWorld: "3d" });
+    const reset = locked.rows.find((row) => row.label === "Lock Position");
+    if (reset?.kind !== "flags") throw new Error("Missing lock row");
+    reset.onChange(reset.defaultValue!);
+    expect(locked.update.mock.calls).toEqual([["lockPositionX", false, { lockPositionY: false, lockPositionZ: false }]]);
 
     const twoD = rowsFor(rigid({ lockRotationZ: true }), { physicsWorld: "2d" });
     const position2d = twoD.rows.find((row) => row.label === "Lock Position");

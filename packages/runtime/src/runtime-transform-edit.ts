@@ -1,6 +1,7 @@
 import type { SerializedTransform, Transform } from "@haptic/core";
 import { Actor, ActorComponent, runtimeTransformFromSerialized, type World } from "@haptic/object-model";
 import { actorChainWorldTransform, actorParentGuid, composeParentChildTransform, relativeTransform } from "./actor-world-transform";
+import { componentChildFrame } from "./spring-arm-socket";
 
 function runtimeEditParentTransform(world: World, target: Actor | ActorComponent): Transform | null {
   const actor = target instanceof Actor ? target : target.owner!;
@@ -24,7 +25,7 @@ function runtimeEditParentTransform(world: World, target: Actor | ActorComponent
       if (!component) throw new Error("A component parent is missing.");
       chain.push(component); parentId = component.parentId;
     }
-    for (let index = chain.length - 1; index >= 0; index--) parent = composeParentChildTransform(parent, chain[index]!.transform);
+    for (let index = chain.length - 1; index >= 0; index--) parent = componentChildFrame(parent, chain[index]!);
   }
   return parent;
 }

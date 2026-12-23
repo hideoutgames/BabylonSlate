@@ -92,6 +92,30 @@ export function fireEditorUtilityEvent(
   }
 }
 
+/**
+ * An editor ScriptHost's Delay nodes. `stop`, once On Editor Shutdown has run, drops every waiting Delay and any
+ * later one, so no graph carries on in a closed project or beside the utilities that replaced it.
+ */
+export function createEditorUtilityDelays(): { delay: (seconds: number) => Promise<void>; stop: () => void } {
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let stopped = false;
+  return {
+    delay: (seconds) => new Promise((resolve) => {
+      if (stopped) return;
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        resolve();
+      }, Math.max(0, seconds) * 1000);
+      timers.add(timer);
+    }),
+    stop: () => {
+      stopped = true;
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    },
+  };
+}
+
 /** Events to fire after the in-process host loads registered EUO graphs. */
 export function editorUtilityBootEvents(hasOpenScene: boolean): string[] {
   const events: string[] = [

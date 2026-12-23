@@ -1,5 +1,4 @@
 import type { BlackboardDocument, BlackboardValues } from "@haptic/behaviour-tree";
-import type { Transform } from "@haptic/core";
 import {
   Actor,
   ActorComponent,
@@ -9,6 +8,7 @@ import {
 } from "@haptic/object-model";
 import type { NavPoint } from "@haptic/navigation";
 import { actorWorldTransform, composeParentChildTransform } from "./actor-world-transform";
+import { componentChildFrame } from "./spring-arm-socket";
 import { worldComponentIndex } from "./world-component-index";
 
 /** Keep live objects inside the evaluator; only transport/trace copies use references. */
@@ -238,7 +238,7 @@ export function blackboardTargetPosition(
     return finitePosition(composeParentChildTransform(ownerTransform, target.transform).position);
   }
 
-  const chain: Transform[] = [target.transform];
+  const chain: ActorComponent[] = [];
   let parentId: string | null = target.parentId;
   const visited = new Set([target.guid]);
   while (parentId) {
@@ -253,14 +253,12 @@ export function blackboardTargetPosition(
       }
     }
     if (!parent || parent.destroyed) return null;
-    chain.push(parent.transform);
+    chain.push(parent);
     parentId = parent.parentId;
   }
-  let transform = ownerTransform;
-  for (let index = chain.length - 1; index >= 0; index -= 1) {
-    transform = composeParentChildTransform(transform, chain[index]!);
-  }
-  return finitePosition(transform.position);
+  let frame = ownerTransform;
+  for (let index = chain.length - 1; index >= 0; index -= 1) frame = componentChildFrame(frame, chain[index]!);
+  return finitePosition(composeParentChildTransform(frame, target.transform).position);
 }
 
 function finitePosition(value: unknown): NavPoint | null {

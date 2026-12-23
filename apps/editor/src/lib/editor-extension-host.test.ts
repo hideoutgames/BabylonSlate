@@ -307,10 +307,11 @@ describe("EditorExtensionHost", () => {
     await started.promise;
     expect(host.listCommands()).toEqual([]);
     await host.dispose();
-    gate.resolve();
-
+    // Neither waits for the extension; what it hands back later is still cleaned up.
     expect(await activation).toBe(false);
-    expect(events).toEqual(["disposed"]);
+    expect(events).toEqual([]);
+    gate.resolve();
+    await vi.waitFor(() => expect(events).toEqual(["disposed"]));
     expect(host.listCommands()).toEqual([]);
     await expect(host.activate(entry("later", "later.js", ""))).rejects.toThrow(/disposed/i);
   });

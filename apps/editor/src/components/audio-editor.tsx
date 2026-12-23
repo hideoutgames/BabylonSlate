@@ -41,6 +41,7 @@ import {
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { createAudioPreviewSession } from "../lib/audio-preview";
 import { decodeAudioWaveformPeaks } from "../lib/audio-waveform-decode";
+import { editorQuiet, subscribeEditorQuiet } from "../lib/editor-quiet";
 import { asRecord } from "../lib/as-record";
 
 const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
@@ -140,10 +141,22 @@ export function AudioPreview({
   > | null>(null);
   /** The latest waveform decode; an older one that finishes later is dropped. */
   const waveformRequestRef = useRef(0);
+  /** Each clip's decoded waveform by its cached bytes, so playing it again decodes nothing. */
+  const waveformsRef = useRef(new WeakMap<Uint8Array, ReturnType<typeof decodeAudioWaveformPeaks>>());
   const [previewError, setPreviewError] = useState<string | null>(null);
   const clipIds = audio.clips.map((clip) => clip.chunkId).join("|");
   const audioRef = useRef(audio);
   audioRef.current = audio;
+  const waveformOf = useCallback((bytes: Uint8Array) => {
+    let waveform = waveformsRef.current.get(bytes);
+    if (!waveform) {
+      waveform = decodeAudioWaveformPeaks(bytes);
+      waveformsRef.current.set(bytes, waveform);
+      // One that could not be decoded (null) is tried again the next time.
+      void waveform.then((peaks) => { if (!peaks) waveformsRef.current.delete(bytes); });
+    }
+    return waveform;
+  }, []);
   useEffect(() => {
     if (typeof AudioContext === "undefined") return;
     let cancelled = false;
@@ -170,7 +183,7 @@ export function AudioPreview({
       const clipId = audioRef.current.clips[0]?.chunkId;
       const bytes = clipId ? session.clipBytes(clipId) : undefined;
       if (!bytes) return;
-      const waveform = await decodeAudioWaveformPeaks(bytes);
+      const waveform = await waveformOf(bytes);
       if (cancelled || request !== waveformRequestRef.current) return;
       if (waveform) {
         setWaveformPeaks(waveform.peaks);
@@ -191,14 +204,18 @@ export function AudioPreview({
       previewSessionRef.current = null;
       setPlaying(false);
     };
-  }, [path, readAssetChunk, clipIds]);
+  }, [path, readAssetChunk, clipIds, waveformOf]);
 
   const playedSeconds = useCallback(() => previewSessionRef.current?.playedSeconds() ?? null, []);
 
-  const stopPreview = () => {
+  const stopPreview = useCallback(() => {
     previewSessionRef.current?.stop();
     setPlaying(false);
-  };
+  }, []);
+  // The game's own sound plays alone, and a stopped preview draws no playhead behind it.
+  useEffect(() => subscribeEditorQuiet(() => {
+    if (editorQuiet()) stopPreview();
+  }), [stopPreview]);
 
   const playPreview = () => {
     const session = previewSessionRef.current;
@@ -220,7 +237,7 @@ export function AudioPreview({
     const bytes = session.clipBytes(clipId);
     if (!bytes) return;
     const request = ++waveformRequestRef.current;
-    void decodeAudioWaveformPeaks(bytes).then((waveform) => {
+    void waveformOf(bytes).then((waveform) => {
       if (!waveform || request !== waveformRequestRef.current || previewSessionRef.current !== session) return;
       setWaveformPeaks(waveform.peaks);
       setWaveformDuration(waveform.durationSeconds);

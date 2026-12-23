@@ -2,7 +2,9 @@ import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Engine } from "@babylonjs/core";
+import { createDefaultScene, type CameraShakeCatalogEntry, type CurveAssetCatalogEntry, type TimelineClipAssetCatalogEntry } from "@haptic/core";
 import { startPlaySession, type PlaySession, type PlaySessionResult } from "../services/play-session";
+import { playSessionLoad } from "../services/play-session-boot";
 import { PlayOverlay } from "./play-overlay";
 import { blockingSceneLoadOpen } from "../lib/blocking-scene-loads";
 
@@ -89,6 +91,21 @@ it("shows no loading dialog from mount through the initial load and a Scene Laye
   expect(screen.queryByRole("dialog")).toBeNull();
   act(() => callbacks.onSceneLoading?.(null));
   expect(publishedLoad().loading).toBe("false");
+});
+
+it("sends the runtime its Curves, Camera Shakes and Timeline Clips with the first load, before the Game Instance's On Init", async () => {
+  vi.mocked(startPlaySession).mockImplementation((options) => {
+    options.canvas.tabIndex = 0;
+    return { handle: { resize() {}, setSize() {}, scheduler: { setResizing() {} } }, stop: () => ({}) } as unknown as PlaySession;
+  });
+  const curveAssets = [{ guid: "curve", type: "FloatCurve", name: "Ease", payload: { keys: [] } }] as unknown as CurveAssetCatalogEntry[];
+  const cameraShakeAssets = [{ guid: "shake", name: "Bump", payload: {} }] as unknown as CameraShakeCatalogEntry[];
+  const timelineClipAssets = [{ guid: "clip", name: "Door" }] as unknown as TimelineClipAssetCatalogEntry[];
+  render(<PlayOverlay sharedEngine={{} as Engine} onClose={() => {}} scene={createDefaultScene()}
+    curveAssets={curveAssets} cameraShakeAssets={cameraShakeAssets} timelineClipAssets={timelineClipAssets} />);
+  await act(async () => {});
+  const { loadControl } = playSessionLoad(vi.mocked(startPlaySession).mock.lastCall![0], false);
+  expect(loadControl).toMatchObject({ curveAssets, cameraShakeAssets, timelineClipAssets });
 });
 
 it("publishes each phase as it arrives, even when a later phase replaces it in the same task", async () => {

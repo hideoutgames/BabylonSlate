@@ -9,6 +9,7 @@ import {
   type AudioReverbGeometry,
 } from "@haptic/assets";
 import type { SerializedActor, SerializedScene } from "@haptic/core";
+import { assetName } from "../services/project-document-meta";
 import type { ProjectSceneWriter } from "../services/project-write-admission";
 
 export type AudioReverbBakeWrite = {
@@ -136,6 +137,7 @@ export function createAudioReverbBakeController(options: {
   timeoutMs?: number;
   /** How many bakes, background and flush alike, run at once. Default 1. */
   bakeSlots?: number;
+  /** Told each time a Scene gets a dry chunk because its bake failed or timed out. */
   onDiagnostic?: (diagnostic: AudioReverbBakeDiagnostic) => void;
 }): AudioReverbBakeController {
   const debounceMs = options.debounceMs ?? AUDIO_BAKE_DEBOUNCE_MS;
@@ -254,22 +256,28 @@ export function createAudioReverbBakeController(options: {
     } catch (error) {
       throw new AudioReverbBakeUnsavedError(fresh.bytes, error);
     }
-    completed.set(path, { hash: fresh.hash, fingerprint, bytes: fresh.bytes });
+    // The file now holds a dry chunk, whatever this Scene baked before: the next bake starts over.
+    if (fresh.retry) completed.delete(path);
+    else completed.set(path, { hash: fresh.hash, fingerprint, bytes: fresh.bytes });
   }
 
-  /** The result to write for this snapshot, or null when superseded or already written. */
+  /**
+   * The result to write for this snapshot, or null when superseded or already written. `retry` marks a bake that
+   * failed in a way another try may not. One that timed out is kept: it would time out again, holding every Save.
+   */
   async function bakeFresh(
     path: string,
     scene: AudioReverbBakeScene,
     gen: number,
     fingerprint: string,
-  ): Promise<{ hash: string; bytes: Uint8Array } | null> {
+  ): Promise<{ hash: string; bytes: Uint8Array; retry?: boolean } | null> {
     // An admitted write can start this a turn after a newer edit superseded it.
     if (generation.get(path) !== gen) return null;
     const abort = new AbortController();
     bakeAborts.set(path, abort);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let release: (() => void) | null = null;
+    let timedOut = false;
     let hash = completed.get(path)?.hash ?? "0";
     try {
       const geometry = await collect(scene);
@@ -291,18 +299,23 @@ export function createAudioReverbBakeController(options: {
         }, { once: true });
       });
       void stopped.catch(() => undefined);
-      timer = setTimeout(() => abort.abort(), timeoutMs);
+      timer = setTimeout(() => {
+        timedOut = true;
+        abort.abort();
+      }, timeoutMs);
       const bytes = await Promise.race([bake(geometry, abort.signal), stopped]);
       if (generation.get(path) !== gen) return null;
       return { hash, bytes };
-    } catch {
+    } catch (error) {
       if (generation.get(path) !== gen) return null;
+      const reason = (error instanceof Error ? error.message : String(error)).trim().replace(/\.$/, "");
       options.onDiagnostic?.({
         code: "audio.reverb_bake_failed",
-        message:
-          "Audio reverb bake failed; writing a marked dry fallback so Save and export can continue.",
+        message: timedOut
+          ? `The reverb of "${assetName(path)}" took longer than ${timeoutMs / 1000} seconds to bake, so its sounds play without reverb or wall muffling. Use fewer or simpler static meshes in the Scene, then save it.`
+          : `The reverb of "${assetName(path)}" could not be baked, so its sounds play without reverb or wall muffling: ${reason}. The next save of the Scene tries again.`,
       });
-      return { hash, bytes: dryAudioReverbFallbackBytes(hash) };
+      return { hash, bytes: dryAudioReverbFallbackBytes(hash), retry: !timedOut };
     } finally {
       if (timer !== undefined) clearTimeout(timer);
       release?.();

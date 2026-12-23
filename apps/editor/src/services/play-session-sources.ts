@@ -435,7 +435,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       "tilemapPayloads", "tilesetPayloads", "waterPayloads", "fontFacetypeBytes", "fontMsdfJson", "fontMsdfPng",
       "fontCssStackByGuid", "fontPixelSizeByGuid", "fontFaceEntries", "materialDocuments", "materialFunctions", "audioLibrary", "particleLibrary",
       "renderTargets", "renderTargetTextures", "areaEmissions", "texturePixelSizes", "modelClipAnimationGuids",
-      "retargetAnimationLoads", "animGraphs", "behaviourTrees", "blackboards", "dataAssets", "sceneNavmeshBytes",
+      "retargetAnimationLoads", "animGraphs", "behaviourTrees", "blackboards", "dataAssets", "curveAssets", "cameraShakeAssets", "timelineClipAssets", "sceneNavmeshBytes",
       "sceneComponentChunks", "audioReverbByScene", "navmeshBytes", "audioReverbBytes", "scenes", "scene", "sceneLayers"] as const) delete options[key];
     const loadControl = ctx.loadControl();
     loadControl.scene = undefined;

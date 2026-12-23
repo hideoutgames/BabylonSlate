@@ -10,6 +10,7 @@ import {
 } from "../context/document-context";
 import { usePlayDiagnosticsActions } from "../context/play-context";
 import {
+  createEditorUtilityDelays,
   createEditorUtilityObjects,
   EDITOR_UTILITY_EVENTS,
   EDITOR_UTILITY_LIFECYCLE_EVENT,
@@ -30,6 +31,7 @@ export const UNTRUSTED_EDITOR_UTILITIES_MESSAGE =
 function editorHostServices(
   appendLog: (line: string) => void,
   classRegistry: ClassRegistry,
+  delay: ScriptHostServices["delay"],
 ): ScriptHostServices {
   return {
     classRegistry,
@@ -44,10 +46,7 @@ function editorHostServices(
       success: false,
       output: "Console commands are not available in the editor ScriptHost.",
     }),
-    delay: (seconds) =>
-      new Promise((resolve) => {
-        window.setTimeout(resolve, Math.max(0, seconds) * 1000);
-      }),
+    delay,
     reportError: (error) => {
       console.error(error);
       appendLog(error instanceof Error ? error.message : String(error));
@@ -82,6 +81,8 @@ export function EditorUtilityRuntime() {
   /** The objects the host's events run on (`createEditorUtilityObjects`), once its scripts loaded. */
   const objectsRef = useRef<ReadonlyMap<string, EngineObject>>(new Map());
   const startedRef = useRef(false);
+  /** Stops the host's Delays (`createEditorUtilityDelays`). */
+  const stopDelaysRef = useRef<() => void>(() => {});
   const registeredKey = useRegisteredEditorUtilities().join("|");
   // Workspace Trust: Editor Utility graphs run project code in the editor, so they start only in a trusted project.
   const { ready: trustReady, trusted } = useProjectTrust();
@@ -97,8 +98,10 @@ export function EditorUtilityRuntime() {
     }
     let cancelled = false;
     const classes = new ClassRegistry();
+    const delays = createEditorUtilityDelays();
+    stopDelaysRef.current = delays.stop;
     const host = new ScriptHost({
-      ...editorHostServices((line) => latestRef.current.appendLog(line), classes),
+      ...editorHostServices((line) => latestRef.current.appendLog(line), classes, delays.delay),
       data: createEditorDataReader(() => latestRef.current.documents, () => !cancelled),
       editorData: createEditorDataAuthoringApi(
         () => latestRef.current.documents,
@@ -135,6 +138,7 @@ export function EditorUtilityRuntime() {
     return () => {
       cancelled = true;
       shutdownEditorUtilityHost(hostRef.current, objectsRef.current, startedRef.current);
+      delays.stop();
       hostRef.current = null;
       objectsRef.current = new Map();
       startedRef.current = false;
@@ -150,6 +154,7 @@ export function EditorUtilityRuntime() {
       fireEditorUtilityEvent(host, objectsRef.current, name);
       if (name === EDITOR_UTILITY_EVENTS.shutdown) {
         startedRef.current = false;
+        stopDelaysRef.current();
       }
     };
     window.addEventListener(EDITOR_UTILITY_LIFECYCLE_EVENT, onLifecycle);

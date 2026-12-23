@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultScene } from "@haptic/core";
 import { createInProcessRuntime } from "./driver";
+import { createPlayBootCoordinator } from "./play-boot";
 import type { CompiledScript } from "./script-host";
 
 /** A class whose tick logs `message` at `severity`. */
@@ -78,6 +79,23 @@ describe("Pause on Errors", () => {
       expect(paused).toEqual(["first", "second"]);
       expect(runtime.getDiagnostics().entries().map(({ message, count }) => ({ message, count })))
         .toEqual([{ message: "first", count: 1 }, { message: "second", count: 2 }]);
+    } finally { runtime.stop(); }
+  });
+
+  it("names the Class whose module does not load, and its asset", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, pauseOnErrors: true, onCommand: (command) => commands.push(command),
+    });
+    try {
+      const boot = createPlayBootCoordinator();
+      const twice = { ...tickLogger("Door", "log", "tick"), className: "Front Door", assetGuid: "assets/Door.class.hasset" };
+      twice.source += "\nconst helper = 1;\nconst helper = 2;";
+      await expect(boot.queueScripts(runtime, [tickLogger("Logger", "log", "tick"), twice], [])).rejects.toThrow("Front Door");
+      const message = "Front Door could not be loaded: Identifier 'helper' has already been declared";
+      expect(commands).toContainEqual(expect.objectContaining({ type: "diagnostic", severity: "error", message, assetGuid: "assets/Door.class.hasset" }));
+      expect(commands).toContainEqual({ type: "sessionPaused", paused: true,
+        cause: expect.objectContaining({ message, assetGuid: "assets/Door.class.hasset" }) });
     } finally { runtime.stop(); }
   });
 

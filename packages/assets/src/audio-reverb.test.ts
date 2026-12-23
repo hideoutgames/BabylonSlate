@@ -243,11 +243,95 @@ describe("audio reverb bake", () => {
     return { triangles };
   }
 
-  it("closes a room whose far walls lie exactly on the border of its last cells", () => {
-    const openness = (width: number, height: number, length: number) =>
-      Math.min(...decodeAudioReverbChunk(bakeAudioReverb(shell(width, height, length)))!.probes.map((probe) => probe.openness));
-    expect(openness(2350, 1550, 2350)).toBeLessThan(0.7);
-    expect(openness(2400, 1600, 2400)).toBeLessThan(0.7);
+  /** What a listener at `at` hears of the reverb baked from `geometry`. */
+  function reverbAt(geometry: Parameters<typeof bakeAudioReverb>[0]) {
+    const field = decodeAudioReverbChunk(bakeAudioReverb(geometry))!;
+    return (x: number, y: number, z: number) => interpolateAudioReverb({ x, y, z }, field.probes, field.occupancy);
+  }
+  /** The same shell with its corner moved to (x, y, z). */
+  const moved = (geometry: ReturnType<typeof shell>, x: number, y: number, z: number) => geometry.triangles.map((t) => ({
+    ax: t.ax + x, ay: t.ay + y, az: t.az + z, bx: t.bx + x, by: t.by + y, bz: t.bz + z, cx: t.cx + x, cy: t.cy + y, cz: t.cz + z,
+  }));
+  /** A 15 cm thick floor of `size` with its top at y = 0. */
+  const ground = (size: number) => moved(shell(size, 15, size), 0, -15, 0);
+
+  it("bakes a closed room as closed whatever its size, from a closet to a hall", () => {
+    const rounded = ({ wet, decay, damping }: ReturnType<typeof interpolateAudioReverb>) => [wet, decay, damping].map((value) => Number(value.toFixed(6)));
+    expect(rounded(reverbAt(shell(2400, 1600, 2400))(1200, 800, 1200))).toEqual([0.5, 0.7, 0.7]);
+    // Far walls lie on the border of the last cells, which rounding must not lose, in levels with cells of 2 m and of more.
+    for (const [width, height, length] of [[600, 600, 600], [400, 300, 500], [260, 424, 268], [2350, 1550, 2350], [2400, 300, 1600], [7100, 700, 5300]] as const) {
+      const at = reverbAt(shell(width, height, length));
+      for (const [x, z] of [[width / 2, length / 2], [40, 40]] as const) {
+        expect([width, height, length, x, ...rounded(at(x, 170, z))]).toEqual([width, height, length, x, 0.5, 0.7, 0.7]);
+      }
+    }
+  });
+
+  it("bakes every room of a building of ordinary storeys as closed, and the ground around it as open", () => {
+    // 3 × 2 rooms of 5 × 6 m on two storeys of 2.7 m, walls and slabs 15 cm thick, on ground 4 m wider all around.
+    const across = [0, 1, 2, 3].map((n) => n * 515), along = [0, 1, 2].map((n) => n * 615), up = [285, 570];
+    const triangles = [...moved(shell(2360, 15, 2045), -400, -15, -400), ...up.flatMap((y) => moved(shell(1560, 15, 1245), 0, y - 15, 0)),
+      ...across.flatMap((x) => moved(shell(15, 570, 1245), x, 0, 0)), ...along.flatMap((z) => moved(shell(1560, 570, 15), 0, 0, z))];
+    const at = reverbAt({ triangles });
+    for (const x of across.slice(0, 3)) for (const z of along.slice(0, 2)) for (const y of [0, 285]) {
+      for (const [dx, dz] of [[265, 315], [60, 70], [470, 560]] as const) expect([x, y, z, dx, at(x + dx, y + 170, z + dz).wet]).toEqual([x, y, z, dx, 0.5]);
+    }
+    for (const [x, z] of [[-90, 600], [-350, -330], [1900, 710], [700, 1590]] as const) expect([x, z, at(x, 170, z).wet < 0.3]).toEqual([x, z, true]);
+  });
+
+  it("hears the ground under a bridge, a roof on posts, a canopy or a porch as open, and beside a house in a large level", () => {
+    const under = reverbAt({ triangles: [...ground(4000), ...moved(shell(200, 2000, 200), 100, 0, 100), ...moved(shell(2800, 40, 400), 600, 1200, 1400)] });
+    for (const y of [120, 170, 195]) expect([y, under(2000, y, 1600).wet < 0.3]).toEqual([y, true]);
+    expect(reverbAt({ triangles: [...ground(3000), ...moved(shell(3000, 20, 3000), 0, 280, 0)] })(1530, 170, 1410).wet).toBeLessThan(0.3);
+    // A canopy in a walled yard, and a porch.
+    const yard = [...ground(4500), ...[0, 4480].flatMap((at) => [...moved(shell(20, 300, 4500), at, 0, 0), ...moved(shell(4500, 300, 20), 0, 0, at)])];
+    expect(reverbAt({ triangles: [...yard, ...moved(shell(1000, 15, 800), 1800, 450, 1700)] })(2330, 170, 2070).wet).toBeLessThan(0.3);
+    const porch = reverbAt({ triangles: [...ground(5000), ...moved(shell(1000, 300, 800), 2000, 0, 2000), ...moved(shell(1000, 15, 300), 2000, 280, 1700)] });
+    for (const x of [2200, 2530, 2810]) expect([x, porch(x, 170, 1840).wet < 0.3]).toEqual([x, true]);
+    const house = reverbAt({ triangles: [...ground(10_000), ...moved(shell(1000, 370, 1000), 4000, 0, 4000)] });
+    for (const x of [3950, 3850, 3750]) expect([x, house(x, 170, 4500).wet < 0.3]).toEqual([x, true]);
+    expect(house(4500, 170, 4500).wet).toBeCloseTo(0.5, 6);
+  });
+
+  it("bakes a room turned off the axes as closed over most of its floor", () => {
+    for (const degrees of [15, 30, 45]) {
+      const cos = Math.cos(degrees * Math.PI / 180), sin = Math.sin(degrees * Math.PI / 180);
+      const turn = (x: number, z: number) => [1500 + (x - 300) * cos + (z - 300) * sin, 1500 - (x - 300) * sin + (z - 300) * cos] as const;
+      const room = shell(600, 300, 600).triangles.map((t) => {
+        const [ax, az] = turn(t.ax, t.az), [bx, bz] = turn(t.bx, t.bz), [cx, cz] = turn(t.cx, t.cz);
+        return { ...t, ax, az, bx, bz, cx, cz };
+      });
+      // Whatever order the ceiling and the slanted walls come in.
+      const at = reverbAt({ triangles: degrees === 30 ? [...room.reverse(), ...ground(3000)] : [...ground(3000), ...room] });
+// The cells cannot follow its walls exactly: most of the floor has to do.
+      const floor = [60, 180, 300, 420, 540].flatMap((x) => [60, 180, 300, 420, 540].map((z) => turn(x, z)));
+      expect([degrees, floor.filter(([x, z]) => at(x, 170, z).wet === 0.5).length >= 18]).toEqual([degrees, true]);
+    }
+  });
+
+  it("hears a slope under the open sky as open, and rooms without a roof", () => {
+    for (const rise of [0.35, 1]) {
+      const top = 2000 * rise;
+      const slope = reverbAt({ triangles: [{ ax: 0, ay: 0, az: 0, bx: 2000, by: top, bz: 0, cx: 0, cy: 0, cz: 2000 }, { ax: 2000, ay: top, az: 0, bx: 2000, by: top, bz: 2000, cx: 0, cy: 0, cz: 2000 }] });
+      for (const x of [420, 770, 1000, 1390]) expect([rise, x, slope(x, x * rise + 170, 1000).wet < 0.3]).toEqual([rise, x, true]);
+    }
+    const walls = [0, 385].flatMap((at) => [...moved(shell(15, 300, 400), at, 0, 0), ...moved(shell(400, 300, 15), 0, 0, at)]);
+    expect(reverbAt({ triangles: [...ground(1000), ...walls] })(200, 170, 200).wet).toBeLessThan(0.3);
+  });
+
+  it("keeps a level open around the solid props and closed rooms in it, and each room closed", () => {
+    const open = reverbAt({ triangles: [...ground(3000), ...moved(shell(20, 500, 20), 0, 0, 0)] })(2500, 170, 2500);
+    expect(open.wet).toBeLessThan(0.2);
+    for (const size of [500, 800, 1000]) {
+      const at = reverbAt({ triangles: [...ground(3000), ...moved(shell(size, size, size), 1000, 0, 1000)] });
+      // In the far corner, and 1 m from the wall.
+      for (const [x, z] of [[2730, 2410], [890, 1230], [1110 + size, 1230]] as const) {
+        expect([size, x, at(x, 170, z).wet < 0.3]).toEqual([size, x, true]);
+      }
+      const inside = at(1000 + size / 2, size / 2, 1000 + size / 2);
+      expect(inside.wet).toBeCloseTo(0.5, 6);
+      expect(inside.decay).toBeCloseTo(0.7, 6);
+    }
   });
 
   describe("muffling between two points", () => {
@@ -300,10 +384,38 @@ describe("audio reverb bake", () => {
       expect(occlusionFactor({ x: -300, y: 60, z: 30 }, { x: 300, y: 60, z: 30 }, occupancy)).toBe(0);
     });
 
+    it("counts a wall in a level no taller than one storey", async () => {
+      for (const height of [250, 300, 350]) {
+        const walls = [0, 1000, 2000].flatMap((x) => moved(shell(15, height, 2000), x, 0, 0));
+        const occupancy = decodeAudioReverbChunk(bakeAudioReverb({ triangles: [...ground(2015), ...walls] }))!.occupancy;
+        expect([height, occlusionFactor({ x: 500, y: 100, z: 700 }, { x: 1500, y: 150, z: 900 }, occupancy)]).toEqual([height, 0.5]);
+        expect([height, occlusionFactor({ x: 200, y: 100, z: 700 }, { x: 800, y: 150, z: 900 }, occupancy)]).toEqual([height, 0]);
+      }
+    });
+
     it("counts a floor between two storeys and the walls of a level from outside it", async () => {
       const factor = await level([]);
       expect(factor([100, -400, 0], [200, 250, 0])).toBe(0.5);
       expect(factor([-1600, 100, 0], [-800, 100, 0])).toBe(0.5);
+    });
+
+    it("counts a thick wall once in a low level, whose cells are shorter", async () => {
+      const occupancy = decodeAudioReverbChunk(bakeAudioReverb({ triangles: [...ground(2000), ...moved(shell(80, 270, 2000), 900, 0, 0)] }))!.occupancy;
+      for (let x = 480; x <= 680; x += 40) expect([x, occlusionFactor({ x, y: 120, z: 700 }, { x: x + 700, y: 150, z: 930 }, occupancy)]).toEqual([x, 0.5]);
+    });
+
+    it("counts them however far outside the level the sound or the listener is", async () => {
+      const factor = await level([0]);
+      for (const away of [2000, 20_000, 500_000]) {
+        // Through the wall at the level's end, and through both.
+        expect([away, factor([-away, 100, 30], [-800, 100, 30])]).toEqual([away, 0.5]);
+        expect([away, factor([-800, 100, 30], [-away, 100, 30])]).toEqual([away, 0.5]);
+        expect([away, factor([-away, 100, 30], [away, 100, 40])]).toEqual([away, 1]);
+        // Past the level, above it and along its floor.
+        expect([away, factor([-away, 100, away], [away, 100, away])]).toEqual([away, 0]);
+        expect([away, factor([-away, 2000, 0], [away, 2000, 0])]).toEqual([away, 0]);
+        expect([away, factor([300, 100, -away], [300, 100, away])]).toEqual([away, 0]);
+      }
     });
   });
 

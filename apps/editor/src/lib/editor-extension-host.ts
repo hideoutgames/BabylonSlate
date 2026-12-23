@@ -155,9 +155,17 @@ function fileOpenOptions(options: unknown): ExtensionOpenFilesOptions {
 type RegisteredCommand = EditorExtensionCommandDescriptor & Pick<EditorExtensionCommand, "execute">;
 const EMPTY_VALUES: ExtensionFieldValues = Object.freeze({}) as ExtensionFieldValues;
 
+/**
+ * How long an extension's `activate`, and its cleanup, may take before the editor goes on without it: both run in the
+ * extension service's queue, which Play and closing the project wait for.
+ */
+export const EXTENSION_LIFECYCLE_TIMEOUT_MS = 10_000;
+
 interface ExtensionState {
   id: string;
   alive: boolean;
+  /** Ends the wait for `activate` when the extension stops first. */
+  onStopped?: () => void;
   ready: boolean;
   commands: Map<string, RegisteredCommand>;
   operations: Set<Promise<unknown>>;
@@ -184,6 +192,17 @@ async function evaluateExtension(entry: EditorExtensionEntry): Promise<(api: Edi
   return activate as (api: EditorExtensionApi) => unknown;
 }
 
+/** Settles as `work` does, or as "late" once the limit has passed. */
+async function withinLifecycleTimeout<T>(work: Promise<T>): Promise<T | "late"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), EXTENSION_LIFECYCLE_TIMEOUT_MS); });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Owns commands and API lifetimes for trusted, editor-only extension code. */
 export class EditorExtensionHost {
   private readonly services: EditorExtensionServices;
@@ -191,6 +210,7 @@ export class EditorExtensionHost {
   private readonly diagnostics: EditorExtensionDiagnostic[] = [];
   private readonly listeners = new Set<() => void>();
   private disposed = false;
+  private disposal: Promise<void> | null = null;
   private uiChanges = 0;
 
   constructor(services: EditorExtensionServices) {
@@ -260,7 +280,7 @@ export class EditorExtensionHost {
     try {
       const activate = await evaluateExtension(entry);
       if (!this.isCurrent(state)) return false;
-      const cleanup = await activate(this.createApi(state));
+      const cleanup = await this.runActivate(state, activate, entry.label ?? entry.id);
       if (cleanup !== undefined && typeof cleanup !== "function") {
         throw new Error("activate(api) must return a cleanup function or nothing.");
       }
@@ -284,6 +304,26 @@ export class EditorExtensionHost {
       await this.disposeState(state);
       return false;
     }
+  }
+
+  /**
+   * Waits for `activate`, but no longer than the extension lives or the time limit: a stopped or slow extension's own
+   * promise may never settle. One that settles later is cleaned up then.
+   */
+  private async runActivate(
+    state: ExtensionState,
+    activate: (api: EditorExtensionApi) => unknown,
+    label: string,
+  ): Promise<unknown> {
+    const running = (async () => activate(this.createApi(state)))();
+    const stopped = new Promise<"stopped">((resolve) => { state.onStopped = () => resolve("stopped"); });
+    const outcome = await withinLifecycleTimeout(Promise.race([running.then((cleanup) => ({ cleanup })), stopped]));
+    if (typeof outcome === "object") return outcome.cleanup;
+    void running.then((cleanup) => {
+      if (typeof cleanup === "function") return this.runCleanup(state, cleanup as Cleanup);
+    }, () => undefined);
+    if (outcome === "stopped") return undefined;
+    throw new Error(`"${label}" did not finish starting within ${EXTENSION_LIFECYCLE_TIMEOUT_MS / 1000} seconds, so it was stopped. Turn it off and on again to retry.`);
   }
 
   /** New Project Settings values for an active extension; its `api.settings` listeners run when they differ. */
@@ -310,7 +350,12 @@ export class EditorExtensionHost {
     await this.disposeState(state);
   }
 
-  async dispose(): Promise<void> {
+  /** Stops every extension at once; resolves, for every caller, once their cleanups and API calls have settled. */
+  dispose(): Promise<void> {
+    this.disposal ??= this.disposeNow();
+    return this.disposal;
+  }
+  private async disposeNow(): Promise<void> {
     this.disposed = true;
     const states = [...this.states.values()].reverse();
     this.states.clear();
@@ -318,6 +363,7 @@ export class EditorExtensionHost {
     for (const state of states) {
       this.retireUi(state);
       state.alive = false;
+      state.onStopped?.();
       state.commands.clear();
     }
     if (states.length > 0) this.notifyChange();
@@ -377,21 +423,25 @@ export class EditorExtensionHost {
     if (state.ready && (state.propertyEditors.size > 0 || state.nodeBodies.size > 0)) this.uiChanges += 1;
   }
 
+  private async runCleanup(state: ExtensionState, cleanup: Cleanup): Promise<void> {
+    try {
+      const outcome = await withinLifecycleTimeout((async () => { await cleanup(); })());
+      if (outcome === "late") throw new Error(`its cleanup did not finish within ${EXTENSION_LIFECYCLE_TIMEOUT_MS / 1000} seconds`);
+    } catch (error) {
+      this.recordDiagnostic(state, "dispose", error);
+    }
+  }
+
   private async disposeState(state: ExtensionState): Promise<void> {
     state.alive = false;
+    state.onStopped?.();
     state.commands.clear();
     state.settingsListeners.clear();
     state.propertyEditors.clear();
     state.nodeBodies.clear();
     const cleanup = state.cleanup;
     state.cleanup = undefined;
-    if (cleanup) {
-      try {
-        await cleanup();
-      } catch (error) {
-        this.recordDiagnostic(state, "dispose", error);
-      }
-    }
+    if (cleanup) await this.runCleanup(state, cleanup);
     // Project storage may be released/rebound only after already-started API I/O settles.
     await Promise.allSettled([...state.operations]);
   }

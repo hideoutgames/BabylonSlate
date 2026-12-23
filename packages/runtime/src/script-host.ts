@@ -44,6 +44,7 @@ import { forwardedComponentEvent } from "./default-actor-forwarding";
 import { GLOBAL_EVENT_MAX_DEPTH, GlobalEventReceivers, type GlobalEventReceiverSpec } from "./script-global-events";
 import type { ScriptHostServices } from "./script-host-services";
 import { ScriptMaterialOwnership } from "./script-material-ownership";
+import { RuntimeAssetLoadError } from "./asset-preloads";
 import { ScriptAssetLoads } from "./script-asset-loads";
 import { unchangedComponentWrite } from "./runtime-property-writes";
 import { RuntimeContinuationCancelled } from "./simulation-waits";
@@ -75,6 +76,15 @@ export function compiledScriptKey(script: Pick<CompiledScript, "assetGuid" | "cl
 
 export function compiledScriptSourceLabel(script: Pick<CompiledScript, "assetGuid" | "classId">): string {
   return `${sourceUrlLabel(script.assetGuid)}~${encodeURIComponent(script.classId)}`;
+}
+
+/** A module that does not parse, or throws as it loads, fails every script with it: the error names its Class and asset. */
+function moduleLoadError(script: CompiledScript, error: unknown): RuntimeAssetLoadError {
+  const cause = error instanceof Error ? error : new Error(String(error));
+  const message = `${script.className?.trim() || script.classId} could not be loaded: ${cause.message}`;
+  const named = new RuntimeAssetLoadError(message, [{ code: "runtime.uncaught", message, assetGuid: script.assetGuid, graphId: "" }]);
+  if (cause.stack) named.stack = cause.stack;
+  return named;
 }
 
 /** A loaded module is reused only when its source and export list are both unchanged. */
@@ -428,7 +438,8 @@ export class ScriptHost {
     for (const script of scripts) {
       const previous = existing.get(compiledScriptKey(script));
       const exports = previous && sameModule(previous.script, script)
-        ? previous.exports : await loadCompiledModule(script, compiledScriptSourceLabel(script), extensions);
+        ? previous.exports
+        : await loadCompiledModule(script, compiledScriptSourceLabel(script), extensions).catch((error: unknown) => { throw moduleLoadError(script, error); });
       if (generation !== this.sourceGeneration) throw new Error("Script preparation was superseded or disposed.");
       const entries = prepared.get(script.classId) ?? [];
       entries.push({ script, exports });
