@@ -848,6 +848,43 @@ describe("Water contact field", () => {
     field.dispose();
   });
 
+  it.each([
+    ["an object under water another body draws waits for that water", true],
+    ["another object moves every frame", false],
+  ])("re-cuts a moved surface's contacts within its interval while %s", (_name, parked) => {
+    // The break: each look at a waiting or moving object restarted the surface's interval, so its own move never landed.
+    setup();
+    const post = MeshBuilder.CreateCylinder("post", { diameterTop: 0, diameterBottom: 2 * M, height: 4 * M }, scene);
+    const other = MeshBuilder.CreateBox("other", { width: 1 * M, height: 4 * M, depth: 1 * M }, scene);
+    other.position.x = 10 * M;
+    frame();
+    // Beyond x = 5 a neighbour draws the water.
+    const surface = { ...flatSurface(scene, 0.3), draws: (x: number) => !parked || x < 5 * M };
+    let level = 0;
+    surface.surfaceY = () => level;
+    const field = new WaterContactField(scene, surface);
+    field.settle(0);
+    expect(contactAt(field, 0.55, 0, 0)).toBeCloseTo(0.05, 0);
+    other.position.x += 1 * M;
+    let now = 0;
+    const run = (frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        now += 1000 / 60;
+        if (!parked) other.position.x += 0.2 * M * (i % 2 ? 1 : -1);
+        frame();
+        field.update(now);
+      }
+    };
+    run(4);
+    // The water rises a metre up the cone, whose radius there is a quarter of a metre.
+    level = 1 * M;
+    surface.mesh.position.y = level; surface.mesh.computeWorldMatrix(true);
+    const before = contactAt(field, 0.55, 0, 0);
+    run(20);
+    expect(contactAt(field, 0.55, 0, 0) - before).toBeGreaterThan(0.15);
+    field.dispose();
+  });
+
   it("keeps an oblique contact, a face resting on the waterline, and ignores submerged faces", () => {
     setup();
     const contact = new Mesh("contact", scene), triangles = new VertexData();

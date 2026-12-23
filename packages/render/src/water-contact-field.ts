@@ -355,7 +355,10 @@ export class WaterContactField {
   private lastScan = -Infinity;
   /** Milliseconds this surface's periodic scans run ahead of the others' (`SCAN_PHASES`). */
   private readonly scanPhase = (scanPhases++ % SCAN_PHASES) * SCAN_MS / SCAN_PHASES;
+  /** When stale placements were last looked at, for `MOVE_MS`. */
   private lastBuild = -Infinity;
+  /** When every object was last cut again, for `SURFACE_MOVE_MS`: objects that move or wait in between never delay it. */
+  private lastFull = -Infinity;
   /** The surface moved since its last full rebuild, which waits for `SURFACE_MOVE_MS` to pass. */
   private surfaceMoved = false;
   /** Every object is cut again and every cell rebuilt at the next update (`invalidate`, or a change while released). */
@@ -424,9 +427,9 @@ export class WaterContactField {
     // A settle builds what is at the worker itself; a forced rebuild builds everything anyway.
     if (sync) this.invalidateFlight(mode === SETTLE);
     const rebuildAll = mode === FORCE || surface === SURFACE_CHANGED || this.reshaped;
-    const recut = !rebuildAll && this.surfaceMoved && (sync || this.lastBuild === -Infinity || now - this.lastBuild >= SURFACE_MOVE_MS);
+    const recut = !rebuildAll && this.surfaceMoved && (sync || now - this.lastFull >= SURFACE_MOVE_MS);
     const full = rebuildAll || recut;
-    if (full) { this.surfaceMoved = false; this.reshaped = false; }
+    if (full) { this.surfaceMoved = false; this.reshaped = false; this.lastFull = now; }
     if (full) { this.surfaceEpoch++; for (const piece of this.pieces.values()) piece.stale = true; }
     if (full || now - this.lastScan >= SCAN_MS) {
       // The first scan sets this surface's phase; later ones keep their spacing.
@@ -440,11 +443,13 @@ export class WaterContactField {
     const budget = frameBudget(this.scene);
     if (stale && (full || sync || this.backlog || now - this.lastBuild >= MOVE_MS)) {
       this.lastBuild = now;
-      const start = performance.now();
-      changed = this.rebuild(rebuildAll, recut, now, sync, budget.spent, start);
-      // Re-slicing and full rebuilds are not queued but count against the frame; a full one is the frame's progress too.
-      budget.spent += Math.max(performance.now() - start, MIN_WINDOW_MS);
-      if (rebuildAll) budget.ran++;
+      if (full || sync || this.dirty.length > 0 || this.unparked()) {
+        const start = performance.now();
+        changed = this.rebuild(rebuildAll, recut, now, sync, budget.spent, start);
+        // Re-slicing and full rebuilds are not queued but count against the frame; a full one is the frame's progress too.
+        budget.spent += Math.max(performance.now() - start, MIN_WINDOW_MS);
+        if (rebuildAll) budget.ran++;
+      } else this.backlog = false;
     }
     if (mode === SETTLE && this.queue.length > 0 && this.data) {
       const start = performance.now();
@@ -859,7 +864,7 @@ export class WaterContactField {
   /**
    * Whether a stale placement can wait unsliced: this surface draws neither where its contacts were nor anywhere within
    * range of where it is (a blending neighbour owns the water there, `WaterFieldSurface.draws`), so no cell it would
-   * change is seen. It stays stale and is asked again at each rebuild, which follows any change of `draws`.
+   * change is seen. It stays stale and is asked again every `MOVE_MS`, so it follows any change of `draws`.
    */
   private parked(piece: Piece): boolean {
     if (!this.rect || !this.surface.draws || piece.instance >= 0 || piece.mesh.isDisposed()) return false;
@@ -868,6 +873,12 @@ export class WaterContactField {
     if (!this.undrawnArea(min.x - grow, min.z - grow, max.x + grow, max.z + grow)) return false;
     const before = piece.bounds;
     return !before || this.undrawnArea(before.minX - grow, before.minZ - grow, before.maxX + grow, before.maxZ + grow);
+  }
+
+  /** Whether a stale placement is not `parked`: only then is there anything to rebuild for the stale ones. */
+  private unparked(): boolean {
+    for (const piece of this.pieces.values()) if (piece.stale && !this.parked(piece)) return true;
+    return false;
   }
 
   /**
