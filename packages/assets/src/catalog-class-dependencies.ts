@@ -1,4 +1,4 @@
-import { classIdForAssetPath, isBuiltinBehaviourTreeClassId, isClassAssetType } from "@haptic/core";
+import { assetTypeLabel, classIdForAssetPath, isBuiltinBehaviourTreeClassId, isClassAssetType } from "@haptic/core";
 import { isLockedEngineClassId } from "@haptic/object-model";
 import type { HassetHeader } from "./hasset";
 
@@ -39,8 +39,8 @@ export function resolveDependenciesWithClassAliases(
   header: HassetHeader,
   aliases: () => ClassAliasIndex,
   required = false,
-  /** Told of each required Class no asset, or more than one, answers to; without it, the first one throws. */
-  unresolved?: (classId: string) => void,
+  /** Told of each required Class no asset, or more than one (`ambiguous`), answers to; without it, the first one throws. */
+  unresolved?: (classId: string, ambiguous: boolean) => void,
 ): string[] {
   const dependencies = new Set(required ? header.requiredDependencies : header.dependencies);
   const references = required ? header.requiredClassReferences : header.classReferences;
@@ -51,9 +51,9 @@ export function resolveDependenciesWithClassAliases(
       || (header.type === "BehaviourTree" && isBuiltinBehaviourTreeClassId(classId))) continue;
     if (/^scene:/i.test(classId)) { dependencies.add(classId.slice(6)); continue; }
     const matches = classes.get(classId);
-    if (required && matches?.size !== 1 && unresolved) unresolved(classId);
-    else if (required && !matches?.size) throw new Error(`Asset ${header.guid} requires missing Class ${classId}; restore the Class asset or update its reference`);
-    else if (required && matches!.size > 1) throw new Error(`Asset ${header.guid} requires ambiguous Class ${classId}; give its Class assets distinct names`);
+    if (required && matches?.size !== 1 && unresolved) unresolved(classId, Boolean(matches?.size));
+    else if (required && !matches?.size) throw new Error(`${assetTypeLabel(header.type)} "${header.name}" requires missing Class ${classId}; restore the Class asset or update its reference`);
+    else if (required && matches!.size > 1) throw new Error(`${assetTypeLabel(header.type)} "${header.name}" requires ambiguous Class ${classId}; give its Class assets distinct names`);
     if (!matches) continue;
     for (const guid of matches) dependencies.add(guid);
   }

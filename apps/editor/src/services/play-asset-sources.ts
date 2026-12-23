@@ -203,6 +203,8 @@ export interface PlayAssetSourceHost {
    * for a Scene whose file holds no reverb chunk yet: opening a Scene bakes without writing its file.
    */
   stagedSceneReverb?: (guid: string, payload: Record<string, unknown>) => Uint8Array | null;
+  /** Names an extension that is off for what it would have brought, so a missing Class says why (`PlayAssetProblemContext`). */
+  offExtensionWith?: PlayAssetProblemContext["offExtensionWith"];
 }
 
 /** Refuses an acquisition's scripts that carry trust-gated nodes unless the host's Workspace Trust allows them. */
@@ -227,7 +229,7 @@ const assetFormats = createDefaultMigrationRegistry();
  * not open as a working document must be at its type's current version.
  *
  * `referrers` records, for each id the walk discovers, the first asset that named it (roots have none), so a
- * failure can say what uses an asset Play cannot resolve. An id that does not exist, or a stored format Play
+ * failure can say what uses an asset Play cannot resolve. An id or Class that does not exist, or a stored format Play
  * cannot read, is collected and the walk goes on, so one failure reports all of them; an unreadable or changed
  * asset fails at once. Either way the failure is a `PlayRequiredAssetError`, built only then.
  */
@@ -310,7 +312,13 @@ async function currentRequiredPlayAssets(host: PlayAssetSourceHost, roots: reado
       }
       revisions.set(guid, locator.revision);
       host.verifiedRevisions?.set(guid, locator.revision);
-      const dependencies = host.documentOverrides?.get(guid)?.requiredDependencies ?? registry.requiredDependenciesFor(guid, asset!.header);
+      const dependencies = host.documentOverrides?.get(guid)?.requiredDependencies
+        ?? registry.requiredDependenciesFor(guid, asset!.header, (classId, ambiguous) => {
+          if (failed.has(classId)) return;
+          failed.add(classId);
+          if (!rootSet.has(classId)) referrers.set(classId, guid);
+          failures.push({ guid: classId, code: PLAY_MISSING_ASSET_CODE, unresolvedClass: ambiguous ? "ambiguous" : "missing" });
+        });
       for (const dependency of dependencies) if (!referrers.has(dependency) && !rootSet.has(dependency)) referrers.set(dependency, guid);
       pending.push(...dependencies);
       prefetch(dependencies);
@@ -324,7 +332,7 @@ async function currentRequiredPlayAssets(host: PlayAssetSourceHost, roots: reado
 }
 
 function problemContext(host: PlayAssetSourceHost, referrers: ReadonlyMap<string, string>, signal: AbortSignal): PlayAssetProblemContext {
-  return { registry: host.registry, project: host.project, referrers, signal,
+  return { registry: host.registry, project: host.project, referrers, signal, offExtensionWith: host.offExtensionWith,
     workingPayload: (guid) => host.documentOverrides?.get(guid)?.payload };
 }
 

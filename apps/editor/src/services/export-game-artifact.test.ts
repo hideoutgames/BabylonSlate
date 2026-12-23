@@ -113,6 +113,7 @@ describe("exportProjectGameArtifact reachability-first loading", () => {
       extensions: {
         gameLibraries: async () => [],
         assertTrustGatedNodesAllowed: () => {},
+        offExtensionWith: () => null,
       },
       listExportAssets: async () => assets,
       loadDocument,
@@ -178,7 +179,7 @@ describe("exportProjectGameArtifact content checks", () => {
     const projectService = {
       guid: "project-guid", plugins: [],
       registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
-      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: () => null },
       listExportAssets: async () => assets,
       loadDocument: read,
       loadDocumentWithChunks: async (kind: string, path: string) => ({ document: await read(kind, path), header: assets[0]!.header, chunks: new Map(navmesh ? [["navmesh", navmesh]] : []) }),
@@ -316,7 +317,7 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       guid: "project-guid",
       plugins: [{ pluginGuid: "tools", source: "project", settings: createDefaultPluginSettings({ pluginGuid: "tools", displayName: "Tools" }) }],
       registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
-      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: (ref: string) => ref === "Talker" ? "Dialogue" : null },
       listExportAssets: async (enabled: ReadonlySet<string>) => enabled.has("tools") ? [...assets, ...tools] : assets,
       loadDocument: async () => document,
       loadDocumentWithChunks: async () => ({ document, header: assets[0]!.header, chunks: new Map() }),
@@ -340,6 +341,8 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       'Scene "Arena" requires Class "Lever" (plugins/tools/assets/Lever.class.hasset), which the export could not pack: its plugin "Tools" is disabled.'],
     ["a placed actor's Class that is gone", { classReferences: ["Goblin"], requiredClassReferences: ["Goblin"] }, () => {},
       'Scene "Arena" requires Class Goblin, which is not in the project.'],
+    ["a Class of an extension that is off", { classReferences: ["Talker"], requiredClassReferences: ["Talker"] }, () => {},
+      'Scene "Arena" requires Class Talker, which is not in the project. It belongs to the extension "Dialogue", which is off. Turn it on in Project Settings > Project Extensions.'],
     ["a Hard asset", { dependencies: ["wood"], requiredDependencies: ["wood"] }, () => {},
       'Scene "Arena" requires Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export could not pack: its plugin "Tools" is disabled.'],
   ])("fails, naming %s", async (_case, scene, edit, message) => {
@@ -366,7 +369,7 @@ describe("exportProjectGameArtifact physics engines", () => {
     const projectService = {
       guid: "project-guid", plugins: [],
       registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
-      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: () => null },
       listExportAssets: async () => assets,
       loadDocument: read,
       loadDocumentWithChunks: async (kind: string, path: string) => ({ document: await read(kind, path), header: assets.find((asset) => asset.path === path)!.header, chunks: new Map() }),

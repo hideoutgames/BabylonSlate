@@ -8,7 +8,7 @@ import {
   writeProjectExtension,
   type ExtensionSettings,
 } from "@haptic/assets";
-import { loadExtensionGameLibraries, type ExtensionGameLibrary } from "@haptic/core";
+import { extensionGeneratedGuid, loadExtensionGameLibraries, type ExtensionGameLibrary } from "@haptic/core";
 import { convertGlslToMaterial } from "@haptic/shader-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { EditorExtensionService, type EditorExtensionWriteOptions } from "./editor-extension-service";
@@ -568,6 +568,21 @@ describe("EditorExtensionService code files and gameplay packages", () => {
         settingsPath: "extensions/talk/extension.json", contentPath: "extensions/talk/assets", source: "project", readOnly: false, settings }]))
         .toEqual(["\"Talk\" declares asset type \"Dialogue\" with graph type \"quest\", which it does not declare, so those assets cannot open. Declare the graph type, or change the asset type's graph."]);
     });
+  });
+
+  it("names an extension that is off for the Classes and Enums it would bring", async () => {
+    const { project, service } = await fixture();
+    await gameplayPackage(project, "talk", "export const ready = true;", {
+      displayName: "Dialogue",
+      contributes: normalizeExtensionContributions({
+        classes: [{ id: "Talker", displayName: "Talker", parent: "Actor" }], enums: [{ id: "Mood", displayName: "Mood", members: [{ name: "Calm" }] }],
+      }),
+    });
+    const refs = ["Talker", extensionGeneratedGuid("talk", "class", "Talker"), extensionGeneratedGuid("talk", "enum", "Mood"), "Goblin"];
+    await service.refresh({ talk: { enabled: false } });
+    expect(refs.map((ref) => service.offExtensionWith(ref))).toEqual(["Dialogue", "Dialogue", "Dialogue", null]);
+    await service.refresh({ talk: { enabled: true } });
+    expect(refs.map((ref) => service.offExtensionWith(ref))).toEqual([null, null, null, null]);
   });
 
   it("rejects two enabled gameplay packages that claim one Library Name", async () => {

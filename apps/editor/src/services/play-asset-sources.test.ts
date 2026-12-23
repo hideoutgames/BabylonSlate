@@ -1601,7 +1601,7 @@ describe("Play source reads overlap without changing order", () => {
   });
 });
 
-type FixtureAsset = { guid: string; name: string; type: string; path: string; payload: Record<string, unknown>; requires?: string[]; parentClass?: string; chunked?: boolean };
+type FixtureAsset = { guid: string; name: string; type: string; path: string; payload: Record<string, unknown>; requires?: string[]; requiresClasses?: string[]; parentClass?: string; chunked?: boolean };
 
 /** A project whose catalogs name the given required dependencies; `chunked` stores the payload in its document chunk. */
 async function missingAssetFixture(assets: readonly FixtureAsset[]) {
@@ -1613,6 +1613,7 @@ async function missingAssetFixture(assets: readonly FixtureAsset[]) {
     await storage.writeBinary(asset.path, await encodeHasset({ header: {
       guid: asset.guid, name: asset.name, type: asset.type, version: currentFormat(asset.type), engineVersion: "0.0.0", mode: "thin",
       payload: asset.chunked ? {} : asset.payload, dependencies: requires, requiredDependencies: requires, dependencyMetadataVersion: 1,
+      ...(asset.requiresClasses ? { classReferences: asset.requiresClasses, requiredClassReferences: asset.requiresClasses } : {}),
       ...(asset.type === "Class" ? { parentClass: asset.parentClass ?? "Actor", requiredVariableNames: [] } : {}),
     }, chunks: asset.chunked ? [{ id: "document", kind: "document", mime: "application/json", data: new TextEncoder().encode(JSON.stringify(asset.payload)) }] : [] }));
   }
@@ -1685,6 +1686,39 @@ describe("Play missing required assets", () => {
     });
     expect(host.compile).not.toHaveBeenCalled();
     expect(loading.snapshot().entries).toEqual([]);
+    loading.dispose();
+  });
+
+  it("names what uses a Class that does not exist, and the extension that has it when that is off", async () => {
+    const { host, loading } = await missingAssetFixture([
+      { ...MAIN, requires: ["tutor"], requiresClasses: ["Vanished"], payload: { name: "Main", actors: [
+        { id: "vase", name: "Vanished", classId: "Actor", components: [] }, { id: "gone", name: "Goblin", classId: "Vanished", components: [] },
+      ] } },
+      { guid: "tutor", name: "TutorLayer", type: "Class", path: "assets/TutorLayer.class.hasset", requiresClasses: ["DialoguePlayer", "Vanished"],
+        payload: { nodes: [{ id: "make", type: "object.create", position: { x: 0, y: 0 }, data: { "default:class": "DialoguePlayer" } }], edges: [] } },
+    ]);
+    const preparing = acquirePlayAssetSources({ ...host, offExtensionWith: (ref) => ref === "DialoguePlayer" ? "Dialogue" : null }, ["main"], options);
+    const failure = await requiredAssetFailure(preparing);
+    expect(failure!.problems).toMatchObject([
+      { code: "play.missing_asset", guid: "Vanished", location: { actorId: "gone", actorName: "Goblin" },
+        message: "\"Goblin\" in Scene \"Main\" uses a Class that does not exist: Vanished.",
+        diagnostic: { assetGuid: "main", actorId: "gone" } },
+      { code: "play.missing_asset", guid: "DialoguePlayer", location: { nodeId: "make" },
+        message: "Class \"TutorLayer\" uses a Class that does not exist: DialoguePlayer. It belongs to the extension \"Dialogue\", which is off. Turn it on in Project Settings > Project Extensions.",
+        diagnostic: { assetGuid: "tutor", nodeId: "make" } },
+    ]);
+    expect(failure!.problems).toHaveLength(2);
+    loading.dispose();
+  });
+
+  it("asks for distinct names when a Class a Scene uses is several assets", async () => {
+    const goblin = { name: "Goblin", type: "Class", payload: { nodes: [], edges: [] } };
+    const { host, loading } = await missingAssetFixture([
+      { ...MAIN, requiresClasses: ["Goblin"], payload: { name: "Main", actors: [{ id: "gone", name: "Enemy", classId: "Goblin", components: [] }] } },
+      { ...goblin, guid: "goblin-a", path: "assets/a/Goblin.class.hasset" }, { ...goblin, guid: "goblin-b", path: "assets/b/Goblin.class.hasset" },
+    ]);
+    await expect(acquirePlayAssetSources(host, ["main"], options))
+      .rejects.toThrow("\"Enemy\" in Scene \"Main\" uses a Class that several assets are: Goblin. Give them distinct names.");
     loading.dispose();
   });
 

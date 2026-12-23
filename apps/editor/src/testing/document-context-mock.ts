@@ -90,6 +90,7 @@ function inertExtensionService(): DocumentsValue["extensionService"] {
     getOverrides: () => ({}),
     gameLibraries: async () => [],
     getGameplayExtensions: () => [],
+    offExtensionWith: () => null,
     setSettingValues: noop,
     run: async () => undefined,
     propertyEditor: () => undefined,

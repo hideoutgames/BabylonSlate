@@ -226,6 +226,7 @@ export async function exportProjectGameArtifact(
     plugins,
     parentOf: classParentLookup(everyPlugin),
     setting: (ref) => exportDocument && !isLockedEngineClassId(ref) ? projectSettingNaming(exportDocument, ref) : null,
+    offExtensionWith: (ref) => projectService.extensions.offExtensionWith(ref),
   });
   if (references.errors.length > 0) return { ok: false as const, error: references.errors.join("\n") };
 

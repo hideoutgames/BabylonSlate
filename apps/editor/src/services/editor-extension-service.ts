@@ -1,5 +1,5 @@
 import {
-  classIdForAssetPath, ENGINE_VERSION, EXTENSION_GRAPH_PAYLOAD_KEY, isClassAssetType, isExtensionGraphAssetType, platformSymbols,
+  classIdForAssetPath, ENGINE_VERSION, EXTENSION_GRAPH_PAYLOAD_KEY, extensionGeneratedGuid, isClassAssetType, isExtensionGraphAssetType, platformSymbols,
   type BuildPlatform, type ExtensionCompiledGraph, type ExtensionGameLibrary, type ExtensionLibraryAsset, type ProjectStorage,
 } from "@haptic/core";
 import {
@@ -716,6 +716,17 @@ export class EditorExtensionService {
   }
 
   getOverrides(): ExtensionOverrides { return { ...this.overrides }; }
+
+  /**
+   * Display Name of an installed extension that is off, or waits for one that is, whose settings declare the Class
+   * `ref` names (by id or its generated asset's guid) or the Enum with that guid; null when none does.
+   */
+  offExtensionWith(ref: string): string | null {
+    return this.state.entries.find(({ extensionGuid, settings: { contributes } }) =>
+      !this.order.some((entry) => entry.extensionGuid === extensionGuid)
+      && (contributes.classes?.some(({ id }) => id === ref || extensionGeneratedGuid(extensionGuid, "class", id) === ref)
+        || contributes.enums?.some(({ id }) => extensionGeneratedGuid(extensionGuid, "enum", id) === ref)))?.settings.displayName ?? null;
+  }
 
   /**
    * The project's stored settings values. Running extensions see their
