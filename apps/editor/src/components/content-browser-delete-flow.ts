@@ -319,6 +319,12 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
     setDeleteProgress({ done, total, currentName: "Preparing Deletion" });
     setOperationError(null);
     try {
+      // A folder that cannot go is known now: refuse before a tab closes or a reference changes.
+      for (const path of folders) {
+        const from = contentBrowserFolderOps(path, browserRoots);
+        const refused = assetRegistry.folderDeleteError(from.rootId, from.relative);
+        if (refused) throw new Error(refused);
+      }
       await reportProgress("Preparing Deletion");
       if (classReplacements.length > 0) {
         validateClassDeletionReplacements(classReplacements, referenceAssets, deletingGuids);
@@ -332,10 +338,14 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
           const from = contentBrowserFolderOps(path, browserRoots);
           await reportProgress(path);
           closeDocumentsForPaths(containedAssetPaths(allAssets, path));
-          await assetRegistry.deleteFolder(from.rootId, from.relative);
-          removedFolders.push(path);
-          for (const asset of allAssets) {
-            if (asset.path.startsWith(`${path}/`)) removedGuids.add(asset.header.guid);
+          try {
+            await assetRegistry.deleteFolder(from.rootId, from.relative);
+            removedFolders.push(path);
+          } finally {
+            // A deletion that fails partway has already removed some of the assets.
+            for (const asset of allAssets) {
+              if (asset.path.startsWith(`${path}/`) && !assetRegistry.getByGuid(asset.header.guid)) removedGuids.add(asset.header.guid);
+            }
           }
           done += 1;
           setSelectedFolderPath((current) =>

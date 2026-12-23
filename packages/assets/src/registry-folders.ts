@@ -37,14 +37,19 @@ export function portableSubtreeError(host: RegistryHost, fromPath: string, toPat
   return null;
 }
 
+/** Why the folder cannot be deleted: the recursive remove would also delete a file the index does not show. Null when it can. */
+export function folderDeleteError(host: RegistryHost, rootId: string, folderPath: string): string | null {
+  const hidden = unlistedFileIn(host, rootId, folderPath);
+  return hidden ? `Cannot delete ${folderPath}: it holds ${hidden}` : null;
+}
+
 export async function deleteFolderUnlocked(host: RegistryHost, rootId: string, relativeFolder: string): Promise<void> {
   const root = host.getRootOrThrow(rootId);
   host.assertWritable(root);
   const storage = host.storageOf(root);
   const folderPath = joinRootPath(root, relativeFolder);
-  // The recursive remove below would also delete files the index does not show.
-  const hidden = unlistedFileIn(host, rootId, folderPath);
-  if (hidden) throw new Error(`Cannot delete ${folderPath}: it holds ${hidden}`);
+  const refusal = folderDeleteError(host, rootId, folderPath);
+  if (refusal) throw new Error(refusal);
   for (const asset of [...host.byGuid.values()]) {
     if (asset.rootId === rootId && isWithinFolder(asset.path, folderPath)) {
       await host.deleteAssetUnlocked(asset.header.guid);
