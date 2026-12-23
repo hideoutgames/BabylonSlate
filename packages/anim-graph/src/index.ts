@@ -11,6 +11,7 @@ export {
   animPoseGraphs,
   animCachedPoseNames,
   animPoseScriptClassId,
+  animTransitionLabel,
   createDefaultAnimGraph,
   createDefaultAnimationObjectGraph,
   createDefaultTransitionRuleGraph,

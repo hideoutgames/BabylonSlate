@@ -121,7 +121,7 @@ const MATH_NODES: NodeDefinition[] = [
   helperNode("math.clampAngle", "Clamp Angle", "math",
     [["angle", "Angle", FLOAT], ["minAngle", "Min Angle Degrees", FLOAT, -90], ["maxAngle", "Max Angle Degrees", FLOAT, 90]], out(FLOAT),
     "__util_clampAngle", "a, lo, hi",
-    "{ const n = __util_normalizeAxis; const half = (((hi - lo) % 360) + 360) % 360 / 2; const center = n(lo + half);"
+    "{ const n = __util_normalizeAxis; if (hi - lo >= 360) return n(a); const half = (((hi - lo) % 360) + 360) % 360 / 2; const center = n(lo + half);"
       + " const d = n(a - center); return d > half ? n(center + half) : d < -half ? n(center - half) : n(a); }", ["limit angle"],
     [NORMALIZE_AXIS]),
   pureNode("math.xor", "Xor Bool", "math", ab(BOOL), out(BOOL), (a, b) => `((${a}) !== (${b}))`, ["xor", "exclusive or"]),
