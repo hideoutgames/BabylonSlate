@@ -477,6 +477,13 @@
   opacity: 1;
 }
 
+/* The side chosen first with Tap to Connect Pins. */
+.anim-state-handle-source[data-chosen="true"]::after {
+  border-color: var(--primary);
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
 /* Hover or selection brings every side's ring to full strength. */
 .anim-state-node:hover .anim-state-handle-source::after,
 .anim-state-node-selected .anim-state-handle-source::after {
