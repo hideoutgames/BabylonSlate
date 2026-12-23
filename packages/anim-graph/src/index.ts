@@ -26,6 +26,7 @@ export {
   animAliasStates,
   parseAnimGraphDocument,
   resolveAnimGraphClips,
+  resolvedBlendSpace,
   resolvedClipAdditive,
   validateAnimGraph,
   animGraphScriptClassId,
