@@ -84,6 +84,7 @@ The editor camera you move in **Edit** does not change the game camera. Authored
 While a Simulation runs, the simulated scene's **Inspector** shows the runtime object you select in the **Outliner** or, in **Edit**, in the viewport: its **Local Transform**, then its properties and variables, and for a component the parameters of its Material or particle system. **Search Runtime Properties** filters them; a long list shows one page at a time.
 
 - An edit changes the running game at once. The line under the field reads **Pending…**, then **Applied**, or says why it failed.
+- Numbers, text, checkboxes, vectors and colors can be edited. Lists, maps and objects only show their value.
 - A property marked **Restart Required** only takes a new value in a new session, and a **Read-only** one cannot be changed.
 - Pause before placing a moving actor, so gameplay does not overwrite its pose.
 - **Inspect Value** shows the items of an array or map as they were when you chose it.
