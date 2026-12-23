@@ -716,6 +716,40 @@ describe("AssetRegistry", () => {
     expect(registry.list({ type: "Skeleton" })).toHaveLength(1);
   });
 
+  it("imports nothing from a file that would add to an asset whose file must not be written, such as one a teammate locked", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets", true);
+    const locked = new Set<string>();
+    const registry = new AssetRegistry(storage, { writeRefusal: (path) => (locked.has(path) ? "Locked by Kari." : null) });
+    await registry.mountRoot(projectContentRoot());
+    const rig = (joints: string[]) => new TextEncoder().encode(JSON.stringify({
+      asset: { version: "2.0" },
+      nodes: [
+        ...joints.map((name, index) => ({ name, translation: [0, 0.5, 0], ...(index + 1 < joints.length ? { children: [index + 1] } : {}) })),
+        { name: "Body", mesh: 0, skin: 0 },
+      ],
+      meshes: [{ primitives: [] }],
+      skins: [{ joints: joints.map((_, index) => index) }],
+    }));
+    const skeleton = (await registry.importFile("project", "", "knight.gltf", rig(["Hips", "Spine"])))
+      .find((asset) => asset.header.type === "Skeleton")!;
+    locked.add(skeleton.path);
+    const before = { files: registry.list().map((asset) => asset.path), bytes: await storage.readBinary(skeleton.path) };
+
+    await expect(registry.importFile("project", "", "rogue.gltf", rig(["Hips", "Spine", "Head"])))
+      .rejects.toThrow("Can't change the Skeleton knight_Skeleton. Locked by Kari.");
+    expect(await storage.readBinary(skeleton.path)).toEqual(before.bytes);
+    expect(registry.list().map((asset) => asset.path)).toEqual(before.files);
+
+    // The same bones leave the Skeleton's file alone, so its lock does not matter.
+    const squire = await registry.importFile("project", "", "squire.gltf", rig(["Hips", "Spine"]));
+    expect(squire.find((asset) => asset.header.type === "Model")!.header.payload.skeletonGuid).toBe(skeleton.header.guid);
+
+    locked.clear();
+    await registry.importFile("project", "", "rogue.gltf", rig(["Hips", "Spine", "Head"]));
+    expect((registry.getByGuid(skeleton.header.guid)!.header.payload.bones as unknown[]).length).toBe(3);
+  });
+
   it("removes a file's assets already written when its import is cancelled partway", async () => {
     const storage = await createStorage();
     await storage.mkdir("assets", true);

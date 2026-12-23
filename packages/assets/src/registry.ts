@@ -1,5 +1,5 @@
 import type { PendingWrites, ProjectStorage, StorageReadOptions } from "@haptic/core";
-import { classIdForAssetPath, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, isCodeAssetPath, nextAssetCopyName, SourceRevisionChangedError, uniqueAssetFileStem, foldNameCase, caseOnlyNameMessage, portablePathError } from "@haptic/core";
+import { assetTypeLabel, classIdForAssetPath, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, isCodeAssetPath, nextAssetCopyName, SourceRevisionChangedError, uniqueAssetFileStem, foldNameCase, caseOnlyNameMessage, portablePathError } from "@haptic/core";
 import type { HassetHeader } from "./hasset";
 import { ASSET_DEPENDENCY_METADATA_VERSION } from "./asset-dependencies";
 import { createVfsBlobStore, type BlobStore } from "./blob-store";
@@ -147,6 +147,7 @@ export class AssetRegistry {
   /** New assets held in memory until saved (`createAsset`'s `pending`). */
   private readonly pendingWrites: PendingWrites | null;
   private readonly storedValueTypes: AssetRegistryOptions["storedValueTypes"];
+  private readonly writeRefusal: AssetRegistryOptions["writeRefusal"];
 
   constructor(storage: ProjectStorage, options: AssetRegistryOptions = {}) {
     this.storage = storage;
@@ -158,6 +159,7 @@ export class AssetRegistry {
     this.runImport = options.runImport ?? importByExtension;
     this.pendingWrites = options.pendingWrites ?? null;
     this.storedValueTypes = options.storedValueTypes;
+    this.writeRefusal = options.writeRefusal;
     this.host = this.createHost();
   }
 
@@ -215,6 +217,7 @@ export class AssetRegistry {
       deleteAssetUnlocked: (guid) => this.deleteAssetUnlocked(guid),
       getRootOrThrow: (rootId) => this.getRootOrThrow(rootId),
       assertWritable: (root) => this.assertWritable(root),
+      assertAssetWritable: (asset) => this.assertAssetWritable(asset),
       storageOf: (root) => this.storageOf(root),
       pendingOf: (root) => this.pendingOf(root),
       blobsOf: (root) => this.blobsOf(root),
@@ -1094,6 +1097,12 @@ export class AssetRegistry {
     if (root.readOnly) {
       throw new Error(`${root.label ?? root.id} is read-only.`);
     }
+  }
+
+  private assertAssetWritable(asset: IndexedAsset): void {
+    this.assertWritable(this.getRootOrThrow(asset.rootId));
+    const refusal = this.writeRefusal?.(asset.path);
+    if (refusal) throw new Error(`Can't change the ${assetTypeLabel(asset.header.type)} ${asset.header.name}. ${refusal}`);
   }
 
   private storageForAsset(asset: IndexedAsset): ProjectStorage {

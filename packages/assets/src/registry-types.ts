@@ -133,6 +133,11 @@ export interface AssetRegistryOptions {
    * catalog; without one only Data Definitions and Structures type values.
    */
   storedValueTypes?: StoredValueTypesOf;
+  /**
+   * Why the file of an asset the project has must not be written now (a teammate's lock), or null. Asked before an
+   * import adds to one (a Font's representation, the bones a rig adds to its Skeleton) or removes what it added.
+   */
+  writeRefusal?: (path: string) => string | null;
 }
 
 /** See `AssetRegistryOptions.storedValueTypes`. */
@@ -227,6 +232,8 @@ export interface RegistryHost extends Pick<
   deleteAssetUnlocked(guid: string): Promise<void>;
   getRootOrThrow(rootId: string): ContentRoot;
   assertWritable(root: ContentRoot): void;
+  /** Rejects changing an asset's own file: its root is read-only, or `AssetRegistryOptions.writeRefusal` refuses it. */
+  assertAssetWritable(asset: IndexedAsset): void;
   storageOf(root: ContentRoot): ProjectStorage;
   /** The pending writes of a root on the registry's own storage, else null. */
   pendingOf(root: ContentRoot): PendingWrites | null;

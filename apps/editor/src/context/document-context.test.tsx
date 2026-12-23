@@ -2947,6 +2947,34 @@ describe("DocumentProvider Save All and files someone else has locked", () => {
     expect(documents().saveFailed?.purpose).toBe("play");
   });
 
+  it("refuses an import that would add bones to a Skeleton a teammate has locked, and imports nothing", async () => {
+    await openProject();
+    const registry = documents().assetRegistry!;
+    const rig = (joints: string[]) => new TextEncoder().encode(JSON.stringify({
+      asset: { version: "2.0" },
+      nodes: [
+        ...joints.map((name, index) => ({ name, translation: [0, 0.5, 0], ...(index + 1 < joints.length ? { children: [index + 1] } : {}) })),
+        { name: "Body", mesh: 0, skin: 0 },
+      ],
+      meshes: [{ primitives: [] }],
+      skins: [{ joints: joints.map((_, index) => index) }],
+    }));
+    const knight = await act(() => registry.importFile("project", "", "knight.gltf", rig(["Hips", "Spine"])));
+    const skeleton = knight.find((asset) => asset.header.type === "Skeleton")!;
+    const fake = new FakeLockProvider();
+    fake.addTheirs(skeleton.path, "Teammate");
+    const hosts = await signedInHosts();
+    await act(() => documents().sourceControl.configure({
+      settings: MANUAL_SOURCE_CONTROL, projectKey: documents().projectGuid, platform: "electron", testMode: true, hosts, fake,
+    }));
+    await act(() => documents().sourceControl.refresh());
+
+    await expect(act(() => registry.importFile("project", "", "rogue.gltf", rig(["Hips", "Spine", "Head"]))))
+      .rejects.toThrow(/^Can't change the Skeleton knight_Skeleton\. Locked by Teammate\./);
+    expect(registry.getByGuid(skeleton.header.guid)!.header.payload.bones).toHaveLength(2);
+    expect(registry.list().filter((asset) => asset.header.name.startsWith("rogue"))).toEqual([]);
+  });
+
   it("settles each document it wrote when a later one fails on a full disk, and names the full disk", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;

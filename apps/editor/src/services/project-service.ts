@@ -274,6 +274,7 @@ export class ProjectService {
   /** Engine Extensions' storage, for the roots of engine gameplay extensions. */
   private engineExtensionStorage: ProjectStorage | null = null;
   private readonly ownWriteListeners = new Set<(write: OwnAssetWrite) => void>();
+  private assetWriteRefusal: ((path: string) => string | null) | null = null;
   private readonly ownSetChangeListeners = new Set<(change: OwnAssetSetChange) => void>();
   private readonly diagnostics: string[] = [];
   private readonly diagnosticListeners = new Set<(line: string) => void>();
@@ -627,6 +628,11 @@ export class ProjectService {
     return () => {
       this.ownWriteListeners.delete(listener);
     };
+  }
+
+  /** Why an import must not add to the asset at a path now (someone else's lock), or null (`AssetRegistryOptions.writeRefusal`). */
+  setAssetWriteRefusal(refusalFor: ((path: string) => string | null) | null): void {
+    this.assetWriteRefusal = refusalFor;
   }
 
   private readonly reportOwnAssetWrite = (write: OwnAssetWrite): void => {
@@ -1402,6 +1408,7 @@ export class ProjectService {
       generationClock: this.registryClock,
       runImport: runImportOffMainThread,
       storedValueTypes,
+      writeRefusal: (path) => this.assetWriteRefusal?.(path) ?? null,
     });
     registry.setEncodePipeline(this.textures.queue, {
       ...DEFAULT_TEXTURE_ENCODE_SETTINGS,
