@@ -3,10 +3,11 @@ import v8 from "node:v8";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import { createActor, createDocumentRef, createEmptyProject, documentId, normalizeSceneLayer, SCENE_SCHEMA_VERSION, type TrustGatedNode } from "@haptic/core";
+import { createDefaultBehaviourTree, createDefaultBlackboard, type BehaviourTreeDocument } from "@haptic/behaviour-tree";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { createInProcessRuntime } from "@haptic/runtime";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import type { Diagnostic } from "@haptic/scripting";
+import { isBlockingError, type Diagnostic } from "@haptic/scripting";
 import {
   AssetFormatVersionError,
   AssetRegistry,
@@ -30,7 +31,9 @@ import { acquirePlayAssetSources, acquirePlayStartupSources, createMergedPlaySou
 import type { TrustGateFinding } from "./trust-gate";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import { playAnimClipCatalog } from "../lib/anim-clip-catalog";
-import type { OpenDocument } from "./document-service";
+import { DocumentService, type OpenDocument } from "./document-service";
+import { createPlayContentService } from "./play-content-service";
+import type { ProjectService } from "./project-service";
 import { PlayAssetPreparationError, PlayRequiredAssetError, PlayContentError, PlayScriptCompileError, playRequiredAssetErrorOf } from "./play-asset-problems";
 
 /** The PlayRequiredAssetError a preparation failed with, as the preparation error's cause. */
@@ -1625,6 +1628,84 @@ describe("Play missing required assets", () => {
     const preparing = acquirePlayAssetSources({ ...host, documentOverrides: playDocumentOverrides(registry, [open]) }, ["main"], options);
     await expect(preparing).rejects.toThrow("2D Rich Text on \"Edited\" in Scene Layer \"HUD\" uses an asset that does not exist: MISSING_ID (Text).");
     expect(await requiredAssetFailure(preparing)).toMatchObject({ location: { actorId: "edited", componentId: "rich", property: "text" } });
+    loading.dispose();
+  });
+});
+
+describe("Play Behaviour Trees", () => {
+  /** A Scene whose NPC runs `tree` with the Blackboard given on its component, and Blackboards `board-a` and `board-b`. */
+  async function treeFixture(tree: BehaviourTreeDocument, componentBlackboard: string | null) {
+    const documents: Array<{ guid: string; type: string; payload: unknown }> = [
+      { guid: "scene", type: "Scene", payload: { name: "Scene", actors: [createActor("npc", "Npc", { components: [
+        { id: "bt", classId: "BehaviourTreeComponent", properties: { treeGuid: "tree", blackboardGuid: componentBlackboard } }] })] } },
+      { guid: "tree", type: "BehaviourTree", payload: tree },
+      { guid: "board-a", type: "Blackboard", payload: createDefaultBlackboard("A") },
+      { guid: "board-b", type: "Blackboard", payload: createDefaultBlackboard("B") },
+    ];
+    const storage = new MemoryStorageAdapter();
+    await storage.pickProjectFolder();
+    await storage.mkdir("assets");
+    for (const { guid, type, payload } of documents) {
+      const stored = payload as Record<string, unknown>;
+      await storage.writeBinary(`assets/${guid}.hasset`, await encodeHasset({ header: {
+        guid, name: guid, type, version: type === "Scene" ? SCENE_SCHEMA_VERSION : currentFormat(type), engineVersion: "0.0.0", mode: "thin",
+        payload: stored, ...collectAssetDependencyMetadata(type, stored), dependencyMetadataVersion: 1,
+      }, chunks: [] }));
+    }
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const loading = createRegistryAssetLoadingService(registry, { projectId: "trees" });
+    return { registry, loading };
+  }
+
+  it.each([
+    ["over the tree's own", "board-a"],
+    ["for a tree without one", null],
+  ])("loads the Blackboard set on the component %s", async (_case, treeBlackboard) => {
+    const { registry, loading } = await treeFixture({ ...createDefaultBehaviourTree("tree"), blackboardGuid: treeBlackboard }, "board-b");
+    const host: PlayAssetSourceHost = { registry, project: createEmptyProject("Trees"), createScope: (owner) => loading.createScope(owner),
+      compile: async () => ({ bundles: [], diagnostics: [] }) };
+    const prepared = await acquirePlayAssetSources(host, ["scene"], { consumer: "Play Scene", signal: new AbortController().signal });
+    const loaded = prepared.controls.flatMap((control) => control.type === "loadBehaviourTrees" ? control.blackboards ?? [] : []);
+    expect(loaded.map((entry) => entry.guid)).toContain("board-b");
+    prepared.release();
+    loading.dispose();
+  });
+
+  it.each([
+    ["clears the errors of a tree fixed since the last one", true],
+    ["blocks on an error made since the last one", false],
+  ])("checks the trees at each Play, which %s, without compiling scripts again", async (_case, brokenFirst) => {
+    const fixed = createDefaultBehaviourTree("tree");
+    const broken: BehaviourTreeDocument = { ...fixed, nodes: fixed.nodes.filter((node) => node.id !== "task")
+      .map((node) => node.id === "sequence" ? { ...node, children: [] } : node) };
+    const { registry, loading } = await treeFixture(brokenFirst ? broken : fixed, null);
+    const project = createEmptyProject("Trees");
+    const playContent = createPlayContentService({
+      documents: new DocumentService(),
+      project: { guid: "project", plugins: [], registry,
+        loadDocument: async (_kind: string, path: string) => structuredClone(registry.getByPath(path)!.header.payload),
+        documentContentFromStored: (_kind: string, stored: { payload: unknown }) => structuredClone(stored.payload),
+        guidForPath: (path: string) => registry.getByPath(path)?.header.guid ?? null } as unknown as ProjectService,
+      readAssetChunk: async () => null, projectDocument: () => project, onPreviewScriptsCompiled: () => {},
+    });
+    const compile = vi.fn(playContent.collectPlayPreviewScripts);
+    // One press of Play with the tree open and edited to `tree`, or as saved.
+    const play = async (tree?: BehaviourTreeDocument) => {
+      const ref = createDocumentRef("behaviour-tree", "assets/tree.hasset");
+      const open = tree ? [{ id: documentId(ref), ref, content: structuredClone(tree) as unknown as Record<string, unknown>, dirty: true, layout: null }] : [];
+      const host: PlayAssetSourceHost = { registry, project, documentOverrides: playDocumentOverrides(registry, open),
+        createScope: (owner) => loading.createScope(owner, { keep: true }),
+        compile: (required, storedDocuments) => compile(required, open, project, { storedDocuments }),
+        checkContent: playContent.checkPlayContent };
+      const { prepared } = await acquirePlayStartupSources(host, "scene", [], { consumer: "Play Scene", signal: new AbortController().signal });
+      prepared.release();
+      return prepared.diagnostics.filter(isBlockingError).map((entry) => [entry.severity, entry.code, entry.assetGuid, entry.graphId]);
+    };
+    const problem = ["error", "bt.composite_empty", "assets/tree.hasset", "behaviour-tree:assets/tree.hasset"];
+    expect(await play()).toEqual(brokenFirst ? [problem] : []);
+    expect(await play(brokenFirst ? fixed : broken)).toEqual(brokenFirst ? [] : [problem]);
+    expect(compile).toHaveBeenCalledTimes(1);
     loading.dispose();
   });
 });

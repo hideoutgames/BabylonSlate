@@ -383,7 +383,7 @@ export function playBlockedWording(diagnostics: readonly Diagnostic[], contentDi
   return {
     title: kind === "compile" ? "Compile Errors" : kind === "content" ? "Content Errors" : "Compile and Content Errors",
     description: kind === "content"
-      ? "Fix these problems in the game's Scenes, Timeline Clips or values before Play, or play anyway. Choose a row to go to it."
+      ? "Fix these problems in the game's Scenes, Timeline Clips, Behaviour Trees or values before Play, or play anyway. Choose a row to go to it."
       : "Fix errors before Play, or play anyway. Choose a row to go to it.",
     simulationDescription: kind === "content"
       ? "Simulation runs only when the game's content has no errors. Fix these problems, then press Simulate again. Choose a row to go to it."

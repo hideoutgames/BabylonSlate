@@ -2,21 +2,20 @@ import { documentId } from "@haptic/core";
 import { parseBehaviourTreeDocument, parseBlackboardDocument, validateBehaviourTree } from "@haptic/behaviour-tree";
 import type { Diagnostic } from "@haptic/scripting";
 
-/** The registry fields the check reads. */
+/** The asset fields the check reads. */
 type TreeAsset = { path: string; header: { guid: string; type: string } };
 
 /**
- * Behaviour Tree validation for Play and Compile: every tree among `assets` (only those in `requiredGuids` when it is
- * given, as Play's closure), each checked against its Blackboard's keys, as the tree's editor checks it. Rows name
- * the tree's asset and document, so they group under it and open it. `read` returns a document's content, open or
- * stored; a tree or Blackboard that cannot be read is left to the loader that reports it.
+ * Behaviour Tree validation for Play and Compile: every tree among `assets` (Play's closure, or the whole project),
+ * each checked against its Blackboard's keys, as the tree's editor checks it. Rows name the tree's asset and document,
+ * so they group under it and open it. `read` returns a document's content, open or stored; a tree or Blackboard that
+ * cannot be read is left to the loader that reports it.
  */
 export async function behaviourTreePlayDiagnostics(
   assets: readonly TreeAsset[],
   read: (kind: "behaviour-tree" | "blackboard", path: string) => Promise<unknown>,
-  requiredGuids?: ReadonlySet<string>,
 ): Promise<Diagnostic[]> {
-  const trees = assets.filter((asset) => asset.header.type === "BehaviourTree" && (!requiredGuids || requiredGuids.has(asset.header.guid)));
+  const trees = assets.filter((asset) => asset.header.type === "BehaviourTree");
   const pathByGuid = new Map(assets.map((asset) => [asset.header.guid, asset.path]));
   const results = await Promise.all(trees.map(async (asset) => {
     const tree = parseBehaviourTreeDocument(await read("behaviour-tree", asset.path).catch(() => null));

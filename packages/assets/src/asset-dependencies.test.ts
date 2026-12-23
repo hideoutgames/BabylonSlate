@@ -59,6 +59,11 @@ describe("typed asset dependencies", () => {
     }
   });
 
+  it("requires the Blackboard a Behaviour Tree component overrides its tree's with", () => {
+    const npc = { classId: "BehaviourTreeComponent", properties: { treeGuid: "tree", blackboardGuid: "board" } };
+    expect(collectAssetDependencyMetadata("Scene", { actors: [{ classId: "Actor", components: [npc] }] }).requiredDependencies).toEqual(["board", "tree"]);
+  });
+
   it("requires every state Material a 2D Button names, set or not in its current state", () => {
     const button = { classId: "2DButtonComponent", properties: { normalMaterialGuid: "normal", hoveredMaterialGuid: "hovered", pressedMaterialGuid: "pressed",
       disabledMaterialGuid: "disabled", focusedMaterialGuid: "focused", enabled: true } };
