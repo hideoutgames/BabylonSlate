@@ -3,6 +3,7 @@ import {
   documentKindForAssetType,
   PROJECT_FILE,
   type AssetDocumentKind,
+  type CodeAssetPayload,
   type ProjectDocument,
   type ProjectStorage,
   type SerializedGraph,
@@ -27,6 +28,7 @@ import { validateClassDeletionReplacements } from "../lib/class-deletion";
 import { classIdFromClassAsset, classLineageAuthoredComponents, isEngineClassId } from "../lib/class-asset-lookup";
 import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import { storedValueTypes } from "./member-reference-scan";
+import { CodeSourceChangedError } from "./code-source-conflict";
 import type { ProjectService } from "./project-service";
 
 /** Stored payloads requested at once by a delete repair: the document being repaired plus the three after it. */
@@ -45,6 +47,11 @@ export interface ReferenceRepairHost extends Pick<ProjectService, "loadDocument"
   readStoredAssetDocument(kind: AssetDocumentKind, path: string): Promise<StoredDocument>;
   /** What `loadDocument` makes of a stored payload. */
   documentContent(kind: AssetDocumentKind, raw: StoredDocument): DocumentContent;
+  /**
+   * Taken before a rewrite of a Code asset's `.ts` from `rewriteOf` to `written`: puts the file back, and the revision
+   * its tab knows. Resolves false, leaving the file alone, when it holds neither text (another app saved it).
+   */
+  backupCodeSource(path: string, rewriteOf: string, written: string): Promise<() => Promise<boolean>>;
 }
 
 /**
@@ -109,6 +116,8 @@ async function planClassReferenceReplacements(
     path: string;
     content: DocumentContent;
     parentClass: string | null;
+    /** The text read from a Code asset's `.ts`, which its rewrite replaces. */
+    rewriteOf?: string;
   }> = [];
   for (const asset of assets) {
     if (deletingGuids.has(asset.header.guid)) continue;
@@ -126,17 +135,35 @@ async function planClassReferenceReplacements(
     if (registry.getRoot(asset.rootId)?.readOnly || isPluginDocumentReadOnly(host.plugins(), asset.path)) {
       throw new Error(`${asset.path} is read-only and still references a selected Class.`);
     }
-    plans.push({ kind, path: asset.path, content: leavesComponents ? withoutParentComponents(walked.value) : walked.value, parentClass });
+    plans.push({ kind, path: asset.path, content: leavesComponents ? withoutParentComponents(walked.value) : walked.value, parentClass,
+      rewriteOf: kind === "code" ? (content as unknown as CodeAssetPayload).source : undefined });
   }
   return plans;
 }
 
-/** The current bytes of each planned referrer, to restore if a later write fails. */
-function backupFiles(host: ReferenceRepairHost, plans: ReadonlyArray<{ path: string }>) {
-  return Promise.all(plans.map(async ({ path }) => {
+/** The current bytes of each planned referrer, and of the `.ts` a Code plan changes, to restore if a later write fails. */
+function backupFiles(host: ReferenceRepairHost, plans: ReadonlyArray<{ path: string; content: DocumentContent; rewriteOf?: string }>) {
+  return Promise.all(plans.map(async ({ path, content, rewriteOf }) => {
     const storage = host.storageFor(path);
-    return { path, storage, bytes: await storage.readBinary(path) };
+    const written = rewriteOf === undefined ? undefined : (content as unknown as CodeAssetPayload).source;
+    const restoreSource = rewriteOf !== undefined && written !== undefined && written !== rewriteOf
+      ? await host.backupCodeSource(path, rewriteOf, written)
+      : undefined;
+    return { path, storage, bytes: await storage.readBinary(path), restoreSource };
   }));
+}
+
+/** Puts back the `.ts` of each plan attempted before `error`; returns the ones that could not be. */
+async function restoreCodeSources(attempted: Awaited<ReturnType<typeof backupFiles>>, error: unknown): Promise<string[]> {
+  const failures: string[] = [];
+  for (const [index, { path, restoreSource }] of attempted.entries()) {
+    if (!restoreSource) continue;
+    // The write that was refused wrote nothing: its file holds the outside edit that refused it.
+    const refused = index === attempted.length - 1 && error instanceof CodeSourceChangedError;
+    const restored = await restoreSource().catch(() => false);
+    if (!restored && !refused) failures.push(codeSourcePathFor(path));
+  }
+  return failures;
 }
 
 /** Validate all referrers before writing replacements; never delete a Class here. */
@@ -156,17 +183,16 @@ export async function replaceClassReferencesBeforeDelete(
   const plans = await planClassReferenceReplacements(host, replacements, deletingGuids, onProgress);
   await options?.beforeWrite?.(plans.map((plan) => plan.path));
   // Like a Class rename, the referrers are rewritten together or not at all.
-  // Each plan holds the text just read from its file, so a Code file edited outside is rewritten, not refused.
-  await writePlansTogether(host, plans, "Replacing Class references", onProgress, { fileRewrite: true });
+  // Each plan replaces the text just read from its file, so a Code file edited outside before is rewritten, not refused.
+  await writePlansTogether(host, plans, "Replacing Class references", onProgress);
 }
 
 /** Saves every plan, or, when one save fails, restores the files written so far and rethrows. */
 async function writePlansTogether(
   host: ReferenceRepairHost,
-  plans: ReadonlyArray<{ kind: AssetDocumentKind; path: string; content: DocumentContent; parentClass: string | null }>,
+  plans: ReadonlyArray<{ kind: AssetDocumentKind; path: string; content: DocumentContent; parentClass: string | null; rewriteOf?: string }>,
   operation: string,
   onProgress?: (path: string) => Promise<void>,
-  options?: { fileRewrite?: boolean },
 ): Promise<void> {
   const backups = await backupFiles(host, plans);
   let attempted = 0;
@@ -174,7 +200,7 @@ async function writePlansTogether(
     for (const plan of plans) {
       await onProgress?.(plan.path);
       attempted += 1;
-      await host.saveDocument(plan.kind, plan.path, plan.content, { parentClass: plan.parentClass, fileRewrite: options?.fileRewrite });
+      await host.saveDocument(plan.kind, plan.path, plan.content, { parentClass: plan.parentClass, rewriteOf: plan.rewriteOf });
     }
   } catch (error) {
     const failures: string[] = [];
@@ -182,6 +208,7 @@ async function writePlansTogether(
       try { await backup.storage.writeBinary(backup.path, backup.bytes); }
       catch { failures.push(backup.path); }
     }
+    failures.push(...await restoreCodeSources(backups.slice(0, attempted), error));
     try { await host.remountRegistry(); }
     catch { failures.push("Asset Registry"); }
     if (failures.length) throw new Error(`${operation} failed and some files could not be restored: ${failures.join(", ")}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
@@ -261,9 +288,12 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
   const settings = replaceClassAssetReferences(project.settings, replacements);
   await options?.beforeWrite?.([before.path, nextPath, ...plans.map((plan) => plan.path), ...(settings.changed ? [PROJECT_FILE] : [])]);
   const renamed = await registry.renameAsset(guid, newName, rename);
+  let attempted = 0;
   try {
+    // As before a Class delete, each plan replaces its file's own text, so a Code file edited outside before is rewritten, not refused.
     for (const plan of plans) {
-      await host.saveDocument(plan.kind, plan.path === before.path ? renamed.path : plan.path, plan.content, { parentClass: plan.parentClass });
+      attempted += 1;
+      await host.saveDocument(plan.kind, plan.path === before.path ? renamed.path : plan.path, plan.content, { parentClass: plan.parentClass, rewriteOf: plan.rewriteOf });
     }
     if (settings.changed) await host.storage.writeText(PROJECT_FILE, JSON.stringify({ ...project, settings: settings.value }, null, 2));
     return registry.getByGuid(guid)!;
@@ -285,6 +315,7 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
     for (const backup of backups) {
       if (backup.path !== before.path) await restore(backup.path, () => backup.storage.writeBinary(backup.path, backup.bytes));
     }
+    failures.push(...await restoreCodeSources(backups.slice(0, attempted), error));
     await restore(PROJECT_FILE, () => host.storage.writeText(PROJECT_FILE, projectText));
     await restore("Asset Registry", () => host.remountRegistry().then(() => {}));
     if (failures.length) throw new Error(`Class rename failed and some files could not be restored: ${failures.join(", ")}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });

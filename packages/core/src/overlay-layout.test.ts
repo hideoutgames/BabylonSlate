@@ -13,9 +13,9 @@ const round = (value: number) => Math.round(value * 1e6) / 1e6;
 const rounded = (rect: { x: number; y: number; width: number; height: number }) => ({ x: round(rect.x), y: round(rect.y), width: round(rect.width), height: round(rect.height) });
 const laid = (result: ReturnType<typeof resolveOverlayLayout>, id: string) => result.actors.find(entry => entry.id === id)!;
 const rect = (result: ReturnType<typeof resolveOverlayLayout>, key: string) => rounded(result.entries.get(key)!.rect);
-/** Every glyph 50 × (70 + 20) at the 100 px reference: at 32 px a 20 × 33 px cell (2 px padding each side). */
+/** Every glyph advances 62.5 (a space 40) and is 70 + 20 high at the 100 px reference: at 32 px 20 px a glyph, in lines 33 px high (2 px padding above and below). */
 const source: Text2DFontSource = {
-  glyph: () => ({ width: 50, ascent: 70, descent: 20 }),
+  glyph: (_stack, ch) => ({ width: ch === " " ? 40 : 62.5, ascent: 70, descent: 20 }),
   pixelGlyph: () => null,
   pixelLine: () => null,
 };
@@ -144,8 +144,8 @@ describe("desired sizes", () => {
     const properties = label("[b]Hi[/b]\n[size=64]W[/size][img=icon size=16]");
     const layout = layoutText2DComponent(properties, { rich: true, source });
     expect(desired("2DRichTextComponent", properties, { text: { source } })).toMatchObject({ width: round(layout.width), height: round(layout.height) });
-    // Line two: a 64 px W (36 px cell) and a 16 px image; it is the wider line.
-    expect(round(layout.width)).toBe(52);
+    // Line two: a 64 px W (40 px advance) and a 16 px image; it is the wider line.
+    expect(round(layout.width)).toBe(56);
   });
 
   it.each([

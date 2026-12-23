@@ -15,6 +15,7 @@ import { compileMaterialPlan, MATERIAL_BLOCK_PREFIX } from "./material-compiler"
 import { MaterialRecordReadBlock } from "./material-record";
 import { nodeBlockName } from "./test-support/material-node-blocks";
 import { materialParameterRevision } from "./material-parameters";
+import { isMaterialFallback } from "./material-fallback";
 import { MaterialLibrary } from "./material-library";
 import * as snapshots from "./snapshot-apply";
 
@@ -80,7 +81,7 @@ describe("material parameter bindings", () => {
       library.acceptsParameter(doc, "Missing", { kind: "float", value: 0.8 }),
     ).toBe(false);
   });
-  it("recompiles saved values for the same asset and retains the last good material on invalid edits", () => {
+  it("recompiles saved values for the same asset and draws the checkerboard on invalid edits", () => {
     const scene = host();
     const library = new MaterialLibrary();
     disposers.push(() => library.dispose());
@@ -94,7 +95,7 @@ describe("material parameter bindings", () => {
     expect(after).not.toBe(before);
     expect(after.getBlockByName(ROUGHNESS)).toMatchObject({ value: 0.8 });
     const invalid = { ...edited, nodes: [] };
-    expect(library.resolve(scene, "mat", invalid)).toBe(after);
+    expect(isMaterialFallback(library.resolve(scene, "mat", invalid))).toBe(true);
   });
   it("keeps RGBA color values mutable while exposing RGB to the surface shader", () => {
     const scene = host();

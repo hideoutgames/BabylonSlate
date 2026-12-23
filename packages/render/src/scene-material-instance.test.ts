@@ -15,6 +15,7 @@ import { EditorSceneSync } from "./editor-scene-sync";
 import { encodeTriangleGlb } from "./glb-test-fixtures";
 import { instanceParameterOf } from "./instance-parameters";
 import { setSceneInstancing } from "./instance-pool";
+import { isMaterialFallback } from "./material-fallback";
 import { MaterialLibrary } from "./material-library";
 import { applySceneToBabylonScene, editorComponentMeshName, editorMeshName } from "./scene-loader";
 import { authoredMaterialInstancePreparation } from "./authored-material-instance";
@@ -86,6 +87,19 @@ describe("saved component material instances", () => {
     f.sync.apply({ ...restored, actors: [restored.actors[0]!] });
     expect(f.scene.materials).not.toContain(otherMaterial);
     expect(f.scene.materials).toContain(shared);
+  });
+
+  it("draws the checkerboard for a component with values of its own while its Material does not compile", async () => {
+    const document = parameterDocument();
+    const intact = document.nodes;
+    document.nodes = [...intact, { id: "bogus", type: "math.doesNotExist", position: { x: 0, y: 0 }, properties: {} }];
+    const f = fixture(document);
+    const authored = sceneDocument({ Roughness: { kind: "float", value: 0.2 } });
+    f.sync.apply(authored);
+    await f.sync.whenEditorModelsReady();
+    const mesh = f.sync.meshForActor("actor")!;
+    expect(isMaterialFallback(mesh.material)).toBe(true);
+    await expect(authoredMaterialInstancePreparation(mesh) ?? Promise.resolve()).resolves.toBeUndefined();
   });
 
   it("leaves a decal's guide its own material when the decal has values of its own, which the decal pass draws", () => {

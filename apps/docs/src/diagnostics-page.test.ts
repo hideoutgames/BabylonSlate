@@ -39,6 +39,7 @@ const VALIDATOR_SOURCES = [
   "apps/editor/src/lib/code-validation.ts",
   "apps/editor/src/lib/code-compile.ts",
   "apps/editor/src/lib/code-api-compile.ts",
+  "apps/editor/src/lib/code-async-calls.ts",
   "apps/editor/src/lib/code-interfaces.ts",
   "apps/editor/src/lib/code-class-values.ts",
   "apps/editor/src/services/code-compiler.ts",

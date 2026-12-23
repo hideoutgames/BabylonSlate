@@ -380,7 +380,7 @@ function initializePlayer(
       });
       options.onDiagnostic?.(diagnostics);
     },
-    onMaterialDiagnostic: (diagnostic) => {
+    onMaterialDiagnostic: (diagnostic, assetGuid) => {
       options.onConsoleEvent?.({
         type: "log",
         message: diagnostic.message,
@@ -390,6 +390,7 @@ function initializePlayer(
         message: diagnostic.message,
         severity: diagnostic.severity ?? "error",
         code: diagnostic.code,
+        assetGuid,
         nodeId: diagnostic.nodeId,
       });
       options.onDiagnostic?.(diagnostics);

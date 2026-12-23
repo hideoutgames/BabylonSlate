@@ -79,8 +79,8 @@ test.describe("Scene Outliner folders", () => {
     await expect(page.getByTestId("outliner-duplicate-actor-1")).toBeVisible();
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await session.detach();
-    // Lifting the finger neither picks an item nor closes the menu, and the hold selected nothing.
+    // Lifting the finger neither picks an item nor closes the menu, and the hold selected the row.
     await expect(page.getByTestId("outliner-duplicate-actor-1")).toBeVisible();
-    await expect(actorRow).toHaveAttribute("aria-selected", "false");
+    await expect(actorRow).toHaveAttribute("aria-selected", "true");
   });
 });

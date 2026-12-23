@@ -96,6 +96,7 @@ import { editorComponentMeshName, editorMeshName } from "./scene-loader";
 import { visualMeshes } from "./visual-meshes";
 import { instanceParameterOf } from "./instance-parameters";
 import { prewarmMaterial, waterVariantBase } from "./material-compiler";
+import { isMaterialFallback } from "./material-fallback";
 import { MaterialLibrary, ownedMaterialPreparation } from "./material-library";
 import { OwnedPostProcess } from "./owned-post-process";
 import { markSceneReadinessDirty, prewarmSceneMaterials, SCENE_DRIVER_COMPILE_TIMEOUT_MS, SCENE_FIRST_FRAME_TIMEOUT_MS, SCENE_SHADER_WARM_TIMEOUT_MS } from "./scene-perf";
@@ -913,14 +914,15 @@ describe("Play createEngine view", () => {
       return { handle, material, receiver: handle.editor!.sync.meshForActor("receiver")! };
     }
 
-    it("fails the load's warm-up naming the Material and mesh", async () => {
-      const { handle, receiver } = await loadReceiver();
+    it("keeps the load going with the checkerboard when its warm-up finds the failure", async () => {
+      const diagnostics: string[] = [];
+      const { handle, receiver } = await loadReceiver({ onMaterialDiagnostic: ({ message }) => diagnostics.push(message) });
       const compile = vi.spyOn(NodeMaterial.prototype, "forceCompilationAsync").mockRejectedValue(log);
       try {
-        await expect(handle.prewarmSceneMaterials()).rejects.toThrow(
-          `Shader compilation failed for "material:surface" for "${receiver.name}": ${log}`,
-        );
+        await expect(handle.prewarmSceneMaterials()).resolves.toBeUndefined();
       } finally { compile.mockRestore(); }
+      expect(isMaterialFallback(receiver.material)).toBe(true);
+      expect(diagnostics).toEqual([log]);
     });
 
     it("names the Material when the presentation after its failure ends in WebGL errors, until a frame presents", async () => {
@@ -951,24 +953,36 @@ describe("Play createEngine view", () => {
       } finally { submitted.mockRestore(); }
     });
 
-    it("names the Material and the node when a Scene's sources cannot prepare it", async () => {
+    it("prepares a Scene's sources with the checkerboard, reporting the Material and the node once", async () => {
+      const diagnostics: Array<{ message: string; severity?: string }> = [];
       const document = createDefaultMaterialDocument("Rock");
       document.nodes.push({ id: "glsl", type: "custom.glsl", position: { x: 0, y: 0 }, properties: { inputs: [], outputs: [{ id: "out", name: "Out", type: "vec3" }], body: "#define X 1" } });
       document.edges = [{ id: "out", sourceNodeId: "glsl", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" }];
-      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true, assetName: () => "Rock" });
+      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true, assetName: () => "Rock",
+        onMaterialDiagnostic: ({ message, severity }) => diagnostics.push({ message, severity }) });
       handles.push(handle);
-      await expect(handle.acquireSceneSources({ materialDocuments: new Map([["surface", document]]) }, { prepare: true }))
-        .rejects.toThrow(/^Material "Rock", node "Custom GLSL": /);
+      const release = await handle.acquireSceneSources({ materialDocuments: new Map([["surface", document]]) }, { prepare: true, warm: true });
+      expect(diagnostics).toEqual([{ severity: "error", message: expect.stringMatching(/^Material "Rock", node "Custom GLSL": /) }]);
+      // Every object it is assigned to draws the checkerboard, one with values of its own too, and none reports again.
+      for (const slotId of [3, 4]) {
+        handle.applyCommand({ type: "spawn", slotId, actorGuid: `box-${slotId}`, classId: "Actor" });
+        handle.applyCommand({ type: "assignMesh", slotId, actorGuid: `box-${slotId}`, meshKind: "box", meshAssetGuid: null, primaryComponentId: "mesh" });
+        handle.applyCommand({ type: "assignMaterial", slotId, componentId: "mesh", materialAssetGuid: "surface" });
+      }
+      await handle.prewarmSceneMaterials();
+      expect([3, 4].map((slotId) => isMaterialFallback(handle.scene.getMeshByName(`actor-${slotId}`)!.material))).toEqual([true, true]);
+      expect(diagnostics).toHaveLength(1);
+      release();
     });
 
-    it("reports the compiler's log and keeps the mesh drawn with the default Material", async () => {
+    it("reports the compiler's log and keeps the mesh drawn with the checkerboard", async () => {
       const diagnostics: Array<{ code: string; message: string; severity?: string }> = [];
       const { handle, material, receiver } = await loadReceiver({ onMaterialDiagnostic: (diagnostic) => diagnostics.push(diagnostic) });
       expect(receiver.material).toBe(material);
       material.onError?.({ getCompilationError: () => log } as Effect, log);
       await Promise.resolve();
       expect(diagnostics).toEqual([{ code: "material.compile.failed", message: log, severity: "error" }]);
-      expect(receiver.material).toBeNull();
+      expect(isMaterialFallback(receiver.material)).toBe(true);
       expect(handle.scene.getMaterialByName("material:surface")).toBeNull();
       await expect(handle.prewarmSceneMaterials()).resolves.toBeUndefined();
     });

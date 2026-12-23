@@ -51,7 +51,7 @@ A **Set Save** node given a value its field cannot hold, such as text for an Int
 
 To save an actor's position and selected variables, add a [Save Game](../components/save-game.md) component to it (**Add Component > General > Save Game**) and pick what to save. A moving physics body saves where its last physics step left it, not the pose drawn between steps. An actor starts at rest where a load or [New Game](class/new-game.md) puts it; its speed is not saved. Actors spawned during play also need [Register Save Actor](class/register-save-actor.md) with a persistent ID. [Event On Game Loaded](class/event-on-game-loaded.md) runs on the Game Instance and Game Subsystems after a load has restored them. Restored actors do not run Event Begin Play again; to let them react to a load, bind them to an [Event Dispatcher](event-dispatchers.md) that the Game Instance calls from On Game Loaded.
 
-Saved actors belong to the scene that is active when you save; switch to that scene before loading. Actors in streamed scenes and Scene Layers are not saved. Store progress that spans scenes in Save Game fields.
+Saved actors belong to the scene that is active when you save, and a load restores them only in that scene. In any other scene it loads the fields alone ([Games with several levels](#games-with-several-levels)). Actors in streamed scenes and Scene Layers are not saved. Store progress that spans scenes in Save Game fields.
 
 A saved variable that names an actor or component destroyed since is saved as empty. An actor whose parent was destroyed is saved without a parent.
 
@@ -62,6 +62,24 @@ Saved games keep an actor's variable values when you rename the variable in its 
 - A variable you add, or select after saving, keeps its current value when an older save loads.
 - A Structure value in a save (a variable's or a Save Game field's) keeps loading after you change the Structure: a renamed field keeps its value, a deleted field's value is ignored and reported, a field whose new type cannot hold its saved value takes its default and is reported, and an added field takes its default.
 - If you turn off a variable's checkbox in the Save Game component after saving, older saves that hold its value still load: that value is ignored, and the load reports it once, as for a deleted variable.
+
+## Games with several levels
+
+[Load Game](class/load-game.md) works in every scene. The Save Game's fields always load. The saved actors are restored only when the current scene is the one the save was made in; otherwise they are skipped and the current scene's actors stay as they are. Load Game tells you which happened:
+
+- **Actors Restored** is on when the saved actors were restored, and off when they were skipped.
+- **Saved Scene** is the scene the save was made in. Wire it into [Change Scene](class/change-scene.md).
+
+If your saves hold only fields, you need nothing more. To bring the player back to the level they saved in, with its actors, change to that scene and load again. For example, a game that starts in Level 1 and has a save made in Level 2 does this in its [Game Instance](game-instance.md), with a Bool variable named **Resuming**:
+
+1. Connect [Event On First Scene Loaded](class/event-on-first-scene-loaded.md) to **Load Game**, and its **Completed** to a [Branch](class/branch.md) on **Actors Restored**.
+2. On **False**, set **Resuming** to true, then run **Change Scene** with **Saved Scene**.
+3. In [Event On Scene Finish Loading](class/event-on-scene-finish-loading.md), when **Resuming** is true, set it to false and run **Load Game** again. Level 2 is now the current scene, so its actors are restored.
+
+[Save games in code](code.md#save-games-in-code) shows the same in a class written in code.
+
+- An Actor Reference field names an actor of the saved scene, so it is empty after a load in another scene. The second load fills it.
+- A save holds the actors of one scene. Saving in Level 1 to the same slot replaces Level 2's saved actors; to keep both, save each level to its own **Slot**.
 
 ## Change the format
 

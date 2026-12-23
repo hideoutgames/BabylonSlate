@@ -243,7 +243,7 @@ describe("exportProjectGameArtifact content checks", () => {
       return result.value.warnings.filter((warning) => warning.includes("Material"));
     };
     expect(await warnings("return Missing;")).toEqual([
-      `Material "Rock", node "Custom GLSL": Fragment GLSL, line 1: 'Missing' : undeclared identifier. A Scene that uses this Material may not load.`,
+      `Material "Rock", node "Custom GLSL": Fragment GLSL, line 1: 'Missing' : undeclared identifier. Objects that use it draw a pink and black checkerboard in the game.`,
     ]);
     // A graph the engine refuses needs no earlier compile to be known.
     expect(await warnings("#define X 1")).toEqual([expect.stringMatching(/^Material "Rock", node "Custom GLSL": /)]);

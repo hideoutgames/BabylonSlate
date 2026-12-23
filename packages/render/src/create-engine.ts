@@ -275,7 +275,7 @@ import {
 import { copyOverlayBatchStats, countOverlayBatches, emptyOverlayBatchStats } from "./overlay-draw-batcher";
 import { copyLayerFrameStats, emptyLayerFrameStats } from "./layer-frame-stats";
 import { GlobalParameterSession, globalParameterDefaults } from "./global-parameter-values";
-import { MaterialLibrary } from "./material-library";
+import { materialDoesNotCompile, MaterialLibrary } from "./material-library";
 import { refreshText2DMaterials } from "./text2d-mesh";
 import {
   normalizePostProcessStack,
@@ -1237,6 +1237,21 @@ function initializeEngine(
     if (!causes.length) return failure;
     return new Error(`${failure.message.replace(/\.$/, "")}. Failed to compile earlier: ${causes.join(". ")}`, { cause: failure });
   };
+  const reportMaterialDiagnostic = (diagnostic: MaterialDiagnostic, assetGuid: string) => {
+    const named = options.assetName?.(assetGuid) !== undefined;
+    options.onMaterialDiagnostic?.(named ? { ...diagnostic, message: materialFailure(assetGuid, [diagnostic]) } : diagnostic, assetGuid);
+  };
+  /** The documents whose failure was reported: a Material is reported once, however many objects draw with it. */
+  const reportedMaterials = new Map<string, string>();
+  const materialDocumentSignatures = new WeakMap<object, string>();
+  const documentJsonSignature = (doc: object): string => {
+    let cached = materialDocumentSignatures.get(doc);
+    if (cached === undefined) {
+      cached = JSON.stringify(doc);
+      materialDocumentSignatures.set(doc, cached);
+    }
+    return cached;
+  };
   const editingMaterialGuids = new Set<string>();
   const freezeLibraryMaterials = (): void => {
     if (options.playMode) return;
@@ -1267,13 +1282,19 @@ function initializeEngine(
       const bytes = binding.textureBytes?.get(guid);
       return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(filter) });
     },
-    onTextureError: (diagnostic, assetGuid) => {
-      // Only a compile failure is kept as a possible cause: a missing Texture or a cancelled build draws the fallback.
-      const failed = failedMaterials.get(assetGuid) ?? [];
-      if (diagnostic.severity === "error" && diagnostic.code.startsWith("material.compile.") && diagnostic.code !== "material.compile.cancelled" &&
-        !failed.some((entry) => entry.message === diagnostic.message)) failedMaterials.set(assetGuid, [...failed, diagnostic]);
-      const named = options.assetName?.(assetGuid) !== undefined;
-      options.onMaterialDiagnostic?.(named ? { ...diagnostic, message: materialFailure(assetGuid, [diagnostic]) } : diagnostic);
+    onTextureError: reportMaterialDiagnostic,
+    onMaterialFailure: (assetGuid, diagnostics) => {
+      // Only a compile failure is kept as a possible cause: a missing Texture or a cancelled build is none.
+      failedMaterials.set(assetGuid, diagnostics);
+      // Decals hold the Material themselves: they ask again, for the checkerboard.
+      refreshDecalMaterials(scene);
+      scheduler.invalidate("asset");
+      // Its shading variants and its Scenes (each Scene Layer's) fail apart: the first one's errors stand for all.
+      const document = materialDocuments.get(assetGuid);
+      const signature = document ? documentJsonSignature(document) : "";
+      if (reportedMaterials.get(assetGuid) === signature) return;
+      reportedMaterials.set(assetGuid, signature);
+      for (const diagnostic of diagnostics) reportMaterialDiagnostic(diagnostic, assetGuid);
     },
     onMaterialReady: (materialScene, assetGuid) => {
       failedMaterials.delete(assetGuid);
@@ -1967,15 +1988,6 @@ function initializeEngine(
       // A Material's generation follows its textures' bytes: the decals ask for theirs again.
       refreshDecalMaterials(scene);
       return { ...assets, modelSources: binding.modelSources, textureBytes: binding.textureBytes, fontMsdfPng: binding.fontMsdfPng };
-  };
-  const materialDocumentSignatures = new WeakMap<object, string>();
-  const documentJsonSignature = (doc: object): string => {
-    let cached = materialDocumentSignatures.get(doc);
-    if (cached === undefined) {
-      cached = JSON.stringify(doc);
-      materialDocumentSignatures.set(doc, cached);
-    }
-    return cached;
   };
   const sameDocumentMap = <T extends object>(
     current: ReadonlyMap<string, T>,
@@ -4545,12 +4557,14 @@ function initializeEngine(
           const acquirePreparedMaterial = async (guid: string, document: MaterialDocument) => {
             check();
             const material = materialLibrary.acquire(scene, guid, document);
-            if (!material.ok) throw new Error(materialFailure(guid, material.diagnostics, document));
-            nativeReleases.push(() => materialLibrary.release(scene, guid));
-            const diagnostics = await material.ready;
-            if (diagnostics.some((entry) => entry.severity === "error"))
+            if (material.ok) nativeReleases.push(() => materialLibrary.release(scene, guid));
+            const diagnostics = material.ok ? await material.ready : material.diagnostics;
+            // One Material that does not compile never fails its Scene: the library reported it, and its checkerboard draws.
+            const failed = materialDoesNotCompile(diagnostics);
+            if (!failed && diagnostics.some((entry) => entry.severity === "error"))
               throw new Error(materialFailure(guid, diagnostics, document));
-            return document.domain === "surface" ? material.material : null;
+            if (document.domain !== "surface") return null;
+            return material.ok && !failed ? material.material : materialLibrary.fallbackFor(scene, guid, document.domain);
           };
           const spawnableMaterials = (await prepareTogether(preparation.signal, materials.map(([guid, document]) => (signal) =>
             // Compiled here, or prepared on the Engine with its textures uploaded: a JavaScript build, never queued.

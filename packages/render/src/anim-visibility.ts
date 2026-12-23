@@ -61,7 +61,7 @@ function actorSphere(root: AbstractMesh): ActorSphere | null {
  * Animation Tick Mode When Visible on the render side: a state whose actor no active camera can see is held, not
  * posed, and the latest held state is posed as soon as the actor comes into view (checked at each flush) or
  * something reads its pose (a ragdoll capture). The worker still evaluates the graph every tick, so state, events
- * and replay never depend on the view. Seen means the actor's bounds sphere (grown for poses, and for a shadow
+ * and replay never depend on the view; it only leaves out an unseen slot's steady `animClocks`. Seen means the actor's bounds sphere (grown for poses, and for a shadow
  * caster by its shadow's reach) meets an active camera's frustum.
  *
  * Whatever reads a slot's pose outside a frame must call `flushSlot` first.
