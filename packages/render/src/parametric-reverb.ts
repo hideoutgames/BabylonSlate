@@ -7,6 +7,9 @@ import {
 const PARAMETRIC_REVERB_COMB_DELAYS = [0.0297, 0.0371, 0.0411, 0.0437];
 const PARAMETRIC_REVERB_ALLPASS_DELAYS = [0.005, 0.0017];
 
+/** Time constant (seconds) a changed profile glides with: a listener stepping into a closed room changes it at once. */
+const PROFILE_GLIDE_SECONDS = 0.08;
+
 export type ParametricReverbGraph = {
   setProfile: (profile: {
     wet: number;
@@ -121,11 +124,12 @@ export function connectParametricReverb(
 
   return {
     setProfile: (profile) => {
-      wet.gain.value = clamp01(profile.wet);
+      const glide = (param: AudioParam, value: number) => param.setTargetAtTime(value, context.currentTime, PROFILE_GLIDE_SECONDS);
+      glide(wet.gain, clamp01(profile.wet));
       const feedbackGain = reverbCombFeedbackFromDecay(profile.decay);
       const frequency = reverbLowpassFromDamping(profile.damping);
-      for (const node of combFeedbacks) node.gain.value = feedbackGain;
-      for (const node of combFilters) node.frequency.value = frequency;
+      for (const node of combFeedbacks) glide(node.gain, feedbackGain);
+      for (const node of combFilters) glide(node.frequency, frequency);
     },
     dispose: () => {
       // Remove only this graph's edge from the send bus (`node.disconnect()` cannot); its other routes stay.

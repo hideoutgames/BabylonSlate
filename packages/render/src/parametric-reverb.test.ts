@@ -8,15 +8,26 @@ import {
   parametricReverbTopology,
 } from "./parametric-reverb";
 
+type MockParam = { value: number; setTargetAtTime: (value: number, start: number, glide: number) => void };
+/** A parameter that arrives at once, checking that a change glides to it. */
+const mockParam = (): MockParam => ({
+  value: 0,
+  setTargetAtTime(value, start, glide) {
+    expect(start).toBe(12);
+    expect(glide).toBeGreaterThan(0);
+    this.value = value;
+  },
+});
+
 type MockNode = {
   kind: string;
   connections: MockNode[];
   connect: (dest: MockNode) => MockNode;
   disconnect: (dest?: MockNode) => void;
-  gain: { value: number };
+  gain: MockParam;
   delayTime: { value: number };
   type: string;
-  frequency: { value: number };
+  frequency: MockParam;
   Q: { value: number };
 };
 
@@ -38,10 +49,10 @@ function mockAudioGraph(): {
       disconnect(dest) {
         this.connections = dest ? this.connections.filter((node) => node !== dest) : [];
       },
-      gain: { value: 0 },
+      gain: mockParam(),
       delayTime: { value: 0 },
       type: "",
-      frequency: { value: 0 },
+      frequency: mockParam(),
       // Web Audio's default.
       Q: { value: 1 },
     };
@@ -50,6 +61,7 @@ function mockAudioGraph(): {
   };
   return {
     context: {
+      currentTime: 12,
       createGain: () => create("gain"),
       createDelay: () => create("delay"),
       createBiquadFilter: () => create("filter"),

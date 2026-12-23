@@ -99,7 +99,7 @@ describe("audio reverb chunk", () => {
       sizeY: 1,
       sizeZ: 1,
       bits,
-      faces: new Uint8Array(12),
+      faces: new Uint8Array(12), spaces: new Uint8Array(4),
     };
     const packed = encodeAudioReverbChunk({
       dryFallback: false,
@@ -148,10 +148,10 @@ describe("audio reverb chunk", () => {
       probes: [probe],
       occupancy: {
         originX: 0, originY: 0, originZ: 0, voxelX: 2, voxelY: 2, voxelZ: 2, sizeX: 4, sizeY: 1, sizeZ: 1,
-        bits: new Uint8Array([0b0110]), faces: new Uint8Array(12),
+        bits: new Uint8Array([0b0110]), faces: new Uint8Array(12), spaces: new Uint8Array(4),
       },
     });
-    const decoded = decodeAudioReverbChunk(packed.subarray(0, packed.byteLength - 12));
+    const decoded = decodeAudioReverbChunk(packed.subarray(0, packed.byteLength - 16));
     expect(decoded?.probes).toEqual([probe]);
     expect(decoded?.occupancy).toBeUndefined();
   });
@@ -243,13 +243,6 @@ describe("audio reverb bake", () => {
     return { triangles };
   }
 
-  it("closes a room whose far walls lie exactly on the border of its last cells", () => {
-    const openness = (width: number, height: number, length: number) =>
-      Math.min(...decodeAudioReverbChunk(bakeAudioReverb(shell(width, height, length)))!.probes.map((probe) => probe.openness));
-    expect(openness(2350, 1550, 2350)).toBeLessThan(0.7);
-    expect(openness(2400, 1600, 2400)).toBeLessThan(0.7);
-  });
-
   /** What a listener at `at` hears of the reverb baked from `geometry`. */
   function reverbAt(geometry: Parameters<typeof bakeAudioReverb>[0]) {
     const field = decodeAudioReverbChunk(bakeAudioReverb(geometry))!;
@@ -265,12 +258,32 @@ describe("audio reverb bake", () => {
   it("bakes a closed room as closed whatever its size, from a closet to a hall", () => {
     const rounded = ({ wet, decay, damping }: ReturnType<typeof interpolateAudioReverb>) => [wet, decay, damping].map((value) => Number(value.toFixed(6)));
     expect(rounded(reverbAt(shell(2400, 1600, 2400))(1200, 800, 1200))).toEqual([0.5, 0.7, 0.7]);
-    for (const [width, height, length] of [[600, 600, 600], [400, 300, 500], [800, 250, 800], [2400, 300, 1600]] as const) {
+    // Far walls lie on the border of the last cells, which rounding must not lose, in levels with cells of 2 m and of more.
+    for (const [width, height, length] of [[600, 600, 600], [400, 300, 500], [260, 424, 268], [2350, 1550, 2350], [2400, 300, 1600], [7100, 700, 5300]] as const) {
       const at = reverbAt(shell(width, height, length));
       for (const [x, z] of [[width / 2, length / 2], [40, 40]] as const) {
         expect([width, height, length, x, ...rounded(at(x, 170, z))]).toEqual([width, height, length, x, 0.5, 0.7, 0.7]);
       }
     }
+  });
+
+  it("bakes every room of a building of ordinary storeys as closed, and the ground around it as open", () => {
+    // 3 × 2 rooms of 5 × 6 m on two storeys of 2.7 m, walls and slabs 15 cm thick, on ground 4 m wider all around.
+    const across = [0, 1, 2, 3].map((n) => n * 515), along = [0, 1, 2].map((n) => n * 615), up = [285, 570];
+    const triangles = [...moved(shell(2360, 15, 2045), -400, -15, -400), ...up.flatMap((y) => moved(shell(1560, 15, 1245), 0, y - 15, 0)),
+      ...across.flatMap((x) => moved(shell(15, 570, 1245), x, 0, 0)), ...along.flatMap((z) => moved(shell(1560, 570, 15), 0, 0, z))];
+    const at = reverbAt({ triangles });
+    for (const x of across.slice(0, 3)) for (const z of along.slice(0, 2)) for (const y of [0, 285]) {
+      for (const [dx, dz] of [[265, 315], [60, 70], [470, 560]] as const) expect([x, y, z, dx, at(x + dx, y + 170, z + dz).wet]).toEqual([x, y, z, dx, 0.5]);
+    }
+    for (const [x, z] of [[-90, 600], [-350, -330], [1900, 710], [700, 1590]] as const) expect([x, z, at(x, 170, z).wet < 0.3]).toEqual([x, z, true]);
+  });
+
+  it("hears a slope under the open sky as open, and rooms without a roof", () => {
+    const slope = [{ ax: 0, ay: 0, az: 0, bx: 2000, by: 700, bz: 0, cx: 0, cy: 0, cz: 2000 }, { ax: 2000, ay: 700, az: 0, bx: 2000, by: 700, bz: 2000, cx: 0, cy: 0, cz: 2000 }];
+    expect(reverbAt({ triangles: slope })(1000, 520, 1000).wet).toBeLessThan(0.3);
+    const walls = [0, 385].flatMap((at) => [...moved(shell(15, 300, 400), at, 0, 0), ...moved(shell(400, 300, 15), 0, 0, at)]);
+    expect(reverbAt({ triangles: [...ground(1000), ...walls] })(200, 170, 200).wet).toBeLessThan(0.3);
   });
 
   it("keeps a level open around the solid props and closed rooms in it, and each room closed", () => {
@@ -280,7 +293,7 @@ describe("audio reverb bake", () => {
       const at = reverbAt({ triangles: [...ground(3000), ...moved(shell(size, size, size), 1000, 0, 1000)] });
       // In the far corner, and 1 m from the wall.
       for (const [x, z] of [[2730, 2410], [890, 1230], [1110 + size, 1230]] as const) {
-        expect([size, x, at(x, 170, z).wet < 0.2]).toEqual([size, x, true]);
+        expect([size, x, at(x, 170, z).wet < 0.3]).toEqual([size, x, true]);
       }
       const inside = at(1000 + size / 2, size / 2, 1000 + size / 2);
       expect(inside.wet).toBeCloseTo(0.5, 6);

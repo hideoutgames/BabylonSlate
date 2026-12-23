@@ -13,7 +13,6 @@ import { complexCollisionMeshForMeshKind } from "./mesh-collision";
 import {
   AUDIO_GEOMETRY_COLLECT_SLICE,
   AUDIO_MAX_PROBES,
-  AUDIO_MIN_AXIS_CELLS,
   AUDIO_OCCUPANCY_GRID_MAX_X,
   AUDIO_OCCUPANCY_GRID_MAX_Y,
   AUDIO_OCCUPANCY_GRID_MAX_Z,
@@ -57,7 +56,12 @@ export type AudioReverbOccupancy = {
    * beside a floor or wall in the same cell does not meet it.
    */
   faces: Uint8Array;
+  /** Per cell, one of `SPACE_SURFACE`, `SPACE_OPEN` and `SPACE_ENCLOSED`: which space around the listener the reverb is of. */
+  spaces: Uint8Array;
 };
+
+/** A cell a surface touches; an empty one reached from outside the grid; an empty one that surfaces close off from it. */
+const SPACE_SURFACE = 0, SPACE_OPEN = 1, SPACE_ENCLOSED = 2;
 
 export type AudioReverbField = {
   dryFallback: boolean;
@@ -115,8 +119,8 @@ function encodeOccupancy(occupancy: AudioReverbOccupancy): Uint8Array {
   const expectedBits = occupancyBitCount(sizeX, sizeY, sizeZ);
   const bits = new Uint8Array(expectedBits);
   bits.set(occupancy.bits.subarray(0, Math.min(occupancy.bits.length, expectedBits)));
-  const faceBytes = sizeX * sizeY * sizeZ * 3;
-  const bytes = new Uint8Array(OCCUPANCY_HEADER_BYTES + expectedBits + faceBytes);
+  const cells = sizeX * sizeY * sizeZ, faceBytes = cells * 3;
+  const bytes = new Uint8Array(OCCUPANCY_HEADER_BYTES + expectedBits + faceBytes + cells);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   view.setFloat64(0, occupancy.originX, true);
   view.setFloat64(8, occupancy.originY, true);
@@ -129,6 +133,7 @@ function encodeOccupancy(occupancy: AudioReverbOccupancy): Uint8Array {
   view.setUint16(52, sizeZ, true);
   bytes.set(bits, OCCUPANCY_HEADER_BYTES);
   bytes.set(occupancy.faces.subarray(0, faceBytes), OCCUPANCY_HEADER_BYTES + expectedBits);
+  bytes.set(occupancy.spaces.subarray(0, cells), OCCUPANCY_HEADER_BYTES + expectedBits + faceBytes);
   return bytes;
 }
 
@@ -148,8 +153,8 @@ function decodeOccupancy(
   }
   const expectedBits = occupancyBitCount(sizeX, sizeY, sizeZ);
   const facesAt = offset + OCCUPANCY_HEADER_BYTES + expectedBits;
-  const end = facesAt + sizeX * sizeY * sizeZ * 3;
-  if (bytes.byteLength < end) {
+  const cells = sizeX * sizeY * sizeZ, spacesAt = facesAt + cells * 3;
+  if (bytes.byteLength < spacesAt + cells) {
     return undefined;
   }
   return {
@@ -163,7 +168,8 @@ function decodeOccupancy(
     sizeY,
     sizeZ,
     bits: bytes.slice(offset + OCCUPANCY_HEADER_BYTES, facesAt),
-    faces: bytes.slice(facesAt, end),
+    faces: bytes.slice(facesAt, spacesAt),
+    spaces: bytes.slice(spacesAt, spacesAt + cells),
   };
 }
 
@@ -242,10 +248,8 @@ export function occlusionFactor(
     next[axis] = (cell[axis]! + (along > 0 ? 1 : 0) - at) / along;
     spacing[axis] = Math.abs(1 / along);
   }
-  // Both faces of one wall, or a face on the border of two cells, are one wall: closer together than half a
-  // cell. A low level's finer cells along one axis make no wall thinner.
-  const voxels = [occupancy.voxelX, occupancy.voxelY, occupancy.voxelZ];
-  const wallGap = Math.max(Math.min(...voxels), Math.min(AUDIO_VOXEL_SIZE, Math.max(...voxels))) / 2 /
+  // Both faces of one wall, or a face on the border of two cells, are one wall: closer together than half a cell.
+  const wallGap = Math.min(occupancy.voxelX, occupancy.voxelY, occupancy.voxelZ) / 2 /
     Math.hypot(listener.x - emitter.x, listener.y - emitter.y, listener.z - emitter.z);
   let walls = 0;
   let lastWall = Number.NEGATIVE_INFINITY;
@@ -533,7 +537,7 @@ type InternalGrid = AudioReverbOccupancyGrid & {
   voxelZ: number;
 };
 
-function occupancyFromGrid(grid: InternalGrid): AudioReverbOccupancy {
+function occupancyFromGrid(grid: InternalGrid, exterior: Uint8Array): AudioReverbOccupancy {
   const sizeX = Math.max(1, Math.floor(grid.sizeX));
   const sizeY = Math.max(1, Math.floor(grid.sizeY));
   const sizeZ = Math.max(1, Math.floor(grid.sizeZ));
@@ -556,6 +560,7 @@ function occupancyFromGrid(grid: InternalGrid): AudioReverbOccupancy {
     sizeZ,
     bits,
     faces: grid.faces,
+    spaces: Uint8Array.from(grid.occupied, (occupied, index) => (occupied ? SPACE_SURFACE : exterior[index] ? SPACE_OPEN : SPACE_ENCLOSED)),
   };
 }
 
@@ -581,16 +586,8 @@ function clampGridAxis(
   maxCells: number,
 ): { size: number; voxel: number } {
   const safeExtent = Math.max(extent, AUDIO_VOXEL_SIZE);
-  let voxel = AUDIO_VOXEL_SIZE;
-  let size = Math.max(1, Math.ceil(safeExtent / voxel));
-  if (size > maxCells) {
-    voxel = safeExtent / maxCells;
-    size = maxCells;
-  } else if (size > 1 && size < AUDIO_MIN_AXIS_CELLS) {
-    voxel = safeExtent / AUDIO_MIN_AXIS_CELLS;
-    size = AUDIO_MIN_AXIS_CELLS;
-  }
-  return { size, voxel };
+  const size = Math.min(maxCells, Math.ceil(safeExtent / AUDIO_VOXEL_SIZE));
+  return { size, voxel: safeExtent / size };
 }
 
 function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
@@ -638,9 +635,10 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
   };
   const indexOf = (ix: number, iy: number, iz: number) =>
     ix + iy * grid.sizeX + iz * grid.sizeX * grid.sizeY;
-  const halfX = grid.voxelX / 2;
-  const halfY = grid.voxelY / 2;
-  const halfZ = grid.voxelZ / 2;
+  // Slightly wide, so rounding never leaves a face on the grid's far border just outside its last cell.
+  const halfX = grid.voxelX / 2 + 1e-6;
+  const halfY = grid.voxelY / 2 + 1e-6;
+  const halfZ = grid.voxelZ / 2 + 1e-6;
   const lows = [grid.originX, grid.originY, grid.originZ], sizes = [grid.voxelX, grid.voxelY, grid.voxelZ];
   // Mark the voxels of the triangle's bounds that the triangle itself touches:
   // a slanted wall marks a band of voxels, not the box around it.
@@ -877,15 +875,20 @@ function cellCenter(
   };
 }
 
-/** At most `limit` probes, spread evenly over `cells` (in grid order). */
+/** What a listener hears who has `openness` of their sides open to the outside. */
+function reverbProfile(openness: number): InterpolatedAudioReverb {
+  const enclosed = 1 - openness;
+  return { wet: Math.min(0.5, 0.1 + enclosed * 0.4), decay: 0.2 + enclosed * 0.5, damping: 0.3 + enclosed * 0.4 };
+}
+
 function subsampleCells(
-  cells: readonly number[],
-  limit: number,
+  cells: number[],
   grid: InternalGrid,
   exterior: Uint8Array,
 ): AudioReverbProbe[] {
   if (cells.length === 0) return [];
-  const stride = Math.max(1, Math.ceil(cells.length / limit));
+  cells.sort((a, b) => a - b);
+  const stride = Math.max(1, Math.ceil(cells.length / AUDIO_MAX_PROBES));
   const probes: AudioReverbProbe[] = [];
   const indexOf = (ix: number, iy: number, iz: number) =>
     ix + iy * grid.sizeX + iz * grid.sizeX * grid.sizeY;
@@ -896,7 +899,7 @@ function subsampleCells(
     const iz = (plane / grid.sizeY) | 0;
     return [ix, iy, iz] as const;
   };
-  for (let i = 0; i < cells.length; i += stride) {
+  for (let i = 0; i < cells.length && probes.length < AUDIO_MAX_PROBES; i += stride) {
     const index = cells[i]!;
     const [ix, iy, iz] = decode(index);
     const probe = cellCenter(grid, ix, iy, iz);
@@ -922,12 +925,9 @@ function subsampleCells(
       if (exterior[nIndex]) open += 1;
     }
     const openness = neighbors === 0 ? 1 : open / neighbors;
-    const enclosed = 1 - openness;
     probe.openness = openness;
     probe.volume = cells.length * grid.voxelX * grid.voxelY * grid.voxelZ;
-    probe.decay = 0.2 + enclosed * 0.5;
-    probe.damping = 0.3 + enclosed * 0.4;
-    probe.wet = Math.min(0.5, 0.1 + enclosed * 0.4);
+    Object.assign(probe, reverbProfile(openness));
     probes.push(probe);
   }
   return probes;
@@ -940,24 +940,14 @@ export function bakeAudioReverb(geometry: AudioReverbGeometry): Uint8Array {
   }
   const grid = buildOccupancy(geometry);
   const exterior = floodExterior(grid);
-  const enclosed: number[] = [];
+  // Every enclosed cell sounds the same (`listenerIsEnclosed`), so only the open ones need probes.
   const open: number[] = [];
-  for (let i = 0; i < grid.occupied.length; i += 1) {
-    if (!grid.occupied[i]) (exterior[i] ? open : enclosed).push(i);
-  }
-  // Both kinds share the budget, so a room and the ground outside it (or beside a solid prop) each have their own.
-  const half = AUDIO_MAX_PROBES / 2;
-  const openLimit = Math.max(half, AUDIO_MAX_PROBES - enclosed.length);
-  const openProbes = subsampleCells(open, openLimit, grid, exterior);
-  const probes = [...subsampleCells(enclosed, AUDIO_MAX_PROBES - openProbes.length, grid, exterior), ...openProbes];
-  if (probes.length === 0) {
-    return dryAudioReverbFallbackBytes(geometryHash);
-  }
+  for (let i = 0; i < exterior.length; i += 1) if (exterior[i]) open.push(i);
   return encodeAudioReverbChunk({
     dryFallback: false,
     geometryHash,
-    probes,
-    occupancy: occupancyFromGrid(grid),
+    probes: subsampleCells(open, grid, exterior),
+    occupancy: occupancyFromGrid(grid, exterior),
   });
 }
 
@@ -982,27 +972,64 @@ function blendProbeField(
   return (first * weightFirst + second * weightSecond) / (weightFirst + weightSecond);
 }
 
+/** How many cells around the listener's are searched for an empty one: past a wall's own cell on any side. */
+const SPACE_REACH = 2;
+
 /**
- * Inverse-distance blend of the at most two nearest probes that no wall of `occupancy` hides from the listener: the
- * other side of a wall, or the inside of a solid prop, is another space. A listener whose own cell hides every probe
- * (on a slope) looks past that cell; where walls still hide every probe, the nearest ones answer.
+ * Whether the listener is in a space surfaces close off, as the nearest empty cell no surface hides from them is. In a
+ * space too tight for an empty cell (an ordinary storey is two cells high), whether a ceiling is above them.
+ */
+function listenerIsEnclosed(listener: { x: number; y: number; z: number }, occupancy: AudioReverbOccupancy): boolean {
+  const { sizeX, sizeY, sizeZ, voxelX, voxelY, voxelZ, originX, originY, originZ } = occupancy;
+  const x = Math.floor((listener.x - originX) / voxelX), y = Math.floor((listener.y - originY) / voxelY), z = Math.floor((listener.z - originZ) / voxelZ);
+  /** The cell's index, or -1 outside the grid, where all is open. */
+  const cellAt = (ix: number, iy: number, iz: number) =>
+    ix < 0 || iy < 0 || iz < 0 || ix >= sizeX || iy >= sizeY || iz >= sizeZ ? -1 : ix + sizeX * (iy + sizeY * iz);
+  // On a slope the listener's own cell blocks every line that ends in it; one that starts there skips it.
+  const own = cellAt(x, y, z), onSlope = own >= 0 && ((occupancy.bits[own >> 3]! >> (own & 7)) & 1) === 1;
+  const covered = isCovered(listener, occupancy, x, y, z);
+  let nearest = Infinity, enclosed = covered;
+  for (let iz = z - SPACE_REACH; iz <= z + SPACE_REACH; iz += 1) for (let iy = y - SPACE_REACH; iy <= y + SPACE_REACH; iy += 1) {
+    for (let ix = x - SPACE_REACH; ix <= x + SPACE_REACH; ix += 1) {
+      const cell = cellAt(ix, iy, iz), space = cell < 0 ? SPACE_OPEN : occupancy.spaces[cell];
+      // Under a ceiling no line leads up into the open, though a wall that ends low in its cell seems to let one by.
+      if (space === SPACE_SURFACE || (space === SPACE_OPEN && covered && iy > y)) continue;
+      const center = { x: originX + (ix + 0.5) * voxelX, y: originY + (iy + 0.5) * voxelY, z: originZ + (iz + 0.5) * voxelZ };
+      const distance = Math.hypot(center.x - listener.x, center.y - listener.y, center.z - listener.z);
+      if (!(distance < nearest) || (onSlope ? occlusionFactor(listener, center, occupancy) : occlusionFactor(center, listener, occupancy)) > 0) continue;
+      nearest = distance;
+      enclosed = space === SPACE_ENCLOSED;
+    }
+  }
+  return enclosed;
+}
+
+/** Whether a surface square to Y lies above the listener, in the cells over theirs. */
+function isCovered(listener: { y: number }, occupancy: AudioReverbOccupancy, x: number, y: number, z: number): boolean {
+  const { sizeX, sizeY, sizeZ, faces, originY, voxelY } = occupancy;
+  if (x < 0 || z < 0 || x >= sizeX || z >= sizeZ) return false;
+  for (let iy = Math.max(0, y); iy < sizeY; iy += 1) {
+    const face = faces[(x + sizeX * (iy + sizeY * z)) * 3 + 1]!;
+    if (face && originY + (iy + face / 256) * voxelY > listener.y) return true;
+  }
+  return false;
+}
+
+/**
+ * The reverb around the listener: a closed room's in an enclosed space, whatever its size, otherwise the inverse-distance
+ * blend of the at most two nearest probes, which lie in the open.
  */
 export function interpolateAudioReverb(
   listener: { x: number; y: number; z: number },
   probes: readonly AudioReverbProbe[],
   occupancy?: AudioReverbOccupancy | null,
 ): InterpolatedAudioReverb {
-  // A line skips the cell it starts in: a probe's is empty, the listener's may hold the wall beside them.
-  return blendNearestProbes(listener, probes, (probe) => occlusionFactor(probe, listener, occupancy) > 0) ??
-    blendNearestProbes(listener, probes, (probe) => occlusionFactor(listener, probe, occupancy) > 0) ??
-    blendNearestProbes(listener, probes, () => false) ?? { ...DRY_REVERB_PROFILE };
-}
-
-function blendNearestProbes(
-  listener: { x: number; y: number; z: number },
-  probes: readonly AudioReverbProbe[],
-  hidden: (probe: AudioReverbProbe) => boolean,
-): InterpolatedAudioReverb | null {
+  if (occupancy && listenerIsEnclosed(listener, occupancy)) return reverbProfile(0);
+  if (probes.length === 0) return { ...DRY_REVERB_PROFILE };
+  if (probes.length === 1) {
+    const probe = probes[0]!;
+    return { wet: probe.wet, decay: probe.decay, damping: probe.damping };
+  }
   let first: AudioReverbProbe | null = null;
   let second: AudioReverbProbe | null = null;
   let firstDist = Infinity;
@@ -1013,18 +1040,17 @@ function blendNearestProbes(
       probe.y - listener.y,
       probe.z - listener.z,
     );
-    if (!(dist < secondDist) || hidden(probe)) continue;
     if (dist < firstDist) {
       second = first;
       secondDist = firstDist;
       first = probe;
       firstDist = dist;
-    } else {
+    } else if (dist < secondDist) {
       second = probe;
       secondDist = dist;
     }
   }
-  if (!first) return null;
+  if (!first) return { ...DRY_REVERB_PROFILE };
   if (!second || firstDist === 0) {
     return { wet: first.wet, decay: first.decay, damping: first.damping };
   }
