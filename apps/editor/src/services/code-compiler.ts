@@ -22,6 +22,7 @@ import { codeHeaderWith, isEngineClassName, resolveCodeParent, type CodeHeader, 
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "../lib/code-source";
 import { codeEngineBaseOf, codeEngineMembersFor, engineClassDisplayName } from "../lib/code-members";
 import { codeUnreachableMemberDiagnostics } from "../lib/code-validation";
+import { codeDroppedAsyncDiagnostics } from "../lib/code-async-calls";
 import { codeInterfaceDiagnostics, resolveCodeInterface, type CodeInterfaceAsset } from "../lib/code-interfaces";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
 import { classDisplayNameForGraphPath, classIdForGraphPath, type CodeGraphCompileClass } from "./script-compiler";
@@ -43,9 +44,9 @@ export interface CodeCompileOptions extends CodeApiCompileOptions {
   codeClassIds: ReadonlySet<string>;
   /**
    * A Code class's public methods from its saved header (`CodeHeaderMeta.codeMethods`), for an ancestor that is not
-   * among the compiled documents: a Code tab checks its `super` calls against them.
+   * among the compiled documents: a Code tab checks its `super` calls and the `async` methods it starts against them.
    */
-  headerMethods?: (classId: string) => ReadonlyArray<{ name: string; sealed?: boolean }> | undefined;
+  headerMethods?: (classId: string) => ReadonlyArray<{ name: string; sealed?: boolean; isAsync?: boolean }> | undefined;
   /** A Code class's Event Dispatchers from its saved header (their names as graphs show them), as `headerMethods`. */
   headerDispatchers?: (classId: string) => readonly string[] | undefined;
   /**
@@ -237,6 +238,11 @@ export function compileCodeDocumentsWith(
     const sealAll = (id: string, methods: ReadonlyArray<{ name: string; sealed?: boolean }>) => {
       for (const method of methods) if (method.sealed && !sealedAncestorMethods.has(method.name)) sealedAncestorMethods.set(method.name, id);
     };
+    // Whether each inherited method is `async`; the nearest class's is the one that runs.
+    const ancestorAsync = new Map<string, boolean>();
+    const noteAsync = (methods: ReadonlyArray<{ name: string; isAsync?: boolean; isGenerator?: boolean }>) => {
+      for (const method of methods) if (!ancestorAsync.has(method.name)) ancestorAsync.set(method.name, method.isAsync === true && method.isGenerator !== true);
+    };
     const ancestorDispatchers: string[] = [];
     const inheritedInterfaces: CodeInterfaceAsset[] = [];
     for (const id of walkAncestry(parentClassId, (ancestor) => options.parentOf(ancestor) ?? engineParentOf(ancestor) ?? null)) {
@@ -246,12 +252,14 @@ export function compileCodeDocumentsWith(
         ancestors.push({ classId: id, analysis });
         ancestorMethods.push(...analysis.methods.map((method) => method.name));
         sealAll(id, analysis.methods);
+        noteAsync(analysis.methods);
         ancestorDispatchers.push(...analysis.dispatchers.map((dispatcher) => dispatcher.dispatcherName));
         inheritedInterfaces.push(...declaredInterfaces(id));
       } else {
         const methods = options.headerMethods?.(id) ?? [];
         ancestorMethods.push(...methods.map((method) => method.name));
         sealAll(id, methods);
+        noteAsync(methods);
         ancestorDispatchers.push(...options.headerDispatchers?.(id) ?? []);
       }
     }
@@ -289,7 +297,7 @@ export function compileCodeDocumentsWith(
     const editorCode = ancestry.includes("EditorUtilityObject") || ancestry.includes("EditorFunctionLibrary");
     const valued = applyCodeClassValues(result, analysis.stripped, analysis.extendsName, tools.parse, classValues, editorCode);
     const engineBase = codeEngineBaseOf(parentClassId, options.parentOf);
-    diagnostics.push(...[...interfaces.diagnostics, ...valued.diagnostics, ...codeUnreachableMemberDiagnostics(analysis, engineBase)].map((entry) => diagnosticOf(doc.path, entry)));
+    diagnostics.push(...[...interfaces.diagnostics, ...valued.diagnostics, ...codeUnreachableMemberDiagnostics(analysis, engineBase), ...codeDroppedAsyncDiagnostics(analysis.stripped, source, tools.parse, ancestorAsync)].map((entry) => diagnosticOf(doc.path, entry)));
     const broken = valued.entry && moduleSyntaxProblem(valued.entry, tools.parse);
     if (broken) diagnostics.push(diagnosticOf(doc.path, broken));
     else if (valued.entry) bundles.push(valued.entry);

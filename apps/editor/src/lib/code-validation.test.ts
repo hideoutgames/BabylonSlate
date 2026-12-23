@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { headerCodeMethods } from "./code-parent-members";
 import { codeTemplateSource } from "./code-template";
 import { loadCodeTools } from "./code-tools";
 import { codeOverrideFix } from "./code-validation";
@@ -225,5 +226,70 @@ describe("reparenting a Code asset", () => {
     const back = moved.replace("extends GameInstance {", "extends Actor {");
     expect(back).toBe(actorSource);
     expect(await problems(back, "Actor")).toEqual({ compiled: true, diagnostics: [] });
+  });
+});
+
+describe("async methods started without await or return", () => {
+  const dropped = (line: number, column: number, length: number, call: string) => ["warning", "code.async_dropped", line, column, length,
+    `Line ${line}: ${call}() is async and starts without await or return, so engine functions fail in it after its first wait. Await it in an async method, or return it.`];
+  const made = (body: string, parent = "Actor", before = "") => `${before}export default class Made extends ${parent} {
+${body}
+  async later(seconds: number = 1) { await Engine.Timers.delay(seconds); }
+  now() {}
+}`;
+
+  it.each([
+    ["in a lifecycle method", made("  override beginPlay() { this.later(); }"), [dropped(2, 26, 10, "this.later")]],
+    ["at its authored column, after a type", made("  override tick(delta: number) { const at: number = delta; if (at > 0) this.later(at); }"), [dropped(2, 72, 10, "this.later")]],
+    ["in a handler's block", made("  opened = new EventDispatcher<[]>();\n  override beginPlay() { this.opened.bind(() => { this.later(); }); }"), [dropped(3, 51, 10, "this.later")]],
+    ["in an arrow nested in an async method", made("  override async beginPlay() { [1].forEach((at) => { this.later(at); }); }"), [dropped(2, 54, 10, "this.later")]],
+    ["behind a condition", made("  go(on: boolean) {\n    on && this.later();\n    on ? this.now() : this.later();\n  }"), [dropped(3, 11, 10, "this.later"), dropped(4, 23, 10, "this.later")]],
+    ["of a private method and a function field", made("  _rest = async () => {};\n  async #wait() {}\n  go() {\n    this._rest();\n    this.#wait();\n  }"), [dropped(5, 5, 10, "this._rest"), dropped(6, 5, 10, "this.#wait")]],
+    ["of functions of the source", made("  go() {\n    const rest = async () => {};\n    rest();\n    wait();\n  }", "Actor", "async function wait() {}\n"), [dropped(5, 5, 4, "rest"), dropped(6, 5, 4, "wait")]],
+  ] as const)("warns %s, and the class still compiles", async (_case, source, expected) => {
+    expect(await problems(source, "Actor")).toEqual({ compiled: true, diagnostics: expected });
+  });
+
+  it.each([
+    ["awaited", "  override async beginPlay() { await this.later(); }"],
+    ["returned", "  override tick() { return this.later(); }"],
+    ["returned by an arrow function", "  opened = new EventDispatcher<[]>();\n  override beginPlay() { this.opened.bind(() => this.later()); }"],
+    ["kept or passed on", "  go() { const first = this.later(); return Promise.all([first, this.later()]); }"],
+    ["discarded with void", "  override beginPlay() { void this.later(); }"],
+    ["started in an async method", "  override async beginPlay() { this.later(); await this.later(2); }"],
+    ["not async", "  override beginPlay() { this.now(); this.log(\"hi\"); this.getActorLocation(); }"],
+    ["an engine member that waits", "  override beginPlay() { this.tweenActorLocation({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 1); }"],
+    ["another object's or a local of the same name", "  go(other: any, later: () => void) {\n    other.later();\n    later();\n    const made = { later() {}, run() { this.later(); } };\n    made.run();\n  }"],
+  ] as const)("does not warn when the call is %s", async (_case, body) => {
+    expect(await problems(made(body), "Actor")).toEqual({ compiled: true, diagnostics: [] });
+  });
+
+  const door = { name: "Door", parent: "Actor", source: `export default class Door extends Actor {
+  override async beginPlay() { await this.open(); }
+  async open() { await Engine.Timers.delay(1); }
+  async shut() {}
+}` };
+  const child = `export default class Made extends Door {
+  override beginPlay() {
+    super.beginPlay();
+    this.open();
+    this.shut();
+  }
+  override shut() {}
+}`;
+
+  it("warns of a Code parent's async methods, and not of a synchronous override of one", async () => {
+    expect(await problems(child, "Door", [door])).toEqual({ compiled: true, diagnostics: [dropped(3, 5, 15, "super.beginPlay"), dropped(4, 5, 9, "this.open")] });
+  });
+
+  it("knows a Code parent's async methods from its saved header, as an open Code tab does", async () => {
+    const { meta } = await codeHeaderForSave({ source: door.source }, "Actor", [], "Door");
+    const asset = { path: "assets/Door.code.hasset", header: { type: "Code", name: "Door", parentClass: "Actor", payload: meta as unknown as Record<string, unknown> } };
+    const { diagnostics } = compileCodeDocumentsWith(await loadCodeTools(), [{ path: "assets/Made.code.hasset", parentClassId: "Door", content: { source: child } }], {
+      parentOf: (id) => id === "Made" ? "Door" : id === "Door" ? "Actor" : null,
+      codeClassIds: new Set(["Made", "Door"]),
+      headerMethods: (id) => id === "Door" ? headerCodeMethods(asset) : undefined,
+    });
+    expect(diagnostics.map((entry) => [entry.code, entry.bodyLine])).toEqual([["code.async_dropped", 4]]);
   });
 });

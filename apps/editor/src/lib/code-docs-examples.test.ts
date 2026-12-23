@@ -363,6 +363,21 @@ const REGISTRY: Record<string, Entry> = {
       ]);
     },
   },
+  "scripting/code.md › Await or return async methods › 1": {
+    project: (text) => ({ code: [doc("Gate", "Actor", inClass("Gate", "Actor", `${text}\noverride tick() {\n  this.opened.call();\n  this.opened.unbindAll();\n}\n`))] }),
+    run: async ({ bundles }) => {
+      const run = await session(bundles);
+      try {
+        run.runtime.spawnScriptedActor({ classId: "Gate", transform: at(0, 3, 0) });
+        await run.tick(5);
+        // Both methods still have the engine after their wait: the awaited one and the one the handler returned.
+        expect(run.errors()).toEqual([]);
+        expect(run.logs()).toEqual(["started 3", "opened 3"]);
+      } finally {
+        run.runtime.stop();
+      }
+    },
+  },
   "scripting/code.md › Other objects › 1": {
     project: (text) => ({ code: [MINION, doc("Spawner", "Actor", text)], graphs: [GRAPH_DOOR] }),
     ranBy: "code-other-objects.test.ts",
