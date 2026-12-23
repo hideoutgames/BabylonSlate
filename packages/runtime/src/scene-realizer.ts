@@ -47,6 +47,8 @@ interface SceneRealizerHost {
   /** The Play scene library's Scene documents, by key. */
   sceneLibrary(): ReadonlyMap<string, SerializedScene>;
   sceneGuid(key: string): string;
+  /** The session has a Scene under this guid or display name. */
+  knowsScene(key: string): boolean;
   acquireScene(): AcquireRuntimeScene | undefined;
   cooperativeLoading(): CooperativeSceneLoadingOptions | null;
   /** Play boot loading holds a realized Scene's completion until it finishes. */
@@ -485,8 +487,14 @@ export class SceneRealizer implements RuntimeSubsystem {
   /** Change Scene (scripts and console): false when no loaded scene matches, so the console can report it. */
   change(sceneKey: string): boolean {
     if (this.host.acquireScene()) {
+      const key = String(sceneKey ?? "").trim();
+      // A name the session has no Scene for is refused now: fetching it could only fail later.
+      if (key && !this.host.knowsScene(key)) {
+        this.warnUnknownScene(key);
+        return false;
+      }
       // The Scene is already on its way: the request that started it reports its failure.
-      if (this.pendingSceneSource?.guid === this.host.sceneGuid(String(sceneKey ?? "").trim())) return true;
+      if (this.pendingSceneSource?.guid === this.host.sceneGuid(key)) return true;
       // Prepared transitions resolve asynchronously and report their own failures.
       void this.changeAsync(sceneKey).catch((error: unknown) => {
         if (!this.host.stopped() && (error as { name?: string })?.name !== "AbortError") this.host.reportError(error);
@@ -543,17 +551,21 @@ export class SceneRealizer implements RuntimeSubsystem {
     }
   }
 
+  private warnUnknownScene(key: string): void {
+    this.host.emit({
+      type: "log",
+      severity: "warning",
+      category: "scene",
+      message: `changeScene: no scene asset loaded for ${key}`,
+      frameId: this.host.frameId(),
+    });
+  }
+
   private commitSceneChange(sceneKey: string, prepared?: SerializedScene, source?: RuntimeSceneSource): boolean {
     const key = String(sceneKey ?? "").trim();
     const next = prepared ?? this.host.sceneLibrary().get(key);
     if (!next) {
-      this.host.emit({
-        type: "log",
-        severity: "warning",
-        category: "scene",
-        message: `changeScene: no scene asset loaded for ${key}`,
-        frameId: this.host.frameId(),
-      });
+      this.warnUnknownScene(key);
       return false;
     }
     if (this.host.stopped()) { source?.release(); return true; }
