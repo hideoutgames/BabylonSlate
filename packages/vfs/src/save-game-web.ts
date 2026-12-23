@@ -51,7 +51,8 @@ export class WebSaveGameStorage implements SaveGameStorage {
     try {
       const directory = await this.directory(parts.slice(0, -1), false);
       const handle = await directory.getFileHandle(encodeSaveGameSegment(parts.at(-1)!));
-      return textDecoder.decode(await (await handle.getFile()).arrayBuffer());
+      // A generation always holds bytes: an empty file is one whose first write never committed (the page went away).
+      return textDecoder.decode(await (await handle.getFile()).arrayBuffer()) || null;
     } catch (error) {
       if (isSaveGameMissing(error)) return null;
       throw error;

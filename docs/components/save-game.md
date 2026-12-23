@@ -14,7 +14,7 @@ Select an actor, then choose **Add Component > General > Save Game**.
 
 | Setting | Description |
 | --- | --- |
-| Save Transform | Saves and restores the actor's position, rotation and scale. Default on. |
+| Save Transform | Saves and restores the actor's position, rotation and scale. A restored actor starts at rest. Default on. |
 | Persist Destruction | Keeps the actor destroyed when a later checkpoint loads. Default on. |
 | Save (variable) | One checkbox for each variable of the actor's Class, including inherited variables. Default off. |
 | Save (component) (variable) | One checkbox for each variable of the Class of each of the actor's other components. Default off. |

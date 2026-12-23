@@ -68,8 +68,11 @@ export interface SaveGameWorldHost {
   prepare(id: string, classId: string, spawned: boolean): Actor | null;
   realize(actor: Actor): void;
   remove(actor: Actor): void;
-  /** Bring the world's subsystems up to date after a load or its rollback; `changed` lists each component property it set to a new value. */
-  synchronize(actors: readonly Actor[], changed: ReadonlyArray<readonly [ActorComponent, string]>): void;
+  /**
+   * Bring the world's subsystems up to date after a load or its rollback; `changed` lists each component property it set
+   * to a new value, `placed` the actors a committed load put somewhere, which start there at rest.
+   */
+  synchronize(actors: readonly Actor[], changed: ReadonlyArray<readonly [ActorComponent, string]>, placed?: ReadonlySet<Actor>): void;
   /**
    * Fill `out` with the actor's true physics pose when display interpolation shows it at a blend
    * (`PhysicsInterpolation.copyTruePose`); false when its transform is its true pose.
@@ -221,6 +224,11 @@ export class SaveGameWorld {
     this.tracked.clear();
   }
 
+  /** Follow an actor of the World as it comes: one in a streamed Scene or a Scene Layer is not saved, and never fails a load or a save. */
+  track(actor: Actor, spawned: boolean): void {
+    if (this.host.eligible(actor)) this.register(actor, spawned);
+  }
+
   register(actor: Actor, spawned = false, persistentId?: string): void {
     this.updateScene();
     const selected = selection(actor);
@@ -266,7 +274,7 @@ export class SaveGameWorld {
    */
   private captureInitial(entry: TrackedActor): SavedActor | null {
     try {
-      return this.captureActor(entry);
+      return this.captureActor(entry, true);
     } catch (error) {
       if (error instanceof SaveGameError) return null;
       throw error;
@@ -282,12 +290,14 @@ export class SaveGameWorld {
   }
 
   private encode(value: unknown, seen = new Set<object>()): SaveGameValue {
+    // A destroyed object counts as empty everywhere, before the collector has cleared the variable that holds it.
     if (value instanceof ActorComponent) {
-      if (!value.owner) return null;
+      if (value.destroyed || !value.owner || value.owner.destroyed) return null;
       if (!this.identity.has(value.owner) && this.host.isSpawned(value.owner)) throw new SaveGameError("incompatible", "Register spawned reference targets before saving.");
       return { $saveReference: "component", actor: this.identity.get(value.owner) ?? value.owner.guid, component: componentId(value) };
     }
     if (value instanceof Actor) {
+      if (value.destroyed) return null;
       if (!this.identity.has(value) && this.host.isSpawned(value)) throw new SaveGameError("incompatible", "Register spawned reference targets before saving.");
       return { $saveReference: "actor", actor: this.identity.get(value) ?? value.guid };
     }
@@ -321,7 +331,7 @@ export class SaveGameWorld {
     } finally { seen.delete(value); }
   }
 
-  private captureActor(entry: TrackedActor): SavedActor {
+  private captureActor(entry: TrackedActor, realizing = false): SavedActor {
     const { actor, id, spawned, selection: selected } = entry;
     const saved: SavedActor = { id, classId: actor.classId, spawned, destroyed: actor.destroyed, variables: {}, components: {} };
     const assetGuid = this.host.classAssetGuid(actor.classId);
@@ -336,8 +346,9 @@ export class SaveGameWorld {
       if (parent && !this.identity.has(parent) && this.host.isSpawned(parent)) {
         throw new SaveGameError("incompatible", "Register spawned parents before saving their children.");
       }
-      // Initial placed actors are registered before all parents have spawned.
-      saved.parent = parent ? this.persistentId(parent) : typeof parentGuid === "string" ? parentGuid : null;
+      // Placed actors are registered as they realize, before all parents have spawned. Later, a guid no live actor has
+      // is a destroyed parent's: the child stands where it is without one.
+      saved.parent = parent ? this.persistentId(parent) : realizing && typeof parentGuid === "string" ? parentGuid : null;
     }
     // Saved by member id; an entry whose variable or component is gone saves nothing (the Inspector offers to remove it).
     const world = this.host.world;
@@ -361,10 +372,10 @@ export class SaveGameWorld {
   capture(): SaveGameValue {
     if (this.final) return this.final.capture();
     this.updateScene();
-    for (const actor of this.host.world.getActors()) this.register(actor, this.host.isSpawned(actor));
+    for (const actor of this.host.world.getActors()) this.track(actor, this.host.isSpawned(actor));
     const actors = [...this.tracked.values()].filter((entry) => !entry.actor.destroyed || entry.selection.destruction)
       .map((entry) => this.captureActor(entry));
-    // Validate references before persisting, including references to a destroyed target.
+    // Validate references before persisting.
     const snapshot = { version: 1, sceneId: this.scene, actors } satisfies WorldSave;
     this.validateReferences(snapshot, this.liveTargets());
     for (const entry of this.tracked.values()) entry.captured = true;
@@ -638,7 +649,9 @@ export class SaveGameWorld {
       }
     }
     this.finishCommit(() => this.host.world.flushPending());
-    this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), []));
+    // Only now: a load that failed and rolled back leaves what was moving in motion.
+    const placed = new Set(snapshot.actors.flatMap((saved) => saved.transform ? [targets.get(saved.id)!] : []));
+    this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), [], placed));
     // One report per load: the load succeeded, but these saved values were not restored as saved.
     if (problems.length) {
       this.finishCommit(() => this.host.reportWarning("save.values_not_restored", `The loaded save has values the game no longer takes. ${problems.join(" ")}`));

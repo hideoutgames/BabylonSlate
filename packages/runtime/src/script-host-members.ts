@@ -168,6 +168,7 @@ function webAddress(value: unknown): string | null {
   }
 }
 
+import { saveFieldSlot, structureMapsForGame } from "./save-game-typed-values";
 import type { CodeClassTable } from "./code-classes";
 
 /** A failed Assert Equal compares exactly, so its message writes numbers in full. */
@@ -369,7 +370,14 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
   };
   const members: HostContextMembers = {
     getSaveData: <TData extends object>() => requireSaveGameService(services).getSaveData() as TData,
-    getSaveField: (id, type, container) => readField(requireSaveGameService(services).getField(id), type, container),
+    getSaveField: (id, type, container) => {
+      const service = requireSaveGameService(services);
+      const value = service.getField(id);
+      // A Map in a Structure is stored as entries too. Only the definition names the Structure.
+      const structs = type === "struct" || container === "map" ? services.savedValueSchemas?.().game?.structs : undefined;
+      const field = structs && service.definition.fields.find((entry) => entry.id === id);
+      return readField(field ? structureMapsForGame(saveFieldSlot(field), value, structs) as SaveGameValue : value, type, container);
+    },
     // A value the field cannot hold is refused at the node that set it; the field keeps its value and the graph goes on.
     setSaveField: (id, value, type, container) => {
       const service = requireSaveGameService(services);

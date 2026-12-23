@@ -146,6 +146,10 @@ function walkSaveGameValue(value: unknown, clone: boolean): SaveGameValue {
         for (let index = 0; index < current.length; index++) copy(current[index], depth + 1);
         return current as SaveGameValue[];
       }
+      // A Structure's Map field is saved as a Map field is: `{ key, value }` entries.
+      if (clone && current instanceof Map) {
+        return Array.from(current as Map<unknown, unknown>, ([key, entry]) => copy({ key, value: entry }, depth + 1));
+      }
       if (!isSaveGameRecord(current)) throw new SaveGameError("invalid", "Save data cannot contain class instances.");
       const result: Record<string, SaveGameValue> = {};
       for (const [key, entry] of Object.entries(current)) {
@@ -161,7 +165,7 @@ function walkSaveGameValue(value: unknown, clone: boolean): SaveGameValue {
   return copy(value, 0);
 }
 
-/** Detach a bounded, JSON-compatible value without invoking toJSON methods. */
+/** Detach a bounded, JSON-compatible value without invoking toJSON methods. A Map becomes `{ key, value }` entries. */
 export function cloneSaveGameValue(value: unknown): SaveGameValue {
   return walkSaveGameValue(value, true);
 }

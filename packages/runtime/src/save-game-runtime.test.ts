@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, createDefaultSceneLayer, type SaveGameDefinition, type SaveGameStorage, type SerializedComponent } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, type DataAssetCatalogEntry, type SaveGameDefinition, type SaveGameStorage, type SerializedComponent } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
 import type { CompiledScript } from "./script-host";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import type { LogicGraph } from "@haptic/scripting";
 import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
+import type { Actor } from "@haptic/object-model";
 import { variablesAtRelease } from "./testing/released-variables";
 
 class MemoryStorage implements SaveGameStorage {
@@ -661,6 +662,81 @@ describe("runtime Save Game", () => {
       } finally { runtime.stop(); }
     });
 
+    it("saves a destroyed actor or component a variable still names as empty", async () => {
+      const turret: CompiledScript = { ...beginning("Turret", ""), variables: [{ id: "m-target", name: "target", type: "Actor" },
+        { id: "m-weapon", name: "weapon", type: "ActorComponent" }, { id: "m-seen", name: "seen", type: "Actor", container: "array" }] };
+      const { runtime, service } = await level([
+        createActor("turret", "Turret", { classId: "Turret", ...actorSaving({ actorVariables: ["m-target", "m-weapon", "m-seen"] }) }),
+        createActor("enemy", "Enemy", { components: [{ id: "gun", classId: "ActorComponent", properties: {} }] }),
+      ], [turret]);
+      try {
+        const world = runtime.getWorld();
+        const [actor, enemy] = [world.findActor("turret")!, world.findActor("enemy")!];
+        actor.setVariable("target", enemy);
+        actor.setVariable("weapon", enemy.components[0]);
+        actor.setVariable("seen", [enemy, actor]);
+        world.destroyActor("enemy");
+        world.flushPending();
+        // Script references read as empty at once; the collector clears the variables on a later pass.
+        expect((actor.getVariable("target") as Actor).destroyed).toBe(true);
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        expect(await service.loadGame()).toMatchObject({ ok: true });
+        expect(actor.getVariable("target")).toBeNull();
+        expect(actor.getVariable("weapon")).toBeNull();
+        expect(actor.getVariable("seen")).toEqual([null, actor]);
+      } finally { runtime.stop(); }
+    });
+
+    it("saves a child whose parent actor was destroyed, as an actor without a parent", async () => {
+      const storage = new MemoryStorage();
+      const actors = () => [createActor("crate", "Crate"),
+        createActor("pickup", "Pickup", { parentId: "crate", ...actorSaving({}) })];
+      const first = await level(actors(), [], storage);
+      try {
+        const world = first.runtime.getWorld();
+        expect(world.findActor("pickup")!.getVariable("parentId")).toBe("crate");
+        world.destroyActor("crate");
+        world.flushPending();
+        world.findActor("pickup")!.transform.position.x = 7;
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+      } finally { first.runtime.stop(); }
+      const next = await level(actors(), [], storage);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        const pickup = next.runtime.getWorld().findActor("pickup")!;
+        expect(pickup.getVariable("parentId")).toBeNull();
+        expect(pickup.transform.position.x).toBe(7);
+      } finally { next.runtime.stop(); }
+    });
+
+    it("streams a Scene whose actor has a Save Game component, and saves without that actor", async () => {
+      const storage = new MemoryStorage();
+      const commands: CommandMessage[] = [];
+      const coin = createActor("coin", "Coin", { classId: "Coin", ...actorSaving({}) });
+      const host = createActor("area", "Area", { classId: "SceneStreamingActor",
+        components: [{ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "child", sceneName: "Child" } }] });
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors: [host, structuredClone(coin)] },
+        playSceneGuid: "level", sceneLibrary: { child: { ...createDefaultScene(), actors: [coin] } }, onCommand: (command) => commands.push(command) });
+      const service = runtime.configureSaveGame({ projectId: "project", definition, storage });
+      try {
+        await runtime.loadScripts([beginning("Coin", "")]);
+        await runtime.realizePlayWorld();
+        runtime.start();
+        const area = runtime.getWorld().findActor("area")!;
+        await runtime.loadSceneStream(area);
+        expect(runtime.getSceneState(area)).toBe("Loaded");
+        const coins = runtime.getWorld().getActors().filter((actor) => actor.classId === "Coin");
+        expect(coins).toHaveLength(2);
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        expect([...storage.files.values()][0]!.split('"classId":"Coin"')).toHaveLength(2);
+        for (const actor of coins) actor.transform.position.x = 5;
+        expect(await service.loadGame()).toMatchObject({ ok: true });
+        expect(coins.map((actor) => [actor.guid === "coin", actor.transform.position.x]).sort()).toEqual([[false, 5], [true, 0]]);
+        // Asking for it by name is still refused.
+        expect(() => runtime.registerSaveActor(coins.find((actor) => actor.guid !== "coin")!, "streamed-coin")).toThrow("main world scene");
+      } finally { runtime.stop(); }
+    });
+
     it("loads a level holding a value no save can store, and says so when the game saves", async () => {
       const probe: CompiledScript = { ...beginning("Probe", ""), variables: [{ id: "m-range", name: "range", type: "float", defaultValue: Number.POSITIVE_INFINITY }] };
       const { runtime, service } = await level([createActor("probe", "Probe", { classId: "Probe", ...actorSaving({ actorVariables: ["m-range"] }) })], [probe]);
@@ -669,6 +745,98 @@ describe("runtime Save Game", () => {
         expect(await service.saveGame()).toMatchObject({ ok: false, error: { code: "incompatible" } });
       } finally { runtime.stop(); }
     });
+  });
+
+  describe("where a restored actor's motion stands", () => {
+    const bodyOf = (motion: Record<string, unknown>): SerializedComponent[] => [
+      { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1, gravityScale: 0, linearDamping: 0, angularDamping: 0, ...motion } },
+      { id: "collider", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } },
+    ];
+    const saving = (properties: Record<string, unknown> = {}): SerializedComponent => ({ id: "save", classId: "SaveGameComponent", properties });
+    async function moving() {
+      const at = (x: number) => ({ position: [x, 50, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playSceneGuid: "level", playScene: { ...createDefaultScene(), actors: [
+        createActor("crate", "Crate", { transform: at(0), components: [saving(), ...bodyOf({})] }),
+        createActor("faller", "Faller", { transform: at(20), components: [saving(), { id: "movement", classId: "MovementComponent", properties: {} }] }),
+        createActor("unsaved", "Unsaved", { transform: at(40), components: bodyOf({}) }),
+        createActor("unplaced", "Unplaced", { transform: at(60), components: [saving({ saveTransform: false }), ...bodyOf({})] }),
+      ] } });
+      const service = runtime.configureSaveGame({ projectId: "project", definition, storage: new MemoryStorage() });
+      await runtime.realizePlayWorld();
+      runtime.start();
+      const actor = (id: string) => runtime.getWorld().findActor(id)!;
+      const speed = (id: string) => runtime.getPhysicsSync()!.actorBodyVelocity(id)!;
+      const fall = () => actor("faller").components.find((component) => component.classId === "MovementComponent")!.getVariable("velocity") as { y: number };
+      const push = () => {
+        for (const id of ["crate", "unsaved", "unplaced"]) {
+          runtime.getPhysicsSync()!.setActorLinearVelocity(id, { x: 0, y: 0, z: 4 });
+          runtime.getPhysicsSync()!.setActorAngularVelocity(id, { x: 0, y: 2, z: 0 });
+        }
+        for (let index = 0; index < 20; index++) runtime.tick();
+      };
+      return { runtime, service, actor, speed, fall, push };
+    }
+
+    it.each(["loadGame", "newGame"] as const)("%s puts bodies and Movement at rest, and leaves the actors it does not place moving", async (operation) => {
+      const { runtime, service, actor, speed, fall, push } = await moving();
+      try {
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        push();
+        expect(fall().y).toBeLessThan(-1);
+        expect(speed("crate").linear.z).toBeCloseTo(4);
+        expect(await service[operation]()).toMatchObject({ ok: true });
+        expect(actor("crate").transform.position.z).toBeCloseTo(0);
+        expect(speed("crate")).toMatchObject({ linear: { x: 0, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } });
+        expect(actor("faller").transform.position.y).toBeCloseTo(50);
+        expect(fall()).toEqual({ x: 0, y: 0, z: 0 });
+        for (const id of ["unsaved", "unplaced"]) expect(speed(id).linear.z).toBeCloseTo(4);
+      } finally { runtime.stop(); }
+    });
+  });
+
+  it("keeps a Map in a Structure field through Set Save, a save and a load", async () => {
+    const storage = new MemoryStorage();
+    const inventory: SaveGameDefinition = { id: "progress", schemaVersion: 1, fields: [
+      { id: "f-bag", name: "Bag", type: "struct", structId: "bag", defaultValue: { Counts: [{ key: "rope", value: 1 }], Pouches: [] } },
+    ] };
+    const field = (id: string, name: string, extra: Record<string, unknown>) => ({ id, name, typeId: "int", ...extra });
+    const dataAssets: DataAssetCatalogEntry[] = [
+      { guid: "bag", name: "Bag", type: "Structure", payload: { fields: [
+        field("s-counts", "Counts", { container: "map", keyTypeId: "string" }),
+        field("s-pouches", "Pouches", { typeId: "struct", typeClassId: "pouch", container: "array" }),
+      ] } },
+      { guid: "pouch", name: "Pouch", type: "Structure", payload: { fields: [field("p-slots", "Slots", { container: "map", keyTypeId: "int" })] } },
+    ];
+    const keeper: CompiledScript = { assetGuid: "keeper-asset", classId: "Keeper", parentClassId: "Actor", anchors: [],
+      entryPoints: [{ name: "read", event: "Read", isAsync: false }, { name: "write", event: "Write", isAsync: false }],
+      source: `export function read(ctx) { ctx.self.setVariable("bag", ctx.getSaveField("f-bag", "struct", "single")); }
+        export function write(ctx) { ctx.setSaveField("f-bag", { Counts: new Map([["apple", 2]]), Pouches: [{ Slots: new Map([[3, 4]]) }] }, "struct", "single"); }` };
+    const start = async () => {
+      const commands: CommandMessage[] = [];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors: [createActor("keeper", "Keeper", { classId: "Keeper" })] },
+        playSceneGuid: "level", dataAssets, onCommand: (command) => commands.push(command) });
+      const service = runtime.configureSaveGame({ projectId: "project", definition: inventory, storage });
+      await runtime.loadScripts([keeper]);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      const run = (event: string) => { const actor = runtime.getWorld().findActor("keeper")!; runtime.invokeScriptEvent("Keeper", event, actor); return actor.getVariable("bag"); };
+      return { runtime, service, run, errors: () => commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []) };
+    };
+    const written = { Counts: new Map([["apple", 2]]), Pouches: [{ Slots: new Map([[3, 4]]) }] };
+    const first = await start();
+    try {
+      expect(first.run("Read")).toEqual({ Counts: new Map([["rope", 1]]), Pouches: [] });
+      first.run("Write");
+      expect(first.errors()).toEqual([]);
+      expect(first.run("Read")).toEqual(written);
+      expect(await first.service.saveGame()).toMatchObject({ ok: true });
+    } finally { first.runtime.stop(); }
+    const next = await start();
+    try {
+      expect(await next.service.loadGame()).toMatchObject({ ok: true });
+      expect(next.run("Read")).toEqual(written);
+      expect(next.errors()).toEqual([]);
+    } finally { next.runtime.stop(); }
   });
 
   describe("Set Save Field", () => {

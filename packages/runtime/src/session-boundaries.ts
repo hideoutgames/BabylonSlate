@@ -1,6 +1,6 @@
 import type { SessionBoundaryRequest, SessionBoundaryResult, SessionPauseReason } from "@haptic/bridge";
-import { typedValuesFromSaved, typedValuesToSaved, type SavedValueSchemas } from "./save-game-typed-values";
-import { SaveGameError, SaveGameService, type SaveGameField, type SaveGameServiceOptions, type SaveGameValue, type SerializedScene } from "@haptic/core";
+import { saveFieldSlot, typedValuesFromSaved, typedValuesToSaved, type SavedValueSchemas } from "./save-game-typed-values";
+import { SaveGameError, SaveGameService, type SaveGameServiceOptions, type SaveGameValue, type SerializedScene } from "@haptic/core";
 import {
   Actor,
   type ActorComponent,
@@ -10,6 +10,7 @@ import {
   type SceneActorHooks,
   type World,
 } from "@haptic/object-model";
+import type { MovementWorldSync } from "./movement";
 import type { OwnerAdmission } from "./owner-admission";
 import type { PhysicsInterpolation } from "./physics-interpolation";
 import type { RuntimeNavigation } from "./runtime-navigation";
@@ -41,6 +42,8 @@ interface SessionBoundariesHost {
   blockingLoadsSettled(): Promise<void>;
   sceneRealizer(): Pick<SceneRealizer, "blocked" | "realizing" | "loadId">;
   physics(): Pick<RuntimePhysicsWorlds, "main">;
+  /** An actor a loaded save places starts at rest. */
+  movement(): Pick<MovementWorldSync, "rest">;
   /** A loaded save places its actors as a script does, a Nav Agent's crowd agent included. */
   navigation(): Pick<RuntimeNavigation, "placeAgent">;
   /** Layer Components re-host what a loaded save changed (their writes bypass the runtime's property writes). */
@@ -131,7 +134,7 @@ export class SessionBoundaries {
 
   /** Actor realization tracks the actor for Save Game, outside a Save Game boundary. */
   trackRealized(actor: Actor): void {
-    if (!this.boundaryActive) this.saveGameWorld?.register(actor, this.savedActors.has(actor));
+    if (!this.boundaryActive) this.saveGameWorld?.track(actor, this.savedActors.has(actor));
   }
 
   saveActorId(actor: Actor): string { return this.saveGameWorld?.persistentId(actor) ?? actor.guid; }
@@ -172,11 +175,13 @@ export class SessionBoundaries {
       },
       realize: (actor) => this.host.realizeActor(actor),
       remove: (actor) => this.host.removeActor(actor),
-      synchronize: (actors, changed) => {
+      synchronize: (actors, changed, placed) => {
         for (const [component, name] of changed) if (!component.destroyed) this.host.refreshComponent(component, name);
         this.host.physics().main.syncFromWorld(world);
         for (const actor of actors) {
-          this.host.physics().main.teleportActor(actor, world);
+          const atRest = placed?.has(actor) === true;
+          this.host.physics().main.teleportActor(actor, world, { velocity: atRest ? "reset" : "preserve" });
+          if (atRest) this.host.movement().rest(actor);
           this.host.navigation().placeAgent(actor);
         }
         // A Layer Component whose selected variables the save changed (Source, Space, Draw Size) follows them.
@@ -189,7 +194,7 @@ export class SessionBoundaries {
       savedValueSchemas: () => this.host.savedValueSchemas(),
     });
     this.saveGameWorld = state;
-    for (const actor of world.getActors()) state.register(actor, this.savedActors.has(actor));
+    for (const actor of world.getActors()) state.track(actor, this.savedActors.has(actor));
     const assertRunning = () => {
       if (this.host.stopped()) throw new SaveGameError("unavailable", "The game session has stopped.");
     };
@@ -340,12 +345,4 @@ export class SessionBoundaries {
       }
     }
   }
-}
-
-/** A Save Game field's value type as a typed slot (`typedValuesToSaved`). */
-function saveFieldSlot(field: SaveGameField) {
-  return {
-    typeId: field.type, typeClassId: field.enumId ?? field.structId, container: field.container,
-    keyTypeId: field.keyType, keyTypeClassId: field.keyEnumId ?? field.keyStructId,
-  };
 }
