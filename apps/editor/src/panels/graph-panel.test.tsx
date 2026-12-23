@@ -1712,6 +1712,41 @@ describe("Graph panel live checks settle other documents' Play results", () => {
   }
   const rows = () => seen.validation!.diagnostics.map((entry) => `${entry.assetGuid} ${entry.code} ${entry.nodeId}.${entry.pinId}`);
 
+  it("keeps the rows its checks do not make, and marks no node with another asset's row", async () => {
+    render(<DocumentProvider><ScopedClassGraph /></DocumentProvider>);
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Copies", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const layer = (id: string, x: number) => ({ id, type: "scene-layer.create", position: { x, y: 0 }, data: {} });
+    const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} };
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes: [begin, layer("create", 300)],
+      edges: [{ id: "w1", source: "begin", sourceHandle: "execOut", target: "create", targetHandle: "execIn" }],
+    }));
+    await waitFor(() => expect(rows()).toEqual([`${MAIN_CLASS_FILE} pin.missing_input create.asset`]));
+    const badge = (id: string) => document.querySelector(`.react-flow__node[data-id="${id}"] button[aria-label*="Error"]`)?.getAttribute("aria-label");
+    await waitFor(() => expect(badge("create")).toBe("1 Error"));
+
+    // Play finds what the graph's checks cannot, and a duplicate of this Class has the same node ids.
+    const row = (code: string, assetGuid: string, rest: object) => ({ severity: "error" as const, code, message: code, assetGuid, graphId: `graph:${assetGuid}`, ...rest });
+    const copy = "assets/Main Copy.class.hasset";
+    act(() => seen.validation!.setDiagnostics([
+      row("compile.codegen_failed", MAIN_CLASS_FILE, { source: "play" }), row("pin.missing_input", MAIN_CLASS_FILE, { nodeId: "create", pinId: "asset" }),
+      row("node.unknown_type", copy, { nodeId: "begin" }), row("node.unknown_type", copy, { nodeId: "create" }),
+    ]));
+    expect(badge("create")).toBe("1 Error");
+    expect(badge("begin")).toBeUndefined();
+
+    // The live checks run again after an edit: only the rows they make follow it.
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, { ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes: [begin], edges: [] }));
+    await waitFor(() => expect(rows()).not.toContain(`${MAIN_CLASS_FILE} pin.missing_input create.asset`));
+    expect(rows()).toEqual([
+      `${MAIN_CLASS_FILE} compile.codegen_failed undefined.undefined`,
+      `${copy} node.unknown_type begin.undefined`, `${copy} node.unknown_type create.undefined`,
+    ]);
+  });
+
   it("clears a fixed Required input row from the Scene Layer's Play results, keeping its other rows", async () => {
     render(<DocumentProvider><ScopedClassGraph /></DocumentProvider>);
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));

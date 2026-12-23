@@ -15,6 +15,11 @@ export type Diagnostic = {
   bodyLength?: number;
   actorId?: string;
   componentId?: string;
+  /**
+   * What made the row, when it is not the validation of its graph: the checks of its document's content (`content`), or
+   * Play or a compile itself (`play`), which the graph's live validation cannot tell to be fixed.
+   */
+  source?: "content" | "play";
 };
 
 export function diagnostic(
@@ -34,6 +39,7 @@ export function diagnostic(
     ...(partial.bodyLength !== undefined ? { bodyLength: partial.bodyLength } : {}),
     actorId: partial.actorId,
     componentId: partial.componentId,
+    ...(partial.source ? { source: partial.source } : {}),
   };
 }
 
