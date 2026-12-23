@@ -305,12 +305,17 @@ describe("SourceControlService", () => {
     await storage.writeBinary("assets/dirty.hasset", pushedBytes);
     await storage.writeBinary("assets/changed.hasset", new Uint8Array([9]));
     await storage.writeBinary("assets/new.hasset", pushedBytes);
+    // A Code asset's lock covers its `.ts` source: one with an unpushed edit there keeps it.
+    for (const name of ["Sent", "Edited"]) await storage.writeBinary(`assets/${name}.code.hasset`, pushedBytes);
+    await storage.writeBinary("assets/Sent.ts", pushedBytes);
+    await storage.writeBinary("assets/Edited.ts", new Uint8Array([9]));
     // `git hash-object` of the bytes 01 02 03.
     const blob = "aed2973e4b8a7ff1b30ff5c4751e5a2b38989e74";
     host.remoteBlobs.set("assets/pushed.hasset", blob);
     host.remoteBlobs.set("assets/dirty.hasset", blob);
     host.remoteBlobs.set("assets/changed.hasset", blob);
     host.remoteBlobs.set("assets/theirs.hasset", blob);
+    for (const file of ["Sent.code.hasset", "Sent.ts", "Edited.code.hasset", "Edited.ts"]) host.remoteBlobs.set(`assets/${file}`, blob);
     const fake = new FakeLockProvider();
     fake.addTheirs("assets/theirs.hasset", "Bob");
     const service = new SourceControlService();
@@ -323,18 +328,18 @@ describe("SourceControlService", () => {
       service.pausePolling();
       // Manual mode has no Git client here: the remote branch compared is always the default one.
       service.setCheckedOutBranch("feature");
-      for (const path of ["assets/pushed.hasset", "assets/dirty.hasset", "assets/changed.hasset", "assets/new.hasset"]) await service.onEdit(path);
+      for (const path of ["pushed", "dirty", "changed", "new", "Sent.code", "Edited.code"]) await service.onEdit(`assets/${path}.hasset`);
       await service.refresh();
       expect(service.canReleasePushed).toBe(true);
       const checked = await service.checkPushed();
-      expect([...checked!].sort()).toEqual(["assets/dirty.hasset", "assets/pushed.hasset"]);
+      expect([...checked!].sort()).toEqual(["assets/Sent.code.hasset", "assets/dirty.hasset", "assets/pushed.hasset"]);
       // One tree request per check.
       expect(host.requests.filter((request) => request.url.includes("/git/trees/")).map((request) => request.url)).toEqual([
         "https://api.github.com/repos/org/repo/git/trees/main?recursive=1",
       ]);
       await service.releasePushedMine();
       expect(fake.snapshot().map((lock) => lock.path).sort()).toEqual([
-        "assets/changed.hasset", "assets/dirty.hasset", "assets/new.hasset", "assets/theirs.hasset",
+        "assets/Edited.code.hasset", "assets/changed.hasset", "assets/dirty.hasset", "assets/new.hasset", "assets/theirs.hasset",
       ]);
       expect(service.lockForPath("assets/pushed.hasset")).toBeUndefined();
     } finally { service.dispose(); }

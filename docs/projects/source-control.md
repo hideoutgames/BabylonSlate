@@ -282,7 +282,7 @@ Locks are released only when you choose to, or by a push with **Release Locks Af
 
 ### Release Pushed Locks
 
-In Manual mode on GitHub and GitLab, each of your locks shows **Pushed** when the file on your device is exactly the file on the branch, and **Not Pushed** when it isn't there yet or differs. **Release Pushed Locks** checks the branch again and releases only the locks marked **Pushed**. It leaves a lock alone while its document has unsaved changes.
+In Manual mode on GitHub and GitLab, each of your locks shows **Pushed** when the file on your device is exactly the file on the branch, and **Not Pushed** when it isn't there yet or differs. A Code asset counts as pushed only when its `.ts` source matches too. **Release Pushed Locks** checks the branch again and releases only the locks marked **Pushed**. It leaves a lock alone while its document has unsaved changes.
 
 ### When a check fails
 
