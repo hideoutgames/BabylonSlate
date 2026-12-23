@@ -129,7 +129,7 @@ export function blendSpacePreviewPoint(payload: Layout, point: BlendSpacePositio
  * Samples whose Animation `clips` lacks are left out.
  */
 export function blendSpaceNodeDataOf(
-  payload: BlendSpacePayload | SpriteBlendSpacePayload,
+  payload: Layout & Partial<Pick<BlendSpacePayload, "eventMode"> & Pick<SpriteBlendSpacePayload, "hysteresis" | "keepTime">>,
   dimension: AnimGraphDimension,
   clips: ReadonlyMap<string, AnimClipCatalogEntry>,
 ): BlendSpaceNodeData {
