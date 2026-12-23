@@ -301,13 +301,13 @@ export function registerSceneLayerValidationRules(): void {
  * the slot its parent places it by, its container settings and its size limits. Slot and container padding are a Vector 4
  * (x Left, y Top, z Right, w Bottom) in pixels, as are size limits; alignments are the names `left`, `center`, `right`, `fill` and
  * `top`, `center`, `bottom`, `fill`; Row and Column count from 0 and spans from 1 (a negative Row or Column, or a span below 1,
- * leaves it as it was); Clipping is `inherit`, `overflow` (Allow Overflow) or `clip`; a size limit of -1 is none. Every write lays the layer out again.
+ * leaves it as it was); Clipping is `inherit`, `overflow` (Allow Overflow) or `clip`; a size limit of -1 is none, and a pin without a value writes what an element without the setting has. Every write lays the layer out again.
  */
 function layoutNodes(): NodeDefinition[] {
-  const setter = (id: string, title: string, blockName: string, inputs: Array<[string, string, PinType]>, fields: string[]): NodeDefinition => ({
+  const setter = (id: string, title: string, blockName: string, inputs: Array<[string, string, PinType, unset?: number]>, fields: string[]): NodeDefinition => ({
     id: `scene-layer.${id}`, title, category: "scene-layer", targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
     pins: () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC), elementPin(),
-      ...inputs.map(([pinId, name, type]) => pin(pinId, name, "in", type))],
+      ...inputs.map(([pinId, name, type, unset]) => pin(pinId, name, "in", type, "data", unset !== undefined, unset))],
     codegen: (ctx) => {
       ctx.emit(`ctx.setLayoutBlock(${ctx.input("target")}, "${blockName}", { ${fields.map((field, index) => `${field}: ${ctx.input(inputs[index]![0])}`).join(", ")} });`);
     },
@@ -328,7 +328,7 @@ function layoutNodes(): NodeDefinition[] {
     },
     setter("setSlotAlignment", "Set Slot Alignment", "slot", [["horizontalAlignment", "Horizontal Alignment", STRING], ["verticalAlignment", "Vertical Alignment", STRING]], ["horizontalAlignment", "verticalAlignment"]),
     setter("setSlotPadding", "Set Slot Padding", "slot", [["padding", "Padding", VEC4]], ["padding"]),
-    setter("setSlotSize", "Set Slot Size", "slot", [["size", "Size", STRING], ["fillWeight", "Fill Weight", FLOAT]], ["size", "fillWeight"]),
+    setter("setSlotSize", "Set Slot Size", "slot", [["size", "Size", STRING], ["fillWeight", "Fill Weight", FLOAT, 1]], ["size", "fillWeight"]),
     setter("setSlotFillEmptySpace", "Set Slot Fill Empty Space", "slot", [["fillEmptySpace", "Fill Empty Space", BOOL]], ["fillEmptySpace"]),
     setter("setSlotName", "Set Slot Name", "slot", [["slotName", "Slot Name", STRING]], ["slotName"]),
     setter("setSlotCell", "Set Slot Cell", "slot", [["row", "Row", INT], ["column", "Column", INT], ["rowSpan", "Row Span", INT], ["columnSpan", "Column Span", INT]],
@@ -361,7 +361,7 @@ function layoutNodes(): NodeDefinition[] {
         minHeight: `${block(ctx, "size")}.minHeight`, maxHeight: `${block(ctx, "size")}.maxHeight`,
       }),
     },
-    setter("setSizeLimits", "Set Size Limits", "size", [["minWidth", "Min Width", FLOAT], ["maxWidth", "Max Width", FLOAT], ["minHeight", "Min Height", FLOAT], ["maxHeight", "Max Height", FLOAT]],
+    setter("setSizeLimits", "Set Size Limits", "size", [["minWidth", "Min Width", FLOAT, -1], ["maxWidth", "Max Width", FLOAT, -1], ["minHeight", "Min Height", FLOAT, -1], ["maxHeight", "Max Height", FLOAT, -1]],
       ["minWidth", "maxWidth", "minHeight", "maxHeight"]),
     // A top-level Scene Layer actor's Canvas slot: anchors and Alignment as 0–1 fractions, X from the left, Y from the top.
     {

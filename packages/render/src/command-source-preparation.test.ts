@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSkyboxProperties } from "@haptic/core";
+import { parseSkyboxProperties, parseUIControl2DProperties } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { CommandSourcePreparation, commandSourceGuids } from "./command-source-preparation";
 
@@ -612,6 +612,23 @@ describe("cold command source preparation", () => {
     await preparation.whenReady([7]);
     expect(received.map(value => value.modes)).toEqual([["bitmap"], ["msdf"]]);
     expect(received[0].signal.aborted).toBe(true);
+    preparation.dispose();
+  });
+
+  it.each([
+    ["2DTextInputComponent", [["", ["bitmap"]]]], ["2DNumericInputComponent", [["", ["bitmap"]]]], ["2DDropdownComponent", [["", ["bitmap"]]]],
+    ["2DSliderComponent", []],
+  ])("asks for the Default Font's face for the label of a %s, if it has one", async (classId, expected) => {
+    const received: unknown[] = [];
+    const preparation = new CommandSourcePreparation();
+    preparation.setLoader(async (_guids, options) => {
+      received.push(...[...(options.fontModes ?? [])].map(([guid, modes]) => [guid, [...modes]]));
+      return () => undefined;
+    });
+    preparation.receive({ type: "assignMesh", slotId: 7, meshAssetGuid: null, meshKind: "2dcontrol", parts: [{ componentId: "control", meshKind: "2dcontrol", meshAssetGuid: null, parentId: null,
+      position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], uiControl: { classId, properties: parseUIControl2DProperties(classId) } }] }, () => undefined);
+    await preparation.whenReady([7]);
+    expect(received).toEqual(expected);
     preparation.dispose();
   });
 });

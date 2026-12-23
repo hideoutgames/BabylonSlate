@@ -115,6 +115,53 @@ describe("SceneLayer focus runtime integration", () => {
     } finally { runtime.stop(); }
   });
 
+  it("changes a focused value control with a gamepad's Left and Right, and moves on with Up and Down", () => {
+    const layer = createDefaultSceneLayer();
+    const controls: Array<[id: string, classId: string, properties: Record<string, unknown>]> = [
+      ["volume", "2DSliderComponent", { min: 0, max: 10, step: 4, value: 8, focusInitial: true, focusRight: "beside" }],
+      ["fine", "2DSliderComponent", { min: 0, max: 50, step: 0, value: 25, orientation: "vertical" }],
+      ["range", "2DRangeSliderComponent", { min: 0, max: 10, step: 1, lowerValue: 4, upperValue: 5 }],
+      ["count", "2DNumericInputComponent", { min: 0, max: 10, step: 2, value: 4 }],
+      ["locked", "2DSliderComponent", { min: 0, max: 10, step: 1, value: 5, readOnly: true, focusRight: "beside" }],
+      ["beside", "2DButtonComponent", {}],
+    ];
+    layer.actors = controls.map(([id, classId, properties], index) => {
+      const actor = createActor(id, id, { classId: "SceneLayerActor", components: [{ id, classId, properties }] });
+      actor.transform.position = id === "beside" ? [2000, 0, 0] : [0, -100 * index, 0];
+      return actor;
+    });
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { menu: layer }, onCommand: (command) => commands.push(command) });
+    try {
+      runtime.realizePlayWorld(); runtime.createSceneLayer("menu"); runtime.start(); runtime.tick();
+      const components = new Map(runtime.getWorld().getActors().flatMap((actor) => actor.components).map((component) => [component.sourceId ?? component.guid, component]));
+      const [up, down, left, right] = [12, 13, 14, 15];
+      const pad = (held?: number) => ({ kind: "gamepad" as const, tick: 0, gamepadIndex: 0, axes: [0, 0], buttons: Array.from({ length: 16 }, (_, index) => index === held ? 1 : 0) });
+      const press = (index: number) => { runtime.pushInput([pad(index), pad()]); runtime.tick(); };
+      const focused = () => [...components].filter(([, component]) => component.getVariable("focused") === true).map(([id]) => id).join();
+      /** What the control `id` holds after each press, all made with the focus on it. */
+      const values = (id: string, presses: number[], keys = ["value"]) => presses.map((index) => {
+        expect(focused()).toBe(id);
+        press(index);
+        return keys.map((key) => components.get(id)!.getVariable(key)).join("-");
+      });
+      // The last step is a partial one, and a press at the end stays, though Focus Right names a neighbor.
+      expect(values("volume", [right, right, left, left])).toEqual(["10", "10", "8", "4"]);
+      expect(commands.filter((command) => command.type === "setUIControl2D").at(-1)).toMatchObject({ componentId: "volume", uiControl: { properties: { value: 4 } } });
+      press(down);
+      expect(values("fine", [right, left, left])).toEqual(["25.5", "25", "24.5"]);
+      press(down);
+      expect(values("range", [right, right, left], ["lowerValue", "upperValue"])).toEqual(["5-5", "5-5", "4-5"]);
+      press(down);
+      expect(values("count", [right, left, left])).toEqual(["6", "4", "2"]);
+      press(up);
+      expect(focused()).toBe("range");
+      press(down); press(down);
+      expect(values("locked", [right])).toEqual(["5"]);
+      expect(focused()).toBe("beside");
+    } finally { runtime.stop(); }
+  });
+
   it.each(["an arrow key", "a press"])("focuses a button that makes its parent's panel clickable by %s when its actor has a sound too", (how) => {
     const layer = createDefaultSceneLayer();
     layer.actors = [

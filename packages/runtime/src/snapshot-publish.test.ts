@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   readSnapshotHeader,
+  snapshotDirtyView,
   snapshotFloatCount,
   type ActorSlot,
   type CommandMessage,
@@ -300,7 +301,7 @@ describe("snapshot publishing", () => {
       const doomedSlot = slots.get("doomed");
       fourFrames(runtime);
       expect(commands.filter((command) => command.type === "despawn")).toEqual([
-        { type: "despawn", slotId: doomedSlot, actorGuid: "doomed" },
+        expect.objectContaining({ type: "despawn", slotId: doomedSlot, actorGuid: "doomed" }),
       ]);
       // Doomed destroys itself in the third frame (ctx.tickIndex 2), before the last.
       expect(despawnTicks).toEqual([3]);
@@ -368,7 +369,7 @@ describe("snapshot publishing", () => {
       }
       expect(lifecycle(framed.commands)).toEqual(lifecycle(perTick.commands));
       expect(framed.commands.filter((command) => command.type === "despawn")).toEqual([
-        { type: "despawn", slotId: framed.slots.get("doomed"), actorGuid: "doomed" },
+        expect.objectContaining({ type: "despawn", slotId: framed.slots.get("doomed"), actorGuid: "doomed" }),
       ]);
       expect(comparable(framed.runtime)).toEqual(comparable(perTick.runtime));
     } finally {
@@ -525,6 +526,19 @@ describe("snapshot removal pass", () => {
     };
     return { world, slots, snapshots, despawns, actor };
   }
+
+  it("numbers a copied pose with the serial a despawn after it carries, also once the buffers grew", () => {
+    const { world, snapshots, actor } = publisher();
+    world.spawnActorNow(actor("still"));
+    for (let write = 0; write < 3; write++) snapshots.publish();
+    // The larger buffers count their publishes from 1 again, and the view compares a despawn's serial with the copy's.
+    snapshots.ensureCapacity(8);
+    snapshots.publish();
+    const posted = new Float32Array(snapshotFloatCount(8));
+    expect(snapshots.copy(posted)).toBe(true);
+    expect(snapshots.serial).toBe(1);
+    expect(snapshotDirtyView(posted, 8)![0]).toBe(snapshots.serial);
+  });
 
   it("checks no slot while neither the World structure nor the slot table changed", () => {
     countPublishWork();

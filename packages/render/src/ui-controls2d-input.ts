@@ -14,6 +14,8 @@ export type SceneLayerControlEvent = {
   layerId: string; actorGuid: string; componentId: string;
   action: "change" | "commit" | "focus" | "blur" | "activate";
   value?: number | boolean | string; secondaryValue?: number;
+  /** Numbers a text, so the simulation's answer to it can be told from an earlier one. */
+  serial?: number;
 };
 type Target = { visual: UIControl2DMesh; layer: SceneLayerView; actorGuid: string; componentId: string };
 type Capture = Target & { rangeThumb: "lower" | "upper" | null; interaction: "press" | "drag" | "edit"; x: number; y: number; startX: number; startY: number; selectionAnchor?: number };
@@ -25,6 +27,13 @@ export class UIControls2DInput {
   private focused: Target | null = null;
   private editor: HTMLInputElement | null = null;
   private composing = false;
+  /** The text the native editor and the field last agreed on: what the editor holds outside a composition. */
+  private editorText = "";
+  /** The simulation gave the field another text during a composition, which nothing may write into. */
+  private overruled = false;
+  private serial = 0;
+  /** The focused field's newest sent text while the simulation has not answered it: anything it says until then is older. */
+  private unanswered: { serial: number; text: string } | null = null;
   private editorValue = "";
   private removeSelectionListener: (() => void) | null = null;
   private synchronizingFocus = false;
@@ -84,8 +93,10 @@ export class UIControls2DInput {
   }
 
   private event(target: Target, action: SceneLayerControlEvent["action"], value?: SceneLayerControlEvent["value"], secondaryValue?: number): void {
+    if (typeof value === "string") this.unanswered = { serial: ++this.serial, text: value };
     this.emit({ layerId: target.layer.layerId, actorGuid: target.actorGuid, componentId: target.componentId, action,
-      ...(value !== undefined ? { value } : {}), ...(secondaryValue !== undefined ? { secondaryValue } : {}) });
+      ...(value !== undefined ? { value } : {}), ...(secondaryValue !== undefined ? { secondaryValue } : {}),
+      ...(typeof value === "string" ? { serial: this.serial } : {}) });
   }
 
   private value(target: Target): { value: number | boolean | string; secondaryValue?: number } {
@@ -224,18 +235,18 @@ export class UIControls2DInput {
       }
       this.event(this.focused, "blur");
     }
-    this.focused = target;
+    this.focused = target; this.unanswered = null;
     if (target) { target.visual.setFocused(true); this.event(target, "focus"); this.canvas?.focus({ preventScroll: true }); }
   }
 
   /** Graph/gamepad focus is authoritative and must not echo another focus event. */
-  syncFocus(mesh: Mesh, focused: boolean, beginEditing = false): void {
+  syncFocus(mesh: Mesh, focused: boolean, editing?: "select" | "caret" | "end"): void {
     if (this.synchronizingFocus) return;
     const visual = uiControl2DMesh(mesh);
     const layer = this.layers().find(entry => entry.scene === mesh.getScene());
     if (!visual || !layer) return;
     if (focused === (this.focused?.visual === visual)) {
-      if (focused && beginEditing && this.focused && ["2DTextInputComponent", "2DNumericInputComponent"].includes(visual.classId)) this.openEditor(this.focused);
+      if (focused) this.syncEditing(this.focused!, editing);
       return;
     }
     if (!focused && this.focused?.visual !== visual) return;
@@ -246,9 +257,49 @@ export class UIControls2DInput {
         this.focused.visual.setExpanded(false); this.focused.visual.setFocused(false);
       }
       this.focused = focused ? { visual, layer, actorGuid: String(mesh.metadata?.overlayActorGuid ?? ""), componentId: String(mesh.metadata?.overlayControlComponentId ?? "") } : null;
+      this.unanswered = null;
       visual.setFocused(focused);
-      if (focused && beginEditing && this.focused && ["2DTextInputComponent", "2DNumericInputComponent"].includes(visual.classId)) this.openEditor(this.focused);
+      if (this.focused) this.syncEditing(this.focused, editing);
     } finally { this.synchronizingFocus = false; }
+  }
+
+  /** The simulation sent `mesh`'s control state; `answers` is the serial of the text it replies to. */
+  syncText(mesh: Mesh, answers?: number): void {
+    const target = this.focused;
+    if (target?.visual.mesh !== mesh || target.visual.classId !== "2DTextInputComponent") return;
+    const { properties } = target.visual;
+    const reply = this.unanswered !== null;
+    if (this.unanswered?.serial === answers) this.unanswered = null;
+    if (this.unanswered) { properties.text = this.unanswered.text; return; }
+    if (!this.editor) return;
+    this.overruled = this.composing && properties.text !== this.editorText;
+    if (properties.text === this.editorText) return;
+    // What a graph makes of the typed text is part of the edit; any other text replaces what Escape puts back.
+    if (!reply) this.editorValue = properties.text;
+    if (!this.composing) this.writeEditor(target, properties.text);
+  }
+
+  /** A caret or selection edge at the end stays at the end; any other keeps its place. */
+  private writeEditor(target: Target, text: string): void {
+    const input = this.editor!, length = input.value.length;
+    const place = (offset: number | null) => offset === null || offset === length ? text.length : Math.min(offset, text.length);
+    const start = place(input.selectionStart), end = place(input.selectionEnd), direction = input.selectionDirection;
+    input.value = this.editorText = text;
+    input.setSelectionRange(start, end, direction ?? undefined);
+    this.updateEditing(target);
+  }
+
+  /** What the simulation asks of the focused field's editor: Tab opens it with the text selected, a script with the caret at the end, or confirms it. */
+  private syncEditing(target: Target, editing?: "select" | "caret" | "end"): void {
+    if (!editing || !["2DTextInputComponent", "2DNumericInputComponent"].includes(target.visual.classId)) return;
+    if (editing === "end") {
+      if (this.editor) { this.closeEditor(true); this.canvas?.focus({ preventScroll: true }); }
+      return;
+    }
+    if (this.editor || !this.usable(target)) return;
+    this.openEditor(target);
+    const editor = this.editor as HTMLInputElement | null;
+    if (editing === "caret" && editor) { editor.setSelectionRange(editor.value.length, editor.value.length); this.updateEditing(target); }
   }
 
   keyDown(event: Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault" | "stopPropagation">): boolean {
@@ -299,7 +350,8 @@ export class UIControls2DInput {
 
   private openEditor(target: Target): void {
     if (!this.canvas || this.editor || target.visual.properties.readOnly) return;
-    const doc = this.canvas.ownerDocument;
+    const doc = this.canvas.ownerDocument as Document | null | undefined;
+    if (!doc) return; // An offscreen or stub canvas has no page to edit in.
     const input = doc.createElement("input");
     const inputType = target.visual.classId === "2DTextInputComponent" ? target.visual.properties.inputType : "text";
     // A password field keeps the platform's secure entry; every other type stays a text field so selection can be read.
@@ -314,9 +366,15 @@ export class UIControls2DInput {
     input.style.cssText = "position:fixed;width:1px;height:1px;opacity:0.01;pointer-events:none;font-size:16px;border:0;padding:0;";
     const rect = this.canvas.getBoundingClientRect();
     input.style.left = `${rect.left}px`; input.style.top = `${rect.top}px`;
-    this.editor = input; this.editorValue = input.value;
+    this.editor = input; this.editorValue = this.editorText = input.value;
     input.addEventListener("compositionstart", () => { this.composing = true; });
-    input.addEventListener("compositionend", () => { this.composing = false; this.edit(target); this.updateEditing(target); });
+    input.addEventListener("compositionend", event => {
+      this.composing = false;
+      // The composed characters go on from the text the field was given meanwhile.
+      if (this.overruled && this.editor === input) this.writeEditor(target, target.visual.properties.text + (event.data ?? ""));
+      this.overruled = false;
+      this.edit(target); this.updateEditing(target);
+    });
     input.addEventListener("input", () => { if (!this.composing) this.edit(target); this.updateEditing(target); });
     input.addEventListener("select", () => this.updateEditing(target));
     input.addEventListener("keyup", () => this.updateEditing(target));
@@ -347,6 +405,7 @@ export class UIControls2DInput {
     if (target.visual.classId === "2DTextInputComponent") {
       const text = normalizeUIControl2DText(this.editor.value, target.visual.properties);
       if (text !== this.editor.value) this.editor.value = text;
+      this.editorText = text;
       this.change(target, text);
     }
   }
@@ -354,10 +413,11 @@ export class UIControls2DInput {
   private closeEditor(commit: boolean): void {
     const input = this.editor; const target = this.focused;
     if (!input) return;
-    this.editor = null; this.composing = false;
+    const overruled = this.overruled;
+    this.editor = null; this.composing = this.overruled = false;
     this.removeSelectionListener?.(); this.removeSelectionListener = null;
     if (target && this.usable(target)) {
-      const text = commit ? input.value : this.editorValue;
+      const text = !commit ? this.editorValue : overruled ? target.visual.properties.text : input.value;
       if (target.visual.classId === "2DNumericInputComponent") {
         const value = Number(text);
         if (text.trim() && Number.isFinite(value)) this.change(target, clampUIControl2DValue(value, target.visual.properties));

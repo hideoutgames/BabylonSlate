@@ -1,5 +1,6 @@
 import type { CommandMessage } from "@haptic/bridge";
 import { spriteValueAssetGuid } from "@haptic/assets";
+import { componentTextFont } from "@haptic/core";
 
 export type CommandFontMode = "bitmap" | "msdf" | "facetype";
 /** An empty GUID selects the project's default font. */
@@ -366,6 +367,8 @@ function commandFontModes(command: Assignment): CommandFontModes {
   };
   if (command.type === "assignMesh") for (const part of [command, ...(command.parts ?? [])]) {
     if (part.text2d) add(part.text2d.fontAssetGuid, part.text2d.renderer);
+    const label = "uiControl" in part ? componentTextFont(part.uiControl?.classId, undefined) : null;
+    if (label) add(...label);
     // A null 3D font uses the renderer's bundled font, not a project asset.
     if (part.text3d?.fontAssetGuid) add(part.text3d.fontAssetGuid, "facetype");
   }

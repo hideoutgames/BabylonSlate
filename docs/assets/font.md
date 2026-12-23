@@ -36,7 +36,7 @@ In **Project Settings > Fonts**, **Default Font** is used when a requested font 
 Haptic includes five Fonts that every project can use, whichever way it was created: **Onest**, with an MSDF atlas made by Haptic, and the four [Ark Pixel](#ark-pixel) pixel fonts. They come with Haptic, not with the project, so they are never copied into its `assets` folder.
 
 - Every Font picker lists them. In the **Content Browser** they are in the read-only **Engine Content** folder, shown when **Show Plugin Content** is on (**Project Settings > Plugins**). You can open, preview and use them, but not change, move or delete them.
-- An exported game includes a built-in Font only when the game uses it: a text, Font fallback or other asset names it, or it is the **Default Font** and some text could draw with it (a 2D Text or 2D Rich Text with no Font, a Class that adds components while the game runs, or a Code asset). A game with no text includes none of them.
+- An exported game includes a built-in Font only when the game uses it: a text, Font fallback or other asset names it, or it is the **Default Font** and some text could draw with it (a 2D Text or 2D Rich Text with no Font, a 2D Text Input, 2D Numeric Input or 2D Dropdown, a Class that adds components while the game runs, or a Code asset). A game with no text includes none of them.
 - If Haptic cannot read its own files, for example a web editor that loses its connection while it loads, the **Output Log** says so, text in a built-in Font draws with the **Global Fallback**, and Play and export stop with an error until you reopen the project.
 - Their licenses (SIL Open Font License) are listed in **Application Settings > Third-Party Notices** and in the notices every exported game includes.
 
@@ -82,7 +82,7 @@ A character that a Font does not cover is drawn with its **Fallbacks**, then the
 - An MSDF atlas's JSON should carry the face's line box (`common.lineHeight` and `common.base`) and its distance range (`distanceField.distanceRange`). Without a line box, line height is estimated; without a distance range, 4 is assumed. A larger distance range allows wider outlines.
 - Onest, a [built-in Font](#built-in-fonts), has an MSDF atlas made by Haptic, so MSDF text with no Font draws sharp in a new project from the start.
 - 3D Text uses the Font's typeface data. Without it, the text uses a built-in typeface with basic ASCII characters. To add the data, convert the font file with facetype.js and import the JSON into the Font's folder, named after the Font: `Display.facetype.json` for **Display**.
-- Play, Preview Build and exported games load each Font before they draw the text that uses it, and 2D Text with no Font uses the **Default Font**. If a Font cannot be loaded, for example because its file is damaged, loading stops with an error that names the Font instead of drawing the text in another font.
+- Play, Preview Build and exported games load each Font before they draw the text that uses it, and 2D Text with no Font and the labels of form controls use the **Default Font**. If a Font cannot be loaded, for example because its file is damaged, loading stops with an error that names the Font instead of drawing the text in another font.
 
 ## Related
 

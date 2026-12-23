@@ -91,6 +91,11 @@ export function callNativeComponentFunction(
     if (host.canInvokeOwner(component)) host.services.clearFocusTarget?.(component);
     return {};
   }
+  if (name === "beginTextEditing") return { success: host.canInvokeOwner(component) && host.services.beginTextEditing?.(component) === true };
+  if (name === "endTextEditing") {
+    if (host.canInvokeOwner(component)) host.services.endTextEditing?.(component);
+    return {};
+  }
   if (name.startsWith("painter")) return { success: host.canInvokeOwner(component) && host.services.paint2D?.(component, name, args) === true };
   if (isUIControl2DClass(component.classId)) return { success: host.canInvokeOwner(component) && host.services.uiControlFunction?.(component, name, args) === true };
   if (component.classId === "DynamicRuntimeMeshComponent") {

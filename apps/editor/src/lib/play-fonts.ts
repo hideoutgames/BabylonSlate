@@ -8,7 +8,7 @@ import {
 import type { FontAssetEntry } from "@haptic/render";
 import { mapBounded } from "@haptic/assets";
 import { COLLECTOR_READS } from "./play-content";
-import { parseText2DProperties, text2DEffectiveFontGuid, type SerializedScene } from "@haptic/core";
+import { componentTextFont, text2DEffectiveFontGuid, type SerializedScene } from "@haptic/core";
 
 export interface FontAssetSource {
   guid: string;
@@ -30,15 +30,12 @@ export function fontGuidsForSceneRepresentation(
 ): string[] {
   const wanted = new Set<string>();
   for (const scene of scenes) for (const actor of scene?.actors ?? []) for (const component of actor.components) {
-    if (component.classId === "Text3DComponent" && representation === "facetype") {
-      const guid = component.properties.fontAssetGuid;
-      if (typeof guid === "string" && guid) wanted.add(guid);
-    } else if (component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent") {
-      const text = parseText2DProperties(component.properties);
-      if (representation === "facetype" || (representation === "msdf" && text.renderer !== "msdf")) continue;
-      const guid = text2DEffectiveFontGuid(text.fontAssetGuid, defaultFontGuid);
-      if (guid) wanted.add(guid);
-    }
+    const font = componentTextFont(component.classId, component.properties);
+    if (!font) continue;
+    const [own, mode] = font;
+    if (representation === "source" ? mode === "facetype" : mode !== representation) continue;
+    const guid = text2DEffectiveFontGuid(own, defaultFontGuid);
+    if (guid) wanted.add(guid);
   }
   const byGuid = new Map(assets.filter((asset) => asset.type === "Font").map((asset) => [asset.guid, asset]));
   for (const guid of wanted) {

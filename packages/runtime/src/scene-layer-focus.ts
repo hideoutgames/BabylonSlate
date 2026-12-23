@@ -15,6 +15,8 @@ export interface FocusNavigationHost {
   canRun(actor: Actor): boolean;
   event(actor: Actor, component: ActorComponent, name: string): void;
   bounds?(actor: Actor, component: ActorComponent): FocusBounds | null | undefined;
+  /** Left (-1) or Right (1) on the focused component; true when it took it for its value, so the focus stays. */
+  adjust?(component: ActorComponent, direction: -1 | 1): boolean;
   onFocusChange?(actor: Actor, component: ActorComponent): void;
   /**
    * The Activate input started (`held` true) or stopped (false) holding `component` down, whether or not its owner may
@@ -332,6 +334,10 @@ export class SceneLayerFocusNavigation {
     const candidates = this.refreshed();
     const current = this.focused;
     if (!current) { this.transition(this.initial(candidates) ?? null); return; }
+    const horizontal = direction === "left" || direction === "right";
+    const sign = direction === "right" || direction === "up" ? 1 : -1;
+    // Before an authored neighbor, as an arrow key on the focused control in the view never reaches navigation.
+    if (horizontal && this.host.adjust?.(current.component, sign)) return;
     const key = `focus${direction[0]!.toUpperCase()}${direction.slice(1)}` as keyof FocusTargetProperties;
     const explicit = current.properties[key];
     if (typeof explicit === "string") {
@@ -348,14 +354,16 @@ export class SceneLayerFocusNavigation {
       if (target) this.transition(target);
       return;
     }
-    const horizontal = direction === "left" || direction === "right";
-    const sign = direction === "right" || direction === "up" ? 1 : -1;
     const distances = candidates.filter((entry) => entry.component !== current.component).map((entry) => {
       const dx = entry.bounds.x - current.bounds.x, dy = entry.bounds.y - current.bounds.y;
-      return { entry, along: (horizontal ? dx : dy) * sign, across: Math.abs(horizontal ? dy : dx) };
+      const along = (horizontal ? dx : dy) * sign, across = Math.abs(horizontal ? dy : dx);
+      const reachX = (entry.bounds.width + current.bounds.width) / 2, reachY = (entry.bounds.height + current.bounds.height) / 2;
+      // One wholly past this one that overlaps it sideways is in line: a column's narrow elements as much as its wide ones.
+      const inLine = along >= (horizontal ? reachX : reachY) - 0.0001 && across < (horizontal ? reachY : reachX);
+      return { entry, along, across, cost: inLine ? along : along + across * 3 };
     });
     const forward = distances.filter((entry) => entry.along > 0.0001)
-      .sort((a, b) => (a.along + a.across * 3) - (b.along + b.across * 3));
+      .sort((a, b) => a.cost - b.cost || a.across - b.across);
     const next = forward[0]?.entry ?? (this.settings.wrap
       ? distances.sort((a, b) => a.along - b.along || a.across - b.across)[0]?.entry : undefined);
     if (next) this.transition(next);

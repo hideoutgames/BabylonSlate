@@ -201,6 +201,16 @@ export class UIControls2DRuntime {
     return false;
   }
 
+  /** Left (-1) or Right (1) of focus navigation: what the arrow keys do to a focused control in the view. */
+  adjust(component: ActorComponent, direction: -1 | 1): boolean {
+    const range = component.classId === "2DRangeSliderComponent";
+    if (!range && !numericClasses.has(component.classId) || !this.interactive(component)) return false;
+    const p = this.read(component);
+    const value = clampUIControl2DValue((range ? p.lowerValue : p.value) + direction * (p.step || (p.max - p.min) / 100), p);
+    return range ? this.invoke(component, "setUIControlRange", { lowerValue: Math.min(value, p.upperValue), upperValue: p.upperValue })
+      : this.invoke(component, "setUIControlValue", { value });
+  }
+
   input(component: ActorComponent, message: ControlInput): void {
     if (!this.interactive(component)) return;
     if (message.action === "activate") { this.activate(component); return; }

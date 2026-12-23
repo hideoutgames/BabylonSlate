@@ -337,9 +337,12 @@ export class SceneLayers implements RuntimeSubsystem {
     this.remove(layerGuid);
   }
 
-  /** A hosted layer's component changed how or where it shows. */
+  /** A hosted layer's component changed how or where it shows; its Draw Size is the layer's canvas. */
   updateHost(layerGuid: string, host: LayerComponentHost): void {
-    if (this.host.world().findSceneLayer(layerGuid)?.ownerComponent) this.host.emit({ type: "sceneLayerHost", layerId: layerGuid, host });
+    const layer = this.host.world().findSceneLayer(layerGuid);
+    if (!layer?.ownerComponent) return;
+    layer.canvas = layerComponentCanvasDesign(host.drawSize, layer.canvas.rootAnchor);
+    this.host.emit({ type: "sceneLayerHost", layerId: layerGuid, host });
   }
 
   notifyLoadingPainted(layerId: string, layerLoadId: number): void {
