@@ -2,7 +2,7 @@ import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { RuntimeObjectIdentity } from "@haptic/bridge";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestEngine } from "./test-support/test-engine";
 import * as gizmoModule from "./gizmo-host";
 import { createRuntimeTransformTools, type RuntimeTransformChange } from "./runtime-transform-tools";
@@ -10,7 +10,10 @@ import { createRuntimeTransformTools, type RuntimeTransformChange } from "./runt
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); vi.restoreAllMocks(); });
 
-function fixture(pose: { scale?: [number, number, number]; turn?: Quaternion } = {}) {
+type Picked = { actorGuid: string; slotId: number } | null;
+function fixture({ pick = () => Promise.resolve(null), ...pose }: {
+  scale?: [number, number, number]; turn?: Quaternion; pick?: () => Promise<Picked>;
+} = {}) {
   const { engine, scene } = createTestEngine();
   cleanups.push(() => { scene.dispose(); engine.dispose(); });
   const camera = new FreeCamera("camera", new Vector3(1_000_000, 0, -10), scene);
@@ -27,11 +30,12 @@ function fixture(pose: { scale?: [number, number, number]; turn?: Quaternion } =
   const created = vi.spyOn(gizmoModule, "createGizmoHost"); // Retains the real Babylon gizmos.
   const writes: RuntimeTransformChange[] = [];
   const lost = vi.fn();
+  const tapped: Promise<Picked | undefined>[] = [];
   let finishCommit: (() => void) | undefined;
   const owner = createRuntimeTransformTools(scene, canvas, {
     mode: "3d", scheduler: { acquireContinuous: () => () => {} }, requestRedraw: () => {},
     pointerCanvas: () => ({ width: 800, height: 600 }), cameraGestureActive: () => false,
-    forwardPointers: true, pick: () => Promise.resolve(null), selectVisuals: () => {}, registerOverlay: () => () => {},
+    forwardPointers: true, pick, selectVisuals: () => {}, registerOverlay: () => () => {},
     resolve: (selection, slot) => {
       const resolved = liveTarget;
       return selection.actorToken === liveToken && selection.sceneInstanceId === identity.sceneInstanceId && slot === 3
@@ -39,7 +43,7 @@ function fixture(pose: { scale?: [number, number, number]; turn?: Quaternion } =
           isCurrent: () => selection.actorToken === liveToken && liveTarget === resolved && !resolved.isDisposed() } : null;
     },
   }, {
-    onPick: () => {}, onSelectionLost: lost,
+    onPick: (target) => tapped.push(target), onSelectionLost: lost,
     onTransform: (change) => {
       writes.push(change);
       return change.phase === "commit" ? new Promise<void>((resolve) => { finishCommit = resolve; }) : Promise.resolve();
@@ -54,7 +58,9 @@ function fixture(pose: { scale?: [number, number, number]; turn?: Quaternion } =
     drag.dragging = true;
     drag.onDragStartObservable.notifyObservers({ dragPlanePoint: Vector3.Zero(), pointerId: 1, pointerInfo: null });
   };
-  return { scene, target, identity, owner, gizmos, writes, lost, drag, start,
+  const press = (type: "pointerdown" | "pointerup") =>
+    canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button: 0, pointerId: 1, clientX: 300, clientY: 30 }));
+  return { scene, target, identity, owner, gizmos, writes, lost, drag, start, press, tapped,
     replaceVisual: (newActor = false) => {
       const next = MeshBuilder.CreateBox("replacement", {}, scene);
       next.position.set(10, 20, 30);
@@ -148,4 +154,33 @@ it("does not rebind a recycled slot whose actor lifetime changed", () => {
   expect(owner.setSelection(identity, { slotId: 3 }).accepted).toBe(false);
   expect(lost).toHaveBeenCalledOnce();
   expect(gizmos.attachedMesh()).toBeNull();
+});
+
+describe("a tap whose pick answers late", () => {
+  const hit = { actorGuid: "tapped", slotId: 5 };
+  function tapThat() {
+    let answer!: (target: Picked) => void;
+    const f = fixture({ pick: () => new Promise((resolve) => { answer = resolve; }) });
+    const onGizmo = vi.spyOn(f.gizmos, "hitTest").mockReturnValue(false);
+    f.press("pointerdown"); f.press("pointerup");
+    return { ...f, onGizmo, answer: () => answer(hit) };
+  }
+
+  it("is handed over at the tap, and then says what it hit", async () => {
+    const { tapped, answer } = tapThat();
+    expect(tapped).toHaveLength(1);
+    answer();
+    expect(await tapped[0]).toEqual(hit);
+  });
+
+  it.each<[string, (f: ReturnType<typeof tapThat>) => void]>([
+    ["the gizmo is pressed", (f) => { f.onGizmo.mockReturnValue(true); f.press("pointerdown"); }],
+    ["Edit is left and entered again", (f) => { f.owner.setEnabled(false); f.owner.setEnabled(true); }],
+    ["the session ends", (f) => f.owner.dispose()],
+  ])("selects nothing once %s", async (_name, act) => {
+    const f = tapThat();
+    act(f);
+    f.answer();
+    expect(await f.tapped[0]).toBeUndefined();
+  });
 });

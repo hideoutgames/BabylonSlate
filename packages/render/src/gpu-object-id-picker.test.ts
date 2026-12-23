@@ -362,6 +362,18 @@ describe("gpuPickMesh", () => {
       expect(drawn).toEqual([["Middle"]]);
     });
 
+    it("lets a tap's own test hit meshes that are not pickable, and later taps without one still leave them out", async () => {
+      // Play's meshes are never pickable.
+      const f = pickFixture(), middle = f.meshes[1]!;
+      for (const mesh of f.meshes) mesh.isPickable = false;
+      const drawn = drawnLists(f);
+      f.hit(1);
+      expect(await gpuPickMesh(f.scene, WIDTH / 2, HEIGHT / 2, (mesh) => mesh === middle)).toBe(middle);
+      expect(drawn).toEqual([["Middle"]]);
+      expect(await f.tap()).toBeNull();
+      expect(drawn).toHaveLength(1);
+    });
+
     it("answers a tap on empty space without building or drawing a pass", async () => {
       const f = pickFixture();
       for (const mesh of f.meshes) f.place(mesh, 3);

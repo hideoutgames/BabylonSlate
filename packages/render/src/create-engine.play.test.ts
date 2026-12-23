@@ -5604,7 +5604,9 @@ describe("Play createEngine view", () => {
     });
     expect(handle.scene.getMeshByName("actor-1")!.isVisible).toBe(true);
     const picks: unknown[] = [];
-    const tools = handle.attachRuntimeTransformTools({ onPick: (picked) => picks.push(picked), onTransform: async () => {} });
+    // A tap that no longer counts answers undefined.
+    const onPick = (tapped: Promise<unknown>) => { void tapped.then((picked) => { if (picked !== undefined) picks.push(picked); }); };
+    const tools = handle.attachRuntimeTransformTools({ onPick, onTransform: async () => {} });
     tools.setEnabled(true);
     const tap = (x: number, y: number, pointerId: number) => {
       canvas.emit("pointerdown", pointerAt(x, y, { pointerId }));
