@@ -1362,14 +1362,14 @@ describe("Graph panel automatic conversions", () => {
       ],
       edges: [],
       members: [{ id: "helper", kind: "function", name: "Helper" }],
-      components: [createText3DComponent()],
+      components: [createText3DComponent("label")],
       functionGraphs: {
         helper: { nodes: [{ id: "inner", type: "debug.log", position: { x: 0, y: 0 }, data: {} }], edges: [] },
       },
-      actorDefaults: { tickInterval: 0.5, rootScale: { x: 2, y: 2, z: 2 } },
+      actorDefaults: { tickInterval: 0.5, rootScale: [2, 2, 2] },
       classDefaults: { inherited: 7 },
       gameInstanceDefaults: { tickOnPause: true },
-      overlayDesign: { sizeMode: "custom", customSizePx: { width: 320, height: 200 } },
+      overlayDesign: { sizeMode: "custom", customSizePx: { width: 320, height: 200 }, rootAnchor: "topLeft" },
     };
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, authored));
     const before = openContent<SerializedGraph>(MAIN_CLASS_ID);
