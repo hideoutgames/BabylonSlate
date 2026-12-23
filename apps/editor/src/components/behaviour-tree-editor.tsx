@@ -180,9 +180,9 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
 
   // GraphEditor puts these callbacks in the context every node reads, so they keep one
   // identity and read the latest tree and selection when they are called.
-  const latest = useRef({ doc, selectedId, commit, openClass });
+  const latest = useRef({ doc, selectedId, attachmentId, commit, openClass });
   useLayoutEffect(() => {
-    latest.current = { doc, selectedId, commit, openClass };
+    latest.current = { doc, selectedId, attachmentId, commit, openClass };
   });
   const rootId = doc.rootId;
 
@@ -233,6 +233,7 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
       {
         id: "duplicate",
         label: "Duplicate",
+        shortcut: graphKeybinds.duplicate[0],
         testId: "bt-menu-duplicate",
         disabled: nodeId === rootId,
         onSelect: () => {
@@ -267,6 +268,38 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
     [breakpoints, graphKeybinds, rootId, setAttachmentCatalog, setSelectedId],
   );
 
+  const duplicateRow = useCallback((nodeId: string, id: string) => {
+    const { doc, commit } = latest.current;
+    const duplicated = duplicateAttachment(doc, nodeId, id);
+    if (!duplicated) return;
+    commit(duplicated.doc);
+    setSelectedId(nodeId);
+    setAttachmentId(duplicated.id);
+  }, [setAttachmentId, setSelectedId]);
+  const removeRow = useCallback((nodeId: string, id: string) => {
+    const { doc, commit } = latest.current;
+    commit(removeAttachment(doc, nodeId, id));
+    setAttachmentId(null);
+  }, [setAttachmentId]);
+
+  // The Duplicate and Delete keys act on the selected decorator or service, else on the nodes: Duplicate copies them
+  // with their children, as the menu does, and Delete is the graph's own, as the toolbar's (the root stays).
+  const onSelectionCommand = useCallback((command: "duplicate" | "delete", nodeIds: string[]): boolean => {
+    const { doc, attachmentId, commit } = latest.current;
+    const owner = attachmentId
+      ? doc.nodes.find((node) => [...node.decorators, ...node.services].some((row) => row.id === attachmentId))
+      : undefined;
+    if (attachmentId && owner) {
+      if (command === "duplicate") duplicateRow(owner.id, attachmentId);
+      else removeRow(owner.id, attachmentId);
+      return true;
+    }
+    if (command === "delete") return false;
+    const next = duplicateSubtrees(doc, nodeIds);
+    if (next !== doc) commit(next);
+    return true;
+  }, [duplicateRow, removeRow]);
+
   const attachmentMenu = useCallback(
     (nodeId: string, id: string): NestedMenuItem[] => [
       {
@@ -284,29 +317,20 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
       {
         id: "duplicate",
         label: "Duplicate",
+        shortcut: graphKeybinds.duplicate[0],
         testId: "bt-menu-duplicate-attachment",
-        onSelect: () => {
-          const { doc, commit } = latest.current;
-          const duplicated = duplicateAttachment(doc, nodeId, id);
-          if (!duplicated) return;
-          commit(duplicated.doc);
-          setSelectedId(nodeId);
-          setAttachmentId(duplicated.id);
-        },
+        onSelect: () => duplicateRow(nodeId, id),
       },
       {
         id: "remove",
         label: "Remove",
         variant: "destructive",
+        shortcut: graphKeybinds.delete[0],
         testId: "bt-menu-remove-attachment",
-        onSelect: () => {
-          const { doc, commit } = latest.current;
-          commit(removeAttachment(doc, nodeId, id));
-          setAttachmentId(null);
-        },
+        onSelect: () => removeRow(nodeId, id),
       },
     ],
-    [setAttachmentId, setSelectedId],
+    [duplicateRow, graphKeybinds, removeRow],
   );
 
   const canConnect = useCallback(
@@ -430,7 +454,7 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
           nodeDragHandle=".bt-node-drag-handle"
           connectEndMode="add-node"
           replaceIncomingOnConnect
-          deleteKeyCode={null}
+          onSelectionCommand={onSelectionCommand}
           nodesFocusable={false}
           sessionViewport={sessionViewport}
           onSessionViewportChange={onSessionViewportChange}

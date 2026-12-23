@@ -962,6 +962,54 @@ describe("BehaviourTreeEditor", () => {
     expect(new Set(fromMenu.map((row) => row.id)).size).toBe(3);
   });
 
+  describe("Duplicate and Delete keys", () => {
+    const press = (key: string, code: string, ctrlKey = false) => fireEvent.keyDown(document.body, { key, code, ctrlKey });
+    const nodes = () => (store.getSnapshot() as unknown as BehaviourTreeDocument).nodes;
+    const select = (testId: string) => {
+      fireEvent.pointerDown(screen.getByTestId(testId));
+      fireEvent.click(screen.getByTestId(testId));
+    };
+
+    it("duplicates and deletes the selected node, and leaves the root", () => {
+      renderTree(treeWithWait());
+      select("bt-node-task");
+      press("d", "KeyD", true);
+      const children = () => nodes().find((node) => node.id === "sequence")!.children;
+      expect(children()).toEqual(["task", expect.any(String)]);
+      expect(nodes().find((node) => node.id === children()[1])).toMatchObject({ classId: "bt.task.wait", properties: { durationMs: 500 } });
+
+      const copy = children()[1]!;
+      select(`bt-node-${copy}`);
+      press("Delete", "Delete");
+      expect(children()).toEqual(["task"]);
+      // A parent leaves its children in the graph, as the toolbar's Delete does.
+      select("bt-node-sequence");
+      press("Backspace", "Backspace");
+      expect(nodes().map((node) => [node.id, node.children])).toEqual([["root", []], ["task", []]]);
+
+      const before = nodes();
+      select("bt-node-root");
+      press("d", "KeyD", true);
+      press("Delete", "Delete");
+      expect(nodes()).toBe(before);
+    });
+
+    it("act on the selected decorator, never on its node", () => {
+      const doc = addDecorator(createDefaultBehaviourTree(), "task", "bt.decorator.blackboardIsSet");
+      const decoratorId = doc.nodes.find((node) => node.id === "task")!.decorators[0]!.id;
+      renderTree(doc);
+      const rows = () => nodes().find((node) => node.id === "task")!.decorators.map((row) => row.id);
+      select(`bt-decorator-${decoratorId}`);
+      press("d", "KeyD", true);
+      expect(rows()).toEqual([decoratorId, expect.any(String)]);
+      expect(nodes()).toHaveLength(3);
+      // The copy is selected, so Delete removes it.
+      press("Delete", "Delete");
+      expect(rows()).toEqual([decoratorId]);
+      expect(nodes()).toHaveLength(3);
+    });
+  });
+
   it("uses blackboard keys for Blackboard Is Set", () => {
     const doc = addDecorator(
       createDefaultBehaviourTree(),
