@@ -28,6 +28,8 @@ export class UIControls2DInput {
   private editorValue = "";
   private removeSelectionListener: (() => void) | null = null;
   private synchronizingFocus = false;
+  /** Whether focus navigation has anything to move to, as the simulation last said (`sceneLayerFocusTargets`). */
+  focusTargets = false;
   private readonly layers: () => readonly SceneLayerView[];
   private readonly size: () => { width: number; height: number };
   private readonly emit: (event: SceneLayerControlEvent) => void;
@@ -151,7 +153,7 @@ export class UIControls2DInput {
           this.editor.setSelectionRange(capture.selectionAnchor, capture.selectionAnchor);
           this.updateEditing(target);
         }
-      }
+      } else this.closeEditor(true); // A Numeric Input's step buttons change the value being typed.
       return true;
     }
     this.focus(null);
@@ -252,6 +254,11 @@ export class UIControls2DInput {
   keyDown(event: Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault" | "stopPropagation">): boolean {
     if (event.key === "Tab") {
       if (!this.navigate) return false;
+      if (!this.focused && !this.focusTargets) {
+        // Nothing takes focus, so Tab is a key of the game like any other. The page must still not move its focus off the canvas.
+        event.preventDefault();
+        return false;
+      }
       this.closeEditor(true);
       if (this.focused && !this.focused.visual.mesh.isDisposed()) {
         this.focused.visual.setExpanded(false); this.focused.visual.setFocused(false);

@@ -19,19 +19,13 @@ export function ticksWhilePaused(world: World, owner: EngineObject | null | unde
   return false;
 }
 
-/** The object a voice's emitter guid names: an actor, one of its components, the Game Instance or a Scene Layer. */
+/** The object a voice's emitter guid names: an actor, the Game Instance or a Scene Layer. */
 function voiceOwner(world: World, guid: string | null): EngineObject | null {
   if (!guid) return null;
   const actor = world.findActor(guid);
   if (actor) return actor;
   if (world.gameInstance?.guid === guid) return world.gameInstance;
-  const layer = world.findSceneLayer(guid);
-  if (layer) return layer;
-  for (const candidate of world.getActors()) {
-    const component = candidate.components.find((entry) => entry.guid === guid);
-    if (component) return component;
-  }
-  return null;
+  return world.findSceneLayer(guid) ?? null;
 }
 
 export interface GamePauseHost {
