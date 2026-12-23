@@ -2771,3 +2771,34 @@ describe("formatGraphNodes on an event bound through a delegate", () => {
     expectNoBoxOverlaps(next);
   });
 });
+
+// A function's inputs fill a menu: each value goes to a call of its own, further and further down the chain.
+describe("formatGraphNodes on inputs read along a chain", () => {
+  const values = ["question", "a", "b", "c", "hideAnswers"];
+  const calls = ["setText", "labelA", "labelB", "labelC", "setHidden"];
+  const nodes: FormatNode[] = [
+    editorCard("inputs", 0, 0, [[null, "exec"], ...values.map((value): Row => [null, value])], { exec: ["exec"] }),
+    ...calls.map((call, index) => setter(call, 500 + 400 * index, 60 * index, "value")),
+    // A Get for each call's Target sits under the call before it, where the inputs' wires would run.
+    ...calls.map((call, index) => getter(`${call}Target`, 400 * index, 600, null)),
+  ];
+  const edges: FormatEdge[] = [
+    ...calls.map((call, index) => link(index === 0 ? "inputs" : calls[index - 1]!, index === 0 ? "exec" : "execOut", call, "execIn")),
+    ...values.map((value, index) => link("inputs", value, calls[index]!, "value")),
+    ...calls.map((call) => link(`${call}Target`, "out", call, "target")),
+  ];
+
+  it("takes every wire around the nodes in its way, left to right, and changes nothing when formatted again", () => {
+    const first = formatGraphNodes(nodes, edges, [], { insertKnots: true });
+    const knotted = withKnots(first, edges);
+    // So many wires leave one node that the later ones pass its knots closely; none runs through anything.
+    const isKnot = (id: string) => knotted.nodes.some((entry) => entry.id === id && entry.reroute);
+    expect(wireClearances(knotted.nodes, knotted.edges).filter(({ node: near, distance }) => distance < (isKnot(near) ? 2 : 8))).toEqual([]);
+    expectNoBackwardWires(knotted.nodes, knotted.edges);
+    expectNoBoxOverlaps(knotted.nodes);
+    const again = formatGraphNodes(knotted.nodes, knotted.edges, [], { insertKnots: true });
+    expect(again.knots).toEqual([]);
+    expect(again.removed).toEqual([]);
+    expect(again.nodes).toEqual(knotted.nodes);
+  });
+});
