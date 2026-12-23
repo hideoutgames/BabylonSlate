@@ -82,6 +82,20 @@ describe("private OPFS saved games", () => {
     expect(await storage.read(key)).toBe("committed");
   });
 
+  it("saves to a slot whose first save was cut off before its bytes were stored", async () => {
+    vi.stubGlobal("navigator", { locks: lockManager() });
+    const root = createMemoryOpfsRoot();
+    const service = new SaveGameService({ projectId: "project", storage: new WebSaveGameStorage(async () => root),
+      definition: { id: "definition", schemaVersion: 1, fields: [] } });
+    const generation = "save-games/project/game/default/default/generation-a.save";
+    // The page went away between creating the file and committing its bytes.
+    await new WebSaveGameStorage(async () => root).write(generation, "");
+    expect(await service.listSaves()).toEqual({ ok: true, value: [] });
+    expect(await service.loadGame()).toMatchObject({ ok: false, error: { code: "missing" } });
+    expect(await service.saveGame()).toMatchObject({ ok: true, value: { sequence: 1 } });
+    expect(await service.loadGame()).toMatchObject({ ok: true, value: { sequence: 1, recovered: false } });
+  });
+
   it("distinguishes missing files from unavailable storage and rejects traversal", async () => {
     const root = createMemoryOpfsRoot();
     const storage = new WebSaveGameStorage(async () => root);

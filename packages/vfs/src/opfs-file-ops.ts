@@ -228,6 +228,8 @@ interface StagedFile {
 interface WriteTarget {
   parent: FileSystemDirectoryHandle;
   handle?: FileHandle;
+  /** The write created `handle`'s file, which holds nothing until the write commits. */
+  created?: boolean;
   staged?: StagedFile;
 }
 
@@ -440,13 +442,30 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
     return { name, handle: await dir.getFileHandle(name, { create: true }) as FileHandle };
   }
 
+  /** The target for `createWritable`, which needs the file to exist. */
+  async function openWritable(dir: FileSystemDirectoryHandle, name: string): Promise<WriteTarget> {
+    try {
+      return { parent: dir, handle: await dir.getFileHandle(name) as FileHandle };
+    } catch (error) {
+      if (errorName(error) !== "NotFoundError") throw error;
+      return { parent: dir, created: true, handle: await dir.getFileHandle(name, { create: true }) as FileHandle };
+    }
+  }
+
+  /** Remove a file a failed write created, unless another write has given it bytes since. */
+  async function removeUnwritten({ parent, handle }: WriteTarget): Promise<void> {
+    try {
+      if ((await handle!.getFile()).size === 0) await parent.removeEntry(handle!.name);
+    } catch { /* The write's own failure is the one to report. */ }
+  }
+
   /**
    * The target's handle for a `createWritable` write, or a staged file to move
    * into place. Repeatable after a stale-handle failure: it only looks up or
    * creates entries, and removes a staged file it created for nothing.
    */
   async function openTarget(dir: FileSystemDirectoryHandle, name: string): Promise<WriteTarget> {
-    if (canCreateWritable === true) return { parent: dir, handle: await dir.getFileHandle(name, { create: true }) as FileHandle };
+    if (canCreateWritable === true) return openWritable(dir, name);
     if (canCreateWritable === false) return { parent: dir, staged: await createStaged(dir) };
     // Learn from the target if it exists, else from a staged file: creating the
     // target only to find no createWritable on it would leave an empty file.
@@ -463,7 +482,7 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
     if (!canCreateWritable) return { parent: dir, staged };
     if (!staged) return { parent: dir, handle: probe };
     await dir.removeEntry(staged.name).catch(() => {});
-    return { parent: dir, handle: await dir.getFileHandle(name, { create: true }) as FileHandle };
+    return openWritable(dir, name);
   }
 
   async function stagedWrite(
@@ -599,14 +618,19 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
       try {
         const target = await withDirectory(dirName, parents, path, walk, (dir) => openTarget(dir, name));
         if (target.handle) {
-          const writable = await target.handle.createWritable();
           try {
-            // Storage bytes are never SharedArrayBuffer-backed; DOM BufferSource
-            // requires an ArrayBuffer-backed view.
-            await writable.write(data as Uint8Array<ArrayBuffer>);
-            await writable.close();
+            const writable = await target.handle.createWritable();
+            try {
+              // Storage bytes are never SharedArrayBuffer-backed; DOM BufferSource
+              // requires an ArrayBuffer-backed view.
+              await writable.write(data as Uint8Array<ArrayBuffer>);
+              await writable.close();
+            } catch (error) {
+              await writable.abort().catch(() => {});
+              throw error;
+            }
           } catch (error) {
-            await writable.abort().catch(() => {});
+            if (target.created) await removeUnwritten(target);
             throw error;
           }
         } else {
