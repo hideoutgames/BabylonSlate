@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { encodeAssetDocument } from "./asset-document";
-import { decodeProjectZip, encodeProjectZip, exportProjectZip, writeProjectTree } from "./hproject";
+import { decodeProjectZip, encodeProjectZip, exportProjectZip, readProjectTree, writeProjectTree } from "./hproject";
 import { projectContentRoot } from "./content-root";
 import { createExtensionSettings, discoverEngineExtensions, discoverProjectExtensions, shadowEngineExtensions, writeProjectExtension } from "./extension-host";
 import * as fflate from "fflate";
@@ -200,6 +200,80 @@ describe("Extension packages", () => {
     expect(await source.readText("extensions/tools/index.ts")).toBe("original module");
     expect(await source.readText("extensions/tools/assets/mine.txt")).toBe("mine");
     expect((await discoverProjectExtensions(source)).map((extension) => extension.extensionGuid)).toEqual(["tools"]);
+  });
+
+  describe("a replacement that fails", () => {
+    async function installedFixture() {
+      const { source, incoming } = await extensionPackage();
+      await source.writeText("extensions/tools/index.ts", "original module");
+      await source.writeText("extensions/tools/assets/mine.txt", "mine");
+      await source.mkdir("extensions/tools/assets/Empty", true);
+      await source.mkdir("extensions/tools/.git", true);
+      await source.writeText("extensions/tools/.git/HEAD", "ref");
+      const original = await readProjectTree(source, "extensions/tools");
+      const apply = () => applyExtensionImport(source, incoming, { kind: "update", folderName: "tools", existingGuid: "tools" });
+      return { source, original, apply };
+    }
+
+    it("puts every file and empty folder back, and never touches the extension's own Git repository", async () => {
+      const { source, original, apply } = await installedFixture();
+      const write = source.writeBinary.bind(source);
+      let failed = false;
+      vi.spyOn(source, "writeBinary").mockImplementation(async (path, bytes) => {
+        if (!failed && path === "extensions/tools/index.ts") {
+          failed = true;
+          throw new Error("Disk full");
+        }
+        return write(path, bytes);
+      });
+      vi.spyOn(source, "remove");
+      await expect(apply()).rejects.toThrow("Disk full");
+      expect(await readProjectTree(source, "extensions/tools")).toEqual(original);
+      expect((await source.stat("extensions/tools/assets/Empty")).isDir).toBe(true);
+      const touched = [...vi.mocked(source.writeBinary).mock.calls, ...vi.mocked(source.remove).mock.calls].map(([path]) => path);
+      expect(touched.filter((path) => path === "extensions/tools" || /\/\.git(\/|$)/.test(path))).toEqual([]);
+      // No recovery copy stays once the folder is as it was.
+      expect((await source.readdir(".")).map((entry) => entry.name)).toEqual(["extensions"]);
+    });
+
+    it("changes nothing in the extension when there is no room to keep its files aside", async () => {
+      const { source, original, apply } = await installedFixture();
+      const write = source.writeBinary.bind(source);
+      vi.spyOn(source, "writeBinary").mockImplementation(async (path, bytes) => {
+        if (!path.startsWith("extensions/")) throw new Error("Disk full");
+        return write(path, bytes);
+      });
+      await expect(apply()).rejects.toThrow("Disk full");
+      expect(await readProjectTree(source, "extensions/tools")).toEqual(original);
+    });
+
+    it("puts every file back when a removal is refused partway", async () => {
+      const { source, original, apply } = await installedFixture();
+      const remove = source.remove.bind(source);
+      let removed = 0;
+      vi.spyOn(source, "remove").mockImplementation(async (path) => {
+        // The first of the extension's entries goes; every later removal in it is refused.
+        if (path.startsWith("extensions/tools") && removed++ > 0) throw new Error("Removal denied");
+        return remove(path);
+      });
+      await expect(apply()).rejects.toThrow("Extension import failed; recovery files remain at");
+      expect(await readProjectTree(source, "extensions/tools")).toEqual(original);
+    });
+
+    it("leaves a readable copy of the extension if the storage also refuses to put it back", async () => {
+      const { source, apply } = await installedFixture();
+      const write = source.writeBinary.bind(source);
+      vi.spyOn(source, "writeBinary").mockImplementation(async (path, bytes) => {
+        if (path.startsWith("extensions/tools/")) throw new Error("Filesystem unavailable");
+        return write(path, bytes);
+      });
+      const error = await apply().catch((cause: unknown) => cause);
+      expect(error).toBeInstanceOf(AggregateError);
+      const recovery = (error as Error).message.match(/recovery files remain at (.+)$/)?.[1];
+      expect(await source.readText(`${recovery}/original/index.ts`)).toBe("original module");
+      expect(await source.readText(`${recovery}/original/assets/mine.txt`)).toBe("mine");
+      expect(await source.readText("extensions/tools/.git/HEAD")).toBe("ref");
+    });
   });
 
   it("remaps an occupied identity without changing package source or asset bytes", async () => {

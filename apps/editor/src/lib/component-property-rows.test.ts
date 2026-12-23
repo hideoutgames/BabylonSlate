@@ -1509,6 +1509,17 @@ describe("subclassClassEntries", () => {
     expect(componentEntries.map((entry) => entry.id)).not.toContain("Actor");
   });
 
+  it("names components as Add Component does, with the class id beside it, and finds other engine classes by their words", () => {
+    const entry = (base: string, id: string) => subclassClassEntries(base, [
+      { header: { type: "Class", name: "2DTextFx", parentClass: "ActorComponent" } },
+    ]).find((candidate) => candidate.id === id);
+    expect(entry("ActorComponent", "2DTextComponent")).toMatchObject({ name: "2D Text", classId: "2DTextComponent" });
+    expect(entry("Actor", "2DTextActor")).toMatchObject({ name: "2DTextActor", keywords: "2D Text Actor" });
+    expect(entry("Actor", "SceneLayerActor")).toMatchObject({ name: "SceneLayerActor", keywords: "Scene Layer Actor" });
+    // The project's own Classes keep the name they were given.
+    expect(entry("ActorComponent", "2DTextFx")).toEqual({ id: "2DTextFx", name: "2DTextFx", group: "Project", ancestry: ["2DTextFx", "ActorComponent", "Object"] });
+  });
+
   it("lists the project's Classes before the default actor classes, which stay pickable", () => {
     const ids = subclassClassEntries("Actor", [
       { header: { type: "Class", name: "Badge", parentClass: "SceneLayerActor" } },

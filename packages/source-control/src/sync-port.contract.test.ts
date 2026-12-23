@@ -166,6 +166,8 @@ describe.each([
     await storage.writeBinary("assets/c.hasset", encode("C"));
     await storage.writeBinary("layout.json", encode("{}"));
     await storage.writeBinary("assets/.haptic-move-1", encode("x"));
+    await storage.mkdir(".haptic-extension-import-1/original", true);
+    await storage.writeBinary(".haptic-extension-import-1/original/.env", encode("x"));
     expect(await port.status()).toMatchObject({
       branch: "main",
       changes: [

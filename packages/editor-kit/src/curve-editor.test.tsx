@@ -131,6 +131,77 @@ describe("CurveEditor", () => {
     expect(keysOf(onChange.mock.lastCall![0]).map((entry) => entry.Value)).toEqual([0, 8, 10]);
   });
 
+  it.each([
+    { on: "the plot", target: "curve-track" },
+    { on: "another key", target: "curve-key-2" },
+  ])("puts a dragged key back when a second finger lands on $on, and pinches", ({ target }) => {
+    const onChange = vi.fn();
+    render(<Stateful initial={curve(key(0, 0), key(0.5, 5), key(1, 10))} constraints={FIXED} onChange={onChange} />);
+    const at = (index: number) => {
+      const { left, top } = screen.getByTestId(`curve-key-${index}`).style;
+      return [Math.round(parseFloat(left)), Math.round(parseFloat(top))];
+    };
+    const handle = screen.getByTestId("curve-key-1");
+    act(() => dispatchPointerEvent(handle, "pointerdown", { clientX: 50, clientY: 50 }));
+    act(() => dispatchPointerEvent(handle, "pointermove", { clientX: 40, clientY: 20 }));
+    expect(at(1)).toEqual([40, 20]);
+    act(() => dispatchPointerEvent(screen.getByTestId(target), "pointerdown", { pointerId: 2, isPrimary: false, clientX: 60, clientY: 20 }));
+    expect(at(1)).toEqual([50, 50]);
+    // The fingers are 20 apart now. A pixel more leaves the keys about where they were; twice as far apart spreads them.
+    act(() => dispatchPointerEvent(handle, "pointermove", { clientX: 39, clientY: 20 }));
+    expect(at(1)[1]).toBeGreaterThanOrEqual(50);
+    expect(at(1)[1]).toBeLessThan(54);
+    act(() => dispatchPointerEvent(handle, "pointermove", { clientX: 20, clientY: 20 }));
+    expect(at(1)[1]).toBe(80);
+    act(() => dispatchPointerEvent(screen.getByTestId(target), "pointerup", { pointerId: 2, isPrimary: false, clientX: 60, clientY: 20 }));
+    act(() => dispatchPointerEvent(handle, "pointerup", { clientX: 20, clientY: 20 }));
+    expect(onChange).not.toHaveBeenCalled();
+
+    // The next drag starts afresh.
+    fireEvent.click(screen.getByRole("button", { name: "Fit" }));
+    act(() => dispatchPointerEvent(handle, "pointerdown", { clientX: 50, clientY: 50 }));
+    act(() => dispatchPointerEvent(handle, "pointermove", { clientX: 40, clientY: 20 }));
+    act(() => dispatchPointerEvent(handle, "pointerup", { clientX: 40, clientY: 20 }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(keysOf(onChange.mock.lastCall![0])[1]).toMatchObject({ Time: 0.4, Value: 8 });
+  });
+
+  it("reads the curve out under the mouse again after a Ctrl press on a selected key ends off the plot", () => {
+    const capture = vi.spyOn(Element.prototype, "setPointerCapture");
+    render(<Stateful initial={curve(key(0, 0), key(0.5, 5), key(1, 10))} constraints={FIXED} onChange={vi.fn()} />);
+    const handle = screen.getByTestId("curve-key-1");
+    const mouse = { pointerType: "mouse", clientX: 50, clientY: 50 } as const;
+    act(() => dispatchPointerEvent(handle, "pointerdown", mouse));
+    act(() => dispatchPointerEvent(handle, "pointerup", mouse));
+    capture.mockClear();
+    act(() => dispatchPointerEvent(handle, "pointerdown", { ...mouse, ctrlKey: true }));
+    // The plot holds the pointer, so it gets the release wherever that is.
+    expect(capture).toHaveBeenCalledTimes(1);
+    const track = screen.getByTestId("curve-track");
+    expect(capture.mock.contexts[0]).toBe(track);
+    act(() => dispatchPointerEvent(track, "pointerup", { ...mouse, ctrlKey: true, clientX: 300 }));
+    // The keyboard's next key is selected as it takes focus.
+    act(() => screen.getByTestId("curve-key-2").focus());
+    expect(screen.getByTestId("curve-key-2").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("puts a dragged tangent back when a second finger lands", () => {
+    const onChange = vi.fn();
+    render(<Stateful initial={curve(key(0, 0, "custom"), key(1, 10, "custom"))} constraints={FIXED} onChange={onChange} />);
+    act(() => dispatchPointerEvent(screen.getByTestId("curve-key-0"), "pointerdown", { clientX: 0, clientY: 100 }));
+    act(() => dispatchPointerEvent(screen.getByTestId("curve-key-0"), "pointerup", { clientX: 0, clientY: 100 }));
+    const leave = screen.getByTestId("curve-tangent-leave");
+    const rest = leave.getAttribute("style");
+    act(() => dispatchPointerEvent(leave, "pointerdown", { clientX: 10, clientY: 90 }));
+    act(() => dispatchPointerEvent(leave, "pointermove", { clientX: 50, clientY: 50 }));
+    expect(leave.getAttribute("style")).not.toBe(rest);
+    act(() => dispatchPointerEvent(screen.getByTestId("curve-track"), "pointerdown", { pointerId: 2, isPrimary: false, clientX: 80, clientY: 20 }));
+    expect(leave.getAttribute("style")).toBe(rest);
+    act(() => dispatchPointerEvent(leave, "pointerup", { clientX: 50, clientY: 50 }));
+    act(() => dispatchPointerEvent(screen.getByTestId("curve-track"), "pointerup", { pointerId: 2, isPrimary: false, clientX: 80, clientY: 20 }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("hides tangent handles for Linear keys", () => {
     render(<Stateful initial={curve(key(0, 0, "linear"), key(1, 10))} constraints={FIXED} onChange={vi.fn()} />);
     expect(screen.queryByTestId("curve-tangent-leave")).toBeNull();

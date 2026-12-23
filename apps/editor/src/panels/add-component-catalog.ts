@@ -330,11 +330,14 @@ export function projectAddComponentItems(
   return items;
 }
 
+/** Where a class id's words part: before a capital, with `2D` and `3D` words of their own (`Light2DActor`, but `Level2Door`). */
+const CLASS_ID_WORD_END = /\dD(?=[A-Z])|[a-z](?=\dD(?![a-z])|[A-Z])|\d(?=[A-Z])(?!D(?![a-z]))/g;
+
 /** Class label a component shows until it is renamed. */
 export function componentTypeLabel(classId: string): string {
   return (
     ADDABLE_COMPONENT_CLASSES.find((entry) => entry.id === classId)?.label ??
-    humanizePropertyLabel(classId.replace(/([a-z0-9])([A-Z])/g, "$1 $2"))
+    humanizePropertyLabel(classId.replace(CLASS_ID_WORD_END, "$& "))
   );
 }
 

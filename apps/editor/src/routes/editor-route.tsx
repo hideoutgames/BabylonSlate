@@ -43,7 +43,7 @@ import { useEditorCameraLayoutWrites } from "../lib/use-editor-camera-layout-wri
 import { PlayProvider, usePlay } from "../context/play-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { DocumentationProvider } from "../context/documentation-provider";
-import { ProjectSearchProvider } from "../context/project-search-context";
+import { ProjectSearchProvider, useProjectSearch } from "../context/project-search-context";
 import { ValidationProvider } from "../context/validation-context";
 import { MaterialRenderControlProvider } from "../context/material-render-control-context";
 import { EditorUtilityRuntime } from "../components/editor-utility-runtime";
@@ -285,6 +285,7 @@ function EditorChromeAndPrompts() {
     confirmExternalChangeReloadDocs,
     dismissExternalChange,
   } = useDocumentActions();
+  const { clearPendingTarget } = useProjectSearch();
   /** Close Project found unsaved work; the prompt lists it live. */
   const [projectClosePrompt, setProjectClosePrompt] = useState(false);
   const closeRequest = useRef(0);
@@ -495,6 +496,8 @@ function EditorChromeAndPrompts() {
           setProjectClosePrompt(false);
           setPendingTabClose(null);
           cancelExclusiveSceneOpen();
+          // A search result in the Scene that stays closed must not take over when it is opened later.
+          clearPendingTarget();
         }}
         onDiscard={() => {
           closeRequest.current += 1;

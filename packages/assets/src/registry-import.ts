@@ -337,8 +337,8 @@ async function attachToExistingAssetUnlocked(host: RegistryHost, guid: string, r
   if (!asset || asset.placeholder) {
     throw new Error("The asset this import adds to (a Font or Skeleton) is no longer in the project. Import it again on its own.");
   }
-  // The target's own root decides, whatever root the import was started in.
-  host.assertWritable(host.getRootOrThrow(asset.rootId));
+  // The target's own root and lock decide, whatever root the import was started in.
+  host.assertAssetWritable(asset);
   const storage = host.storageForAsset(asset);
   const blobs = host.blobsForAsset(asset);
   const previousMtime = await host.statMtime(storage, asset.path);
@@ -399,7 +399,7 @@ export async function detachFromExistingAsset(
   return host.withAssetWrite(guid, async () => {
     const asset = host.byGuid.get(guid);
     if (!asset || asset.placeholder) throw new Error("The asset to remove the imported data from is no longer in the project.");
-    host.assertWritable(host.getRootOrThrow(asset.rootId));
+    host.assertAssetWritable(asset);
     const storage = host.storageForAsset(asset);
     const blobs = host.blobsForAsset(asset);
     const previousMtime = await host.statMtime(storage, asset.path);

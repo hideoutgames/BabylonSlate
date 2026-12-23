@@ -2655,6 +2655,47 @@ describe("GraphEditor", () => {
     }
   });
 
+  it.each(["a wire", "a wire a second finger had ended", "a press that had not moved yet"])("draws only the next wire after the system cancels %s, never both", (cancels) => {
+    const restoreLayout = stubMeasuredGraphLayout();
+    try {
+      const onChange = vi.fn();
+      const graph = graphWithPins();
+      const third = { ...graph.nodes[0]!, id: "log-c", position: { x: 600, y: 300 } };
+      const { container } = render(
+        <GraphEditor initialGraph={{ ...graph, nodes: [...graph.nodes, third] }} connectEndMode="zone-add-node" paletteNodes={pinDragPalette} onChange={onChange} />,
+      );
+      const cancelled = mockPinDragLayout(container);
+      const source = container.querySelector('[data-id="log-c"] [data-handleid="execOut"][data-handlepos="right"]')!;
+      mockHandleRect(source, { left: 600, top: 300, width: 44, height: 44 });
+      onChange.mockClear();
+      const touch = (target: EventTarget, type: string, identifier: number, point: { x: number; y: number }) => {
+        const changed = [{ identifier, clientX: point.x, clientY: point.y } as Touch];
+        const down = type === "touchstart" || type === "touchmove";
+        target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: down ? changed : [], changedTouches: changed }));
+      };
+      act(() => {
+        touch(cancelled, "touchstart", 7, { x: 22, y: 22 });
+        if (cancels !== "a press that had not moved yet") touch(document, "touchmove", 7, farDrop);
+        if (cancels === "a wire a second finger had ended") {
+          const [first, second] = [{ identifier: 7, clientX: farDrop.x, clientY: farDrop.y, target: cancelled }, { identifier: 9, clientX: 40, clientY: 40, target: cancelled }] as unknown as Touch[];
+          cancelled.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [first!, second!], targetTouches: [first!, second!], changedTouches: [second!] }));
+        }
+        // The system took every touch: a notification, an app switch.
+        touch(cancelled, "touchcancel", 7, farDrop);
+      });
+      act(() => {
+        touch(source, "touchstart", 8, { x: 622, y: 322 });
+        touch(document, "touchmove", 8, { x: 500, y: 200 });
+        touch(document, "touchmove", 8, { x: 302, y: 22 });
+        touch(document, "touchend", 8, { x: 302, y: 22 });
+      });
+      const wires = (onChange.mock.calls.at(-1)?.[0] as GraphDocument | undefined)?.edges.map((edge) => [edge.source, edge.target]);
+      expect(wires).toEqual([["log-c", "log-b"]]);
+    } finally {
+      restoreLayout();
+    }
+  });
+
   it("spawns a picked node at the drag point and auto-connects the dragged pin", () => {
     const restoreLayout = stubMeasuredGraphLayout();
     try {

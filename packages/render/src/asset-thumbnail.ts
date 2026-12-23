@@ -21,6 +21,7 @@ import { hasSurfaceVisual } from "./scene-loader";
 import { MaterialLibrary, type MaterialResolveOptions } from "./material-library";
 import {
   createMaterialPreviewScene, createPreviewRenderTarget, isDecalDomainMaterial, MATERIAL_PREVIEW_USER_INTERFACE_NAME, renderPreviewFrame,
+  retargetPreviewCamera,
 } from "./material-preview";
 import { isMaterialFallback } from "./material-fallback";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
@@ -172,7 +173,7 @@ function frameMeshes(host: ReturnType<typeof createMaterialPreviewScene>, meshes
   const { min, max } = worldBounds(meshes);
   const diameter = Vector3.Distance(min, max);
   if (!Number.isFinite(diameter) || diameter <= 0) return false;
-  host.camera.setTarget(min.add(max).scale(0.5));
+  retargetPreviewCamera(host.camera, min.add(max).scale(0.5));
   host.camera.lowerRadiusLimit = null;
   host.camera.upperRadiusLimit = null;
   host.camera.radius = diameter * 1.2;

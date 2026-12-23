@@ -29,7 +29,7 @@ import { NavBakeProvider } from "../context/nav-bake-context";
 import { AudioReverbBakeProvider } from "../context/audio-reverb-bake-context";
 import { PrefabEditingProvider, usePrefabEditing } from "../context/prefab-editing-context";
 import { useOptionalValidation } from "../context/validation-context";
-import { GraphEditingProvider } from "../context/graph-editing-context";
+import { GraphEditingProvider, useGraphEditing } from "../context/graph-editing-context";
 import { MaterialEditingProvider } from "../context/material-editing-context";
 import { ParticleGraphEditingProvider } from "../context/particle-graph-editing-context";
 import { ExtensionGraphEditingProvider } from "../context/extension-graph-editing-context";
@@ -47,7 +47,7 @@ import { AnimationEditingProvider } from "../context/animation-editing-context";
 import { SkeletonEditingProvider } from "../context/skeleton-editing-context";
 import { TracePlaybackProvider } from "../context/trace-playback-context";
 import { ModelColliderSessionProvider } from "../context/model-collider-session";
-import { sceneFocusActorId } from "../lib/search-navigation";
+import { opensScriptMode, sceneFocusActorId } from "../lib/search-navigation";
 import { useDocumentFocusRequest } from "../lib/document-focus-request";
 import {
   useDocumentWorkingSet,
@@ -85,9 +85,11 @@ const DocumentationWorkspace = lazy(() =>
   import("./documentation-workspace").then((module) => ({ default: module.DocumentationWorkspace })),
 );
 
-function PendingSceneSearchFocus({ scenePath }: { scenePath: string }) {
+/** Selects the actor a project search result names; Script mode, which shows no actors, gives way to Design. */
+function PendingSceneSearchFocus({ id, scenePath, scriptMode }: { id: string; scenePath: string; scriptMode: boolean }) {
   const { pendingTarget, clearPendingTarget } = useProjectSearch();
   const { selectActor } = useSceneEditing();
+  const { setSceneMode } = useDocumentActions();
 
   useEffect(() => {
     const actorId = pendingTarget ? sceneFocusActorId(pendingTarget) : null;
@@ -99,9 +101,31 @@ function PendingSceneSearchFocus({ scenePath }: { scenePath: string }) {
       return;
     }
     if (pendingTarget.scenePath !== scenePath) return;
+    if (scriptMode) setSceneMode(id, "design");
     selectActor(actorId);
     clearPendingTarget();
-  }, [clearPendingTarget, pendingTarget, scenePath, selectActor]);
+  }, [clearPendingTarget, id, pendingTarget, scenePath, scriptMode, selectActor, setSceneMode]);
+
+  return null;
+}
+
+/**
+ * Shows a project search result in the script of the document at `path` once its tab is there, which may be after the
+ * open Scene's unsaved changes were asked about: a Scene's or Scene Layer's in Script mode, and a variable or Event
+ * Dispatcher selected (a result with a node opens at it through the focused diagnostic).
+ */
+function PendingScriptSearchFocus({ id, path }: { id: string; path: string }) {
+  const { pendingTarget, clearPendingTarget } = useProjectSearch();
+  const { setSelectedMemberId } = useGraphEditing();
+  const { setSceneMode } = useDocumentActions();
+
+  useEffect(() => {
+    if (pendingTarget?.kind !== "script-member" && pendingTarget?.kind !== "graph-node") return;
+    if (pendingTarget.graphPath !== path) return;
+    if (opensScriptMode(pendingTarget)) setSceneMode(id, "script");
+    if (pendingTarget.kind === "script-member" && !pendingTarget.nodeId) setSelectedMemberId(pendingTarget.memberId);
+    clearPendingTarget();
+  }, [clearPendingTarget, id, path, pendingTarget, setSceneMode, setSelectedMemberId]);
 
   return null;
 }
@@ -889,8 +913,9 @@ export function DocumentWorkspace() {
               <PrefabEditingProvider>
               <GraphEditingProvider>
               {doc.ref.kind === "scene" || doc.ref.kind === "scene-layer" ? (
-                <PendingSceneSearchFocus scenePath={doc.ref.path} />
+                <PendingSceneSearchFocus id={id} scenePath={doc.ref.path} scriptMode={parseSceneDocumentLayout(doc.layout, doc.ref.kind).sceneMode === "script"} />
               ) : null}
+              <PendingScriptSearchFocus id={id} path={doc.ref.path} />
               <DiagnosticSelection documentId={id} kind={doc.ref.kind} />
               <DocumentShell
                 id={id}

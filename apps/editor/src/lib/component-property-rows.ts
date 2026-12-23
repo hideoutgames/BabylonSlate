@@ -27,6 +27,7 @@ import {
   isHiddenEngineBaseClassId,
 } from "@haptic/object-model";
 import { classParentLookup, classIdFromClassAsset } from "./content-browser-helpers";
+import { componentTypeLabel } from "../panels/add-component-catalog";
 import { physicsConstraintPropertyRows } from "./physics-constraint-property-rows";
 import { deformerPropertyRows } from "./deformer-property-rows";
 import { movementPropertyRows } from "./movement-property-rows";
@@ -260,6 +261,8 @@ export function gameInstanceClassEntries(
   return entries;
 }
 
+const ENGINE_COMPONENTS: ReadonlySet<string> = new Set(ENGINE_COMPONENT_CLASS_IDS);
+
 /**
  * Engine plus project Class assets assignable to a classRef constraint;
  * `creatableOnly` keeps the plain Object classes Create Object accepts.
@@ -291,7 +294,10 @@ export function subclassClassEntries(
     }
     if (options?.creatableOnly && !isCreatableObjectChain(ancestry)) return;
     seen.add(id);
-    entries.push({ id, name, group, ancestry });
+    // Components go by the name Add Component and the Inspector give them; every engine class is found by its words too.
+    const label = group === "Engine" ? componentTypeLabel(id) : name;
+    entries.push(ENGINE_COMPONENTS.has(id) ? { id, name: label, classId: id, group, ancestry }
+      : { id, name, ...(label === name ? {} : { keywords: label }), group, ancestry });
   };
   // Order: the base, the engine bases and components, the project's Classes, then the default actor classes (one per
   // Place Actors kind: about sixty), so a picker's first rows still show the project's own Classes. Every class stays

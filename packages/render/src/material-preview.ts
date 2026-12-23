@@ -89,6 +89,11 @@ export const MATERIAL_PREVIEW_MESH_NAME = "materialPreviewMesh";
 /** The quad a flat preview draws on, filling the view (`MaterialPreviewScene.flat`). */
 export const MATERIAL_PREVIEW_USER_INTERFACE_NAME = "materialPreviewUserInterface";
 
+/** Turns a preview's orbit to `target` as it is seen now: on its own, `setTarget` recomputes the angles and distance from the old position. */
+export function retargetPreviewCamera(camera: ArcRotateCamera, target: Vector3): void {
+  camera.setTarget(target, false, false, true);
+}
+
 /** Keep orbit/pinch pivoted on the mesh, including custom Models that are off-origin. */
 export function aimPreviewCameraAtMesh(
   camera: ArcRotateCamera,
@@ -102,7 +107,7 @@ export function aimPreviewCameraAtMesh(
     Number.isFinite(center.y) &&
     Number.isFinite(center.z)
   ) {
-    camera.setTarget(center);
+    retargetPreviewCamera(camera, center);
   }
 }
 
@@ -390,7 +395,7 @@ export function createMaterialPreviewScene(
           camera.alpha = -Math.PI / 3;
           camera.beta = 0.95;
           camera.radius = 4.2 * M;
-          camera.setTarget(new Vector3(0, 0.2 * M, 0));
+          retargetPreviewCamera(camera, new Vector3(0, 0.2 * M, 0));
         }
         decalMaterial = material;
         refreshDecalMaterials(scene);
@@ -443,7 +448,7 @@ export function createMaterialPreviewScene(
       syncMeshEnabled();
       camera.alpha = -Math.PI / 2;
       camera.beta = Math.PI / 2;
-      camera.setTarget(Vector3.Zero());
+      retargetPreviewCamera(camera, Vector3.Zero());
     },
     decalStageMeshes: () => decalStage?.meshes ?? [],
     dispose: () => {

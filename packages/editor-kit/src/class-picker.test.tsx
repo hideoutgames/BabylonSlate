@@ -99,6 +99,33 @@ describe("ClassPicker", () => {
   });
 });
 
+describe("ClassPicker names", () => {
+  it("shows a component by its name over its class id, and finds it by either", () => {
+    render(
+      <ClassPicker
+        open
+        onOpenChange={() => {}}
+        classes={[
+          { id: "2DTextComponent", name: "2D Text", classId: "2DTextComponent", group: "Engine" },
+          { id: "2DTextActor", name: "2DTextActor", keywords: "2D Text Actor", group: "Engine" },
+          { id: "MeshComponent", name: "Mesh", classId: "MeshComponent", group: "Engine" },
+        ]}
+        allowNone={false}
+        onPick={() => {}}
+      />,
+    );
+    const text = screen.getByTestId("search-item-2DTextComponent");
+    expect(text.textContent).toContain("2D Text");
+    expect(text.querySelector('[data-slot="picker-description"]')?.textContent).toBe("2DTextComponent");
+    const found = (typed: string) => {
+      fireEvent.change(screen.getByTestId("class-picker-query"), { target: { value: typed } });
+      return screen.queryAllByTestId(/^search-item-/).map((row) => row.getAttribute("data-testid"));
+    };
+    expect(found("2D Text")).toEqual(["search-item-2DTextComponent", "search-item-2DTextActor"]);
+    expect(found("meshcomp")).toEqual(["search-item-MeshComponent"]);
+  });
+});
+
 describe("ClassPicker Create New Class", () => {
   const classes = [
     { id: "GameInstance", name: "Game Instance", group: "Engine" },

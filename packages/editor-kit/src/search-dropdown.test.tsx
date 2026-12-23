@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SearchDropdown } from "./search-dropdown";
+import { setTouchUi } from "./touch-ui";
 
 const items = [
   { id: "a", label: "Alpha", description: "first" },
@@ -54,6 +55,89 @@ describe("SearchDropdown", () => {
     );
     fireEvent.keyDown(screen.getByTestId("palette-query"), { key: "Escape" });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("takes the best match with Enter while searching, and shows which row that is", async () => {
+    const onSelect = vi.fn();
+    const onOpenChange = vi.fn();
+    render(
+      <SearchDropdown
+        open
+        onOpenChange={onOpenChange}
+        title="New Asset"
+        items={[{ id: "structure", label: "Structure", description: "Fields, enums and more" }, { id: "enum", label: "Enum" }, { id: "sound", label: "Sound" }]}
+        onSelect={onSelect}
+        data-testid="palette"
+      >
+        <button type="button">New Asset</button>
+      </SearchDropdown>,
+    );
+    const query = screen.getByTestId("palette-query");
+    await waitFor(() => expect(document.activeElement).toBe(query));
+    const entered = () => document.querySelector("[data-enter]")?.getAttribute("data-testid") ?? null;
+    // Nothing typed, nothing chosen.
+    expect(entered()).toBeNull();
+    fireEvent.keyDown(query, { key: "Enter" });
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Structure is listed first, for its description.
+    fireEvent.change(query, { target: { value: "enum" } });
+    expect(entered()).toBe("search-item-enum");
+    expect(query.getAttribute("aria-activedescendant")).toBe(screen.getByTestId("search-item-enum").id);
+    fireEvent.keyDown(query, { key: "Enter", isComposing: true });
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(query, { key: "Enter" });
+    expect(onSelect.mock.calls).toEqual([["enum"]]);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    onSelect.mockClear();
+    fireEvent.change(query, { target: { value: "missing" } });
+    fireEvent.keyDown(query, { key: "Enter" });
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("focuses its search however it opens, but not from a tap in the touch layout, where a keyboard would cover the list", async () => {
+    onTestFinished(() => { vi.unstubAllGlobals(); setTouchUi(false); });
+    const openMenu = (touch: boolean) => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: touch, media: query, addEventListener() {}, removeEventListener() {} }));
+      setTouchUi(touch);
+      return render(
+        <SearchDropdown open title="Keys" items={items} onSelect={() => {}} data-testid="palette">
+          <button type="button">Palette</button>
+        </SearchDropdown>,
+      );
+    };
+    const view = openMenu(false);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("palette-query")));
+    view.unmount();
+    openMenu(true);
+    await waitFor(() => expect(screen.getByTestId("palette").contains(document.activeElement)).toBe(true));
+    expect(document.activeElement).not.toBe(screen.getByTestId("palette-query"));
+  });
+
+  it("goes on from the highlighted match with the arrow keys", async () => {
+    render(
+      <SearchDropdown
+        open
+        title="New Asset"
+        items={["Enumerator", "Structure of Enum", "Enum", "Enum Set"].map((label) => ({ id: label, label }))}
+        onSelect={() => {}}
+        data-testid="palette"
+      >
+        <button type="button">New Asset</button>
+      </SearchDropdown>,
+    );
+    const query = screen.getByTestId("palette-query");
+    const press = async (from: Element, key: string, to: string) => {
+      fireEvent.keyDown(from, { key });
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId(`search-item-${to}`)));
+    };
+    for (const [key, first, second] of [["ArrowDown", "Enum Set", "Enumerator"], ["ArrowUp", "Structure of Enum", "Enumerator"]] as const) {
+      await waitFor(() => { query.focus(); expect(document.activeElement).toBe(query); });
+      fireEvent.change(query, { target: { value: "enum" } });
+      await press(query, key, first);
+      await press(document.activeElement!, key, second);
+    }
   });
 
   it("moves from the search field into the results with the arrow keys", async () => {

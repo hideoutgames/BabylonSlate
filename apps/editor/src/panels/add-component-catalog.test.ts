@@ -11,6 +11,7 @@ import {
   defaultPropertiesFor,
   physicsWorldFromOpenDocuments,
   componentScriptName,
+  componentTypeLabel,
   prefabComponentLabel,
   prefabComponentLabelParts,
   renamedComponentName,
@@ -18,6 +19,10 @@ import {
 } from "./add-component-catalog";
 
 describe("Add Component catalog", () => {
+  it("names a class it does not list by the words of its id, 2D and 3D kept whole", () => {
+    expect(["2DTextActor", "Light2DActor", "Text3D", "Level2Door", "SceneLayerActor"].map(componentTypeLabel)).toEqual(["2D Text Actor", "Light 2D Actor", "Text 3D", "Level2 Door", "Scene Layer Actor"]);
+  });
+
   it("lists RigidBody and Collider alongside render components", () => {
     const ids = ADDABLE_COMPONENT_CLASSES.map((entry) => entry.id);
     expect(ids).toContain("SpriteComponent");

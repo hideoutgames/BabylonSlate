@@ -41,7 +41,7 @@ export function SceneActorPicker({
       leading: <TypeVisualIcon visual={resolveTypeVisual({ classId: entry.classId, family: "class" })} />,
     }));
     return allowNone
-      ? [{ id: NONE_ID, label: "None", description: "Clear reference" }, ...rows]
+      ? [{ id: NONE_ID, label: "None", description: "Clear reference", clears: true }, ...rows]
       : rows;
   }, [actors, allowNone]);
 

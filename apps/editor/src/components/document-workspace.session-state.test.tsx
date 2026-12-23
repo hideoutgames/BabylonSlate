@@ -22,6 +22,10 @@ const state = vi.hoisted(() => ({
   mounted: null as Set<string> | null,
   passthrough: ({ children }: { children: ReactNode }) => children,
   selectComponent: vi.fn(),
+  selectMember: vi.fn(),
+  setSceneMode: vi.fn(),
+  /** What a project search result still has to show. */
+  search: { pendingTarget: null as import("@haptic/assets").SearchOpenTarget | null, clearPendingTarget: vi.fn() },
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => {
@@ -36,6 +40,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     registerDockviewApi: () => {},
     captureLayoutForId: () => {},
     unregisterDockviewApi: () => {},
+    setSceneMode: state.setSceneMode,
   };
 }));
 vi.mock("../lib/document-working-set", () => ({
@@ -58,9 +63,10 @@ vi.mock("../context/prefab-editing-context", () => ({
 }));
 vi.mock("../context/graph-editing-context", () => ({
   GraphEditingProvider: state.passthrough,
+  useGraphEditing: () => ({ setSelectedMemberId: state.selectMember }),
 }));
 vi.mock("../context/project-search-context", () => ({
-  useProjectSearch: () => ({ pendingTarget: null, clearPendingTarget: () => {} }),
+  useProjectSearch: () => state.search,
 }));
 vi.mock("../shell/dockview-shell", () => ({
   DockviewShell: () => <ViewProbe />,
@@ -152,6 +158,8 @@ const heroId = documentId({ kind: "graph", path: HERO });
 beforeEach(() => {
   state.service = new DocumentService();
   state.mounted = null;
+  state.search.pendingTarget = null;
+  vi.clearAllMocks();
 });
 
 afterEach(() => {
@@ -271,5 +279,42 @@ describe("selection from a focused diagnostic", () => {
     render(<ValidationProvider scopeKey={heroId}>{editor()}<Focus diagnostic={problem(heroId, { componentId: "label" })} /></ValidationProvider>);
     fireEvent.click(screen.getByText("Focus"));
     expect(state.selectComponent).toHaveBeenCalledWith("label");
+  });
+});
+
+describe("a project search result", () => {
+  const level = "assets/Level.scene.hasset";
+  const levelId = documentId({ kind: "scene", path: level });
+
+  it("waits for its Scene's tab, then shows a script's variable in Script mode and an actor in Design", async () => {
+    // The open Scene asks about its unsaved changes before this one opens.
+    state.search.pendingTarget = { kind: "script-member", graphPath: level, host: "Scene", memberId: "speed" };
+    const { rerender } = render(editor());
+    expect(state.setSceneMode).not.toHaveBeenCalled();
+    await open("scene", level);
+    rerender(editor());
+    expect(state.setSceneMode.mock.calls).toEqual([[levelId, "script"]]);
+    expect(state.selectMember.mock.calls).toEqual([["speed"]]);
+    expect(state.search.clearPendingTarget).toHaveBeenCalledTimes(1);
+
+    state.setSceneMode.mockClear();
+    state.service.setLayout(levelId, { sceneMode: "script" });
+    state.search.pendingTarget = { kind: "scene-actor", scenePath: level, sceneType: "Scene", actorId: "guard" };
+    rerender(editor());
+    expect(state.setSceneMode.mock.calls).toEqual([[levelId, "design"]]);
+    // Script mode keeps the viewport's docks mounted behind its own.
+    expect(screen.getAllByTestId("selected").map((element) => element.textContent)).toEqual(["guard", "guard"]);
+  });
+
+  it("opens a function at its node, selecting no member, and leaves another Scene mode alone for an actor", async () => {
+    await open("scene", level);
+    state.service.setLayout(levelId, { sceneMode: "landscape" });
+    state.search.pendingTarget = { kind: "scene-actor", scenePath: level, sceneType: "Scene", actorId: "guard" };
+    const { rerender } = render(editor());
+    expect(state.setSceneMode).not.toHaveBeenCalled();
+    state.search.pendingTarget = { kind: "script-member", graphPath: level, host: "Scene", memberId: "open", nodeId: "open-input" };
+    rerender(editor());
+    expect(state.setSceneMode.mock.calls).toEqual([[levelId, "script"]]);
+    expect(state.selectMember).not.toHaveBeenCalled();
   });
 });

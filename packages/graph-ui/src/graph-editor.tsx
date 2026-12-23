@@ -5174,20 +5174,24 @@ function GraphEditorCanvas({
       if (point) session.pointer = point;
     };
 
-    // XYFlow drags pins with touch events and never sees `touchcancel`.
+    // XYFlow drags pins with touch events and never sees `touchcancel`: from the press on, moved or not, it would hold
+    // the drag until some later release, and draw it again beside a wire started before one. Once the system has taken
+    // every touch, a release of its own ends it here; the session has ended, so nothing connects.
+    let pinTouched = false;
+    const onPinTouchStart = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(".react-flow__handle") && wrapperRef.current?.contains(event.target)) pinTouched = true;
+    };
+    const onTouchEnd = (event: Event) => {
+      if ((event as TouchEvent).touches.length === 0) pinTouched = false;
+    };
     const onTouchCancel = (event: Event) => {
+      const { changedTouches, touches } = event as TouchEvent;
       const session = connectDragRef.current;
-      if (!session || session.connectEndHandled) return;
-      const touches = (event as TouchEvent).changedTouches;
-      if (
-        !touches ||
-        !Array.from(touches).some(
-          (touch) => touch.identifier === session.pointerId,
-        )
-      ) {
-        return;
-      }
-      endConnectSession(session);
+      const taken = touches.length === 0 || Array.from(changedTouches).some((touch) => touch.identifier === session?.pointerId);
+      if (session && !session.connectEndHandled && taken) endConnectSession(session);
+      if (!pinTouched || touches.length > 0) return;
+      pinTouched = false;
+      document.dispatchEvent(new MouseEvent("mouseup"));
     };
 
     const onSecondaryPointerDown = (event: Event) => {
@@ -5273,6 +5277,8 @@ function GraphEditorCanvas({
       capture: true,
       passive: false,
     });
+    document.addEventListener("touchstart", onPinTouchStart, { capture: true, passive: true });
+    document.addEventListener("touchend", onTouchEnd, true);
     document.addEventListener("touchcancel", onTouchCancel, true);
     return () => {
       document.removeEventListener("pointermove", onMove, true);
@@ -5280,6 +5286,8 @@ function GraphEditorCanvas({
       document.removeEventListener("touchmove", onMove, true);
       document.removeEventListener("pointerdown", onSecondaryPointerDown, true);
       document.removeEventListener("touchstart", onSecondaryPointerDown, true);
+      document.removeEventListener("touchstart", onPinTouchStart, true);
+      document.removeEventListener("touchend", onTouchEnd, true);
       document.removeEventListener("touchcancel", onTouchCancel, true);
     };
   }, [endConnectSession, storeApi]);

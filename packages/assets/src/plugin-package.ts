@@ -5,7 +5,6 @@ import {
   ASSETS_DIR,
   decodeProjectZip,
   encodeProjectZip,
-  isGitRepositoryEntry,
   PLUGINS_DIR,
   PLUGIN_MANIFEST_FILE,
   readPackageTree,
@@ -21,7 +20,7 @@ import { isZipArchive } from "./importers/zip-import";
 import { BUILT_IN_PLUGIN_GUIDS, isBuiltInPlugin } from "./engine-content";
 import { applyImportGuidRemap } from "./importers/guid-remap";
 import type { ImportResult } from "./importers/types";
-import { copyStorageTree } from "./storage-move";
+import { importPackageFolder } from "./package-folder-import";
 import { isPortablePackagePath } from "./package-path";
 import {
   discoverEnginePlugins,
@@ -412,23 +411,6 @@ async function rewritePluginSettingsGuid(
   return encodePluginSettingsDocument({ ...settings, pluginGuid: nextGuid });
 }
 
-async function cleanupImport(storage: ProjectStorage, folderPath: string): Promise<void> {
-  try {
-    await storage.remove(folderPath);
-  } catch {
-    // Cleanup must not obscure the operation's result. A retained recovery copy is safe.
-  }
-}
-
-/** Removes an installed plugin's folder, or all in it but a Git repository of its own: an import has none to replace it. */
-async function clearPluginFolder(storage: ProjectStorage, folderPath: string): Promise<void> {
-  if (!(await storage.exists(folderPath))) return;
-  const entries = await storage.readdir(folderPath);
-  const own = entries.filter((entry) => !isGitRepositoryEntry(entry.name));
-  if (own.length === entries.length) return storage.remove(folderPath);
-  for (const entry of own) await storage.remove(`${folderPath}/${entry.name}`);
-}
-
 export async function applyPluginImport(
   storage: ProjectStorage,
   incoming: InspectedHplugin,
@@ -450,55 +432,24 @@ export async function applyPluginImport(
   const assetGuids = plan.kind === "install" || plan.kind === "remap-plugin" ? plan.assetGuids : undefined;
   if (assetGuids && Object.keys(assetGuids).length > 0) files = await remapPluginAssetGuids(files, assetGuids);
   const folderPath = `${PLUGINS_DIR}/${folderName}`;
-  const hadOriginal = await storage.exists(folderPath);
-  if (hadOriginal && !replace) {
+  if (!replace && (await storage.exists(folderPath))) {
     throw new Error(`Plugin folder already exists: ${folderPath}`);
   }
-  // Stage outside plugins/ so discovery cannot mistake recovery copies for plugins.
-  const transaction = `.haptic-plugin-import-${newAssetGuid()}`;
-  const staged = `${transaction}/incoming`;
-  const backup = `${transaction}/original`;
   const remapGuid = plan.kind === "remap-plugin" ? plan.nextGuid : null;
-  const out: ProjectTreeFile[] = [];
-  for (const file of files) {
-    let data = file.data;
-    if (remapGuid && file.path === incoming.settingsPath) {
-      data = await rewritePluginSettingsGuid(file.data, remapGuid);
-    }
-    out.push({ path: `${staged}/${file.path}`, data });
+  if (remapGuid) {
+    files = await Promise.all(files.map(async (file) =>
+      file.path === incoming.settingsPath ? { ...file, data: await rewritePluginSettingsGuid(file.data, remapGuid) } : file));
   }
-  try {
-    await storage.mkdir(`${staged}/${ASSETS_DIR}`, true);
-    await writeProjectTree(storage, out);
-    if (hadOriginal) await copyStorageTree(storage, folderPath, backup, storage, isGitRepositoryEntry);
-  } catch (error) {
-    await cleanupImport(storage, transaction);
-    throw error;
-  }
-  try {
-    if (hadOriginal) await clearPluginFolder(storage, folderPath);
-    await copyStorageTree(storage, staged, folderPath, storage, isGitRepositoryEntry);
-    const discovered = await discoverProjectPlugins(storage);
-    const imported = discovered.find((plugin) => plugin.folderName === folderName);
-    if (!imported) throw new Error(`Failed to import plugin into ${folderPath}`);
-    await cleanupImport(storage, transaction);
-    return imported;
-  } catch (error) {
-    const failures: unknown[] = [error];
-    try {
-      if (hadOriginal) {
-        // A removal that stops partway still gets every original file back; the error then names the recovery copy.
-        await clearPluginFolder(storage, folderPath).catch((clearError: unknown) => failures.push(clearError));
-        await copyStorageTree(storage, backup, folderPath);
-      } else if (await storage.exists(folderPath)) await storage.remove(folderPath);
-    } catch (restoreError) {
-      failures.push(restoreError);
-    }
-    if (failures.length > 1)
-      throw new AggregateError(failures, `Plugin import failed; recovery files remain at ${transaction}`, { cause: error });
-    await cleanupImport(storage, transaction);
-    throw error;
-  }
+  return importPackageFolder(storage, {
+    kind: "plugin",
+    folderPath,
+    files,
+    confirm: async () => {
+      const imported = (await discoverProjectPlugins(storage)).find((plugin) => plugin.folderName === folderName);
+      if (!imported) throw new Error(`Failed to import plugin into ${folderPath}`);
+      return imported;
+    },
+  });
 }
 
 export async function installEnginePluginDefaults(
