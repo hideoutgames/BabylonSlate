@@ -5,7 +5,7 @@ import { usePhoneLayout } from "./use-platform-layout";
 
 /** The height a drawer opens to before it has one of its own: a results window's `initialHeight` in the catalog. */
 const DRAWER_HEIGHT = 160;
-/** How long results must stand before they open the drawer, so an error that comes and goes in one edit does not. */
+/** How long results must stand before they open the drawer, or be gone before it collapses, so an error that comes and goes in one edit moves nothing. */
 export const DRAWER_OPEN_DELAY_MS = 300;
 
 /** The pointers (mouse, touch, pen) that are down, by ID. */
@@ -70,6 +70,8 @@ interface Drawer {
   /** Collapsed by hand while it had results: new ones leave it closed. */
   dismissed: boolean;
   hasResults: boolean;
+  /** Open by itself and not touched since: it collapses again when its results clear. */
+  untouched: boolean;
 }
 
 /** The groups that hold a results window, by group; a collapsed one is only as tall as its tabs. */
@@ -127,7 +129,7 @@ function setDrawerCollapsed(dock: DrawerDock, group: DrawerGroup, collapsed: boo
 /** Opens the group's drawer when it is closed; its tabs call it, as a press on the front one changes no window. */
 export function openDrawer(dock: DrawerDock, group: DrawerGroup): void {
   const drawer = drawers.get(group);
-  if (drawer) drawer.dismissed = false;
+  if (drawer) drawer.dismissed = drawer.untouched = false;
   setDrawerCollapsed(dock, group, false);
 }
 
@@ -140,13 +142,16 @@ export function toggleDrawer(dock: DrawerDock, group: DrawerGroup): void {
     return;
   }
   drawer.dismissed = drawer.hasResults;
+  drawer.untouched = false;
   setDrawerCollapsed(dock, group, true);
 }
 
 /**
  * Keeps a results window (Compiler Results) down to its tabs while it opens with nothing to report. Its first result
- * opens it once no pointer is down, as does choosing any of its group's tabs; after that it stays as it is left, and the button beside the
- * tabs (`ResultsDrawerToggle`) opens and collapses it. On a phone, which shows one window at a time, it does nothing.
+ * opens it once no pointer is down, and it collapses again when its results clear, unless it was touched in between: a
+ * press, a scroll or a key inside its group, or a drag of one of its dock's dividers. Choosing any of its group's tabs
+ * opens it too, as does the button beside the tabs (`ResultsDrawerToggle`), which also collapses it; opened or touched
+ * by hand it stays as it is left. On a phone, which shows one window at a time, it does nothing.
  */
 export function useResultsDrawer(
   props: Partial<Pick<IDockviewPanelProps, "api" | "containerApi">> | undefined,
@@ -171,6 +176,7 @@ export function useResultsDrawer(
         openHeight: carried?.openHeight ?? DRAWER_HEIGHT,
         dismissed: carried?.dismissed ?? false,
         hasResults: !emptyRef.current,
+        untouched: carried?.untouched ?? (!emptyRef.current && api.isVisible),
       });
       if (carried ? carried.collapsed : emptyRef.current && api.isVisible) setDrawerCollapsed(dock, group, true);
       subscription = api.group.api.onDidActivePanelChange(() => openDrawer(dock, group));
@@ -186,6 +192,16 @@ export function useResultsDrawer(
       return carried;
     };
     join();
+    const touch = (event: Event) => {
+      const drawer = drawers.get(group), target = event.target;
+      if (!drawer?.untouched || !(target instanceof Element)) return;
+      const sash = event.type === "pointerdown" ? target.closest(".dv-sash") : null;
+      if (group.element.contains(target) || (sash && group.element.closest(".dv-dockview")?.contains(sash))) {
+        drawer.untouched = false;
+      }
+    };
+    const touches = ["pointerdown", "wheel", "keydown"] as const;
+    for (const type of touches) document.addEventListener(type, touch, true);
     const subscriptions = [
       api.onDidGroupChange(() => join(leave())),
       api.onDidActiveChange((event) => {
@@ -197,6 +213,7 @@ export function useResultsDrawer(
       }),
     ];
     return () => {
+      for (const type of touches) document.removeEventListener(type, touch, true);
       for (const entry of subscriptions) entry.dispose();
       leave();
     };
@@ -208,11 +225,19 @@ export function useResultsDrawer(
     const group = () => api.group as unknown as DrawerGroup;
     const drawer = api.group && drawers.get(group());
     if (drawer) drawer.hasResults = !empty;
-    if (empty) return;
     let cancel: (() => void) | undefined;
     const timer = setTimeout(() => {
       cancel = whenPointersUp(() => {
-        if (!drawers.get(group())?.dismissed) setDrawerCollapsed(dock, group(), false);
+        const current = drawers.get(group());
+        if (!current) return;
+        if (empty) {
+          if (!current.untouched || !api.isVisible) return;
+          current.untouched = false;
+          setDrawerCollapsed(dock, group(), true);
+        } else if (current.collapsed && !current.dismissed) {
+          setDrawerCollapsed(dock, group(), false);
+          current.untouched = !current.collapsed;
+        }
       });
     }, DRAWER_OPEN_DELAY_MS);
     return () => {

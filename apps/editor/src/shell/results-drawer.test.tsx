@@ -34,14 +34,18 @@ const TABS_HEIGHT = 28;
 /** A docked group whose tabs are 28px high, in a dock that takes `gap` out of its height. */
 function createGroup(height = 160, gap = 0) {
   const activePanel = emitter<unknown>();
+  const dockElement = document.body.appendChild(document.createElement("div"));
+  dockElement.className = "dv-dockview";
+  const sash = dockElement.appendChild(document.createElement("div"));
+  sash.className = "dv-sash";
+  const element = dockElement.appendChild(document.createElement("div"));
+  element.querySelector = (() => ({ clientHeight: TABS_HEIGHT })) as unknown as HTMLElement["querySelector"];
+  Object.defineProperty(element, "clientHeight", { get: () => group.height - gap });
   const group = {
     height,
-    element: {
-      querySelector: () => ({ clientHeight: TABS_HEIGHT }),
-      get clientHeight() {
-        return group.height - gap;
-      },
-    } as unknown as HTMLElement,
+    element,
+    /** A divider of the group's dock. */
+    sash,
     limits: { minimumHeight: 100, maximumHeight: Number.MAX_SAFE_INTEGER },
     api: {
       get height() {
@@ -108,11 +112,24 @@ function setup({ empty, group = createGroup(), front = true, beside = true }: {
   };
 }
 
+type Drawer = ReturnType<typeof setup>;
+
+let pointerId = 0;
+const fire = (target: Element, type: string) =>
+  act(() => void target.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { pointerId })));
+/** A press and its release, as one pointer of its own. */
+const press = (target: Element) => {
+  pointerId += 1;
+  fire(target, "pointerdown");
+  fire(target, "pointerup");
+};
+
 const settle = () => act(() => vi.advanceTimersByTime(DRAWER_OPEN_DELAY_MS));
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   cleanup();
+  document.body.replaceChildren();
   vi.useRealTimers();
   phone.value = false;
 });
@@ -132,12 +149,78 @@ describe("useResultsDrawer", () => {
     expect(group().element.clientHeight).toBe(TABS_HEIGHT);
   });
 
-  it("opens to the height it had once a result stands, and stays open when it clears", () => {
+  it("opens to the height it had once a result stands, and collapses again once it has cleared", () => {
     const drawer = setup({ empty: true, group: createGroup(220) });
     drawer.setEmpty(false);
     expect(drawerCollapsed(drawer.group())).toBe(true);
     settle();
     expect(drawer.group().height).toBe(220);
+    drawer.setEmpty(true);
+    expect(drawerCollapsed(drawer.group())).toBe(false);
+    settle();
+    expect(drawer.group().height).toBe(TABS_HEIGHT);
+    // The next result opens it again.
+    drawer.setEmpty(false);
+    settle();
+    expect(drawer.group().height).toBe(220);
+  });
+
+  it("collapses a window that came up open with results when they clear, unless another tab is in front", () => {
+    const front = setup({ empty: false });
+    front.setEmpty(true);
+    settle();
+    expect(drawerCollapsed(front.group())).toBe(true);
+    const behind = setup({ empty: false, front: false });
+    behind.setEmpty(true);
+    settle();
+    expect(behind.group().height).toBe(160);
+  });
+
+  it("stays open over a clear that results follow before it stands, and while a pointer is down", () => {
+    const drawer = setup({ empty: true });
+    drawer.setEmpty(false);
+    settle();
+    drawer.setEmpty(true);
+    act(() => vi.advanceTimersByTime(DRAWER_OPEN_DELAY_MS - 1));
+    drawer.setEmpty(false);
+    settle();
+    expect(drawerCollapsed(drawer.group())).toBe(false);
+    // A drag elsewhere, such as a wire in the graph, holds it; it is no touch of the window.
+    fire(document.body, "pointerdown");
+    drawer.setEmpty(true);
+    settle();
+    expect(drawerCollapsed(drawer.group())).toBe(false);
+    fire(document.body, "pointerup");
+    act(() => vi.advanceTimersByTime(0));
+    expect(drawerCollapsed(drawer.group())).toBe(true);
+  });
+
+  it.each([
+    ["a press inside it", (drawer: Drawer) => press(drawer.group().element)],
+    ["a scroll inside it", (drawer: Drawer) => fire(drawer.group().element, "wheel")],
+    ["a key inside it", (drawer: Drawer) => fire(drawer.group().element, "keydown")],
+    ["a drag of a divider of its dock", (drawer: Drawer) => press(drawer.group().sash)],
+    ["choosing its tab", (drawer: Drawer) => drawer.choose()],
+    ["choosing another tab of its group", (drawer: Drawer) => drawer.chooseSibling()],
+    ["collapsing and opening it by hand", (drawer: Drawer) => {
+      act(() => toggleDrawer(drawer.dock, drawer.group()));
+      act(() => toggleDrawer(drawer.dock, drawer.group()));
+    }],
+  ])("stays open when its results clear after %s", (_name, touch) => {
+    const drawer = setup({ empty: true });
+    drawer.setEmpty(false);
+    settle();
+    touch(drawer);
+    drawer.setEmpty(true);
+    settle();
+    expect(drawerCollapsed(drawer.group())).toBe(false);
+  });
+
+  it("stays open when results come and go in a window that was opened by hand", () => {
+    const drawer = setup({ empty: true });
+    act(() => toggleDrawer(drawer.dock, drawer.group()));
+    drawer.setEmpty(false);
+    settle();
     drawer.setEmpty(true);
     settle();
     expect(drawerCollapsed(drawer.group())).toBe(false);

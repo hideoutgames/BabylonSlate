@@ -96,6 +96,45 @@ test.describe("Compiler Results", () => {
       .toBe(true);
   });
 
+  test("a window that opened by itself closes when its results clear, after a drag ends, unless it was touched", async ({ page }) => {
+    await openMinimalTestProject(page);
+    await createContentBrowserAsset(page, "Material", "Cleared");
+    await openAssetFromBrowser(page, "assets/Cleared.material.hasset");
+    const workspace = page.getByTestId("document-workspace-material");
+    const graph = page.getByTestId("material-graph-editor");
+    const toggle = workspace.getByTestId("results-drawer-toggle");
+    const node = graph.locator('.react-flow__node[data-id^="texture.sample-"]');
+    const addUnwiredTexture = async () => {
+      await graph.getByTestId("graph-add-node").click();
+      await page.getByTestId("node-palette-search").fill("Texture Sample");
+      await page.getByTestId("node-palette-item-texture.sample").click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    };
+
+    // Deleted while a button is down on the graph, as during a drag, the node's error clears and the window waits.
+    await addUnwiredTexture();
+    await node.click({ position: { x: 12, y: 8 } });
+    const pane = (await graph.locator(".react-flow__pane").boundingBox())!;
+    await page.mouse.move(pane.x + 120, pane.y + 24);
+    await page.mouse.down();
+    await page.keyboard.press("Delete");
+    await expect(node).toHaveCount(0);
+    await page.waitForTimeout(600);
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await page.mouse.up();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    // A row chosen in the window is a touch: it stays open over "No Issues".
+    await addUnwiredTexture();
+    await workspace.getByTestId("material-compiler-results").locator('[data-testid^="material-diagnostic-"]').first().click();
+    await node.click({ position: { x: 12, y: 8 } });
+    await page.keyboard.press("Delete");
+    await expect(node).toHaveCount(0);
+    await expect(workspace.getByText("No Issues")).toBeVisible();
+    await page.waitForTimeout(600);
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
   test("the window keeps to its tabs while there is nothing to report; its arrow, its tab and a first result open it", async ({ page }) => {
     await openTestProject(page);
     await setMannequinGraph(page, MISMATCHED_BRANCH);
