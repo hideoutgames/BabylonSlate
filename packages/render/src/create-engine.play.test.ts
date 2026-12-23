@@ -867,7 +867,7 @@ describe("Play createEngine view", () => {
   describe("a loaded Material whose program the Engine cannot compile", () => {
     const log = "FRAGMENT SHADER ERROR: 0:12: 'albedo' : undeclared identifier";
 
-    async function loadReceiver(options: { onMaterialDiagnostic?: (diagnostic: { code: string; message: string; severity?: string }) => void } = {}) {
+    async function loadReceiver(options: { assetName?: (guid: string) => string | undefined; onMaterialDiagnostic?: (diagnostic: { code: string; message: string; severity?: string }) => void } = {}) {
       const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), editor: true, ...options });
       handles.push(handle);
       const mesh = createMeshComponent("mesh", "ground");
@@ -891,6 +891,43 @@ describe("Play createEngine view", () => {
           `Shader compilation failed for "material:surface" for "${receiver.name}": ${log}`,
         );
       } finally { compile.mockRestore(); }
+    });
+
+    it("names the Material when the presentation after its failure ends in WebGL errors, until a frame presents", async () => {
+      const diagnostics: string[] = [];
+      const { handle, material } = await loadReceiver({ assetName: (guid) => guid === "surface" ? "Rock" : undefined, onMaterialDiagnostic: ({ message }) => diagnostics.push(message) });
+      material.onError?.({ getCompilationError: () => log } as Effect, log);
+      await Promise.resolve();
+      expect(diagnostics).toEqual([`Material "Rock": ${log}`]);
+      await handle.prewarmSceneMaterials();
+      let failing = true;
+      const submitted = vi.spyOn(presentation, "submitPresentedFrame").mockImplementation((_engine, draw) => {
+        draw();
+        return { completed: failing ? Promise.reject(new Error("Scene presentation WebGL errors: 1282")) : Promise.resolve(), cancel: () => {}, fenceWaiting: () => false };
+      });
+      const engine = handle.scene.getEngine();
+      const present = async () => {
+        const presented = handle.presentFirstFrame().then(() => "presented", (error: Error) => error.message);
+        for (let frame = 0; frame < 3; frame += 1) { engine.beginFrame(); renderViews(engine as NullEngine); engine.endFrame(); await Promise.resolve(); }
+        return presented;
+      };
+      try {
+        expect(await present()).toBe(`Material "Rock": ${log}. Scene presentation WebGL errors: 1282`);
+        failing = false;
+        expect(await present()).toBe("presented");
+        failing = true;
+        expect(await present()).toBe("Scene presentation WebGL errors: 1282");
+      } finally { submitted.mockRestore(); }
+    });
+
+    it("names the Material and the node when a Scene's sources cannot prepare it", async () => {
+      const document = createDefaultMaterialDocument("Rock");
+      document.nodes.push({ id: "glsl", type: "custom.glsl", position: { x: 0, y: 0 }, properties: { inputs: [], outputs: [{ id: "out", name: "Out", type: "vec3" }], body: "#define X 1" } });
+      document.edges = [{ id: "out", sourceNodeId: "glsl", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" }];
+      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true, assetName: () => "Rock" });
+      handles.push(handle);
+      await expect(handle.acquireSceneSources({ materialDocuments: new Map([["surface", document]]) }, { prepare: true }))
+        .rejects.toThrow(/^Material "Rock", node "Custom GLSL": /);
     });
 
     it("reports the compiler's log and keeps the mesh drawn with the default Material", async () => {

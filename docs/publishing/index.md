@@ -23,6 +23,8 @@ If packaging fails, the reason appears in the **Packaging** window.
 
 Packaging finishes and saves even when the export has warnings, such as a Model whose complex collision can't be built or a file count above **File Count Warn**. The **Packaging** window then lists them under **N Packaging Warnings**, and each one also goes to the **Output Log**.
 
+A Material that does not compile is a warning too, naming the Material and the node at fault. Packaging does not compile shaders itself: it knows of an error that already appeared since you opened Haptic, in a preview, the viewport or Play, so run each Scene in Play before you package.
+
 ## App icon
 
 Set **Project Settings > Export > App Identity > App Icon** to a Texture, and every package uses it as its icon. Without one, each platform keeps its default icon.

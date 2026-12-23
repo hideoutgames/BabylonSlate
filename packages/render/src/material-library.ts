@@ -27,6 +27,7 @@ import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./us
 import { rebindWaterMeshMaterial } from "./water-mesh";
 import { markSceneReadinessDirty, onSceneReceiversChanged } from "./scene-readiness-signal";
 import { shaderErrorRows } from "./material-glsl-diagnostics";
+import { noteMaterialProgramFailure } from "./material-failures";
 import {
   compileMaterialPlan,
   MaterialCompileStalled,
@@ -163,7 +164,7 @@ interface MaterialLibraryOptions {
   /** The Material Functions by guid. Replace a function document to change it: lowering is memoized on the
    * identity of each function a document reaches, so in-place mutation is not observed. */
   functions?: () => Record<string, MaterialFunctionDocument>;
-  onTextureError?: (diagnostic: MaterialDiagnostic) => void;
+  onTextureError?: (diagnostic: MaterialDiagnostic, assetGuid: string) => void;
   onMaterialReady?: (scene: Scene, assetGuid: string) => void;
   /**
    * Compile a first acquisition for the meshes already bound to it before `ready` settles, as a replacement
@@ -384,7 +385,7 @@ export class MaterialLibrary {
       overlay: unlit,
       logicalSceneBuffers: options?.logicalSceneBuffers,
       resolveTexture: this.options.acquireTexture ? textures.resolve : this.options.resolveTexture,
-      onTextureError: this.options.onTextureError,
+      onTextureError: (diagnostic) => this.options.onTextureError?.(diagnostic, assetGuid),
       onLinkError: (diagnostics) => retireUnlinkable(diagnostics),
       globalParameters: this.options.globalParameters,
     }); } catch (error) {
@@ -398,7 +399,9 @@ export class MaterialLibrary {
       // that asks for the Material does not compile it again.
       const missing = this.options.textureIdentity !== undefined &&
         compiled.diagnostics.some((diagnostic) => diagnostic.code === "material.missingTexture");
-      if (missing || failsPlan(compiled.diagnostics)) failures.set(failureKey, { hash, diagnostics: compiled.diagnostics });
+      const plan = failsPlan(compiled.diagnostics);
+      if (missing || plan) failures.set(failureKey, { hash, diagnostics: compiled.diagnostics });
+      if (plan) noteMaterialProgramFailure(lowered.plan, compiled.diagnostics);
       return { ok: false, diagnostics: compiled.diagnostics };
     }
     compiled.material.name = compiled.material.id = materialName;
@@ -551,7 +554,7 @@ export class MaterialLibrary {
             const diagnostic = textureFailure(error);
             settle([diagnostic]);
             pruneTextures();
-            this.options.onTextureError?.(diagnostic);
+            this.options.onTextureError?.(diagnostic, assetGuid);
           });
           else {
             const loaded = texture.onLoadObservable.addOnce(publish);
@@ -616,13 +619,14 @@ export class MaterialLibrary {
       if (!current || unlinkable || scene.isDisposed) return;
       unlinkable = true;
       failures.set(failureKey, { hash, diagnostics });
+      noteMaterialProgramFailure(lowered.plan, diagnostics);
       if (existing && pending.get(heldKey) === candidate && !isDisposedNodeMaterial(existing.material, scene)) {
         existing.refCount = candidate.refCount;
         rebindMaterial(scene, candidate.material, existing.material);
       }
       candidate.dispose();
       markSceneReadinessDirty(scene, "materialLibrary");
-      if (this.options.onTextureError) for (const diagnostic of diagnostics) this.options.onTextureError(diagnostic);
+      if (this.options.onTextureError) for (const diagnostic of diagnostics) this.options.onTextureError(diagnostic, assetGuid);
       else console.warn(`[render] Material "${assetGuid}" could not be linked: ${diagnostics.map((diagnostic) => diagnostic.message).join("\n")}`);
     });
     {
@@ -638,8 +642,11 @@ export class MaterialLibrary {
             rebindMaterial(scene, candidate.material, existing.material);
           }
           candidate.dispose();
-          if (failsPlan(errors)) failures.set(failureKey, { hash, diagnostics: errors });
-          for (const error of errors) this.options.onTextureError?.(error);
+          if (failsPlan(errors)) {
+            failures.set(failureKey, { hash, diagnostics: errors });
+            noteMaterialProgramFailure(lowered.plan, errors);
+          }
+          for (const error of errors) this.options.onTextureError?.(error, assetGuid);
           return;
         }
         preparingTextures = false;
