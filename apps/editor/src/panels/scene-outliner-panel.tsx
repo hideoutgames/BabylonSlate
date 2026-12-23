@@ -128,13 +128,25 @@ import { flattenOutliner, sameOutlinerStructure } from "../lib/outliner-structur
 import type { ActorLabelNames } from "../lib/scene-actor-labels";
 
 const NO_MENU_ITEMS: NestedMenuItem[] = [];
+const NO_MENU_ROW: OutlinerMenuRow = { rowId: "", previous: [] };
 const NO_PLACE_ACTOR_ITEMS: PlaceActorItem[] = [];
 
 /** The panel callbacks a row's controls run; each closes over the render that made it. */
 interface OutlinerRowHandlers {
   toggleFlag: (actorId: string, flag: "visible" | "locked") => void;
-  actorMenuItems: (actorId: string) => NestedMenuItem[];
-  folderMenuItems: (folderId: string) => NestedMenuItem[];
+  /**
+   * `previous` comes with a right-click or a hold: the row selection it
+   * replaced, empty when the row was already selected. The ⋯ button leaves
+   * the selection alone and passes none.
+   */
+  actorMenuItems: (actorId: string, previous?: readonly string[]) => NestedMenuItem[];
+  folderMenuItems: (folderId: string, previous?: readonly string[]) => NestedMenuItem[];
+}
+
+/** The row a right-click or a hold opened the menu on, and the row selection that replaced. */
+interface OutlinerMenuRow {
+  rowId: string;
+  previous: readonly string[];
 }
 
 /**
@@ -279,20 +291,20 @@ const FolderRowActions = memo(function FolderRowActions({
 });
 
 /** The same menu at the pointer, from a right-click or a hold on the row. */
-function RowContextMenu({ rowId, menu, onClose, actions }: {
-  rowId: string;
+function RowContextMenu({ row, menu, onClose, actions }: {
+  row: OutlinerMenuRow;
   menu: ContextMenuState | null;
   onClose: () => void;
   actions: OutlinerRowActions;
 }) {
-  const items = useRowMenuItems(menu !== null, actions, () => rowMenuItems(actions, rowId));
+  const items = useRowMenuItems(menu !== null, actions, () => rowMenuItems(actions, row));
   return <ContextMenuOverlay menu={menu && { ...menu, items }} onClose={onClose} />;
 }
 
-function rowMenuItems(actions: OutlinerRowHandlers, rowId: string): NestedMenuItem[] {
+function rowMenuItems(actions: OutlinerRowHandlers, { rowId, previous }: OutlinerMenuRow): NestedMenuItem[] {
   const target = outlinerRowTarget(rowId);
   if (!target) return [];
-  return target.kind === "folder" ? actions.folderMenuItems(target.id) : actions.actorMenuItems(target.id);
+  return target.kind === "folder" ? actions.folderMenuItems(target.id, previous) : actions.actorMenuItems(target.id, previous);
 }
 
 const MemoPlaceActorsDialog = memo(PlaceActorsDialog);
@@ -849,7 +861,34 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     if (next) mutate(next);
   }, [mutate]);
 
-  const actorMenuItems = useCallback((actorId: string): NestedMenuItem[] => {
+  /**
+   * Select / Deselect in the menu of a right-click or a hold, like the Class
+   * tree and the Assets window: Select adds the row to the selection the
+   * gesture replaced (touch has no modifier keys), Deselect takes it out of a group.
+   */
+  const selectMenuItems = useCallback(
+    (rowId: string, testId: string, previous: readonly string[]): NestedMenuItem[] => {
+      if (previous.length === 0 && !(selectedRowIds.length > 1 && selectedRowIds.includes(rowId))) return [];
+      return [{
+        id: "select-row",
+        label: previous.length > 0 ? "Select" : "Deselect",
+        icon: <TablerClickIcon />,
+        testId,
+        onSelect: () => {
+          if (previous.length === 0) {
+            setSelectedRowId(rowId, { additive: true });
+            return;
+          }
+          const next = applyOutlinerRowSelect(rowId, { additive: true }, [], previous);
+          setSelectedFolderIds(next.folderIds);
+          setSelectedActorIds(next.actorIds);
+        },
+      }];
+    },
+    [selectedRowIds, setSelectedActorIds, setSelectedRowId],
+  );
+
+  const actorMenuItems = useCallback((actorId: string, previous?: readonly string[]): NestedMenuItem[] => {
     extensionActorIdsRef.current = selectedActorIdSet.has(actorId) ? [...selectedActorIds] : [actorId];
     const currentScene = sceneRef.current;
     // Wrap With and Replace With are Scene Layer hierarchy actions (UMG's designer).
@@ -881,13 +920,13 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       });
     }
     items.push(
-      {
+      ...(previous ? selectMenuItems(actorRowId(actorId), `outliner-select-${actorId}`, previous) : [{
         id: "select-actor",
         label: selectedActorIdSet.has(actorId) ? "Deselect" : "Select",
         icon: <TablerClickIcon />,
         testId: `outliner-select-${actorId}`,
         onSelect: () => selectActor(actorId, true),
-      },
+      }]),
       {
         id: "frame-actor",
         label: "Frame Selection",
@@ -969,6 +1008,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     deleteActor,
     replaceContainer,
     selectActor,
+    selectMenuItems,
     selectedActorIdSet,
     selectedActorIds,
     timelineActorIds,
@@ -977,9 +1017,10 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   ]);
 
   const folderMenuItems = useCallback(
-    (folderId: string): NestedMenuItem[] => {
+    (folderId: string, previous?: readonly string[]): NestedMenuItem[] => {
       extensionFolderIdRef.current = folderId;
       return [
+      ...(previous ? selectMenuItems(folderRowId(folderId), `outliner-select-folder-${folderId}`, previous) : []),
       {
         id: "rename-folder",
         label: "Rename",
@@ -1001,7 +1042,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       ...folderExtensionItems,
       ];
     },
-    [folderExtensionItems, keybinds],
+    [folderExtensionItems, keybinds, selectMenuItems],
   );
 
   const searchRef = useRef<HTMLInputElement>(null);
@@ -1055,8 +1096,8 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   const rowActions = useMemo<OutlinerRowActions>(
     () => ({
       toggleFlag: (actorId, flag) => latestRowHandlers.current.toggleFlag(actorId, flag),
-      actorMenuItems: (actorId) => latestRowHandlers.current.actorMenuItems(actorId),
-      folderMenuItems: (folderId) => latestRowHandlers.current.folderMenuItems(folderId),
+      actorMenuItems: (actorId, previous) => latestRowHandlers.current.actorMenuItems(actorId, previous),
+      folderMenuItems: (folderId, previous) => latestRowHandlers.current.folderMenuItems(folderId, previous),
       subscribe: (listener) => {
         menuListeners.current.add(listener);
         return () => {
@@ -1068,11 +1109,15 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     [],
   );
   const { menu: rowMenu, closeMenu: closeRowMenu, openMenuAt } = useContextMenu({ items: [] });
-  const [menuRowId, setMenuRowId] = useState("");
+  const [menuRow, setMenuRow] = useState(NO_MENU_ROW);
   const openRowMenu = useCallback((rowId: string, clientX: number, clientY: number) => {
-    setMenuRowId(rowId);
-    openMenuAt(clientX, clientY, rowMenuItems(rowActions, rowId));
-  }, [openMenuAt, rowActions]);
+    // On an unselected row the selection moves to it; on a selected one the menu keeps the group.
+    const inGroup = selectedRowIds.includes(rowId);
+    const row = { rowId, previous: inGroup ? [] : selectedRowIds };
+    if (!inGroup) setSelectedRowId(rowId);
+    setMenuRow(row);
+    openMenuAt(clientX, clientY, rowMenuItems(rowActions, row));
+  }, [openMenuAt, rowActions, selectedRowIds, setSelectedRowId]);
   const treeNodes = useMemo(
     () =>
       nodes.map((node): TreeViewNode => {
@@ -1187,7 +1232,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
 
   return (
     <PanelFrame data-testid="scene-outliner-panel">
-      <RowContextMenu rowId={menuRowId} menu={rowMenu} onClose={closeRowMenu} actions={rowActions} />
+      <RowContextMenu row={menuRow} menu={rowMenu} onClose={closeRowMenu} actions={rowActions} />
       <div ref={outlinerRef} className="flex h-full min-h-0 flex-col">
         <div className="flex shrink-0 items-center gap-1 px-2 pt-0.5 pb-1.5">
           <PanelHeaderSearch
