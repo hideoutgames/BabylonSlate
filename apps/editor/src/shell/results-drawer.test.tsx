@@ -124,6 +124,10 @@ const press = (target: Element) => {
   fire(target, "pointerup");
 };
 
+/** A pointer event of one mouse, as the window sees it. */
+const windowPointer = (type: string, id: number, init: { buttons?: number; isPrimary?: boolean } = {}) =>
+  act(() => void window.dispatchEvent(Object.assign(new Event(type), { pointerId: id, pointerType: "mouse", ...init })));
+
 const settle = () => act(() => vi.advanceTimersByTime(DRAWER_OPEN_DELAY_MS));
 
 beforeEach(() => vi.useFakeTimers());
@@ -165,15 +169,29 @@ describe("useResultsDrawer", () => {
     expect(drawer.group().height).toBe(220);
   });
 
-  it("collapses a window that came up open with results when they clear, unless another tab is in front", () => {
-    const front = setup({ empty: false });
-    front.setEmpty(true);
+  it("stays open when the results clear in a window that came up open with them, as nothing says who opened it", () => {
+    const drawer = setup({ empty: false });
+    drawer.setEmpty(true);
     settle();
-    expect(drawerCollapsed(front.group())).toBe(true);
-    const behind = setup({ empty: false, front: false });
-    behind.setEmpty(true);
+    expect(drawer.group().height).toBe(160);
+  });
+
+  it("stays open, and still untouched, when its results clear where it cannot shrink, such as behind another document", () => {
+    const drawer = setup({ empty: true });
+    drawer.setEmpty(false);
     settle();
-    expect(behind.group().height).toBe(160);
+    // A hidden dock's tabs have no height, and the window's list is empty while its document is not the active one.
+    const tabs = drawer.group().element.querySelector;
+    drawer.group().element.querySelector = (() => ({ clientHeight: 0 })) as unknown as HTMLElement["querySelector"];
+    drawer.setEmpty(true);
+    settle();
+    expect(drawerCollapsed(drawer.group())).toBe(false);
+    drawer.group().element.querySelector = tabs;
+    drawer.setEmpty(false);
+    settle();
+    drawer.setEmpty(true);
+    settle();
+    expect(drawerCollapsed(drawer.group())).toBe(true);
   });
 
   it("stays open over a clear that results follow before it stands, and while a pointer is down", () => {
@@ -267,6 +285,32 @@ describe("useResultsDrawer", () => {
     pointer("pointerup", 1);
     settle();
     expect(drawerCollapsed(gone.group())).toBe(true);
+  });
+
+  it.each([
+    ["a move with no button down", () => windowPointer("pointermove", 1, { buttons: 0 })],
+    ["a new first pointer of its kind, once that one is released", () => {
+      windowPointer("pointerdown", 7, { isPrimary: true });
+      windowPointer("pointerup", 7);
+    }],
+    ["the window losing focus", () => act(() => void window.dispatchEvent(new Event("blur")))],
+    ["the page being hidden", () => {
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      hidden.mockRestore();
+    }],
+  ])("opens for a result although a pointer's release was lost, after %s", (_name, recover) => {
+    const drawer = setup({ empty: true });
+    windowPointer("pointerdown", 1, { isPrimary: true });
+    drawer.setEmpty(false);
+    settle();
+    // A drag still under way moves with its button down.
+    windowPointer("pointermove", 1, { buttons: 1 });
+    settle();
+    expect(drawerCollapsed(drawer.group())).toBe(true);
+    recover();
+    act(() => vi.advanceTimersByTime(0));
+    expect(drawerCollapsed(drawer.group())).toBe(false);
   });
 
   it.each(["choose", "chooseSibling"] as const)("opens when a tab of its group comes to the front (%s)", (action) => {

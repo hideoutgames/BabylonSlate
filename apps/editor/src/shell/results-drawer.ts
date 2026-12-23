@@ -8,8 +8,8 @@ const DRAWER_HEIGHT = 160;
 /** How long results must stand before they open the drawer, or be gone before it collapses, so an error that comes and goes in one edit moves nothing. */
 export const DRAWER_OPEN_DELAY_MS = 300;
 
-/** The pointers (mouse, touch, pen) that are down, by ID. */
-const pointersDown = new Set<number>();
+/** The pointers (mouse, touch, pen) that are down: each one's kind by its ID. */
+const pointersDown = new Map<number, string>();
 const pointerWaiters = new Set<() => void>();
 const releasePointer = (id?: number) => {
   if (id === undefined) pointersDown.clear();
@@ -18,11 +18,24 @@ const releasePointer = (id?: number) => {
   for (const waiter of [...pointerWaiters]) waiter();
 };
 if (typeof window !== "undefined") {
-  window.addEventListener("pointerdown", (event) => pointersDown.add(event.pointerId), true);
+  window.addEventListener("pointerdown", (event) => {
+    // A release can be lost (a native menu, a system gesture). The first pointer of a kind is the only one of it.
+    if (event.isPrimary) {
+      for (const [id, kind] of pointersDown) if (kind === event.pointerType) pointersDown.delete(id);
+    }
+    pointersDown.set(event.pointerId, event.pointerType);
+  }, true);
   window.addEventListener("pointerup", (event) => releasePointer(event.pointerId), true);
   window.addEventListener("pointercancel", (event) => releasePointer(event.pointerId), true);
-  // A release outside the window never arrives here.
+  // A pointer that moves with nothing pressed is up, whatever became of its release.
+  window.addEventListener("pointermove", (event) => {
+    if (event.buttons === 0 && pointersDown.has(event.pointerId)) releasePointer(event.pointerId);
+  }, true);
+  // A release outside the window or the page never arrives here.
   window.addEventListener("blur", () => releasePointer());
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) releasePointer();
+  });
 }
 
 /**
@@ -70,7 +83,7 @@ interface Drawer {
   /** Collapsed by hand while it had results: new ones leave it closed. */
   dismissed: boolean;
   hasResults: boolean;
-  /** Open by itself and not touched since: it collapses again when its results clear. */
+  /** Opened by a result and not touched since: it collapses again when its results clear. */
   untouched: boolean;
 }
 
@@ -151,7 +164,8 @@ export function toggleDrawer(dock: DrawerDock, group: DrawerGroup): void {
  * opens it once no pointer is down, and it collapses again when its results clear, unless it was touched in between: a
  * press, a scroll or a key inside its group, or a drag of one of its dock's dividers. Choosing any of its group's tabs
  * opens it too, as does the button beside the tabs (`ResultsDrawerToggle`), which also collapses it; opened or touched
- * by hand it stays as it is left. On a phone, which shows one window at a time, it does nothing.
+ * by hand, or mounted open with results, it stays as it is left. On a phone, which shows one window at a time, it
+ * does nothing.
  */
 export function useResultsDrawer(
   props: Partial<Pick<IDockviewPanelProps, "api" | "containerApi">> | undefined,
@@ -176,7 +190,8 @@ export function useResultsDrawer(
         openHeight: carried?.openHeight ?? DRAWER_HEIGHT,
         dismissed: carried?.dismissed ?? false,
         hasResults: !emptyRef.current,
-        untouched: carried?.untouched ?? (!emptyRef.current && api.isVisible),
+        // A window that comes up open may have been opened by hand before it was last unmounted: only an opening seen here counts.
+        untouched: carried?.untouched ?? false,
       });
       if (carried ? carried.collapsed : emptyRef.current && api.isVisible) setDrawerCollapsed(dock, group, true);
       subscription = api.group.api.onDidActivePanelChange(() => openDrawer(dock, group));
@@ -232,8 +247,9 @@ export function useResultsDrawer(
         if (!current) return;
         if (empty) {
           if (!current.untouched || !api.isVisible) return;
-          current.untouched = false;
           setDrawerCollapsed(dock, group(), true);
+          // Where it cannot shrink now (its document behind another tab, a maximized dock) it is still untouched.
+          if (current.collapsed) current.untouched = false;
         } else if (current.collapsed && !current.dismissed) {
           setDrawerCollapsed(dock, group(), false);
           current.untouched = !current.collapsed;
