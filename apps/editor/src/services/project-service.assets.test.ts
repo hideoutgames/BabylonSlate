@@ -264,21 +264,24 @@ describe("project documents as .hasset", () => {
     const { service, storage, loaded } = await scaffolded();
     // This computer trusts the project, so an export may hold its Code.
     await service.extensions.refresh(undefined, true);
-    const add = async (type: "Code" | "ScriptInterface", name: string) =>
-      (await createProjectAsset({ registry: service.registry!, pending: false, rootId: "project", folderRelative: "", type, name, ...(type === "Code" ? { parentClass: "Actor" } : {}) })).header.guid;
+    const add = async (type: "Code" | "Class" | "ScriptInterface", name: string) =>
+      (await createProjectAsset({ registry: service.registry!, pending: false, rootId: "project", folderRelative: "", type, name, ...(type !== "ScriptInterface" ? { parentClass: "Actor" } : {}) })).header.guid;
     const interactable = await add("ScriptInterface", "Interactable");
     const minion = await add("Code", "Minion");
+    const flower = await add("Class", "Flower");
     const spawner = await add("Code", "Spawner");
     const source = (body: string) => `export default class Spawner extends Actor implements Interactable {\n  override async beginPlay() { ${body} }\n}\n`;
     const path = "assets/Spawner.code.hasset";
     await service.saveDocument("code", path, {
-      source: source(`Engine.Assets.loadAsset<Texture>("assets/Rock.texture.hasset#rock"); await Engine.Actor.spawnActor(Minion);`),
+      source: source(`Engine.Assets.loadAsset<Texture>("assets/Rock.texture.hasset#rock"); await Engine.Actor.spawnActor(Minion); await Engine.Actor.spawnActor(Flower);`),
     });
+    // Show References and the Delete dialog list it for each class and interface it names.
+    for (const named of [minion, flower, interactable]) expect(service.registry!.showReferences(named).inbound).toContain(spawner);
     // The file lists what the class names; its literal references are the .ts's, indexed beside them.
     const stored = readAssetDocumentHeader(await storage.readBinary(path));
-    expect([...stored.dependencies].sort()).toEqual([interactable, minion].sort());
-    expect(stored.requiredDependencies).toEqual([minion]);
-    expect([...service.registry!.getByPath(path)!.header.dependencies].sort()).toEqual([interactable, minion, "rock"].sort());
+    expect([...stored.dependencies].sort()).toEqual([interactable, minion, flower].sort());
+    expect([...stored.requiredDependencies].sort()).toEqual([minion, flower].sort());
+    expect([...service.registry!.getByPath(path)!.header.dependencies].sort()).toEqual([interactable, minion, flower, "rock"].sort());
 
     const scene = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
     await service.saveDocument("scene", MAIN_SCENE_FILE, { ...scene, actors: [...scene.actors, createActor("spawner", "Spawner", { classId: "Spawner" })] });
