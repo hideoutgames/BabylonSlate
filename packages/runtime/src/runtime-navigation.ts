@@ -76,8 +76,11 @@ interface MoveRequest {
 
 /** An actor's way to its projected destination (Recast space), which arrival is measured against. */
 interface AgentWalk extends NavPoint {
-  /** Whether a route led there when it was last checked; without one the agent stops at the end of its partial path. */
-  reachable: boolean;
+  /**
+   * Whether a route led there when it was last checked; without one the agent stops at the end of its partial path.
+   * Null while nobody asked since the target moved on (`followedRoute`): it is asked for before the move can fail.
+   */
+  reachable: boolean | null;
   /** The agent stopped short without a route. */
   stranded: boolean;
   /** The navmesh revision its route was last checked at. */
@@ -88,8 +91,8 @@ interface AgentWalk extends NavPoint {
   still: number;
   /** It arrived, or its tracked move Failed: the agent does not set out for it again. */
   ended: boolean;
-  /** A Behaviour Tree task walks it and decides itself when it arrived. */
-  task: boolean;
+  /** The Behaviour Tree task run that walks it (its memory's `__moveRequested`) and decides itself when it arrived; else 0. */
+  task: number;
 }
 
 /** Why a Move to request produces no path; each is a `nav.*` Session Report warning code. */
@@ -174,15 +177,20 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    * bake without obstacles and `:code` for a script's obstacle.
    */
   private readonly warned = new Set<string>();
-  /** Each actor's last route check (`checkRoute`): the destination, over which backend and navmesh revision. */
+  /** Each actor's last route check (`checkRoute`): the destination, over which backend and navmesh revision, and when. */
   private readonly routeChecks = new Map<string, {
-    nav: NavigationBackend; revision: number; x: number; y: number; z: number; reachable: boolean;
+    nav: NavigationBackend; revision: number; x: number; y: number; z: number; reachable: boolean; tick: number; turn: number;
   }>();
+  /** Deals out the ticks at which agents following a target ask for their routes (`followedRoute`). */
+  private nextRouteTurn = 0;
   /** Graph Move to requests by handle, until their On Finished has its result. */
   private readonly moveRequests = new Map<number, MoveRequest>();
   /** The request each actor is still carrying out. */
   private readonly activeMoves = new Map<string, MoveRequest>();
+  /** Numbers graph requests and Behaviour Tree walks alike. */
   private nextMoveHandle = 1;
+  /** Walks numbered below it left with their crowd (`clearAgents`): their tasks ask again. */
+  private firstLiveMove = 1;
   /** The backend and navmesh revision agents off the navmesh were last given a place at (`returnAgentsToGround`). */
   private groundChecked: { nav: NavigationBackend; revision: number } | null = null;
   /** Advances whenever an agent is added or removed. */
@@ -363,12 +371,12 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       return false;
     }
     if (agentId && !nav.setAgentTarget(agentId, destination)) return false;
-    const reachable = !agentId || this.checkRoute(nav, actor, agentId, destination);
+    const reachable = !agentId || this.followedRoute(nav, actor, agentId, destination);
     // A falling actor may not be close enough to a polygon yet. Keep its
     // request until physics brings it within reach of the mesh.
     this.navTargetByActor.set(actorGuid, {
       x: destination.x, y: destination.y, z: destination.z,
-      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: false,
+      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: 0,
     });
     this.emitDebug(true);
     return true;
@@ -401,6 +409,23 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   /**
+   * `checkRoute` for a new destination. A target followed with a Move to each tick moves it in small steps, for which
+   * the route is asked every `ROUTE_CHECK_TICKS` and is null in between; each agent has its own turn, so a crowd sent
+   * together does not ask in one tick.
+   */
+  private followedRoute(nav: NavigationBackend, actor: Actor, agentId: string, destination: NavPoint): boolean | null {
+    const last = this.routeChecks.get(actor.guid);
+    const from = this.navTargetByActor.get(actor.guid);
+    if (last && from && last.nav === nav && last.revision === nav.navMeshRevision() &&
+      (last.x !== destination.x || last.y !== destination.y || last.z !== destination.z) &&
+      Math.hypot(destination.x - from.x, destination.y - from.y, destination.z - from.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS) {
+      const round = (tick: number) => Math.floor((tick + last.turn) / ROUTE_CHECK_TICKS);
+      if (round(this.host.tickIndex()) === round(last.tick)) return null;
+    }
+    return this.checkRoute(nav, actor, agentId, destination);
+  }
+
+  /**
    * Whether a route leads from the agent to `destination`; warns once when none does (another
    * island of the NavMesh, or a blocker closed the way or the destination itself), and the crowd still walks it as
    * close as it can get. Asked once per
@@ -416,7 +441,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     // A route ends at the ground nearest to the destination, which may be too far from it to arrive.
     const end = nav.findPath(start, destination).at(-1);
     const reachable = !!end && Math.hypot(end.x - destination.x, end.z - destination.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS;
-    this.routeChecks.set(actor.guid, { nav, revision, x: destination.x, y: destination.y, z: destination.z, reachable });
+    this.routeChecks.set(actor.guid, {
+      nav, revision, x: destination.x, y: destination.y, z: destination.z, reachable,
+      tick: this.host.tickIndex(), turn: last?.turn ?? this.nextRouteTurn++ % ROUTE_CHECK_TICKS,
+    });
     if (!reachable) this.warnMove(actor, "nav.unreachable");
     return reachable;
   }
@@ -494,6 +522,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       if (!outcome) continue;
       // Without an On Finished to tell, a stranded agent goes on should a way open later.
       walk.ended = !walk.task && (outcome === "Success" || this.activeMoves.has(actorGuid));
+      // The crowd keeps a target it cannot reach, and would take the agent there once the way opens.
+      if (walk.ended && outcome === "Failed") nav.stopAgent(this.navAgentByActor.get(actorGuid)!);
       this.endMove(actorGuid, outcome);
     }
     if (this.moveRequests.size === 0) return;
@@ -532,10 +562,12 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const revision = nav.navMeshRevision();
     if (walk.reachable || walk.stranded ? walk.still % MOVE_STILL_TICKS !== 0 || walk.revision === revision
       : !walk.moved && walk.still <= MOVE_STILL_TICKS) return null;
+    const kept = walk.reachable === null && walk.revision === revision;
     walk.revision = revision;
     walk.reachable = this.checkRoute(nav, actor, agentId, walk);
     walk.stranded = !walk.reachable;
     if (walk.stranded) return "Failed";
+    if (kept) return null;
     // The crowd lets go of a destination that was covered meanwhile, or takes the ground beside it.
     nav.setAgentTarget(agentId, walk);
     return null;
@@ -671,6 +703,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     // Its actors left with the Scene, or the navmesh they walked was replaced: nothing reports their moves.
     this.activeMoves.clear();
     this.moveRequests.clear();
+    this.firstLiveMove = this.nextMoveHandle;
     this.navSteeredActors.clear();
   }
 
@@ -803,19 +836,26 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (!id) return true;
     this.navAgentByActor.set(actor.guid, id);
     this.agentChanges++;
+    // What is known of its route was asked from where it left the crowd.
+    this.routeChecks.delete(actor.guid);
     const target = this.navTargetByActor.get(actor.guid);
-    if (target && !target.ended && this.nav.setAgentTarget(id, target)) target.revision = this.nav.navMeshRevision();
+    if (target && !target.ended) {
+      target.reachable = null;
+      target.stranded = false;
+      target.still = 0;
+      if (this.nav.setAgentTarget(id, target)) target.revision = this.nav.navMeshRevision();
+    }
     return false;
   }
 
   /**
    * A script placed the actor (Set Actor Location, Teleport, Move Character): the crowd goes on from there toward the
-   * same destination instead of putting it back. A turn alone leaves the agent, and physics places a dynamic one.
+   * same destination instead of putting it back. A turn alone leaves the agent.
    */
   placeAgent(actor: Actor): void {
     const nav = this.nav;
     const agentId = this.navAgentByActor.get(actor.guid);
-    if (!nav || !agentId || this.isDynamicNavActor(actor) || this.host.world().findActor(actor.guid) !== actor) return;
+    if (!nav || !agentId || this.host.world().findActor(actor.guid) !== actor) return;
     const placed = this.navActorWorldPosition(actor);
     const at = nav.agentPosition(agentId);
     if (at) {
@@ -841,9 +881,6 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const walk = this.navTargetByActor.get(actor.guid);
     const joined = this.navAgentByActor.get(actor.guid);
     if (!walk || walk.ended || !joined) return;
-    this.routeChecks.delete(actor.guid);
-    walk.still = 0;
-    walk.stranded = false;
     walk.reachable = this.checkRoute(nav, actor, joined, walk);
   }
 
@@ -1251,7 +1288,19 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return projected;
   }
 
-  /** Behaviour Tree MoveTo / MoveToBlackboardKey task host. */
+  /** Whether another Move to or Stop Movement ended the walk of the task run with this memory. */
+  private taskReplaced(actorGuid: string, memory: Record<string, unknown>): boolean {
+    const walk = memory.__moveRequested;
+    return typeof walk === "number" && walk >= this.firstLiveMove && this.navTargetByActor.get(actorGuid)?.task !== walk;
+  }
+
+  /** A MoveTo task ends or is aborted: its actor stops, unless something else sent it on its way since. */
+  stopTask(actorGuid: string, memory: Record<string, unknown>): void {
+    if (!this.taskReplaced(actorGuid, memory)) this.stopAgent(actorGuid);
+    delete memory.__moveRequested;
+  }
+
+  /** Behaviour Tree MoveTo / MoveToBlackboardKey task host. A task whose walk was replaced fails, as a graph's is Aborted. */
   tickMoveTo(
     actor: Actor,
     node: { properties?: Record<string, unknown> },
@@ -1259,25 +1308,25 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     dest: NavPoint | null,
   ): BtResult {
     if (!dest) {
-      this.stopAgent(actor.guid);
+      this.stopTask(actor.guid, memory);
       return "failure";
     }
     const target = this.moveDestinationOnNavMesh(memory, dest);
     if (!target) {
       if (this.nav && this.hasNavAgent(actor)) this.warnMove(actor, "nav.destination_off_navmesh");
       else this.warnMoveBlocked(actor);
-      this.stopAgent(actor.guid);
+      this.stopTask(actor.guid, memory);
       return "failure";
     }
+    const replaced = this.taskReplaced(actor.guid, memory);
     const previous = navPointFromUnknown(memory.__moveDestination);
-    if (memory.__moveRequested !== true || !previous ||
-      previous.x !== dest.x || previous.y !== dest.y || previous.z !== dest.z) {
+    if (!replaced && (!(Number(memory.__moveRequested) >= this.firstLiveMove) || !previous ||
+      previous.x !== dest.x || previous.y !== dest.y || previous.z !== dest.z)) {
       if (!this.setAgentTarget(actor.guid, dest)) {
-        this.stopAgent(actor.guid);
+        this.stopTask(actor.guid, memory);
         return "failure";
       }
-      this.navTargetByActor.get(actor.guid)!.task = true;
-      memory.__moveRequested = true;
+      memory.__moveRequested = this.navTargetByActor.get(actor.guid)!.task = this.nextMoveHandle++;
       memory.__moveDestination = { ...dest };
     }
     const agentId = this.navAgentByActor.get(actor.guid);
@@ -1286,7 +1335,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const position = world
       ? this.nav?.closestPoint(this.toNav(world))
       : agentId ? this.nav?.agentPosition(agentId) : null;
-    if (!position) return dynamic && this.navTargetByActor.has(actor.guid) ? "running" : "failure";
+    const underway: BtResult = replaced ? "failure" : "running";
+    if (!position) return !replaced && dynamic && this.navTargetByActor.has(actor.guid) ? "running" : "failure";
     const accept =
       typeof node.properties?.acceptRadius === "number" &&
       Number.isFinite(node.properties.acceptRadius)
@@ -1298,7 +1348,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       const height = this.navAgentHeight(navComponent);
       // Root pivots can be at the feet or inside the collider. The crowd is
       // surface-based; do not report arrival for a distant airborne owner.
-      if (Math.abs(world.y - position.y) > Math.max(height, accept)) return "running";
+      if (Math.abs(world.y - position.y) > Math.max(height, accept)) return underway;
     }
     // A physical owner arrives by its own horizontal position, not the nearest
     // navmesh point, which can lie up to the query reach away.
@@ -1308,8 +1358,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       position.y - target.y,
       horizontal.z - target.z,
     );
-    if (distance > accept) return "running";
-    this.stopAgent(actor.guid);
+    if (distance > accept) return underway;
+    this.stopTask(actor.guid, memory);
     return "success";
   }
 
@@ -1394,6 +1444,8 @@ const DEFAULT_MOVE_TO_ACCEPT_RADIUS = 0.75 * UNITS_PER_METRE;
 const MOVE_STOPPED_SPEED = 0.05 * UNITS_PER_METRE;
 /** An agent with no route that has not started moving after this many ticks never will, and one that stands this long asks for its route again. */
 const MOVE_STILL_TICKS = 30;
+/** How often a Move to that follows a moving target asks whether a route still leads there. */
+const ROUTE_CHECK_TICKS = 30;
 
 const NO_TRANSFORMS: ReadonlyMap<string, Transform> = new Map();
 const NO_ACTORS: ReadonlyMap<string, Actor> = new Map();

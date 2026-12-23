@@ -191,4 +191,47 @@ describe("Move to Blackboard Key", () => {
       expect(commands.filter((command) => command.type === "btState").at(-1)).toMatchObject({ status: "failure" });
     },
   );
+
+  describe("when something else ends the walk of a running task", () => {
+    const statuses = (commands: CommandMessage[]) => commands.flatMap((command) => command.type === "btState" ? [command.status] : []);
+    const x = (runtime: ReturnType<typeof createInProcessRuntime>) => runtime.getWorld().findActor("guard")!.transform.position.x;
+
+    it.each(["Stop Movement", "a graph Move to"] as const)("fails on %s, so the tree goes on and can send the actor again", async (what) => {
+      const { runtime, commands } = await setup({ x: 4 * M, y: 0, z: 0 });
+      for (let i = 0; i < 20; i += 1) runtime.tick();
+      // The control: undisturbed, it has only been running.
+      expect(new Set(statuses(commands))).toEqual(new Set(["running"]));
+      if (what === "Stop Movement") runtime.stopNavAgent("guard");
+      else expect(runtime.setNavAgentTarget("guard", { x: -7 * M, y: 0, z: 0 })).toBe(true);
+      runtime.tick();
+      expect(statuses(commands).at(-1)).toBe("failure");
+      for (let i = 0; i < 150; i += 1) runtime.tick();
+      expect(statuses(commands)).toContain("success");
+      expect(x(runtime)).toBeGreaterThan(3.2 * M);
+    });
+
+    it("leaves a graph's Move to alone when the branch of the task it replaced is aborted", async () => {
+      const { runtime } = await setup({ x: 4 * M, y: 0, z: 0 });
+      const plain = { children: [], decorators: [], services: [], properties: {} };
+      const tree = (alertAfterMs: number): BehaviourTreeDocument => ({
+        name: "Alert", rootId: "root", blackboardGuid: "board",
+        nodes: [
+          { ...plain, id: "root", kind: "selector", classId: "bt.composite.selector", children: ["alert", "move"], services: [{
+            id: "alarm", classId: "bt.service.setBlackboard", intervalMs: alertAfterMs, randomDeviationMs: 0, properties: { key: "alert", value: true },
+          }] },
+          { ...plain, id: "alert", kind: "task", classId: "bt.task.succeed", decorators: [{
+            id: "watch", classId: "bt.decorator.blackboardIsSet", abortMode: "lowerPriority", observedKeys: ["alert"], properties: { key: "alert" },
+          }] },
+          { ...plain, id: "move", kind: "task", classId: "BTTask_MoveToBlackboardKey", properties: { key: "target", acceptRadius: 0.7 * M } },
+        ],
+      });
+      // The alarm sets `alert` on the 25th tick, which aborts the task.
+      runtime.registerBehaviourTree("tree", tree(820));
+      for (let i = 0; i < 24; i += 1) runtime.tick();
+      expect(x(runtime)).toBeGreaterThan(-3.5 * M);
+      expect(runtime.setNavAgentTarget("guard", { x: -7 * M, y: 0, z: 0 })).toBe(true);
+      for (let i = 0; i < 120; i += 1) runtime.tick();
+      expect(x(runtime)).toBeLessThan(-6 * M);
+    });
+  });
 });

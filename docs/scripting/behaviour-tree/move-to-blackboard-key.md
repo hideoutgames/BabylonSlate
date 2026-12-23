@@ -17,4 +17,4 @@ Moves the actor to the position stored in a Blackboard key.
 
 - A **Vector2** or **Vector3** key holds a position. An **Object** key holds an actor or a component, and the actor moves to where it is. To make a key for a target actor, choose **Add Key** in the [Blackboard](../../assets/blackboard.md) and pick the **Object** type; searching **Actor** or **Reference** finds it.
 - The key is read on every update, so the route follows a moving target, and the task fails if the key is empty or the target is gone.
-- It needs a baked NavMesh and a **Nav Agent** component, and fails or warns in the same cases as [**Move to**](move-to.md).
+- It needs a baked NavMesh and a **Nav Agent** component, and fails, warns or stops the actor in the same cases as [**Move to**](move-to.md).

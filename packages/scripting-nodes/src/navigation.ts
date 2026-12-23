@@ -58,6 +58,7 @@ export const navigationNodes: NodeDefinition[] = [
     latentOutput: "onFinished",
     // Code calls it for the move alone, as the first output does.
     nodeApiOmits: ["onFinished", "result"],
+    emptySubjectOutputs: { result: "None" },
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
@@ -77,11 +78,10 @@ export const navigationNodes: NodeDefinition[] = [
         return;
       }
       ctx.requestAsync();
-      const handle = `__move_${ctx.node.id.replace(/[^A-Za-z0-9_$]/g, "_")}`;
-      ctx.emit(`const ${handle} = ctx.moveTo(${target}, ${destination}, true);`);
-      // On Finished waits on its own for the move's end (never in this tick), while the first output runs now and
-      // whatever it waits for does not hold On Finished back. The entry ends once both have. None: the actor left.
-      const finished = ctx.forkOutputIf(`(${result} = (yield ctx.waitMoveTo(${handle}))) !== "None"`, "onFinished");
+      // On Finished starts the move and waits on its own for its end (never in this tick), while the first output runs
+      // now, without a Target too, and whatever it waits for does not hold On Finished back. The entry ends once both
+      // have. None: the actor left.
+      const finished = ctx.forkOutputIf(`(${result} = (yield ctx.waitMoveTo(ctx.moveTo(${target}, ${destination}, true)))) !== "None"`, "onFinished");
       ctx.runOutputIf("true", "execOut");
       ctx.joinOutput(finished);
     },

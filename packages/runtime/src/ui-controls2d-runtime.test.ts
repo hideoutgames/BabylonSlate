@@ -88,6 +88,53 @@ describe("SceneLayer control state", () => {
     ]);
   });
 
+  it("sends a control again from a graph function only when its normalized state changes", () => {
+    const f = fixture();
+    const slider = f.add("2DSliderComponent", { min: 0, max: 10, step: 2 }), range = f.add("2DRangeSliderComponent", { min: 0, max: 10, step: 1 });
+    const text = f.add("2DTextInputComponent", { maxLength: 3 }), dropdown = f.add("2DDropdownComponent", { options: ["Low", "High"] });
+    const box = f.add("2DCheckboxComponent"), radio = f.add("2DRadioButtonComponent", { group: "choice" });
+    // Each pair normalizes to one state: the first sends it with its event, the second is still accepted.
+    for (const [component, name, first, second] of [
+      [slider, "setUIControlValue", { value: 7.1 }, { value: 8.4 }],
+      [range, "setUIControlRange", { lowerValue: 2, upperValue: 9 }, { lowerValue: 9.2, upperValue: 1.9 }],
+      [text, "setUIControlText", { text: "abcd" }, { text: "abc" }],
+      [dropdown, "setUIControlSelectedIndex", { index: 1 }, { index: 50 }],
+      [box, "setUIControlChecked", { checked: true }, { checked: true }],
+      [radio, "setUIControlChecked", { checked: true }, { checked: true }],
+    ] as const) {
+      const updates = f.updates.length, events = f.events.length;
+      expect(f.runtime.invoke(component, name, first)).toBe(true);
+      expect([f.updates.length - updates, f.events.length - events]).toEqual([1, 1]);
+      expect(f.runtime.invoke(component, name, second)).toBe(true);
+      expect([f.updates.length - updates, f.events.length - events]).toEqual([1, 1]);
+    }
+    expect(f.runtime.invoke(slider, "setUIControlValue", { value: 4 })).toBe(true);
+    expect(f.updates.at(-1)).toMatchObject({ id: slider.guid, properties: { value: 4 } });
+    expect(f.events.at(-1)).toEqual({ id: slider.guid, name: "onUIValueChanged", args: { value: 4 } });
+  });
+
+  it("sends a graph's unchanged value when the control was not yet shown or another variable was written past it", () => {
+    const f = fixture(), actor = new Actor({ guid: "fresh", classId: "SceneLayerActor", sceneLayerId: "layer" });
+    const fresh = new ActorComponent({ guid: "fresh-slider", classId: "2DSliderComponent", variables: { value: 0.5 } });
+    actor.attachComponent(fresh);
+    expect(f.runtime.invoke(fresh, "setUIControlValue", { value: 0.5 })).toBe(true);
+    expect(f.updates.map((update) => update.id)).toEqual(["fresh-slider"]);
+    fresh.setVariable("width", 90);
+    expect(f.runtime.invoke(fresh, "setUIControlValue", { value: 0.5 })).toBe(true);
+    expect(f.updates.at(-1)?.properties).toMatchObject({ value: 0.5, width: 90 });
+    expect(f.updates).toHaveLength(2);
+  });
+
+  it("answers input that changes nothing, since the view already shows what it proposed", () => {
+    const f = fixture(), slider = f.add("2DSliderComponent", { min: 0, max: 10, step: 2 }), text = f.add("2DTextInputComponent", { inputType: "integer", text: "12" });
+    f.input(slider, { value: 0.4 });
+    expect(f.updates.at(-1)).toMatchObject({ id: slider.guid, properties: { value: 0 } });
+    f.input(text, { value: "12a" });
+    expect(f.updates.at(-1)).toMatchObject({ id: text.guid, properties: { text: "12" } });
+    expect(f.updates).toHaveLength(2);
+    expect(f.events).toEqual([]);
+  });
+
   it("filters typed and graph-set text by the Input Type, and refilters when the type changes", () => {
     const f = fixture(), field = f.add("2DTextInputComponent", { inputType: "integer" });
     f.input(field, { value: "a1-2b3" });
