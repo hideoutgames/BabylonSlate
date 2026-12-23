@@ -16,12 +16,13 @@ import {
 } from "../context/document-context";
 import type { EditorExtensionCommandDescriptor } from "../lib/editor-extension-host";
 import { resolvePluginIcon } from "../lib/plugin-icons";
+import { assertFilesChangeable } from "../lib/source-control-file-ops";
 import { ExtensionCommandDialog, ExtensionEditorDialog, ExtensionExportDialog } from "./project-extension-dialogs";
 import { SettingsSection } from "./settings-section";
 import { ProjectTrustField } from "./project-trust-field";
 
 export function ProjectExtensionsSettings() {
-  const { updateProjectSettings, getOpenDocuments, closeDocumentsForPaths, followReplacedFolder } = useDocumentActions();
+  const { getAuthoringLock, updateProjectSettings, getOpenDocuments, closeDocumentsForPaths, followReplacedFolder } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { extensionService: service } = useRegistryState();
   const snapshot = useSyncExternalStore(service.subscribe, service.getSnapshot);
@@ -46,12 +47,15 @@ export function ProjectExtensionsSettings() {
     catch (cause) { setError({ message: cause instanceof Error ? cause.message : String(cause), retry: () => { void run(label, action); } }); }
     finally { pendingRef.current = false; setPending(null); }
   };
+  // Each change below is refused before its first step while the project is read-only: its Project Settings would not follow.
   const setEnabled = async (entry: ExtensionDescriptor, enabled: boolean) => {
+    assertFilesChangeable(getAuthoringLock());
     const next = { ...service.getOverrides(), [entry.extensionGuid]: { enabled } };
     await service.refresh(next);
     updateProjectSettings({ extensionOverrides: next });
   };
   const importArchive = async (bytes: Uint8Array, replace = false) => {
+    assertFilesChangeable(getAuthoringLock());
     const result = await service.import(bytes, replace);
     if (result.status === "conflict") { setConflict({ name: result.name, bytes }); return; }
     setConflict(null);
@@ -59,6 +63,7 @@ export function ProjectExtensionsSettings() {
     updateProjectSettings({ extensionOverrides: service.getOverrides() });
   };
   const remove = async (entry: ExtensionDescriptor) => {
+    assertFilesChangeable(getAuthoringLock());
     // As for a deleted asset: a tab left open would write its file back into the deleted folder.
     closeDocumentsForPaths(getOpenDocuments().map((doc) => doc.ref.path).filter((path) => path.startsWith(`${entry.folderPath}/`)));
     await service.remove(entry.extensionGuid);

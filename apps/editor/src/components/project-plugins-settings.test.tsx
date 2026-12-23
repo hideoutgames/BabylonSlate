@@ -7,6 +7,8 @@ import { ProjectPluginsSettings } from "./project-plugins-settings";
 const harness = vi.hoisted(() => ({
   plugins: [] as PluginDescriptor[],
   overrides: {} as Record<string, PluginEnableOverride>,
+  lock: { readOnly: false, reason: null } as { readOnly: boolean; reason: string | null },
+  mounted: [] as Record<string, PluginEnableOverride>[],
   importPlugin: (async () => ({ status: "kept" })) as (bytes: unknown, decision?: unknown, options?: { allowExecuteScript?: boolean }) => Promise<unknown>,
 }));
 
@@ -26,7 +28,8 @@ vi.mock("../context/document-context", async () => {
       ).diagnostics,
       assetRegistry: null,
       showPluginContent: false,
-      applyPluginOverrides: async () => {},
+      getAuthoringLock: () => harness.lock,
+      applyPluginOverrides: async (next: Record<string, PluginEnableOverride>) => { harness.mounted.push(next); },
       importPlugin: (bytes: unknown, decision?: unknown, options?: { allowExecuteScript?: boolean }) => harness.importPlugin(bytes, decision, options),
       updateProjectSettings: (patch: { pluginOverrides: Record<string, PluginEnableOverride> }) => {
         harness.overrides = patch.pluginOverrides;
@@ -59,6 +62,8 @@ beforeEach(() => {
   base.settings.version = "2.7";
   harness.plugins = [pack, base];
   harness.overrides = {};
+  harness.lock = { readOnly: false, reason: null };
+  harness.mounted = [];
 });
 afterEach(() => {
   cleanup();
@@ -92,6 +97,22 @@ describe("Plugin version warnings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(harness.overrides.pack).toEqual({ enabled: false });
+  });
+});
+
+describe("Plugin toggles while the project is read-only", () => {
+  it("mounts nothing it could not save, says why, and Retry enables the plugin once the project can change", async () => {
+    harness.lock = { readOnly: true, reason: "Read-only while Play is stopped" };
+    render(<ProjectPluginsSettings />);
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Pack" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Read-only while Play is stopped");
+    expect(harness.mounted).toEqual([]);
+    expect(harness.overrides).toEqual({});
+
+    harness.lock = { readOnly: false, reason: null };
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(harness.overrides).toEqual({ pack: { enabled: true } }));
+    expect(harness.mounted).toEqual([{ pack: { enabled: true } }]);
   });
 });
 

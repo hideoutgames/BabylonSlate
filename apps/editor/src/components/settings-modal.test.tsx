@@ -46,6 +46,7 @@ const {
   projectTwoD,
   projectGeneral,
   extensionState,
+  authoringLock,
 } = vi.hoisted(() => {
   const lastProjectRender = { current: null as import("@haptic/core").RenderProjectSettings | null };
   return {
@@ -73,6 +74,7 @@ const {
     pluginDescriptors: [] as PluginDescriptor[],
     applyPluginOverrides: vi.fn(async () => undefined),
     projectTwoD: { current: null as Partial<import("@haptic/core").TwoDProjectSettings> | null },
+    authoringLock: { current: { readOnly: false, reason: null } as { readOnly: boolean; reason: string | null } },
     projectGeneral: { current: null as Partial<import("@haptic/core").ProjectSettings> | null },
     extensionState: {
       entries: [] as import("@haptic/assets").ExtensionDescriptor[],
@@ -130,6 +132,7 @@ vi.mock("../context/document-context", async () => {
       revokeTrust: () => {}, clearRevocation: () => {},
     } as never,
     projectGuid: "test-project",
+    getAuthoringLock: () => authoringLock.current,
     activeDocumentId: "active-scene",
     exportProject,
     exportGameArtifact,
@@ -226,6 +229,7 @@ afterEach(async () => {
   receiveActiveAppSettingsUpdate({ collapsedSettingsSections: [] });
   lastProjectRender.current = null;
   projectTwoD.current = null;
+  authoringLock.current = { readOnly: false, reason: null };
   updateProjectSettings.mockClear();
   updateProjectVersion.mockClear();
   setShowPluginContent.mockClear();
@@ -460,6 +464,27 @@ it("finds Physics Rate and Max Physics Steps per Frame under Physics › Simulat
   fireEvent.change(steps, { target: { value: "9" } });
   fireEvent.blur(steps);
   expect(updateProjectSettings).not.toHaveBeenCalled();
+});
+
+it("disables Project Settings and says why while the project is read-only, and never Engine Settings or Export", () => {
+  const disabled = (testId: string) => screen.getByTestId(testId).closest("[inert]") !== null;
+  authoringLock.current = { readOnly: true, reason: "Read-only during Simulation Play" };
+  render(<SettingsModal open onOpenChange={() => {}} scope="project" initialCategoryId="physics" />);
+  expect(screen.getByRole("status").textContent).toBe("Read-only during Simulation Play");
+  expect(disabled("settings-physics-rate")).toBe(true);
+  cleanup();
+  // Export Project writes no setting, so its page stays usable under the same notice.
+  render(<SettingsModal open onOpenChange={() => {}} scope="project" initialCategoryId="export" />);
+  expect(screen.getByText("Read-only during Simulation Play")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Export Project" }).closest("[inert]")).toBeNull();
+  cleanup();
+  render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
+  expect(screen.queryByText("Read-only during Simulation Play")).toBeNull();
+  cleanup();
+  authoringLock.current = { readOnly: false, reason: null };
+  render(<SettingsModal open onOpenChange={() => {}} scope="project" initialCategoryId="physics" />);
+  expect(disabled("settings-physics-rate")).toBe(false);
+  expect(screen.queryByText("Read-only during Simulation Play")).toBeNull();
 });
 
 it("follows the display by default and stages a Play Frame Cap in frames per second until Done", async () => {
