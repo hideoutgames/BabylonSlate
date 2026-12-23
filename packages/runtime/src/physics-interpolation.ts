@@ -1,9 +1,13 @@
 import type { Actor, World, WorldChangeObserver } from "@haptic/object-model";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 
-/** Doubles per tracked actor: the previous step's local position (3) and rotation (4), then the latest step's. */
-const STRIDE = 14;
+/**
+ * Doubles per tracked actor: the previous step's local position (3) and rotation (4), the latest step's, then the
+ * pose this store last read from or wrote to the actor.
+ */
+const STRIDE = 21;
 const CURR = 7;
+const SHOWN = 14;
 const INITIAL_CAPACITY = 16;
 
 /** A local position and rotation; `copyTruePose` fills one in place. */
@@ -24,10 +28,17 @@ export interface PhysicsPose {
  * write. `present(alpha)` then writes `lerp(prev, curr, alpha)` (normalized lerp on the shorter arc for rotation);
  * a frame without a step re-blends the same pair. An actor whose two poses are equal writes nothing.
  *
- * A script-sourced transform write (Set Actor Location, Teleport, Move Character, Save Game load, an Inspector edit),
- * a parent or Scene Layer change and destruction drop the actor: it shows what was written until physics writes it
- * again, and the history restarts from that pose. A Scene change needs nothing more: departing actors are destroyed. Poses are actor-local, indexed by a dense slot per tracked actor;
- * nothing allocates per frame unless the tracked set outgrows its arrays.
+ * A script-sourced transform write to a shown blend (a transform node, a tween, a Timeline track, Save Game load, an
+ * Inspector edit) replaces only what it changed. A changed position and rotation (Teleport, Move Character) drop the
+ * actor: it shows what was written until physics writes it again, and the history restarts from that pose. A changed
+ * position alone (Set Actor Location) or rotation alone (Set Actor Rotation) becomes both step poses of that part,
+ * and the other part keeps its history, unless its two poses are equal too (then the actor is dropped, at its true
+ * pose); a scale write changes nothing here. So the body's unwritten part is never put back to its blend:
+ * `copyTruePose` still answers the latest step's, which is what [`PhysicsWorldSync`](./physics-sync.ts) moves the
+ * body to. A write while true poses are shown (inside the frame's steps), a parent or Scene Layer change and
+ * destruction drop the actor. A Scene change needs nothing more: departing actors are destroyed. Poses are
+ * actor-local, indexed by a dense slot per tracked actor; nothing allocates per frame unless the tracked set outgrows
+ * its arrays.
  */
 export class PhysicsInterpolation implements RuntimeSubsystem {
   private readonly actors: Actor[] = [];
@@ -37,14 +48,15 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
   private touched = new Uint8Array(INITIAL_CAPACITY);
   /** After `settle`: the actor may hold a blend that is no longer `curr`; the next `present` writes `curr`. */
   private stale = new Uint8Array(INITIAL_CAPACITY);
+  /** Between `present` and the next `beginSteps`: tracked actors hold their blends, not their true poses. */
+  private presented = false;
   private unsubscribe: (() => void) | null = null;
   private readonly position = { x: 0, y: 0, z: 0 };
   private readonly rotation = { x: 0, y: 0, z: 0, w: 1 };
-  private readonly blend = new Float64Array(CURR);
   private readonly observer: WorldChangeObserver = {
     onActorTransformChanged: (actor, source) => {
       // `"physics"` is readback, a motor, a ragdoll or this store itself; anything else is a script's pose.
-      if (source === "script" && this.actors.length > 0) this.drop(actor);
+      if (source === "script" && this.actors.length > 0) this.scriptWrote(actor);
     },
     onActorDestroyed: (actor) => this.drop(actor),
     onActorParentChanged: (actor) => this.drop(actor),
@@ -75,8 +87,8 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
       this.actors.push(actor);
       this.slots.set(actor, slot);
       const base = slot * STRIDE;
-      this.readPose(actor, base + CURR);
-      this.poses.copyWithin(base, base + CURR, base + STRIDE);
+      this.readPose(actor, base);
+      this.poses.copyWithin(base, base + CURR, base + SHOWN);
       this.stale[slot] = 0;
     }
     // 2 wins over 1 for the rest of the step.
@@ -86,6 +98,7 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
 
   /** Before the frame's first physics step: every tracked actor holds its true pose again. */
   beginSteps(): void {
+    this.presented = false;
     const actors = this.actors;
     for (let slot = 0; slot < actors.length; slot++) {
       this.touched[slot] = 0;
@@ -104,17 +117,18 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
       const base = slot * STRIDE;
       if (touched === 2) {
         // Snapped: both step poses are the written one, so nothing blends from before the write.
-        this.readPose(actors[slot]!, base + CURR);
-        this.poses.copyWithin(base, base + CURR, base + STRIDE);
+        this.readPose(actors[slot]!, base);
+        this.poses.copyWithin(base, base + CURR, base + SHOWN);
       } else {
-        this.poses.copyWithin(base, base + CURR, base + STRIDE);
-        this.readPose(actors[slot]!, base + CURR);
+        this.poses.copyWithin(base, base + CURR, base + SHOWN);
+        this.readPose(actors[slot]!, base);
       }
     }
   }
 
   /** End of the physics phase: show each tracked actor at `alpha` (0 = the previous step, 1 = the latest). */
   present(alpha: number): void {
+    this.presented = true;
     const actors = this.actors;
     const poses = this.poses;
     const t = alpha > 0 ? (alpha < 1 ? alpha : 1) : 0;
@@ -128,13 +142,8 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
       }
       if (t === 1) { this.writeSlot(actors[slot]!, base + CURR); continue; }
       if (t === 0) { this.writeSlot(actors[slot]!, base); continue; }
-      const blend = this.blend;
-      blendPhysicsPose(poses, base, poses, base + CURR, t, blend, 0);
-      const p = this.position;
-      const r = this.rotation;
-      p.x = blend[0]!; p.y = blend[1]!; p.z = blend[2]!;
-      r.x = blend[3]!; r.y = blend[4]!; r.z = blend[5]!; r.w = blend[6]!;
-      actors[slot]!.writeTransformPoseFromPhysics(p, r);
+      blendPhysicsPose(poses, base, poses, base + CURR, t, poses, base + SHOWN);
+      this.writeShown(actors[slot]!, base);
     }
   }
 
@@ -145,17 +154,18 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
   settle(): void {
     for (let slot = 0; slot < this.actors.length; slot++) {
       const base = slot * STRIDE;
-      this.poses.copyWithin(base, base + CURR, base + STRIDE);
+      this.poses.copyWithin(base, base + CURR, base + SHOWN);
       this.stale[slot] = 1;
     }
   }
 
   /**
    * The actor's true local pose (the latest physics step's) while it is shown at a blend: what Save Game stores and
-   * what replication will send. False, leaving `out` alone, when the actor shows its true pose (`actor.transform`).
+   * what replication will send, and where a script's write of one part leaves the body's other part. False, leaving
+   * `out` alone, when the actor shows its true pose (`actor.transform`): untracked, or inside the frame's steps.
    */
   copyTruePose(actor: Actor, out: PhysicsPose): boolean {
-    const slot = this.slots.get(actor);
+    const slot = this.presented ? this.slots.get(actor) : undefined;
     if (slot === undefined) return false;
     const poses = this.poses;
     const base = slot * STRIDE + CURR;
@@ -181,6 +191,32 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
   private clear(): void {
     this.actors.length = 0;
     this.slots.clear();
+    this.presented = false;
+  }
+
+  /** A script wrote `actor`'s transform: the parts that no longer match what was shown are the script's. */
+  private scriptWrote(actor: Actor): void {
+    const slot = this.slots.get(actor);
+    if (slot === undefined) return;
+    const base = slot * STRIDE;
+    const poses = this.poses;
+    const { position, rotation } = actor.transform;
+    const moved = !Object.is(position.x, poses[base + SHOWN]) || !Object.is(position.y, poses[base + SHOWN + 1]) ||
+      !Object.is(position.z, poses[base + SHOWN + 2]);
+    const turned = !Object.is(rotation.x, poses[base + SHOWN + 3]) || !Object.is(rotation.y, poses[base + SHOWN + 4]) ||
+      !Object.is(rotation.z, poses[base + SHOWN + 5]) || !Object.is(rotation.w, poses[base + SHOWN + 6]);
+    // Inside the steps the actor holds a true pose that a physics writer may have replaced since the last read.
+    if (!this.presented || (moved && turned)) { this.removeSlot(slot); return; }
+    if (!moved && !turned) return;
+    for (let part = 0; part < STRIDE; part += CURR) {
+      if (moved) { poses[base + part] = position.x; poses[base + part + 1] = position.y; poses[base + part + 2] = position.z; }
+      if (turned) {
+        poses[base + part + 3] = rotation.x; poses[base + part + 4] = rotation.y;
+        poses[base + part + 5] = rotation.z; poses[base + part + 6] = rotation.w;
+      }
+    }
+    // Nothing left to blend, and it shows its true pose (after `settle` it may not yet).
+    if (samePose(poses, base) && samePose(poses, base + CURR)) this.removeSlot(slot);
   }
 
   private removeSlot(slot: number): void {
@@ -213,15 +249,26 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
     this.stale = stale;
   }
 
-  private readPose(actor: Actor, offset: number): void {
+  /** The pose the actor holds becomes the slot's latest step pose, and is what it shows. */
+  private readPose(actor: Actor, base: number): void {
     const { position, rotation } = actor.transform;
     const poses = this.poses;
+    const offset = base + CURR;
     poses[offset] = position.x; poses[offset + 1] = position.y; poses[offset + 2] = position.z;
     poses[offset + 3] = rotation.x; poses[offset + 4] = rotation.y; poses[offset + 5] = rotation.z; poses[offset + 6] = rotation.w;
+    poses.copyWithin(base + SHOWN, offset, base + SHOWN);
   }
 
+  /** Show the pose at `offset` (a slot's previous or latest step pose). */
   private writeSlot(actor: Actor, offset: number): void {
+    const base = offset - (offset % STRIDE);
+    this.poses.copyWithin(base + SHOWN, offset, offset + CURR);
+    this.writeShown(actor, base);
+  }
+
+  private writeShown(actor: Actor, base: number): void {
     const poses = this.poses;
+    const offset = base + SHOWN;
     const p = this.position;
     const r = this.rotation;
     p.x = poses[offset]!; p.y = poses[offset + 1]!; p.z = poses[offset + 2]!;
@@ -251,7 +298,7 @@ export function blendPhysicsPose(
   else { out[outAt + 3] = ax; out[outAt + 4] = ay; out[outAt + 5] = az; out[outAt + 6] = aw; }
 }
 
-/** Whether a slot's previous and latest poses are the same, coordinate for coordinate. */
+/** Whether the pose at `base` and the next one in its slot (previous and latest, or latest and shown) are the same, coordinate for coordinate. */
 function samePose(poses: Float64Array, base: number): boolean {
   for (let index = 0; index < CURR; index++) if (!Object.is(poses[base + index], poses[base + CURR + index])) return false;
   return true;

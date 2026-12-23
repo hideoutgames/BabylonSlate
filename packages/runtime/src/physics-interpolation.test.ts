@@ -233,8 +233,7 @@ describe("physics display interpolation", () => {
   };
 
   it("blends a Movement character and keeps its speed", async () => {
-    const hero = createActor("hero", "Hero", { classId: "Walker",
-      components: [{ id: "motor", classId: "MovementComponent", properties: { gravityScale: 0, acceleration: 20, braking: 20, maxSpeed: 5, airControl: 1 } }] });
+    const hero = createActor("hero", "Hero", { classId: "Walker", components: [MOTOR] });
     const { runtime, actor, trueX } = await session([hero], { scripts: [walker] });
     try {
       let shown = actor("hero").transform.position.x;
@@ -250,6 +249,85 @@ describe("physics display interpolation", () => {
       expect(runtime.physicsPose(actor("hero"))).not.toBeNull();
       // At full speed the shown character moves 5 m/s every frame, not 0 or 1 step's worth.
       for (const speed of late) expect(speed).toBeCloseTo(5, 6);
+    } finally { runtime.stop(); }
+  });
+
+  const MOTOR: SerializedComponent = { id: "motor", classId: "MovementComponent", properties: { gravityScale: 0, acceleration: 20, braking: 20, maxSpeed: 5, airControl: 1 } };
+  /** Event Tick writes one part of its actor's transform every frame; `walks` also adds the walker's input. */
+  const partWriter = (classId: string, write: string, walks = false): CompiledScript => ({
+    assetGuid: classId, classId, parentClassId: "Actor", anchors: [],
+    source: `export function onTick(ctx) {
+      const yaw = (ctx.getVariable("yaw") || 0) + 90 * ctx.getDeltaSeconds();
+      ctx.setVariable("yaw", yaw);
+      ${walks ? 'ctx.callComponentFunction(ctx.getComponentById(ctx.self, "motor"), "addMovementInput", { direction: { x: 1, y: 0, z: 0 } });' : ""}
+      ${write}
+    }`,
+    entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
+  });
+  const PART_WRITES = [
+    ["a turning rotation", "ctx.setActorRotation(ctx.self, { pitch: 0, yaw, roll: 0 });"],
+    ["an unchanged rotation", "ctx.setActorRotation(ctx.self, { pitch: 0, yaw: 0, roll: 0 });"],
+    ["a growing scale", "ctx.setActorScale(ctx.self, { x: 1 + yaw / 90, y: 1, z: 1 });"],
+    ["an unchanged scale", "ctx.setActorScale(ctx.self, { x: 1, y: 1, z: 1 });"],
+  ] as const;
+  const partCases = PART_WRITES.flatMap(([name, write]) => [60, 90, 120].map((hz) => [name, hz, write] as const));
+
+  // A write of one part teleports the body: it must not go back to the position the frame shows.
+  it.each(partCases)("moves a dynamic body as far while Event Tick writes %s at %i Hz", async (name, hz, write) => {
+    const { runtime, actor, trueX } = await session(
+      [ball({ classId: "Spinner" }), ball({ id: "free", y: 5 })], { scripts: [partWriter("Spinner", write)] });
+    try {
+      launch(runtime);
+      launch(runtime, "free");
+      let shown = 0;
+      for (let frame = 0; frame < hz; frame++) {
+        runtime.frame(1 / hz);
+        const next = actor("ball").transform.position.x;
+        // Still blended: it moves every frame, at the body's speed.
+        if (frame >= hz / 2) expect((next - shown) * hz).toBeCloseTo(SPEED, 6);
+        shown = next;
+      }
+      expect(trueX("free")).toBeGreaterThan(SPEED * 0.9);
+      expect(trueX("ball")).toBeCloseTo(trueX("free"), 9);
+      expect(actor("ball").transform.position.x).toBeCloseTo(actor("free").transform.position.x, 9);
+      if (name === "a turning rotation") {
+        // 90 degrees of yaw after a second, as written.
+        expect(Math.abs(actor("ball").transform.rotation.y)).toBeCloseTo(Math.SQRT1_2, 6);
+        expect(Math.abs(actor("ball").transform.rotation.w)).toBeCloseTo(Math.SQRT1_2, 6);
+      }
+      if (name === "a growing scale") expect(actor("ball").transform.scale.x).toBeCloseTo(2, 6);
+    } finally { runtime.stop(); }
+  });
+
+  it.each([60, 90, 120])("walks a Movement character as far while Event Tick turns it at %i Hz", async (hz) => {
+    const hero = (id: string, classId: string, z: number) => createActor(id, "Hero", { classId,
+      transform: { position: [0, 0, z], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [MOTOR] });
+    const { runtime, actor, trueX } = await session([hero("hero", "Turner", 0), hero("free", "Walker", 10)], {
+      scripts: [partWriter("Turner", PART_WRITES[0][1], true), walker],
+    });
+    try {
+      for (let frame = 0; frame < hz; frame++) runtime.frame(1 / hz);
+      expect(trueX("free")).toBeGreaterThan(4);
+      expect(trueX("hero")).toBeCloseTo(trueX("free"), 9);
+      expect(Math.abs(actor("hero").transform.rotation.y)).toBeCloseTo(Math.SQRT1_2, 6);
+    } finally { runtime.stop(); }
+  });
+
+  it("keeps a body spinning while Event Tick writes its location", async () => {
+    const lifter = partWriter("Lifter", "ctx.setActorLocation(ctx.self, { x: 0, y: 2 + yaw / 90, z: 0 });");
+    const { runtime, actor } = await session([ball({ classId: "Lifter" }), ball({ id: "free", y: 5 })], { scripts: [lifter] });
+    try {
+      const sync = runtime.getPhysicsSync()!;
+      sync.syncFromWorld(runtime.getWorld());
+      for (const guid of ["ball", "free"]) sync.setActorAngularVelocity(guid, { x: 0, y: 1, z: 0 });
+      for (let frame = 0; frame < 90; frame++) runtime.frame(1 / 90);
+      const turned = runtime.physicsPose(actor("free"))!.rotation;
+      expect(Math.abs(turned.y)).toBeGreaterThan(0.4);
+      const written = runtime.physicsPose(actor("ball"))!;
+      expect(written.rotation.y).toBeCloseTo(turned.y, 9);
+      expect(written.rotation.w).toBeCloseTo(turned.w, 9);
+      expect(written.position.y).toBeCloseTo(3, 6);
+      expect(actor("ball").transform.position.y).toBeCloseTo(3, 6);
     } finally { runtime.stop(); }
   });
 
