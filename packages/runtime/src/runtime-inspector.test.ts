@@ -379,6 +379,32 @@ describe("bounded runtime Inspector", () => {
     } finally { runtime.stop(); }
   });
 
+  it("keeps a component under a Spring Arm where it is when its own world pose is written back", async () => {
+    const box = createMeshComponent("box", "box"); box.parentId = "arm";
+    box.transform = { ...identitySerializedTransform(), position: [0, 1, 0] };
+    const arm = { id: "arm", classId: "SpringArmComponent", properties: { armLength: 300 }, transform: { ...identitySerializedTransform(), position: [5, 0, 0] as [number, number, number] } };
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 4, sessionMode: "simulate", playSceneGuid: "root",
+      playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { components: [arm, box] })] } });
+    try {
+      runtime.realizePlayWorld(); runtime.start(); runtime.pause();
+      let requestId = 0;
+      const request = (action: RuntimeInspectorAction) => runtime.requestRuntimeInspector({ sessionGeneration: 4, requestId: ++requestId, action });
+      const tree = await request({ kind: "identities" });
+      const target = (tree.payload?.kind === "identities" ? tree.payload.rows : []).find((row) => row.classId === "MeshComponent")!.identity;
+      const selection = await request({ kind: "selection", target });
+      if (selection.payload?.kind !== "selection") throw new Error("Expected a selection");
+      // Drawn at the arm's socket, behind its pivot.
+      expect(selection.payload.worldTransform!.position).toEqual([5, 1, -300]);
+      const local = () => { const { x, y, z } = runtime.getWorld().findActor("hero")!.components.find((entry) => entry.classId === "MeshComponent")!.transform.position; return [x, y, z]; };
+      expect((await request({ kind: "setTransform", target, sequence: 1, transform: selection.payload.worldTransform!, space: "world" })).success).toBe(true);
+      expect(local()).toEqual([0, 1, 0]);
+      // Moved 2 units right in the world, it moves 2 units right under the arm.
+      expect((await request({ kind: "setTransform", target, sequence: 2, space: "world",
+        transform: { ...selection.payload.worldTransform!, position: [7, 1, -300] } })).success).toBe(true);
+      expect(local()).toEqual([2, 1, 0]);
+    } finally { runtime.stop(); }
+  });
+
   it("teleports actors whose Ragdoll is disabled and restricts them once it is enabled", async () => {
     const { runtime, request, actor } = await fixture();
     try {
