@@ -409,6 +409,20 @@ it("rejects sibling name collisions and names containing path separators", async
   expect(state.apply).not.toHaveBeenCalled();
 });
 
+it("gives the children of a None branch the Definition from further up", async () => {
+  tree().entries[0]!.definitionGuid = null;
+  const view = render(<TreeViewFixture />);
+  fireEvent.keyDown(screen.getByRole("tree", { name: "Data Tree" }), { key: "Home" });
+  expect(screen.getByText("No Definition (This Entry Only)")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Add Child" }));
+  await waitFor(() => expect(tree().entries).toHaveLength(2));
+  expect(tree().entries[1]).toMatchObject({ parentId: "sword", values: { damage: 10 } });
+  expect(tree().entries[1]!.definitionGuid).toBeUndefined();
+  view.rerender(<TreeViewFixture />);
+  expect(screen.getByText("Inherited From Tree Default")).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "New Entry Damage" })).toBeTruthy();
+});
+
 it("preserves values while overriding a branch to None and returning to its inherited Definition", async () => {
   delete tree().entries[0]!.definitionGuid;
   const view = render(<TreeViewFixture />);

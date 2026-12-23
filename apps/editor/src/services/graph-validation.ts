@@ -84,7 +84,7 @@ import { engineClassDisplayName } from "../lib/code-members";
 import type { SubsystemClassEntry } from "../lib/logic-graph-document";
 import type { GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 import { missingAssetLocation, type AssetLocations } from "../lib/asset-locations";
-import { dataGraphDefinitionGuid, dataGraphMetadata, isDataGraphNode, type DataGraphAssetEntry } from "../lib/data-graph";
+import { dataGraphDefinitionGuid, dataGraphMetadata, inheritedDataGraphDefinition, isDataGraphNode, type DataGraphAssetEntry } from "../lib/data-graph";
 import { editorLatentFunctions, parentLookup } from "./graph-class-symbols";
 import { spawnVariableLookup } from "./spawn-variables";
 import { defaultNodeRegistry, materializeLogicGraph } from "./graph-hydration";
@@ -615,9 +615,7 @@ function dataGraphDiagnostics(
       const tree = typeof treeRef === "string" ? assets?.get(treeRef) : undefined;
       if (node.typeId === "editorData.addEntry" && node.properties.definitionMode === "inherit" && guid) {
         const parentPath = node.properties["default:parentPath"] ?? "";
-        const effective = !tree?.invalid && typeof parentPath === "string"
-          ? parentPath === "" ? tree?.defaultDefinitionGuid : tree?.entries.find((entry) => entry.path === parentPath)?.effectiveDefinitionGuid
-          : undefined;
+        const effective = !tree?.invalid && typeof parentPath === "string" ? inheritedDataGraphDefinition(tree, parentPath) : undefined;
         if (wired("tree") || wired("parentPath") || effective === undefined) {
           report("data.dynamic_inherited_values", "Typed inherited values need a known Tree and parent. Use Override for a dynamic Tree or Parent Path", "values");
         } else if (effective !== guid) {

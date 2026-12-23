@@ -28,7 +28,7 @@ Adds a new entry to a Data Tree under a parent entry.
 
 | Setting | Description |
 | --- | --- |
-| Definition Mode | Use Parent / Tree inherits the Data Definition, Override sets one, and None (Grouping Entry) makes an entry without values. |
+| Definition Mode | Use Parent / Tree inherits the Data Definition, Override sets one, and None (Grouping Entry) makes an entry without values, whose children still inherit the Definition from further up. |
 | Data Definition | The Data Definition for typed values. With Use Parent / Tree, select the parent's Definition to author values, or leave it empty to copy its defaults. |
 
 ## Notes

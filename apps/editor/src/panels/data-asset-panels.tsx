@@ -465,10 +465,11 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
 }
 
 function definitionSource(state: TreeState, entry: DataTreeEntry): string {
-  if (entry.definitionGuid !== undefined) return entry.definitionGuid === null ? "No Definition (Branch Override)" : "Entry Override";
+  if (entry.definitionGuid !== undefined) return entry.definitionGuid === null ? "No Definition (This Entry Only)" : "Entry Override";
+  // None on an ancestor is passed, as `inheritedDataDefinition` resolves it.
   let ancestor = entry.parentId ? state.index?.byId.get(entry.parentId) : undefined;
   while (ancestor) {
-    if (ancestor.definitionGuid !== undefined) return `Inherited From ${state.index?.pathById.get(ancestor.id)}`;
+    if (typeof ancestor.definitionGuid === "string") return `Inherited From ${state.index?.pathById.get(ancestor.id)}`;
     ancestor = ancestor.parentId ? state.index?.byId.get(ancestor.parentId) : undefined;
   }
   return "Inherited From Tree Default";

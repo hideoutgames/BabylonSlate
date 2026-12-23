@@ -8,7 +8,7 @@ A Data Definition describes a typed record, such as a weapon's damage, price and
 2. Choose **New Asset > Data > Data Tree** and optionally pick a **Default Definition**.
 3. Open the tree. In **Tree**, add root and child entries. Select an entry and fill in its fields in **Values**. **Entries** shows a branch as a table, and **Validation** lists problems. See [Data Tree](../assets/data-tree.md).
 
-An entry uses the nearest Data Definition set on itself, its parents or the tree. Set an entry's Definition to None to make it a grouping branch with no values. New entries start from the Definition's defaults; after that each entry keeps its own values.
+An entry uses the nearest Data Definition set on itself, its parents or the tree. Set an entry's Definition to None to make it a grouping branch with no values: None applies to that entry only, so its children still use the nearest Definition above it, or the tree's **Default Definition**. For a whole branch without values, set None on each of its entries. New entries start from the Definition's defaults; after that each entry keeps its own values.
 
 ## Entry paths
 
