@@ -1,6 +1,12 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { Skeleton } from "@babylonjs/core/Bones/skeleton";
+import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { MorphTargetManager } from "@babylonjs/core/Morph/morphTargetManager";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene } from "@babylonjs/core/scene";
@@ -9,10 +15,12 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { parseMirrorProperties } from "@haptic/core";
-import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
+import { setLatticeBinding } from "./lattice-deformer-binding";
 import { createMirrorSurfaceMesh } from "./mirrors";
 import { acquireAuthoredOutlineVariant, compileMaterialPlan } from "./material-compiler";
+import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { SharedOutlineOwner } from "./shared-outline";
 import { SharedOutlineMaskRenderer } from "./shared-outline-mask";
 import { registerSharedOutlineShaders } from "./shared-outline-shaders";
@@ -264,3 +272,102 @@ it("releases the authored coverage variants of pruned and disposed mask programs
   }
 });
 
+
+describe("a mask over compiled Materials", () => {
+  /** A mask pass over `count` boxes (or instances of one box) that draw `source`, and what its variant was asked. */
+  async function masked(edit: (doc: MaterialDocument) => void = () => {}, instances = 0) {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    const camera = new FreeCamera("camera", new Vector3(0, 0, -4), scene);
+    scene.activeCamera = camera;
+    const document = createDefaultMaterialDocument();
+    edit(document);
+    const lowered = lowerMaterialDocument(document);
+    if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+    const authored = compileMaterialPlan(lowered.plan, { scene, name: "authored" });
+    if (!authored.ok) throw new Error(JSON.stringify(authored.diagnostics));
+    expect(await authored.ready).toEqual([]);
+    const variant = acquireAuthoredOutlineVariant(authored.material)!;
+    expect(await variant.compiled.ready).toEqual([]);
+    const box = MeshBuilder.CreateBox("box", {}, scene);
+    box.material = authored.material;
+    const meshes: AbstractMesh[] = instances ? Array.from({ length: instances }, (_, index) => box.createInstance(`instance ${index}`)) : [box];
+    const owner = SharedOutlineOwner.forScene(scene), view = owner.createView("test");
+    setOutlineContribution(view, "actors", { kind: "component", targets: meshes.map((mesh) => ({ key: mesh.name, meshes: [mesh] })), color: [1, 0, 0], width: 1 });
+    registerSharedOutlineShaders();
+    const objects = new ObjectRenderer("mask", scene);
+    objects.activeCamera = camera;
+    objects.renderList = meshes;
+    owner.registerRenderPass(objects.renderPassId);
+    const mask = new SharedOutlineMaskRenderer(objects, view, "strict");
+    expect(objects.isReadyForRendering(80, 64)).toBe(true);
+    const asked = vi.spyOn(variant.compiled.material, "isReadyForSubMesh");
+    const drawn = vi.spyOn(variant.compiled.material, "bindForSubMesh");
+    /** Draws one pass, which must draw, and returns how often the variant's program was read for a sub-mesh. */
+    const pass = () => {
+      asked.mockClear(); drawn.mockClear();
+      scene.incrementRenderId(); scene._intermediateRendering = true;
+      objects.prepareRenderList(); objects.initRender(80, 64); objects.render(); objects.finishRender();
+      scene._intermediateRendering = false;
+      expect(drawn).toHaveBeenCalled();
+      return asked.mock.calls.length;
+    };
+    const defines = () => String(box.subMeshes[0]!._getDrawWrapper(objects.renderPassId)!.defines);
+    const dispose = async () => {
+      mask.dispose(); objects.dispose(); view.dispose();
+      await owner.whenReleased();
+      await variant.release();
+      authored.dispose(); scene.dispose(); engine.dispose();
+    };
+    return { scene, camera, box, pass, defines, dispose };
+  }
+
+  it("reads a sub-mesh's program again only after something it depends on changed", async () => {
+    const { scene, camera, box, pass, defines, dispose } = await masked();
+    try {
+      expect(pass()).toBe(1);
+      expect([pass(), pass()]).toEqual([0, 0]);
+      const changes: Record<string, () => void> = {
+        "vertex colours arrive": () => box.setVerticesData(VertexBuffer.ColorKind, new Float32Array(box.getTotalVertices() * 4).fill(1)),
+        "another geometry": () => { VertexData.CreateSphere({ segments: 2 }).applyToMesh(box); },
+        "a skeleton arrives": () => { box.skeleton = new Skeleton("rig", "rig", scene); },
+        "the camera turns orthographic": () => { camera.mode = Camera.ORTHOGRAPHIC_CAMERA; },
+        "the Scene's readiness is marked": () => markSceneReadinessDirty(scene, "materialParameters"),
+      };
+      for (const [name, change] of Object.entries(changes)) {
+        change();
+        expect(pass(), name).toBe(1);
+        expect(pass(), name).toBe(0);
+      }
+      setLatticeBinding(box, { active: true, revision: () => 0, widens: () => true, bindEffect() {} } as unknown as Parameters<typeof setLatticeBinding>[1]);
+      expect(pass()).toBe(1);
+      expect(defines()).toContain("#define HAPTIC_LATTICE");
+      setLatticeBinding(box);
+      expect(pass()).toBe(1);
+      expect(defines()).not.toContain("#define HAPTIC_LATTICE");
+      // Morph influences change the program without a mark: a morphed mesh is read every pass.
+      box.morphTargetManager = new MorphTargetManager(scene);
+      expect([pass(), pass(), pass()]).toEqual([1, 1, 1]);
+    } finally { await dispose(); }
+  });
+
+  it("reads a program that animates every pass", async () => {
+    const { pass, dispose } = await masked((doc) => {
+      doc.nodes.push({ id: "time", type: "input.time", position: { x: 0, y: 0 }, properties: {} },
+        { id: "offset", type: "vector.combine", position: { x: 0, y: 0 }, properties: {} });
+      doc.edges.push({ id: "a", sourceNodeId: "time", sourcePinId: "time", targetNodeId: "offset", targetPinId: "y" },
+        { id: "b", sourceNodeId: "offset", sourcePinId: "xyz", targetNodeId: "output", targetPinId: "worldPositionOffset" });
+    });
+    try { expect([pass(), pass(), pass()]).toEqual([1, 1, 1]); } finally { await dispose(); }
+  });
+
+  it("reads the program of a batch once for all its instances", async () => {
+    const { pass, scene, dispose } = await masked(undefined, 5);
+    try {
+      expect(pass()).toBe(1);
+      expect(pass()).toBe(0);
+      markSceneReadinessDirty(scene, "materialParameters");
+      expect(pass()).toBe(1);
+    } finally { await dispose(); }
+  });
+});
