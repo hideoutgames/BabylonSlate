@@ -1,5 +1,6 @@
-import { PRIMITIVE_MESH_DIMENSIONS as P, type SerializedComponent } from "@haptic/core";
+import { identitySerializedTransform, PRIMITIVE_MESH_DIMENSIONS as P, type SerializedComponent, type SerializedTransform } from "@haptic/core";
 import type { ColliderShape } from "@haptic/physics";
+import { authoredComponentRelativeTransform } from "@haptic/render";
 
 type HalfSize = { x: number; y: number; z: number };
 
@@ -30,12 +31,29 @@ function primitiveHalfSize(meshKind: unknown): HalfSize | null {
   }
 }
 
-function meshHalfSize(components: readonly SerializedComponent[]): HalfSize | null {
-  const mesh = components.find(
+/** The primitive Mesh a collider is fitted to: the actor's first Mesh without a Model. */
+function primitiveMesh(components: readonly SerializedComponent[]): SerializedComponent | undefined {
+  return components.find(
     (component) =>
       component.classId === "MeshComponent" &&
       !(typeof component.properties.assetGuid === "string" && component.properties.assetGuid),
   );
+}
+
+/**
+ * Where a new collider under `parentId` sits on the Mesh `fittedColliderShape` measures: its place and rotation (a
+ * primitive's bounds are centred on its origin), at scale 1 because the shape holds the Mesh's scale. The parent's
+ * origin when there is no such Mesh.
+ */
+export function fittedColliderTransform(components: readonly SerializedComponent[], parentId: string | null): SerializedTransform {
+  const mesh = primitiveMesh(components);
+  const pose = mesh && primitiveHalfSize(mesh.properties.meshKind)
+    ? authoredComponentRelativeTransform({ components: [...components] }, mesh, parentId) : null;
+  return pose ? { ...pose, scale: [1, 1, 1] } : identitySerializedTransform();
+}
+
+function meshHalfSize(components: readonly SerializedComponent[]): HalfSize | null {
+  const mesh = primitiveMesh(components);
   if (!mesh) return null;
   const half = primitiveHalfSize(mesh.properties.meshKind);
   if (!half) return null;
