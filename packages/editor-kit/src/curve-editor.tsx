@@ -866,6 +866,12 @@ export function CurveEditor({
     select(base.map(shifted.remap));
     applyEdit(shifted.keys, commit);
   };
+  /** A cancelled field edit wrote nothing: dropping its draft shows the curve again, with the keys it moved selected. */
+  const cancelFieldEdit = () => {
+    if (timeBaseRef.current) select(timeBaseRef.current);
+    timeBaseRef.current = null;
+    setDraft(null);
+  };
   /** The selected keys that set `channel` (every selected key without one). */
   const holders = (channel?: number) => selectedIndices.map((index) => keys[index]).filter(
     (key): key is EditorKey => !!key && (channel === undefined || holdsAxis(key, channel)));
@@ -1325,6 +1331,7 @@ export function CurveEditor({
       disabled={disabled || timeLocked}
       onChange={(time) => setSelectedTime(time, false)}
       onDragEnd={(time) => setSelectedTime(time, true)}
+      onCancel={cancelFieldEdit}
       data-testid={`${testId}-time`}
     />
   ) : null;
@@ -1343,6 +1350,7 @@ export function CurveEditor({
         disabled={disabled}
         onChange={(next) => editSelectedKeys((key) => { if (holdsAxis(key, index)) key.values[index] = clampValue(next, constraints); }, false)}
         onDragEnd={(next) => editSelectedKeys((key) => { if (holdsAxis(key, index)) key.values[index] = clampValue(next, constraints); }, true)}
+        onCancel={cancelFieldEdit}
         data-testid={!multi ? `${testId}-value` : `${testId}-value-${channel.label}`}
       />
     );

@@ -503,6 +503,70 @@ describe("CurveEditor window layout", () => {
   });
 });
 
+describe("CurveEditor cancelled field edits", () => {
+  const press = (index: number, at: { x: number; y: number }, shiftKey = false) => act(() => {
+    const handle = screen.getByTestId(`curve-key-${index}`);
+    dispatchPointerEvent(handle, "pointerdown", { pointerType: "mouse", clientX: at.x, clientY: at.y, shiftKey });
+    dispatchPointerEvent(handle, "pointerup", { pointerType: "mouse", clientX: at.x, clientY: at.y, shiftKey });
+  });
+  const escape = (testId: string, text: string) => {
+    const input = screen.getByTestId(testId);
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: "Escape" });
+  };
+  const points = (value: CurveEditorValue) => keysOf(value).map((entry) => [entry.Time, entry.Value]);
+
+  it("gives every selected key its own Value back on Escape, and Add Key saves those", () => {
+    const onChange = vi.fn();
+    render(<Stateful initial={curve(key(0, 0), key(0.4, 5), key(1, 10))} constraints={FIXED} onChange={onChange} />);
+    press(0, { x: 0, y: 100 });
+    press(1, { x: 40, y: 50 }, true);
+    press(2, { x: 100, y: 0 }, true);
+    escape("curve-value", "3");
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Add Key" }));
+    expect(points(onChange.mock.lastCall![0])).toEqual([[0, 0], [0.4, 5], [0.7, 7.5], [1, 10]]);
+  });
+
+  it("gives every selected key its own Value back when the platform cancels a scrub", () => {
+    const onChange = vi.fn();
+    render(<Stateful initial={curve(key(0, 0), key(0.4, 5), key(1, 10))} constraints={FIXED} onChange={onChange} />);
+    press(0, { x: 0, y: 100 });
+    press(1, { x: 40, y: 50 }, true);
+    const scrub = screen.getByTestId("curve-value-scrub");
+    dispatchPointerEvent(scrub, "pointerdown", { clientX: 0 });
+    act(() => dispatchPointerEvent(scrub, "pointermove", { clientX: 40 }));
+    act(() => dispatchPointerEvent(scrub, "pointercancel", { clientX: 40 }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect((screen.getByTestId("curve-value") as HTMLInputElement).placeholder).toBe("Mixed Values");
+  });
+
+  it("shows the curve it is given after an Escape, such as an Undo", () => {
+    const show = (value: CurveEditorValue) =>
+      <CurveEditor kind="float" aria-label="Falloff" value={value} constraints={FIXED} onChange={() => {}} data-testid="curve" />;
+    const view = render(show(curve(key(0, 6), key(1, 10))));
+    escape("curve-value", "3");
+    view.rerender(show(curve(key(0, 2), key(1, 10))));
+    expect((screen.getByTestId("curve-value") as HTMLInputElement).value).toBe("2");
+  });
+
+  it("moves the key selected now, not the one whose Time edit was cancelled", () => {
+    const onChange = vi.fn();
+    render(<Stateful initial={curve(key(0, 0), key(0.4, 5), key(0.6, 6), key(1, 10))} constraints={FIXED} onChange={onChange} />);
+    press(1, { x: 40, y: 50 });
+    // Past the next key, so the edit also reorders the keys until it is cancelled.
+    escape("curve-time", "0.8");
+    expect(screen.getByTestId("curve-key-1").getAttribute("aria-pressed")).toBe("true");
+    press(2, { x: 60, y: 40 });
+    const time = screen.getByTestId("curve-time");
+    act(() => time.focus());
+    fireEvent.change(time, { target: { value: "0.7" } });
+    act(() => time.blur());
+    expect(points(onChange.mock.lastCall![0])).toEqual([[0, 0], [0.4, 5], [0.7, 6], [1, 10]]);
+  });
+});
+
 describe("GradientEditor", () => {
   it("drags a stop along the bar into one change and keeps locked end stops in place", () => {
     const onChange = vi.fn();
@@ -543,6 +607,22 @@ describe("GradientEditor", () => {
     fireEvent.change(location, { target: { value: "0.3" } });
     press(2, 100);
     expect(keysOf(shown).map((entry) => entry.Time)).toEqual([0, 0.3, 1]);
+  });
+
+  it("shows the gradient it is given after an Escape in Location, such as an Undo", () => {
+    const color = (x: number) => ({ x, y: 0, z: 0, w: 1 });
+    const show = (middle: number) => (
+      <GradientEditor aria-label="Tint" value={curve(key(0, color(0)), key(middle, color(0.5)), key(1, color(1)))}
+        constraints={{ fixedTime: true }} onChange={() => {}} data-testid="tint" />
+    );
+    const view = render(show(0.5));
+    act(() => screen.getByTestId("tint-stop-1").focus());
+    const location = screen.getByTestId("tint-location") as HTMLInputElement;
+    act(() => location.focus());
+    fireEvent.change(location, { target: { value: "0.3" } });
+    fireEvent.keyDown(location, { key: "Escape" });
+    view.rerender(show(0.7));
+    expect(location.value).toBe("0.7");
   });
 });
 
