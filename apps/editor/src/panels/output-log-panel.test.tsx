@@ -4,10 +4,10 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { TREE_ROW_HEIGHT, WINDOWED_SLICE_OVERSCAN } from "@haptic/editor-kit";
 import { OutputLogPanel } from "./output-log-panel";
 
-const log = vi.hoisted(() => ({ lines: Array.from({ length: 500 }, (_, i) => `log line ${i}`) }));
+const log = vi.hoisted(() => ({ lines: Array.from({ length: 500 }, (_, i) => `log line ${i}`), clear: vi.fn() }));
 
 vi.mock("../context/play-context", () => ({
-  useOutputLog: () => ({ lines: log.lines }),
+  useOutputLog: () => ({ lines: log.lines, clear: log.clear }),
   useOutputLogWindow: () => {},
 }));
 vi.mock("../lib/use-dock-panel-shown", () => ({ useDockPanelShown: () => true }));
@@ -71,6 +71,28 @@ describe("OutputLogPanel", () => {
       log.lines = log.lines.slice(0, 500);
       Object.defineProperty(Element.prototype, "scrollHeight", height);
       restore();
+    }
+  });
+
+  it("empties the log from Clear, and the message that was open does not open again when it recurs", () => {
+    const lines = log.lines;
+    const panel = () => <OutputLogPanel {...({} as IDockviewPanelProps)} />;
+    try {
+      const view = render(panel());
+      fireEvent.click(screen.getAllByTestId("output-log-line")[0]!);
+      log.clear.mockImplementation(() => { log.lines = []; });
+      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+      expect(log.clear).toHaveBeenCalledTimes(1);
+      view.rerender(panel());
+      expect(screen.getByText("No Log Output")).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Clear" }) as HTMLButtonElement).disabled).toBe(true);
+      log.lines = ["log line 0"];
+      view.rerender(panel());
+      expect(screen.getAllByTestId("output-log-line")).toHaveLength(1);
+      expect(screen.queryByRole("region", { name: "Log Details" })).toBeNull();
+    } finally {
+      log.lines = lines;
+      log.clear.mockReset();
     }
   });
 

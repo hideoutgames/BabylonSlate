@@ -1,7 +1,8 @@
 import { act, cleanup, render, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createDefaultScene, createEmptyProject, ok } from "@haptic/core";
-import { PlayProvider, usePlay } from "./play-context";
+import { PlayProvider, useOutputLog, usePlay } from "./play-context";
 import type { TracePayload } from "@haptic/debugger";
 import type { PlaySessionResult } from "../services/play-session";
 import type { GameSessionOwner, GameSessionTicket } from "../services/game-session-owner";
@@ -152,13 +153,13 @@ function sceneViewport(): SimulationViewport & { suspend: ReturnType<typeof vi.f
   };
 }
 
-async function renderPlay() {
+async function renderPlay(children?: ReactNode) {
   const controls = { current: null as unknown as ReturnType<typeof usePlay> };
   function Consumer() {
     controls.current = usePlay();
     return null;
   }
-  const view = render(<PlayProvider><Consumer /></PlayProvider>);
+  const view = render(<PlayProvider><Consumer />{children}</PlayProvider>);
   const viewport = sceneViewport();
   act(() => { controls.current.registerSimulationViewport(viewport); });
   return { controls, view, viewport };
@@ -278,6 +279,29 @@ it("saves each trace as its recording ends, and opens the last one once the game
   await act(async () => { await controls.current.sessionOwner.stop(); });
   await waitFor(() => expect(host.traces.open).toHaveBeenCalledOnce());
   expect(host.traces.open.mock.calls.map(([opened]: unknown[]) => opened)).toEqual([last]);
+});
+
+it("keeps the Output Log's lines from one Play to the next until it is cleared, with those still on their way", async () => {
+  const log = { current: null as unknown as ReturnType<typeof useOutputLog> };
+  function LogConsumer() {
+    log.current = useOutputLog();
+    return null;
+  }
+  const { controls, view } = await renderPlay(<LogConsumer />);
+  for (const line of ["First Play", "Second Play"]) {
+    host.acquired = null;
+    await presentPlay(controls, view, playResult(Promise.resolve(true), Promise.resolve()));
+    act(() => controls.current.appendLog(line));
+    await act(async () => { await controls.current.sessionOwner.stop(); });
+    await waitFor(() => expect(controls.current.sessionState.lifecycle).toBe("idle"));
+  }
+  await waitFor(() => expect(log.current.lines).toEqual(expect.arrayContaining(["First Play", "Second Play"])));
+
+  // A line logged in the same frame, before the press, has not shown yet: it goes too.
+  act(() => { controls.current.appendLog("Just Before"); log.current.clear(); });
+  expect(log.current.lines).toEqual([]);
+  act(() => controls.current.appendLog("Just After"));
+  await waitFor(() => expect(log.current.lines).toEqual(["Just After"]));
 });
 
 it("opens the Session Report with the errors End Play raised after Play closed", async () => {

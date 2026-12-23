@@ -39,7 +39,7 @@ A scene opens with these windows:
 | Viewport | The 3D or 2D view of the scene. Select, move and frame actors here. |
 | Outliner | Every actor in the scene, in folders and parent–child order. |
 | Inspector | Settings for the selected actor and its components. |
-| Output Log | Messages from the editor and from Play. |
+| Output Log | Messages from the editor and from Play. **Clear** empties it. |
 | Compiler Results | Errors and warnings from compiling scripts. While there are none it shows only its tab; the first one opens it, after you finish a drag that is under way. When the last one is fixed it closes again, unless you have used the window in the meantime. |
 
 The arrow at the end of the **Output Log** and **Compiler Results** tabs collapses and opens their window. Tapping one of the tabs opens it too. A window you opened this way, or have pressed, scrolled or resized since it opened by itself, stays open until you collapse it, and so does one that already listed problems when its tab opened. When a window opens beside or under a graph, the graph moves just enough to keep the selected node in view.

@@ -19,14 +19,29 @@ import { useFollowOutput } from "../lib/use-follow-output";
 
 export function OutputLogPanel({ api }: IDockviewPanelProps) {
   useOutputLogWindow(useDockPanelShown(api));
-  const { lines } = useOutputLog();
+  const { lines, clear } = useOutputLog();
   const rowHeight = useListRowHeight();
   const { endRef } = useFollowOutput(lines);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [selectedMessage, setSelectedMessage] = useState<string | null>(null);
   const selected = selectedMessage && lines.includes(selectedMessage) ? selectedMessage : null;
   return (
-    <PanelFrame data-testid="output-log-panel">
+    <PanelFrame
+      data-testid="output-log-panel"
+      toolbar={
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={lines.length === 0}
+          onClick={() => {
+            clear();
+            setSelectedMessage(null);
+          }}
+        >
+          Clear
+        </Button>
+      }
+    >
       {lines.length === 0 ? (
         <Empty>
           <EmptyTitle>No Log Output</EmptyTitle>

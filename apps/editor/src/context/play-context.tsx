@@ -195,6 +195,12 @@ function PlayDiagnosticsProvider({ children }: { children: ReactNode }) {
         frame.cancel();
         commit();
       },
+      /** Empties the log, with the lines not shown yet. */
+      clear() {
+        frame.cancel();
+        pending = [];
+        setLogLines([]);
+      },
     };
   });
   useEffect(() => () => logFeed.flush(), [logFeed]);
@@ -210,7 +216,7 @@ function PlayDiagnosticsProvider({ children }: { children: ReactNode }) {
     }),
     [appendLog],
   );
-  const outputLog = useMemo(() => ({ lines: logLines }), [logLines]);
+  const outputLog = useMemo(() => ({ lines: logLines, clear: logFeed.clear }), [logLines, logFeed]);
   return (
     <PlayDiagnosticsActionsContext.Provider value={actions}>
       <OutputLogContext.Provider value={outputLog}>
