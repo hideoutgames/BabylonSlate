@@ -12,6 +12,7 @@ import type {
   RenderTargetMode,
   RuntimeAssetPreloadOptions,
   SaveGameInfo,
+  SaveGameLoadInfo,
   SaveGameMigration,
   SaveGameMigrationData,
   SaveGameOptions,
@@ -88,7 +89,7 @@ export interface ScriptContext {
   saveGameFieldNamed(name: unknown): { id: string; type: string; container: "single" | "array" | "map" } | null;
   newGame(): Promise<SaveGameResult<Record<string, SaveGameValue>>>;
   saveGame(options?: SaveGameOptions): Promise<SaveGameResult<SaveGameInfo>>;
-  loadGame(options?: SaveGameOptions): Promise<SaveGameResult<SaveGameInfo>>;
+  loadGame(options?: SaveGameOptions): Promise<SaveGameResult<SaveGameLoadInfo>>;
   listSaves(options?: { profile?: string }): Promise<SaveGameResult<SaveGameInfo[]>>;
   deleteSave(options?: SaveGameOptions): Promise<SaveGameResult<void>>;
   registerSaveActor(actor: EngineObject | null, persistentId?: string): void;

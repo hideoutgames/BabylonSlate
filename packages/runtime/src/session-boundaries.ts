@@ -261,10 +261,11 @@ export class SessionBoundaries {
       },
       stageState: (saved, data) => {
         const staged = state.stage(saved);
-        state.validateDataReferences(data, options.definition, staged);
+        if (staged.restores) state.validateDataReferences(data, options.definition, staged);
+        else state.clearDataReferences(data, options.definition);
         return staged;
       },
-      applyState: (staged) => { assertRunning(); state.apply(staged); },
+      applyState: (staged) => { assertRunning(); return state.apply(staged); },
       resetState: () => { assertRunning(); state.reset(); },
       onGameLoaded: (info) => {
         this.pendingGameLoaded = () => {

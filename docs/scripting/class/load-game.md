@@ -23,11 +23,14 @@ Restores the game from a saved slot.
 | Error | String | Why the node failed; empty on success. |
 | Error Code | String | Empty on success; otherwise missing, corrupt, incompatible, storage-full, unavailable, invalid or apply-failed. |
 | Save | SaveGameInfo | Details of the save that was loaded: its slot, profile, sequence number and time. |
+| Actors Restored | Bool | True when the current Scene is the one the save was made in, so its saved actors were restored. False when they were skipped, or the node failed. |
+| Saved Scene | Scene Asset | The Scene the save was made in, for Change Scene. None if the node fails. |
 
 ## Notes
 
 - Waits until it finishes, then runs **Completed** or **Failed**; a failed load leaves the current game unchanged.
+- A save made in another Scene still loads: its Save Game fields are restored, its saved actors are skipped, and the current Scene's actors stay as they are. To restore the actors, run [**Change Scene**](change-scene.md) with **Saved Scene** and load again once it has loaded ([Games with several levels](../save-games.md#games-with-several-levels)).
 - A slot with no save runs **Failed** with the error code missing.
-- [**Event On Game Loaded**](event-on-game-loaded.md) runs on the Game Instance and Game Subsystems after the saved state is restored.
+- [**Event On Game Loaded**](event-on-game-loaded.md) runs on the Game Instance and Game Subsystems after the saved state is restored, also when the saved actors were skipped.
 - Latent: the node finishes later without pausing the rest of the game.
 - If the object that ran the node is destroyed before it finishes, the operation still completes but neither **Completed** nor **Failed** runs.

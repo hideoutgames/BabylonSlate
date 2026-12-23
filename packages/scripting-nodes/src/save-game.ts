@@ -1,5 +1,5 @@
 import {
-  arrayOf, mapOf, objectRef, assetRef, BOXED_WILDCARD, EXEC, INT, STRING,
+  arrayOf, mapOf, objectRef, assetRef, BOOL, BOXED_WILDCARD, EXEC, INT, STRING,
   defaultValueLiteral, pin, pinTypeForMember, structRef, type NodeDefinition, type PinType,
 } from "@haptic/scripting";
 import { outputPinType, shareIfContainerType } from "./cow-helpers";
@@ -43,6 +43,8 @@ function operation(method: string, title: string, valueType?: PinType): NodeDefi
       // Failure is the Failed pin and Error, as on every latent node; Error Code names the kind for a Switch.
       pin("error", "Error", "out", STRING), pin("errorCode", "Error Code", "out", STRING),
       ...(valueType ? [pin("value", method === "listSaves" ? "Saves" : method === "newGame" ? "Save Data" : "Save", "out", valueType)] : []),
+      // A save made in another Scene loads its fields only; Change Scene to Saved Scene, then Load Game again restores its actors.
+      ...(method === "loadGame" ? [pin("actorsRestored", "Actors Restored", "out", BOOL), pin("savedScene", "Saved Scene", "out", assetRef("Scene"))] : []),
     ],
     codegen: (ctx) => {
       const result = `__save_${ctx.node.id.replace(/[^A-Za-z0-9_$]/g, "_")}`;
@@ -52,7 +54,13 @@ function operation(method: string, title: string, valueType?: PinType): NodeDefi
       ctx.emit(`const ${result} = (yield ctx.${method}(${args}));`);
       ctx.emit(`${ctx.output("error")} = ${result}.ok ? "" : ${result}.error.message;`);
       ctx.emit(`${ctx.output("errorCode")} = ${result}.ok ? "" : ${result}.error.code;`);
-      if (valueType) ctx.emit(`${ctx.output("value")} = ${result}.ok ? ${result}.value : ${defaultValueLiteral(valueType)};`);
+      if (method === "loadGame" && valueType) {
+        // Save holds a SaveGameInfo alone, as List Saves gives it.
+        ctx.emit(`const { actorsRestored: ${result}_restored = false, savedScene: ${result}_scene = "", ...${result}_info } = ${result}.ok ? ${result}.value : ${defaultValueLiteral(valueType)};`);
+        ctx.emit(`${ctx.output("value")} = ${result}_info;`);
+        ctx.emit(`${ctx.output("actorsRestored")} = ${result}_restored;`);
+        ctx.emit(`${ctx.output("savedScene")} = ${result}_scene;`);
+      } else if (valueType) ctx.emit(`${ctx.output("value")} = ${result}.ok ? ${result}.value : ${defaultValueLiteral(valueType)};`);
       ctx.branch?.(`${result}.ok`, "Completed", "Failed");
     },
   };

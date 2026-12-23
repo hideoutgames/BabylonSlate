@@ -1,6 +1,6 @@
 /**
  * When an Animation Graph component runs (`tickMode`): Always (the default) evaluates and poses every frame; When
- * Visible evaluates every frame but poses the actor only while a camera can see it (or its shadow); Never stops the
+ * Visible evaluates every frame, seen or not, but poses the actor only while a camera can see it (or its shadow); Never stops the
  * graph, which holds its pose and fires no events.
  */
 export const ANIMATION_TICK_MODES = ["always", "whenVisible", "never"] as const;

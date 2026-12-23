@@ -260,6 +260,35 @@ describe("Code documents and their .ts file", () => {
     await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));
   });
 
+  it.each(["open with unsaved edits", "closed"])("renames a Class in a .ts edited outside, with its tab %s", async (tab) => {
+    const actions = await openCodeProject();
+    const hero = await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: openCode().source.replace("extends Actor", "extends Hero") }));
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    const open = tab !== "closed";
+    const mine = `${openCode().source}// mine\n`;
+    if (open) await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: mine }));
+    else act(() => actions.closeDocument(CODE_ID));
+    await editOutside("export default class Mover extends Hero {} // theirs\n");
+
+    await act(() => actions.renameAsset(hero.header.guid, "Champion"));
+
+    // The file keeps the outside edit, never the tab's text, and only its Class name follows.
+    const theirs = "export default class Mover extends Champion {} // theirs\n";
+    expect(await (await outside()).readText(SOURCE)).toBe(theirs);
+    if (!open) {
+      await act(() => actions.openDocument(CODE_REF));
+      expect(openCode().source).toBe(theirs);
+      return;
+    }
+    expect(await act(() => actions.saveAll())).toBe("source-changed");
+    expect(await (await outside()).readText(SOURCE)).toBe(theirs);
+    expect(openCode().source).toBe(mine.replace("extends Hero", "extends Champion"));
+    expect(codeDirty()).toBe(true);
+    await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));
+  });
+
   it("Reload From Disk takes the file's text over unsaved edits", async () => {
     const actions = await openCodeProject();
     await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// mine\n` }));

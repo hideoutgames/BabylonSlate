@@ -1,4 +1,4 @@
-import { SaveGameError, newGuid, type SaveGameDefinition, type SaveGameValue, type Transform } from "@haptic/core";
+import { SaveGameError, newGuid, type SaveGameDefinition, type SaveGameStateReport, type SaveGameValue, type Transform } from "@haptic/core";
 import {
   Actor, ActorComponent, EngineObject, classVariableValuesByName, hydrateClassVariableValue, isLockedEngineClassId,
   type VariableDef, type World,
@@ -50,6 +50,8 @@ interface TrackedActor {
 }
 interface StagedWorldSave {
   snapshot: WorldSave;
+  /** False for a save made in another Scene: its actors do not exist here, so the load leaves them and the world alone. */
+  restores: boolean;
   prepared: Map<string, Actor>;
   targets: Map<string, Actor>;
   /** By saved actor id: the values a load writes, resolved from their member ids. */
@@ -204,6 +206,17 @@ export class SaveGameWorld {
       }
     }
     if (staged) (staged as StagedWorldSave).dataReferences = references;
+  }
+
+  /** Field values loaded from a save of another Scene: an Actor Reference field names an actor of that Scene, so it is empty here. */
+  clearDataReferences(data: object, definition: SaveGameDefinition): void {
+    const values = data as Record<string, SaveGameValue>;
+    for (const { name, type, container } of definition.fields) {
+      if (type !== "actor") continue;
+      const value = values[name];
+      values[name] = !Array.isArray(value) ? null
+        : value.map((entry) => container === "map" ? { ...(entry as Record<string, SaveGameValue>), value: null } : null);
+    }
   }
 
   findActor(id: string): Actor | undefined {
@@ -453,9 +466,9 @@ export class SaveGameWorld {
     if (!record(value) || value.version !== 1 || typeof value.sceneId !== "string" || !Array.isArray(value.actors)) {
       throw new SaveGameError("corrupt", "Invalid saved world state.");
     }
-    if (value.sceneId !== this.scene) throw new SaveGameError("incompatible", "Load the saved scene before loading this game.");
     const snapshot = structuredClone(value) as unknown as WorldSave;
     const prepared = new Map<string, Actor>();
+    if (snapshot.sceneId !== this.scene) return { snapshot, restores: false, prepared, targets: new Map(), plans: new Map(), problems: [] };
     const targets = this.liveTargets();
     const plans = new Map<string, StagedActor>();
     const problems: string[] = [];
@@ -511,7 +524,7 @@ export class SaveGameWorld {
     // Spawned actors absent from this checkpoint must not survive loading it.
     for (const entry of this.tracked.values()) if (entry.spawned && !ids.has(entry.id)) targets.delete(entry.id);
     this.validateReferences(snapshot, targets);
-    return { snapshot, prepared, targets, plans, problems };
+    return { snapshot, restores: true, prepared, targets, plans, problems };
   }
 
   /**
@@ -568,9 +581,11 @@ export class SaveGameWorld {
     return def ? typedValuesToSaved(variableSlot(def), value, this.savedValueSchemas()) as SaveGameValue : value;
   }
 
-  apply(staged: unknown): void {
-    const { snapshot, prepared, targets, plans, problems, dataReferences = [] } = staged as StagedWorldSave;
-    if (snapshot.sceneId !== this.host.sceneId()) throw new SaveGameError("incompatible", "The scene changed while the save was loading.");
+  apply(staged: unknown): SaveGameStateReport {
+    const { snapshot, restores, prepared, targets, plans, problems, dataReferences = [] } = staged as StagedWorldSave;
+    if (restores !== (snapshot.sceneId === this.host.sceneId())) throw new SaveGameError("incompatible", "The scene changed while the save was loading.");
+    const report = { actorsRestored: restores, savedScene: snapshot.sceneId };
+    if (!restores) return report;
     this.validateReferences(snapshot, new Map(targets));
     for (const id of dataReferences) {
       const target = targets.get(id);
@@ -656,6 +671,7 @@ export class SaveGameWorld {
     if (problems.length) {
       this.finishCommit(() => this.host.reportWarning("save.values_not_restored", `The loaded save has values the game no longer takes. ${problems.join(" ")}`));
     }
+    return report;
   }
 
   /** After committing destruction, host notification faults are diagnostics,

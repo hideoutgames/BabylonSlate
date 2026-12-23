@@ -223,6 +223,7 @@
 | `code.editor_library` | An Editor Function Library is called outside editor utilities. Call it only from Editor Utility Objects and Editor Function Libraries. |
 | `code.engine_unknown` | `Engine.` names something that is not an engine function. Use one that exists, or check its spelling. |
 | `code.engine_await` | An engine function that waits is called without `await`. Await it inside an `async` method. |
+| `code.async_dropped` | An `async` method is started without `await` or `return` in a function that is not `async`, so engine functions fail in it after its first wait. [Await or return it](code.md#await-or-return-async-methods). |
 | `code.engine_for_await` | `for await` is used in Code that calls engine functions. Await each value in a loop instead. |
 | `code.engine_value` | `Engine` or `Math` is used as a value, which includes every function in the compiled code. Call the functions directly. |
 | `code.engine_member_value` | `this[…]` includes every engine member in the compiled code. Name the member directly. |
