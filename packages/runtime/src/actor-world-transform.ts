@@ -28,6 +28,14 @@ export function actorWorldTransform(
     chain.push(parent.transform);
     parentId = actorParentGuid(parent);
   }
+  return composeTransformChain(chain);
+}
+
+/**
+ * The pose of a chain's first transform in the frame above its last: each composes under the next. A chain of one is
+ * that transform itself.
+ */
+export function composeTransformChain(chain: readonly Transform[]): Transform {
   let transform = chain[chain.length - 1]!;
   // A sheared ancestor continues through its exact matrix, not its TRS.
   let shear: AffineTransform | undefined;

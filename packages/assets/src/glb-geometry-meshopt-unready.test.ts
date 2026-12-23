@@ -3,7 +3,7 @@ import { gltfGeometryDecodersReady } from "./gltf-geometry-decoders";
 import { cookComplexCollision } from "./mesh-collision";
 import { normalizeModelPayload } from "./model-payload";
 
-/** Geometry at the file's own scale (Import Scale 1), so positions read as the fixture wrote them. */
+/** Geometry at the file's own scale (Import Scale 1), so positions read as the fixture wrote them, mirrored in X. */
 const AT_SOURCE_SCALE = normalizeModelPayload({ importScale: 1 });
 import { meshoptBoxGlb } from "./test-support/meshopt-gltf";
 
@@ -19,7 +19,7 @@ it("reports meshopt geometry cooked before the decoder loaded as a problem, and 
   const { mesh, problem } = cookComplexCollision(required, AT_SOURCE_SCALE);
   expect(problem).toBeNull();
   expect(Array.from(mesh!.positions)).toEqual([
-    -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5, -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5,
+    0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
   ]);
   expect(mesh!.indices).toHaveLength(36);
 });

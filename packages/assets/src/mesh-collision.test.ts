@@ -235,6 +235,7 @@ function singlePrimitive(node: Record<string, unknown>, primitive: Record<string
   return { meshes: [{ primitives: [{ attributes: { POSITION: 0 }, ...primitive }] }], nodes: [{ mesh: 0, ...node }] };
 }
 
+/** Positions come mirrored in X and triangles turned round, as Babylon's glTF loader draws the file. */
 function cooked(source: Uint8Array) {
   const { mesh, problem } = cookComplexCollision(source, { materialSlots: [], skeletonGuid: null, importScale: 1, simpleColliders: [], autoLod: true });
   return { positions: mesh && Array.from(mesh.positions), indices: mesh && Array.from(mesh.indices), problem };
@@ -249,14 +250,14 @@ describe("cookComplexCollision reads glTF geometry as the spec defines it", () =
       bufferViews: [{ buffer: 0, byteLength: 24, byteStride: 8 }],
       accessors: [{ bufferView: 0, componentType: UNSIGNED_SHORT, normalized: true, count: 3, type: "VEC3" }],
     }, binOf(new Uint16Array([0, 0, 0, 0, 65535, 0, 0, 0, 0, 65535, 0, 0])));
-    expect(cooked(unsignedShort)).toEqual({ positions: [-1, 0, 0, 1, 0, 0, -1, 2, 0], indices: [0, 1, 2], problem: null });
+    expect(cooked(unsignedShort)).toEqual({ positions: [1, 0, 0, -1, 0, 0, 1, 2, 0], indices: [0, 2, 1], problem: null });
     // Signed bytes map to [-1, 1] with -128 clamped to -1; a node matrix scales them by 10.
     const signedByte = glbOf({
       ...singlePrimitive({ matrix: [10, 0, 0, 0, 0, 10, 0, 0, 0, 0, 10, 0, 0, 0, 0, 1] }),
       bufferViews: [{ buffer: 0, byteLength: 12, byteStride: 4 }],
       accessors: [{ bufferView: 0, componentType: BYTE, normalized: true, count: 3, type: "VEC3" }],
     }, binOf(new Int8Array([-127, 0, 127, 0, 127, -128, 0, 0, 0, 127, -127, 0])));
-    expect(cooked(signedByte).positions).toEqual([-10, 0, 10, 10, -10, 0, 0, 10, -10]);
+    expect(cooked(signedByte).positions).toEqual([10, 0, 10, -10, -10, 0, 0, 10, -10]);
     // Integer positions that are not normalized are read as they are, and byte indices index them.
     const plainShort = glbOf({
       ...singlePrimitive({ scale: [0.5, 0.5, 0.5] }, { indices: 1 }),
@@ -266,7 +267,7 @@ describe("cookComplexCollision reads glTF geometry as the spec defines it", () =
         { bufferView: 1, componentType: UNSIGNED_BYTE, count: 6, type: "SCALAR" },
       ],
     }, binOf(new Int16Array([100, 0, 0, 0, 0, 200, 0, 0, 0, 0, -300, 0]), new Uint8Array([0, 1, 2, 2, 1, 0, 0, 0])));
-    expect(cooked(plainShort)).toEqual({ positions: [50, 0, 0, 0, 100, 0, 0, 0, -150], indices: [0, 1, 2, 2, 1, 0], problem: null });
+    expect(cooked(plainShort)).toEqual({ positions: [-50, 0, 0, 0, 100, 0, 0, 0, -150], indices: [0, 2, 1, 2, 0, 1], problem: null });
   });
 
   it("applies sparse substitutions over zeros when an accessor has no buffer view", () => {
@@ -278,7 +279,7 @@ describe("cookComplexCollision reads glTF geometry as the spec defines it", () =
         sparse: { count: 2, indices: { bufferView: 0, componentType: UNSIGNED_SHORT }, values: { bufferView: 1 } },
       }],
     }, binOf(new Uint16Array([1, 2]), new Float32Array([1, 0, 0, 0, 1, 0])));
-    expect(cooked(sparse)).toEqual({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], problem: null });
+    expect(cooked(sparse)).toEqual({ positions: [0, 0, 0, -1, 0, 0, 0, 1, 0], indices: [0, 2, 1], problem: null });
   });
 
   it("turns strips and fans into triangle lists and skips lines", () => {
@@ -298,7 +299,7 @@ describe("cookComplexCollision reads glTF geometry as the spec defines it", () =
     const { positions, indices } = cooked(modes);
     expect(positions).toHaveLength(8 * 3);
     // Strip over vertices 0-3, then the fan over its copy at 4-7.
-    expect(indices).toEqual([0, 1, 2, 1, 3, 2, 5, 7, 4, 7, 6, 4]);
+    expect(indices).toEqual([0, 2, 1, 1, 2, 3, 5, 4, 7, 7, 4, 6]);
   });
 
   // The compressed payload is never valid float data: a reader that ignores the extension cooks garbage or reads
@@ -336,7 +337,7 @@ describe("cookComplexCollision reads glTF geometry as the spec defines it", () =
       bufferViews: [{ buffer: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 40 }],
       accessors: [{ bufferView: 0, componentType: FLOAT, count: 3, type: "VEC3" }],
     }, binOf(fallbackPositions, compressed));
-    expect(cooked(withFallback)).toEqual({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], problem: null });
+    expect(cooked(withFallback)).toEqual({ positions: [0, 0, 0, -1, 0, 0, 0, 1, 0], indices: [0, 2, 1], problem: null });
   });
 });
 

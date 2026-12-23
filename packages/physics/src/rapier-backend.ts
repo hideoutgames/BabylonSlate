@@ -218,6 +218,7 @@ type RapierRigidBody = {
   setLinearDamping(damping: number): void;
   setAngularDamping(damping: number): void;
   setAdditionalMass(mass: number, wakeUp: boolean): void;
+  setAdditionalMassProperties(mass: number, centerOfMass: { x: number; y: number }, principalAngularInertia: number, wakeUp: boolean): void;
   lockRotations(locked: boolean, wakeUp: boolean): void;
   setEnabledTranslations(x: boolean, y: boolean, wakeUp: boolean): void;
   recomputeMassPropertiesFromColliders(): void;
@@ -442,6 +443,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     this.world.removeRigidBody(record.body);
     this.bodies.delete(bodyId);
     this.dynamicBodies.delete(record);
+    this.forgetReporting(record.desc.actorId);
     this.queriesDirty = true;
   }
 
@@ -695,6 +697,13 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     this.reportingByActor.set(actorId, enabled);
   }
 
+  /** Drops an actor's reporting once it has no body, as Havok does with the body: spawned actors never reuse their ids. */
+  private forgetReporting(actorId: string): void {
+    if (!this.reportingByActor.has(actorId)) return;
+    for (const body of this.bodies.values()) if (body.desc.actorId === actorId) return;
+    this.reportingByActor.delete(actorId);
+  }
+
   private isActorReporting(actorId: string): boolean {
     return this.reportingByActor.get(actorId) ?? true;
   }
@@ -763,10 +772,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       colliderDesc
         .setTranslation(desc.translation!.x, desc.translation!.y)
         .setRotation(quatToPlanarAngle(desc.rotation!));
-      // Hosted child shapes are massless: the host keeps the mass and center
-      // of mass that its authored mass and its own colliders give it.
-      if (desc.actorId !== undefined && desc.actorId !== body.desc.actorId)
-        colliderDesc.setDensity(0);
+      // `distributeMass` gives the solid ones their share of the authored mass.
+      colliderDesc.setDensity(0);
       return { desc, colliderDesc };
     });
     const provisional: ColliderRecord[] = [];
@@ -803,24 +810,29 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
 
   /**
    * The authored mass replaces the colliders' default density: the body's own
-   * colliders share it in proportion to their areas, so their geometry still
-   * gives the center of mass and inertia. Hosted child shapes stay massless. A
-   * body without own area (no colliders, or only chains) carries it as
-   * additional mass.
+   * solid colliders share it in proportion to their areas, so their geometry
+   * still gives the center of mass and inertia. Hosted child shapes are
+   * massless beside them and carry it only when the body has none of its own;
+   * triggers never do. A body with no solid area (no colliders, or only
+   * triggers and chains) has its mass at its origin.
    */
   private distributeMass(record: BodyRecord): void {
     const mass = Math.max(record.desc.mass, 1e-6);
     const own: RapierCollider[] = [];
-    let area = 0;
-    for (const collider of this.colliders.values()) {
-      if (collider.desc.bodyId !== record.desc.id ||
-        (collider.desc.actorId ?? record.desc.actorId) !== record.desc.actorId) continue;
-      own.push(collider.collider);
-      area += collider.collider.volume();
+    const hosted: RapierCollider[] = [];
+    for (const { desc, collider } of this.colliders.values()) {
+      if (desc.bodyId !== record.desc.id || desc.isTrigger) continue;
+      ((desc.actorId ?? record.desc.actorId) === record.desc.actorId ? own : hosted).push(collider);
     }
-    for (const collider of own)
+    const areaOf = (colliders: RapierCollider[]) => colliders.reduce((sum, collider) => sum + collider.volume(), 0);
+    const [carrying, massless] = areaOf(own) > 0 ? [own, hosted] : [hosted, own];
+    const area = areaOf(carrying);
+    for (const collider of carrying)
       collider.setMass(area > 0 ? (mass * collider.volume()) / area : 0);
-    record.body.setAdditionalMass(area > 0 ? 0 : mass, true);
+    for (const collider of massless) collider.setMass(0);
+    // Rapier spreads a plain additional mass over massless colliders, triggers included; explicit properties stay put.
+    if (area > 0) record.body.setAdditionalMass(0, true);
+    else record.body.setAdditionalMassProperties(mass, { x: 0, y: 0 }, 0, true);
     // Impulses before the next step already see the new mass.
     record.body.recomputeMassPropertiesFromColliders();
   }
@@ -1290,8 +1302,10 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     return a && b ? colliderPairResponse(a, b) : "ignore";
   }
 
-  private isCharacterBody(bodyId: string): boolean {
-    for (const character of this.characters.values()) if (character.desc.bodyId === bodyId) return true;
+  /** Whether a character controller alone moves the body: a Dynamic one still simulates between its moves. */
+  private isCharacterBody(body: BodyRecord): boolean {
+    if (body.desc.motionType === "dynamic") return false;
+    for (const character of this.characters.values()) if (character.desc.bodyId === body.desc.id) return true;
     return false;
   }
 
@@ -1328,8 +1342,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     // A character controller stops its capsule a skin short of every surface, so it never touches a Static or
     // Kinematic body; Rapier's contact margin would still report one once it arrives fast. As on Havok, no hit.
     if (response !== "overlap" && started &&
-      ((this.isCharacterBody(bodyA.desc.id) && bodyB.desc.motionType !== "dynamic") ||
-        (this.isCharacterBody(bodyB.desc.id) && bodyA.desc.motionType !== "dynamic"))) return;
+      ((this.isCharacterBody(bodyA) && bodyB.desc.motionType !== "dynamic") ||
+        (this.isCharacterBody(bodyB) && bodyA.desc.motionType !== "dynamic"))) return;
     if (response === "overlap") {
       if (started) {
         if (this.triggerPairs.has(key)) {

@@ -176,6 +176,8 @@ export function defaultPropertiesFor(
   physicsWorld: PhysicsWorldKind = "3d",
   viewportMode: ViewportMode = "3d",
   siblings: readonly SerializedComponent[] = [],
+  /** The component the new one goes under; null: the actor itself. */
+  parentId: string | null = null,
 ): Record<string, unknown> {
   const defaults = defaultComponentAuthoringProperties(classId, physicsWorld, viewportMode);
   // A new 2D Button or 2D Panel sizes itself to what it holds (it keeps its own size while it holds nothing).
@@ -193,7 +195,7 @@ export function defaultPropertiesFor(
   }
   if (classId !== "ColliderComponent") return defaults;
   const shape = defaults.shape as { kind: Parameters<typeof fittedColliderShape>[0] };
-  return { ...defaults, shape: fittedColliderShape(shape.kind, siblings) ?? defaults.shape };
+  return { ...defaults, shape: fittedColliderShape(shape.kind, siblings, parentId) ?? defaults.shape };
 }
 
 export function addableComponentsForHost(options: {

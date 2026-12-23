@@ -439,7 +439,12 @@ function positionAccessor(primitive: Record<string, unknown>): number {
   return typeof position === "number" ? position : -1;
 }
 
-/** Appends one primitive's baked xyz triples and re-based triangle-list indices; points and lines add nothing. */
+/**
+ * Appends one primitive's baked xyz triples and re-based triangle-list indices; points and lines add nothing. Babylon's
+ * glTF loader brings a file into our left-handed space with a Y half-turn and a negative Z scale, together a mirror of
+ * X. The same mirror is applied here, after the node transforms, and each triangle is turned round with it, so
+ * (b − a) × (c − a) still points out of the front face.
+ */
 function appendPrimitive(
   json: Record<string, unknown>,
   bin: Uint8Array,
@@ -460,7 +465,8 @@ function appendPrimitive(
   for (let i = 0; i + 2 < raw.length; i += 3, count++) {
     const x = raw[i]!, y = raw[i + 1]!, z = raw[i + 2]!;
     positions.push(
-      (world[0]! * x + world[4]! * y + world[8]! * z + world[12]!) * scale,
+      // `0 -` keeps a point on the mirror plane at +0.
+      0 - (world[0]! * x + world[4]! * y + world[8]! * z + world[12]!) * scale,
       (world[1]! * x + world[5]! * y + world[9]! * z + world[13]!) * scale,
       (world[2]! * x + world[6]! * y + world[10]! * z + world[14]!) * scale,
     );
@@ -468,15 +474,14 @@ function appendPrimitive(
   const order = typeof primitive.indices === "number"
     ? accessorValues(json, bin, primitive.indices, 1, GLTF_MAX_PRIMITIVE_INDICES)
     : Array.from({ length: count }, (_, i) => i);
+  const triangle = (a: number, b: number, c: number) => indices.push(base + a, base + c, base + b);
   if (mode === TRIANGLES) {
-    for (let i = 0; i + 2 < order.length; i += 3) indices.push(base + order[i]!, base + order[i + 1]!, base + order[i + 2]!);
+    for (let i = 0; i + 2 < order.length; i += 3) triangle(order[i]!, order[i + 1]!, order[i + 2]!);
   } else if (mode === TRIANGLE_STRIP) {
     // Strip triangle i is (i, i + 1 + i % 2, i + 2 - i % 2), so every triangle keeps the strip's winding.
-    for (let i = 0; i + 2 < order.length; i++) {
-      indices.push(base + order[i]!, base + order[i + 1 + (i % 2)]!, base + order[i + 2 - (i % 2)]!);
-    }
+    for (let i = 0; i + 2 < order.length; i++) triangle(order[i]!, order[i + 1 + (i % 2)]!, order[i + 2 - (i % 2)]!);
   } else {
-    for (let i = 0; i + 2 < order.length; i++) indices.push(base + order[i + 1]!, base + order[i + 2]!, base + order[0]!);
+    for (let i = 0; i + 2 < order.length; i++) triangle(order[i + 1]!, order[i + 2]!, order[0]!);
   }
 }
 
@@ -563,7 +568,7 @@ export function extractGltfPositions(
 }
 
 /**
- * Rest-pose triangles with node transforms and Import Scale baked, packed for transfer; `mesh` is null when the model
+ * Rest-pose triangles in the Model's local space ({@link GltfTriangles}), packed for transfer; `mesh` is null when the model
  * has no triangles or its geometry cannot be read, and `problem` then says why for the latter.
  */
 export function readGltfCollisionMesh(
@@ -594,14 +599,17 @@ export function extractGltfCollisionMesh(
   return readGltfCollisionMesh(bytes, importScale).mesh;
 }
 
-/** Rest-pose triangles: xyz per vertex and three indices per triangle. */
+/**
+ * Rest-pose triangles: xyz per vertex and three indices per triangle, in the Model's local space as Play draws it: node
+ * transforms and Import Scale baked, X mirrored into Babylon's left-handed space. No caller mirrors them again.
+ */
 export interface GltfTriangles {
   positions: number[];
   indices: number[];
 }
 
 /**
- * A glTF or GLB file's rest-pose triangles with node transforms and Import Scale baked; `triangles` is null when it has
+ * A glTF or GLB file's rest-pose {@link GltfTriangles}; `triangles` is null when it has
  * none or its geometry cannot be read (Draco-compressed, meshopt before the decoder loaded, or malformed), and
  * `problem` then says why for the latter. Parse once and share the result when both a collider and an occluder are
  * cooked from it.
@@ -700,7 +708,8 @@ export function readGltfPositionBounds(bytes: Uint8Array, importScale: number): 
       const y = corner & 2 ? high[1] : low[1];
       const z = corner & 4 ? high[2] : low[2];
       for (let axis = 0; axis < 3; axis++) {
-        const value = (world[axis]! * x + world[4 + axis]! * y + world[8 + axis]! * z + world[12 + axis]!) * scale;
+        const authored = (world[axis]! * x + world[4 + axis]! * y + world[8 + axis]! * z + world[12 + axis]!) * scale;
+        const value = axis === 0 ? 0 - authored : authored;
         min[axis] = Math.min(min[axis]!, value);
         max[axis] = Math.max(max[axis]!, value);
       }
