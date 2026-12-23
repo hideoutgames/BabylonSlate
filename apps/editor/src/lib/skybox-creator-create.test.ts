@@ -20,6 +20,8 @@ function atlasRgba(): Uint8Array {
   return rgba;
 }
 
+const unlocked = { lockedByOther: () => null };
+
 describe("writeSkyboxCreatorFaceAssets", () => {
   it("creates six skybox Textures in the helper folder", async () => {
     const created: Array<{ relativePath: string; guid: string; name: string }> = [];
@@ -117,6 +119,7 @@ describe("writeSkyboxCreatorFaceAssets", () => {
       deleteAsset: async (guid) => {
         deleted.push(guid);
       },
+      sourceControl: unlocked,
     });
     expect(deleted).toEqual([
       "old-px",
@@ -134,6 +137,26 @@ describe("writeSkyboxCreatorFaceAssets", () => {
       "Day_ny.hasset",
       "Day_nz.hasset",
     ]);
+  });
+
+  it("replaces no face while someone else has one of them locked, and names it", async () => {
+    const writes: string[] = [];
+    const lock = { id: "1", path: "assets/Day_nz.hasset", ownerName: "Ana", lockedAt: "", ours: false };
+    await expect(writeSkyboxCreatorFaceAssets({
+      helperPath: "assets/Day.skyboxcreator.hasset",
+      payload: {
+        sourceTextureGuid: "src-1", sourcePlacement: null,
+        generatedFaces: { px: "old-px", py: "old-py", pz: "old-pz", nx: "old-nx", ny: "old-ny", nz: "old-nz" },
+      },
+      rgba: atlasRgba(), width: 4, height: 3,
+      existingByGuid: new Map(SKYBOX_FACE_KEYS.map((key) => [`old-${key}`, { path: `assets/Day_${key}.hasset` }])),
+      occupiedPaths: new Set(SKYBOX_FACE_KEYS.map((key) => `assets/Day_${key}.hasset`)),
+      rootId: "project", pathPrefix: "assets", encodePng: () => Uint8Array.of(1), newGuid: () => "unused",
+      createAsset: async (_rootId, relativePath) => { writes.push(relativePath); },
+      deleteAsset: async (guid) => { writes.push(guid); },
+      sourceControl: { lockedByOther: (path) => (path === lock.path ? lock : null) },
+    })).rejects.toThrow("assets/Day_nz.hasset: Locked by Ana.");
+    expect(writes).toEqual([]);
   });
 
   it("writes square faces using sourcePlacement instead of contain-fit", async () => {

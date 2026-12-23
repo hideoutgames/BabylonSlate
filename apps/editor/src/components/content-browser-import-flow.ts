@@ -27,6 +27,7 @@ import { convertFbxImportBatch } from "@haptic/render/fbx-import";
 import { createAppSettingsStore, isMobilePlatform, pickImportFiles } from "@haptic/vfs";
 import { DEFAULT_MSDF_ATLAS_OPTIONS } from "@haptic/assets/msdf-atlas-options";
 import { generateAndAttachMsdfAtlas, msdfAtlasWriteBlocker, msdfGenerationBlocker, msdfProgressFraction } from "../lib/font-msdf-atlas";
+import type { LockLookup } from "../lib/locked-writes";
 import type { useDocumentActions } from "../context/document-context";
 import type { useOptionalPlay } from "../context/play-context";
 import { enqueueModelThumbnailJobs } from "../lib/model-thumbnail-queue";
@@ -40,6 +41,7 @@ export interface ContentBrowserImportFlowDeps extends Pick<
   "refreshAssetRegistry"
 > {
   assetRegistry: AssetRegistry | null;
+  sourceControl: LockLookup;
   /** The open folder's content root and path, where imported assets go. */
   selectedRoot: ReturnType<typeof contentBrowserFolderOps>;
   /** Every folder the Content Browser lists, so a ZIP's folder takes a free name. */
@@ -207,15 +209,16 @@ async function generateImportedFontAtlases(
   assetRegistry: AssetRegistry,
   fontGuids: readonly string[],
   importedMsdfFamilies: ReadonlySet<string>,
-  context: { signal: AbortSignal; errors: string[]; onPhase: (patch: Partial<ImportProgress>) => void },
+  context: { sourceControl: LockLookup; signal: AbortSignal; errors: string[]; onPhase: (patch: Partial<ImportProgress>) => void },
 ): Promise<void> {
+  const { sourceControl } = context;
   const pending = fontGuids.flatMap((guid) => {
     const asset = assetRegistry.getByGuid(guid);
     if (!asset) return [];
     const font = normalizeFontPayload(asset.header.payload, asset.header.name);
     if (importedMsdfFamilies.has(font.family.toLowerCase()) || importedMsdfFamilies.has(asset.header.name.toLowerCase())) return [];
     // A read-only root (Engine Content) is skipped silently: its Fonts keep the atlas they ship.
-    if (msdfAtlasWriteBlocker(assetRegistry, guid) !== null) return [];
+    if (msdfAtlasWriteBlocker(assetRegistry, guid, sourceControl) !== null) return [];
     return msdfGenerationBlocker(font) === null && !font.representations.msdfJson && !font.representations.msdfPng ? [{ guid, path: asset.path, name: font.family }] : [];
   });
   for (const [index, font] of pending.entries()) {
@@ -224,6 +227,7 @@ async function generateImportedFontAtlases(
     context.onPhase({ phase, completed: index, total: pending.length, fraction: 0 });
     try {
       await generateAndAttachMsdfAtlas(assetRegistry, font.guid, { ...DEFAULT_MSDF_ATLAS_OPTIONS }, {
+        sourceControl,
         signal: context.signal,
         onProgress: (progress) => context.onPhase({ fraction: msdfProgressFraction(progress) }),
       });
@@ -240,7 +244,7 @@ async function generateImportedFontAtlases(
  * behind the cancelable Importing dialog, with the errors it reports.
  */
 export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) {
-  const { assetRegistry, selectedRoot, existingFolderPaths, play, nearestTextures, busy, setBusy, refreshAssetRegistry } = deps;
+  const { assetRegistry, sourceControl, selectedRoot, existingFolderPaths, play, nearestTextures, busy, setBusy, refreshAssetRegistry } = deps;
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
   const importAbortRef = useRef<AbortController | null>(null);
   /** Shows import progress; once the import is cancelled it keeps reading Canceling. */
@@ -416,6 +420,7 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                   .filter(({ file }) => isMsdfJsonFile(file.name, file.bytes))
                   .map(({ file }) => fontFamilyFromRepresentationFileName(file.name).toLowerCase()));
                 await generateImportedFontAtlases(assetRegistry, createdFonts, importedMsdfFamilies, {
+                  sourceControl,
                   signal,
                   errors,
                   onPhase: (patch) => updateImportProgress(signal, patch),
@@ -456,7 +461,7 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
         importRunningRef.current = false;
       }
     },
-    [assetRegistry, existingFolderPaths, nearestTextures, play, refreshAssetRegistry, reviewExecuteScript, selectedRoot, setBusy, setImportErrors, updateImportProgress],
+    [assetRegistry, existingFolderPaths, nearestTextures, play, refreshAssetRegistry, reviewExecuteScript, selectedRoot, setBusy, setImportErrors, sourceControl, updateImportProgress],
   );
 
   const handleImport = useCallback(async () => {

@@ -1,7 +1,7 @@
 import type { ProjectSceneWriter } from "../services/project-write-admission";
 import type { SourceControlService } from "../services/source-control-service";
 
-type LockLookup = Pick<SourceControlService, "lockedByOther">;
+export type LockLookup = Pick<SourceControlService, "lockedByOther">;
 
 /**
  * Why the editor must not write `path` now: someone else holds its lock, on

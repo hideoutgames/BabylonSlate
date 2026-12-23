@@ -47,6 +47,7 @@ import {
   useDocumentActions,
   useOpenDocument,
   useRegistryState,
+  useSourceControl,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import {
@@ -273,6 +274,7 @@ function useSkyboxCreatorCreate(
   const [busy, setBusy] = useState(false);
   const { readAssetChunk, refreshAssetRegistry } = useDocumentActions();
   const { assetRegistry } = useRegistryState();
+  const { sourceControl } = useSourceControl();
   // Create awaits the image read and the face writes; its commit must start
   // from the document as it is then, not from the render that was clicked.
   const payloadRef = useRef(payload);
@@ -332,6 +334,7 @@ function useSkyboxCreatorCreate(
         createAsset: (id, relativePath, result) =>
           assetRegistry.createAsset(id, relativePath, result),
         deleteAsset: (guid) => assetRegistry.deleteAsset(guid),
+        sourceControl,
       });
       onChange({ ...normalizeSkyboxCreatorPayload(payloadRef.current), generatedFaces });
       await refreshAssetRegistry?.();

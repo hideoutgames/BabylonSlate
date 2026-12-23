@@ -9,6 +9,7 @@ import {
   type ImportResult,
   type SkyboxCreatorPayload,
 } from "@haptic/assets";
+import { lockedWriteRefusal, type LockLookup } from "./locked-writes";
 
 function relativePathUnderPrefix(
   path: string,
@@ -39,6 +40,8 @@ export async function writeSkyboxCreatorFaceAssets(options: {
     result: ImportResult,
   ) => Promise<unknown>;
   deleteAsset: (guid: string) => Promise<void>;
+  /** A face the helper made before is replaced in its own file, at once: refused while someone else has it locked. */
+  sourceControl: LockLookup;
 }): Promise<SkyboxFaces> {
   const helper = normalizeSkyboxCreatorPayload(options.payload);
   const sliced = fitSourceIntoSkyboxNet(
@@ -54,6 +57,11 @@ export async function writeSkyboxCreatorFaceAssets(options: {
     occupiedPaths: options.occupiedPaths,
     newGuid: options.newGuid,
   });
+  // Before the first write: a refusal leaves the six faces as they were.
+  for (const write of writes) {
+    const refusal = write.replace ? lockedWriteRefusal(options.sourceControl, write.path) : null;
+    if (refusal) throw new Error(`${write.path}: ${refusal}`);
+  }
   const faces = emptySkyboxFaces();
   for (const write of writes) {
     const face = sliced.faces[write.key];

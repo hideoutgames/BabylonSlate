@@ -22,6 +22,8 @@ const fontHarness = vi.hoisted(() => ({
   removeFontMsdfAtlas: vi.fn<(guid: string) => Promise<void>>(async () => {}),
   /** The worker generation (`generateMsdfAtlasInWorker`). */
   generate: vi.fn(),
+  /** Who else holds the Font's lock. */
+  lockedBy: null as string | null,
   /** The content root the Font lives in. */
   root: { id: "project", kind: "project", label: "Content", pathPrefix: "assets" } as { id: string; kind: string; label: string; pathPrefix: string; readOnly?: boolean },
 }));
@@ -74,6 +76,9 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     },
   ],
   applyAssetDocumentChange,
+  sourceControl: {
+    lockedByOther: (path: string) => (fontHarness.lockedBy && path === "assets/Display.font.hasset" ? { path, ownerName: fontHarness.lockedBy, ours: false } : null),
+  },
   projectDocument: {
     settings: {
       fonts: { defaultFontGuid: null, globalFallback: "sans-serif" },
@@ -129,6 +134,7 @@ afterEach(() => {
   fontHarness.removeFontMsdfAtlas.mockClear();
   fontHarness.generate.mockReset();
   fontHarness.root = { id: "project", kind: "project", label: "Content", pathPrefix: "assets" };
+  fontHarness.lockedBy = null;
 });
 
 const REPORT: MsdfAtlasReport = { glyphCount: 3, missing: [], kerningPairs: 0, width: 64, height: 32, instance: { wght: 650 } };
@@ -293,6 +299,28 @@ describe("Font editor", () => {
     expect(screen.getByRole("status").textContent).toBe("Engine Content is read-only, so this Font's MSDF atlas cannot change.");
     fireEvent.click(screen.getByTestId("font-generate-msdf"));
     expect(screen.queryByTestId("msdf-atlas-dialog")).toBeNull();
+  });
+  it("disables every MSDF atlas action while someone else has the Font locked and says who", () => {
+    fontHarness.content = createFontPayload("Display", { representations: { source: true, msdfJson: true, msdfPng: true } }) as unknown as Record<string, unknown>;
+    fontHarness.lockedBy = "Ana";
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    for (const id of ["font-generate-msdf", "font-import-msdf", "font-remove-msdf"]) {
+      expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(screen.getByRole("status").textContent).toContain("Locked by Ana.");
+  });
+  it("writes no atlas into a Font someone locked while it was generated", async () => {
+    fontHarness.content = createFontPayload("Display", { representations: { source: true } }) as unknown as Record<string, unknown>;
+    fontHarness.generate.mockImplementationOnce(async () => {
+      fontHarness.lockedBy = "Ana";
+      return generated();
+    });
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    fireEvent.click(screen.getByTestId("font-generate-msdf"));
+    fireEvent.click(within(await screen.findByTestId("msdf-atlas-dialog")).getByTestId("msdf-atlas-generate"));
+    const outcome = await screen.findByTestId("msdf-atlas-outcome");
+    expect(outcome.textContent).toContain("Locked by Ana.");
+    expect(fontHarness.importFile).not.toHaveBeenCalled();
   });
   it("never offers a generated atlas for a pixel font or a Font without a source", () => {
     fontHarness.content = createFontPayload("Display", { pixelSize: 12, representations: { source: true } }) as unknown as Record<string, unknown>;
