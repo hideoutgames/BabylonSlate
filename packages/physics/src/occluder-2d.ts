@@ -6,7 +6,12 @@ import type { ColliderShape, ColliderShape2D } from "./types";
  * A 2D light's shadow caster outline: flat XY pairs, `closed` for a solid shape (box, circle, capsule, polygon,
  * looped chain), open for a one-sided chain.
  */
-export type Occluder2DShape = { closed: boolean; points: number[] };
+export type Occluder2DShape = {
+  closed: boolean;
+  points: number[];
+  /** A loop merged from a tile layer's full cells: round solid ones, or round a hole in them, which is not solid. */
+  tiles?: "solid" | "hole";
+};
 
 /** Segments a circle or capsule end is drawn with. */
 const ROUND_SEGMENTS = 16;
@@ -65,7 +70,7 @@ export function transformOutlines2D(outlines: readonly Occluder2DShape[], local:
       points[index] = tx + x * cos - y * sin;
       points[index + 1] = ty + x * sin + y * cos;
     }
-    return { closed: outline.closed, points };
+    return { ...outline, points };
   });
 }
 

@@ -59,7 +59,7 @@ interface LayerOutlines<T> {
 interface OutlinePurpose<T> {
   takes: (shape: Collision2DShape) => boolean;
   place: (shapes: Collision2DShape[], frame: Collision2DFrame) => T[];
-  loop: (points: Point[]) => T;
+  loop: (points: Point[], hole: boolean) => T;
 }
 
 /**
@@ -169,7 +169,7 @@ function layerOutlines<T>(options: LayerCollisionOptions, purpose: OutlinePurpos
     const points: Point[] = [];
     for (let at = 0; at < ring.length; at += 2)
       points.push({ x: (ring[at]! - pivotX) * options.worldTileWidth, y: (ring[at + 1]! - pivotY) * options.worldTileHeight });
-    loops.set(key, { ring, shape: purpose.loop(points) });
+    loops.set(key, { ring, shape: purpose.loop(points, ringArea(ring) < 0) });
   }
   return { chunks, loops, shapes: [...loops.values()].map((loop) => loop.shape).concat(...[...chunks.values()].map((chunk) => chunk.placed)) };
 }
@@ -183,7 +183,7 @@ const PHYSICS: OutlinePurpose<Collision2DGeometry> = {
 const lightPurpose = (takes: OutlinePurpose<Collision2DOutline>["takes"]): OutlinePurpose<Collision2DOutline> => ({
   takes,
   place: collision2DLightOutlines,
-  loop: (points) => ({ closed: true, points: points.flatMap((point) => [point.x, point.y]) }),
+  loop: (points, hole) => ({ closed: true, points: points.flatMap((point) => [point.x, point.y]), tiles: hole ? "hole" : "solid" }),
 });
 const LIGHT = lightPurpose((shape) => collision2DBlocksLight(shape.blocks));
 const LIGHT_ONLY = lightPurpose((shape) => shape.blocks === "light");
@@ -307,8 +307,9 @@ function edgeKey(x0: number, y0: number, x1: number, y1: number): number {
 
 /**
  * The closed loops around all chunks' cells, as corner vertices (`x, y` pairs) by `edgeKey` of the loop's first edge.
- * Two chunks' cells share an edge only on a chunk border, once in each direction; what remains leaves every vertex as
- * often as it enters, so each walk closes.
+ * Two chunks' cells share an edge only on a chunk border, once in each direction. Every loop runs with its solid cells on
+ * the left, so one round solid cells turns counter-clockwise (`ringArea` above 0) and one round a hole clockwise; where
+ * two cells meet only at a corner, each keeps to its own.
  */
 function mergedRings(chunkEdges: readonly (readonly number[])[], chunkSize: number): Map<number, number[]> {
   const edges: number[] = [];
@@ -332,42 +333,42 @@ function mergedRings(chunkEdges: readonly (readonly number[])[], chunkSize: numb
   // One flag per edge, set once cancelled or walked.
   const used = new Uint8Array(edges.length / 4);
   for (const edge of cancelled) used[edge / 4] = 1;
-  // Each vertex's edges, by their position in `edges`.
-  const incident = new Map<number, number[]>();
-  const meet = (key: number, edge: number) => {
-    const list = incident.get(key);
-    if (list) list.push(edge);
-    else incident.set(key, [edge]);
-  };
+  // The edge leaving each vertex, by its position in `edges`; the second one where two cells meet at a corner.
+  const leaving = new Map<number, number>(), crossing = new Map<number, number>();
   for (let edge = 0; edge < edges.length; edge += 4) {
     if (used[edge / 4]) continue;
-    meet(tilemapCellKey(edges[edge]!, edges[edge + 1]!), edge);
-    meet(tilemapCellKey(edges[edge + 2]!, edges[edge + 3]!), edge);
+    const vertex = tilemapCellKey(edges[edge]!, edges[edge + 1]!);
+    (leaving.has(vertex) ? crossing : leaving).set(vertex, edge);
   }
   const rings = new Map<number, number[]>();
   for (let first = 0; first < edges.length; first += 4) {
     if (used[first / 4]) continue;
-    const startX = edges[first]!, startY = edges[first + 1]!;
     const ring: number[] = [];
-    let x = startX, y = startY, key = 0, along = -1, startAlong = -1;
+    let edge = first;
     do {
-      const edge = incident.get(tilemapCellKey(x, y))!.find((candidate) => !used[candidate / 4]);
-      if (edge === undefined) break;
       used[edge / 4] = 1;
-      const forward = edges[edge] === x && edges[edge + 1] === y;
-      const nextX = edges[forward ? edge + 2 : edge]!, nextY = edges[forward ? edge + 3 : edge + 1]!;
-      const axis = nextY === y ? 0 : 1;
-      // Only corners stay; whether the start is one shows when the walk is back.
-      if (along === -1) {
-        startAlong = axis;
-        key = edgeKey(x, y, nextX, nextY);
-      } else if (axis !== along) ring.push(x, y);
-      along = axis;
-      x = nextX;
-      y = nextY;
-    } while (x !== startX || y !== startY);
-    if (along !== startAlong) ring.unshift(startX, startY);
-    rings.set(key, ring);
+      const x = edges[edge + 2]!, y = edges[edge + 3]!, dx = x - edges[edge]!, dy = y - edges[edge + 1]!;
+      const vertex = tilemapCellKey(x, y), other = crossing.get(vertex);
+      let next = leaving.get(vertex)!;
+      // Left, round the same cell.
+      if (other !== undefined && (edges[next + 2]! - x !== -dy || edges[next + 3]! - y !== dx)) next = other;
+      // Only corners stay.
+      if (edges[next + 2]! - x !== dx || edges[next + 3]! - y !== dy) ring.push(x, y);
+      edge = next;
+    } while (edge !== first);
+    // From the first edge's own start when that is a corner.
+    if (ring.at(-2) === edges[first] && ring.at(-1) === edges[first + 1]) ring.unshift(...ring.splice(-2));
+    rings.set(edgeKey(edges[first]!, edges[first + 1]!, edges[first + 2]!, edges[first + 3]!), ring);
   }
   return rings;
+}
+
+/** Twice a ring's area, above 0 when it turns counter-clockwise. */
+function ringArea(ring: readonly number[]): number {
+  let area = 0;
+  for (let at = 0; at < ring.length; at += 2) {
+    const next = (at + 2) % ring.length;
+    area += ring[at]! * ring[next + 1]! - ring[next]! * ring[at + 1]!;
+  }
+  return area;
 }
