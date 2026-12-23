@@ -225,6 +225,18 @@ describe("createWorkerEncodeFn", () => {
       encode.dispose();
     });
 
+    it("fails at once when its pixels cannot be handed over, leaving the next encode free", async () => {
+      const { basis } = stubWorkers(pixels);
+      const encode = createWorkerEncodeFn(options);
+      await encode(leaf, settings, "image/png");
+      const post = basis[0]!.postMessage.getMockImplementation()!;
+      basis[0]!.postMessage.mockImplementationOnce(() => { throw new RangeError("Array buffer allocation failed"); });
+      await expect(encode(leaf, settings, "image/png")).rejects.toThrow("Array buffer allocation failed");
+      basis[0]!.postMessage.mockImplementation(post);
+      await encode(leaf, settings, "image/png");
+      encode.dispose();
+    });
+
     it("stops decoding when its encode is aborted", async () => {
       const { basis, decoders } = stubWorkers();
       const encode = createWorkerEncodeFn(options);

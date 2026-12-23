@@ -182,6 +182,7 @@ describe("richTextImageGuids", () => {
 
   it("ends an Asset Reference where the tag's keywords start, whatever their values hold", () => {
     expect(richTextImageGuids("[img=assets/My Icons/Coin.texture.hasset#coin-guid tint=#fff]")).toEqual(["coin-guid"]);
+    expect(richTextImageGuids("[img=assets/HUD a=b/Coin.texture.hasset#coin-guid size=24]")).toEqual(["coin-guid"]);
     const effect = (text: string) => parseRichText(`[fx=${text}]x[/fx]`, defaults)[0]!.effects.custom;
     expect(effect("Glow color=#f00 speed=2")).toEqual([{ name: "Glow", strength: 1, attrs: { color: "#f00", speed: "2" } }]);
     expect(effect("Glow icon=assets/Coin.texture.hasset#coin-guid")).toEqual([

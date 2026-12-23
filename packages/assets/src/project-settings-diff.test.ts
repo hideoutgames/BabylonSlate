@@ -330,6 +330,10 @@ describe("diffProjectVersions", () => {
     ]);
     expect(rows(version([], [speaker("a", "Ann"), speaker("b", "Bo")]), version([], [speaker("b", "Bo"), speaker("a", "Ann")])))
       .toEqual([["Speakers Order", "Ann, Bo", "Bo, Ann"]]);
+    // Without names, each item is told apart by one number.
+    expect(rows(version([], [speaker("a", ""), speaker("b", "", "scene-forest")]), version([], [speaker("b", ""), speaker("a", "")]))).toEqual([
+      ["Speakers › Item 1 › Portrait", "Forest", "None"], ["Speakers Order", "Item 2, Item 1", "Item 1, Item 2"],
+    ]);
   });
 
   it("is added or removed when one version has no project.json", () => {

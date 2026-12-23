@@ -5,6 +5,7 @@ import {
 import { AssetLoadError, sceneLayerPostProcessAssetGuids, type AssetRegistry } from "@haptic/assets";
 import { diagnostic, isBlockingError, type Diagnostic } from "@haptic/scripting";
 import { componentTypeLabel } from "../panels/add-component-catalog";
+import type { OffExtension } from "./editor-extension-service";
 
 /** A required asset Play cannot find. */
 export const PLAY_MISSING_ASSET_CODE = "play.missing_asset";
@@ -296,8 +297,8 @@ export interface PlayAssetProblemContext {
   referrers: ReadonlyMap<string, string>;
   /** The open working document of an asset, when one replaces its stored payload. */
   workingPayload: (guid: string) => Record<string, unknown> | undefined;
-  /** Name of an installed extension that is off and has the missing Class or asset (`EditorExtensionService.offExtensionWith`). */
-  offExtensionWith?: (ref: string) => string | null;
+  /** An installed extension that does not run and has the missing Class or Enum (`EditorExtensionService.offExtensionWith`). */
+  offExtensionWith?: (ref: string) => OffExtension | null;
   signal?: AbortSignal;
 }
 
@@ -386,9 +387,10 @@ function problemMessage(context: PlayAssetProblemContext, failure: PlayAssetFail
   return failure.code === PLAY_MISSING_ASSET_CODE ? `${subject} uses ${what}${property}.${advice}` : `${subject}${property} uses ${what}.`;
 }
 
-/** What to do about a Class or asset that an extension which is off has. */
-export function offExtensionSentence(extension: string): string {
-  return `It belongs to the extension "${extension}", which is off. Turn it on in Project Settings > Project Extensions.`;
+/** What to do about a Class or Enum of an extension that does not run. */
+export function offExtensionSentence({ name, on }: OffExtension): string {
+  return on ? `It belongs to the extension "${name}", which could not start. Project Settings > Project Extensions says why.`
+    : `It belongs to the extension "${name}", which is off. Turn it on in Project Settings > Project Extensions.`;
 }
 
 /**

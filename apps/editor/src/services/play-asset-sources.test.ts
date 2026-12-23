@@ -1689,15 +1689,25 @@ describe("Play missing required assets", () => {
     loading.dispose();
   });
 
-  it("names what uses a Class that does not exist, and the extension that has it when that is off", async () => {
-    const { host, loading } = await missingAssetFixture([
+  it.each([["closed", false], ["open", true]])("names what uses a Class that does not exist, and the extension that has it, with the documents %s", async (_state, open) => {
+    const assets: FixtureAsset[] = [
       { ...MAIN, requires: ["tutor"], requiresClasses: ["Vanished"], payload: { name: "Main", actors: [
         { id: "vase", name: "Vanished", classId: "Actor", components: [] }, { id: "gone", name: "Goblin", classId: "Vanished", components: [] },
       ] } },
       { guid: "tutor", name: "TutorLayer", type: "Class", path: "assets/TutorLayer.class.hasset", requiresClasses: ["DialoguePlayer", "Vanished"],
         payload: { nodes: [{ id: "make", type: "object.create", position: { x: 0, y: 0 }, data: { "default:class": "DialoguePlayer" } }], edges: [] } },
-    ]);
-    const preparing = acquirePlayAssetSources({ ...host, offExtensionWith: (ref) => ref === "DialoguePlayer" ? "Dialogue" : null }, ["main"], options);
+    ];
+    const { registry, host, loading } = await missingAssetFixture(assets);
+    const documents = assets.map((asset) => {
+      const ref = createDocumentRef(asset.type === "Scene" ? "scene" : "graph", asset.path);
+      // An open Scene names what its working copy uses; its Hero reaches TutorLayer as the saved dependency does.
+      const actors = asset.type === "Scene" ? [...asset.payload.actors as object[], { id: "hero", name: "Hero", classId: "TutorLayer", components: [] }] : undefined;
+      return { id: documentId(ref), ref, content: { ...asset.payload, ...(actors ? { actors } : {}) } as never, dirty: false, layout: null };
+    });
+    const preparing = acquirePlayAssetSources({
+      ...host, documentOverrides: playDocumentOverrides(registry, open ? documents : []),
+      offExtensionWith: (ref) => ref === "DialoguePlayer" ? { name: "Dialogue", on: false } : null,
+    }, ["main"], options);
     const failure = await requiredAssetFailure(preparing);
     expect(failure!.problems).toMatchObject([
       { code: "play.missing_asset", guid: "Vanished", location: { actorId: "gone", actorName: "Goblin" },

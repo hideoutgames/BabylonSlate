@@ -67,7 +67,7 @@ import {
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { AudioReverbBakeUnsavedError } from "../lib/audio-reverb-bake";
 import { embeddedScriptHost } from "../lib/embedded-script";
-import { offExtensionSentence } from "./play-asset-problems";
+import { offExtensionSentence, type PlayAssetProblemContext } from "./play-asset-problems";
 import { trustGateFindings, untrustedNodesMessage, type TrustGateFinding } from "./trust-gate";
 
 /** The pack entry type the player loads as compiled script code (`packages/exporter` `export-game.ts`, `apps/player` `artifact.ts`). */
@@ -253,8 +253,8 @@ export function leftOutReferenceProblems(options: {
   plugins: readonly ExportPluginDescriptor[];
   parentOf: (classId: string) => string | null | undefined;
   setting: (ref: string) => { label: string; what: string } | null;
-  /** Name of an extension that is off and has the missing Class (`EditorExtensionService.offExtensionWith`). */
-  offExtensionWith?: (ref: string) => string | null;
+  /** An extension that does not run and has the missing Class (`EditorExtensionService.offExtensionWith`). */
+  offExtensionWith?: PlayAssetProblemContext["offExtensionWith"];
 }): { errors: string[]; warnings: string[] } {
   const { reachability, parentOf } = options;
   const assets = new Map(options.assets.map((asset) => [asset.guid, asset]));

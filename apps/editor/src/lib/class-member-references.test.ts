@@ -68,4 +68,16 @@ describe("deleting a member that this Class's own nodes use", () => {
     const kept = new Set(nodeIds(after));
     expect(after.edges.every((edge) => kept.has(edge.source) && kept.has(edge.target))).toBe(true);
   });
+
+  const damageable = { id: "iface-2", kind: "interface" as const, name: "Damageable", assetGuid: "damageable" };
+  it.each<[string, SerializedGraph, Parameters<typeof removeClassMember>[2]]>([
+    ["another row", { ...hero(), members: [...hero().members!, damageable] }, { classId: "Hero" }],
+    ["a parent", hero(), { classId: "Hero", parentOf: (id) => id === "Hero" ? "Creature" : null, parentGraphs: { Creature: { nodes: [], edges: [], members: [damageable] } } }],
+  ])("keeps a Script Interface's calls while %s still implements it", (_kind, graph, context) => {
+    const row: ClassMemberReferenceRow = { kind: "interface", name: "Damageable", detail: "iface" };
+    expect(classMemberReferenceTargets(graph, [row], context!).targets).toEqual([]);
+    const after = removeClassMember(graph, "iface", context);
+    expect(after.members?.some((member) => member.id === "iface")).toBe(false);
+    expect(nodeIds(after)).toEqual(nodeIds(graph));
+  });
 });

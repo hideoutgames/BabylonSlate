@@ -1,6 +1,15 @@
-import { useRef, type ReactNode } from "react";
+import { createContext, useContext, useRef, type ReactNode } from "react";
 import { useRegistryState } from "../context/document-context";
 import { RegistryStateContext } from "../context/document-context-hooks";
+import type { RegistryState } from "../context/document-context-types";
+
+const LiveRegistryStateContext = createContext<RegistryState | null>(null);
+
+/** The registry state as it is now, also in a tab behind another: for the few components that act for the project, not for the window they are in. */
+export function useLiveRegistryState(): RegistryState {
+  const shown = useRegistryState();
+  return useContext(LiveRegistryStateContext) ?? shown;
+}
 
 /**
  * The registry state one tab's workspace reads. Every save advances it (`registryEpoch`), and nearly every window reads
@@ -13,5 +22,9 @@ export function TabRegistryState({ live, children }: { live: boolean; children: 
   const shown = useRef(current);
   // Another project's registry is never held back.
   if (live || current.assetRegistry !== shown.current.assetRegistry || current.projectGuid !== shown.current.projectGuid) shown.current = current;
-  return <RegistryStateContext.Provider value={shown.current}>{children}</RegistryStateContext.Provider>;
+  return (
+    <LiveRegistryStateContext.Provider value={current}>
+      <RegistryStateContext.Provider value={shown.current}>{children}</RegistryStateContext.Provider>
+    </LiveRegistryStateContext.Provider>
+  );
 }

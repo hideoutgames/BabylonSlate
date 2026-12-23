@@ -45,7 +45,6 @@ import {
   viewportPayloadRevisions,
 } from "../lib/scene-viewport-assets";
 import { savedAreaEmissionKey } from "../lib/collect-area-emissions";
-import { prepareReferencedAreaEmissions } from "../lib/area-emission-preparation";
 import {
   isSceneViewportRemountLoad,
   runSceneViewportBlockingLoad,
@@ -189,7 +188,7 @@ export function useViewportSceneLoad({
   setDropReady,
   setSceneReady,
   setSceneLoad,
-}: ViewportSceneLoadDeps): void {
+}: ViewportSceneLoadDeps): { areaTextureGuids: readonly string[] } {
   const {
     collectPlaySpritePayloads,
     collectPlayWaterContent,
@@ -199,7 +198,6 @@ export function useViewportSceneLoad({
     collectPlayTexturePixelSizes,
     collectPlayFontFacetypeBytes,
     collectPlayAreaEmissions,
-    prepareAreaEmission,
     collectPlayFontMsdfPair,
     collectPlayFontFaceEntries,
     collectPlayFontCssStacks,
@@ -285,10 +283,6 @@ export function useViewportSceneLoad({
   ]);
   const areaTextureGuids = useMemo(() => areaEmissionTextureGuids(assetScanScene), [assetScanScene]);
   const areaEmissionKey = savedAreaEmissionKey(areaTextureGuids, (guid) => assetRegistry?.getByGuid(guid));
-  // An assigned emission Texture without prepared data would leave its light off.
-  useEffect(() => {
-    if (assetRegistry) prepareReferencedAreaEmissions(areaTextureGuids, (guid) => assetRegistry.getByGuid(guid), (guid) => prepareAreaEmission(guid));
-  }, [areaTextureGuids, areaEmissionKey, assetRegistry, prepareAreaEmission]);
   // How each Texture is stored. An encode commit changes this and not `viewportAssetsKey`.
   const textureEncodings = useMemo(() => {
     void registryEpoch;
@@ -825,4 +819,6 @@ export function useViewportSceneLoad({
       }
     })();
   }, [textureEncodingsKey, viewportAssetsKey, dropReady, engineEpoch, collectPlayTextureBytes, engineRef]);
+
+  return { areaTextureGuids };
 }

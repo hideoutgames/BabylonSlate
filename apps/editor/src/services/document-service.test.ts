@@ -441,8 +441,12 @@ describe("DocumentService", () => {
     expect(service.getState().activeDocumentId).toBe(CONTENT_BROWSER_ID);
     expect(service.buildLayouts()).toMatchObject({ documents: {}, tabOrder: [CONTENT_BROWSER_ID] });
     expect(service.buildLayouts().panelPlacements?.[id]).toBeUndefined();
+    const activity = vi.fn();
+    service.onLayoutActivity(activity);
     if (action === "open") await service.openDocument(project, ref);
     else service.setActiveDocument(id);
+    // The new tab is remembered in layout.json.
+    expect(activity).toHaveBeenCalledWith("changed");
     expect(service.getDocument(id)).toBe(working);
     expect(working).toMatchObject({ content: edited, dirty: true });
     expect(working.background).not.toBe(true);

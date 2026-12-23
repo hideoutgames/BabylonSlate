@@ -106,6 +106,9 @@ function extensionClassDiagnostics(
 
 export type ExtensionOverrides = Record<string, { enabled: boolean }>;
 
+/** An extension that does not run (`EditorExtensionService.offExtensionWith`); `on` when its dependencies are why. */
+export type OffExtension = { name: string; on: boolean };
+
 export interface ExtensionSnapshot {
   entries: ExtensionDescriptor[];
   commands: EditorExtensionCommandDescriptor[];
@@ -718,14 +721,16 @@ export class EditorExtensionService {
   getOverrides(): ExtensionOverrides { return { ...this.overrides }; }
 
   /**
-   * Display Name of an installed extension that is off, or waits for one that is, whose settings declare the Class
-   * `ref` names (by id or its generated asset's guid) or the Enum with that guid; null when none does.
+   * An installed extension that is not running and whose settings declare the Class `ref` names (by id or its generated
+   * asset's guid) or the Enum with that guid; null when none does. `on`: it is turned on, but its dependencies keep it
+   * from starting.
    */
-  offExtensionWith(ref: string): string | null {
-    return this.state.entries.find(({ extensionGuid, settings: { contributes } }) =>
+  offExtensionWith(ref: string): OffExtension | null {
+    const entry = this.state.entries.find(({ extensionGuid, settings: { contributes } }) =>
       !this.order.some((entry) => entry.extensionGuid === extensionGuid)
       && (contributes.classes?.some(({ id }) => id === ref || extensionGeneratedGuid(extensionGuid, "class", id) === ref)
-        || contributes.enums?.some(({ id }) => extensionGeneratedGuid(extensionGuid, "enum", id) === ref)))?.settings.displayName ?? null;
+        || contributes.enums?.some(({ id }) => extensionGeneratedGuid(extensionGuid, "enum", id) === ref)));
+    return entry ? { name: entry.settings.displayName, on: this.overrides[entry.extensionGuid]?.enabled ?? entry.settings.enabledByDefault } : null;
   }
 
   /**

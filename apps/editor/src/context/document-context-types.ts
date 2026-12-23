@@ -269,9 +269,10 @@ export interface DocumentContextValue {
   subscribeLayoutActivity: (listener: (activity: LayoutActivity) => void) => () => void;
   /**
    * Writes `layout.json` if the open tabs or a remembered editor camera changed since its last write, queued behind any Save All;
-   * nothing when the project's writes are blocked. Never marks anything unsaved.
+   * nothing when the project's writes are blocked. Never marks anything unsaved. Resolves false when it was blocked, to
+   * be asked again.
    */
-  writeLayout: () => Promise<void>;
+  writeLayout: () => Promise<boolean>;
   /**
    * A file of a project's editor state in app-private derived storage (outside the project folder,
    * never exported), or null when there is none.

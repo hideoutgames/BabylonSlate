@@ -87,7 +87,7 @@ import { fontGuidsForSceneRepresentation, fontMsdfMapsFromPairs } from "../lib/p
 import { savedMaterialLibraryKey } from "../lib/material-asset-revision";
 import { sceneViewportRootGuids, VIEWPORT_WORKING_DOCUMENT_KINDS, viewportWorkingDocumentKey } from "../lib/scene-viewport-assets";
 import { savedAreaEmissionKey } from "../lib/collect-area-emissions";
-import { prepareReferencedAreaEmissions } from "../lib/area-emission-preparation";
+import { AreaEmissionPreparer } from "../components/area-emission-preparer";
 import { sceneStreamingEditorComponents } from "../lib/scene-streaming-editor-labels";
 import {
   MATERIAL_DOCUMENT_KINDS,
@@ -150,7 +150,6 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     collectPlayTexturePixelSizes,
     collectPlayFontFacetypeBytes,
     collectPlayAreaEmissions,
-    prepareAreaEmission,
     collectPlayFontMsdfPair,
     collectPlayFontFaceEntries,
     collectPlayFontCssStacks,
@@ -447,10 +446,6 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   }, [assetRegistry, registryEpoch]);
   const areaTextureGuids = useMemo(() => areaEmissionTextureGuids(components), [components]);
   const areaEmissionKey = savedAreaEmissionKey(areaTextureGuids, (guid) => assetRegistry?.getByGuid(guid));
-  // An assigned emission Texture without prepared data would leave its light off.
-  useEffect(() => {
-    if (assetRegistry) prepareReferencedAreaEmissions(areaTextureGuids, (guid) => assetRegistry.getByGuid(guid), (guid) => prepareAreaEmission(guid));
-  }, [areaTextureGuids, areaEmissionKey, assetRegistry, prepareAreaEmission]);
   const textureLodKey = `${editorTextureLodEnabled}:${editorTextureLodQuality}`;
   // Unsaved edits of the assets the components read, at any depth (a Material Instance's parent Material), reach the
   // preview as they are made: the collectors read open tabs over saved files.
@@ -839,6 +834,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       className="relative flex h-full min-h-0 min-w-0 w-full flex-col bg-background"
       data-testid="prefab-viewport-panel"
     >
+      <AreaEmissionPreparer guids={areaTextureGuids} />
       <ViewportToolbar
         testIdPrefix="prefab-"
         showDragSelect={false}

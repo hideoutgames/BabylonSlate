@@ -317,7 +317,7 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       guid: "project-guid",
       plugins: [{ pluginGuid: "tools", source: "project", settings: createDefaultPluginSettings({ pluginGuid: "tools", displayName: "Tools" }) }],
       registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
-      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: (ref: string) => ref === "Talker" ? "Dialogue" : null },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: (ref: string) => ref === "Talker" ? { name: "Dialogue", on: false } : null },
       listExportAssets: async (enabled: ReadonlySet<string>) => enabled.has("tools") ? [...assets, ...tools] : assets,
       loadDocument: async () => document,
       loadDocumentWithChunks: async () => ({ document, header: assets[0]!.header, chunks: new Map() }),

@@ -39,7 +39,6 @@ import { extensionNodesFingerprint } from "./extension-nodes";
 export interface PlayDocumentOverride {
   readonly payload: Record<string, unknown>;
   readonly cacheKey: string;
-  readonly requiredDependencies: readonly string[];
   /** The working document's whole dependency metadata (references and Asset Registry package queries). */
   readonly metadata: AssetDependencyMetadata;
 }
@@ -88,7 +87,6 @@ export function playDocumentOverrides(registry: AssetRegistry, documents: readon
       get payload() { return payload ??= persistableDocumentContent(kind, content) as Record<string, unknown>; },
       cacheKey: `working-document:${identity}`,
       get metadata() { return metadata ??= assetHeaderDependencyMetadata(type, this.payload, schemaCatalog(), parentClass); },
-      get requiredDependencies() { return this.metadata.requiredDependencies; },
     });
   }
   return overrides;
@@ -312,13 +310,13 @@ async function currentRequiredPlayAssets(host: PlayAssetSourceHost, roots: reado
       }
       revisions.set(guid, locator.revision);
       host.verifiedRevisions?.set(guid, locator.revision);
-      const dependencies = host.documentOverrides?.get(guid)?.requiredDependencies
-        ?? registry.requiredDependenciesFor(guid, asset!.header, (classId, ambiguous) => {
-          if (failed.has(classId)) return;
-          failed.add(classId);
-          if (!rootSet.has(classId)) referrers.set(classId, guid);
-          failures.push({ guid: classId, code: PLAY_MISSING_ASSET_CODE, unresolvedClass: ambiguous ? "ambiguous" : "missing" });
-        });
+      // An open document's references are those of its working copy.
+      const dependencies = registry.requiredDependenciesFor(guid, { ...asset!.header, ...host.documentOverrides?.get(guid)?.metadata }, (classId, ambiguous) => {
+        if (failed.has(classId)) return;
+        failed.add(classId);
+        if (!rootSet.has(classId)) referrers.set(classId, guid);
+        failures.push({ guid: classId, code: PLAY_MISSING_ASSET_CODE, unresolvedClass: ambiguous ? "ambiguous" : "missing" });
+      });
       for (const dependency of dependencies) if (!referrers.has(dependency) && !rootSet.has(dependency)) referrers.set(dependency, guid);
       pending.push(...dependencies);
       prefetch(dependencies);

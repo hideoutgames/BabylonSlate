@@ -222,7 +222,9 @@ export function createWorkerEncodeFn(
             mime,
           };
           pending.set(id, job);
-          if (isStraightAlphaPng(source)) void postStraightAlphaEncode(id, job);
+          if (isStraightAlphaPng(source)) {
+            postStraightAlphaEncode(id, job).catch((error: unknown) => { if (pending.delete(id)) reject(error); });
+          }
           else postSourceEncode(id, job);
         },
       );

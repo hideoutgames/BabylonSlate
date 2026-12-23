@@ -364,10 +364,12 @@ function extensionFieldRows(id: string, label: string, field: ExtensionField | u
   type Item = Record<string, unknown>;
   const itemId = (item: Item) => String(item[EXTENSION_LIST_ITEM_ID]);
   const labelField = of.fields.find((entry) => entry.id === of.labelField);
+  const ids = entryIds<Item>(before, after, itemId);
+  // An item without a name keeps one number in every row, on both sides.
   const itemName = (item: Item) => (labelField && item[labelField.id] ? formatExtensionField(labelField, item[labelField.id], lookup)
-    : `Item ${(after?.includes(item) ? after : before ?? []).indexOf(item) + 1}`);
+    : `Item ${ids.indexOf(itemId(item)) + 1}`);
   const find = (items: Item[] | undefined, wanted: string) => items?.find((item) => itemId(item) === wanted);
-  const rows = entryIds<Item>(before, after, itemId).flatMap((wanted) => {
+  const rows = ids.flatMap((wanted) => {
     const from = find(before, wanted), to = find(after, wanted);
     const name = itemName((to ?? from)!);
     return of.fields.flatMap((entry) => extensionFieldRows(`${id}:${wanted}:${entry.id}`, `${label} › ${name} › ${entry.label}`, entry, from?.[entry.id], to?.[entry.id], lookup));

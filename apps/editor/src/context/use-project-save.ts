@@ -582,7 +582,9 @@ export function useProjectSave({
   /** Writes `project.json` from an operation already in the project write queue, where `saveProjectNow` would wait for itself. */
   const writeProjectInQueue = useCallback(async (next: ProjectDocument) => {
     const projectSave = projectSaveState.current.capture(next);
-    await projectService.saveProject(next, documentService.buildLayouts());
+    const layouts = documentService.buildLayouts();
+    await projectService.saveProject(next, layouts);
+    documentService.markLayoutWritten(layouts);
     await refreshMtimeSnapshotAfterEditorSave(captureMtimeSnapshot);
     projectSaveState.current.complete(projectSave);
   }, [captureMtimeSnapshot, documentService, projectService, projectSaveState]);
@@ -600,14 +602,16 @@ export function useProjectSave({
    * Writes `layout.json` when the open tabs or a remembered editor camera changed since it was last written, in the
    * project write queue (after a running Save All). Requests while one waits there share it; a project whose writes are
    * blocked (read-only, Simulation) writes nothing. Neither is unsaved work: nothing here marks a document dirty.
+   * Resolves false when they are, so the caller asks again.
    */
-  const layoutWriteRef = useRef<Promise<void> | null>(null);
-  const writeLayout = useCallback((): Promise<void> => {
+  const layoutWriteRef = useRef<Promise<boolean> | null>(null);
+  const writeLayout = useCallback((): Promise<boolean> => {
     layoutWriteRef.current ??= enqueueProjectWrite(async () => {
       layoutWriteRef.current = null;
-      if (!projectService.guid || projectService.authoringWriteBlockedReason || documentService.getAuthoringLock().readOnly) return;
+      if (!projectService.guid) return true;
+      if (projectService.authoringWriteBlockedReason || documentService.getAuthoringLock().readOnly) return false;
       documentService.captureEditorCameras((path) => projectService.guidForPath(path));
-      if (!documentService.layoutUnwritten()) return;
+      if (!documentService.layoutUnwritten()) return true;
       const layouts = documentService.buildLayouts();
       try {
         await projectService.saveLayouts(layouts);
@@ -616,6 +620,7 @@ export function useProjectSave({
         // A convenience, like the layout on close: a failed write leaves the change for the next one.
         console.warn("[editor] Could not remember the open tabs and editor cameras", error);
       }
+      return true;
     });
     return layoutWriteRef.current;
   }, [documentService, enqueueProjectWrite, projectService]);

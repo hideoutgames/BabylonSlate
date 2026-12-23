@@ -600,8 +600,8 @@ function EditorLayout() {
   );
 }
 
-/** Keeps `layout.json`'s remembered editor cameras current between saves. */
-function EditorCameraLayoutWriter() {
+/** Keeps `layout.json`'s open tabs and remembered editor cameras current between saves. */
+function LayoutWriter() {
   useLayoutWrites();
   return null;
 }
@@ -648,7 +648,7 @@ export default function EditorRoute({
                       <PlayProvider>
                         <MaterialRenderControlProvider>
                           <EditorUtilityRuntime />
-                          <EditorCameraLayoutWriter />
+                          <LayoutWriter />
                           <EditorExtensionsRuntime />
                           <TestAudioHostStats />
                           <TestParticleHostStats />

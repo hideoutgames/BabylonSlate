@@ -1,3 +1,4 @@
+import { zlibSync } from "fflate";
 import { describe, expect, it, vi } from "vitest";
 import { decodeSourceToRgba } from "./decode-source-rgba";
 import { decodeStraightAlphaPng, isStraightAlphaPng, resizeStraightAlpha } from "./straight-alpha-png";
@@ -39,7 +40,18 @@ describe("decodeStraightAlphaPng", () => {
 
   const leaf: PngFixture = { width: 1, height: 1, colorType: 6, bitDepth: 8, rows: [[10, 200, 30, 0]] };
   const exif = (orientation: number) => [...ascii("II"), 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0];
+  /** An `iCCP` chunk with this name and a profile whose only tag is its description, as ICC version 4 stores it. */
+  const profile = (name: string, description: string) => {
+    const text = [...description].flatMap((letter) => [0, letter.charCodeAt(0)]);
+    const word = (value: number) => [0, 0, value >> 8, value & 0xff];
+    const icc = [...Array<number>(128).fill(0), ...word(1), ...ascii("desc"), ...word(144), ...word(text.length), ...text];
+    return [...ascii(name), 0, 0, ...zlibSync(new Uint8Array(icc))];
+  };
   it.each<[string, PngFixture, boolean]>([
+    ["a generic profile name over sRGB", { ...leaf, chunks: [["iCCP", profile("ICC Profile", "sRGB IEC61966-2.1")]] }, true],
+    ["a generic profile name over another space", { ...leaf, chunks: [["iCCP", profile("ICC Profile", "Adobe RGB (1998)")]] }, false],
+    ["linear sRGB", { ...leaf, chunks: [["iCCP", profile("icc", "GIMP built-in Linear sRGB")]] }, false],
+    ["a profile name that never ends", { ...leaf, chunks: [["iCCP", Array<number>(400_000).fill(115)]] }, false],
     ["an opaque PNG", { width: 1, height: 1, colorType: 2, bitDepth: 8, rows: [[1, 2, 3]] }, false],
     ["an interlaced one", { ...leaf, interlaced: true }, false],
     ["one with another colour profile", { ...leaf, chunks: [["iCCP", [...ascii("Display P3"), 0, 0]]] }, false],

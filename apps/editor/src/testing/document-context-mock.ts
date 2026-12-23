@@ -168,7 +168,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     registerEditorCameraSource: () => noop,
     noteEditorCameraMoved: noop,
     subscribeLayoutActivity: unsubscribe,
-    writeLayout: async () => {},
+    writeLayout: async () => true,
     readProjectDerivedText: async () => null,
     writeProjectDerivedText: async () => {},
     retryFailedTextureEncoding: async () => 0,

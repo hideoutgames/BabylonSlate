@@ -5,7 +5,7 @@ import {
   type GraphClassMemberPin,
   type SerializedGraph,
 } from "@haptic/core";
-import { formatEventMemberName, formatEventTitle } from "@haptic/editor-kit";
+import { formatEventMemberName, formatEventTitle, walkAncestry } from "@haptic/editor-kit";
 import {
   dispatcherEventPins,
   dispatcherNodeData,
@@ -667,6 +667,14 @@ export function pruneEventMembersToNodes(
   return { ...graph, members: nextMembers };
 }
 
+/** Whether a Class with these members implements a Script Interface, by a member row of its own or through a parent. */
+export function implementsInterface(members: readonly GraphClassMember[], assetGuid: string, context: ClassMemberEditContext = {}): boolean {
+  const declares = (list: readonly GraphClassMember[] = []) => list.some((member) => member.kind === "interface" && member.assetGuid === assetGuid);
+  const { classId, parentOf, parentGraphs } = context;
+  return declares(members) || (classId !== undefined && parentOf !== undefined &&
+    walkAncestry(classId, parentOf).some((ancestor) => ancestor !== classId && declares(parentGraphs?.[ancestor]?.members)));
+}
+
 export function removeClassMember(
   graph: SerializedGraph,
   memberId: string,
@@ -705,7 +713,7 @@ export function removeClassMember(
   if (declared) {
     const { assetGuid } = declared;
     // An interface's calls on Self need the Class to implement it.
-    return assetGuid
+    return assetGuid && !implementsInterface(members, assetGuid, context)
       ? dropGraphNodes({ ...graph, members }, (node) => isSelfInterfaceCallOf(node, assetGuid))
       : { ...graph, members };
   }

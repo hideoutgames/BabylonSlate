@@ -27,7 +27,7 @@ Haptic asks only when the open project would change too, and when you turn an ex
 2. Turn on **Enable** for the extension. Haptic asks you to confirm, because its code can change your project's assets and code, and a gameplay extension's code also runs in your game. Enable only code you trust.
 3. The extension's commands appear as buttons in its row, and in the editor menus the extension adds them to. Choose one, fill in the fields and run it.
 
-To turn an extension off, use the same switch. When assets outside the extension still use its content, Classes, enums or asset types, **Disable Extension** lists them and asks first. A game that needs a Class of an extension that is off does not start or export, and the message names the extension.
+To turn an extension off, use the same switch. When assets outside the extension still use its content, Classes, enums or asset types, **Disable Extension** lists them and asks first. A game that needs a Class of an extension that is off does not start or export. When the Class is one the extension [declares](#classes), the message names the extension.
 
 Rows also show **Experimental**, **Beta** and **Gameplay** badges, the version, dependencies and any errors. An extension whose dependency is missing, disabled or circular does not start.
 

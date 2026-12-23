@@ -40,6 +40,31 @@ function exifOrientation(exif: Uint8Array): number {
   return 1;
 }
 
+const latin = (bytes: Uint8Array): string => String.fromCharCode(...bytes.filter((byte) => byte !== 0));
+
+/**
+ * Whether an `iCCP` chunk holds a plain sRGB profile, by its description (`desc` tag), else by the chunk's own name:
+ * writers often give every profile the same name, such as `ICC Profile`.
+ */
+function isSrgbProfile(chunk: Uint8Array): boolean {
+  // The name ends within 80 bytes; the compression method and the deflated profile follow.
+  const end = chunk.subarray(0, 80).indexOf(0);
+  if (end < 0) return false;
+  let description = latin(chunk.subarray(0, end));
+  try {
+    const profile = unzlibSync(chunk.subarray(end + 2), { out: new Uint8Array(1 << 20) });
+    const view = new DataView(profile.buffer, profile.byteOffset, profile.byteLength);
+    for (let tag = 0; tag < Math.min(100, view.getUint32(128)); tag++) {
+      const at = 132 + tag * 12;
+      if (view.getUint32(at) !== 0x64657363) continue;
+      const start = view.getUint32(at + 4);
+      description = latin(profile.subarray(start, start + Math.min(512, view.getUint32(at + 8))));
+      break;
+    }
+  } catch { /* An unreadable profile goes by its name. */ }
+  return /srgb/i.test(description) && !/linear|scrgb|g10/i.test(description);
+}
+
 /**
  * The layout of a PNG this module decodes: one with transparency whose stored values are upright sRGB ones. Null for any
  * other file, which the platform decodes: an opaque or interlaced PNG, or one whose colours need converting.
@@ -64,9 +89,8 @@ function readLayout(bytes: Uint8Array): PngLayout | null {
     else if (type === "IDAT") layout.data.push(chunk);
     else if (type === "sRGB") srgb = true;
     else if (type === "gAMA" && length === 4) gamma = view.getUint32(at + 8);
-    // A profile starts with its name; the usual ones of other colour spaces do not say sRGB.
     else if (type === "iCCP") {
-      if (!/srgb/i.test(String.fromCharCode(...chunk.subarray(0, Math.max(0, chunk.indexOf(0)))))) return null;
+      if (!isSrgbProfile(chunk)) return null;
       srgb = true;
     } else if (type === "cICP" || (type === "eXIf" && exifOrientation(chunk) > 1)) return null;
     else if (type === "IEND") break;

@@ -350,6 +350,11 @@ export class DocumentService {
   private editorCamerasWritten: ReadonlyMap<string, string> = new Map();
   private readonly layoutActivityListeners = new Set<(activity: LayoutActivity) => void>();
 
+  /** Called where a tab opens, closes, moves (`pinStickyTabs`) or a background document becomes one. */
+  private noteTabChange(): void {
+    if (this.tabsUnwritten()) this.noteLayoutActivity("changed");
+  }
+
   private tabsUnwritten(): boolean {
     const tabs = assetTabs(this.persistedTabs());
     return tabs.length !== this.tabsWritten.length || tabs.some((id, index) => id !== this.tabsWritten[index]);
@@ -461,8 +466,7 @@ export class DocumentService {
       ...rest,
       ...(this.state.openDocuments.has(SOURCE_CONTROL_ID) ? [SOURCE_CONTROL_ID] : []),
     ];
-    // Every tab that opens, closes or moves ends here.
-    if (this.tabsUnwritten()) this.noteLayoutActivity("changed");
+    this.noteTabChange();
   }
 
   private isPinnedChromeTabId(id: string): boolean {
@@ -910,6 +914,7 @@ export class DocumentService {
     if (!doc.background) return;
     delete doc.background;
     this.advanceKinds([doc.ref.kind]);
+    this.noteTabChange();
   }
 
   reorderClosableTabs(fromClosableIndex: number, toClosableIndex: number): void {

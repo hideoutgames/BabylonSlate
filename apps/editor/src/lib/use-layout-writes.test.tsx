@@ -5,7 +5,7 @@ import { LAYOUT_WRITE_DELAY_MS, useLayoutWrites } from "./use-layout-writes";
 
 const documents = vi.hoisted(() => ({
   listeners: new Set<(activity: "changed" | "released") => void>(),
-  writeLayout: vi.fn(async () => {}),
+  writeLayout: vi.fn(async () => true),
   subscribeLayoutActivity: (listener: (activity: "changed" | "released") => void) => {
     documents.listeners.add(listener);
     return () => documents.listeners.delete(listener);
@@ -60,13 +60,35 @@ it("writes nothing while the page hides or unloads, where a cut write would trun
   expect(documents.writeLayout).not.toHaveBeenCalled();
 });
 
-it.each([["playing"], ["preparing"]] as const)("starts no write while Play is %s", (state) => {
+it.each([["playing"], ["preparing"]] as const)("starts no write while Play is %s, and writes what came due then afterwards", (state) => {
   play[state] = true;
-  renderHook(() => useLayoutWrites());
+  const { rerender } = renderHook(() => useLayoutWrites());
   report("changed");
   act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS));
   report("released");
   expect(documents.writeLayout).not.toHaveBeenCalled();
+  play[state] = false;
+  rerender();
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS));
+  expect(documents.writeLayout).toHaveBeenCalledOnce();
+  // Nothing waits any more: another Play brings no write of its own.
+  play[state] = true;
+  rerender();
+  play[state] = false;
+  rerender();
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS));
+  expect(documents.writeLayout).toHaveBeenCalledOnce();
+});
+
+it("tries again while the project's writes are blocked", async () => {
+  documents.writeLayout.mockResolvedValueOnce(false);
+  renderHook(() => useLayoutWrites());
+  report("released");
+  await act(async () => {});
+  await act(() => vi.advanceTimersByTimeAsync(LAYOUT_WRITE_DELAY_MS));
+  expect(documents.writeLayout).toHaveBeenCalledTimes(2);
+  await act(() => vi.advanceTimersByTimeAsync(LAYOUT_WRITE_DELAY_MS * 3));
+  expect(documents.writeLayout).toHaveBeenCalledTimes(2);
 });
 
 it("stops listening when unmounted", () => {

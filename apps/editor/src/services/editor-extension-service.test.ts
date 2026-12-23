@@ -3,6 +3,7 @@ import {
   createExtensionSettings,
   decodeAssetDocument,
   encodeAssetDocument,
+  encodeExtensionSettings,
   exportExtensionZip,
   normalizeExtensionContributions,
   writeProjectExtension,
@@ -570,7 +571,7 @@ describe("EditorExtensionService code files and gameplay packages", () => {
     });
   });
 
-  it("names an extension that is off for the Classes and Enums it would bring", async () => {
+  it("names an extension that does not run for the Classes and Enums it would bring, and says whether it is turned on", async () => {
     const { project, service } = await fixture();
     await gameplayPackage(project, "talk", "export const ready = true;", {
       displayName: "Dialogue",
@@ -580,9 +581,15 @@ describe("EditorExtensionService code files and gameplay packages", () => {
     });
     const refs = ["Talker", extensionGeneratedGuid("talk", "class", "Talker"), extensionGeneratedGuid("talk", "enum", "Mood"), "Goblin"];
     await service.refresh({ talk: { enabled: false } });
-    expect(refs.map((ref) => service.offExtensionWith(ref))).toEqual(["Dialogue", "Dialogue", "Dialogue", null]);
+    const off = { name: "Dialogue", on: false };
+    expect(refs.map((ref) => service.offExtensionWith(ref))).toEqual([off, off, off, null]);
     await service.refresh({ talk: { enabled: true } });
     expect(refs.map((ref) => service.offExtensionWith(ref))).toEqual([null, null, null, null]);
+    // Turned on, but a dependency it needs is not there.
+    const settings = service.getSnapshot().entries[0]!.settings;
+    await project.writeBinary("extensions/talk/extension.json", encodeExtensionSettings({ ...settings, extensionDependencies: [{ guid: "voices", version: "" }] }));
+    await service.refresh({ talk: { enabled: true } });
+    expect(service.offExtensionWith("Talker")).toEqual({ name: "Dialogue", on: true });
   });
 
   it("rejects two enabled gameplay packages that claim one Library Name", async () => {
