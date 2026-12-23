@@ -331,6 +331,25 @@ describe("asset diffs", () => {
     expect(view.groups.flatMap((group) => group.rows).filter((row) => row.changed)).toEqual([]);
   });
 
+  it("shows a Behaviour Tree's changed run order on the parent, and no change of order where a child is only added", async () => {
+    const node = (id: string, classId: string, children: string[] = []) => ({ id, kind: "task", classId, children, decorators: [], services: [], properties: {} });
+    const tree = (children: string[]) => ({
+      name: "Guard",
+      rootId: "root",
+      blackboardGuid: null,
+      nodes: [{ ...node("root", "bt.composite.sequence", children), kind: "sequence" }, ...[...children].sort().map((id) => node(id, id === "fail" ? "bt.task.fail" : "bt.task.wait"))],
+      editorPositions: Object.fromEntries([["root", { x: 0, y: 0 }], ...children.map((id, index) => [id, { x: 248 * index, y: 180 }])]),
+    });
+    const nodesOf = async (compare: string[]) =>
+      ((await diff(await asset("BehaviourTree", { document: tree(["a", "b", "fail"]) }), await asset("BehaviourTree", { document: tree(compare) }))).view as GraphDiff).sections[0]!.nodes;
+    const swapped = await nodesOf(["b", "a", "fail"]);
+    expect(swapped.map((entry) => [entry.id, entry.status, entry.moved])).toEqual([["root", "changed", false], ["a", "changed", true], ["b", "changed", true]]);
+    expect(swapped[0]!.fields).toEqual([
+      { id: "runOrder", label: "Run Order", base: "1 Wait, 2 Wait, 3 Fail", compare: "2 Wait, 1 Wait, 3 Fail", changed: true },
+    ]);
+    expect((await nodesOf(["a", "new", "b", "fail"])).find((entry) => entry.id === "root")!.fields).toEqual([]);
+  });
+
   it("compares an Animation Graph's State Machine, each state's and rule's graph, its Variables and the transitions' settings", async () => {
     const script = (value: number) => ({ nodes: [{ id: "play", type: "pinNode", position: { x: 0, y: 0 }, data: { __nodeType: "anim.pose.play", title: "Play Animation", "default:rate": value } }], edges: [] });
     const state = (id: string, name: string, x: number, rate = 1) => ({ id, name, position: { x, y: 0 }, stateGraph: script(rate) });

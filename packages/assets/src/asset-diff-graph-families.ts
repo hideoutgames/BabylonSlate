@@ -211,13 +211,15 @@ function treeWireId(parentId: string, childId: string): string {
 }
 
 /**
- * A Behaviour Tree: its nodes (kind, decorators, services and the task's
- * settings) and links, the editor's stored positions, and its other fields.
+ * A Behaviour Tree: its nodes (kind, decorators, services, the task's
+ * settings and the order its children run in) and links, the editor's stored positions, and its other fields.
  */
 export function behaviourTreeSource(document: Plain): GraphSource | null {
   if (!Array.isArray(document.nodes)) return null;
   const positions = isPlainObject(document.editorPositions) ? document.editorPositions : {};
   const stored = list(document.nodes);
+  const titleOf = new Map(stored.map((node) => [String(node.id), titleForBtClassId(String(node.classId ?? ""))]));
+  const childrenOf = (node: Plain) => (Array.isArray(node.children) ? node.children : []).map(String);
   const nodes = stored.map((node): ComparedNode => {
     const id = String(node.id);
     const classId = String(node.classId ?? "");
@@ -227,13 +229,14 @@ export function behaviourTreeSource(document: Plain): GraphSource | null {
       type: "bt.node",
       ...(placed ? { position: placed } : {}),
       data: { kind: node.kind, classId, decorators: node.decorators ?? [], services: node.services ?? [], properties: node.properties ?? {} },
-      title: titleForBtClassId(classId),
+      title: titleOf.get(id)!,
+      children: childrenOf(node).map((child) => ({ id: child, title: titleOf.get(child) ?? child })),
     };
   });
-  const edges = stored.flatMap((node) => (Array.isArray(node.children) ? node.children : []).map((child): ComparedWire => ({
-    id: treeWireId(String(node.id), String(child)),
+  const edges = stored.flatMap((node) => childrenOf(node).map((child): ComparedWire => ({
+    id: treeWireId(String(node.id), child),
     source: String(node.id),
-    target: String(child),
+    target: child,
     sourceHandle: "children",
     targetHandle: "parent",
   })));

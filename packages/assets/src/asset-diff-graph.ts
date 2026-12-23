@@ -37,6 +37,8 @@ export interface ComparedNode {
   title: string;
   /** Pin names by id where the stored node carries no `__pins` (the family's catalog names them). */
   pinNames?: ReadonlyMap<string, string>;
+  /** A Behaviour Tree node's children in the order they run; its wires say which it has, so only their order is compared. */
+  children?: ReadonlyArray<{ id: string; title: string }>;
 }
 
 /** A wire as the diff compares it: by its ends, so a remade wire is no change. */
@@ -193,14 +195,32 @@ function fieldRows(key: string, before: unknown, after: unknown): PropertyDiffRo
   return [valueRow(key, SHOWN_META.get(key) ?? humanizePropertyLabel(key), before, after)];
 }
 
+/**
+ * The Run Order row when the children both versions have run in another order: each named with its place in the base,
+ * which tells two of the same title apart, and one only the compare version has by its title alone.
+ */
+function runOrderRow(base: ComparedNode | undefined, compare: ComparedNode | undefined): PropertyDiffRow | null {
+  const before = base?.children ?? [];
+  const after = compare?.children ?? [];
+  const place = new Map(before.map((child, index) => [child.id, index]));
+  const kept = after.flatMap((child) => place.get(child.id) ?? []);
+  if (kept.every((index, at) => at === 0 || index > kept[at - 1]!)) return null;
+  const names = (children: ComparedNode["children"]) => children!.map((child) => {
+    const index = place.get(child.id);
+    return index === undefined ? child.title : `${index + 1} ${child.title}`;
+  }).join(", ");
+  return valueRow("runOrder", "Run Order", names(before), names(after), String);
+}
+
 function nodeDiff(base: ComparedNode | undefined, compare: ComparedNode | undefined, connections: number): GraphNodeDiff | null {
   const shown = compare ?? base!;
   const sameNode = base !== undefined && compare !== undefined;
+  const runOrder = runOrderRow(base, compare);
   const status: DiffStatus = !sameNode ? (base ? "removed" : "added")
-    : base.type === compare.type && sameValue(base.position, compare.position) && sameValue(base.data, compare.data) ? "unchanged" : "changed";
+    : !runOrder && base.type === compare.type && sameValue(base.position, compare.position) && sameValue(base.data, compare.data) ? "unchanged" : "changed";
   if (status === "unchanged" && connections === 0) return null;
   const pins: PinValueChange[] = [];
-  const fields: PropertyDiffRow[] = [];
+  const fields: PropertyDiffRow[] = runOrder ? [runOrder] : [];
   const keys = new Set([...Object.keys(compare?.data ?? {}), ...Object.keys(base?.data ?? {})]);
   for (const key of keys) {
     const before = base?.data[key];
