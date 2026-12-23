@@ -895,7 +895,8 @@ describe("Particle Graph update compilation", () => {
     const babylon = seededRun(built(realize(planOf(doc), "world", undefined, undefined, false).result).system, 150);
     expect(babylon.deaths).toBeGreaterThan(0);
     expect(seededRun(compiled, 150)).toEqual(babylon);
-  });
+    // Babylon's side pulls the value a thousand times a particle: a second and a half under coverage on a quiet machine, over five on a busy runner.
+  }, 30_000);
 
   it("keeps Babylon's update, with a warning, for reads too many to generate", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
