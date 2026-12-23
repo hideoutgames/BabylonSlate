@@ -767,6 +767,8 @@ function initializeEngine(
   const reportedFrameFailures = new Set<string>();
   /** `presentationStats.attempted` when the current view step began. */
   let attemptedAtStep = 0;
+  /** `presentationStats.attempted` at the last Engine frame's end: unchanged, this view sat the Engine frame out. */
+  let attemptedAtFrameEnd = 0;
   /** `samplePresentedImage` callers waiting for the next presented frame. */
   const presentedImageRequests: Array<(sample: PresentedImageSample | null) => void> = [];
   const answerPresentedImageRequests = (sample: PresentedImageSample | null) => {
@@ -2958,6 +2960,11 @@ function initializeEngine(
       backend: "webGLVersion" in engine && engine.webGLVersion === 2 ? "webgl2"
         : "webGLVersion" in engine && engine.webGLVersion === 1 ? "webgl1" : "unknown",
     } }) : null;
+    // The Engine measures its own frames, which other views share and this one may sit out (a frame cap, GPU
+    // backpressure): while this view draws, everything timed by the Engine's delta reads the view's own.
+    const engineClock = engine as unknown as { _deltaTime: number };
+    const engineDelta = engineClock._deltaTime;
+    engineClock._deltaTime = scheduler.takeFrameDelta(engineDelta);
     try {
       let presentingLayers = NO_PRESENTING_LAYERS;
       if (pendingPresentations.size) {
@@ -3153,6 +3160,7 @@ function initializeEngine(
       cancelPresentation(error instanceof Error ? error : new Error(String(error)));
       return;
     } finally {
+      engineClock._deltaTime = engineDelta;
       endDrawPassFrame(drawPasses);
       frameScope?.dispose();
       // Capture counters change during collection; receipt rows share the bounded arrays.
@@ -3180,6 +3188,12 @@ function initializeEngine(
     if (!registeredView && !rttPresent && !loadingFrame) framePresented = true;
   };
   const presentationObserver = engine.onEndFrameObservable.add(() => {
+    if (presentationStats.attempted === attemptedAtFrameEnd) {
+      const standsStill = contextLost || !laidOut || !hasReadyContent() ||
+        (registeredView !== null && !registeredViewIsEnabled(registeredView));
+      scheduler.noteUndrawnFrame(engine.getDeltaTime(), standsStill);
+    }
+    attemptedAtFrameEnd = presentationStats.attempted;
     snapshotAdmitted = false;
     if (!registeredView && !rttPresent && frameCopyReady) acknowledgeFrameCopy();
     if (framePresented) {

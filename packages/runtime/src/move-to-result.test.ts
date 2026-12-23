@@ -235,6 +235,23 @@ export function onTick(ctx) {
       expect(lines.at(-1)!.tick).toBeGreaterThan(150);
     });
 
+    it("stays where it Failed when the gate opens later, until a new Move to sends it to the same place", async () => {
+      const x: number[] = [];
+      const lines = await walk(blocker(1, 24), 2 * M, 60, 400, {
+        ticks: 1100,
+        during: (runtime, tick) => {
+          x[tick] = runtime.getWorld().findActor("walker")!.transform.position.x;
+          if (tick === 700) expect(runtime.setNavAgentTarget("walker", at(8 * M))).toBe(true);
+        },
+      });
+      expect(summary(lines)).toEqual(["Then: None", "warning: nav.unreachable", "Finished: Failed"]);
+      // It Failed while the gate was still shut.
+      expect(lines.at(-1)!.tick).toBeLessThan(400);
+      expect(x[399]).toBeLessThan(2 * M);
+      expect(Math.abs(x[700]! - x[399]!)).toBeLessThan(1);
+      expect(x[1099]).toBeGreaterThan(7.2 * M);
+    });
+
     it("goes on through a gate that opens before the agent gave up", async () => {
       expect(summary(await walk(blocker(1, 24), 2 * M, 60, 170))).toEqual(["Then: None", "Finished: Success"]);
       expect(summary(await walk(blocker(1, 24), -7 * M, 30, 45))).toEqual(["Then: None", "Finished: Success"]);

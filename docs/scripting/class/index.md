@@ -679,7 +679,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Distance to](get-distance-to.md) | Returns the distance between the two actors' world locations, or 0 when either is missing. |
 | [Get Owner](get-owner.md) | Returns the actor that owns another actor. |
 | [Get Parent](get-parent.md) | Returns the actor that another actor is attached to. |
-| [Get Self](get-self.md) | Returns a reference to the actor that is running this graph. |
+| [Get Self](get-self.md) | Returns a reference to the object that is running this graph. |
 | [Is Actor Hidden in Game](is-actor-hidden-in-game.md) | True while the actor is hidden. |
 | [Is Valid](is-valid.md) | Returns true when an object reference points to an object, and false when it is empty. |
 | [Set Actor Hidden in Game](set-actor-hidden-in-game.md) | Hides or shows the actor and all its components. |

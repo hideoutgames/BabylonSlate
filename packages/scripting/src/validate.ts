@@ -531,15 +531,15 @@ function validatePinTyping(
           pinAcceptsLiteralDefault(valueType) &&
           valueType.kind !== "classRef" &&
           valueType.kind !== "assetRef";
-        const owner = ctx.members?.find(
-          (member) =>
-            member.kind === "function" &&
-            (member.id === graph.id || member.name === graph.id),
-        );
+        // Only a Return node needs its function: members number in the thousands, so other pins never search them.
         const interfaceOutput =
           node.typeId === "flow.function.output" &&
           (ctx.interfaceImplementation === true ||
-            Boolean(owner?.implementsInterface));
+            Boolean(ctx.members?.find(
+              (member) =>
+                member.kind === "function" &&
+                (member.id === graph.id || member.name === graph.id),
+            )?.implementsInterface));
         if (
           !defaultClearsMissing &&
           !readsSelf &&

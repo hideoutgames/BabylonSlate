@@ -233,7 +233,9 @@ function RecoveryDialog() {
       <AlertDialogContent data-testid="recovery-prompt">
         <AlertDialogHeader>
           <AlertDialogTitle>Recover Unsaved Edits?</AlertDialogTitle>
-          <AlertDialogDescription>The last session closed before these edits were saved.</AlertDialogDescription>
+          <AlertDialogDescription>
+            The last session closed before these edits were saved. Edits to saved assets are restored. Assets created but never saved are not restored.
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <Button

@@ -58,6 +58,7 @@ import {
   retypeNumericOperatorNodes,
   followsWireTypes,
   shouldRegeneratePins,
+  withSelfClassPins,
   withSoftVariablePins,
   type HydrateGraphOptions,
 } from "./graph-node-refresh";
@@ -396,7 +397,7 @@ export function hydrateSerializedGraphForEditor(
       const pins: GraphPin[] = withSoftVariablePins(
         typeId,
         properties,
-        def ? def.pins(selectorPinProperties(typeId, properties, graph, node.id, nodeRegistry)) : [],
+        def ? withSelfClassPins(typeId, def.pins(selectorPinProperties(typeId, properties, graph, node.id, nodeRegistry)), options) : [],
         graph.members,
         { classId: options?.classId, otherClassGraphs: options?.otherClassGraphs, parentOf },
       );
@@ -635,7 +636,7 @@ export function materializeLogicGraph(
         ...logic.nodes[i]!,
         typeId,
         properties,
-        pins: def.pins(pinProperties),
+        pins: withSelfClassPins(typeId, def.pins(pinProperties), options),
       };
     } else if (data?.__pins) {
       logic.nodes[i] = {

@@ -558,7 +558,7 @@ describe("independent Data Definitions", () => {
       createDataTreeEntry({ id: "parent", name: "Parent", values: { health: 99 } }),
       createDataTreeEntry({ id: "child", parentId: "parent", name: "Child", values: { health: 5 } }),
       createDataTreeEntry({ id: "group", name: "Group", definitionGuid: null, values: { Retained: "authored" } }),
-      createDataTreeEntry({ id: "group-child", parentId: "group", name: "Nested Group" }),
+      createDataTreeEntry({ id: "group-child", parentId: "group", name: "Nested", values: { health: 7 } }),
       createDataTreeEntry({ id: "override", parentId: "group", name: "Typed", definitionGuid: "second", values: { label: "Own" } }),
     ];
     const tree = createDataTreeAsset("first", entries);

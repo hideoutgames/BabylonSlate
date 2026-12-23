@@ -60,8 +60,10 @@ function sphereTemplate(rings: number): SphereTemplate {
   return template;
 }
 
-/** Per-line vertex counts of the line systems a controller built, which fix whether a later draw can rewrite one in place. */
-const lineLayouts = new WeakMap<AbstractMesh, readonly number[]>();
+/** Per-line vertex counts: a line system can be rewritten in place for any lines of the same layout. */
+const lineLayout = (lines: readonly (readonly Vector3[])[]): string => lines.map((line) => line.length).join();
+/** The layout of each line system a controller built. */
+const lineLayouts = new WeakMap<AbstractMesh, string>();
 
 type DrawEntry = {
   meshes: AbstractMesh[];
@@ -135,6 +137,12 @@ export type PlayDebugDrawController = {
 
 export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
   const entries: DrawEntry[] = [];
+  /**
+   * Line systems of dropped duration-0 draws by layout, hidden, for the next tick's draws to rewrite. What no draw
+   * took is disposed by the end of the next render, or when a later tick's draws replace theirs first, so ticks
+   * that no render follows keep one tick's line systems at most.
+   */
+  const spare = new Map<string, LinesMesh[]>();
   let seq = 0;
   let lastSimTick = 0;
 
@@ -159,38 +167,24 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
 
   // One line system (one mesh, material and draw) per color instead of per
   // segment: duration-0 draws are rebuilt every sim tick.
-  const flushLines = (lines: LineBatch, meshes: AbstractMesh[], replaced: readonly DrawEntry[]): void => {
+  const flushLines = (lines: LineBatch, meshes: AbstractMesh[]): void => {
     for (const group of lines.values()) {
       const name = nextName(group.kind);
-      const reused = takeLineSystem(replaced, group.lines);
-      let mesh: LinesMesh;
-      if (reused) {
-        // Same line and vertex counts as a draw about to be dropped: rewrite its positions
-        // instead of building a mesh, material and buffers for what the drop disposes.
-        mesh = CreateLineSystem(name, { lines: group.lines, instance: reused }, scene);
+      const layout = lineLayout(group.lines);
+      let mesh = spare.get(layout)?.pop();
+      if (mesh && !mesh.isDisposed()) {
+        // Rewrite its positions instead of building a mesh, material and buffers for what the last tick's drop disposes.
+        CreateLineSystem(name, { lines: group.lines, instance: mesh }, scene);
         mesh.name = mesh.id = name;
+        mesh.setEnabled(true);
       } else {
         mesh = CreateLineSystem(name, { lines: group.lines, updatable: true }, scene);
-        lineLayouts.set(mesh, group.lines.map((line) => line.length));
+        lineLayouts.set(mesh, layout);
+        markPlayDebugOverlay(mesh);
       }
       mesh.color = group.color;
-      markPlayDebugOverlay(mesh);
       meshes.push(mesh);
     }
-  };
-
-  // A line system of `replaced` whose layout matches `lines`, removed from its entry so dropping the entry keeps it.
-  const takeLineSystem = (replaced: readonly DrawEntry[], lines: readonly (readonly Vector3[])[]): LinesMesh | null => {
-    for (const entry of replaced) {
-      for (let i = 0; i < entry.meshes.length; i++) {
-        const mesh = entry.meshes[i]!;
-        const layout = lineLayouts.get(mesh);
-        if (!layout || mesh.isDisposed() || layout.length !== lines.length || layout.some((count, line) => count !== lines[line]!.length)) continue;
-        entry.meshes.splice(i, 1);
-        return mesh as LinesMesh;
-      }
-    }
-    return null;
   };
 
   const addClosed = (
@@ -498,9 +492,10 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
     }
   };
 
+  /** `replace` runs once the command turns out to draw something, before its lines are built. */
   const build = (
     command: DebugDrawCommand,
-    replaced: readonly DrawEntry[],
+    replace: () => void,
   ): { meshes: AbstractMesh[]; materials: Material[] } => {
     const meshes: AbstractMesh[] = [];
     const materials: Material[] = [];
@@ -586,7 +581,8 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
       default:
         break;
     }
-    flushLines(lines, meshes, replaced);
+    if (lines.size > 0 || meshes.length > 0) replace();
+    flushLines(lines, meshes);
     return { meshes, materials };
   };
 
@@ -595,6 +591,25 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
     for (const material of entry.materials) material.dispose();
     entry.meshes.length = 0;
     entry.materials.length = 0;
+  };
+
+  /** Drops a duration-0 draw but keeps its line systems, hidden, for the next tick's draws. */
+  const retire = (entry: DrawEntry): void => {
+    entry.meshes = entry.meshes.filter((mesh) => {
+      const layout = lineLayouts.get(mesh);
+      if (layout === undefined || mesh.isDisposed()) return true;
+      mesh.setEnabled(false);
+      const pool = spare.get(layout);
+      if (pool) pool.push(mesh as LinesMesh);
+      else spare.set(layout, [mesh as LinesMesh]);
+      return false;
+    });
+    drop(entry);
+  };
+
+  const disposeSpare = (): void => {
+    for (const pool of spare.values()) for (const mesh of pool) mesh.dispose();
+    spare.clear();
   };
 
   const dropExpiredSimDraws = (assignBirth: boolean): void => {
@@ -606,12 +621,13 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
         continue;
       }
       if (!entry.presented || entry.birthTick >= lastSimTick) continue;
-      drop(entry);
+      retire(entry);
       entries.splice(i, 1);
     }
   };
 
   const observer: Observer<Scene> = scene.onAfterRenderObservable.add(() => {
+    disposeSpare();
     const dt = scene.getEngine().getDeltaTime();
     for (let i = entries.length - 1; i >= 0; i--) {
       const entry = entries[i]!;
@@ -636,20 +652,21 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
           : null;
       // A new runtime tick replaces the previous duration-0 draws; draws from
       // the same tick (e.g. a Line Trace line and its hit marker) accumulate.
-      const replaced = duration <= 0
-        ? entries.filter((entry) => entry.remainingMs == null && !(frameId != null && entry.frameId === frameId))
-        : [];
-      const { meshes, materials } = build(command, replaced);
-      if (meshes.length === 0) return true;
-      if (duration <= 0) {
+      const { meshes, materials } = build(command, () => {
+        if (duration > 0) return;
+        let replacing = false;
         for (let i = entries.length - 1; i >= 0; i--) {
           const entry = entries[i]!;
           if (entry.remainingMs != null) continue;
           if (frameId != null && entry.frameId === frameId) continue;
-          drop(entry);
+          // What the replaced draws did not take of the draws before them is of no use to this tick.
+          if (!replacing) disposeSpare();
+          replacing = true;
+          retire(entry);
           entries.splice(i, 1);
         }
-      }
+      });
+      if (meshes.length === 0) return true;
       entries.push({
         meshes,
         materials,
@@ -666,6 +683,7 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
     },
     dispose() {
       scene.onAfterRenderObservable.remove(observer);
+      disposeSpare();
       for (const entry of entries) drop(entry);
       entries.length = 0;
     },

@@ -48,6 +48,8 @@ import type { OpenDocument } from "../services/document-service";
 /** One item of a Copy to Folder or Duplicate; `run` returns how to remove its copy. */
 export type CopyStep = {
   name: string;
+  /** The asset or folder it copies. */
+  path: string;
   /** Files the step writes, for the progress total. */
   units: number;
   run: (options: AssetCopyOptions) => Promise<() => Promise<void>>;
@@ -305,6 +307,7 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
         const steps: CopyStep[] = sources.map(({ guid, path, from }) => guid
           ? {
             name: assetRegistry.getByGuid(guid)?.header.name ?? guid,
+            path,
             units: 1,
             run: async (options) => {
               const copy = await assetRegistry.duplicateAsset(guid, from.rootId, from.relative, options);
@@ -313,6 +316,7 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
           }
           : {
             name: path.slice(path.lastIndexOf("/") + 1),
+            path,
             units: folderAssetCount(path),
             run: async (options) => {
               const copy = await assetRegistry.duplicateFolder(from.rootId, from.relative, options);

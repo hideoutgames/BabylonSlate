@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDataTreeAsset, createDataTreeEntry, type DataTreeEntry } from "./data-assets";
-import { buildDataTreeIndex } from "./data-tree-index";
+import { buildDataTreeIndex, inheritedDataTreeDefinition } from "./data-tree-index";
 
 describe("Data Tree hierarchy", () => {
   it("indexes exact paths, sibling order and nearest schema overrides independently of storage parent order", () => {
@@ -12,17 +12,24 @@ describe("Data Tree hierarchy", () => {
       createDataTreeEntry({ id: "nested", parentId: "group", name: "Nested" }),
       createDataTreeEntry({ id: "typed", parentId: "nested", name: "Sword", definitionGuid: "item" }),
       createDataTreeEntry({ id: "default", name: "Default" }),
+      createDataTreeEntry({ id: "tier", parentId: "weapons", name: "Tier 1", definitionGuid: null }),
+      createDataTreeEntry({ id: "axe", parentId: "tier", name: "Axe" }),
     ]);
     const { index, issues } = buildDataTreeIndex(tree);
     expect(issues).toEqual([]);
-    expect(index!.orderedEntries.map((entry) => entry.id)).toEqual(["weapons", "sword", "shield", "group", "nested", "typed", "default"]);
-    expect(index!.childrenByParentId.get("weapons")!.map((entry) => entry.id)).toEqual(["sword", "shield"]);
+    expect(index!.orderedEntries.map((entry) => entry.id)).toEqual(["weapons", "sword", "shield", "tier", "axe", "group", "nested", "typed", "default"]);
+    expect(index!.childrenByParentId.get("weapons")!.map((entry) => entry.id)).toEqual(["sword", "shield", "tier"]);
     expect(index!.pathById.get("typed")).toBe("Grouping/Nested/Sword");
     expect(index!.idByPath.get("Weapons/Sword")).toBe("sword");
     for (const invalid of ["", "/Weapons/Sword", "Weapons/Sword/", "weapons/sword", "Sword", "sword"]) expect(index!.idByPath.has(invalid)).toBe(false);
     expect([...index!.effectiveDefinitionById]).toEqual([
-      ["weapons", "weapon"], ["sword", "weapon"], ["shield", "weapon"], ["group", null], ["nested", null], ["typed", "item"], ["default", "default"],
+      ["weapons", "weapon"], ["sword", "weapon"], ["shield", "weapon"], ["tier", null], ["axe", "weapon"],
+      ["group", null], ["nested", "default"], ["typed", "item"], ["default", "default"],
     ]);
+    // None leaves one entry without values: what its children take comes from further up.
+    expect(inheritedDataTreeDefinition(tree, index!, "tier")).toBe("weapon");
+    expect(inheritedDataTreeDefinition(tree, index!, "group")).toBe("default");
+    expect(inheritedDataTreeDefinition(tree, index!, null)).toBe("default");
     expect(index!.byId.get("sword")!.values).toEqual({ Damage: 4 });
   });
 

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
 import type { BabylonSlateScopedStoragePlugin } from "./capacitor-scoped-storage";
 import { DocumentsStorageAdapter } from "./documents-adapter";
-import { NativeBinaryBridge, nativeBinaryBridge, type NativeBinaryBridgeConfig } from "./native-binary-bridge";
+import { BINARY_BRIDGE_PARALLEL_CHUNKED_WRITES, NativeBinaryBridge, nativeBinaryBridge, type NativeBinaryBridgeConfig } from "./native-binary-bridge";
 import { ScopedStorageAdapter } from "./scoped-storage-adapter";
 import { createFakeDocumentsFs } from "./test-support/fake-documents-fs";
 
@@ -30,6 +30,8 @@ function createNativeHost(config: Omit<NativeBinaryBridgeConfig, "token"> = { ba
   const answer = (status: number, body: BodyInit | null, headers: Record<string, string> = {}) => new Response(body, { status, headers });
   const decode = (base64: string) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
   const requests: Array<{ url: string; method: string }> = [];
+  /** A header value as fetch exposes it: one character per UTF-8 byte the native side sent. */
+  const headerValue = (text: string) => String.fromCharCode(...new TextEncoder().encode(text));
 
   const fetch = vi.fn(async (input: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -54,7 +56,7 @@ function createNativeHost(config: Omit<NativeBinaryBridgeConfig, "token"> = { ba
       return answer(409, "Source revision changed", { "X-Haptic-Error": "REVISION_CHANGED", "X-Haptic-Actual-Bytes": "0" });
     }
     return answer(200, file.bytes.slice(offset, offset + length), {
-      "X-Haptic-Revision": file.revision,
+      "X-Haptic-Revision": headerValue(file.revision),
       "X-Haptic-Total-Bytes": String(file.bytes.byteLength),
       "X-Haptic-Actual-Bytes": String(length),
     });
@@ -63,6 +65,8 @@ function createNativeHost(config: Omit<NativeBinaryBridgeConfig, "token"> = { ba
   const plugin = {
     getBinaryBridgeConfig: vi.fn(async () => ({ ...config, token })),
     beginWrite: vi.fn(async (location: Record<string, string>) => {
+      // The Android plugin refuses a session past its limit instead of queueing it.
+      if (sessions.size >= 16) throw Object.assign(new Error("Too many writes in progress"), { code: "UNREACHABLE" });
       const writeId = `w${++sessionIds}`;
       sessions.set(writeId, { key: keyOf(location), parts: [] });
       return { writeId };
@@ -149,6 +153,19 @@ describe("binary storage transport", () => {
     expect(isStorageNotFound(missingRange)).toBe(true);
   });
 
+  it("sends back a revision with non-ASCII characters as the native side wrote it", async () => {
+    const { storage } = documents(host);
+    await storage.openDocumentsProject("Café");
+    await storage.writeBinary("asset.hasset", new Uint8Array([1, 2, 3, 4, 5]));
+    const revision = "/files/Projects/Café 日本/asset.hasset:1700000000000:64:7";
+    host.files.get("DOCUMENTS|Projects/Café/asset.hasset")!.revision = revision;
+
+    const first = await storage.readBinaryRange("asset.hasset", 0, 2);
+    expect(first.revision).toBe(revision);
+    const next = await storage.readBinaryRange("asset.hasset", 2, 3, first.revision);
+    expect(next).toMatchObject({ bytes: new Uint8Array([3, 4, 5]), revision });
+  });
+
   it("refuses a range answer without a revision or with the wrong length", async () => {
     const { storage } = documents(host);
     await storage.openDocumentsProject("Game");
@@ -196,6 +213,38 @@ describe("binary storage transport", () => {
     expect(Buffer.compare(host.files.get("DOCUMENTS|Projects/Game/big.bin")!.bytes, bytes)).toBe(0);
     // No bytes cross as a request body; only the written revision is read.
     expect(host.requests).toEqual([{ method: "GET", url: "https://localhost/_haptic_storage/launch-token/file?directory=DOCUMENTS&path=Projects%2FGame%2Fbig.bin&offset=0&length=0" }]);
+  });
+
+  it("keeps parallel Android writes under the plugin's limit of open sessions", async () => {
+    host = createNativeHost({ baseUrl: "https://localhost/_haptic_storage", writes: "chunks" });
+    const { storage } = documents(host);
+    await storage.openDocumentsProject("Game");
+    let open = 0;
+    let mostOpen = 0;
+    const begin = host.plugin.beginWrite.getMockImplementation()!;
+    host.plugin.beginWrite.mockImplementation(async (location) => {
+      const result = await begin(location);
+      mostOpen = Math.max(mostOpen, ++open);
+      return result;
+    });
+    const commit = host.plugin.commitWrite.getMockImplementation()!;
+    host.plugin.commitWrite.mockImplementation(async (call) => {
+      // One write in five fails, so a failed write must free its place too.
+      try {
+        if (Number(call.writeId.slice(1)) % 5 === 0) throw new Error("Disk full");
+        await commit(call);
+      } finally {
+        open--;
+      }
+    });
+
+    // A Git checkout starts every file's write at once.
+    const results = await Promise.allSettled(Array.from({ length: 60 }, (_, index) => storage.writeBinary(`file-${index}.bin`, new Uint8Array([index]))));
+
+    expect(results.filter((result) => result.status === "rejected").map((result) => (result.reason as Error).message)).toEqual(Array.from({ length: 12 }, () => "Disk full"));
+    expect(mostOpen).toBe(BINARY_BRIDGE_PARALLEL_CHUNKED_WRITES);
+    expect(host.sessions.size).toBe(0);
+    expect(host.files.get("DOCUMENTS|Projects/Game/file-58.bin")!.bytes).toEqual(new Uint8Array([58]));
   });
 
   it("aborts a failed chunked write, leaving the original file and no open session", async () => {

@@ -40,7 +40,7 @@ import { inputAssetLabels } from "../lib/input-asset-catalog";
 import { saveFieldNodeProperties, saveFieldNodeTitle } from "../lib/save-game-field-nodes";
 import { customEventRows, knownClassIdSet } from "./graph-class-symbols";
 import { defaultNodeRegistry } from "./graph-hydration";
-import { isInputEvent } from "./graph-node-refresh";
+import { isInputEvent, withSelfClassPins } from "./graph-node-refresh";
 import {
   callCustomEventPaletteNodes,
   callFunctionPaletteNodes,
@@ -519,7 +519,8 @@ function scriptPaletteCatalogNodes(
   const rows = nodeRegistry
     .list()
     .filter((def) => catalogNodeListed(def, options))
-    .map(catalogPaletteRow);
+    .map(catalogPaletteRow)
+    .map((row) => row.id === "actor.getSelf" ? { ...row, pins: withSelfClassPins(row.id, row.pins ?? [], options) } : row);
   // Wherever custom events can go, Create New Custom Event… leads the rows it
   // ties with: first in its category, in a search tier and among pin suggestions.
   const index = rows.findIndex((row) => row.id === "flow.event.custom");

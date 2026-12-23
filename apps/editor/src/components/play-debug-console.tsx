@@ -29,7 +29,7 @@ export type PlayDebugConsoleProps = Omit<DebugConsoleProps, "completionContext" 
  * subscribes to the snapshot's actors and the session's lines itself, so the
  * Play overlay does not re-render for each poll or printed line; the console
  * re-renders only when an actor appears, disappears or is renamed, or, while
- * it is open, when lines arrive.
+ * it is open, when lines arrive. A closed console builds no completion list.
  */
 export function PlayDebugConsole({
   logFeed = NO_LOG_FEED,
@@ -41,17 +41,13 @@ export function PlayDebugConsole({
 }: PlayDebugConsoleProps) {
   const actors = useSyncExternalStore(inspectStore.subscribe, inspectStore.getActors);
   const logs = useShownDebugConsoleLogs(logFeed, consoleProps.open);
-  const { commands } = consoleProps;
+  const { commands, open } = consoleProps;
   const completionContext = useMemo(
     () =>
-      playConsoleCompletionContext({
-        commands,
-        sceneAssetGuid,
-        scene,
-        scenes,
-        inspectNodes: actors,
-      }),
-    [commands, sceneAssetGuid, scene, scenes, actors],
+      open
+        ? playConsoleCompletionContext({ commands, sceneAssetGuid, scene, scenes, inspectNodes: actors })
+        : undefined,
+    [open, commands, sceneAssetGuid, scene, scenes, actors],
   );
   return <DebugConsole {...consoleProps} logs={logs} completionContext={completionContext} />;
 }

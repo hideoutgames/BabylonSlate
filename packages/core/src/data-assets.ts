@@ -49,7 +49,7 @@ export interface DataTreeEntry {
   id: string;
   parentId: string | null;
   name: string;
-  /** Omitted inherits; null explicitly makes this branch untyped. */
+  /** Omitted inherits; null makes this entry alone untyped: its children inherit past it (`inheritedDataDefinition`). */
   definitionGuid?: string | null;
   values: Record<string, unknown>;
   /** Authoring snapshot for non-destructive schema reconciliation. */

@@ -51,7 +51,9 @@ function useCodeDocument() {
   const { applyAssetDocumentChange } = useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const doc = useOpenDocument(documentId);
-  const code = normalizeCodeAsset(asRecord(doc?.content));
+  // One object per content: the diagnostics compile again when it changes.
+  const content = doc?.content;
+  const code = useMemo(() => normalizeCodeAsset(asRecord(content)), [content]);
   const path = doc?.ref.path ?? "";
   // The registry lists its current catalog; the epoch says when that changed.
   const assets = useMemo(() => {

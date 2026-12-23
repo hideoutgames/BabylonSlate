@@ -1,4 +1,4 @@
-import { buildDataTreeIndex, isDataTreeAsset, normalizeDataTreeAsset, type SerializedGraph } from "@haptic/core";
+import { buildDataTreeIndex, inheritedDataDefinition, isDataTreeAsset, normalizeDataTreeAsset, type SerializedGraph } from "@haptic/core";
 import { dataDefinitionPinGuid } from "@haptic/scripting-nodes";
 
 type DataGraphMetadata = {
@@ -57,6 +57,15 @@ type DataTreeSummary = Pick<DataGraphAssetEntry, "defaultDefinitionGuid" | "entr
 // A DataTree payload is replaced when its tree is edited or saved, never changed in place, so
 // its hierarchy is indexed once per payload object. This runs on every graph keystroke.
 const summaries = new WeakMap<object, DataTreeSummary>();
+
+/** What an Add Data Entry under `parentPath` ("" for the tree root) inherits; undefined when the parent is not in the tree. */
+export function inheritedDataGraphDefinition(tree: DataGraphAssetEntry | undefined, parentPath: string): string | null | undefined {
+  if (!tree) return undefined;
+  const byPath = (path: string) => path === "" ? undefined : tree.entries.find((entry) => entry.path === path);
+  const parent = byPath(parentPath);
+  if (parentPath !== "" && !parent) return undefined;
+  return inheritedDataDefinition(parent, (entry) => entry.effectiveDefinitionGuid, (entry) => byPath(entry.parentPath), null) ?? tree.defaultDefinitionGuid;
+}
 
 function summarizeDataTree(payload: unknown): DataTreeSummary {
   const key = typeof payload === "object" && payload !== null ? payload : null;

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, type ProjectSettings, type SerializedActor } from "@haptic/core";
 import { packBakedNavMesh } from "@haptic/navigation/chunk";
-import { createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
+import { collectAssetDependencyMetadata, createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
+import { createDefaultBehaviourTree, createDefaultBlackboard } from "@haptic/behaviour-tree";
 import { noteMaterialProgramFailure } from "@haptic/render/material-failures";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { exportProjectGameArtifact } from "./export-game-artifact";
@@ -150,20 +151,30 @@ describe("exportProjectGameArtifact reachability-first loading", () => {
 
 describe("exportProjectGameArtifact content checks", () => {
   const team = { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] };
-  /** Exports a startup Scene whose Intro clip has the given event tracks, beside the Team Enum. */
-  async function exportScene(eventTracks: unknown[], { navmesh = null, actors, defaultFontGuid, fetchPlayer = false, material }: { navmesh?: Uint8Array | null; actors?: SerializedActor[]; defaultFontGuid?: string; fetchPlayer?: boolean; material?: unknown } = {}) {
+  const dependenciesOf = (type: string, payload: object) => {
+    const { dependencies, requiredDependencies } = collectAssetDependencyMetadata(type, payload as Record<string, unknown>);
+    return { dependencies, requiredDependencies };
+  };
+  /** Exports a startup Scene whose Intro clip has the given event tracks, beside the Team Enum and the documents `others`. */
+  async function exportScene(eventTracks: unknown[], { navmesh = null, actors, defaultFontGuid, fetchPlayer = false, material, others = [] }: {
+    navmesh?: Uint8Array | null; actors?: SerializedActor[]; defaultFontGuid?: string; fetchPlayer?: boolean; material?: unknown;
+    others?: Array<{ guid: string; type: string; name: string; payload: object }>;
+  } = {}) {
     const project = createEmptyProject("Content Checks");
     project.settings.startupSceneGuid = "scene";
     if (defaultFontGuid !== undefined) project.settings.fonts.defaultFontGuid = defaultFontGuid;
     project.scenes = ["assets/Arena.scene.hasset"];
     const scene = { ...createDefaultScene("3d"), ...(actors ? { actors } : {}), timelineClips: [{ ...createTimelineClip("intro", "Intro"), eventTracks }] };
     const assets = [
-      indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset"),
+      indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset", dependenciesOf("Scene", scene)),
       indexedAsset("team", "Enum", "Team", "assets/Team.enum.hasset", { payload: team }),
       ...(material ? [indexedAsset("rock", "Material", "Rock", "assets/Rock.material.hasset")] : []),
+      ...others.map(({ guid, type, name, payload }) => indexedAsset(guid, type, name, `assets/${name}.hasset`, dependenciesOf(type, payload))),
     ];
     if (material) assets[0]!.header.dependencies = ["rock"];
-    const read = async (_kind: string, path: string) => path === "assets/Team.enum.hasset" ? team : path === "assets/Rock.material.hasset" ? material : scene;
+    const read = async (_kind: string, path: string) => path === "assets/Team.enum.hasset" ? team
+      : path === "assets/Rock.material.hasset" ? material
+      : others.find(({ name }) => path === `assets/${name}.hasset`)?.payload ?? scene;
     const projectService = {
       guid: "project-guid", plugins: [],
       registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
@@ -253,6 +264,34 @@ describe("exportProjectGameArtifact content checks", () => {
   it("fails on a Timeline error of a document the game includes, as Play stops on it", async () => {
     const result = await exportScene([{ id: "e", name: "On Finished", inputs: [], keys: [] }]);
     expect(result).toEqual({ ok: false, error: 'Arena: Intro: "On Finished" is the name of a built-in Timeline Clip event.' });
+  });
+
+  it("fails on a Behaviour Tree error of a tree the game includes, and reports its warnings, as Play does", async () => {
+    const whole = createDefaultBehaviourTree("tree");
+    const task = whole.nodes.find((node) => node.id === "task")!;
+    const guard = (properties: object, blackboardGuid: string | null) => ({ ...whole, blackboardGuid,
+      nodes: whole.nodes.map((node) => node === task ? { ...node, classId: "bt.task.moveToBlackboardKey", properties } : node) });
+    const childless = { ...whole, nodes: whole.nodes.filter((node) => node !== task).map((node) => node.id === "sequence" ? { ...node, children: [] } : node) };
+    const exportTree = (tree: object, placed = true) => exportScene([], {
+      actors: placed ? [createActor("npc", "Npc", { components: [{ id: "bt", classId: "BehaviourTreeComponent", properties: { treeGuid: "tree" } }] })] : [],
+      others: [
+        { guid: "tree", type: "BehaviourTree", name: "Guard", payload: tree },
+        { guid: "board", type: "Blackboard", name: "Board", payload: { ...createDefaultBlackboard("board"), keys: [{ name: "Goal", type: { kind: "vec3" } }] } },
+      ],
+    });
+    const warnings = async (tree: object) => {
+      const result = await exportTree(tree);
+      if (!result.ok) throw new Error(result.error);
+      return result.value.warnings.filter((warning) => warning.startsWith("Guard: "));
+    };
+    expect(await exportTree(childless)).toEqual({ ok: false, error: expect.stringMatching(/^Guard: .*no children/) });
+    // A tree the game leaves out does not stop it, and a whole one says nothing.
+    expect((await exportTree(childless, false)).ok).toBe(true);
+    expect(await warnings(whole)).toEqual([]);
+    // An empty key is a warning; one the tree's Blackboard has is fine.
+    expect(await warnings(guard({ key: "" }, "board"))).toEqual([expect.stringContaining("Blackboard")]);
+    expect(await warnings(guard({ key: "Goal" }, "board"))).toEqual([]);
+    expect(await exportTree(guard({ key: "Gone" }, "board"))).toEqual({ ok: false, error: expect.stringMatching(/^Guard: .*Gone/) });
   });
 });
 
