@@ -625,6 +625,13 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       options.onLog?.(command.message, severity);
     }
   };
+  const receiveDiagnostic = (command: Extract<CommandMessage, { type: "diagnostic" }>) => {
+    const diagnostic = diagnosticFromCommand(command);
+    reportDiagnosticLog(command, diagnostic !== null && workerDiagnostics.has(diagnostic));
+    if (diagnostic) workerDiagnostics.push(diagnostic);
+  };
+  /** The stopping worker raised diagnostics after Stop read the report. */
+  let lateDiagnostics = false;
   const onCommand = (command: CommandMessage) => {
     // Diagnostics finish their final recording while the session stops.
     if (command.type === "diagnosticOperationResult") { diagnosticClient.receive(command); return; }
@@ -637,7 +644,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       return;
     }
     // Stop released the presentation, preparation and every correlated client.
-    // Output that was already queued, or the stop phase's own, only reaches the log.
+    // Output that was already queued, or the stop phase's own, reaches the log, and its diagnostics the Session Report.
     // The worker's stop phase may still write saves, then reports it is done.
     if (stopped) {
       if (command.type === "saveStorageRequest") saveServer.receive(command.request);
@@ -645,7 +652,10 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       else if (command.type === "trace") recordedTrace = withFrameInterval(command.payload as unknown as TracePayload);
       else if (command.type === "runtimeStopped") finishWorkerStop?.();
       else if (command.type === "log") reportRuntimeLog(command);
-      else if (command.type === "diagnostic") reportDiagnosticLog(command);
+      else if (command.type === "diagnostic") {
+        receiveDiagnostic(command);
+        lateDiagnostics = worker !== null;
+      }
       return;
     }
     if (command.type === "sessionEnded") {
@@ -722,9 +732,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       );
     }
     if (command.type === "diagnostic") {
-      const diagnostic = diagnosticFromCommand(command);
-      reportDiagnosticLog(command, diagnostic !== null && workerDiagnostics.has(diagnostic));
-      if (diagnostic) workerDiagnostics.push(diagnostic);
+      receiveDiagnostic(command);
       if (isFatalPlayDiagnostic(command.code)) {
         recordSessionTrailEvent(SessionTrailEventKind.worker, `fatal ${command.code}: ${command.message}`);
         queueMicrotask(() => options.onFatalDiagnostic?.());
@@ -1146,6 +1154,10 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       stopResult = {
         diagnostics: sessionDiagnostics,
         droppedDiagnostics,
+        lateDiagnostics: workerStopped.then(() => lateDiagnostics ? {
+          diagnostics: [...workerDiagnostics.entries(), ...hostDiagnostics.entries()],
+          droppedDiagnostics: workerDiagnostics.droppedCount() + hostDiagnostics.droppedCount(),
+        } : null),
         textureCountBefore,
         released,
         viewReleased,

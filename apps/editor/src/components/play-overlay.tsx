@@ -1303,8 +1303,12 @@ function PlayOverlayView({
         // Closed here: a later Stop must not stop or close this session again.
         closedRef.current = true;
         if (sessionOwner && sessionTicket) sessionOwner.fail(sessionTicket, error, true);
-        pushLog("error", `Play startup failed: ${error instanceof Error ? error.message : String(error)}`);
-        onCloseRef.current(emptyPlayResult(), sessionTicket);
+        // This view and its console close now: the Output Log and the Session Report keep the reason.
+        const message = `${simulating ? "Simulation" : "Play"} startup failed: ${error instanceof Error ? error.message : String(error)}`;
+        appendLog(message);
+        onCloseRef.current({ ...emptyPlayResult(), diagnostics: [
+          { code: "play.startup_failed", severity: "error", message, frameId: 0, count: 1, firstFrameId: 0, lastFrameId: 0 },
+        ] }, sessionTicket);
         return;
       }
       sessionRef.current = session;

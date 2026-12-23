@@ -6,7 +6,7 @@ import { createActor, createDocumentRef, createEmptyProject, documentId, normali
 import { createDefaultBehaviourTree, createDefaultBlackboard, type BehaviourTreeDocument } from "@haptic/behaviour-tree";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { createInProcessRuntime } from "@haptic/runtime";
-import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
+import type { CommandMessage, ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { isBlockingError, type Diagnostic } from "@haptic/scripting";
 import {
   AssetFormatVersionError,
@@ -595,6 +595,41 @@ describe("Play source ownership", () => {
     fixture.loading.dispose();
   });
 
+  it("compiles again when the project's default Save Game changes, and not for another Save Game", async () => {
+    const fixture = await sceneSaveDuringCompilationFixture();
+    const writeSaveGame = async (guid: string, field: string) => {
+      const path = `assets/${guid}.hasset`;
+      await fixture.storage.writeBinary(path, await encodeHasset({ header: {
+        guid, name: guid, type: "SaveGame", version: currentFormat("SaveGame"), engineVersion: "0.0.0", mode: "thin",
+        payload: { id: guid, schemaVersion: 1, fields: [{ id: "field", name: field, type: "int", default: 0 }] },
+        dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1,
+      }, chunks: [] }));
+      await fixture.registry.reindexPath(path);
+    };
+    await writeSaveGame("main-save", "Coins");
+    await writeSaveGame("other-save", "Coins");
+    const play = async (definitionGuid: string, open: OpenDocument[] = []) => {
+      const project = createEmptyProject("Saves");
+      project.settings.saveGame.definitionGuid = definitionGuid;
+      const prepared = await acquirePlayAssetSources(
+        { ...fixture.host, project, documentOverrides: playDocumentOverrides(fixture.registry, open) },
+        ["scene"], { consumer: "Play Scene", signal: new AbortController().signal });
+      prepared.release();
+      return fixture.host.compile.mock.calls.length;
+    };
+    expect(await play("main-save")).toBe(1);
+    await writeSaveGame("other-save", "Gems");
+    expect(await play("main-save")).toBe(1);
+    await writeSaveGame("main-save", "Gems");
+    expect(await play("main-save")).toBe(2);
+    const ref = createDocumentRef("save-game", "assets/main-save.hasset");
+    const unsaved: OpenDocument = { id: documentId(ref), ref, dirty: true, layout: null,
+      content: { id: "main-save", schemaVersion: 1, fields: [] } };
+    expect(await play("main-save", [unsaved])).toBe(3);
+    expect(await play("other-save", [unsaved])).toBe(4);
+    fixture.loading.dispose();
+  });
+
   it("checks the closure's documents at every acquisition, outside the compile's cache, and stops on a content error", async () => {
     const fixture = await sceneSaveDuringCompilationFixture();
     const options = { consumer: "Play Scene", signal: new AbortController().signal };
@@ -711,6 +746,37 @@ describe("Play source ownership", () => {
       { id: "off-pass", materialGuid: "off", enabled: false },
     ];
     expect(requiredProjectAssets(registry, project).sort()).toEqual(["glow", "mask"]);
+  });
+
+  it("prepares the project LUT for a Scene that turns Color Grading on over it while the project has it off, and for no other", async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.pickProjectFolder();
+    await storage.mkdir("assets");
+    const write = async (guid: string, type: string, payload: Record<string, unknown>, chunks: ChunkInput[] = []) =>
+      storage.writeBinary(`assets/${guid}.hasset`, await encodeHasset({
+        header: { guid, name: guid, type, version: currentFormat(type), engineVersion: "0.0.0", mode: "thin", payload,
+          dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1, requiredVariableNames: [] },
+        chunks,
+      }));
+    await write("lut", "Texture", { width: 4, height: 4, usage: "colorGrading" }, [{ id: "pixels", kind: "pixels", mime: "image/png", data: new Uint8Array([1]) }]);
+    await write("graded", "Scene", { actors: [], settings: { effectsOverrides: { colorGrading: { enabled: true } } } });
+    await write("plain", "Scene", { actors: [] });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const loading = createRegistryAssetLoadingService(registry, { projectId: "lut" });
+    const project = createEmptyProject("LUT");
+    project.settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "lut" };
+    const host = { registry, project, createScope: (owner: string) => loading.createScope(owner), compile: async () => ({ bundles: [], diagnostics: [] }) };
+    expect(requiredProjectAssets(registry, project)).toEqual([]);
+    const textures = async (guid: string) => {
+      const prepared = await acquirePlayAssetSources(host, [guid], { consumer: guid, signal: new AbortController().signal });
+      const loaded = [...prepared.game.textureBytes.keys()];
+      prepared.release();
+      return loaded;
+    };
+    expect(await textures("graded")).toEqual(["lut"]);
+    expect(await textures("plain")).toEqual([]);
+    loading.dispose();
   });
 
   it("cancels stalled catalog preparation before acquiring an ownership scope", async () => {
@@ -1169,6 +1235,42 @@ describe("Play source ownership", () => {
     expect(content?.type === "loadSceneContent" ? content.audioAssetGuids : null).toEqual(["audio"]);
     expect(systems.game.manifest.assets.map((entry) => entry.guid)).toEqual(["system"]);
     systems.release(); scene.release(); loading.dispose();
+  });
+
+  it("gives the game the Global Parameter Collections of every merged acquisition, not only the first", async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.pickProjectFolder();
+    await storage.mkdir("assets");
+    const write = async (guid: string, type: string, payload: Record<string, unknown>, required: string[] = []) =>
+      storage.writeBinary(`assets/${guid}.hasset`, await encodeHasset({
+        header: { guid, name: guid, type, version: currentFormat(type), engineVersion: "0.0.0", mode: "thin", payload,
+          dependencies: required, requiredDependencies: required, dependencyMetadataVersion: 1, requiredVariableNames: [] },
+        chunks: [],
+      }));
+    for (const guid of ["wind", "tide"]) await write(guid, "GlobalParameterCollection",
+      { parameters: [{ id: "strength", name: "Strength", type: "float", defaultValue: [2] }] });
+    await write("first", "Scene", { actors: [] }, ["wind"]);
+    await write("second", "Scene", { actors: [] }, ["tide"]);
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const loading = createRegistryAssetLoadingService(registry, { projectId: "play" });
+    const host = { registry, project: createEmptyProject("Play"), createScope: (owner: string) => loading.createScope(owner),
+      compile: async () => ({ bundles: [], diagnostics: [] }) };
+    const acquire = (guid: string) => acquirePlayAssetSources(host, [guid], { consumer: guid, signal: new AbortController().signal });
+    const collections = (controls: readonly ControlMessage[]) => controls.flatMap((control) =>
+      control.type === "loadSceneContent" ? Object.keys(control.globalParameterCatalog ?? {}) : []);
+    const live = [await acquire("first")];
+    const controls = createMergedPlaySourceControls(() => live);
+    expect(collections(controls())).toEqual(["wind"]);
+    // The Scene the game changes to joins the live sets, then the first one leaves them.
+    live.push(await acquire("second"));
+    expect(collections(controls())).toEqual(["wind", "tide"]);
+    expect(collections(mergePreparedPlaySources(live)!.controls)).toEqual(["wind", "tide"]);
+    expect(Object.keys(live[0]!.content.globalParameterCatalog)).toEqual(["wind"]);
+    live.shift()!.release();
+    expect(collections(controls())).toEqual(["tide"]);
+    live[0]!.release();
+    loading.dispose();
   });
 
   it("merges overlapping acquisitions once per GUID and rebuilds controls only when the live sets change", async () => {

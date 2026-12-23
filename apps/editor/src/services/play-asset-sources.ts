@@ -1,6 +1,6 @@
 import {
   CODE_ASSET_TYPE, SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
-  prefabTemplateComponents, parseText2DProperties, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, text2DLayoutTexts, timelineClipSummaries,
+  prefabTemplateComponents, parseText2DProperties, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, sceneUsesProjectLut, text2DLayoutTexts, timelineClipSummaries,
   type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene,
 } from "@haptic/core";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
@@ -718,6 +718,7 @@ async function acquirePlayAssetSourcesAttempt(
       const payload = { ...value.document.payload, source: source?.source ?? "", ...(source ? {} : { sourceMissing: true }) };
       return { ...value, document: { ...value.document, payload } };
     });
+    const projectLut = project.settings.render.effects?.colorGrading.lutTextureGuid;
     let read = 0;
     for (;;) {
       for (; read < order.length; read++) {
@@ -726,6 +727,10 @@ async function acquirePlayAssetSourcesAttempt(
         if (value.revision !== catalogRevisions.get(guid)) throw new SourceRevisionChangedError(`${describePlayAssetForMessage(host.registry, guid)} changed after resolving its dependencies; retry`);
         documents.set(guid, value);
         await requireDocumentFonts(value.document.guid, value.document.payload);
+        if (projectLut && value.document.type === "Scene" && sceneUsesProjectLut(value.document.payload)) {
+          if (!referrers.has(projectLut) && !catalogRevisions.has(projectLut)) referrers.set(projectLut, guid);
+          await requireAssets([projectLut], "render dependencies");
+        }
       }
       // Every Class an instance names is in the closure (an actor's Class is a required dependency), so the
       // documents read so far hold all the templates. A synced document can name fonts and assets its stored
@@ -762,11 +767,11 @@ async function acquirePlayAssetSourcesAttempt(
       const compileRoot = compileInputs.find(([guid]) => SCRIPT_ASSET_TYPES.has(host.registry.getByGuid(guid)!.header.type))?.[0] ??
         embeddedScripts[0]?.[0] ?? roots[0] ?? required.values().next().value;
       if (!compileRoot) return { bundles: [], diagnostics: [] };
-      // What the compile reads: the closure's compile inputs and embedded scripts, and the project-wide catalog
+      // What the compile reads: the closure's compile inputs and embedded scripts, the default Save Game, and the project-wide catalog
       // (which carries the working documents among its assets). Scene edits outside scripts keep the entry.
       const context = `${playCompileCatalogKey(host)}:${JSON.stringify([
         project.settings.tags, project.settings.infiniteLoopDetection, project.settings.loopCount,
-        host.traceExecution === true, extensionNodesFingerprint()])}`;
+        host.traceExecution === true, extensionNodesFingerprint(), defaultSaveGameKey(host)])}`;
       const reuse = reusableScripts(scriptsFrom, host, required, catalogRevisions, context);
       let value: CompiledScripts;
       if (reuse) {
@@ -1219,6 +1224,14 @@ function playCompileCatalog(host: PlayAssetSourceHost): unknown[] {
   });
 }
 
+/** The default Save Game that Get and Set Save nodes compile against, at its current revision or working document. */
+function defaultSaveGameKey(host: PlayAssetSourceHost): string[] | null {
+  const guid = host.project.settings.saveGame.definitionGuid;
+  const asset = guid ? host.registry.getByGuid(guid) : undefined;
+  if (!guid || asset?.header.type !== "SaveGame") return null;
+  return [guid, host.documentOverrides?.get(guid)?.cacheKey ?? asset.locator?.revision ?? JSON.stringify(asset.header.payload ?? null)];
+}
+
 /** Drop cache-owned containers without mutating authored payload objects. */
 function releasePackedContent(content: PackedGameContent): void {
   const record = content as unknown as Record<string, unknown>;
@@ -1251,6 +1264,8 @@ export function mergePreparedPlaySources(entries: Iterable<PreparedPlaySources>)
   mergeContainers(content, rest.map((next) => next.content));
   mergeContainers(content.audioLibrary, rest.map((next) => next.content.audioLibrary));
   mergeContainers(content.particleLibrary, rest.map((next) => next.content.particleLibrary));
+  // A record by guid, which the container unions leave alone.
+  content.globalParameterCatalog = Object.assign({}, ...prepared.map((next) => next.content.globalParameterCatalog));
   const controls = packedSourceControls(game, content);
   return { game, content, controls };
 }
@@ -1295,6 +1310,11 @@ export function createMergedPlaySourceControls(entries: () => Iterable<PreparedP
         if (mergeContainersDetectingChange(state.content, next.content)) changed = true;
         if (mergeContainersDetectingChange(state.content.audioLibrary, next.content.audioLibrary)) changed = true;
         if (mergeContainersDetectingChange(state.content.particleLibrary, next.content.particleLibrary)) changed = true;
+        const collections = { ...state.content.globalParameterCatalog, ...next.content.globalParameterCatalog };
+        if (!sameMergedValue(state.content.globalParameterCatalog, collections)) {
+          state.content.globalParameterCatalog = collections;
+          changed = true;
+        }
       }
       members = current;
       if (changed) state.controls = packedSourceControls(state.game, state.content);

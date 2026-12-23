@@ -18,6 +18,7 @@ import {
   materialParameterTextureGuidsFromGraph,
   renderTargetAssetGuidsFromGraph,
   ok,
+  sceneUsesProjectLut,
   text2dImageGuidsFromScene,
   type AssetPackageQuery,
   type Result,
@@ -418,6 +419,7 @@ export function collectExportReachability(
       const scene: SerializedScene | null = input.sceneByGuid(asset.guid);
       if (scene) {
         if (defaultFontGuid && mayUseDefaultFont(asset, scene)) refs.add(defaultFontGuid);
+        if (input.projectLutGuid && sceneUsesProjectLut(scene)) refs.add(input.projectLutGuid);
         collectTypedRefs(scene, refs);
         collectOverrides(scene);
         for (const guid of text2dImageGuidsFromScene(scene)) refs.add(guid);

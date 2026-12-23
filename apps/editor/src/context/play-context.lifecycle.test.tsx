@@ -1,6 +1,6 @@
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createDefaultScene, createEmptyProject } from "@haptic/core";
+import { createDefaultScene, createEmptyProject, ok } from "@haptic/core";
 import { PlayProvider, usePlay } from "./play-context";
 import type { TracePayload } from "@haptic/debugger";
 import type { PlaySessionResult } from "../services/play-session";
@@ -53,8 +53,10 @@ vi.mock("./document-context", async () => {
     onSessionDiagnostic: () => () => {},
     saveRecordedTrace: host.traces.save,
     openRecordedTrace: host.traces.open,
+    exportGameArtifact: async () => ok({ files: new Map<string, Uint8Array>(), warnings: [] }) as never,
   }));
 });
+vi.mock("../services/load-player-files", () => ({ loadPlayerDistFiles: async () => new Map() }));
 vi.mock("./validation-context", () => ({ useValidation: () => host.validation }));
 vi.mock("./app-settings-context", async () => {
   const scalability = (await import("@haptic/core")).defaultScalabilitySettings();
@@ -272,4 +274,33 @@ it("saves each trace as its recording ends, and opens the last one once the game
   await act(async () => { await controls.current.sessionOwner.stop(); });
   await waitFor(() => expect(host.traces.open).toHaveBeenCalledOnce());
   expect(host.traces.open.mock.calls.map(([opened]: unknown[]) => opened)).toEqual([last]);
+});
+
+it("opens the Session Report with the errors End Play raised after Play closed", async () => {
+  const { controls, view } = await renderPlay();
+  const late = deferred<Awaited<NonNullable<PlaySessionResult["lateDiagnostics"]>>>();
+  await presentPlay(controls, view, { ...playResult(Promise.resolve(true), Promise.resolve()), lateDiagnostics: late.promise });
+  await act(async () => { await controls.current.sessionOwner.stop(); });
+  expect(view.queryByTestId("preview-session-report")).toBeNull();
+  await act(async () => { late.resolve({ droppedDiagnostics: 0,
+    diagnostics: [{ code: "runtime.script_error", severity: "error", message: "The save slot is missing.", frameId: 1, count: 1, firstFrameId: 1, lastFrameId: 1 }] }); });
+  const group = await view.findByTestId("session-report-group-toggle");
+  act(() => { group.click(); });
+  expect(view.getByTestId("preview-session-report").textContent).toContain("The save slot is missing.");
+});
+
+it("shows why Preview Build failed when a Scene viewport does not release, instead of staying at Launching", async () => {
+  const { controls, view, viewport } = await renderPlay();
+  viewport.suspend.mockRejectedValue(new Error("The rendering device was lost."));
+  act(() => { controls.current.setPreviewBuild(true); });
+  await act(async () => { await controls.current.requestPlay(); });
+  expect(viewport.suspend).toHaveBeenCalledOnce();
+  expect(controls.current.sessionState.quarantined).toBe(true);
+  expect(controls.current.preparing).toBe(false);
+  const dialog = await view.findByTestId("preparing-preview-dialog");
+  expect(dialog.textContent).toContain("The rendering device was lost.");
+  expect(dialog.textContent).not.toContain("Launching");
+  // Its Close button dismisses it.
+  act(() => { view.getByTestId("preparing-preview-cancel").click(); });
+  await waitFor(() => expect(view.queryByTestId("preparing-preview-dialog")).toBeNull());
 });

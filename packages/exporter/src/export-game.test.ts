@@ -85,6 +85,22 @@ describe("exportGame", () => {
     expect(result.value.manifest.assets.find(asset => asset.guid === "later")?.startupRequired).toBeUndefined();
     expect(result.value.manifest.assets.find(asset => asset.guid === "scene")).toMatchObject({ dependencies: ["later"], requiredDependencies: [] });
   });
+  it("makes the project LUT load with the Scene that turns Color Grading on over it, not with one that does not", async () => {
+    const scene = (effectsOverrides: object) => new TextEncoder().encode(JSON.stringify({ settings: { effectsOverrides } }));
+    const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "plain", scripts: [],
+      renderSettings: normalizeRenderSettings({ ...DEFAULT_RENDER_PROJECT_SETTINGS, effects: { ...DEFAULT_RENDER_EFFECTS, colorGrading: { enabled: false, lutTextureGuid: "lut" } } }),
+      assets: [
+        { guid: "plain", type: "Scene", sceneGuid: "plain", bytes: scene({}), requiredDependencies: [], dependencies: [] },
+        { guid: "graded", type: "Scene", sceneGuid: "graded", bytes: scene({ colorGrading: { enabled: true } }), requiredDependencies: [], dependencies: [] },
+        { guid: "lut", type: "Texture", sceneGuid: "graded", bytes: new Uint8Array([1]) },
+      ],
+    });
+    if (!result.ok) throw new Error(result.error);
+    const entry = (guid: string) => result.value.manifest.assets.find((asset) => asset.guid === guid);
+    expect(entry("graded")).toMatchObject({ dependencies: ["lut"], requiredDependencies: ["lut"] });
+    expect(entry("plain")).toMatchObject({ requiredDependencies: [] });
+    expect(entry("lut")?.startupRequired).toBeUndefined();
+  });
   it("records the authored storage path of exported assets but not of generated entries", async () => {
     const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [{ assetGuid: "hero", classId: "Hero", source: "export function onTick() {}", anchors: [], entryPoints: [] }],

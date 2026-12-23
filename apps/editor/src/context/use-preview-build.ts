@@ -349,7 +349,15 @@ export function usePreviewBuild({
       previewTraceByteBudgetRef.current = traceByteBudget;
       setPreviewCanCancel(false);
       setPreviewPhase("Launching");
-      if (!await releaseSceneViewports(ticket) || !isCurrentRequest()) return;
+      if (!await releaseSceneViewports(ticket) || !isCurrentRequest()) {
+        // A failed release ended the session, so the request is no longer current; it still reports why.
+        const { error } = sessionOwner.getSnapshot();
+        if (previewRequestRef.current === requestId && sessionOwner.owns(ticket) && error) {
+          previewFilesRef.current = null;
+          fail(`A Scene Viewport was not released. Reload the editor before starting another session. ${error}`);
+        }
+        return;
+      }
       setEncodeQueuePauseReason("play", true);
       setPlayOpen(true);
       setPreviewError(null);
@@ -385,11 +393,13 @@ export function usePreviewBuild({
         fail(error instanceof Error ? error.message : String(error));
       }
     } finally {
-      if (isCurrentRequest()) {
-        preparingRef.current = false;
-        setPreparing(false);
+      if (previewRequestRef.current === requestId) {
         setPreviewPhase(null);
-        if (sessionOwner.getSnapshot().lifecycle === "preparing") void sessionOwner.stop(ticket);
+        if (sessionOwner.owns(ticket)) {
+          preparingRef.current = false;
+          setPreparing(false);
+          if (sessionOwner.getSnapshot().lifecycle === "preparing") void sessionOwner.stop(ticket);
+        }
       }
     }
   }, [

@@ -166,4 +166,32 @@ describe("Play source tracker: asset load states", () => {
     sources.receive({ type: "assetPreloadRelease", preloadId: "class" });
     expect(states().slice(published).flat()).toEqual([{ guid: "item", state: "unloaded" }, { guid: "texture", state: "unloaded" }]);
   });
+
+  it("unloads what only the first Scene held once another Scene replaces it", async () => {
+    const posted: ControlMessage[] = [];
+    const worker = { postControl: (control: ControlMessage) => posted.push(control) } as unknown as GameWorkerHost;
+    // The session's union names every asset the live preparations hold; the editor's cache keeps what it read.
+    let union = ["enemy", "shared", "game-instance"];
+    const sources = createPlaySourceTracker({
+      options: {
+        getSourceControls: () => [{ type: "loadSceneContent", assetGuids: union }],
+        releaseInitialSources: () => { union = ["shared", "boss", "game-instance"]; },
+        getAssetLoadState: () => "ready",
+      } as unknown as PlaySessionOptions,
+      handle: { acquireSceneSources: vi.fn(async () => () => {}), releaseInitialSources: () => {} } as unknown as EngineHandle,
+      worker: () => worker, runtime: () => null, stopped: () => false,
+      loadControl: () => ({ type: "load" }) as Extract<ControlMessage, { type: "load" }>,
+    });
+    const states = (guid: string) => posted.flatMap((control) => control.type === "assetLoadStates"
+      ? control.states.filter((entry) => entry.guid === guid).map((entry) => entry.state) : []);
+    sources.sceneReady("first");
+    expect(states("enemy")).toEqual(["ready"]);
+    await sources.prepareSources({ sources: {}, required: new Set(["shared", "boss"]), release: () => {} }, new AbortController().signal, true);
+    sources.releaseInitialSources();
+    // Spawning the first Scene's Class now has to load it again.
+    expect(states("enemy")).toEqual(["ready", "unloaded"]);
+    expect(states("shared")).toEqual(["ready"]);
+    expect(states("game-instance")).toEqual(["ready"]);
+    expect(states("boss").at(-1)).toBe("ready");
+  });
 });
