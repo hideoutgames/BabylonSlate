@@ -35,6 +35,15 @@ Haptic reads these names, on the object or on its mesh, in upper or lower case. 
 - When every mesh in a file has a collision name, there is nothing else to draw, so Haptic draws them all and ignores the names.
 - A Draco-compressed collision mesh becomes a box of its size.
 
+In GLB and glTF files, a custom property named `collision` marks an object as collision too, whatever its name is. Haptic never draws such an object.
+
+| `collision` | Becomes |
+| --- | --- |
+| `convex` | A Generated Collision for each separate part of the mesh, such as the posts and rails of a fence. Parts that touch stay separate, so the gaps between them stay open. |
+| `mesh` | Triangle Mesh: every triangle, so it can have dents and openings |
+
+[Tile3D](https://github.com/hideoutgames/tile3d) writes this property when you export a model with its collisions. In Blender, add it under the object's **Custom Properties** with the text `convex` or `mesh`, and turn on **Include > Custom Properties** when you export glTF.
+
 Haptic also reads the colliders of the glTF extension `KHR_physics_rigid_bodies`, with the shapes of `KHR_implicit_shapes`: box, sphere, capsule, cylinder, a plane with a size, and a mesh, as its triangles or its convex hull. Triggers, joints, masses and physics materials in the file are not read.
 
 To see the shapes, open the Model and turn on **Show Collision**. To change them, edit them under **Colliders**, or change the file and import it again, which makes a new Model.

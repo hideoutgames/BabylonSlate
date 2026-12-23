@@ -77,7 +77,7 @@ const UI_ICON_STEMS = ["camera", "audio", "particles", "point_light", "spot_ligh
  * Import every source file FeatureTest needs: Textures (albedo + KTX2 encode,
  * pixel art, Kenney platformer tiles and robot frames, UI, skybox faces,
  * Skybox Creator net, optional LUT), Holiday Pack
- * Models (the door brings rigid node Animations), and Fonts
+ * Models (the door brings rigid node Animations, the fence its own collision), and Fonts
  * (bundled ASCII facetype + Onest). Also records the Basic 3D Mannequin.
  */
 export async function importFeatureTestContent(ctx: FeatureTestContext): Promise<void> {
@@ -143,7 +143,11 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
   // Holiday Pack GLBs reference Textures/colormap.png; embed it so materials keep their albedo.
   const sidecars = { "Textures/colormap.png": colormap, "colormap.png": colormap };
   for (const stem of FEATURE_TEST_HOLIDAY_MODELS) {
-    const created = await ctx.importFile(MODELS, `${stem}.glb`, await host.loadBytes(holidayModelPath(stem)), {
+    const source = await host.loadBytes(holidayModelPath(stem));
+    const glb = stem === "cabin-fence"
+      ? withCollisionCopies(source, (name) => ({ name: `${name} Collision`, extras: { collision: "convex" } }))
+      : source;
+    const created = await ctx.importFile(MODELS, `${stem}.glb`, glb, {
       modelImportScale: host.modelImportScale,
       sidecars,
     });
@@ -156,7 +160,7 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
     }
   }
 
-  const present = withBoxCollision(await host.loadBytes(holidayModelPath("present-a-cube")));
+  const present = withCollisionCopies(await host.loadBytes(holidayModelPath("present-a-cube")), (name) => ({ name: `UBX_${name}` }));
   assets.collisionPresent = single(await ctx.importFile(MODELS, "FT_CollisionPresent.glb", present, {
     modelImportScale: host.modelImportScale,
     sidecars,
@@ -192,17 +196,18 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
 }
 
 /**
- * A GLB whose every mesh node gets a second one with the same mesh, named `UBX_` as an artist names a box collision
- * mesh: the import makes a box Collider of each and draws only the first. No geometry is made.
+ * A GLB whose every mesh node gets a second one with the same mesh, which `mark` makes a collision mesh: by the name an
+ * artist gives one, or by the `extras.collision` Tile3D writes. The import makes Colliders of the second and draws only
+ * the first. No geometry is made.
  */
-function withBoxCollision(glb: Uint8Array): Uint8Array {
+function withCollisionCopies(glb: Uint8Array, mark: (name: string | undefined) => { name: string; extras?: Record<string, unknown> }): Uint8Array {
   const split = splitGlbJsonBin(glb);
   if (!split) throw new Error("FeatureTest collision source is not a GLB.");
   const nodes = split.json.nodes as Array<{ name?: string; mesh?: number; children?: number[] }>;
   for (const node of [...nodes]) {
     if (node.mesh === undefined) continue;
     node.children = [...(node.children ?? []), nodes.length];
-    nodes.push({ name: `UBX_${node.name}`, mesh: node.mesh });
+    nodes.push({ ...mark(node.name), mesh: node.mesh });
   }
   return encodeGlbJsonBin(split.json, split.bin);
 }
