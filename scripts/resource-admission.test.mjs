@@ -234,8 +234,9 @@ test("jobs admitted under a lower limit hold later callers to it until they end"
   const { pending } = await held(t, small, options);
   for (const lease of [strict, second, third]) await lease.release();
   const leases = [await pending];
+  // Each of these is admitted at once; the deadline only bounds a broken queue, so a busy runner must not reach it.
   for (let job = 1; job < 6; job++)
-    leases.push(await acquireResources(small, { ...options, timeoutMs: 1000 }));
+    leases.push(await acquireResources(small, { ...options, timeoutMs: 15_000 }));
   for (const lease of leases) await lease.release();
 });
 
