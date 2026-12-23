@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { GraphClassMember, SerializedGraph } from "@haptic/core";
 import type { ComponentProps } from "react";
 import { subclassClassEntries } from "../lib/component-property-rows";
@@ -54,6 +54,34 @@ describe("the assets in a collection variable's default", () => {
     await act(async () => { fireEvent.click(items.at(-1)!); });
     fireEvent.click(await screen.findByText("Coin"));
     expect(written()).toEqual(["", "coin"]);
+  });
+});
+
+describe("a Class variable's Default", () => {
+  const classes = ["Actor", "Hero", "Goblin", "Object"].map((id) => ({
+    id, name: id, ancestry: id === "Object" ? [id] : id === "Actor" ? [id, "Object"] : [id, "Actor", "Object"],
+  }));
+
+  it("is picked from the classes its Class Type takes", async () => {
+    const written = renderMember({ typeId: "class", typeClassId: "Actor", defaultValue: "Hero" }, { classEntries: classes });
+    const pick = async (name: string) => {
+      await act(async () => { fireEvent.click(document.getElementById("property-default")!); });
+      fireEvent.click(await screen.findByTestId(`search-item-${name}`));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    expect(document.getElementById("property-default")!.textContent).toContain("Hero");
+    await pick("Goblin");
+    expect(written()).toBe("Goblin");
+    await act(async () => { fireEvent.click(document.getElementById("property-default")!); });
+    expect(await screen.findByTestId("search-item-Hero")).toBeTruthy();
+    expect(screen.queryByTestId("search-item-Object")).toBeNull();
+  });
+
+  it.each([["Object", "Hero"], ["Goblin", "Goblin"]])("stays when the new Class Type %s takes it, else becomes that class", async (classType, expected) => {
+    const written = renderMember({ typeId: "class", typeClassId: "Actor", defaultValue: "Hero" }, { classEntries: classes });
+    fireEvent.click(screen.getByTestId("inspector-member-class-type"));
+    fireEvent.click(await screen.findByTestId(`search-item-${classType}`));
+    expect(written() ?? "Hero").toBe(expected);
   });
 });
 

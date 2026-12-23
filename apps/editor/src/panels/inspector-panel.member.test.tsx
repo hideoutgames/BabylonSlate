@@ -579,13 +579,11 @@ describe("Inspector class member details", () => {
     expect(screen.getByTestId("inspector-member-type-asset-open")).toBeTruthy();
   });
 
-  it("requires a Class Type for class variables and omits a Default", () => {
+  it("requires a Class Type for class variables", () => {
     renderMemberInspector("var-class");
     const typeButton = screen.getByTestId("inspector-member-class-type");
     expect(typeButton.textContent).toContain("Actor");
     expect(typeButton.textContent).toContain("Class");
-    expect(screen.queryByTestId("inspector-member-class-default")).toBeNull();
-    expect(screen.queryByTestId("property-default")).toBeNull();
   });
 
   it("writes Class Type onto typeClassId and defaultValue for class variables", async () => {
