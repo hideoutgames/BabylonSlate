@@ -395,7 +395,7 @@ export function createMaterialPreviewScene(
           camera.alpha = -Math.PI / 3;
           camera.beta = 0.95;
           camera.radius = 4.2 * M;
-          camera.setTarget(new Vector3(0, 0.2 * M, 0));
+          retargetPreviewCamera(camera, new Vector3(0, 0.2 * M, 0));
         }
         decalMaterial = material;
         refreshDecalMaterials(scene);
@@ -448,7 +448,7 @@ export function createMaterialPreviewScene(
       syncMeshEnabled();
       camera.alpha = -Math.PI / 2;
       camera.beta = Math.PI / 2;
-      camera.setTarget(Vector3.Zero());
+      retargetPreviewCamera(camera, Vector3.Zero());
     },
     decalStageMeshes: () => decalStage?.meshes ?? [],
     dispose: () => {

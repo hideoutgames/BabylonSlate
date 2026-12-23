@@ -267,6 +267,8 @@ describe("material preview scene", () => {
     host.applyMaterial(library.resolve(host.scene, "decal", createDefaultMaterialDocument("Stamp", "decal"))!);
     expect(host.flat).toBe(false);
     expect(host.decalStageMeshes().length).toBeGreaterThan(0);
+    // The stage's own pose, not one worked out again from where the camera was.
+    expect([host.camera.alpha, host.camera.beta, host.camera.radius].map((value) => Math.round(value * 1000) / 1000)).toEqual([-1.047, 0.95, 420]);
     host.applyMaterial(new StandardMaterial("surface", host.scene));
     expect(host.flat).toBe(true);
     expect(host.decalStageMeshes()).toHaveLength(0);
