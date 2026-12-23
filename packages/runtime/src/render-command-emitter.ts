@@ -979,7 +979,7 @@ function text2dAssignPayload(
     wrapWidth: parsed.wrapWidth,
     wrapHeight: parsed.wrapHeight,
     ...(parsed.overflowPolicy !== "overflow" ? { overflowPolicy: parsed.overflowPolicy } : {}),
-    ...(parsed.lineWrap !== null ? { [TEXT2D_LINE_WRAP_KEY]: parsed.lineWrap } : {}),
+    ...(parsed.layoutLineWrap !== null ? { layoutLineWrap: parsed.layoutLineWrap } : {}),
     appearModes: parsed.appearModes,
     appearTransition: parsed.appearTransition,
     appearInterval: parsed.appearInterval,

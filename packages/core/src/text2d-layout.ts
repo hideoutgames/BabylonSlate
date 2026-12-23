@@ -530,7 +530,7 @@ export function layoutText2DFromProperties(
       verticalAlignment: parsed.verticalAlignment,
       wrapWidth: parsed.wrapWidth,
       wrapHeight: parsed.wrapHeight,
-      lineWrap: parsed.lineWrap,
+      lineWrap: parsed.layoutLineWrap,
       overflowPolicy: parsed.overflowPolicy,
       bold: parsed.bold,
       italic: parsed.italic,
@@ -800,7 +800,7 @@ export function layoutText2DComponent(properties: unknown, options: { rich: bool
   return layoutText2D({
     text: parsed.text, rich: options.rich, size: face.pixelSize > 0 ? face.pixelSize * parsed.pixelScale : parsed.size, color: parsed.color,
     alignment: parsed.alignment, verticalAlignment: parsed.verticalAlignment, wrapWidth: options.wrapWidth ?? parsed.wrapWidth, wrapHeight: parsed.wrapHeight,
-    ...(options.measure ? {} : { lineWrap: parsed.lineWrap, overflowPolicy: parsed.overflowPolicy }),
+    ...(options.measure ? {} : { lineWrap: parsed.layoutLineWrap, overflowPolicy: parsed.overflowPolicy }),
     bold: parsed.bold, italic: parsed.italic, underline: parsed.underline, outline: parsed.outline, outlineColor: parsed.outlineColor,
     separateUnderlines: options.rich && parsed.appearModes.length > 0, metrics,
   });
