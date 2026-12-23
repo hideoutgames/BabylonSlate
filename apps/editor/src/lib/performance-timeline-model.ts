@@ -14,8 +14,14 @@ import type { TimelineDomain, TimelineMarker } from "@haptic/editor-kit";
 export const recordedFrameIntervalMs = (profile: PerformanceProfile) => profile.identity.frameIntervalMs
   ?? (profile.identity.frameCap && profile.identity.frameCap > 0 ? 1000 / profile.identity.frameCap : UNMEASURED_FRAME_INTERVAL_MS);
 
-/** The frame threshold: a completed game frame slower than the recording's paced interval was late. */
-export const frameBudget = (profile: PerformanceProfile) => recordedFrameIntervalMs(profile);
+/**
+ * The part of the paced interval a frame may run over it and still be on time. Frames that keep their pace end earlier or
+ * later within their slot, so their intervals vary around it; one that misses its slot ends a display refresh later.
+ */
+const FRAME_TIME_TOLERANCE = 0.25;
+
+/** The frame threshold: a completed game frame slower than the recording's paced interval and its tolerance was late. */
+export const frameBudget = (profile: PerformanceProfile) => recordedFrameIntervalMs(profile) * (1 + FRAME_TIME_TOLERANCE);
 
 /** The tick threshold: what one game frame's script and physics could spend, its interval less about 1 ms. */
 export const tickBudget = (profile: PerformanceProfile) => gameFrameBudgetMs(recordedFrameIntervalMs(profile));

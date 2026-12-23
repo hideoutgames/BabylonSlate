@@ -92,10 +92,10 @@ describe("performance timeline model", () => {
 describe("recorded budgets", () => {
   const recordedAt = (frameIntervalMs: number | null, frameCap: number | null) =>
     ({ identity: { frameIntervalMs, frameCap } }) as unknown as PerformanceProfile;
-  it("uses the recorded frame interval, else the frame cap's, else 60 Hz", () => {
-    expect(frameBudget(recordedAt(1000 / 144, 60))).toBeCloseTo(6.944, 3);
+  it("uses the recorded frame interval, else the frame cap's, else 60 Hz, and lets a frame run a quarter over it", () => {
+    expect(frameBudget(recordedAt(1000 / 144, 60))).toBeCloseTo(8.681, 3);
     expect(tickBudget(recordedAt(1000 / 144, 60))).toBeCloseTo(5.944, 3);
-    expect(frameBudget(recordedAt(null, 30))).toBeCloseTo(33.333, 3);
+    expect(frameBudget(recordedAt(null, 30))).toBeCloseTo(41.667, 3);
     expect(tickBudget(recordedAt(null, 30))).toBeCloseTo(32.333, 3);
     expect(tickBudget(recordedAt(null, null))).toBeCloseTo(15.667, 3);
   });

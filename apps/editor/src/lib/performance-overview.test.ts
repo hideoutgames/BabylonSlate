@@ -22,13 +22,13 @@ function recording(count: number, load: Load, slow: readonly number[] = [], slow
 }
 
 describe("performanceOverview", () => {
-  it("leads with the median and the slowest hundredth of the frames, and counts those over the paced interval", () => {
+  it("leads with the median and the slowest hundredth of the frames, and counts those past the paced interval", () => {
     // 200 measured intervals: 195 of 10 ms and 5 of 50 ms. The first frame has no interval.
     const overview = performanceOverview(recording(201, { frameMs: 10, scriptMs: 2, physicsMs: 3 }, [50, 80, 110, 140, 170]));
     expect(overview.frameRate).toEqual({ fps: 100, ms: 10 });
     expect(overview.lowFrameRate).toEqual({ fps: 20, ms: 50 });
     expect(overview.slowFrames).toMatchObject({ count: 5, total: 200 });
-    expect(overview.slowFrames.budgetMs).toBeCloseTo(16.667, 3);
+    expect(overview.slowFrames.budgetMs).toBeCloseTo(20.833, 3);
     expect(overview.tick).toMatchObject({ ms: 5, slow: 0, total: 201 });
   });
 
@@ -60,6 +60,18 @@ describe("performanceLimit", () => {
     ["both past theirs, by the slower one", { frameMs: 40, scriptMs: 35, physicsMs: 3, submissionMs: 24 }, "game"],
   ] as const)("names %s", (_what, load, expected) => {
     expect(limit(load)).toBe(expected);
+  });
+
+  it("counts no slow frame, and blames nothing, while 60 Hz frames end a little early and a little late", () => {
+    // Every second frame ends 3 ms later in its slot than the one before.
+    const profile = recording(100, { frameMs: 13.7, scriptMs: 2, physicsMs: 3 }, Array.from({ length: 50 }, (_, index) => index * 2), 19.7);
+    const overview = performanceOverview(profile);
+    expect(overview.slowFrames).toMatchObject({ count: 0, total: 99 });
+    expect(performanceLimit(overview)).toBeNull();
+    // Frames that miss their slot count.
+    expect(limit({ frameMs: 13.7, scriptMs: 2, physicsMs: 3 }, [10, 20, 30, 40, 50, 60])).toBe("gpu");
+    // An average frame is still measured against the interval itself.
+    expect(overview.frames!.budgetMs).toBeCloseTo(16.667, 3);
   });
 
   it("names nothing while frames keep their pace, hitches aside", () => {
