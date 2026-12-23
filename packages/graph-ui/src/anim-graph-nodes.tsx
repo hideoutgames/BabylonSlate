@@ -98,19 +98,19 @@ function useConnectedSides(id: string): string {
 /** A state card's four sides, each with an incoming and an outgoing plate. */
 function AnimStateHandles({ id }: { id: string }) {
   const connectedSides = useConnectedSides(id).split(" ");
-  const { onPinTap } = useGraphEditorContext();
+  const { onPinTap, tapToConnect } = useGraphEditorContext();
   const chosenPin = usePendingPinId(id);
   return (
     <>
       {ANIM_STATE_SIDES.map((side) => (
-        // A side's two plates overlap, so a tap on either chooses the side.
+        // A side's two plates overlap, so a tap on either chooses the side; while taps do not connect, it selects the state.
         <span
           key={side}
           className="contents"
-          onClick={(event) => {
+          onClick={tapToConnect ? (event) => {
             event.stopPropagation();
             onPinTap(id, `${side}-out`, "out");
-          }}
+          } : undefined}
         >
           <Handle
             type="target"

@@ -5518,6 +5518,7 @@ function GraphEditorCanvas({
     () => ({
       nodeState,
       onPinTap,
+      tapToConnect: tapToConnect && !readOnly,
       onPinDefaultChange: pinDefaultsDisabled ? undefined : onPinDefaultChange,
       onFormulaCommit: readOnly ? undefined : onFormulaCommit,
       renderPinDefaultEditor,
@@ -5558,6 +5559,7 @@ function GraphEditorCanvas({
       onPinDefaultChange,
       onFormulaCommit,
       readOnly,
+      tapToConnect,
       pinDefaultsDisabled,
       renderPinDefaultEditor,
       pinDisplayType,

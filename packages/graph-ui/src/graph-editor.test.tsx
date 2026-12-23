@@ -2936,6 +2936,20 @@ describe("GraphEditor", () => {
     }
   });
 
+  it.each([["editable", false], ["read-only", true]])("selects a state tapped on one of its sides while Tap to Connect Pins is off (%s)", (_label, readOnly) => {
+    const { container } = render(
+      <GraphEditor
+        initialGraph={{ nodes: [{ id: "run", type: "anim.state", position: { x: 0, y: 0 }, data: { title: "Run" } }], edges: [] }}
+        nodeTypes={animGraphNodeTypes}
+        edgeTypes={animGraphEdgeTypes}
+        connectionMode="loose"
+        readOnly={readOnly}
+      />,
+    );
+    fireEvent.click(container.querySelector('[data-id="run"] [data-handleid="left-in"]')!);
+    expect(container.querySelector('.react-flow__node[data-id="run"]')!.classList.contains("selected")).toBe(true);
+  });
+
   it("builds a transition from the first state whose side is tapped to the second", () => {
     const onChange = vi.fn();
     const connectDraggedToNode = (drag: GraphNodeDrag) => drag.toNodeId === "any" ? null : {
