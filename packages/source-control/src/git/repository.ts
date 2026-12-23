@@ -646,7 +646,7 @@ export class GitRepository implements SyncPort {
         }
         throw new SyncError("lfs", `${path} is missing, so it cannot be uploaded.`, { code: "lfs-object-missing" });
       });
-      await git.push({ ...op.git, http: op.http, remote: "origin", ref: this.current, remoteRef: remoteBranch });
+      await git.push({ ...op.git, http: op.http, url: this.url, remote: "origin", ref: this.current, remoteRef: remoteBranch });
       // The first push of a branch makes the remote's its upstream, as `git push -u` does.
       if (remoteBranch === this.current && !(await git.getConfig({ ...op.git, path: `branch.${this.current}.merge` }))) {
         await this.setUpstream(op, this.current);
@@ -1057,6 +1057,8 @@ export class GitRepository implements SyncPort {
       await op.fs.objectsFirst(() => git.fetch({
         ...op.git,
         http: op.http,
+        // Not origin's own address, which another Git app may have set to an SSH one.
+        url: this.url,
         remote: "origin",
         ref: branch,
         remoteRef,

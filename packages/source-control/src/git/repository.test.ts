@@ -114,6 +114,28 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect((await repository.status()).changes).toEqual([]);
   });
 
+  it("fetches, pulls and pushes over HTTPS in a copy whose origin is an SSH address", async () => {
+    server.seed({ "assets/a.hasset": "A" });
+    const storage = await server.storage();
+    await clone(storage);
+    const dir = folder(storage);
+    const ssh = "git@git.test:team/game.git";
+    // As `git clone git@host:team/game.git` leaves it.
+    server.git(dir, "remote", "set-url", "origin", ssh);
+    const repository = await openRepository({ storage, http: server.http, credential: server.credential(), repositoryUrl: ssh, now: () => NOW });
+    const remote = server.seed({ "assets/b.hasset": "B" }, "Teammate");
+
+    expect(await repository.fetch()).toMatchObject({ behind: 1, remote });
+    expect(await repository.pull({ author: AUTHOR })).toMatchObject({ kind: "fast-forward", head: remote });
+    await storage.writeBinary("assets/a.hasset", encode("A2"));
+    const { commit } = await repository.commit({ paths: ["assets/a.hasset"], message: "Mine", author: AUTHOR });
+    await repository.push();
+    expect(server.git(server.bare, "rev-parse", "main").trim()).toBe(commit);
+    // The remote-tracking branch stays origin's, and the folder's own address is as its user set it.
+    expect(server.git(dir, "rev-parse", "refs/remotes/origin/main").trim()).toBe(commit);
+    expect(server.git(dir, "config", "--get", "remote.origin.url").trim()).toBe(ssh);
+  });
+
   it("refuses a push when the remote moved, as a conflict", async () => {
     server.seed({ "assets/a.hasset": "A" });
     const storage = await server.storage();
