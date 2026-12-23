@@ -179,6 +179,15 @@ class GraphRecorder implements ScriptGraphRecorder {
     }
   }
 
+  /** Forgets everything recorded, once its sink is closed. */
+  release(): void {
+    this.nodes.clear();
+    this.edges.clear();
+    this.inputs.clear();
+    this.outputs.clear();
+    this.pending = [];
+  }
+
   /** Everything recorded since the last drain, or null when nothing ran. */
   drain(): DebugGraphTrace | null {
     if (this.nodes.size === 0 && this.edges.size === 0 && this.pending.length === 0) return null;
@@ -304,7 +313,8 @@ export class ExecutionTraceSink implements ScriptDebugTrace, StepLog {
 
   close(): void {
     this.closed = true;
-    // An object keeps its last sink until its next run, so the sink lets go of what it recorded.
+    // An object keeps its last sink and recorders until its next run, so they let go of what they recorded.
+    for (const byGraph of this.recorders.values()) for (const recorder of byGraph.values()) recorder.release();
     this.recorders.clear();
     this.steps = [];
     this.latest.clear();
