@@ -689,11 +689,10 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     this.endTaskActivation(memory);
     memory.__activated = false;
     delete memory.__btResult;
-    delete memory.__moveRequested;
     delete memory.__soundPlayed;
     const classId = builtinClassId(node.classId);
     if (classId === "bt.task.moveTo" || classId === "bt.task.moveToBlackboardKey") {
-      this.host.navigation().stopAgent(actor.guid);
+      this.host.navigation().stopTask(actor.guid, memory);
     }
     if (classId === "bt.task.playAnimation") {
       this.abortPlayAnimation(actor, memory);

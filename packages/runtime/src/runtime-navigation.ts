@@ -91,8 +91,8 @@ interface AgentWalk extends NavPoint {
   still: number;
   /** It arrived, or its tracked move Failed: the agent does not set out for it again. */
   ended: boolean;
-  /** A Behaviour Tree task walks it and decides itself when it arrived. */
-  task: boolean;
+  /** The Behaviour Tree task run that walks it (its memory's `__moveRequested`) and decides itself when it arrived; else 0. */
+  task: number;
 }
 
 /** Why a Move to request produces no path; each is a `nav.*` Session Report warning code. */
@@ -187,7 +187,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private readonly moveRequests = new Map<number, MoveRequest>();
   /** The request each actor is still carrying out. */
   private readonly activeMoves = new Map<string, MoveRequest>();
+  /** Numbers graph requests and Behaviour Tree walks alike. */
   private nextMoveHandle = 1;
+  /** Walks numbered below it left with their crowd (`clearAgents`): their tasks ask again. */
+  private firstLiveMove = 1;
   /** The backend and navmesh revision agents off the navmesh were last given a place at (`returnAgentsToGround`). */
   private groundChecked: { nav: NavigationBackend; revision: number } | null = null;
   /** Advances whenever an agent is added or removed. */
@@ -373,7 +376,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     // request until physics brings it within reach of the mesh.
     this.navTargetByActor.set(actorGuid, {
       x: destination.x, y: destination.y, z: destination.z,
-      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: false,
+      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: 0,
     });
     this.emitDebug(true);
     return true;
@@ -698,6 +701,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     // Its actors left with the Scene, or the navmesh they walked was replaced: nothing reports their moves.
     this.activeMoves.clear();
     this.moveRequests.clear();
+    this.firstLiveMove = this.nextMoveHandle;
     this.navSteeredActors.clear();
   }
 
@@ -1278,7 +1282,19 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return projected;
   }
 
-  /** Behaviour Tree MoveTo / MoveToBlackboardKey task host. */
+  /** Whether another Move to or Stop Movement ended the walk of the task run with this memory. */
+  private taskReplaced(actorGuid: string, memory: Record<string, unknown>): boolean {
+    const walk = memory.__moveRequested;
+    return typeof walk === "number" && walk >= this.firstLiveMove && this.navTargetByActor.get(actorGuid)?.task !== walk;
+  }
+
+  /** A MoveTo task ends or is aborted: its actor stops, unless something else sent it on its way since. */
+  stopTask(actorGuid: string, memory: Record<string, unknown>): void {
+    if (!this.taskReplaced(actorGuid, memory)) this.stopAgent(actorGuid);
+    delete memory.__moveRequested;
+  }
+
+  /** Behaviour Tree MoveTo / MoveToBlackboardKey task host. A task whose walk was replaced fails, as a graph's is Aborted. */
   tickMoveTo(
     actor: Actor,
     node: { properties?: Record<string, unknown> },
@@ -1286,25 +1302,25 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     dest: NavPoint | null,
   ): BtResult {
     if (!dest) {
-      this.stopAgent(actor.guid);
+      this.stopTask(actor.guid, memory);
       return "failure";
     }
     const target = this.moveDestinationOnNavMesh(memory, dest);
     if (!target) {
       if (this.nav && this.hasNavAgent(actor)) this.warnMove(actor, "nav.destination_off_navmesh");
       else this.warnMoveBlocked(actor);
-      this.stopAgent(actor.guid);
+      this.stopTask(actor.guid, memory);
       return "failure";
     }
+    const replaced = this.taskReplaced(actor.guid, memory);
     const previous = navPointFromUnknown(memory.__moveDestination);
-    if (memory.__moveRequested !== true || !previous ||
-      previous.x !== dest.x || previous.y !== dest.y || previous.z !== dest.z) {
+    if (!replaced && (!(Number(memory.__moveRequested) >= this.firstLiveMove) || !previous ||
+      previous.x !== dest.x || previous.y !== dest.y || previous.z !== dest.z)) {
       if (!this.setAgentTarget(actor.guid, dest)) {
-        this.stopAgent(actor.guid);
+        this.stopTask(actor.guid, memory);
         return "failure";
       }
-      this.navTargetByActor.get(actor.guid)!.task = true;
-      memory.__moveRequested = true;
+      memory.__moveRequested = this.navTargetByActor.get(actor.guid)!.task = this.nextMoveHandle++;
       memory.__moveDestination = { ...dest };
     }
     const agentId = this.navAgentByActor.get(actor.guid);
@@ -1313,7 +1329,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const position = world
       ? this.nav?.closestPoint(this.toNav(world))
       : agentId ? this.nav?.agentPosition(agentId) : null;
-    if (!position) return dynamic && this.navTargetByActor.has(actor.guid) ? "running" : "failure";
+    const underway: BtResult = replaced ? "failure" : "running";
+    if (!position) return !replaced && dynamic && this.navTargetByActor.has(actor.guid) ? "running" : "failure";
     const accept =
       typeof node.properties?.acceptRadius === "number" &&
       Number.isFinite(node.properties.acceptRadius)
@@ -1325,7 +1342,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       const height = this.navAgentHeight(navComponent);
       // Root pivots can be at the feet or inside the collider. The crowd is
       // surface-based; do not report arrival for a distant airborne owner.
-      if (Math.abs(world.y - position.y) > Math.max(height, accept)) return "running";
+      if (Math.abs(world.y - position.y) > Math.max(height, accept)) return underway;
     }
     // A physical owner arrives by its own horizontal position, not the nearest
     // navmesh point, which can lie up to the query reach away.
@@ -1335,8 +1352,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       position.y - target.y,
       horizontal.z - target.z,
     );
-    if (distance > accept) return "running";
-    this.stopAgent(actor.guid);
+    if (distance > accept) return underway;
+    this.stopTask(actor.guid, memory);
     return "success";
   }
 

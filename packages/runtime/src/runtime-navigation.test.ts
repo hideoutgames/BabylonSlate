@@ -536,6 +536,82 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
     }
   });
 
+  describe("a Behaviour Tree's walk that something else ends", () => {
+    type Point = { x: number; y: number; z: number };
+    async function tasks() {
+      const mesh = await generateNavMesh(ground);
+      const runtime = await play([agent("walker", [0, 0, 0])], mesh, "3d", 0.1);
+      const actor = runtime.getWorld().findActor("walker")!;
+      const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+      const task = () => {
+        const memory: Record<string, unknown> = {};
+        return (dest: Point | null) => navigation.tickMoveTo(actor, {}, memory, dest);
+      };
+      return { runtime, actor, mesh, task, tick: (count: number) => { for (let tick = 0; tick < count; tick++) runtime.tick(); } };
+    }
+    const right = { x: 8 * M, y: 0, z: 0 }, left = { x: -8 * M, y: 0, z: 0 };
+
+    it.each(["fixed", "moving"] as const)("fails a task with a %s target and lets the other walk go on", async (target) => {
+      const { runtime, actor, task, tick } = await tasks();
+      try {
+        const move = task();
+        const to = (step: number) => ({ ...right, z: target === "moving" ? step * 10 : 0 });
+        // A target that moves is never taken for another walk.
+        for (let step = 0; step < 10; step++) { expect(move(to(step))).toBe("running"); tick(1); }
+        expect(actor.transform.position.x).toBeGreaterThan(M);
+        expect(runtime.setNavAgentTarget("walker", left)).toBe(true);
+        expect(move(to(10))).toBe("failure");
+        tick(60);
+        expect(actor.transform.position.x).toBeLessThan(-7 * M);
+        // The tree runs the task anew, and Stop Movement ends that one too.
+        const again = task();
+        expect(again(right)).toBe("running");
+        tick(5);
+        runtime.stopNavAgent("walker");
+        expect(again(right)).toBe("failure");
+      } finally { runtime.stop(); }
+    });
+
+    it("still succeeds when the walk ends within the accept radius", async () => {
+      const { runtime, task } = await tasks();
+      try {
+        const move = task();
+        expect(move({ x: 60, y: 0, z: 0 })).toBe("success");
+        const near = task();
+        expect(near({ x: 90, y: 0, z: 0 })).toBe("running");
+        while (runtime.getWorld().findActor("walker")!.transform.position.x < 30) runtime.tick();
+        runtime.stopNavAgent("walker");
+        expect(near({ x: 90, y: 0, z: 0 })).toBe("success");
+      } finally { runtime.stop(); }
+    });
+
+    it("fails the first of two tasks that send one actor, without stopping the second", async () => {
+      const { runtime, actor, task, tick } = await tasks();
+      try {
+        const first = task(), second = task();
+        expect(first(left)).toBe("running");
+        expect(second(right)).toBe("running");
+        // Its target is gone too, which stops the walk of a task that still has one.
+        expect([first(left), first(null)]).toEqual(["failure", "failure"]);
+        for (let step = 0; step < 60; step++) { if (second(right) === "success") break; tick(1); }
+        expect(actor.transform.position.x).toBeGreaterThan(7 * M);
+      } finally { runtime.stop(); }
+    });
+
+    it("goes on when the navmesh is replaced under it, which stops no actor", async () => {
+      const { runtime, actor, mesh, task, tick } = await tasks();
+      try {
+        const move = task();
+        expect(move(right)).toBe("running");
+        tick(5);
+        await runtime.loadNavMesh(mesh);
+        let result = move(right);
+        for (let step = 0; step < 60 && result === "running"; step++) { tick(1); result = move(right); }
+        expect([result, actor.transform.position.x > 7 * M]).toEqual(["success", true]);
+      } finally { runtime.stop(); }
+    });
+  });
+
   it("places a child agent at its own crowd pose while its parent agent walks", async () => {
     const runtime = await play([
       agent("leader", [-4 * M, 0, -4 * M]),
