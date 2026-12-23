@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Profiler } from "react";
 import {
   act,
@@ -17,7 +17,7 @@ import {
 } from "./tree-view";
 import { treeGuideSegments, treePath } from "./tree-guides";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
-import { CONTEXT_MENU_LONG_PRESS_MS, DRAG_ARM_MS } from "./gesture-timing";
+import { CONTEXT_MENU_LONG_PRESS_MS, DOUBLE_TAP_MS, DRAG_ARM_MS, setGestureTiming } from "./gesture-timing";
 
 const nodes: TreeViewNode[] = [
   { id: "root", label: "Root", depth: 0, hasChildren: true, expanded: true },
@@ -122,6 +122,63 @@ describe("TreeView", () => {
       expect(tree.getAttribute("aria-activedescendant")).toBe(row.id);
       expect(tree.scrollTop).toBe(10 * TREE_ROW_HEIGHT);
       expect(document.activeElement).toBe(input);
+    } finally { height.mockRestore(); }
+  });
+
+  describe("a focused tree whose rows are rebuilt", () => {
+    const VIEW_HEIGHT = 4 * TREE_ROW_HEIGHT;
+    const list = (from: number, to: number): TreeViewNode[] => Array.from({ length: to - from }, (_, offset) => (
+      { id: `item-${from + offset}`, label: `Item ${from + offset}`, depth: 0, hasChildren: false, expanded: false }));
+
+    function scrollTo(tree: HTMLElement, scrollTop: number) {
+      tree.scrollTop = scrollTop;
+      fireEvent.scroll(tree);
+    }
+
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(VIEW_HEIGHT);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each([["its active row", "item-1"], ["no active row", null]])("stays where it was scrolled to, with %s out of view", (_name, selectedId) => {
+      const view = render(<TreeView nodes={list(0, 100)} selectedId={selectedId} aria-label="World" />);
+      const tree = screen.getByRole("tree", { name: "World" });
+      tree.focus();
+      scrollTo(tree, 40 * TREE_ROW_HEIGHT);
+      view.rerender(<TreeView nodes={list(0, 100)} selectedId={selectedId} aria-label="World" />);
+      expect(tree.scrollTop).toBe(40 * TREE_ROW_HEIGHT);
+      // An Actor spawned above moves every row down one.
+      view.rerender(<TreeView nodes={[{ ...list(0, 1)[0]!, id: "spawned" }, ...list(0, 100)]} selectedId={selectedId} aria-label="World" />);
+      expect(tree.scrollTop).toBe(40 * TREE_ROW_HEIGHT);
+    });
+
+    it("follows its active row when the row was in view", () => {
+      const view = render(<TreeView nodes={list(0, 100)} selectedId="item-1" aria-label="World" />);
+      const tree = screen.getByRole("tree", { name: "World" });
+      tree.focus();
+      // Item 1 sorts to the end, as after a rename.
+      view.rerender(<TreeView nodes={[...list(0, 1), ...list(2, 100), ...list(1, 2)]} selectedId="item-1" aria-label="World" />);
+      expect(tree.scrollTop).toBe(100 * TREE_ROW_HEIGHT - VIEW_HEIGHT);
+    });
+  });
+
+  it("reveals an externally selected row once its collapsed folder opens, and only then", () => {
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(56);
+    try {
+      const folder = (expanded: boolean): TreeViewNode[] => [
+        { id: "folder", label: "Folder", depth: 0, hasChildren: true, expanded },
+        ...(expanded ? Array.from({ length: 50 }, (_, index) => ({ id: `item-${index}`, label: `Item ${index}`, depth: 1, hasChildren: false, expanded: false })) : []),
+      ];
+      const view = render(<TreeView nodes={folder(false)} selectedId={null} aria-label="Entries" />);
+      const tree = screen.getByRole("tree", { name: "Entries" });
+      view.rerender(<TreeView nodes={folder(false)} selectedId="item-30" aria-label="Entries" />);
+      view.rerender(<TreeView nodes={folder(true)} selectedId="item-30" aria-label="Entries" />);
+      expect(tree.scrollTop).toBe(32 * TREE_ROW_HEIGHT - 56);
+      tree.scrollTop = 0;
+      view.rerender(<TreeView nodes={folder(true)} selectedId="item-30" aria-label="Entries" />);
+      expect(tree.scrollTop).toBe(0);
     } finally { height.mockRestore(); }
   });
 
@@ -846,6 +903,26 @@ describe("TreeView", () => {
     dispatchPointerEvent(row, "pointerdown", { clientX: 10, clientY: 10 });
     dispatchPointerEvent(row, "pointerup", { clientX: 10, clientY: 10 });
     expect(onActivate).toHaveBeenCalledWith("child");
+  });
+
+  it("counts a second tap within the Double-Tap Time, not a fixed one", () => {
+    vi.useFakeTimers();
+    setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: 800 });
+    try {
+      const onActivate = vi.fn();
+      render(<TreeView nodes={nodes} onActivate={onActivate} />);
+      const row = screen.getByTestId("tree-row-child");
+      const tap = () => {
+        dispatchPointerEvent(row, "pointerdown", { clientX: 10, clientY: 10 });
+        dispatchPointerEvent(row, "pointerup", { clientX: 10, clientY: 10 });
+      };
+      tap();
+      vi.advanceTimersByTime(600);
+      tap();
+      expect(onActivate).toHaveBeenCalledWith("child");
+    } finally {
+      setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: DOUBLE_TAP_MS });
+    }
   });
 
   it("renames a renamable row from a label double tap and commits on Enter", () => {

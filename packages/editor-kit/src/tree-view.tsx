@@ -16,7 +16,7 @@ import { treeGuideSegments, treePath } from "./tree-guides";
 import { InlineRenameInput } from "./inline-rename";
 import { cn } from "@haptic/ui/lib/utils";
 import { CONTEXT_MENU_MOVE_TOLERANCE_PX } from "./use-context-menu";
-import { dragArmDelayMs, holdDelayMs } from "./gesture-timing";
+import { doubleTapWindowMs, dragArmDelayMs, holdDelayMs } from "./gesture-timing";
 import {
   WINDOWED_SLICE_OVERSCAN,
   windowedScrollTop,
@@ -245,13 +245,19 @@ export function TreeView({
     [nodes],
   );
   const previousSelectedId = useRef(selectedId);
+  // A new selection waits for its row, which a collapsed parent the host is opening may still hide.
+  const pendingRevealId = useRef<string | null>(null);
   useEffect(() => {
-    if (previousSelectedId.current === selectedId) return;
-    previousSelectedId.current = selectedId;
-    setActiveId(selectedId ?? null);
-    const index = selectedId == null ? undefined : indexById.get(selectedId);
+    if (previousSelectedId.current !== selectedId) {
+      previousSelectedId.current = selectedId;
+      pendingRevealId.current = selectedId ?? null;
+      setActiveId(selectedId ?? null);
+    }
+    const index = pendingRevealId.current == null ? undefined : indexById.get(pendingRevealId.current);
+    if (index === undefined) return;
+    pendingRevealId.current = null;
     const element = containerRef.current;
-    if (index === undefined || !element || element.clientHeight <= 0) return;
+    if (!element || element.clientHeight <= 0) return;
     // External Inspector/validation selection reveals its row without stealing
     // focus. Picker arrows retain their own destination until selection changes.
     const top = index * rowHeight;
@@ -273,10 +279,8 @@ export function TreeView({
     setScrollTop(element.scrollTop);
   }, [renamingId, indexById, rowHeight]);
   const activeKey = activeId ?? selectedId;
-  const activeIndex = Math.max(
-    0,
-    activeKey == null ? -1 : (indexById.get(activeKey) ?? -1),
-  );
+  const activeRowIndex = activeKey == null ? undefined : indexById.get(activeKey);
+  const activeIndex = activeRowIndex ?? 0;
   const activeNode = nodes[activeIndex];
   const rowId = (id: string) => `${treeId}-${encodeURIComponent(id)}`;
   const hierarchy = useMemo(() => {
@@ -332,22 +336,32 @@ export function TreeView({
     return () => observer.disconnect();
   }, []);
 
+  // Keeps the focused tree's active row in view when it changes, moves (a rename re-sorts it) or the tree is resized.
+  // A row the user scrolled away from stays away, however often the rows are rebuilt.
+  const placedRow = useRef<{ key: string; index: number; viewportHeight: number } | null>(null);
   useEffect(() => {
     const element = containerRef.current;
+    if (activeKey == null || activeRowIndex === undefined) return;
+    const previous = placedRow.current;
+    placedRow.current = { key: activeKey, index: activeRowIndex, viewportHeight };
     if (
       !element ||
       document.activeElement !== element ||
-      !activeNode ||
       !measuredViewportHeight
     )
       return;
-    const top = activeIndex * rowHeight;
+    if (previous?.key === activeKey) {
+      // Browsers round scroll positions, so a row a pixel off still counts as in view.
+      const above = previous.index * rowHeight - element.scrollTop;
+      if (above < -1 || above + rowHeight > previous.viewportHeight + 1) return;
+    }
+    const top = activeRowIndex * rowHeight;
     if (top < element.scrollTop) element.scrollTop = top;
     else if (top + rowHeight > element.scrollTop + viewportHeight) {
       element.scrollTop = top + rowHeight - viewportHeight;
     }
     setScrollTop(element.scrollTop);
-  }, [activeIndex, activeNode, rowHeight, viewportHeight, measuredViewportHeight]);
+  }, [activeKey, activeRowIndex, rowHeight, viewportHeight, measuredViewportHeight]);
   const guides = useMemo(() => treeGuideSegments(nodes), [nodes]);
   const disclosureSize = rowHeight >= 44 ? 44 : 20;
   // With nothing to open, a disclosure column would only push every label right.
@@ -773,7 +787,7 @@ export function TreeView({
         }
         const now = Date.now();
         const last = lastTapRef.current;
-        if (last && last.id === drag.nodeId && now - last.at <= 350) {
+        if (last && last.id === drag.nodeId && now - last.at <= doubleTapWindowMs()) {
           const node = nodes[indexById.get(drag.nodeId) ?? -1];
           if (drag.onLabel && node?.renamable && onRenameRequest) onRenameRequest(drag.nodeId);
           else onActivate?.(drag.nodeId);
