@@ -68,11 +68,14 @@ export interface SkeletonPreviewHandle {
   dispose(): void;
 }
 
+/** The node that scales a Model by its Import Scale: a child of the visual the Model hangs under. */
+export const MODEL_IMPORT_SCALE_NODE_NAME = "__importScale";
+
 /** Rig joints exclude loader/import wrappers, preview helpers, overlays, cameras and lights. */
 export function isRigJointNode(node: Node): node is TransformNode {
   return (
     node instanceof TransformNode &&
-    !["__root__", "__fbx_root__", "__importScale", "materialPreviewMesh"].includes(node.name) &&
+    !["__root__", "__fbx_root__", MODEL_IMPORT_SCALE_NODE_NAME, "materialPreviewMesh"].includes(node.name) &&
     !node.name.endsWith("_overlay") &&
     !/Camera|Light/.test(node.getClassName())
   );

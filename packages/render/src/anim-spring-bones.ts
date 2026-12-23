@@ -13,6 +13,7 @@ import {
   localMatrixOf,
   parentActorMatrix,
   readNodeTrs,
+  removeScale,
   storeRotation,
   turnAbout,
   TRS_LENGTH,
@@ -240,6 +241,8 @@ function placeColliders(settings: AnimSpringBoneSettings, boneOf: (name: string)
     parentActorMatrix(node, colliderParent);
     localMatrixOf(node, colliderMatrix);
     colliderMatrix.multiplyToRef(colliderParent, colliderMatrix);
+    // The offset is in actor units along the bone's axes, as the sizes are: the Model's Import Scale is not in it.
+    removeScale(colliderMatrix);
     let slot = placedColliders[count];
     if (!slot) {
       slot = {
