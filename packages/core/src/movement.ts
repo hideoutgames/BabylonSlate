@@ -15,6 +15,11 @@ export interface MovementProperties {
   maxFallSpeed: number;
   radius: number;
   height: number;
+  /**
+   * The capsule Collider of the same actor (its component id, or the id of the Class component it comes from) that
+   * gives Movement's capsule its size and position; null uses `radius` and `height`, centred on the actor.
+   */
+  colliderComponentId: string | null;
   maxSlopeAngle: number;
   groundSnapDistance: number;
   coyoteTime: number;
@@ -38,6 +43,7 @@ export const DEFAULT_MOVEMENT_PROPERTIES: Readonly<MovementProperties> = {
   maxFallSpeed: 40 * UNITS_PER_METRE,
   radius: 0.4 * UNITS_PER_METRE,
   height: 1.8 * UNITS_PER_METRE,
+  colliderComponentId: null,
   maxSlopeAngle: 50,
   groundSnapDistance: 0.1 * UNITS_PER_METRE,
   coyoteTime: 0.1,
@@ -73,9 +79,35 @@ export function parseMovementProperties(value?: unknown): MovementProperties {
     maxFallSpeed: finiteNumber(source.maxFallSpeed, defaults.maxFallSpeed),
     radius,
     height: Math.max(radius * 2, finiteNumber(source.height, defaults.height)),
+    colliderComponentId: typeof source.colliderComponentId === "string" && source.colliderComponentId ? source.colliderComponentId : null,
     maxSlopeAngle: finiteNumber(source.maxSlopeAngle, defaults.maxSlopeAngle, 0, 89.9),
     groundSnapDistance: finiteNumber(source.groundSnapDistance, defaults.groundSnapDistance),
     coyoteTime: finiteNumber(source.coyoteTime, defaults.coyoteTime),
     jumpBufferTime: finiteNumber(source.jumpBufferTime, defaults.jumpBufferTime),
   };
+}
+
+/** A component that can give Movement its capsule: a Collider whose shape is a capsule. */
+function isCapsuleCollider(component: { classId: string; properties: Record<string, unknown> }): boolean {
+  const kind = (component.properties.shape as { kind?: unknown } | null | undefined)?.kind;
+  return component.classId === "ColliderComponent" && (kind === "capsule" || kind === "capsule2d");
+}
+
+/** The capsule Colliders among an actor's `components`: the ones Movement's Collider row offers. */
+export function movementColliderCandidates<T extends { classId: string; properties: Record<string, unknown> }>(components: readonly T[]): T[] {
+  return components.filter(isCapsuleCollider);
+}
+
+/**
+ * The capsule Collider that `colliderComponentId` names among an actor's `components`, by its own id first and then by
+ * the id of the Class component it comes from; undefined when it names none (deleted, or no longer a capsule).
+ */
+export function movementColliderComponent<T extends { id: string; sourceId?: string; classId: string; properties: Record<string, unknown> }>(
+  components: readonly T[],
+  colliderComponentId: string | null,
+): T | undefined {
+  if (!colliderComponentId) return undefined;
+  const capsules = movementColliderCandidates(components);
+  return capsules.find((component) => component.id === colliderComponentId)
+    ?? capsules.find((component) => component.sourceId === colliderComponentId);
 }

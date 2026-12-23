@@ -56,6 +56,7 @@ const MAX_HITS = 16;
 /** Two contact points closer than this are one (0.1 mm). */
 const SAME_POINT = 1e-4 * UNITS_PER_METRE;
 /** A teleport shorter than this leaves a character on the ground it stands on (a script that turns it writes its pose). */
+const NO_CENTER: Readonly<Vec3> = { x: 0, y: 0, z: 0 };
 const TELEPORT_EPS = 0.001 * UNITS_PER_METRE;
 /** Character solves shorter than this push bodies as if they took the fixed physics step (a discrete move with dt 0). */
 const MIN_CHARACTER_SOLVE_DT = 1e-3;
@@ -107,6 +108,8 @@ export class HavokCharacters implements CharacterQueries {
   /** The contact points behind `surfaces`. */
   private readonly points: ContactPoint[] = [];
   private readonly scratchPos: [number, number, number] = [0, 0, 0];
+  /** Where the capsule's centre starts a move. */
+  private readonly origin: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly scratchEnd: [number, number, number] = [0, 0, 0];
   /** The character being moved. */
   private shape!: HP_ShapeId;
@@ -241,6 +244,14 @@ export class HavokCharacters implements CharacterQueries {
     }
 
     const havok = this.host.havok;
+    // The solver works on the capsule's centre, which the body's rotation carries around the body's origin.
+    const center = character.desc.center
+      ? rotateQuatVec(start?.rotation ?? body.pose.rotation, character.desc.center)
+      : NO_CENTER;
+    const origin = this.origin;
+    origin.x = character.position.x + center.x;
+    origin.y = character.position.y + center.y;
+    origin.z = character.position.z + center.z;
 
     // Filter the controller's capsule using the actor's own solid collider layer & mask (cached to skip redundant WASM calls).
     let layer = 0xffffffff;
@@ -280,7 +291,7 @@ export class HavokCharacters implements CharacterQueries {
         }
       }
 
-      solver.move(this, character.limits, character.footing, character.position, translation);
+      solver.move(this, character.limits, character.footing, origin, translation);
 
       if (touched.length) {
         // The requested velocity; a discrete move (dt 0) pushes as if it took one fixed physics step.
@@ -298,7 +309,8 @@ export class HavokCharacters implements CharacterQueries {
       }
     }
 
-    const { x, y, z, own, climb, lift, grounded } = solver;
+    const { own, climb, lift, grounded } = solver;
+    const x = solver.x - center.x, y = solver.y - center.y, z = solver.z - center.z;
     character.position.x = x;
     character.position.y = y;
     character.position.z = z;

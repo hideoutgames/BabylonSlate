@@ -2300,3 +2300,54 @@ describe("centimetre limits on water, Cable and Render Target Capture rows", () 
     expect(rows.find((row) => row.label === label)).toMatchObject({ commitOnEnd: true });
   });
 });
+
+describe("Movement Collider row", () => {
+  const capsule = (id: string, extra: Partial<SerializedComponent> = {}): SerializedComponent =>
+    ({ id, classId: "ColliderComponent", properties: { shape: { kind: "capsule", radius: 50, halfHeight: 85 } }, ...extra });
+  const box: SerializedComponent = { id: "box", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 1, y: 1, z: 1 } } } };
+  const movement = (colliderComponentId: string | null): SerializedComponent =>
+    ({ id: "move", classId: "MovementComponent", properties: { colliderComponentId } });
+  const rows = (component: SerializedComponent, siblings: SerializedComponent[]) =>
+    rowsFor(component, { physicsWorld: "3d", actorComponents: () => [...siblings, component] });
+  const colliderRow = (list: PropertyRow[]) => list.find((row) => row.label === "Collider") as Extract<PropertyRow, { kind: "enum" }>;
+  const labels = (list: PropertyRow[]) => list.map((row) => row.label);
+
+  it("offers None and the actor's capsule Colliders, never another shape, and keeps Radius and Height while None is chosen", () => {
+    const { rows: list } = rows(movement(null), [box, capsule("body", { name: "Body" }), capsule("a"), capsule("b")]);
+    expect(colliderRow(list)).toMatchObject({ value: "", error: undefined });
+    expect(colliderRow(list).options).toEqual([
+      { value: "", label: "None" },
+      { value: "body", label: "Body (Collider)" },
+      { value: "a", label: "Collider 1" },
+      { value: "b", label: "Collider 2" },
+    ]);
+    expect(labels(list)).toEqual(expect.arrayContaining(["Radius", "Height"]));
+  });
+
+  it("hides Radius and Height while a capsule Collider is chosen, by its own id or its Class component's", () => {
+    for (const [stored, sibling] of [["body", capsule("body")], ["class-body", capsule("instance-body", { sourceId: "class-body" })]] as const) {
+      const { rows: list } = rows(movement(stored), [sibling]);
+      expect(colliderRow(list)).toMatchObject({ value: sibling.id, error: undefined });
+      expect(labels(list)).not.toContain("Radius");
+      expect(labels(list)).not.toContain("Height");
+      expect(labels(list)).toContain("Max Slope Angle");
+    }
+  });
+
+  it("stores the chosen Collider's id, and null for None", () => {
+    const { rows: list, update } = rows(movement(null), [capsule("body")]);
+    colliderRow(list).onChange("body");
+    colliderRow(list).onChange("");
+    expect(update.mock.calls).toEqual([["colliderComponentId", "body"], ["colliderComponentId", null]]);
+  });
+
+  it("shows a Collider that is gone, or no longer a capsule, as missing with Radius and Height back", () => {
+    for (const siblings of [[], [{ ...box, id: "body" }]]) {
+      const { rows: list } = rows(movement("body"), siblings);
+      expect(colliderRow(list).value).toBe("body");
+      expect(colliderRow(list).options.at(-1)).toEqual({ value: "body", label: "Missing Collider" });
+      expect(colliderRow(list).error).toMatch(/missing or is no capsule/);
+      expect(labels(list)).toEqual(expect.arrayContaining(["Radius", "Height"]));
+    }
+  });
+});

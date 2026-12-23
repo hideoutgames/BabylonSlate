@@ -8,7 +8,7 @@ The Movement component walks, runs and jumps an actor across collision surfaces,
 2. Place the actor above a floor that has collision, without overlapping other colliders.
 3. Connect input in the actor's Class graph (see below), then press **Play**.
 
-Movement gives the actor its own upright capsule, centred on the actor. World +Y is up in both 3D and 2D. In 3D the actor moves on X and Z; in 2D it moves on X. Y is used for jumping and falling. Without gravity, input moves the actor on Y as well; see [Movement without gravity](#movement-without-gravity).
+Movement gives the actor its own upright capsule, centred on the actor, or uses the capsule [Collider](../components/collider.md) you choose in its **Collider** setting, which suits an actor whose origin is at its feet ([use a Collider as the capsule](../components/movement.md#use-a-collider-as-the-capsule)). World +Y is up in both 3D and 2D. In 3D the actor moves on X and Z; in 2D it moves on X. Y is used for jumping and falling. Without gravity, input moves the actor on Y as well; see [Movement without gravity](#movement-without-gravity).
 
 Add a dynamic [Rigid Body](../components/rigid-body.md) to the same actor to let physics move it instead. See [Movement with a Rigid Body](#movement-with-a-rigid-body).
 

@@ -857,6 +857,9 @@ export function duplicateSceneActor(
     ...(component.classId === "DeformerComponent" && typeof component.properties.targetMeshComponentId === "string"
       ? { properties: { ...component.properties, targetMeshComponentId:
         componentIds.get(component.properties.targetMeshComponentId) ?? component.properties.targetMeshComponentId } } : {}),
+    ...(component.classId === "MovementComponent" && typeof component.properties.colliderComponentId === "string"
+      ? { properties: { ...component.properties, colliderComponentId:
+        componentIds.get(component.properties.colliderComponentId) ?? component.properties.colliderComponentId } } : {}),
     ...(component.classId === "CableComponent" && (!component.properties.targetActorId || component.properties.targetActorId === source.id)
       ? { properties: {
         ...component.properties,

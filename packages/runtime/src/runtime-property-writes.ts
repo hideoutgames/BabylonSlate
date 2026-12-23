@@ -174,7 +174,7 @@ export class RuntimePropertyWrites {
     if (this.host.overlay().refreshComponent(owner, component, propertyName)) return;
     // Steering/tuning is consumed by the next motor tick; only dimensions
     // need immediate collider/query refresh after a property write.
-    if (component.classId === "MovementComponent" && propertyName && propertyName !== "radius" && propertyName !== "height") return;
+    if (component.classId === "MovementComponent" && propertyName && propertyName !== "radius" && propertyName !== "height" && propertyName !== "colliderComponentId") return;
     // A Layer Component re-creates or updates its hosted content; only its pose goes with the actor's visual.
     if (component.classId === LAYER_COMPONENT_CLASS_ID && propertyName !== "transform") {
       this.host.layerComponents().sync(component);

@@ -1,10 +1,13 @@
 import {
   DEFAULT_MOVEMENT_PROPERTIES,
+  movementColliderCandidates,
+  movementColliderComponent,
   parseMovementProperties,
   type MovementProperties,
   type SerializedComponent,
 } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
+import { prefabComponentLabel } from "../panels/add-component-catalog";
 import type { ComponentPropertyContext } from "./component-property-rows";
 
 type NumericProperty = {
@@ -34,6 +37,19 @@ export function movementPropertyRows(
     min, max, unit, description, sensitivity: 0.01,
     onChange: (value) => update(key, Math.max(min, Math.min(max ?? Infinity, value))),
   });
+  // The capsule Colliders beside this Movement; several with one label are told apart by their order.
+  const capsules = movementColliderCandidates(context.actorComponents?.(actorId) ?? []);
+  const collider = movementColliderComponent(capsules, properties.colliderComponentId);
+  const labels = capsules.map((entry) => prefabComponentLabel(entry));
+  const colliderOptions = [
+    { value: "", label: "None" },
+    ...capsules.map((entry, index) => ({
+      value: entry.id,
+      label: labels.indexOf(labels[index]!) === labels.lastIndexOf(labels[index]!)
+        ? labels[index]! : `${labels[index]} ${labels.slice(0, index + 1).filter((label) => label === labels[index]).length}`,
+    })),
+    ...(properties.colliderComponentId && !collider ? [{ value: properties.colliderComponentId, label: "Missing Collider" }] : []),
+  ];
   return [
     {
       kind: "boolean", id: id("enabled"), label: "Enabled", value: properties.enabled, defaultValue: defaults.enabled,
@@ -55,8 +71,18 @@ export function movementPropertyRows(
     }, number("inputYaw", "Input Yaw", -Number.MAX_VALUE, "Convert Input turns directions around world Y. Set this from a graph for camera-relative controls.", undefined, "°")] : []),
     number("inputScale", "Input Scale", 0, "Convert Input scales input strength before limiting it to full movement."),
     number("deadZone", "Dead Zone", 0, "Convert Input ignores small values, then remaps the remaining range smoothly.", 0.999),
-    lengthRow(number("radius", "Radius", 0.001, "Capsule radius, centered on the actor. Actor scale and component transforms do not change it.", properties.height / 2)),
-    lengthRow(number("height", "Height", properties.radius * 2, "Total capsule height, including its rounded ends. World Y is up in both 2D and 3D.", undefined)),
+    {
+      kind: "enum", id: id("colliderComponentId"), label: "Collider", value: collider?.id ?? properties.colliderComponentId ?? "", defaultValue: "",
+      options: colliderOptions,
+      description: "A capsule Collider on this actor that gives Movement its capsule; None uses Radius and Height.",
+      error: properties.colliderComponentId && !collider ? "This Collider is missing or is no capsule, so Movement uses Radius and Height." : undefined,
+      onChange: (value) => update("colliderComponentId", value || null),
+    },
+    // The chosen Collider's capsule replaces these two.
+    ...(collider ? [] : [
+      lengthRow(number("radius", "Radius", 0.001, "Capsule radius, centered on the actor. Actor scale and component transforms do not change it.", properties.height / 2)),
+      lengthRow(number("height", "Height", properties.radius * 2, "Total capsule height, including its rounded ends. World Y is up in both 2D and 3D.", undefined)),
+    ]),
     number("maxSlopeAngle", "Max Slope Angle", 0, "Steepest surface treated as ground.", 89.9, "°"),
     lengthRow(number("groundSnapDistance", "Ground Snap Distance", 0, "Stay attached to nearby ground when walking down shallow changes in height. With a dynamic Rigid Body, how far below the actor still counts as ground.", undefined)),
     number("coyoteTime", "Coyote Time", 0, "Allow a jump briefly after walking off an edge.", undefined, "s"),
