@@ -10,8 +10,9 @@
  *
  * Phases: `off` (the context is untouched), `record` (one frame's calls are made and kept), `verify` (made and
  * compared; the first difference ends the attempt, so a game in motion pays for one recorded frame every few seconds)
- * and `hold` (compared, not made). Calls between two frames (the frame end's, an upload that finished) are always made;
- * one that differs ends the hold.
+ * and `hold` (compared, not made). Calls between two frames (the frame end's, another view's, an upload that finished)
+ * are always made. They follow one another while frames are held, so only calls that set a state outright may repeat
+ * there (`SETS`): one that works from the state the frame would have left, or that differs, ends it.
  *
  * Equal calls give an equal picture unless a frame reads what the last one drew. Such a frame is never held: one that
  * steps GPU particles, blends into a target it did not clear, or samples a target before it draws it.
@@ -61,6 +62,12 @@ const ASKS = /^(isEnabled|checkFramebufferStatus|getError|getParameter|getIndexe
 const ANSWERS = /^(get|is|check)[A-Z]|^(fenceSync|deleteSync|clientWaitSync|waitSync|flush|finish|createQuery|deleteQuery|beginQuery|endQuery|readPixels)$/;
 /** Calls that make, free or fill GPU objects. */
 const BUILDS = /^(create|delete)[A-Z]|^(linkProgram|compileShader|shaderSource|attachShader|detachShader|texStorage[23]D|renderbufferStorage|renderbufferStorageMultisample|beginTransformFeedback)$/;
+/** Calls that set a state outright, whatever it was: made again, they leave what they left. */
+const SETS = /^(enable|disable|viewport|scissor|useProgram|activeTexture|bindVertexArray|bindFramebuffer|bindRenderbuffer|bindSampler|bindBufferBase|bindBufferRange|pixelStorei|colorMask|cullFace|frontFace|polygonOffset|clear(Color|Depth|Stencil)|(blend|depth|stencil)[A-Z]\w*)$/;
+const ELEMENT_ARRAY_BUFFER = 0x8893;
+/** `SETS`, and a buffer's binding where it is the context's own: an index buffer's is the bound vertex array's. */
+const setsOutright = (name: string, args: readonly unknown[]): boolean =>
+  name === "bindBuffer" ? args[0] !== ELEMENT_ARRAY_BUFFER : SETS.test(name);
 const DRAWS = /^draw(Arrays|Elements|RangeElements)/;
 
 const TEXTURE0 = 0x84c0;
@@ -211,6 +218,9 @@ class FeedbackCheck {
   }
 }
 
+/** The one view following each context, whose prototype it has swapped: another waits for its turn. */
+const following = new WeakMap<object, RepeatedFrames>();
+
 export class RepeatedFrames {
   private readonly context: Context;
   private readonly engine: RepeatedFramesEngine;
@@ -237,7 +247,7 @@ export class RepeatedFrames {
   constructor(context: object, engine: RepeatedFramesEngine) {
     this.context = context as Context;
     this.engine = engine;
-    this.native = Object.getPrototypeOf(context) as Context;
+    this.native = following.get(context)?.native ?? Object.getPrototypeOf(context) as Context;
     // The context's prototype is swapped, not its methods: every holder of the context is followed, and a context no
     // longer followed is as it was, with nothing in front of its calls.
     this.follower = Object.create(this.native) as Context;
@@ -263,13 +273,14 @@ export class RepeatedFrames {
       return;
     }
     if (this.phase === "off") {
-      if (now < this.retryAt) return;
+      if (now < this.retryAt || following.has(this.context)) return;
       Object.setPrototypeOf(this.context, this.follower);
+      following.set(this.context, this);
       this.phase = "record";
       this.recorded += 1;
     } else if (!this.betweenRecorded) this.betweenRecorded = true;
     else if (this.cursor !== this.between.length) {
-      this.stop(false, "fewer calls between frames");
+      this.stop(this.phase !== "hold", "fewer calls between frames");
       return;
     }
     this.cursor = 0;
@@ -331,6 +342,7 @@ export class RepeatedFrames {
     this.phase = "off";
     this.ended = reason;
     Object.setPrototypeOf(this.context, this.native);
+    following.delete(this.context);
     this.frame.length = this.between.length = 0;
     this.betweenRecorded = false;
     this.bytes = this.equal = this.cursor = 0;
@@ -420,8 +432,8 @@ export class RepeatedFrames {
   }
 
   private followBetween(name: string, args: unknown[], builds: boolean): void {
-    if (builds) {
-      this.stop(false, `${name} between frames`);
+    if (builds || !setsOutright(name, args)) {
+      this.stop(this.phase !== "hold", `${name} between frames`);
       return;
     }
     if (!this.betweenRecorded) {
@@ -429,7 +441,7 @@ export class RepeatedFrames {
       return;
     }
     const expected = this.between[this.cursor];
-    if (!expected || !this.same(expected, name, args)) this.stop(false, `${name} between frames`);
+    if (!expected || !this.same(expected, name, args)) this.stop(this.phase !== "hold", `${name} between frames`);
     else this.cursor += 1;
   }
 

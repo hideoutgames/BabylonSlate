@@ -163,6 +163,35 @@ describe("frames that repeat the last one", () => {
     expect(frame(picture())).toEqual({ made: made(picture()), repeated: false });
   });
 
+  it("is not held while each gap between two frames works from the state the frame left", () => {
+    const { frames, frame, gl } = harness();
+    // Another view's draw, the same after every frame: with the frame held, it would draw with its own leftovers.
+    const between = () => { gl.bindFramebuffer(FRAMEBUFFER, null); gl.drawArrays(4, 0, 6); };
+    for (let index = 0; index < 90; index++) { frame(picture()); between(); }
+    expect(frames.stats()).toMatchObject({ holding: false, repeated: 0, ended: "drawArrays between frames" });
+    // Looked for ever more rarely.
+    expect(frames.stats().recorded).toBeLessThan(6);
+  });
+
+  it("follows a context for one view at a time, and one made meanwhile leaves the context as it was", () => {
+    const { frames, rest, gl } = harness();
+    const native = Object.getPrototypeOf(gl) as object;
+    rest(picture());
+    expect(frames.stats().holding).toBe(true);
+    // A second view on the Engine starts while the first one's frames are held.
+    const other = new RepeatedFrames(gl, {});
+    other.begin(5000, true);
+    gl.drawArrays(4, 0, 9);
+    expect(other.end()).toBe(false);
+    expect(gl.calls.at(-1)).toBe("draw 0 9");
+    expect([frames.stats().holding, other.stats().recorded]).toEqual([false, 0]);
+    expect(Object.getPrototypeOf(gl)).toBe(native);
+    other.begin(5016, true);
+    other.release();
+    expect(other.stats().recorded).toBe(1);
+    expect(Object.getPrototypeOf(gl)).toBe(native);
+  });
+
   it("leaves a frame that must reach the GPU alone", () => {
     const { frame, rest, frames } = harness();
     rest(picture());
