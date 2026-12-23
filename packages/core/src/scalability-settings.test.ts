@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeRenderProjectSettings } from "./project";
-import { QUALITY_GROUPS, qualityGroupLabel, qualityPresetPatch, resolveRenderingQuality, RENDER_QUALITY_PROFILES } from "./render-quality";
+import { QUALITY_GROUPS, qualityGroupLabel, qualityPresetPatch, qualitySettingPatch, resolveRenderingQuality, RENDER_QUALITY_PROFILES } from "./render-quality";
 import { SHADOW_PROFILES } from "./shadows";
 import {
   applyScalabilityPatch,
@@ -9,6 +9,7 @@ import {
   normalizeScalabilitySettings,
   resolveRenderSettings,
   startingRenderSettings,
+  storedScalabilitySettings,
 } from "./scalability-settings";
 
 const labels = (settings: Parameters<typeof resolveRenderingQuality>[0]) => {
@@ -62,6 +63,20 @@ describe("device Scalability settings", () => {
     expect(custom.shadows).toMatchObject({ distance: 321, preset: "custom" });
     const roundTrip = normalizeScalabilitySettings(JSON.parse(JSON.stringify(low)));
     expect(roundTrip).toEqual(low);
+  });
+
+  it("stores a level by its name and a Custom group by what differs from its level, and reads both back", () => {
+    let settings = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra", "geometry"));
+    settings = applyScalabilityPatch(settings, qualitySettingPatch("postprocessing", { resolutionScale: 0.5 }));
+    // Back to Auto after a Manual count: the count alone would read as Manual.
+    settings = applyScalabilityPatch(settings, qualitySettingPatch("shadows", { localLightMode: "auto", maxLocalLights: 7 }));
+    const stored = storedScalabilitySettings(settings, ["geometry", "postprocessing", "shadows"]);
+    expect(stored).toEqual({
+      quality: { geometry: { profile: "ultra", preset: "ultra" }, postprocessing: { profile: "high", preset: "custom", resolutionScale: 0.5 } },
+      shadows: { profile: "high", preset: "custom", localLightMode: "auto", maxLocalLights: 7 },
+    });
+    expect(normalizeScalabilitySettings(JSON.parse(JSON.stringify(stored)))).toEqual(settings);
+    expect(storedScalabilitySettings(settings, [])).toEqual({});
   });
 
   it("builds what renders from the project's authored settings and the device's Scalability", () => {

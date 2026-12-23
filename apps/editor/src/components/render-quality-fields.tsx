@@ -61,7 +61,7 @@ import {
   SelectValue,
 } from "@haptic/ui/components/select";
 import { Switch } from "@haptic/ui/components/switch";
-import { settingReset, type SettingReset } from "../lib/setting-reset";
+import { settingReset, withoutQualityGroups, type SettingReset } from "../lib/setting-reset";
 import { SettingsField } from "./settings-field";
 
 const labels = {
@@ -137,10 +137,14 @@ export function RenderQualityFields({
   const displayLabel = (value: string) =>
     value[0]!.toUpperCase() + value.slice(1);
   const overall = overallQualityLabel(effective);
-  /** A quality level goes back to the one this device starts at. */
+  /** A quality level goes back to the one this device starts at, which the group then follows. */
+  const restoreLevel = (group: QualityGroup, level: QualityLevel) => {
+    if (level === defaultLevel) onChange(withoutQualityGroups(settings, [group]));
+    else apply(level, group);
+  };
   const levelReset = (group?: QualityGroup): SettingReset => ({
     changed: (group ? qualityGroupLabel(effective, group) : overall) !== defaultLevel,
-    restore: () => apply(defaultLevel, group),
+    restore: () => onChange(withoutQualityGroups(settings, group ? [group] : QUALITY_GROUPS)),
   });
   /** A field goes back to its group's level, and the group with it once its last changed field is back. */
   const fieldReset = <G extends Exclude<QualityGroup, "shadows">>(group: G, key: keyof RenderingQuality[G]): SettingReset => {
@@ -148,7 +152,7 @@ export function RenderQualityFields({
     const expected = qualityPresetPatch(level, group)[group] as unknown as Record<PropertyKey, unknown>;
     const own = effective[group] as unknown as Record<PropertyKey, unknown>;
     return settingReset(own[key], expected[key], (value) => {
-      if (Object.keys(expected).every((field) => field === key || field === "preset" || own[field] === expected[field])) apply(level, group);
+      if (Object.keys(expected).every((field) => field === key || field === "preset" || own[field] === expected[field])) restoreLevel(group, level);
       else edit(group, { [key]: value } as Parameters<typeof qualitySettingPatch<G>>[1]);
     });
   };

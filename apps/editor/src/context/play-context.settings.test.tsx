@@ -1,6 +1,6 @@
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { defaultEngineSettings, type AppSettingsStore, type EngineSettings } from "@haptic/vfs";
+import { defaultEngineSettings, engineSettingsSchema, type AppSettingsStore, type EngineSettings } from "@haptic/vfs";
 import { AppSettingsProvider } from "./app-settings-context";
 import { PlayProvider, usePlay } from "./play-context";
 import { playTools } from "../lib/play-tools";
@@ -26,7 +26,7 @@ function heldStore() {
   const pending: Array<() => void> = [];
   const store: AppSettingsStore = {
     load: async () => structuredClone(settings),
-    save: async (next) => { settings = { ...defaultEngineSettings(), ...structuredClone(next) }; },
+    save: async (next) => { settings = engineSettingsSchema.parse(next); },
     update: (mutate) => {
       const next = structuredClone(settings);
       mutate(next);

@@ -6,7 +6,10 @@ import {
   MAX_TRACES_KEPT,
   normalizeProjectAppearance,
   normalizeScalabilitySettings,
+  QUALITY_GROUPS,
   storedProjectAppearance,
+  storedScalabilitySettings,
+  type StoredScalabilitySettings,
   DEFAULT_GRID_TILE_SIZE,
   UNITS_PER_METRE,
 } from "@haptic/core";
@@ -533,18 +536,62 @@ export function defaultEngineSettings(): EngineSettings {
   return engineSettingsSchema.parse({});
 }
 
+/** The object settings stored by field, `scalability` (`storedScalabilitySettings`) aside. */
+const FIELD_STORED_SETTINGS = ["debuggerDefaults", "focusKeepPanels"] as const;
+type FieldStoredSetting = (typeof FIELD_STORED_SETTINGS)[number];
+
 /**
  * What a device stores: only the settings someone set there, by top-level key. Every other setting follows the defaults
- * of the build that runs, so a new default reaches a device that never touched the setting. An object setting
- * (`scalability`, `debuggerDefaults`) is stored whole from its first edit.
+ * of the build that runs, so a new default reaches a device that never touched the setting. `scalability`,
+ * `debuggerDefaults` and `focusKeepPanels` hold only their changed fields, whose neighbours follow the defaults too.
  */
-export type StoredEngineSettings = Partial<EngineSettings>;
+export type StoredEngineSettings = Partial<Omit<EngineSettings, FieldStoredSetting | "scalability">>
+  & { [K in FieldStoredSetting]?: Partial<EngineSettings[K]> }
+  & { scalability?: StoredScalabilitySettings };
 
-/** The validated settings of a stored object, without the keys it does not hold. Throws when it is unreadable. */
+function fieldsOf(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+/** The validated settings of a stored object, without the keys and fields it does not hold. Throws when it is unreadable. */
 export function parseStoredEngineSettings(value: unknown): StoredEngineSettings {
   const settings = engineSettingsSchema.parse(value);
-  const stored = value as Record<string, unknown>;
-  return Object.fromEntries(Object.entries(settings).filter(([key]) => stored[key] !== undefined)) as StoredEngineSettings;
+  const stored = fieldsOf(value);
+  const held: Record<string, unknown> = Object.fromEntries(Object.entries(settings).filter(([key]) => stored[key] !== undefined));
+  for (const key of FIELD_STORED_SETTINGS) {
+    const fields = fieldsOf(stored[key]);
+    held[key] = Object.fromEntries(Object.entries(settings[key]).filter(([field]) => fields[field] !== undefined));
+  }
+  const { quality, shadows } = fieldsOf(stored.scalability);
+  const groups: Record<string, unknown> = { ...fieldsOf(quality), shadows };
+  held.scalability = storedScalabilitySettings(settings.scalability, QUALITY_GROUPS.filter((group) => groups[group] !== undefined));
+  for (const key of [...FIELD_STORED_SETTINGS, "scalability"]) if (Object.keys(fieldsOf(held[key])).length === 0) delete held[key];
+  return held as StoredEngineSettings;
+}
+
+/** A field's value as text; a Scalability group reads the same whatever the order of its fields. */
+function valueText(value: unknown): string | undefined {
+  const isGroup = value !== null && typeof value === "object" && !Array.isArray(value);
+  return JSON.stringify(isGroup ? Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)) : value);
+}
+
+/** `stored` with the fields that differ between `before` and `after`; one the edit assigned `undefined` is `undefined`. */
+function withChangedFields(stored: unknown, before: unknown, after: unknown): Record<string, unknown> {
+  const [was, next] = [fieldsOf(before), fieldsOf(after)];
+  const changed = Object.keys({ ...was, ...next }).filter((field) => valueText(next[field]) !== valueText(was[field]));
+  return { ...fieldsOf(stored), ...Object.fromEntries(changed.map((field) => [field, next[field]])) };
+}
+
+/** What an edited setting stores: its new value or, of one stored by field, the fields it already held and the changed ones. */
+function storedEdit(key: string, stored: unknown, before: unknown, after: unknown): unknown {
+  if (after === undefined) return undefined;
+  if ((FIELD_STORED_SETTINGS as readonly string[]).includes(key)) return withChangedFields(stored, before, after);
+  if (key !== "scalability") return after;
+  const [held, was, next] = [fieldsOf(stored), fieldsOf(before), fieldsOf(after)];
+  return {
+    ...withChangedFields({ shadows: held.shadows }, { shadows: was.shadows }, { shadows: next.shadows }),
+    quality: withChangedFields(held.quality, was.quality, next.quality),
+  };
 }
 
 export interface AppSettingsStore {
@@ -553,8 +600,9 @@ export interface AppSettingsStore {
   /** Replaces what is stored. Every key of `settings` counts as set. */
   save(settings: StoredEngineSettings): Promise<void>;
   /**
-   * Stores the settings `mutate` assigns or edits in place, also at a value equal to the default. Assigning `undefined`
-   * removes a setting, which then follows the default again (Reset).
+   * Stores the settings `mutate` assigns or edits in place, also at a value equal to the default; of a setting stored
+   * by field, the fields whose value it changes. Assigning `undefined` removes a setting or a field, which then follows
+   * the default again (Reset).
    */
   update(mutate: AppSettingsMutation): Promise<EngineSettings>;
 }
@@ -571,6 +619,7 @@ export function runSerializedAppSettingsUpdate(
     const stored = await loadStored();
     const next = engineSettingsSchema.parse(stored);
     const before = new Map(Object.entries(next).map(([key, value]) => [key, JSON.stringify(value)]));
+    const valueBefore = (key: string): unknown => JSON.parse(before.get(key) ?? "null");
     const edited = new Set<string>();
     mutate(new Proxy(next, {
       set(target, key, value) {
@@ -582,7 +631,8 @@ export function runSerializedAppSettingsUpdate(
       if (JSON.stringify(value) !== before.get(key)) edited.add(key);
     const kept = parseStoredEngineSettings({
       ...stored,
-      ...Object.fromEntries([...edited].map((key) => [key, next[key as keyof EngineSettings]])),
+      ...Object.fromEntries([...edited].map((key) =>
+        [key, storedEdit(key, fieldsOf(stored)[key], valueBefore(key), next[key as keyof EngineSettings])])),
     });
     await save(kept);
     // Removed settings stay as keys, so a listener that merges the change drops the old value of an optional one.

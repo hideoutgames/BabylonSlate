@@ -1,8 +1,7 @@
 import { LabelHint, NumberField } from "@haptic/editor-kit";
 import type { EngineSettings } from "@haptic/vfs";
 import { MAX_TRACES_KEPT } from "@haptic/core";
-import { jsonEqual } from "../lib/component-overrides";
-import { engineSettingDefaults, engineSettingReset, settingReset } from "../lib/setting-reset";
+import { engineSettingDefaults, engineSettingReset, settingReset, withoutField } from "../lib/setting-reset";
 import { Switch } from "@haptic/ui/components/switch";
 import { FieldLabel } from "@haptic/ui/components/field";
 import { SettingsField } from "./settings-field";
@@ -15,14 +14,8 @@ export function DebuggerSettingsFields({ settings, onChange }: {
   const defaults = settings.debuggerDefaults;
   const update = (patch: Partial<typeof defaults>) => void onChange({ debuggerDefaults: { ...defaults, ...patch } });
   const reset = engineSettingReset(settings, onChange);
-  /** The rows share one stored setting, which goes once its last changed row is back. */
-  const debuggerReset = <K extends keyof typeof defaults>(key: K) => {
-    const initial = engineSettingDefaults().debuggerDefaults;
-    return settingReset(defaults[key], initial[key], (value) => {
-      const next = { ...defaults, [key]: value };
-      void onChange({ debuggerDefaults: jsonEqual(next, initial) ? undefined : next });
-    });
-  };
+  const debuggerReset = (key: keyof typeof defaults) =>
+    settingReset(defaults[key], engineSettingDefaults().debuggerDefaults[key], () => void onChange({ debuggerDefaults: withoutField(defaults, key) }));
   return <>
     <SettingsSection id="simulation" title="Simulation">
       <SettingsField name="Keep Simulation Changes" orientation="horizontal" reset={debuggerReset("keepSimulationChanges")}>

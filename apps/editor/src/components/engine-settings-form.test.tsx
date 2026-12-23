@@ -1,7 +1,8 @@
+import { useEffect, useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { dispatchPointerEvent, stubPointerCapture } from "@haptic/editor-kit/test-support/pointer-events";
-import { defaultEngineSettings } from "@haptic/vfs";
+import { defaultEngineSettings, ElectronAppSettingsStore, type EngineSettings } from "@haptic/vfs";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
 import { getAddNodeHistory, GraphEditor, type GraphDocument } from "@haptic/graph-ui";
 import { TagProvider } from "@haptic/editor-kit";
@@ -33,29 +34,39 @@ afterEach(() => {
 });
 
 describe("EngineSettingsForm Reset", () => {
-  it("restores Compact Mode to the platform's choice and a Focus list to its windows", () => {
-    const onChange = vi.fn();
-    const defaults = defaultEngineSettings();
-    const view = render(<EngineSettingsForm settings={{ ...defaults, compactMode: false }} onChange={onChange} categoryId="interface" />);
-    fireEvent.click(view.getByRole("button", { name: "Reset Compact Mode" }));
-    expect(onChange).toHaveBeenLastCalledWith({ compactMode: undefined });
-    const focusKeepPanels = { ...defaults.focusKeepPanels, scene: [] };
-    view.rerender(<EngineSettingsForm settings={{ ...defaults, focusKeepPanels }} onChange={onChange} categoryId="focus" />);
-    fireEvent.click(view.getByRole("button", { name: "Reset Scene — Design" }));
-    expect(onChange).toHaveBeenLastCalledWith({ focusKeepPanels: { ...focusKeepPanels, scene: defaults.focusKeepPanels.scene } });
-  });
+  /** The form over a device that stores its settings in a file, as Engine Settings saves them. */
+  function DeviceSettings({ store, categoryId }: { store: ElectronAppSettingsStore; categoryId: ComponentProps<typeof EngineSettingsForm>["categoryId"] }) {
+    const [settings, setSettings] = useState<EngineSettings | null>(null);
+    useEffect(() => void store.load().then(setSettings), [store]);
+    return settings && <EngineSettingsForm settings={settings} categoryId={categoryId}
+      onChange={async (patch) => setSettings(await store.update((next) => void Object.assign(next, patch)))} />;
+  }
+  function device(stored: object) {
+    let file: string | null = JSON.stringify(stored);
+    const store = new ElectronAppSettingsStore({ readSettings: async () => file, writeSettings: async (json) => { file = json; } });
+    return { store, stored: () => JSON.parse(file!) as unknown };
+  }
 
-  it("removes the stored Debugger settings once their last changed row is reset", () => {
-    const onChange = vi.fn();
-    const defaults = defaultEngineSettings();
-    const bothChanged = { ...defaults.debuggerDefaults, pauseOnPlay: true, keepSimulationChanges: true };
-    const view = render(<EngineSettingsForm settings={{ ...defaults, debuggerDefaults: bothChanged }} onChange={onChange} categoryId="debugger" />);
-    fireEvent.click(view.getByRole("button", { name: "Reset Pause on Play" }));
-    const oneChanged = { ...bothChanged, pauseOnPlay: false };
-    expect(onChange.mock.lastCall).toStrictEqual([{ debuggerDefaults: oneChanged }]);
-    view.rerender(<EngineSettingsForm settings={{ ...defaults, debuggerDefaults: oneChanged }} onChange={onChange} categoryId="debugger" />);
-    fireEvent.click(view.getByRole("button", { name: "Reset Keep Simulation Changes" }));
-    expect(onChange.mock.lastCall).toStrictEqual([{ debuggerDefaults: undefined }]);
+  it.each([
+    ["interface", "Compact Mode", { compactMode: false, debugMode: true }, { debugMode: true }],
+    ["focus", "Scene — Design", { focusKeepPanels: { scene: [], graph: [] } }, { focusKeepPanels: { graph: [] } }],
+    ["debugger", "Pause on Play", { debuggerDefaults: { pauseOnPlay: true, keepSimulationChanges: true } }, { debuggerDefaults: { keepSimulationChanges: true } }],
+    ["debugger", "Keep Simulation Changes", { debuggerDefaults: { keepSimulationChanges: true } }, {}],
+    ["scalability", "Water Quality",
+      { scalability: { quality: { water: { profile: "low", preset: "low" }, textures: { profile: "ultra", preset: "ultra" } } } },
+      { scalability: { quality: { textures: { profile: "ultra", preset: "ultra" } } } }],
+    ["scalability", "Overall Quality", { scalability: { quality: { water: { profile: "low", preset: "low" } }, shadows: { profile: "low", preset: "low" } } }, {}],
+    // The last changed field of a group takes the group back to its level, or to the device's.
+    ["scalability", "Texture Anisotropy", { scalability: { quality: { textures: { profile: "low", preset: "custom", anisotropy: 2 } } } },
+      { scalability: { quality: { textures: { profile: "low", preset: "low" } } } }],
+    ["scalability", "Texture Anisotropy", { scalability: { quality: { textures: { profile: "high", preset: "custom", anisotropy: 2 } } } }, {}],
+    ["scalability", "Shadow Cascades", { scalability: { shadows: { profile: "high", preset: "custom", cascades: 2 } } }, {}],
+  ] as const)("on the %s page forgets %s, so it follows later defaults", async (categoryId, name, before, after) => {
+    const { store, stored } = device(before);
+    const view = render(<DeviceSettings store={store} categoryId={categoryId} />);
+    fireEvent.click(await view.findByRole("button", { name: `Reset ${name}` }));
+    await waitFor(() => expect(view.queryByRole("button", { name: `Reset ${name}` })).toBeNull());
+    expect(stored()).toEqual(after);
   });
 
   it("offers nothing to reset on a new installation", () => {
