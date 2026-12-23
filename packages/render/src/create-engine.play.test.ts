@@ -1612,52 +1612,6 @@ describe("Play createEngine view", () => {
     release();
   });
 
-  it("keeps drawing a new layer whose first frame is on screen while that frame's fence waits", async () => {
-    const engine = sharedEngine();
-    const { handle } = playHandle(engine);
-    // The game draws every frame, as a running one does; the cadence that spaces frames while an owner loads reads the
-    // clock, which these back-to-back frames do not advance.
-    vi.spyOn(handle.scheduler, "shouldRenderReadyOwners").mockReturnValue(true);
-    const frame = () => { handle.scheduler.invalidate("asset"); engine.beginFrame(); renderViews(engine); engine.endFrame(); };
-    await handle.prewarmSceneMaterials();
-    const world = handle.presentFirstFrame();
-    frame();
-    await world;
-    handle.applyCommand({ type: "sceneLayerLoading", layerId: "menu", layerLoadId: 1, assetGuid: "menu-asset" });
-    handle.applyCommand({ type: "sceneLayerCreate", layerId: "menu", assetGuid: "menu-asset", zOrder: 1, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
-    const layer = handle.sceneLayerScenes().find((entry) => entry.layerId === "menu")!.scene;
-    await handle.prewarmSceneMaterials({ layerId: "menu", layerLoadId: 1 });
-    let layerFrames = 0;
-    layer.onAfterRenderObservable.add(() => { layerFrames += 1; });
-    let worldFrames = 0;
-    handle.scene.onAfterRenderObservable.add(() => { worldFrames += 1; });
-    let waiting = true;
-    let complete!: () => void;
-    const submitted = vi.spyOn(presentation, "submitPresentedFrame").mockImplementation((_engine, draw) => {
-      draw();
-      return { completed: new Promise<void>((resolve) => { complete = resolve; }), cancel: () => {}, fenceWaiting: () => waiting };
-    });
-    try {
-      let presented = false;
-      const first = handle.presentFirstFrame({ layerId: "menu", layerLoadId: 1 }).then(() => { presented = true; });
-      frame();
-      expect([worldFrames, layerFrames]).toEqual([1, 1]);
-      // The driver has not signalled the first frame's fence: the world goes on drawing, and the layer with it.
-      frame();
-      frame();
-      expect([worldFrames, layerFrames]).toEqual([3, 3]);
-      expect(submitted).toHaveBeenCalledTimes(1);
-      expect(presented).toBe(false);
-      waiting = false;
-      complete();
-      await first;
-      frame();
-      expect([worldFrames, layerFrames]).toEqual([4, 4]);
-    } finally {
-      submitted.mockRestore();
-    }
-  });
-
   function renderViews(engine: NullEngine) {
     if (!engine.getRenderingCanvas())
       vi.spyOn(engine, "getRenderingCanvas").mockReturnValue(new FakeCanvas() as unknown as HTMLCanvasElement);

@@ -59,7 +59,6 @@ import type { SceneReadinessScope } from "./scene-readiness-signal";
 import { lastProbedMesh, verifiesScopedReadinessProbes, withReadinessProbeScope } from "./readiness-scope";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 import { collectReadinessBlockers, noteReadinessBlocker } from "./readiness-blockers";
-import { sceneTaskTurn } from "./scene-work";
 import { drawingMesh } from "./instance-source";
 import { isParticleOwnTexture, particleOwnTextureCount } from "./particle-own-textures";
 import { admittedSceneMeshes, admittedSceneParticles } from "./scene-stream-admission";
@@ -2075,7 +2074,6 @@ export class ForwardSceneFrameGraph {
       // Scene cannot pass or queue new compiles and only starves driver completion callbacks.
       let waitedEffects: Effect[] = [];
       let waitedBudget = 0;
-      let retried = false;
       for (;;) {
         // Readiness probes finalise effects; a synchronous GL query waits behind
         // an outstanding presentation fence's driver compile, so defer them.
@@ -2122,13 +2120,7 @@ export class ForwardSceneFrameGraph {
           }
           deadline = now + READINESS_STALL_MS;
         }
-        // A probe that waits for no compiling Effect was held by work that settles in tasks already queued (a graph
-        // just built loads its copy passes' shader code): the first retry follows them, a task turn later, not a 16 ms
-        // poll that a busy thread turns into a frame. Anything still unready after that is polled as before.
-        if (!retried && waitedEffects.length === 0 && !stillWaitingOnSameEffects) {
-          retried = true;
-          await sceneTaskTurn();
-        } else await waitForEffectsOrTimeout(waitedEffects, 16);
+        await waitForEffectsOrTimeout(waitedEffects, 16);
       }
       if (this.disposed) throw new Error("FrameGraph coordinator is disposed.");
       this.markGraphProbed();

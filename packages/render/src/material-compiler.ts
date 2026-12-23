@@ -2291,24 +2291,6 @@ export class MaterialCompileStalled extends Error {
 }
 
 /**
- * Settles when `material`'s running build ends: true once it built, false when the build failed or the Material was
- * disposed first (nothing draws it then, and a failed build reports through its own diagnostics).
- */
-function materialBuildEnded(material: NodeMaterial): Promise<boolean> {
-  return new Promise((resolve) => {
-    const settle = (built: boolean) => {
-      material.onBuildObservable.remove(builtObserver);
-      material.onBuildErrorObservable.remove(failedObserver);
-      material.onDisposeObservable.remove(goneObserver);
-      resolve(built);
-    };
-    const builtObserver = material.onBuildObservable.add(() => settle(true));
-    const failedObserver = material.onBuildErrorObservable.add(() => settle(false));
-    const goneObserver = material.onDisposeObservable.add(() => settle(false));
-  });
-}
-
-/**
  * Pre-warm a compiled material so the first draw does not wait for its link.
  * Surface materials compile against the mesh they will actually be drawn with.
  * The compile may take `SCENE_SHADER_WARM_TIMEOUT_MS` plus the time it held the
@@ -2325,10 +2307,6 @@ export async function prewarmMaterial(
   if (errors?.length) throw new Error(errors[0]!.message);
   if (!mesh) return;
   if (material.mode === NodeMaterialModes.Particle) return;
-  // A Material still building (a Scene's first of its kind: its blocks' shader code arrives over a few task turns)
-  // has no program to ask for and no blocks to check yet. Babylon's compile poll would only find it built at its
-  // next 16 ms turn, a frame later on a busy thread: the warm-up goes on in the task that ends the build.
-  if (material.buildIsInProgress && !(await materialBuildEnded(material))) return;
   if (!nodeMaterialTexturesSampleReady(material)) return;
   // Glyph atlases are bound per mesh rather than through TextureBlocks. As
   // with authored textures, rendering readiness owns their pending upload;

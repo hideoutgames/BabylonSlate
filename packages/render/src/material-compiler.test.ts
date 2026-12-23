@@ -36,7 +36,6 @@ import {
   type MaterialDocument,
 } from "@haptic/shader-graph";
 import { isBoundedMaterial, isDrawBatchMaterial, isDrawBatchTextMaterial } from "./draw-batch-world-block";
-import { unlitMaterial } from "./unlit-material";
 import { acquireAuthoredMaterialVariant, compileMaterialPlan, isGpuTextureSampleReady, MATERIAL_BLOCK_PREFIX, NAMED_PROGRAM_CACHE_SIZE, prewarmMaterial } from "./material-compiler";
 import { fnv1a } from "@haptic/core";
 import { nodeBlockName } from "./test-support/material-node-blocks";
@@ -2885,30 +2884,6 @@ describe("material compiler", () => {
     const third = compile("third");
     await third.ready;
     expect(third.material.buildId).not.toBe(first.material.buildId);
-  });
-
-  it("warms a Material that is still building in the task that ends its build, without waiting for a compile poll", async () => {
-    const scene = host();
-    const mesh = MeshBuilder.CreateBox("box", {}, scene);
-    disposers.push(() => mesh.dispose());
-    // A Scene's first unlit Material of a kind, as a new Scene Layer's first text makes it: its blocks' code is loading.
-    const material = unlitMaterial(scene, { role: "world", textured: true, backFaceCulling: false, fog: true });
-    mesh.material = material;
-    expect(material.buildIsInProgress).toBe(true);
-    const compile = vi.spyOn(material, "forceCompilationAsync");
-    // No timer fires: Babylon's compile poll (16 ms) would be the only thing left to notice the build.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      let warmed = false;
-      const warming = prewarmMaterial(material, mesh).then(() => { warmed = true; });
-      for (let turn = 0; turn < 200 && !warmed; turn += 1) await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(material.buildIsInProgress).toBe(false);
-      expect(warmed).toBe(true);
-      expect(compile).toHaveBeenCalledTimes(1);
-      await warming;
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   // Without KHR_parallel_shader_compile one of Babylon's compile polls links the effect before it returns, and a
