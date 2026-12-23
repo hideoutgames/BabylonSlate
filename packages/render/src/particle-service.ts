@@ -215,6 +215,8 @@ type GraphSlot = SlotBase & {
   parameterBlocks: Map<string, ParticleInputBlock[]>;
   /** The effect scale particles are born with (`installParticleGraphEffectScale`). */
   bornScale: ParticleGraphEffectScale;
+  /** Its Spawn Emitter nodes that can spawn, for as long as its particles live (an overlapped run's too): closed as it is disposed. */
+  triggers: readonly SpawnTrigger[];
 };
 type SlotRecord = BasicSlot | GraphSlot;
 /** A new native slot and, for graphs, Babylon's build promises. */
@@ -294,6 +296,7 @@ type LiveComponent = {
   parametersDirty: boolean;
   state: PlaybackState;
   generation: number;
+  /** The Scene it was last prepared in, kept once its bundle is released: its ghosts and spawned emitters are there. */
   scene: Scene | null;
   node: Mesh | null;
   systems: SlotRecord[];
@@ -376,12 +379,13 @@ const tallyActive = (record: SlotRecord, tally: RecordTally): void => {
 /**
  * Whether stopped slots have no particles left. A claimed GPU ring always reports its capacity,
  * so GPU slots wait the lifetime bound; CPU slots (the Basic fallback and every Particle Graph)
- * count live particles. A system stopped before it started (paused) never emitted.
+ * count live particles, and a graph's last ones may have asked for spawns this frame has yet to
+ * create. A system stopped before it started (paused) never emitted.
  */
 const slotsDrained = (records: readonly SlotRecord[]): boolean => records.every((record) => !record.started ||
   (record.kind === "basic" && record.gpu
     ? record.system.getActiveCount() === 0 || record.drainedTime > record.lifetime
-    : record.system.getActiveCount() === 0));
+    : record.system.getActiveCount() === 0 && !(record.kind === "graph" && record.triggers.some((trigger) => trigger.queued.length))));
 /** A frame of a hidden effect: nothing new comes out, and a GPU slot's clocks run on without the draws that step it. */
 const stepHidden = (record: SlotRecord): void => {
   if (!record.stopped) record.system.manualEmitCount = 0;
@@ -397,6 +401,15 @@ const showRecord = (record: SlotRecord): void => {
   if (record.hiddenTime > record.lifetime) record.system.reset();
   record.hiddenTime = 0;
 };
+/** Ends a slot's Spawn Emitter nodes: nothing more spawns, and their Material leases go. */
+function closeSpawnTriggers(triggers: readonly SpawnTrigger[]): void {
+  for (const trigger of triggers) {
+    trigger.closed = true;
+    trigger.queued.length = 0;
+    trigger.lease?.release();
+    trigger.lease = null;
+  }
+}
 const liveKey = (actorGuid: string, componentId: string): string => `${actorGuid}:${componentId}`;
 const TIER_ORDER: readonly ParticleEmitterChangeTier[] = ["none", "live", "respawn", "rebuild"];
 const maxTier = (a: ParticleEmitterChangeTier, b: ParticleEmitterChangeTier): ParticleEmitterChangeTier =>
@@ -464,6 +477,7 @@ export class ParticleService {
   private readonly resolveEmitter?: (slotId: number) => AbstractMesh | null;
   private sceneForSlot?: (slotId: number) => Scene | null;
   private readonly slotHidden?: (slotId: number) => boolean;
+  private readonly slotPosed?: (slotId: number) => boolean;
   private readonly onDiagnostic?: (diagnostic: ParticleServiceDiagnostic) => void;
   private readonly assetName?: (guid: string) => string | undefined;
   private readonly onPlaybackEnded?: (report: ParticlePlaybackEndedReport) => void;
@@ -515,6 +529,8 @@ export class ParticleService {
     sceneForSlot?: (slotId: number) => Scene | null;
     /** Whether the slot's actor is hidden, asked each frame: a hidden actor's effects draw and emit nothing. */
     slotHidden?: (slotId: number) => boolean;
+    /** Whether the slot's actor has been placed: Pre Warm waits for it. Without it (previews) every emitter is in place. */
+    slotPosed?: (slotId: number) => boolean;
     onDiagnostic?: (diagnostic: ParticleServiceDiagnostic) => void;
     /** An asset's name by guid, for messages that name it. */
     assetName?: (guid: string) => string | undefined;
@@ -529,7 +545,7 @@ export class ParticleService {
     statsScope?: "global" | "local";
     /** Whether a system's programs have drawn on the Engine; defaults to the Engine's tracked draws. */
     programsDrawn?: (system: IParticleSystem) => boolean;
-    /** A Noise node's Texture, read back once; without it (or for a missing Texture) Noise uses the built-in noise. */
+    /** A Noise node's Texture, read back once, so uploaded `readable`; without it (or for a missing Texture) Noise uses the built-in noise. */
     acquireTexture?: (guid: string) => ResourceLease<BaseTexture> | null;
     /** A Mesh Shape Model's triangles in model space (null: unavailable). */
     acquireModelGeometry?: (guid: string) => Promise<ParticleMeshGeometry | null> | null;
@@ -546,6 +562,7 @@ export class ParticleService {
     this.resolveEmitter = options.resolveEmitter;
     this.sceneForSlot = options.sceneForSlot;
     this.slotHidden = options.slotHidden;
+    this.slotPosed = options.slotPosed;
     this.onDiagnostic = options.onDiagnostic;
     this.assetName = options.assetName;
     this.onPlaybackEnded = options.onPlaybackEnded;
@@ -1421,8 +1438,12 @@ export class ParticleService {
 
   private refreshOwner(entry: LiveComponent): void {
     const host = this.hostFor(entry);
-    if (host === entry.scene && entry.node) return;
+    // Without a node it waits for its owner's Scene ("preparing"), or it stopped or failed and its next Play builds it.
+    if (host === entry.scene && (entry.node || entry.state !== "preparing")) return;
     if (host !== entry.scene) { this.disposeGhosts(entry); this.disposeAllSpawned(entry); }
+    // A run that was draining ends with the Scene it was in; one that has ended is built where its next Play finds it.
+    if (entry.state === "draining") this.endDrain(entry);
+    if (!entry.node && entry.state === "ready-stopped") return;
     this.releaseBundle(entry);
     this.prepare(entry);
   }
@@ -1483,15 +1504,7 @@ export class ParticleService {
         if (!this.current(entry, generation)) return;
         // Before the scene's own pass: the node's world matrix for this frame (cached for that pass).
         node.computeWorldMatrix();
-        const effectScale = particleEffectScale(node);
-        // A warm bundle keeps effect scale 0 (`slotEffectScale`).
-        for (const record of entry.systems) {
-          if (!entry.warm && particleEffectScaleChanged(record.effectScale, effectScale)) this.applyEffectScale(entry, record, effectScale);
-        }
-        if (entry.parametersDirty) {
-          entry.parametersDirty = false;
-          for (const record of entry.systems) this.applySlotParameters(entry, record);
-        }
+        this.refreshSlots(entry, node);
         try {
           for (const record of entry.systems) {
             // A GPU slot's lifetimes change only when a plan or its driver's Lifetime curve writes them.
@@ -1541,6 +1554,18 @@ export class ParticleService {
       }
       this.startIfReady(entry);
     } catch (error) { this.fail(entry, generation, error); }
+  }
+
+  /** Brings an entry's slots to its emitter node's current scale and its written parameters. */
+  private refreshSlots(entry: LiveComponent, node: Mesh): void {
+    const effectScale = particleEffectScale(node);
+    // A warm bundle keeps effect scale 0 (`slotEffectScale`).
+    for (const record of entry.systems) {
+      if (!entry.warm && particleEffectScaleChanged(record.effectScale, effectScale)) this.applyEffectScale(entry, record, effectScale);
+    }
+    if (!entry.parametersDirty) return;
+    entry.parametersDirty = false;
+    for (const record of entry.systems) this.applySlotParameters(entry, record);
   }
 
   /** Library documents are replaced, never mutated, so the document object keys its plan. */
@@ -1683,16 +1708,8 @@ export class ParticleService {
       meshShape: (properties) => this.meshShapeSource(entry, context, properties),
       spawn: (properties) => this.spawnSink(entry, context, properties, depth, triggers),
       ...(this.globalParameters ? { globalParameters: this.globalParameters } : {}) });
-    const closeTriggers = () => {
-      for (const trigger of triggers) {
-        trigger.closed = true;
-        trigger.queued.length = 0;
-        trigger.lease?.release();
-        trigger.lease = null;
-      }
-    };
     if (realized.ok === false) {
-      closeTriggers();
+      closeSpawnTriggers(triggers);
       for (const diagnostic of realized.diagnostics) this.diagnose(entry, { ...diagnostic, assetGuid: slot.guid });
       return null;
     }
@@ -1704,7 +1721,7 @@ export class ParticleService {
     return {
       record: { kind: "graph", gpu: false, index: slot.index, emitterGuid: slot.guid, system, lease,
         set: realized.set, compileKey: plan.hash, materialGuid, document, parameterBlocks: realized.parameterBlocks,
-        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, cancel: [closeTriggers],
+        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, triggers, cancel: [],
         manual: createManualEmission(system, () => rate ? rate.call(system) : system.emitRate), requestedBurst: 0 },
       buildReady: realized.buildReady,
     };
@@ -1749,6 +1766,17 @@ export class ParticleService {
     if (entry.warm || this.halted || entry.scene && isSceneStreamSlotPending(entry.scene, entry.command.slotId)) return;
     this.waitingToStart.delete(entry);
     let unready = false;
+    if (entry.systems.some((record) => !record.started && (record.system as ParticleSystem | GPUParticleSystem).preWarmCycles)) {
+      // Pre Warm simulates its seconds at once, where the emitter stands: a new actor's is at the origin until its first pose.
+      if (this.slotPosed?.(entry.command.slotId) === false) {
+        this.waitingToStart.add(entry);
+        return;
+      }
+      if (entry.node) {
+        entry.node.computeWorldMatrix(true);
+        this.refreshSlots(entry, entry.node);
+      }
+    }
     for (const record of entry.systems) {
       // A start observer may Stop or replace the entry.
       if (!this.current(entry, entry.generation) || !entry.desiredPlaying || entry.state !== "playing") break;
@@ -1921,7 +1949,11 @@ export class ParticleService {
 
   private finishDrain(entry: LiveComponent, generation: number): void {
     if (!this.current(entry, generation) || entry.state !== "draining") return;
-    if (!slotsDrained(entry.systems)) return;
+    if (slotsDrained(entry.systems)) this.endDrain(entry);
+  }
+
+  /** The run is over: its bundle goes, and it is reported. */
+  private endDrain(entry: LiveComponent): void {
     this.releaseBundle(entry);
     entry.state = "ready-stopped";
     this.publishStats();
@@ -2206,8 +2238,10 @@ export class ParticleService {
       record.system.stop();
       // The default dispose also releases the system's own readiness texture. A graph set
       // disposes its blocks, and its SystemBlock disposes the system; the set never owns the emitter.
-      if (record.kind === "graph") record.set.dispose();
-      else record.system.dispose();
+      if (record.kind === "graph") {
+        closeSpawnTriggers(record.triggers);
+        record.set.dispose();
+      } else record.system.dispose();
     }
   }
 
@@ -2220,7 +2254,6 @@ export class ParticleService {
     const node = entry.node;
     entry.node = null;
     this.disposeRecords(records, node);
-    entry.scene = null;
     entry.building = false;
   }
 

@@ -479,7 +479,7 @@ export function ParticlePreviewCanvas({
         acquireMaterial: materials.acquire,
         acquireTexture: (guid) => {
           const data = sources.get(guid);
-          return data ? acquireMaterialTexture(cache, guid, engine, data) : null;
+          return data ? acquireMaterialTexture(cache, guid, engine, data, { readable: true }) : null;
         },
         acquireModelGeometry: (guid) => {
           const data = modelBytes.get(guid);
