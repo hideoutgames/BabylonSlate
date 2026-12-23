@@ -28,4 +28,14 @@ describe("Add Template", () => {
     const paths = decodeProjectZip(await storage.readBinary("Shared.zip")).map((file) => file.path);
     expect(paths).toEqual([".gitignore", "project.json"]);
   });
+
+  it("names a template added from a project backup after the project", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("Templates");
+    library.storage = storage;
+    await importTemplateArchive("My_Game-Project.zip", zipSync({
+      "project.json": new TextEncoder().encode(JSON.stringify(createEmptyProject("My Game"))),
+    }));
+    expect(await storage.exists("My_Game.zip")).toBe(true);
+  });
 });

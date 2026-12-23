@@ -104,7 +104,7 @@ it("packages the project for the web and downloads the archive named after it", 
   const downloads = captureDownloads();
   await renderDialog();
   expect(screen.getByTestId("packaging-target-web").getAttribute("aria-pressed")).toBe("true");
-  expect(summary().getByText("Harbour_Run.zip")).toBeTruthy();
+  expect(summary().getByText("Harbour_Run-Web.zip")).toBeTruthy();
   expect(summary().getByText("MainMenu")).toBeTruthy();
   expect(summary().getByText("2 Folders")).toBeTruthy();
 
@@ -117,7 +117,7 @@ it("packages the project for the web and downloads the archive named after it", 
   // The web package gets the web game's platform directives and modules.
   expect(exportGameArtifact.mock.calls[0]![0].platform).toBe("web");
   expect(zipExportedGame).toHaveBeenCalledWith(artifact);
-  expect(downloads).toEqual(["Harbour_Run.zip"]);
+  expect(downloads).toEqual(["Harbour_Run-Web.zip"]);
   expect(screen.getByText("Game package downloaded. Check your downloads.")).toBeTruthy();
 });
 
