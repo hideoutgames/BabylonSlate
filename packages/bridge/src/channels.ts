@@ -982,7 +982,7 @@ export type CommandMessage =
           wrapHeight: number;
           overflowPolicy?: import("@haptic/core").Text2DOverflowPolicy;
           /** Where lines break when not at Wrap Width (`TEXT2D_LINE_WRAP_KEY`), pixels. */
-          layoutLineWrap?: number;
+          layoutLineWrap?: number | null;
         };
         sortingLayer?: string;
         orderInLayer?: number;
@@ -1028,7 +1028,7 @@ export type CommandMessage =
         wrapHeight: number;
         overflowPolicy?: import("@haptic/core").Text2DOverflowPolicy;
         /** Where lines break when not at Wrap Width (`TEXT2D_LINE_WRAP_KEY`), pixels. */
-        layoutLineWrap?: number;
+        layoutLineWrap?: number | null;
       };
       overlayPanel?: {
         source: "texture" | "material";
