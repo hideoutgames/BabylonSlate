@@ -163,6 +163,9 @@ export interface PlayOverlayProps {
   loopCount?: number;
   inputAssets?: import("@haptic/core").InputAssetDefinition[];
   dataAssets?: import("@haptic/core").DataAssetCatalogEntry[];
+  curveAssets?: import("@haptic/core").CurveAssetCatalogEntry[];
+  cameraShakeAssets?: import("@haptic/core").CameraShakeCatalogEntry[];
+  timelineClipAssets?: import("@haptic/core").TimelineClipAssetCatalogEntry[];
   globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
   assetCatalog?: import("@haptic/core").RuntimeAssetCatalogEntry[];
   /** Project assets the packaged set leaves out; Asset Registry queries that miss them warn. */
@@ -450,6 +453,9 @@ function PlayOverlayView({
   loopCount,
   inputAssets,
   dataAssets,
+  curveAssets,
+  cameraShakeAssets,
+  timelineClipAssets,
   globalParameterCatalog,
   assetCatalog,
   unpackagedAssetCatalog,
@@ -1010,7 +1016,7 @@ function PlayOverlayView({
   const initialInfiniteLoopDetectionRef = useRef(infiniteLoopDetection);
   const initialLoopCountRef = useRef(loopCount);
   const initialInputAssetsRef = useRef(inputAssets);
-  const initialDataAssetsRef = useRef(dataAssets);
+  const initialDataAssetsRef = useRef({ dataAssets, curveAssets, cameraShakeAssets, timelineClipAssets });
   const initialGlobalParameterCatalogRef = useRef(globalParameterCatalog);
   const initialAssetCatalogRef = useRef({ assetCatalog, unpackagedAssetCatalog });
   const initialFocusNavigationRef = useRef(focusNavigation);
@@ -1141,7 +1147,7 @@ function PlayOverlayView({
           infiniteLoopDetection: initialInfiniteLoopDetectionRef.current,
           loopCount: initialLoopCountRef.current,
           inputAssets: initialInputAssetsRef.current,
-          dataAssets: initialDataAssetsRef.current,
+          ...initialDataAssetsRef.current,
           globalParameterCatalog: initialGlobalParameterCatalogRef.current,
           assetCatalog: initialAssetCatalogRef.current.assetCatalog,
           unpackagedAssetCatalog: initialAssetCatalogRef.current.unpackagedAssetCatalog,
