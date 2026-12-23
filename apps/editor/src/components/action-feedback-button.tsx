@@ -28,6 +28,7 @@ export function ActionFeedbackButton({
   iconOnly = false,
   showSuccessIcon = true,
   command,
+  commandEnabled,
   disabled,
   className,
   children,
@@ -41,6 +42,11 @@ export function ActionFeedbackButton({
   showSuccessIcon?: boolean;
   /** Editor command whose chord runs this action and appears in its tooltip. */
   command?: EditorCommandId;
+  /**
+   * Whether the command's chord runs the action; by default only while the button is enabled. Save All's chord also
+   * runs while its button is disabled: text still being typed is not an unsaved change yet.
+   */
+  commandEnabled?: boolean;
 }) {
   const [localFeedback, setLocalFeedback] = useState<ActionFeedback>(IDLE);
   const pending = useRef(false);
@@ -74,8 +80,9 @@ export function ActionFeedbackButton({
         : Icon;
 
   const chord = useKeybindChord(command);
-  const run = async () => {
-    if (pending.current || disabled || busy) return;
+  const chordEnabled = commandEnabled ?? !disabled;
+  const run = async (fromChord = false) => {
+    if (pending.current || busy || (fromChord ? !chordEnabled : disabled)) return;
     if (controlledFeedback) {
       onAction();
       return;
@@ -104,7 +111,7 @@ export function ActionFeedbackButton({
     }
   };
 
-  useKeybindCommand(command, () => void run(), { enabled: !disabled && !busy });
+  useKeybindCommand(command, () => void run(true), { enabled: chordEnabled && !busy });
 
   return (
     <>
