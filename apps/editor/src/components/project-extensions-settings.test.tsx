@@ -233,6 +233,70 @@ describe("ProjectExtensionsSettings", () => {
     expect(within(screen.getByTestId("settings-extension-row-tools")).getByText("Gameplay")).toBeTruthy();
   });
 
+  describe("code file names that differ only by case", () => {
+    async function openEditor() {
+      render(<ProjectExtensionsSettings />);
+      fireEvent.click(screen.getByRole("button", { name: "Edit Tools" }));
+      return within(await screen.findByRole("dialog", { name: "Edit Extension" }));
+    }
+    async function newFile(dialog: ReturnType<typeof within>, name: string) {
+      fireEvent.click(dialog.getByRole("button", { name: "New Code File" }));
+      const prompt = within(await screen.findByRole("alertdialog", { name: "New Code File" }));
+      fireEvent.change(prompt.getByRole("textbox", { name: "File Name" }), { target: { value: name } });
+      fireEvent.click(prompt.getByRole("button", { name: "Create" }));
+      return prompt;
+    }
+    const promptClosed = () => waitFor(() => expect(screen.queryByRole("alertdialog", { name: "New Code File" })).toBeNull());
+    async function save() {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Extension" })).toBeNull());
+    }
+    const codeFiles = async () => (await storage.readdir("extensions/tools/code")).map((entry) => entry.name);
+
+    it("are refused by New Code File and Add Code File", async () => {
+      const dialog = await openEditor();
+      await newFile(dialog, "helper");
+      await promptClosed();
+      const prompt = await newFile(dialog, "Helper");
+      expect(await prompt.findByText("code/Helper.ts already exists.")).toBeTruthy();
+      fireEvent.click(prompt.getByRole("button", { name: "Cancel" }));
+      await promptClosed();
+
+      harness.pick.mockResolvedValue([{ name: "HELPER.ts", bytes: new TextEncoder().encode("export const b = 2;") }]);
+      fireEvent.click(dialog.getByRole("button", { name: "Add Code File" }));
+      expect(await dialog.findByText("code/HELPER.ts already exists.")).toBeTruthy();
+      await save();
+      expect(await codeFiles()).toEqual(["helper.ts"]);
+    });
+
+    it.each([["a disk that ignores case", true, "helper.ts"], ["a disk that tells case apart", false, "Helper.ts"]])(
+      "keep the new file when it replaces a removed one on %s", async (_disk, ignoresCase, saved) => {
+        if (ignoresCase) {
+          for (const method of ["readBinary", "readText", "writeBinary", "writeText", "exists", "remove", "mkdir", "stat", "readdir"] as const) {
+            const real = (storage[method] as (path: string, ...rest: unknown[]) => unknown).bind(storage);
+            vi.spyOn(storage, method).mockImplementation(((path: string, ...rest: unknown[]) => real(path.toLowerCase(), ...rest)) as never);
+          }
+        }
+        await newFile(await openEditor(), "helper");
+        await promptClosed();
+        await save();
+        cleanup();
+
+        const dialog = await openEditor();
+        fireEvent.click(dialog.getByRole("combobox", { name: "Code Files" }));
+        const option = await screen.findByRole("option", { name: "code/helper.ts" });
+        fireEvent.pointerDown(option, { pointerType: "mouse" });
+        fireEvent.click(option);
+        const remove = dialog.getByRole("button", { name: "Remove Code File" }) as HTMLButtonElement;
+        await waitFor(() => expect(remove.disabled).toBe(false));
+        fireEvent.click(remove);
+        await newFile(dialog, "Helper");
+        await promptClosed();
+        await save();
+        expect(await codeFiles()).toEqual([saved]);
+      });
+  });
+
   it("runs a command with typed fields and shows the message it returns", async () => {
     await writeProjectExtension(storage, "typed", { ...createDefaultExtensionSettings({ extensionGuid: "typed", displayName: "Typed" }), enabledByDefault: true }, `export function activate(api) {
   api.registerCommand({ id: "go", title: "Make Copies", fields: [
@@ -271,7 +335,10 @@ describe("ProjectExtensionsSettings", () => {
     render(<ProjectExtensionsSettings />);
 
     fireEvent.click(screen.getByRole("button", { name: "Import Extension" }));
-    expect(await screen.findByRole("alertdialog", { name: "Extension Already Installed" })).toBeTruthy();
+    const dialog = await screen.findByRole("alertdialog", { name: "Extension Already Installed" });
+    expect(dialog.textContent).toMatch(/replaces its code and settings/i);
+    expect(dialog.textContent).toMatch(/assets you added to its content folder stay/i);
+    expect(dialog.textContent).toMatch(/same name take the imported version/i);
     expect(await storage.readText("extensions/tools/index.ts")).toBe(source);
     fireEvent.click(screen.getByRole("button", { name: "Replace" }));
     await waitFor(() => expect(harness.overrides.tools).toEqual({ enabled: false }));

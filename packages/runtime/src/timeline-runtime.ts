@@ -31,6 +31,7 @@ import {
   writeObservedScale,
   type EngineObject,
   type TimelineProxyBinding,
+  type TimelineRestore,
 } from "@haptic/object-model";
 import { defaultValueForMember, jsIdent } from "@haptic/scripting";
 import { copyTransform } from "./actor-world-transform";
@@ -220,7 +221,7 @@ export class TimelineRuntime {
     const bound = instance.bindings.get(proxyId);
     const index = bound?.findIndex((entry) => entry.target === object) ?? -1;
     if (!bound) instance.bindings.set(proxyId, [binding]);
-    else if (index >= 0) bound[index] = binding;
+    else if (index >= 0) Object.assign(bound[index]!, binding);
     else bound.push(binding);
     return true;
   }
@@ -358,7 +359,7 @@ export class TimelineRuntime {
    */
   setPosition(clip: TimelineClipObject, time: number, fireEvents = false): void {
     if (clip.destroyed || !Number.isFinite(time)) return;
-    this.captureRestore(clip);
+    if (!clip.playback.playing) this.captureRestore(clip);
     clip.generation += 1;
     const from = clip.playback.time;
     const to = Math.min(clip.clip.length, Math.max(0, time));
@@ -546,20 +547,24 @@ export class TimelineRuntime {
     return applyTweenTransform(object, "transform", next, "local", findActor);
   }
 
-  /** The animated properties' values when Play starts, for When Finished: Restore State. */
+  /**
+   * The animated properties' values when Play starts, for When Finished: Restore State. Until a finish restores them,
+   * a later start keeps what an object still bound had and captures the objects bound since.
+   */
   private captureRestore(clip: TimelineClipObject): void {
-    if (clip.restore || clip.clip.whenFinished !== "restore") return;
-    const restore = new Map<string, () => void>();
-    for (const object of clip.clip.objects) {
-      for (const { object: owner } of this.trackTargets(clip, object.actorId, false)) {
-        this.captureRestoreOf(restore, owner, object.actorId, object.tracks);
-      }
-    }
+    if (clip.clip.whenFinished !== "restore") return;
+    const restore = clip.restore ?? new Map<string, TimelineRestore>();
+    const targets = clip.clip.objects.map((object) => this.trackTargets(clip, object.actorId, false));
+    const bound = new Set(targets.flat().map(({ binding }) => binding));
+    for (const [key, { binding }] of restore) if (binding && !bound.has(binding)) restore.delete(key);
+    clip.clip.objects.forEach((object, index) => {
+      for (const target of targets[index]!) this.captureRestoreOf(restore, target, object.actorId, object.tracks);
+    });
     clip.restore = restore;
   }
 
   /** One animated object's values, keyed by the object and the property, so each bound object restores its own. */
-  private captureRestoreOf(restore: Map<string, () => void>, owner: Actor | ActorComponent, actorId: string, tracks: readonly TimelinePropertyTrack[]): void {
+  private captureRestoreOf(restore: Map<string, TimelineRestore>, { object: owner, binding }: TrackTarget, actorId: string, tracks: readonly TimelinePropertyTrack[]): void {
     for (const track of tracks) {
       const { target } = track;
       const key = `${owner.guid}:${actorId}:${target.kind}:${target.componentId ?? ""}:${target.property}`;
@@ -568,7 +573,7 @@ export class TimelineRuntime {
         const channel = CHANNEL[target.property as keyof typeof CHANNEL];
         if (!channel) continue;
         const saved = structuredClone(scriptPose(owner)[channel]);
-        restore.set(key, () => {
+        restore.set(key, { binding, apply: () => {
           if (owner.destroyed) return;
           if (owner instanceof Actor) owner.restoreLayoutDesign();
           if (channel === "position") {
@@ -583,7 +588,7 @@ export class TimelineRuntime {
           }
           if (owner instanceof Actor) this.host.teleportActor(owner);
           else this.host.refreshComponent(owner, "transform");
-        });
+        } });
         continue;
       }
       const component = target.kind === "component" ? this.trackComponent(owner, actorId, target.componentId) : owner;
@@ -591,18 +596,18 @@ export class TimelineRuntime {
       const name = target.kind === "visible" ? hasLayerVisibility(component) ? "visibility" : "visible" : target.property;
       // A size layout gave the component is captured and restored as its authored value.
       const saved = structuredClone(scriptValue(component, name));
-      restore.set(key, () => {
+      restore.set(key, { binding, apply: () => {
         if (component.destroyed) return;
         if (component instanceof ActorComponent) component.releaseLayoutSize(name);
         component.setVariable(name, structuredClone(saved));
         if (component instanceof ActorComponent) this.host.refreshComponent(component, name);
-      });
+      } });
     }
   }
 
   /** Puts the values from when Play started back; the next Play captures them again. */
   private restoreValues(clip: TimelineClipObject): void {
-    for (const restore of clip.restore?.values() ?? []) restore();
+    for (const restore of clip.restore?.values() ?? []) restore.apply();
     clip.restore = null;
   }
 }

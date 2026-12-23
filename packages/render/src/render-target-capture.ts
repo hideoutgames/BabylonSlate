@@ -521,7 +521,11 @@ export class RenderTargetCaptures {
       const destination = target.texture;
       // A colour capture's pass draws its scene colour target, which one pass then stores in the destination.
       const pass = target.scene?.texture ?? destination;
-      if (!target.depth && !target.normals) pass.clearColor = this.scene.clearColor;
+      // The scene's clear colour is display colour; a linear pass is encoded for display once, with everything in it.
+      if (!target.depth && !target.normals) {
+        const clear = this.scene.clearColor;
+        pass.clearColor = target.scene && target.linear ? clear.toLinearSpace(this.scene.getEngine().useExactSrgbConversions) : clear;
+      }
       pass.renderList = meshes;
       pass.particleSystemList = target.particles;
       if (target.normals || target.depth) {

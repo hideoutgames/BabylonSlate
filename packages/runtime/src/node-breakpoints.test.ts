@@ -77,8 +77,9 @@ describe("node breakpoints", () => {
       runtime: { breakpoints: [at("begin")] },
     });
     try {
-      expect(pauses(scenario.commands)).toEqual([expect.objectContaining({ nodeId: "begin", entryNodeId: "begin" })]);
+      // Begin Play's scripts run on until the host's next task: the first tick, which does not start.
       await scenario.tick();
+      expect(pauses(scenario.commands)).toEqual([expect.objectContaining({ nodeId: "begin", entryNodeId: "begin" })]);
       expect(scenario.logs("Scenario")).toEqual(["begin"]);
     } finally { scenario.stop(); }
   });

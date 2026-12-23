@@ -127,7 +127,7 @@ export function useProjectAssetActions({
   const retryTextureEncoding = useCallback(
     async (
       guid: string,
-      options?: { maxDimension?: number; force?: boolean; usage?: string },
+      options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown> },
     ) => {
       const ok = await requeueWithEditLock(
         sourceControlRef.current,
@@ -231,19 +231,18 @@ export function useProjectAssetActions({
     [projectService, sourceControlRef],
   );
 
-  // An open Texture tab's Usage may be an unsaved Details edit that already
-  // re-encoded; the texture alignment pass must not undo it with the saved Usage.
+  // An open Texture tab may show an unsaved Details edit that already
+  // re-encoded; the texture alignment pass must not undo it with the saved settings.
   useEffect(() => {
-    projectService.setOpenTextureUsage((guid) => {
+    projectService.setOpenTexturePayload((guid) => {
       const asset = projectService.registry?.getByGuid(guid);
       if (!asset) return undefined;
       const open = documentService
         .getState()
         .openDocuments.get(documentId({ kind: "texture", path: asset.path }));
-      const usage = (open?.content as { usage?: unknown } | null | undefined)?.usage;
-      return typeof usage === "string" ? usage : undefined;
+      return (open?.content as Record<string, unknown> | null | undefined) ?? undefined;
     });
-    return () => projectService.setOpenTextureUsage(null);
+    return () => projectService.setOpenTexturePayload(null);
   }, [documentService, projectService]);
 
   const createAssetLoadScope = useCallback(

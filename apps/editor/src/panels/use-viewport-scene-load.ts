@@ -121,9 +121,21 @@ export interface ViewportSceneLoadDeps {
  * calls it where these effects have always run.
  */
 /**
- * True when two Scene snapshots keep the exact same settings, actor classes,
- * component arrays and actor properties, so only transforms, names, folders or
- * visibility/lock flags changed and asset/emission scans produce the same result.
+ * True when only numbers differ, at any depth, and no value appears or goes: no number names an asset, so asset scans
+ * of both values agree. A value that appears is left to the scan, which can read the first of several keys present.
+ */
+function sameExceptNumbers(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a === "number" && typeof b === "number") return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  return Object.keys({ ...a, ...b }).every((key) => sameExceptNumbers(a[key as never], b[key as never]));
+}
+
+/**
+ * True when two Scene snapshots keep the exact same settings, actor classes and
+ * actor properties, and components that differ only in numbers, so asset and
+ * emission scans produce the same result: a transform or a component value is
+ * being scrubbed, or names, folders or visibility/lock flags changed.
  */
 function sameSceneAssetReferences(
   previous: SerializedScene | null,
@@ -141,8 +153,8 @@ function sameSceneAssetReferences(
     if (
       a.id !== b.id ||
       a.classId !== b.classId ||
-      a.components !== b.components ||
-      a.properties !== b.properties
+      a.properties !== b.properties ||
+      !sameExceptNumbers(a.components, b.components)
     ) {
       return false;
     }
@@ -229,8 +241,8 @@ export function useViewportSceneLoad({
     return savedMaterialLibraryKey(assetRegistry?.list() ?? []);
   }, [assetRegistry, registryEpoch]);
   // Retain the last scene whose asset-bearing fields (settings, actor classes,
-  // components, actor properties) changed so transform scrubs skip full-scene
-  // asset key and area-emission scans.
+  // components, actor properties) changed so transform and component value scrubs
+  // skip full-scene asset key and area-emission scans.
   const assetScanSceneRef = useRef<SerializedScene | null>(contentScene);
   if (!sameSceneAssetReferences(assetScanSceneRef.current, contentScene)) {
     assetScanSceneRef.current = contentScene;
@@ -240,14 +252,16 @@ export function useViewportSceneLoad({
   // Unsaved edits of the assets this Scene reads, at any depth (a Material Instance's parent Material, a Tilemap's
   // Tileset), reach it as they are made: the collectors read open tabs over saved files.
   const workingDocuments = useOpenDocumentsOfKinds(VIEWPORT_WORKING_DOCUMENT_KINDS);
+  const defaultFontGuid = projectDocument?.settings.fonts.defaultFontGuid;
+  const assetRoots = useMemo(() => sceneViewportRootGuids(assetScanScene, defaultFontGuid), [assetScanScene, defaultFontGuid]);
   const workingDocumentKey = useMemo(() => {
     void registryEpoch;
-    return viewportWorkingDocumentKey(sceneViewportRootGuids(assetScanScene), assetRegistry?.list() ?? [], workingDocuments);
-  }, [assetRegistry, assetScanScene, registryEpoch, workingDocuments]);
+    return viewportWorkingDocumentKey(assetRoots, assetRegistry?.list() ?? [], workingDocuments);
+  }, [assetRegistry, assetRoots, registryEpoch, workingDocuments]);
   const viewportAssetsKey = useMemo(() => {
     void registryEpoch;
     return JSON.stringify([
-      sceneViewportAssetKey(assetScanScene, assetRegistry?.list() ?? []),
+      sceneViewportAssetKey(assetRoots, assetRegistry?.list() ?? []),
       workingDocumentKey,
       textureLodKey,
       effectsAssetGuidsKey,
@@ -257,7 +271,7 @@ export function useViewportSceneLoad({
     ]);
   }, [
     assetRegistry,
-    assetScanScene,
+    assetRoots,
     discardedTilemaps,
     registryEpoch,
     textureLodKey,

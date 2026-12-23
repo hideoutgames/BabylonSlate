@@ -654,6 +654,9 @@ export class EditorDebugOverlay {
       rtt.addPostProcess(postProcess);
       this.previewDisplay = { key, postProcess };
     }
+    // The scene's clear colour is display colour: linear for a linear RTT, which the stage encodes once.
+    const clear = this.scene.clearColor;
+    rtt.clearColor = plan?.sceneLinear ? clear.toLinearSpace(this.scene.getEngine().useExactSrgbConversions) : clear;
     return this.previewDisplay?.postProcess.isReady() ?? true;
   }
 

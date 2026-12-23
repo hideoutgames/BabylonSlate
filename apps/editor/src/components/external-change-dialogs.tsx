@@ -68,7 +68,8 @@ export function ExternalChangeDialogs({
             <AlertDialogTitle>Reload Project</AlertDialogTitle>
             <AlertDialogDescription>
               Many files changed on disk, or project.json changed. Reload the
-              project from disk?
+              project from disk? Documents with unsaved edits stay as they are.
+              Unsaved Project Settings are lost.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

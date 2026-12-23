@@ -146,8 +146,9 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
     setBusy(true);
     try {
       if (newAssets.length > 0) discardUnsavedAssets();
+      // The project reload keeps documents with unsaved edits, so those are discarded by reloading them.
       if (project) await confirmExternalChangeReloadProject();
-      else if (dirty.length > 0) await confirmExternalChangeReloadDocs(dirty.map((doc) => doc.ref.path));
+      if (dirty.length > 0) await confirmExternalChangeReloadDocs(dirty.map((doc) => doc.ref.path));
       setStep({ kind: "confirm" });
     } finally {
       setBusy(false);

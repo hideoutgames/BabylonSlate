@@ -470,7 +470,7 @@ export class FakeSync implements SyncPort {
     return untracked.filter((path) => !held.has(path));
   }
 
-  async log({ limit, skip = 0, path, signal }: LogOptions): Promise<LogPage> {
+  async log({ limit, skip = 0, paths, signal }: LogOptions): Promise<LogPage> {
     throwIfCancelled(signal);
     const commits: CommitInfo[] = [];
     const seen = new Set<string>();
@@ -484,7 +484,11 @@ export class FakeSync implements SyncPort {
       seen.add(commit.id);
       queue.push(...commit.parents);
       const parent = commit.parents[0] ? this.files(commit.parents[0]) : new Map<string, Uint8Array>();
-      if (path && (await contentId(commit.files.get(path))) === (await contentId(parent.get(path)))) continue;
+      if (paths) {
+        let changed = false;
+        for (const path of paths) changed ||= (await contentId(commit.files.get(path))) !== (await contentId(parent.get(path)));
+        if (!changed) continue;
+      }
       if (skipped < skip) {
         skipped += 1;
         continue;

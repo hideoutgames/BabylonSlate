@@ -264,7 +264,12 @@ export async function exportProjectGameArtifact(
   } catch (error) {
     return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
   }
-  const playerFiles = options?.playerFiles ?? (await loadPlayerDistFiles());
+  let playerFiles: Map<string, Uint8Array>;
+  try {
+    playerFiles = options.playerFiles ?? await loadPlayerDistFiles();
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
+  }
   // Phase 2: Load only reachable assets (plus data catalog types), reusing
   // non-chunked JSON documents already read in Phase 1.
   const assetsToLoad = list.filter(

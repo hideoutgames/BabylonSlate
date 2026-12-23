@@ -12,6 +12,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { RefreshCwIcon } from "lucide-react";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { ActionFeedbackButton } from "../components/action-feedback-button";
+import { DEFAULT_RENDER_EFFECTS } from "@haptic/core";
 import { createDefaultMaterialDocument, materialPreviewError, setMaterialDomain, type MaterialDocument } from "@haptic/shader-graph";
 import {
   MaterialEditingProvider,
@@ -520,6 +521,8 @@ describe("MaterialEditingProvider preview isolation", () => {
     harness.content = setMaterialDomain(createDefaultMaterialDocument("Rock"), "ui");
     view.rerender(tree());
     await waitFor(() => expect(harness.acquiredDocuments.at(-1)!.domain).toBe("ui"));
+    // A Scene Layer draws over the finished frame, so the preview turns the project's scene effects off.
+    expect(harness.setRenderSettings).toHaveBeenLastCalledWith(harness.host.scene, expect.objectContaining({ effects: DEFAULT_RENDER_EFFECTS }));
     // The render host swaps to its flat quad inside applyMaterial; a post-process pass never takes it.
     await waitFor(() => expect(harness.host.applyMaterial).toHaveBeenLastCalledWith(harness.acquireResult.ok ? harness.acquireResult.material : null));
     expect(harness.host.applyPostProcess).not.toHaveBeenCalledWith(expect.anything());
@@ -529,6 +532,7 @@ describe("MaterialEditingProvider preview isolation", () => {
     view.rerender(tree());
     await waitFor(() => expect(harness.acquiredDocuments.at(-1)!.domain).toBe("surface"));
     await waitFor(() => expect(harness.host.applyMaterial).toHaveBeenCalled());
+    expect(harness.setRenderSettings).toHaveBeenLastCalledWith(harness.host.scene, {});
   });
 
   it("presents a User Interface Material without time-driven nodes only on change", async () => {

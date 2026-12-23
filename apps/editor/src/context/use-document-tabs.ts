@@ -121,9 +121,16 @@ export function useDocumentTabs({
     ],
   );
 
-  const closeDocument = useCallback((id: string): void => {
+  const closeDocument = useCallback((id: string, options?: { onUnsaved?: () => void }): void => {
+    const wasDirty = documentService.getDocument(id)?.dirty === true;
     const close = () => {
       const doc = documentService.getDocument(id);
+      // Passing the gate can leave the document dirty (a stopped Simulation's Keep Changes): unsaved work
+      // the request never saw stays open for Save or Discard instead of leaving with the tab.
+      if (doc?.dirty && !wasDirty) {
+        options?.onUnsaved?.();
+        return;
+      }
       // Unsaved Class or Prefab edits leave with the tab: their instances return to the saved template.
       const discarded = doc?.dirty ? doc.ref : null;
       performCloseDocument(id);

@@ -115,9 +115,29 @@ describe("Extension packages", () => {
     expect(await source.readText("extensions/tools/assets/template.txt")).toBe("template");
   });
 
+  it("keeps the assets added to a replaced extension, and takes the imported version of the ones it has too, in any case", async () => {
+    const { source, incoming } = await extensionPackage();
+    await source.writeText("extensions/tools/assets/template.txt", "edited");
+    await source.writeText("extensions/tools/assets/Loot/mine.txt", "mine");
+    await source.writeBinary("extensions/tools/assets/.blobs/mine", new Uint8Array([4]));
+    await source.mkdir("extensions/tools/code", true);
+    await source.writeText("extensions/tools/code/old.ts", "old");
+    await applyExtensionImport(source, incoming, { kind: "update", folderName: "tools", existingGuid: "tools" });
+    expect(await source.readText("extensions/tools/assets/Loot/mine.txt")).toBe("mine");
+    expect(await source.readBinary("extensions/tools/assets/.blobs/mine")).toEqual(new Uint8Array([4]));
+    expect(await source.readText("extensions/tools/assets/template.txt")).toBe("template");
+    expect(await source.exists("extensions/tools/code/old.ts")).toBe(false);
+
+    await source.remove("extensions/tools/assets/template.txt");
+    await source.writeText("extensions/tools/assets/Template.txt", "edited");
+    await applyExtensionImport(source, incoming, { kind: "update", folderName: "tools", existingGuid: "tools" });
+    expect((await source.readdir("extensions/tools/assets")).filter((entry) => !entry.isDir).map((entry) => entry.name)).toEqual(["template.txt"]);
+  });
+
   it("restores an installed extension if replacement storage fails", async () => {
     const { source, incoming } = await extensionPackage();
     await source.writeText("extensions/tools/index.ts", "original module");
+    await source.writeText("extensions/tools/assets/mine.txt", "mine");
     const originalWrite = source.writeBinary.bind(source);
     let failed = false;
     vi.spyOn(source, "writeBinary").mockImplementation(async (path, bytes) => {
@@ -129,6 +149,7 @@ describe("Extension packages", () => {
     });
     await expect(applyExtensionImport(source, incoming, { kind: "update", folderName: "tools", existingGuid: "tools" })).rejects.toThrow("Disk full");
     expect(await source.readText("extensions/tools/index.ts")).toBe("original module");
+    expect(await source.readText("extensions/tools/assets/mine.txt")).toBe("mine");
     expect((await discoverProjectExtensions(source)).map((extension) => extension.extensionGuid)).toEqual(["tools"]);
   });
 

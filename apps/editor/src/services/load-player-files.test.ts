@@ -42,6 +42,22 @@ describe("loadPlayerDistFiles", () => {
     expect(requested.some((url) => url.includes(".keep") || url.includes(".nojekyll") || url.includes(".hidden"))).toBe(false);
   });
 
+  it.each([
+    ["an HTTP error", async () => new Response("nope", { status: 500 })],
+    ["a missing file", async () => new Response("nope", { status: 404 })],
+    ["a lost connection", async () => { throw new TypeError("Failed to fetch"); }],
+  ])("fails with the name of a listed file that does not download: %s", async (_how, fail) => {
+    const listed = ["index.html", "player.js", "havok/HavokPhysics.wasm"];
+    for (const broken of listed) {
+      const fetchImpl: typeof fetch = async (input) => {
+        const url = String(input);
+        if (url.endsWith("player-files.json")) return new Response(JSON.stringify(listed));
+        return url.endsWith(broken) ? fail() : new Response("bytes");
+      };
+      await expect(loadPlayerDistFiles("/player/", fetchImpl)).rejects.toThrow(broken);
+    }
+  });
+
   it("fetches UASTC and Zstd wasm when player-files.json is missing", async () => {
     const requested: string[] = [];
     const fetchImpl: typeof fetch = async (input) => {

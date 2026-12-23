@@ -195,7 +195,7 @@ describe("texture encode state writes", () => {
     await vi.waitFor(() => expect(calls).toHaveLength(1));
 
     // A Details edit changes the Usage while the first encode runs.
-    expect(await service.retryTextureEncoding(guid, { force: true, usage: "particle" })).toBe(true);
+    expect(await service.retryTextureEncoding(guid, { force: true, payload: { usage: "particle" } })).toBe(true);
     calls[0]!.finish();
     await vi.waitFor(() => expect(calls).toHaveLength(2));
     calls[1]!.finish();
@@ -269,7 +269,7 @@ describe("texture encode state writes", () => {
     const guid = texture!.header.guid;
     await vi.waitFor(() => expect(service.textureEncodingGuids.has(guid)).toBe(true));
 
-    expect(await service.retryTextureEncoding(guid, { force: true, usage: "particle" })).toBe(true);
+    expect(await service.retryTextureEncoding(guid, { force: true, payload: { usage: "particle" } })).toBe(true);
     expect(service.textureEncodingGuids.has(guid)).toBe(true);
     calls[0]!.finish();
     await vi.waitFor(() => expect(calls).toHaveLength(2));

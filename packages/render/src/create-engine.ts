@@ -1,6 +1,6 @@
 import "./babylon-registrations";
 import { isEngineContextLost, isRenderingContextLostError, RenderingContextLostError } from "./context-lost-error";
-import { setSceneInstancing } from "./instance-pool";
+import { existingSceneInstancePool, setSceneInstancing } from "./instance-pool";
 import { findWorldSpriteBatcher, setSceneWorldSpriteBatching } from "./world-sprite-batcher";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { ejectPooledLeaf } from "./pooled-visuals";
@@ -114,7 +114,7 @@ import { setSceneRenderSettings } from "./scene-render-mode";
 import { liveMeshCount } from "./model-lod";
 import { spatialEffectsUnsupported } from "./spatial-effects";
 import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, pinFullRenderQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
-import { cookComplexCollisionMesh, environmentTextureContainer, gltfGeometryDecodersReady } from "@haptic/assets";
+import { cookComplexCollisionMesh, environmentTextureContainer, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
 import {
   isPublishedSnapshot,
   readSnapshotHeader,
@@ -2189,6 +2189,7 @@ function initializeEngine(
       appliedSnapshotIdentity = null;
       lastRenderedSnapshotFrame = null;
       retirePlayWorldSlots(binding);
+      existingSceneInstancePool(scene)?.expireRetained();
       clearDecals(scene);
       commandSources.releaseSlots(worldPlaySlots);
       worldPlaySlots.clear();
@@ -2663,6 +2664,7 @@ function initializeEngine(
       firstDraws?.resume();
       // Presented: what it draws holds its own Effects, so the closed view's that nothing uses can go.
       releaseBridgedEffects(engine);
+      existingSceneInstancePool(scene)?.releaseExpired();
       // Likewise its textures: the handed-over ones it did not lease are flushed.
       endTextureHandover();
     }
@@ -4467,7 +4469,7 @@ function initializeEngine(
           if (textures.length) check();
           await prepareTogether(preparation.signal, textures.map(({ guid, bytes, isCube, sampling }) => (signal) => {
             const size = prepared.assets?.texturePixelSizes?.get(guid);
-            const sourceSize = bytes instanceof Blob ? bytes.size : bytes.byteLength;
+            const sourceSize = textureSourceBytes(bytes)?.byteLength ?? (bytes as Blob).size;
             if (ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, sampling)) {
               check();
               const lease = resourceCache.acquireTexture(guid, engine, bytes, sampling);

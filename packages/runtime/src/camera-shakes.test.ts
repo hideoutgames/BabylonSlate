@@ -107,6 +107,21 @@ describe("CameraShakes", () => {
     expect(f.commands).toHaveLength(1);
   });
 
+  it("ends every shake with a Scene load and stills the main view and each Scene Layer that stays", () => {
+    const f = fixture({ layers: new Set(["hud", "still", "leaving"]) });
+    const ids = [null, "hud", "leaving"].map((target) => f.shakes.play(sineRoll({ duration: 0 }), {}, { target }));
+    f.shakes.advance(0.25, false);
+    f.commands.length = 0;
+    f.layers.delete("leaving");
+    f.shakes.resetForSceneLoad();
+    expect(f.commands).toEqual([
+      { type: "setCameraShake", sceneLayerId: null, offset: null }, { type: "setCameraShake", sceneLayerId: "hud", offset: null }]);
+    expect(ids.map((id) => f.shakes.isPlaying(id))).toEqual([false, false, false]);
+    f.shakes.advance(0.25, false);
+    f.shakes.resetForSceneLoad();
+    expect(f.commands).toHaveLength(2);
+  });
+
   it("plays shake assets from the session catalog through the script nodes' members", () => {
     const f = fixture({ layers: new Set(["hud"]) });
     const warnings: string[] = [];

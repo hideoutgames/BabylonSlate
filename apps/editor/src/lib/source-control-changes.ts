@@ -1,4 +1,4 @@
-import { codeAssetPathForSource, PROJECT_FILE } from "@haptic/core";
+import { codeAssetPathForSource, codeSourcePathFor, isCodeAssetPath, PROJECT_FILE } from "@haptic/core";
 import { contentRootBlobFolder, FOLDER_MARKER_NAME, type AssetRegistry } from "@haptic/assets";
 import { readHassetHeader } from "@haptic/assets/hasset";
 import { lfsObjectId, type ChangeKind, type FileChange, type PullChoice, type PullChoices, type PullConflict } from "@haptic/source-control";
@@ -20,6 +20,12 @@ export type ChangeLookup = (path: string) => ChangedAssetInfo | null;
 /** An asset's `.hasset`, as opposed to Project Settings, folder markers and other plain files. */
 export function isAssetPath(path: string): boolean {
   return path.endsWith(".hasset");
+}
+
+/** `path`, then the other file of its Code asset: the `.ts` source of a `.code.hasset`, or the `.code.hasset` a `.ts` belongs to. */
+export function withCodeCompanion(path: string): string[] {
+  const other = isCodeAssetPath(path) ? codeSourcePathFor(path) : codeAssetPathForSource(path);
+  return other ? [path, other] : [path];
 }
 
 /**
