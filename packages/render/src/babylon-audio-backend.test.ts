@@ -459,6 +459,36 @@ describe("Babylon audio backend lifecycle", () => {
     backend.dispose();
   });
 
+  it("resumes a paused voice only once an interrupted context runs, and never one paused again first", async () => {
+    audio.context.state = "running";
+    const backend = new BabylonAudioPlaybackBackend();
+    const resumedIn: string[][] = [];
+    for (const voiceId of ["hit", "menu", "music", "stopped"]) {
+      await backend.play({ ...request, voiceId });
+      const sound = await audio.createSound.mock.results.at(-1)!.value as ReturnType<typeof audio.sound>;
+      sound.resume.mockImplementation(() => { resumedIn.push([voiceId, audio.context.state]); });
+    }
+    backend.setPaused(true);
+    // The OS interrupts the context, and the app returns before it can run again.
+    audio.context.state = "interrupted";
+    audio.context.resume.mockImplementation(async () => {});
+    backend.setPaused(false);
+    backend.setVoicePaused("menu", true);
+    backend.setVoicePaused("menu", false);
+    backend.setVoicePaused("music", true);
+    backend.stop("stopped");
+    // AudioV2 loses a resume here: a decoded one-shot never plays or ends, a streamed one ends at once.
+    expect(resumedIn).toEqual([]);
+    audio.context.setState("running");
+    expect(resumedIn).toEqual([["hit", "running"], ["menu", "running"]]);
+    // A later state change resumes nothing twice.
+    audio.context.setState("suspended");
+    audio.context.setState("running");
+    expect(resumedIn).toHaveLength(2);
+    audio.context.resume.mockImplementation(async () => { audio.context.setState("running"); });
+    backend.dispose();
+  });
+
   it("reports the end only of a voice that started", async () => {
     const backend = new BabylonAudioPlaybackBackend();
     const ended: string[] = [];

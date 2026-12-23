@@ -155,11 +155,13 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
   private readonly pendingVoices = new Map<string, symbol>();
   /** Created voices waiting for the audio context to run before they start (AudioV2 drops a one-shot otherwise). */
   private readonly heldStarts = new Set<string>();
+  /** Paused voices released while the audio context was not running; `runHeldVoices` resumes them once it runs. */
+  private readonly heldResumes = new Set<string>();
   /** Voices that have played: a voice that never started never reports an end. */
   private readonly startedVoices = new Set<string>();
   /** Streamed voices whose media element refused to play (autoplay policy); retried on the next gesture. */
   private readonly blockedVoices = new Set<string>();
-  private readonly onContextStateChange = () => this.startHeldVoices();
+  private readonly onContextStateChange = () => this.runHeldVoices();
   /** Live voices created with a panner; only these take poses. */
   private readonly spatialVoices = new Set<string>();
   onVoiceEnded: ((voiceId: string) => void) | null = null;
@@ -353,7 +355,7 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
 
   /**
    * Plays a created voice, or holds it while the audio context is not running: AudioV2 stops a one-shot it is asked
-   * to play then and marks it failed, so it would never start or end. `startHeldVoices` plays it when the context runs.
+   * to play then and marks it failed, so it would never start or end. `runHeldVoices` plays it when the context runs.
    */
   private startVoicePlayback(voiceId: string, sound: LiveAudioSound): void {
     if (this.engine?.state !== "running") {
@@ -375,12 +377,17 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     if (this.paused || this.pausedVoices.has(voiceId)) this.pauseSound(sound);
   }
 
-  private startHeldVoices(): void {
+  private runHeldVoices(): void {
     if (this.disposed || this.engine?.state !== "running") return;
     for (const voiceId of [...this.heldStarts]) {
       const sound = this.voices.get(voiceId);
       if (sound) this.startVoicePlayback(voiceId, sound);
       else this.heldStarts.delete(voiceId);
+    }
+    for (const voiceId of [...this.heldResumes]) {
+      const sound = this.voices.get(voiceId);
+      if (sound) this.resumeVoice(voiceId, sound);
+      else this.heldResumes.delete(voiceId);
     }
   }
 
@@ -409,6 +416,7 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
   private releaseVoice(voiceId: string): void {
     this.pendingVoices.delete(voiceId);
     this.heldStarts.delete(voiceId);
+    this.heldResumes.delete(voiceId);
     this.startedVoices.delete(voiceId);
     this.blockedVoices.delete(voiceId);
     this.disposeMuffleSend(voiceId);
@@ -565,8 +573,10 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
       for (const [voiceId, sound] of this.voices) {
         // A held voice has not played: pausing it would make its later play() a resume of nothing.
         if (this.heldStarts.has(voiceId)) continue;
-        if (paused) usedSoundPause = this.pauseSound(sound) || usedSoundPause;
-        else if (!this.pausedVoices.has(voiceId)) usedSoundPause = this.resumeSound(sound) || usedSoundPause;
+        if (paused) {
+          this.heldResumes.delete(voiceId);
+          usedSoundPause = this.pauseSound(sound) || usedSoundPause;
+        } else if (!this.pausedVoices.has(voiceId)) this.resumeVoice(voiceId, sound);
       }
       if (paused && !usedSoundPause) {
         void this.audioContext?.suspend().catch(() => { /* The next lifecycle event can retry. */ });
@@ -661,8 +671,10 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     if (this.paused) return;
     const sound = this.voices.get(voiceId);
     if (!sound || this.heldStarts.has(voiceId)) return;
-    if (paused) this.pauseSound(sound);
-    else this.resumeSound(sound);
+    if (paused) {
+      this.heldResumes.delete(voiceId);
+      this.pauseSound(sound);
+    } else this.resumeVoice(voiceId, sound);
   }
 
   private pauseSound(sound: LiveAudioSound): boolean {
@@ -675,16 +687,28 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     }
   }
 
-  private resumeSound(sound: LiveAudioSound): boolean {
-    if (typeof sound.resume !== "function") return false;
+  /**
+   * Resumes a paused voice, or holds the resume while the audio context is not running (an interruption that has just
+   * ended): AudioV2 then leaves a decoded one-shot silent for good, and stops a streamed one as if it had ended.
+   */
+  private resumeVoice(voiceId: string, sound: LiveAudioSound): void {
+    if (this.engine?.state !== "running") {
+      this.heldResumes.add(voiceId);
+      return;
+    }
+    this.heldResumes.delete(voiceId);
+    this.resumeSound(sound);
+  }
+
+  private resumeSound(sound: LiveAudioSound): void {
+    if (typeof sound.resume !== "function") return;
     try {
       sound.resume();
       // A streamed instance paused before its element began playing is left failed, which resume() skips.
       const instance = newestInstance(sound);
       if (instance?.state === SoundState.FailedToStart) instance.play();
-      return true;
     } catch {
-      return false;
+      /* tearing down */
     }
   }
 
