@@ -32,7 +32,8 @@ import { waitUntilReady } from "./preview-readiness";
 import { PreparationTimedOut } from "./scene-render-coordinator";
 import { createHeldThreadBound, createHeldThreadBudget, SCENE_CAPTURE_CEILING_MS, type HeldThreadBudget } from "./stall-deadline";
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
-import { flipReadPixelsRgba } from "./flip-read-pixels";
+import { withCaptureEffects } from "./effect-bridge";
+import { flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
 import { encodeRgbaPngCompressed } from "./png-encode";
 import { thumbnailMiss, type ThumbnailCaptureResult } from "./thumbnail-capture";
 
@@ -229,6 +230,16 @@ export async function captureAssetThumbnailPng(
   ceilingMs = SCENE_CAPTURE_CEILING_MS,
 ): Promise<ThumbnailCaptureResult> {
   if (!shouldContinue()) return { outcome: "cancelled" };
+  return withCaptureEffects(engine, () => captureThumbnailFrame(engine, request, shouldContinue, maxEdge, ceilingMs));
+}
+
+async function captureThumbnailFrame(
+  engine: AbstractEngine,
+  request: AssetThumbnailRequest,
+  shouldContinue: () => boolean,
+  maxEdge: number,
+  ceilingMs: number,
+): Promise<ThumbnailCaptureResult> {
   // Every wait of this capture credits held time from one budget, so a capture
   // that never becomes ready cannot hold the serialized thumbnail queue for a
   // full budget at each step; one compile watch gives them one ceiling, which
@@ -319,7 +330,7 @@ export async function captureAssetThumbnailPng(
       bounds.timedOut = !host.scene.isDisposed;
       return ranOut();
     }
-    const readback = await whileCurrent(Promise.resolve(target.readPixels()), current, bounds);
+    const readback = await whileCurrent(readDrawnTarget(target), current, bounds);
     if (!readback || !current()) return ranOut();
     const pixels = readback instanceof ArrayBuffer ? new Uint8Array(readback)
       : new Uint8Array(readback.buffer, readback.byteOffset, readback.byteLength);

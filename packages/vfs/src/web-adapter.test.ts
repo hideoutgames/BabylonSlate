@@ -970,12 +970,13 @@ describe("OPFS adapter over the storage worker", () => {
     const { storage, workers } = workerAdapter(root, (ops) => ({
       ...ops,
       async writeBinary(...args) {
-        await ops.writeBinary(...args);
+        const written = await ops.writeBinary(...args);
         // The second write reaches the disk, but the worker dies before it can answer.
         if (++writes === 2) {
           landed.resolve();
           await new Promise(() => {});
         }
+        return written;
       },
     }));
     await storage.openDocumentsProject("Lost");

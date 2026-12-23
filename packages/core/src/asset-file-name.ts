@@ -40,11 +40,21 @@ const TRANSLITERATIONS: Readonly<Record<string, string>> = {
   Щ: "Shch", Ъ: "", Ы: "Y", Ь: "", Э: "E", Ю: "Yu", Я: "Ya", Є: "Ye", І: "I", Ї: "Yi", Ґ: "G",
 };
 
+/** A name the stem rule keeps as typed: what an ASCII stem may hold, within the length cap. */
+const PLAIN_STEM = new RegExp(`^[A-Za-z0-9_]{1,${MAX_ASSET_FILE_STEM_LENGTH}}$`);
+
 /** Names Windows reserves for devices, with or without an extension. */
 const RESERVED_STEM = /^(?:CON|PRN|AUX|NUL|COM\d|LPT\d)$/i;
 
-const utf8 = new TextEncoder();
-const byteLength = (text: string) => utf8.encode(text).byteLength;
+/** UTF-8 bytes of `text`, counted without encoding it (a lone surrogate counts as the replacement character). */
+function byteLength(text: string): number {
+  let bytes = 0;
+  for (const character of text) {
+    const code = character.codePointAt(0)!;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
 
 const isAscii = (character: string) => (character.codePointAt(0) ?? 0) < 0x80;
 
@@ -80,8 +90,10 @@ const isStemCharacter = (character: string) => /^[A-Za-z0-9_]$/.test(character) 
 function capStem(stem: string, maxChars: number, maxBytes: number): string {
   let out = "";
   let count = 0;
+  let bytes = 0;
   for (const character of stem) {
-    if (count >= maxChars || byteLength(out + character) > maxBytes) break;
+    bytes += byteLength(character);
+    if (count >= maxChars || bytes > maxBytes) break;
     out += character;
     count += 1;
   }
@@ -109,6 +121,8 @@ function stemByteLimit(suffix = ""): number {
  * number; a reserved device name gets `_` (`CON_`); nothing left gives `fallback` (`Asset`).
  */
 export function safeAssetFileStem(name: string, options: SafeFileNameOptions = {}): string {
+  // A stem the editor wrote is read back for a class id on every catalog walk: it needs none of the rule below.
+  if (PLAIN_STEM.test(name) && !RESERVED_STEM.test(name) && name.length <= stemByteLimit(options.suffix)) return name;
   const characters = Array.from(transliterate(name.trim()), (character) => (isStemCharacter(character) ? character : " ")).join("");
   const joined = characters.trim().replace(/ +/g, "_");
   const capped = capStem(joined, MAX_ASSET_FILE_STEM_LENGTH, stemByteLimit(options.suffix));

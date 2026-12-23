@@ -82,6 +82,7 @@ import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
+import { ThinDepthPeelingRenderer } from "@babylonjs/core/Rendering/thinDepthPeelingRenderer";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { ParticleInputBlock } from "@babylonjs/core/Particles/Node/Blocks/particleInputBlock";
 import { NodeParticleBlock } from "@babylonjs/core/Particles/Node/nodeParticleBlock";
@@ -173,6 +174,8 @@ const OWNERS = {
   PushMaterial: { cls: PushMaterial },
   Mesh: { cls: Mesh, make: ({ box }) => box },
   Node: { cls: Node, make: ({ box }) => box },
+  /** `Node._cache`, a plain record. */
+  NodeCache: { cls: Object, make: ({ scene }) => (new TransformNode("contract cache", scene) as unknown as { _cache: object })._cache },
   NodeMaterial: { cls: NodeMaterial, make: ({ scene }) => new NodeMaterial("contract node", scene) },
   NodeMaterialBlock: { cls: NodeMaterialBlock, make: () => new NodeMaterialBlock("contract block") },
   NodeMaterialBuildState: { cls: NodeMaterialBuildState, make: () => new NodeMaterialBuildState() },
@@ -206,6 +209,7 @@ const OWNERS = {
   SubMesh: { cls: SubMesh, make: ({ box }) => box.subMeshes[0]! },
   TextureBlock: { cls: TextureBlock },
   ThinBloomEffect: { cls: ThinBloomEffect },
+  ThinDepthPeelingRenderer: { cls: ThinDepthPeelingRenderer },
   ThinParticleSystem: { cls: ThinParticleSystem, make: ({ particles }) => particles },
   TransformNode: { cls: TransformNode, make: ({ scene }) => new TransformNode("contract node", scene) },
   WebAudioBus: { cls: _WebAudioBus },
@@ -279,6 +283,16 @@ const INVENTORY: Record<string, Row[]> = {
     accessor("WebAudioMainOut", "_inNode"), accessor("WebAudioMainBus", "_inNode"), referenced("WebAudioEngine", "_audioContext"),
   ],
   "backbuffer-invalidate.ts": [referenced("Engine", "_gl"), field("Engine", "_currentFramebuffer", "null")],
+  "billboard-sync.ts": [
+    // What `_isSynchronized` reads besides the billboard mode, and the camera a world matrix was computed with.
+    method("TransformNode", "_isSynchronized", 0), method("TransformNode", "_afterComputeWorldMatrix"), method("AbstractMesh", "_afterComputeWorldMatrix"),
+    field("TransformNode", "_cache", "object"), field("TransformNode", "_billboardMode", "number"), field("TransformNode", "_infiniteDistance", "boolean"),
+    field("TransformNode", "_position", "object"), field("TransformNode", "_rotation", "object"), field("TransformNode", "_scaling", "object"),
+    field("TransformNode", "_rotationQuaternion"), field("TransformNode", "_transformToBoneReferal"),
+    ...["billboardMode", "useBillboardPosition", "worldMatrixCamera"].map((member) => field("NodeCache", member)),
+    patched("TransformNode", "computeWorldMatrix", "a camera-dependent matrix records the camera it was computed with, and any matrix takes a moved pivot",
+      ["cache.worldMatrixCamera = ", "cache.pivotMatrixUpdated = false"]),
+  ],
   // Mirrors the cascade split and its view-space ends.
   "cascade-split.ts": [method("CascadedShadowGenerator", "_splitFrustum"), referenced("CascadedShadowGenerator", "_viewSpaceFrustumsZ")],
   "context-lost-error.ts": [field("Engine", "_contextWasLost", "boolean"), referenced("Engine", "_gl")],
@@ -314,6 +328,7 @@ const INVENTORY: Record<string, Row[]> = {
   "environment-prefilter.ts": [field("Engine", "_features", "object"), field("BaseTexture", "_texture", "null"), referenced("BaseTexture", "_prefiltered")],
   "fbx-conversion.ts": [referenced("InternalTexture", "_buffer")],
   "first-draw-stats.ts": [field("Engine", "_compiledEffects", "object"), referenced("Engine", "_currentEffect")],
+  "flip-read-pixels.ts": [referenced("Engine", "_gl"), field("Engine", "_lazyClearArmed", "boolean"), method("Engine", "_flushLazyClear")],
   "foliage-fade.ts": [
     field("SubMesh", "_drawWrappers", "array"), method("MaterialPluginBase", "_enable"), referenced("PushMaterial", "_renderId"),
     field("DrawWrapper", "_wasPreviouslyReady", "boolean"), field("DrawWrapper", "_wasPreviouslyUsingInstances", "null"),
@@ -366,6 +381,10 @@ const INVENTORY: Record<string, Row[]> = {
     patched("Engine", "_bindTexture", "every texture bind asks for its sampler object", ["_bindSamplerObject"]),
   ],
   "haptic-lights.ts": [method("Engine", "_releaseBuffer")],
+  "idle-depth-peeling.ts": [
+    method("ThinDepthPeelingRenderer", "_createEffects"), method("ThinDepthPeelingRenderer", "_createRenderPassIds"),
+    method("ThinDepthPeelingRenderer", "_disposeTextures"),
+  ],
   "instance-pool.ts": [
     field("SubMesh", "_drawWrappers", "array"), field("Node", "_internalMetadata"), field("InstancedMesh", "_sourceMesh", "object"),
     method("InstancedMesh", "_syncSubMeshes"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),
@@ -443,6 +462,9 @@ const INVENTORY: Record<string, Row[]> = {
   "node-handover.ts": [
     referenced("RuntimeAnimation", "_target"), referenced("RuntimeAnimation", "_activeTargets"), referenced("RuntimeAnimation", "_directTarget"),
     method("RuntimeAnimation", "_preparePath"),
+  ],
+  "node-material-build-walk.ts": [
+    method("NodeMaterial", "_initializeBlock"), method("NodeMaterial", "_finishBuildProcess"), method("NodeMaterial", "_resetDualBlocks"),
   ],
   "node-material-particles.ts": [
     // `prepareNodeMaterialParticleBindings` throws on another arity.

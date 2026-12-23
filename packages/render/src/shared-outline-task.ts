@@ -409,6 +409,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
    * meshes, and a despawn none.
    */
   isReadyAfterOutlineChange(): boolean { return this.probe(true); }
+  /** Each mask probes its meshes ahead of its scan again: after a readiness invalidation. */
+  forgetCompilesAhead(): void { for (const record of this.masks) record.renderer.forgetCompilesAhead(); }
   private probe(onlyNew: boolean): boolean {
     if (this.disposed) return false;
     this.sync();
@@ -428,6 +430,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       const groupReady = list.meshes!.length === 0 || record.objects.isReady();
       list.meshes = meshes;
       if (groupReady) {
+        record.renderer.forgetCompilesAhead();
         // A probe of the whole graph limited to some meshes passes the others unasked: those stay to be probed.
         const limited = !onlyNew && meshes.some((mesh) => outsideReadinessProbeScope(mesh)), covered = new Set(limited ? record.probed : []);
         record.probed = limited ? meshes.filter((mesh) => covered.has(mesh) || !outsideReadinessProbeScope(mesh)) : meshes;

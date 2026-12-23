@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   FontRegistry,
   type FontFaceHost,
@@ -150,6 +150,40 @@ describe("FontRegistry", () => {
     expect(registry.consumeDirty()).toBe(false);
   });
 
+  // Every Play asset load measured its Fonts in a registry of its own, and the browser parsed each file again.
+  it("shares one parsed face between registries until the last lets go, and loads it again after that", async () => {
+    const host = mockHost();
+    const create = vi.spyOn(host, "create");
+    const view = new FontRegistry(host);
+    const measuring = new FontRegistry(host);
+    const entry = (guid: string) => ({ guid, family: "Display", bytes: new Uint8Array([1, 2, 3]).buffer });
+    expect(await Promise.all([view.register(entry("font-1")), measuring.register(entry("font-1"))])).toEqual([true, true]);
+    expect(await measuring.register(entry("built-in-copy"))).toBe(true);
+    expect(create).toHaveBeenCalledTimes(1);
+    view.dispose();
+    expect(host.faces).toHaveLength(1);
+    expect(measuring.isReady("font-1")).toBe(true);
+    measuring.unregister("font-1");
+    expect(host.faces).toHaveLength(1);
+    measuring.dispose();
+    expect(host.faces).toEqual([]);
+    const next = new FontRegistry(host);
+    expect(await next.register(entry("font-1"))).toBe(true);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails every registry that shares a face the browser cannot decode, and tries it anew for the next", async () => {
+    const host = mockHost({ fail: true });
+    const entry = { guid: "font-1", family: "Display", bytes: new Uint8Array([1]).buffer };
+    const registries = [new FontRegistry(host), new FontRegistry(host)];
+    expect(await Promise.all(registries.map((registry) => registry.register(entry)))).toEqual([false, false]);
+    expect(registries.map((registry) => registry.getWarnings().length)).toEqual([1, 1]);
+    expect(host.faces).toEqual([]);
+    host.fail = false;
+    expect(await registries[0]!.register(entry)).toBe(true);
+    expect(host.faces).toHaveLength(1);
+  });
+
   it("replaces a font's face only after changed content loads", async () => {
     const host = mockHost();
     const registry = new FontRegistry(host);
@@ -164,7 +198,7 @@ describe("FontRegistry", () => {
     expect(host.faces[0]).not.toBe(original);
   });
 
-  it("removes only its own faces on dispose, including a registration still loading", async () => {
+  it("ends only its own holds on dispose, including a registration still loading", async () => {
     const host = mockHost();
     const sibling = new FontRegistry(host);
     const registry = new FontRegistry(host);

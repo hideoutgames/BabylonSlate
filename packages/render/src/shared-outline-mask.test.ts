@@ -10,6 +10,8 @@ import { MorphTargetManager } from "@babylonjs/core/Morph/morphTargetManager";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene } from "@babylonjs/core/scene";
+import { Effect } from "@babylonjs/core/Materials/effect";
+import type { Material } from "@babylonjs/core/Materials/material";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
@@ -370,4 +372,56 @@ describe("a mask over compiled Materials", () => {
       expect(pass()).toBe(1);
     } finally { await dispose(); }
   });
+});
+
+it("starts the programs of every mesh it waits for in the first probe that finds one unready", async () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const camera = new FreeCamera("camera", new Vector3(0, 0, -4), scene);
+  scene.activeCamera = camera;
+  const lowered = lowerMaterialDocument(createDefaultMaterialDocument());
+  if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+  const authored = ["a", "b", "c", "hidden"].map((name) => {
+    const compiled = compileMaterialPlan(lowered.plan, { scene, name });
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    return compiled;
+  });
+  for (const compiled of authored) expect(await compiled.ready).toEqual([]);
+  const drawnWith = (material: Material) => {
+    const mesh = MeshBuilder.CreateBox(material.name, {}, scene);
+    mesh.material = material;
+    return mesh;
+  };
+  const meshes = authored.map((compiled) => drawnWith(compiled.material));
+  meshes[3]!.setEnabled(false);
+  const plain = ["d", "e"].map((name) => drawnWith(new StandardMaterial(name, scene)));
+  const owner = SharedOutlineOwner.forScene(scene), view = owner.createView("test");
+  setOutlineContribution(view, "actors", { kind: "component", targets: [...meshes, ...plain].map((mesh) => ({ key: mesh.name, meshes: [mesh] })),
+    color: [1, 0, 0], width: 1 });
+  registerSharedOutlineShaders();
+  const objects = new ObjectRenderer("mask", scene);
+  objects.activeCamera = camera;
+  objects.renderList = [...meshes, ...plain];
+  const mask = new SharedOutlineMaskRenderer(objects, view, "strict");
+  const variants = () => scene.materials.filter((material) => material.name.endsWith(":outlineMask")).map((material) => material.name);
+  const requested = (mesh: (typeof meshes)[number]) => !!mesh.subMeshes[0]!._getDrawWrapper(objects.renderPassId)?.effect;
+  try {
+    // A variant builds asynchronously: the scan stops at the first mesh.
+    expect(objects.isReadyForRendering(80, 64)).toBe(false);
+    expect(variants()).toEqual(["a:outlineMask", "b:outlineMask", "c:outlineMask"]);
+    // Without parallel compile a link would hold the probe, so nothing links ahead.
+    expect(plain.map(requested)).toEqual([false, false]);
+    engine.getCaps().parallelShaderCompile = { COMPLETION_STATUS_KHR: 0 };
+    const linking = vi.spyOn(Effect.prototype, "isReady").mockReturnValue(false);
+    expect(objects.isReadyForRendering(80, 64)).toBe(false);
+    expect(plain.map(requested)).toEqual([true, true]);
+    linking.mockRestore();
+    await vi.waitFor(() => expect(objects.isReadyForRendering(80, 64)).toBe(true));
+    expect(variants()).toHaveLength(3);
+  } finally {
+    mask.dispose(); objects.dispose(); view.dispose();
+    await owner.whenReleased();
+    for (const compiled of authored) compiled.dispose();
+    scene.dispose(); engine.dispose();
+  }
 });

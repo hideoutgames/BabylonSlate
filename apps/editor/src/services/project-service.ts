@@ -173,9 +173,10 @@ import {
 } from "./project-scaffold";
 import {
   keptChunksFor,
-  readExistingAssetMeta,
+  readStoredAsset,
   readUnindexedAssetDocument,
   storeDocumentBytes,
+  type StoredAsset,
   type AssetFileAccess,
 } from "./project-asset-files";
 import {
@@ -2213,11 +2214,7 @@ export class ProjectService {
       throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
-    const dir = parentDir(path);
-    if (dir) {
-      await storage.mkdir(dir, true);
-    }
-    const existing = await readExistingAssetMeta(this.files, path);
+    const { existing, missing } = await this.storedAsset(path);
     const type = isExtensionDocumentKind(kind)
       ? extensionAssetTypeForSave(existing?.type ?? options?.type)
       : isAssetDocumentKind(kind)
@@ -2271,15 +2268,15 @@ export class ProjectService {
       content = withSavedTextureEncodeState(content as Record<string, unknown>, existing.payload);
     }
 
-    const guid = await this.guidForAsset(path);
+    const guid = await this.guidForAsset(path, missing);
     const stored = existing?.catalog ?? null;
     const componentChunkSave = prepareComponentChunksForSave(type, content as unknown as Record<string, unknown>);
     const payloadToSave = componentChunkSave.payload;
     // Stored chunks this save replaces or drops are not read to carry them.
     const notKept = storedChunkIdsNotKept(stored, componentChunkSave.keepStoredChunk);
     const baseChunks = type === "Scene"
-      ? await this.sceneChunksForSave(path, content as SerializedScene, guid, stored, notKept)
-      : await keptChunksFor(this.files, path, stored, new Set(notKept));
+      ? await this.sceneChunksForSave(path, content as SerializedScene, guid, { stored, missing }, notKept)
+      : missing ? [] : await keptChunksFor(this.files, path, stored, new Set(notKept));
     const extraChunks: EncodableChunk[] = [
       ...baseChunks.filter((chunk) => componentChunkSave.keepStoredChunk(chunk.id)),
       ...componentChunkSave.chunks,
@@ -2345,7 +2342,7 @@ export class ProjectService {
       },
     );
     // Reported as the editor's own write: a save outside Save All (a Class reparent) recaptures no snapshot.
-    const writeAsset = () => storeDocumentBytes(this.files, path, stored, bytes, this.assetRegistry, suppliedChunkIds(extraChunks), this.reportOwnAssetWrite);
+    const writeAsset = () => storeDocumentBytes(this.files, path, stored, bytes, this.assetRegistry, suppliedChunkIds(extraChunks), this.reportOwnAssetWrite, missing);
     if (code) await this.writeCodeDocument(path, storage, code, writeAsset, options?.fromTab === true, options?.rewriteOf);
     else await writeAsset();
     if (pluginContentChanged && ownerPlugin) {
@@ -2439,18 +2436,18 @@ export class ProjectService {
    * `omit` (which the caller replaces): the stored ones carried over from
    * `stored` instead of read, and only probes matching the payload's geometry.
    * A reverb result baked for this geometry replaces the stored chunk, which is
-   * then not read.
+   * then not read. A `missing` file has none.
    */
   private async sceneChunksForSave(
     path: string,
     payload: SerializedScene | Record<string, unknown>,
     guid: string,
-    stored: AssetCatalogRead | null,
+    { stored, missing }: { stored: AssetCatalogRead | null; missing: boolean },
     omit: readonly string[] = [],
   ): Promise<EncodableChunk[]> {
     const fingerprint = staticAudioGeometryFingerprint(payload as SerializedScene);
     const baked = this.sceneAudioReverb.get(guid)?.get(fingerprint);
-    const kept = await keptChunksFor(this.files, path, stored, new Set([...omit, ...(baked ? [AUDIO_REVERB_CHUNK_ID] : [])]));
+    const kept = missing ? [] : await keptChunksFor(this.files, path, stored, new Set([...omit, ...(baked ? [AUDIO_REVERB_CHUNK_ID] : [])]));
     if (baked) return [...kept, audioReverbChunk(baked)];
     if (kept.some((chunk) => chunk.id === AUDIO_REVERB_CHUNK_ID)) {
       // The fingerprint reads no Landscape or Foliage data, so their chunks are not read.
@@ -2480,14 +2477,14 @@ export class ProjectService {
       throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
-    const guid = await this.guidForAsset(path);
-    const existing = await readExistingAssetMeta(this.files, path);
+    const { existing, missing } = await this.storedAsset(path);
+    const guid = await this.guidForAsset(path, missing);
     const stored = existing?.catalog ?? null;
     const type = existing?.type ?? "Scene";
     // The stored chunks are carried over, not read; the navmesh it replaces is not read at all.
     const componentChunkSave = prepareComponentChunksForSave(type, payload);
     const payloadToSave = componentChunkSave.payload;
-    const baseChunks = await this.sceneChunksForSave(path, payload, guid, stored, [
+    const baseChunks = await this.sceneChunksForSave(path, payload, guid, { stored, missing }, [
       NAVMESH_CHUNK_ID, ...storedChunkIdsNotKept(stored, componentChunkSave.keepStoredChunk),
     ]);
     const chunks: EncodableChunk[] = [
@@ -2512,7 +2509,7 @@ export class ProjectService {
         dependencyMetadata: assetHeaderDependencyMetadata(type, payloadToSave, this.assetRegistry?.list()),
       },
     );
-    await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks), this.reportOwnAssetWrite);
+    await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks), this.reportOwnAssetWrite, missing);
   }
 
   /** Update only derived bytes; unsaved geometry waits for an explicit Scene save. */
@@ -2644,9 +2641,9 @@ export class ProjectService {
       throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
-    const existing = await readExistingAssetMeta(this.files, path);
+    const { existing, missing } = await this.storedAsset(path);
     const stored = existing?.catalog ?? null;
-    const kept = await keptChunksFor(this.files, path, stored, new Set(omit));
+    const kept = missing ? [] : await keptChunksFor(this.files, path, stored, new Set(omit));
     const chunks = added ? [...kept, added] : kept;
     const type = existing?.type ?? "Audio";
     const storeInHeader = existing !== null && !existing.hasDocumentChunk;
@@ -2654,7 +2651,7 @@ export class ProjectService {
       {
         type,
         name: storedAssetName(existing, path),
-        guid: await this.guidForAsset(path),
+        guid: await this.guidForAsset(path, missing),
         version: this.migrations.currentVersion(type),
         payload,
       },
@@ -2667,7 +2664,7 @@ export class ProjectService {
         dependencyMetadata: assetHeaderDependencyMetadata(type, payload, this.assetRegistry?.list(), existing?.parentClass),
       },
     );
-    await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks), this.reportOwnAssetWrite);
+    await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks), this.reportOwnAssetWrite, missing);
   }
 
   /** The asset read at `path` is indexed elsewhere now: a folder move its open tab has yet to follow. */
@@ -2685,14 +2682,23 @@ export class ProjectService {
     return this.assetGuids.get(path) ?? null;
   }
 
-  /** The identity a write of `path` keeps; an existing file that cannot be read refuses the write. */
-  private async guidForAsset(path: string): Promise<string> {
+  /** What a write of `path` replaces, read at the size the registry last saw the file with. */
+  private storedAsset(path: string): Promise<StoredAsset> {
+    const indexed = this.assetRegistry?.getByPath(path);
+    return readStoredAsset(this.files, path, indexed !== undefined, indexed?.locator?.totalSize);
+  }
+
+  /**
+   * The identity a write of `path` keeps; an existing file that cannot be read refuses the write. `missing`: the caller
+   * already found no file there.
+   */
+  private async guidForAsset(path: string, missing = false): Promise<string> {
     const indexed = this.assetRegistry?.getByPath(path);
     if (indexed) return indexed.header.guid;
     const reserved = this.reservedAssetGuids.get(path);
     if (reserved) return reserved;
     const storage = this.storageForPath(path);
-    if (await storage.exists(path)) {
+    if (!missing && await storage.exists(path)) {
       let header: ReturnType<typeof readAssetDocumentHeader>;
       try {
         header = readAssetDocumentHeader(await storage.readBinary(path));

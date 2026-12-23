@@ -29,7 +29,7 @@ Font assets, optional facetype/MSDF chunks, CSS fallback stacks and the main-thr
 
 - Onest (source + its committed MSDF pair) and the four Ark Pixel fonts are Font assets of built-in Engine Content (`ENGINE_BUILT_IN_FONTS`, stable guids `c0ffee00-0002-4000-8000-0000000001NN`, [`engine-content.ts`](../../../packages/assets/src/engine-content.ts)), mounted read-only in every project ([plugins.md](plugins.md#engine-content)). Their family is their name.
 - `scaffoldNewProject` sets `fonts.defaultFontGuid` with `newProjectDefaultFontGuid(pixelArt)`: Ark Pixel 12px Proportional for Pixel Art Optimized, else Onest. Feature Test overrides it with its own `FT_Onest`. Templates, imports and existing projects keep theirs; core `createEmptyProject` keeps `null`.
-- Feature Test still imports `FT_Onest` / `FT_ArkPixel` copies to cover Font import. `FontRegistry` keys faces by guid, so a built-in and a project copy of the same family and bytes register two identical faces: harmless. Two Fonts of one family with different bytes used together draw an undefined face, as for any project Fonts.
+- Feature Test still imports `FT_Onest` / `FT_ArkPixel` copies to cover Font import. A built-in and a project copy of the same family and bytes share one document face. Two Fonts of one family with different bytes used together draw an undefined face, as for any project Fonts.
 - Export packs a built-in Font only when the closure reaches it, and the Default Font only when text may draw with it ([exporter.md](exporter.md#closure)). The Prefab viewport, like the Scene viewport, registers only the faces its texts use (`fontGuidsForSceneRepresentation`), so no view reads every Font's bytes.
 - Without the bundled catalog the guids stay unresolved: text falls back to the generic family, Play stops on the missing Default Font, export fails with `missingBuiltInAssetError`, and the Output Log warns once per session (`ENGINE_CONTENT_UNAVAILABLE_MESSAGE`).
 
@@ -56,9 +56,9 @@ Font assets, optional facetype/MSDF chunks, CSS fallback stacks and the main-thr
 
 - Injectable `FontFaceHost` so Node tests mock `FontFace` and `document.fonts`.
 - `register` awaits that face's own `FontFace.load()`; a family-wide `document.fonts.load` would only cover the regular face.
-- One document face per registered content (family, weight, style and a byte fingerprint). Changed bytes replace the face only after the new one loads; a failed load is removed and recorded in `getWarnings()`, never silently substituted.
+- One document face per font content (family, weight, style and a byte fingerprint), whichever registries register it: they share it, reference-counted, so the browser parses a file once while any view needs it. Changed bytes replace the face only after the new one loads; a failed load is removed and recorded in `getWarnings()`, never silently substituted.
 - Late resolution sets `consumeDirty()` so hosts can mark the render scheduler dirty. That only redraws: it never re-rasterizes Bitmap 2D Text already built; the editor's next asset install builds again the texts drawn before a face loaded (`rasterizedGlyphGeneration` in `EditorSceneSync`).
-- `dispose()` removes only that registry's faces. Engine dispose, construction rollback and the Font document preview dispose their registries.
+- `dispose()` ends only that registry's holds; the last hold takes the face out of the document, for an Engine's registry and the layout measuring one (`measureText2DLayoutFonts`) after `PARKED_FONT_FACE_MS`, so the view that follows takes the same face. Engine dispose, construction rollback and the Font document preview dispose their registries.
 
 ## Cold load
 
@@ -72,7 +72,7 @@ Bitmap 2D Text measures and rasterizes its glyphs once, when its mesh is built, 
 
 ## 3D Text
 
-- `Text3DComponent` is a flat triangulated TypeFace mesh (`CreateTextShapePaths` + `CreatePolygon` + injected `earcut`), one unlit two-sided material. It is a scene mesh, not a DynamicTexture plane, and not Development Only.
+- `Text3DComponent` is a flat triangulated TypeFace mesh (`CreateTextShapePaths` + `PolygonMeshBuilder` + injected `earcut`; each character is triangulated once per font and a text copies its characters' triangles into one mesh), one unlit two-sided material. It is a scene mesh, not a DynamicTexture plane, and not Development Only.
 - Uses the Font's `facetype-glyphs` chunk when it parses, else the bundled ASCII TypeFace (5×7 pixels greedy-merged). 3D Text without a Font uses the bundled face, never the project default Font, so no host loads a Font for it. Play/export collect those bytes independently of `FontFace` source bytes.
 - Newlines stack upward from a bottom origin; `alignment` is the horizontal anchor, not a wrap width.
 

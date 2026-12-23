@@ -114,7 +114,8 @@ export function measureText2DGlyphs(requests: Iterable<Text2DGlyphRequest>): Tex
  * worker before any Scene Layer lays out, so the worker measures text exactly as this document's renderer draws it.
  */
 export async function measureText2DLayoutFonts(assets: Text2DLayoutFontAssets, faces: readonly FontAssetEntry[], texts: Iterable<string>, registry?: FontRegistry): Promise<Text2DLayoutFonts | null> {
-  const owned = registry ? null : new FontRegistry();
+  // Parked, since what is measured is drawn next: the view that registers these Fonts takes the same faces.
+  const owned = registry ? null : new FontRegistry(undefined, { parkOnDispose: true });
   try {
     if (faces.length) await (registry ?? owned!).registerAll(faces);
     const msdf: Text2DLayoutFonts["msdf"] = {};
@@ -137,7 +138,6 @@ export async function measureText2DLayoutFonts(assets: Text2DLayoutFontAssets, f
       table,
     };
   } finally {
-    // The faces stay in the document while another registry (the Engine's) holds them; measuring is done.
     owned?.dispose();
   }
 }

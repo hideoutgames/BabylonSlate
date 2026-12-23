@@ -1,4 +1,4 @@
-import type { PendingWrites, ProjectStorage } from "@haptic/core";
+import type { PendingWrites, ProjectStorage, StorageWriteResult } from "@haptic/core";
 import type { AreaEmissionProgress } from "./area-emission";
 import type { BlobStore } from "./blob-store";
 import type { StoredValueTypes } from "./class-asset-refs";
@@ -218,7 +218,7 @@ export interface RegistryHost extends Pick<
     mtime?: number | null,
     locator?: AssetSourceLocator,
   ): IndexedAsset;
-  indexCreatedHeader(rootId: string, path: string, header: HassetHeader, mtime?: number | null): IndexedAsset;
+  indexCreatedHeader(rootId: string, path: string, header: HassetHeader, mtime?: number | null, locator?: AssetSourceLocator): IndexedAsset;
   /** Index a file a root scan found: what is on disk already, so never reported as the registry's own change. */
   indexScannedHeader(
     rootId: string,
@@ -242,9 +242,10 @@ export interface RegistryHost extends Pick<
   blobsForAsset(asset: IndexedAsset): BlobStore;
   /**
    * An asset file's mtime; for a Code asset the later of its `.code.hasset` and its `.ts` source,
-   * whose presence it records (`noteCompanion`), so an edit to either counts as a change.
+   * whose presence it records (`noteCompanion`), so an edit to either counts as a change. `written`: the write that just
+   * stored the file, whose own mtime is taken without asking storage again.
    */
-  statMtime(storage: ProjectStorage, path: string): Promise<number | null>;
+  statMtime(storage: ProjectStorage, path: string, written?: StorageWriteResult): Promise<number | null>;
   /** Record that a companion file (a Code asset's `.ts`) exists at `path` now, or no longer does. */
   noteCompanion(path: string, present: boolean): void;
 }

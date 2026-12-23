@@ -318,7 +318,7 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
       checkWriteRevision(path, pending.revision, options);
       const entry = this.entry(data);
       this.entries.set(key, entry);
-      return { revision: entry.revision };
+      return { revision: entry.revision, mtime: entry.mtime };
     }
     return this.inner.writeBinary(path, data, options);
   }
