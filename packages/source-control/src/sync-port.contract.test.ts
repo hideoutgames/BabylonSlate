@@ -443,6 +443,51 @@ describe.each([
     expect(await messages({ limit: 10 }, ["assets/Mover.code.hasset", "assets/None.ts"])).toEqual(["Both 4", "Asset 2", "Both"]);
   });
 
+  it("logs every commit that changed a path on both sides of a merge, and none that left it alone", async () => {
+    await fixture.teammate({ "assets/both.hasset": "1", "assets/Mover.code.hasset": "1", "assets/Mover.ts": "1", "project.json": "1" }, "Seed");
+    const { port, storage } = await fixture.copy();
+    const commit = async (path: string, content: string, message: string) => {
+      await storage.writeBinary(path, encode(content));
+      await port.commit({ paths: [path], message, author: AUTHOR });
+    };
+    await commit("assets/hero.hasset", "1", "Add hero");
+    await commit("assets/hero.hasset", "2", "Edit hero");
+    await commit("assets/both.hasset", "mine", "My both");
+    await commit("assets/Mover.ts", "2", "My source");
+    await fixture.teammate({ "project.json": "2" }, "Edit project");
+    await fixture.teammate({ "assets/both.hasset": "theirs" }, "Their both");
+    await fixture.teammate({ "assets/Mover.code.hasset": "2" }, "Their asset");
+    expect(await port.pull({ author: AUTHOR, choices: { "assets/both.hasset": "mine" } })).toMatchObject({ kind: "merged" });
+    const merge = (await port.log({ limit: 1 })).commits[0]!.message.trim();
+
+    const messages = async (paths: string[], page: { limit: number; skip?: number } = { limit: 10 }) =>
+      (await port.log({ ...page, paths, deepen: true })).commits.map((entry) => entry.message.trim());
+    expect(await messages(["assets/hero.hasset"])).toEqual(["Edit hero", "Add hero"]);
+    expect(await messages(["project.json"])).toEqual(["Edit project", "Seed"]);
+    // The side the merge did not keep changed it too: its version can still be compared with or brought back.
+    expect((await messages(["assets/both.hasset"])).sort()).toEqual(["My both", "Seed", "Their both"]);
+    // Only the merge has these two files as they are now: each side had one of them.
+    expect((await messages(["assets/Mover.code.hasset", "assets/Mover.ts"]))[0]).toBe(merge);
+    expect((await messages(["assets/Mover.code.hasset", "assets/Mover.ts"])).slice(1).sort()).toEqual(["My source", "Seed", "Their asset"]);
+    // Pages count only the paths' commits.
+    expect(await messages(["assets/hero.hasset"], { limit: 1 })).toEqual(["Edit hero"]);
+    expect(await messages(["assets/hero.hasset"], { limit: 1, skip: 1 })).toEqual(["Add hero"]);
+  });
+
+  it("logs a path's deletion, and the commits before it", async () => {
+    await fixture.teammate({ "assets/a.hasset": "1", "assets/b.hasset": "1" }, "Add");
+    const { port, storage } = await fixture.copy();
+    await storage.remove("assets/a.hasset");
+    await port.commit({ paths: ["assets/a.hasset"], message: "Delete", author: AUTHOR });
+    await storage.writeBinary("assets/b.hasset", encode("2"));
+    await port.commit({ paths: ["assets/b.hasset"], message: "Other", author: AUTHOR });
+    const messages = async () => (await port.log({ limit: 10, paths: ["assets/a.hasset"], deepen: true })).commits.map((entry) => entry.message.trim());
+    expect(await messages()).toEqual(["Delete", "Add"]);
+    await storage.writeBinary("assets/a.hasset", encode("1"));
+    await port.commit({ paths: ["assets/a.hasset"], message: "Add again", author: AUTHOR });
+    expect(await messages()).toEqual(["Add again", "Delete", "Add"]);
+  });
+
   it("lists the files a commit changed against its parent", async () => {
     await fixture.teammate({ "assets/a.hasset": "A", "assets/b.hasset": "B" });
     const { port, storage } = await fixture.copy();

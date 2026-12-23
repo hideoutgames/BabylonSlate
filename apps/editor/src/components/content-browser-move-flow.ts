@@ -16,7 +16,7 @@ import type {
   useSourceControl,
 } from "../context/document-context";
 import { fileChangeRefusal } from "../lib/file-change-refusal";
-import { applyLockTransfers, containedAssetPaths } from "../lib/source-control-file-ops";
+import { applyLockTransfers, containedAssetPaths, joinedError } from "../lib/source-control-file-ops";
 import {
   ASSETS_ROOT,
   contentBrowserMovePreviewName,
@@ -317,11 +317,16 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
       const refusal = fileChangeRefusal(getAuthoringLock());
       if (refusal) throw new Error(refusal);
       if (refuseTheirsAssetPaths(paths)) return;
-      for (const move of moves) {
+      // A lock that could not follow its file never keeps the other items from moving; every one is reported at the end.
+      const lockErrors: unknown[] = [];
+      const noteLockError = (error: unknown) => {
+        lockErrors.push(error);
+      };
+      const moveItem = async (move: ContentBrowserDropMove) => {
         if (move.kind === "folder") {
           const fromPath = move.sourcePath;
           const from = contentBrowserFolderOps(fromPath, browserRoots);
-          if (from.readOnly) continue;
+          if (from.readOnly) return;
           const folderName = fromPath.slice(fromPath.lastIndexOf("/") + 1);
           const nextFolder = `${destPath}/${folderName}`;
           const contained = allAssets.filter(
@@ -345,10 +350,10 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
             );
           }
           setSelectedFolderPath(nextFolder);
-          await transferFolderLocks(fromPath, nextFolder);
+          await transferFolderLocks(fromPath, nextFolder).catch(noteLockError);
         } else if (move.guid) {
           const before = assetRegistry.getByGuid(move.guid);
-          if (!before) continue;
+          if (!before) return;
           const fileName = before.path.slice(before.path.lastIndexOf("/") + 1);
           const relative = destRelative
             ? `${destRelative}/${fileName}`
@@ -365,9 +370,18 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
             [{ from: before.path, to: moved.path }],
             (path) => sourceControl.lockStateForPath(path),
             (from, to) => sourceControl.transferLock(from, to),
-          );
+          ).catch(noteLockError);
+        }
+      };
+      for (const move of moves) {
+        try {
+          await moveItem(move);
+        } catch (error) {
+          // An item that cannot move stops the rest; the locks left behind before it are still reported.
+          throw joinedError([error, ...lockErrors]);
         }
       }
+      if (lockErrors.length > 0) throw joinedError(lockErrors);
     },
     [
       allAssets,
@@ -492,7 +506,9 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
       const remaining = remainingGuids.size + remainingFolders.size;
       await refreshAssetRegistry();
       const completed = total - remaining;
-      const message = error instanceof Error ? error.message : String(error);
+      const text = error instanceof Error ? error.message : String(error);
+      // A sentence follows it once some items moved.
+      const message = completed > 0 && !/[.!?]$/.test(text) ? `${text}.` : text;
       if (completed > 0) {
         const guids = [...remainingGuids];
         const folders = [...remainingFolders];

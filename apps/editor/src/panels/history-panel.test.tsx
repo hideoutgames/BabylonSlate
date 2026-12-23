@@ -174,6 +174,26 @@ describe("History window", () => {
     expect(seen.actions!.historyPath).toBe(PROJECT_FILE);
   });
 
+  it("lists only the assets in view of a commit that changed very many", async () => {
+    const sync = await integratedSync();
+    state.sync = sync.service;
+    sync.remote.commit(Object.fromEntries(Array.from({ length: 600 }, (_, index) => [`assets/Prop${index}.hasset`, "1"])), "Add props");
+    await sync.service.pull();
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(280);
+    try {
+      render(
+        <SourceControlActionsProvider>
+          <HistoryPanelContents />
+        </SourceControlActionsProvider>,
+      );
+      const assets = within(await screen.findByTestId("history-assets"));
+      expect(screen.getByRole("region", { name: "Assets in This Commit" }).textContent).toContain("600");
+      expect(assets.getAllByRole("listitem").length).toBeLessThan(40);
+    } finally {
+      height.mockRestore();
+    }
+  });
+
   it("offers no This Asset before an asset was shown, when only a file that is not one was", async () => {
     const sync = await integratedSync();
     state.sync = sync.service;

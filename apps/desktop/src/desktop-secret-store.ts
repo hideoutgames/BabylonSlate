@@ -19,6 +19,16 @@ export function isMissingFile(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === "ENOENT";
 }
 
+/** `read`'s contents, or null when there is no such file yet. Any other failure rejects: a file that is there must never pass for a missing one, whose reader starts afresh and overwrites it. */
+export async function ifPresent(read: Promise<string>): Promise<string | null> {
+  try {
+    return await read;
+  } catch (error) {
+    if (isMissingFile(error)) return null;
+    throw error;
+  }
+}
+
 /**
  * Whether safeStorage protects secrets with an operating system key. Linux's
  * `basic_text` backend encrypts with a key built into Chromium, and `unknown`

@@ -124,6 +124,16 @@ export function safeFolderName(name: string): string {
 }
 
 /**
+ * The start of an exported file's name (`My_Game` of `My_Game-Web.zip`), from the project's name: as typed, with `_`
+ * for spaces and without what a disk refuses (`< > : " / \ | ? *`, control characters, a trailing period), within
+ * `MAX_PROJECT_NAME_BYTES` together with `suffix`; nothing left gives `Game`.
+ */
+export function exportFileStem(name: string, suffix: string): string {
+  const kept = Array.from(name).filter((character) => !WINDOWS_FORBIDDEN.test(character)).join("").trim().replace(/[. ]+$/, "");
+  return capStem(kept, MAX_PROJECT_NAME_BYTES, MAX_PROJECT_NAME_BYTES - byteLength(suffix)).replace(/\s+/g, "_") || "Game";
+}
+
+/**
  * The key two names compare by when letter case must not count (macOS, Windows and iOS disks): NFC,
  * then lower case in every script that has case (`Ամառ` and `ամառ`, `Hero` and `hero`).
  */

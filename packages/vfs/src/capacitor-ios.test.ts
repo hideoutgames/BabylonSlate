@@ -273,6 +273,17 @@ describe("Capacitor 8 iOS host", () => {
     );
   });
 
+  // The Swift cannot be compiled here: following the link would delete the file or folder it points at.
+  it("deletes a symbolic link itself, never what it points at", () => {
+    for (const method of ["deleteFile", "rmdir"]) {
+      expect(scopedStoragePlugin).toMatch(new RegExp(`func ${method}\\([\\s\\S]{0,200}?options: \\.forDeleting`));
+    }
+    const write = scopedStoragePlugin.match(/func coordinatedWrite<T>[\s\S]*?\n {4}\}/)?.[0] ?? "";
+    expect(write).toContain("let followLink = !options.contains(.forDeleting)");
+    expect(write).toContain("childURL(root: folder.root, path: path, followLink: followLink)");
+    expect(write).toContain("confinedURL(target, root: folder.root, followLink: followLink)");
+  });
+
   // The Swift cannot be compiled here: an unregistered method would reject on a device only.
   it("registers every scoped-storage method the TypeScript plugin interface calls", () => {
     const typescript = readFileSync(join(vfsDir, "capacitor-scoped-storage.ts"), "utf8");

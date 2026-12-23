@@ -77,6 +77,10 @@ export class SourceControlAccounts implements SourceControlHosts {
     };
   }
 
+  savedCredential(origin: string): Promise<HostCredential | null> {
+    return this.store.get(origin);
+  }
+
   signInState(credential: HostCredential): SignInState {
     if (this.refusedTokens.get(credential.origin) === credential.token) return "refused";
     // A GitLab sign-in refreshes itself; only an expiry without a refresh token is final.

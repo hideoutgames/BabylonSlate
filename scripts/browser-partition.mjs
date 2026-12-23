@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { repoRoot, runCommand, toolCli } from "./process-runner.mjs";
@@ -5,7 +6,35 @@ import { repoRoot, runCommand, toolCli } from "./process-runner.mjs";
 /** Weight of a test when nothing about it or the rest of the listing is known. */
 const UNKNOWN_WEIGHT_MS = 30_000;
 
-export function partitionTests(entries, count) {
+const byWeightThenKey = ([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The shard of every recorded test (`browser-timings.json`): longest first, each on the shard with the least work so
+ * far. The recorded weights alone decide it, never the listing.
+ */
+function recordedShards(timings, count) {
+  const loads = Array.from({ length: count }, () => 0);
+  const shards = new Map();
+  for (const [key, weight] of Object.entries(timings).sort(byWeightThenKey)) {
+    const shard = loads.indexOf(Math.min(...loads));
+    loads[shard] += weight;
+    shards.set(key, shard);
+  }
+  return shards;
+}
+
+/** A shard for a test no timing records, from its identity alone. */
+function shardOfName(key, count) {
+  return createHash("sha256").update(key).digest().readUInt32BE(0) % count;
+}
+
+/**
+ * Splits a listing's entries over `count` shards, a group never split. Where a group runs depends on nothing else in
+ * the listing: on its longest recorded test's place (`recordedShards`), or, for a group no timing records, on its name.
+ * Verify's shards each partition their own listing of the pull request merged with the base as it is when they start,
+ * so a test the base gains or loses in between must move no other test, which then no shard, or two, would run.
+ */
+export function partitionTests(entries, count, timings = {}) {
   if (!Number.isInteger(count) || count < 1)
     throw new Error("Invalid partition count");
   const keys = new Set();
@@ -16,28 +45,28 @@ export function partitionTests(entries, count) {
     keys.add(entry.key);
     if (!Number.isFinite(entry.weight) || entry.weight <= 0)
       throw new Error(`Invalid weight: ${entry.key}`);
-    const group = groups.get(entry.group) ?? {
-      key: entry.group,
-      entries: [],
-      weight: 0,
-    };
-    group.entries.push(entry);
-    group.weight += entry.weight;
-    groups.set(entry.group, group);
+    groups.set(entry.group, [...(groups.get(entry.group) ?? []), entry]);
   }
+  const shards = recordedShards(timings, count);
   const partitions = Array.from({ length: count }, () => ({
     weight: 0,
     entries: [],
   }));
-  for (const group of [...groups.values()].sort(
-    (a, b) => b.weight - a.weight || a.key.localeCompare(b.key),
-  )) {
-    const target = partitions.reduce((a, b) => (a.weight <= b.weight ? a : b));
-    target.weight += group.weight;
-    target.entries.push(
-      ...group.entries.sort((a, b) => a.key.localeCompare(b.key)),
-    );
+  for (const [group, members] of groups) {
+    const names = new Set(members.map((entry) => timingKey(entry.key)));
+    // A whole file's recorded tests count also when the listing no longer has them.
+    const longest = Object.entries(timings)
+      .filter(([key]) => names.has(key) || key.startsWith(`${group} > `))
+      .sort(byWeightThenKey)[0];
+    const target =
+      partitions[longest ? shards.get(longest[0]) : shardOfName(group, count)];
+    for (const entry of members) {
+      target.weight += entry.weight;
+      target.entries.push(entry);
+    }
   }
+  for (const partition of partitions)
+    partition.entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return partitions;
 }
 
@@ -129,8 +158,8 @@ export function reportTests(report) {
 /**
  * Scheduling entries for a listing. A recorded test weighs its recorded time. A test without one weighs the median of
  * the recorded tests of the same file and project, else of the same file in any project, else of every recorded test
- * in the listing, else 30 s. Tests of a file `keepWhole(file)` names, and tests one `--test-list` line would also
- * select, share a group; every other test is its own group.
+ * in the listing, else 30 s. Tests of a file `keepWhole(file)` names share a group named after the project and file;
+ * tests one `--test-list` line would also select share the first one's; every other test is its own group.
  */
 export function reportEntries(report, timings = {}, keepWhole = () => true) {
   const tests = reportTests(report);
@@ -169,8 +198,6 @@ export function reportEntries(report, timings = {}, keepWhole = () => true) {
     byFile.set(id, [...(byFile.get(id) ?? []), test]);
   }
   for (const siblings of byFile.values()) {
-    if (whole(siblings[0].file))
-      for (const test of siblings) merge(siblings[0].key, test.key);
     for (const test of siblings) {
       let description;
       try {
@@ -189,7 +216,7 @@ export function reportEntries(report, timings = {}, keepWhole = () => true) {
   }
   return tests.map((test) => ({
     key: test.key,
-    group: root(test.key),
+    group: whole(test.file) ? `[${test.project}] > ${test.file}` : root(test.key),
     weight: known(test) ?? estimate(test),
   }));
 }
@@ -222,7 +249,7 @@ export async function browserPartitionArgs(args, options = {}) {
     wholeFileReason(sources.get(file)),
   );
   if (!entries.length) throw new Error("Browser discovery selected no tests");
-  const partitions = partitionTests(entries, +match[2]);
+  const partitions = partitionTests(entries, +match[2], timings.tests);
   const selected = partitions[+match[1] - 1];
   if (!selected.entries.length) throw new Error("Empty browser partition");
   const directory = join(repoRoot, ".cache/browser-partitions");

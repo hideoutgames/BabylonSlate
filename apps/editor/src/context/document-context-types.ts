@@ -587,8 +587,10 @@ export interface DocumentContextValue {
    */
   applyPulledChanges: (paths: readonly string[], hold: AuthoringHold) => Promise<PulledReloadFailure | null>;
   externalChangePrompt: ExternalChangePrompt | null;
-  confirmExternalChangeReloadProject: () => Promise<void>;
-  confirmExternalChangeReloadDocs: (paths: string[]) => Promise<void>;
+  /** Resolves to why nothing was reloaded, or null. */
+  confirmExternalChangeReloadProject: () => Promise<string | null>;
+  /** Resolves to the paths that could not be read; null when documents were read-only, so none was reloaded. */
+  confirmExternalChangeReloadDocs: (paths: string[]) => Promise<string[] | null>;
   dismissExternalChange: () => void;
   undoActiveDocument: () => void;
   redoActiveDocument: () => void;

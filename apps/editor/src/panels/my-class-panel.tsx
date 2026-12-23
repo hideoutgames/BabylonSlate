@@ -689,7 +689,10 @@ function ClassMembersView({
     const ids = new Set<string>();
     if (!graph) return ids;
     for (const member of graph.members ?? []) {
-      if (member.kind === "variable" || member.kind === "function" || member.kind === "dispatcher") ids.add(member.id);
+      // An override and an interface implementation are named after what they override or implement.
+      if (member.kind === "function" ? !member.overrides && !member.implementsInterface : member.kind === "variable" || member.kind === "dispatcher") {
+        ids.add(member.id);
+      }
     }
     // Every locally declared custom event, with or without a member (Add Node places none).
     for (const node of graph.nodes) {

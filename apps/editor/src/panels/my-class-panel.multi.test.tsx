@@ -346,6 +346,21 @@ describe("Class tree context menu", () => {
     expect(menuLabels()).toEqual(["Get", "Set", "Select", "Rename", "Copy", "Paste", "Duplicate", "Delete"]);
   });
 
+  it("never renames an override or an interface implementation, whose names are their declarations'", () => {
+    let graph = addClassMember(heroGraph(), "function", "Open", () => "fn-open", { overrides: { classId: "Base", memberId: "base-open" } });
+    graph = addClassMember(graph, "function", "Damage", () => "fn-damage", { implementsInterface: { assetGuid: "guid-1", methodId: "damage" } });
+    renderPanel(graph);
+    openMenu("fn-jump");
+    expect(menuLabels()).toContain("Rename");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    for (const id of ["fn-open", "fn-damage"]) {
+      openMenu(id);
+      expect(menuLabels()).toContain("Copy");
+      expect(menuLabels()).not.toContain("Rename");
+      fireEvent.keyDown(document.body, { key: "Escape" });
+    }
+  });
+
   it("offers Copy and Duplicate but no Delete when a component variable is selected", () => {
     const graph = heroGraph();
     graph.components = [createText3DComponent("text-1")];

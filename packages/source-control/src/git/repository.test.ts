@@ -547,6 +547,33 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect(await repository.commitChanges(shallow.commits[0]!.id)).toEqual([{ path: "assets/a.hasset", kind: "modified" }]);
   });
 
+  it("reads a full page of an asset's history again after deepening when it lists the boundary commit", async () => {
+    server.seed({ "assets/a.hasset": "1" }, "One");
+    server.seed({ "assets/b.hasset": "1" }, "Two");
+    const repository = await clone();
+    const paths = ["assets/a.hasset"];
+    // Without its parent here, Two counts as having added the asset, and it fills the page.
+    expect(await repository.log({ limit: 1, paths })).toMatchObject({ commits: [{ message: "Two\n" }], hasMore: true, shallow: true });
+    expect(await repository.log({ limit: 2, paths, deepen: true })).toMatchObject({ commits: [{ message: "One\n" }], hasMore: false, shallow: false });
+    // The branch's own list is right either way: its next page only goes on.
+    expect(await repository.log({ limit: 1 })).toMatchObject({ commits: [{ message: "Two\n" }], hasMore: true, shallow: false });
+  });
+
+  it("stops reading an asset's history when it is cancelled", async () => {
+    for (const message of ["One", "Two", "Three"]) server.seed({ "assets/a.hasset": message }, message);
+    const repository = await clone(undefined, { depth: 10 });
+    const controller = new AbortController();
+    const readCommit = vi.mocked(git.readCommit);
+    const actual = readCommit.getMockImplementation()!;
+    readCommit.mockClear();
+    readCommit.mockImplementationOnce((options) => {
+      controller.abort();
+      return actual(options);
+    });
+    expect((await rejection(repository.log({ limit: 5, paths: ["assets/a.hasset"], signal: controller.signal }))).kind).toBe("cancelled");
+    expect(readCommit).toHaveBeenCalledOnce();
+  });
+
   it("leaves the history as it was when a deepen is cancelled mid-fetch, so the next one deepens it", async () => {
     server.seed({ "assets/a.hasset": "1" }, "One");
     server.seed({ "assets/a.hasset": "2" }, "Two");
@@ -624,7 +651,7 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect((await storage.readText(".git/shallow")).trim()).toBe(art);
 
     server.requests.length = 0;
-    for (const options of [{ limit: 50 }, { limit: 50, deepen: true }, { limit: 50, path: "assets/a.hasset", deepen: true }]) {
+    for (const options of [{ limit: 50 }, { limit: 50, deepen: true }, { limit: 50, paths: ["assets/a.hasset"], deepen: true }]) {
       const page = await repository.log(options);
       expect(page.commits.map((commit) => commit.message.trim())).toEqual(["Two", "One"]);
       expect(page).toMatchObject({ hasMore: false, shallow: false });

@@ -1,5 +1,5 @@
 import { CODE_ASSET_TYPE, foldNameCase, isClassAssetType, SourceRevisionChangedError, type PendingWrites } from "@haptic/core";
-import { stampDocumentChunkName } from "./asset-document";
+import { renamedAssetHeader } from "./asset-document";
 import type { BlobStore } from "./blob-store";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
 import { contentEntryNameError, joinRootPath, parentPath } from "./registry-paths";
@@ -157,12 +157,12 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
   }
   const { chunks, ...headerRest } = decoded.header;
   void chunks;
-  stampDocumentChunkName(chunksById, safe);
+  const renamed = renamedAssetHeader(chunksById, headerRest, safe);
   // A Code asset's `.ts`, read once: what moves with it and what its dependencies come from.
   const companion = await readCompanion(storage, asset.path);
   const source = companionSource(companion);
   const encoded = await encodeHasset({
-    header: withStoredCodeReferences({ ...headerRest, name: safe }, source),
+    header: withStoredCodeReferences(renamed, source),
     chunks: [...chunksById.values()],
     writeBlob: (sha256, data) => blobs.writeBlob(sha256, data),
   });

@@ -770,6 +770,48 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(asset.path).toBe("assets/Characters/tex-0.hasset");
   });
 
+  it("moves every selected item when one's lock cannot follow it, then says which", async () => {
+    installRegistry([texture(0), texture(1)], ["Characters"]);
+    const moveAsset = vi.fn(async (guid: string) => ({ ...texture(Number(guid.slice(-1))), path: `assets/Characters/${guid}.hasset` }));
+    docs.assetRegistry = { ...(docs.assetRegistry as object), moveAsset };
+    docs.sourceControl.enabled = true;
+    docs.sourceControl.lockStateForPath.mockReturnValue("mine");
+    docs.sourceControl.transferLock.mockRejectedValueOnce(new Error("Could not transfer the lock to assets/Characters/tex-0.hasset: Offline"));
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-0.hasset"));
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-1.hasset"), { ctrlKey: true });
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/tex-1.hasset"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move…" }));
+    tapTreeRow(within(screen.getByTestId("content-browser-move-dialog")).getByTestId("tree-row-assets/Characters"));
+    fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
+    expect(await screen.findByText("2 items moved. Could not transfer the lock to assets/Characters/tex-0.hasset: Offline. The file operation completed; the follow-up step failed.")).toBeTruthy();
+    expect(moveAsset.mock.calls.map(([guid]) => guid)).toEqual(["tex-0", "tex-1"]);
+    expect(docs.sourceControl.transferLock.mock.calls).toEqual([
+      ["assets/tex-0.hasset", "assets/Characters/tex-0.hasset"],
+      ["assets/tex-1.hasset", "assets/Characters/tex-1.hasset"],
+    ]);
+  });
+
+  it("names a lock left behind also when a later item cannot move", async () => {
+    installRegistry([texture(0), texture(1)], ["Characters"]);
+    const moveAsset = vi.fn(async (guid: string) => {
+      if (guid === "tex-1") throw new Error("The disk is full.");
+      return { ...texture(0), path: "assets/Characters/tex-0.hasset" };
+    });
+    docs.assetRegistry = { ...(docs.assetRegistry as object), moveAsset };
+    docs.sourceControl.enabled = true;
+    docs.sourceControl.lockStateForPath.mockReturnValue("mine");
+    docs.sourceControl.transferLock.mockRejectedValueOnce(new Error("Could not transfer the lock to assets/Characters/tex-0.hasset: Offline"));
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-0.hasset"));
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-1.hasset"), { ctrlKey: true });
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/tex-1.hasset"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move…" }));
+    tapTreeRow(within(screen.getByTestId("content-browser-move-dialog")).getByTestId("tree-row-assets/Characters"));
+    fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
+    expect(await screen.findByText(/The disk is full; Could not transfer the lock to assets\/Characters\/tex-0\.hasset: Offline/)).toBeTruthy();
+  });
+
   it("renames, moves and deletes nothing while Play is stopped, when an open document could not follow, and says why", async () => {
     const asset = texture(0);
     installRegistry([asset], ["Characters"]);

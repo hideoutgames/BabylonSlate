@@ -49,15 +49,28 @@ export function folderMoveLockTransfers(
   }));
 }
 
+/** Failures of one operation as one error naming the first three; the only one is thrown as it is. */
+export function joinedError(errors: readonly unknown[]): unknown {
+  if (errors.length < 2) return errors[0];
+  const messages = errors.map((error) => (error instanceof Error ? error.message : String(error)).replace(/\.$/, ""));
+  const more = messages.length > 3 ? `; and ${messages.length - 3} more` : "";
+  return new Error(`${messages.slice(0, 3).join("; ")}${more}`, { cause: errors[0] });
+}
+
+/** Moves our locks with their files, one at a time. One that fails keeps the others moving; the failures are thrown together at the end. */
 export async function applyLockTransfers(
   pairs: readonly LockTransferPair[],
   lockStateForPath: (path: string) => LockPathState,
   transferLock: (from: string, to: string) => Promise<void>,
 ): Promise<void> {
+  const errors: unknown[] = [];
   for (const { from, to } of pairs) {
-    if (from === to) continue;
-    if (lockStateForPath(from) === "mine") {
+    if (from === to || lockStateForPath(from) !== "mine") continue;
+    try {
       await transferLock(from, to);
+    } catch (error) {
+      errors.push(error);
     }
   }
+  if (errors.length > 0) throw joinedError(errors);
 }

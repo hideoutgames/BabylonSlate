@@ -23,6 +23,7 @@ describe("SourceControlService", () => {
     const http = vi.fn();
     const hosts: SourceControlHosts = {
       credentialSource: () => ({ current: credentialFor, renew: credentialFor }),
+      savedCredential: credentialFor,
       subscribe,
       http,
     };
@@ -188,6 +189,41 @@ describe("SourceControlService", () => {
       expect(service.enabled).toBe(false);
       expect(await accounts.list()).toEqual([]);
     } finally { service.dispose(); }
+  });
+
+  it("keeps checking locks when a GitLab token cannot be refreshed as the project opens, and lists them once the host answers", async () => {
+    vi.useFakeTimers();
+    let online = false;
+    const verified: string[] = [];
+    const http: HttpClient = async (request) => {
+      if (!online) throw new Error("The network connection was lost.");
+      if (request.url.endsWith("/oauth/token")) return { status: 200, bodyText: JSON.stringify({ access_token: "fake-next", refresh_token: "fake-refresh-2", expires_in: 7200 }) };
+      if (request.url.endsWith("/locks/verify")) {
+        verified.push(request.headers.Authorization!);
+        return { status: 200, bodyText: JSON.stringify({ ours: [], theirs: [{ id: "7", path: "assets/a.hasset", owner: { name: "Bob" } }] }) };
+      }
+      return { status: 200, bodyText: "{}" };
+    };
+    const accounts = new SourceControlAccounts(new MemorySecrets(), http, { clientId: () => "client" });
+    await accounts.save({ origin: "https://gitlab.com", username: "oauth2", token: "fake-old", kind: "gitlab", account: "ada", refreshToken: "fake-refresh", expiresAt: Date.now() - 1000 });
+    const service = new SourceControlService();
+    try {
+      await service.configure({
+        settings: { ...manual, repositoryUrl: "https://gitlab.com/group/game.git" },
+        projectKey: "proj", platform: "electron", testMode: false, hosts: accounts,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(service.signIn).toBeNull();
+      expect(service.refreshState).toMatchObject({ status: "error", error: expect.stringContaining("The network connection was lost.") });
+      online = true;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(verified).toEqual([`Basic ${btoa("oauth2:fake-next")}`]);
+      expect(service.lockForPath("assets/a.hasset")?.ownerName).toBe("Bob");
+      expect(service.refreshState).toMatchObject({ status: "ready", error: null });
+    } finally {
+      service.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it("checks the saved sign-in once as the project opens, asks to sign in again when the host refuses it, and stops asking once it is replaced", async () => {
@@ -695,6 +731,70 @@ describe("SourceControlService", () => {
     expect(service.isDocumentReadOnly("assets/hero.scene.hasset")).toBe(false);
     expect(service.bannerFor("assets/hero.scene.hasset")).toMatchObject({ kind: "theirs", lock: { ownerName: "Bob" } });
     service.dispose();
+  });
+
+  it("shows a lock someone else takes after the document opened: read-only until Edit Anyway, or only the banner over unsaved edits", async () => {
+    const [clean, edited, closed] = ["assets/clean.scene.hasset", "assets/edited.scene.hasset", "assets/closed.scene.hasset"] as const;
+    const unsaved = new Set<string>([edited]);
+    const service = new SourceControlService();
+    const fake = new FakeLockProvider({ selfName: "Ada" });
+    await service.configure({
+      settings: manual, projectKey: "proj", platform: "electron", testMode: true, hosts: await signedIn(), fake,
+      openPaths: () => [clean, edited], isPathDirty: (path) => unsaved.has(path),
+    });
+    service.pausePolling();
+    const shown = () => [clean, edited, closed].map((path) => {
+      const banner = service.bannerFor(path);
+      return [banner?.kind === "theirs" ? banner.lock.ownerName : null, service.isDocumentReadOnly(path)];
+    });
+    try {
+      for (const path of [clean, edited]) service.onOpenDocument(path);
+      await service.refresh();
+      expect(shown()).toEqual([[null, false], [null, false], [null, false]]);
+
+      const locks = [clean, edited, closed].map((path) => fake.addTheirs(path, "Bob"));
+      await service.refresh();
+      expect(shown()).toEqual([["Bob", true], ["Bob", false], [null, false]]);
+      // Only the unsaved edits kept it editable: closed without them, it opens read-only.
+      unsaved.delete(edited);
+      service.onOpenDocument(edited);
+      expect(shown()).toEqual([["Bob", true], ["Bob", true], [null, false]]);
+      service.setEditAnyway(edited);
+      service.setEditAnyway(clean);
+      await service.refresh();
+      expect(shown()).toEqual([["Bob", false], ["Bob", false], [null, false]]);
+
+      for (const lock of locks) await fake.unlock(lock.id, { force: true });
+      await service.refresh();
+      expect(shown()).toEqual([[null, false], [null, false], [null, false]]);
+      // Edit Anyway answered Bob's lock, not the next one.
+      fake.addTheirs(clean, "Cleo");
+      await service.refresh();
+      expect(shown()).toEqual([["Cleo", true], [null, false], [null, false]]);
+    } finally { service.dispose(); }
+  });
+
+  it("makes a tab read-only under someone else's lock once its unsaved edits are gone", async () => {
+    const path = "assets/hero.scene.hasset";
+    let dirty = true;
+    const service = new SourceControlService();
+    const fake = new FakeLockProvider({ selfName: "Ada" });
+    fake.addTheirs(path, "Bob");
+    try {
+      await service.configure({
+        settings: manual, projectKey: "proj", platform: "electron", testMode: true, hosts: await signedIn(), fake,
+        openPaths: () => [path], isPathDirty: () => dirty,
+      });
+      service.pausePolling();
+      await service.refresh();
+      // Opened again from the Content Browser, its tab still has the edits.
+      service.onOpenDocument(path);
+      expect(service.isDocumentReadOnly(path)).toBe(false);
+      dirty = false;
+      await service.refresh();
+      expect(service.isDocumentReadOnly(path)).toBe(true);
+      expect(service.bannerFor(path)).toMatchObject({ kind: "theirs", lock: { ownerName: "Bob" } });
+    } finally { service.dispose(); }
   });
 
   it("lifts a read-only tab when the repository changes and the new host has no credential", async () => {
@@ -1405,6 +1505,7 @@ describe("SourceControlService Lock on Edit", () => {
     const accounts = await signedIn();
     const refused: SourceControlHosts = {
       credentialSource: (origin) => accounts.credentialSource(origin),
+      savedCredential: (origin) => accounts.savedCredential(origin),
       http: null,
       subscribe: (listener) => accounts.subscribe(listener),
       signInState: () => "refused",

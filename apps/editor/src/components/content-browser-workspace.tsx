@@ -497,6 +497,7 @@ function ContentBrowserWorkspaceBody({
   );
 
   const { scrollerRef, attachScroller, slice, spacerHeight, thumbnailUrls, tileLocks } = useContentBrowserMountedTiles({
+    view: JSON.stringify([selectedFolderPath, gridSearch, typeFilters]),
     gridItems,
     hidden,
     classParentOf,

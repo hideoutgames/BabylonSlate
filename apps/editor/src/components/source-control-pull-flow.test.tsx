@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   sync: null as SourceControlSyncService | null,
   dirty: [] as OpenDocument[],
   saveAll: vi.fn(async (): Promise<SaveAllOutcome> => "saved"),
-  reloadDocs: vi.fn<(paths: string[]) => Promise<void>>(async () => {}),
+  reloadDocs: vi.fn<(paths: string[]) => Promise<string[] | null>>(async () => []),
   applyPulledChanges: vi.fn<(paths: readonly string[], hold?: { release: () => void }) => Promise<PulledReloadFailure | null>>(async () => null),
   lockAuthoring: vi.fn<(reason: string) => () => void>(() => () => {}),
   withProjectWrites: null as (<T>(work: () => Promise<T>) => Promise<T>) | null,
@@ -117,6 +117,38 @@ describe("Pull", () => {
     expect(screen.getByTestId("source-control-pull-unsaved").textContent).toContain("Forest");
     expect(screen.queryByTestId("source-control-pull-confirm")).toBeNull();
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("says why Save All or Discard failed on the unsaved step, and goes on once one works", async () => {
+    const { service, remote } = await integratedSync();
+    state.sync = service;
+    state.dirty = [dirtyForest];
+    remote.commit({ "assets/Rock.texture.hasset": "R2" }, "Teammate");
+    await service.fetch();
+    const onDone = vi.fn();
+    render(<SourceControlPullFlow onDone={onDone} />);
+    const press = (testId: string) => act(async () => {
+      fireEvent.click(screen.getByTestId(testId));
+    });
+    const error = () => screen.queryByTestId("source-control-pull-unsaved-error")?.textContent;
+    expect(error()).toBeUndefined();
+
+    state.saveAll.mockRejectedValueOnce(new Error("The disk is full."));
+    await press("source-control-pull-save");
+    expect(error()).toBe("Your changes could not be saved: The disk is full.");
+    // The file could not be read, so its edits are still there: nothing may be pulled over them.
+    state.reloadDocs.mockResolvedValueOnce([dirtyForest.ref.path]);
+    await press("source-control-pull-discard");
+    expect(error()).toBe("Your changes could not be discarded: Forest could not be read from disk.");
+    // A bake held the documents while they were read, and has ended.
+    state.reloadDocs.mockResolvedValueOnce(null);
+    await press("source-control-pull-discard");
+    expect(error()).toBe("Your changes could not be discarded: Documents were read-only for a moment. Try again.");
+    expect(screen.queryByTestId("source-control-pull-confirm")).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
+
+    await press("source-control-pull-discard");
+    expect(await screen.findByTestId("source-control-pull-confirm")).toBeTruthy();
   });
 
   it("holds the documents read-only behind a Pulling step until the pulled files are reloaded, in the same write-queue turn", async () => {

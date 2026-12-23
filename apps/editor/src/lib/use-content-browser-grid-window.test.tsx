@@ -66,13 +66,16 @@ function GridHarness({
   count,
   hidden = false,
   layout = "docked",
+  view = "assets",
 }: {
   count: number;
+  /** The folder, search and filters the grid shows. */
+  view?: string;
   hidden?: boolean;
   /** Keys the scroller, as the Content Browser keys its panes by layout. */
   layout?: "docked" | "phone";
 }) {
-  const { attachScroller, slice } = useContentBrowserGridWindow(count, hidden);
+  const { attachScroller, slice } = useContentBrowserGridWindow(count, hidden, view);
   const [mounted, setMounted] = useState(0);
   useLayoutEffect(() => {
     setMounted(slice.lastIndex - slice.firstIndex);
@@ -171,6 +174,24 @@ describe("useContentBrowserGridWindow", () => {
 
     scrollGridTo(0);
     expect(mountedRange()).toEqual([0, 27]);
+  });
+
+  it("starts another folder or search at its first tile, also when it changed while hidden", () => {
+    stubGridSize(FOUR_COLUMNS_WIDE, TWO_ROWS_HIGH);
+    const { rerender } = render(<GridHarness count={300} view="assets" />);
+    const scrollTop = () => screen.getByTestId("content-browser-asset-grid").scrollTop;
+    scrollGridTo(rows(5.4));
+    // More items in the same view keep its place.
+    rerender(<GridHarness count={301} view="assets" />);
+    expect(mountedRange()).toEqual([4, 47]);
+    rerender(<GridHarness count={301} view="assets/Characters" />);
+    expect([scrollTop(), mountedRange()]).toEqual([0, [0, 27]]);
+
+    scrollGridTo(rows(5.4));
+    rerender(<GridHarness count={301} view="assets/Characters" hidden />);
+    rerender(<GridHarness count={301} view="assets/Props" hidden />);
+    rerender(<GridHarness count={301} view="assets/Props" />);
+    expect([scrollTop(), mountedRange()]).toEqual([0, [0, 27]]);
   });
 
   it("windows the new scroller after a layout switch replaces it", () => {

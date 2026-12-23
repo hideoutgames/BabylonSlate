@@ -23,7 +23,7 @@ import {
   AUDIO_PITCH_MIN,
   allocateAudioClipChunkId,
   fillEmptySourceClipName,
-  mimeForAudioBytes,
+  addedAudioMime,
   normalizeAudioPayload,
   type AudioPayload,
   type AudioWaveformPeak,
@@ -603,6 +603,8 @@ export function AudioClips({
             if (!file) return;
             // iOS pickers show every file.
             if (!/\.(wav|mp3|ogg)$/i.test(file.name)) throw new Error(`${file.name} is not a WAV, MP3 or OGG file.`);
+            // Refuses bytes that are no audio, as Import does.
+            const mime = addedAudioMime(file.bytes);
             const chunkId = allocateAudioClipChunkId(audioRef.current.clips.map((clip) => clip.chunkId));
             if (!chunkId) return;
             const added = { chunkId, name: file.name.replace(/\.[^.]+$/, ""), weight: 1 };
@@ -610,7 +612,7 @@ export function AudioClips({
               ...current,
               clips: [...current.clips, added],
             });
-            await writeAudioClipChunk(path, chunkId, file.bytes, mimeForAudioBytes(file.bytes), withClip(audioRef.current));
+            await writeAudioClipChunk(path, chunkId, file.bytes, mime, withClip(audioRef.current));
             onChange?.(withClip(audioRef.current));
           })}
         >

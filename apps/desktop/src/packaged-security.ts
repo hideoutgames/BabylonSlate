@@ -534,10 +534,11 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     requireValue(args[0] && typeof args[0] === "object");
     const handle = args[0] as Record<string, unknown>;
     text(handle.id, 4096);
-    text(handle.name, 200);
-    validateIpcArguments("project:openDocuments", [handle.name]);
     // Only a Projects Folder project can be deleted, or read without opening it; picked folders never are.
     requireValue(handle.tier === "documents" || (channel === "project:openKnown" && handle.tier === "external"));
+    // A picked folder is found by its id; its name is the project's display name, which may hold any character.
+    if (handle.tier === "external") text(handle.name, 4096);
+    else validateIpcArguments("project:openDocuments", [handle.name]);
   } else if (channel === "auth:open-browser") {
     text(args[0], 8192);
     requireValue(authProviderUrl(args[0]) !== null && args[1] === AUTH_CALLBACK_URL);

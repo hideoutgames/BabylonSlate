@@ -113,7 +113,8 @@ test("partitions preserve every device execution exactly once and keep groups to
     { key: "desktop-c", group: "desktop-c", weight: 60 },
     { key: "desktop-d", group: "desktop-d", weight: 10 },
   ];
-  const parts = partitionTests(entries, 3);
+  const timings = Object.fromEntries(entries.map((e) => [e.key, e.weight]));
+  const parts = partitionTests(entries, 3, timings);
   assert.deepEqual(
     parts.map((p) => p.weight),
     [70, 70, 70],
@@ -127,12 +128,43 @@ test("partitions preserve every device execution exactly once and keep groups to
       .length,
     1,
   );
-  assert.deepEqual(partitionTests([...entries].reverse(), 3), parts);
+  assert.deepEqual(partitionTests([...entries].reverse(), 3, timings), parts);
   assert.throws(
     () => partitionTests([...entries, entries[0]], 3),
     /duplicate/i,
   );
   assert.throws(() => partitionTests(entries, 0), /partition/i);
+});
+
+test("shards that list a base before and after it gained or lost tests still run every test both list", () => {
+  const specs = Array.from({ length: 60 }, (_, i) => ({
+    file: `f${i % 12}.spec.ts`,
+    path: ["Journey", `test ${i}`],
+    projects: i % 5 === 0 ? ["desktop", "tablet"] : ["desktop"],
+  }));
+  const whole = (file) => file === "f3.spec.ts" || file === "f4.spec.ts";
+  // Every fourth test is new since the timings; all of f4 is.
+  const timings = Object.fromEntries(
+    reportTests(listing(specs))
+      .filter((t, i) => i % 4 !== 0 && t.file !== "f4.spec.ts")
+      .map((t, i) => [t.key, 1000 + ((i * 7919) % 90_000)]),
+  );
+  const shardOf = (listed) =>
+    new Map(
+      partitionTests(reportEntries(listing(listed), timings, whole), 6, timings)
+        .flatMap((part, shard) => part.entries.map((e) => [e.key, shard])),
+    );
+  const before = shardOf(specs);
+  assert.equal(new Set(before.values()).size, 6);
+  const gained = ["f0", "f3", "f4", "f99"].map((name) => ({ file: `${name}.spec.ts`, path: ["Journey", "a new test"] }));
+  for (const after of [
+    [...specs, ...gained],
+    ...gained.map((spec) => [spec, ...specs]),
+    ...specs.map((_, i) => specs.filter((__, j) => j !== i)),
+    specs.filter((spec) => spec.file !== "f3.spec.ts" && spec.file !== "f5.spec.ts"),
+  ])
+    for (const [key, shard] of shardOf(after))
+      if (before.has(key)) assert.equal(shard, before.get(key), key);
 });
 
 test("report identities include project and nested titles", () => {
@@ -220,22 +252,22 @@ test("tests of an independent file may land in different shards, a whole file's 
     "[tablet] > serial.spec.ts > second": 5000,
   };
   const entries = reportEntries(report, timings, (file) => file === "serial.spec.ts");
-  const parts = partitionTests(entries, 3).map((p) => p.entries.map((e) => e.key));
+  const parts = partitionTests(entries, 3, timings).map((p) => p.entries.map((e) => e.key));
   assert.deepEqual(parts, [
     [
       "[desktop] > parallel.spec.ts > a",
       "[desktop] > serial.spec.ts > first",
       "[desktop] > serial.spec.ts > second",
     ],
+    ["[desktop] > parallel.spec.ts > b"],
     [
-      "[desktop] > parallel.spec.ts > b",
+      "[desktop] > parallel.spec.ts > c",
       "[tablet] > serial.spec.ts > first",
       "[tablet] > serial.spec.ts > second",
     ],
-    ["[desktop] > parallel.spec.ts > c"],
   ]);
   // Without the whole-file rule the file would be one 30 s lump.
-  const lumped = partitionTests(reportEntries(report, timings), 3);
+  const lumped = partitionTests(reportEntries(report, timings), 3, timings);
   assert.equal(
     lumped.filter((p) => p.entries.some((e) => e.key.includes("parallel.spec.ts"))).length,
     1,
@@ -308,6 +340,7 @@ test("generated listings: shards together select every test exactly once and who
         const parts = partitionTests(
           reportEntries(report, timings, (file) => whole.includes(file)),
           count,
+          timings,
         );
         const selected = parts.map((p) =>
           playwrightSelection(p.entries.map((e) => e.key), tests),
@@ -347,6 +380,7 @@ test("the real browser suite's shards, as Playwright selects them, run every lis
   const parts = partitionTests(
     reportEntries(report, timings, (file) => wholeFileReason(sources.get(file))),
     verificationPolicy.e2eShards,
+    timings,
   );
   const directory = await mkdtemp(join(tmpdir(), "browser-partition-real-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

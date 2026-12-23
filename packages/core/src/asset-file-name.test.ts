@@ -1,9 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { classIdForAssetPath } from "./asset-catalog";
 import {
-  caseOnlyNameMessage, foldNameCase, nextAssetCopyName, portableNameProblem, portablePathError, portablePathProblem,
+  caseOnlyNameMessage, exportFileStem, foldNameCase, nextAssetCopyName, portableNameProblem, portablePathError, portablePathProblem,
   safeAssetFileStem, safeFolderName, uniqueAssetFileStem,
 } from "./asset-file-name";
+
+describe("exportFileStem", () => {
+  it.each([
+    ["Sum Sprint", "Sum_Sprint"],
+    ["Doom: Remake", "Doom_Remake"],
+    ["What Now?", "What_Now"],
+    ["AC/DC \\ <Live> | \"Loud\" *", "ACDC_Live_Loud"],
+    ["Line\nBreak\tTab", "LineBreakTab"],
+    ["Café 日本", "Café_日本"],
+    ["To Be Continued...", "To_Be_Continued"],
+    ["???", "Game"],
+    ["..", "Game"],
+  ])("starts the file exported from %j with %j", (name, stem) => {
+    expect(exportFileStem(name, "-Web.zip")).toBe(stem);
+  });
+
+  it("leaves room for the suffix in a file name of at most 255 bytes, never cutting a character", () => {
+    expect(exportFileStem("x".repeat(400), "-Web.zip")).toBe("x".repeat(247));
+    expect(exportFileStem("日".repeat(400), "-Web.zip")).toBe("日".repeat(82));
+  });
+});
 
 describe("asset file-name rule", () => {
   it.each([
