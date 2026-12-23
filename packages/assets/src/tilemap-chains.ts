@@ -144,8 +144,11 @@ function chunkOutlines<T>(chunk: ChainChunk, options: LayerCollisionOptions, pur
 function layerOutlines<T>(options: LayerCollisionOptions, purpose: OutlinePurpose<T>, previous?: LayerOutlines<T>): LayerOutlines<T> {
   const chunks = new Map<number, ChunkOutlines<T>>();
   let changed = previous?.chunks.size !== options.chunks.length;
+  // Shapes follow chunk order, so a chunk that was emptied and painted again (it now comes last) is a change too.
+  const order = previous?.chunks.keys();
   for (const chunk of options.chunks) {
     const key = tilemapCellKey(chunk.cx, chunk.cy);
+    if (order?.next().value !== key) changed = true;
     let own = previous?.chunks.get(key);
     if (!own || !sameNumbers(own.tiles, chunk.tiles)) {
       own = chunkOutlines(chunk, options, purpose);
