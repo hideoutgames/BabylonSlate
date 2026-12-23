@@ -892,7 +892,11 @@ export function memoResultExpression(s: CodegenState, key: string, expression: s
     + ` ? (${memo}_v = (${expression}), ${memo}_r = ${bit}) : (${memo}_r |= ${bit})), ${memo}_at = __stmt, ${memo}_v)`;
 }
 
-/** Statement-scoped unboxed vector memo: stores scalar components with zero closure or object allocation. */
+/**
+ * Statement-scoped unboxed vector memo: stores scalar components with no object allocation. Each reader repeats the
+ * setup, so a long one is a helper function, as in `memoExpression`: a chain of shared outputs would else double the
+ * source at every node.
+ */
 export function memoUnboxedVector(s: CodegenState, key: string, vec: UnboxedVector): UnboxedVector {
   const cached = s.memoUnboxedByKey.get(key);
   if (cached) return cached;
@@ -902,10 +906,11 @@ export function memoUnboxedVector(s: CodegenState, key: string, vec: UnboxedVect
         : (["x", "y", "z", "w"] as const);
   const name = `__memo_${s.memoDecls.length}`;
   const slots = axes.map((a) => `${name}_${a}`).join(", ");
-  s.memoDecls.push(`  let ${name}_at = -1, ${slots};`);
   const assigns = axes.map((a) => `${name}_${a} = ${(vec as Record<string, string>)[a]}`).join(", ");
   const compute = vec.setup ? `(${vec.setup}, ${assigns}, ${name}_at = __stmt)` : `(${assigns}, ${name}_at = __stmt)`;
-  const setup = `(${name}_at === __stmt ? 0 : ${compute})`;
+  const helper = compute.length > INLINE_MEMO_LIMIT;
+  s.memoDecls.push(`  let ${name}_at = -1, ${slots};${helper ? ` const ${name} = () => ${compute};` : ""}`);
+  const setup = `(${name}_at === __stmt ? 0 : ${helper ? `${name}()` : compute})`;
   const result: UnboxedVector = vec.kind === "vec2"
     ? { kind: "vec2", x: `${name}_x`, y: `${name}_y`, setup }
     : vec.kind === "vec3"

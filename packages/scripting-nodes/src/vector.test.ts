@@ -389,6 +389,28 @@ describe("vector nodes", () => {
     expect(compiled.anchors.every((anchor) => anchor.line > helperLine)).toBe(true);
   });
 
+  it.each([["rotator.combine", "rotator"], ["math.add", "vec3"]])("a chain of shared %s nodes compiles to source that grows with its length", (typeId, first) => {
+    const registry = createDefaultNodeRegistry();
+    const compiled = (length: number) => {
+      const ids = ["n0", ...Array.from({ length }, (_, index) => `n${index + 1}`)];
+      return compileGraph({
+        id: "g", kind: "event",
+        nodes: [node(registry, "begin", "flow.event.beginPlay"), node(registry, "log", "debug.log"),
+          ...ids.map((id, index) => node(registry, id, index === 0 ? "variables.get" : typeId, index === 0 ? { variableName: "Start", typeId: first, implicitSelf: true } : { aType: "vec3", bType: "vec3" }))],
+        edges: [edge("run", "begin", "execOut", "log", "execIn"), edge("read", ids.at(-1)!, "out", "log", "message"),
+          ...ids.slice(1).flatMap((id, index) => ["a", "b"].map((side) => edge(`${id}${side}`, ids[index]!, index === 0 ? "value" : "out", id, side)))],
+      }, { assetGuid: "a", registry }).source;
+    };
+    const [short, long] = [compiled(4), compiled(16)];
+    expect(long.length).toBeLessThan(5 * short.length);
+    if (typeId !== "math.add") return;
+    const logs: unknown[] = [];
+    (loadModule(compiled(16)).onBeginPlay as (ctx: unknown) => void)({
+      getVariable: () => ({ x: 1, y: 2, z: 3 }), formatValue: (value: unknown) => value, log: (_s: string, _c: string, message: unknown) => logs.push(message),
+    });
+    expect(logs).toEqual([{ x: 65536, y: 131072, z: 196608 }]);
+  });
+
   it("For Loop reads a shared Last Index again after each iteration", () => {
     const registry = createDefaultNodeRegistry();
     // Break's X bounds the loop and its Y feeds the body, so both read Limit
