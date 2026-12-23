@@ -921,6 +921,31 @@ describe("material preview presenter", () => {
     expect(buffer()).toEqual([2048, 1152]);
   });
 
+  it("reads the canvas's size once per layout change, since a read lays out the editor's own changes", async () => {
+    let resized = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(notify: () => void) { resized = notify; }
+      observe() {}
+      disconnect() { disconnect(); }
+    });
+    disposers.push(() => vi.unstubAllGlobals());
+    const host = await previewHost();
+    const canvas = new FakeCanvas();
+    let reads = 0, width = 320;
+    Object.defineProperty(canvas, "clientWidth", { get: () => { reads++; return width; } });
+    const presenter = createMaterialPreviewPresenter(host, canvas as unknown as HTMLCanvasElement);
+    const present = () => { presenter.present({ force: true }); return host.camera.outputRenderTarget!.getSize().width; };
+    expect([present(), present(), present()]).toEqual([320, 320, 320]);
+    expect(reads).toBe(1);
+    width = 200;
+    resized();
+    expect(present()).toBe(200);
+    expect(reads).toBe(2);
+    presenter.dispose();
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+
   it("clears the preview RTT on every scene render", async () => {
     const host = await previewHost();
     expect(host.scene.autoClear).toBe(true);

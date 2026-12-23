@@ -1,6 +1,6 @@
 import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { describe, expect, it } from "vitest";
-import { flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
+import { createRttCanvasBlitter, flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
 
 describe("flipReadPixelsRgba", () => {
   it("copies only the readback view's byte range without changing the allocation", () => {
@@ -43,40 +43,68 @@ describe("flipReadPixelsRgba", () => {
   });
 });
 
-describe("readDrawnTarget", () => {
-  /** A target on an Engine whose GPU has not reached the read yet; only the calls the read makes are modelled. */
-  function drawn(webGLVersion: number) {
-    const calls: string[] = [];
-    let finish: ((pixels: Uint8Array) => void) | undefined;
-    const engine = {
-      webGLVersion,
-      _gl: { RGBA: 6408, UNSIGNED_BYTE: 5121, fenceSync: () => ({}) },
-      bindFramebuffer: () => calls.push("bind"),
-      unBindFramebuffer: () => calls.push("unbind"),
-      _readPixelsAsync: (...args: unknown[]) => {
-        calls.push(`copy ${args.slice(0, 6).join(" ")}`);
-        return new Promise<Uint8Array>((resolve) => { finish = resolve; });
-      },
-    };
-    const target = {
-      renderTarget: {}, getScene: () => ({ getEngine: () => engine }), getSize: () => ({ width: 4, height: 2 }),
-      readPixels: () => { calls.push("blocking read"); return Promise.resolve(new Uint8Array(32)); },
-    } as unknown as RenderTargetTexture;
-    return { calls, target, finish: (pixels: Uint8Array) => finish?.(pixels) };
-  }
+/** A 4 by 2 target on an Engine whose GPU reaches a read only once `finish` runs; the GL calls the read makes are modelled. */
+function drawnTarget(webGLVersion: number) {
+  const calls: string[] = [];
+  let passed = false, lost = false;
+  const drawn = Uint8Array.from({ length: 32 }, (_, index) => index);
+  const gl = {
+    RGBA: 6408, UNSIGNED_BYTE: 5121, PIXEL_PACK_BUFFER: 35051, STREAM_READ: 35041, SYNC_GPU_COMMANDS_COMPLETE: 37143,
+    TIMEOUT_EXPIRED: 37147, CONDITION_SATISFIED: 37148, WAIT_FAILED: 37149,
+    createBuffer: () => ({}), bindBuffer: () => {}, bufferData: () => {}, flush: () => {}, fenceSync: () => ({}),
+    readPixels: () => calls.push("copy"),
+    clientWaitSync: () => (lost ? gl.WAIT_FAILED : passed ? gl.CONDITION_SATISFIED : gl.TIMEOUT_EXPIRED),
+    getBufferSubData: (_target: number, _offset: number, out: Uint8Array) => { if (!lost) out.set(drawn); },
+    isContextLost: () => lost,
+    deleteSync: () => calls.push("free fence"), deleteBuffer: () => calls.push("free buffer"),
+  };
+  const engine = {
+    webGLVersion, _gl: gl, bindFramebuffer: () => calls.push("bind"), unBindFramebuffer: () => calls.push("unbind"),
+  };
+  const target = {
+    renderTarget: {}, getScene: () => ({ getEngine: () => engine }), getSize: () => ({ width: 4, height: 2 }),
+    readPixels: (_face: number, _level: number, out: Uint8Array | null) => { calls.push("blocking read"); return Promise.resolve(out ?? new Uint8Array(32)); },
+  } as unknown as RenderTargetTexture;
+  return { calls, target, drawn, finish: () => { passed = true; }, lose: () => { lost = true; } };
+}
 
-  it("copies behind a fence and frees the framebuffer at once, so a thumbnail never holds the editor for the GPU", async () => {
-    const { calls, target, finish } = drawn(2);
+describe("readDrawnTarget", () => {
+  it("copies behind a fence and frees the framebuffer at once, so a read never holds the editor for the GPU", async () => {
+    const { calls, target, drawn, finish } = drawnTarget(2);
+    let pixels: ArrayBuffer | ArrayBufferView | null | undefined;
+    const read = readDrawnTarget(target).then((value) => { pixels = value; });
+    expect(calls).toEqual(["bind", "copy", "unbind"]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(pixels).toBeUndefined();
+    finish();
+    await read;
+    expect(pixels).toEqual(drawn);
+    expect(calls.slice(3)).toEqual(["free fence", "free buffer"]);
+  });
+
+  it("answers a lost context's read instead of failing it", async () => {
+    const { target, lose } = drawnTarget(2);
     const read = readDrawnTarget(target);
-    expect(calls).toEqual(["bind", "copy 0 0 4 2 6408 5121", "unbind"]);
-    const pixels = Uint8Array.of(1, 2, 3, 4);
-    finish(pixels);
-    expect(await read).toBe(pixels);
+    lose();
+    expect(await read).toEqual(new Uint8Array(32));
   });
 
   it("reads directly on an engine without fences", async () => {
-    const { calls, target } = drawn(1);
+    const { calls, target } = drawnTarget(1);
     expect((await readDrawnTarget(target))!.byteLength).toBe(32);
     expect(calls).toEqual(["blocking read"]);
+  });
+});
+
+describe("createRttCanvasBlitter", () => {
+  it("reads every frame of a live preview behind a fence into one reused buffer", async () => {
+    const { calls, target, drawn, finish } = drawnTarget(2);
+    finish();
+    const blitter = createRttCanvasBlitter();
+    const first = await blitter.read(target) as Uint8Array;
+    const second = await blitter.read(target) as Uint8Array;
+    expect(calls).not.toContain("blocking read");
+    expect(second).toEqual(drawn);
+    expect(second.buffer).toBe(first.buffer);
   });
 });

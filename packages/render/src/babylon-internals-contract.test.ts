@@ -328,7 +328,7 @@ const INVENTORY: Record<string, Row[]> = {
   "environment-prefilter.ts": [field("Engine", "_features", "object"), field("BaseTexture", "_texture", "null"), referenced("BaseTexture", "_prefiltered")],
   "fbx-conversion.ts": [referenced("InternalTexture", "_buffer")],
   "first-draw-stats.ts": [field("Engine", "_compiledEffects", "object"), referenced("Engine", "_currentEffect")],
-  "flip-read-pixels.ts": [method("Engine", "_readPixelsAsync"), referenced("Engine", "_gl")],
+  "flip-read-pixels.ts": [referenced("Engine", "_gl"), field("Engine", "_lazyClearArmed", "boolean"), method("Engine", "_flushLazyClear")],
   "foliage-fade.ts": [
     field("SubMesh", "_drawWrappers", "array"), method("MaterialPluginBase", "_enable"), referenced("PushMaterial", "_renderId"),
     field("DrawWrapper", "_wasPreviouslyReady", "boolean"), field("DrawWrapper", "_wasPreviouslyUsingInstances", "null"),

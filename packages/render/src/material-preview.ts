@@ -746,12 +746,12 @@ export interface MaterialPreviewPresenter {
 }
 
 function previewBufferSize(
-  canvas: HTMLCanvasElement,
+  css: { width: number; height: number },
   maxSize: number,
   pixelRatio = 1,
 ): { width: number; height: number } | null {
-  const width = Math.floor((canvas.clientWidth || 0) * pixelRatio);
-  const height = Math.floor((canvas.clientHeight || 0) * pixelRatio);
+  const width = Math.floor(css.width * pixelRatio);
+  const height = Math.floor(css.height * pixelRatio);
   if (width <= 0 || height <= 0) return null;
   const longest = Math.max(width, height);
   const scale = longest > maxSize ? maxSize / longest : 1;
@@ -833,10 +833,20 @@ export function createMaterialPreviewPresenter(
     options.onError?.(message);
   };
   const blitter = createRttCanvasBlitter();
+  // Reading the canvas's size lays out whatever the editor changed since the last layout (a playhead moves every
+  // frame), so it is read again only once a layout has changed it.
+  let cssSize: { width: number; height: number } | null = null;
+  const resizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => { cssSize = null; });
+  resizes?.observe(canvas);
+  const canvasSize = () => {
+    const size = cssSize ?? { width: canvas.clientWidth || 0, height: canvas.clientHeight || 0 };
+    if (resizes) cssSize = size;
+    return size;
+  };
   // A flat preview draws at the canvas's device pixels (up to MATERIAL_PREVIEW_FLAT_MAX_SIZE), any other at CSS pixels.
   const bufferSize = () => host.flat === true
-    ? previewBufferSize(canvas, MATERIAL_PREVIEW_FLAT_MAX_SIZE, canvas.ownerDocument?.defaultView?.devicePixelRatio || 1)
-    : previewBufferSize(canvas, maxSize);
+    ? previewBufferSize(canvasSize(), MATERIAL_PREVIEW_FLAT_MAX_SIZE, canvas.ownerDocument?.defaultView?.devicePixelRatio || 1)
+    : previewBufferSize(canvasSize(), maxSize);
 
   const releaseRtt = () => {
     rttGeneration += 1;
@@ -971,6 +981,7 @@ export function createMaterialPreviewPresenter(
     },
     dispose: () => {
       disposed = true;
+      resizes?.disconnect();
       releaseRtt();
     },
   };
