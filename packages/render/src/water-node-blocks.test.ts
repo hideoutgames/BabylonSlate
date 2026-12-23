@@ -17,7 +17,7 @@ import { acquireAuthoredMaterialVariant, acquireWaterVariant, compileMaterialPla
 import { MaterialLibrary } from "./material-library";
 import { updateSceneRenderingSettings } from "./render-settings";
 import { createWaterMesh, sceneWaterSamplesSceneCopy, setSceneWaterDebug, updateSceneWater, waterMeshReflectsObjects, waterMeshSamplesSceneCopy } from "./water-mesh";
-import { materialSceneCopyUse, meshWaterNodeSurface, WaterCoverageBlock, WaterCutBlock } from "./water-node-blocks";
+import { materialSceneCopyUse, meshWaterNodeSurface, WaterCoverageBlock, WaterCutBlock, WaterReflectionBlock } from "./water-node-blocks";
 import { createWaterRemovalMesh } from "./water-removal-mesh";
 import type { WaterField } from "./water-field";
 import { placeholderField, waterGridOffset } from "./water-material";
@@ -396,6 +396,34 @@ describe("Water material nodes", () => {
     updateSceneWater(scene);
     expect(meshWaterNodeSurface(lake)?.flat).toBe(false);
     expect(dirty).toHaveBeenCalledTimes(2);
+  });
+
+  it("bind each body's own water when bodies share a frozen Material, for the sub-mesh drawn", async () => {
+    // The break: the editor viewport freezes its Materials, and Babylon skips a frozen one's blocks for the next mesh.
+    const scene = host(), own = createDefaultWaterDefinition();
+    overlook(scene);
+    updateSceneRenderingSettings(scene, { water: { blendDistance: 0 } });
+    const result = compile(scene, graph(["waterColors", "waterReflection"], [["waterColors", "shallowColor", "baseColor"], ["waterReflection", "color", "emissive"]]));
+    expect(await result.ready).toEqual([]);
+    const body = (name: string, shallowColor: [number, number, number]) =>
+      createWaterMesh(scene, name, normalizeWaterBody({ resolution: 8 }), { ...own, shallowColor }, result.material);
+    const red = body("red", [1, 0, 0]), blue = body("blue", [0, 0, 1]);
+    blue.position.x = 100 * 100;
+    updateSceneWater(scene);
+    const effect = await programFor(result.material, red);
+    expect(await programFor(result.material, blue)).toBe(effect);
+    result.material.freeze();
+    const colors = new Map<string, number[]>();
+    vi.spyOn(effect, "setFloat4").mockImplementation((name, x, y, z) => { colors.set(name, [x, y, z]); return effect; });
+    const reflections = vi.spyOn(WaterReflectionBlock.prototype, "bind");
+    for (const [mesh, color] of [[red, [1, 0, 0]], [blue, [0, 0, 1]], [red, [1, 0, 0]]] as const) {
+      reflections.mockClear();
+      result.material.bindForSubMesh(mesh.computeWorldMatrix(true), mesh, mesh.subMeshes[0]!);
+      expect(colors.get("hapticWaterNodeShallowColor"), mesh.name).toEqual(color);
+      // The sub-mesh's defines say whether it takes the view's mirror: without them a rebind would turn the mirror off.
+      expect(reflections.mock.calls.length).toBeGreaterThan(0);
+      for (const call of reflections.mock.calls) expect([call[2], call[3]]).toEqual([mesh, mesh.subMeshes[0]]);
+    }
   });
 
   it("ask for the view's scene copy as built-in water does, only from alpha-blended water", () => {
