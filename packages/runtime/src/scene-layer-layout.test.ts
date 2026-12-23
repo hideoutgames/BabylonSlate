@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { ClassRegistry, World, type Actor, type ActorComponent } from "@haptic/object-model";
+import { Actor, ClassRegistry, World, type ActorComponent } from "@haptic/object-model";
 import { SceneLayerLayout } from "./scene-layer-layout";
+import { ACTOR_LAYOUT_VARIABLES } from "./scene-layer-layout-inputs";
 import { SceneLayerWrites } from "./scene-layer-writes";
 import { sceneLayerActors } from "./world-layer-index";
 
@@ -29,6 +30,27 @@ describe("runtime layout ownership", () => {
     layout.update("layer-a", world.getActors());
     expect(a.child.transform.position.x).toBe(7);
     expect(b.child.transform.position.x).not.toBe(9);
+  });
+
+  it("hears of writes to every variable of an actor that it reads, and to no other", () => {
+    const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() }), writes = new SceneLayerWrites(world), layout = new SceneLayerLayout(writes);
+    const actor = world.createActor({ guid: "a", classId: "SceneLayerActor", sceneLayerId: "layer", variables: { parentId: "gone", itemIndex: 1, virtualizedContainerId: "list" } });
+    actor.attachComponent(world.createComponent({ guid: "panel", classId: "2DPanelComponent" }));
+    world.spawnActorNow(actor);
+    const read = new Set<string>(), getVariable = Actor.prototype.getVariable;
+    const spy = vi.spyOn(Actor.prototype, "getVariable").mockImplementation(function (this: Actor, name: string) { read.add(name); return getVariable.call(this, name); });
+    try {
+      layout.update("layer", sceneLayerActors(world, "layer"));
+      actor.setVariable("itemIndex", 2);
+      layout.update("layer", sceneLayerActors(world, "layer"));
+    } finally { spy.mockRestore(); }
+    // `visible` is the layout's own to write.
+    read.delete("visible");
+    expect([...read].sort()).toEqual([...ACTOR_LAYOUT_VARIABLES].sort());
+    actor.setVariable("Health", 3);
+    expect(writes.written("layer").size).toBe(0);
+    actor.setVariable("visibility", "hidden");
+    expect([...writes.written("layer")]).toEqual([actor]);
   });
 
   it("keeps the rest of a slotted pose's design when only its Z (the Z-Order) is written", () => {

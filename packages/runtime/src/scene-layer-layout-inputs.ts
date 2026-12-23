@@ -106,6 +106,14 @@ function sameGridFill(value: readonly unknown[], read: readonly unknown[]): bool
  */
 export const holdsLayoutDesign = (actor: Actor): boolean => actor.scriptTransform !== actor.transform;
 
+/**
+ * The variables of an actor that the functions below read. `SceneLayerWrites` hears of writes to these alone, so a
+ * script's own variables, which every actor of a game may write each tick, cost the layers nothing.
+ */
+export const ACTOR_LAYOUT_VARIABLES: ReadonlySet<string> = new Set([
+  "name", "parentId", "layoutSlot", "layoutContainer", "layoutSize", "canvasSlot", "enabled", "visibility", "itemIndex", "virtualizedContainerId",
+]);
+
 export const actorLayoutName = (actor: Actor): string => String(actor.getVariable("name") ?? "");
 
 export function actorLayoutParentId(actor: Actor): string | null {
