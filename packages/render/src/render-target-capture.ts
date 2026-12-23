@@ -1,6 +1,7 @@
 import { activeRenderFrameCapture } from "./render-frame-report";
 import { isSceneGameTimePaused } from "./scene-game-time";
-import { pinFloatingOrigin } from "./scene-readiness-signal";
+import { pinFloatingOrigin, sceneReadinessRevision } from "./scene-readiness-signal";
+import { forgetWholePass, reflectionDrewWhole } from "./reflection-pass-readiness";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Constants } from "@babylonjs/core/Engines/constants";
@@ -1141,6 +1142,7 @@ export class RenderTargetCaptures {
     const source = mesh.isAnInstance ? (mesh as InstancedMesh).sourceMesh : mesh;
     if (source.getMaterialForRenderPass(pass) !== material || (material === slots && slots.subMaterials !== children)) {
       target.texture.setMaterialForRendering(mesh, material);
+      forgetWholePass(target.texture);
       return;
     }
     for (const subMesh of source.subMeshes ?? []) {
@@ -1250,7 +1252,9 @@ export class RenderTargetCaptures {
       engine.setDepthBuffer(true);
       engine.setDepthWrite(true);
       engine.setColorWrite(true);
-      ready = (!conversion || conversion.ready(output!.linear)) && pass.isReadyForRendering();
+      ready = (!conversion || conversion.ready(output!.linear)) &&
+        (pass.particleSystemList ?? []).every((system) => system.isReady()) &&
+        reflectionDrewWhole(pass, sceneReadinessRevision(this.scene), false);
       if (!ready) return;
       pass.renderPrepared();
       if (!conversion) return;
