@@ -61,6 +61,10 @@ vi.mock("../context/prefab-editing-context", () => ({
 }));
 vi.mock("../context/graph-editing-context", () => ({
   GraphEditingProvider: state.passthrough,
+  useGraphEditing: () => ({ setSelectedMemberId: () => {} }),
+}));
+vi.mock("../context/project-search-context", () => ({
+  useProjectSearch: () => ({ pendingTarget: null, clearPendingTarget: () => {} }),
 }));
 vi.mock("../context/scene-editing-context", () => ({
   SceneEditingProvider: (props: {

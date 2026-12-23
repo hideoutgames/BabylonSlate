@@ -43,7 +43,7 @@ const ProjectSearchContext = createContext<ProjectSearchContextValue | null>(
 );
 
 export function ProjectSearchProvider({ children }: { children: ReactNode }) {
-  const { openDocument, setActiveDocument, setSceneMode, getOpenDocuments } = useDocumentActions();
+  const { openDocument, setActiveDocument, getOpenDocuments } = useDocumentActions();
   const { searchIndex, assetRegistry } = useRegistryState();
   const { setFocusDiagnostic } = useValidation();
   const [pendingTarget, setPendingTarget] = useState<SearchOpenTarget | null>(
@@ -119,8 +119,8 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       const actorId = sceneFocusActorId(entry.target);
       const reveal = revealAssetFromTarget(entry.target);
       const nodeId = graphFocusNodeId(entry.target);
-      // A member with no node to go to is selected in the Class window once its document shows.
-      if (actorId || reveal || (entry.target.kind === "script-member" && !nodeId)) {
+      // Shown once the document's tab is there (`PendingSceneSearchFocus`, `PendingScriptSearchFocus`).
+      if (actorId || reveal || entry.target.kind === "script-member" || opensScriptMode(entry.target)) {
         setPendingTarget(entry.target);
       }
 
@@ -146,13 +146,12 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
             label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
           });
         }
-        if (opensScriptMode(entry.target)) setSceneMode(id, "script");
         return;
       }
 
       setActiveDocument(CONTENT_BROWSER_ID);
     },
-    [getOpenDocuments, openDocument, setActiveDocument, setFocusDiagnostic, setSceneMode],
+    [getOpenDocuments, openDocument, setActiveDocument, setFocusDiagnostic],
   );
 
   const revealAsset = useCallback((guid: string, path: string) => {

@@ -78,6 +78,10 @@ test.describe("Global project search", () => {
       const document = await decodeAssetDocument(files.get(path)!);
       files.set(path, await encodeAssetDocument({ ...document, payload: change(document.payload) }, { parentClass: path === MAIN_CLASS_FILE ? "Actor" : null }));
     }
+    // A second Scene with a script of its own.
+    const main = await decodeAssetDocument(files.get(MAIN_SCENE_FILE)!);
+    const cave = { ...main, guid: "00000000-0000-4000-8000-0000000000ca", name: "Cave", payload: { ...main.payload, script: script("Cave") } };
+    files.set("assets/Cave.scene.hasset", await encodeAssetDocument(cave));
     await openMinimalTestProject(page, files);
     const search = async (text: string, group: string) => {
       await openGlobalSearch(page);
@@ -96,6 +100,21 @@ test.describe("Global project search", () => {
     await expect(selectedNode("Scene-input")).toBeVisible({ timeout: 10_000 });
     await search("Scene message", "graph-node");
     await expect(selectedNode("Scene-log")).toBeVisible({ timeout: 10_000 });
+    // An actor of it shows in Design, as Script mode has none.
+    await openGlobalSearch(page);
+    await page.getByTestId("global-search-query").fill("main.scene");
+    await page.getByTestId("global-search-item-actor:00000000-0000-4000-8000-000000000001:actor-1").click();
+    await expect(page.getByTestId("scene-mode-select")).toContainText("Design", { timeout: 10_000 });
+    await expect(page.getByTestId("tree-row-actor:actor-1")).toHaveAttribute("aria-selected", "true", { timeout: 10_000 });
+
+    // With unsaved changes the open Scene asks first, and the other Scene still opens in Script mode at the variable.
+    await page.getByTestId("tree-row-actor:actor-1").hover();
+    await page.getByTestId("outliner-menu-actor-1").click();
+    await page.getByTestId("outliner-duplicate-actor-1").click();
+    await search("Cave Speed", "variable");
+    await page.getByTestId("dirty-discard").click();
+    await expect(page.getByTestId("scene-mode-select")).toContainText("Script", { timeout: 20_000 });
+    await expect(member("Cave-variable")).toHaveAttribute("aria-selected", "true", { timeout: 10_000 });
 
     // A Class's, opened from there.
     await search("Class Speed", "variable");
