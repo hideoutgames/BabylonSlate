@@ -1,9 +1,11 @@
 import {
   createSkyboxFaceTextureResult,
+  encodeGlbJsonBin,
   newAssetGuid,
   normalizeAnimationPayload,
   normalizeFontPayload,
   normalizeModelPayload,
+  splitGlbJsonBin,
 } from "@haptic/assets";
 import { SKYBOX_FACE_KEYS, UNITS_PER_METRE } from "@haptic/core";
 import { bundledAsciiTypeFace } from "@haptic/render/default-typeface";
@@ -154,6 +156,12 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
     }
   }
 
+  const present = withBoxCollision(await host.loadBytes(holidayModelPath("present-a-cube")));
+  assets.collisionPresent = single(await ctx.importFile(MODELS, "FT_CollisionPresent.glb", present, {
+    modelImportScale: host.modelImportScale,
+    sidecars,
+  }), "Model").header.guid;
+
   await importKayKit(ctx);
   await importVelociraptor(ctx);
 
@@ -181,6 +189,22 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
     pixelSize: ark.pixelSize,
   });
   assets.fonts.arkPixel = arkFont.header.guid;
+}
+
+/**
+ * A GLB whose every mesh node gets a second one with the same mesh, named `UBX_` as an artist names a box collision
+ * mesh: the import makes a box Collider of each and draws only the first. No geometry is made.
+ */
+function withBoxCollision(glb: Uint8Array): Uint8Array {
+  const split = splitGlbJsonBin(glb);
+  if (!split) throw new Error("FeatureTest collision source is not a GLB.");
+  const nodes = split.json.nodes as Array<{ name?: string; mesh?: number; children?: number[] }>;
+  for (const node of [...nodes]) {
+    if (node.mesh === undefined) continue;
+    node.children = [...(node.children ?? []), nodes.length];
+    nodes.push({ name: `UBX_${node.name}`, mesh: node.mesh });
+  }
+  return encodeGlbJsonBin(split.json, split.bin);
 }
 
 /**
