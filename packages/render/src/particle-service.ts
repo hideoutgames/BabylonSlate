@@ -215,6 +215,8 @@ type GraphSlot = SlotBase & {
   parameterBlocks: Map<string, ParticleInputBlock[]>;
   /** The effect scale particles are born with (`installParticleGraphEffectScale`). */
   bornScale: ParticleGraphEffectScale;
+  /** Its Spawn Emitter nodes that can spawn. */
+  triggers: readonly SpawnTrigger[];
 };
 type SlotRecord = BasicSlot | GraphSlot;
 /** A new native slot and, for graphs, Babylon's build promises. */
@@ -376,12 +378,13 @@ const tallyActive = (record: SlotRecord, tally: RecordTally): void => {
 /**
  * Whether stopped slots have no particles left. A claimed GPU ring always reports its capacity,
  * so GPU slots wait the lifetime bound; CPU slots (the Basic fallback and every Particle Graph)
- * count live particles. A system stopped before it started (paused) never emitted.
+ * count live particles, and a graph's last ones may have asked for spawns this frame has yet to
+ * create. A system stopped before it started (paused) never emitted.
  */
 const slotsDrained = (records: readonly SlotRecord[]): boolean => records.every((record) => !record.started ||
   (record.kind === "basic" && record.gpu
     ? record.system.getActiveCount() === 0 || record.drainedTime > record.lifetime
-    : record.system.getActiveCount() === 0));
+    : record.system.getActiveCount() === 0 && !(record.kind === "graph" && record.triggers.some((trigger) => trigger.queued.length))));
 /** A frame of a hidden effect: nothing new comes out, and a GPU slot's clocks run on without the draws that step it. */
 const stepHidden = (record: SlotRecord): void => {
   if (!record.stopped) record.system.manualEmitCount = 0;
@@ -1704,7 +1707,7 @@ export class ParticleService {
     return {
       record: { kind: "graph", gpu: false, index: slot.index, emitterGuid: slot.guid, system, lease,
         set: realized.set, compileKey: plan.hash, materialGuid, document, parameterBlocks: realized.parameterBlocks,
-        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, cancel: [closeTriggers],
+        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, triggers, cancel: [closeTriggers],
         manual: createManualEmission(system, () => rate ? rate.call(system) : system.emitRate), requestedBurst: 0 },
       buildReady: realized.buildReady,
     };

@@ -8,7 +8,7 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeParticleEmitterPayload, type ParticleLibrary, type ParticleLibraryEmitter } from "@haptic/assets";
-import { createDefaultParticleGraphDocument, type ParticleGraphDocument } from "@haptic/particle-graph";
+import { createDefaultParticleGraphDocument, withParticleSpawnPreset, type ParticleGraphDocument } from "@haptic/particle-graph";
 import { PARTICLE_UPDATE_SPEED } from "@haptic/core";
 import { createTestEngine } from "./test-support/test-engine";
 import { ParticleService, type ParticlePlaybackEndedReport } from "./particle-service";
@@ -1028,12 +1028,14 @@ describe("Spawn Emitter", () => {
     );
   };
   /** With `shared`, one Material per guid and instance key, held while any lease of it is, as the Material library keeps them. */
-  function spawnService(edit: (document: ParticleGraphDocument) => void, extra: Record<string, ParticleLibraryEmitter> = { spark }, shared = false) {
+  function spawnService(edit: (document: ParticleGraphDocument) => void, extra: Record<string, ParticleLibraryEmitter> = { spark }, shared = false,
+    moved: () => Scene | null = () => null) {
     const host = createTestEngine();
     const diagnostics: Array<{ code: string; assetGuid?: string }> = [];
     const leases: string[] = [];
+    let held = 0;
     const materials = new Map<string, { resource: NodeMaterial; holders: number }>();
-    const service = new ParticleService({ scene: host.scene, gpuSupported: false,
+    const service = new ParticleService({ scene: host.scene, gpuSupported: false, sceneForSlot: () => moved() ?? host.scene,
       acquireMaterial: (guid, owner) => {
         const key = `${guid}|${owner.instanceKey}`;
         leases.push(key);
@@ -1045,16 +1047,18 @@ describe("Spawn Emitter", () => {
           entry = { resource, holders: 0 };
           if (shared) materials.set(key, entry);
         }
-        const held = entry;
-        held.holders += 1;
+        const lent = entry;
+        lent.holders += 1;
+        held += 1;
         let released = false;
-        return { key: `material:${key}`, resource: held.resource, release: () => {
+        return { key: `material:${key}`, resource: lent.resource, release: () => {
           if (released) return;
           released = true;
-          held.holders -= 1;
-          if (held.holders > 0) return;
+          held -= 1;
+          lent.holders -= 1;
+          if (lent.holders > 0) return;
           materials.delete(key);
-          held.resource.dispose();
+          lent.resource.dispose();
         } };
       },
       onDiagnostic: (diagnostic) => diagnostics.push(diagnostic) });
@@ -1063,7 +1067,7 @@ describe("Spawn Emitter", () => {
     service.setLibrary({ ...library, emitters: new Map([...library.emitters, ...Object.entries(extra)]) });
     service.handleCommand({ type: "assignParticle", actorGuid: "actor", componentId: "particle", slotId: 1, particleSystemGuid: "system", play: true });
     const frame = () => { host.scene.onBeforeRenderObservable.notifyObservers(host.scene); host.scene.onAfterRenderObservable.notifyObservers(host.scene); };
-    return { service, scene: host.scene, diagnostics, leases, frame };
+    return { service, scene: host.scene, diagnostics, leases, frame, held: () => held };
   }
   const spawnedNodes = (scene: Scene) => scene.meshes.filter((mesh) => mesh.name.startsWith("particleSpawn:"));
   /** Renders `frames` frames: simulation, then the service's after-render work, then microtasks. */
@@ -1168,5 +1172,38 @@ describe("Spawn Emitter", () => {
     service.handleCommand({ type: "assignParticle", actorGuid: "actor", componentId: "particle", slotId: 1, particleSystemGuid: null });
     expect(spawnedNodes(scene)).toHaveLength(0);
     expect(scene.particleSystems).toEqual([]);
+  });
+
+  /** Rockets: a one-shot graph of a few particles in 0.13 s, each dying after 0.5 s and spawning a spark there. */
+  const rockets = (properties: Record<string, unknown> = {}) => (document: ParticleGraphDocument) => {
+    firing({ limit: 64, ...properties })(document);
+    Object.assign(document, withParticleSpawnPreset(document, "spawn", "death"));
+    document.settings = { ...document.settings, loop: "once", duration: 0.13 };
+    const create = document.nodes.find((node) => node.id === "create")!;
+    create.properties = { ...create.properties, "default:emitRate": [30], "default:lifetime": [0.5] };
+  };
+  /** The rockets, a count of every spark they spawn, and their component's commands. */
+  function launch(properties?: Record<string, unknown>, moved?: () => Scene | null) {
+    const f = spawnService(rockets(properties), { spark }, false, moved);
+    const sparks = new Set<unknown>();
+    f.scene.onNewMeshAddedObservable.add((mesh) => { if (mesh.name.startsWith("particleSpawn:")) sparks.add(mesh); });
+    const target = { actorGuid: "actor", componentId: "particle" };
+    return { ...f, sparks, state: () => f.service.playbackState("actor", "particle"),
+      run: (frames: number) => run(f.scene, f.frame, frames),
+      play: (playing: boolean) => f.service.handleCommand({ type: "setParticlePlaying", ...target, playing }),
+      assign: (guid: string | null) => f.service.handleCommand({ type: "assignParticle", ...target, slotId: 1, particleSystemGuid: guid, play: true }),
+      /** What a visual change on the actor does: its new visual root is bound to the slot. */
+      changeVisual: () => f.service.bindSlot(1, MeshBuilder.CreateBox("visual", {}, f.scene)) };
+  }
+
+  it("spawns for every particle that dies after the emitter stopped, the last one included", async () => {
+    const f = launch();
+    await f.run(20);
+    expect(f.state()).toBe("draining");
+    const flying = (f.scene.particleSystems[0] as ParticleSystem).getActiveCount();
+    expect(flying).toBeGreaterThan(1);
+    expect(f.sparks.size).toBe(0);
+    await f.run(40);
+    expect(f.sparks.size).toBe(flying);
   });
 });
