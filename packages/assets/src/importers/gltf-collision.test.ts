@@ -211,6 +211,19 @@ describe("KHR_physics_rigid_bodies", () => {
   });
 });
 
+it("leaves no Material of a mesh only a physics collider names", async () => {
+  const { json, bin } = splitGlbJsonBin(sceneGlb([{ ...ROCK, material: 1 }, { name: "Hull", mesh: boxMesh([2, 2, 2]), material: 0 }], {
+    materials: [{ name: "Debug" }, { name: "Moss" }], extensionsUsed: ["KHR_physics_rigid_bodies"],
+  }))!;
+  const hull = (json.nodes as Json[])[1]!;
+  hull.extensions = { KHR_physics_rigid_bodies: { collider: { geometry: { mesh: hull.mesh, convexHull: true } } } };
+  delete hull.mesh;
+  const { payload, source } = modelOf(await importRock(encodeGlbJsonBin(json, bin)));
+  expect(payload.simpleColliders).toMatchObject([{ kind: "generated", name: "Hull" }]);
+  expect(payload.materialSlots.map(({ name }) => name)).toEqual(["Moss"]);
+  expect(source.meshes).toMatchObject([{ primitives: [{ material: 0 }] }]);
+});
+
 describe("a Model imported from a file with collision meshes", () => {
   const textured = {
     images: ["Bark", "Checker", "Dirt"].map((name) => ({ name, mimeType: "image/png", uri: `data:image/png;base64,${btoa(String.fromCharCode(...ONE_BY_ONE_PNG))}` })),

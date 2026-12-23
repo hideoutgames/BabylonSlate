@@ -64,7 +64,7 @@ These sources create a static body on their own, so they need no Rigid Body:
 
 A Collider on the same actor adds its shape to that static body, so it can be a trigger volume without a Rigid Body. A **Mesh** set to **No Collision** supplies no body, so its Collider still needs a Rigid Body.
 
-A Mesh set to **Use Simple Collision** builds a body only when its Model has simple collision shapes. A Model imported with a skeleton starts with none: add shapes in the Model's **Colliders**, or use **Use Complex Collision**. Mesh collision is 3D only.
+A Mesh set to **Use Simple Collision** builds a body only when its Model has simple collision shapes. They come from the [collision meshes](../assets/model.md#collision-meshes) in the Model's file, or from its hull. A Model imported with a skeleton and no collision meshes starts with none: add shapes in the Model's **Colliders**, or use **Use Complex Collision**. Mesh collision is 3D only.
 
 ::: tip
 A Ground shape placed from **Place Actors** does not stop anything until you give it collision. Set its Mesh **Collision** to **Use Simple Collision**.
