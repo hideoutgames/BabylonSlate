@@ -1,5 +1,5 @@
 import { newProjectDefaultFontGuid } from "@haptic/assets";
-import { createEmptyProject, normalizeRenderEffectsSettings, type ProjectSettings, type RenderEffectsSettings } from "@haptic/core";
+import { createEmptyProject, normalizeRenderEffectsSettings, type ProjectMetadata, type ProjectSettings, type RenderEffectsSettings } from "@haptic/core";
 import { defaultEngineSettings, type EngineSettings } from "@haptic/vfs";
 import { jsonEqual } from "./component-overrides";
 
@@ -39,21 +39,19 @@ export function projectSettingDefaults(): ProjectSettings {
   return projectDefaults;
 }
 
-let project2dDefaults: ProjectSettings | undefined;
+const kindDefaults = new Map<string, ProjectSettings>();
 
 /**
- * The defaults that depend on the kind of project: a new 2D project starts in Display Space without effects and with
- * Pixel-Perfect Mode on, any other in Scene Linear with Bloom and Ambient Occlusion and with it off. A project does not
- * say which it was, so most of those four settings decide: changing one offers a Reset of that one only, and an
- * untouched project of either kind offers none.
+ * The defaults that depend on how the project was created (`metadata.createdAs`): a 2D or Pixel Art Optimized project
+ * starts in Display Space without effects and with Pixel-Perfect Mode on, any other in Scene Linear with Bloom and
+ * Ambient Occlusion and with it off.
  */
-export function projectKindDefaults({ render, twoD }: Pick<ProjectSettings, "render" | "twoD">): {
+export function projectKindDefaults({ createdAs }: Pick<ProjectMetadata, "createdAs">): {
   effects: RenderEffectsSettings;
   pixelPerfect: boolean;
 } {
-  const { colorPipeline, bloom, ambientOcclusion } = normalizeRenderEffectsSettings(render.effects);
-  const signs = [twoD.pixelPerfect, colorPipeline.mode === "displaySpace", !bloom.enabled, !ambientOcclusion.enabled].filter(Boolean).length;
-  const is2d = signs > 2 || (signs === 2 && twoD.pixelPerfect);
-  const start = is2d ? (project2dDefaults ??= createEmptyProject("", { kind: "2d" }).settings) : projectSettingDefaults();
+  const key = `${createdAs?.kind ?? ""}/${createdAs?.pixelArt === true}`;
+  let start = kindDefaults.get(key);
+  if (!start) kindDefaults.set(key, start = createEmptyProject("", { kind: createdAs?.kind, pixelArt: createdAs?.pixelArt }).settings);
   return { effects: normalizeRenderEffectsSettings(start.render.effects), pixelPerfect: start.twoD.pixelPerfect };
 }

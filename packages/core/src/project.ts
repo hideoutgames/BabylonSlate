@@ -48,6 +48,8 @@ export interface ProjectMetadata {
   createdAt: string;
   updatedAt: string;
   appearance?: ProjectAppearance;
+  /** What Create Project made it as, where that was not a plain 3D project: its settings' Resets restore that start. */
+  createdAs?: { kind?: "2d"; pixelArt?: true };
 }
 
 export interface TextureProjectSettings {
@@ -1202,6 +1204,9 @@ export function createEmptyProject(
       version: "1.0.0",
       createdAt: now,
       updatedAt: now,
+      ...(options?.kind === "2d" || options?.pixelArt
+        ? { createdAs: { ...(options.kind === "2d" ? { kind: "2d" as const } : {}), ...(options.pixelArt ? { pixelArt: true as const } : {}) } }
+        : {}),
     },
     settings: options?.pixelArt ? pixelArtProjectSettings(settings) : settings,
     scenes: [MAIN_SCENE_FILE],

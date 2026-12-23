@@ -33,7 +33,10 @@ function PanelHeightHandle({ height }: { height: number }) {
         event.currentTarget.setPointerCapture?.(event.pointerId);
       }}
       onPointerMove={(event: PointerEvent) => {
-        if (dragging.current) playTools.setHeight((window.innerHeight - event.clientY) / window.innerHeight);
+        if (!dragging.current) return;
+        playTools.setHeight((window.innerHeight - event.clientY) / window.innerHeight);
+        // Over the whole screen this handle goes, and with it the release that would end the drag.
+        if (playTools.getSnapshot().fullScreen) end();
       }}
       onPointerUp={end}
       onPointerCancel={end}

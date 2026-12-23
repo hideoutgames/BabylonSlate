@@ -94,6 +94,13 @@ test.describe("Compiler Results", () => {
         return box !== null && view !== null && box.y >= view.y && box.y + box.height <= view.y + view.height;
       })
       .toBe(true);
+    // Closing the window gives the graph its size back, and the view goes back with it.
+    const output = graph.locator('.react-flow__node[data-id="output"]');
+    const top = async () => ((await output.boundingBox())?.y ?? 0) - ((await graph.boundingBox())?.y ?? 0);
+    const moved = await top();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect.poll(top).toBeGreaterThan(moved + 20);
   });
 
   test("the window keeps to its tabs while there is nothing to report; its arrow, its tab and a first result open it", async ({ page }) => {

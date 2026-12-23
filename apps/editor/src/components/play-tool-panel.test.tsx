@@ -123,6 +123,9 @@ it("takes its height from its top edge, within bounds, fills the screen past the
     fireEvent.pointerDown(handle, { pointerId: 2, clientY: 800 });
     fireEvent.pointerMove(handle, { pointerId: 2, clientY: 20 });
     expect(playTools.getSnapshot().fullScreen).toBe(true);
+    // The handle is gone with its release, so the drag is kept as it fills the screen.
+    expect(screen.queryByRole("separator", { name: "Panel Height" })).toBeNull();
+    expect(arranged).toHaveBeenLastCalledWith({ fullScreen: true, height: PLAY_PANEL_HEIGHT.min, statsExpanded: false });
   } finally {
     vi.unstubAllGlobals();
     stop();

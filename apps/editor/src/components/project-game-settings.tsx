@@ -159,7 +159,7 @@ export function ProjectGameSettings({
           <SettingsField
             name="Pixel-Perfect Mode"
             orientation="horizontal"
-            reset={settingReset(twoD.pixelPerfect, projectKindDefaults(projectDocument.settings).pixelPerfect, (pixelPerfect) => updateProjectSettings({ twoD: { ...twoD, pixelPerfect } }))}
+            reset={settingReset(twoD.pixelPerfect, projectKindDefaults(projectDocument.metadata).pixelPerfect, (pixelPerfect) => updateProjectSettings({ twoD: { ...twoD, pixelPerfect } }))}
           >
           <LabelHint hint={PIXEL_PERFECT_HINT}>
             <FieldLabel htmlFor="settings-pixel-perfect">
