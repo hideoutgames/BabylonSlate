@@ -54,9 +54,9 @@ function operation(method: string, title: string, valueType?: PinType): NodeDefi
       ctx.emit(`const ${result} = (yield ctx.${method}(${args}));`);
       ctx.emit(`${ctx.output("error")} = ${result}.ok ? "" : ${result}.error.message;`);
       ctx.emit(`${ctx.output("errorCode")} = ${result}.ok ? "" : ${result}.error.code;`);
-      if (method === "loadGame") {
+      if (method === "loadGame" && valueType) {
         // Save holds a SaveGameInfo alone, as List Saves gives it.
-        ctx.emit(`const { actorsRestored: ${result}_restored, savedScene: ${result}_scene, ...${result}_info } = ${result}.ok ? ${result}.value : { actorsRestored: false, savedScene: "" };`);
+        ctx.emit(`const { actorsRestored: ${result}_restored = false, savedScene: ${result}_scene = "", ...${result}_info } = ${result}.ok ? ${result}.value : ${defaultValueLiteral(valueType)};`);
         ctx.emit(`${ctx.output("value")} = ${result}_info;`);
         ctx.emit(`${ctx.output("actorsRestored")} = ${result}_restored;`);
         ctx.emit(`${ctx.output("savedScene")} = ${result}_scene;`);
