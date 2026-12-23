@@ -51,7 +51,8 @@ interface SlotSources {
 /**
  * One loader call shared by every request with the same sources (`representationKey`): those still waiting join it,
  * and so do later ones while any slot holds its sources. Each member holds it; the loader's release runs when the last
- * lets go. Its signal aborts only once every member waiting on it was cancelled.
+ * lets go. Its signal aborts only once every member waiting on it was cancelled, and nothing joins it after that:
+ * the same sources asked for again load anew, whenever the aborted call settles.
  */
 interface SharedLoad {
   representationKey: string;
@@ -247,7 +248,10 @@ export class CommandSourcePreparation {
     load.waiting.add(request);
     request.controller.signal.addEventListener("abort", () => {
       load.waiting.delete(request);
-      if (!load.release && !load.waiting.size) load.controller.abort();
+      if (load.release || load.waiting.size) return;
+      // Off the list before it aborts: a later request must start its own call, not wait for this one to reject.
+      if (this.shared.get(load.representationKey) === load) this.shared.delete(load.representationKey);
+      load.controller.abort();
     }, { once: true });
   }
 

@@ -280,6 +280,37 @@ describe("cold command source preparation", () => {
     preparation.dispose();
   });
 
+  it("loads sources anew when their only preparation was aborted and has not settled yet", async () => {
+    // A button's first hover and click: Hovered loads cold, the press shows Normal again, the release asks for Hovered.
+    const loads: Array<{ signal: AbortSignal; result: ReturnType<typeof deferred<() => void>> }> = [];
+    const errors: string[] = [];
+    const applied: string[] = [];
+    const preparation = new CommandSourcePreparation({ onError: (error) => { errors.push(error.message); } });
+    preparation.setLoader(async ([guid], options) => {
+      if (guid === "normal") return () => undefined;
+      const result = deferred<() => void>();
+      loads.push({ signal: options.signal, result });
+      return result.promise;
+    });
+    const apply = (command: CommandMessage) => { if (command.type === "assignMesh") applied.push(`${command.meshAssetGuid} ${command.hasButton ? "new" : "old"}`); };
+    preparation.receive(mesh("normal"), apply);
+    await preparation.whenReady([7]);
+    preparation.receive(mesh("hovered"), apply);
+    preparation.receive(mesh("normal"), apply);
+    expect(loads.map((load) => load.signal.aborted)).toEqual([true]);
+    preparation.receive(mesh("hovered"), apply);
+    // What the click's script changes re-emits the assignment with the same sources.
+    preparation.receive({ ...mesh("hovered"), hasButton: true }, apply);
+    expect(loads.map((load) => load.signal.aborted)).toEqual([true, false]);
+    // The aborted loader call settles only now, after the release already asked again.
+    loads[0].result.reject(new DOMException("signal is aborted without reason", "AbortError"));
+    loads[1].result.resolve(() => undefined);
+    await preparation.whenReady([7]);
+    expect(applied).toEqual(["normal old", "normal old", "hovered new"]);
+    expect(errors).toEqual([]);
+    preparation.dispose();
+  });
+
   it("applies a re-emitted assignment in place when the slot already holds its sources", async () => {
     const loads: string[][] = [];
     const released: string[] = [];
