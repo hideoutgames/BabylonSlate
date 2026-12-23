@@ -86,7 +86,7 @@ describe("rasterizeBitmapGlyph", () => {
     }
   });
 
-  it("draws ink as the outline, except a bold the canvas makes itself, and measures at the canvas's default", () => {
+  it("draws ink as the outline, except a bold the canvas makes itself, and measures at the font's own advance", () => {
     const { engine, scene } = createTestEngine();
     const previous = (globalThis as { document?: unknown }).document;
     const drawn: string[] = [];
@@ -127,9 +127,9 @@ describe("rasterizeBitmapGlyph", () => {
         return [...new Set(drawn)];
       };
       expect([inScene(false), inScene(true)]).toEqual([outline, byDefault]);
-      // On the canvas glyphs were just drawn with, a new one still measures as before: 60 px at 100 px, plus the padding.
+      // On the canvas glyphs were just drawn with, a new one still measures as before: 50 px at 100 px, plus the padding.
       const measured = measureBitmapGlyph("B", { ...STYLE, size: 100 }, '"Regular Only"', scratch);
-      expect(measured.layoutWidth).toBe(64);
+      expect(measured.layoutWidth).toBe(54);
     } finally {
       if (previous === undefined) Reflect.deleteProperty(globalThis, "document");
       else (globalThis as { document: unknown }).document = previous;
