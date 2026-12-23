@@ -21,11 +21,14 @@ export function engineSettingDefaults(): EngineSettings {
   return (engineDefaults ??= defaultEngineSettings());
 }
 
-/** Resets for Engine Settings rows, each by the setting it edits. */
+/**
+ * Resets for Engine Settings rows, each by the setting it edits. Reset removes the setting from this device (`undefined`
+ * in the patch) instead of storing today's default, so it follows the default of every later build too.
+ */
 export function engineSettingReset(settings: EngineSettings, onChange: (patch: Partial<EngineSettings>) => void | Promise<void>) {
   const defaults = engineSettingDefaults();
   return <K extends keyof EngineSettings>(key: K): SettingReset =>
-    settingReset(settings[key], defaults[key], (value) => void onChange({ [key]: value } as Partial<EngineSettings>));
+    settingReset(settings[key], defaults[key], () => void onChange({ [key]: undefined }));
 }
 
 let projectDefaults: ProjectSettings | undefined;

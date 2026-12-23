@@ -6,6 +6,18 @@ import type { RenderScheduler } from "./render-scheduler";
 export const DEFAULT_FLY_SPEED = 8 * UNITS_PER_METRE;
 /** Radians per second at full joystick deflection in Pivot Around Center. */
 export const DEFAULT_ORBIT_SPEED = 1.5;
+/** The most time one fly step covers, in seconds, so a long stall does not fling the camera. */
+const MAX_FLY_STEP_SECONDS = 0.25;
+
+/**
+ * Seconds the camera flies in the animation frame at `time`, after the one at
+ * `previousTime` (both `requestAnimationFrame` ms; null on the first frame).
+ * Camera Speed is distance per second at any frame rate down to 4 fps.
+ */
+export function flyStepSeconds(previousTime: number | null, time: number): number {
+  if (previousTime === null) return 0;
+  return Math.min(MAX_FLY_STEP_SECONDS, Math.max(0, (time - previousTime) / 1000));
+}
 
 /**
  * Convert dt-scaled fly units from `ViewportJoystick` into look deltas.
@@ -112,8 +124,7 @@ export function attachViewportFlyKeys(
 
   const keys = new Set<string>();
   let frameId = 0;
-  let lastTime = 0;
-  let hasLastTime = false;
+  let lastTime: number | null = null;
   let releaseLease: (() => void) | null = null;
 
   const enabled = () => {
@@ -137,8 +148,7 @@ export function attachViewportFlyKeys(
       cancelFrame(frameId);
       frameId = 0;
     }
-    lastTime = 0;
-    hasLastTime = false;
+    lastTime = null;
     dropLease();
   };
 
@@ -149,12 +159,8 @@ export function attachViewportFlyKeys(
       stopLoop();
       return;
     }
-    let dt = 0;
-    if (hasLastTime) {
-      dt = Math.min(0.05, Math.max(0, (time - lastTime) / 1000));
-    }
+    const dt = flyStepSeconds(lastTime, time);
     lastTime = time;
-    hasLastTime = true;
     const { forward, right } = flyAxis(keys);
     if (forward !== 0 || right !== 0) {
       acquireLease();
@@ -166,8 +172,7 @@ export function attachViewportFlyKeys(
 
   const ensureLoop = () => {
     if (frameId !== 0) return;
-    lastTime = 0;
-    hasLastTime = false;
+    lastTime = null;
     frameId = requestFrame(tick);
   };
 

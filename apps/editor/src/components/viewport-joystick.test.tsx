@@ -95,4 +95,28 @@ describe("ViewportJoystickOverlay", () => {
       vi.useRealTimers();
     }
   });
+
+  // A full push flies one second's distance in each second of holding it, however few frames the device draws.
+  it.each([
+    ["60 fps", Array<number>(120).fill(1000 / 60), 1600],
+    ["10 fps", Array<number>(20).fill(100), 1600],
+    ["5 fps", Array<number>(10).fill(200), 1600],
+    ["one 10 s stall", [10_000], 200],
+  ])("flies at Camera Speed in real time at %s", (_case, frameGaps, distance) => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal("cancelAnimationFrame", () => { frames.length = 0; });
+    try {
+      let forward = 0;
+      renderOverlay("3d", { speed: 800, onFly: (step) => { forward += step; } });
+      act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -200 }));
+      let now = 5000;
+      frames.shift()!(now);
+      for (const gap of frameGaps) frames.shift()!(now += gap);
+      expect(forward).toBeCloseTo(distance, 3);
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
 });
