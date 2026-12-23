@@ -48,7 +48,7 @@ export function isFormulaExpressibleNode(node: Node, registry: NodeRegistry): bo
 
 /**
  * Convert to Math Expression applies to the selection: every node is an expressible math node, and none reads another
- * through a node left out, which the one node replacing them would then both feed and read (a loop).
+ * through pure nodes left out, which the one node replacing them would then both feed and read (a loop).
  */
 export function canConvertToMathExpression(graph: SerializedGraph, nodeIds: readonly string[], registry: NodeRegistry): boolean {
   if (nodeIds.length === 0) return false;
@@ -56,19 +56,29 @@ export function canConvertToMathExpression(graph: SerializedGraph, nodeIds: read
   return nodeIds.every((id) => {
     const node = byId.get(id);
     return node !== undefined && isFormulaExpressibleNode(node, registry);
-  }) && !leavesAndReturns(graph, new Set(nodeIds));
+  }) && !leavesAndReturns(graph, new Set(nodeIds), registry);
 }
 
-/** Whether a path of wires, execution ones included, leaves `selected` and comes back into it. */
-function leavesAndReturns(graph: SerializedGraph, selected: ReadonlySet<string>): boolean {
+/**
+ * Whether a path of wires leaves `selected` and comes back into it through pure nodes only. A node that runs (a Set) ends
+ * the path: it stores its value before what reads it.
+ */
+function leavesAndReturns(graph: SerializedGraph, selected: ReadonlySet<string>, registry: NodeRegistry): boolean {
+  const byId = new Map(graph.nodes.map((node) => [node.id, node] as const));
   const targets = new Map<string, string[]>();
   for (const { source, target } of graph.edges) targets.set(source, [...(targets.get(source) ?? []), target]);
-  const outside = [...selected].flatMap((id) => targets.get(id) ?? []).filter((id) => !selected.has(id));
-  const reached = new Set(outside);
-  for (let next = outside.pop(); next !== undefined; next = outside.pop()) {
+  const reached = new Set<string>();
+  const queue = [...selected];
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
     for (const id of targets.get(next) ?? []) {
-      if (selected.has(id)) return true;
-      if (!reached.has(id)) { reached.add(id); outside.push(id); }
+      if (selected.has(id)) {
+        if (!selected.has(next)) return true;
+        continue;
+      }
+      const node = byId.get(id);
+      if (reached.has(id) || !node || pinsOf(node, registry).some((pin) => pin.kind === "exec")) continue;
+      reached.add(id);
+      queue.push(id);
     }
   }
   return false;

@@ -35,8 +35,6 @@ const readAssetChunk = vi.hoisted(() =>
   vi.fn(async () => new Uint8Array([137, 80, 78, 71])),
 );
 const dock = vi.hoisted(() => ({
-  open: false,
-  toggleDockWindow: vi.fn(),
   activateDockPanel: vi.fn(),
 }));
 
@@ -56,8 +54,6 @@ vi.mock("../context/document-context", async () => {
     projectDocument: {
       settings: { twoD: { sortingLayers: ["Default", "Foreground"] } },
     },
-    isDockWindowOpen: () => dock.open,
-    toggleDockWindow: dock.toggleDockWindow,
     activateDockPanel: dock.activateDockPanel,
   }));
 });
@@ -65,7 +61,6 @@ vi.mock("../context/document-context", async () => {
 afterEach(() => {
   cleanup();
   readAssetChunk.mockClear();
-  dock.toggleDockWindow.mockClear();
   dock.activateDockPanel.mockClear();
 });
 
@@ -185,17 +180,14 @@ describe("TilesetEditor", () => {
   });
 
   it("counts the autotiles and opens the Autotiles window from Edit Autotiles", () => {
-    dock.open = false;
     const { rerender } = render(
       <TilesetEditor payload={twoTilePayload()} onChange={() => {}} />,
     );
     expect(screen.getByTestId("tileset-autotiles-count").textContent).toBe("No Autotiles");
     fireEvent.click(screen.getByTestId("tileset-edit-autotiles"));
-    // A closed window opens first; either way it comes to the front.
-    expect(dock.toggleDockWindow).toHaveBeenCalledExactlyOnceWith("tileset-autotiles");
+    // It opens a closed window too.
     expect(dock.activateDockPanel).toHaveBeenCalledExactlyOnceWith("tileset-autotiles");
 
-    dock.open = true;
     rerender(
       <TilesetEditor
         payload={twoTilePayload({
@@ -209,7 +201,6 @@ describe("TilesetEditor", () => {
     // The selected tile still names its autotile.
     expect(screen.getByTestId("tileset-selected-terrain").textContent).toBe("Grass");
     fireEvent.click(screen.getByTestId("tileset-edit-autotiles"));
-    expect(dock.toggleDockWindow).toHaveBeenCalledTimes(1);
     expect(dock.activateDockPanel).toHaveBeenCalledTimes(2);
   });
 

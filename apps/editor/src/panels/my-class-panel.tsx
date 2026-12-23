@@ -1679,7 +1679,7 @@ export function MyClassPanel(props: MyClassPanelProps) {
   );
 
   const focusEvent = (nodeId: string, name: string) => {
-    dockApi?.getPanel(EVENT_GRAPH_PANEL_ID)?.api.setActive();
+    documentActions.activateDockPanel(EVENT_GRAPH_PANEL_ID);
     setActiveFunctionId(null);
     setSelectedNodeIds([nodeId]);
     setFocusDiagnostic({

@@ -387,7 +387,7 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
     const result = implementComponentEvent(graph, row);
     if (result.graph !== graph) persistGraph(result.graph);
     if (!result.nodeId) return;
-    dockApi?.getPanel(EVENT_GRAPH_PANEL_ID)?.api.setActive();
+    documentActions.activateDockPanel(EVENT_GRAPH_PANEL_ID);
     setActiveFunctionId(null);
     setSelectedMemberId(null);
     setSelectedNodeIds([result.nodeId]);

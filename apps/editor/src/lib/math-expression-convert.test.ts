@@ -175,9 +175,22 @@ describe("Convert to Math Expression", () => {
     expect(canConvertToMathExpression(hydrated, ["sub", "mul", "add"], registry)).toBe(true);
     // Unrelated branches make none.
     expect(canConvertToMathExpression(hydrated, ["sin", "mul"], registry)).toBe(true);
-    // A Set that stores Subtract and gives its value on is such a node too.
-    const through = { ...hydrated, edges: [...hydrated.edges.filter((edge) => edge.target !== "log"), wire("set_Diff.value", "log.value")] };
-    expect(canConvertToMathExpression(through, ["sub", "log"], registry)).toBe(false);
+  });
+
+  it("reads a selected node through a Set, which runs between them, with identical results", () => {
+    const nodes = [node("entry", "flow.entry"), get("a"), get("k"), get("t"), node("sum", "math.add"), node("scaled", "math.mul"), set("X"), set("Y"), set("Z")];
+    const edges = [
+      wire("entry.execOut", "set_X.execIn"), wire("set_X.execOut", "set_Y.execIn"), wire("set_Y.execOut", "set_Z.execIn"),
+      wire("get_a.value", "sum.a"), wire("get_k.value", "sum.b"), wire("sum.out", "set_X.value"),
+      wire("set_Y.out", "scaled.a"), wire("get_k.value", "scaled.b"), wire("scaled.out", "set_Z.value"),
+    ];
+    // Set Y stores another value, or the sum itself.
+    for (const source of ["get_t.value", "sum.out"]) {
+      const hydrated = hydrateSerializedGraphForEditor({ nodes, edges: [...edges, wire(source, "set_Y.value")] }, registry);
+      const converted = convertToMathExpression(hydrated, ["sum", "scaled"], registry, "mx")!;
+      const inputs = { a: "float", k: "float", t: "float" } as const;
+      expectSameResults(run(hydrated, inputs, ["X", "Y", "Z"]), run(converted, inputs, ["X", "Y", "Z"]));
+    }
   });
 });
 

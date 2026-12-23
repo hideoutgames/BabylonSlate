@@ -132,6 +132,22 @@ it("asks before removing a field a graph or Data Tree uses, and removes one noth
   expect(removedIds()).toEqual(["range", "unused"]);
 });
 
+it.each([
+  ["asks before removing a field Get Save uses through a Save Game linked to the Data Definition", "weapon", true],
+  ["asks nothing for a Save Game that has the field by itself", undefined, false],
+])("%s", (_label, dataDefinitionId, asks) => {
+  const other = (kind: OpenDocument["ref"]["kind"], label: string, content: unknown) =>
+    ({ id: `${kind}:assets/${label}`, ref: { kind, path: `assets/${label}`, label }, content, layout: null, dirty: false }) as OpenDocument;
+  state.assets.push({ ...state.assets[0]!, path: "assets/Slot", header: { ...state.assets[0]!.header, guid: "slot", name: "Slot", type: "SaveGame", payload: {} } });
+  state.documents.push(
+    other("save-game", "Slot", { fields: [], dataDefinitionId }),
+    other("graph", "Hero", { nodes: [{ id: "get", type: "saveGame.getField", position: { x: 0, y: 0 }, data: { fieldId: "damage" } }], edges: [], variables: [] }),
+  );
+  render(<View />);
+  fireEvent.click(screen.getByTestId("definition-field-damage-remove"));
+  expect(screen.queryByTestId("delete-references-list")?.textContent ?? null).toBe(asks ? "Hero1" : null);
+});
+
 it("keeps locked definition fields and rules read-only", () => {
   state.readOnly = true;
   render(<View />);

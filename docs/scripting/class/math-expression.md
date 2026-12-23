@@ -98,7 +98,7 @@ When you change the formula, a variable you renamed keeps its wire, value and ty
 
 Right-click a node (or touch and hold) for:
 
-- **Convert to Math Expression**: shown when every selected node is a math node a formula can express (the operators, the functions above and Break Vector nodes, with Float and vector pins) and none reads another through a node outside the selection, which would make a loop. It replaces the selection with one Math Expression node at its centre. Each wire into the selection becomes an input (one per source pin), unconnected values become numbers in the formula, a value used by several selected nodes becomes a `let`, and each value wired outside the selection becomes an output. The results are identical.
+- **Convert to Math Expression**: shown when every selected node is a math node a formula can express (the operators, the functions above and Break Vector nodes, with Float and vector pins) and none reads another through nodes outside the selection that have no execution pins, which would make a loop. It replaces the selection with one Math Expression node at its centre. Each wire into the selection becomes an input (one per source pin), unconnected values become numbers in the formula, a value used by several selected nodes becomes a `let`, and each value wired outside the selection becomes an output. The results are identical.
 - **Convert to Math Nodes**: on a Math Expression node, replaces it with the equivalent math nodes, laid out left to right, with its wires reconnected. It is unavailable while the formula has an error.
 
 Both are one step to undo.

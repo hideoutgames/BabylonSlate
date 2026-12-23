@@ -523,6 +523,20 @@ describe("ContentBrowserWorkspace referenced Class deletion", () => {
       for (const key of Object.keys(extra)) delete settings[key];
     }
   });
+
+  it("lists Project Settings when deleting a folder Always Package names", () => {
+    const settings = docs.projectDocument.settings as Record<string, unknown>;
+    settings.alwaysPackageFolders = ["assets/Props/Rocks"];
+    try {
+      installRegistry([{ ...texture(0), path: "assets/Props/tex-0.hasset" }, texture(1)], ["Props"]);
+      render(<ContentBrowserWorkspace />);
+      fireEvent.click(screen.getByTestId("content-folder-assets/Props"));
+      fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
+      expect(within(screen.getByRole("region", { name: "Referenced by" })).getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Project Settingsproject.json"]);
+    } finally {
+      delete settings.alwaysPackageFolders;
+    }
+  });
 });
 
 describe("ContentBrowserWorkspace moves into plugins", () => {
@@ -2835,7 +2849,32 @@ describe("ContentBrowserWorkspace creating assets", () => {
     expect(docs.refreshAssetRegistry).not.toHaveBeenCalled();
   });
 
-  it("offers no deleted Parent Class or Data Definition again, and keeps the last choice that still exists", async () => {
+  it("starts a Data Tree without the Data Definition chosen last once that is deleted, and keeps one that still exists", async () => {
+    const registry = await mountProject();
+    const named = (name: string) => registry.list().find((asset) => asset.header.name === name)!;
+    const definitionOf = async (name: string) => {
+      await waitFor(() => expect(named(name)).toBeTruthy());
+      return (await registry.readAssetDocument(named(name).header.guid)).payload.defaultDefinitionGuid;
+    };
+    await createAsset("DataDefinition", "Stats");
+    const stats = named("Stats").header.guid;
+    fireEvent.click(screen.getByTestId("content-browser-new-asset"));
+    fireEvent.click(screen.getByTestId("search-item-DataTree"));
+    fireEvent.click(screen.getByTestId("new-asset-definition"));
+    fireEvent.click(await screen.findByTestId(`search-item-${stats}`));
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "Loot" } });
+    fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
+    expect(await definitionOf("Loot")).toBe(stats);
+    await createAsset("DataTree", "Kept");
+    expect(await definitionOf("Kept")).toBe(stats);
+
+    for (const name of ["Loot", "Kept", "Stats"]) await registry.deleteAsset(named(name).header.guid);
+    act(() => docs.noteAssetsCreated());
+    await createAsset("DataTree", "Empty");
+    expect(await definitionOf("Empty")).toBeNull();
+  });
+
+  it("offers no deleted Parent Class again, and keeps the last choice that still exists", async () => {
     const registry = await mountProject();
     const pickParent = (id: string) => tapTreeRow(screen.getByTestId(`tree-row-${id}`));
     const openClassDialog = () => {

@@ -1,4 +1,4 @@
-import { isClassAssetType } from "@haptic/core";
+import { isClassAssetType, removeAlwaysPackageFolders } from "@haptic/core";
 import {
   useCallback,
   useEffect,
@@ -208,9 +208,13 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
       new Set(assets.filter((asset) => deletingClassGuids.has(asset.header.guid)).map(classIdFromClassAsset)),
     ).changed;
     const projectTargets = settingsName(deletingAssets) ? deletingAssets.filter((asset) => settingsName([asset])) : [];
-    if (projectTargets.length > 0) rows.push({
+    // A folder is listed there by its path: Always Package.
+    const listedFolders = projectDocument?.settings.alwaysPackageFolders ?? [];
+    const projectFolders = deleteTargetFolders(deleteTarget)
+      .filter((folder) => removeAlwaysPackageFolders(listedFolders, [folder]).length < listedFolders.length);
+    if (projectTargets.length + projectFolders.length > 0) rows.push({
       guid: "project-settings", name: "Project Settings", path: "project.json", type: undefined,
-      targets: projectTargets.map((asset) => resolveAssetName(asset.header.guid)),
+      targets: [...projectTargets.map((asset) => resolveAssetName(asset.header.guid)), ...projectFolders.map((folder) => folder.split("/").at(-1)!)],
       targetGuids: projectTargets.map((asset) => asset.header.guid),
       blocksClassDelete: projectTargets.some((asset) => deletingClassGuids.has(asset.header.guid)),
     });

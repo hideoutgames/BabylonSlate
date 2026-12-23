@@ -52,6 +52,7 @@ const store = vi.hoisted(() => {
   const view = { kind: "anim-graph-3d" as "anim-graph-3d" | "anim-graph-2d" };
   const listeners = new Set<() => void>();
   return {
+    activateDockPanel: vi.fn(),
     applyAssetDocumentChange: vi.fn(
       async (_id: string, next: Record<string, unknown>) => {
         content = next;
@@ -87,6 +88,7 @@ vi.mock("../context/document-context", async () => {
         },
       ],
       applyAssetDocumentChange: store.applyAssetDocumentChange,
+      activateDockPanel: store.activateDockPanel,
       applyGraphChange: vi.fn(),
       projectDocument,
       activeDocumentId: DOC_ID,
@@ -236,6 +238,7 @@ afterEach(() => {
 
 beforeEach(() => {
   store.applyAssetDocumentChange.mockClear();
+  store.activateDockPanel.mockClear();
   store.reset(createDefaultAnimGraph() as unknown as Record<string, unknown>);
 });
 
@@ -551,6 +554,8 @@ describe("AnimGraphEditor", () => {
       expect(screen.getByTestId("anim-state-node-run")).toBeTruthy();
     });
     fireEvent.click(screen.getByTestId("anim-graph-state-run"));
+    // The State Machine's window comes forward, or opens when it is closed.
+    expect(store.activateDockPanel).toHaveBeenCalledExactlyOnceWith("anim-graph-graph");
     expect(screen.getByTestId("property-name")).toBeTruthy();
     expect(
       screen.getByTestId("graph-editor").getAttribute("data-focused-node-id"),

@@ -10,6 +10,7 @@ import {
 } from "@haptic/editor-kit";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
+import { useDocumentActions } from "../context/document-context";
 import { DATA_DEFINITION_FIELD_TYPES, useDataDefinitionEditing } from "../context/data-definition-editing-context";
 import { DataValueEditor } from "../components/data-value-editor";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
@@ -21,13 +22,23 @@ export function DataDefinitionFieldsPanel(_props: IDockviewPanelProps) {
   void _props;
   const { doc, guid, definition, selected, setSelectedId, changeFields, removeField, duplicateField, readOnly, error, issues, typeAssets, catalog } = useDataDefinitionEditing();
   const deleteCheck = useDeleteWithReferenceCheck();
+  const { getOpenDocuments } = useDocumentActions();
+  /** Whether a Save Game takes its fields from this Data Definition: Get and Set Save then name them by id. */
+  const isSaved = () => {
+    const open = new Map(getOpenDocuments().map(entry => [entry.ref.path, entry.content]));
+    return catalog.assets.some(asset => asset.header.type === "SaveGame" &&
+      ((open.get(asset.path) ?? asset.header.payload) as { dataDefinitionId?: unknown } | null | undefined)?.dataDefinitionId === guid);
+  };
   const changeRows = (rows: PinListRow[]) => {
     const removed = definition.fields.find(field => !rows.some(row => row.id === field.id));
     if (!removed) return changeFields(rows);
     // Removing a field other assets use asks first, as removing a Structure field does. Data Trees keep its values (Retained Values).
     deleteCheck.requestDelete({
       owner: doc ? { path: doc.ref.path, content: doc.content } : null,
-      targets: guid ? [{ kind: "structField", structGuid: guid, fieldId: structFieldKey(removed) }] : [],
+      targets: guid ? [
+        { kind: "structField", structGuid: guid, fieldId: structFieldKey(removed) },
+        ...(isSaved() ? [{ kind: "saveField" as const, fieldId: removed.id }] : []),
+      ] : [],
       label: removed.name || "Unnamed Field",
       perform: () => removeField(removed),
     });

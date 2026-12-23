@@ -366,12 +366,8 @@ export function TilesetEditor({
   };
 
   const terrains = tileset.terrains ?? [];
-  const { activateDockPanel, isDockWindowOpen, toggleDockWindow } = useDocumentActions();
-  /** Open the Autotiles window (it may be closed) and bring it to the front. */
-  const editAutotiles = () => {
-    if (!isDockWindowOpen(AUTOTILES_WINDOW)) toggleDockWindow(AUTOTILES_WINDOW);
-    activateDockPanel(AUTOTILES_WINDOW);
-  };
+  const { activateDockPanel } = useDocumentActions();
+  const editAutotiles = () => activateDockPanel(AUTOTILES_WINDOW);
 
   const tileTerrain = selected?.terrain ? tilesetTerrainById(tileset, selected.terrain.id) : null;
 
