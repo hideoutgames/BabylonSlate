@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   filterListedProjects,
+  listedProjectFromManifest,
   listedProjectsFromRecents,
   recentProjectsWithOpenedProject,
   sortListedProjects,
@@ -81,15 +82,25 @@ describe("listedProjectsFromRecents", () => {
       ).map((project) => project.id),
     ).toEqual(["documents:Kept", "ext-1"]);
   });
+});
 
-  it("omits stored projects that are not in recents", () => {
-    expect(
-      listedProjectsFromRecents(
-        [],
-        [{ id: "opfs:Old.hproject", name: "Old.hproject", tier: "opfs" }],
-      ),
-    ).toEqual([]);
+describe("listedProjectFromManifest", () => {
+  const handle = { id: "opfs:Folder", name: "Folder", tier: "opfs" as const };
+
+  it("takes the card's name, badge, creation date and source control from project.json", () => {
+    expect(listedProjectFromManifest(handle, JSON.stringify({
+      metadata: { name: "My Game", createdAt: "2026-03-15T12:00:00.000Z", appearance: { icon: "rocket", color: "lilac", coverFile: "cover.png" } },
+      settings: { sourceControl: { mode: "integrated" } },
+    }))).toEqual({
+      ...handle, label: "My Game", createdAt: "2026-03-15T12:00:00.000Z",
+      appearance: { icon: "rocket", color: "lilac", coverFile: "cover.png" }, sourceControl: true,
+    });
   });
+
+  it.each(["null", "{}", '{"metadata":{"name":"  ","createdAt":3,"appearance":"none"},"settings":{"sourceControl":{"mode":"off"}}}'])(
+    "lists a project whose project.json says nothing usable by its folder name: %s", (manifest) => {
+      expect(listedProjectFromManifest(handle, manifest)).toEqual({ ...handle, label: "Folder" });
+    });
 });
 
 describe("recentProjectsWithOpenedProject", () => {
@@ -115,6 +126,19 @@ describe("recentProjectsWithOpenedProject", () => {
       name: "Original", label: "Edited Name", appearance: { icon: "mountain", color: "mint" },
       sourceControl: true,
     });
+  });
+
+  it("keeps every project in app storage, and the 20 most recently opened chosen folders", () => {
+    let recents: ReturnType<typeof recentProjectsWithOpenedProject> = [];
+    const metadata = { name: "Game", version: "0.0.0", createdAt: "2026-09-01", updatedAt: "2026-09-09" };
+    for (let index = 1; index <= 25; index += 1) {
+      for (const tier of ["opfs", "external"] as const) {
+        recents = recentProjectsWithOpenedProject(recents, { id: `${tier}:${index}`, name: "Game", tier }, metadata, "2026-09-09T12:00:00.000Z", false);
+      }
+    }
+    const ids = (tier: string) => recents.filter((recent) => recent.tier === tier).map((recent) => recent.id);
+    expect(ids("opfs")).toHaveLength(25);
+    expect(ids("external")).toEqual(Array.from({ length: 20 }, (_, index) => `external:${25 - index}`));
   });
 });
 

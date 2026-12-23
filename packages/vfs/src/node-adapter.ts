@@ -4,7 +4,7 @@ import { lstat, open, mkdir, readdir, readFile, readlink, realpath, rename, rm, 
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { byName, projectFolderMissingMessage, projectFolderName, projectRelativePath } from "./project-path";
 import { isStagedWrite, stagedWriteName } from "./staged-write";
-import { isStorageNotFound, StorageNotFoundError } from "@haptic/core";
+import { isStorageNotFound, PROJECT_FILE, StorageNotFoundError } from "@haptic/core";
 import type {
   DirEntry,
   FileStat,
@@ -129,6 +129,13 @@ export class NodeStorageAdapter implements ProjectStorage {
         name: e.name,
         tier: "documents" as const,
       }));
+  }
+
+  /** Read through an adapter of its own: `openKnownFolder` accepts only a folder directly in the base folder. */
+  async readStoredManifest(handle: ProjectFolderHandle): Promise<string> {
+    const reader = new NodeStorageAdapter(this.baseDir);
+    await reader.openKnownFolder(handle);
+    return reader.readText(PROJECT_FILE);
   }
 
   /**

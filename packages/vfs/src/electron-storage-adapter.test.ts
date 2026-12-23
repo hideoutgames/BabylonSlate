@@ -26,6 +26,7 @@ function fakeProjectBridge(): ElectronProjectBridge {
       return folder;
     }),
     listProjects: vi.fn(async () => (folder ? [folder] : [])),
+    readStoredManifest: vi.fn(async () => "{}"),
     deleteProject: vi.fn(async () => {}),
     releaseFolder: vi.fn(async () => {
       folder = null;
@@ -196,6 +197,7 @@ describe("ElectronStorageAdapter", () => {
     openDocumentsProject: ["project:openDocuments", (storage) => storage.openDocumentsProject("Game")],
     openKnownFolder: ["project:openKnown", (storage) => storage.openKnownFolder({ id: "node:/p/Game", name: "Game", tier: "external" })],
     listProjects: ["project:list", (storage) => storage.listProjects()],
+    readStoredManifest: ["project:readStoredManifest", (storage) => storage.readStoredManifest({ id: "node:/p/Game", name: "Game", tier: "documents" })],
     deleteProject: ["project:delete", (storage) => storage.deleteProject({ id: "node:/p/Game", name: "Game", tier: "documents" })],
     releaseFolder: ["project:release", (storage) => storage.releaseFolder()],
     readBinary: ["project:readBinary", (storage) => storage.readBinary("a.hasset")],

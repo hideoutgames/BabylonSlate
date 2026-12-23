@@ -78,6 +78,8 @@ export interface ElectronProjectBridge {
   openDocumentsProject(name: string): Promise<ProjectFolderHandle>;
   openKnownFolder(handle: ProjectFolderHandle): Promise<ProjectFolderHandle>;
   listProjects(): Promise<ProjectFolderHandle[]>;
+  /** The `project.json` text of a Projects Folder project, open or not; main refuses picked folders. */
+  readStoredManifest(handle: ProjectFolderHandle): Promise<string>;
   /** Projects Folder projects only; main refuses picked folders. */
   deleteProject(handle: ProjectFolderHandle): Promise<void>;
   releaseFolder(): Promise<void>;

@@ -276,6 +276,16 @@ export function Homepage({
   const [error, setError] = useState<string | null>(null);
   /** The project the error says another tab has open, and how asking that tab to close it went. */
   const [openElsewhere, setOpenElsewhere] = useState<{ project: ListedProject; status: OpenElsewhereStatus } | null>(null);
+  /** The request to another tab still waiting for its answer; one answered after a newer action opens nothing. */
+  const closeRequest = useRef(0);
+  const dropCloseRequest = () => {
+    closeRequest.current += 1;
+    setOpenElsewhere(null);
+  };
+  // Another project opened: the editor replaces the Homepage, and the wait outlives it.
+  useEffect(() => () => {
+    closeRequest.current += 1;
+  }, []);
   const [busy, setBusy] = useState(false);
   const [operation, setOperation] = useState<string | null>(null);
   /** A New Project's creation percent, null while no creation runs. */
@@ -309,6 +319,8 @@ export function Homepage({
   const holdSessionCheckRef = useRef(holdSessionCheck);
   holdSessionCheckRef.current = holdSessionCheck;
   const formOpen = createOpen || cloneOpen || settingsOpen || accountOpen || removeOpen || deleteOpen;
+  const formOpenRef = useRef(formOpen);
+  formOpenRef.current = formOpen;
   useEffect(() => {
     if (formOpen) return holdSessionCheckRef.current?.({ checkWhenReleased: true });
   }, [formOpen]);
@@ -416,7 +428,7 @@ export function Homepage({
     setBusy(true);
     setOperation(label);
     setError(null);
-    setOpenElsewhere(null);
+    dropCloseRequest();
     try {
       await action();
     } catch (cause) {
@@ -442,17 +454,27 @@ export function Homepage({
   const askToClose = async () => {
     if (!openElsewhere || !onAskToClose) return;
     const { project } = openElsewhere;
+    const request = ++closeRequest.current;
+    const current = () => request === closeRequest.current;
     setOpenElsewhere({ project, status: "asking" });
     let outcome: AskToCloseOutcome;
     try {
-      outcome = await onAskToClose(project, () => setOpenElsewhere({ project, status: "waiting" }));
+      outcome = await onAskToClose(project, () => {
+        if (current()) setOpenElsewhere({ project, status: "waiting" });
+      });
     } catch (cause) {
       console.error("[editor] Could not ask the other tab to close the project", cause);
       outcome = "no-answer";
     }
-    if (outcome === "released") await openListed(project);
-    // Another open since the request replaced the banner; this answer is no longer its.
-    else setOpenElsewhere((current) => (current?.project.id === project.id ? { project, status: outcome } : current));
+    // The wait can last minutes: something else was opened, or the message dismissed, since.
+    if (!current()) return;
+    if (outcome !== "released") setOpenElsewhere({ project, status: outcome });
+    else if (!formOpenRef.current) await openListed(project);
+    else {
+      // A dialog is being filled in: the project is free now, and its card opens it.
+      setError(null);
+      dropCloseRequest();
+    }
   };
   /** One explicit click, never automatic: the silent tab, if alive, stops writing and turns read-only. */
   const openHere = (project: ListedProject) =>
@@ -480,6 +502,7 @@ export function Homepage({
     setRememberedOrigin(remembered.origin);
     setRepository(null);
     setError(null);
+    dropCloseRequest();
     setCreateOpen(true);
   };
   const edit = (project: ListedProject) => {
@@ -487,6 +510,7 @@ export function Homepage({
     setName(project.label);
     setAppearance(project.appearance ?? DEFAULT_PROJECT_APPEARANCE);
     setError(null);
+    dropCloseRequest();
     setCreateOpen(true);
   };
   const importTemplate = () =>
@@ -732,7 +756,7 @@ export function Homepage({
                 aria-label="Dismiss Error"
                 onClick={() => {
                   setError(null);
-                  setOpenElsewhere(null);
+                  dropCloseRequest();
                 }}
               >
                 <XIcon />
@@ -987,7 +1011,8 @@ export function Homepage({
               if (editTarget)
                 await onUpdateProject(editTarget, {
                   name: name.trim(),
-                  appearance,
+                  // Only a changed appearance: a card can lack the project's picture, and saving it would lose that.
+                  ...(appearance === (editTarget.appearance ?? DEFAULT_PROJECT_APPEARANCE) ? {} : { appearance }),
                 });
               else {
                 const remote = sourceControlAvailable && hosting === "remote";

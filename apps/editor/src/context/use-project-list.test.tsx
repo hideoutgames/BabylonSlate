@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectFolderHandle } from "@haptic/core";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
-import type { ProjectService } from "../services/project-service";
+import { ProjectService } from "../services/project-service";
 import { useProjectList } from "./use-project-list";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { createEmptyProject, type ProjectStorage } from "@haptic/core";
@@ -39,6 +39,7 @@ describe("useProjectList removeListedProject", () => {
     const deleteListedProject = vi.fn(async () => {});
     const projectService = {
       listProjects: vi.fn(async () => PROJECTS.filter((project) => project.tier !== "external")),
+      describeStoredProject: vi.fn(async () => null),
       needsReconnect: vi.fn(async () => false),
       deleteListedProject,
     } as unknown as ProjectService;
@@ -49,6 +50,38 @@ describe("useProjectList removeListedProject", () => {
     expect(deleteListedProject).toHaveBeenCalledTimes(deletes);
     if (deletes) expect(deleteListedProject).toHaveBeenCalledWith(handle);
     expect((await settingsStore.load()).recents.map((recent) => recent.id)).toEqual(remaining);
+  });
+
+  it("lists every project in app storage, one never opened from here by its project.json, but no folder that is not a project", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    const never = await storage.openDocumentsProject("Cloned");
+    await storage.writeText("project.json", JSON.stringify({ metadata: { name: "My Clone" } }));
+    const damaged = await storage.openDocumentsProject("Damaged");
+    await storage.writeText("project.json", "{ not json");
+    await storage.openDocumentsProject("Backups");
+    await storage.writeText("notes.txt", "not a project");
+    const opened = await storage.openDocumentsProject("Opened");
+    await storage.writeText("project.json", "{}");
+    await storage.releaseFolder();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const settingsStore = new MemoryAppSettingsStore();
+    await settingsStore.update((settings) => {
+      settings.recents = [{ id: opened.id, name: "Opened Before", tier: "documents", lastOpenedAt: "2026-11-06T00:00:00.000Z", bookmark: null }];
+    });
+    const projectService = new ProjectService(storage);
+    const { result } = renderHook(() => useProjectList({ projectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+
+    await act(() => result.current.refreshProjectList());
+    expect(result.current.listedProjects.map((project) => [project.id, project.label])).toEqual([
+      [opened.id, "Opened Before"], [never.id, "My Clone"], [damaged.id, "Damaged"],
+    ]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+
+    // Its card deletes it, which frees its name.
+    await act(() => result.current.actions.removeListedProject(never));
+    expect(result.current.listedProjects.map((project) => project.id)).toEqual([opened.id, damaged.id]);
+    expect((await storage.listProjects()).map((project) => project.name)).not.toContain("Cloned");
   });
 
   it("keeps the recent when deleting fails, so the card stays for another try", async () => {
@@ -74,6 +107,7 @@ describe("useProjectList recent pictures", () => {
     const handle = PROJECTS[0]!;
     const projectService = {
       listProjects: vi.fn(async () => [handle]),
+      describeStoredProject: vi.fn(async () => null),
       needsReconnect: vi.fn(async () => false),
       deleteListedProject: vi.fn(async () => {}),
     } as unknown as ProjectService;
@@ -85,12 +119,51 @@ describe("useProjectList recent pictures", () => {
     const [recent] = (await settingsStore.load()).recents;
     expect(recent!.appearance).toEqual({ icon: "box", color: "mint", coverFile: "cover.webp" });
     expect(JSON.stringify(await settingsStore.load())).not.toContain("UklGRg");
-    expect(Array.from(await derived.readBinary("recent-covers/opfs%3AWeb"))).toEqual([0x52, 0x49, 0x46, 0x46]);
+    const [copy] = await derived.readdir("recent-covers");
+    expect(Array.from(await derived.readBinary(`recent-covers/${copy!.name}`))).toEqual([0x52, 0x49, 0x46, 0x46]);
 
     await act(() => result.current.refreshProjectList());
     expect(result.current.listedProjects[0]!.appearance).toMatchObject({ coverFile: "cover.webp", image });
 
     await act(() => result.current.actions.removeListedProject(handle));
-    expect(await derived.exists("recent-covers/opfs%3AWeb")).toBe(false);
+    expect(await derived.readdir("recent-covers")).toEqual([]);
+  });
+
+  it.each([
+    ["a long Japanese name", { id: `opfs:${"\u5192".repeat(28)}`, name: "\u5192".repeat(28), tier: "opfs" }],
+    ["a folder path in Cyrillic", { id: `node:/home/anna/${"\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/".repeat(6)}Game`, name: "Game", tier: "documents" }],
+  ] as const)("records, shows and removes the picture of a project with %s", async (_what, handle) => {
+    const settingsStore = new MemoryAppSettingsStore();
+    const projectService = {
+      listProjects: vi.fn(async () => [handle]),
+      describeStoredProject: vi.fn(async () => null),
+      needsReconnect: vi.fn(async () => false),
+      deleteListedProject: vi.fn(async () => {}),
+    } as unknown as ProjectService;
+    const { result } = renderHook(() => useProjectList({ projectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+    const image = "data:image/webp;base64,UklGRg==";
+    const metadata = { ...createEmptyProject(handle.name).metadata, appearance: { icon: "box", color: "mint", coverFile: "cover.webp" as const, image } };
+
+    await act(() => result.current.recordRecent(handle, metadata, false));
+    await act(() => result.current.refreshProjectList());
+    expect(result.current.listedProjects.map((project) => [project.id, project.appearance?.image])).toEqual([[handle.id, image]]);
+
+    await act(() => result.current.actions.removeListedProject(handle));
+    expect(await derived.readdir("recent-covers")).toEqual([]);
+    expect((await settingsStore.load()).recents).toEqual([]);
+  });
+
+  it("records the recent when its picture's copy cannot be written, so the project still opens", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const settingsStore = new MemoryAppSettingsStore();
+    const projectService = {} as unknown as ProjectService;
+    vi.spyOn(derived, "writeBinary").mockRejectedValue(new Error("Storage is full"));
+    const { result } = renderHook(() => useProjectList({ projectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+    const metadata = { ...createEmptyProject("Web").metadata, appearance: { icon: "box", color: "mint", image: "data:image/webp;base64,UklGRg==" } };
+
+    await act(() => result.current.recordRecent(PROJECTS[0]!, metadata, false));
+    expect((await settingsStore.load()).recents.map((recent) => recent.id)).toEqual(["opfs:Web"]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 });

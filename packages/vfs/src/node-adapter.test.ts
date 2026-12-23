@@ -231,6 +231,9 @@ describe("node storage adapter", () => {
     await storage.writeText("assets/a.bin", "gone");
     const gone = (await storage.listProjects()).find((project) => project.name === "Gone")!;
 
+    // Reading a listed project's project.json is held to the same folders.
+    await expect(storage.readStoredManifest({ id: `node:${picked}`, name: "Picked", tier: "documents" })).rejects.toThrow(/cannot open/);
+
     await storage.deleteProject(gone);
     await expect(stat(join(base, "Gone"))).rejects.toThrow();
     expect(storage.getCurrentFolder()).toBeNull();

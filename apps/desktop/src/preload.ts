@@ -86,6 +86,8 @@ contextBridge.exposeInMainWorld("haptic", {
     openKnownFolder: (handle: unknown) =>
       ipcRenderer.invoke("project:openKnown", handle),
     listProjects: () => ipcRenderer.invoke("project:list"),
+    readStoredManifest: (handle: unknown) =>
+      ipcRenderer.invoke("project:readStoredManifest", handle),
     deleteProject: (handle: unknown) =>
       ipcRenderer.invoke("project:delete", handle),
     releaseFolder: () => ipcRenderer.invoke("project:release"),
