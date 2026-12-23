@@ -34,7 +34,7 @@ function menuLayer() {
  * acknowledgements deferred to the host), the real Play view on a NullEngine, and the load readiness between them.
  * `frame` is one host frame: the game frame, its pose, the view's draw, then the tasks and timers before the next.
  */
-async function playSession() {
+async function playSession(frameMs: number) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   const engine = adaptNullEngineFrameGraph(new NullEngine());
   engine.customAnimationFrameRequester = { requestAnimationFrame: () => 0, cancelAnimationFrame: () => {} };
@@ -103,7 +103,7 @@ async function playSession() {
     engine._renderViews();
     engine.onEndFrameObservable.notifyObservers(engine);
     await settle();
-    await vi.advanceTimersByTimeAsync(1000 / 60);
+    await vi.advanceTimersByTimeAsync(frameMs);
     await settle();
   };
   void runtime.realizePlayWorld();
@@ -127,8 +127,10 @@ async function playSession() {
 }
 
 describe("Create Scene Layer", () => {
-  it("shows a small layer within three frames once its programs exist, the first time and every time after", async () => {
-    const { runtime, open, frame } = await playSession();
+  // At 4 ms a frame ends well before Babylon's 16 ms compile poll: a warm-up left to that poll shows the layer at its
+  // fifth frame.
+  it.each([1000 / 60, 4])("shows a small layer within three frames once its programs exist, the first time and every time after (%d ms frames)", async (frameMs) => {
+    const { runtime, open, frame } = await playSession(frameMs);
     const cold = await open();
     // The paint barrier's frame, then the frame that presents it: no phase of the load adds a frame of its own.
     expect(cold.frames).toBeLessThanOrEqual(3);

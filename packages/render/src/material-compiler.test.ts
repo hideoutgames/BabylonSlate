@@ -2982,6 +2982,25 @@ describe("material compiler", () => {
       expect(elapsed).toBeLessThanOrEqual(SCENE_SHADER_WARM_TIMEOUT_MS + SCENE_THREAD_HELD_BUDGET_MS + held + 16);
     });
 
+    it("reports a stall, instead of waiting for good, when a Material's build never ends", async () => {
+      const scene = host();
+      const result = compileMaterialPlan(planFor(createDefaultMaterialDocument()), { scene, name: "endless-build" });
+      if (!result.ok) throw new Error(result.diagnostics.map((row) => row.message).join(", "));
+      disposers.push(() => result.material.dispose());
+      const mesh = MeshBuilder.CreateBox("box", {}, scene);
+      disposers.push(() => mesh.dispose());
+      mesh.material = result.material;
+      // A block whose shader code never arrives leaves the build in progress and announces nothing.
+      vi.spyOn(result.material, "buildIsInProgress", "get").mockReturnValue(true);
+      const clock = installTimerClock();
+      let outcome = "pending";
+      prewarmMaterial(result.material, mesh).then(() => { outcome = "ready"; }, (error: Error) => { outcome = error.message; });
+      await clock.run(SCENE_SHADER_WARM_TIMEOUT_MS - 32);
+      expect(outcome).toBe("pending");
+      await clock.run(64);
+      expect(outcome).toBe("The Material's shader took too long to compile. Simplify the Material, or reopen it.");
+    });
+
     // Links shorter than SCENE_THREAD_HELD_MS earn no held-thread credit; each one that finishes is progress.
     it("keeps waiting past the bound while short links keep finishing shaders on the Engine", async () => {
       const { clock, outcome, compiled, finishShader } = pendingCompile();

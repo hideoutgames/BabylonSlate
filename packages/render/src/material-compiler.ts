@@ -94,7 +94,7 @@ import { createDecalPlumbing } from "./decal-projection-block";
 import { MATERIAL_RECORD_BLOCK, MaterialRecord, MaterialRecordReadBlock, planMaterialRecord, type MaterialRecordValue } from "./material-record";
 import { LayerMultiplyBlock, MultiplyBlendFactorBlock, MultiplyFactorOutputBlock } from "./multiply-blend-block";
 import { followLayerMultiplyAlphaMode } from "./layer-composite";
-import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS } from "./stall-deadline";
+import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS, type HeldThreadBound } from "./stall-deadline";
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
 import { noteAdoptedProgram, noteMaterialBuild, noteSameShaderRebuild } from "./material-program-census";
 import { isLayerDepthVisual } from "./layer-depth-visuals";
@@ -2292,19 +2292,27 @@ export class MaterialCompileStalled extends Error {
 
 /**
  * Settles when `material`'s running build ends: true once it built, false when the build failed or the Material was
- * disposed first (nothing draws it then, and a failed build reports through its own diagnostics).
+ * disposed first (nothing draws it then, and a failed build reports through its own diagnostics). A build that never
+ * ends (a block whose shader code never arrives) rejects as a stall once `bound` expires, as the compile after it does.
  */
-function materialBuildEnded(material: NodeMaterial): Promise<boolean> {
-  return new Promise((resolve) => {
-    const settle = (built: boolean) => {
+function materialBuildEnded(material: NodeMaterial, bound: HeldThreadBound): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const detach = () => {
+      if (timer !== undefined) clearTimeout(timer);
       material.onBuildObservable.remove(builtObserver);
       material.onBuildErrorObservable.remove(failedObserver);
       material.onDisposeObservable.remove(goneObserver);
-      resolve(built);
     };
+    const settle = (built: boolean) => { detach(); resolve(built); };
     const builtObserver = material.onBuildObservable.add(() => settle(true));
     const failedObserver = material.onBuildErrorObservable.add(() => settle(false));
     const goneObserver = material.onDisposeObservable.add(() => settle(false));
+    const check = () => {
+      if (bound.expired()) { detach(); reject(new MaterialCompileStalled()); }
+      else timer = setTimeout(check, 16);
+    };
+    timer = setTimeout(check, 16);
   });
 }
 
@@ -2328,7 +2336,8 @@ export async function prewarmMaterial(
   // A Material still building (a Scene's first of its kind: its blocks' shader code arrives over a few task turns)
   // has no program to ask for and no blocks to check yet. Babylon's compile poll would only find it built at its
   // next 16 ms turn, a frame later on a busy thread: the warm-up goes on in the task that ends the build.
-  if (material.buildIsInProgress && !(await materialBuildEnded(material))) return;
+  if (material.buildIsInProgress &&
+    !(await materialBuildEnded(material, createHeldThreadBound(SCENE_SHADER_WARM_TIMEOUT_MS, undefined, renewOnCompileProgress(mesh.getEngine()))))) return;
   if (!nodeMaterialTexturesSampleReady(material)) return;
   // Glyph atlases are bound per mesh rather than through TextureBlocks. As
   // with authored textures, rendering readiness owns their pending upload;
