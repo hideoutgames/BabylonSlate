@@ -128,10 +128,13 @@ export function WindowedList({
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
     observer?.observe(viewport);
     // Content above the list that grows or shrinks moves it without a scroll.
-    if (viewport.firstElementChild) observer?.observe(viewport.firstElementChild);
+    const contentObserver =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onScroll);
+    if (viewport.firstElementChild) contentObserver?.observe(viewport.firstElementChild);
     return () => {
       viewport.removeEventListener("scroll", onScroll);
       observer?.disconnect();
+      contentObserver?.disconnect();
     };
   }, [itemCount]);
 

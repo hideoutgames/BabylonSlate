@@ -59,15 +59,20 @@ export function useProjectList({
     ) => {
       if (!handle) return;
       await syncCover(handle.id, metadata.appearance);
-      await settingsStore.update((settings) => {
-        settings.recents = recentProjectsWithOpenedProject(
-          settings.recents,
-          handle,
-          metadata,
-          new Date().toISOString(),
-          sourceControl,
-        );
-      });
+      try {
+        await settingsStore.update((settings) => {
+          settings.recents = recentProjectsWithOpenedProject(
+            settings.recents,
+            handle,
+            metadata,
+            new Date().toISOString(),
+            sourceControl,
+          );
+        });
+      } catch (error) {
+        // Settings that could not be read are never written over; the project opens all the same.
+        console.warn("[editor] could not add the project to the Homepage's list", error);
+      }
     },
     [settingsStore, syncCover],
   );

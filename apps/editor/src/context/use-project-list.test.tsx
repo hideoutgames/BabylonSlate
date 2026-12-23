@@ -20,6 +20,18 @@ const PROJECTS: ProjectFolderHandle[] = [
   { id: "node:/picked/Picked", name: "Picked", tier: "external" },
 ];
 
+describe("useProjectList recordRecent", () => {
+  it("lets the project open when this device's settings could not be read, and so are not written", async () => {
+    const settingsStore = new MemoryAppSettingsStore();
+    vi.spyOn(settingsStore, "update").mockRejectedValue(new Error("EBUSY"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { result } = renderHook(() => useProjectList({ projectService: {} as ProjectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+    await expect(result.current.recordRecent(PROJECTS[2]!, createEmptyProject("Picked").metadata, false)).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+});
+
 describe("useProjectList removeListedProject", () => {
   it.each([
     [PROJECTS[0]!, 1, ["documents:Local", "node:/picked/Picked"]],
