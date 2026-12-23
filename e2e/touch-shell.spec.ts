@@ -1,9 +1,23 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { IPAD_TEST_TAG } from "./ipad-tag";
-import { waitForSceneViewportReady } from "./open-test-project";
+import { openMainScene, waitForSceneViewportReady } from "./open-test-project";
 import { closeProjectViaSettings } from "./close-project";
 
 import { openMinimalTestProject } from "./minimal-project";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
+
+/** What a touch would reach instead of the overlay, sampled every 4 px over the whole window. */
+const uncoveredBy = (page: Page, overlayTestId: string) => page.evaluate((id) => {
+  const overlay = document.querySelector(`[data-testid="${id}"]`)!;
+  const above = new Set<string>();
+  for (let y = 1; y < innerHeight; y += 4) {
+    for (let x = 1; x < innerWidth; x += 4) {
+      const hit = document.elementFromPoint(x, y);
+      if (!overlay.contains(hit)) above.add(hit?.className.toString() || hit?.tagName || "nothing");
+    }
+  }
+  return [...above];
+}, overlayTestId);
 
 test.describe("Touch shell UX", { tag: IPAD_TEST_TAG }, () => {
   test("project long-press stays open after release and can edit", async ({
@@ -33,6 +47,44 @@ test.describe("Touch shell UX", { tag: IPAD_TEST_TAG }, () => {
     await page.getByTestId("homepage-rename-input").fill("Touch Project");
     await page.getByTestId("homepage-rename-confirm").click();
     await expect(project).toContainText("Touch Project");
+  });
+  test("Play and Preview Build take every touch over the docks", async ({ page }) => {
+    test.setTimeout(180_000);
+    await openMinimalTestProject(page);
+    await openMainScene(page);
+    // A floating window ranks above the splitters; Shift-dragging a tab makes one.
+    const tab = (await page.locator(".dv-tab", { hasText: "Assets" }).boundingBox())!;
+    await page.keyboard.down("Shift");
+    await page.mouse.move(tab.x + 15, tab.y + tab.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(500, 400, { steps: 12 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await expect(page.locator(".dv-resize-container")).toBeVisible();
+    // The splitter left of the Viewport.
+    const splitter = page.locator(".dv-horizontal > .dv-sash-container > .dv-sash.dv-enabled:visible").first();
+    const dragSplitter = async () => {
+      const from = (await splitter.boundingBox())!;
+      await page.mouse.move(from.x + from.width / 2, from.y + 150);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 60, from.y + 150, { steps: 6 });
+      await page.mouse.up();
+      return (await splitter.boundingBox())!.x - from.x;
+    };
+    expect(await dragSplitter()).toBeGreaterThan(30);
+
+    await clickPlayAndWaitForOverlay(page);
+    await waitForPlayLoaded(page);
+    expect(await uncoveredBy(page, "play-overlay")).toEqual([]);
+    expect(await dragSplitter()).toBe(0);
+    await page.getByTestId("play-overlay-close").click();
+    await expect(page.getByTestId("play-overlay")).toHaveCount(0);
+
+    await page.getByTestId("debug-menu").click();
+    await page.getByTestId("preview-build-toggle").click();
+    await page.getByTestId("play-preview").click();
+    await waitForPreviewBuildBoot(page);
+    expect(await uncoveredBy(page, "preview-build-overlay")).toEqual([]);
   });
   test("pointer context menus", async ({ page }) => {
     await openMinimalTestProject(page);

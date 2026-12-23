@@ -109,6 +109,11 @@ export interface AssetDependencyContext {
   classes?: readonly AssetDependencyClass[];
   /** The project's Script Interfaces, which a Code class names by their names (`implements Interactable`). */
   scriptInterfaces?: ReadonlyArray<{ guid: string; name: string }>;
+  /**
+   * Leaves out a Code source's literal Asset References: what a stored Code header holds, as the registry indexes those
+   * from the `.ts` as it is then (`codeHeaderWithSourceReferences`).
+   */
+  omitCodeAssetReferences?: boolean;
   definitionFields?: DataDefinitionFieldsResolver;
   /** A Blackboard's keys (`name` and `type`), by guid, which type the values a Behaviour Tree holds of them. */
   blackboardKeys?: (guid: string) => readonly unknown[] | undefined;
@@ -693,7 +698,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     // its source calls or binds by one. Its defaults are plain values.
     addClass(context.parentClass);
     if (typeof payload.source === "string") {
-      for (const reference of codeAssetReferences(payload.source)) add(reference.guid, reference.required);
+      if (!context.omitCodeAssetReferences) for (const reference of codeAssetReferences(payload.source)) add(reference.guid, reference.required);
       // A project class named as a value (`Engine.Actor.spawnActor(Minion)`): the Code compile binds a name one class
       // has (a Code class's declared name, a graph Class's id) to that class, which the class needs as a loadAsset does.
       const byName = new Map<string, string[]>();

@@ -13,6 +13,7 @@ import {
   createTimelineClip,
   createDefaultSceneLayer,
   createDefaultTimelineClipAsset,
+  defaultScalabilitySettings,
   parseFoliageProperties,
   serializeFoliageProperties,
   type SerializedGraph,
@@ -43,6 +44,7 @@ import {
 import { decodeHasset, encodeHasset } from "@haptic/assets/hasset";
 import { collectExportReachability, collectHeaderReachability, requiredGameAssets, type GameManifest } from "@haptic/exporter";
 import { assetsFromIndexed } from "./export-game";
+import { exportProjectGameArtifact } from "./export-game-artifact";
 import { buildFloatDdsCubeFixture, buildRadianceHdrFixture } from "@haptic/test-kit/environment-fixtures";
 import {
   AREA_EMISSION_CHUNK_KIND,
@@ -257,6 +259,51 @@ describe("project documents as .hasset", () => {
     });
     expect(renamedClosure.ok && renamedClosure.value.guids).toEqual([gate.header.guid, "opened", "rock", "scene"].sort());
   });
+
+  it("ships the interfaces a Code asset implements and the classes it names: what its save recorded, and what its .ts gained since", async () => {
+    const { service, storage, loaded } = await scaffolded();
+    // This computer trusts the project, so an export may hold its Code.
+    await service.extensions.refresh(undefined, true);
+    const add = async (type: "Code" | "Class" | "ScriptInterface", name: string) =>
+      (await createProjectAsset({ registry: service.registry!, pending: false, rootId: "project", folderRelative: "", type, name, ...(type !== "ScriptInterface" ? { parentClass: "Actor" } : {}) })).header.guid;
+    const interactable = await add("ScriptInterface", "Interactable");
+    const minion = await add("Code", "Minion");
+    const flower = await add("Class", "Flower");
+    const spawner = await add("Code", "Spawner");
+    const source = (body: string) => `export default class Spawner extends Actor implements Interactable {\n  override async beginPlay() { ${body} }\n}\n`;
+    const path = "assets/Spawner.code.hasset";
+    await service.saveDocument("code", path, {
+      source: source(`Engine.Assets.loadAsset<Texture>("assets/Rock.texture.hasset#rock"); await Engine.Actor.spawnActor(Minion); await Engine.Actor.spawnActor(Flower);`),
+    });
+    // Show References and the Delete dialog list it for each class and interface it names.
+    for (const named of [minion, flower, interactable]) expect(service.registry!.showReferences(named).inbound).toContain(spawner);
+    // The file lists what the class names; its literal references are the .ts's, indexed beside them.
+    const stored = readAssetDocumentHeader(await storage.readBinary(path));
+    expect([...stored.dependencies].sort()).toEqual([interactable, minion, flower].sort());
+    expect([...stored.requiredDependencies].sort()).toEqual([minion, flower].sort());
+    expect([...service.registry!.getByPath(path)!.header.dependencies].sort()).toEqual([interactable, minion, flower, "rock"].sort());
+
+    const scene = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
+    await service.saveDocument("scene", MAIN_SCENE_FILE, { ...scene, actors: [...scene.actors, createActor("spawner", "Spawner", { classId: "Spawner" })] });
+    await service.saveDocument("code", path, { source: source("await Engine.Actor.spawnActor(Minion);") });
+    const shipped = async () => {
+      const exported = await exportProjectGameArtifact(service, loaded.document, {
+        platform: "web", scalability: defaultScalabilitySettings(), startupSceneGuid: service.guidForPath(MAIN_SCENE_FILE),
+        playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+      });
+      if (!exported.ok) throw new Error(exported.error);
+      return exported.value.manifest.assets;
+    };
+    expect((await shipped()).map((entry) => entry.guid)).toEqual(expect.arrayContaining([spawner, minion]));
+
+    // A class made after the save, which the .ts names since an edit outside the editor: Spawn Actor needs it loaded.
+    const scout = await add("Code", "Scout");
+    await storage.writeText("assets/Spawner.ts", source("await Engine.Actor.spawnActor(Scout);"));
+    await service.registry!.reindexPath(path);
+    const later = await shipped();
+    expect(later.map((entry) => entry.guid)).toContain(scout);
+    expect(later.find((entry) => entry.guid === spawner)!.requiredDependencies).toContain(scout);
+  }, 120_000);
 
   it("keeps the revision its own save wrote, so an IDE's save just after it is never overwritten by the next save", async () => {
     const { service, storage } = await scaffolded();

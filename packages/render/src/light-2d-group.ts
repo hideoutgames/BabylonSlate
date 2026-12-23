@@ -149,7 +149,7 @@ export class Occluder2DGroup {
         points[index] = wx * cos - wy * sin;
         points[index + 1] = wx * sin + wy * cos;
       }
-      return { closed: shape.closed, points };
+      return { ...shape, points };
     }), ...this.body]);
   }
 

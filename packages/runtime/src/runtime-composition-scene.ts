@@ -76,6 +76,7 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
     },
     sceneLibrary: () => rt.sceneLibrary,
     sceneGuid: (key) => rt.sceneGuidByKey.get(key) ?? key,
+    knowsScene: (key) => rt.sceneGuidByKey.has(key),
     acquireScene: () => rt.acquireScene,
     cooperativeLoading: () => rt.cooperativeSceneLoading,
     bootLoading: () => rt.bootLoading,

@@ -22,6 +22,7 @@ import "@babylonjs/core/Rendering/outlineRenderer";
 import { createDefaultRenderTargetCaptureProperties, parseMirrorProperties } from "@haptic/core";
 import { createMirrorSurfaceMesh } from "./mirrors";
 import { RenderTargetCaptures } from "./render-target-capture";
+import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { notePassListed } from "./pass-list-signal";
 import { captureActorListDiagnostics, verifyCaptureActorLists } from "./render-target-capture-state";
 import { DisplayConversion } from "./display-conversion";
@@ -66,6 +67,7 @@ function host(floatingOrigin = false) {
   captures.configure("capture", settings, () => root);
   // Drawing has a real-browser pixel proof; isolate that GPU boundary here.
   vi.spyOn(RenderTargetTexture.prototype, "isReadyForRendering").mockReturnValue(true);
+  vi.spyOn(ParticleSystem.prototype, "isReady").mockReturnValue(true);
   // The pass that stores a colour capture's drawn image compiles in a browser: here it is ready, and recorded.
   let linearSource = false;
   vi.spyOn(DisplayConversion.prototype, "ready").mockImplementation((linear) => { linearSource = linear; return true; });
@@ -305,11 +307,12 @@ it("draws a capture that samples itself into its own pass, and stores the image 
 });
 
 it("keeps the last stored image, and the request, while a capture's pass is not ready or fails", () => {
-  const { captures, draws, stored } = host();
+  const { scene, captures, draws, stored } = host();
   const output = captures.acquireTexture("texture")!.resource;
   captures.request("capture"); captures.render();
   const first = output.getInternalTexture();
   captures.request("capture");
+  markSceneReadinessDirty(scene);
   vi.mocked(RenderTargetTexture.prototype.isReadyForRendering).mockReturnValueOnce(false);
   captures.render();
   expect([draws.length, stored.length]).toEqual([1, 1]);
@@ -320,6 +323,83 @@ it("keeps the last stored image, and the request, while a capture's pass is not 
   captures.render();
   expect([draws.length, stored.length]).toEqual([2, 2]);
   expect(output.getInternalTexture()).toBe(first);
+});
+
+it.each(["SceneColor", "DepthPass"] as const)("asks an every-frame %s capture's meshes for readiness once, and again for what changed", (mode) => {
+  const { scene, engine, captures, draws, root, settings } = host();
+  engine.getCaps().textureHalfFloatRender = true;
+  vi.spyOn(normalMaterial, "createRenderTargetDepthMaterial").mockImplementation((scene) => new NodeMaterial("Capture Depth Variant", scene));
+  captures.setAssets(new Map([["target", { mode, width: 16, height: 8 }]]), new Map([["texture", { renderTargetGuid: "target" }]]));
+  captures.configure("capture", { ...settings, captureEveryFrame: true }, () => root);
+  const box = (name: string) => {
+    const mesh = MeshBuilder.CreateBox(name, { size: 100 }, scene);
+    mesh.position.z = 1000; mesh.material = new StandardMaterial(`${name} material`, scene);
+    return mesh;
+  };
+  const model = box("Model");
+  captures.acquireTexture("texture");
+  const ready = vi.mocked(RenderTargetTexture.prototype.isReadyForRendering);
+  /** Renders `count` frames: how many asked, and how many drew. */
+  const frames = (count: number) => {
+    const asked = ready.mock.calls.length, drew = draws.length;
+    for (let index = 0; index < count; index++) captures.render();
+    return [ready.mock.calls.length - asked, draws.length - drew];
+  };
+  expect(frames(10)).toEqual([1, 10]);
+  // A mesh that joins the pass keeps the last image until it is ready.
+  box("Late");
+  ready.mockReturnValueOnce(false).mockReturnValueOnce(false);
+  expect(frames(2)).toEqual([2, 0]);
+  expect(frames(10)).toEqual([1, 10]);
+  // So does a change to what the Scene's meshes draw with.
+  markSceneReadinessDirty(scene);
+  ready.mockReturnValueOnce(false);
+  expect(frames(10)).toEqual([2, 9]);
+  if (mode !== "DepthPass") return;
+  // A data capture draws its own variant of the Material the mesh has now.
+  model.material = new StandardMaterial("Other", scene);
+  ready.mockReturnValueOnce(false);
+  expect(frames(10)).toEqual([2, 9]);
+});
+
+it.each(["WorldNormal", "DepthPass"] as const)("asks an every-frame %s capture's meshes again when a Material's last mesh leaves its view, which drops every mesh's programs", async (mode) => {
+  const { scene, engine, captures, draws, root, settings } = host();
+  engine.getCaps().textureHalfFloatRender = true;
+  captures.setAssets(new Map([["target", { mode, width: 16, height: 8 }]]), new Map([["texture", { renderTargetGuid: "target" }]]));
+  captures.configure("capture", { ...settings, captureEveryFrame: true }, () => root);
+  const library = new MaterialLibrary();
+  try {
+    const box = async (name: string, x: number) => {
+      const source = library.acquire(scene, name, createDefaultMaterialDocument(name));
+      if (!source.ok) throw new Error(JSON.stringify(source.diagnostics));
+      expect(await source.ready).toEqual([]);
+      const mesh = MeshBuilder.CreateBox(name, { size: 100 }, scene);
+      mesh.position.set(x, 0, 1000); mesh.material = source.material;
+      return mesh;
+    };
+    const stays = await box("Stays", -100), leaves = await box("Leaves", 100);
+    captures.acquireTexture("texture");
+    const ready = vi.mocked(RenderTargetTexture.prototype.isReadyForRendering);
+    /** Renders `count` frames: how many asked, and how many drew. */
+    const frames = (count: number) => {
+      const asked = ready.mock.calls.length, drew = draws.length;
+      for (let index = 0; index < count; index++) { scene.incrementRenderId(); captures.render(); }
+      return [ready.mock.calls.length - asked, draws.length - drew];
+    };
+    expect(frames(5)).toEqual([1, 5]);
+    const pass = (scene.textures.find((entry) => entry.name === "renderTarget:target") as RenderTargetTexture).renderPassId;
+    // The pass's draw (mocked here) leaves each mesh a wrapper with its variant's program.
+    stays.subMeshes[0]!._getDrawWrapper(pass, true);
+    // Behind the capture: its Material's variant is retired, and with it the pass's wrapper of the mesh that stays,
+    // whose program compiles again. The capture keeps its last image until that mesh is ready, as nothing marked the Scene.
+    leaves.position.z = -1000;
+    ready.mockReturnValueOnce(false);
+    expect(frames(1)).toEqual([1, 0]);
+    expect(stays.subMeshes[0]!._getDrawWrapper(pass)).toBeUndefined();
+    expect(frames(5)).toEqual([1, 5]);
+    expect(draws.at(-1)).toEqual([stays]);
+    captures.clear();
+  } finally { library.dispose(); }
 });
 
 it("draws only what a Fast capture's camera sees, at its target's shape", () => {

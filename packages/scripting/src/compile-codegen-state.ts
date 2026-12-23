@@ -784,7 +784,9 @@ export function loopCheck(s: CodegenState, nodeId: string, inlineLocal = true): 
     s.usesLoopGuard = true;
     return `if (__lg === undefined || ++__lg.n > __lg.max) ctx.checkInfiniteLoop(${name});`;
   }
-  return `if (ctx.loopGuard === undefined || ++ctx.loopGuard.n > ctx.loopGuard.max) ctx.checkInfiniteLoop(${name});`;
+  // An expression, not a statement: `instrumentJsLoops` writes it into `if (<check>, false); else` before a loop
+  // body without braces, where a statement would not parse and the whole module would fail to load.
+  return `(ctx.loopGuard === undefined || ++ctx.loopGuard.n > ctx.loopGuard.max) && ctx.checkInfiniteLoop(${name})`;
 }
 
 /** Starts a statement epoch on a line of its own. */

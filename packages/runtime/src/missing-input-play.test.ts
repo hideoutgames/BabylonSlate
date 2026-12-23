@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clearDeletedAssetRefs } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
 import { compileGraph, validateGraphs, type GraphNode, type LogicGraph, type NodeRegistry } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
@@ -102,6 +103,24 @@ describe("an empty required input in Play", () => {
     expect(result.errors).toEqual([]);
     expect(result.reported).toEqual([]);
     expect(result.prints).toHaveLength(3);
+  });
+
+  it.each([
+    ["Get Float Curve Object", "curveObject.getFloat", "curveAsset", { show: { pin: "object", via: "actor.isValid" } },
+      ["warning", "\"Curve Asset\" on Get Float Curve Object has no asset chosen, so the node outputs None. Choose one or wire one in."]],
+    ["Play Sound", "audio.play", "asset", {},
+      ["warning", "\"Asset\" on Play Sound has no asset chosen, so the node plays nothing. Choose one or wire one in."]],
+    ["Create Scene Layer", "scene-layer.create", "asset", { show: { pin: "out", via: "actor.isValid" } },
+      ["error", "\"Asset\" on Create Scene Layer has no asset chosen, so the node cannot create a Scene Layer. Choose one or wire one in."]],
+  ] as const)("reports %s whose asset was deleted exactly as one with no asset chosen", async (_name, typeId, pinId, options, report) => {
+    // What deleting the asset leaves on the node that used it.
+    const used = { [`default:${pinId}`]: "11111111-1111-4111-8111-111111111111" };
+    const cleared = clearDeletedAssetRefs(used, new Set(["11111111-1111-4111-8111-111111111111"])).value;
+    expect((await playEmpty(typeId, "execOut", used, options)).missing).toEqual([]);
+    const neverChosen = await playEmpty(typeId, "execOut", {}, options);
+    expect(neverChosen.missing).toEqual([report]);
+    // Compiler Results, and what Play logs, reports and prints.
+    expect(await playEmpty(typeId, "execOut", cleared, options)).toEqual(neverChosen);
   });
 
   it("warns about a Play Sound pick cleared to nothing exactly as about one never chosen", async () => {

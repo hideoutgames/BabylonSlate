@@ -2229,9 +2229,11 @@ export class ProjectService {
     if (codeSave) parentClass = codeSave.parentClass;
     const dependencyMetadata = assetHeaderDependencyMetadata(
       type,
-      code ? { ...codeAssetSettings(code) } : payloadToSave,
+      // A Code asset's come from its source: the interfaces it implements and the project classes it names.
+      code ? { ...code } : payloadToSave,
       this.assetRegistry?.list(),
       parentClass,
+      { omitCodeAssetReferences: true },
     );
     // An extension asset's references are its asset fields' guids and its graph's; the type declares where they are.
     const extensionType = isExtensionDocumentKind(kind)
@@ -2271,9 +2273,9 @@ export class ProjectService {
             ? classHeaderContextForSave(classIdForAssetPath(path), content as SerializedGraph, parentClass, this.assetRegistry?.list())
             : undefined),
         dependencyMetadata: {
-          // A Code asset's stored dependencies leave out its source's references: the registry indexes those from
-          // its `.ts` (`codeHeaderWithSourceReferences`), so a reference dropped outside the editor never takes the
-          // parent's dependency with it.
+          // A Code asset's stored dependencies leave out its source's literal references: the registry indexes those
+          // from its `.ts` (`codeHeaderWithSourceReferences`), so a reference dropped outside the editor never takes
+          // the parent's dependency with it.
           ...dependencyMetadata,
           // A Code Debug Command registers its console command as a graph one does, from its header.
           ...(codeSave?.consoleCommand ? { consoleCommand: codeSave.consoleCommand } : {}),
