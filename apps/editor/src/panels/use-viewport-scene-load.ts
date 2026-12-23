@@ -96,6 +96,8 @@ export interface ViewportSceneLoadDeps {
   scenePath: string | undefined;
   requestedRenderSettingsKey: string;
   renderSettingsKey: string;
+  /** A settings window holds rendering updates, so `renderSettingsKey` stays behind the requested key until it closes. */
+  renderingUpdatesHeld: boolean;
   engineEpoch: number;
   dropReady: ViewportDropReady;
   editorTextureLodEnabled: boolean;
@@ -170,6 +172,7 @@ export function useViewportSceneLoad({
   scenePath,
   requestedRenderSettingsKey,
   renderSettingsKey,
+  renderingUpdatesHeld,
   engineEpoch,
   dropReady,
   editorTextureLodEnabled,
@@ -294,23 +297,27 @@ export function useViewportSceneLoad({
   const textureEncodingsRef = useRef(textureEncodings);
   textureEncodingsRef.current = textureEncodings;
   const textureEncodingsKey = useMemo(() => JSON.stringify([...textureEncodings]), [textureEncodings]);
+  const renderSettingsPending = requestedRenderSettingsKey !== renderSettingsKey;
+  const renderSettingsHeld = renderSettingsPending && renderingUpdatesHeld;
 
   useEffect(() => {
     const handle = engineRef.current;
     if (!scene || !contentScene || !editorScene || !handle || simulationDetachedRef.current) return;
-    // Scene overrides arrive before the coalesced settings transaction. Do not
-    // apply them through incremental loadScene while its blocking UI is pending.
-    if (requestedRenderSettingsKey !== renderSettingsKey) return;
-    const controller = new AbortController();
-    assetLoadRef.current = controller;
-    const transitionId = ++loadTransitionRef.current;
-    const isCurrent = () => !controller.signal.aborted &&
-      transitionId === loadTransitionRef.current && engineRef.current === handle;
     const generation = engineGenerationRef.current;
     const remount = isSceneViewportRemountLoad(
       generation,
       completedLoadGenerationRef.current,
     );
+    // Scene overrides arrive before the coalesced settings transaction. Do not
+    // apply them through incremental loadScene while its blocking UI is pending.
+    // A rebuilt view (a restored GPU context) loads with the settings it has while a settings window holds
+    // the transaction: waiting would keep the loading dialog over the window that has to close first.
+    if (renderSettingsPending && !(remount && renderSettingsHeld)) return;
+    const controller = new AbortController();
+    assetLoadRef.current = controller;
+    const transitionId = ++loadTransitionRef.current;
+    const isCurrent = () => !controller.signal.aborted &&
+      transitionId === loadTransitionRef.current && engineRef.current === handle;
     const rendering = !remount && completedRenderSettingsRef.current !== renderSettingsKey;
     const blocking = remount || rendering;
     if (blocking) {
@@ -724,8 +731,9 @@ export function useViewportSceneLoad({
     contentScene,
     editorScene,
     viewportAssetsKey,
-    requestedRenderSettingsKey,
     renderSettingsKey,
+    renderSettingsPending,
+    renderSettingsHeld,
     materialLibraryKey,
     areaEmissionKey,
     textureLodKey,

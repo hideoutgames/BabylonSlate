@@ -604,6 +604,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     scenePath: doc?.ref.path,
     requestedRenderSettingsKey,
     renderSettingsKey,
+    renderingUpdatesHeld,
     engineEpoch,
     dropReady,
     editorTextureLodEnabled,
