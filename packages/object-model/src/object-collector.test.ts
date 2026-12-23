@@ -208,6 +208,42 @@ describe("ObjectCollector containers", () => {
     expect([deep.destroyed, shared.destroyed]).toEqual([false, false]);
   });
 
+  it("ends on data that makes more of itself each time it is read, and keeps what the first such values hold", () => {
+    let made = 0;
+    let held: EngineObject;
+    type Make = () => object;
+    // Code can store any plain value in a public field: each of these never ends when followed.
+    const makers: Record<string, (make: Make) => object> = {
+      getter: (make) => ({ held, get next() { return make(); } }),
+      "getter that keeps what it made": (make) => ({ held, get next(): unknown { return ((this as { made?: unknown }).made ??= make()); } }),
+      "getter in a stored record": (make) => ({ held, inner: [{ get next() { return make(); } }] }),
+      "getter returning a Map": (make) => ({ held, get next() { return new Map([["next", make()]]); } }),
+      Proxy: (make) => new Proxy({ held, next: null }, { get: (target, key) => (key === "next" ? make() : Reflect.get(target, key)) }),
+      "Proxy of an array": (make) => new Proxy([held, null], { get: (target, key) => (key === "1" ? make() : Reflect.get(target, key)) }),
+    };
+    for (const [label, maker] of Object.entries(makers)) {
+      const gc = collector();
+      held = object();
+      const inFirst = object();
+      gc.register(held);
+      gc.register(inFirst);
+      made = 0;
+      const make: Make = () => (made++, maker(make));
+      // What a getter returns is followed like stored data: the object it alone holds stays.
+      const root = object({ Data: make(), View: { get first() { return [{ item: inFirst }]; } } });
+
+      gc.begin([root]);
+      let steps = 0;
+      while (!gc.step(100) && steps < 200) steps++;
+      expect(steps, label).toBeLessThan(200);
+      expect(gc.finish([root]).collected, label).toBe(0);
+      expect(gc.collect([root]).collected, label).toBe(0);
+      expect([held.destroyed, inFirst.destroyed], label).toEqual([false, false]);
+      // Three passes over the data (the steps, their recheck, the atomic pass), each 64 made values deep, some read twice.
+      expect(made, label).toBeLessThan(500);
+    }
+  });
+
   it("keeps an object put into a shared container after the first owner to reach it died", () => {
     const list: unknown[] = [];
     const inner: unknown[] = [];

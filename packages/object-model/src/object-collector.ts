@@ -39,6 +39,19 @@ function isFixed(value: object): boolean {
 }
 
 /**
+ * How many values made on read (by a getter or a Proxy) the collector follows one inside another. Stored data is
+ * finite, so it is followed to any depth; data that makes more of itself each time it is read never ends.
+ */
+const COMPUTED_DEPTH_LIMIT = 64;
+
+/** Whether `container` stores `value` under `key`, rather than making it when read. */
+function isStored(container: object, key: PropertyKey, value: object): boolean {
+  // An array slot is read again, which allocates nothing; a record needs its descriptor, as a getter may keep what it made.
+  if (Array.isArray(container)) return container[key as number] === value;
+  return Object.getOwnPropertyDescriptor(container, key)?.value === value;
+}
+
+/**
  * Reference-based lifetime. Owned objects (actors, components, scenes, layers,
  * subsystems, the Game Instance) end only through their own routes and are
  * roots while alive. Collectable objects live while a root reaches them
@@ -74,6 +87,8 @@ export class ObjectCollector {
   private readonly pendingContainers: object[] = [];
   /** Containers reached so far, so data that is shared or leads back to itself is scanned once; `finish` starts it anew. */
   private readonly seenContainers = new Set<object>();
+  /** Reached containers that a getter or a Proxy made, or that are inside one: how many such values led to each. */
+  private readonly computedDepth = new Map<object, number>();
   private readonly releaseHandlers: Array<(object: EngineObject) => void> = [];
   private epoch = 0;
   private result: CollectionResult = { marked: 0, collected: 0, cleared: 0 };
@@ -264,6 +279,7 @@ export class ObjectCollector {
     this.pending.length = 0;
     this.pendingContainers.length = 0;
     this.seenContainers.clear();
+    this.computedDepth.clear();
     this.rootSnapshot.length = 0;
     this.rootCursor = 0;
     this.scannedOwners.length = 0;
@@ -376,18 +392,20 @@ export class ObjectCollector {
   }
 
   /** Marks an object, or queues a container that was not reached yet; anything else holds no reference. */
-  private visitValue(value: unknown): void {
+  private visitValue(value: unknown, computedDepth = 0): void {
     if (value === null || typeof value !== "object") return;
     if (value instanceof EngineObject) {
       this.markObject(value);
     } else if (!this.seenContainers.has(value) && (Array.isArray(value) || value instanceof Map || isPlainRecord(value))) {
       this.seenContainers.add(value);
+      if (computedDepth > 0) this.computedDepth.set(value, computedDepth);
       this.pendingContainers.push(value);
     }
   }
 
   /** Marks objects held by `container`, queues the containers in it and clears its references to destroyed objects. */
   private scanContainer(container: object): void {
+    const depth = this.computedDepth.size > 0 ? this.computedDepth.get(container) ?? 0 : 0;
     if (container instanceof Map) {
       this.work += container.size * 2;
       for (const [key, entry] of container) {
@@ -396,12 +414,12 @@ export class ObjectCollector {
           this.result.cleared++;
           continue;
         }
-        this.visitValue(key);
+        this.visitValue(key, depth);
         if (entry instanceof EngineObject && entry.destroyed) {
           container.set(key, null);
           this.result.cleared++;
         } else {
-          this.visitValue(entry);
+          this.visitValue(entry, depth);
         }
       }
       return;
@@ -410,23 +428,26 @@ export class ObjectCollector {
     const recording = this.recording && isFixed(container);
     if (Array.isArray(container)) {
       this.work += container.length;
-      for (let index = 0; index < container.length; index++) this.scanSlot(container, index, container[index], recording);
+      for (let index = 0; index < container.length; index++) this.scanSlot(container, index, container[index], recording, depth);
       return;
     }
     for (const key in container) {
       this.work++;
-      this.scanSlot(container, key, (container as Record<string, unknown>)[key], recording);
+      this.scanSlot(container, key, (container as Record<string, unknown>)[key], recording, depth);
     }
   }
 
-  private scanSlot(container: object, key: PropertyKey, value: unknown, recording: boolean): void {
+  private scanSlot(container: object, key: PropertyKey, value: unknown, recording: boolean, depth: number): void {
     if (value === null || typeof value !== "object") return;
-    if (value instanceof EngineObject && value.destroyed) {
+    if (value instanceof EngineObject) {
+      if (!value.destroyed) this.markObject(value);
       // A frozen container keeps it: the write is refused, and the reference reads as empty anyway.
-      if (Reflect.set(container, key, null)) this.result.cleared++;
+      else if (Reflect.set(container, key, null)) this.result.cleared++;
       return;
     }
-    if (recording && !(value instanceof EngineObject) && !isFixed(value)) this.recordContainer(value, -1);
-    this.visitValue(value);
+    // Reading the slot made the value: followed as stored data is, but not without end.
+    if (!isStored(container, key, value) && ++depth > COMPUTED_DEPTH_LIMIT) return;
+    if (recording && !isFixed(value)) this.recordContainer(value, -1);
+    this.visitValue(value, depth);
   }
 }
