@@ -1,4 +1,6 @@
 import "./gltf-loader";
+import type { Animation } from "@babylonjs/core/Animations/animation";
+import { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -94,6 +96,17 @@ type SceneGlbCache = {
 };
 
 const glbCaches = new WeakMap<Scene, SceneGlbCache>();
+/** A retargeted clip as every instance of its Model binds it: keys, and each target's index in `retargetTargets`. */
+type RetargetedClip = {
+  from: number;
+  to: number;
+  channels: ReadonlyArray<{ animation: Animation; target: number }>;
+};
+/**
+ * Per target file, then source file: its retargeted clips by Import Scale and name, null for one that binds nothing.
+ * They hold no node, instance or AnimationGroup, and go with either file's container.
+ */
+const retargetedClips = new WeakMap<AssetContainer, WeakMap<AssetContainer, Map<string, RetargetedClip | null>>>();
 const pendingModelLoads = new WeakMap<AbstractMesh, {
   key: string;
   promise: Promise<void>;
@@ -254,6 +267,7 @@ function retireSource(cache: SceneGlbCache, entry: CachedGlb): void {
   entry.accounted = 0;
   entry.lodSet?.dispose();
   entry.lodSet = undefined;
+  if (entry.container) retargetedClips.delete(entry.container);
   entry.container?.dispose();
   entry.container = undefined;
 }
@@ -575,6 +589,58 @@ function prepareModelInstance(
   }
 }
 
+/** What a retargeted channel can drive, in an order every fresh instance of one file shares. */
+function retargetTargets({ wrapper, instance }: PreparedModelInstance): unknown[] {
+  return [...wrapper.getChildTransformNodes(false), ...instance.skeletons.flatMap((skeleton) => skeleton.bones)];
+}
+
+/**
+ * Retargets clips onto a fresh, unposed instance, or binds what an earlier instance of the same file retargeted. The
+ * keys depend on both files at rest and on the Import Scale. Dispose it once every clip is bound.
+ */
+function createInstanceRetargeter(prepared: PreparedModelInstance, importScale: number) {
+  const { staging, wrapper, container } = prepared;
+  let targets: unknown[] | undefined;
+  let retargetTarget: RetargetTarget | undefined;
+  const bySource = retargetedClips.get(container) ?? new WeakMap<AssetContainer, Map<string, RetargetedClip | null>>();
+  retargetedClips.set(container, bySource);
+  return {
+    retarget(sourceContainer: AssetContainer, source: AnimationGroup): AnimationGroup | null {
+      const clips = bySource.get(sourceContainer) ?? new Map<string, RetargetedClip | null>();
+      bySource.set(sourceContainer, clips);
+      const key = `${importScale}:${source.name}`;
+      const known = clips.get(key);
+      if (known === null) return null;
+      targets ??= retargetTargets(prepared);
+      if (known) {
+        const group = new AnimationGroup(source.name, staging.getScene());
+        for (const { animation, target } of known.channels) group.addTargetedAnimation(animation, targets[target]);
+        group.from = known.from;
+        group.to = known.to;
+        return group;
+      }
+      const group = (retargetTarget ??= createRetargetTarget(staging)).retarget(source);
+      if (!group) {
+        clips.set(key, null);
+        return null;
+      }
+      const indices = new Map(targets.map((target, index) => [target, index]));
+      const channels = group.targetedAnimations.map(({ animation, target }) => ({ animation, target: indices.get(target) ?? -1 }));
+      // A channel that drives something outside the instance is not another instance's to share.
+      if (channels.every(({ target }) => target >= 0)) clips.set(key, { from: group.from, to: group.to, channels });
+      return group;
+    },
+    dispose(): void {
+      retargetTarget?.dispose();
+      // Retargeting sizes the morph shader for every target: an instance that only bound clips draws with that variant too.
+      for (const mesh of wrapper.getChildMeshes(false)) {
+        const morphs = mesh.morphTargetManager;
+        if (morphs) morphs.numMaxInfluencers = morphs.numTargets;
+      }
+    },
+  };
+}
+
 /**
  * Where a node of an installed Model stands at rest within the visual the Model hangs under: its file's own transforms,
  * the file's units and the Model's Import Scale included. Null for a node outside a Model.
@@ -712,7 +778,7 @@ export function beginSlotModelAnimLoad(
         const sourceContainers = await wait(Promise.all(retargetLoads.map((item) => item.load)));
         if (!request.isCurrent()) return;
         let targetLookup: AnimationTargetLookup | undefined;
-        let retargetTarget: RetargetTarget | undefined;
+        let retargeter: ReturnType<typeof createInstanceRetargeter> | undefined;
         try {
           for (let index = 0; index < retargetLoads.length; index += 1) {
             const { row } = retargetLoads[index]!;
@@ -724,7 +790,7 @@ export function beginSlotModelAnimLoad(
               // Another Model's clip on the same Skeleton binds as it is; a clip from another rig is retargeted.
               const retargeted = row.bindByName
                 ? bindAnimationGroupByName(sourceGroup, prepared.staging, targetLookup ??= buildAnimationTargetLookup(prepared.staging))
-                : (retargetTarget ??= createRetargetTarget(prepared.staging)).retarget(sourceGroup);
+                : (retargeter ??= createInstanceRetargeter(prepared, importScale)).retarget(sourceContainer, sourceGroup);
               if (retargeted) {
                 prepared.bundle.ownRenderUser(retargeted);
                 wrapped.push(bindGameplayAnimationGroup(retargeted, row.animationGuid));
@@ -732,7 +798,7 @@ export function beginSlotModelAnimLoad(
             }
           }
         } finally {
-          retargetTarget?.dispose();
+          retargeter?.dispose();
         }
       }
       await wait(Promise.resolve(prepareInstance?.(prepared.staging)));
