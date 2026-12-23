@@ -215,7 +215,7 @@ type GraphSlot = SlotBase & {
   parameterBlocks: Map<string, ParticleInputBlock[]>;
   /** The effect scale particles are born with (`installParticleGraphEffectScale`). */
   bornScale: ParticleGraphEffectScale;
-  /** Its Spawn Emitter nodes that can spawn. */
+  /** Its Spawn Emitter nodes that can spawn, for as long as its particles live (an overlapped run's too): closed as it is disposed. */
   triggers: readonly SpawnTrigger[];
 };
 type SlotRecord = BasicSlot | GraphSlot;
@@ -400,6 +400,15 @@ const showRecord = (record: SlotRecord): void => {
   if (record.hiddenTime > record.lifetime) record.system.reset();
   record.hiddenTime = 0;
 };
+/** Ends a slot's Spawn Emitter nodes: nothing more spawns, and their Material leases go. */
+function closeSpawnTriggers(triggers: readonly SpawnTrigger[]): void {
+  for (const trigger of triggers) {
+    trigger.closed = true;
+    trigger.queued.length = 0;
+    trigger.lease?.release();
+    trigger.lease = null;
+  }
+}
 const liveKey = (actorGuid: string, componentId: string): string => `${actorGuid}:${componentId}`;
 const TIER_ORDER: readonly ParticleEmitterChangeTier[] = ["none", "live", "respawn", "rebuild"];
 const maxTier = (a: ParticleEmitterChangeTier, b: ParticleEmitterChangeTier): ParticleEmitterChangeTier =>
@@ -1686,16 +1695,8 @@ export class ParticleService {
       meshShape: (properties) => this.meshShapeSource(entry, context, properties),
       spawn: (properties) => this.spawnSink(entry, context, properties, depth, triggers),
       ...(this.globalParameters ? { globalParameters: this.globalParameters } : {}) });
-    const closeTriggers = () => {
-      for (const trigger of triggers) {
-        trigger.closed = true;
-        trigger.queued.length = 0;
-        trigger.lease?.release();
-        trigger.lease = null;
-      }
-    };
     if (realized.ok === false) {
-      closeTriggers();
+      closeSpawnTriggers(triggers);
       for (const diagnostic of realized.diagnostics) this.diagnose(entry, { ...diagnostic, assetGuid: slot.guid });
       return null;
     }
@@ -1707,7 +1708,7 @@ export class ParticleService {
     return {
       record: { kind: "graph", gpu: false, index: slot.index, emitterGuid: slot.guid, system, lease,
         set: realized.set, compileKey: plan.hash, materialGuid, document, parameterBlocks: realized.parameterBlocks,
-        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, triggers, cancel: [closeTriggers],
+        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, triggers, cancel: [],
         manual: createManualEmission(system, () => rate ? rate.call(system) : system.emitRate), requestedBurst: 0 },
       buildReady: realized.buildReady,
     };
@@ -2209,8 +2210,10 @@ export class ParticleService {
       record.system.stop();
       // The default dispose also releases the system's own readiness texture. A graph set
       // disposes its blocks, and its SystemBlock disposes the system; the set never owns the emitter.
-      if (record.kind === "graph") record.set.dispose();
-      else record.system.dispose();
+      if (record.kind === "graph") {
+        closeSpawnTriggers(record.triggers);
+        record.set.dispose();
+      } else record.system.dispose();
     }
   }
 

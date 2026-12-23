@@ -1206,4 +1206,25 @@ describe("Spawn Emitter", () => {
     await f.run(40);
     expect(f.sparks.size).toBe(flying);
   });
+
+  it("goes on spawning for the particles of a run that a new Play overlaps", async () => {
+    const alone = launch();
+    await alone.run(120);
+    expect(alone.sparks.size).toBeGreaterThan(1);
+    expect(alone.held()).toBe(0);
+    // Played again while the first rockets fly, after the emitter stopped and while it still runs.
+    for (const frames of [20, 6]) {
+      const f = launch();
+      await f.run(frames);
+      const first = f.scene.particleSystems[0] as ParticleSystem;
+      const flying = first.getActiveCount();
+      expect(flying).toBeGreaterThan(1);
+      f.play(true);
+      expect(first.isStopping() || !first.isAlive()).toBe(true);
+      await f.run(120);
+      expect(f.sparks.size).toBe(flying + alone.sparks.size);
+      expect(f.scene.particleSystems).toEqual([]);
+      expect(f.held()).toBe(0);
+    }
+  });
 });
