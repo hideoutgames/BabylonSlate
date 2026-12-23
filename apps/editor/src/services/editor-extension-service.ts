@@ -542,13 +542,14 @@ export class EditorExtensionService {
         })),
       });
       try {
+        // Removed first: on a disk that ignores case, a new file may be a removed one under another case.
+        for (const path of changes.remove) {
+          if (previous.get(path) !== null) await this.storage.remove(`${entry.folderPath}/${path}`);
+        }
         for (const file of changes.write) {
           const full = `${entry.folderPath}/${file.path}`;
           await this.storage.mkdir(full.slice(0, full.lastIndexOf("/")), true);
           await this.storage.writeText(full, file.source);
-        }
-        for (const path of changes.remove) {
-          if (previous.get(path) !== null) await this.storage.remove(`${entry.folderPath}/${path}`);
         }
         await this.storage.writeBinary(entry.settingsPath, encodeExtensionSettings(normalized));
       } catch (cause) {
@@ -687,7 +688,7 @@ export class EditorExtensionService {
     });
   }
 
-  import(bytes: Uint8Array, replace = false): Promise<{ status: "imported" } | { status: "conflict"; name: string }> {
+  import(bytes: Uint8Array, replace = false): Promise<{ status: "imported"; keptAssets: string[] } | { status: "conflict"; name: string }> {
     return this.runAuthoringWrite(() => this.serialize(async () => {
       const incoming = await inspectHextension(bytes);
       const existing = await discoverProjectExtensions(this.storage);
@@ -700,8 +701,9 @@ export class EditorExtensionService {
       await this.resetHost();
       this.fingerprint = "";
       if (plan.kind === "update" || plan.kind === "conflict") await this.releaseContentRoot(plan.existingGuid);
+      let keptAssets: string[];
       try {
-        await applyExtensionImport(this.storage, incoming, plan.kind === "conflict" ? { ...plan, replace: true } : plan);
+        ({ keptAssets } = await applyExtensionImport(this.storage, incoming, plan.kind === "conflict" ? { ...plan, replace: true } : plan));
       } catch (cause) {
         await this.refreshNow(this.overrides);
         throw cause;
@@ -709,7 +711,7 @@ export class EditorExtensionService {
       // Imports do not execute code until explicitly enabled, even when the archive default is on.
       this.overrides = { ...this.overrides, [incoming.settings.extensionGuid]: { enabled: false } };
       await this.refreshNow(this.overrides);
-      return { status: "imported" };
+      return { status: "imported", keptAssets };
     }));
   }
 

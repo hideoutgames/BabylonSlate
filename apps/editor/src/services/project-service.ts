@@ -2256,20 +2256,24 @@ export class ProjectService {
       // In the settings file's own write queue, so a PluginSettings save is
       // read here rather than replaced by the copy read before it, and is not
       // written while plugin discovery reads the stamp.
-      await this.withDocumentWrite(ownerPlugin.settingsPath, async (settingsPath) => {
+      const stamping = await this.withDocumentWrite(ownerPlugin.settingsPath, async (settingsPath) => {
         const document = await decodeAssetDocument(await storage.readBinary(settingsPath));
         const settings = normalizePluginSettings(document.payload, { pluginGuid: ownerPlugin.pluginGuid });
-        await storage.writeBinary(settingsPath, await encodePluginSettingsDocument({
+        const stamped = {
           ...settings,
           engineVersion: ENGINE_VERSION,
           pluginDependencies: settings.pluginDependencies.map((dependency) => ({
             ...dependency,
             version: this.projectPlugins.descriptors.find((plugin) => plugin.pluginGuid === dependency.guid)?.settings.version ?? dependency.version,
           })),
-        }));
+        };
+        // An earlier save of this version stamped it: a Save All of many assets writes and rescans once.
+        if (stableStringify(stamped) === stableStringify(settings)) return false;
+        await storage.writeBinary(settingsPath, await encodePluginSettingsDocument(stamped));
         await this.syncPlugins();
+        return true;
       });
-      this.emitRegistryChange();
+      if (stamping) this.emitRegistryChange();
     } else if (type === "PluginSettings") {
       await this.syncPlugins();
       this.emitRegistryChange();

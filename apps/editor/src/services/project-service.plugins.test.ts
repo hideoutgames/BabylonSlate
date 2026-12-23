@@ -21,6 +21,7 @@ import { unpackEnginePluginZip } from "@haptic/assets/test-support/engine-plugin
 import { createEmptyProjectFiles } from "@haptic/assets/test-support/project-files";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ProjectService } from "./project-service";
+import { inboundRefsFromOtherRoots, pluginRootId } from "../lib/plugin-ui";
 import { trackExternalChanges } from "../testing/external-change-tracker";
 import { EnginePluginLibrary } from "../lib/engine-plugin-library";
 import { bundledPluginsUnavailableMessage, ensureEnginePluginStorage } from "../lib/engine-plugins";
@@ -36,7 +37,7 @@ async function scaffolded() {
 async function writeClassAsset(
   storage: MemoryStorageAdapter,
   path: string,
-  options: { guid: string; name: string },
+  options: { guid: string; name: string; dependencies?: string[] },
 ) {
   const dir = path.slice(0, path.lastIndexOf("/"));
   await storage.mkdir(dir, true);
@@ -51,7 +52,7 @@ async function writeClassAsset(
         engineVersion: "0.0.0",
         version: 1,
         mode: "thin",
-        dependencies: [],
+        dependencies: options.dependencies ?? [],
         parentClass: "Actor",
         payload: {},
       },
@@ -87,6 +88,25 @@ describe("ProjectService plugin roots", () => {
     // A stale open settings tab must not undo the newer authoring stamp.
     await service.saveDocument("plugin-settings", "plugins/pack/pack.plugin.hasset", { ...settings, description: "Edited Description" });
     expect(service.plugins[0]!.settings.engineVersion).toBe(ENGINE_VERSION);
+  });
+
+  it("rewrites and rescans the plugin's settings for its first changed asset only, until the stamp is out of date again", async () => {
+    const { storage, service } = await scaffolded();
+    const settings = createDefaultPluginSettings({ pluginGuid: "pack", displayName: "Pack" });
+    settings.engineVersion = "older";
+    await writeProjectPlugin(storage, "pack", settings);
+    const scene = createDefaultScene();
+    const paths = [1, 2, 3].map((index) => `plugins/pack/assets/Scene${index}.scene.hasset`);
+    for (const [index, path] of paths.entries()) {
+      await storage.writeBinary(path, await encodeAssetDocument({ type: "Scene", name: "Scene", guid: `scene-${index}`, version: SCENE_SCHEMA_VERSION, payload: scene as unknown as Record<string, unknown> }));
+    }
+    await service.remountRegistry();
+    const writes = vi.spyOn(storage, "writeBinary");
+    const rescans = vi.spyOn(service, "syncPlugins");
+    for (const path of paths) await service.saveDocument("scene", path, { ...scene, name: "Changed Scene" });
+    expect(service.plugins[0]!.settings.engineVersion).toBe(ENGINE_VERSION);
+    expect(writes.mock.calls.filter(([path]) => path === "plugins/pack/pack.plugin.hasset")).toHaveLength(1);
+    expect(rescans).toHaveBeenCalledTimes(1);
   });
 
   it("stamps plugin content saves without replacing a concurrent settings save", async () => {
@@ -282,6 +302,44 @@ describe("ProjectService plugin roots", () => {
     expect(
       service.registry?.listDocumentPaths({ rootId: "project" }).graphs,
     ).not.toContain("plugins/pack/assets/PackActor.class.hasset");
+  });
+
+  it("keeps which project assets use a plugin's assets while plugins sync, and drops what a deleted plugin used", async () => {
+    const { storage, service } = await scaffolded();
+    await writeProjectPlugin(storage, "pack", createDefaultPluginSettings({ pluginGuid: "pack", displayName: "Pack" }));
+    await writeClassAsset(storage, "plugins/pack/assets/Plug.class.hasset", { guid: "plug", name: "Plug", dependencies: ["base"] });
+    await writeClassAsset(storage, "plugins/pack/assets/Gone.class.hasset", { guid: "gone", name: "Gone", dependencies: ["plug"] });
+    await writeClassAsset(storage, "assets/Base.class.hasset", { guid: "base", name: "Base" });
+    await writeClassAsset(storage, "assets/User.class.hasset", { guid: "user", name: "User", dependencies: ["plug", "base"] });
+    await service.remountRegistry();
+    await service.applyPluginOverrides({ pack: { enabled: true } });
+    const registry = service.registry!;
+    const usersOutside = () => inboundRefsFromOtherRoots(registry.list(), (guid) => registry.showReferences(guid), pluginRootId("pack")).map((ref) => ref.guid);
+
+    await service.syncPlugins();
+    expect(registry.showReferences("plug").inbound).toEqual(["gone", "user"]);
+    expect(registry.showReferences("base").inbound).toEqual(["plug", "user"]);
+    expect(usersOutside()).toEqual(["user"]);
+
+    // A plugin asset deleted from disk stops counting as a user once the plugins sync.
+    await storage.remove("plugins/pack/assets/Gone.class.hasset");
+    await service.syncPlugins();
+    expect(registry.showReferences("plug").inbound).toEqual(["user"]);
+
+    // A disabled plugin uses nothing, and knows its users again once enabled.
+    await service.applyPluginOverrides({ pack: { enabled: false } });
+    expect(registry.showReferences("base").inbound).toEqual(["user"]);
+    await service.applyPluginOverrides({ pack: { enabled: true } });
+    expect(usersOutside()).toEqual(["user"]);
+
+    await service.deleteProjectPlugin("pack");
+    expect(registry.getByGuid("plug")?.placeholder).toBe(true);
+    expect(registry.showReferences("base").inbound).toEqual(["user"]);
+    // What is left is only what User's own file still names, and it goes with User.
+    expect(registry.showReferences("plug").inbound).toEqual(["user"]);
+    await registry.deleteAsset("user");
+    expect(registry.showReferences("plug").inbound).toEqual([]);
+    expect(registry.showReferences("base").inbound).toEqual([]);
   });
 
   it("leaves disabled plugins unmounted", async () => {

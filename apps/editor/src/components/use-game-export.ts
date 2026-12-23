@@ -74,11 +74,14 @@ export function useGameExport(
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
-  // The project as it is when a package finishes, so the increment keeps settings changed meanwhile.
-  const latestProjectRef = useRef(projectDocument);
+  // The open project as it is when a package finishes, so the increment keeps settings changed meanwhile. None once
+  // the editor closed: the settings of a project opened after that are not the packaged one's.
+  const { projectGuid } = options;
+  const latestProjectRef = useRef<{ projectDocument: ProjectDocument | null; projectGuid: string | null } | null>(null);
   useEffect(() => {
-    latestProjectRef.current = projectDocument;
-  }, [projectDocument]);
+    latestProjectRef.current = { projectDocument, projectGuid };
+    return () => { latestProjectRef.current = null; };
+  }, [projectDocument, projectGuid]);
 
   const packageTarget = async (target: PackagingTarget, packageOptions: PackageOptions = {}) => {
     if (!projectDocument || busy || !target.available) return;
@@ -92,7 +95,8 @@ export function useGameExport(
     const delivered = (subject: string, result: SaveFileResult) => {
       setNotice(savedFileNotice(subject, result));
       if (result === "cancelled") return;
-      const current = latestProjectRef.current?.settings.appIdentity;
+      const latest = latestProjectRef.current;
+      const current = latest?.projectGuid === projectGuid ? latest.projectDocument?.settings.appIdentity : undefined;
       const next = current ? advanceBuildNumber(current, builtNumber) : null;
       if (next) updateProjectSettings({ appIdentity: next });
     };

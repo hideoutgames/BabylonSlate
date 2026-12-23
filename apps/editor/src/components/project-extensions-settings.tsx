@@ -32,6 +32,8 @@ export function ProjectExtensionsSettings() {
   const [editor, setEditor] = useState<{ entry: ExtensionDescriptor; files: ExtensionCodeFile[] } | null>(null);
   const [command, setCommand] = useState<EditorExtensionCommandDescriptor | null>(null);
   const [conflict, setConflict] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  /** After a replacement: the content folder's assets the imported version does not have. */
+  const [keptAssets, setKeptAssets] = useState<string[]>([]);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<{ message: string; retry(): void } | null>(null);
   const pendingRef = useRef(false);
@@ -42,6 +44,7 @@ export function ProjectExtensionsSettings() {
     pendingRef.current = true;
     setPending(label);
     setError(null);
+    setKeptAssets([]);
     try { await action(); }
     catch (cause) { setError({ message: cause instanceof Error ? cause.message : String(cause), retry: () => { void run(label, action); } }); }
     finally { pendingRef.current = false; setPending(null); }
@@ -55,6 +58,7 @@ export function ProjectExtensionsSettings() {
     const result = await service.import(bytes, replace);
     if (result.status === "conflict") { setConflict({ name: result.name, bytes }); return; }
     setConflict(null);
+    setKeptAssets(result.keptAssets);
     if (replace) await followReplacedFolder(EXTENSIONS_DIR);
     updateProjectSettings({ extensionOverrides: service.getOverrides() });
   };
@@ -74,6 +78,7 @@ export function ProjectExtensionsSettings() {
       {snapshot.entries.some((entry) => entry.source === "project") ? <ProjectTrustField id="settings-extension-trust" className="" held={snapshot.untrusted} /> : null}
       {pending ? <p role="status">{pending}…</p> : null}
       {error ? <Alert variant="destructive"><AlertTitle>Extension Action Failed</AlertTitle><AlertDescription>{error.message}<Button variant="outline" size="sm" disabled={Boolean(pending)} onClick={error.retry}>Retry</Button></AlertDescription></Alert> : null}
+      {keptAssets.length > 0 ? <Alert data-testid="settings-extension-kept-assets"><AlertTitle>Assets Kept</AlertTitle><AlertDescription>The imported version does not have these assets. Delete the ones you no longer need in the Content Browser.<ul className="list-disc pl-4">{keptAssets.map((path) => <li key={path}>{path}</li>)}</ul></AlertDescription></Alert> : null}
       {snapshot.diagnostics.length > 0 ? <Alert><AlertTitle>Extension Diagnostics</AlertTitle><AlertDescription><ul className="list-disc pl-4">{snapshot.diagnostics.map((message, index) => <li key={`${index}:${message}`}>{message}</li>)}</ul></AlertDescription></Alert> : null}
       {snapshot.entries.map((entry) => {
         const enabled = !entry.invalid && (overrides[entry.extensionGuid]?.enabled ?? entry.settings.enabledByDefault);
@@ -128,7 +133,7 @@ export function ProjectExtensionsSettings() {
       <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => { if (deleteTarget) { const entry = deleteTarget; setDeleteTarget(null); void run("Deleting Extension", () => remove(entry)); } }}>Delete</AlertDialogAction></AlertDialogFooter>
     </AlertDialogContent></AlertDialog>
     <AlertDialog open={Boolean(conflict)} onOpenChange={(open) => { if (!open) setConflict(null); }}><AlertDialogContent>
-      <AlertDialogHeader><AlertDialogTitle>Extension Already Installed</AlertDialogTitle><AlertDialogDescription>{conflict?.name} is already installed. Replace its code and settings? The imported extension stays disabled until enabled again.</AlertDialogDescription></AlertDialogHeader>
+      <AlertDialogHeader><AlertDialogTitle>Extension Already Installed</AlertDialogTitle><AlertDialogDescription>{conflict?.name} is already installed. Importing replaces its code and settings. Assets you added to its content folder stay; those with the same name take the imported version. The imported extension stays disabled until enabled again.</AlertDialogDescription></AlertDialogHeader>
       <AlertDialogFooter><AlertDialogCancel>Keep</AlertDialogCancel><AlertDialogAction onClick={() => { if (conflict) { const bytes = conflict.bytes; setConflict(null); void run("Replacing Extension", () => importArchive(bytes, true)); } }}>Replace</AlertDialogAction></AlertDialogFooter>
     </AlertDialogContent></AlertDialog>
   </FieldGroup>;

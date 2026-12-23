@@ -95,6 +95,11 @@ function extensionCodeFilePath(name: string): string | null {
   return isExtensionCodePath(path) ? path : null;
 }
 
+/** Whether a file has this path in any case: Windows, macOS and iOS disks hold only one of them. */
+function pathTaken(files: ReadonlyMap<string, string>, path: string): boolean {
+  return [...files.keys()].some((file) => file.toLowerCase() === path.toLowerCase());
+}
+
 export function ExtensionEditorDialog({ entry, entries, initialFiles, service, onClose }: {
   entry: ExtensionDescriptor;
   entries: ExtensionDescriptor[];
@@ -128,7 +133,7 @@ export function ExtensionEditorDialog({ entry, entries, initialFiles, service, o
     for (const file of picked) {
       const path = /\.(?:tsx?|jsx?)$/i.test(file.name) ? extensionCodeFilePath(file.name.split("/").pop() ?? file.name) : null;
       if (!path) problems.push(`${file.name} is not a .ts, .tsx, .js or .jsx file.`);
-      else if (next.has(path)) problems.push(`${path} already exists.`);
+      else if (pathTaken(next, path)) problems.push(`${path} already exists.`);
       else if (file.bytes.byteLength > EXTENSION_SOURCE_MAX_BYTES) problems.push(`${file.name} exceeds 1 MiB.`);
       else next.set(path, new TextDecoder().decode(file.bytes));
     }
@@ -228,7 +233,7 @@ export function ExtensionEditorDialog({ entry, entries, initialFiles, service, o
       <ActionError message={error} />
       <DialogFooter><Button variant="outline" size="sm" disabled={busy} onClick={onClose}>Cancel</Button><Button size="sm" disabled={busy || !settings.displayName.trim() || !settings.version.trim() || Boolean(libraryError)} onClick={() => void run(save)}>{busy ? "Saving…" : "Save"}</Button></DialogFooter>
       <NamePromptDialog open={newFileOpen} onOpenChange={setNewFileOpen} title="New Code File" label="File Name" confirmLabel="Create"
-        validate={(name) => { const path = extensionCodeFilePath(name); return !path ? "Use a .ts, .tsx, .js or .jsx file name." : visible.has(path) ? `${path} already exists.` : null; }}
+        validate={(name) => { const path = extensionCodeFilePath(name); return !path ? "Use a .ts, .tsx, .js or .jsx file name." : pathTaken(visible, path) ? `${path} already exists.` : null; }}
         onSubmit={(name) => { const path = extensionCodeFilePath(name)!; setSource(path, ""); setActivePath(path); setNewFileOpen(false); }} />
     </DialogContent>
   </Dialog>;

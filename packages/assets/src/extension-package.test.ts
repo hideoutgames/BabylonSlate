@@ -94,7 +94,7 @@ describe("Extension packages", () => {
   it("round-trips module source, assets, blobs and author metadata independently of Plugins", async () => {
     const { incoming } = await extensionPackage();
     const target = await storage();
-    const installed = await applyExtensionImport(target, incoming, { kind: "install", folderName: "imported-tools" });
+    const { descriptor: installed } = await applyExtensionImport(target, incoming, { kind: "install", folderName: "imported-tools" });
     expect(installed.settings).toMatchObject({ extensionGuid: "tools", engineVersion: "0.1", experimental: true, entryPoint: "index.ts" });
     expect(await target.readText("extensions/imported-tools/index.ts")).toBe("export function activate(api) { api.log('ready'); }");
     expect(await target.readText("extensions/imported-tools/assets/template.txt")).toBe("template");
@@ -115,9 +115,55 @@ describe("Extension packages", () => {
     expect(await source.readText("extensions/tools/assets/template.txt")).toBe("template");
   });
 
+  it("keeps the assets added to a replaced extension, and takes the imported version of the ones it has too, in any case", async () => {
+    const { source, incoming } = await extensionPackage();
+    await source.writeText("extensions/tools/assets/template.txt", "edited");
+    await source.writeText("extensions/tools/assets/Loot/mine.txt", "mine");
+    await source.writeBinary("extensions/tools/assets/.blobs/mine", new Uint8Array([4]));
+    await source.mkdir("extensions/tools/code", true);
+    await source.writeText("extensions/tools/code/old.ts", "old");
+    await applyExtensionImport(source, incoming, { kind: "update", folderName: "tools", existingGuid: "tools" });
+    expect(await source.readText("extensions/tools/assets/Loot/mine.txt")).toBe("mine");
+    expect(await source.readBinary("extensions/tools/assets/.blobs/mine")).toEqual(new Uint8Array([4]));
+    expect(await source.readText("extensions/tools/assets/template.txt")).toBe("template");
+    expect(await source.exists("extensions/tools/code/old.ts")).toBe(false);
+
+    await source.remove("extensions/tools/assets/template.txt");
+    await source.writeText("extensions/tools/assets/Template.txt", "edited");
+    await applyExtensionImport(source, incoming, { kind: "update", folderName: "tools", existingGuid: "tools" });
+    expect((await source.readdir("extensions/tools/assets")).filter((entry) => !entry.isDir).map((entry) => entry.name)).toEqual(["template.txt"]);
+  });
+
+  it("moves an asset the new version moved, names the ones it no longer has, and leaves the folder's own Git repository", async () => {
+    const asset = (guid: string, name: string, type = "Class") => encodeAssetDocument({ guid, name, type, version: 1, payload: {} });
+    const { source, descriptor } = await extensionPackage();
+    await source.mkdir("extensions/tools/assets/Doors", true);
+    await source.writeBinary("extensions/tools/assets/Doors/Gate.class.hasset", await asset("door", "Gate"));
+    await source.writeBinary("extensions/tools/assets/Doors/Lock.code.hasset", await asset("lock", "Lock", "Code"));
+    await source.writeText("extensions/tools/assets/Doors/Lock.ts", "new");
+    const incoming = await inspectHextension(await exportExtensionZip(source, descriptor));
+
+    const target = await storage();
+    await applyExtensionImport(target, (await extensionPackage()).incoming, { kind: "install", folderName: "tools" });
+    await target.writeBinary("extensions/tools/assets/Door.class.hasset", await asset("door", "Door"));
+    await target.writeBinary("extensions/tools/assets/Lock.code.hasset", await asset("lock", "Lock", "Code"));
+    await target.writeText("extensions/tools/assets/Lock.ts", "old");
+    await target.writeBinary("extensions/tools/assets/Mine.class.hasset", await asset("mine", "Mine"));
+    await target.mkdir("extensions/tools/.git", true);
+    await target.writeText("extensions/tools/.git/HEAD", "ref");
+    const { keptAssets } = await applyExtensionImport(target, incoming, { kind: "update", folderName: "tools", existingGuid: "tools" });
+
+    expect(keptAssets).toEqual(["Mine.class.hasset"]);
+    const names = async (path: string) => (await target.readdir(path)).filter((entry) => !entry.isDir).map((entry) => entry.name).sort();
+    expect(await names("extensions/tools/assets")).toEqual(["Mine.class.hasset", "template.txt"]);
+    expect(await names("extensions/tools/assets/Doors")).toEqual(["Gate.class.hasset", "Lock.code.hasset", "Lock.ts"]);
+    expect(await target.readText("extensions/tools/.git/HEAD")).toBe("ref");
+  });
+
   it("restores an installed extension if replacement storage fails", async () => {
     const { source, incoming } = await extensionPackage();
     await source.writeText("extensions/tools/index.ts", "original module");
+    await source.writeText("extensions/tools/assets/mine.txt", "mine");
     const originalWrite = source.writeBinary.bind(source);
     let failed = false;
     vi.spyOn(source, "writeBinary").mockImplementation(async (path, bytes) => {
@@ -129,6 +175,7 @@ describe("Extension packages", () => {
     });
     await expect(applyExtensionImport(source, incoming, { kind: "update", folderName: "tools", existingGuid: "tools" })).rejects.toThrow("Disk full");
     expect(await source.readText("extensions/tools/index.ts")).toBe("original module");
+    expect(await source.readText("extensions/tools/assets/mine.txt")).toBe("mine");
     expect((await discoverProjectExtensions(source)).map((extension) => extension.extensionGuid)).toEqual(["tools"]);
   });
 
@@ -136,7 +183,7 @@ describe("Extension packages", () => {
     const { incoming } = await extensionPackage();
     const plan = planExtensionImport({ incoming, existingExtensions: [], occupiedGuids: new Set(["tools"]), existingFolderNames: ["TOOLS"], createGuid: () => "imported-id" });
     const target = await storage();
-    const descriptor = await applyExtensionImport(target, incoming, plan);
+    const { descriptor } = await applyExtensionImport(target, incoming, plan);
     expect(descriptor).toMatchObject({ extensionGuid: "imported-id", folderName: "tools-1" });
     expect(await target.readText("extensions/tools-1/assets/template.txt")).toBe("template");
     expect(await target.readText("extensions/tools-1/index.ts")).toContain("api.log('ready')");
@@ -221,6 +268,17 @@ describe("Extension packages", () => {
     const [file] = unzipExtensionArchive(zeroBombZip("data.bin", 100, 10), 1024 * 1024);
     expect(file).toMatchObject({ path: "data.bin" });
     expect(file!.data.byteLength).toBe(1 + 258 * 100);
+  });
+
+  it("reads a package's UTF-8 file names when the ZIP does not mark them as UTF-8", () => {
+    const archive = fflate.zipSync({ "assets/Größe.txt": new Uint8Array([1]) });
+    const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+    for (let offset = 0; offset + 4 <= archive.length; offset++) {
+      const signature = view.getUint32(offset, true);
+      const flags = signature === 0x04034b50 ? offset + 6 : signature === 0x02014b50 ? offset + 8 : -1;
+      if (flags >= 0) view.setUint16(flags, view.getUint16(flags, true) & ~0x800, true);
+    }
+    expect(unzipExtensionArchive(archive).map((file) => file.path)).toEqual(["assets/Größe.txt"]);
   });
 
   it("requires a gameplay package's game entry and keeps added code files in exports", async () => {
