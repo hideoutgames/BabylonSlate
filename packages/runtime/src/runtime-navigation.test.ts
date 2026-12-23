@@ -364,7 +364,11 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, { x: 0, y: 90, z: 0 }
 
   /** Plays a walker on a tracked Move to; its script puts it at `placed`, read from its own `{ x, y, z }`, as told. */
   async function trackedWalk(walker: SerializedActor, destination: [number, number, number], mesh: Uint8Array, placed: string) {
-    const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, playScene: scene([{ ...walker, classId: "Walker" }]) });
+    const floor = createActor("floor", "Floor", {
+      transform: { position: [0, -0.5 * M, 0], rotation: [0, 0, 0, 1], scale: [20, 1, 20] },
+      components: [{ id: "floor-body", classId: "BlockingVolumeComponent", properties: {} }],
+    });
+    const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, preferSoftwarePhysics: true, playScene: scene([{ ...walker, classId: "Walker" }, floor]) });
     const [x, y, z] = destination;
     await runtime.loadScripts([{
       assetGuid: "walker-script", classId: "Walker", parentClassId: "Actor", anchors: [],
@@ -416,9 +420,16 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
     const floor = (minX: number, maxX: number) => ({
       positions: [minX, 0, -10, maxX, 0, -10, maxX, 0, 10, minX, 0, 10].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1],
     });
-    const body = { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", gravityScale: 0 } };
+    // Real gravity over a floor: the body rests on it and falls back to it.
+    const body: SerializedActor["components"] = [
+      { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic" } },
+      {
+        id: "collider", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 0.5 * M }, friction: 0 },
+        transform: { position: [0, 0.5 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      },
+    ];
 
-    it.each([["a plain actor", []], ["an actor with a dynamic body", [body]]] as const)("finishes Failed for %s, and Success back on its own", async (_what, extra) => {
+    it.each([["a plain actor", []], ["an actor with a dynamic body", body]] as const)("finishes Failed for %s, and Success back on its own", async (_what, extra) => {
       const walker = agent("walker", [-8 * M, 0, 0]);
       walker.components.push(...structuredClone([...extra]));
       const islands = await generateNavMesh(mergeNavBakeMeshes([floor(-10, -2), floor(2, 10)]));
@@ -447,7 +458,7 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
 
     it("takes a dynamic body's running Move to along on its own island, and to one it comes down on later", async () => {
       const walker = agent("walker", [-9 * M, 0, 0]);
-      walker.components.push(structuredClone(body));
+      walker.components.push(...structuredClone(body));
       const islands = await generateNavMesh(mergeNavBakeMeshes([floor(-10, -2), floor(2, 10)]));
       for (const [stops, result] of [
         [[{ x: -9 * M, y: 0, z: 6 * M }], "Success"],

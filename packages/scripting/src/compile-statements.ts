@@ -64,11 +64,12 @@ export function emitStatementNode(
     return { ctx };
   }
   let guarded = true;
-  const endGuard = () => {
-    if (!guarded) return;
-    guarded = false;
+  const settleOutputs = () => {
     shareFannedOutContainers(s, node, ctx, anchor);
     declareDataOuts(s, node, ctx, usedOutputs);
+  };
+  const closeGuard = () => {
+    guarded = false;
     const resets = node.pins
       .filter((pin) => pin.kind === "data" && pin.direction === "out" && s.outputDecls.has(ctx.output(pin.id)))
       .map((pin) => `    ${ctx.output(pin.id)} = ${emptySubjectOutput(s, node, pin)};`);
@@ -78,17 +79,27 @@ export function emitStatementNode(
     }
     emitBody(s, "  }", anchor);
   };
+  const endGuard = () => {
+    if (!guarded) return;
+    settleOutputs();
+    closeGuard();
+  };
   emitBody(s, `  if (${condition}) {`, anchor);
   const start = s.body.length;
   def.codegen(ctx);
-  if (s.body.length === start) {
+  if (guarded) {
+    settleOutputs();
+    if (s.body.length === start) {
+      // The node emitted nothing (its work is a continuation): no empty block.
+      s.body.pop();
+      emitOutputProbe(s, node, ctx);
+      return { ctx, condition };
+    }
+    closeGuard();
+  } else {
+    // An output the node first names after its fork still needs its declaration.
     declareDataOuts(s, node, ctx, usedOutputs);
-    // The node emitted nothing (its work is a continuation): no empty block.
-    s.body.pop();
-    emitOutputProbe(s, node, ctx);
-    return { ctx, condition };
   }
-  endGuard();
   emitOutputProbe(s, node, ctx);
   return { ctx, condition };
 }
