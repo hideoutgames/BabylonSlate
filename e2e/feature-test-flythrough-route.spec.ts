@@ -46,7 +46,7 @@ import { applyScalabilityPatch, qualityPresetPatch } from "../packages/core/src/
  *   grouped events list it under the phase `outside`.
  *
  * Env: HAPTIC_PERF_SCENES (comma list of main|world|lights|stress|2d; default main,world),
- *      HAPTIC_PERF_QUALITY (low|medium|high|ultra; default: the device default, High. Sets this device's Overall Quality
+ *      HAPTIC_PERF_QUALITY (low|medium|high|ultra; default: the device default, Medium. Sets this device's Overall Quality
  *        in Engine Settings > Scalability. High and Ultra allow the starter's scene-wide Volumetric Lighting, which Medium skips),
  *      HAPTIC_RENDER_NATIVE_GPU=1 keeps the project's launch arguments (perf-gpu); otherwise the run launches
  *        with --enable-precise-memory-info alone,
