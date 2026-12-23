@@ -112,7 +112,8 @@ export class AnimVisibilityGate {
     let maskWordCount = -1;
     let maskMaxSlot = -1;
     let maskChanged = false;
-    if (publishVisibility && this.onVisibilityChanged && this.trackedWhenVisible.size > 0) {
+    // With no slot left to track, the worker still holds the last mask: one empty mask clears its unseen bits.
+    if (publishVisibility && this.onVisibilityChanged && (this.trackedWhenVisible.size > 0 || this.lastVisibilityMaxSlot >= 0)) {
       const pendingMap = this.binding.pendingAnimState;
       for (const slotId of this.trackedWhenVisible) {
         const pending = pendingMap?.get(slotId);
