@@ -34,6 +34,27 @@ describe("useClassGraphRunTrace", () => {
     expect(view.result.current.trace).toBeUndefined();
   });
 
+  it("draws a parent Class's graph while stepping has opened it for the followed object", () => {
+    const view = mountGraph("Base", "assets/Base.class.hasset");
+    const { store } = view.result.current;
+    act(() => {
+      store.setTarget(DOOR);
+      store.receiveRoster({ target: DOOR, reset: true, added: [{ id: "d1", kind: "actor", label: "Front" }], removed: [] });
+      store.receiveTrace({
+        target: DOOR, instanceId: "d1", tickIndex: 1,
+        graphs: [{ assetGuid: "assets/Base.class.hasset", graphId: "event-graph", nodes: ["tick"], edges: [], values: [] }],
+        steps: [[0, "tick", null, []]],
+      });
+      store.setHeld(true);
+      store.stepBack();
+    });
+    expect(view.result.current.trace).toBeUndefined();
+    act(() => store.setTarget({ kind: "class", classId: "Base" }, "assets/Base.class.hasset"));
+    const listener = vi.fn();
+    view.result.current.trace!.subscribe(listener);
+    expect(listener.mock.calls).toEqual([[{ nodes: ["tick"], edges: [] }]]);
+  });
+
   it("passes on the runs of the followed instance in its own graph", () => {
     const view = mountGraph();
     const { store } = view.result.current;
