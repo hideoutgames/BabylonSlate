@@ -334,6 +334,26 @@ describe("project documents as .hasset", () => {
     expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: "export default class Door extends Actor {} // mine again\n" })).toBe(false);
   });
 
+  it.each(["saved", "opened"])("renames a Class in a Code file edited outside after the editor %s it, and still refuses a save of the older text", async (known) => {
+    const { service, storage } = await scaffolded();
+    const path = "assets/Door.code.hasset";
+    const hero = await createProjectAsset({ registry: service.registry!, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" });
+    await service.saveDocument("code", path, { source: "export default class Door extends Hero {}\n" });
+    const editor = known === "saved" ? service : new ProjectService(storage);
+    if (editor !== service) {
+      await editor.loadCurrentProject();
+      await editor.loadDocument("code", path, { forTab: true });
+    }
+    await storage.writeText("assets/Door.ts", "export default class Door extends Hero {} // theirs\n");
+
+    await editor.renameAsset(hero.header.guid, "Champion");
+
+    expect(await storage.readText("assets/Door.ts")).toBe("export default class Door extends Champion {} // theirs\n");
+    expect(editor.registry!.getByPath(path)!.header.parentClass).toBe("Champion");
+    expect(await editor.saveDocumentUnlessSourceChanged("code", path, { source: "export default class Door extends Champion {}\n" })).toBe(false);
+    expect(await storage.readText("assets/Door.ts")).toBe("export default class Door extends Champion {} // theirs\n");
+  });
+
   it.each(["rename", "move", "folder move"])("saves an open Code document after a %s of its asset, and still refuses over an outside edit", async (operation) => {
     const { service, storage } = await scaffolded();
     const source = (n: number) => `export default class Door extends Actor {\n  knock(): number { return ${n}; }\n}\n`;

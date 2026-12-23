@@ -262,8 +262,9 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
   await options?.beforeWrite?.([before.path, nextPath, ...plans.map((plan) => plan.path), ...(settings.changed ? [PROJECT_FILE] : [])]);
   const renamed = await registry.renameAsset(guid, newName, rename);
   try {
+    // As before a Class delete, each plan holds its file's own text, so a Code file edited outside is rewritten, not refused.
     for (const plan of plans) {
-      await host.saveDocument(plan.kind, plan.path === before.path ? renamed.path : plan.path, plan.content, { parentClass: plan.parentClass });
+      await host.saveDocument(plan.kind, plan.path === before.path ? renamed.path : plan.path, plan.content, { parentClass: plan.parentClass, fileRewrite: true });
     }
     if (settings.changed) await host.storage.writeText(PROJECT_FILE, JSON.stringify({ ...project, settings: settings.value }, null, 2));
     return registry.getByGuid(guid)!;

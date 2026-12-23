@@ -2057,7 +2057,7 @@ export class ProjectService {
   private async writeCodeDocument(path: string, storage: ProjectStorage, code: CodeAssetPayload, writeAsset: () => Promise<void>, fromTab: boolean, fileRewrite: boolean): Promise<void> {
     const key = this.codeSourceKey(path);
     const { current, writeSource, conflict, expected } = await this.codeSourceWrite(path, storage, code);
-    // A file rewrite (`fileRewrite`: a Class delete replacing references) saves the text it just read from the file,
+    // A file rewrite (`fileRewrite`: a Class rename or delete replacing references) saves the text it just read from the file,
     // so it overwrites no outside change.
     if (conflict && !fileRewrite) throw new CodeSourceChangedError(path);
     let sourceRevision: string | null;
