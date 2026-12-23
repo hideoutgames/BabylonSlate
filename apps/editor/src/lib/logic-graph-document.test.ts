@@ -486,7 +486,7 @@ describe("collectSceneDocumentsForPalette", () => {
       } } }],
       openDocuments: [{ ref: { kind: "scene", path: "assets/Hall.scene.hasset" }, content: null }],
     });
-    expect(scenes).toMatchObject([{ guid: "scene-1", name: "Main Hall", actors: [{ name: "Door", components: [{ id: "box", classId: "BoxTriggerComponent" }] }] }]);
+    expect(scenes).toMatchObject([{ guid: "scene-1", name: "Hall", actors: [{ name: "Door", components: [{ id: "box", classId: "BoxTriggerComponent" }] }] }]);
   });
 
   it("names a closed Scene, and an open one, by its asset", () => {
