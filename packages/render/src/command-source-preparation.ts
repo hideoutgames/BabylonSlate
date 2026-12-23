@@ -52,7 +52,8 @@ interface SlotSources {
 /**
  * One loader call shared by every request with the same sources (`representationKey`): those still waiting join it,
  * and so do later ones while any slot holds its sources. Each member holds it; the loader's release runs when the last
- * lets go. Its signal aborts only once every member waiting on it was cancelled.
+ * lets go. Its signal aborts only once every member waiting on it was cancelled, and nothing joins it after that:
+ * the same sources asked for again load anew, whenever the aborted call settles.
  */
 interface SharedLoad {
   representationKey: string;
@@ -224,8 +225,7 @@ export class CommandSourcePreparation {
       const request = this.queue[index]!;
       if (request.controller.signal.aborted) { this.queue.splice(index, 1); continue; }
       const load = this.shared.get(request.representationKey);
-      // A load its last requester cancelled only winds down: a new one replaces it.
-      if (load && !load.controller.signal.aborted) {
+      if (load) {
         // Its sources are loading or held already: join without a loader call of its own.
         this.queue.splice(index, 1);
         this.join(load, request);
@@ -249,7 +249,10 @@ export class CommandSourcePreparation {
     load.waiting.add(request);
     request.controller.signal.addEventListener("abort", () => {
       load.waiting.delete(request);
-      if (!load.release && !load.waiting.size) load.controller.abort();
+      if (load.release || load.waiting.size) return;
+      // Off the list before it aborts: a later request must start its own call, not wait for this one to reject.
+      if (this.shared.get(load.representationKey) === load) this.shared.delete(load.representationKey);
+      load.controller.abort();
     }, { once: true });
   }
 
@@ -291,14 +294,8 @@ export class CommandSourcePreparation {
       load.waiting.clear();
       for (const request of members) {
         if (!this.isPending(request)) continue;
-        const slot = this.slotOf(request.slotId);
-        slot.pending.delete(request.key);
-        const error = new Error(`Assets ${request.guids.join(", ")} for actor slot ${request.slotId} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
-        slot.failures.set(request.key, error);
-        request.reject(error);
-        this.onError(error);
-        // The previous visual stays valid; what was sent for it and for the rest of the slot still applies.
-        applyAll(request.followers);
+        this.fail(request, new Error(`Assets ${request.guids.join(", ")} for actor slot ${request.slotId} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }));
+        // The previous visual stays valid; the slot's other assignments and the commands queued behind it still apply.
         this.publishSlot(request.slotId);
       }
     } finally {
@@ -315,11 +312,7 @@ export class CommandSourcePreparation {
       if (!release) return;
       try { request.apply(request.command); }
       catch (cause) {
-        const error = new Error(`Prepared assignment for actor slot ${slotId} failed: ${String(cause)}`, { cause });
-        this.cancel(request);
-        this.slotOf(slotId).failures.set(request.key, error);
-        this.onError(error);
-        applyAll(request.followers);
+        this.fail(request, new Error(`Prepared assignment for actor slot ${slotId} failed: ${String(cause)}`, { cause }));
         continue;
       }
       const slot = this.slotOf(slotId);
@@ -330,25 +323,37 @@ export class CommandSourcePreparation {
       try { previous?.release(); }
       catch (error) { this.onError(new Error(`Source cleanup for actor slot ${slotId} failed: ${String(error)}`, { cause: error })); }
       request.resolve();
-      applyAll(request.followers);
+      for (const follower of request.followers.splice(0)) follower.apply(follower.command);
     }
     this.flushFollowers(slotId);
+  }
+
+  /**
+   * One assignment failed, alone: the slot keeps what that one would have replaced, its other assignments still apply
+   * in the order they arrived, and the failure stays on record for readiness until the same assignment is sent again.
+   */
+  private fail(request: Request, error: Error): void {
+    const slot = this.slotOf(request.slotId);
+    slot.pending.delete(request.key);
+    if (request.preparedRelease) this.release(request.preparedRelease, request.slotId);
+    request.preparedRelease = undefined;
+    slot.failures.set(request.key, error);
+    // What waited for it applies to what the slot shows, after everything else it still loads.
+    slot.followers.push(...request.followers.splice(0));
+    request.reject(error);
+    this.onError(error);
   }
 
   private flushFollowers(slotId: number): void {
     const slot = this.slots.get(slotId);
     if (!slot || slot.pending.size) return;
-    applyAll(slot.followers);
+    for (const { command, apply } of slot.followers.splice(0)) apply(command);
   }
 
   private release(release: () => void, slotId: number): void {
     try { release(); }
     catch (cause) { this.onError(new Error(`Source cleanup for actor slot ${slotId} failed: ${String(cause)}`, { cause })); }
   }
-}
-
-function applyAll(followers: Follower[]): void {
-  for (const { command, apply } of followers.splice(0)) apply(command);
 }
 
 function commandFontModes(command: Assignment): CommandFontModes {

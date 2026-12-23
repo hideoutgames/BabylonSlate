@@ -344,6 +344,22 @@ describe("Scene Outliner folders", () => {
     expect(moved.folderId).toBeNull();
   });
 
+  it("writes the new parent and the place under it as one change, so one Undo takes both back", () => {
+    const at = (x: number) => ({ position: [x, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+    renderOutliner({
+      ...createDefaultScene(),
+      folders: [],
+      actors: [createActor("hero", "Hero", { transform: at(3) }), createActor("sword", "Sword", { transform: at(5) })],
+    });
+    // Rows: 0 = hero, 1 = sword.
+    dragRow(actorRowId("sword"), actorRowId("hero"), 0);
+
+    // One change with no merge key is one step of the document's history.
+    expect(applySceneChange).toHaveBeenCalledOnce();
+    expect(applySceneChange.mock.calls[0]).toHaveLength(2);
+    expect(lastScene().actors.find((actor) => actor.id === "sword")).toMatchObject({ parentId: "hero", transform: at(2) });
+  });
+
   it("moves every selected sibling actor into a folder in one drop", () => {
     harness.selectedActorIds = ["lamp", "hero"];
     renderOutliner({

@@ -907,6 +907,146 @@ describe("engine functions in classes of every base", () => {
   });
 });
 
+/** Compiles Code classes that extend each other or Actor, by name. */
+async function compileClasses(classes: Record<string, { parent?: string; source: string }>) {
+  const tools = await loadCodeTools();
+  const parentOf = (name: string) => classes[name] ? classes[name].parent ?? "Actor" : null;
+  const { bundles, diagnostics } = compileCodeDocumentsWith(tools, Object.entries(classes).map(([name, { source }]) => ({
+    path: `assets/${name}.code.hasset`, parentClassId: parentOf(name)!, content: { source },
+  })), { parentOf, codeClassIds: new Set(Object.keys(classes)) });
+  expect(diagnostics).toEqual([]);
+  return bundles;
+}
+
+describe("after an await", () => {
+  const problems = (commands: readonly CommandMessage[]) =>
+    commands.flatMap((command) => command.type === "diagnostic" || (command.type === "log" && command.severity === "error") ? [command.message] : []);
+
+  it("engine functions work in a method that a class naming none of them calls, and in one that calls such a class's", async () => {
+    const bundles = await compileClasses({
+      Base: { source: `export default class Base extends Actor {
+  async prepare() {
+    await this.ctx.delay(0.01);
+    this.onReady();
+  }
+  onReady() {}
+  async pause() { await this.ctx.delay(0.01); }
+}` },
+      Kid: { parent: "Base", source: `export default class Kid extends Base {
+  override async beginPlay() {
+    await this.prepare();
+    await this.pause();
+    this.log("resumed", Engine.Transform.getActorLocation().x);
+  }
+  override onReady() { this.log("ready", Engine.Transform.getActorLocation().x); }
+}` },
+    });
+    const { runtime, logs, commands } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Kid" });
+      await ticks(runtime, 8);
+      expect(problems(commands)).toEqual([]);
+      expect(logs()).toEqual(["ready 0", "resumed 0"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("another object's members and the class's own dispatchers work in a class that names no engine function", async () => {
+    const bundles = await compileClasses({
+      Door: { source: "export default class Door extends Actor {\n  locked: boolean = true;\n}" },
+      Lever: { source: `export default class Lever extends Actor {
+  door: any = null;
+  opened = new EventDispatcher<[]>();
+  override async beginPlay() {
+    this.opened.bind(() => this.log("opened"));
+    await this.ctx.delay(0.01);
+    this.log("locked", this.door.locked);
+    this.door.locked = false;
+    this.opened.call();
+  }
+}` },
+    });
+    const { runtime, logs, commands } = await session(bundles);
+    try {
+      const door = runtime.spawnScriptedActor({ classId: "Door" })!;
+      runtime.spawnScriptedActor({ classId: "Lever", variables: { Door: door } });
+      await ticks(runtime, 5);
+      expect(problems(commands)).toEqual([]);
+      expect(logs()).toEqual(["locked true", "opened"]);
+      expect(door.getVariable("Locked")).toBe(false);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("the code goes on with its call when it starts a function that waits without waiting for it", async () => {
+    const bundles = await compileClasses({
+      Base: { source: `export default class Base extends Actor {
+  async rest() { await this.ctx.delay(0.01); }
+}` },
+      Starter: { parent: "Base", source: `export default class Starter extends Base {
+  override async beginPlay() {
+    await Engine.Timers.delay(0.01);
+    void this.rest();
+    this.log("parent's", Engine.Transform.getActorLocation().x);
+    await Promise.all([this.count("a"), this.count("b")]);
+    const wait = async (seconds: number) => await Engine.Timers.delay(seconds);
+    void wait(0.01);
+    this.log("arrow", Engine.Transform.getActorLocation().x);
+    this.log("sequence", await (1, 2));
+  }
+  async count(name: string) {
+    for (let step = 1; step < 3; step++) {
+      await Engine.Timers.delay(0.01);
+      this.log(name, step, Engine.Transform.getActorLocation().x);
+    }
+  }
+}` },
+    });
+    const { runtime, logs, commands } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Starter" });
+      await ticks(runtime, 12);
+      expect(problems(commands)).toEqual([]);
+      expect(logs()).toEqual(["parent's 0", "a 1 0", "b 1 0", "a 2 0", "b 2 0", "arrow 0", "sequence 2"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+  it("lets go of the call where the code waits again, so a promise callback in that turn has none", async () => {
+    const bundles = await compileClasses({
+      Waiter: { source: `export default class Waiter extends Actor {
+  outcome: string = "";
+  async pause(seconds: number) { await Engine.Timers.delay(seconds); }
+  async follow(first: Promise<void>) {
+    await first;
+    this.outcome += "resumed " + Engine.Transform.getActorLocation().x;
+    await this.pause(0.02);
+  }
+  override async beginPlay() {
+    const first = this.pause(0.01);
+    void this.follow(first);
+    // Runs right after follow's part above, in the same turn.
+    void first.then(() => {
+      try { this.outcome += ", callback " + Engine.Transform.getActorLocation().x; } catch { this.outcome += ", callback has none"; }
+    });
+    await this.pause(0.02);
+  }
+}` },
+    });
+    const { runtime, commands } = await session(bundles);
+    try {
+      const waiter = runtime.spawnScriptedActor({ classId: "Waiter" })!;
+      await ticks(runtime, 8);
+      expect(problems(commands)).toEqual([]);
+      expect(waiter.getVariable("Outcome")).toBe("resumed 0, callback has none");
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
 describe("for await in Code", () => {
   it("is an error where the code calls engine functions, whose iterations would resume without the call", async () => {
     const source = (body: string) => `export default class Loop extends Actor {

@@ -98,6 +98,8 @@ export class SceneLayerFocusNavigation {
   private direction: FocusDirection | null = null;
   private repeatRemaining = 0;
   private initialLayer: string | null = null;
+  /** Whether the last tick that took input found something focus can move to: Tab is the navigation's key then, else the game's. */
+  hasTargets = false;
   private targets: FocusTargets | null = null;
   /** The layers the current `candidates` call walked, reused between calls. */
   private readonly walkedLayers = new Set<string>();
@@ -389,8 +391,9 @@ export class SceneLayerFocusNavigation {
     // A tick without focus input only revalidates the focus; where that needs the focused target alone, it reads no other.
     const idle = this.direction === null && !navigate?.held && !navigate?.started && !navigate?.released &&
       !activate?.started && !activate?.released;
-    if (idle && this.revalidateFocusedAlone()) return;
+    if (idle && this.revalidateFocusedAlone()) { this.hasTargets = true; return; }
     const candidates = this.refreshed();
+    this.hasTargets = candidates.length > 0;
     const layer = candidates[0]?.actor.sceneLayerId ?? null;
     if (layer !== this.initialLayer) {
       this.initialLayer = layer;

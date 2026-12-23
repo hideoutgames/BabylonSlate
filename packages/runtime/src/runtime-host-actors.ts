@@ -36,6 +36,8 @@ interface ActorHostDeps {
   continueSimulation(owner: EngineObject | null): Promise<void> | undefined;
   slot(actor: Actor): number | undefined;
   emit(command: CommandMessage): void;
+  /** Add Component: re-sends what the owner draws, now with the added component. */
+  componentAdded(owner: Actor, component: ActorComponent): void;
   /** Remove Component: re-sends what the owner draws, now without the removed component. */
   componentRemoved(owner: Actor, component: ActorComponent): void;
 }
@@ -146,6 +148,8 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
       });
       deps.scripts().bindInterfaceHandlers(component);
       target.attachComponent(component);
+      // After its On Creation, so what that wrote is sent with it.
+      deps.componentAdded(target, component);
       return component;
     },
     removeComponent: (component) => {

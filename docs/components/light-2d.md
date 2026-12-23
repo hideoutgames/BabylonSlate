@@ -38,6 +38,7 @@ Select an actor, then choose **Add Component > Rendering > 2D Light**. You can a
 - With **Cast Shadows** on, a Point light is blocked by 2D collision shapes that block light: [Collider](collider.md) shapes, a Movement capsule and a Blocking Volume; [Sprite](../assets/sprite.md) and Sprite Animation frame shapes (Light Only always, Physics and Light only through a Sprite Collision Collider); and Tileset tile shapes on Tilemap layers with **Blocks Light** on. Physics Only shapes and triggers never cast. See [Collision shapes](../2d/index.md#collision-shapes).
 - A Light Only shape needs no Rigid Body or Collider to cast. Sprite and tile shapes cast in a scene of either **Physics World**; Collider, Movement and Blocking Volume shapes cast only when it is **2D (Rapier)**. Shapes cast in the viewport and in Play, and moving actors' shadows follow them.
 - A caster's own surface stays lit; the shadow starts where light leaves it. Touching shapes, such as neighbouring tiles, act as one solid block.
+- A closed room of full tiles keeps the light of a lamp inside it in, and other light out. A light placed in a wall tile lights both sides of that wall.
 - A collider that contains the light casts no shadow for it, so a lamp carried inside a character's collider lights around the character.
 - The first 8 Point lights with **Cast Shadows** that light the view draw shadows. Shadow edges are soft and follow the light's direction in 512 steps around it.
 

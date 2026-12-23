@@ -7,6 +7,7 @@ import type { CopiedTimelineKeys, CopiedTimelineTrack } from "./timeline-track-e
 import { moveKeyedEntry } from "./move-keyed-entry";
 import type { ParticleModuleId } from "./particle-value-modes";
 import type { PlaceActorsView } from "./place-actors";
+import type { CopiedAttachment } from "./scene-actor-clipboard";
 import { DEFAULT_SCENE_ASSET_KINDS, type SceneAssetKind } from "./scene-assets";
 
 export type GraphSessionViewport = { x: number; y: number; zoom: number };
@@ -58,7 +59,7 @@ export type AssetsPanelPreferences = {
  * (reopening a Scene restores its view); a new project session starts empty.
  */
 export class EditorSessionState {
-  private actorClipboard: { overlay: boolean; actors: SerializedActor[] } | null = null;
+  private actorClipboard: { overlay: boolean; actors: SerializedActor[]; documentId: string; attachments: CopiedAttachment[] } | null = null;
   private componentClipboard: CopiedComponent | null = null;
   private classMemberClipboard: ClassMemberClipboard | null = null;
   private timelineClipClipboard: SerializedTimelineClip[] | null = null;
@@ -79,8 +80,9 @@ export class EditorSessionState {
     this.assetsPanel = { ...this.assetsPanel, ...next };
   }
 
-  copyActors(actors: SerializedActor[], overlay: boolean): void {
-    this.actorClipboard = { actors: structuredClone(actors), overlay };
+  /** `attachments` hold the parents outside the copy, which only `documentId` has. */
+  copyActors(actors: SerializedActor[], overlay: boolean, documentId = "", attachments: CopiedAttachment[] = []): void {
+    this.actorClipboard = structuredClone({ actors, overlay, documentId, attachments });
   }
 
   hasCopiedActors(overlay: boolean): boolean {
@@ -91,6 +93,11 @@ export class EditorSessionState {
     return this.actorClipboard?.overlay === overlay
       ? structuredClone(this.actorClipboard.actors)
       : [];
+  }
+
+  /** What the copied actors were attached to outside the copy, for a paste into the document they came from. */
+  readCopiedAttachments(documentId: string): CopiedAttachment[] {
+    return this.actorClipboard?.documentId === documentId ? structuredClone(this.actorClipboard.attachments) : [];
   }
 
   copyComponent(component: CopiedComponent): void {
@@ -287,6 +294,7 @@ export class EditorSessionState {
    */
   rekeyDocument(oldId: string, newId: string): void {
     if (oldId === newId) return;
+    if (this.actorClipboard?.documentId === oldId) this.actorClipboard.documentId = newId;
     moveKeyedEntry(this.cameraPoses, oldId, newId);
     moveKeyedEntry(this.graphViewports, oldId, newId);
     moveKeyedEntry(this.closedModules, oldId, newId);

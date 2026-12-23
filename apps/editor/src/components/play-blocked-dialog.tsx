@@ -66,7 +66,8 @@ export function PlayBlockedDialog({
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent
-        className="max-h-[85svh] overflow-hidden"
+        // A column, so the list takes the height left over and scrolls while the buttons stay in view.
+        className="flex max-h-[85svh] flex-col overflow-hidden"
         data-testid="play-blocked-dialog"
       >
         <AlertDialogHeader>

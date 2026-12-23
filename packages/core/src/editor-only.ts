@@ -133,7 +133,7 @@ export type ClassHeaderVariable = {
   exposeOnSpawn?: true;
   /** Expose on Spawn variables only: the input must be set (`GraphClassMember.required`). */
   required?: true;
-  /** Expose on Spawn variables only: the default, which the spawn node's input shows. */
+  /** The default (`GraphClassMember.defaultValue`): what a closed Class's objects and children, and a spawn node's input, start from. */
   defaultValue?: unknown;
 };
 
@@ -380,8 +380,8 @@ export function classHeaderMeta(graph: {
       if (member.exposeOnSpawn === true) {
         variable.exposeOnSpawn = true;
         if (member.required === true) variable.required = true;
-        if (member.defaultValue !== undefined) variable.defaultValue = member.defaultValue;
       }
+      if (member.defaultValue !== undefined) variable.defaultValue = member.defaultValue;
       variables.push(variable);
       continue;
     }

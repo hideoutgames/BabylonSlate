@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { Actor } from "@haptic/object-model";
+import { Actor, ActorComponent } from "@haptic/object-model";
 import { createAudioHostBindings } from "./audio-particle-emitter";
 import { GamePauseVoices } from "./runtime-game-pause";
 import { RuntimeVoices } from "./runtime-voices";
@@ -14,12 +14,13 @@ function soundContext(heldByGamePause: (voiceId: string) => boolean = () => fals
     commands.push(command);
     voices.observe(command);
   };
-  const ctx = new ScriptHost({
+  const host = new ScriptHost({
     log: () => {}, print: () => {}, destroyActor: () => {}, reportError: () => {}, delay: async () => {},
     executeConsoleCommand: () => ({ success: true, output: "" }),
     ...createAudioHostBindings({ frameId: () => 7, scriptVoiceId: () => voices.scriptVoiceId(), emit, voices, heldByGamePause }),
-  }).createContext(new Actor({ classId: "Hero", guid: "hero" }), 0, 0);
-  return { ctx, voices, commands, emit };
+  });
+  const hero = new Actor({ classId: "Hero", guid: "hero" });
+  return { ctx: host.createContext(hero, 0, 0), host, hero, voices, commands, emit };
 }
 
 describe("Sound Handle nodes", () => {
@@ -76,6 +77,18 @@ describe("Sound Handle nodes", () => {
       ctx.fadeOutSound(handle, 1);
     }
     expect(commands).toEqual([]);
+  });
+
+  it("plays from the actor when a component's script or a Function Library it calls plays the sound", () => {
+    const { host, hero, commands } = soundContext();
+    const gun = new ActorComponent({ classId: "Gun", guid: "gun" });
+    hero.attachComponent(gun);
+    host.createContext(gun, 0, 0).playSound("clip");
+    host.createContext(gun, 0, 0).playSoundAtLocation("clip", { x: 1, y: 2, z: 3 });
+    // A static function has no self, only the object that called it.
+    host.createContext(null, 0, 0, {}, { callerOwner: gun }).playSound("clip");
+    host.createContext(null, 0, 0).playSound("clip");
+    expect(commands.map((command) => command.type === "playSound" ? command.emitterActorGuid : null)).toEqual(["hero", "hero", "hero", null]);
   });
 
   it("plays at the Pitch Multiplier given and reads it back as the voice plays it, 0 once it has stopped", () => {

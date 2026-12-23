@@ -231,6 +231,31 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     expect(runtime.executeConsoleCommand("destroyactor cam").success).toBe(false);
     runtime.stop();
   });
+  it("reports changescene to a name that is no Scene as a failure when Scenes load on demand", async () => {
+    const commands: CommandMessage[] = [];
+    const requested: string[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playSceneGuid: "level-1", playScene: createDefaultScene(),
+      sceneGuidByKey: { "level-2": "level-2", Cave: "level-2" },
+      acquireScene: async (guid) => {
+        requested.push(guid);
+        if (guid !== "level-2") throw new Error(`Play needs an asset that does not exist: ${guid}.`);
+        return { scene: { ...createDefaultScene(), actors: [createActor("bat", "Bat")] }, release() {} };
+      },
+      onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.realizePlayWorld();
+      runtime.start();
+      expect(runtime.executeConsoleCommand("changescene nowhere")).toEqual({ success: false, output: "unknown scene: nowhere" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // Nothing was requested, so nothing fails later and the game keeps running.
+      expect(requested).toEqual([]);
+      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+      expect(runtime.executeConsoleCommand("changescene Cave")).toEqual({ success: true, output: "changed scene to Cave" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(runtime.getWorld().getActors().map((actor) => actor.guid)).toEqual(["bat"]);
+    } finally { runtime.stop(); }
+  });
+
   it("reports changescene to a scene outside the library as a failure", () => {
     let loaded: string | undefined;
     const runtime = createInProcessRuntime({

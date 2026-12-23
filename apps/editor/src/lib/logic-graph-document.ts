@@ -450,12 +450,13 @@ export function classGraphFromHeaderPayload(
         member.keyTypeClassId = keyTypeClassId.trim();
       }
       if (loading === "soft") member.loading = "soft";
-      // A closed Class's spawn nodes show its Expose on Spawn inputs, with their defaults.
+      // A closed Class's spawn nodes show its Expose on Spawn inputs.
       if (exposeOnSpawn === true) {
         member.exposeOnSpawn = true;
         if (required === true) member.required = true;
-        if (defaultValue !== undefined) member.defaultValue = defaultValue;
       }
+      // Its objects' and children's values start from the default (`lineageVariables`).
+      if (defaultValue !== undefined) member.defaultValue = defaultValue;
       const variableUnit = declaredValueUnit(member.typeId, unit);
       if (variableUnit) member.unit = variableUnit;
       if (member.typeId === "delegate") {

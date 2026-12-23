@@ -798,7 +798,7 @@ export type CommandMessage =
   | {
       type: "setOccluders2D";
       slotId: number;
-      shapes: Array<{ closed: boolean; points: number[] }>;
+      shapes: Array<{ closed: boolean; points: number[]; tiles?: "solid" | "hole" }>;
       /** Casters already in the body's frame and scale (Movement's capsule, a Blocking Volume): posed, never scaled. */
       bodyShapes?: Array<{ closed: boolean; points: number[] }>;
     }
@@ -982,7 +982,7 @@ export type CommandMessage =
           wrapHeight: number;
           overflowPolicy?: import("@haptic/core").Text2DOverflowPolicy;
           /** Where lines break when not at Wrap Width (`TEXT2D_LINE_WRAP_KEY`), pixels. */
-          layoutLineWrap?: number;
+          layoutLineWrap?: number | null;
         };
         sortingLayer?: string;
         orderInLayer?: number;
@@ -1028,7 +1028,7 @@ export type CommandMessage =
         wrapHeight: number;
         overflowPolicy?: import("@haptic/core").Text2DOverflowPolicy;
         /** Where lines break when not at Wrap Width (`TEXT2D_LINE_WRAP_KEY`), pixels. */
-        layoutLineWrap?: number;
+        layoutLineWrap?: number | null;
       };
       overlayPanel?: {
         source: "texture" | "material";
@@ -1196,6 +1196,8 @@ export type CommandMessage =
    * every session starts in Scene & Layers.
    */
   | { type: "setInputMode"; mode: import("@haptic/core").InputMode; frameId: number }
+  /** Whether a Scene Layer shows anything focus can move to, so the host knows whose Tab is. Sent on a change only; false until then. */
+  | { type: "sceneLayerFocusTargets"; available: boolean }
   /** The worker finished its `stop` phase (End Play, On Game End and their save writes). */
   | { type: "runtimeStopped" }
   /** The runtime stopped itself (console `quit`); the host ends the session as its Stop control does. */

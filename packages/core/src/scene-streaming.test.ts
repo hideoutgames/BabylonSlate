@@ -63,6 +63,25 @@ describe("scene streaming instances", () => {
     expect(source[0]?.components[0]?.properties.targetActorId).toBe("switch");
   });
 
+  it("points stored object references at the streamed copies, resolving a component through the actor it belongs to", () => {
+    const friend = { $sceneValue: "reference", actorId: "friend" };
+    // Both actors number their components alike, so only the actor tells which "body" is meant.
+    const body = { id: "body", classId: "MeshComponent", properties: {} };
+    const source = [
+      { ...createActor("hero", "Hero", { components: [{ ...body, variables: { target: friend } }] }),
+        properties: { target: friend }, variables: { target: friend, mesh: { ...friend, componentId: "body" } } },
+      createActor("friend", "Friend", { components: [body] }),
+    ];
+    const steps = cloneSceneStreamingActorsSteps(source, { instanceId: "i", parentActorId: "stream" });
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    const [hero, other] = step.value.actors;
+    const target = { $sceneValue: "reference", actorId: other!.id };
+    expect(hero!.variables).toEqual({ target, mesh: { ...target, componentId: other!.components[0]!.id } });
+    expect(hero!.properties).toEqual({ target });
+    expect(hero!.components[0]!.variables).toEqual({ target });
+  });
+
   it("normalizes a saved streaming component before it reaches asset resolution", () => {
     const scene = normalizeScene({ actors: [{ id: "stream", classId: "SceneStreamingActor", components: [
       { id: "stream-component", classId: "SceneStreamingComponent", properties: { sceneGuid: "  scene-a  ", sceneName: 42 } },

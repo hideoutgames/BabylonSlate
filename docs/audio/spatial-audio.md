@@ -29,7 +29,7 @@ Previewing in the Audio asset editor is never spatial.
 | Max Radius | Beyond this distance the sound is silent. Default 25,000 (250 m). |
 | Falloff | How volume falls between the two radii: **Natural** (default), **Linear**, **Inverse**, **Exponential**, or **Custom** to follow a [Float Curve](../assets/curve.md) you pick as **Falloff Curve**. See [Falloff](../assets/sound-attenuation.md#falloff). |
 | Spatialisation | **Equal Power** (default) pans between left and right. **HRTF** models how sound reaches each ear, which works best on headphones. |
-| Cone | Makes the sound directional, aimed by the actor's rotation. |
+| Cone | Makes the sound directional, aimed along the actor's forward (+Z) axis. Rotate the actor to aim it. |
 | Inner Angle, Outer Angle | Cone only. Full volume inside the inner angle, fading to **Outer Gain** at the outer angle, in degrees. Defaults 90 and 120. |
 | Outer Gain | Cone only. Volume outside the outer angle, from 0 to 1. Default 0. |
 | Doppler | Raises the pitch of sounds moving towards the listener and lowers it as they move away. |

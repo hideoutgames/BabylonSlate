@@ -1,4 +1,5 @@
 import { parseOverlayVisualStyle, type OverlayVisualStyle } from "./overlay-visual-style";
+import { text2DCharacters } from "./text2d-appear";
 
 export { UI_CONTROL_2D_CLASS_IDS, isUIControl2DClass, isInteractiveUIControl2DClass, type UIControl2DClassId } from "./ui-controls2d-classes";
 
@@ -109,7 +110,7 @@ export function normalizeUIControl2DText(text: string, properties: Pick<UIContro
 
 /** What a 2D Text Input draws for `text`: a Password shows one bullet per character, so carets and selections line up. */
 export function uiControl2DDisplayText(text: string, inputType: UITextInputType): string {
-  return inputType === "password" ? "\u2022".repeat(Array.from(text).length) : text;
+  return inputType === "password" ? "\u2022".repeat(text2DCharacters(text).length) : text;
 }
 
 export function parseUIControl2DProperties(classId: string, source: Partial<UIControl2DProperties> | Record<string, unknown> = {}): UIControl2DProperties {

@@ -80,9 +80,9 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("sceneLayerBatchingProof")) {
   void import("./testing/scene-layer-batching-proof").then(({ runSceneLayerBatchingProof }) => Object.assign(window, { __sceneLayerBatchingProof: runSceneLayerBatchingProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("textEdgeProof")) {
-  void import("./testing/text-edge-proof").then(({ runInkWeightProof, runOutlineGapProof, runPixelGlyphProof, runTextEdgeProof }) =>
+  void import("./testing/text-edge-proof").then(({ runInkWeightProof, runItalicInkProof, runOutlineGapProof, runPixelGlyphProof, runTextEdgeProof }) =>
     Object.assign(window, {
-      __textEdgeProof: runTextEdgeProof, __inkWeightProof: runInkWeightProof, __outlineGapProof: runOutlineGapProof, __pixelGlyphProof: runPixelGlyphProof,
+      __textEdgeProof: runTextEdgeProof, __inkWeightProof: runInkWeightProof, __italicInkProof: runItalicInkProof, __outlineGapProof: runOutlineGapProof, __pixelGlyphProof: runPixelGlyphProof,
     }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("textParityProof")) {
   void import("./testing/text-renderer-parity-proof").then(({ runTextParityProof }) => Object.assign(window, { __textParityProof: runTextParityProof }));

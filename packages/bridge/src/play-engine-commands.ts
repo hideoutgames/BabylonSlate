@@ -85,6 +85,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "debugDraw",
   "setCursorVisible",
   "setInputMode",
+  "sceneLayerFocusTargets",
   "setGamepadRumble",
   "vibrateDevice",
   "copyToClipboard",
