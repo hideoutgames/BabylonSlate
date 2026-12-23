@@ -483,15 +483,16 @@ export function EditorChromeBar({
   const activeRef = visibleDocuments.find((doc) => doc.id === activeDocumentId)?.ref;
   const activeRefKind = activeRef?.kind;
   const activeRefPath = activeRef?.path;
+  const graphDebugging = simulationRunning || playBreakControls !== null;
   const debugTarget = useMemo(() => {
     void registryEpoch;
-    return (simulationRunning || playBreakControls) && activeRefKind !== undefined && activeRefPath !== undefined
+    return graphDebugging && activeRefKind !== undefined && activeRefPath !== undefined
       ? documentGraphDebugTarget({ kind: activeRefKind, path: activeRefPath }, assetRegistry)
       : null;
-  }, [simulationRunning, playBreakControls, activeRefKind, activeRefPath, assetRegistry, registryEpoch]);
+  }, [graphDebugging, activeRefKind, activeRefPath, assetRegistry, registryEpoch]);
   useEffect(() => {
-    graphDebug?.setTarget(debugTarget);
-  }, [graphDebug, debugTarget]);
+    graphDebug?.setTarget(debugTarget, graphDebugging ? activeRefPath : null);
+  }, [graphDebug, debugTarget, graphDebugging, activeRefPath]);
   const canFocus = canFocusLayout(activeKind);
 
   const sensors = useSensors(

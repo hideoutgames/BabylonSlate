@@ -328,16 +328,24 @@ describe("graph keyboard shortcuts", () => {
     expect(lastGraph(onChange).nodes).toHaveLength(5);
     expect(browserKeepsKey({ key: "Backspace", code: "Backspace", ctrlKey: true })).toBe(false);
 
-    // A host without the toolbar's Copy and Paste has no keys for them either,
-    // and one that passes deleteKeyCode={null} keeps Delete for its own use.
+    // A host without the toolbar's Copy and Paste has no keys for them either.
     onChange.mockClear();
-    rerender(view({ hiddenToolbarActions: ["copy", "paste"], deleteKeyCode: null }));
+    rerender(view({ hiddenToolbarActions: ["copy", "paste"] }));
     engage();
     fireEvent.click(nodeEl(container, "log-a"));
     expect(browserKeepsKey({ key: "d", code: "KeyD", altKey: true })).toBe(true);
     expect(browserKeepsKey(ctrl("C"))).toBe(true);
-    expect(browserKeepsKey({ key: "Backspace", code: "Backspace", ctrlKey: true })).toBe(true);
     expect(onChange).not.toHaveBeenCalled();
+
+    // Unless it runs Duplicate itself; what it leaves unhandled the graph runs.
+    const onSelectionCommand = vi.fn((command: string) => command === "duplicate");
+    rerender(view({ hiddenToolbarActions: ["copy", "paste"], onSelectionCommand }));
+    expect(browserKeepsKey({ key: "d", code: "KeyD", altKey: true })).toBe(false);
+    expect(onSelectionCommand).toHaveBeenLastCalledWith("duplicate", ["log-a"]);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(browserKeepsKey({ key: "Backspace", code: "Backspace", ctrlKey: true })).toBe(false);
+    expect(onSelectionCommand).toHaveBeenLastCalledWith("delete", ["log-a"]);
+    expect(lastGraph(onChange).nodes.map((node) => node.id)).not.toContain("log-a");
   });
 });
 

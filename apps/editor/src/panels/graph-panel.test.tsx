@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { Profiler, useSyncExternalStore } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -16,7 +16,7 @@ import {
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-context";
-import { GraphEditingProvider, useGraphEditing } from "../context/graph-editing-context";
+import { GraphEditingProvider, useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import type { GraphDebugStore } from "../services/graph-debug-store";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { ValidationProvider, useValidation } from "../context/validation-context";
@@ -121,7 +121,8 @@ const seen: {
 
 /** Records the shared graph selection the Inspector and Class window read. */
 function GraphSelectionProbe() {
-  const { selectedNodeIds, selectedMemberId, setSelectedMemberId } = useGraphEditing();
+  const { setSelectedMemberId } = useGraphEditing();
+  const { selectedNodeIds, selectedMemberId } = useGraphSelection();
   seen.selectMember = setSelectedMemberId;
   seen.selection = { nodeIds: selectedNodeIds, memberId: selectedMemberId };
   return null;
@@ -156,6 +157,30 @@ function MainClassGraph() {
   );
 }
 
+/** Longer than the graph checks' debounce, so their rows are in. */
+const VALIDATION_SETTLE_MS = 400;
+
+function GraphTabs({ functions, renders }: { functions: readonly string[]; renders: Record<string, number> }) {
+  const tab = (id: string, params: object) => (
+    <Profiler key={id} id={id} onRender={() => { renders[id] = (renders[id] ?? 0) + 1; }}>
+      <GraphPanel {...({ params } as IDockviewPanelProps)} />
+    </Profiler>
+  );
+  return (
+    <KeybindProvider>
+      <ValidationProvider>
+        <GraphEditingProvider>
+          <GraphSelectionProbe />
+          <DocumentWorkspaceProvider documentId={MAIN_CLASS_ID}>
+            {tab("event", {})}
+            {functions.map((functionId) => tab(functionId, { functionId }))}
+          </DocumentWorkspaceProvider>
+        </GraphEditingProvider>
+      </ValidationProvider>
+    </KeybindProvider>
+  );
+}
+
 function openContent<T>(id: string): T {
   const doc = seen.documents!.openDocuments.find((entry) => entry.id === id);
   if (!doc?.content) throw new Error(`${id} is not open.`);
@@ -181,6 +206,39 @@ afterEach(async () => {
 });
 
 describe("Graph panel", () => {
+  it("renders no other open function graph for a selection in the focused one", async () => {
+    const functions = ["fn-a", "fn-b", "fn-c"];
+    const renders: Record<string, number> = {};
+    /** The Class's Event Graph and three function tabs, all open, as DockView keeps them mounted. */
+    function Tabs() {
+      seen.actions = useDocumentActions();
+      seen.documents = useDocumentStateProbe();
+      const open = seen.documents.openDocuments.some((doc) => doc.id === MAIN_CLASS_ID && (doc.content as SerializedGraph | null)?.functionGraphs?.["fn-c"]);
+      return open ? <GraphTabs functions={functions} renders={renders} /> : null;
+    }
+    render(<DocumentProvider><Tabs /></DocumentProvider>);
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Tabs", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const log = (id: string) => ({ id, type: "debug.printString", position: { x: 80, y: 80 }, data: { title: "Print String" } });
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [log("event-log")],
+      edges: [],
+      members: functions.map((id) => ({ id, kind: "function" as const, name: id, pins: [] })),
+      functionGraphs: Object.fromEntries(functions.map((id) => [id, { nodes: [log(`${id}-log`)], edges: [] }])),
+    }));
+    await waitFor(() => expect(document.querySelector('.react-flow__node[data-id="event-log"]')).toBeTruthy());
+    await act(() => new Promise((resolve) => setTimeout(resolve, VALIDATION_SETTLE_MS)));
+
+    for (const id of Object.keys(renders)) renders[id] = 0;
+    fireEvent.click(document.querySelector('.react-flow__node[data-id="event-log"]')!);
+    await waitFor(() => expect(seen.selection?.nodeIds).toEqual(["event-log"]));
+    expect(renders.event).toBeGreaterThan(0);
+    expect(functions.map((id) => renders[id])).toEqual([0, 0, 0]);
+  });
+
   it("converts a Get of an object variable to a Validated Get and back from the node menu", async () => {
     render(
       <DocumentProvider>
@@ -1711,6 +1769,41 @@ describe("Graph panel live checks settle other documents' Play results", () => {
     );
   }
   const rows = () => seen.validation!.diagnostics.map((entry) => `${entry.assetGuid} ${entry.code} ${entry.nodeId}.${entry.pinId}`);
+
+  it("keeps the rows its checks do not make, and marks no node with another asset's row", async () => {
+    render(<DocumentProvider><ScopedClassGraph /></DocumentProvider>);
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Copies", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const layer = (id: string, x: number) => ({ id, type: "scene-layer.create", position: { x, y: 0 }, data: {} });
+    const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} };
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes: [begin, layer("create", 300)],
+      edges: [{ id: "w1", source: "begin", sourceHandle: "execOut", target: "create", targetHandle: "execIn" }],
+    }));
+    await waitFor(() => expect(rows()).toEqual([`${MAIN_CLASS_FILE} pin.missing_input create.asset`]));
+    const badge = (id: string) => document.querySelector(`.react-flow__node[data-id="${id}"] button[aria-label*="Error"]`)?.getAttribute("aria-label");
+    await waitFor(() => expect(badge("create")).toBe("1 Error"));
+
+    // Play finds what the graph's checks cannot, and a duplicate of this Class has the same node ids.
+    const row = (code: string, assetGuid: string, rest: object) => ({ severity: "error" as const, code, message: code, assetGuid, graphId: `graph:${assetGuid}`, ...rest });
+    const copy = "assets/Main Copy.class.hasset";
+    act(() => seen.validation!.setDiagnostics([
+      row("compile.codegen_failed", MAIN_CLASS_FILE, { source: "play" }), row("pin.missing_input", MAIN_CLASS_FILE, { nodeId: "create", pinId: "asset" }),
+      row("node.unknown_type", copy, { nodeId: "begin" }), row("node.unknown_type", copy, { nodeId: "create" }),
+    ]));
+    expect(badge("create")).toBe("1 Error");
+    expect(badge("begin")).toBeUndefined();
+
+    // The live checks run again after an edit: only the rows they make follow it.
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, { ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes: [begin], edges: [] }));
+    await waitFor(() => expect(rows()).not.toContain(`${MAIN_CLASS_FILE} pin.missing_input create.asset`));
+    expect(rows()).toEqual([
+      `${MAIN_CLASS_FILE} compile.codegen_failed undefined.undefined`,
+      `${copy} node.unknown_type begin.undefined`, `${copy} node.unknown_type create.undefined`,
+    ]);
+  });
 
   it("clears a fixed Required input row from the Scene Layer's Play results, keeping its other rows", async () => {
     render(<DocumentProvider><ScopedClassGraph /></DocumentProvider>);

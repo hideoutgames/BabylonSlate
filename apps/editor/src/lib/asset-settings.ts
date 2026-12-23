@@ -1,6 +1,6 @@
 import { memberNameError, nextCopyName, shouldCompressTexture, TEXTURE_DOWNSAMPLE_OPTIONS } from "@haptic/assets";
 import { jsIdent, newGuid } from "@haptic/core";
-import { ENUM_VALUE_MAX, enumMemberId } from "@haptic/scripting";
+import { ENUM_VALUE_MAX, enumMemberId, structFieldKey } from "@haptic/scripting";
 import type {
   EnumAsset,
   EnumMember,
@@ -98,10 +98,10 @@ export function duplicateEnumMember(asset: EnumAsset, index: number): EnumAsset 
   return { ...asset, members: insertAfter(asset.members, index, copy) };
 }
 
-export function removeEnumMember(asset: EnumAsset, index: number): EnumAsset {
+export function removeEnumMember(asset: EnumAsset, memberId: string): EnumAsset {
   return {
     ...asset,
-    members: asset.members.filter((_, i) => i !== index),
+    members: asset.members.filter((member) => enumMemberId(member) !== memberId),
   };
 }
 
@@ -157,11 +157,11 @@ export function duplicateStructureField(asset: StructureAsset, index: number): S
 
 export function removeStructureField(
   asset: StructureAsset,
-  index: number,
+  fieldId: string,
 ): StructureAsset {
   return {
     ...asset,
-    fields: asset.fields.filter((_, i) => i !== index),
+    fields: asset.fields.filter((field) => structFieldKey(field) !== fieldId),
   };
 }
 
@@ -223,11 +223,11 @@ export function duplicateScriptInterfaceMethod(
 
 export function removeScriptInterfaceMethod(
   asset: ScriptInterfaceAsset,
-  index: number,
+  methodId: string,
 ): ScriptInterfaceAsset {
   return {
     ...asset,
-    methods: asset.methods.filter((_, i) => i !== index),
+    methods: asset.methods.filter((method) => method.id !== methodId),
   };
 }
 

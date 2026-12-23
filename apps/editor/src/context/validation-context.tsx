@@ -47,6 +47,7 @@ const DIAGNOSTIC_FIELDS = Object.keys({
   bodyLength: true,
   actorId: true,
   componentId: true,
+  source: true,
 } satisfies Record<keyof Diagnostic, true>) as (keyof Diagnostic)[];
 
 function sameDiagnostics(a: readonly Diagnostic[], b: readonly Diagnostic[]): boolean {

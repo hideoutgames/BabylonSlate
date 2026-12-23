@@ -4,7 +4,7 @@
  */
 import { CODE_ASSET_TYPE, formatMemberName } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
-import { classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "./class-asset-lookup";
+import { classIdFromClassAsset, classParentLookup, codeClassNameFromAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeEngineBaseOf, codeEngineMembersFor } from "./code-members";
 import type { CodeAncestor, CodeAncestorField, CodeAncestorMethod, CodeParentMembers } from "./code-override-completions";
 
@@ -38,9 +38,8 @@ function headerCodeFields(asset: ClassAssetRef): CodeAncestorField[] {
 
 /** A saved Code ancestor: the class name its source declares (else its class id) and its public members. */
 function headerCodeAncestor(asset: ClassAssetRef): CodeAncestor {
-  const saved = asset.header.payload?.codeClassName;
   return {
-    className: typeof saved === "string" && saved ? saved : classIdFromClassAsset(asset),
+    className: codeClassNameFromAsset(asset),
     methods: headerCodeMethods(asset),
     fields: headerCodeFields(asset),
   };

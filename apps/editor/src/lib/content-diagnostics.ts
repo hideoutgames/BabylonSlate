@@ -114,5 +114,10 @@ export function contentDiagnostics(document: ContentDiagnosticDocument, context:
     );
   }
   out.push(...storedTypeValueDiagnostics([document], context.values));
-  return out;
+  return out.map(asContentRow);
+}
+
+/** `row` marked as the content checks', so its document's graph validation leaves it alone. */
+export function asContentRow(row: Diagnostic): Diagnostic {
+  return { ...row, source: "content" };
 }

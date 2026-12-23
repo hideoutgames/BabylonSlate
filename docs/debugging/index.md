@@ -89,7 +89,7 @@ While a Simulation runs, the simulated scene's **Inspector** shows the runtime o
 
 ### Pause on errors
 
-When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
+When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it; in a Code asset the line is underlined until you change the code. A bar under the toolbar shows the error and where it came from until you resume or stop; **Show Source** opens that place again. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
 
 Each node pauses the game only the first time: later errors from the same node add to its count in the **Preview Session Report** without pausing again. In a Code asset, each place that throws counts on its own (its line and column), so a different error in the same Code asset pauses again and gets its own entry; the same error thrown again only adds to its count. Turn this off with **Pause on Errors** in **Engine Settings > Debugger**.
 
@@ -199,7 +199,7 @@ While a Simulation, or Play stopped in the editor, is paused, the toolbar's debu
 - **Step Back** goes to the node that ran before. From the live view it starts at the last node of the latest tick, and it crosses into earlier ticks, as far back as the last 8.
 - **Step Forward** goes to the node that ran next. At the newest one it runs the game for one more tick and stops at that tick's first node.
 
-Between the two buttons the toolbar names the tick and the step, such as **Tick 120, Step 4 of 17**, and shows **Past** while you look at an earlier step. At each step the graph opens at the node, a function's graph too, and lights the path that tick took up to it. Pin tips and pin watches show the values they had at that step. Stepping back only reviews what was recorded; it never rewinds the game.
+Between the two buttons the toolbar names the tick and the step, such as **Tick 120, Step 4 of 17**, and shows **Past** while you look at an earlier step. At each step the graph opens at the node, a function's graph too, and lights the path that tick took up to it. When the node is in a Class the object inherits from, that Class opens and **Debug Instance** stays on the object, until you resume or open another document yourself. Pin tips and pin watches show the values they had at that step. Stepping back only reviews what was recorded; it never rewinds the game.
 
 A tick keeps its first 200 steps. When it ran more, its last recorded step says **Later Steps Not Recorded**. The toolbar says **Nothing Recorded Yet** until the object has run a tick while being watched. After a breakpoint stop, the tick it stopped in is already recorded, even for an object **Debug Instance** was not following; that recording covers the graphs of the asset the breakpoint is in. Resuming, or a tick that runs some other way, returns to the live view.
 

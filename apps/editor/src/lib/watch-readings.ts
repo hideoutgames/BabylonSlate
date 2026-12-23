@@ -27,7 +27,9 @@ export function watchReadingText(reading: WatchReading): string {
 /** What `entry` shows from the graph debugger's followed object. */
 export function readWatch(entry: WatchEntry, debug: GraphDebugStore): WatchReading {
   const { target, selectedId } = debug.getSnapshot();
-  if (target?.kind !== "class" || target.classId !== classIdForGraphPath(entry.assetGuid)) return { kind: "notDebugged" };
+  // Stepping into an inherited graph reads its pins from the object that ran it.
+  const visited = entry.kind === "pin" && debug.visitedAsset() === entry.assetGuid;
+  if (target?.kind !== "class" || (!visited && target.classId !== classIdForGraphPath(entry.assetGuid))) return { kind: "notDebugged" };
   if (selectedId === null) return { kind: "noObject" };
   const text = entry.kind === "pin"
     ? debug.value(entry.assetGuid, entry.graphId, entry.nodeId, entry.pinId, entry.direction)

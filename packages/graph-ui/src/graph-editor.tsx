@@ -56,7 +56,6 @@ import {
   AssetOpenProvider,
   documentationMenuItem,
   doubleTapWindowMs,
-  normalizeChord,
   useDocumentation,
   useDocumentationGesture,
   useEditorReadOnly,
@@ -225,7 +224,6 @@ import {
   GraphKeybindsContext,
   graphCommandForEvent,
   type GraphCommand,
-  type GraphKeybinds,
 } from "./graph-keybinds";
 import {
   breakpointMenuItems,
@@ -448,11 +446,10 @@ export interface GraphEditorProps {
   /** React Flow connection mode. Animation Graph uses Loose for side handles. */
   connectionMode?: "strict" | "loose";
   /**
-   * Keys that delete the selection (default: the Delete keybind, Delete and
-   * Backspace unless rebound) while this graph was the last surface pressed or
-   * focused. Behaviour trees pass null to avoid Delete trapping chrome.
+   * The host's own Duplicate and Delete keys, tried first with the selected nodes (maybe none). Returns whether it handled the
+   * command; the graph runs its own for one it did not (Duplicate only where Copy and Paste are not hidden).
    */
-  deleteKeyCode?: string | string[] | null;
+  onSelectionCommand?: (command: "duplicate" | "delete", nodeIds: string[]) => boolean;
   /** Forwarded to React Flow. Default true; BT passes false to avoid focus traps. */
   nodesFocusable?: boolean;
   /**
@@ -1563,7 +1560,7 @@ function GraphEditorCanvas({
   normalizeConnection,
   connectDraggedToNode,
   connectionMode,
-  deleteKeyCode,
+  onSelectionCommand,
   nodesFocusable = true,
   contextMenuItemsForNode: hostContextMenuItemsForNode,
   contextMenuItemsForPin: hostContextMenuItemsForPin,
@@ -4496,17 +4493,6 @@ function GraphEditorCanvas({
     formatNodes([]);
   }, [formatNodes]);
 
-  // The effective chords: the editor's keybinds, except a host that passes
-  // `deleteKeyCode` (null turns key deletion off) names its own delete keys.
-  const commandBindings = useMemo((): GraphKeybinds => {
-    if (deleteKeyCode === undefined) return keybinds;
-    const keys = deleteKeyCode === null ? [] : [deleteKeyCode].flat();
-    return {
-      ...keybinds,
-      delete: keys.flatMap((key) => normalizeChord(key) ?? []),
-    };
-  }, [deleteKeyCode, keybinds]);
-
   // Refresh Node: the host re-derives the nodes from their definitions (`onRefreshNodes`), then, once that
   // has rendered, the canvas rebuilds its own copies of them from the host's graph, as a host refresh
   // does (`refreshCanvasNodes`), so a node that stopped following its data renders again from it.
@@ -4538,10 +4524,10 @@ function GraphEditorCanvas({
     (nodeIds: string[]): NestedMenuItem => ({
       id: "refresh-node",
       label: "Refresh Node",
-      shortcut: commandBindings.refreshNodes[0],
+      shortcut: keybinds.refreshNodes[0],
       onSelect: () => { refreshNodes(nodeIds); },
     }),
-    [commandBindings, refreshNodes],
+    [keybinds, refreshNodes],
   );
   // A Behaviour Tree node's own menu (`tree-node.tsx`): the selection when it opened on a selected node.
   const refreshNodeMenuItems = useCallback((nodeId: string): NestedMenuItem[] => {
@@ -4549,10 +4535,14 @@ function GraphEditorCanvas({
     return [refreshMenuItem(selected.includes(nodeId) ? selected : [nodeId])];
   }, [refreshMenuItem]);
 
-  // A toolbar action a host hides has no key either; Duplicate needs both
-  // halves. Returns whether the graph handled the command.
+  // A toolbar action a host hides has no key either (Duplicate needs both
+  // halves), unless the host runs it. Returns whether the command was handled.
   const runGraphCommand = useCallback(
     (command: GraphCommand): boolean => {
+      if (command === "duplicate" || command === "delete") {
+        const selected = graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id);
+        if (onSelectionCommand?.(command, selected)) return true;
+      }
       switch (command) {
         case "copy":
           return !hiddenToolbar.has("copy") && copySelection();
@@ -4604,7 +4594,7 @@ function GraphEditorCanvas({
           return true;
       }
     },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateHidden, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
+    [breakSelectionLinks, breakpoints, copySelection, duplicateHidden, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, onSelectionCommand, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
   );
   /**
    * Open Documentation for Selection (F1 by default): the first selected node's page. Returns null when the key is
@@ -4619,9 +4609,9 @@ function GraphEditorCanvas({
     docsHost.open(target, options);
     return true;
   }, [docsHost, docsTargetOfNode]);
-  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand, docs: openSelectionDocumentation });
+  const commandRef = useRef({ readOnly, bindings: keybinds, run: runGraphCommand, docs: openSelectionDocumentation });
   useLayoutEffect(() => {
-    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand, docs: openSelectionDocumentation };
+    commandRef.current = { readOnly, bindings: keybinds, run: runGraphCommand, docs: openSelectionDocumentation };
   });
 
   // React Flow's own delete key listens on the whole document, so hidden tabs
@@ -4694,7 +4684,7 @@ function GraphEditorCanvas({
         items.push({
           id: "copy",
           label: "Copy",
-          shortcut: commandBindings.copy[0],
+          shortcut: keybinds.copy[0],
           disabled: !editable,
           onSelect: () => { copySelection(); },
         });
@@ -4703,7 +4693,7 @@ function GraphEditorCanvas({
         items.push({
           id: "paste",
           label: "Paste",
-          shortcut: commandBindings.paste[0],
+          shortcut: keybinds.paste[0],
           disabled: !canPaste,
           // Where a mouse opened the menu; a touch or pen hold pastes at the view centre.
           onSelect: () => { pasteClipboard(openedBy); },
@@ -4713,7 +4703,7 @@ function GraphEditorCanvas({
         items.push({
           id: "duplicate",
           label: "Duplicate",
-          shortcut: commandBindings.duplicate[0],
+          shortcut: keybinds.duplicate[0],
           disabled: !editable,
           onSelect: () => { duplicateSelection(); },
         });
@@ -4722,7 +4712,7 @@ function GraphEditorCanvas({
         items.push({
           id: "delete",
           label: "Delete",
-          shortcut: commandBindings.delete[0],
+          shortcut: keybinds.delete[0],
           variant: "destructive",
           disabled: !editable,
           onSelect: deleteSelection,
@@ -4733,7 +4723,7 @@ function GraphEditorCanvas({
         items.push({
           id: "break-links",
           label: "Break Links",
-          shortcut: commandBindings.breakLinks[0],
+          shortcut: keybinds.breakLinks[0],
           disabled: !hasLinks,
           onSelect: () => { breakSelectionLinks(); },
         });
@@ -4746,7 +4736,7 @@ function GraphEditorCanvas({
     [
       breakSelectionLinks,
       clipboard,
-      commandBindings,
+      keybinds,
       copySelection,
       deleteSelection,
       duplicateHidden,
@@ -4784,7 +4774,7 @@ function GraphEditorCanvas({
           breakpoints,
           currentNodes.filter((node) => node.selected && nodeCanBreak(breakpoints, node.id, node.data)).map((node) => node.id),
           nodeId,
-          commandBindings,
+          keybinds,
         )
         : [];
       const docsItem = documentationMenuItem(docsHost, docsTargetOfNode(nodeId));
@@ -4794,7 +4784,7 @@ function GraphEditorCanvas({
     },
     [
       breakpoints,
-      commandBindings,
+      keybinds,
       contextMenuItemsForNode,
       docsHost,
       docsTargetOfNode,
@@ -5643,7 +5633,7 @@ function GraphEditorCanvas({
           id: "format-whole",
           label: "Format Whole Graph",
           icon: <WaypointsIcon />,
-          shortcut: commandBindings.format[0],
+          shortcut: keybinds.format[0],
           onSelect: formatWholeGraph,
           testId: "graph-format-whole",
         },

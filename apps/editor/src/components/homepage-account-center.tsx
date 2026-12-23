@@ -268,9 +268,9 @@ function SubscriptionSection({
           {billing.renderManage && !blocked ? billing.renderManage(manageButton) : manageButton}
         </div>
       </section>
-      {blocked && (
+      {(blocked ?? billing.actionError) && (
         <Alert>
-          <AlertDescription>{blocked}</AlertDescription>
+          <AlertDescription>{blocked ?? billing.actionError}</AlertDescription>
         </Alert>
       )}
       <div className="homepage-plan-grid">

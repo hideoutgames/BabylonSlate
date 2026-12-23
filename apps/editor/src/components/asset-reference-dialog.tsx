@@ -93,7 +93,6 @@ export function AssetReferenceDialog({
             selectedNodeId={selectedGuid ?? undefined}
             onSelectionChange={(guids) => setSelectedGuid(guids[0] ?? null)}
             onNodeDoubleClick={openAsset}
-            deleteKeyCode={null}
           />
         </div>
         <DialogFooter className="shrink-0 justify-between">

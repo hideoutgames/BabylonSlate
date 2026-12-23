@@ -138,5 +138,18 @@ test.describe("Global toolbar overflow", () => {
     await expect(page.getByTestId("compile-graph")).toBeVisible();
     await expect(page.getByTestId("toolbar-overflow")).toBeHidden();
     await expectNoOverlap(page);
+
+    // Paused, the debugging controls join the bar: at any width, what no longer fits beside them moves into More Actions.
+    await page.getByTestId("simulation-pause").click();
+    await page.getByTestId("graph-step-forward").click();
+    await expect(page.getByTestId("graph-step-position")).toHaveText(/^Tick \d+, Step/);
+    await page.getByTestId("graph-step-back").click();
+    await expect(page.getByTestId("graph-step-past")).toBeVisible();
+    for (const width of [1194, 1140, 1090, 1040, 990, 940]) {
+      await page.setViewportSize({ width, height: 834 });
+      await expect(() => expectNoOverlap(page), `at ${width} px`).toPass({ timeout: 5_000 });
+      for (const id of ["simulation-step", ...PINNED]) await expect(page.getByTestId(id), `${id} at ${width} px`).toBeVisible();
+    }
+    await expect(page.getByTestId("toolbar-overflow")).toBeVisible();
   });
 });

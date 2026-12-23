@@ -412,7 +412,7 @@ describe("type asset member table", () => {
       user: { nodes: [{ id: "make", type: "enum.make", position: { x: 0, y: 0 }, data: { enumGuid: "e1", value: "Red" } }], edges: [] },
       remove: "enum-remove-member",
       title: "Delete Red?",
-      left: { members: [{ name: "Blue", value: 1 }] },
+      left: [{ name: "Blue", value: 1 }],
       rewrite: { typeDocumentId: "enum:assets/Colors.hasset", typeGuid: "e1", memberName: "Red",
         change: { kind: "removeEnumMember", memberId: "Red", replacement: "Blue" } },
     },
@@ -429,23 +429,28 @@ describe("type asset member table", () => {
       },
       remove: "structure-remove-field",
       title: "Delete Health?",
-      left: { fields: [] },
+      left: [] as object[],
       rewrite: { typeDocumentId: "enum:assets/Colors.hasset", typeGuid: "s1", memberName: "Health",
         change: { kind: "removeStructField", fieldId: "health" } },
     },
-  ])("asks before removing a $kind member a graph uses, then removes it", ({ kind, content, user, remove, title, left, rewrite }) => {
+  ])("asks before removing a $kind member a graph uses, then removes it from the asset as edited meanwhile", ({ kind, content, user, remove, title, left, rewrite }) => {
     harness.kind = kind;
     harness.content = content;
     harness.user = user;
-    render(<TypeAssetEditingProvider><TypeMembersPanel {...({} as IDockviewPanelProps)} /></TypeAssetEditingProvider>);
+    const panel = () => <TypeAssetEditingProvider><TypeMembersPanel {...({} as IDockviewPanelProps)} /></TypeAssetEditingProvider>;
+    const { rerender } = render(panel());
     selectRow("member:0");
     fireEvent.click(screen.getByTestId(remove));
     expect(screen.getByRole("heading", { name: title })).toBeTruthy();
     expect(screen.getByTestId("delete-references-list").textContent).toBe("Hero1");
     expect(applyAssetDocumentChange).not.toHaveBeenCalled();
     expect(rewriteTypeMemberValues).not.toHaveBeenCalled();
+    const list = kind === "enum" ? "members" : "fields";
+    const added = kind === "enum" ? { id: "m-new", name: "Green", value: 2 } : { id: "f-new", name: "Speed", typeId: "float" };
+    harness.content = { ...content, [list]: [added, ...(content as unknown as Record<string, object[]>)[list]!] };
+    rerender(panel());
     fireEvent.click(screen.getByTestId("delete-references-confirm"));
-    expect(applyAssetDocumentChange).toHaveBeenCalledWith("enum:assets/Colors.hasset", expect.objectContaining(left));
+    expect(applyAssetDocumentChange).toHaveBeenCalledWith("enum:assets/Colors.hasset", expect.objectContaining({ [list]: [added, ...left] }));
     expect(rewriteTypeMemberValues).toHaveBeenCalledWith(rewrite);
   });
 

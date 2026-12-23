@@ -190,9 +190,12 @@ export function BlackboardKeys({ payload, documentPath, onChange, selected, onSe
                 owner: documentPath && blackboardGuid ? { path: documentPath, content: payload } : null,
                 targets: blackboardGuid ? [{ kind: "blackboardKey", blackboardGuid, keyName: key.name }] : [],
                 label: key.name,
-                perform: () => {
-                  commit({ ...doc, keys: doc.keys.filter((_, index) => index !== current) });
-                  onSelect(doc.keys.length > 1 ? Math.max(0, current - 1) : null);
+                perform: (content) => {
+                  const board = asBoard((content ?? payload) as Record<string, unknown>);
+                  const index = board.keys.findIndex((entry) => entry.name === key.name);
+                  if (index < 0) return;
+                  commit({ ...board, keys: board.keys.filter((_, at) => at !== index) });
+                  onSelect(board.keys.length > 1 ? Math.max(0, index - 1) : null);
                 },
               });
             }}

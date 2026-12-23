@@ -1,10 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyScalabilityPatch,
   normalizeScalabilitySettings,
   QUALITY_GROUPS,
   qualityGroupLabel,
   qualityPresetPatch,
+  qualitySettingPatch,
+  RENDER_QUALITY_PROFILES,
   resolveRenderingQuality,
 } from "@haptic/core";
 import {
@@ -559,14 +561,11 @@ describe("stored app settings", () => {
     preferences.clear();
     electronFile = null;
   });
-  afterEach(() => vi.unstubAllGlobals());
 
   describe.each(Object.entries(stores))("%s", (_name, { create, read, write }) => {
-    it("keeps the saved setting and gives the rest the defaults of the build and device that load them", async () => {
+    it("keeps the saved setting and gives the rest the defaults of the build that loads them", async () => {
       await create().update((settings) => { settings.debugMode = true; });
       expect(JSON.parse(read()!)).toEqual({ debugMode: true });
-      // A phone's default Scalability is Medium where this test's desktop starts at High.
-      vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", maxTouchPoints: 5 });
       const loaded = await create().load();
       expect(loaded.debugMode).toBe(true);
       expect(loaded.scalability.quality.geometry.preset).toBe("medium");
@@ -600,6 +599,63 @@ describe("stored app settings", () => {
       expect(Object.keys(stored).sort()).toEqual(["debuggerDefaults", "seenReleaseVersions"]);
       expect(stored.seenReleaseVersions).toEqual(["1.2.3"]);
       expect((await create().load()).debuggerDefaults.pauseOnPlay).toBe(true);
+    });
+
+    it("stores only the changed fields of the Debugger defaults and the Focus lists, and forgets a field assigned undefined", async () => {
+      await create().update((settings) => {
+        settings.debuggerDefaults = { ...settings.debuggerDefaults, pauseOnPlay: true, profileDurationSeconds: 20 };
+        settings.focusKeepPanels = { ...settings.focusKeepPanels, scene: ["viewport", "inspector"] };
+      });
+      expect(JSON.parse(read()!)).toEqual({
+        debuggerDefaults: { pauseOnPlay: true, profileDurationSeconds: 20 },
+        focusKeepPanels: { scene: ["viewport", "inspector"] },
+      });
+      // A field changed on purpose stays, also back at its default; Reset assigns undefined.
+      await create().update((settings) => { settings.debuggerDefaults.pauseOnPlay = false; });
+      const next = await create().update((settings) => {
+        Object.assign(settings, {
+          debuggerDefaults: { ...settings.debuggerDefaults, profileDurationSeconds: undefined },
+          focusKeepPanels: { ...settings.focusKeepPanels, scene: undefined },
+        });
+      });
+      expect(JSON.parse(read()!)).toEqual({ debuggerDefaults: { pauseOnPlay: false } });
+      expect(next.debuggerDefaults.profileDurationSeconds).toBe(10);
+      expect(next.focusKeepPanels.scene).toEqual(["viewport"]);
+    });
+
+    it("stores a Scalability group as its level, and a Custom one as its level and its own values", async () => {
+      await create().update((settings) => {
+        settings.scalability = applyScalabilityPatch(settings.scalability, qualityPresetPatch("low", "water"));
+      });
+      expect(JSON.parse(read()!)).toEqual({ scalability: { quality: { water: { profile: "low", preset: "low" } } } });
+      const next = await create().update((settings) => {
+        settings.scalability = applyScalabilityPatch(settings.scalability, {
+          ...qualitySettingPatch("textures", { anisotropy: 2 }),
+          ...qualitySettingPatch("shadows", { cascades: 2 }),
+        });
+      });
+      expect(JSON.parse(read()!)).toEqual({ scalability: {
+        quality: {
+          water: { profile: "low", preset: "low" },
+          textures: { profile: "medium", preset: "custom", anisotropy: 2 },
+        },
+        shadows: { profile: "medium", preset: "custom", cascades: 2 },
+      } });
+      expect((await create().load()).scalability).toEqual(next.scalability);
+      expect(next.scalability.quality.textures).toEqual({ ...RENDER_QUALITY_PROFILES.medium.textures, profile: "medium", preset: "custom", anisotropy: 2 });
+      // Reset forgets a group; the others stay.
+      await create().update((settings) => {
+        const { quality } = settings.scalability;
+        Object.assign(settings.scalability, { quality: { ...quality, water: undefined, textures: undefined }, shadows: settings.scalability.shadows });
+      });
+      expect(JSON.parse(read()!)).toEqual({ scalability: { shadows: { profile: "medium", preset: "custom", cascades: 2 } } });
+    });
+
+    it("gives an untouched Scalability group the default and a Custom group's other fields its level", async () => {
+      write(JSON.stringify({ scalability: { quality: { geometry: { profile: "ultra", preset: "custom", autoLod: false } } } }));
+      const { quality, shadows } = (await create().load()).scalability;
+      expect(quality.geometry).toMatchObject({ autoLod: false, lodDistanceScale: RENDER_QUALITY_PROFILES.ultra.geometry.lodDistanceScale, preset: "custom" });
+      expect([quality.water.preset, shadows.preset]).toEqual(["medium", "medium"]);
     });
   });
 });

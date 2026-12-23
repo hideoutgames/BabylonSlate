@@ -23,10 +23,14 @@ export type DeleteWithReferenceCheck = {
    */
   enumReplacement?: string;
   enumReplacementName?: string;
-  /** The delete itself, called once: right away when nothing references the targets, else on **Delete** unless `performWithReferences` is set. */
-  perform: () => void;
+  /**
+   * The delete itself, called once: right away when nothing references the targets, else on **Delete** unless
+   * `performWithReferences` is set. `content` is the owner's content now, with the edits made while the scan ran:
+   * delete from it, by id, never from what the request was made with.
+   */
+  perform: (content: unknown) => void;
   /** The delete on **Delete**, when references were found or could not be checked. */
-  performWithReferences?: () => void;
+  performWithReferences?: (content: unknown) => void;
 };
 
 /**
@@ -50,23 +54,27 @@ export function useDeleteWithReferenceCheck(): {
 
   const requestDelete = useCallback((request: DeleteWithReferenceCheck) => {
     if (scan.current) return;
-    if (!request.owner || request.targets.length === 0) {
-      request.perform();
+    const { owner } = request;
+    if (!owner || request.targets.length === 0) {
+      request.perform(owner?.content);
       return;
     }
+    const currentContent = () =>
+      getOpenDocuments().find((doc) => doc.ref.path === owner.path)?.content ?? owner.content;
     // An unknown answer is treated as "may be referenced": only a full scan that found nothing deletes at once.
     const decide = (result: MemberReferenceScanResult | null) => {
       if (result && result.total === 0 && result.unchecked === 0) {
-        request.perform();
+        request.perform(currentContent());
         return;
       }
+      const perform = request.performWithReferences ?? request.perform;
       setConfirm({
         label: request.label,
         plural: request.plural,
         removesOwnReferences: request.removesOwnReferences,
         resetsValuesTo: request.enumReplacement === undefined ? undefined : request.enumReplacementName ?? request.enumReplacement,
         result,
-        perform: request.performWithReferences ?? request.perform,
+        perform: () => perform(currentContent()),
       });
     };
     const controller = new AbortController();
@@ -75,10 +83,10 @@ export function useDeleteWithReferenceCheck(): {
       const assets = assetRegistry?.list?.() ?? [];
       scanned = scanMemberReferences({
         owner: {
-          ...request.owner,
-          name: request.owner.name ??
-            assetRegistry?.getByPath?.(request.owner.path)?.header.name ??
-            (stripAssetFileSuffix(request.owner.path.split("/").at(-1) ?? "") || request.owner.path),
+          ...owner,
+          name: owner.name ??
+            assetRegistry?.getByPath?.(owner.path)?.header.name ??
+            (stripAssetFileSuffix(owner.path.split("/").at(-1) ?? "") || owner.path),
         },
         targets: request.targets,
         registry: assetRegistry,

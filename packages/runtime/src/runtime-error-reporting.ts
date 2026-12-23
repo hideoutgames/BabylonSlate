@@ -100,8 +100,10 @@ export function recordDiagnostic(rt: RuntimeComposition, diagnostic: RuntimeDiag
   rt.pausedErrorSources.add(source);
   rt.waits.holdScripts();
   rt.pause();
-  const { code, message, assetGuid, graphId, nodeId, btNodeId, bodyLine } = diagnostic;
-  rt.emit({ type: "sessionPaused", paused: true, cause: { code, message, assetGuid, graphId, nodeId, btNodeId, bodyLine } });
+  const { code, message, assetGuid, graphId, nodeId, btNodeId, bodyLine, bodyColumn } = diagnostic;
+  rt.emit({ type: "sessionPaused", paused: true, cause: {
+    code, message, assetGuid, graphId, nodeId, btNodeId, bodyLine, ...(bodyColumn !== undefined ? { bodyColumn } : {}),
+  } });
 }
 
 /**

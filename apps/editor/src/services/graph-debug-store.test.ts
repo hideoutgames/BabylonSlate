@@ -298,6 +298,76 @@ describe("GraphDebugStore stepping", () => {
     expect(store.stepBack()).toBe(false);
   });
 
+  describe("into a graph the object inherits", () => {
+    const BASE: DebugObserveTarget = { kind: "class", classId: "Base" };
+    /** A tick in which the followed Door ran its own `a`, then `z` of the function it inherits from Base. */
+    const inheritedTick = (tickIndex: number) => ({
+      target: DOOR, instanceId: "a", tickIndex,
+      graphs: [graphTrace([]), { ...graphTrace([], ["z"]), assetGuid: "Base.class", graphId: "Open" }],
+      steps: [[0, "a", null, []], [1, "z", null, [["z", "x", "in", String(tickIndex)]]]] as DebugStep[],
+    });
+
+    function inBase() {
+      const { store, requests } = observed();
+      store.receiveRoster(roster([actor("a"), actor("b")], [], true));
+      store.receiveTrace(inheritedTick(1));
+      store.receiveTrace(inheritedTick(2));
+      store.setHeld(true);
+      store.stepBack();
+      requests.length = 0;
+      // The step opened Base, whose tab is in focus now.
+      store.setTarget(BASE, "Base.class");
+      return { store, requests };
+    }
+
+    it("keeps following the object and its recorded steps", () => {
+      const { store, requests } = inBase();
+      expect(store.getSnapshot()).toMatchObject({ target: DOOR, selectedId: "a" });
+      expect(store.visitedAsset()).toBe("Base.class");
+      expect(store.stepPosition()).toMatchObject({ tickIndex: 2, step: 1, assetGuid: "Base.class", nodeId: "z" });
+      expect(store.value("Base.class", "Open", "z", "x", "in")).toBe("2");
+      expect(store.stepBack()).toBe(true);
+      store.setTarget(DOOR, "Door.class");
+      expect(store.visitedAsset()).toBeNull();
+      expect(store.stepBack()).toBe(true);
+      expect(store.stepPosition()).toMatchObject({ tickIndex: 1, step: 1 });
+      expect(requests).toEqual([]);
+    });
+
+    it("gives a canvas that opens on the step the path up to it", () => {
+      const { store } = inBase();
+      const traces: GraphDebugTrace[] = [];
+      store.subscribeTrace((trace) => traces.push(trace));
+      expect(traces).toMatchObject([{ tickIndex: 2, graphs: [{ assetGuid: "Door.class", nodes: ["a"] }, { assetGuid: "Base.class", nodes: ["z"] }] }]);
+      store.endReview();
+      store.subscribeTrace((trace) => traces.push(trace));
+      expect(traces).toHaveLength(1);
+    });
+
+    it("keeps following through Next Frame, and debugs the Class in focus once the game resumes", () => {
+      const { store, requests } = inBase();
+      store.receiveTrace(inheritedTick(3));
+      store.setTarget({ ...BASE }, "Base.class");
+      expect(store.getSnapshot()).toMatchObject({ target: DOOR, selectedId: "a" });
+      store.setHeld(false);
+      expect(store.getSnapshot()).toEqual({ target: BASE, instances: null, selectedId: null });
+      expect(store.visitedAsset()).toBeNull();
+      expect(requests).toEqual([{ target: BASE, instanceId: null }]);
+    });
+
+    it("lets go when a document the object ran nothing in is opened, or a breakpoint stops an object of the Class in focus", () => {
+      const other = inBase();
+      other.store.setTarget(WINDOW, "Window.class");
+      expect(other.store.getSnapshot()).toMatchObject({ target: WINDOW, selectedId: null });
+
+      const stopped = inBase();
+      stopped.store.follow("base-1");
+      expect(stopped.store.getSnapshot().target).toEqual(BASE);
+      stopped.store.receiveRoster(roster([actor("base-0"), actor("base-1")], [], true, BASE));
+      expect(stopped.store.getSnapshot().selectedId).toBe("base-1");
+    });
+  });
+
   it("keeps only the most recent ticks of steps, and says when a tick's steps were cut short", () => {
     const { store } = observed();
     store.receiveRoster(roster([actor("a")], [], true));

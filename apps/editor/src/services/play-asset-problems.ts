@@ -340,6 +340,7 @@ export async function playRequiredAssetError(context: PlayAssetProblemContext, f
         assetGuid: owner?.guid ?? "",
         graphId: owner ? kind ? documentId({ kind, path: owner.path }) : owner.path : "Project Settings",
         nodeId: location?.nodeId, actorId: location?.actorId, componentId: location?.componentId,
+        source: "play",
       }),
     });
   }

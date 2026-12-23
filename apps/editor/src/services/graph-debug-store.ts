@@ -121,6 +121,8 @@ export class GraphDebugStore {
   private reviewValues: Map<string, string> | null = null;
   /** Forward ran a tick: review its first visit when its trace arrives. */
   private continueNext = false;
+  /** The document in focus is another one the followed object ran in (`setTarget`), with the target it would have. */
+  private visited: { asset: string; target: DebugObserveTarget | null } | null = null;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -129,9 +131,14 @@ export class GraphDebugStore {
 
   getSnapshot = (): GraphDebugSnapshot => this.snapshot;
 
-  /** Traces of the followed instance, as they arrive. The listener must not render React state per call. */
+  /**
+   * Traces of the followed instance, as they arrive. Called at once with the path up to the visit under review, for a
+   * canvas that opens on it. The listener must not render React state per call.
+   */
   subscribeTrace(listener: (trace: GraphDebugTrace) => void): () => void {
     this.traceListeners.add(listener);
+    const path = this.reviewedPath();
+    if (path) listener(path);
     return () => { this.traceListeners.delete(listener); };
   }
 
@@ -249,14 +256,30 @@ export class GraphDebugStore {
     return () => { this.blackboardListeners.delete(listener); };
   }
 
-  /** The graph under focus can be debugged against `target`'s instances; null stops. */
-  setTarget(target: DebugObserveTarget | null): void {
-    if (sameDebugObserveTarget(target, this.snapshot.target)) return;
+  /**
+   * The document in focus can be debugged against `target`'s instances; null stops. While steps are reviewed, a document
+   * `asset` the followed object ran in as well, such as its parent Class, leaves that object followed until the game
+   * resumes: a step opened it, and following another object would forget the steps.
+   */
+  setTarget(target: DebugObserveTarget | null, asset: string | null = null): void {
+    const visits = asset !== null && !sameDebugObserveTarget(target, this.snapshot.target) &&
+      (this.visited?.asset === asset || (this.review !== null && this.stepTicks.some((tick) => tick.graphs.some((graph) => graph.assetGuid === asset))));
+    const moved = (this.visited?.asset ?? null) !== (visits ? asset : null);
+    this.visited = visits ? { asset, target } : null;
+    if (visits || sameDebugObserveTarget(target, this.snapshot.target)) {
+      if (moved) this.changed(false);
+      return;
+    }
     this.roster = new Map();
     this.chosenNone = false;
     this.clearLive();
     this.snapshot = target ? { target, instances: null, selectedId: null } : EMPTY;
     this.changed(true);
+  }
+
+  /** The asset in focus that stepping keeps the followed object through (`setTarget`), or null. `subscribe` hears it change. */
+  visitedAsset(): string | null {
+    return this.visited?.asset ?? null;
   }
 
   /** Whether the Simulation is paused. Called at once with the current state, then on each change. */
@@ -272,6 +295,12 @@ export class GraphDebugStore {
     this.held = held;
     if (!held) this.endReview();
     for (const listener of [...this.holdListeners]) listener(held);
+    if (!held) this.leaveVisited();
+  }
+
+  /** Debugs the document in focus, which stepping had only visited. */
+  private leaveVisited(): void {
+    if (this.visited) this.setTarget(this.visited.target);
   }
 
   /**
@@ -282,6 +311,7 @@ export class GraphDebugStore {
   follow(instanceId: string): void {
     this.pendingFollow = instanceId;
     if (this.roster.has(instanceId)) this.select(instanceId);
+    else this.leaveVisited();
   }
 
   /** The user picks an instance, or null for None. */
@@ -460,22 +490,29 @@ export class GraphDebugStore {
     this.reviewValues = values;
     // The canvases let the path they hold go, then hold the one up to this visit.
     if (this.held) for (const listener of [...this.holdListeners]) { listener(false); listener(true); }
+    const path = this.reviewedPath()!;
+    for (const listener of [...this.traceListeners]) listener(path);
+    this.notifyValues();
+  }
+
+  /** The path of the reviewed visit's tick up to that visit, as a trace, or null while showing the live run. */
+  private reviewedPath(): GraphDebugTrace | null {
+    const tick = this.review && this.stepTicks[this.review.tick];
+    if (!this.review || !tick) return null;
     const paths = new Map<number, { nodes: Set<string>; edges: Set<string> }>();
-    for (const [graphIndex, nodeId, via] of tick.steps.slice(0, position.step + 1)) {
+    for (const [graphIndex, nodeId, via] of tick.steps.slice(0, this.review.step + 1)) {
       let path = paths.get(graphIndex);
       if (!path) paths.set(graphIndex, path = { nodes: new Set(), edges: new Set() });
       path.nodes.add(nodeId);
       if (via !== null) path.edges.add(via);
     }
-    const trace: GraphDebugTrace = {
+    return {
       instanceId: this.snapshot.selectedId ?? "",
       tickIndex: tick.tickIndex,
       graphs: [...paths].map(([graphIndex, { nodes, edges }]) => ({
         ...tick.graphs[graphIndex]!, nodes: [...nodes], edges: [...edges], values: [],
       })),
     };
-    for (const listener of [...this.traceListeners]) listener(trace);
-    this.notifyValues();
   }
 
   /**

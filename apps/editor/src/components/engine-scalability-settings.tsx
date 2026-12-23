@@ -1,4 +1,5 @@
-import { normalizeShadowScalabilitySettings, type AntiAliasingMethod, type ScalabilitySettings } from "@haptic/core";
+import { DEFAULT_QUALITY_LEVEL, normalizeShadowScalabilitySettings, type AntiAliasingMethod, type ScalabilitySettings } from "@haptic/core";
+import { withoutQualityGroups } from "../lib/setting-reset";
 import { RenderQualityFields } from "./render-quality-fields";
 import { SettingsSection } from "./settings-section";
 import { ShadowSettingsFields } from "./shadow-settings-fields";
@@ -29,7 +30,10 @@ export function EngineScalabilitySettings({
       </SettingsSection>
       <SettingsSection id="shadows" title="Shadows">
         <ShadowSettingsFields hideTitle device={scalability.shadows}
-          onChange={(shadows) => onChange({ ...scalability, shadows: normalizeShadowScalabilitySettings(shadows) })} />
+          onChange={(shadows) => onChange(shadows.preset === DEFAULT_QUALITY_LEVEL
+            // Its last changed field was reset.
+            ? withoutQualityGroups(scalability, ["shadows"])
+            : { ...scalability, shadows: normalizeShadowScalabilitySettings(shadows) })} />
       </SettingsSection>
     </>
   );

@@ -85,7 +85,7 @@ import { useBreakpointStore } from "../context/breakpoints-context";
 import { playConsoleCommands } from "../lib/play-console";
 import { profileDefaultsFromSettings } from "../lib/play-debugger-defaults";
 import { runProfilerConsoleCommand, withProfilerHelp } from "../lib/profiler-console";
-import { BREAKPOINT_PAUSE_CODE, type ScriptBundleEntry, type SessionPauseCause } from "@haptic/bridge";
+import type { ScriptBundleEntry, SessionPauseCause } from "@haptic/bridge";
 import { applyPlayPreviewCanvasLayout, playOverlayContainer } from "../lib/play-preview-aspect";
 import type { PlayPhysicsSettings } from "../services/play-physics";
 import type {
@@ -577,7 +577,7 @@ function PlayOverlayView({
   });
   const consoleOpen = tool === "console";
   const inspectorOpen = tool === "inspector";
-  /** The breakpoint the session stopped at, until it resumes or stops elsewhere. */
+  /** The breakpoint or error the session stopped at, until it resumes or stops elsewhere. */
   const [stoppedAt, setStoppedAt] = useState<SessionPauseCause | null>(null);
   /** Editor Play stopped at a breakpoint or an error: its view hides until Resume. */
   const [playBreak, setPlayBreak] = useState<SessionPauseCause | null>(null);
@@ -1218,11 +1218,9 @@ function PlayOverlayView({
             // A stop while resuming from the last one replaces it; the view never shows in between.
             breakResume.stopped();
             setResumingFromBreak(false);
-            if (cause.code === BREAKPOINT_PAUSE_CODE) {
-              setStoppedAt(cause);
-              // The graph shows the object that stopped, from the frame it stopped in (the runtime sends that frame).
-              if (cause.instanceId) graphDebug?.follow(cause.instanceId);
-            } else setStoppedAt(null);
+            setStoppedAt(cause);
+            // The graph shows the object a breakpoint stopped on, from the frame it stopped in (the runtime sends that frame).
+            if (cause.instanceId) graphDebug?.follow(cause.instanceId);
             // Play hides its view and shows the editor at the stop; the session stays, paused.
             if (!simulating) setPlayBreak(cause);
             // The debug tools' panel goes with the view, and never covers the graph the editor opens.

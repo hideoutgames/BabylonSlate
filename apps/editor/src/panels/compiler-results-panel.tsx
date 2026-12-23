@@ -1,6 +1,6 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { useDataCatalog } from "../lib/use-data-catalog";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isDockviewDocumentKind, primaryDockPanel } from "../shell/window-catalog";
 import {
   EVENT_GRAPH_PANEL_ID,
@@ -33,7 +33,6 @@ import {
   useActiveDocumentState,
   useOpenDocumentTabs,
   useOpenDocument,
-  useDocumentSceneMode,
   useRegistryState,
 } from "../context/document-context";
 import { useOptionalDocumentWorkspace } from "../context/document-workspace-context";
@@ -51,7 +50,9 @@ import {
 } from "../lib/physics-pairing-diagnostics";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { actorTransformDiagnostics } from "../lib/actor-transform-diagnostics";
-import { contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
+import { asRecord } from "../lib/as-record";
+import { asContentRow, contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
+import { belongsToDocument } from "../lib/graph-diagnostics-scope";
 import { PROJECT_FILES_GRAPH_ID, projectPathDiagnostics, projectRootFilePaths } from "../lib/project-path-diagnostics";
 import { runtimeValueContext } from "../lib/runtime-document-values";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
@@ -133,20 +134,22 @@ function useDiagnosticLocations(
 }
 
 /**
- * The rows a Scene's or Clip's live checks own: this document's rows that name
- * no node (Actors, components, clips, tracks). Its script's rows and the rows
- * Play or Compile reported for other assets stay.
+ * The document as the content checks read it: the same object while an edit replaced only its script (a Scene's, in
+ * Script mode), which the graph's validation reads.
  */
-function ownLiveCheckRow(documentId: string, path: string) {
-  return (d: Diagnostic) => !d.nodeId && (d.graphId === documentId || d.assetGuid === path);
+function useContentWithoutScript(content: unknown): unknown {
+  const checked = useRef(content);
+  const [before, after] = [asRecord(checked.current), asRecord(content)];
+  if (Object.keys({ ...before, ...after }).some((key) => key !== "script" && before[key] !== after[key])) checked.current = content;
+  return checked.current;
 }
 
 /**
- * Whether a row is about this document: its own graph, functions, script or
- * Actors, rather than another asset Play or Compile reported here.
+ * The rows a Scene's or Clip's live checks own: this document's content rows (Actors, components, clips, tracks). Its
+ * script's rows, and the rows Play or Compile reported for other assets, stay.
  */
-function belongsToDocument(d: Diagnostic, documentId: string | undefined, path: string | undefined): boolean {
-  return d.graphId === documentId || (!!path && d.assetGuid === path) || d.assetGuid === documentId;
+function ownLiveCheckRow(documentId: string, path: string) {
+  return (d: Diagnostic) => d.source === "content" && belongsToDocument(d, documentId, path);
 }
 
 /** Document kinds whose Actor rows point at the primary viewport. */
@@ -202,13 +205,11 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   // The list is the active document's; behind another tab this window has none of its own to show.
   useResultsDrawer(props, diagnostics.length === 0 || (documentId !== undefined && documentId !== activeDocumentId));
   const doc = useOpenDocument(documentId);
-  const documentMode = useDocumentSceneMode(documentId);
-  // In Script mode the graph publishes its own diagnostics into this list.
-  const sceneKind = (doc?.ref.kind === "scene" || doc?.ref.kind === "scene-layer") &&
-    documentMode !== "script";
+  // In Script mode the graph publishes its own rows into this list beside these.
+  const sceneKind = doc?.ref.kind === "scene" || doc?.ref.kind === "scene-layer";
   const mainScene = doc?.ref.kind === "scene";
   const scenePath = doc?.ref.path;
-  const sceneContent = doc?.content;
+  const sceneContent = useContentWithoutScript(doc?.content);
   // A Model's simple collision shapes come from its open tab first, then the registry.
   const { assetRegistry, registryEpoch } = useRegistryState();
   const modelDocuments = useOpenDocumentsOfKinds(MODEL_DOCUMENT_KINDS);
@@ -243,12 +244,14 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     const options = { assetGuid: scenePath!, graphId: documentId };
     const replaces = ownLiveCheckRow(documentId, scenePath!);
     setDiagnostics([
-      ...(mainScene ? physicsPairingDiagnostics(actors, {
-        ...options,
-        physicsWorld: scene?.settings.physicsWorld,
-        modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, modelDocuments),
-      }) : []),
-      ...(mainScene ? actorTransformDiagnostics(actors, options) : []),
+      ...(mainScene ? [
+        ...physicsPairingDiagnostics(actors, {
+          ...options,
+          physicsWorld: scene?.settings.physicsWorld,
+          modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, modelDocuments),
+        }),
+        ...actorTransformDiagnostics(actors, options),
+      ].map(asContentRow) : []),
       // Timeline Clips and tracks, placed actors' Class variable values and stored Enum values, as Play checks them.
       ...contentDiagnostics({
         type: mainScene ? "Scene" : "SceneLayer", path: scenePath!, graphId: documentId,

@@ -5,7 +5,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { createText3DComponent, type SerializedGraph } from "@haptic/core";
 import { MyClassPanel } from "./my-class-panel";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
-import { GraphEditingProvider, useGraphEditing } from "../context/graph-editing-context";
+import { GraphEditingProvider, useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { addClassMember, addVariableAccessNode, ensureEventNodeOnGraph } from "../lib/class-members";
 
@@ -121,7 +121,8 @@ function enemyGraph(): SerializedGraph {
 }
 
 function Probe() {
-  const { selectedMemberId, selectedNodeIds, activeFunctionId } = useGraphEditing();
+  const { activeFunctionId } = useGraphEditing();
+  const { selectedMemberId, selectedNodeIds } = useGraphSelection();
   return (
     <output data-testid="probe">
       {JSON.stringify({ member: selectedMemberId, nodes: selectedNodeIds, fn: activeFunctionId })}

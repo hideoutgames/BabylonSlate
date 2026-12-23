@@ -43,7 +43,7 @@ import { conditionPins } from "../lib/breakpoint-settings";
 import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-editor";
 import { useKeybindChord, useKeybindCommand } from "../context/keybind-context";
 import { useValidation } from "../context/validation-context";
-import { useGraphEditing } from "../context/graph-editing-context";
+import { useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { useEditorSessionState } from "../context/editor-session-state-context";
 import { useAppSettings } from "../context/app-settings-context";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
@@ -107,7 +107,7 @@ import { refreshTimelineClipNodes, timelineGraphDiagnostics, timelineScriptClass
 import { useAnimObjectGraphRunTrace, useClassGraphRunTrace } from "../context/graph-debug-context";
 import { useExtensionMenuItems } from "../components/use-extension-menu-items";
 import { sceneAssetClassId } from "@haptic/object-model";
-import { shouldPublishGraphDiagnostics } from "../lib/graph-diagnostics-scope";
+import { belongsToDocument, shouldPublishGraphDiagnostics } from "../lib/graph-diagnostics-scope";
 import {
   MODEL_DOCUMENT_KINDS,
   modelSimpleColliderCounter,
@@ -156,7 +156,6 @@ export function GraphPanel(
   const { activeDocumentId, sceneMode } = useActiveDocumentState();
   const { clearFocusedNode } = usePlay();
   const {
-    selectedNodeIds,
     setSelectedNodeIds,
     setSelectedMemberId,
     activeFunctionId: focusedFunctionId,
@@ -595,12 +594,13 @@ export function GraphPanel(
             modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, modelDocuments),
           },
         ),
-        // This document's rows only: Play and Compile rows for other assets stay. Play validates this
-        // graph with the same checks under the same asset and graph id, so a row of those it no longer
-        // reports is fixed and leaves other documents' Play results too.
+        // This document's graph rows only: Play and Compile rows for other assets stay, and so do those that these
+        // checks do not make (`Diagnostic.source`): a Scene's content rows, and what only Play or a compile finds.
+        // Play validates this graph with the same checks under the same asset and graph id, so a row of those it no
+        // longer reports is fixed and leaves other documents' Play results too.
       ], {
-        replaces: (d) => d.assetGuid === assetGuid || d.graphId === documentId,
-        settles: (d) => d.assetGuid === assetGuid && d.graphId === documentId,
+        replaces: (d) => !d.source && (d.assetGuid === assetGuid || d.graphId === documentId),
+        settles: (d) => !d.source && d.assetGuid === assetGuid && d.graphId === documentId,
       });
     }, VALIDATION_DEBOUNCE_MS);
     return () => window.clearTimeout(handle);
@@ -702,15 +702,16 @@ export function GraphPanel(
     [paletteKey, paletteOpen],
   );
 
+  // Another asset's rows (Play's and Compile's) stay off this canvas: a duplicated asset keeps its original's node ids.
   const graphDiagnostics = useMemo(
     () =>
-      diagnostics.map((d) => ({
+      diagnostics.filter((d) => belongsToDocument(d, documentId, assetGuid)).map((d) => ({
         nodeId: d.nodeId,
         pinId: d.pinId,
         severity: d.severity,
         message: d.message,
       })),
-    [diagnostics],
+    [assetGuid, diagnostics, documentId],
   );
   const nodeTypeById = useMemo(() => {
     const nodes = activeFunctionId
@@ -726,8 +727,12 @@ export function GraphPanel(
     clearFocusedNode();
     setFocusDiagnostic(null);
   }, [clearFocusedNode, setFocusDiagnostic]);
+  const heldFocusId = focusNodeId && documentId === activeDocumentId && nodeTypeById.has(focusNodeId) ? focusNodeId : undefined;
+  // The selection is the focused tab's, and ends the focus this graph holds; any other open tab does not read it, so a
+  // tap renders one graph and not all of them.
+  const { selectedNodeIds } = useGraphSelection(focused || heldFocusId !== undefined);
   useEndFocusOnDeselect(
-    focusNodeId && documentId === activeDocumentId && nodeTypeById.has(focusNodeId) ? focusNodeId : undefined,
+    heldFocusId,
     selectedNodeIds,
     endFocus,
   );

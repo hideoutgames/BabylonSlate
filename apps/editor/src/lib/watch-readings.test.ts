@@ -31,4 +31,19 @@ describe("readWatch", () => {
     expect(readWatch(goldWatch, debug)).toEqual({ kind: "value", text: "12" });
     expect(readWatch(pinWatch, debug)).toEqual({ kind: "value", text: "40" });
   });
+
+  it("reads a parent Class's pins from the followed object while stepping has opened that Class", () => {
+    const debug = new GraphDebugStore();
+    const CHILD: DebugObserveTarget = { kind: "class", classId: "Child" };
+    debug.setTarget(CHILD);
+    debug.receiveRoster({ target: CHILD, reset: true, added: [{ id: "c1", kind: "actor", label: "Child" }], removed: [] });
+    debug.receiveTrace({ target: CHILD, instanceId: "c1", tickIndex: 1,
+      graphs: [{ assetGuid: "assets/Hero.class.hasset", graphId: "event-graph", nodes: ["set"], edges: [], values: [] }],
+      steps: [[0, "set", null, [["set", "value", "in", "40"]]]] });
+    debug.stepBack();
+    expect(readWatch(pinWatch, debug)).toEqual({ kind: "notDebugged" });
+    debug.setTarget(HERO, "assets/Hero.class.hasset");
+    expect(readWatch(pinWatch, debug)).toEqual({ kind: "value", text: "40" });
+    expect(readWatch(goldWatch, debug)).toEqual({ kind: "notDebugged" });
+  });
 });

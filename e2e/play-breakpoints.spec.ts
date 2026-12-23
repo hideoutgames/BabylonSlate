@@ -102,3 +102,39 @@ test("a breakpoint stops editor Play behind the editor at the node, and Resume r
   await page.getByTestId("play-overlay-close").click();
   await expect(overlay).toHaveCount(0, { timeout: 30_000 });
 });
+
+/** Event Tick logs an Error every tick, which Pause on Errors stops at once. */
+const ERROR_GRAPH = {
+  ...CLASS_GRAPH,
+  nodes: [node("tick", "flow.event.tick", {}, 0, 0), node("log", "debug.log", { severity: "error", "default:message": "Out of ammo" }, 420, 0)],
+  edges: [{ id: "tick.execOut>log.execIn", source: "tick", sourceHandle: "execOut", target: "log", targetHandle: "execIn" }],
+} as unknown as SerializedGraph;
+
+test("Play stopped by an error says what it is and where until it resumes", async ({ page }) => {
+  test.setTimeout(240_000);
+  await openMinimalTestProject(page);
+  await openMainScene(page);
+  expect(await page.evaluate((graph) => (globalThis as TestHost).__hapticTest.setMainGraphContent(graph), ERROR_GRAPH)).toBe(true);
+
+  await acceptUnsavedPlayPrompts(page);
+  await page.getByTestId("play-preview").click();
+  const overlay = page.getByTestId("play-overlay");
+  await expect(overlay).toHaveAttribute("data-play-break", "", { timeout: 60_000 });
+  await expect(page.getByTestId("focused-graph-node")).toHaveAttribute("data-node-id", "log");
+  const message = page.getByTestId("session-error-message");
+  await expect(message).toContainText("Out of ammo");
+  await expect(message).toContainText("Main › Log");
+
+  // From the Scene, Show Source goes back to the node.
+  await page.locator('[data-testid="document-tab"][data-document-kind="scene"]').getByTestId("document-tab-select").click();
+  await expect(message).toContainText("Out of ammo");
+  await page.getByRole("button", { name: "Show Source" }).click();
+  await expect(graphPanel(page).locator('.react-flow__node[data-id="log"]')).toBeVisible();
+
+  // The same node never pauses again.
+  await page.getByTestId("play-break-resume").click();
+  await expect(overlay).toBeVisible();
+  await expect(page.getByTestId("session-error")).toHaveCount(0);
+  await page.getByTestId("play-overlay-close").click();
+  await expect(overlay).toHaveCount(0, { timeout: 30_000 });
+});

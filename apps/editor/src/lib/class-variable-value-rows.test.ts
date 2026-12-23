@@ -11,13 +11,14 @@ const STATS = [
 ];
 
 /** The rows of one variable's value, what they last wrote (null for nothing yet) and the picks they asked for. */
-function rowsOf(variable: Omit<LineageVariable, "id" | "classId">, stored?: unknown) {
+function rowsOf(variable: Omit<LineageVariable, "id" | "classId">, stored?: unknown, inherited?: unknown) {
   const written: unknown[] = [];
   const picks: ValuePickRequest[] = [];
   const rows = classVariableValueRows({
     idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
     variables: [{ id: "v", classId: "Base", ...variable }],
     stored: stored === undefined ? undefined : { v: stored }, showAll: true,
+    ...(inherited === undefined ? {} : { inherited: { v: inherited } }),
     update: (_, value) => written.push(value),
     editors: {
       schemas: mergeEngineTypeSchemas({ enums: { mood: { name: "Mood", members: MOOD } }, structs: { stats: { name: "Stats", fields: STATS } } }),
@@ -54,6 +55,24 @@ describe("Class variable value rows", () => {
     expect(own.row("number", "Stats Speed")).toMatchObject({ value: 12, defaultValue: 9 });
     own.row("number", "Stats Speed").onChange(9);
     expect(own.written).toEqual([undefined]);
+  });
+
+  it("resets a component's value to the one its Prefab gives it, and writes that back rather than the Class's", () => {
+    const speed = { name: "Speed", typeId: "float", defaultValue: 1 };
+    const changed = rowsOf(speed, 9, 5);
+    expect(changed.row("number", "Speed")).toMatchObject({ value: 9, defaultValue: 5 });
+    changed.row("number", "Speed").onChange(5);
+    // The Class's own default stays a choice of its own: the copy then holds no value.
+    changed.row("number", "Speed").onChange(1);
+    changed.row("number", "Speed").onChange(7);
+    expect(changed.written).toEqual([5, undefined, 7]);
+    // A Structure resets field by field to the Prefab's, whole again once every field matches.
+    const stats = rowsOf({ name: "Stats", typeId: "struct", typeClassId: "stats" }, { "f-speed": 7, "f-icon": "" }, { "f-speed": 6 });
+    expect(stats.row("number", "Stats Speed")).toMatchObject({ value: 7, defaultValue: 6 });
+    stats.row("number", "Stats Speed").onChange(6);
+    expect(stats.written).toEqual([{ "f-speed": 6 }]);
+    // A Prefab value the variable no longer takes is no default.
+    expect(rowsOf(speed, 9, "fast").row("number", "Speed")).toMatchObject({ defaultValue: 1 });
   });
 
   it("asks for an Asset of the field's type and writes the pick into that field alone", () => {

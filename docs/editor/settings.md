@@ -32,7 +32,7 @@ A setting you have changed from its default shows a **Reset** button beside its 
 
 - In **Project Settings**, the default is the value a new project of the same kind starts with.
 - In **Engine Settings**, this device stores only the settings you change. The others follow the defaults of the Haptic version you run, and **Reset** makes a setting follow them again.
-- **Scalability**, **Focus** and the **Debugger** page's Play, Simulation and Profiler defaults are each stored as one group: your first change there keeps the whole group as it is, so later Haptic versions no longer change its defaults on this device.
+- A [Scalability](#scalability) group set to a level follows that level as later Haptic versions tune it. A **Custom** group keeps the values you changed, and its other values follow its level.
 - In **Scalability**, a setting inside a quality group goes back to its group's level, and a group goes back to **Medium**, the level every device starts at.
 - Lists you fill in yourself, such as collision layers, and values without a default, such as **Startup Scene** or the project's version, have no **Reset**.
 

@@ -816,6 +816,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
               error instanceof Error ? error.message : String(error)}. Fix or remove the node that causes it, then Play again.`,
             assetGuid: doc.path,
             graphId: documentId({ kind: embedded ?? "graph", path: doc.path }),
+            source: "play",
           });
         },
         // A Call of an `async` Code method waits for it.

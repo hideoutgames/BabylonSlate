@@ -40,31 +40,35 @@ function useGraphDebugTarget(): DebugObserveTarget | null {
   return useSyncExternalStore(store?.subscribe ?? noStore, store ? () => store.getSnapshot().target : noTarget);
 }
 
+const noAsset = (): string | null => null;
+
 /**
  * What a canvas draws of the running Simulation is `create(store)`, but only while the debugger
  * watches the target `follows` accepts (no Simulation, or another graph in focus, means none), so
- * editing a graph outside a Simulation shows no flash and no tip.
+ * editing a graph outside a Simulation shows no flash and no tip. `visited` is the asset in focus
+ * that stepping opened while it follows an object of another Class.
  */
 function useRunTrace(
-  follows: (target: DebugObserveTarget) => boolean,
+  follows: (target: DebugObserveTarget, visited: string | null) => boolean,
   create: (store: GraphDebugStore) => GraphRunTrace,
   dependencies: readonly unknown[],
 ): GraphRunTrace | undefined {
   const store = useGraphDebugStore();
   const target = useGraphDebugTarget();
-  const following = target !== null && follows(target);
+  const visited = useSyncExternalStore(store?.subscribe ?? noStore, store ? () => store.visitedAsset() : noAsset);
+  const following = target !== null && follows(target, visited);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the callers list what `follows` and `create` read.
   return useMemo(() => store && following ? create(store) : undefined, [store, following, ...dependencies]);
 }
 
-/** A Class graph canvas: the runs of the followed instance of `classId` in this graph. */
+/** A Class graph canvas: the runs of the followed instance of `classId`, or of a subclass stepping opened it for, in this graph. */
 export function useClassGraphRunTrace(
   assetPath: string | undefined,
   classId: string | undefined,
   graphId: string,
 ): GraphRunTrace | undefined {
   return useRunTrace(
-    (target) => assetPath !== undefined && target.kind === "class" && target.classId === classId,
+    (target, visited) => assetPath !== undefined && target.kind === "class" && (target.classId === classId || visited === assetPath),
     (store) => createGraphRunTrace(store, assetPath!, graphId),
     [assetPath, classId, graphId],
   );

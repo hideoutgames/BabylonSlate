@@ -85,6 +85,27 @@ export default class Door<T = number> extends Actor implements Options {
     ]);
   });
 
+  it("reads a name from the code of its line, never from a comment, string or other member before it", async () => {
+    const tools = await loadCodeTools();
+    const source = `/** Door extends Actor. */ export default class Door extends Actor {
+  /** The speed of the door. */ speed: number = 3;
+  /* open(by) */ open(by: number): boolean { return by > 0; }
+  hint = "count"; private step = 1; count: number = 2;
+  /** The opened event. */ opened = new EventDispatcher<[by: number]>();
+  /** Runs tick. */ tick(deltaSeconds: number): void { this.log("super.tick"); super.tick(deltaSeconds); }
+}
+`;
+    const analysis = tools.analyze(source, "Actor");
+    expect(analysis.diagnostics).toEqual([]);
+    expect(analysis.classNameRange).toEqual({ start: source.indexOf("Door extends Actor {"), end: source.indexOf("Door extends Actor {") + 4 });
+    expect(source.slice(analysis.extendsRange!.start)).toMatch(/^Actor \{/);
+    expect(analysis.fields.map((field) => [field.name, field.annotation])).toEqual([["speed", "number"], ["hint", ""], ["step", ""], ["count", "number"]]);
+    expect(analysis.methods.map((method) => [method.name, method.params.map((param) => `${param.name}: ${param.annotation}`), method.returnAnnotation]))
+      .toEqual([["open", ["by: number"], "boolean"], ["tick", ["deltaSeconds: number"], "void"]]);
+    expect(analysis.dispatchers.map((dispatcher) => dispatcher.values.map((value) => value.label))).toEqual([["by"]]);
+    expect(analysis.superCalls).toEqual([{ name: "tick", line: 6, column: source.split("\n")[5]!.indexOf("super.tick(d") + 7 }]);
+  });
+
   it("reads which methods are async, and literal parameter defaults", async () => {
     const tools = await loadCodeTools();
     const analysis = tools.analyze(`export default class Loader extends Actor {

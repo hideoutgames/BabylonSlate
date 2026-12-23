@@ -1,5 +1,12 @@
 import { newProjectDefaultFontGuid } from "@haptic/assets";
-import { createEmptyProject, normalizeRenderEffectsSettings, type ProjectSettings, type RenderEffectsSettings } from "@haptic/core";
+import {
+  createEmptyProject,
+  normalizeRenderEffectsSettings,
+  type ProjectSettings,
+  type QualityGroup,
+  type RenderEffectsSettings,
+  type ScalabilitySettings,
+} from "@haptic/core";
 import { defaultEngineSettings, type EngineSettings } from "@haptic/vfs";
 import { jsonEqual } from "./component-overrides";
 
@@ -29,6 +36,21 @@ export function engineSettingReset(settings: EngineSettings, onChange: (patch: P
   const defaults = engineSettingDefaults();
   return <K extends keyof EngineSettings>(key: K): SettingReset =>
     settingReset(settings[key], defaults[key], () => void onChange({ [key]: undefined }));
+}
+
+/**
+ * `value` with one field `undefined`: in an edit of an Engine Setting stored by field, that field leaves the device and
+ * follows its default again.
+ */
+export function withoutField<T extends object>(value: T, field: keyof T): T {
+  return { ...value, [field]: undefined };
+}
+
+/** A device's Scalability with `groups` left to the level every device starts at. */
+export function withoutQualityGroups(settings: ScalabilitySettings, groups: readonly QualityGroup[]): ScalabilitySettings {
+  return groups.reduce((edited, group) => group === "shadows"
+    ? withoutField(edited, group)
+    : { ...edited, quality: withoutField(edited.quality, group) }, settings);
 }
 
 let projectDefaults: ProjectSettings | undefined;

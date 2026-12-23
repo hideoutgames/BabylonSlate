@@ -43,10 +43,16 @@ const FIXTURE: CodeIdeTypesInput = {
   },
   contextMembers: ["getActorLocation", "spawnActor"],
   codeClasses: [
-    { classId: "Walker", sourcePath: "assets/Code/Walker.ts" },
-    { classId: "Mover", sourcePath: "assets/Code/Mover.ts" },
-    { classId: "Glider", sourcePath: "plugins/Flight/assets/Glider.ts" },
-    { classId: "Hover" },
+    // By the name its source declares, not its file's.
+    { classId: "walk-code", name: "Walker", sourcePath: "assets/Code/walk-code.ts" },
+    { classId: "Mover", name: "Mover", sourcePath: "assets/Code/Mover.ts" },
+    { classId: "Glider", name: "Glider", sourcePath: "plugins/Flight/assets/Glider.ts" },
+    { classId: "Hover", name: "Hover" },
+    // Names nothing in Code can write: no identifier, an engine base's, and one two classes declare.
+    { classId: "New Code", name: "New Code", sourcePath: "assets/Code/New Code.ts" },
+    { classId: "MyActor", name: "Actor", sourcePath: "assets/Code/MyActor.ts" },
+    { classId: "Twin", name: "Twin", sourcePath: "assets/Code/Twin.ts" },
+    { classId: "Twin2", name: "Twin", sourcePath: "assets/Code/Twin2.ts" },
   ],
   graphClasses: [
     {
@@ -60,6 +66,7 @@ const FIXTURE: CodeIdeTypesInput = {
     // A Code class's id, and a name that is no identifier, are not declared again.
     { classId: "Mover", parent: "Actor", functions: [], variables: [] },
     { classId: "Front-Door", parent: "Actor", functions: [], variables: [] },
+    { classId: "Gate", parent: "walk-code", functions: [], variables: [] },
   ],
 };
 
@@ -159,7 +166,7 @@ describe("haptic.d.ts", () => {
       "type Hover = any;",
       "declare const Mover: typeof import(\"./assets/Code/Mover\").default;",
       "type Mover = InstanceType<typeof Mover>;",
-      "declare const Walker: typeof import(\"./assets/Code/Walker\").default;",
+      "declare const Walker: typeof import(\"./assets/Code/walk-code\").default;",
       "type Walker = InstanceType<typeof Walker>;",
       "",
       "// Project graph Classes",
@@ -167,6 +174,8 @@ describe("haptic.d.ts", () => {
       "  openBy(degrees: number): number;",
       "  pickTwo(): Promise<{ first: Vector3; second: Array<string> }>;",
       "  isOpen: boolean;",
+      "}",
+      "declare class Gate extends Walker {",
       "}",
       "",
       "// Project Script Interfaces",
@@ -225,14 +234,18 @@ describe("haptic.d.ts", () => {
 });
 
 /** Writes `sources` with haptic.d.ts (the Engine API included) and tsconfig.json into a fresh folder; what tsc prints. */
-async function typeCheck(sources: Record<string, string>, others: ReadonlyArray<ClassAssetRef & { path: string }> = []): Promise<string> {
+async function typeCheck(
+  sources: Record<string, string>,
+  others: ReadonlyArray<ClassAssetRef & { path: string }> = [],
+  code?: ReadonlyArray<ClassAssetRef & { path: string }>,
+): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "haptic-ide-"));
   try {
     for (const [path, text] of Object.entries(sources)) {
       await mkdir(dirname(join(folder, path)), { recursive: true });
       await writeFile(join(folder, path), text);
     }
-    const assets = Object.keys(sources).map((path) => ({
+    const assets = code ?? Object.keys(sources).map((path) => ({
       path: path.replace(/\.ts$/, ".code.hasset"),
       header: { type: "Code", name: path.slice(path.lastIndexOf("/") + 1, -3), parentClass: null },
     }));
@@ -320,6 +333,15 @@ describe("an IDE reads Code assets without errors", () => {
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("  override beginPlay() {");
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("Engine.Transform.getActorLocation()");
     expect(await typeCheck(sources)).toBe("");
+  }, 60_000);
+
+  it("knows a class by the name its source declares when the file has another", async () => {
+    const saved = (path: string, codeClassName: string) => ({ path, header: { type: "Code", name: "saved", parentClass: null, payload: { codeClassName } } });
+    const sources = {
+      "assets/Code/mover-code.ts": "export default class Mover extends Actor {\n  speed(): number {\n    return 1;\n  }\n}\n",
+      "assets/Code/Walker.ts": "export default class Walker extends Mover {\n  double(): number {\n    return this.speed() * 2;\n  }\n}\n",
+    };
+    expect(await typeCheck(sources, [], [saved("assets/Code/mover-code.code.hasset", "Mover"), saved("assets/Code/Walker.code.hasset", "Walker")])).toBe("");
   }, 60_000);
 
   it("type-checks override completion's stub of every engine member method, and has no member a base does not give", async () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { defaultEngineSettings, type AppSettingsStore, type EngineSettings } from "@haptic/vfs";
+import { defaultEngineSettings, engineSettingsSchema, type AppSettingsStore, type EngineSettings } from "@haptic/vfs";
 import { AppSettingsProvider, useDebugMode, useGraphicsErrorTrace } from "./app-settings-context";
 
 afterEach(cleanup);
@@ -9,7 +9,7 @@ function storeWith(patch: Partial<EngineSettings>): AppSettingsStore {
   let settings = { ...defaultEngineSettings(), ...patch };
   return {
     load: async () => settings,
-    save: async (next) => { settings = { ...defaultEngineSettings(), ...next }; },
+    save: async (next) => { settings = engineSettingsSchema.parse(next); },
     update: async (mutate) => { mutate(settings); return settings; },
   };
 }

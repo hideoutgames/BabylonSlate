@@ -42,6 +42,7 @@ import { usePlayFocusedNodeId, usePlaySimulationDocumentId } from "../context/pl
 import {
   resolveInspectorNodeId,
   useGraphEditing,
+  useGraphSelection,
 } from "../context/graph-editing-context";
 import { animCanvasStateId, useOptionalAnimGraphEditing } from "../context/anim-graph-editing-context";
 import { usePrefabEditing } from "../context/prefab-editing-context";
@@ -115,8 +116,8 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   const worldDocuments = useOpenDocumentsOfKinds(WORLD_KINDS);
   const { focusDiagnostic } = useValidation();
   const focusedNodeId = usePlayFocusedNodeId();
-  const { selectedNodeIds, selectedMemberId, activeFunctionId } =
-    useGraphEditing();
+  const { activeFunctionId } = useGraphEditing();
+  const { selectedNodeIds, selectedMemberId } = useGraphSelection();
   const animEditing = useOptionalAnimGraphEditing();
   // The Animation Graph canvas the Inspector follows: its State Machine side or the Animation Object script.
   const animCanvas = animEditing?.canvas ?? "stateMachine";
