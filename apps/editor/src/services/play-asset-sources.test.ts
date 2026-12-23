@@ -745,6 +745,37 @@ describe("Play source ownership", () => {
     expect(requiredProjectAssets(registry, project).sort()).toEqual(["glow", "mask"]);
   });
 
+  it("prepares the project LUT for a Scene that turns Color Grading on over it while the project has it off, and for no other", async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.pickProjectFolder();
+    await storage.mkdir("assets");
+    const write = async (guid: string, type: string, payload: Record<string, unknown>, chunks: ChunkInput[] = []) =>
+      storage.writeBinary(`assets/${guid}.hasset`, await encodeHasset({
+        header: { guid, name: guid, type, version: currentFormat(type), engineVersion: "0.0.0", mode: "thin", payload,
+          dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1, requiredVariableNames: [] },
+        chunks,
+      }));
+    await write("lut", "Texture", { width: 4, height: 4, usage: "colorGrading" }, [{ id: "pixels", kind: "pixels", mime: "image/png", data: new Uint8Array([1]) }]);
+    await write("graded", "Scene", { actors: [], settings: { effectsOverrides: { colorGrading: { enabled: true } } } });
+    await write("plain", "Scene", { actors: [] });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const loading = createRegistryAssetLoadingService(registry, { projectId: "lut" });
+    const project = createEmptyProject("LUT");
+    project.settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "lut" };
+    const host = { registry, project, createScope: (owner: string) => loading.createScope(owner), compile: async () => ({ bundles: [], diagnostics: [] }) };
+    expect(requiredProjectAssets(registry, project)).toEqual([]);
+    const textures = async (guid: string) => {
+      const prepared = await acquirePlayAssetSources(host, [guid], { consumer: guid, signal: new AbortController().signal });
+      const loaded = [...prepared.game.textureBytes.keys()];
+      prepared.release();
+      return loaded;
+    };
+    expect(await textures("graded")).toEqual(["lut"]);
+    expect(await textures("plain")).toEqual([]);
+    loading.dispose();
+  });
+
   it("cancels stalled catalog preparation before acquiring an ownership scope", async () => {
     const registry = new AssetRegistry(new MemoryStorageAdapter());
     vi.spyOn(registry, "getAssetLocator").mockImplementation(() => new Promise(() => undefined));

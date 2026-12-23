@@ -125,13 +125,14 @@ export function exportRootSettings(settings: {
   renderSettings: RenderProjectSettings;
   sceneLayerPostProcessStack?: readonly SceneLayerPostProcessEntry[];
   alwaysPackageFolders?: readonly string[];
-}): Pick<ExportRootInput, "saveGameDefinitionGuid" | "gameInstanceClass" | "audioMixerGuid" | "renderAssetGuids" | "defaultFontGuid" | "alwaysPackageFolders"> {
+}): Pick<ExportRootInput, "saveGameDefinitionGuid" | "gameInstanceClass" | "audioMixerGuid" | "renderAssetGuids" | "projectLutGuid" | "defaultFontGuid" | "alwaysPackageFolders"> {
   return {
     saveGameDefinitionGuid: settings.saveGameDefinitionGuid,
     gameInstanceClass: settings.gameInstanceClass,
     audioMixerGuid: settings.audioMixerGuid,
     renderAssetGuids: [...renderEffectsAssetGuids(settings.renderSettings.effects),
       ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack)],
+    projectLutGuid: settings.renderSettings.effects?.colorGrading.lutTextureGuid ?? null,
     // Not a root: an export ships it only when a reached text may draw with it.
     defaultFontGuid: settings.defaultFontGuid ?? null,
     alwaysPackageFolders: settings.alwaysPackageFolders,

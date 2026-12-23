@@ -1,5 +1,5 @@
 import { SAFE_ZIP_MTIME } from "./zip-time";
-import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type Result } from "@haptic/core";
+import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, sceneUsesProjectLut, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type Result } from "@haptic/core";
 import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
@@ -420,7 +420,12 @@ export async function exportGame(
   // Project-level assets Play reads from its first frame: the LUT and the Scene Layer post-processing passes.
   const projectAssetGuids = new Set([...renderEffectsAssetGuids(options.renderSettings?.effects),
     ...sceneLayerPostProcessAssetGuids(options.sceneLayerPostProcessStack)]);
+  const projectLut = options.renderSettings?.effects?.colorGrading.lutTextureGuid;
   const prepared = dependencyCatalog(sourceAssets, parse).map(asset => ({ ...asset,
+    ...(projectLut && asset.type === "Scene" && sceneUsesProjectLut(parse(asset)) ? {
+      dependencies: [...new Set([...(asset.dependencies ?? []), projectLut])],
+      requiredDependencies: [...new Set([...(asset.requiredDependencies ?? []), projectLut])],
+    } : {}),
     startupRequired: asset.startupRequired || projectAssetGuids.has(asset.guid) || asset.guid === options.audioMixerGuid ||
       (!!gameInstanceClass && classIdOf(asset) === gameInstanceClass) || asset.type === "InputAction" || asset.type === "InputAxis",
   }));

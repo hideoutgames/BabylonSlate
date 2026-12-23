@@ -1,6 +1,6 @@
 import {
   CODE_ASSET_TYPE, SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
-  prefabTemplateComponents, parseText2DProperties, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, text2DLayoutTexts, timelineClipSummaries,
+  prefabTemplateComponents, parseText2DProperties, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, sceneUsesProjectLut, text2DLayoutTexts, timelineClipSummaries,
   type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene,
 } from "@haptic/core";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
@@ -718,6 +718,7 @@ async function acquirePlayAssetSourcesAttempt(
       const payload = { ...value.document.payload, source: source?.source ?? "", ...(source ? {} : { sourceMissing: true }) };
       return { ...value, document: { ...value.document, payload } };
     });
+    const projectLut = project.settings.render.effects?.colorGrading.lutTextureGuid;
     let read = 0;
     for (;;) {
       for (; read < order.length; read++) {
@@ -726,6 +727,10 @@ async function acquirePlayAssetSourcesAttempt(
         if (value.revision !== catalogRevisions.get(guid)) throw new SourceRevisionChangedError(`${describePlayAssetForMessage(host.registry, guid)} changed after resolving its dependencies; retry`);
         documents.set(guid, value);
         await requireDocumentFonts(value.document.guid, value.document.payload);
+        if (projectLut && value.document.type === "Scene" && sceneUsesProjectLut(value.document.payload)) {
+          if (!referrers.has(projectLut) && !catalogRevisions.has(projectLut)) referrers.set(projectLut, guid);
+          await requireAssets([projectLut], "render dependencies");
+        }
       }
       // Every Class an instance names is in the closure (an actor's Class is a required dependency), so the
       // documents read so far hold all the templates. A synced document can name fonts and assets its stored
