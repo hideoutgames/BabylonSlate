@@ -124,6 +124,7 @@ beforeEach(async () => {
     { guid: "rtt-1", name: "Capture Output", type: "RenderTargetTexture", payload: { renderTargetGuid: "target" } },
     { guid: "model-1", name: "Statue", type: "Model", payload: {} },
     { guid: "function-1", name: "Blend", type: "MaterialFunction", payload: {} },
+    { guid: "function-2", name: "Fade", type: "MaterialFunction", payload: {} },
     {
       guid: "globals-1", name: "World Globals", type: "GlobalParameterCollection",
       payload: { parameters: [
@@ -526,6 +527,28 @@ describe("Material details panel", () => {
     expect(screen.getByTestId("material-node-texture").textContent).toContain(
       "Bark",
     );
+  });
+
+  it("keeps a Material Function node's wires when its current function is picked again, and drops them for another", async () => {
+    const doc = createDefaultMaterialDocument("Rock");
+    doc.nodes.push(
+      { id: "tint", type: "constant.color", position: { x: 0, y: 0 }, properties: {} },
+      { id: "call", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: "function-1" } },
+    );
+    doc.edges.push({ id: "wire", sourceNodeId: "tint", sourcePinId: "out", targetNodeId: "call", targetPinId: "in" });
+    harness.content = doc as unknown as Record<string, unknown>;
+    harness.selectedNodeId = "call";
+    render(<MaterialDetailsPanel {...panelProps} />);
+
+    fireEvent.click(screen.getByTestId("material-node-function"));
+    fireEvent.click(await screen.findByTestId("search-item-function-1"));
+    await waitFor(() => expect(screen.queryByTestId("search-item-function-1")).toBeNull());
+    expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("material-node-function"));
+    fireEvent.click(await screen.findByTestId("search-item-function-2"));
+    expect(lastCommit().nodes.find((node) => node.id === "call")?.properties).toEqual({ functionGuid: "function-2" });
+    expect(lastCommit().edges.some((edge) => edge.id === "wire")).toBe(false);
   });
 
   it("points a Global Parameter node at a collection, then at one of its parameters", async () => {

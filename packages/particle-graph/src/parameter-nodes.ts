@@ -37,7 +37,7 @@ function particleParameterStartValue(type: ParticleNumericType): number[] {
  * `exceptId` is the parameter being renamed, whose own name does not count as taken.
  */
 export function uniqueParticleParameterName(
-  parameters: readonly ParticleGraphParameter[],
+  parameters: readonly Pick<ParticleGraphParameter, "id" | "name">[],
   name = "Parameter",
   exceptId?: string,
 ): string {
