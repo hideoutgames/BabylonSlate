@@ -135,13 +135,16 @@ export type StatsHudInput = {
 export type StatsHudMetric = {
   /** Stable across hosts; renderers derive their test hooks from it. */
   id: string;
+  /** Before the number, at the line's start; a metric without one is a sentence, which wraps. */
   label?: string;
   text: string;
+  /** Written right after `text`, quieter, with the space before it if it has one: ` ms`, ` MB`, `/s`. */
+  unit?: string;
   /** The number behind `text`, for hooks that read it. */
   raw?: number;
   warn?: boolean;
-  /** Metrics stand two to a line; `row` takes a line of its own, and `text` the line under its label as well. */
-  span?: "row" | "text";
+  /** What belongs to this metric, on lines of their own set in under it. */
+  parts?: readonly StatsHudMetric[];
 };
 
 export type StatsHudRow = {
@@ -168,14 +171,20 @@ export function formatStatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-const ms = (value: number) => `${value.toFixed(2)} ms`;
+const ms = (value: number) => ({ text: value.toFixed(2), unit: " ms" });
+
+/** The bytes with their unit apart from the number. */
+function byteText(bytes: number): { text: string; unit: string } {
+  const [text, unit] = formatStatBytes(bytes).split(" ") as [string, string];
+  return { text, unit: ` ${unit}` };
+}
 
 function present(metrics: readonly (StatsHudMetric | null)[]): StatsHudMetric[] {
   return metrics.filter((metric): metric is StatsHudMetric => metric !== null);
 }
 
 function bytesMetric(id: string, label: string, bytes: number | undefined, warn?: boolean): StatsHudMetric | null {
-  return bytes == null ? null : { id, label, text: formatStatBytes(bytes), raw: bytes, ...(warn ? { warn } : {}) };
+  return bytes == null ? null : { id, label, ...byteText(bytes), raw: bytes, ...(warn ? { warn } : {}) };
 }
 
 /** A host's lower-case word as Stats writes it: `unsupported` → `Unsupported`. */
@@ -184,7 +193,8 @@ const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** The passes that drew in the last frame, with their draw calls; null when none drew or the host has no split. */
 function drawPassesMetric(passes: StatsHudRendering["drawPasses"]): StatsHudMetric | null {
   const drawn = Object.entries(passes ?? {}).filter(([, draws]) => draws > 0);
-  return drawn.length ? { id: "draw-passes", label: "Passes", text: drawn.map(([pass, draws]) => `${sentence(pass)} ${draws}`).join(", "), span: "text" } : null;
+  if (!drawn.length) return null;
+  return { id: "draw-passes", label: "Passes", text: "", parts: drawn.map(([pass, draws]) => ({ id: `draw-pass-${pass}`, label: sentence(pass), text: String(draws), raw: draws })) };
 }
 
 /** The main thread's time to draw a frame: the mean of the last ones where the host has it. */
@@ -193,46 +203,59 @@ const renderCpuMs = (rendering: StatsHudRendering) => rendering.cpuMeanMs ?? ren
 /** What the last frame cost and drew, as the host's renderer reports it. */
 function renderingMetrics(rendering: StatsHudRendering): (StatsHudMetric | null)[] {
   return [
-    { id: "cpu", label: "CPU", text: ms(renderCpuMs(rendering)), raw: renderCpuMs(rendering) },
-    { id: "gpu", label: "GPU", text: rendering.gpuMs === null ? sentence(rendering.gpuStatus) : ms(rendering.gpuMs), ...(rendering.gpuMs === null ? {} : { raw: rendering.gpuMs }) },
+    { id: "cpu", label: "CPU", ...ms(renderCpuMs(rendering)), raw: renderCpuMs(rendering) },
+    { id: "gpu", label: "GPU", ...(rendering.gpuMs === null ? { text: sentence(rendering.gpuStatus) } : { ...ms(rendering.gpuMs), raw: rendering.gpuMs }) },
     { id: "shadows", label: "Shadows", text: String(rendering.shadowDrawCalls), raw: rendering.shadowDrawCalls },
-    { id: "resolution", label: "Resolution", text: `${rendering.width} × ${rendering.height}`, span: "row" },
+    { id: "resolution", label: "Resolution", text: `${rendering.width} × ${rendering.height}` },
+    rendering.readbackMs === null ? null : { id: "readback", label: "Readback", ...ms(rendering.readbackMs), raw: rendering.readbackMs },
+    rendering.autoLod.meshes ? { id: "lod", label: "Reduced LOD", text: `${rendering.autoLod.reduced} / ${rendering.autoLod.meshes}` } : null,
+    ...(rendering.frameBackpressure ? [
+      { id: "frames-in-flight", label: "Frames in Flight", text: `${rendering.frameBackpressure.inFlight} / ${rendering.frameBackpressure.mode}` },
+      { id: "frames-skipped", label: "Frames Skipped", text: String(rendering.frameBackpressure.skipped), raw: rendering.frameBackpressure.skipped },
+    ] : []),
     drawPassesMetric(rendering.drawPasses),
-    rendering.readbackMs === null ? null : { id: "readback", label: "Readback", text: ms(rendering.readbackMs), raw: rendering.readbackMs },
-    rendering.autoLod.meshes ? { id: "lod", label: "Reduced LOD", text: `${rendering.autoLod.reduced} of ${rendering.autoLod.meshes}` } : null,
-    rendering.frameBackpressure ? {
-      id: "frames-in-flight",
-      label: "Frames in Flight",
-      text: `${rendering.frameBackpressure.inFlight} of ${rendering.frameBackpressure.mode}, ${rendering.frameBackpressure.skipped} skipped`,
-      raw: rendering.frameBackpressure.skipped,
-      span: "row",
-    } : null,
     rendering.occlusion ? {
       id: "occlusion",
-      label: "Occlusion Culled",
+      label: "Occlusion",
       // Idle: backing off, as its last runs culled nothing; the counts are the last run's.
-      text: `${rendering.occlusion.culled}/${rendering.occlusion.tested}, ${rendering.occlusion.triangles} tris, ${ms(rendering.occlusion.ms)}${
-        rendering.occlusion.idle ? `, idle (runs 1 in ${(rendering.occlusion.backOff ?? 0) + 1})` : ""}`,
-      raw: rendering.occlusion.culled,
-      span: "text",
+      text: rendering.occlusion.idle ? "Idle" : "On",
+      parts: present([
+        { id: "occlusion-culled", label: "Culled", text: `${rendering.occlusion.culled} / ${rendering.occlusion.tested}`, raw: rendering.occlusion.culled },
+        { id: "occlusion-triangles", label: "Triangles", text: String(rendering.occlusion.triangles), raw: rendering.occlusion.triangles },
+        { id: "occlusion-ms", label: "Time", ...ms(rendering.occlusion.ms), raw: rendering.occlusion.ms },
+        rendering.occlusion.idle ? { id: "occlusion-runs", label: "Runs", text: `1 in ${(rendering.occlusion.backOff ?? 0) + 1}` } : null,
+      ]),
     } : null,
     rendering.firstDraws ? {
       id: "first-draws",
       label: "First Draws",
-      text: `${rendering.firstDraws.draws} (${rendering.firstDraws.loadCompiled} load), worst ${rendering.firstDraws.worstFrameMs.toFixed(0)} ms${
-        rendering.firstDraws.loadPrograms === undefined ? "" : `, ${rendering.firstDraws.loadPrograms} programs at load`}`,
+      text: String(rendering.firstDraws.draws),
       raw: rendering.firstDraws.draws,
-      span: "text",
       warn: rendering.firstDraws.stalls > 0,
+      parts: present([
+        { id: "first-draws-prepared", label: "Prepared at Load", text: String(rendering.firstDraws.loadCompiled), raw: rendering.firstDraws.loadCompiled },
+        rendering.firstDraws.loadPrograms === undefined ? null
+          : { id: "load-programs", label: "Load Programs", text: String(rendering.firstDraws.loadPrograms), raw: rendering.firstDraws.loadPrograms },
+        { id: "first-draws-worst", label: "Worst Frame", text: rendering.firstDraws.worstFrameMs.toFixed(0), unit: " ms", raw: rendering.firstDraws.worstFrameMs, warn: rendering.firstDraws.stalls > 0 },
+      ]),
     } : null,
     rendering.programs ? {
       id: "programs",
       label: "Programs",
-      text: `${rendering.programs.programs}, materials ${rendering.programs.materials.builds} on ${rendering.programs.materials.programs}`,
+      text: String(rendering.programs.programs),
       raw: rendering.programs.programs,
-      span: "text",
+      parts: [
+        { id: "material-builds", label: "Material Builds", text: String(rendering.programs.materials.builds), raw: rendering.programs.materials.builds },
+        { id: "material-programs", label: "Material Programs", text: String(rendering.programs.materials.programs), raw: rendering.programs.materials.programs },
+      ],
     } : null,
-    rendering.qualityLimits.length ? { id: "quality-limits", label: "Reduced Quality", text: rendering.qualityLimits.join(", "), warn: true, span: "text" } : null,
+    rendering.qualityLimits.length ? {
+      id: "quality-limits",
+      label: "Reduced Quality",
+      text: "",
+      warn: true,
+      parts: rendering.qualityLimits.map((limit, index) => ({ id: `quality-limit-${index}`, text: limit, warn: true })),
+    } : null,
   ];
 }
 
@@ -244,11 +267,11 @@ function groupMetrics(group: StatGroup, input: StatsHudInput, budgetMs: number, 
     case "unit":
       return present([
         { id: overBudget ? "over-budget" : "budget", label: overBudget ? "Over Budget" : "Budget",
-          text: `${(input.scriptMs + input.physicsMs).toFixed(2)} of ${budgetMs.toFixed(2)}`, raw: budgetMs, warn: overBudget, span: "row" },
+          text: `${(input.scriptMs + input.physicsMs).toFixed(2)} / ${budgetMs.toFixed(2)}`, raw: budgetMs, warn: overBudget },
         input.framesPerSecond == null ? null
-          : { id: "frames-per-second", label: "Frames", text: `${Math.round(input.framesPerSecond)}/s`, raw: input.framesPerSecond },
+          : { id: "frames-per-second", label: "Frames", text: String(Math.round(input.framesPerSecond)), unit: "/s", raw: input.framesPerSecond },
         input.physicsStepsPerSecond == null ? null
-          : { id: "steps-per-second", label: "Steps", text: `${Math.round(input.physicsStepsPerSecond)}/s`, raw: input.physicsStepsPerSecond },
+          : { id: "steps-per-second", label: "Steps", text: String(Math.round(input.physicsStepsPerSecond)), unit: "/s", raw: input.physicsStepsPerSecond },
         input.physicsStepMs == null ? null : { id: "step-ms", label: "Step Time", text: input.physicsStepMs.toFixed(2), raw: input.physicsStepMs },
         // Physics already stands among the leading numbers, beside the script time these phases add up to.
         ...(input.phaseMs?.length === TICK_TIMING_PHASES.length
@@ -272,7 +295,7 @@ function groupMetrics(group: StatGroup, input: StatsHudInput, budgetMs: number, 
         input.collectableObjects == null ? null
           : { id: "objects", label: "Objects", text: String(input.collectableObjects), raw: input.collectableObjects },
         input.garbageCollectionMs == null ? null
-          : { id: "gc", label: "GC", text: ms(input.garbageCollectionMs), raw: input.garbageCollectionMs },
+          : { id: "gc", label: "GC", ...ms(input.garbageCollectionMs), raw: input.garbageCollectionMs },
       ]);
     case "draws":
       return present([
@@ -283,7 +306,7 @@ function groupMetrics(group: StatGroup, input: StatsHudInput, budgetMs: number, 
       ]);
     case "threads":
       return present([
-        input.bridgeMessagesPerSec == null ? null : { id: "bridge", label: "Messages", text: `${input.bridgeMessagesPerSec}/s`, raw: input.bridgeMessagesPerSec },
+        input.bridgeMessagesPerSec == null ? null : { id: "bridge", label: "Messages", text: String(input.bridgeMessagesPerSec), unit: "/s", raw: input.bridgeMessagesPerSec },
         input.liveActors == null ? null : {
           id: "actors",
           label: "Actors",
@@ -314,17 +337,26 @@ export function statsHudModel(input: StatsHudInput, groups: readonly StatGroup[]
     budgetMs,
     overBudget,
     frame: present([
-      { id: "frame-ms", text: input.fps > 0 ? `${(1000 / input.fps).toFixed(1)} ms` : "– ms" },
-      { id: "script-ms", label: "Script", text: ms(input.scriptMs), raw: input.scriptMs, warn: overBudget },
-      { id: "physics-ms", label: "Physics", text: ms(input.physicsMs), raw: input.physicsMs, warn: overBudget },
-      { id: "render-ms", label: "Render", text: rendering ? ms(renderCpuMs(rendering)) : "–" },
-      { id: "gpu-ms", label: "GPU", text: rendering?.gpuMs == null ? "–" : ms(rendering.gpuMs) },
+      { id: "frame-ms", text: input.fps > 0 ? (1000 / input.fps).toFixed(1) : "–", unit: " ms" },
+      { id: "script-ms", label: "Script", ...ms(input.scriptMs), raw: input.scriptMs, warn: overBudget },
+      { id: "physics-ms", label: "Physics", ...ms(input.physicsMs), raw: input.physicsMs, warn: overBudget },
+      { id: "render-ms", label: "Render", ...(rendering ? ms(renderCpuMs(rendering)) : { text: "–" }) },
+      { id: "gpu-ms", label: "GPU", ...(rendering?.gpuMs == null ? { text: "–" } : ms(rendering.gpuMs)) },
       { id: "key-draws", label: "Draws", text: input.draws == null ? "–" : String(input.draws), warn: input.drawsHigh === true },
-      { id: "key-memory", label: "Memory", text: assets === null ? "–" : formatStatBytes(assets), warn: input.geometryHigh === true },
+      { id: "key-memory", label: "Memory", ...(assets === null ? { text: "–" } : byteText(assets)), warn: input.geometryHigh === true },
     ]),
     rows: STAT_GROUPS.filter((group) => groups.includes(group))
       .map((group) => ({ group, metrics: groupMetrics(group, input, budgetMs, overBudget) })),
   };
+}
+
+/**
+ * A section's metrics as the blocks a renderer keeps whole when it breaks a column: those of a single line first, then
+ * each metric with its parts.
+ */
+export function statsHudBlocks(metrics: readonly StatsHudMetric[]): readonly (readonly StatsHudMetric[])[] {
+  const [lines, whole] = [metrics.filter((metric) => !metric.parts), metrics.filter((metric) => metric.parts)];
+  return [lines, ...whole.map((metric) => [metric])];
 }
 
 /** One sample of the budget graph. */

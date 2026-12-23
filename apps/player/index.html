@@ -34,6 +34,8 @@
         position: fixed;
         top: max(12px, env(safe-area-inset-top));
         left: max(12px, env(safe-area-inset-left));
+        /* Its width too: an opened Stats shows as many whole columns as fit in it. */
+        right: max(12px, env(safe-area-inset-right));
         pointer-events: none;
       }
       /* Host chrome for a stopped game: above the canvas and the Engine's view, selectable so it can be copied. */

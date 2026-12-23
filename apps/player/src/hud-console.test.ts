@@ -37,12 +37,34 @@ describe("Player console HUD commands", () => {
     // 8 ms fits a 60 Hz frame (15.67 ms) but not a 120 Hz one (7.33 ms).
     hud.setStats({ ticks: 1, fps: 60, scriptMs: 5, physicsMs: 3, draws: 1, frameIntervalMs: 1000 / 60 });
     expect(element.dataset.budgetMs).toBe("15.67");
-    expect(metric("budget")).toBe("Budget8.00 of 15.67");
+    expect(metric("budget")).toBe("Budget8.00 / 15.67");
     expect(metric("over-budget")).toBeNull();
     hud.setStats({ ticks: 2, fps: 120, scriptMs: 5, physicsMs: 3, draws: 1, frameIntervalMs: 1000 / 120 });
     expect(element.dataset.budgetMs).toBe("7.33");
     expect(metric("budget")).toBeNull();
-    expect(metric("over-budget")).toBe("Over Budget8.00 of 7.33");
+    expect(metric("over-budget")).toBe("Over Budget8.00 / 7.33");
+  });
+
+  it("writes a new sample into the lines it already has, and adds and drops the ones that come and go", () => {
+    const element = document.createElement("div");
+    const hud = mountPlayerHud(element, { bundleDebugger: true });
+    hud.applyCommand({ type: "setStat", name: "threads", enabled: true });
+    const lines = () => Array.from(element.querySelectorAll<HTMLElement>('[data-stat="threads"] [data-metric]'));
+    const threads = () => element.querySelector('[data-stat="threads"]')!.textContent;
+    expect(threads()).toBe("ThreadsActors0 / 0Ticks0");
+    const [actors, ticks] = lines();
+    hud.setStats({ ticks: 7, fps: 60, scriptMs: 1, physicsMs: 1, draws: 0, bridgeMessagesPerSec: 42, liveActors: 5, snapshotCapacity: 256 });
+    expect(threads()).toBe("ThreadsMessages42/sActors5 / 256Ticks7");
+    expect(lines().slice(1)).toEqual([actors, ticks]);
+    hud.setStats({ ticks: 8, fps: 60, scriptMs: 1, physicsMs: 1, draws: 0 });
+    expect(threads()).toBe("ThreadsTicks8");
+    expect(lines()).toEqual([ticks]);
+    // A part with nothing to show says so until it has something.
+    hud.applyCommand({ type: "setStat", name: "memory", enabled: true });
+    const memory = () => element.querySelector('[data-stat="memory"]')!.textContent;
+    expect(memory()).toBe("MemoryUnavailable");
+    hud.setStats({ ticks: 9, fps: 60, scriptMs: 1, physicsMs: 1, draws: 0, memoryBytes: 2048 });
+    expect(memory()).toBe("MemoryTextures2.0 KB");
   });
 
   it("starts hidden when the host owns the Stats toggle", () => {

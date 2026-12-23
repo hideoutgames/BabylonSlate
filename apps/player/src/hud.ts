@@ -4,7 +4,9 @@ import {
   STAT_GROUP_LABELS,
   STATS_GRAPH,
   STATS_GRAPH_WIDTH,
+  STATS_HUD_CSS,
   statsGraphPaths,
+  statsHudBlocks,
   statsHudModel,
   withGraphSample,
   type StatGroup,
@@ -149,17 +151,34 @@ export function applyPlayerFpsSample(
   };
 }
 
-const HUD_STYLE = "display:flex;flex-flow:column wrap;align-content:flex-start;gap:6px;max-height:calc(100dvh - 24px);";
-const WIDE = "width:240px;";
-const CARD = "box-sizing:border-box;max-width:calc(100vw - 16px);padding:6px 10px;border:1px solid rgba(255,255,255,0.1);border-radius:8px;background:rgba(16,16,16,0.85);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:#eee;font:11px/16px system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;";
-const GRID = "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;";
-const MUTED = "color:rgba(238,238,238,0.6);";
-const WARN = "color:#f87171;";
+/** The graph's color for the number, shown before its name. */
+const METRIC_KEY: Readonly<Record<string, string>> = { "script-ms": "script", "physics-ms": "physics" };
 
-const PACE_COLORS = { "on-time": "inherit", slow: "#fbbf24", late: "#f87171" } as const;
-const GRAPH_COLORS = { script: "#6d9df5", physics: "#c4568c", over: "#f87171" } as const;
+const SVG = "http://www.w3.org/2000/svg";
 
-/** Preview/export Stats, matching Play: the plain frame rate, or with a `stat <group>` section the tick against its budget and the numbers too. */
+/** Stats' stylesheet (`STATS_HUD_CSS`), once in the page however often a game starts in it. */
+function installHudStyle(doc: Document): void {
+  if (doc.querySelector("style[data-stats-hud]")) return;
+  const style = doc.createElement("style");
+  style.dataset.statsHud = "";
+  style.textContent = STATS_HUD_CSS;
+  doc.head.append(style);
+}
+
+/** Writes only what a sample changed, so the lines that kept their text cost the page nothing. */
+function write(element: Element, text: string): void {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function arrange(parent: Element, children: readonly Element[]): void {
+  if (parent.childNodes.length === children.length && children.every((child, index) => parent.childNodes[index] === child)) return;
+  parent.replaceChildren(...children);
+}
+
+/**
+ * Preview/export Stats, matching Play: the plain frame rate, or with a `stat <group>` section the tick against its budget
+ * and the numbers too. Each element is made once and kept, so a sample writes texts instead of building the panel again.
+ */
 export function mountPlayerHud(
   element: HTMLElement,
   options: { bundleDebugger: boolean; visible?: boolean },
@@ -175,79 +194,73 @@ export function mountPlayerHud(
   }
   element.hidden = options.visible === false;
   const doc = element.ownerDocument;
+  installHudStyle(doc);
   // Panel styles live on a child so the host element's `hidden` still applies.
   const panel = doc.createElement("div");
-  panel.style.cssText = HUD_STYLE;
+  panel.className = "stats-hud";
+  panel.style.maxHeight = "calc(100dvh - 24px)";
   element.replaceChildren(panel);
   let groups: readonly StatGroup[] = [];
   let latest: PlayerHudStats = { ticks: 0, fps: 0, scriptMs: 0, physicsMs: 0, draws: 0, liveActors: 0, snapshotCapacity: 0 };
   let history: readonly StatsGraphSample[] = [];
-  /** A name with its number at the end of its half of the line, or of the whole line. */
-  const metric = ({ id, label, text, warn, span }: StatsHudMetric) => {
-    const line = doc.createElement("div");
-    line.style.cssText = `display:flex;min-width:0;column-gap:6px;${span ? "grid-column:span 2;" : ""}${span === "text" ? "flex-direction:column;white-space:normal;" : "align-items:baseline;justify-content:space-between;"}${warn ? WARN : ""}`;
-    line.dataset.metric = id;
-    if (label) {
-      const name = doc.createElement("span");
-      name.style.cssText = `overflow:hidden;text-overflow:ellipsis;${warn ? "" : MUTED}`;
-      const swatch = id === "script-ms" ? GRAPH_COLORS.script : id === "physics-ms" ? GRAPH_COLORS.physics : null;
-      if (swatch) {
-        const mark = doc.createElement("span");
-        mark.style.cssText = `display:inline-block;width:6px;height:6px;margin-right:4px;border-radius:1px;vertical-align:middle;background:${swatch};`;
-        name.append(mark);
-      }
-      name.append(label);
-      line.append(name);
+  const kept = new Map<string, HTMLElement>();
+  /** The element `key` names, made the first time. */
+  const keep = (key: string, tag: string, className: string, make?: (element: HTMLElement) => void) => {
+    let found = kept.get(key);
+    if (!found) {
+      found = doc.createElement(tag);
+      found.className = className;
+      make?.(found);
+      kept.set(key, found);
     }
-    const value = doc.createElement("span");
-    value.style.cssText = span === "text" ? "" : "flex-shrink:0;";
-    value.textContent = text;
-    line.append(value);
-    return line;
+    return found;
   };
-  const section = (group: StatGroup, metrics: readonly StatsHudMetric[]) => {
-    const block = doc.createElement("div");
-    block.dataset.stat = group;
-    block.style.cssText = CARD + WIDE;
-    const name = doc.createElement("div");
-    name.style.cssText = "font-weight:600;";
-    name.textContent = STAT_GROUP_LABELS[group];
-    block.append(name);
-    if (metrics.length) {
-      const grid = doc.createElement("div");
-      grid.style.cssText = GRID;
-      grid.append(...metrics.map(metric));
-      block.append(grid);
-    } else {
-      const none = doc.createElement("div");
-      none.style.cssText = MUTED;
-      none.textContent = "Unavailable";
-      block.append(none);
+  /** A name with its number at the end of the line. */
+  const line = (owner: string, { id, label, text, unit = "", warn }: StatsHudMetric, part = false) => {
+    const key = `${owner}/${id}`;
+    const row = keep(key, "div", `stats-hud-line${part ? " stats-hud-part" : ""}${label === undefined ? " stats-hud-prose" : ""}`, (made) => { made.dataset.metric = id; });
+    row.toggleAttribute("data-warn", warn === true);
+    if (label === undefined) {
+      write(row, text);
+      return row;
     }
-    return block;
+    const name = keep(`${key}/label`, "span", "stats-hud-label", (made) => { if (METRIC_KEY[id]) made.dataset.key = METRIC_KEY[id]; });
+    const number = keep(`${key}/text`, "span", "");
+    const after = keep(`${key}/unit`, "span", "stats-hud-unit");
+    const value = keep(`${key}/value`, "span", "stats-hud-value", (made) => made.append(number, after));
+    write(name, label);
+    write(number, text);
+    write(after, unit);
+    arrange(row, [name, value]);
+    return row;
+  };
+  const lines = (owner: string, metrics: readonly StatsHudMetric[]) =>
+    metrics.flatMap((metric) => [line(owner, metric), ...(metric.parts ?? []).map((item) => line(owner, item, true))]);
+  const section = (group: StatGroup, metrics: readonly StatsHudMetric[]) => {
+    const root = keep(group, "div", "stats-hud-section", (made) => { made.dataset.stat = group; });
+    const title = keep(`${group}/title`, "div", "stats-hud-title", (made) => { made.textContent = STAT_GROUP_LABELS[group]; });
+    const none = () => keep(`${group}/none`, "div", "stats-hud-none", (made) => { made.textContent = "Unavailable"; });
+    arrange(root, statsHudBlocks(metrics).map((block, index) => {
+      const made = keep(`${group}/block/${index === 0 ? "" : block[0]!.id}`, "div", "stats-hud-block");
+      arrange(made, [...(index === 0 ? [title] : []), ...(metrics.length ? lines(group, block) : [none()])]);
+      return made;
+    }));
+    return root;
   };
   /** Every recent tick against the dashed budget line, newest at the right. */
-  const graph = (budgetMs: number) => {
-    const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", `0 0 ${STATS_GRAPH_WIDTH} ${STATS_GRAPH.height}`);
-    svg.setAttribute("preserveAspectRatio", "none");
-    svg.style.cssText = "display:block;width:100%;height:24px;margin:4px 0;";
-    svg.dataset.stat = "graph";
-    const paths = statsGraphPaths(history, budgetMs);
-    for (const key of ["script", "physics", "over"] as const) {
-      const path = doc.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("d", paths[key]);
-      path.setAttribute("fill", GRAPH_COLORS[key]);
-      svg.append(path);
-    }
-    const budget = doc.createElementNS("http://www.w3.org/2000/svg", "line");
-    for (const [name, value] of Object.entries({
-      x1: 0, x2: STATS_GRAPH_WIDTH, y1: STATS_GRAPH.budgetY, y2: STATS_GRAPH.budgetY,
-      stroke: "rgba(255,255,255,0.35)", "stroke-dasharray": "3 3", "vector-effect": "non-scaling-stroke",
-    })) budget.setAttribute(name, String(value));
-    svg.append(budget);
-    return svg;
-  };
+  const graph = doc.createElementNS(SVG, "svg");
+  graph.setAttribute("viewBox", `0 0 ${STATS_GRAPH_WIDTH} ${STATS_GRAPH.height}`);
+  graph.setAttribute("preserveAspectRatio", "none");
+  graph.setAttribute("class", "stats-hud-graph");
+  graph.dataset.stat = "graph";
+  const bars = (["script", "physics", "over"] as const).map((name) => {
+    const path = doc.createElementNS(SVG, "path");
+    path.setAttribute("class", `stats-hud-${name}`);
+    return { name, path };
+  });
+  const budgetLine = doc.createElementNS(SVG, "line");
+  for (const [name, value] of Object.entries({ x1: 0, x2: STATS_GRAPH_WIDTH, y1: STATS_GRAPH.budgetY, y2: STATS_GRAPH.budgetY })) budgetLine.setAttribute(name, String(value));
+  graph.append(...bars.map(({ path }) => path), budgetLine);
   // A hidden panel keeps sampling but builds nothing until it is shown.
   const render = () => {
     if (element.hidden) return;
@@ -261,33 +274,24 @@ export function mountPlayerHud(
     element.dataset.ticks = String(stats.ticks);
     element.dataset.groups = groups.join(" ");
     element.dataset.budgetMs = model.budgetMs.toFixed(2);
-    const header = doc.createElement("div");
-    header.style.cssText = "display:flex;align-items:baseline;justify-content:space-between;column-gap:12px;";
-    const fps = doc.createElement("span");
-    fps.dataset.stat = "fps";
-    const fpsValue = doc.createElement("span");
-    fpsValue.style.cssText = `margin-right:4px;font-size:16px;line-height:20px;font-weight:600;color:${PACE_COLORS[model.pace]};`;
-    fpsValue.textContent = stats.fps.toFixed(0);
-    const fpsUnit = doc.createElement("span");
-    fpsUnit.style.cssText = MUTED;
-    fpsUnit.textContent = "FPS";
-    fps.append(fpsValue, fpsUnit);
+    const open = groups.length > 0;
+    panel.toggleAttribute("data-open", open);
     const [frameTime, ...numbers] = model.frame;
-    header.append(fps);
-    if (frameTime) {
-      const time = metric(frameTime);
-      time.style.cssText += MUTED;
-      header.append(time);
-    }
-    const key = doc.createElement("div");
-    key.dataset.stat = "numbers";
-    key.style.cssText = GRID;
-    key.append(...numbers.map(metric));
-    const main = doc.createElement("div");
-    // The plain frame rate, or with a section its card.
-    main.style.cssText = CARD + (groups.length ? WIDE : "width:fit-content;");
-    main.append(header, ...(groups.length ? [graph(model.budgetMs), key] : []));
-    panel.replaceChildren(main, ...model.rows.map(({ group, metrics }) => section(group, metrics)));
+    const fps = keep("fps", "span", "stats-hud-fps", (made) => { made.dataset.stat = "fps"; });
+    if (fps.dataset.pace !== model.pace) fps.dataset.pace = model.pace;
+    write(fps, `${stats.fps.toFixed(0)} FPS`);
+    const time = keep("time", "span", "stats-hud-time");
+    write(time, frameTime ? `${frameTime.text}${frameTime.unit ?? ""}` : "");
+    const header = keep("header", "div", "stats-hud-header", (made) => made.append(fps, time));
+    const main = keep("main", "div", "stats-hud-block stats-hud-main");
+    if (open) {
+      const paths = statsGraphPaths(history, model.budgetMs);
+      for (const { name, path } of bars) path.setAttribute("d", paths[name]);
+      const key = keep("numbers", "div", "", (made) => { made.dataset.stat = "numbers"; });
+      arrange(key, lines("numbers", numbers));
+      arrange(main, [header, graph, key]);
+    } else arrange(main, [header]);
+    arrange(panel, [main, ...model.rows.map(({ group, metrics }) => section(group, metrics))]);
   };
   const setStats = (stats: PlayerHudStats) => {
     latest = stats;

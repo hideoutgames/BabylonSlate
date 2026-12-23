@@ -51,7 +51,7 @@ export function PlayOverlayChrome({
     >
       {/* A phone held upright has no room beside the toolbar: Stats goes under it. */}
       <div className="safe-overlay-chrome flex h-full items-start justify-between gap-2 @max-md/play-bar:flex-col-reverse">
-        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-2">
+        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-2 @max-md/play-bar:w-full">
           <div hidden={!statsOpen || (tool !== null && fullScreen)} className="min-h-0 shrink">
             {stats}
           </div>
