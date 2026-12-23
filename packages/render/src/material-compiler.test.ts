@@ -3444,14 +3444,15 @@ describe("User Interface Materials", () => {
       const blocks = material.attachedBlocks;
       expect(blocks.some((block) => block instanceof HapticLightingBlock || block instanceof SceneFogBlock || block instanceof ImageProcessingBlock)).toBe(false);
       expect(material.compiledShaders).not.toContain("CalcFogFactor(");
-      // Colour and Opacity each times the style's, on the fragment output.
+      // Colour and Opacity each times the style's, on the fragment output; the colour is linear there, so the tint is too.
       const style = blocks.find((block): block is OverlayStyleBlock => block instanceof OverlayStyleBlock)!;
       const output = blocks.find((block): block is FragmentOutputBlock => block instanceof FragmentOutputBlock)!;
       const styledBy = (point: NodeMaterialConnectionPoint) => {
         const multiply = point.connectedPoint?.ownerBlock;
         return multiply instanceof MultiplyBlock ? multiply.right.connectedPoint : null;
       };
-      expect([styledBy(output.rgb), styledBy(output.a)]).toEqual([style.rgb, style.alpha]);
+      expect([styledBy(output.rgb), styledBy(output.a)]).toEqual([style.linearRgb, style.alpha]);
+      expect(material.compiledShaders).toMatch(/ = toLinearSpace\(\w*(?:overlayVisualTint|[tT]int)\w*\.rgb\);/);
     },
   );
 
