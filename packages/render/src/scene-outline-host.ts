@@ -280,11 +280,18 @@ export class SceneOutlineHost {
       }
       return;
     }
-    const targets: SharedOutlineTarget[] = [...actors].filter(([, actor]) => actor.meshes.length > 0)
-      .map(([key, actor]) => ({ key, meshes: actor.meshes }));
+    // One walk over the actors: this runs in every tick that spawns or despawns one.
+    const inks = mode === "cel" && cel.outlinesEnabled;
+    const inked: SharedOutlineTarget[] = [], selected: SharedOutlineTarget[] = [], occluders: AbstractMesh[] = [];
+    const selectedKeys = new Set(selectedActors);
+    for (const [key, actor] of actors) {
+      if (!actor.meshes.length) continue;
+      for (const mesh of actor.meshes) occluders.push(mesh);
+      if (selectedKeys.has(key)) selected.push({ key, meshes: actor.meshes });
+      const meshes = inks ? celOutlined(actor) : [];
+      if (meshes.length) inked.push({ key, meshes });
+    }
     const contributions = new Map<string, SharedOutlineContribution>();
-    const inked = mode === "cel" && cel.outlinesEnabled
-      ? [...actors].map(([key, actor]) => ({ key, meshes: celOutlined(actor) })).filter(({ meshes }) => meshes.length > 0) : [];
     if (inked.length) {
       contributions.set("global", { kind: "global", targets: inked, color: cel.outlineColor, width: cel.outlineWidth, throughMeshes: false,
         distanceFade: cel.outlineDistanceFadeEnabled ? { start: cel.outlineFadeStart, end: cel.outlineFadeEnd } : undefined });
@@ -296,13 +303,10 @@ export class SceneOutlineHost {
         color: binding.color, width: binding.width, throughMeshes: binding.throughMeshes,
       });
     }
-    const selectedKeys = new Set(selectedActors);
-    const selected = targets.filter((target) => selectedKeys.has(target.key));
     if (selected.length) contributions.set("selection", { kind: "selection", targets: selected,
       color: [SELECTION_COLOR.r, SELECTION_COLOR.g, SELECTION_COLOR.b], width: 1, throughMeshes: true });
     // Publish a complete validated snapshot before committing host state. A
     // rejected registration/capacity request preserves all previous consumers.
-    const occluders = targets.flatMap((target) => target.meshes);
     this.view.replaceContributions(contributions, occluders);
     this.actors = actors; this.selectedActors = selectedActors;
     this.idle = false;

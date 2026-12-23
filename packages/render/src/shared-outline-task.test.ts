@@ -14,6 +14,7 @@ import { SHARED_OUTLINE_COMPOSE_SHADER } from "./shared-outline-shaders";
 import { SHARED_OUTLINE_TILE, strokeTileReach } from "./shared-outline-stroke";
 import type { FrameGraphRenderContext } from "@babylonjs/core/FrameGraph/frameGraphRenderContext";
 import type { Effect } from "@babylonjs/core/Materials/effect";
+import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { removeOutlineContribution, setOutlineContribution } from "./test-support/shared-outline-contributions";
 
 const disposers: Array<() => void> = [];
@@ -80,6 +81,34 @@ it("draws every strict occluder in a frame without view culling, and only those 
   scene.skipFrustumClipping = true;
   task.onBeforeTaskExecute.notifyObservers(task);
   expect(narrowed).toHaveBeenCalledTimes(1);
+});
+
+it("probes after a membership change only the meshes its last ready probe did not cover", async () => {
+  const { scene, view, task } = await outlineGraph();
+  const [kept, leaving, arriving] = ["kept", "leaving", "arriving"].map((name) => MeshBuilder.CreateBox(name, {}, scene));
+  const member = scene.getMeshByName("member")!;
+  const contribution = view.contributions.get("component")!;
+  const outline = (...meshes: (typeof member)[]) => view.replaceContributions(
+    new Map([["component", { ...contribution, targets: meshes.map((mesh) => ({ key: mesh.name, meshes: [mesh] })) }]]), meshes);
+  outline(member, kept!, leaving!);
+  expect(task.isReady()).toBe(true);
+  const probed: string[] = [];
+  let admitted = false;
+  const { objectRenderer } = (task as unknown as { masks: { objects: { objectRenderer: ObjectRenderer } }[] }).masks[0]!.objects;
+  const ready = objectRenderer.customIsReadyFunction!;
+  objectRenderer.customIsReadyFunction = (mesh, ...args) => {
+    probed.push(mesh.name);
+    return (mesh !== arriving || admitted) && ready(mesh, ...args);
+  };
+  outline(member, kept!);
+  expect([task.isReadyAfterOutlineChange(), probed.splice(0)]).toEqual([true, []]);
+  outline(member, kept!, arriving!);
+  expect([task.isReadyAfterOutlineChange(), probed.splice(0)]).toEqual([false, ["arriving"]]);
+  expect(view.meshesForGroup("strict")).toEqual([member, kept, arriving]);
+  admitted = true;
+  expect([task.isReadyAfterOutlineChange(), probed.splice(0)]).toEqual([true, ["arriving"]]);
+  expect(task.isReady()).toBe(true);
+  expect(probed).toEqual(["member", "kept", "arriving"]);
 });
 
 it("numbers the outlined actors anew as its masks are drawn, once departed ones hold most identities", async () => {

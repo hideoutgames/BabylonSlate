@@ -43,7 +43,7 @@ type MaskRecord = {
   seedPass?: FrameGraphRenderPass;
   drawPass?: FrameGraphRenderPass;
   /** Mesh list whose programs were last probed ready, while the group stayed active. */
-  probed?: readonly unknown[];
+  probed?: readonly AbstractMesh[];
   /** The list an inactive group holds. */
   inactive: AbstractMesh[];
 };
@@ -401,13 +401,14 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   }
   override isReady(): boolean { return this.probe(false); }
   /**
-   * Readiness after only outline membership or style changed. A group whose mesh
-   * list is the one already probed ready is not probed again: its programs
-   * cannot have changed, since any scene or material change reaches the owner
-   * as a full probe. A selection change thus costs the newly selected meshes.
+   * Readiness after only outline membership or style changed. Only a group's
+   * meshes that its last ready probe did not cover are probed: the others'
+   * programs cannot have changed, since any scene or material change reaches the
+   * owner as a full probe. A selection change or a spawn thus costs the new
+   * meshes, and a despawn none.
    */
   isReadyAfterOutlineChange(): boolean { return this.probe(true); }
-  private probe(skipProbedGroups: boolean): boolean {
+  private probe(onlyNew: boolean): boolean {
     if (this.disposed) return false;
     this.sync();
     if (!this.view.active) return true;
@@ -417,11 +418,16 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     if (this.seeds && !this.seed.isReady()) ready = false;
     for (const record of this.masks) {
       if (!this.view.groupActive(record.group)) { record.probed = undefined; continue; }
-      const meshes = record.objects.objectList.meshes ?? undefined;
-      if (skipProbedGroups && record.probed === meshes) continue;
-      const groupReady = record.objects.isReady();
-      record.probed = groupReady ? meshes : undefined;
-      if (!groupReady) ready = false;
+      const list = record.objects.objectList, meshes = list.meshes ?? undefined;
+      if (onlyNew && record.probed === meshes) continue;
+      if (onlyNew && record.probed && meshes) {
+        const probed = new Set(record.probed);
+        list.meshes = meshes.filter((mesh) => !probed.has(mesh));
+      }
+      const groupReady = list.meshes?.length === 0 || record.objects.isReady();
+      list.meshes = meshes;
+      if (groupReady) record.probed = meshes;
+      else { ready = false; if (!onlyNew) record.probed = undefined; }
     }
     return ready;
   }
