@@ -3659,9 +3659,10 @@ function initializeEngine(
         const part = pending?.parts?.find(entry => entry.componentId === command.componentId);
         if (part) part.uiControl = command.uiControl;
         applyUIControl2DCommand(binding, command);
-        if (command.focused !== undefined) {
-          const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
-          if (mesh && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.beginEditing);
+        const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
+        if (mesh) {
+          uiControls.syncText(mesh, command.answers);
+          if (command.focused !== undefined && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.beginEditing);
         }
         scheduler.invalidate("asset");
       }

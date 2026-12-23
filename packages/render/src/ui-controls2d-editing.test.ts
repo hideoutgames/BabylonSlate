@@ -158,6 +158,115 @@ it("writes a control's background colour only when focus changes it, and draws t
   expect(selection.fallback.binding.alpha).toBe(0.4);
 });
 
+/** An open Text Input as Play drives it: `type` is the player's, `say` a control command from the simulation. */
+function conversation(text: string, extra: Record<string, unknown> = {}) {
+  const field = editing("2DTextInputComponent", undefined, { text, ...extra });
+  const { native, visual, input, events } = field;
+  return { ...field,
+    type(value: string, caret = value.length) {
+      native.value = value; native.setSelectionRange(caret, caret); native.dispatchEvent(new InputEvent("input"));
+      return events.at(-1)!.serial!;
+    },
+    say(next: string, answers?: number, properties: Record<string, unknown> = {}) {
+      visual.update({ classId: visual.classId, properties: { ...visual.properties, ...properties, text: next } });
+      input.syncText(visual.mesh, answers);
+    },
+    key: (key: string) => native.dispatchEvent(new KeyboardEvent("keydown", { key })),
+    caretAt: () => [native.selectionStart, native.selectionEnd],
+    sent: (action: string) => events.filter(event => event.action === action).map(event => event.value),
+  };
+}
+
+it("shows a text a graph sets while the player types, and types and confirms on from it", () => {
+  const f = conversation("");
+  f.say("iron", f.type("iron"));
+  f.say("");
+  expect([f.native.value, f.renderedText()]).toEqual(["", ""]);
+  f.say("ab", f.type(`${f.native.value}ab`));
+  f.say("SCRIPT");
+  expect([f.native.value, f.renderedText(), f.caretAt()]).toEqual(["SCRIPT", "SCRIPT", [6, 6]]);
+  f.key("Enter");
+  expect(f.sent("change")).toEqual(["iron", "ab"]);
+  expect(f.sent("commit")).toEqual(["SCRIPT"]);
+});
+
+it("keeps a caret inside the text in place, and leaves it alone when a graph sets the text already typed", () => {
+  const f = conversation("");
+  f.say("abcd", f.type("abcd", 2));
+  f.say("abcd");
+  expect(f.caretAt()).toEqual([2, 2]);
+  f.say("ABCDEF");
+  expect(f.caretAt()).toEqual([2, 2]);
+  f.say("A");
+  expect(f.caretAt()).toEqual([1, 1]);
+  f.native.setSelectionRange(0, 1);
+  f.say("whole");
+  expect(f.caretAt()).toEqual([0, 5]);
+});
+
+it("never lets an answer to earlier typing, or an update sent before it, undo newer typing", () => {
+  const f = conversation("");
+  const first = f.type("a"), second = f.type("ab");
+  f.say("", undefined, { fontSize: 20 }); // Sent before the simulation heard any of it.
+  f.say("a"); f.say("A"); f.say("A", first); // An upper-casing graph, one answer behind.
+  expect([f.native.value, f.visual.properties.text]).toEqual(["ab", "ab"]);
+  // Back to a text that is still under way: it is sent again, not taken for known.
+  const third = f.type("a");
+  expect(third).not.toBe(second);
+  f.say("AB", second);
+  expect(f.native.value).toBe("a");
+  f.say("A", third);
+  expect([f.native.value, f.caretAt()]).toEqual(["A", [1, 1]]);
+  expect(f.sent("change")).toEqual(["a", "ab", "a"]);
+});
+
+it("shows what the simulation makes of the typed text: shortened, or refused", () => {
+  const f = conversation("");
+  f.say("abc", f.type("abcdef"), { maxLength: 3 });
+  expect([f.native.value, f.renderedText()]).toEqual(["abc", "abc"]);
+  f.say("abc", f.type("ab"));
+  expect(f.native.value).toBe("abc");
+});
+
+it("puts back the text from before the edit on Escape, or the one a graph set since, but not what it made of the typing", () => {
+  const upper = conversation("old");
+  upper.say("ABC", upper.type("abc"));
+  upper.key("Escape");
+  expect(upper.sent("change")).toEqual(["abc", "old"]);
+  document.body.replaceChildren();
+  const set = conversation("old");
+  set.say("abc", set.type("abc"));
+  set.say("new");
+  set.say("newer", set.type("newer"));
+  set.key("Escape");
+  expect(set.sent("change")).toEqual(["abc", "newer", "new"]);
+});
+
+it("holds a graph's text until an input method composition ends, and puts the composed characters after it", () => {
+  const f = conversation("");
+  const compose = (value: string) => {
+    f.native.dispatchEvent(new CompositionEvent("compositionstart"));
+    f.native.value = value; f.native.dispatchEvent(new InputEvent("input", { isComposing: true }));
+  };
+  const typed = f.type("ab");
+  compose("ab\u306b");
+  f.say("ab", typed); // The player's own text: nothing to put in.
+  f.native.dispatchEvent(new CompositionEvent("compositionend", { data: "\u306b" }));
+  expect(f.native.value).toBe("ab\u306b");
+  f.say("ab\u306b", f.events.at(-1)!.serial);
+  compose("ab\u306b\u307b");
+  f.say("X");
+  expect(f.native.value).toBe("ab\u306b\u307b");
+  f.native.dispatchEvent(new CompositionEvent("compositionend", { data: "\u307b" }));
+  expect(f.sent("change")).toEqual(["ab", "ab\u306b", "X\u307b"]);
+  expect([f.native.value, f.caretAt()]).toEqual(["X\u307b", [2, 2]]);
+  f.say("X\u307b", f.events.at(-1)!.serial);
+  compose("X\u307b\u3078");
+  f.say("Y");
+  f.input.syncFocus(f.visual.mesh, false); // The edit ends inside the composition: the graph's text stays.
+  expect(f.sent("commit")).toEqual(["Y"]);
+});
+
 it.each([
   { inputType: "text", type: "text", inputMode: "text" },
   { inputType: "number", type: "text", inputMode: "decimal" },

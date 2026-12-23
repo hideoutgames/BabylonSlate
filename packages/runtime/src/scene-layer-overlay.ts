@@ -503,12 +503,18 @@ export class SceneLayerOverlay {
 
   control(message: Extract<ControlMessage, { type: "sceneLayerControl" }>): void {
     const actor = this.deps.world.findActor(message.actorGuid);
-    if (!actor || actor.destroyed || actor.sceneLayerId !== message.layerId || !actor.sceneLayerId || !this.deps.admission.canTickActor(actor)) return;
+    if (!actor || actor.destroyed || actor.sceneLayerId !== message.layerId || !actor.sceneLayerId) return;
     const component = actor.components.find((entry) => entry.guid === message.componentId || entry.sourceId === message.componentId);
     if (!component || component.destroyed || !isInteractiveUIControl2DClass(component.classId)) return;
-    if (message.action === "focus") this.focus.setFocus(component);
-    else if (message.action === "blur") this.focus.clearFocus(component);
-    else this.deps.uiControls.input(component, message);
+    if (this.deps.admission.canTickActor(actor)) {
+      if (message.action === "focus") this.focus.setFocus(component);
+      else if (message.action === "blur") this.focus.clearFocus(component);
+      else this.deps.uiControls.input(component, message);
+    }
+    // After every update the text caused, refused or not: the view ignores what it hears of a text until then.
+    const slotId = message.serial === undefined || component.destroyed ? undefined : this.host.slot(actor);
+    if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
+      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, answers: message.serial });
   }
 
   pointer(message: Extract<ControlMessage, { type: "sceneLayerPointer" }>): void {
