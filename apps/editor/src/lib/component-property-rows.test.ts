@@ -6,7 +6,6 @@ import { defaultPropertiesFor } from "../panels/add-component-catalog";
 import { MODEL_MATERIALS_PICKER_VALUE, patchInspectorComponentProperty } from "./mesh-material-properties";
 import { componentMaterialDomain } from "./material-asset-filters";
 import {
-  applyPrefabPropertyDefaults,
   componentPropertyRows,
   componentPropertySections,
   gameInstanceClassEntries,
@@ -17,10 +16,11 @@ import {
 function rowsFor(
   component: SerializedComponent,
   context: Partial<ComponentPropertyContext> = {},
+  template?: SerializedComponent,
 ) {
   const update = vi.fn();
   const onPickAsset = vi.fn();
-  const rows = componentPropertyRows(
+  const { layout, own } = componentPropertySections(
     "actor-1",
     component,
     update,
@@ -67,8 +67,9 @@ function rowsFor(
       onPickAsset,
       ...context,
     },
+    template,
   );
-  return { rows, update, onPickAsset };
+  return { rows: [...layout, ...own], update, onPickAsset };
 }
 
 describe("NavMesh Plane", () => {
@@ -117,9 +118,8 @@ describe("NavMesh Plane", () => {
 
   it("offers no Reset for Bake Bounds an instance shares with its Class on 2D, where the Class's stored Z is not shown", () => {
     const component: SerializedComponent = { id: "nav", classId: "NavMeshComponent", properties: { ...defaultPropertiesFor("NavMeshComponent", "2d"), bakeBoundsMin: { x: -100, y: -200, z: -300 } } };
-    const { rows } = rowsFor(component, { physicsWorld: "2d" });
     const reset = (shared: SerializedComponent, label: string) => {
-      const row = applyPrefabPropertyDefaults(rows, shared).find((entry) => entry.label === label);
+      const row = rowsFor(component, { physicsWorld: "2d" }, shared).rows.find((entry) => entry.label === label);
       if (row?.kind !== "vector3") throw new Error(`${label} is not a vector row`);
       return { value: row.value, target: row.defaultValue };
     };
@@ -552,8 +552,8 @@ describe("componentPropertyRows", () => {
         { index: 0, name: "Body", materialGuid: "body" },
         { index: 1, name: "Trim", materialGuid: "trim" },
       ],
-    });
-    expect(applyPrefabPropertyDefaults(rows, prefab).find((row) => row.id.endsWith("-materialGuid"))).toMatchObject({
+    }, prefab);
+    expect(rows.find((row) => row.id.endsWith("-materialGuid"))).toMatchObject({
       displayLabel: "Model Materials", value: MODEL_MATERIALS_PICKER_VALUE, defaultValue: MODEL_MATERIALS_PICKER_VALUE, openGuid: null,
     });
   });
@@ -1618,23 +1618,42 @@ describe("subclassClassEntries", () => {
   });
 });
 
-describe("applyPrefabPropertyDefaults", () => {
+describe("Reset of a component that follows a Class's", () => {
+  const template = (classId: string, properties: Record<string, unknown>): SerializedComponent => ({ id: "prefab", classId, properties, parentId: null });
+  /** Reset targets by row id, of a component as placed (`properties`) from a Class that has `shared`. */
+  const resets = (classId: string, properties: Record<string, unknown>, shared: Record<string, unknown>) =>
+    Object.fromEntries(rowsFor({ id: "c", classId, properties }, {}, template(classId, shared)).rows
+      .map((row) => [row.id.slice("actor-1-c-".length), (row as { defaultValue?: unknown }).defaultValue]));
+
   it("uses prefab property values as Details reset targets", () => {
-    const { rows } = rowsFor({
-      id: "mesh",
-      classId: "MeshComponent",
-      properties: { meshKind: "sphere", assetGuid: null },
-    });
-    const next = applyPrefabPropertyDefaults(rows, {
-      id: "prefab-mesh",
-      classId: "MeshComponent",
-      properties: { meshKind: "cylinder", assetGuid: null },
-      parentId: null,
-    });
-    expect(next.find((row) => row.id.endsWith("-meshKind"))).toMatchObject({
-      kind: "enum",
-      defaultValue: "cylinder",
-    });
+    expect(resets("MeshComponent", { meshKind: "sphere", assetGuid: null }, { meshKind: "cylinder", assetGuid: null })).toMatchObject({ meshKind: "cylinder" });
+  });
+
+  it("targets the Class's value on rows that edit part of a property, or show it in another form", () => {
+    const box = defaultPropertiesFor("ColliderComponent");
+    expect(resets("ColliderComponent", box, { ...box, shape: { kind: "box", halfExtents: { x: 1, y: 2, z: 3 } } })["shape-half-extents"]).toEqual([1, 2, 3]);
+    expect(resets("ColliderComponent", box, { ...box, shape: { kind: "sphere", radius: 7 } })["shape-kind"]).toBe("sphere");
+    const slider = defaultPropertiesFor("2DSliderComponent");
+    expect(resets("2DSliderComponent", slider, { ...slider, layoutContainer: { clipping: "clip" } }).clipping).toBe("clip");
+    const input = defaultPropertiesFor("2DTextInputComponent");
+    const [red, green, blue] = resets("2DTextInputComponent", input, { ...input, textColor: "#336699" }).textColor as number[];
+    expect([red, green, blue].map((channel) => Math.round(channel! * 255))).toEqual([0x33, 0x66, 0x99]);
+  });
+
+  it("leaves out a property the Class does not store when Reset, so later Class changes reach it", () => {
+    const placed = (properties: Record<string, unknown>, shared: Record<string, unknown>) =>
+      rowsFor({ id: "c", classId: "MeshComponent", properties }, {}, template("MeshComponent", shared));
+    const edit = (editor: ReturnType<typeof placed>, key: string, value: unknown) => {
+      const row = editor.rows.find((entry) => entry.id.endsWith(`-${key}`));
+      if (row?.kind !== "boolean") throw new Error(`Missing ${key} row`);
+      row.onChange(value as boolean);
+      return editor.update.mock.lastCall;
+    };
+    // Cast Shadows is on until a Class stores it: Reset (on) drops this mesh's own value, and off is kept.
+    expect(edit(placed({ castShadows: false }, {}), "castShadows", true)).toEqual(["castShadows", undefined, undefined]);
+    expect(edit(placed({}, {}), "castShadows", false)).toEqual(["castShadows", false, undefined]);
+    // A Class that stores it is matched by value.
+    expect(edit(placed({ castShadows: false }, { castShadows: true }), "castShadows", true)).toEqual(["castShadows", true, undefined]);
   });
 
   it("edits 2D Panel nine-slice borders as one clamped Nine Slice Margin row whose Reset targets the prefab's four sides", () => {
@@ -1645,11 +1664,7 @@ describe("applyPrefabPropertyDefaults", () => {
     if (margin?.kind !== "margin") throw new Error("Missing Margin row");
     margin.onChange([0.1, 0.2, 0.3, 0]);
     expect(update).toHaveBeenLastCalledWith("marginTop", 0.2, undefined);
-    const prefab = { id: "prefab-panel", classId: "2DPanelComponent", properties: { marginTop: 0.25 }, parentId: null };
-    expect(applyPrefabPropertyDefaults(rows, prefab).find((row) => row.id === margin.id)).toMatchObject({ defaultValue: [0, 0.25, 0, 0] });
-    // A slotted panel's slot Padding is its layoutSlot property, never the nine-slice borders.
-    const slotted = { ...margin, id: "actor-1-panel-slot-padding" };
-    expect(applyPrefabPropertyDefaults([slotted], prefab)[0]).toBe(slotted);
+    expect(resets("2DPanelComponent", { marginLeft: 0.1 }, { marginTop: 0.25 }).nineSliceMargin).toEqual([0, 0.25, 0, 0]);
   });
 
   it("exposes 2D Text Font, Renderer, and Hit Test without a grid text row", () => {

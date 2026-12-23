@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createMeshComponent, deformerBindings, parseDeformerProperties, type SerializedComponent } from "@haptic/core";
-import { componentPropertyRows, applyPrefabPropertyDefaults } from "./component-property-rows";
+import { componentPropertySections } from "./component-property-rows";
 import { patchInspectorComponentProperty } from "./mesh-material-properties";
 import { duplicateSceneActor } from "./place-actors";
 import { instantiatePrefabComponents, previewSceneFor } from "./prefab-preview";
@@ -12,10 +12,11 @@ describe("deformer authoring", () => {
     const cage: SerializedComponent = { id: "cage", classId: "DeformerComponent",
       properties: { ...defaultPropertiesFor("DeformerComponent"), targetMeshComponentId: "mesh-template" } };
     const update = vi.fn();
-    const rows = componentPropertyRows("owner", cage, update, {
+    const rowsWith = (template?: SerializedComponent) => componentPropertySections("owner", cage, update, {
       sortingLayers: [], collisionLayers: [], assetLabel: () => undefined, physicsWorld: "3d", onPickAsset: () => {},
       actorComponents: () => [mesh, cage, { id: "camera", classId: "CameraComponent", properties: {} }],
-    });
+    }, template).own;
+    const rows = rowsWith();
     const target = rows.find((row) => row.label === "Target Mesh");
     if (target?.kind !== "enum") throw new Error("Missing mesh target picker");
     expect(target.value).toBe("mesh-instance");
@@ -26,7 +27,7 @@ describe("deformer authoring", () => {
     const offsets = update.mock.calls.at(-1)![1] as number[];
     expect(offsets).toEqual([...Array(21).fill(0), 1, 2, 3]);
     expect(cage.properties.offsets).toEqual(Array(24).fill(0));
-    const reset = applyPrefabPropertyDefaults(rows, { ...cage, properties: { offsets } }).find((row) => row.id === point.id);
+    const reset = rowsWith({ ...cage, properties: { offsets } }).find((row) => row.id === point.id);
     expect(reset?.defaultValue).toEqual([1, 2, 3]);
     const resized = patchInspectorComponentProperty({ ...cage, properties: { ...cage.properties, offsets } }, "resolution", [4, 4, 4]);
     expect(resized.offsets).toEqual(Array(192).fill(0));

@@ -89,7 +89,6 @@ import {
 import { SceneComponentCard } from "./scene-details-component-card";
 import { SceneDetailsSettings } from "./scene-details-settings";
 import {
-  applyPrefabPropertyDefaults,
   componentPropertySections,
   gameInstanceClassEntries,
   subclassClassEntries,
@@ -720,12 +719,12 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           ),
         }));
       };
-      const sections = componentPropertySections(owner.id, component, updateComponent, { ...componentContext(owner), rotation });
-      const layoutRows = applyPrefabPropertyDefaults(sections.layout, template);
+      const sections = componentPropertySections(owner.id, component, updateComponent, { ...componentContext(owner), rotation }, template);
+      const layoutRows = sections.layout;
       // A project Class component's values of its Class's variables, by member id (`var:<id>` fields).
       const classVariables = classSaveGraphs[component.classId] ? lineageVariables(component.classId, classSaveGraphs, parentOf) : [];
       const rows = [
-        ...applyPrefabPropertyDefaults(sections.own, template),
+        ...sections.own,
         ...classVariableValueRows({
           idPrefix: `${owner.id}-${component.id}`,
           ownerLabel: owner.name,

@@ -55,6 +55,7 @@ import { areaRectLightPropertyRows, hemisphericFillLightPropertyRows, light2DPro
 import { cableComponentPropertyRows, dynamicRuntimeMeshPropertyRows, meshPropertyRows } from "./mesh-property-rows";
 import { navAgentPropertyRows, navMeshBlockerPropertyRows, navMeshPropertyRows } from "./navigation-property-rows";
 import { backgroundBlurPropertyRows, joystick2DPropertyRows, panel2DPropertyRows, postProcessingPanelPropertyRows, visual2DPropertyRows } from "./overlay-element-property-rows";
+import { jsonEqual } from "./component-overrides";
 import { splinePropertyRows } from "./path-property-rows";
 import { foliagePropertyRows, landscapePropertyRows } from "./landscape-property-rows";
 import { colliderPropertyRows, ragdollPropertyRows, rigidBodyPropertyRows } from "./physics-body-property-rows";
@@ -195,19 +196,24 @@ export interface ComponentPropertySections {
   own: PropertyRow[];
 }
 
-/** Typed Details rows for a serialized component, by Inspector section (`ComponentPropertySections`). */
+/**
+ * Typed Details rows for a serialized component, by Inspector section (`ComponentPropertySections`). `template` is the
+ * Class's component a placed or inherited one follows: each row then Resets to what the Class has there.
+ */
 export function componentPropertySections(
   actorId: string,
   component: SerializedComponent,
   update: ComponentPropertyUpdate,
   context: ComponentPropertyContext,
+  template?: SerializedComponent,
 ): ComponentPropertySections {
+  if (template) return templatedPropertySections(actorId, component, update, context, template);
   const siblings = context.actorComponents?.(actorId) ?? [component];
   const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
   const container = componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component), context.elementSizeToContent?.(actorId, component), family);
   const boxContainer = !overlaySlotParentClassUsesPadding(component.classId);
-  // Every row Resets to its engine default (`defaultComponentAuthoringProperties`) unless its builder set one; an
-  // instance of a Class then Resets to the Class's value instead (`applyPrefabPropertyDefaults`).
+  // Every row Resets to its engine default (`defaultComponentAuthoringProperties`) unless its builder set one; a
+  // component of a Class then Resets to the Class's value instead (`template`).
   const engineDefaults = defaultComponentAuthoringProperties(component.classId, context.physicsWorld, context.viewportMode);
   const withDefaults = (rows: PropertyRow[]) => withPropertyDefaults(rows, component.classId, engineDefaults, true);
   return {
@@ -316,12 +322,47 @@ const MARGIN_ROW_PROPERTY_KEYS: Record<string, readonly string[]> = {
   slotPadding: ["slotPaddingLeft", "slotPaddingTop", "slotPaddingRight", "slotPaddingBottom"],
 };
 
-/** Point Details Reset at the Class prefab value for a sourced instance row. */
-export function applyPrefabPropertyDefaults(
-  rows: PropertyRow[],
-  prefab: SerializedComponent | undefined,
-): PropertyRow[] {
-  return prefab ? withPropertyDefaults(rows, prefab.classId, prefab.properties, false) : rows;
+/**
+ * The rows of a component that follows `template`, each with its Reset at the Class's value: what the same row of the
+ * Class's component shows, which holds for a row that edits a nested or converted property too; else, for a row the
+ * Class does not show (another shape or mode), the property the Class stores under it.
+ *
+ * A property the Class does not store reads its default, so a row put back to the Class's value leaves it out again:
+ * storing the default would keep it on this component when the Class changes it later.
+ */
+function templatedPropertySections(
+  actorId: string,
+  component: SerializedComponent,
+  update: ComponentPropertyUpdate,
+  context: ComponentPropertyContext,
+  template: SerializedComponent,
+): ComponentPropertySections {
+  // By property: what a Class row's own `onChange` stores, and, while a row is edited, what its Class row stores.
+  let stored = new Map<string, unknown>();
+  let classStores: ReadonlyMap<string, unknown> | null = null;
+  const own = componentPropertySections(actorId, component, (property, value, alsoSet) => {
+    const follows = classStores?.has(property) && !Object.hasOwn(template.properties, property) && jsonEqual(value, classStores.get(property));
+    update(property, follows ? undefined : value, alsoSet);
+  }, context);
+  // No rotation field: the angles typed there are this component's.
+  const shared = componentPropertySections(actorId, { ...component, properties: template.properties },
+    (property, value) => { stored.set(property, value); }, { ...context, rotation: undefined });
+  const templated = (section: keyof ComponentPropertySections): PropertyRow[] => {
+    const sharedRows = new Map(shared[section].map((row) => [row.id, row]));
+    return withPropertyDefaults(own[section], template.classId, template.properties, false).map((row) => {
+      const same = sharedRows.get(row.id) as { kind: string; value?: unknown; onChange?: (value: unknown) => void } | undefined;
+      if (same?.kind !== row.kind || same.value === undefined || (row as { defaultValue?: unknown }).defaultValue === undefined) return row;
+      const following = (handler: ((value: unknown) => void) | undefined) => handler && ((value: unknown) => {
+        stored = new Map();
+        same.onChange?.(same.value);
+        classStores = stored;
+        try { handler(value); } finally { classStores = null; }
+      });
+      const { onChange, onCommit } = row as { onChange?: (value: unknown) => void; onCommit?: (value: unknown) => void };
+      return { ...row, defaultValue: same.value, onChange: following(onChange), ...(onCommit ? { onCommit: following(onCommit) } : {}) } as PropertyRow;
+    });
+  };
+  return { layout: templated("layout"), own: templated("own") };
 }
 
 /**
