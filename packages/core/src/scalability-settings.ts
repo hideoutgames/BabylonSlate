@@ -1,10 +1,6 @@
 import { normalizeRenderProjectSettings, type RenderProjectSettings } from "./project";
-import { isMobileGpuDevice } from "./game-environment";
 import {
-  isQualityLevel,
   normalizeRenderingQuality,
-  QUALITY_GROUPS,
-  QUALITY_LEVELS,
   qualityPresetPatch,
   resolveRenderingQuality,
   type QualityLevel,
@@ -23,8 +19,9 @@ import {
 /**
  * Scalability: every quality group and the Shadows settings. They belong to the device (its Engine Settings), never to
  * a project: the editor, Play and Preview Build use the values of the device they run on, and packaging bakes the
- * packaging device's values into the game as its starting values. The device decides quality and cost; the project
- * decides methods and content-dependent values (its Anti-Aliasing Method, shadow defaults and Occlusion Culling).
+ * packaging device's values into the game, which starts with them on every device. The device decides quality and
+ * cost; the project decides methods and content-dependent values (its Anti-Aliasing Method, shadow defaults and
+ * Occlusion Culling).
  */
 export interface ScalabilitySettings {
   quality: RenderingQuality;
@@ -62,26 +59,6 @@ const DEFAULT_SCALABILITY_SETTINGS: ScalabilitySettings = applyScalabilityPatch(
 /** `DEFAULT_QUALITY_LEVEL` in every group, Shadows included: a device that has never chosen Scalability. */
 export function defaultScalabilitySettings(): ScalabilitySettings {
   return structuredClone(DEFAULT_SCALABILITY_SETTINGS);
-}
-
-/**
- * What a packaged game starts with where it runs: the packaging device's Scalability, but no group above Medium on a
- * phone or tablet, so a game packaged at High on a desktop does not open at High there. A Custom group keeps its values:
- * someone chose them for the game.
- */
-export function startingRenderSettings<T extends { quality: RenderingQuality; shadows: ShadowScalabilitySettings }>(
-  packaged: T,
-  mobile = isMobileGpuDevice(),
-): T {
-  if (!mobile) return packaged;
-  const most: QualityLevel = "medium";
-  let settings = packaged;
-  for (const group of QUALITY_GROUPS) {
-    const preset = (group === "shadows" ? packaged.shadows : packaged.quality[group]).preset;
-    if (isQualityLevel(preset) && QUALITY_LEVELS.indexOf(preset) > QUALITY_LEVELS.indexOf(most))
-      settings = applyScalabilityPatch(settings, qualityPresetPatch(most, group));
-  }
-  return settings;
 }
 
 /**

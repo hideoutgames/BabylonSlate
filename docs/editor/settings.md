@@ -130,7 +130,7 @@ Scalability belongs to the device, not to the project: a fast desktop and a phon
 
 - Every device starts at **Medium** in every group. What you change is kept on this device.
 - Editor viewports, asset previews, **Play** and **Preview Build** use this device's Scalability. A Play session that is running keeps the values it started with; the next Play uses your change.
-- When you package a game, it starts with the Scalability of the device that packages it. On a phone or tablet, a group packaged above **Medium** starts at Medium; a **Custom** group keeps its values. Players and scripts can still change it while the game runs: see [Change quality from scripts](../graphics/index.md#change-quality-from-scripts).
+- When you package a game, it takes the Scalability of the device that packages it, and players start with that quality on every device, phones included: Medium, unless you changed it here. A computer whose **Overall Quality** already shows High packages at High until you set it to Medium here. Players and scripts can still change the quality while the game runs: see [Change quality from scripts](../graphics/index.md#change-quality-from-scripts).
 - A Scene can override **Shadows** in the Scene Inspector. Its overrides apply on top of this device's values, and on top of the project's for the shadow settings the project owns. See [Shadows](../graphics/shadows.md).
 
 What the project decides and what the device decides:
