@@ -1017,18 +1017,18 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
   const panelLabel = (id: string, name: string, value: string, parentId: string) => add(layerActor(id, name, [
     ui(`${id}-text`, "2DTextComponent", text(refs, value, 13.2, [0, 0])),
   ], { parentId }));
-  add({ ...layerActor("ft-ui-empty-panel", "Empty Panel", [ui("ft-ui-empty-panel-panel", "2DPanelComponent", { source: "texture" })],
-    { parentId: row }), layoutContainer: { paddingLeft: 6, paddingTop: 6, paddingRight: 6, paddingBottom: 6 } });
+  add(layerActor("ft-ui-empty-panel", "Empty Panel", [ui("ft-ui-empty-panel-panel", "2DPanelComponent", { source: "texture", layoutContainer: padding4(6) })],
+    { parentId: row }));
   panelLabel("ft-ui-empty-panel-label", "Empty Panel Label", "Empty Panel", "ft-ui-empty-panel");
-  add({ ...layerActor("ft-ui-faded-panel", "Faded Panel", [ui("ft-ui-faded-panel-panel", "2DPanelComponent", {
-    source: "texture", textureGuid: refs.panelTexture, ...margins(0.0625), tint: [0.55, 0.35, 0.9, 1], opacity: 0.6,
-  })], { parentId: row }), layoutContainer: { paddingLeft: 6, paddingTop: 6, paddingRight: 6, paddingBottom: 6 } });
+  add(layerActor("ft-ui-faded-panel", "Faded Panel", [ui("ft-ui-faded-panel-panel", "2DPanelComponent", {
+    source: "texture", textureGuid: refs.panelTexture, ...margins(0.0625), tint: [0.55, 0.35, 0.9, 1], opacity: 0.6, layoutContainer: padding4(6),
+  })], { parentId: row }));
   panelLabel("ft-ui-faded-panel-label", "Faded Panel Label", "Faded Panel", "ft-ui-faded-panel");
   // A 2D Background Blur sized to its label: it blurs the world and everything drawn before it under its rounded
   // rectangle, tinted, and its label draws sharp over it.
-  add({ ...layerActor("ft-ui-frosted-panel", "Frosted Panel", [ui("ft-ui-frosted-panel-blur", "2DBackgroundBlurComponent", {
-    blurStrength: 12, cornerRadius: 8, tint: [0.8, 0.88, 1, 1], opacity: 0.9,
-  })], { parentId: row }), layoutContainer: { paddingLeft: 8, paddingTop: 6, paddingRight: 8, paddingBottom: 6 } });
+  add(layerActor("ft-ui-frosted-panel", "Frosted Panel", [ui("ft-ui-frosted-panel-blur", "2DBackgroundBlurComponent", {
+    blurStrength: 12, cornerRadius: 8, tint: [0.8, 0.88, 1, 1], opacity: 0.9, layoutContainer: { paddingLeft: 8, paddingTop: 6, paddingRight: 8, paddingBottom: 6 },
+  })], { parentId: row }));
   panelLabel("ft-ui-frosted-panel-label", "Frosted Panel Label", "Frosted Panel", "ft-ui-frosted-panel");
   add(layerActor("ft-ui-widget-spacer", "Widget Spacer", [
     ui("ft-ui-widget-spacer-fill", "2DSpacerComponent", { width: 0, height: 0 }),
@@ -1150,8 +1150,8 @@ function addButtonStates(refs: LayerRefs, add: AddActor): void {
   ], { position: [-480, -135], folderId }));
   const materials = Object.fromEntries(OVERLAY_BUTTON_STATES.map((state) => [OVERLAY_BUTTON_MATERIAL_KEYS[state], refs.buttonStates[state]]));
   const button = (id: string, name: string, label: string, enabled: boolean) => {
-    add({ ...layerActor(id, name, [ui(`${id}-button`, "2DButtonComponent", { ...materials, enabled })], { parentId: row }),
-      layoutSlot: { verticalAlignment: "center" }, layoutContainer: padding4(8) });
+    add({ ...layerActor(id, name, [ui(`${id}-button`, "2DButtonComponent", { ...materials, enabled, layoutContainer: padding4(8) })], { parentId: row }),
+      layoutSlot: { verticalAlignment: "center" } });
     add(layerActor(`${id}-label`, `${name} Label`, [
       ui(`${id}-label-text`, "2DTextComponent", text(refs, label, 14.4, [0, 0], { alignment: "center" })),
     ], { parentId: id }));
@@ -1173,19 +1173,18 @@ function addSlots(refs: LayerRefs, add: AddActor): void {
     ...(horizontalAlignment ? { horizontalAlignment } : {}), ...(verticalAlignment ? { verticalAlignment } : {}),
     ...(inset ? padding4(inset) : {}),
   });
-  add({ ...layerActor("ft-ui-slots", "Slot Panel", [texturePanel("ft-ui-slots-panel", refs.panelTexture)],
-    { position: [807, -216], scale: [2.82, 1.62], folderId }), layoutContainer: padding4(12) });
+  add(layerActor("ft-ui-slots", "Slot Panel", [texturePanel("ft-ui-slots-panel", refs.panelTexture, padding4(12))],
+    { position: [807, -216], scale: [2.82, 1.62], folderId }));
   const flex = "ft-ui-flex";
-  add({ ...layerActor(flex, "Size to Content Panel", [texturePanel(`${flex}-panel`, refs.panelTexture)], { position: [807, -339], folderId }),
-    layoutContainer: { ...padding4(6), sizeToContent: true } });
+  add(layerActor(flex, "Size to Content Panel", [texturePanel(`${flex}-panel`, refs.panelTexture, { ...padding4(6), sizeToContent: true })], { position: [807, -339], folderId }));
   // The row box's own Render Transform tilts the buttons it places about the box's centre; their slots stay put.
   add(layerActor(`${flex}-row`, "Flex Row", [
     ui(`${flex}-row-box`, "2DHorizontalBoxComponent", { width: 270, heightMode: "content", gap: 6, renderTransform: renderTransformOf({ rotation: -3 }) }),
   ], { parentId: flex }));
   const button = (id: string, name: string, label: Record<string, unknown>, layoutSlot: Record<string, unknown>, rich = false, layoutSize?: Record<string, number>) => {
     add({ ...layerActor(id, name, [ui(`${id}-panel`, "2DPanelComponent", {
-      source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.25, 0.45, 0.8, 0.85],
-    })], { parentId: `${flex}-row` }), layoutSlot, layoutContainer: padding4(4), ...(layoutSize ? { layoutSize } : {}) });
+      source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.25, 0.45, 0.8, 0.85], layoutContainer: padding4(4),
+    })], { parentId: `${flex}-row` }), layoutSlot, ...(layoutSize ? { layoutSize } : {}) });
     add(layerActor(`${id}-label`, `${name} Label`, [
       ui(`${id}-label-text`, rich ? "2DRichTextComponent" : "2DTextComponent", text(refs, "", 13.2, [0, 0], label)),
     ], { parentId: id }));
@@ -2162,12 +2161,14 @@ function margins(value: number): Record<string, number> {
 }
 
 /** 9-slice Texture Panel (one 32 px colormap cell per corner), darkened for contrast. */
-function texturePanel(id: string, textureGuid: string): SerializedComponent {
+/** A dark Texture panel; `layoutContainer` is its element's Content Padding and Size to Content, which live on the panel. */
+function texturePanel(id: string, textureGuid: string, layoutContainer?: Record<string, unknown>): SerializedComponent {
   return ui(id, "2DPanelComponent", {
     source: "texture",
     textureGuid,
     ...margins(0.0625),
     tint: [0.09, 0.1, 0.15, 0.82],
+    ...(layoutContainer ? { layoutContainer } : {}),
   });
 }
 

@@ -7,6 +7,7 @@ import {
   normalizeOverlayLayoutSize,
   normalizeOverlayLayoutSlot,
   overlayActorContentSized,
+  overlayActorElementPadding,
   overlayActorElementSizesToContent,
   overlayActorRootVisual,
   overlayActorSizesToContent,
@@ -38,7 +39,7 @@ import {
 import { humanizePropertyLabel, type AlignmentOption, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { OverlayLaidOut } from "./overlay-laid-out";
 import {
-  overlayComponentSizeCandidate, overlaySizeCandidate, overlaySizeDrivable, overlaySizeItem, overlaySizeRow, overlaySizeText, pendingOverlaySizeRow,
+  EMPTY_SIZE_TO_CONTENT_DESCRIPTION, overlayComponentSizeCandidate, overlaySizeCandidate, overlaySizeDrivable, overlaySizeItem, overlaySizeRow, overlaySizeOwner, pendingOverlaySizeRow,
   withOverlaySizeEdit, type OverlaySizeEdit, type OverlaySizeItem, type SizeLink,
 } from "./overlay-size-rows";
 import { LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
@@ -139,24 +140,33 @@ const CONTENT_STATUS = "Content sets the size";
 /** Whether a placed actor has no size of its own (`overlayActorContentSized`): its content and Padding size it. */
 const placedContentSized = (actor: SerializedActor, lookup: ActorLookup) => overlayActorContentSized(actor) && !!overlaySlotParent(actor, lookup);
 
+/** The settings an actor shares with its root visual as one element: Content Padding and Size to Content. */
+type ElementContainerFields = Partial<Pick<OverlayLayoutContainer, "paddingLeft" | "paddingTop" | "paddingRight" | "paddingBottom" | "sizeToContent">>;
+const ELEMENT_CONTAINER_KEYS = ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom", "sizeToContent"] as const;
+
 /**
- * The actor with its element's Size to Content set (`overlayActorElementSizesToContent`): stored on its root visual,
- * the block its component card shows too, and cleared from the actor's own block, so the two never disagree.
+ * The actor with its element's Content Padding or Size to Content set (`overlayActorElementPadding`,
+ * `overlayActorElementSizesToContent`): stored on its root visual, the block its component card shows too, and cleared
+ * from the actor's own block, so the two never disagree. Without a root visual the actor's own block holds them.
  */
-export function withOverlayElementSizeToContent(actor: SerializedActor, value: boolean): SerializedActor {
+export function withOverlayElementContainer(actor: SerializedActor, fields: ElementContainerFields): SerializedActor {
   const visual = overlayActorRootVisual(actor);
-  if (!visual) return withOverlayLayoutContainer(actor, { ...normalizeOverlayLayoutContainer(actor.layoutContainer), sizeToContent: value || undefined });
   const own = normalizeOverlayLayoutContainer(actor.layoutContainer);
-  const next = own?.sizeToContent ? withOverlayLayoutContainer(actor, { ...own, sizeToContent: undefined }) : { ...actor };
+  if (!visual) return withOverlayLayoutContainer(actor, { ...own, ...fields });
+  const kept: OverlayLayoutContainer = { ...own };
+  for (const key of ELEMENT_CONTAINER_KEYS) delete kept[key];
+  const next = withOverlayLayoutContainer(actor, kept);
   next.components = actor.components.map((component) => {
     if (component !== visual) return component;
-    const container = normalizeOverlayLayoutContainer({ ...normalizeOverlayLayoutContainer(component.properties.layoutContainer), sizeToContent: value || undefined });
+    const container = normalizeOverlayLayoutContainer({ ...normalizeOverlayLayoutContainer(component.properties.layoutContainer), ...fields });
     const properties = { ...component.properties };
     if (container) properties.layoutContainer = container; else delete properties.layoutContainer;
     return { ...component, properties };
   });
   return next;
 }
+export const withOverlayElementSizeToContent = (actor: SerializedActor, value: boolean): SerializedActor =>
+  withOverlayElementContainer(actor, { sizeToContent: value || undefined });
 
 /**
  * Whether a slot fills its parent on each axis: Fill alignment, and on a stack's main axis also Size Fill (an Auto
@@ -303,9 +313,12 @@ export function overlayContainerPropertyRows(actors: readonly SerializedActor[],
   lookup?: ActorLookup): PropertyRow[] {
   if (actors.length === 0 || !actors.every(overlaySlotParentUsesPadding)) return [];
   const containers = actors.map((actor) => normalizeOverlayLayoutContainer(actor.layoutContainer));
-  const paddings = containers.map(containerPadding), sides = mixedSides(paddings);
+  // One element with its root visual: the row shows and writes the Content Padding its card shows.
+  const paddings = actors.map((actor): MarginValue => { const pad = overlayActorElementPadding(actor); return [pad.left, pad.top, pad.right, pad.bottom]; });
+  const sides = mixedSides(paddings);
   const apply = (actor: SerializedActor, fields: Partial<OverlayLayoutContainer>) =>
     overlaySlotParentUsesPadding(actor) ? withOverlayLayoutContainer(actor, { ...normalizeOverlayLayoutContainer(actor.layoutContainer), ...fields }) : actor;
+  const applyPadding = (actor: SerializedActor, value: MarginValue) => overlaySlotParentUsesPadding(actor) ? withOverlayElementContainer(actor, paddingFields(value)) : actor;
   const sizable = actors.every((actor) => overlayActorSizesToContent(actor) && !(lookup && placedContentSized(actor, lookup)));
   // One element with its root visual: the row shows and writes the Size to Content its card shows.
   const sized = actors.map(asksSizeToContent);
@@ -313,10 +326,10 @@ export function overlayContainerPropertyRows(actors: readonly SerializedActor[],
     {
       kind: "margin", id: "actor-padding", label: CONTAINER_PADDING_LABEL, value: paddings[0]!, defaultValue: NO_PADDING, min: 0, ...LAYOUT_PIXEL_ROW, description: CONTAINER_PADDING_DESCRIPTION,
       mixed: sides.some(Boolean), mixedSides: sides, itemValues: paddings,
-      onChange: (value) => update((actor) => apply(actor, paddingFields(value))),
+      onChange: (value) => update((actor) => applyPadding(actor, value)),
       onItemValuesChange: (values) => {
         const byId = new Map(actors.map((actor, index) => [actor.id, values[index]]));
-        update((actor) => { const value = byId.get(actor.id); return value ? apply(actor, paddingFields(value)) : actor; });
+        update((actor) => { const value = byId.get(actor.id); return value ? applyPadding(actor, value) : actor; });
       },
     },
     ...(sizable ? [{
@@ -382,14 +395,14 @@ const sizeReason = (status: { width?: string; height?: string }) =>
  * when an editable axis cannot drive an actor's scale (it keeps Scale).
  */
 function actorSizeRow(actors: readonly SerializedActor[], laidOut: OverlayLaidOut | null | undefined, status: { width?: string; height?: string },
-  link: SizeLink | undefined, update: UpdateActors | undefined): PropertyRow | null {
+  link: SizeLink | undefined, update: UpdateActors | undefined, description?: string): PropertyRow | null {
   if (!laidOut) return pendingOverlaySizeRow("actor-size", sizeReason(status));
-  const items = actors.map((actor) => overlaySizeItem(laidOut, actor.transform.scale, { actorId: actor.id }, overlaySizeText(actor)));
+  const items = actors.map((actor) => overlaySizeItem(laidOut, actor.transform.scale, { actorId: actor.id }, overlaySizeOwner(actor)));
   if (items.some((item) => !item)) return pendingOverlaySizeRow("actor-size", sizeReason(status));
   if (!(status.width && status.height) && !items.every((item) => overlaySizeDrivable(item!))) return null;
   const index = new Map(actors.map((actor, position) => [actor.id, position]));
   return overlaySizeRow("actor-size", items as OverlaySizeItem[], {
-    status, link,
+    status, link, ...(description ? { description } : {}),
     write: (edits) => update?.((actor) => withOverlaySizeEdit(actor, edits[index.get(actor.id) ?? -1])),
   });
 }
@@ -414,7 +427,9 @@ export function overlayTransformGroups(rows: readonly PropertyRow[], actors: rea
   }
   if (!allOverlaySlotted(actors, lookup)) {
     const sized = scale && !slotted && actors.length > 0 && actors.every(overlaySizeCandidate);
-    return { transform: withSize(sized ? actorSizeRow(actors, laidOut, {}, link, update) : null), size: [], zOrder: [] };
+    // Size to Content is on but an actor holds nothing yet: its typed Size lasts only until it does, so the row says so.
+    const emptySized = !!laidOut && actors.some((actor) => asksSizeToContent(actor) && !laidOut.contentSized(actor.id));
+    return { transform: withSize(sized ? actorSizeRow(actors, laidOut, {}, link, update, emptySized ? EMPTY_SIZE_TO_CONTENT_DESCRIPTION : undefined) : null), size: [], zOrder: [] };
   }
   const layoutIds = new Set(["actor-position", "actor-rotation", "actor-scale", "actor-z-order"]);
   const visuals = actors.every((actor) => actor.components.some((component) => isOverlayScaleSizedClass(component.classId)) && overlaySlotParentUsesPadding(actor));
@@ -513,7 +528,7 @@ export function componentSizeLimitPropertyRows(actorId: string, component: Seria
  * Rotation or Scale (its slot places and sizes it): a scale-sized visual shows Size, disabled on an axis its slot fills
  * or Size to Content sets and there showing its laid-out size; Z-Order stays. A free component shows Size (disabled,
  * showing its laid-out size, while Size to Content sizes it); one whose scale cannot size it keeps Scale. Until
- * `laidOut` is ready Size is empty. `write` applies a Size edit (its scale, or a 2D Text's wrap). `layer`: the Class is a
+ * `laidOut` is ready Size is empty. `write` applies a Size edit (its scale, a 2D Text's wrap, or its own Width and Height). `layer`: the Class is a
  * SceneLayerActor, so a free Sprite shows Size too.
  */
 export function slottedComponentTransformRows(rows: readonly PropertyRow[], component: SerializedComponent, siblings: readonly SerializedComponent[],
@@ -523,17 +538,21 @@ export function slottedComponentTransformRows(rows: readonly PropertyRow[], comp
   const sized = componentAsksSizeToContent(component) && (laidOut ? laidOut.contentSized(component.id) : true);
   const scale = rows.find((row) => row.id.endsWith("-scale"));
   const id = `${scale?.id.slice(0, -"-scale".length) ?? component.id}-size`;
-  const sizeRow = (status: { width?: string; height?: string }, text?: SerializedComponent): PropertyRow | null => {
+  // Size to Content is on but the component holds nothing yet: its typed Size lasts only until it does, so the row says so.
+  const emptySized = !parent && !!laidOut && !sized && componentAsksSizeToContent(component);
+  const sizeRow = (status: { width?: string; height?: string }, owner?: SerializedComponent): PropertyRow | null => {
     if (scale?.kind !== "vector3") return null;
-    const item = laidOut ? overlaySizeItem(laidOut, component.transform?.scale ?? [1, 1, 1], { actorId: component.id }, text) : undefined;
+    const item = laidOut ? overlaySizeItem(laidOut, component.transform?.scale ?? [1, 1, 1], { actorId: component.id }, owner) : undefined;
     if (!laidOut || !item) return pendingOverlaySizeRow(id, sizeReason(status));
     if (!(status.width && status.height) && !overlaySizeDrivable(item)) return null;
-    return overlaySizeRow(id, [item], { status, link: scaleLinkOf(scale), write: ([edit]) => { if (edit) write?.(edit); } });
+    return overlaySizeRow(id, [item], { status, link: scaleLinkOf(scale), ...(emptySized ? { description: EMPTY_SIZE_TO_CONTENT_DESCRIPTION } : {}),
+      write: ([edit]) => { if (edit) write?.(edit); } });
   };
   if (!parent) {
     if (!overlayComponentSizeCandidate(component, options.layer)) return [...rows];
-    // A stand-in holds only its component at its origin, so a text is resized by its wrap, as the box does.
-    const size = sizeRow(sized ? { width: STC_STATUS, height: STC_STATUS } : {}, RESIZED_TEXT.has(component.classId) ? component : undefined);
+    // A stand-in holds only its component at its origin, so a text is resized by its wrap, as the box does, and a
+    // component with its own Width and Height by those (`overlaySizeItem` reads which from its class).
+    const size = sizeRow(sized ? { width: STC_STATUS, height: STC_STATUS } : {}, component);
     return size ? rows.map((row) => row === scale ? size : row) : [...rows];
   }
   const schema = overlaySlotSchemaForComponent(parent, siblings), fills = slotFills(resolveOverlaySlot(component.properties.layoutSlot, schema), schema);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createActor, identitySerializedTransform, type SerializedActor } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import {
-  overlayComponentSizeCandidate, overlaySizeCandidate, overlaySizeDrivable, overlaySizeEdit, overlaySizePixels, overlaySizeRow, overlaySizeText, withOverlaySizeEdit,
+  overlayComponentSizeCandidate, overlaySizeCandidate, overlaySizeDrivable, overlaySizeEdit, overlayOwnSize, overlaySizePixels, overlaySizeRow, overlaySizeOwner, withOverlaySizeEdit,
   type OverlaySizeEdit, type OverlaySizeItem,
 } from "./overlay-size-rows";
 
@@ -50,6 +50,26 @@ describe("Size and Scale", () => {
     expect(overlaySizeDrivable({ ...text, scale: [0, 2, 1] })).toBe(false);
     expect(overlaySizeDrivable(item([0, 1]))).toBe(true);
     expect(overlaySizeDrivable(item([1, 1], { natural: [0, 1] }))).toBe(false);
+  });
+
+  it("sizes a component that has its own Width and Height through them, keeping its scale, so it is never stretched", () => {
+    // A 400 x 60 px Text Input at scale 1: 700 x 80 px writes its Width and Height, not a 1.75 x 1.33 scale.
+    const input = item([1, 1], { natural: [400, 60], own: { width: 400, height: 60 } });
+    expect(overlaySizeEdit(input, [700, 80])).toEqual({ size: { width: 700, height: 80 } });
+    expect(overlaySizeEdit(input, [400, 80])).toEqual({ size: { height: 80 } });
+    // Already stretched 2x under a 1.5x parent: the property is the drawn size over both, and the scale stays.
+    const stretched = item([2, -1], { natural: [400, 60], inherited: [1.5, 1.5], own: { width: 400, height: 60 } });
+    expect(overlaySizeEdit(stretched, [900, 90])).toEqual({ size: { width: expect.closeTo(300, 6) } });
+    // A list whose height is its items (Height Mode Content) has only its Width: the other axis is still its scale.
+    const list = item([1, 1], { natural: [400, 300], own: { width: 400 } });
+    expect(overlaySizeEdit(list, [500, 600])).toEqual({ scale: [1, 2, 1], size: { width: 500 } });
+    // Reset: scale 1 and the class's default Width and Height, which the row shows as its default.
+    const resized = item([2, 1], { natural: [700, 80], own: { width: 400, height: 60 } });
+    expect(overlaySizeEdit(resized, [0, 0], { reset: true })).toEqual({ scale: [1, 1, 1], size: { width: 400, height: 60 } });
+    const row = vector(overlaySizeRow("actor-size", [resized], { write: () => {} }));
+    expect(row).toMatchObject({ value: [1400, 80, 0], defaultValue: [400, 60, 0], description: "Drawn size in pixels; editing it sets this element's Width and Height." });
+    // Drawn at no scale, the property cannot be derived: it keeps Scale.
+    expect(overlaySizeDrivable({ ...input, scale: [0, 1, 1] })).toBe(false);
   });
 });
 
@@ -125,12 +145,28 @@ describe("Size candidates", () => {
 
   it("resizes a lone 2D Text by its wrap, and writes that wrap to it", () => {
     const text = { id: "t", classId: "2DTextComponent", properties: { text: "Hi" }, transform: identitySerializedTransform() };
-    expect(overlaySizeText(actor([text]))?.id).toBe("t");
+    expect(overlaySizeOwner(actor([text]))?.id).toBe("t");
     // Beside another visual, or moved within the actor, the actor itself is resized by its scale.
-    expect(overlaySizeText(actor([text, { id: "p", classId: "2DPanelComponent", properties: {} }]))).toBeUndefined();
-    expect(overlaySizeText(actor([{ ...text, transform: { ...identitySerializedTransform(), scale: [2, 1, 1] } }]))).toBeUndefined();
+    expect(overlaySizeOwner(actor([text, { id: "p", classId: "2DPanelComponent", properties: {} }]))).toBeUndefined();
+    expect(overlaySizeOwner(actor([{ ...text, transform: { ...identitySerializedTransform(), scale: [2, 1, 1] } }]))).toBeUndefined();
     const edited = withOverlaySizeEdit(actor([text]), { wrap: { wrapWidth: 120 } });
     expect(edited.components[0]!.properties).toEqual({ text: "Hi", wrapWidth: 120 });
+    expect(edited.transform).toEqual(identitySerializedTransform());
+  });
+
+  it("resizes a lone form control, Painter or virtualized list by its own Width and Height, and writes them to it", () => {
+    const part = (classId: string, properties: Record<string, unknown> = {}) => ({ id: "c", classId, properties, transform: identitySerializedTransform() });
+    expect(overlayOwnSize(part("2DTextInputComponent"))).toEqual({ width: 400, height: 60 });
+    expect(overlayOwnSize(part("2DPainterComponent"))).toEqual({ width: 1000, height: 1000 });
+    expect(overlayOwnSize(part("2DVirtualizedListComponent"))).toEqual({ width: 400, height: 400 });
+    expect(overlayOwnSize(part("2DVirtualizedGridComponent", { heightMode: "content" }))).toEqual({ width: 400 });
+    // A panel is its scale, a text its wrap, and another layout box keeps its scale.
+    for (const classId of ["2DPanelComponent", "2DTextComponent", "2DVerticalBoxComponent"]) expect(overlayOwnSize(part(classId))).toBeUndefined();
+    const input = part("2DTextInputComponent", { placeholder: "Name" });
+    expect(overlaySizeOwner(actor([input]))?.id).toBe("c");
+    expect(overlaySizeOwner(actor([input, { id: "p", classId: "2DPanelComponent", properties: {} }]))).toBeUndefined();
+    const edited = withOverlaySizeEdit(actor([input]), { size: { width: 700, height: 80 } });
+    expect(edited.components[0]!.properties).toEqual({ placeholder: "Name", width: 700, height: 80 });
     expect(edited.transform).toEqual(identitySerializedTransform());
   });
 });

@@ -19,7 +19,7 @@ import {
 import type { PropertyRow, Vector3Value } from "@haptic/editor-kit";
 import { LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
 import type { OverlayLaidOut } from "./overlay-laid-out";
-import { overlaySizeEdit, overlaySizeItem, overlaySizeText, withOverlaySizeEdit } from "./overlay-size-rows";
+import { overlaySizeEdit, overlaySizeItem, overlaySizeOwner, withOverlaySizeEdit } from "./overlay-size-rows";
 
 /**
  * Canvas rows of a top-level Scene Layer actor (`overlay-canvas-slot.ts`): its Anchors (Unreal's sixteen presets, and
@@ -74,7 +74,7 @@ const angleOf = (actor: SerializedActor) => {
 /** `actor` at a new design Position and drawn size (pixels): its Position, and a size edit as the Size row writes it. */
 function withPose(actor: SerializedActor, laidOut: OverlayLaidOut, position: readonly [number, number], sizePx: readonly [number, number]): SerializedActor {
   const moved = { ...actor, transform: { ...actor.transform, position: [position[0], position[1], actor.transform.position[2]] as [number, number, number] } };
-  const item = overlaySizeItem(laidOut, actor.transform.scale, { actorId: actor.id }, overlaySizeText(actor));
+  const item = overlaySizeItem(laidOut, actor.transform.scale, { actorId: actor.id }, overlaySizeOwner(actor));
   return item ? withOverlaySizeEdit(moved, overlaySizeEdit(item, sizePx)) : moved;
 }
 
