@@ -1,9 +1,11 @@
+import { movementColliderComponent } from "@haptic/core";
 export type PhysicsPairingWarning = {
   severity: "warning";
   code:
     | "physics.collider_without_body"
     | "physics.body_without_collider"
     | "physics.movement_conflict"
+    | "physics.movement_collider_missing"
     | "physics.mesh_collision_empty"
     | "physics.mesh_collision_2d";
   message: string;
@@ -15,6 +17,8 @@ export type PhysicsActorLike = {
   id: string;
   components: readonly {
     id: string;
+    /** The Class component an instance's component comes from. */
+    sourceId?: string;
     classId: string;
     properties?: Record<string, unknown>;
   }[];
@@ -103,7 +107,19 @@ export function physicsActorDiagnostics(
       }));
     }
     // Movement owns the actor's body: its own capsule, or a Rigid Body with its own colliders or that capsule.
-    return [];
+    // A Collider setting that names no capsule Collider of the actor leaves Movement its own Radius and Height.
+    const colliders = live.map((component) => ({ ...component, properties: component.properties ?? {} }));
+    return movements.flatMap((component) => {
+      const named = component.properties?.colliderComponentId;
+      if (typeof named !== "string" || !named || movementColliderComponent(colliders, named)) return [];
+      return [{
+        severity: "warning" as const,
+        code: "physics.movement_collider_missing" as const,
+        message: "Movement's Collider is missing or is not a capsule, so Movement uses its own Radius and Height. Choose a capsule Collider on this actor, or None.",
+        actorId: actor.id,
+        componentId: component.id,
+      }];
+    });
   }
   const is3d = context.physicsWorld !== "2d";
   const warnings: PhysicsPairingWarning[] = [];

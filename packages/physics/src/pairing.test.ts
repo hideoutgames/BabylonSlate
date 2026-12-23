@@ -68,6 +68,23 @@ describe("physicsActorDiagnostics", () => {
       { id: "collider", classId: "ColliderComponent" },
     ] })).toEqual([]);
   });
+
+  it("reports a Movement whose Collider setting names no capsule Collider of its actor", () => {
+    const capsule = { shape: { kind: "capsule", radius: 50, halfHeight: 85 } };
+    const actor = (collider: PhysicsActorLike["components"][number] | undefined, colliderComponentId: string | null) => ({ id: "runner", components: [
+      ...(collider ? [collider] : []),
+      { id: "motor", classId: "MovementComponent", properties: { colliderComponentId } },
+    ] });
+    const own = { id: "capsule", classId: "ColliderComponent", properties: capsule };
+    expect(physicsActorDiagnostics(actor(own, null))).toEqual([]);
+    expect(physicsActorDiagnostics(actor(own, "capsule"))).toEqual([]);
+    // A placed instance's Collider answers to the id of the Class component it comes from.
+    expect(physicsActorDiagnostics(actor({ ...own, id: "placed", sourceId: "capsule" }, "capsule"))).toEqual([]);
+    const missing = [expect.objectContaining({ severity: "warning", code: "physics.movement_collider_missing", actorId: "runner", componentId: "motor" })];
+    expect(physicsActorDiagnostics(actor(undefined, "capsule"))).toEqual(missing);
+    expect(physicsActorDiagnostics(actor({ ...own, properties: { shape: { kind: "sphere", radius: 50 } } }, "capsule"))).toEqual(missing);
+  });
+
   it("accepts an enabled runtime mesh as a rigid body's collision source", () => {
     const actor = { id: "mesh", components: [
       { id: "body", classId: "RigidBodyComponent", properties: {} },

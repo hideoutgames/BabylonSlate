@@ -71,6 +71,7 @@ export {
   quatToPlanarAngle,
   type ColliderLocalTransform,
 } from "./collider-bake";
+export { movementCapsule, type MovementCapsule } from "./movement-capsule";
 export {
   physicsActorDiagnostics,
   physicsActorsDiagnostics,

@@ -78,7 +78,7 @@ type Sample = { x: number; y: number; z: number; speed: number; grounded: boolea
 type Walk = { track: Sample[]; events: string[]; frame?: number };
 
 async function record(kind: Kind, scene: SerializedActor[], walker: [number, number, number], ticks: number,
-  { start = 5, jumpAt = -1 as number | number[], scripts = [] as CompiledScript[], input = { x: 1, y: 0, z: 0 }, motor = {} as Record<string, unknown>, each = "", rotation = IDENTITY, content = {} as Partial<Parameters<typeof createInProcessRuntime>[0]> } = {}): Promise<Walk> {
+  { start = 5, jumpAt = -1 as number | number[], scripts = [] as CompiledScript[], input = { x: 1, y: 0, z: 0 }, motor = {} as Record<string, unknown>, each = "", rotation = IDENTITY, scale = [1, 1, 1] as [number, number, number], components = [] as SerializedComponent[], content = {} as Partial<Parameters<typeof createInProcessRuntime>[0]> } = {}): Promise<Walk> {
   const rec: Walk = { track: [], events: [] };
   (globalThis as { __walk?: unknown }).__walk = rec;
   const commands: CommandMessage[] = [];
@@ -88,8 +88,8 @@ async function record(kind: Kind, scene: SerializedActor[], walker: [number, num
       name: "Walk", viewportMode: kind, folders: [],
       settings: { ...createDefaultSceneSettings(), physicsWorld: kind, gravity: [0, -9.81 * M, 0] },
       actors: [...scene, createActor("walker", "walker", {
-        classId: "Walker", transform: { position: walker, rotation, scale: [1, 1, 1] },
-        components: [{ id: "motor", classId: "MovementComponent", properties: motor }] as SerializedComponent[],
+        classId: "Walker", transform: { position: walker, rotation, scale },
+        components: [{ id: "motor", classId: "MovementComponent", properties: motor }, ...components] as SerializedComponent[],
       })],
     },
   });
@@ -129,6 +129,48 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body on the nativ
     // Input from tick 5, full speed 10 ticks later (Acceleration 3000).
     expectFullSpeed(track.slice(20));
     expect(track.slice(20).every((sample) => sample.grounded && Math.abs(sample.y - track[19]!.y) < 0.1)).toBe(true);
+  });
+
+  // The starter Mannequin's shape: the actor's origin at its feet and a capsule Collider lifted by half its height.
+  const feetCapsule = (id: string, sourceId?: string): SerializedComponent => ({
+    id, ...(sourceId ? { sourceId } : {}), classId: "ColliderComponent",
+    properties: { shape: { kind: kind === "2d" ? "capsule2d" : "capsule", radius: 0.3 * M, halfHeight: 0.6 * M } },
+    transform: { position: [0, 0.9 * M, 0], rotation: IDENTITY, scale: [1, 1, 1] },
+  } as SerializedComponent);
+
+  it.each([
+    ["its own id", "capsule", feetCapsule("capsule")],
+    ["the id of the Class component it comes from", "class-capsule", feetCapsule("capsule", "class-capsule")],
+  ])("stands with its origin on the ground on the capsule Collider that Movement names by %s", async (_, colliderComponentId, capsule) => {
+    const { track } = await record(kind, [ground("floor", kind, -50, 50)], [0, 2, 0], 150, { motor: { colliderComponentId }, components: [capsule] });
+    // The feet rest on y = 0 with the 1 cm skin; Movement's own capsule (Height 180, centred) would rest at 92.
+    expect(track[19]!.grounded).toBe(true);
+    expect(track[19]!.y).toBeGreaterThan(0.5);
+    expect(track[19]!.y).toBeLessThan(2.5);
+    expectFullSpeed(track.slice(20));
+    expect(track.slice(20).every((sample) => sample.grounded && Math.abs(sample.y - track[19]!.y) < 0.1)).toBe(true);
+  });
+
+  it("is stopped by a wall at the radius of the Collider it names, and by a ceiling at its height, both scaled with the actor", async () => {
+    // Scale 2: radius 60 and height 360 from the feet, where Movement's own capsule is 40 wide and reaches 90 up.
+    const scene = [ground("floor", kind, -50, 50), solid("wall", kind, [5.5 * M, 2 * M, 0], 0.5 * M, 2 * M)];
+    const { track } = await record(kind, scene, [0, 0.5 * M, 0], 150, { motor: { colliderComponentId: "capsule" }, components: [feetCapsule("capsule")], scale: [2, 2, 2] });
+    // The wall's face is x = 500: the capsule's side stops 60 short of it, with the skin.
+    expect(track.at(-1)!.x).toBeGreaterThan(437);
+    expect(track.at(-1)!.x).toBeLessThan(440.5);
+    const low = await record(kind, [ground("floor", kind, -50, 50), solid("ceiling", kind, [5 * M, 3.2 * M, 0], 2 * M, 0.2 * M)], [0, 0.5 * M, 0], 150,
+      { motor: { colliderComponentId: "capsule" }, components: [feetCapsule("capsule")], scale: [2, 2, 2] });
+    // The ceiling's underside is y = 300, lower than the 360 the capsule stands tall: it cannot walk under it.
+    expect(low.track.at(-1)!.x).toBeLessThan(3 * M - 55);
+  });
+
+  it("falls back to its own Radius and Height when the Collider it names is gone or is no capsule", async () => {
+    const box = { id: "box", classId: "ColliderComponent", properties: { shape: kind === "2d" ? { kind: "box2d", halfExtents: { x: 10, y: 10 } } : { kind: "box", halfExtents: { x: 10, y: 10, z: 10 } } } } as SerializedComponent;
+    for (const [colliderComponentId, components] of [["gone", []], ["box", [box]]] as const) {
+      const { track } = await record(kind, [ground("floor", kind, -50, 50)], STAND, 60, { motor: { colliderComponentId }, components: [...components] });
+      expect(track.at(-1)!.grounded).toBe(true);
+      expect(Math.abs(track.at(-1)!.y - 91.5)).toBeLessThan(1);
+    }
   });
 
   it("walks at Max Speed from a start on a platform's edge", async () => {

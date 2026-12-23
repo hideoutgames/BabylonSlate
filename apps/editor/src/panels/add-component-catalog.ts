@@ -1,4 +1,4 @@
-import { CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType } from "@haptic/core";
+import { movementColliderCandidates, CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType } from "@haptic/core";
 import type { PhysicsWorldKind, SerializedComponent, SerializedScene, ViewportMode } from "@haptic/core";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
 import { humanizePropertyLabel, walkAncestry } from "@haptic/editor-kit";
@@ -185,6 +185,11 @@ export function defaultPropertiesFor(
     // Zero offsets leave the mesh unchanged until a control moves.
     const mesh = siblings.find((component) => component.classId === "MeshComponent");
     return mesh ? { ...defaults, targetMeshComponentId: mesh.id, enabled: true } : defaults;
+  }
+  if (classId === "MovementComponent") {
+    // The actor's one capsule Collider is its capsule: a character whose origin is at its feet stands on them.
+    const capsules = movementColliderCandidates(siblings);
+    return capsules.length === 1 ? { ...defaults, colliderComponentId: capsules[0]!.id } : defaults;
   }
   if (classId !== "ColliderComponent") return defaults;
   const shape = defaults.shape as { kind: Parameters<typeof fittedColliderShape>[0] };

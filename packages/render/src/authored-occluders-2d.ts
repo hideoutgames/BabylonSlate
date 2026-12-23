@@ -1,9 +1,9 @@
 import { collision2DLightOutlines, spriteCollision2DFrame, tilemapLightOutlines, tilemapTilesetGuids } from "@haptic/assets";
 import {
-  collision2DBlocksLight, MIN_BLOCKING_VOLUME_HALF_EXTENT, parseMovementProperties, resolvePixelsPerUnit, VOLUME_UNIT_SIZE,
+  collision2DBlocksLight, MIN_BLOCKING_VOLUME_HALF_EXTENT, movementColliderComponent, parseMovementProperties, resolvePixelsPerUnit, VOLUME_UNIT_SIZE,
   type SerializedActor, type SerializedTransform,
 } from "@haptic/core";
-import { colliderShapeOutline2D, parseColliderProperties, parseRigidBodyProperties, transformOutlines2D, type Occluder2DShape } from "@haptic/physics";
+import { colliderShapeOutline2D, movementCapsule, parseColliderProperties, parseRigidBodyProperties, transformOutlines2D, type Occluder2DShape } from "@haptic/physics";
 import { spritePayloadFor, type MeshAssetContext } from "./mesh-assets";
 
 const local = (transform: SerializedTransform | undefined) => ({
@@ -87,10 +87,16 @@ function bodyOccluders(actor: SerializedActor, pose: AuthoredBodyPose, solid: bo
   if (movements.length !== 1 || has("NavAgentComponent") || has("RagdollComponent") || has("WaterBuoyancyComponent") || motion === "static") return outlines;
   if (motion === "dynamic" && (solid || volume)) return outlines;
   const props = parseMovementProperties(movements[0]!.properties);
-  const capsule = colliderShapeOutline2D({ kind: "capsule2d", radius: props.radius, halfHeight: Math.max(0, props.height / 2 - props.radius) });
+  // The capsule Collider that Movement names gives the capsule its size and its centre.
+  const named = movementColliderComponent(actor.components, props.colliderComponentId);
+  let shape: ReturnType<typeof parseColliderProperties>["shape"] | undefined;
+  try { shape = named ? parseColliderProperties(named.properties, "2d").shape : undefined; } catch { shape = undefined; }
+  const pose2d = named ? local(named.transform) : undefined;
+  const { radius, height, center } = movementCapsule(props, shape && pose2d ? { shape, position: pose2d.position, scale: pose2d.scale } : null, { x: pose.scale.x, y: pose.scale.y, z: 1 });
+  const capsule = colliderShapeOutline2D({ kind: "capsule2d", radius, halfHeight: Math.max(0, height / 2 - radius) });
   // Upright in the world: turned back by the actor's angle in its body's frame.
   if (capsule) outlines.push(...transformOutlines2D([capsule], {
-    position: { x: 0, y: 0, z: 0 },
+    position: center,
     rotation: { x: 0, y: 0, z: Math.sin(-pose.angle / 2), w: Math.cos(-pose.angle / 2) },
     scale: { x: 1, y: 1, z: 1 },
   }));

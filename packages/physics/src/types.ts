@@ -221,6 +221,11 @@ export type CharacterControllerDesc = {
   /** Upright capsule dimensions in world units; height includes both rounded ends. */
   radius?: number;
   height?: number;
+  /**
+   * The capsule's centre in the body's frame, turned by the body's rotation; the body's origin when left out. A
+   * backend that moves the body's own solid collider (Rapier, the software backend) reads that collider's offset.
+   */
+  center?: Vec3;
   maxSlopeAngle?: number;
   groundSnapDistance?: number;
   /**

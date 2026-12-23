@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CAMERA_FIELD_OF_VIEW,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
+  type SerializedComponent,
 } from "@haptic/core";
 import {
   ADDABLE_COMPONENT_CLASSES,
@@ -97,6 +98,22 @@ describe("Add Component catalog", () => {
     ];
     expect(defaultPropertiesFor("DeformerComponent", "3d", "3d", siblings)).toMatchObject({ targetMeshComponentId: "body", enabled: true });
     expect(defaultPropertiesFor("DeformerComponent")).toMatchObject({ targetMeshComponentId: "", enabled: false });
+  });
+
+  it("gives a new Movement the actor's capsule Collider only when there is exactly one", () => {
+    // Shaped like the starter Mannequin: a capsule Collider lifted by half its height beside a kinematic Rigid Body.
+    const capsule = (id: string) => ({
+      id, classId: "ColliderComponent", properties: { shape: { kind: "capsule", radius: 50, halfHeight: 85 } },
+      transform: { position: [0, 135, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    } as SerializedComponent);
+    const body = { id: "rigid-body", classId: "RigidBodyComponent", properties: { motionType: "kinematic" } };
+    const box = { id: "box", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 1, y: 1, z: 1 } } } };
+    expect(defaultPropertiesFor("MovementComponent", "3d", "3d", [body, box, capsule("collider")]).colliderComponentId).toBe("collider");
+    expect(defaultPropertiesFor("MovementComponent", "2d", "2d", [{ ...capsule("flat"), properties: { shape: { kind: "capsule2d", radius: 50, halfHeight: 85 } } }]).colliderComponentId).toBe("flat");
+    // None: Movement keeps its own Radius and Height.
+    expect(defaultPropertiesFor("MovementComponent").colliderComponentId).toBeNull();
+    expect(defaultPropertiesFor("MovementComponent", "3d", "3d", [body, box]).colliderComponentId).toBeNull();
+    expect(defaultPropertiesFor("MovementComponent", "3d", "3d", [capsule("a"), capsule("b")]).colliderComponentId).toBeNull();
   });
 
   it("seeds Sprite and Tilemap asset-guid defaults", () => {
