@@ -113,8 +113,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         const next = createText2DMesh(scene, `${name}:${id}`, {
           text, renderer: "bitmap", size: p.fontSize, color: Color3.FromHexString(p.textColor).asArray(),
           alignment: "center", verticalAlignment: "center", wrapWidth: singleLine ? 0 : width, wrapHeight: height, hitTest: "ignore",
-        }, assets);
-        next.parent = mesh;
+        }, assets, { parent: mesh });
         for (const child of [next, ...next.getChildMeshes()]) {
           child.isPickable = false;
           child.metadata = { ...child.metadata, uiControl2DDecoration: true };
