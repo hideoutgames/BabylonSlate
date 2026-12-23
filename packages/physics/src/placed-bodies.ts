@@ -11,11 +11,13 @@ const ORDERED_FROM = 32;
  * many of a large one are ordered along X first, so each search meets only its neighbours.
  */
 export class PlacedBodies<T> {
+  private readonly bodies: readonly Placed<T>[];
   private readonly ordered: { placed: Placed<T>; index: number }[] | null;
   private readonly furthestReach: number;
   private readonly near: { placed: Placed<T>; index: number }[] = [];
 
-  constructor(private readonly bodies: readonly Placed<T>[], searches: number) {
+  constructor(bodies: readonly Placed<T>[], searches: number) {
+    this.bodies = bodies;
     const ordered = bodies.length >= ORDERED_FROM && searches >= ORDERED_FROM;
     this.ordered = ordered
       ? bodies.map((placed, index) => ({ placed, index })).sort((a, b) => a.placed.position.x - b.placed.position.x)
