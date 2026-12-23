@@ -41,7 +41,7 @@ Sends an actor toward a destination along the navigation mesh.
   - The destination is farther from the mesh than 400 units (4 m).
   - The actor is not standing on the mesh.
 - When no route on the mesh leads to the destination, for example because it is on a separate island, the actor walks as close as it can get, Play warns the same way, and **On Finished** runs with **Failed** once the actor stops. When you repeat **Move to** toward a moving target, the warning can come up to 30 ticks (half a second) after the target loses its route.
-- The same happens when a Dynamic [NavMesh Blocker](../../components/nav-mesh-blocker.md) or [Add Obstacle](add-obstacle.md) closes the way, or the destination itself, while the actor walks. If the way opens again within half a second after the actor stopped, it goes on instead.
+- The same happens when a Dynamic [NavMesh Blocker](../../components/nav-mesh-blocker.md) or [Add Obstacle](add-obstacle.md) closes the way, or the destination itself, while the actor walks. If the way opens again within half a second after the actor stopped, it goes on instead. After **Failed**, it stays where it is until the next Move to, even when the way opens.
 - When a blocker covers the ground under the actor and there is no other ground near, the actor stands still and Play warns. The move goes on once the ground is free again.
 - Wire **On Finished** back to an earlier node to walk again, for example to patrol between two points. Such a wire is followed once whatever **Out** started has ended.
 - In a loop, the next pass starts once **On Finished** has run, and a [Break](break.md) after **On Finished** leaves the loop.

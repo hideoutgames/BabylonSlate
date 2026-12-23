@@ -522,6 +522,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       if (!outcome) continue;
       // Without an On Finished to tell, a stranded agent goes on should a way open later.
       walk.ended = !walk.task && (outcome === "Success" || this.activeMoves.has(actorGuid));
+      // The crowd keeps a target it cannot reach, and would take the agent there once the way opens.
+      if (walk.ended && outcome === "Failed") nav.stopAgent(this.navAgentByActor.get(actorGuid)!);
       this.endMove(actorGuid, outcome);
     }
     if (this.moveRequests.size === 0) return;
