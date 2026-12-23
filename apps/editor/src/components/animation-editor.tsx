@@ -548,7 +548,7 @@ export function AnimationEditor({
         timed
         bones
         attachPoints={attachPoints}
-        newEventTimeMs={editing?.clock.get() ?? 0}
+        newEventTimeMs={editing?.clock.get}
         selectedIds={editing?.selectedEventIds}
         mergeKeyPrefix="animation:event"
         onChange={

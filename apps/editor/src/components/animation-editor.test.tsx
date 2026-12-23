@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { AnimationEditingProvider, useOptionalAnimationEditing } from "../context/animation-editing-context";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { AnimationEditor, AnimationPreview, AnimationPreviewPanel } from "./animation-editor";
 
@@ -82,6 +83,25 @@ describe("AnimationEditor events", () => {
     expect(lastPayload(onChange).events).toEqual([
       { id: "event-1", name: "Event", timeMs: 0, durationMs: 0, triggerWeight: 0.5, action: null },
     ]);
+  });
+
+  it("adds an event at the playhead as it stands on the tap", () => {
+    const onChange = vi.fn();
+    let seek: (timeMs: number) => void = () => {};
+    const Playhead = () => {
+      const clock = useOptionalAnimationEditing()!.clock;
+      seek = (timeMs) => clock.seek(timeMs);
+      return null;
+    };
+    render(
+      <AnimationEditingProvider>
+        <Playhead />
+        <AnimationEditor payload={walk} onChange={onChange} />
+      </AnimationEditingProvider>,
+    );
+    act(() => seek(420));
+    fireEvent.click(screen.getByTestId("animation-events-add"));
+    expect(lastPayload(onChange).events).toEqual([expect.objectContaining({ id: "event-1", timeMs: 420 })]);
   });
 
   it("edits an event's name, time and window length, each field one undo step", () => {
