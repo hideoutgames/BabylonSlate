@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { AudioClips, AudioDetails, AudioPreview } from "./audio-editor";
 
 const audioIO = vi.hoisted(() => ({
-  pick: vi.fn(async () => [{ name: "new.wav", bytes: new Uint8Array([1, 2, 3]) }]),
+  // A WAV by its signature.
+  pick: vi.fn(async () => [{ name: "new.wav", bytes: new TextEncoder().encode("RIFF0000WAVE") }]),
   read: vi.fn(async () => new Uint8Array([1, 2, 3, 4])),
   write: vi.fn(async () => {}),
   remove: vi.fn(async () => {}),
@@ -70,6 +71,24 @@ describe("Audio editor docks", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("cover.png is not a WAV, MP3 or OGG file."));
     expect(audioIO.write).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("refuses an audio file name whose contents are not audio, as Import does", async () => {
+    const onChange = vi.fn();
+    render(<AudioClips path="assets/Jump.hasset" assetName="Jump" payload={{ clips: [{ chunkId: "source", name: "Jump", weight: 1 }] }} onChange={onChange} />);
+    for (const bytes of [new Uint8Array(), new Uint8Array([7, 9, 200, 31, 5, 8])]) {
+      audioIO.pick.mockResolvedValueOnce([{ name: "noise.wav", bytes }]);
+      fireEvent.click(screen.getByTestId("audio-add-clip"));
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("The file is not MP3, WAV or Ogg audio"));
+      await waitFor(() => expect(screen.getByTestId("audio-add-clip").hasAttribute("disabled")).toBe(false));
+    }
+    expect(audioIO.write).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("audio-add-clip"));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ clips: [expect.anything(), expect.objectContaining({ name: "new" })] })));
+    expect(audioIO.write).toHaveBeenCalledWith("assets/Jump.hasset", expect.any(String), expect.anything(), "audio/wav", expect.anything());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps the clip listed when its project storage removal fails", async () => {
