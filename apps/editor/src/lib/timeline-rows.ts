@@ -131,6 +131,8 @@ export interface TimelineRowsOptions extends TimelineRowStructureOptions {
 
 /** Each property track row's authored value, which its playhead value falls back to. */
 const authoredValues = new WeakMap<TimelineRowModel, unknown>();
+/** Each structure row's last row with a value (`timelineRowValues`). */
+const valuedRows = new WeakMap<TimelineRowModel, TimelineRowModel>();
 
 function trackRow(
   object: TimelineObjectTrack,
@@ -168,9 +170,9 @@ function trackValueAt(row: TimelineRowModel, time: number, assetName?: (guid: st
 }
 
 /**
- * The rows with each property track's value at `time`. `previous` is an
- * earlier result for the same `structure`: its rows whose value is unchanged
- * are reused, and so is the list when every row is.
+ * The rows with each property track's value at `time`. A structure row whose
+ * value is unchanged gives the same row as before, and `previous`, an earlier
+ * result, is returned itself when every row is the same.
  */
 export function timelineRowValues(
   structure: readonly TimelineRowModel[],
@@ -178,16 +180,27 @@ export function timelineRowValues(
   assetName?: (guid: string) => string | undefined,
   previous?: readonly TimelineRowModel[],
 ): readonly TimelineRowModel[] {
-  let reused = previous?.length === structure.length;
-  const rows = structure.map((row, index) => {
+  const rows = structure.map((row) => {
     if (row.kind !== "track" || !row.track) return row;
     const value = trackValueAt(row, time, assetName);
-    const before = previous?.[index];
-    if (before && before.id === row.id && before.value === value) return before;
-    reused = false;
-    return { ...row, value };
+    const before = valuedRows.get(row);
+    if (before && before.value === value) return before;
+    const valued = { ...row, value };
+    valuedRows.set(row, valued);
+    return valued;
   });
-  return reused && previous ? previous : rows;
+  return previous?.length === rows.length && rows.every((row, index) => row === previous[index]) ? previous : rows;
+}
+
+/** Whether two rows of one id show the same; a track's keys and gradient follow from the track itself. */
+function sameRow(a: TimelineRowModel, b: TimelineRowModel): boolean {
+  return (["kind", "objectId", "actor", "track", "eventTrack", "label", "value", "connect", "muted", "expanded", "problem"] as const)
+    .every((name) => a[name] === b[name]) &&
+    a.keys.length === b.keys.length &&
+    a.keys.every((key, index) => {
+      const other = b.keys[index]!;
+      return key.id === other.id && key.time === other.time && key.shape === other.shape && key.label === other.label;
+    });
 }
 
 /** The rows the Timeline lists, with each track's value at `options.time`. */
@@ -198,9 +211,10 @@ export function timelineRows(options: TimelineRowsOptions): readonly TimelineRow
 /**
  * The rows the Timeline lists, without the playhead: labels, problems, keys,
  * gradients and connections. Property track values are left for
- * `timelineRowValues`, so a playhead move does not rebuild them.
+ * `timelineRowValues`, so a playhead move does not rebuild them. Rows that
+ * show the same as in `previous`, an earlier result, keep their identity.
  */
-export function timelineRowStructure(options: TimelineRowStructureOptions): TimelineRowModel[] {
+export function timelineRowStructure(options: TimelineRowStructureOptions, previous: readonly TimelineRowModel[] = []): TimelineRowModel[] {
   const { scene, clip, collapsed, filter, actorName, context } = options;
   const needle = filter.trim().toLowerCase();
   const rows: TimelineRowModel[] = [];
@@ -234,7 +248,15 @@ export function timelineRowStructure(options: TimelineRowStructureOptions): Time
     for (const entry of tracks) rows.push(trackRow(object, actor, entry.track, entry.label, entry.problem, options));
   }
   rows.push(...eventRows(options));
-  return rows;
+  if (previous.length === 0) return rows;
+  const before = new Map(previous.map((row) => [row.id, row]));
+  return rows.map((row) => {
+    const old = before.get(row.id);
+    if (!old || !sameRow(old, row)) return row;
+    // A Class variable's default can change while the row's own actor and track stay.
+    authoredValues.set(old, authoredValues.get(row));
+    return old;
+  });
 }
 
 /** An event key's label: its first input's value, or the event's name when it has no inputs. */

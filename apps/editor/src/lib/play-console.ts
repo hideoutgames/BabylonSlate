@@ -25,13 +25,16 @@ export function playConsoleCommands(
   return [...registry.list()];
 }
 
-function pushUnique(target: string[], value: string | undefined): void {
-  const next = value?.trim();
-  if (!next) return;
-  if (target.some((entry) => entry.toLowerCase() === next.toLowerCase())) {
-    return;
+/** The names in order, trimmed, without empty ones or ones an earlier name matches in any letter case. */
+function uniqueNames(values: ReadonlyArray<string | undefined>): string[] {
+  const byKey = new Map<string, string>();
+  for (const value of values) {
+    const name = value?.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (!byKey.has(key)) byKey.set(key, name);
   }
-  target.push(next);
+  return [...byKey.values()];
 }
 
 export function playConsoleCompletionContext(options: {
@@ -45,22 +48,15 @@ export function playConsoleCompletionContext(options: {
     id: string;
   }>;
 }): ConsoleCompletionContext {
-  const sceneNames: string[] = [];
-  pushUnique(sceneNames, options.scene?.name);
-  pushUnique(sceneNames, options.sceneAssetGuid);
-  for (const entry of options.scenes ?? []) {
-    pushUnique(sceneNames, entry.scene.name);
-    pushUnique(sceneNames, entry.guid);
-  }
-  const actors: string[] = [];
-  for (const node of options.inspectNodes ?? []) {
-    if (node.kind !== "actor") continue;
-    pushUnique(actors, node.label);
-    pushUnique(actors, node.id);
-  }
   return {
-    scenes: sceneNames,
-    actors,
+    scenes: uniqueNames([
+      options.scene?.name,
+      options.sceneAssetGuid,
+      ...(options.scenes ?? []).flatMap((entry) => [entry.scene.name, entry.guid]),
+    ]),
+    actors: uniqueNames(
+      (options.inspectNodes ?? []).flatMap((node) => (node.kind === "actor" ? [node.label, node.id] : [])),
+    ),
     commands: options.commands.map((command) => command.name),
   };
 }
