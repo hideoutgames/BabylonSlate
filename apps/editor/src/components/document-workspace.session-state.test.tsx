@@ -302,7 +302,8 @@ describe("a project search result", () => {
     state.search.pendingTarget = { kind: "scene-actor", scenePath: level, sceneType: "Scene", actorId: "guard" };
     rerender(editor());
     expect(state.setSceneMode.mock.calls).toEqual([[levelId, "design"]]);
-    expect(view(levelId).getByTestId("selected").textContent).toBe("guard");
+    // Script mode keeps the viewport's docks mounted behind its own.
+    expect(screen.getAllByTestId("selected").map((element) => element.textContent)).toEqual(["guard", "guard"]);
   });
 
   it("opens a function at its node, selecting no member, and leaves another Scene mode alone for an actor", async () => {
