@@ -22,7 +22,7 @@ import type { JournalBuffer } from "../lib/journal-buffer";
 import { assertWritableUnderLock, lockedWriteRefusal } from "../lib/locked-writes";
 import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import type { ProjectSaveState } from "../lib/project-save-state";
-import { assertFilesChangeable } from "../lib/source-control-file-ops";
+import { assertFilesChangeable } from "../lib/file-change-refusal";
 import type { DocumentContent, DocumentService, OpenDocument } from "../services/document-service";
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";

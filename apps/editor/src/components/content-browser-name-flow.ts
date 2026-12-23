@@ -14,7 +14,8 @@ import {
 import { caseOnlyNameMessage, safeFolderName } from "@haptic/core";
 import { primeSoftKeyboard } from "@haptic/editor-kit";
 import type { useDocumentActions, useSourceControl } from "../context/document-context";
-import { applyLockTransfers, fileChangeRefusal } from "../lib/source-control-file-ops";
+import { fileChangeRefusal } from "../lib/file-change-refusal";
+import { applyLockTransfers } from "../lib/source-control-file-ops";
 import {
   freeFolderName,
   parentFolderPath,

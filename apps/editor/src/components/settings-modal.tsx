@@ -104,7 +104,7 @@ import {
 } from "../lib/settings-search";
 import { SettingsField } from "./settings-field";
 import { projectSettingDefaults, settingReset } from "../lib/setting-reset";
-import { fileChangeRefusal } from "../lib/source-control-file-ops";
+import { fileChangeRefusal } from "../lib/file-change-refusal";
 import { useAuthoringLock } from "../lib/use-authoring-lock";
 
 export type SettingsScope = "project" | "engine";

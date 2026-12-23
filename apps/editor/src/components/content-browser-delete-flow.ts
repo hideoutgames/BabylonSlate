@@ -15,7 +15,8 @@ import { resolveTypeVisual } from "@haptic/editor-kit";
 import type { useDocumentActions, useProjectState, useSourceControl } from "../context/document-context";
 import type { OpenDocument } from "../services/document-service";
 import { classAssetReference, classDeletionCandidates, validateClassDeletionReplacements } from "../lib/class-deletion";
-import { containedAssetPaths, fileChangeRefusal, oursLockPaths } from "../lib/source-control-file-ops";
+import { fileChangeRefusal } from "../lib/file-change-refusal";
+import { containedAssetPaths, oursLockPaths } from "../lib/source-control-file-ops";
 import {
   assetDependenciesIncludingOpenDocuments,
   classIdFromClassAsset,

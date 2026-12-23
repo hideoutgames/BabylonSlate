@@ -43,7 +43,7 @@ import { BundledPluginsNotice } from "./bundled-plugins-notice";
 import { PluginExportDialog } from "./plugin-export-dialog";
 import { ExecuteScriptImportDialog } from "./execute-script-import-dialog";
 import { settingReset } from "../lib/setting-reset";
-import { assertFilesChangeable } from "../lib/source-control-file-ops";
+import { assertFilesChangeable } from "../lib/file-change-refusal";
 import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 

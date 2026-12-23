@@ -16,7 +16,7 @@ import {
 } from "../context/document-context";
 import type { EditorExtensionCommandDescriptor } from "../lib/editor-extension-host";
 import { resolvePluginIcon } from "../lib/plugin-icons";
-import { assertFilesChangeable } from "../lib/source-control-file-ops";
+import { assertFilesChangeable } from "../lib/file-change-refusal";
 import { ExtensionCommandDialog, ExtensionEditorDialog, ExtensionExportDialog } from "./project-extension-dialogs";
 import { SettingsSection } from "./settings-section";
 import { ProjectTrustField } from "./project-trust-field";
