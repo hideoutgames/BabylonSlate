@@ -25,5 +25,7 @@ import "@babylonjs/core/PostProcesses/passPostProcess";
 // createEffectForParticles: NodeMaterial particle effects (material-compiler, particle-system-factory).
 import "@babylonjs/core/Particles/particleSystemComponent";
 import { deferDepthPeelingResources } from "./idle-depth-peeling";
+import { buildEachBlockOnce } from "./node-material-build-walk";
 
 deferDepthPeelingResources();
+buildEachBlockOnce();
