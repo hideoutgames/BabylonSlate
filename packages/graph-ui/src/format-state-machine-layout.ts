@@ -11,6 +11,8 @@ export const FORMAT_TRANSITION_CLEARANCE = 32;
 const OBSTRUCTION_COST = 3;
 /** Ordering rounds; each must strictly lower the cost, so this only bounds the work. */
 const MAX_ORDER_ROUNDS = 32;
+/** Rounds of moving states clear without a new fewest obstructions before the best round so far is kept. */
+const CLEAR_PATIENCE = 8;
 /** Points sampled along a transition's curve to measure its distance from states. */
 const CURVE_SAMPLES = 24;
 
@@ -237,6 +239,8 @@ class LayeredGeometry {
   private readonly columnWidth: number[] = [];
   /** Indexes into `segments` of the transitions at each state. */
   private readonly touching = new Map<string, number[]>();
+  /** Each segment's sampled curve, by its index, until one of its states moves. */
+  private readonly curves: Array<readonly Point[] | undefined> = [];
   private readonly layers: FormatLayoutNode[][];
   private readonly segments: readonly Segment[];
   private readonly stateGap: number;
@@ -274,9 +278,16 @@ class LayeredGeometry {
     for (const node of layer) height += node.height;
     let y = -height / 2;
     for (const node of layer) {
-      this.positions.set(node.id, { x: this.columnX[index]! + (this.columnWidth[index]! - node.width) / 2, y });
+      this.place(node.id, this.columnX[index]! + (this.columnWidth[index]! - node.width) / 2, y);
       y += node.height + this.stateGap;
     }
+  }
+
+  private place(id: string, x: number, y: number): void {
+    const current = this.positions.get(id);
+    if (current?.x === x && current.y === y) return;
+    this.positions.set(id, { x, y });
+    for (const index of this.touching.get(id) ?? []) this.curves[index] = undefined;
   }
 
   private centre(id: string): Point {
@@ -292,8 +303,9 @@ class LayeredGeometry {
   }
 
   /** The drawn transition, sampled as a polyline. */
-  private curve(segment: Segment): Point[] {
-    return sampleCurve(formatStateMachineCurve(this.box(segment.from), this.box(segment.to)));
+  private curve(index: number): readonly Point[] {
+    const segment = this.segments[index]!;
+    return (this.curves[index] ??= sampleCurve(formatStateMachineCurve(this.box(segment.from), this.box(segment.to))));
   }
 
   private crosses(a: Segment, b: Segment): boolean {
@@ -314,11 +326,17 @@ class LayeredGeometry {
       for (let j = i + 1; j < this.segments.length; j += 1) {
         if (this.crosses(segment, this.segments[j]!)) total += 1;
       }
-      const curve = this.curve(segment);
-      for (const id of this.nodes.keys()) {
-        if (this.tooClose(segment, curve, id)) total += OBSTRUCTION_COST;
-      }
     }
+    return total + this.obstructions() * OBSTRUCTION_COST;
+  }
+
+  /** How many times a transition runs too close to a third state. */
+  private obstructions(): number {
+    let total = 0;
+    this.segments.forEach((segment, index) => {
+      const curve = this.curve(index);
+      for (const id of this.nodes.keys()) if (this.tooClose(segment, curve, id)) total += 1;
+    });
     return total;
   }
 
@@ -332,14 +350,14 @@ class LayeredGeometry {
         if (otherIndex === index || (mine.has(otherIndex) && otherIndex < index)) return;
         if (this.crosses(segment, other)) total += 1;
       });
-      const curve = this.curve(segment);
+      const curve = this.curve(index);
       for (const id of this.nodes.keys()) {
         if (this.tooClose(segment, curve, id)) total += OBSTRUCTION_COST;
       }
     }
     this.segments.forEach((segment, index) => {
       if (mine.has(index)) return;
-      const curve = this.curve(segment);
+      const curve = this.curve(index);
       if (this.tooClose(segment, curve, a)) total += OBSTRUCTION_COST;
       if (this.tooClose(segment, curve, b)) total += OBSTRUCTION_COST;
     });
@@ -429,16 +447,19 @@ class LayeredGeometry {
   /**
    * A transition still within the clearance of a third state moves that state out of its way, with the states
    * beyond it in its layer: down below the curve or up above it, whichever is shorter and leaves the transition's own
-   * states where they are. Repeats until every curve clears, within a bound.
+   * states where they are. Repeats until every curve clears. Some transitions cannot all clear and would push states
+   * apart for ever, so it stops once `CLEAR_PATIENCE` rounds bring no improvement and keeps the best round.
    */
   clearTransitions(): void {
     if (this.segments.length === 0) return;
-    const rounds = 4 * this.nodes.size + 8;
-    for (let round = 0; round < rounds; round += 1) {
+    let fewest = this.obstructions();
+    let best = new Map(this.positions);
+    for (let stale = 0; fewest > 0 && stale < CLEAR_PATIENCE; ) {
       let moved = false;
-      for (const segment of this.segments) {
+      this.segments.forEach((segment, index) => {
+        // Only other states move below, so the curve stays put.
+        const curve = this.curve(index);
         for (const id of this.nodes.keys()) {
-          const curve = this.curve(segment);
           if (!this.tooClose(segment, curve, id)) continue;
           const layer = this.layers[this.layerIndex.get(id)!]!;
           const position = layer.findIndex((node) => node.id === id);
@@ -450,13 +471,23 @@ class LayeredGeometry {
           const down = ends(below) ? Infinity : span.max + FORMAT_TRANSITION_CLEARANCE + 1 - box.y;
           const up = ends(above) ? Infinity : box.y + box.height - (span.min - FORMAT_TRANSITION_CLEARANCE - 1);
           if (down === Infinity && up === Infinity) continue;
-          if (down <= up) for (const node of below) this.positions.get(node.id)!.y += down;
-          else for (const node of above) this.positions.get(node.id)!.y -= up;
+          const shift = down <= up ? down : -up;
+          for (const node of down <= up ? below : above) {
+            const from = this.positions.get(node.id)!;
+            this.place(node.id, from.x, from.y + shift);
+          }
           moved = true;
         }
-      }
-      if (!moved) return;
+      });
+      if (!moved) break;
+      const left = this.obstructions();
+      if (left < fewest) {
+        fewest = left;
+        best = new Map(this.positions);
+        stale = 0;
+      } else stale += 1;
     }
+    for (const [id, position] of best) this.place(id, position.x, position.y);
   }
 }
 
@@ -516,7 +547,7 @@ function pointSegmentDistance(point: Point, a: Point, b: Point): number {
   return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
 }
 
-/** The shortest distance between a polyline and a box (0 when it enters the box). */
+/** The shortest distance between a polyline and a box (0 when it enters the box), over the parts that may be within the clearance. */
 function polylineBoxDistance(curve: readonly Point[], box: FormatLayoutBox): number {
   const corners: Point[] = [
     { x: box.x, y: box.y },
@@ -528,6 +559,13 @@ function polylineBoxDistance(curve: readonly Point[], box: FormatLayoutBox): num
   for (let i = 0; i + 1 < curve.length; i += 1) {
     const a = curve[i]!;
     const b = curve[i + 1]!;
+    if (
+      Math.max(a.x, b.x) < box.x - FORMAT_TRANSITION_CLEARANCE ||
+      Math.min(a.x, b.x) > box.x + box.width + FORMAT_TRANSITION_CLEARANCE ||
+      Math.max(a.y, b.y) < box.y - FORMAT_TRANSITION_CLEARANCE ||
+      Math.min(a.y, b.y) > box.y + box.height + FORMAT_TRANSITION_CLEARANCE
+    )
+      continue;
     if (segmentHitsBox(a, b, box)) return 0;
     best = Math.min(best, pointBoxDistance(a, box), pointBoxDistance(b, box));
     for (const corner of corners) best = Math.min(best, pointSegmentDistance(corner, a, b));
