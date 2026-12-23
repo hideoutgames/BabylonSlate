@@ -2055,9 +2055,14 @@ function validateUnknownNodeTypes(
     }));
 }
 
+/** What each pin of a node typed by an Enum or Structure is of it: the pin's id is the member's, which a message leaves out. */
+const MEMBER_PIN_OF: Readonly<Record<string, string>> = {
+  "enum.switch": "a case", "enum.select": "an option", "struct.make": "a field", "struct.break": "a field", "struct.setMembers": "a field",
+};
+
 /**
  * Saved wires that name a pin their node lacks (`LogicGraph.droppedEdges`): loading leaves them out, so they carry
- * nothing. An error for an execution wire (the node after it never runs from there) or a wire into a required input,
+ * nothing and the canvas does not draw them; Refresh Node on either node removes them. An error for an execution wire (the node after it never runs from there) or a wire into a required input,
  * else a warning (the input reads its default). A wire at a node of an unknown type is reported with that node.
  */
 function validateDroppedEdges(graph: LogicGraph, ctx: TypeContext, registry: ValidateOptions["registry"]): Diagnostic[] {
@@ -2076,11 +2081,13 @@ function validateDroppedEdges(graph: LogicGraph, ctx: TypeContext, registry: Val
       && (tp.mustBeSet === true || tp.requiredToRun !== undefined || tp.reference === "required" || tp.subject === true);
     const from = nodeTitle(source, registry);
     const to = nodeTitle(target, registry);
-    const [owner, missing] = tp ? [from, edge.sourcePinId] : [to, edge.targetPinId];
-    const named = `names pin "${missing}", which ${owner} does not have`;
+    const [owner, ownerTitle, missing] = tp ? [source, from, edge.sourcePinId] : [target, to, edge.targetPinId];
+    const member = MEMBER_PIN_OF[owner.typeId];
+    const named = member ? `is of ${member} ${ownerTitle} no longer has` : `names pin "${missing}", which ${ownerTitle} does not have`;
+    const remedy = "Choose Refresh Node on either node to remove the wire, then connect the pins you want.";
     const message = exec
-      ? `The execution wire from ${from} to ${to} ${named}, so ${to} never runs from it. Reconnect the wire to an existing pin, or delete it.`
-      : `The wire from ${from} to ${to}${tp ? ` input "${humanizePropertyLabel(tp.name)}"` : ""} ${named}, so ${to} reads ${required ? "nothing" : "its default"} there. Reconnect the wire to an existing pin, or delete it.`;
+      ? `The execution wire from ${from} to ${to} ${named}, so ${to} never runs from it. ${remedy}`
+      : `The wire from ${from} to ${to}${tp ? ` input "${humanizePropertyLabel(tp.name)}"` : ""} ${named}, so ${to} reads ${required ? "nothing" : "its default"} there. ${remedy}`;
     out.push(diagnostic({
       severity: exec || required ? "error" : "warning",
       code: "ref.missing_pin",

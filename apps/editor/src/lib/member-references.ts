@@ -227,6 +227,30 @@ function hasPinDefault(node: GraphNode, pinId: string): boolean {
   return node.data[`default:${pinId}`] !== undefined;
 }
 
+/**
+ * The pin a Switch or Select node has for an Enum member, or a Make, Break or Set Members node for a Structure field, and
+ * the end its wires have there; undefined for any other node.
+ */
+function memberPin(node: GraphNode, target: ValueTarget): { pinId: string; side: "source" | "target" } | undefined {
+  if (target.kind === "enumMember") {
+    if (node.data.enumGuid !== target.enumGuid) return undefined;
+    if (node.type === "enum.switch") return { pinId: enumSwitchCasePinId(target.memberId), side: "source" };
+    if (node.type === "enum.select") return { pinId: selectOptionPinId(target.memberId), side: "target" };
+    return undefined;
+  }
+  if (node.data.structGuid !== target.structGuid) return undefined;
+  if (node.type === "struct.make") return { pinId: memberArgPinId(target.fieldId, MAKE_FIXED_PINS), side: "target" };
+  if (node.type === "struct.break") return { pinId: memberArgPinId(target.fieldId, BREAK_FIXED_PINS), side: "source" };
+  if (node.type === "struct.setMembers") return { pinId: memberArgPinId(target.fieldId, SET_MEMBERS_FIXED_PINS), side: "target" };
+  return undefined;
+}
+
+/** Whether a node wires the pin it has for the member or field, or holds a typed value for it. */
+function usesMemberPin(node: GraphNode, target: ValueTarget, slice: GraphSlice): boolean {
+  const pin = memberPin(node, target);
+  return pin !== undefined && (edgeTouches(slice, node.id, pin.pinId, pin.side) || (pin.side === "target" && hasPinDefault(node, pin.pinId)));
+}
+
 /** Input pins whose stored default holds the Enum member or sets the Structure field, at any depth. */
 function holdsTypedDefault(node: GraphNode, pins: readonly MemberReferencePin[], target: ValueTarget, fieldsOf: FieldsOf): boolean {
   return pins.some((pin) => {
@@ -278,32 +302,12 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
       // Sort Array by Field and Find Array Item by Field store only the field they work on, by its id (unique to its
       // Structure): the Structure is their wire's, which documents do not store.
       if (STRUCT_FIELD_NODE_IDS.has(node.type)) return node.data.fieldId === target.fieldId;
-      if (node.data.structGuid !== target.structGuid) return false;
-      if (node.type === "struct.make") {
-        const pinId = memberArgPinId(target.fieldId, MAKE_FIXED_PINS);
-        return edgeTouches(ctx.slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
-      }
-      if (node.type === "struct.break") {
-        return edgeTouches(ctx.slice, node.id, memberArgPinId(target.fieldId, BREAK_FIXED_PINS), "source");
-      }
-      if (node.type === "struct.setMembers") {
-        const pinId = memberArgPinId(target.fieldId, SET_MEMBERS_FIXED_PINS);
-        return edgeTouches(ctx.slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
-      }
-      return false;
+      return usesMemberPin(node, target, ctx.slice);
     }
     case "enumMember": {
       if (holdsTypedDefault(node, ctx.pinsOf(node), target, ctx.fieldsOf)) return true;
-      if (node.data.enumGuid !== target.enumGuid) return false;
-      if (node.type === "enum.make") return node.data.value === target.memberId;
-      if (node.type === "enum.switch") {
-        return edgeTouches(ctx.slice, node.id, enumSwitchCasePinId(target.memberId), "source");
-      }
-      if (node.type === "enum.select") {
-        const pinId = selectOptionPinId(target.memberId);
-        return edgeTouches(ctx.slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
-      }
-      return false;
+      if (node.type === "enum.make") return node.data.enumGuid === target.enumGuid && node.data.value === target.memberId;
+      return usesMemberPin(node, target, ctx.slice);
     }
     case "interfaceMethod":
       return node.type === "interface.call" && node.data.interfaceGuid === target.interfaceGuid &&
@@ -692,9 +696,8 @@ export type TypeMemberRemoval =
  * and event-track values, node pin defaults and Make Enum, at any depth inside Arrays, Maps and Structures. An Enum
  * member's values take `replacement` (the id of the member values fall back to); a Map key is kept when the Map already
  * has `replacement` as a key, so no entry is lost. A Structure field's key is removed from every record of its
- * Structure, and a Make or Set Members node's typed value for it. A rename rewrites nothing, since values hold ids.
- * Switch and Select, and Make and Break wires, are left: hydration drops the member's pin, and validation reports a
- * wire left on it. Returns the documents that changed (or kept a key, with `includeUnchanged`).
+ * Structure. The pin a node has for the member or field (`memberPin`) loses its wires and typed value. A rename rewrites
+ * nothing, since values hold ids. Returns the documents that changed (or kept a key, with `includeUnchanged`).
  */
 export function rewriteTypeMemberValues(
   removal: TypeMemberRemoval,
@@ -747,12 +750,14 @@ export function rewriteTypeMemberValues(
           node.data.value = replacement;
           changed.add(node);
         }
-        if (target.kind === "structField" && (node.type === "struct.make" || node.type === "struct.setMembers") && node.data.structGuid === target.structGuid) {
-          const key = `default:${memberArgPinId(target.fieldId, node.type === "struct.make" ? MAKE_FIXED_PINS : SET_MEMBERS_FIXED_PINS)}`;
-          if (Object.hasOwn(node.data, key)) {
-            delete node.data[key];
-            changed.add(node);
-          }
+        // The pin goes with its member: hydration drops it, and a wire left on it would show nowhere.
+        const pin = memberPin(node, target);
+        if (pin && usesMemberPin(node, target, slice)) {
+          slice.edges = slice.edges.filter((edge) => pin.side === "source"
+            ? edge.source !== node.id || edge.sourceHandle !== pin.pinId
+            : edge.target !== node.id || edge.targetHandle !== pin.pinId);
+          delete node.data[`default:${pin.pinId}`];
+          changed.add(node);
         }
       }
     });

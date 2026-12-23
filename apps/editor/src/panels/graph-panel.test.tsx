@@ -905,6 +905,42 @@ describe("Graph panel", () => {
     expect(change).toHaveBeenCalledTimes(1);
   });
 
+  it("removes a wire to a pin its node no longer has, which the canvas cannot show, with Refresh Node on that node", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Refresh Wires", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const wire = (id: string, source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id, source, sourceHandle, target, targetHandle });
+    const live = wire("live", "begin", "execOut", "log", "execIn");
+    // The Switch's case for an Enum member that was deleted in another copy of the project.
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "log", type: "debug.log", position: { x: 300, y: 0 }, data: {} },
+        { id: "switch", type: "enum.switch", position: { x: 0, y: 300 }, data: { enumGuid: "mode", members: [{ id: "a", name: "A" }] } },
+      ],
+      edges: [live, wire("gone", "switch", "case:b", "log", "execIn")],
+    }));
+    const node = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
+    await waitFor(() => expect(node("switch")).toBeTruthy());
+    const refresh = async (id: string) => {
+      fireEvent.contextMenu(node(id)!.firstElementChild!);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Refresh Node" }));
+    };
+    const wires = () => openContent<SerializedGraph>(MAIN_CLASS_ID).edges.map((edge) => edge.id);
+    // Another node's refresh is not about that wire.
+    await refresh("begin");
+    expect(wires()).toEqual(["live", "gone"]);
+    await refresh("switch");
+    await waitFor(() => expect(wires()).toEqual(["live"]));
+  });
+
   it("promotes an output pin to a Class variable from its pin menu as one change, selects it and shows its wired Set", async () => {
     render(
       <DocumentProvider>

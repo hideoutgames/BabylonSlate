@@ -18,24 +18,28 @@ export type ScriptGraphPinActions = Pick<
  * menu's Refresh Node (when the host passes `refreshNodes`, its hydration with the nodes forced to
  * rebuild: `refreshScriptGraphNodes`). `graph` is the hydrated graph the canvas shows and `commit` the
  * host's canvas `onChange` path, so each action is one graph change, and a refresh that changes nothing
- * commits nothing. The callbacks are stable and read the latest graph only when used. Under a
+ * commits nothing. `graph` leaves out the document's wires to pins that are gone (`storedEdges` has them), so a refresh
+ * of a node with one commits `graph` without it. The callbacks are stable and read the latest graph only when used. Under a
  * read-only `EditorReadOnlyContext` the canvas gets none.
  */
 export function useScriptGraphPinActions({
   graph,
+  storedEdges,
   commit,
   hierarchy,
   refreshNodes,
 }: {
   graph: SerializedGraph | null;
+  /** The wires the document holds for `graph`. */
+  storedEdges?: SerializedGraph["edges"];
   commit: (next: SerializedGraph) => void;
   hierarchy: ClassHierarchy;
   /** `graph` with these nodes rebuilt from their definitions, or null when nothing changes. */
   refreshNodes?: (graph: SerializedGraph, nodeIds: readonly string[]) => SerializedGraph | null;
 }): ScriptGraphPinActions {
   const editable = !useEditorReadOnly();
-  const latest = useRef({ graph, commit, refreshNodes });
-  latest.current = { graph, commit, refreshNodes };
+  const latest = useRef({ graph, storedEdges, commit, refreshNodes });
+  latest.current = { graph, storedEdges, commit, refreshNodes };
   const pinConversion = useMemo(
     () => scriptPinConversion({ hierarchy, paletteNodeFor: (nodeType) => scriptCatalogPaletteNode(nodeType) }),
     [hierarchy],
@@ -50,9 +54,15 @@ export function useScriptGraphPinActions({
     return current ? scriptPinMenuItems(current, nodeId, pinId, apply) : [];
   }, []);
   const onRefreshNodes = useCallback((nodeIds: string[]) => {
-    const { graph: current, commit: apply, refreshNodes: refresh } = latest.current;
-    const next = current && refresh ? refresh(current, nodeIds) : null;
-    if (next) apply(next);
+    const { graph: current, storedEdges: stored = [], commit: apply, refreshNodes: refresh } = latest.current;
+    if (!current || !refresh) return;
+    const next = refresh(current, nodeIds);
+    if (next) {
+      apply(next);
+      return;
+    }
+    const shown = new Set(current.edges.map((edge) => edge.id));
+    if (stored.some((edge) => !shown.has(edge.id) && (nodeIds.includes(edge.source) || nodeIds.includes(edge.target)))) apply(current);
   }, []);
   const refreshes = refreshNodes !== undefined;
   return useMemo(

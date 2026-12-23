@@ -19,7 +19,7 @@
 | `exec.cycle` | Execution wires form a loop that may never end. Add a Branch that leaves the loop, or a Delay inside it. |
 | `pure.cycle` | Data wires form a loop, so a value depends on itself. Remove a wire to break the loop. |
 | `ref.missing_node` | A wire leads to a node that no longer exists. Delete the wire. |
-| `ref.missing_pin` | A wire names a pin its node no longer has, so it carries nothing. It is an error for an execution wire, since the node after it never runs from there, and for a wire into a required input; otherwise a warning, and the input reads its default. Neither stops Play or Simulation: the graph runs without the wire, and the **Compile Errors** dialog does not list it. Reconnect the wire to an existing pin, or delete it. |
+| `ref.missing_pin` | A wire names a pin its node no longer has, so it carries nothing. It is an error for an execution wire, since the node after it never runs from there, and for a wire into a required input; otherwise a warning, and the input reads its default. Neither stops Play or Simulation: the graph runs without the wire, and the **Compile Errors** dialog does not list it. The graph does not draw such a wire: choose **Refresh Node** on either node to remove it, then connect the pins you want. |
 
 ## Nodes
 
