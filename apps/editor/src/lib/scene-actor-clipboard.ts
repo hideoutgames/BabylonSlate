@@ -20,6 +20,17 @@ function sceneReferenceMap(
   return new Map([...unique, ...actors]);
 }
 
+/** A copied actor's parent outside the copy, and its own transform there. */
+export type CopiedAttachment = Pick<SerializedActor, "id" | "parentId" | "transform">;
+
+/** The attachments `copySceneActors` drops from the copy, for a paste back into the same document. */
+export function copySceneAttachments(scene: SerializedScene, copied: readonly SerializedActor[]): CopiedAttachment[] {
+  const detached = new Set(copied.filter((actor) => !actor.parentId).map((actor) => actor.id));
+  return scene.actors
+    .filter((actor) => actor.parentId && detached.has(actor.id))
+    .map(({ id, parentId, transform }) => ({ id, parentId, transform }));
+}
+
 /** Snapshot actor subtrees without references to objects outside the copy. */
 export function copySceneActors(scene: SerializedScene, selectedIds: readonly string[]): SerializedActor[] {
   const ids = new Set(selectedIds.flatMap((id) => actorSubtree(scene, id).map((actor) => actor.id)));
@@ -60,8 +71,19 @@ export function copySceneActors(scene: SerializedScene, selectedIds: readonly st
   return actors;
 }
 
-/** Allocate identities against the destination while retaining copied connections. */
-export function pasteSceneActors(scene: SerializedScene, actors: readonly SerializedActor[]): SerializedActor[] {
+/**
+ * Allocate identities against the destination while retaining copied connections. An actor in `attachments` goes back
+ * under its parent, where it was, while the destination still has that parent.
+ */
+export function pasteSceneActors(
+  scene: SerializedScene,
+  copied: readonly SerializedActor[],
+  attachments: readonly CopiedAttachment[] = [],
+): SerializedActor[] {
+  const actors = copied.map((actor) => {
+    const attachment = attachments.find((entry) => entry.id === actor.id && scene.actors.some((parent) => parent.id === entry.parentId));
+    return attachment ? { ...actor, ...attachment } : actor;
+  });
   const copies = duplicateSceneActors(scene, actors.map((actor) => actor.id), actors);
   const actorIds = new Map(actors.map((actor, index) => [actor.id, copies[index]!.id]));
   const componentIds = new Map(actors.map((actor, index) => [actor.id,
