@@ -821,6 +821,43 @@ describe("WorldSpriteBatcher", () => {
     expect([texelBuf[4], texelBuf[5], texelBuf[6], texelBuf[7]]).toEqual([-32, -32, 16, 0]);
   });
 
+  it("writes a sprite's texel row again when it switches to a texture that is not on the page", async () => {
+    Object.defineProperty(engine, "webGLVersion", { get: () => 2, configurable: true });
+    assignSprite(scene, binding, 0, "sprite-a");
+    applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }]));
+    const handle = batchedSpriteOf(binding.meshes.get(0)!)!;
+    const size = (edge: number) => {
+      const internal = handle.primary.texture!.getInternalTexture()!;
+      internal.width = internal.baseWidth = internal.height = internal.baseHeight = edge;
+      internal.type = Constants.TEXTURETYPE_UNSIGNED_BYTE;
+      internal.format = Constants.TEXTUREFORMAT_RGBA;
+      internal.useMipMaps = internal.generateMipMaps = internal._useSRGBBuffer = false;
+      internal.isReady = true;
+    };
+    size(16);
+    const batcher = findWorldSpriteBatcher(scene)!;
+    batcher.flush();
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    const texels = () => {
+      const [batch] = drawingBatches(scene);
+      const data = batch!._userThinInstanceBuffersStorage!.data[SPRITE_BATCH_TEXEL_KIND] as Float32Array;
+      return { texture: unlitBinding(batch!).texture, row: Array.from(data.slice(0, 4)) };
+    };
+    // On the page: its cell's size and origin.
+    expect(texels().row).toEqual([-16, -16, 0, 0]);
+    expect(texels().texture?.name).toBe("layer-image-atlas:alpha");
+
+    // Another image, too large for the page: the batch samples that texture itself.
+    handle.updateFrame("primary", { textureGuid: "tex-b", assets: binding, width: 1, height: 1, pivotX: 0.5, pivotY: 0.5 });
+    await handle.primary.preparation;
+    expect(handle.primary.textureGuid).toBe("tex-b");
+    size(512);
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    expect(texels().texture).toBe(handle.primary.texture);
+    // The whole of the texture, not the cell the old image had on the page.
+    expect(texels().row).toEqual([-1, -1, -1, -1]);
+  });
+
   it("uploads every batch's whole buffers again after a restored context, a pooled batch's when it next draws", () => {
     assignSprite(scene, binding, 0, "sprite-a");
     assignSprite(scene, binding, 1, "sprite-a");

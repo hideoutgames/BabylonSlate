@@ -1392,7 +1392,8 @@ export class WorldSpriteBatcher {
       layer.lease = next;
       layer.pending = undefined;
       layer.texture = next.resource;
-      layer.cell = null;
+      // `layer.cell` stays the old image's until `place` resolves the new texture: it writes the texel row again when
+      // the cell changed, to none included.
       previous?.release();
       this.queuePlacement(handle);
     };
