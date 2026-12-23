@@ -19,8 +19,10 @@ import { useValidation } from "./validation-context";
 import {
   documentOpenForTarget,
   graphFocusNodeId,
+  opensScriptMode,
   revealAssetFromTarget,
   sceneFocusActorId,
+  scriptFocusMemberId,
 } from "../lib/search-navigation";
 
 export type ProjectSearchStatus = "idle" | "pending" | "ready";
@@ -42,7 +44,7 @@ const ProjectSearchContext = createContext<ProjectSearchContextValue | null>(
 );
 
 export function ProjectSearchProvider({ children }: { children: ReactNode }) {
-  const { openDocument, setActiveDocument, getOpenDocuments } = useDocumentActions();
+  const { openDocument, setActiveDocument, setSceneMode, getOpenDocuments } = useDocumentActions();
   const { searchIndex, assetRegistry } = useRegistryState();
   const { setFocusDiagnostic } = useValidation();
   const [pendingTarget, setPendingTarget] = useState<SearchOpenTarget | null>(
@@ -117,7 +119,7 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       const dest = documentOpenForTarget(entry.target);
       const actorId = sceneFocusActorId(entry.target);
       const reveal = revealAssetFromTarget(entry.target);
-      if (actorId || reveal) {
+      if (actorId || reveal || scriptFocusMemberId(entry.target)) {
         setPendingTarget(entry.target);
       }
 
@@ -144,12 +146,13 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
             label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
           });
         }
+        if (opensScriptMode(entry.target)) setSceneMode(id, "script");
         return;
       }
 
       setActiveDocument(CONTENT_BROWSER_ID);
     },
-    [getOpenDocuments, openDocument, setActiveDocument, setFocusDiagnostic],
+    [getOpenDocuments, openDocument, setActiveDocument, setFocusDiagnostic, setSceneMode],
   );
 
   const revealAsset = useCallback((guid: string, path: string) => {

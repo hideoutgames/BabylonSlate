@@ -13,12 +13,12 @@ Project-wide search (toolbar and `Mod+K`): the on-demand `ProjectSearchIndex`, i
 
 ## Why a second index
 
-The asset registry is header-only and must never open payloads to scan a project. Search needs actor names, node titles and variable names inside Scene, Scene Layer and Class `document` chunks, so it reads those small JSON chunks on demand; texture, mesh, audio and other binary bytes stay unloaded.
+The asset registry is header-only and must never open payloads to scan a project. Search needs actor names, node titles and function and variable names inside Scene, Scene Layer and Class `document` chunks, so it reads those small JSON chunks on demand; texture, mesh, audio and other binary bytes stay unloaded.
 
 | Layer | Reads | Answers |
 | --- | --- | --- |
 | `AssetRegistry` | `.hasset` headers | guid, type, name, path, parentClass, dependencies |
-| `ProjectSearchIndex` | headers + Scene, Scene Layer and Class `document` chunks | substring hits over assets, actors, components, graph nodes, classes, variables |
+| `ProjectSearchIndex` | headers + Scene, Scene Layer and Class `document` chunks | substring hits over assets, actors, components, functions, variables, Event Dispatchers, graph nodes, classes |
 
 ## Entry kinds and targets
 
@@ -26,11 +26,13 @@ The asset registry is header-only and must never open payloads to scan a project
 | --- | --- | --- |
 | `asset` | header name, type, path, guid, parentClass; description `<assetTypeLabel>, <path>` (extension titles through the `extensionAssetTypeTitle` option) | Document tab when `documentKindForAssetType` maps it, else Content Browser reveal |
 | `actor` / `component` | Scene and Scene Layer `actors[]` and their `components[]` (target `sceneType` picks the tab kind) | Scene or Scene Layer + select the (parent) actor |
-| `graph-node` | Event Graph `nodes[]` and every `functionGraphs[*].nodes[]`: type, id, catalog title, short string properties | Class graph + focus node (the Graph panel opens the function tab that owns it, `graphOwningNode`) |
+| `function` / `variable` / `dispatcher` | A script's `members[]`: the Class payload, or a Scene's or Scene Layer's `payload.script`. A custom event is its node, never listed twice | A function, and a variable local to one, at the function's Input node (`nodeId`); anything else opens the script and selects the member |
+| `graph-node` | The script's Event Graph `nodes[]` and every `functionGraphs[*].nodes[]`: the title its canvas shows (`displayNodeTitle`), then type, id, catalog title, short string properties; the description names the function that holds it | The script + focus node (the Graph panel opens the function tab that owns it, `graphOwningNode`) |
 | `class` | Class headers + catalog engine class ids | Class graph tab; catalog-only ids are informational |
-| `variable` | `variables.get` / `set` / `getValidated` `variableName` | Containing graph at that node |
 
-Navigation reuses existing APIs (`openDocument` / `setActiveDocument`, `selectActor`, `setFocusDiagnostic`, Content Browser folder + tile selection); do not add parallel open paths.
+A script target's `graphType` picks the tab: `Class` its own, `Scene` and `SceneLayer` theirs in Script mode (`opensScriptMode`).
+
+Navigation reuses existing APIs (`openDocument` / `setActiveDocument`, `selectActor`, `setSelectedMemberId`, `setFocusDiagnostic`, `setSceneMode`, Content Browser folder + tile selection); do not add parallel open paths.
 
 ## Lifecycle rules
 

@@ -1,5 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openTestProject } from "./open-test-project";
+import type { SerializedScene } from "../packages/core/src/scene";
+import { openMinimalTestProject } from "./minimal-project";
+import { openMainScene, openTestProject } from "./open-test-project";
+
+type TestHost = {
+  __hapticTest: {
+    activeSceneContent: () => SerializedScene | null;
+    setActiveSceneContent: (scene: SerializedScene) => Promise<boolean>;
+  };
+};
 
 async function openGlobalSearch(page: Page): Promise<void> {
   await page.getByTestId("global-search").click();
@@ -50,5 +59,53 @@ test.describe("Global project search", () => {
     await expect(
       page.locator('.react-flow__node.selected[data-id="event-begin-play"]'),
     ).toBeVisible({ timeout: 10_000 });
+  });
+
+  test("finds what a Scene's own script holds, and opens Script mode at it", async ({ page }) => {
+    await openMinimalTestProject(page);
+    await openMainScene(page);
+    const node = (id: string, type: string, x: number, data: Record<string, unknown>) => ({ id, type, position: { x, y: 0 }, data });
+    expect(await page.evaluate((script) => {
+      const host = (globalThis as unknown as TestHost).__hapticTest;
+      return host.setActiveSceneContent({ ...host.activeSceneContent()!, script });
+    }, {
+      nodes: [node("begin", "flow.event.beginPlay", 0, {})],
+      edges: [],
+      members: [
+        { id: "fn", kind: "function", name: "GateProgress" },
+        { id: "lives", kind: "variable", name: "Lives", typeId: "int" },
+      ],
+      functionGraphs: {
+        fn: {
+          nodes: [
+            node("fn-in", "flow.function.input", 0, { title: "Input" }),
+            node("fn-out", "flow.function.output", 900, { title: "Output" }),
+            node("set", "variables.set", 400, { title: "Set Lives", variableName: "Lives", variableId: "lives", scope: "member", implicitSelf: true }),
+          ],
+          edges: [],
+        },
+      },
+    } satisfies NonNullable<SerializedScene["script"]>)).toBe(true);
+    const mode = page.getByTestId("scene-mode-select");
+    await expect(mode).toContainText("Design");
+
+    const choose = async (query: string, group: string, row: string) => {
+      await openGlobalSearch(page);
+      await page.getByTestId("global-search-query").fill(query);
+      await page.getByTestId(`global-search-group-${group}`).getByRole("option").filter({ hasText: row }).click();
+      await expect(page.getByTestId("global-search-dialog")).toHaveCount(0);
+    };
+    // A function opens its own graph; a node says which function holds it, and is listed once.
+    await choose("GateProgress", "function", "GateProgress");
+    await expect(mode).toContainText("Script");
+    await expect(page.locator(".dv-active-tab").filter({ hasText: "GateProgress" })).toBeVisible();
+    await expect(page.locator('.react-flow__node.selected[data-id="fn-in"]')).toBeVisible();
+    await openGlobalSearch(page);
+    await page.getByTestId("global-search-query").fill("Lives");
+    await expect(page.getByTestId("global-search-results").getByRole("option")).toHaveText([/^Lives/, /^Set LivesGateProgress, /]);
+    await page.getByRole("option", { name: /Set Lives/ }).click();
+    await expect(page.locator('.react-flow__node.selected[data-id="set"]')).toBeVisible();
+    await choose("Lives", "variable", "Lives");
+    await expect(page.getByTestId("my-blueprint-tree").getByRole("treeitem", { selected: true })).toContainText("Lives");
   });
 });

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { SearchEntry } from "@haptic/assets";
+import type { SearchEntry, SearchScriptOwner } from "@haptic/assets";
 import {
   documentOpenForTarget,
+  graphFocusNodeId,
   groupSearchEntries,
+  opensScriptMode,
   revealAssetFromTarget,
+  scriptFocusMemberId,
 } from "./search-navigation";
 
 function entry(
@@ -57,17 +60,24 @@ describe("documentOpenForTarget", () => {
       documentOpenForTarget({
         kind: "graph-node",
         graphPath: "assets/main.class.hasset",
+        graphType: "Class",
         nodeId: "log-1",
       }),
     ).toEqual({ kind: "graph", path: "assets/main.class.hasset" });
-    expect(
-      documentOpenForTarget({
-        kind: "variable",
-        name: "health",
-        graphPath: "assets/main.class.hasset",
-        nodeId: "var-1",
-      }),
-    ).toEqual({ kind: "graph", path: "assets/main.class.hasset" });
+  });
+
+  it("opens the tab that holds a script, in Script mode for a Scene's or Scene Layer's", () => {
+    const variable = (graphType: SearchScriptOwner) => ({ kind: "member", graphPath: "assets/a.hasset", graphType, memberId: "lives" }) as const;
+    expect(documentOpenForTarget(variable("Class"))).toEqual({ kind: "graph", path: "assets/a.hasset" });
+    expect(documentOpenForTarget(variable("Scene"))).toEqual({ kind: "scene", path: "assets/a.hasset" });
+    expect(documentOpenForTarget(variable("SceneLayer"))).toEqual({ kind: "scene-layer", path: "assets/a.hasset" });
+    expect((["Class", "Scene", "SceneLayer"] as const).map((type) => opensScriptMode(variable(type)))).toEqual([false, true, true]);
+  });
+
+  it("focuses a function's own node, and selects a member that has none", () => {
+    const member = { kind: "member", graphPath: "assets/a.class.hasset", graphType: "Class", memberId: "lives" } as const;
+    expect([graphFocusNodeId(member), scriptFocusMemberId(member)]).toEqual([null, "lives"]);
+    expect([graphFocusNodeId({ ...member, nodeId: "in" }), scriptFocusMemberId({ ...member, nodeId: "in" })]).toEqual(["in", null]);
   });
 
   it("opens settings documents for import and type assets", () => {

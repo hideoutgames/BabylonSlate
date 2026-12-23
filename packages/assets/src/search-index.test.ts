@@ -239,12 +239,12 @@ describe("ProjectSearchIndex", () => {
           {
             id: "var-1",
             type: "variables.get",
-            data: { variableName: "health" },
+            data: { title: "Get health", variableName: "health" },
           },
           {
             id: "var-2",
             type: "variables.getValidated",
-            data: { variableName: "targetActor" },
+            data: { title: "Validated Get targetActor", variableName: "targetActor" },
           },
           {
             id: "js-1",
@@ -284,15 +284,10 @@ describe("ProjectSearchIndex", () => {
       nodeId: "log-1",
     });
 
-    const variables = index.query("health");
-    expect(variables.some((hit) => hit.kind === "variable" && hit.label === "health")).toBe(
-      true,
-    );
-    expect(
-      index
-        .query("targetActor")
-        .some((hit) => hit.kind === "variable" && hit.label === "targetActor"),
-    ).toBe(true);
+    // A variable's node is listed once, as its canvas titles it, and still found by its node type.
+    expect(index.query("health").map((hit) => [hit.kind, hit.label])).toEqual([["graph-node", "Get health"]]);
+    expect(index.query("targetActor").map((hit) => hit.label)).toEqual(["Validated Get targetActor"]);
+    expect(index.query("get variable").map((hit) => hit.label)).toEqual(["Get health"]);
 
     expect(index.query("uniqueBodyTokenShouldNotMatch")).toEqual([]);
   });
@@ -349,7 +344,85 @@ describe("ProjectSearchIndex", () => {
     const index = new ProjectSearchIndex(storage, { nodeTitles: { "debug.log": "Log" } });
     await index.rebuild(registry);
     expect(index.query("healing now").map((hit) => hit.target)).toEqual([
-      { kind: "graph-node", graphPath: "assets/hero.class.hasset", nodeId: "heal-log" },
+      { kind: "graph-node", graphPath: "assets/hero.class.hasset", graphType: "Class", nodeId: "heal-log" },
+    ]);
+  });
+
+  it("lists a script's functions, variables and Event Dispatchers by name, and says which function holds a result", async () => {
+    const storage = await createStorage();
+    await writeDocument(storage, "assets/game.class.hasset", {
+      guid: "class-1",
+      type: "Class",
+      name: "GameManager",
+      payload: {
+        nodes: [
+          { id: "fade", type: "flow.event.custom", data: { name: "FadeFlash", title: "Event Fade Flash" } },
+          { id: "call", type: "functions.call", data: { title: "Call GateProgress", functionName: "GateProgress" } },
+        ],
+        edges: [],
+        members: [
+          { id: "fn", kind: "function", name: "GateProgress" },
+          { id: "lives", kind: "variable", name: "Lives", typeId: "int" },
+          { id: "local", kind: "variable", name: "Ratio", typeId: "float", functionId: "fn" },
+          { id: "lost", kind: "dispatcher", name: "OnLifeLost" },
+          { id: "fade", kind: "event", name: "Fade Flash" },
+          { id: "tick", kind: "interface", name: "Tickable", assetGuid: "tickable" },
+        ],
+        functionGraphs: {
+          fn: {
+            nodes: [
+              { id: "in", type: "flow.function.input", data: { title: "Input" } },
+              { id: "set", type: "variables.set", data: { title: "Set Lives", variableName: "Lives" } },
+            ],
+            edges: [],
+          },
+        },
+      },
+    });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const index = new ProjectSearchIndex(storage);
+    await index.rebuild(registry);
+
+    const path = "assets/game.class.hasset", member = { kind: "member", graphPath: path, graphType: "Class" };
+    const rows = (needle: string) => index.query(needle).map((hit) => [hit.kind, hit.label, hit.description]);
+    expect(rows("GateProgress").slice(0, 2)).toEqual([["function", "GateProgress", path], ["graph-node", "Call GateProgress", path]]);
+    // A function, and what is local to it, opens at the function's own Input node.
+    expect(index.query("GateProgress")[0]!.target).toEqual({ ...member, memberId: "fn", nodeId: "in" });
+    expect(index.query("Ratio").map((hit) => [hit.kind, hit.description, hit.target])).toEqual([
+      ["variable", `GateProgress, ${path}`, { ...member, memberId: "local", nodeId: "in" }],
+    ]);
+    expect(rows("Lives")).toEqual([["variable", "Lives", path], ["graph-node", "Set Lives", `GateProgress, ${path}`]]);
+    expect(index.query("Lives")[0]!.target).toEqual({ ...member, memberId: "lives" });
+    expect(rows("OnLifeLost")).toEqual([["dispatcher", "OnLifeLost", path]]);
+    // A custom event is its node, listed once.
+    expect(rows("FadeFlash")).toEqual([["graph-node", "Event Fade Flash", path]]);
+  });
+
+  it.each(["Scene", "SceneLayer"] as const)("indexes the script a %s holds, beside its actors", async (type) => {
+    const storage = await createStorage();
+    await writeDocument(storage, "assets/hud.hasset", {
+      guid: "hud",
+      type,
+      name: "HUD",
+      payload: {
+        actors: [{ id: "lives", name: "Lives Text", classId: "SceneLayerActor", components: [] }],
+        script: {
+          nodes: [{ id: "get", type: "variables.get", data: { title: "Get Lives", variableName: "Lives" } }],
+          edges: [],
+          members: [{ id: "fn", kind: "function", name: "ShowLives" }],
+          functionGraphs: { fn: { nodes: [{ id: "volume", type: "audio.setGlobalVolume", data: {} }], edges: [] } },
+        },
+      },
+    });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const index = new ProjectSearchIndex(storage, { nodeTitles: { "audio.setGlobalVolume": "Set Global Volume" } });
+    await index.rebuild(registry);
+
+    expect(index.query("lives").map((hit) => hit.label)).toEqual(["Lives Text", "Get Lives", "ShowLives", "Set Global Volume"]);
+    expect(index.query("Set Global Volume").map((hit) => [hit.description, hit.target])).toEqual([
+      ["ShowLives, assets/hud.hasset", { kind: "graph-node", graphPath: "assets/hud.hasset", graphType: type, nodeId: "volume" }],
     ]);
   });
 

@@ -29,7 +29,7 @@ import { NavBakeProvider } from "../context/nav-bake-context";
 import { AudioReverbBakeProvider } from "../context/audio-reverb-bake-context";
 import { PrefabEditingProvider, usePrefabEditing } from "../context/prefab-editing-context";
 import { useOptionalValidation } from "../context/validation-context";
-import { GraphEditingProvider } from "../context/graph-editing-context";
+import { GraphEditingProvider, useGraphEditing } from "../context/graph-editing-context";
 import { MaterialEditingProvider } from "../context/material-editing-context";
 import { ParticleGraphEditingProvider } from "../context/particle-graph-editing-context";
 import { ExtensionGraphEditingProvider } from "../context/extension-graph-editing-context";
@@ -103,6 +103,18 @@ function PendingSceneSearchFocus({ scenePath }: { scenePath: string }) {
     clearPendingTarget();
   }, [clearPendingTarget, pendingTarget, scenePath, selectActor]);
 
+  return null;
+}
+
+/** Selects the function, variable or Event Dispatcher a search result named in this document's script. */
+function PendingMemberSearchFocus({ path }: { path: string }) {
+  const { pendingTarget, clearPendingTarget } = useProjectSearch();
+  const { setSelectedMemberId } = useGraphEditing();
+  useEffect(() => {
+    if (pendingTarget?.kind !== "member" || pendingTarget.graphPath !== path) return;
+    setSelectedMemberId(pendingTarget.memberId);
+    clearPendingTarget();
+  }, [clearPendingTarget, path, pendingTarget, setSelectedMemberId]);
   return null;
 }
 
@@ -891,6 +903,7 @@ export function DocumentWorkspace() {
               {doc.ref.kind === "scene" || doc.ref.kind === "scene-layer" ? (
                 <PendingSceneSearchFocus scenePath={doc.ref.path} />
               ) : null}
+              <PendingMemberSearchFocus path={doc.ref.path} />
               <DiagnosticSelection documentId={id} kind={doc.ref.kind} />
               <DocumentShell
                 id={id}

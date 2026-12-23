@@ -1,4 +1,4 @@
-import type { SearchEntry, SearchEntryKind, SearchOpenTarget } from "@haptic/assets";
+import type { SearchEntry, SearchEntryKind, SearchOpenTarget, SearchScriptOwner } from "@haptic/assets";
 import {
   documentKindForAssetType,
   type AssetDocumentKind,
@@ -15,10 +15,15 @@ const SEARCH_RESULT_GROUPS: Array<{ kind: SearchEntryKind; label: string }> = [
   { kind: "asset", label: "Assets" },
   { kind: "actor", label: "Actors" },
   { kind: "component", label: "Components" },
+  { kind: "function", label: "Functions" },
+  { kind: "variable", label: "Variables" },
+  { kind: "dispatcher", label: "Event Dispatchers" },
   { kind: "graph-node", label: "Graph Nodes" },
   { kind: "class", label: "Classes" },
-  { kind: "variable", label: "Variables" },
 ];
+
+/** The document kind that edits a script: a Class's own tab, or the Scene or Scene Layer that holds it. */
+const SCRIPT_DOCUMENT_KIND = { Class: "graph", Scene: "scene", SceneLayer: "scene-layer" } as const satisfies Record<SearchScriptOwner, AssetDocumentKind>;
 
 export type SearchDocumentOpen =
   | { kind: AssetDocumentKind; path: string }
@@ -33,10 +38,10 @@ export function documentOpenForTarget(target: SearchOpenTarget): SearchDocumentO
     }
     case "scene-actor":
     case "scene-component":
-      return { kind: target.sceneType === "SceneLayer" ? "scene-layer" : "scene", path: target.scenePath };
+      return { kind: SCRIPT_DOCUMENT_KIND[target.sceneType], path: target.scenePath };
     case "graph-node":
-    case "variable":
-      return { kind: "graph", path: target.graphPath };
+    case "member":
+      return { kind: SCRIPT_DOCUMENT_KIND[target.graphType], path: target.graphPath };
     case "class":
       if (target.path) {
         return { kind: "graph", path: target.path };
@@ -68,10 +73,17 @@ export function groupSearchEntries(
 }
 
 export function graphFocusNodeId(target: SearchOpenTarget): string | null {
-  if (target.kind === "graph-node" || target.kind === "variable") {
-    return target.nodeId;
-  }
-  return null;
+  return (target.kind === "graph-node" || target.kind === "member" ? target.nodeId : undefined) ?? null;
+}
+
+/** The member the opened script selects, when the target names no node to focus instead. */
+export function scriptFocusMemberId(target: SearchOpenTarget): string | null {
+  return target.kind === "member" && !target.nodeId ? target.memberId : null;
+}
+
+/** Whether the target lies in a Scene's or Scene Layer's script, which shows in Script mode. */
+export function opensScriptMode(target: SearchOpenTarget): boolean {
+  return (target.kind === "graph-node" || target.kind === "member") && target.graphType !== "Class";
 }
 
 export function sceneFocusActorId(target: SearchOpenTarget): string | null {
@@ -106,7 +118,7 @@ export function visualForSearchEntry(entry: SearchEntry): TypeVisual {
   if (entry.kind === "component") {
     return resolveTypeVisual({ classId: entry.label });
   }
-  if (entry.kind === "graph-node" || entry.kind === "variable") {
+  if (target.kind === "graph-node" || target.kind === "member") {
     return resolveTypeVisual({ assetType: "Graph" });
   }
   return resolveTypeVisual({});

@@ -1,4 +1,4 @@
-import { assetTypeLabel, type ProjectStorage } from "@haptic/core";
+import { assetTypeLabel, displayNodeTitle, type ProjectStorage } from "@haptic/core";
 import { readStoredAssetDocument, type AssetDocument } from "./asset-document";
 import type { BlobStore } from "./blob-store";
 import type { AssetRegistry, IndexedAsset } from "./registry";
@@ -9,19 +9,23 @@ const MAX_INDEXED_STRING = 200;
 const REBUILD_READ_CONCURRENCY = 4;
 const SKIP_PAYLOAD_KEYS = new Set(["body", "code", "source", "__pins"]);
 const DOCUMENT_TYPES = new Set(["Scene", "SceneLayer", "Class"]);
-const VARIABLE_NODE_TYPES = new Set([
-  "variables.get",
-  "variables.set",
-  "variables.getValidated",
-]);
+/** The node each function graph starts from; a function is found there. */
+const FUNCTION_INPUT_NODE_TYPE = "flow.function.input";
+/** Members listed by their own name. A custom event is its node in the Event Graph, listed as one. */
+const MEMBER_ENTRY_KINDS = ["function", "variable", "dispatcher"] as const;
 
 export type SearchEntryKind =
   | "asset"
   | "actor"
   | "component"
   | "graph-node"
-  | "class"
-  | "variable";
+  | "function"
+  | "variable"
+  | "dispatcher"
+  | "class";
+
+/** The asset types that hold a script: a Class's graphs, or a Scene's or Scene Layer's own (`payload.script`). */
+export type SearchScriptOwner = "Class" | "Scene" | "SceneLayer";
 
 export type SearchOpenTarget =
   | { kind: "asset"; path: string; guid: string; assetType: string }
@@ -34,9 +38,10 @@ export type SearchOpenTarget =
       actorId: string;
       componentId: string;
     }
-  | { kind: "graph-node"; graphPath: string; nodeId: string }
-  | { kind: "class"; classId: string; path?: string; guid?: string }
-  | { kind: "variable"; name: string; graphPath: string; nodeId: string };
+  | { kind: "graph-node"; graphPath: string; graphType: SearchScriptOwner; nodeId: string }
+  /** `nodeId`: the Input node of the function it is, or is local to; without one, the member itself is selected. */
+  | { kind: "member"; graphPath: string; graphType: SearchScriptOwner; memberId: string; nodeId?: string }
+  | { kind: "class"; classId: string; path?: string; guid?: string };
 
 export interface SearchEntry {
   id: string;
@@ -70,8 +75,8 @@ export interface ProjectSearchRebuildOptions {
 
 /**
  * Project-wide text index layered on the header-only asset registry.
- * Reads only the header and document chunk of Scene/Class files; never
- * loads binary payloads.
+ * Reads only the header and document chunk of Scene, Scene Layer and Class
+ * files; never loads binary payloads.
  */
 export class ProjectSearchIndex {
   private readonly storage: ProjectStorage;
@@ -272,10 +277,11 @@ export class ProjectSearchIndex {
   ): void {
     if (asset.header.type === "Scene" || asset.header.type === "SceneLayer") {
       this.addSceneEntries(asset, asset.header.type, payload);
+      if (isRecord(payload.script)) this.addScriptEntries(asset, asset.header.type, payload.script);
       return;
     }
     if (asset.header.type === "Class") {
-      this.addGraphEntries(asset, payload);
+      this.addScriptEntries(asset, "Class", payload);
     }
   }
 
@@ -336,64 +342,73 @@ export class ProjectSearchIndex {
     }
   }
 
-  /** The Event Graph's nodes and every function graph's (`functionGraphs`); the editor opens a node's own tab. */
-  private addGraphEntries(
+  /**
+   * A script's functions, variables and Event Dispatchers, then the nodes of its Event Graph and of every function
+   * graph (`functionGraphs`). What belongs to a function names it; the editor opens a node's own tab.
+   */
+  private addScriptEntries(
     asset: IndexedAsset,
-    payload: Record<string, unknown>,
+    graphType: SearchScriptOwner,
+    script: Record<string, unknown>,
   ): void {
-    const functionGraphs = payload.functionGraphs && typeof payload.functionGraphs === "object"
-      ? Object.values(payload.functionGraphs as Record<string, unknown>)
-      : [];
-    const nodes = [payload, ...functionGraphs].flatMap((graph) =>
-      graph && typeof graph === "object" && Array.isArray((graph as Record<string, unknown>).nodes)
-        ? (graph as { nodes: unknown[] }).nodes
-        : [],
+    const functionGraphs = isRecord(script.functionGraphs) ? script.functionGraphs : {};
+    const members = recordsOf(script.members);
+    const functionNames = new Map(
+      members.filter((member) => member.kind === "function").map((member) => [stringField(member.id), stringField(member.name)]),
     );
-    for (const raw of nodes) {
-      if (!raw || typeof raw !== "object") continue;
-      const node = raw as Record<string, unknown>;
+    const source = { sourceGuid: asset.header.guid, sourcePath: asset.path };
+    const place = (functionId: string | undefined) => {
+      const name = functionId && functionNames.get(functionId);
+      return name ? `${name}, ${asset.path}` : asset.path;
+    };
+
+    for (const member of members) {
+      const kind = MEMBER_ENTRY_KINDS.find((entry) => entry === member.kind);
+      const memberId = stringField(member.id), name = stringField(member.name);
+      if (!kind || !memberId || !name) continue;
+      const functionId = kind === "function" ? memberId : stringField(member.functionId);
+      const nodeId = functionId
+        ? stringField(graphNodesOf(functionGraphs[functionId]).find((node) => node.type === FUNCTION_INPUT_NODE_TYPE)?.id)
+        : "";
+      this.add({
+        id: `member:${asset.header.guid}:${memberId}`,
+        kind,
+        label: name,
+        description: place(kind === "function" ? undefined : functionId),
+        keywords: [memberId, asset.header.name],
+        target: { kind: "member", graphPath: asset.path, graphType, memberId, ...(nodeId ? { nodeId } : {}) },
+        ...source,
+      });
+    }
+
+    this.addNodeEntries(asset, graphType, graphNodesOf(script), asset.path);
+    for (const [functionId, graph] of Object.entries(functionGraphs)) {
+      this.addNodeEntries(asset, graphType, graphNodesOf(graph), place(functionId));
+    }
+  }
+
+  private addNodeEntries(
+    asset: IndexedAsset,
+    graphType: SearchScriptOwner,
+    nodes: readonly Record<string, unknown>[],
+    description: string,
+  ): void {
+    for (const node of nodes) {
       const nodeId = stringField(node.id);
       if (!nodeId) continue;
       const typeId = stringField(node.type);
-      const data =
-        node.data && typeof node.data === "object"
-          ? (node.data as Record<string, unknown>)
-          : {};
+      const data = isRecord(node.data) ? node.data : {};
       // A Reroute knot (the editor's `__reroute` marker, saved with the node) has nothing to find.
       if (data.__reroute === true) continue;
-      const propertyStrings = collectStringLeaves(data);
-      const title = this.nodeTitles[typeId] ?? typeId;
+      const catalogTitle = this.nodeTitles[typeId] ?? "";
       this.add({
         id: `graph-node:${asset.header.guid}:${nodeId}`,
         kind: "graph-node",
-        label: title || nodeId,
-        description: `${typeId}, ${asset.path}`,
-        keywords: [nodeId, typeId, asset.path, ...propertyStrings],
-        target: {
-          kind: "graph-node",
-          graphPath: asset.path,
-          nodeId,
-        },
-        sourceGuid: asset.header.guid,
-        sourcePath: asset.path,
-      });
-
-      if (!VARIABLE_NODE_TYPES.has(typeId)) continue;
-      const variableName =
-        stringField(data.variableName) || stringField(data.name);
-      if (!variableName) continue;
-      this.add({
-        id: `variable:${asset.header.guid}:${nodeId}:${variableName}`,
-        kind: "variable",
-        label: variableName,
-        description: `${title}, ${asset.path}`,
-        keywords: [typeId, nodeId, asset.path],
-        target: {
-          kind: "variable",
-          name: variableName,
-          graphPath: asset.path,
-          nodeId,
-        },
+        // As its canvas titles it: `Get Lives`, `Call Take Damage`, `Event Begin Play`.
+        label: displayNodeTitle(typeId, stringField(data.title).trim() || catalogTitle, stringField(data.eventQualifier)) || nodeId,
+        description,
+        keywords: [nodeId, typeId, catalogTitle, ...collectStringLeaves(data)],
+        target: { kind: "graph-node", graphPath: asset.path, graphType, nodeId },
         sourceGuid: asset.header.guid,
         sourcePath: asset.path,
       });
@@ -440,6 +455,18 @@ function throwIfAborted(signal?: AbortSignal): void {
   const error = new Error("Aborted");
   error.name = "AbortError";
   throw error;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function recordsOf(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+function graphNodesOf(graph: unknown): Record<string, unknown>[] {
+  return isRecord(graph) ? recordsOf(graph.nodes) : [];
 }
 
 function stringField(value: unknown): string {
