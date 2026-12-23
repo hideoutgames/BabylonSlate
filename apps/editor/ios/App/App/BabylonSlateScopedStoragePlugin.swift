@@ -692,7 +692,7 @@ public class BabylonSlateScopedStoragePlugin: CAPPlugin, CAPBridgedPlugin {
     private func nameKey(_ id: String) -> String { "scoped-name-\(id)" }
 
     /// `root` has its links resolved already (`ResolvedFolder.root`, the app storage roots).
-    private func childURL(root: URL, path: String, allowRoot: Bool = false) throws -> URL {
+    private func childURL(root: URL, path: String, allowRoot: Bool = false, followLink: Bool = true) throws -> URL {
         if path.isEmpty {
             guard allowRoot else { throw ScopedStoragePluginError.invalidPath(path) }
             return root
@@ -705,12 +705,16 @@ public class BabylonSlateScopedStoragePlugin: CAPPlugin, CAPBridgedPlugin {
               !path.contains("\\"), !path.contains("\0") else {
             throw ScopedStoragePluginError.invalidPath(path)
         }
-        return try confinedURL(root.appendingPathComponent(path), root: root, allowRoot: allowRoot)
+        return try confinedURL(root.appendingPathComponent(path), root: root, allowRoot: allowRoot, followLink: followLink)
     }
 
-    /// The target with its links resolved, which must stay inside `root`.
-    private func confinedURL(_ url: URL, root: URL, allowRoot: Bool = false) throws -> URL {
-        let target = url.resolvingSymlinksInPath().standardizedFileURL
+    /// The target with its links resolved, which must stay inside `root`. `followLink: false` resolves only the
+    /// folder it is in, for an operation on a link itself.
+    private func confinedURL(_ url: URL, root: URL, allowRoot: Bool = false, followLink: Bool = true) throws -> URL {
+        let target = followLink
+            ? url.resolvingSymlinksInPath().standardizedFileURL
+            : url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+                .appendingPathComponent(url.lastPathComponent, isDirectory: false)
         let rootComponents = root.pathComponents
         let targetComponents = target.pathComponents
         guard (allowRoot ? targetComponents.count >= rootComponents.count : targetComponents.count > rootComponents.count),
@@ -750,7 +754,8 @@ public class BabylonSlateScopedStoragePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     /// A coordinated write; the root is checked inside the coordination, so a write never
-    /// recreates a removed root through its parent folders.
+    /// recreates a removed root through its parent folders. Deleting a symbolic link removes the
+    /// link, never what it points at.
     fileprivate func coordinatedWrite<T>(folder: ResolvedFolder,
                                          path: String,
                                          options: NSFileCoordinator.WritingOptions = [],
@@ -759,8 +764,9 @@ public class BabylonSlateScopedStoragePlugin: CAPPlugin, CAPBridgedPlugin {
             throw ScopedStoragePluginError.accessRevoked
         }
         defer { folder.url.stopAccessingSecurityScopedResource() }
+        let followLink = !options.contains(.forDeleting)
         do {
-            let url = try childURL(root: folder.root, path: path)
+            let url = try childURL(root: folder.root, path: path, followLink: followLink)
             materializeIfUbiquitous(url)
             let coordinator = NSFileCoordinator(filePresenter: nil)
             var coordinatorError: NSError?
@@ -768,7 +774,7 @@ public class BabylonSlateScopedStoragePlugin: CAPPlugin, CAPBridgedPlugin {
             coordinator.coordinate(writingItemAt: url, options: options, error: &coordinatorError) { target in
                 result = Result<T, Error>(catching: {
                     try self.validateRoot(folder.url)
-                    return try execute(self.confinedURL(target, root: folder.root))
+                    return try execute(self.confinedURL(target, root: folder.root, followLink: followLink))
                 })
             }
             if let error = coordinatorError { throw error }
