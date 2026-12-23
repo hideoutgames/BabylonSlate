@@ -577,6 +577,37 @@ describe("DocumentProvider actions and route", () => {
     ].sort((a, b) => a.guid.localeCompare(b.guid)));
   });
 
+  it("queues thumbnails for a saved Material and the actor Class that shows it, keyed by their saved revisions", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const material = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Material", name: "Shiny" }));
+    await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Material", name: "Dull" }));
+    // Crate shows the Material; Helper has no Prefab, so it has no thumbnail to draw.
+    for (const [guid, parentClass] of [["crate", "Actor"], ["helper", "Object"]] as const) {
+      await registry.createAsset("project", `${guid}.class.hasset`, {
+        guid, type: "Class", name: guid, version: 1, parentClass, dependencies: [material.header.guid], payload: {}, chunks: [],
+      });
+    }
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.openDocument({ kind: "material", path: material.path, label: "Shiny" }));
+    const id = documentId({ kind: "material", path: material.path });
+    const content = documents().openDocuments.find((doc) => doc.id === id)!.content as Record<string, unknown>;
+    await act(() => actions.applyAssetDocumentChange(id, { ...content, notes: "one" }));
+    const jobs = vi.fn();
+    const unsubscribe = subscribeModelThumbnailJobs(jobs);
+    try {
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      await waitFor(() => expect(jobs.mock.calls.flat(1).flat().length).toBeGreaterThan(0));
+    } finally { unsubscribe(); }
+    const queued = (jobs.mock.calls.flat(1).flat() as Array<{ guid: string; type: string; cacheKey: string; projectGuid: string }>)
+      .map(({ guid, type, cacheKey, projectGuid }) => ({ guid, type, revision: cacheKey.startsWith(`${guid}.preview-v1.`), projectGuid }));
+    // The saved Material first, then what shows it.
+    expect(queued).toEqual([
+      { guid: material.header.guid, type: "Material", revision: true, projectGuid: documents().projectGuid },
+      { guid: "crate", type: "Class", revision: true, projectGuid: documents().projectGuid },
+    ]);
+  });
+
   it("retitles an open Material's tab and payload name when its asset is renamed, and Undo keeps the new name", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;

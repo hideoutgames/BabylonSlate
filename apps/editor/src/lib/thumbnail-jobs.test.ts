@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IndexedAsset } from "@haptic/assets";
-import { thumbnailJobsFor } from "./thumbnail-jobs";
+import { SAVED_DEPENDANT_THUMBNAIL_LIMIT, savedThumbnailJobs, thumbnailJobsFor } from "./thumbnail-jobs";
 
 function asset(guid: string, type: string, extra: Partial<IndexedAsset["header"]> = {}, placeholder = false): IndexedAsset {
   return {
@@ -41,5 +41,37 @@ describe("thumbnailJobsFor", () => {
   it("skips a Class that shows no Prefab and guids outside the list", async () => {
     const jobs = await thumbnailJobsFor([asset("helper", "Class", { parentClass: "Object" })], ["helper", "gone"], "project-a");
     expect(jobs).toEqual([]);
+  });
+});
+
+describe("savedThumbnailJobs", () => {
+  it("queues the saved Materials and actor Classes, then the nearest that show them, and leaves the other types to their own queues", async () => {
+    const assets = [
+      asset("paint", "Material"),
+      asset("instance", "Material", { dependencies: ["paint"] }),
+      asset("crate", "Class", { parentClass: "Actor", dependencies: ["instance"] }),
+      asset("helper", "Class", { parentClass: "Object", dependencies: ["paint"] }),
+      asset("map", "Tilemap", { dependencies: ["paint"] }),
+      asset("hero", "Model"),
+      asset("other", "Material"),
+    ];
+    const jobs = await savedThumbnailJobs(assets, ["hero", "paint"], "project-a");
+    expect(jobs.map((job) => [job.guid, job.type])).toEqual([["paint", "Material"], ["instance", "Material"], ["crate", "Class"]]);
+    expect(jobs.every((job) => job.projectGuid === "project-a" && /\.preview-v1\./.test(job.cacheKey!))).toBe(true);
+  });
+
+  it("draws a child Class again when its parent Class is saved, though its header lists no dependency", async () => {
+    const assets = [
+      { ...asset("base", "Class", { name: "Base", parentClass: "Actor" }), path: "assets/Base.class.hasset" },
+      asset("child", "Class", { name: "Child", parentClass: "Base" }),
+    ];
+    expect((await savedThumbnailJobs(assets, ["base"], "project-a")).map((job) => job.guid)).toEqual(["base", "child"]);
+  });
+
+  it("stops at the limit of assets that only show a saved one, and always keeps the saved ones", async () => {
+    const users = Array.from({ length: SAVED_DEPENDANT_THUMBNAIL_LIMIT + 5 }, (_, index) => asset(`user-${index}`, "Material", { dependencies: ["paint"] }));
+    const jobs = await savedThumbnailJobs([asset("paint", "Material"), asset("glass", "Material"), ...users], ["paint", "glass"], "project-a");
+    expect(jobs.map((job) => job.guid).slice(0, 2)).toEqual(["paint", "glass"]);
+    expect(jobs).toHaveLength(2 + SAVED_DEPENDANT_THUMBNAIL_LIMIT);
   });
 });

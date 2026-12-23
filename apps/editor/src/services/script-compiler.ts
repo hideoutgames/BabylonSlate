@@ -376,12 +376,18 @@ function withEntryTitle(
   point: CompiledEntryPoint,
   eventGraphId: string,
   graph: SerializedGraph,
-): CompiledEntryPoint & { title?: string; inputs?: string[]; outputs?: string[] } {
+): CompiledEntryPoint & { title?: string; inputs?: string[]; outputs?: string[]; customEvent?: string } {
   if (point.graphId === eventGraphId) {
     const node = graph.nodes.find((candidate) => candidate.id === point.nodeId);
     if (!node) return point;
     const text = (key: string) => typeof node.data[key] === "string" ? node.data[key] : undefined;
-    return { ...point, title: displayNodeTitle(text("__nodeType") ?? node.type, text("title"), text("eventQualifier")) };
+    const title = displayNodeTitle(text("__nodeType") ?? node.type, text("title"), text("eventQualifier"));
+    const name = (text("__nodeType") ?? node.type) === "flow.event.custom" ? text("name") : undefined;
+    if (!name) return { ...point, title };
+    // A custom event's name and inputs in order, so Code calls it with positional arguments.
+    const inputs = (Array.isArray(node.data.pins) ? node.data.pins as Array<{ name?: unknown; typeId?: unknown }> : [])
+      .flatMap((pin) => typeof pin?.name === "string" && pin.name && pin.typeId !== "exec" ? [pin.name] : []);
+    return { ...point, title, customEvent: name, inputs };
   }
   // A function graph runs under its export name.
   const memberId = Object.keys(graph.functionGraphs ?? {}).find((id) =>

@@ -170,6 +170,8 @@ export type ScriptBundleEntry = {
     /** A graph function's input and output pin names, in order: Code calls it with positional arguments. */
     inputs?: string[];
     outputs?: string[];
+    /** A custom event's name as authored, with its inputs in `inputs`: Code calls it by the name's camelCase. */
+    customEvent?: string;
   }>;
   /** Present when the graph is a DebugCommand OnCommandRun handler. */
   command?: ScriptConsoleCommand;
