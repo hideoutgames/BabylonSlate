@@ -260,7 +260,7 @@ test("a Mirror keeps its reflection while a caster whose shadow it cannot show m
     box("floor", [0, -10, -900], [8, 0.2, 8]),
     box("near-caster", [0, 600, -900], [1, 1, 1]),
     // Within the light's cone, so its map redraws when it moves, but beside what the mirror shows, as is its shadow.
-    box("far-caster", [650, 100, -900], [1, 1, 1]),
+    box("far-caster", [740, 100, -900], [1, 1, 1]),
     createActor("spot", "Spot", {
       // Pointing down.
       transform: { ...identitySerializedTransform(), position: [0, 900, -900], rotation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] },
@@ -291,7 +291,7 @@ test("a Mirror keeps its reflection while a caster whose shadow it cannot show m
 
   // The far caster's map pass changes no shadow the reflection shows: the reflection is reused.
   const beforeFar = await mirrors();
-  await moveX("far-caster", 670);
+  await moveX("far-caster", 755);
   await expect.poll(async () => (await mirrors()).shadowPasses, { timeout: 30_000 }).toBeGreaterThan(beforeFar.shadowPasses);
   await settled();
   const afterFar = await mirrors();
