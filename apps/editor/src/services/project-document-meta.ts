@@ -26,6 +26,7 @@ import {
   isInputAssetType,
   normalizeInputAssetPayload,
   normalizePrefab,
+  normalizeRenderTargetPayload,
 } from "@haptic/core";
 import {
   ATLAS_REFERRER_TYPES,
@@ -40,6 +41,9 @@ import {
   type HassetHeader,
   animationHeaderSummary,
   modelHeaderSummary,
+  normalizeAudioChannelPayload,
+  normalizeAudioMixerPayload,
+  normalizeAudioPayload,
   normalizeBlendSpacePayload,
   normalizeSpriteBlendSpacePayload,
 } from "@haptic/assets";
@@ -174,6 +178,15 @@ export function headerMetaForSave(
       methods: Array.isArray(payload.methods) ? payload.methods : [],
     };
   }
+  // An Audio Channel's Routing window reads the other channels, the mixer and the sounds' routing without loading them.
+  if (type === "AudioChannel") return { ...normalizeAudioChannelPayload(content) };
+  if (type === "AudioMixer") return { ...normalizeAudioMixerPayload(content) };
+  if (type === "Audio") {
+    const { audioChannelGuid, soundAttenuationGuid } = normalizeAudioPayload(content);
+    return { audioChannelGuid, soundAttenuationGuid };
+  }
+  // A Render Target Texture's Preview reads the frame of the closed Render Target it samples.
+  if (type === "RenderTarget") return { ...normalizeRenderTargetPayload(content) };
   // Animation Graphs resolve a Blend Space Player's samples from the header, without loading the Blend Space.
   if (type === "BlendSpace") return { ...normalizeBlendSpacePayload(content) };
   if (type === "SpriteBlendSpace") return { ...normalizeSpriteBlendSpacePayload(content) };
