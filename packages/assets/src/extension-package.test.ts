@@ -270,6 +270,17 @@ describe("Extension packages", () => {
     expect(file!.data.byteLength).toBe(1 + 258 * 100);
   });
 
+  it("reads a package's UTF-8 file names when the ZIP does not mark them as UTF-8", () => {
+    const archive = fflate.zipSync({ "assets/Größe.txt": new Uint8Array([1]) });
+    const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+    for (let offset = 0; offset + 4 <= archive.length; offset++) {
+      const signature = view.getUint32(offset, true);
+      const flags = signature === 0x04034b50 ? offset + 6 : signature === 0x02014b50 ? offset + 8 : -1;
+      if (flags >= 0) view.setUint16(flags, view.getUint16(flags, true) & ~0x800, true);
+    }
+    expect(unzipExtensionArchive(archive).map((file) => file.path)).toEqual(["assets/Größe.txt"]);
+  });
+
   it("requires a gameplay package's game entry and keeps added code files in exports", async () => {
     const { incoming } = await extensionPackage();
     const gameplay = (files: typeof incoming.files) => files.map((file) => file.path === "extension.json"

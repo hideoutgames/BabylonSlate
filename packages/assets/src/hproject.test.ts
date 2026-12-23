@@ -10,6 +10,7 @@ import {
   decodeProjectZip,
   encodeProjectZip,
   exportProjectZip,
+  zipEntryPath,
   readProjectTree,
   rewriteProjectIdentity,
   writeProjectTree,
@@ -223,5 +224,23 @@ describe("hproject codec", () => {
     ).toBe("keep");
     expect(JSON.parse(new TextDecoder().decode(rewritten.find((f) => f.path === "plugin.json")!.data)))
       .toMatchObject({ guid: "new", name: "New" });
+  });
+});
+
+describe("zipEntryPath", () => {
+  // `fflate` gives an unmarked name one character for each byte.
+  const bytes = (...values: number[]) => String.fromCharCode(...values);
+
+  it("reads an unmarked UTF-8 name and leaves a name in another encoding as it was", () => {
+    expect(zipEntryPath(`assets/Gr${bytes(0xc3, 0xb6, 0xc3, 0x9f)}e.hasset`)).toBe("assets/Größe.hasset");
+    // "Größe" in CP437 or Latin-1 is not UTF-8.
+    expect(zipEntryPath(`assets/Gr${bytes(0x94, 0xe1)}e.hasset`)).toBe(`assets/Gr${bytes(0x94, 0xe1)}e.hasset`);
+    expect(zipEntryPath("assets/Größe.hasset")).toBe("assets/Größe.hasset");
+    expect(zipEntryPath("assets/木.hasset")).toBe("assets/木.hasset");
+  });
+
+  it("never makes a parent folder or a separator out of bytes that only encode one the long way", () => {
+    const dots = `${bytes(0xc0, 0xae, 0xc0, 0xae)}${bytes(0xc0, 0xaf)}evil.txt`;
+    expect(zipEntryPath(dots)).toBe(dots);
   });
 });
