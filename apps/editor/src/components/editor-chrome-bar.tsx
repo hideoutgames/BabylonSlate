@@ -224,6 +224,7 @@ function SortableDocumentTab({
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -247,6 +248,8 @@ function SortableDocumentTab({
       ref={(node) => {
         tabRef.current = node;
         setNodeRef(node);
+        // Enter and Space move the tab only on the tab itself; on its label and close button they press the button.
+        setActivatorNodeRef(node);
       }}
       style={style}
       data-testid="document-tab"

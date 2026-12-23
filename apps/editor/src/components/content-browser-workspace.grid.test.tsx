@@ -97,12 +97,33 @@ vi.mock("@haptic/assets/msdf-atlas-client", () => ({
   generateMsdfAtlasInWorker: (...args: unknown[]) => msdf.generate(...args),
 }));
 
-vi.mock("../context/project-search-context", () => ({
-  useProjectSearch: () => ({
-    pendingTarget: null,
-    clearPendingTarget: vi.fn(),
-  }),
-}));
+/** The provider's pending target, which its consumers follow. */
+const projectSearch = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  let pendingTarget: unknown = null;
+  const set = (target: unknown) => {
+    pendingTarget = target;
+    for (const listener of listeners) listener();
+  };
+  return {
+    set,
+    get: () => pendingTarget,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    clearPendingTarget: () => set(null),
+  };
+});
+vi.mock("../context/project-search-context", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useProjectSearch: () => ({
+      pendingTarget: useSyncExternalStore(projectSearch.subscribe, projectSearch.get),
+      clearPendingTarget: projectSearch.clearPendingTarget,
+    }),
+  };
+});
 
 vi.mock("../context/validation-context", () => ({
   useValidation: () => ({ diagnostics: [] }),
@@ -260,6 +281,7 @@ afterEach(async () => {
   docs.sourceControl.enabled = false;
   docs.sourceControl.lockStateForPath.mockReset().mockReturnValue(null);
   docs.sourceControl.transferLock.mockReset().mockResolvedValue(undefined);
+  projectSearch.set(null);
   docs.openDocuments = [];
   docs.dirtyDocuments = [];
   docs.unsavedAssets = [];
@@ -2667,6 +2689,66 @@ describe("ContentBrowserWorkspace Select mode", () => {
   });
 });
 
+describe("ContentBrowserWorkspace reveals what it selects", () => {
+  const COLUMNS = 4;
+  const stride = CONTENT_BROWSER_TILE_HEIGHT_PX + CONTENT_BROWSER_GRID_GAP_PX;
+  const gridWidth = CONTENT_BROWSER_GRID_PAD_PX * 2 + COLUMNS * (CONTENT_BROWSER_TILE_WIDTH_PX + CONTENT_BROWSER_GRID_GAP_PX);
+  const grid = () => screen.getByTestId("content-browser-asset-grid");
+  const many = () => Array.from({ length: 100 }, (_, index) => {
+    const asset = texture(index);
+    return { ...asset, header: { ...asset.header, name: `tex-${String(index).padStart(3, "0")}` } };
+  });
+  /** The tile's row is inside the 400 px the grid shows. */
+  function expectShown(path: string, index: number) {
+    // jsdom sends no scroll event for a scroll the grid makes itself.
+    fireEvent.scroll(grid());
+    const tile = screen.getByTestId(`content-item-${path}`);
+    expect(tile.getAttribute("data-selected")).toBe("true");
+    const top = CONTENT_BROWSER_GRID_PAD_PX + Math.floor(index / COLUMNS) * stride;
+    expect(grid().scrollTop).toBeLessThanOrEqual(top);
+    expect(grid().scrollTop + 400).toBeGreaterThanOrEqual(top + CONTENT_BROWSER_TILE_HEIGHT_PX);
+  }
+
+  it("scrolls to the asset Find selects, also when its tab was hidden, and to the same one again", async () => {
+    stubGridSize(gridWidth, 400);
+    installRegistry(many());
+    const view = render(<ContentBrowserWorkspace hidden />);
+    const find = () => act(() => projectSearch.set({ kind: "class", classId: "", guid: "tex-90", path: "assets/tex-90.hasset" }));
+    find();
+    view.rerender(<ContentBrowserWorkspace hidden={false} />);
+    await waitFor(() => expectShown("assets/tex-90.hasset", 90));
+
+    // Scrolled away, then found again: the selection is the same, the grid still goes there.
+    grid().scrollTop = 0;
+    fireEvent.scroll(grid());
+    await waitFor(() => expect(screen.queryByTestId("content-item-assets/tex-90.hasset")).toBeNull());
+    find();
+    await waitFor(() => expectShown("assets/tex-90.hasset", 90));
+  });
+
+  it("scrolls to a new asset, and leaves the scroll alone once it has", async () => {
+    stubGridSize(gridWidth, 400);
+    const assets = many();
+    installRegistry(assets);
+    const created = { ...texture(0), path: "assets/zebra.mat.hasset", header: { ...texture(0).header, type: "Material", name: "zebra", guid: "zebra" } };
+    docs.assetRegistry = { ...(docs.assetRegistry as object), createAsset: vi.fn(async () => { assets.push(created); return created; }) };
+    docs.noteAssetsCreated.mockImplementation(() => { docs.registryEpoch += 1; });
+    const view = render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId("content-browser-new-asset"));
+    fireEvent.click(screen.getByTestId("search-item-Material"));
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "zebra" } });
+    fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
+    await waitFor(() => expectShown("assets/zebra.mat.hasset", 100));
+
+    grid().scrollTop = 0;
+    fireEvent.scroll(grid());
+    assets.push(texture(500));
+    docs.registryEpoch += 1;
+    view.rerender(<ContentBrowserWorkspace />);
+    expect(grid().scrollTop).toBe(0);
+  });
+});
+
 describe("ContentBrowserWorkspace creating assets", () => {
   /**
    * A real registry over memory storage with the editor's pending writes, so
@@ -2713,6 +2795,31 @@ describe("ContentBrowserWorkspace creating assets", () => {
     expect(docs.noteAssetsCreated).toHaveBeenCalledTimes(1);
     expect(docs.refreshAssetRegistry).not.toHaveBeenCalled();
   });
+
+  it("offers no deleted Parent Class or Data Definition again, and keeps the last choice that still exists", async () => {
+    const registry = await mountProject();
+    const pickParent = (id: string) => tapTreeRow(screen.getByTestId(`tree-row-${id}`));
+    const openClassDialog = () => {
+      fireEvent.click(screen.getByTestId("content-browser-new-asset"));
+      fireEvent.click(screen.getByTestId("search-item-Class"));
+    };
+    await createAsset("Class", "Hero");
+    openClassDialog();
+    pickParent("Hero");
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "Knight" } });
+    fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
+    await waitFor(() => expect(registry.list().find((asset) => asset.header.name === "Knight")?.header.parentClass).toBe("Hero"));
+
+    openClassDialog();
+    expect(screen.getByTestId("tree-row-Hero").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    for (const name of ["Knight", "Hero"]) await registry.deleteAsset(registry.list().find((asset) => asset.header.name === name)!.header.guid);
+    act(() => docs.noteAssetsCreated());
+    await createAsset("Class", "Loner");
+    expect(registry.list().find((asset) => asset.header.name === "Loner")?.header.parentClass).toBe("Object");
+    // Four passes through the New Asset dialog, each over the whole Parent Class tree.
+  }, 20_000);
 
   it("picks the type from a menu opened by double-tapping empty grid space", async () => {
     await mountProject();

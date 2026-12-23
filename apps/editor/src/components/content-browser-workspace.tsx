@@ -81,10 +81,8 @@ import { writeRetargetedAnimations } from "../lib/animation-retarget";
 import { assignableSkeletons, planAssignSkeleton } from "../lib/assign-skeleton";
 import { asRecord } from "../lib/as-record";
 import {
-  CONTENT_BROWSER_GRID_GAP_PX,
-  CONTENT_BROWSER_GRID_PAD_PX,
-  CONTENT_BROWSER_TILE_HEIGHT_PX,
   contentBrowserColumnCount,
+  scrollContentBrowserTileIntoView,
 } from "../lib/content-browser-grid";
 import type { ContentBrowserChangeStatuses, ContentBrowserGridActions, ContentBrowserTileLock } from "./content-browser-grid-tiles";
 import { contentBrowserSourceControlMenu } from "./content-browser-source-control-menu";
@@ -215,6 +213,8 @@ function ContentBrowserWorkspaceBody({
   const [selectedFolderPaths, setSelectedFolderPaths] = useState<Set<string>>(
     () => new Set(),
   );
+  /** The asset Find or New Asset just selected, until the grid has scrolled to its tile. */
+  const revealGuidRef = useRef<string | null>(null);
   const [tileAnchorKey, setTileAnchorKey] = useState<string | null>(null);
   // Select mode, as in the Project Browser: a tap toggles a tile and nothing opens.
   const [selecting, setSelecting] = useState(false);
@@ -276,6 +276,7 @@ function ContentBrowserWorkspaceBody({
     setTypeFilters([]);
     setSearch("");
     setSelectedGuids(new Set([reveal.guid]));
+    revealGuidRef.current = reveal.guid;
     setSelectedFolderPaths(new Set());
     clearPendingTarget();
   }, [clearPendingTarget, pendingTarget]);
@@ -695,6 +696,7 @@ function ContentBrowserWorkspaceBody({
       setSearch("");
     }
     setSelectedGuids(new Set([asset.header.guid]));
+    revealGuidRef.current = asset.header.guid;
     setSelectedFolderPaths(new Set());
   }, [search, typeFilters]);
 
@@ -749,15 +751,24 @@ function ContentBrowserWorkspaceBody({
         ? item.kind === "folder" && item.path === gridRenamingTarget.path
         : item.kind === "asset" && item.asset.header.guid === gridRenamingTarget.guid,
     );
-    if (index < 0) return;
-    const row = Math.floor(index / contentBrowserColumnCount(scroller.clientWidth));
-    const top = CONTENT_BROWSER_GRID_PAD_PX + row * (CONTENT_BROWSER_TILE_HEIGHT_PX + CONTENT_BROWSER_GRID_GAP_PX);
-    const bottom = top + CONTENT_BROWSER_TILE_HEIGHT_PX;
-    if (top < scroller.scrollTop) scroller.scrollTop = top - CONTENT_BROWSER_GRID_PAD_PX;
-    else if (bottom > scroller.scrollTop + scroller.clientHeight) {
-      scroller.scrollTop = bottom + CONTENT_BROWSER_GRID_PAD_PX - scroller.clientHeight;
-    }
+    if (index >= 0) scrollContentBrowserTileIntoView(scroller, index);
   }, [gridItems, gridRenamingTarget, scrollerRef]);
+
+  // Then to the asset Find or New Asset selected, once the grid shows, lists it and is measured (`slice.columnCount`).
+  useLayoutEffect(() => {
+    const guid = revealGuidRef.current;
+    const scroller = scrollerRef.current;
+    if (!guid || hidden || !scroller) return;
+    if (!selectedGuids.has(guid)) {
+      revealGuidRef.current = null;
+      return;
+    }
+    if (slice.columnCount !== contentBrowserColumnCount(scroller.clientWidth)) return;
+    const index = gridItems.findIndex((item) => item.kind === "asset" && item.asset.header.guid === guid);
+    if (index < 0) return;
+    revealGuidRef.current = null;
+    scrollContentBrowserTileIntoView(scroller, index);
+  }, [gridItems, hidden, scrollerRef, selectedGuids, slice.columnCount]);
 
   // A lock action reports its failure through the service, as the Locks window shows it.
   const runLockAction = useCallback(async (action: () => Promise<void>) => {

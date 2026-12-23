@@ -12,6 +12,8 @@ import { profileRegion } from "../lib/render-profile";
 
 interface WorkspaceErrorBoundaryProps {
   children: ReactNode;
+  /** The document is in front. The error of a mounted tab behind it waits, hidden like the tab, until it is. */
+  active?: boolean;
   /** Editor-edit profiling region for this document subtree (test builds only). */
   renderProfileId?: string;
 }
@@ -46,6 +48,7 @@ export class WorkspaceErrorBoundary extends Component<
         <Alert
           variant="destructive"
           className="m-4"
+          hidden={this.props.active === false}
           data-testid="workspace-error"
         >
           <AlertTitle>Couldn&apos;t Open Document</AlertTitle>

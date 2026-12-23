@@ -109,6 +109,17 @@ export function contentBrowserGridHeight(
   );
 }
 
+/** Scrolls the grid just far enough to show the tile at `index`, which may be too far away to be mounted. */
+export function scrollContentBrowserTileIntoView(scroller: HTMLElement, index: number): void {
+  const row = Math.floor(index / contentBrowserColumnCount(scroller.clientWidth));
+  const top = CONTENT_BROWSER_GRID_PAD_PX + row * (CONTENT_BROWSER_TILE_HEIGHT_PX + CONTENT_BROWSER_GRID_GAP_PX);
+  const bottom = top + CONTENT_BROWSER_TILE_HEIGHT_PX;
+  if (top < scroller.scrollTop) scroller.scrollTop = top - CONTENT_BROWSER_GRID_PAD_PX;
+  else if (bottom > scroller.scrollTop + scroller.clientHeight) {
+    scroller.scrollTop = bottom + CONTENT_BROWSER_GRID_PAD_PX - scroller.clientHeight;
+  }
+}
+
 export function contentBrowserTileStyle(
   index: number,
   columnCount: number,

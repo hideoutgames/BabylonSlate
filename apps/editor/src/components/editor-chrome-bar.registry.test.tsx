@@ -672,6 +672,26 @@ describe("document tab titles", () => {
     return within(screen.getByTestId("document-tab-bar")).getByText(name).closest<HTMLElement>('[data-testid="document-tab"]')!;
   }
 
+  it("presses the label and close button of a tab with Enter and Space, which move the tab only on the tab itself", async () => {
+    state.documents = [
+      openDocument("hero", createDocumentRef("graph", "assets/Hero.class.hasset", { name: "Hero" })),
+      openDocument("rock", createDocumentRef("material", "assets/Rock.material.hasset", { name: "Rock" })),
+    ];
+    render(<Chrome />);
+    const rock = tab("Rock");
+    // The browser turns an unprevented key press into the button's click.
+    for (const testId of ["document-tab-select", "document-tab-close"]) {
+      for (const code of ["Enter", "Space"]) {
+        expect(fireEvent.keyDown(within(rock).getByTestId(testId), { code }), `${code} on ${testId}`).toBe(true);
+        expect(rock.className).not.toContain("chrome-tab-dragging");
+      }
+    }
+    // jsdom has no scrollIntoView, which the drag calls on the tab.
+    rock.scrollIntoView = () => {};
+    fireEvent.keyDown(rock, { code: "Enter" });
+    await waitFor(() => expect(tab("Rock").className).toContain("chrome-tab-dragging"));
+  });
+
   it("names each tab by its asset exactly as named, the unsaved star right after it, then its lock, then the close button", () => {
     state.locks = {
       "assets/main.scene.hasset": { ours: true, ownerName: "Me" },

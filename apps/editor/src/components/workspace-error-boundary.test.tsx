@@ -29,6 +29,15 @@ describe("WorkspaceErrorBoundary", () => {
       expect(screen.queryByTestId("workspace-error")).toBeNull();
     } finally { spy.mockRestore(); }
   });
+  it("shows a failed background document only once its tab is in front", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const view = render(<WorkspaceErrorBoundary active={false}><Boom /></WorkspaceErrorBoundary>);
+      expect(screen.queryByRole("alert")).toBeNull();
+      view.rerender(<WorkspaceErrorBoundary active><Boom /></WorkspaceErrorBoundary>);
+      expect(screen.getByRole("alert").textContent).toContain("scene settings.grid is missing");
+    } finally { spy.mockRestore(); }
+  });
   it("keeps sibling chrome mounted when a document panel throws", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     render(
