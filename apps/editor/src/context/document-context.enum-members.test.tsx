@@ -188,6 +188,31 @@ describe("rewriteTypeMemberValues", () => {
     expect(await stored(hunt.path)).toMatchObject({ nodes: [{ properties: { key: "Side", value: RED.id } }] });
   });
 
+  it("refuses while documents are read-only, before any file or tab changes, and rewrites once they are not", async () => {
+    const { actions, ids, enumGuid, paths } = await openProject();
+    const removeBlue = () => actions.rewriteTypeMemberValues({
+      typeDocumentId: ids.colors, typeGuid: enumGuid, memberName: "Blue", change: { kind: "removeEnumMember", memberId: BLUE.id, replacement: RED.id },
+    });
+    // Play stopped at a breakpoint: the Enum tab refuses the removal, and its values must not follow it.
+    let unlock!: () => void;
+    act(() => { unlock = actions.lockAuthoring("Read-only while Play is stopped"); });
+    try {
+      expect(await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, GREEN] }))).toBe(false);
+      await act(() => expect(removeBlue()).rejects.toThrow("Read-only while Play is stopped"));
+    } finally {
+      act(() => unlock());
+    }
+    expect(await stored(paths.colors)).toMatchObject({ members: [RED, BLUE, GREEN] });
+    expect(variable(await stored(paths.hero), "tint")).toBe(BLUE.id);
+    expect(variable(await stored(paths.villain), "loadouts")).toEqual([{ tint: RED.id }, { tint: BLUE.id }]);
+    expect(variable(content<SerializedGraph>(ids.hero), "tint")).toBe(BLUE.id);
+
+    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, GREEN] }));
+    expect(await act(removeBlue)).toEqual({ assets: 2, keptMapKeys: 0 });
+    expect(variable(await stored(paths.hero), "tint")).toBe(RED.id);
+    expect(await stored(paths.colors)).toMatchObject({ members: [RED, GREEN] });
+  });
+
   it("writes nothing when no stored value uses the member, and leaves no Undo step that would bring it back", async () => {
     const { actions, ids, enumGuid, paths } = await openProject();
     // Hero held Green once: a step still does, though no document.
