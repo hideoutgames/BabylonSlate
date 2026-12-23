@@ -722,6 +722,13 @@ const KEPT_OBJECT_NOTE = "Made by Create Object";
 const DATA_OBJECT_DESCRIBE = fnMember("ft-script-fn-describe-object", "DescribeObject", [
   { id: "Text", name: "Text", typeId: "string", direction: "out" },
 ], { pure: true });
+/** A custom event with one input, which `FT_CodeReach` calls from Code as `stamp(mark)`. */
+const DATA_OBJECT_STAMP: GraphClassMember = {
+  id: "ft-script-evt-stamp",
+  kind: "event",
+  name: "Stamp",
+  pins: [{ id: "Mark", name: "Mark", typeId: "string", direction: "out" }],
+};
 const COMPUTE_WAVE = fnMember("ft-script-fn-compute-wave", "ComputeWave", WAVE_PINS, { overridable: true, category: "Spin" });
 
 function describeMember(id: string, interfaceGuid: string): GraphClassMember {
@@ -873,12 +880,21 @@ async function saveDataObject(ctx: FeatureTestContext): Promise<void> {
   await saveClass(ctx, CLASS.dataObject, "Object", featureTestDataObjectGraph());
 }
 
-/** `FT_ScriptDataObject`'s graph: the variable Note and the Pure function DescribeObject returning it; `FT_CodeReach` reaches both. */
+/**
+ * `FT_ScriptDataObject`'s graph: the variable Note, the Pure function DescribeObject returning it and the custom event
+ * Stamp (Mark), which sets Note to its input; `FT_CodeReach` reaches all three.
+ */
 export function featureTestDataObjectGraph(): SerializedGraph {
   const note = DATA_OBJECT_NOTE;
   const describe = DATA_OBJECT_DESCRIBE;
+  const stamp = DATA_OBJECT_STAMP;
   return classGraph({
-    members: [note, describe],
+    members: [note, describe, stamp],
+    nodes: [
+      gNode(stamp.id, "flow.event.custom", 0, 0, { title: "Event Stamp", name: stamp.name, pins: stamp.pins }),
+      setVar("stamp-note", note, 280, 0),
+    ],
+    edges: [gExec(stamp.id, "stamp-note"), gWire(stamp.id, "Mark", "stamp-note", "value")],
     functionGraphs: {
       [describe.id]: fnGraph(describe, {
         nodes: [getVar("describe-note", note, 360, 240)],

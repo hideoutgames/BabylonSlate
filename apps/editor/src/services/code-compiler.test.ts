@@ -618,6 +618,7 @@ describe("the Feature Test's Code commands", () => {
       expect(logs().filter((line) => line.startsWith("FT_CodeReach"))).toEqual([
         "FT_CodeReach sees FT_CodeSpinner at 180 hidden false",
         "FT_CodeReach reads FT_ScriptDataObject Written by Code",
+        "FT_CodeReach stamps FT_ScriptDataObject Stamped by Code",
         "FT_CodeReach libraries 0.96 42",
         "FT_CodeReach asks FT_CodeDescribed (Code)",
         "FT_CodeReach scored 5",
