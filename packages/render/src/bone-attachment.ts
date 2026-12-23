@@ -5,7 +5,8 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { CommandMessage } from "@haptic/bridge";
-import type { ModelPayload } from "@haptic/assets";
+import type { ModelPayload, SkeletonSocket } from "@haptic/assets";
+import { modelRestMatrix } from "./glb-anim";
 import { isRigJointNode } from "./skeleton-preview";
 import type { SampledAudioPose } from "./snapshot-sync";
 
@@ -24,10 +25,17 @@ export interface BoneAttachment {
   frame: number;
   applied: boolean;
   root?: Mesh;
-  resolved?: { node: TransformNode } | { bone: Bone; mesh: AbstractMesh };
-  /** When `boneName` names a socket: its offset from its bone, applied in the bone's space. */
-  socketOffset?: Matrix;
+  resolved?: AttachedBone;
+  /** When `boneName` names a socket: its position in its bone's space. */
+  socketPosition?: Vector3;
+  /**
+   * What the bone's axes are turned and scaled by before the attached actor's transform applies (`attachmentBasis`);
+   * absent when nothing changes them.
+   */
+  basis?: Matrix;
 }
+
+type AttachedBone = { node: TransformNode } | { bone: Bone; mesh: AbstractMesh };
 
 interface BoneAttachmentBinding {
   meshes: Map<number, Mesh>;
@@ -100,6 +108,35 @@ function resolveBone(root: Mesh, name: string): BoneAttachment["resolved"] {
   return node ? { node } : undefined;
 }
 
+/** Where a bone stands within its actor's visual with its model at rest; null for one outside an installed Model. */
+function boneRestMatrix(source: AttachedBone): Matrix | null {
+  if ("node" in source) return modelRestMatrix(source.node);
+  const linked = source.bone.getTransformNode();
+  if (linked) return modelRestMatrix(linked);
+  let rest = source.bone.getRestMatrix();
+  for (let parent = source.bone.getParent(); parent; parent = parent.getParent()) rest = rest.multiply(parent.getRestMatrix());
+  const mesh = modelRestMatrix(source.mesh);
+  return mesh ? rest.multiply(mesh) : rest;
+}
+
+/**
+ * What stands between a bone's axes and an attached actor's: a socket's own rotation and scale, and what is the model's
+ * rather than the actor's. The scale the bone has at rest is its Import Scale and its file's units and node scales: the
+ * actor keeps its own scale and takes an offset in its own units, and a clip that scales the bone from there scales what
+ * it carries. A right-handed file (glTF) is mirrored into the engine's space: the actor follows the bone's Y and Z axes
+ * and is not mirrored.
+ */
+function attachmentBasis(source: AttachedBone, socket: SkeletonSocket | undefined): Matrix | undefined {
+  const rest = boneRestMatrix(source);
+  const [x, y, z] = [0, 4, 8].map((row) => (rest && Math.hypot(rest.m[row]!, rest.m[row + 1]!, rest.m[row + 2]!)) || 1) as [number, number, number];
+  const mirrored = rest !== null && rest.determinant() < 0;
+  if (!socket && !mirrored && Math.abs(x - 1) + Math.abs(y - 1) + Math.abs(z - 1) < 1e-6) return undefined;
+  const own = socket
+    ? Matrix.Compose(new Vector3(...socket.scale), new Quaternion(...socket.rotation), Vector3.ZeroReadOnly)
+    : Matrix.IdentityReadOnly;
+  return Matrix.Scaling(mirrored ? -1 : 1, 1, 1).multiply(own).multiply(Matrix.Scaling(1 / x, 1 / y, 1 / z));
+}
+
 function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, frame: number): void {
   const attachment = binding.boneAttachments.get(slotId);
   if (!attachment || attachment.frame === frame) return;
@@ -117,13 +154,8 @@ function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, fram
     // A socket attaches to its bone, offset in the bone's space.
     const socket = targetSocket(binding, attachment.targetSlotId, attachment.boneName);
     source = attachment.resolved = resolveBone(target, socket ? socket.bone : attachment.boneName);
-    attachment.socketOffset = socket
-      ? Matrix.Compose(
-        new Vector3(...socket.scale),
-        new Quaternion(...socket.rotation),
-        new Vector3(...socket.position),
-      )
-      : undefined;
+    attachment.socketPosition = socket && new Vector3(...socket.position);
+    attachment.basis = source && attachmentBasis(source, socket);
   }
   if (!source) return;
   if ("node" in source) {
@@ -143,9 +175,10 @@ function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, fram
       source.bone.getAbsoluteMatrix().multiplyToRef(source.mesh.computeWorldMatrix(true), attachment.boneWorld);
     }
   }
-  if (attachment.socketOffset) {
-    attachment.socketOffset.multiplyToRef(attachment.boneWorld, socketWorld);
-    attachment.boneWorld.copyFrom(socketWorld);
+  if (attachment.basis) {
+    Vector3.TransformCoordinatesToRef(attachment.socketPosition ?? Vector3.ZeroReadOnly, attachment.boneWorld, attachPoint);
+    attachment.basis.multiplyToRef(attachment.boneWorld, attachBasis);
+    attachment.boneWorld.copyFrom(attachBasis).setTranslation(attachPoint);
   }
   // Snapshot TRS is already parent-composed. Undo the runtime's TRS composition
   // before applying the bone, including nonuniform scale without introducing shear.
@@ -167,7 +200,8 @@ function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, fram
   attachment.applied = true;
 }
 
-const socketWorld = new Matrix();
+const attachPoint = new Vector3();
+const attachBasis = new Matrix();
 let attachmentFrame = 0;
 const preparedSkeletons = new Set<Skeleton>();
 /** Run after all snapshot TRS writes, so slot ordering cannot lag moving parents. */

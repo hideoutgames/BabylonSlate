@@ -166,6 +166,15 @@ test("shared production outlines preserve consumers, occlusion and bounded work"
   expect(close.coveredBoundaryRed).toBe(0);
   expect(close.coveredPartialRed).toBe(0);
   expect(at("close-partial-occluder-removed").lanes).toEqual(at("occluders-removed").lanes);
+  // An outline closes along the floor its shape stands on: the floor takes nothing from it.
+  const covered = (name: string) => at(name).redCoverage.reduce((sum, lane) => sum + lane, 0);
+  expect(covered("standing-on-nothing")).toBeGreaterThan(300);
+  expect(covered("standing-on-a-floor") / covered("standing-on-nothing")).toBeGreaterThan(0.97);
+  expect(at("standing-removed").lanes).toEqual(at("occluders-removed").lanes);
+  // A shape's own parts draw no line inside it, only its silhouette.
+  expect(at("parts-of-one-shape").middleRed).toBe(0);
+  expect(covered("parts-of-one-shape")).toBeGreaterThan(300);
+  expect(at("parts-removed").lanes).toEqual(at("occluders-removed").lanes);
   expect(report.highIdentities).toEqual([2048, 2049, 65_535]);
   expect(at("high-identity-colors").lanes).toEqual(original.lanes);
   expect(at("high-identity-component-removed").lanes[0]).toEqual(original.lanes[0]);
@@ -227,8 +236,9 @@ for (const antiAliasing of ["fxaa", "msaa4"] as const) {
     const own = await run(false), seeded = await run(true);
     expect(seeded.snapshots.map((snapshot) => snapshot.name)).toEqual(own.snapshots.map((snapshot) => snapshot.name));
     // A single-sample scene depth is the mask's own pixels, so every stage's image is the same. A multisampled one
-    // resolves to one sample's depth per pixel: where outlined meshes abut, a corner pixel's stroke may take the
-    // neighbour's colour, a handful of pixels in a stage, and nothing an occluder hides may show.
+    // resolves to one sample's depth per pixel, and the mask takes the farthest of its neighbours': where outlined meshes
+    // abut, a corner pixel's stroke may take the neighbour's colour, and a stroke may run one pixel over the edge of an
+    // occluder without an outline, a handful of pixels in a stage. Nothing else an occluder hides may show.
     const exact = antiAliasing === "fxaa";
     const differing: string[] = [];
     for (const [index, before] of own.snapshots.entries()) {
@@ -244,8 +254,12 @@ for (const antiAliasing of ["fxaa", "msaa4"] as const) {
       expect(after.coveredPartialRed, before.name).toBe(before.coveredPartialRed);
       expect(after.coveredBoundaryRed, before.name).toBe(before.coveredBoundaryRed);
     }
-    expect(differing.length, differing.join(", ")).toBeLessThanOrEqual(exact ? 0 : 2);
+    expect(differing.length, differing.join(", ")).toBeLessThanOrEqual(exact ? 0 : 6);
     const at = (report: typeof own, name: string) => report.snapshots.find((snapshot) => snapshot.name === name)!;
+    // A multisampled depth holds one sample's surface per pixel, not the one at its centre, beside every step in depth. A
+    // shape's own parts must not hide each other's pixels from the mask for it, which dotted their seams (133 pixels
+    // here): at most a few where the gap between two parts is a pixel wide.
+    expect(at(seeded, "parts-of-one-shape").middleRed).toBeLessThanOrEqual(exact ? 0 : 8);
     // The seeded runs did take the scene's depth: one depth copy joins the strict mask's passes, and it stands in for
     // the occluders' draws (two boxes here, so no fewer draws; a scene's worth in a game).
     for (const name of ["strict-full-and-partial-occlusion", "close-partial-occluder"]) {

@@ -9,6 +9,7 @@ import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
 import { applyAssignMesh, applySnapshotToScene, applyUIControl2DCommand, createSnapshotSceneBinding, type AssignMeshCommand } from "./snapshot-apply";
 import { applySceneToBabylonScene } from "./scene-loader";
+import type { MeshAssetContext } from "./mesh-assets";
 import type { TextureResources } from "./resource-cache";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { isUnlitMaterial } from "./unlit-material";
@@ -193,6 +194,26 @@ describe("SceneLayer controls", () => {
     input.syncFocus(visual.mesh, false);
     expect(key("ArrowUp")).toBe(false);
     expect(events.some(event => event.action === "focus" || event.action === "blur")).toBe(false);
+  });
+
+  it("changes a value without swapping the Material a part draws, and draws the part plainly once that Material is gone", () => {
+    const { layer } = setup();
+    const own = Object.assign(new StandardMaterial("own", layer.scene), { metadata: { materialDomain: "ui" } });
+    const assets = { resolveMaterial: (guid: string) => (guid === "material" ? own : null) } as MeshAssetContext;
+    const bar = (value: number, trackMaterialGuid: string | null = "material") =>
+      ({ classId: "2DProgressBarComponent", properties: { value, min: 0, max: 10, trackMaterialGuid, fillMaterialGuid: "material" } });
+    const visual = uiControl2DMesh(createUIControl2DMesh(layer.scene, "bar", bar(2), assets))!;
+    const part = (role: string) => visual.surfaces.find((surface) => surface.role === role)!.mesh;
+    expect([part("track").material, part("fill").material]).toEqual([own, own]);
+    const width = part("fill").scaling.x;
+    let swaps = 0;
+    for (const { mesh } of visual.surfaces) mesh.onMaterialChangedObservable.add(() => { swaps++; });
+    visual.update(bar(8));
+    expect(part("fill").scaling.x).toBeGreaterThan(width);
+    expect(swaps).toBe(0);
+    visual.update(bar(8, null));
+    expect(isUnlitMaterial(part("track").material)).toBe(true);
+    expect(part("fill").material).toBe(own);
   });
 
   it("renders controls in the editor, refreshes borrowed per-part materials, and releases texture leases on disposal", () => {

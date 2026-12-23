@@ -11,6 +11,7 @@ import { projectionUnprojectParams } from "./ambient-occlusion-shader";
 import { EffectCompileFailure } from "./effect-compile-failure";
 import { sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
 import { createSpatialStages, type SpatialStage } from "./spatial-effects";
+import { occlusionUpsampleGlsl } from "./spatial-compose-shader";
 
 const disposers: Array<() => void> = [];
 afterEach(() => { while (disposers.length) disposers.pop()!(); });
@@ -99,7 +100,7 @@ it("reads each depth texel the occlusion and fog upsamples share once, and only 
   const depthReads = (effects: Partial<typeof DEFAULT_RENDER_EFFECTS>) => {
     const wrapper = compose(stagesFor(effects)).stage.wrapper!;
     const fragment = ShaderStore.ShadersStore[`${wrapper.options.fragmentShader}FragmentShader`]!;
-    return fragment.match(/texture2D\(depthSampler/g)?.length ?? 0;
+    return fragment.match(/(texture2D|textureLod)\(depthSampler/g)?.length ?? 0;
   };
   // The centre and four taps, for both upsamples.
   expect(depthReads({ ...OCCLUSION, ...FOG })).toBe(5);
@@ -126,17 +127,33 @@ it("runs High's reduced occlusion and fog as their own programs: fewer samples, 
     .toEqual(["Scene Ambient Occlusion Blur X", "Scene Ambient Occlusion Blur Y"]);
   const blurs = high.filter((stage) => stage.name.startsWith("Scene Ambient Occlusion Blur"));
   expect(blurs.map((stage) => stage.name)).toEqual(["Scene Ambient Occlusion Blur"]);
-  // Nine colour taps, each but the centre weighed by its own depth: half the separable pair's eighteen of each.
-  const square = source(high, "Scene Ambient Occlusion Blur")!;
-  expect([square.match(/texture2D\(textureSampler/g)?.length, square.match(/= aoDistance\(/g)?.length]).toEqual([9, 9]);
-  const separable = source(ultra, "Scene Ambient Occlusion Blur X")!;
-  expect([separable.match(/texture2D\(textureSampler/g)?.length, separable.match(/= aoDistance\(/g)?.length]).toEqual([9, 9]);
+  // Nine visibility taps, each but the centre weighed by its own depth: half the separable pair's eighteen of each. No
+  // depth is read before the shader returns where all nine are wholly visible, as they are over most of a view.
+  for (const blur of [source(high, "Scene Ambient Occlusion Blur")!, source(ultra, "Scene Ambient Occlusion Blur X")!]) {
+    const main = blur.slice(blur.indexOf("void main"));
+    const reads = (text: string) => ["aoVisibility(", "aoDistance("].map((read) => text.split(read).length - 1);
+    expect(reads(main)).toEqual([9, 9]);
+    expect(reads(main.slice(0, main.indexOf("return;")))).toEqual([9, 0]);
+  }
   expect(compose(high).reads.aoSampler).toBe("Scene Ambient Occlusion Blur");
   // The fog marches half the steps into a target half as wide; Ultra's stays at the project's scale.
   expect(source(ultra, "Scene Volumetric Lighting")).toContain("step < 16;");
   expect(source(high, "Scene Volumetric Lighting")).toContain("step < 8;");
   const fog = (stages: SpatialStage[]) => stages[named(stages, "Scene Volumetric Lighting")]!.scale;
   expect([fog(ultra), fog(high)]).toEqual([0.5, 0.25]);
+});
+
+it("reads one occlusion texel and no depth at a pixel no surface occludes, unless the fog's upsample shares those reads", () => {
+  /** The test on the first occlusion read, before any depth read of the upsample. */
+  const guardOf = (source: string) => source.match(/if \(textureLod\(aoSampler, \w+, 0\.0\)\.r [^\n]*/)?.[0];
+  const guard = (effects: Partial<typeof DEFAULT_RENDER_EFFECTS>) => {
+    const { wrapper } = compose(stagesFor(effects)).stage;
+    return guardOf(ShaderStore.ShadersStore[`${wrapper!.options.fragmentShader}FragmentShader`]!);
+  };
+  // The Display Color pass's own upsample, where occlusion is the only spatial effect.
+  expect(guardOf(occlusionUpsampleGlsl("scene"))).toMatch(/> 0\.9995\) return 1\.0;$/);
+  expect(guard({ ...OCCLUSION, ...REFLECTIONS })).toMatch(/<= 0\.9995\) \{$/);
+  expect(guard({ ...OCCLUSION, ...FOG })).toMatch(/<= 0\.9995 \|\| fogActive > 0\.5\) \{$/);
 });
 
 it("declares in the compose exactly the uniforms and samplers its Effect binds", () => {

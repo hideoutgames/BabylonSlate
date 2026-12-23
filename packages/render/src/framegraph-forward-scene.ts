@@ -60,7 +60,7 @@ import { lastProbedMesh, verifiesScopedReadinessProbes, withReadinessProbeScope 
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 import { collectReadinessBlockers, noteReadinessBlocker } from "./readiness-blockers";
 import { drawingMesh } from "./instance-source";
-import { isParticleReadinessTexture, particleReadinessTextureCount } from "./particle-readiness-texture";
+import { isParticleOwnTexture, particleOwnTextureCount } from "./particle-own-textures";
 import { admittedSceneMeshes, admittedSceneParticles } from "./scene-stream-admission";
 import { layerDrawableMeshes } from "./layer-drawable-meshes";
 import { attachLayerDrawList, type LayerDrawList } from "./layer-draw-list";
@@ -174,8 +174,8 @@ const membershipCounts: readonly ((scene: Scene) => number)[] = [
   (scene) => scene.meshes.length,
   (scene) => scene.materials.length,
   (scene) => scene.lights.length,
-  // Not the placeholders particle systems hold for Babylon's readiness: nothing draws one.
-  (scene) => scene.textures.length - particleReadinessTextureCount(scene),
+  // Not the ones only particle systems read: no mesh draws with one.
+  (scene) => scene.textures.length - particleOwnTextureCount(scene),
   (scene) => scene.cameras.length,
   (scene) => scene.skeletons.length,
   (scene) => scene.particleSystems.length,
@@ -686,7 +686,7 @@ export class ForwardSceneFrameGraph {
       // and marked it, and its probe has run.
       if (this.foundBeforeAnnounced.delete(mesh)) return;
       this.knownMeshes.add(mesh);
-      this.markReadinessDirty("meshAdded", [mesh]);
+      if (!this.waitsUndrawn(mesh)) this.markReadinessDirty("meshAdded", [mesh]);
     });
     watch(scene.onMeshRemovedObservable, (mesh) => {
       this.unwatchMesh(mesh);
@@ -703,12 +703,12 @@ export class ForwardSceneFrameGraph {
     watch(scene.onMaterialRemovedObservable, mark("materialRemoved"));
     watch(scene.onNewLightAddedObservable, (light) => { this.watchLight(light); this.markReadinessDirty("lightAdded"); });
     watch(scene.onLightRemovedObservable, (light) => { this.unwatchLight(light); this.markReadinessDirty("lightRemoved"); });
-    // A particle system's readiness placeholder is drawn by nothing (`particle-readiness-texture.ts`).
+    // No mesh draws with a particle system's own textures (`particle-own-textures.ts`).
     watch(scene.onNewTextureAddedObservable, (texture) => {
-      if (!isParticleReadinessTexture(texture)) this.markReadinessDirty("textureAdded");
+      if (!isParticleOwnTexture(texture)) this.markReadinessDirty("textureAdded");
     });
     watch(scene.onTextureRemovedObservable, (texture) => {
-      if (!isParticleReadinessTexture(texture)) this.markReadinessDirty("textureRemoved");
+      if (!isParticleOwnTexture(texture)) this.markReadinessDirty("textureRemoved");
     });
     watch(scene.onNewCameraAddedObservable, mark("cameraAdded"));
     watch(scene.onCameraRemovedObservable, mark("cameraRemoved"));
@@ -1076,6 +1076,7 @@ export class ForwardSceneFrameGraph {
     // themselves (new meshes; particle systems and readiness checks, which every probe asks).
     let anyMesh = false;
     let own = false;
+    let newMeshes = false;
     for (let index = 0; index < membershipCounts.length; index += 1) {
       const count = membershipCounts[index]!(this.scene);
       const previous = membership[index];
@@ -1083,19 +1084,21 @@ export class ForwardSceneFrameGraph {
       if (index === PARTICLE_SYSTEM_COUNT) {
         // A particle system that left needs nothing compiled, and Babylon takes a disposed one out of the Scene
         // without announcing it: a changed count counts only when it holds a system not seen before.
-        if (count !== previous && (this.holdsNewParticleSystem() || previous === undefined)) own = true;
+        // A steady frame's probe passes over a system that is not ready (`isSceneFrameReady`), so it needs no probe there.
+        if (count !== previous && (this.holdsNewParticleSystem() || previous === undefined) && !variantSwapsTolerated()) own = true;
         continue;
       }
       // Meshes that left need nothing compiled either: a count that fell by exactly the removals announced since the
       // last one holds no addition (one that fell by fewer does, added in the same frame).
       const removed = index === MESH_COUNT ? this.removedMeshes : 0;
       if (previous !== undefined && count === previous - removed) continue;
-      if (index === MESH_COUNT || index === READINESS_CHECK_COUNT) own = true;
+      if (index === MESH_COUNT) newMeshes = true;
+      else if (index === READINESS_CHECK_COUNT) own = true;
       else anyMesh = true;
     }
     this.removedMeshes = 0;
     // The first call only records the sizes.
-    if ((anyMesh || own) && this.membershipRecorded) {
+    if ((anyMesh || own || newMeshes) && this.membershipRecorded) {
       // Babylon will announce these meshes on a later task: this mark stands for that one.
       const found: AbstractMesh[] = [];
       for (const mesh of this.scene.meshes) {
@@ -1105,9 +1108,9 @@ export class ForwardSceneFrameGraph {
         // A Material it is given before Babylon announces it marks too.
         this.watchMesh(mesh);
         this.followDrawable(mesh);
-        found.push(mesh);
+        if (!this.waitsUndrawn(mesh)) found.push(mesh);
       }
-      this.markReadinessDirty("membership", anyMesh ? undefined : found);
+      if (anyMesh || own || found.length) this.markReadinessDirty("membership", anyMesh ? undefined : found);
     }
     this.membershipRecorded = true;
   }
@@ -1172,6 +1175,16 @@ export class ForwardSceneFrameGraph {
     this.polledUndrawn.delete(mesh);
     const passedOver = this.passedOver.delete(mesh);
     if (passedOver || since < this.wholeProbesPassed) this.markReadinessDirty("drawable", [mesh]);
+  }
+
+  /**
+   * Whether a new mesh no pass draws (a spawned particle effect's place in the world, an actor's root) can wait: a probe
+   * would pass over it, so none is asked for, and the frame it becomes drawable asks it (`followDrawable`).
+   */
+  private waitsUndrawn(mesh: AbstractMesh): boolean {
+    if (!this.undrawn.has(mesh)) return false;
+    this.passedOver.add(mesh);
+    return true;
   }
 
   /** Whether the Scene holds a particle system this graph has not seen; every one it holds counts as seen afterwards. */
@@ -1293,7 +1306,7 @@ export class ForwardSceneFrameGraph {
     if (this.meshMaterialObservers.has(mesh)) return;
     this.meshMaterialObservers.set(
       mesh,
-      mesh.onMaterialChangedObservable.add(() => this.markReadinessDirty("meshMaterial")),
+      mesh.onMaterialChangedObservable.add(() => this.markReadinessDirty("meshMaterial", [mesh])),
     );
   }
 
@@ -1861,8 +1874,9 @@ export class ForwardSceneFrameGraph {
           this.outlineTask.sceneDepthTexture = outlineDepth;
           if (samples > 1) this.objects.resolveMSAADepth = true;
         }
-        // A seeded spatial geometry pass samples it too.
-        if ((this.effectsGraph?.spatial?.seeded || this.effectsGraph?.spatial?.readsSceneDepth) && samples > 1) this.objects.resolveMSAADepth = true;
+        // A seeded spatial geometry pass samples it too, and occlusion read from it.
+        const spatialReadsDepth = !!(this.effectsGraph?.spatial?.seeded || this.effectsGraph?.spatial?.readsSceneDepth);
+        if (spatialReadsDepth && samples > 1) this.objects.resolveMSAADepth = true;
         if (decalDemand && samples > 1) this.objects.resolveMSAADepth = true;
         if (waterDemand > 0) {
           // The water scene copy samples the scene depth after this pass: resolve it too.
@@ -1904,6 +1918,10 @@ export class ForwardSceneFrameGraph {
             targetDepth: drawDepth,
           });
         }
+        // Water and other blended surfaces with a depth of their own draw in the split's later pass. Whatever reads the
+        // scene's depth after both needs that one resolved too: until then the water is missing from it.
+        const blended = this.water?.transparent ?? this.decalSplit?.transparent;
+        if (blended && samples > 1 && (outlineDepth !== undefined || spatialReadsDepth)) blended.resolveMSAADepth = true;
         this.water?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
         this.decalSplit?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
         this.objects.neverDraws = this.water && this.skipCopyWater;

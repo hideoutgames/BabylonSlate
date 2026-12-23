@@ -21,6 +21,7 @@ import {
   projectContentRoot,
   readAssetCatalog,
   type AnimationRootMotion,
+  type AssetLoadingBudgets,
   type ChunkInput,
 } from "@haptic/assets";
 import { encodeHasset } from "@haptic/assets/hasset";
@@ -1213,7 +1214,7 @@ describe("Play source ownership", () => {
 });
 
 /** A Scene requiring a Class, a Model with one source chunk and a Material whose payload is its document chunk. */
-async function preparedSetFixture() {
+async function preparedSetFixture(options: { budgets?: Partial<AssetLoadingBudgets>; extraModels?: Record<string, Uint8Array> } = {}) {
   const storage = new MemoryStorageAdapter();
   await storage.pickProjectFolder();
   await storage.mkdir("assets");
@@ -1224,9 +1225,12 @@ async function preparedSetFixture() {
       chunks,
     }));
   const model = buildBoxGlbFixture();
-  await write("scene", "Scene", { name: "Scene", actors: [] }, [], ["script", "model", "material"]);
+  const extraModels = Object.entries(options.extraModels ?? {});
+  await write("scene", "Scene", { name: "Scene", actors: [] }, [], ["script", "model", "material", ...extraModels.map(([guid]) => guid)]);
   await write("script", "Class", { nodes: [], edges: [] }, []);
-  await write("model", "Model", {}, [{ id: "source", kind: "model", mime: "model/gltf-binary", data: model }]);
+  for (const [guid, data] of [["model", model] as const, ...extraModels]) {
+    await write(guid, "Model", {}, [{ id: "source", kind: "model", mime: "model/gltf-binary", data }]);
+  }
   const writeMaterial = (name: string) => write("material", "Material", {}, [{
     id: "document", kind: "document", mime: "application/json", data: new TextEncoder().encode(JSON.stringify({ name, nodes: [], edges: [] })),
   }]);
@@ -1234,7 +1238,7 @@ async function preparedSetFixture() {
   const registry = new AssetRegistry(storage);
   await registry.mountRoot(projectContentRoot());
   // No retention window: whatever is not kept is gone at the next trim.
-  const loading = createRegistryAssetLoadingService(registry, { projectId: "prepared", budgets: { retentionMs: 0 } });
+  const loading = createRegistryAssetLoadingService(registry, { projectId: "prepared", budgets: { retentionMs: 0, ...options.budgets } });
   const compile = vi.fn(async () => ({
     bundles: [{ assetGuid: "script", classId: "Script", source: "export function start() {}", anchors: [], entryPoints: [] }], diagnostics: [],
   }));
@@ -1276,6 +1280,21 @@ describe("Play prepared sets", () => {
     expect(compileSpy).not.toHaveBeenCalled();
     expect(modelOnly.sources.assets?.modelSources?.get("model")).toBe(startup.sources.assets?.modelSources?.get("model"));
     startup.release(); slot.release(); later.release(); modelOnly.release();
+    fixture.loading.dispose();
+  });
+
+  it("prepares a closure whose source files together exceed the temporary budget each of them fits", async () => {
+    // Three 40 KiB Models against a 64 KiB temporary budget: each read fits, their sum does not. Packing the
+    // content reads no source, so it must not be charged for all of it.
+    const source = (fill: number) => new Uint8Array(40 * 1024).fill(fill);
+    const fixture = await preparedSetFixture({
+      budgets: { temporaryBytes: 64 * 1024 }, extraModels: { rock: source(1), tree: source(2), wall: source(3) },
+    });
+    const prepared = await acquirePlayAssetSources(fixture.session(), ["scene"], options("Play Scene"));
+    expect([...prepared.game.modelBytes.keys()].sort()).toEqual(["model", "rock", "tree", "wall"]);
+    expect(prepared.game.modelBytes.get("wall")).toEqual(source(3));
+    expect(prepared.content.materialDocuments.get("material")?.name).toBe("Stone");
+    prepared.release();
     fixture.loading.dispose();
   });
 

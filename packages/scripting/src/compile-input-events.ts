@@ -75,7 +75,7 @@ export function emitInputEventEntry(
     // A release/repress in one tick finishes the old hold before starting anew.
     const phases = `__phases_${jsIdent(node.id)}`;
     // Module constants: the entry runs every tick and must not build the order each time.
-    ctx.hoist('const __inputHeldPhases = ["released", "started", "held"], __inputPhases = ["started", "released"];');
+    ctx.hoist('var __inputHeldPhases = ["released", "started", "held"], __inputPhases = ["started", "released"];');
     emitBody(
       s,
       `  const ${phases} = ${snapshot}?.held ? __inputHeldPhases : __inputPhases;`,

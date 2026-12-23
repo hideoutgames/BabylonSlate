@@ -55,9 +55,11 @@ export function refreshUIControl2DMaterials(root: Mesh, assets?: MeshAssetContex
         applyAlbedoTexture(surface.mesh, mesh.getScene(), textureGuid, assets, { alwaysBlend: true });
       } else {
         applyAlbedoTexture(surface.mesh, mesh.getScene(), null, assets);
-        surface.fallback.apply();
+        // A part that draws its Material keeps it: every changed value comes through here, and a swap to the fallback and
+        // back would have the layer check all it draws for readiness again.
+        if (material) surface.mesh.material = material;
+        else surface.fallback.apply();
       }
-      if (material) surface.mesh.material = material;
       if (surface.role === "background") {
         for (const child of mesh.getChildMeshes()) if (child.metadata?.uiControl2DOption) copyMaterialOf(child, surface.mesh);
       }
