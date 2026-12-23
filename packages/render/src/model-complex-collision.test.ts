@@ -1,4 +1,5 @@
-import { cookComplexCollisionMesh, cookGeneratedCollisionFromGltf, installAssetBytes, normalizeModelPayload } from "@haptic/assets";
+import { readFileSync } from "node:fs";
+import { bakeGltfOccluder, cookComplexCollisionMesh, cookGeneratedCollisionFromGltf, extractGltfCollisionMesh, installAssetBytes, normalizeModelPayload } from "@haptic/assets";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -52,5 +53,25 @@ describe("a Model's cooked collision and the Model Play draws", () => {
     expect(pointSet(pointsOf(complex.positions))).toEqual(expected);
     const generated = cookGeneratedCollisionFromGltf(glb, { importScale: IMPORT_SCALE });
     expect(pointSet(generated.points!.map(({ x, y, z }) => [x, y, z]))).toEqual(expected);
+  });
+
+  it("lie on each other for a real Model that is not its own mirror image, with its hull and its occluder", async () => {
+    const real = new Uint8Array(readFileSync(new URL("../../../engine-content/kenney-assets/Holiday Pack/cabin-roof-chimney.glb", import.meta.url)));
+    const bounds = (points: Point[]) => [0, 1, 2].map((axis) => {
+      const values = points.map((point) => point[axis]!);
+      return [Math.round(Math.min(...values)), Math.round(Math.max(...values))];
+    });
+    const drawn = await drawnPoints(real);
+    const [[left, right]] = bounds(drawn) as [[number, number]];
+    // The chimney stands to one side, so a mirror image would show.
+    expect(Math.abs(left + right)).toBeGreaterThan(10);
+    const complex = cookComplexCollisionMesh(real, normalizeModelPayload({ importScale: IMPORT_SCALE }))!;
+    expect(pointSet(pointsOf(complex.positions))).toEqual(pointSet(drawn));
+    // Collision dashes and Drop to Floor read the same triangles.
+    expect(extractGltfCollisionMesh(real, IMPORT_SCALE)).toEqual(complex);
+    const generated = cookGeneratedCollisionFromGltf(real, { importScale: IMPORT_SCALE });
+    expect(bounds(generated.points!.map(({ x, y, z }) => [x, y, z]))).toEqual(bounds(drawn));
+    const occluder = bakeGltfOccluder(real, IMPORT_SCALE)!;
+    expect([0, 1, 2].map((axis) => [Math.round(occluder.boundsMin[axis]!), Math.round(occluder.boundsMax[axis]!)])).toEqual(bounds(drawn));
   });
 });
