@@ -416,6 +416,9 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
     [setAttachmentId, setSelectedId, setSelectedIds],
   );
 
+  // A decorator or service can be selected while no node of the canvas is, when an empty click changes no selection.
+  const onEmptyCanvasClick = useCallback(() => setAttachmentId(null), [setAttachmentId]);
+
   // Format lays the tree out top-down in its stored child order, so the order it runs in never changes.
   const formatLayout = useCallback<GraphFormatLayout>((input) => {
     const { doc } = latest.current;
@@ -476,6 +479,7 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
           contextMenuItemsForAttachment={attachmentMenu}
           hiddenToolbarActions={BT_HIDDEN_TOOLBAR_ACTIONS}
           onSelectionChange={onSelectionChange}
+          onEmptyCanvasClick={onEmptyCanvasClick}
           formatLayout={formatLayout}
           onChange={onChange}
         />

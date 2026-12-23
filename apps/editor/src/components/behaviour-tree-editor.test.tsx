@@ -1008,6 +1008,21 @@ describe("BehaviourTreeEditor", () => {
       expect(rows()).toEqual([decoratorId]);
       expect(nodes()).toHaveLength(3);
     });
+
+    it("act on the node once it or the empty canvas is clicked after its decorator", () => {
+      const doc = addDecorator(createDefaultBehaviourTree(), "task", "bt.decorator.blackboardIsSet");
+      const decoratorId = doc.nodes.find((node) => node.id === "task")!.decorators[0]!.id;
+      const { container } = renderTree(doc);
+      const rows = () => nodes().find((node) => node.id === "task")?.decorators.map((row) => row.id);
+      select(`bt-decorator-${decoratorId}`);
+      fireEvent.click(container.querySelector(".react-flow__pane")!);
+      press("Delete", "Delete");
+      expect(rows()).toEqual([decoratorId]);
+      select(`bt-decorator-${decoratorId}`);
+      select("bt-node-task");
+      press("Delete", "Delete");
+      expect(rows()).toBeUndefined();
+    });
   });
 
   it("uses blackboard keys for Blackboard Is Set", () => {

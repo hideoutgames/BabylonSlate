@@ -143,8 +143,10 @@ export const TreeNode = memo(function TreeNode({ id, data, selected }: NodeProps
         onNavigateRequest?.({ nodeId: id });
       }
       lastTap.current = now;
+      // The node itself is chosen now, not a decorator or service of it.
+      onAttachmentSelect?.(null);
     },
-    [id, onNavigateRequest],
+    [id, onAttachmentSelect, onNavigateRequest],
   );
 
   const handleAttachmentClick = useCallback(
