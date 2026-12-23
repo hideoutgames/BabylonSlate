@@ -8,6 +8,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { managedRenderReservations } from "./managed-render-resources";
+import { withReadinessProbeScope } from "./readiness-scope";
 import { SHARED_OUTLINE_ATTRIBUTE, SHARED_OUTLINE_MAX_WIDTH, SharedOutlineOwner } from "./shared-outline";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import { SHARED_OUTLINE_COMPOSE_SHADER } from "./shared-outline-shaders";
@@ -108,7 +109,15 @@ it("probes after a membership change only the meshes its last ready probe did no
   admitted = true;
   expect([task.isReadyAfterOutlineChange(), probed.splice(0)]).toEqual([true, ["arriving"]]);
   expect(task.isReady()).toBe(true);
-  expect(probed).toEqual(["member", "kept", "arriving"]);
+  expect(probed.splice(0)).toEqual(["member", "kept", "arriving"]);
+
+  // A probe of the whole graph limited to other meshes answers for one it does not ask, which the next one then asks.
+  const late = MeshBuilder.CreateBox("late", {}, scene);
+  outline(member, kept!, arriving!, late);
+  expect(withReadinessProbeScope(new Set([member]), () => task.isReady())).toBe(true);
+  probed.length = 0;
+  outline(kept!, arriving!, late);
+  expect([task.isReadyAfterOutlineChange(), probed.splice(0)]).toEqual([true, ["late"]]);
 });
 
 it("numbers the outlined actors anew as its masks are drawn, once departed ones hold most identities", async () => {

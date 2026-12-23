@@ -27,6 +27,7 @@ import {
   registerSharedOutlineShaders, SHARED_OUTLINE_COMPOSE_SHADER, SHARED_OUTLINE_DEPTH_SEED_SHADER, SHARED_OUTLINE_TILES_SHADER,
 } from "./shared-outline-shaders";
 import { SHARED_OUTLINE_STROKE_SAMPLERS, SHARED_OUTLINE_STROKE_UNIFORMS, SHARED_OUTLINE_TILE, strokeTileReach } from "./shared-outline-stroke";
+import { outsideReadinessProbeScope } from "./readiness-scope";
 import { SharedOutlineMaskRenderer } from "./shared-outline-mask";
 import { EffectCompileFailure } from "./effect-compile-failure";
 import { LightNeutralObjectRendererTask } from "./light-neutral-tasks";
@@ -42,7 +43,7 @@ type MaskRecord = {
   /** The strict group's, when the mask is seeded from the scene's depth. */
   seedPass?: FrameGraphRenderPass;
   drawPass?: FrameGraphRenderPass;
-  /** Mesh list whose programs were last probed ready, while the group stayed active. */
+  /** Meshes whose programs were last probed ready, while the group stayed active: the group's list itself when it was all of it. */
   probed?: readonly AbstractMesh[];
   /** The list an inactive group holds. */
   inactive: AbstractMesh[];
@@ -426,8 +427,11 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       }
       const groupReady = list.meshes!.length === 0 || record.objects.isReady();
       list.meshes = meshes;
-      if (groupReady) record.probed = meshes;
-      else { ready = false; if (!onlyNew) record.probed = undefined; }
+      if (groupReady) {
+        // A probe of the whole graph limited to some meshes passes the others unasked: those stay to be probed.
+        const limited = !onlyNew && meshes.some((mesh) => outsideReadinessProbeScope(mesh)), covered = new Set(limited ? record.probed : []);
+        record.probed = limited ? meshes.filter((mesh) => covered.has(mesh) || !outsideReadinessProbeScope(mesh)) : meshes;
+      } else { ready = false; if (!onlyNew) record.probed = undefined; }
     }
     return ready;
   }
