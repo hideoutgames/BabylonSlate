@@ -1239,4 +1239,122 @@ describe("Spawn Emitter", () => {
     await once.run(120);
     expect(once.sparks.size).toBe(1);
   });
+
+  it("leaves the sparks of a finished effect, and does not build it again, when its actor's visual changes", async () => {
+    const f = launch();
+    // Sparks play 0.2 s, then fade for 0.1 s.
+    await until(f.scene, f.frame, () => f.state() === "ready-stopped" && f.sparks.size > 0);
+    const playing = [...f.scene.particleSystems];
+    const leased = f.leases.length;
+    expect(playing.length).toBeGreaterThan(0);
+    f.changeVisual();
+    f.changeVisual();
+    expect(f.scene.particleSystems).toEqual(playing);
+    expect(f.leases).toHaveLength(leased);
+    expect(f.state()).toBe("ready-stopped");
+    await f.run(60);
+    expect(f.scene.particleSystems).toEqual([]);
+    expect(f.held()).toBe(0);
+    // It still plays again.
+    f.play(true);
+    await f.run(20);
+    expect(f.state()).toBe("draining");
+  });
+
+  it("keeps the overlapped run of a stopped effect when its actor's visual changes", async () => {
+    const f = launch();
+    await f.run(20);
+    const flying = f.scene.particleSystems[0]!;
+    f.play(true);
+    f.play(false);
+    f.changeVisual();
+    expect(f.scene.particleSystems).toContain(flying);
+  });
+
+  it("cuts a finished effect's sparks when its actor moves to another Scene, and plays there on the next Play", async () => {
+    let intended: Scene | null = null;
+    const f = launch({}, () => intended);
+    await until(f.scene, f.frame, () => f.state() === "ready-stopped" && f.sparks.size > 0);
+    const overlay = new Scene(f.scene.getEngine());
+    cleanups.push(() => overlay.dispose());
+    intended = overlay;
+    f.service.bindSlot(1, null);
+    expect(f.scene.particleSystems).toEqual([]);
+    expect(overlay.particleSystems).toEqual([]);
+    expect(f.held()).toBe(0);
+    f.play(true);
+    expect(overlay.particleSystems).toHaveLength(1);
+    f.service.bindSlot(1, null);
+    expect(overlay.particleSystems).toHaveLength(1);
+  });
+
+  it("ends and reports a draining run whose actor moves to another Scene, without building it there", async () => {
+    let intended: Scene | null = null;
+    const f = fixture(false, () => intended ?? f.scene);
+    f.assign();
+    await vi.waitFor(() => expect((f.scene.particleSystems[0] as ParticleSystem).isStarted()).toBe(true));
+    simulate(f.scene.particleSystems, 30);
+    f.play(false);
+    expect(f.state()).toBe("draining");
+    const overlay = new Scene(f.engine);
+    cleanups.push(() => overlay.dispose());
+    intended = overlay;
+    f.service.bindSlot(1, null);
+    expect([...f.scene.particleSystems, ...overlay.particleSystems]).toEqual([]);
+    expect(f.ended).toEqual([expect.objectContaining({ reason: "stopped" })]);
+  });
+
+  it("does not build a failed effect again, or report it again, when its actor's visual changes", () => {
+    const f = fixture();
+    f.service.setLibrary({ emitters: new Map(), systems: new Map([["system", { emitterGuids: ["gone"], space: "world" as const, previewSkybox: true }]]) });
+    f.assign();
+    expect(f.state()).toBe("failed");
+    f.service.bindSlot(1, null);
+    f.service.bindSlot(1, null);
+    expect(f.ended).toHaveLength(1);
+    expect(f.diagnostics).toHaveLength(1);
+  });
+
+  /** An effect's life: how to bring it to each state, and the systems it then holds. */
+  const states: Record<string, (f: ReturnType<typeof launch>) => Promise<void>> = {
+    preparing: async (f) => { expect(f.state()).toBe("preparing"); },
+    playing: async (f) => { await f.run(6); expect(f.state()).toBe("playing"); },
+    draining: async (f) => { await f.run(20); expect(f.state()).toBe("draining"); },
+    finished: async (f) => { await until(f.scene, f.frame, () => f.state() === "ready-stopped" && f.scene.particleSystems.length > 0); },
+    overlapped: async (f) => { await f.run(20); f.play(true); await f.run(6); expect(f.state()).toBe("playing"); expect(f.scene.particleSystems.length).toBeGreaterThan(1); },
+  };
+  const actions: Record<string, (f: ReturnType<typeof launch>, move: () => Scene) => Promise<void> | void> = {
+    reassign: (f) => { f.assign("system"); },
+    play: (f) => { f.play(true); },
+    stop: (f) => { f.play(false); },
+    "a hidden second": async (f) => {
+      f.service.handleCommand({ type: "setParticleHidden", slotId: 1, actorGuid: "actor", componentId: "particle", hidden: true });
+      await f.run(60);
+      f.service.handleCommand({ type: "setParticleHidden", slotId: 1, actorGuid: "actor", componentId: "particle", hidden: false });
+    },
+    "a new visual": (f) => { f.changeVisual(); },
+    "a Scene change": (f, move) => { move(); f.service.bindSlot(1, null); },
+    despawn: (f) => { f.service.handleCommand({ type: "despawn", slotId: 1, actorGuid: "actor" }); },
+  };
+  it.each(Object.keys(states).flatMap((state) => Object.keys(actions).map((action) => [state, action] as const)))(
+    "leaves no system, node or Material lease behind of a %s effect once it has ended after %s", async (state, action) => {
+      let intended: Scene | null = null;
+      const f = launch({}, () => intended);
+      await states[state]!(f);
+      let overlay: Scene | null = null;
+      await actions[action]!(f, () => {
+        overlay = intended = new Scene(f.scene.getEngine());
+        cleanups.push(() => overlay!.dispose());
+        return overlay;
+      });
+      const scenes = () => (overlay ? [f.scene, overlay] : [f.scene]);
+      if (action === "despawn") expect([f.held(), f.scene.particleSystems.length]).toEqual([0, 0]);
+      for (let frames = 0; frames < 200; frames += 1) for (const scene of scenes()) {
+        await run(scene, () => { scene.onBeforeRenderObservable.notifyObservers(scene); scene.onAfterRenderObservable.notifyObservers(scene); }, 1);
+      }
+      expect(scenes().flatMap((scene) => scene.particleSystems)).toEqual([]);
+      expect(scenes().flatMap((scene) => scene.meshes).filter((mesh) => mesh.name.startsWith("particle"))).toEqual([]);
+      expect(f.held()).toBe(0);
+      expect(f.service.needsFrames()).toBe(false);
+    });
 });

@@ -296,6 +296,7 @@ type LiveComponent = {
   parametersDirty: boolean;
   state: PlaybackState;
   generation: number;
+  /** The Scene it was last prepared in, kept once its bundle is released: its ghosts and spawned emitters are there. */
   scene: Scene | null;
   node: Mesh | null;
   systems: SlotRecord[];
@@ -1433,8 +1434,12 @@ export class ParticleService {
 
   private refreshOwner(entry: LiveComponent): void {
     const host = this.hostFor(entry);
-    if (host === entry.scene && entry.node) return;
+    // Without a node it waits for its owner's Scene ("preparing"), or it stopped or failed and its next Play builds it.
+    if (host === entry.scene && (entry.node || entry.state !== "preparing")) return;
     if (host !== entry.scene) { this.disposeGhosts(entry); this.disposeAllSpawned(entry); }
+    // A run that was draining ends with the Scene it was in; one that has ended is built where its next Play finds it.
+    if (entry.state === "draining") this.endDrain(entry);
+    if (!entry.node && entry.state === "ready-stopped") return;
     this.releaseBundle(entry);
     this.prepare(entry);
   }
@@ -1925,7 +1930,11 @@ export class ParticleService {
 
   private finishDrain(entry: LiveComponent, generation: number): void {
     if (!this.current(entry, generation) || entry.state !== "draining") return;
-    if (!slotsDrained(entry.systems)) return;
+    if (slotsDrained(entry.systems)) this.endDrain(entry);
+  }
+
+  /** The run is over: its bundle goes, and it is reported. */
+  private endDrain(entry: LiveComponent): void {
     this.releaseBundle(entry);
     entry.state = "ready-stopped";
     this.publishStats();
@@ -2226,7 +2235,6 @@ export class ParticleService {
     const node = entry.node;
     entry.node = null;
     this.disposeRecords(records, node);
-    entry.scene = null;
     entry.building = false;
   }
 
