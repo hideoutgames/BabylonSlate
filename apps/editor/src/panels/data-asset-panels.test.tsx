@@ -93,7 +93,7 @@ it("searches values and sorts visible entries without reordering stored data", (
   expect(state.apply).not.toHaveBeenCalled();
 });
 
-it.each([
+it.each<{ column: string; field: { typeId: string; typeClassId?: string; defaultValue?: number }; values: unknown[] }>([
   { column: "Rarity", field: { typeId: "enum", typeClassId: "rarity" }, values: ["m3", "m1", "m2"] },
   { column: "Icon", field: { typeId: "asset", typeClassId: "Texture" }, values: ["guid-3", "guid-1", "guid-2"] },
   { column: "Category", field: { typeId: "tag" }, values: [3, 1, 2] },
