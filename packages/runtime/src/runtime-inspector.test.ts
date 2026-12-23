@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent, identitySerializedTransform } from "@haptic/core";
 import { readSnapshotHeader, snapshotFloatCount, type CommandMessage, type RuntimeInspectorAction, type RuntimeInspectorResult,
-  type RuntimeObjectIdentity } from "@haptic/bridge";
+  type RuntimeInspectorValue, type RuntimeObjectIdentity } from "@haptic/bridge";
 import { createInProcessRuntime } from "./driver";
 
 const catalog = { mat: { domain: "surface" as const, planHash: "mat", parameters: { Gain: { kind: "float" as const, value: 1 } } } };
@@ -143,6 +143,46 @@ describe("bounded runtime Inspector", () => {
       expect((await request(mutation(actor, 2, Infinity))).success).toBe(false);
       expect((await request({ kind: "setProperty", target: actor, sequence: 3, property: "parentId", value: "other" })).success).toBe(false);
       expect(runtime.getWorld().clock.tickIndex).toBe(0);
+    } finally { runtime.stop(); }
+  });
+
+  it("reads and writes vectors and colors as X, Y, Z, W records, keeping how each is stored", async () => {
+    const light = { id: "lamp", classId: "LightComponent", properties: { lightKind: "point", color: [1, 0.5, 0.25], intensity: 1 } };
+    const sprite = { id: "sprite", classId: "SpriteComponent", properties: { tint: [1, 1, 1, 0.5] } };
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 4, sessionMode: "simulate", playSceneGuid: "root",
+      playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero", components: [light, sprite] })] } });
+    try {
+      await runtime.loadScripts([{ classId: "Hero", assetGuid: "hero-class", parentClassId: "Actor", source: "", anchors: [], entryPoints: [],
+        variables: [{ name: "spawn", type: "vec3", defaultValue: { x: 1, y: 2, z: 3 } }, { name: "glow", type: "color", defaultValue: { x: 0, y: 0, z: 1, w: 1 } },
+          { name: "path", type: "vec3", container: "array", defaultValue: [{ x: 0, y: 0, z: 0 }] }] }]);
+      runtime.realizePlayWorld(); runtime.start(); runtime.pause();
+      let requestId = 0;
+      const request = (action: RuntimeInspectorAction) => runtime.requestRuntimeInspector({ sessionGeneration: 4, requestId: ++requestId, action });
+      const tree = await request({ kind: "identities" });
+      const rows = tree.payload?.kind === "identities" ? tree.payload.rows : [];
+      const hero = runtime.getWorld().findActor("hero")!;
+      const stored = (classId: string, key: string) => hero.components.find((component) => component.classId === classId)!.getVariable(key);
+      const shown = async (classId: string, key: string) => {
+        const { payload } = await request({ kind: "selection", target: rows.find((row) => row.classId === classId)!.identity });
+        return payload?.kind === "selection" ? payload.properties.find((property) => property.key === key)!.value : undefined;
+      };
+      const write = (classId: string, property: string, value: RuntimeInspectorValue) =>
+        request({ kind: "setProperty", target: rows.find((row) => row.classId === classId)!.identity, sequence: ++requestId, property, value });
+
+      expect([await shown("Hero", "spawn"), await shown("Hero", "glow"), await shown("LightComponent", "color"), await shown("SpriteComponent", "tint")])
+        .toEqual([{ x: 1, y: 2, z: 3 }, { x: 0, y: 0, z: 1, w: 1 }, { x: 1, y: 0.5, z: 0.25 }, { x: 1, y: 1, z: 1, w: 0.5 }]);
+
+      expect(await write("Hero", "spawn", { x: 4, y: 2, z: 3 })).toMatchObject({ success: true, payload: { effectiveValue: { x: 4, y: 2, z: 3 } } });
+      expect(await write("Hero", "glow", { x: 1, y: 0, z: 1, w: 0.5 })).toMatchObject({ success: true });
+      expect([hero.getVariable("spawn"), hero.getVariable("glow")]).toEqual([{ x: 4, y: 2, z: 3 }, { x: 1, y: 0, z: 1, w: 0.5 }]);
+      // The renderer reads engine colors as arrays.
+      expect(await write("LightComponent", "color", { x: 0, y: 1, z: 0 })).toMatchObject({ success: true, payload: { effectiveValue: { x: 0, y: 1, z: 0 } } });
+      expect(await write("SpriteComponent", "tint", { x: 1, y: 0, z: 0, w: 1 })).toMatchObject({ success: true });
+      expect([stored("LightComponent", "color"), stored("SpriteComponent", "tint")]).toEqual([[0, 1, 0], [1, 0, 0, 1]]);
+
+      expect((await write("Hero", "spawn", { x: 4, y: 2 })).success).toBe(false);
+      // A list of vectors stays a list, paged on request.
+      expect(await shown("Hero", "path")).toEqual({ $runtime: "array", length: 1 });
     } finally { runtime.stop(); }
   });
 
