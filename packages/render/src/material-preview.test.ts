@@ -472,6 +472,8 @@ describe("material preview scene", () => {
     expect(camera.target.x).toBeCloseTo(2);
     expect(camera.target.y).toBeCloseTo(3);
     expect(camera.target.z).toBeCloseTo(4);
+    // Seen from the same angle and distance.
+    expect([camera.alpha, camera.beta, camera.radius]).toEqual([0, Math.PI / 2, 4]);
   });
 
   it("aims at visible glTF parts, not the hidden placeholder cube", () => {

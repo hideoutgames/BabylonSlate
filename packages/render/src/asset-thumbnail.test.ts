@@ -203,7 +203,9 @@ describe("asset thumbnail capture", () => {
     expect(captured?.radius).toBeLessThan(1000);
     // An angled perspective view, not the 2D view's front-on one.
     expect(captured?.pose.mode).toBe(Camera.PERSPECTIVE_CAMERA);
-    expect(captured?.pose.beta).not.toBeCloseTo(Math.PI / 2);
+    // The preview's own angle, though the content is off the origin.
+    expect(captured?.pose.alpha).toBeCloseTo(-Math.PI / 3);
+    expect(captured?.pose.beta).toBeCloseTo(Math.PI / 2.6);
     expect(engine.scenes).toEqual([scene]);
   });
 

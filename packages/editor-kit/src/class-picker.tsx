@@ -18,6 +18,10 @@ export interface ClassPickerEntry {
   name: string;
   description?: string;
   group?: string;
+  /** The class id, for a class shown by another name (`2D Text`): its second line, which the search also finds. */
+  classId?: string;
+  /** Extra text the search finds but never shows, such as an id's words (`2D Text Actor`). */
+  keywords?: string;
   /** Most-specific first; project classes resolve their engine-base glyph from it. */
   ancestry?: readonly string[];
 }
@@ -74,7 +78,8 @@ export function ClassPicker({
     const rows: SearchDialogItem[] = classes.map((entry) => ({
       id: entry.id,
       label: entry.name,
-      description: "Class",
+      description: entry.classId ?? "Class",
+      ...(entry.keywords ? { keywords: entry.keywords } : {}),
       group: [entry.group, entry.description].filter(Boolean).join(" "),
       leading: (
         <TypeVisualIcon

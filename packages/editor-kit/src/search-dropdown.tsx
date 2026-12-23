@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,11 +10,13 @@ import {
 import { stopPlainKeyPropagation } from "./field-keys";
 import { SearchInput } from "./search-input";
 import {
+  bestSearchItem,
   filterSearchItems,
   groupSearchItems,
   type SearchDialogItem,
 } from "./search-dialog";
 import { PickerIdentity } from "./picker-identity";
+import { useSearchFocusOnOpen } from "./use-search-focus-on-open";
 import { cn } from "@haptic/ui/lib/utils";
 
 export interface SearchDropdownProps {
@@ -78,6 +80,18 @@ export function SearchDropdown({
     [items, query],
   );
   const grouped = useMemo(() => groupSearchItems(filtered), [filtered]);
+  const listId = useId();
+  const optionId = (id: string) => `${listId}-${encodeURIComponent(id)}`;
+  const queryRef = useRef<HTMLInputElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const focusesSearch = useSearchFocusOnOpen();
+  // Enter in the search takes this row; once the arrows or the pointer move into the list, the row they are on.
+  const [searching, setSearching] = useState(false);
+  const enterId = searching ? bestSearchItem(filtered, query)?.id : undefined;
+  const enterRowRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (enterId !== undefined) enterRowRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [enterId]);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const [overflow, setOverflow] = useState({ above: false, below: false });
   const overflowRef = useRef(overflow);
@@ -117,6 +131,8 @@ export function SearchDropdown({
     >
       <DropdownMenuTrigger render={children} />
       <DropdownMenuContent
+        ref={popupRef}
+        initialFocus={(openType) => (focusesSearch(openType) ? queryRef.current : popupRef.current)}
         align="start"
         anchor={virtualAnchor}
         // The popup does not scroll: a fixed header over its own results
@@ -148,10 +164,17 @@ export function SearchDropdown({
               // Cmd chords, which typeahead ignores, reach editor shortcuts.
               if (MENU_KEYS.has(event.key)) return;
               stopPlainKeyPropagation(event);
+              if (event.key !== "Enter" || event.nativeEvent.isComposing || enterId === undefined) return;
+              event.preventDefault();
+              enterRowRef.current?.click();
             }}
             onClick={(event) => event.stopPropagation()}
           >
             <SearchInput
+              ref={queryRef}
+              aria-activedescendant={enterId === undefined ? undefined : optionId(enterId)}
+              onFocus={() => setSearching(true)}
+              onBlur={() => setSearching(false)}
               className="h-7 pointer-coarse:h-[var(--touch-control)]"
               aria-label={placeholder}
               placeholder={placeholder}
@@ -182,7 +205,10 @@ export function SearchDropdown({
                 {section.items.map((item) => (
                   <DropdownMenuItem
                     key={item.id}
-                    className="min-h-7 pointer-coarse:min-h-[var(--touch-control)]"
+                    id={optionId(item.id)}
+                    ref={item.id === enterId ? enterRowRef : undefined}
+                    data-enter={item.id === enterId || undefined}
+                    className="min-h-7 pointer-coarse:min-h-[var(--touch-control)] data-enter:bg-accent data-enter:text-accent-foreground"
                     onClick={() => {
                       onSelect(item.id);
                       onOpenChange?.(false);

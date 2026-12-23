@@ -137,6 +137,39 @@ describe("SearchDialog", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
+  it("takes the best match with Enter while searching, highlighted as soon as it is typed, and never a Create New row", () => {
+    const onSelect = vi.fn();
+    render(
+      <SearchDialog
+        open
+        onOpenChange={() => {}}
+        title="Pick"
+        items={[
+          { id: "create", label: "Create New Animation", pinned: true, keepOpen: true },
+          { id: "none", label: "None", description: "Clear reference" },
+          { id: "start", label: "Sprint Start" },
+          { id: "sprint", label: "Sprint" },
+        ]}
+        onSelect={onSelect}
+        data-testid="picker"
+      />,
+    );
+    const query = screen.getByTestId("picker-query");
+    fireEvent.keyDown(query, { key: "Enter" });
+    expect(onSelect).not.toHaveBeenCalled();
+    // Its own name before a longer one listed first; a name before a description that mentions it.
+    for (const [typed, id] of [["sprint", "sprint"], ["spr", "start"], ["re", "none"]] as const) {
+      fireEvent.change(query, { target: { value: typed } });
+      expect(screen.getByTestId(`search-item-${id}`).getAttribute("aria-selected")).toBe("true");
+      fireEvent.keyDown(query, { key: "Enter" });
+      expect(onSelect).toHaveBeenLastCalledWith(id, typed);
+    }
+    onSelect.mockClear();
+    fireEvent.change(query, { target: { value: "Slide" } });
+    fireEvent.keyDown(query, { key: "Enter" });
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it("focuses its search however it opens, but not from a tap in the touch layout, where a keyboard would cover the list", async () => {
     const picker = (touch: boolean) => {
       vi.stubGlobal("matchMedia", (query: string) => ({ matches: touch, media: query, addEventListener() {}, removeEventListener() {} }));

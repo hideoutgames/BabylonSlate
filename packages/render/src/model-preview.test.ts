@@ -277,6 +277,29 @@ describe("loadModelPreviewSource", () => {
     host.dispose();
   });
 
+  it("keeps the orbit it is seen from when a model's content is off its origin, such as a tree standing on it", async () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const host = createModelPreviewScene(handle.engine);
+    const orbit = () => [host.camera.alpha, host.camera.beta];
+    const seen = orbit();
+    // A 5 m tall trunk with its origin at the base, against a 4 m orbit.
+    const { json, bin } = splitGlbJsonBin(buildBoxGlbFixture())!;
+    const trunk = { ...(json.nodes as Array<Record<string, unknown>>)[0], scale: [1, 5, 1], translation: [0, 2.5, 0] };
+    const tree = encodeGlbJsonBin({ ...json, nodes: [trunk] }, bin);
+    const loaded = await loadModelPreviewSource(host, tree);
+    expect(host.camera.target.y).toBeGreaterThan(200);
+    expect(orbit().map((angle) => angle.toFixed(5))).toEqual(seen.map((angle) => angle.toFixed(5)));
+    // And the one the user turned it to, when the model loads again.
+    host.camera.alpha = 0.4;
+    host.camera.beta = 1.1;
+    host.camera.setTarget(Vector3.Zero(), false, false, true);
+    (await loadModelPreviewSource(host, tree))?.dispose();
+    expect(orbit()).toEqual([0.4, 1.1]);
+    loaded?.dispose();
+    host.dispose();
+  });
+
   it("loads a hierarchy-rig pack GLB (KHR_materials_unlit) and attaches an overlay", async () => {
     const handle = createTestEngine();
     handles.push(handle);

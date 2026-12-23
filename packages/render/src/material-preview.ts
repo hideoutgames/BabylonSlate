@@ -89,6 +89,11 @@ export const MATERIAL_PREVIEW_MESH_NAME = "materialPreviewMesh";
 /** The quad a flat preview draws on, filling the view (`MaterialPreviewScene.flat`). */
 export const MATERIAL_PREVIEW_USER_INTERFACE_NAME = "materialPreviewUserInterface";
 
+/** Turns a preview's orbit to `target` as it is seen now: on its own, `setTarget` recomputes the angles and distance from the old position. */
+export function retargetPreviewCamera(camera: ArcRotateCamera, target: Vector3): void {
+  camera.setTarget(target, false, false, true);
+}
+
 /** Keep orbit/pinch pivoted on the mesh, including custom Models that are off-origin. */
 export function aimPreviewCameraAtMesh(
   camera: ArcRotateCamera,
@@ -102,7 +107,7 @@ export function aimPreviewCameraAtMesh(
     Number.isFinite(center.y) &&
     Number.isFinite(center.z)
   ) {
-    camera.setTarget(center);
+    retargetPreviewCamera(camera, center);
   }
 }
 

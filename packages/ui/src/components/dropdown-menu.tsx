@@ -54,6 +54,9 @@ function DropdownMenuTrigger({ ...props }: MenuPrimitive.Trigger.Props) {
   return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />
 }
 
+/** What takes focus when a menu opens, by how it was opened: an element, `true` for the default, or `false` for nothing. */
+type MenuInitialFocus = (openType: string) => boolean | HTMLElement | null
+
 function DropdownMenuContent({
   align = "start",
   alignOffset = 0,
@@ -66,7 +69,7 @@ function DropdownMenuContent({
   Pick<
     MenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "anchor"
-  >) {
+  > & { initialFocus?: MenuInitialFocus }) {
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
