@@ -65,7 +65,7 @@ export interface CodeIdeGraphValue {
 
 /**
  * A project graph Class `haptic.d.ts` declares, from its saved header, so Code reaching one of its objects type-checks:
- * its functions and variables as Code reaches them (camelCase), extending its parent.
+ * its functions, custom events and variables as Code reaches them (camelCase), extending its parent.
  */
 export interface CodeIdeGraphClass {
   classId: string;
@@ -74,6 +74,8 @@ export interface CodeIdeGraphClass {
   variables: readonly CodeIdeGraphValue[];
   /** Its Event Dispatchers, by name, with their inputs. */
   dispatchers?: ReadonlyArray<{ name: string; inputs: readonly CodeIdeGraphValue[] }>;
+  /** Its custom events, by name, with their inputs: functions that return nothing. */
+  events?: ReadonlyArray<{ name: string; inputs: readonly CodeIdeGraphValue[] }>;
 }
 
 /** A project Script Interface `haptic.d.ts` declares: a TypeScript interface of its functions, and its name as a value. */
@@ -444,8 +446,14 @@ function graphClassDeclarations(input: CodeIdeTypesInput): string[] {
     if (input.libraries?.includes(entry.classId)) {
       return [`declare const ${entry.classId}: {`, ...indent(functions), "};", `type ${entry.classId} = typeof ${entry.classId};`];
     }
+    // A function, a variable or a dispatcher of the same name comes first, as the game resolves it.
+    const named = new Set([...entry.functions, ...entry.variables, ...entry.dispatchers ?? []].map((member) => camelCaseName(member.name)));
     const members = [
       ...functions,
+      ...(entry.events ?? []).flatMap((event) => {
+        const name = camelCaseName(event.name);
+        return /^[A-Za-z_$][\w$]*$/.test(name) && !named.has(name) ? [`${name}${functionSignature({ inputs: event.inputs, outputs: [] })};`] : [];
+      }),
       ...entry.variables.flatMap((variable) => {
         const name = camelCaseName(variable.name);
         return /^[A-Za-z_$][\w$]*$/.test(name) ? [`${name}: ${graphValueType(variable)};`] : [];
@@ -543,9 +551,14 @@ export function codeIdeGraphClasses(assets: ReadonlyArray<ClassAssetRef & { path
       name: dispatcher.name,
       inputs: values((dispatcher as unknown as { pins?: unknown }).pins).filter((pin) => pin.typeId !== "exec" && (pin as { direction?: string }).direction !== "out"),
     }));
+    const events = values(payload.events).map((event) => ({
+      name: event.name,
+      inputs: values((event as unknown as { pins?: unknown }).pins).filter((pin) => pin.typeId !== "exec"),
+    }));
     return {
       classId: classIdFromClassAsset(asset), parent: asset.header.parentClass ?? null, functions, variables: values(payload.variables),
       ...(dispatchers.length > 0 ? { dispatchers } : {}),
+      ...(events.length > 0 ? { events } : {}),
     };
   });
 }
