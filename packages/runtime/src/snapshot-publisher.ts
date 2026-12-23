@@ -438,7 +438,8 @@ export class SnapshotPublisher {
     }
     const rows = this.rowActors;
     const dirtyView = this.snapshots.writerDirtyView();
-    const nextSerial = (this._writes + 1) >>> 0;
+    // The serial `publish` gives this write, which a shared reader and a despawn's `serial` go by: a posted copy carries the same one.
+    const nextSerial = (this.snapshots.publishedSerial() + 1) >>> 0 || 1;
     let layoutChanged: boolean;
     if (this.fullRewriteRemaining > 0) {
       // Any pending candidate may have changed the layout since the frame the other buffer holds.
