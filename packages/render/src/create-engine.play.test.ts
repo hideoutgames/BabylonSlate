@@ -1,4 +1,5 @@
 import { mockCubeTextureIO } from "./texture-test-fixtures";
+import { isRevealPending } from "./reveal-pending";
 import { overlayHardCutouts } from "./overlay-paint-order";
 import { bitmapGlyphRasterScale } from "./text2d-bitmap";
 import { isBatchedSpriteRoot } from "./sprite-batch-handle";
@@ -5102,6 +5103,63 @@ describe("Play createEngine view", () => {
     expect(isBatchedSpriteRoot(sprite(4))).toBe(false);
     handle.setSimulationEditMode(false);
     expect(isBatchedSpriteRoot(sprite(5))).toBe(true);
+    tools.dispose();
+  });
+
+  it("picks the actor under a tap in Simulation Edit, leaving Play's meshes unpickable", async () => {
+    const engine = sharedEngine();
+    engine.getCaps().instancedArrays = true;
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(256);
+    const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
+    const canvas = new FakeCanvas();
+    const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
+    handles.push(handle);
+    const actor = (slotId: number, meshKind: string) => {
+      handle.applyCommand({ type: "spawn", slotId, actorGuid: `actor-guid-${slotId}`, classId: "Actor" });
+      handle.applyCommand({ type: "assignMesh", slotId, meshAssetGuid: null, meshKind, castShadows: false });
+    };
+    actor(1, "skybox");
+    actor(2, "box");
+    actor(3, "box");
+    const buf = new Float32Array(snapshotFloatCount(3));
+    writeSnapshotHeader(buf, { frameId: 1, tickIndex: 1, actorCount: 3, scriptMs: 0, physicsMs: 0 });
+    [0, 30, 40].forEach((z, index) => writeActorSlot(buf, index, {
+      slotId: index + 1, position: { x: 0, y: 0, z }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: 1,
+    }));
+    handle.pushSnapshot(buf);
+    // A mesh shows, and can be picked, once a frame finds its Material ready.
+    await vi.waitFor(() => {
+      runRenderLoop.mock.calls[0]?.[0]?.();
+      expect(isRevealPending(handle.scene.getMeshByName("actor-2:drawn")!)).toBe(false);
+    });
+    expect(handle.scene.getMeshByName("actor-1")!.isVisible).toBe(true);
+    const picks: unknown[] = [];
+    const tools = handle.attachRuntimeTransformTools({ onPick: (picked) => picks.push(picked), onTransform: async () => {} });
+    tools.setEnabled(true);
+    const tap = (x: number, y: number, pointerId: number) => {
+      canvas.emit("pointerdown", pointerAt(x, y, { pointerId }));
+      canvas.emit("pointerup", pointerAt(x, y, { pointerId }));
+    };
+    tap(128, 128, 1);
+    expect(picks).toEqual([]);
+
+    handle.setSimulationEditMode(true);
+    const camera = handle.scene.activeCamera as import("@babylonjs/core/Cameras/freeCamera").FreeCamera;
+    camera.position.set(0, 0, 0);
+    camera.setTarget(new Vector3(0, 0, 1));
+    // Its clip planes were fitted to the view it started from.
+    camera.minZ = 1;
+    camera.maxZ = 1000;
+    tap(128, 128, 2);
+    // Beside the boxes only the sky is drawn, which is no actor to select.
+    tap(4, 4, 3);
+    expect(picks).toEqual([{ actorGuid: "actor-guid-2", slotId: 2 }, null]);
+
+    handle.setSimulationEditMode(false);
+    tap(128, 128, 4);
+    expect(picks).toHaveLength(2);
+    expect(handle.scene.meshes.filter((mesh) => /^actor-\d/.test(mesh.name) && mesh.isPickable)).toEqual([]);
     tools.dispose();
   });
 
