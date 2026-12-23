@@ -451,7 +451,7 @@ export interface CreateEngineOptions {
   renderSettings?: RenderSettings;
   onScalabilityApplied?: (acknowledgement: ScalabilityAcknowledgement) => void;
   onRagdollPoseCaptured?: (result: RagdollCaptureResult) => void;
-  /** Reports changes to the visibility bitset of `whenVisible` animated actors so the worker can skip off-screen evaluation. */
+  /** Reports changes to the visibility bitset of `whenVisible` animated actors so the worker can skip sending clocks for poses nobody sees. */
   onAnimVisibility?: (visible: Uint32Array, maxSlotId: number) => void;
   /** Inside Frustum: the watched components' bitset (`insideFrustum` control), when an answer or the newest watch changed. */
   onInsideFrustum?: (inside: Uint32Array, maxWatchId: number, serial: number) => void;
