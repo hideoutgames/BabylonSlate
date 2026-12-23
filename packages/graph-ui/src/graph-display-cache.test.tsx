@@ -201,4 +201,92 @@ describe("GraphEditor display caching", () => {
     });
     expect(graph.onChange).not.toHaveBeenCalled();
   });
+
+  describe("outside edits", () => {
+    const pin = (id: string, direction: SerializedPin["direction"], kind: "exec" | "string"): SerializedPin => ({
+      id,
+      name: id,
+      kind: kind === "exec" ? "exec" : "data",
+      direction,
+      type: { kind },
+    });
+    const chain = (): GraphDocument => ({
+      nodes: Array.from({ length: 20 }, (_, i) => ({
+        id: `n${i}`,
+        type: "test.node",
+        position: { x: i * 300, y: 0 },
+        data: { title: `Node ${i}`, __pins: [pin("in", "in", "exec"), pin("then", "out", "exec"), pin("text", "in", "string")] },
+      })),
+      edges: Array.from({ length: 19 }, (_, i) => ({
+        id: `e${i}`,
+        source: `n${i}`,
+        sourceHandle: "then",
+        target: `n${i + 1}`,
+        targetHandle: "in",
+      })),
+    });
+
+    function renderChain() {
+      // Nodes count as measured, or XYFlow renders them again on every pass.
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(180);
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(80);
+      const original = chain();
+      const body = vi.fn(() => null);
+      let store!: ReturnType<typeof useStoreApi>;
+      function StoreProbe() {
+        store = useStoreApi();
+        return null;
+      }
+      const onChange = vi.fn();
+      const probe = <StoreProbe />;
+      const editor = (graph: GraphDocument) => (
+        <GraphEditor initialGraph={graph} onChange={onChange} renderNodeBody={body} toolbarExtra={probe} />
+      );
+      const view = render(editor(original));
+      return {
+        original,
+        body,
+        onChange,
+        state: () => store.getState(),
+        apply: (graph: GraphDocument) => {
+          body.mockClear();
+          act(() => view.rerender(editor(graph)));
+        },
+      };
+    }
+
+    it("renders only the changed node, and undo brings its value back", () => {
+      const graph = renderChain();
+      const edited = structuredClone(graph.original);
+      edited.nodes[5]!.data["default:text"] = "changed";
+      const value = () => graph.state().nodes.find((node) => node.id === "n5")!.data["default:text"];
+      graph.apply(edited);
+      expect(value()).toBe("changed");
+      expect(graph.body.mock.calls.length).toBeGreaterThan(0);
+      expect(graph.body.mock.calls.length).toBeLessThan(5);
+      graph.apply(structuredClone(graph.original));
+      expect(value()).toBeUndefined();
+      expect(graph.body.mock.calls.length).toBeLessThan(5);
+      expect(graph.onChange).not.toHaveBeenCalled();
+    });
+
+    it("shows moved and removed nodes and changed wires, and keeps the node selection", () => {
+      const graph = renderChain();
+      act(() => graph.state().onNodesChange!([{ id: "n1", type: "select", selected: true }]));
+      act(() => graph.state().onEdgesChange!([{ id: "e2", type: "select", selected: true }]));
+      const edited = structuredClone(graph.original);
+      edited.nodes[3]!.position = { x: 900, y: 400 };
+      edited.nodes.splice(19, 1);
+      edited.edges.splice(18, 1);
+      edited.edges[0]!.target = "n4";
+      graph.apply(edited);
+      const { nodes, edges } = graph.state();
+      expect(nodes.map((node) => node.id)).toEqual(edited.nodes.map((node) => node.id));
+      expect(nodes.find((node) => node.id === "n3")!.position).toEqual({ x: 900, y: 400 });
+      expect(nodes.filter((node) => node.selected).map((node) => node.id)).toEqual(["n1"]);
+      expect(edges.map((edge) => [edge.id, edge.target])).toEqual(edited.edges.map((edge) => [edge.id, edge.target]));
+      // As before, a refresh from the document drops the wire selection.
+      expect(edges.some((edge) => edge.selected)).toBe(false);
+    });
+  });
 });

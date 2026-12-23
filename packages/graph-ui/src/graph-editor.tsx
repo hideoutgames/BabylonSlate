@@ -1940,6 +1940,8 @@ function GraphEditorCanvas({
     proximityInsertionRef.current = null;
     setProximityReplaced(NO_PROXIMITY.replaced);
     lastEmittedRef.current = initialGraph;
+    // Nodes and wires the document leaves alone keep their objects, so only real changes render.
+    const localItems = new Set<unknown>([...graphStateRef.current.nodes, ...graphStateRef.current.edges]);
     setNodes(
       next.nodes.map((node) => {
         const data = {
@@ -1950,31 +1952,27 @@ function GraphEditorCanvas({
         }
         const typeId =
           typeof data.__nodeType === "string" ? data.__nodeType : (node.type ?? "");
+        const type = resolveNodeType(typeId, data, knownTypes);
         return withDragHandle(
-          {
-            id: node.id,
-            type: resolveNodeType(typeId, data, knownTypes),
-            position: node.position,
-            data,
-            selected: node.selected,
-            measured: node.measured,
-            width: node.width,
-            height: node.height,
-          },
+          localItems.has(node) && node.type === type
+            ? revealed(node as CanvasNode)
+            : {
+                id: node.id,
+                type,
+                position: node.position,
+                data,
+                selected: node.selected,
+                measured: node.measured,
+                width: node.width,
+                height: node.height,
+              },
           nodeDragHandle,
         );
       }),
     );
     setEdges(
-      toFlowEdges(
-        next.edges.map((edge) => ({
-          id: edge.id,
-          source: edge.source,
-          target: edge.target,
-          ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
-          ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
-          ...(edge.type ? { type: edge.type } : {}),
-        })),
+      next.edges.map((edge) =>
+        localItems.has(edge) ? revealed(edge as Edge) : toFlowEdges([edge as GraphDocument["edges"][number]])[0]!,
       ),
     );
   }, [initialGraph, knownTypes, nodeDragHandle, signatureOf]);

@@ -114,6 +114,7 @@ export type ReconcileCanvasEdge = {
   sourceHandle?: string | null;
   targetHandle?: string | null;
   type?: string;
+  selected?: boolean;
 };
 
 function stableJsonValue(value: unknown): unknown {
@@ -182,10 +183,30 @@ function graphFromCanvas(
   );
 }
 
+/** Whether two node data values serialize alike, with `stableJsonValue`'s rules (no `__nodeType`, key order free). */
+function sameData(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) => sameData(value, right[index]))
+    );
+  }
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(
+    (key) => key === NODE_TYPE_KEY || sameData(a[key], b[key]),
+  );
+}
+
 /**
  * Apply an external document graph (undo/redo, inspector) onto the canvas.
  * Returns null when `incoming` is the local graph or an echo of the last emit,
- * so in-progress drags are not snapped back.
+ * so in-progress drags are not snapped back. A node or edge the document leaves alone
+ * comes back as the local object, so only real changes render again.
  */
 export function reconcileCanvasGraph(options: {
   localNodes: readonly ReconcileCanvasNode[];
@@ -216,6 +237,15 @@ export function reconcileCanvasGraph(options: {
   );
   const nodes = options.incoming.nodes.map((node) => {
     const local = localById.get(node.id);
+    if (
+      local &&
+      serializedNodeType(local) === node.type &&
+      local.position.x === node.position.x &&
+      local.position.y === node.position.y &&
+      sameData(local.data, node.data)
+    ) {
+      return local;
+    }
     return {
       id: node.id,
       type: node.type,
@@ -227,14 +257,30 @@ export function reconcileCanvasGraph(options: {
       height: local?.height,
     };
   });
-  const edges = options.incoming.edges.map((edge) => ({
-    id: edge.id,
-    source: edge.source,
-    target: edge.target,
-    sourceHandle: edge.sourceHandle,
-    targetHandle: edge.targetHandle,
-    ...(edge.type ? { type: edge.type } : {}),
-  }));
+  const localEdgeById = new Map(options.localEdges.map((edge) => [edge.id, edge]));
+  const edges = options.incoming.edges.map((edge) => {
+    const local = localEdgeById.get(edge.id);
+    // An outside edit clears the edge selection, so a selected edge is made anew.
+    if (
+      local &&
+      !local.selected &&
+      local.source === edge.source &&
+      local.target === edge.target &&
+      (local.sourceHandle ?? undefined) === edge.sourceHandle &&
+      (local.targetHandle ?? undefined) === edge.targetHandle &&
+      (local.type || undefined) === (edge.type || undefined)
+    ) {
+      return local;
+    }
+    return {
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      sourceHandle: edge.sourceHandle,
+      targetHandle: edge.targetHandle,
+      ...(edge.type ? { type: edge.type } : {}),
+    };
+  });
   return { nodes, edges };
 }
 
