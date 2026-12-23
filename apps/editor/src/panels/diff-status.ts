@@ -15,6 +15,18 @@ export function hasDiff(state: DiffState): boolean {
 /** The Items window's first row: the asset itself (its header, chunks and document-level fields). */
 export const ASSET_ITEM = "asset";
 
+/** The Items window's row of a Scene's Script. */
+export const SCRIPT_ITEM = "script";
+
+/** The selection that shows graph `id` of a Scene's Script: the Script's row with the graph after it. */
+export const scriptGraphItem = (id: string) => `${SCRIPT_ITEM}/${id}`;
+
+/** What `selection` chooses within a Scene's Script: one of its graphs, null for the Script alone, undefined for anything else. */
+export function scriptSelection(selection: string | null): string | null | undefined {
+  if (selection === SCRIPT_ITEM) return null;
+  return selection?.startsWith(scriptGraphItem("")) ? selection.slice(scriptGraphItem("").length) : undefined;
+}
+
 /** The Items window's id of a property group: `group:<group id>` (for Project Settings, a dialog category). */
 export const GROUP_PREFIX = "group:";
 

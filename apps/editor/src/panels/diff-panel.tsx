@@ -15,7 +15,7 @@ import { PhoneDiffPickers } from "../components/source-control-diff-pickers";
 import { useDocumentActions, useIntegratedSyncState } from "../context/document-context";
 import { refLabel, type DiffTarget } from "../services/source-control-diff";
 import { DiffPlaceholder, StatusBadge, useDiffWindowShown } from "./diff-common";
-import { ASSET_ITEM, GROUP_PREFIX, hasDiff } from "./diff-status";
+import { ASSET_ITEM, GROUP_PREFIX, hasDiff, scriptGraphItem, scriptSelection } from "./diff-status";
 import { graphDiffSection, hasDiffCanvas } from "./diff-graph-canvas-model";
 import { PropertyDiffTable, type DiffLayout as Layout } from "./diff-property-table";
 import { TextureDiffView } from "./diff-texture-view";
@@ -164,8 +164,9 @@ export function DiffContents({ api }: { api?: DockviewPanelApi } = {}) {
   const view = diff.view;
 
   // A changed graph draws on its family's canvas (a Class's, a Material's, the Scene Script…), with that family's node components.
-  const graph = state.selection === ASSET_ITEM ? null : view.kind === "graph" ? view : view.kind === "scene" && state.selection === "script" ? view.script : null;
-  const graphSelection = view.kind === "graph" ? state.selection : null;
+  const inScript = view.kind === "scene" ? scriptSelection(state.selection) : undefined;
+  const graph = state.selection === ASSET_ITEM ? null : view.kind === "graph" ? view : view.kind === "scene" && inScript !== undefined ? view.script : null;
+  const graphSelection = view.kind === "graph" ? state.selection : inScript ?? null;
   const canvasSection = graph ? graphDiffSection(graph, graphSelection).section : undefined;
   if (graph && canvasSection && hasDiffCanvas(canvasSection.canvas)) {
     return (
@@ -174,7 +175,7 @@ export function DiffContents({ api }: { api?: DockviewPanelApi } = {}) {
           <GraphDiffView
             graph={graph}
             selection={graphSelection}
-            onSelect={(id) => diffService.select(id)}
+            onSelect={(id) => diffService.select(view.kind === "scene" ? scriptGraphItem(id) : id)}
             assetType={diff.type}
             baseLabel={baseLabel}
             compareLabel={compareLabel}

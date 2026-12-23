@@ -345,6 +345,28 @@ describe("Source Control diff windows", () => {
     await waitFor(() => expect(canvas.querySelectorAll("[data-diff-status]").length).toBe(2));
   });
 
+  it("keeps showing a Scene Script's graphs when another of them is chosen, with its item still selected", async () => {
+    const node = (id: string, title: string) => ({ id, type: "pinNode", position: { x: 0, y: 0 }, data: { __nodeType: "call.custom", title, __pins: [] } });
+    const scene = (event: string, fn: string) => testAsset("Scene", "Forest", { document: { name: "Forest", viewportMode: "3d", settings: {}, actors: [], folders: [], script: {
+      nodes: [node("event", event)], edges: [], members: [{ id: "fn-1", kind: "function", name: "Open Gate" }], functionGraphs: { "fn-1": { nodes: [node("call", fn)], edges: [] } },
+    } } });
+    const sync = await integratedSync({ files: { [PATH]: (await scene("Print String", "Play Sound 2D")).bytes } });
+    state.sync = sync.service;
+    await sync.storage.writeBinary(PATH, (await scene("Set Fog", "Stop Sound")).bytes);
+    await sync.service.refreshStatus();
+    renderTab();
+    act(() => diffService!.open({ path: PATH, name: "Forest", type: "Scene" }));
+    const item = await screen.findByTestId("tree-row-script");
+    act(() => tap(item));
+    fireEvent.click(await screen.findByRole("button", { name: "Open Gate" }, { timeout: 5000 }));
+    const shown = () => screen.getByTestId("diff-graph").textContent;
+    await waitFor(() => expect(shown()).toContain("Stop Sound"));
+    expect(screen.getByRole("button", { name: "Open Gate" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("tree-row-script").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Event Graph" }));
+    await waitFor(() => expect(shown()).toContain("Set Fog"));
+  });
+
   it("compares a Texture's facts and counts the Materials that use it, with no preview where none decodes", async () => {
     const path = "assets/Rock.texture.hasset";
     const texture = (width: number) => testAsset("Texture", "Rock", { payload: { width, height: width, usage: "albedo" }, chunks: [{ id: "source", kind: "source", mime: "image/png", data: new Uint8Array(64).fill(width % 251) }] });

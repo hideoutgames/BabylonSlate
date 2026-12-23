@@ -19,7 +19,7 @@ import { StatusMarker } from "../components/source-control-markers";
 import { useRegistryState } from "../context/document-context";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { DiffCountBadges, useDiffWindowShown } from "./diff-common";
-import { ASSET_ITEM, GROUP_PREFIX, hasDiff, nodeSummary, STATUS_TONE } from "./diff-status";
+import { ASSET_ITEM, GROUP_PREFIX, hasDiff, nodeSummary, SCRIPT_ITEM, scriptSelection, STATUS_TONE } from "./diff-status";
 import { ListedFileIcon, useAssetVisuals, type AssetVisualLookup } from "./source-control-list";
 
 /** One row of the tree before collapse and search: its parent and whether it changed. */
@@ -69,7 +69,7 @@ function sceneRows(view: SceneDiff): ItemRow[] {
     icon: kind,
     ...(classId ? { actor: { classId, components } } : {}),
   }));
-  if (view.script) rows.push({ id: "script", label: "Scene Script", depth: 0, parent: null, status: "changed", changedBelow: false, hasChildren: false, icon: "graph" });
+  if (view.script) rows.push({ id: SCRIPT_ITEM, label: "Scene Script", depth: 0, parent: null, status: "changed", changedBelow: false, hasChildren: false, icon: "graph" });
   return rows;
 }
 
@@ -206,7 +206,8 @@ export function DiffActorsContents({ api }: { api?: DockviewPanelApi } = {}) {
         <div className="flex min-h-0 flex-1 flex-col">
           <TreeView
             nodes={nodes}
-            selectedId={state.selection}
+            // A graph chosen inside the Scene Script belongs to its one row.
+            selectedId={view.kind === "scene" && scriptSelection(state.selection) !== undefined ? SCRIPT_ITEM : state.selection}
             onSelect={select}
             onToggleExpanded={toggle}
             emptyLabel={query.trim() ? "No Matches." : "Nothing Changed."}
