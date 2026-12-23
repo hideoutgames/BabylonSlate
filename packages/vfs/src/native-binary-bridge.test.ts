@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
 import type { BabylonSlateScopedStoragePlugin } from "./capacitor-scoped-storage";
 import { DocumentsStorageAdapter } from "./documents-adapter";
-import { NativeBinaryBridge, nativeBinaryBridge, type NativeBinaryBridgeConfig } from "./native-binary-bridge";
+import { BINARY_BRIDGE_PARALLEL_CHUNKED_WRITES, NativeBinaryBridge, nativeBinaryBridge, type NativeBinaryBridgeConfig } from "./native-binary-bridge";
 import { ScopedStorageAdapter } from "./scoped-storage-adapter";
 import { createFakeDocumentsFs } from "./test-support/fake-documents-fs";
 
@@ -65,6 +65,8 @@ function createNativeHost(config: Omit<NativeBinaryBridgeConfig, "token"> = { ba
   const plugin = {
     getBinaryBridgeConfig: vi.fn(async () => ({ ...config, token })),
     beginWrite: vi.fn(async (location: Record<string, string>) => {
+      // The Android plugin refuses a session past its limit instead of queueing it.
+      if (sessions.size >= 16) throw Object.assign(new Error("Too many writes in progress"), { code: "UNREACHABLE" });
       const writeId = `w${++sessionIds}`;
       sessions.set(writeId, { key: keyOf(location), parts: [] });
       return { writeId };
@@ -211,6 +213,38 @@ describe("binary storage transport", () => {
     expect(Buffer.compare(host.files.get("DOCUMENTS|Projects/Game/big.bin")!.bytes, bytes)).toBe(0);
     // No bytes cross as a request body; only the written revision is read.
     expect(host.requests).toEqual([{ method: "GET", url: "https://localhost/_haptic_storage/launch-token/file?directory=DOCUMENTS&path=Projects%2FGame%2Fbig.bin&offset=0&length=0" }]);
+  });
+
+  it("keeps parallel Android writes under the plugin's limit of open sessions", async () => {
+    host = createNativeHost({ baseUrl: "https://localhost/_haptic_storage", writes: "chunks" });
+    const { storage } = documents(host);
+    await storage.openDocumentsProject("Game");
+    let open = 0;
+    let mostOpen = 0;
+    const begin = host.plugin.beginWrite.getMockImplementation()!;
+    host.plugin.beginWrite.mockImplementation(async (location) => {
+      const result = await begin(location);
+      mostOpen = Math.max(mostOpen, ++open);
+      return result;
+    });
+    const commit = host.plugin.commitWrite.getMockImplementation()!;
+    host.plugin.commitWrite.mockImplementation(async (call) => {
+      // One write in five fails, so a failed write must free its place too.
+      try {
+        if (Number(call.writeId.slice(1)) % 5 === 0) throw new Error("Disk full");
+        await commit(call);
+      } finally {
+        open--;
+      }
+    });
+
+    // A Git checkout starts every file's write at once.
+    const results = await Promise.allSettled(Array.from({ length: 60 }, (_, index) => storage.writeBinary(`file-${index}.bin`, new Uint8Array([index]))));
+
+    expect(results.filter((result) => result.status === "rejected").map((result) => (result.reason as Error).message)).toEqual(Array.from({ length: 12 }, () => "Disk full"));
+    expect(mostOpen).toBe(BINARY_BRIDGE_PARALLEL_CHUNKED_WRITES);
+    expect(host.sessions.size).toBe(0);
+    expect(host.files.get("DOCUMENTS|Projects/Game/file-58.bin")!.bytes).toEqual(new Uint8Array([58]));
   });
 
   it("aborts a failed chunked write, leaving the original file and no open session", async () => {

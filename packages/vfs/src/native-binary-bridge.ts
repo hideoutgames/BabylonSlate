@@ -30,6 +30,11 @@ export const BINARY_BRIDGE_ERROR_HEADER = "X-Haptic-Error";
 export const BINARY_BRIDGE_BODY_MISSING = "BODY_MISSING";
 /** Bytes per `appendWriteChunk` call on hosts that write in chunks (Android). */
 export const BINARY_BRIDGE_CHUNK_BYTES = 1 << 20;
+/**
+ * Chunked writes open at once. The Android plugin refuses a seventeenth open session instead of
+ * queueing it, and a Git checkout starts every file's write together.
+ */
+export const BINARY_BRIDGE_PARALLEL_CHUNKED_WRITES = 8;
 
 export interface NativeBinaryBridgeConfig {
   /** Scheme, host and path prefix, without a trailing slash (`haptic-storage://bridge`, `https://localhost/_haptic_storage`). */
@@ -118,6 +123,8 @@ export class NativeBinaryBridge {
   private readonly plugin: NativeBinaryBridgePlugin;
   private readonly fetchImpl: Fetch;
   private bodyWrites: boolean;
+  private chunkedWrites = 0;
+  private readonly waitingChunkedWrites: Array<() => void> = [];
 
   constructor(config: NativeBinaryBridgeConfig, plugin: NativeBinaryBridgePlugin, fetchImpl: Fetch = (input, init) => globalThis.fetch(input, init)) {
     this.config = config;
@@ -156,7 +163,7 @@ export class NativeBinaryBridge {
    */
   async write(location: NativeFileLocation, data: Uint8Array): Promise<boolean> {
     if (this.config.writes === "chunks") {
-      await this.writeChunks(location, data);
+      await this.limitChunkedWrites(() => this.writeChunks(location, data));
       return true;
     }
     if (!this.bodyWrites) return false;
@@ -168,6 +175,20 @@ export class NativeBinaryBridge {
       return false;
     }
     throw error;
+  }
+
+  /** Runs at most `BINARY_BRIDGE_PARALLEL_CHUNKED_WRITES` writes at once; the rest wait in order. */
+  private async limitChunkedWrites(write: () => Promise<void>): Promise<void> {
+    if (this.chunkedWrites >= BINARY_BRIDGE_PARALLEL_CHUNKED_WRITES) await new Promise<void>((resolve) => this.waitingChunkedWrites.push(resolve));
+    else this.chunkedWrites++;
+    try {
+      await write();
+    } finally {
+      // A finished write hands its slot straight to the next one waiting.
+      const next = this.waitingChunkedWrites.shift();
+      if (next) next();
+      else this.chunkedWrites--;
+    }
   }
 
   /** The original file stays as it was until `commitWrite`; any failure aborts the staged session. */
