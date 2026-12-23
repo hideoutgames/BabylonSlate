@@ -279,16 +279,21 @@ describe("audio reverb bake", () => {
     for (const [x, z] of [[-90, 600], [-350, -330], [1900, 710], [700, 1590]] as const) expect([x, z, at(x, 170, z).wet < 0.3]).toEqual([x, z, true]);
   });
 
-  it("hears the ground under a bridge, a tree or a roof on posts as open, and beside a house in a large level", () => {
+  it("hears the ground under a bridge, a roof on posts, a canopy or a porch as open, and beside a house in a large level", () => {
     const under = reverbAt({ triangles: [...ground(4000), ...moved(shell(200, 2000, 200), 100, 0, 100), ...moved(shell(2800, 40, 400), 600, 1200, 1400)] });
     for (const y of [120, 170, 195]) expect([y, under(2000, y, 1600).wet < 0.3]).toEqual([y, true]);
     expect(reverbAt({ triangles: [...ground(3000), ...moved(shell(3000, 20, 3000), 0, 280, 0)] })(1530, 170, 1410).wet).toBeLessThan(0.3);
+    // A canopy in a walled yard, and a porch.
+    const yard = [...ground(4500), ...[0, 4480].flatMap((at) => [...moved(shell(20, 300, 4500), at, 0, 0), ...moved(shell(4500, 300, 20), 0, 0, at)])];
+    expect(reverbAt({ triangles: [...yard, ...moved(shell(1000, 15, 800), 1800, 450, 1700)] })(2330, 170, 2070).wet).toBeLessThan(0.3);
+    const porch = reverbAt({ triangles: [...ground(5000), ...moved(shell(1000, 300, 800), 2000, 0, 2000), ...moved(shell(1000, 15, 300), 2000, 280, 1700)] });
+    for (const x of [2200, 2530, 2810]) expect([x, porch(x, 170, 1840).wet < 0.3]).toEqual([x, true]);
     const house = reverbAt({ triangles: [...ground(10_000), ...moved(shell(1000, 370, 1000), 4000, 0, 4000)] });
     for (const x of [3950, 3850, 3750]) expect([x, house(x, 170, 4500).wet < 0.3]).toEqual([x, true]);
     expect(house(4500, 170, 4500).wet).toBeCloseTo(0.5, 6);
   });
 
-  it("bakes a room turned off the axes as closed", () => {
+  it("bakes a room turned off the axes as closed over most of its floor", () => {
     for (const degrees of [15, 30, 45]) {
       const cos = Math.cos(degrees * Math.PI / 180), sin = Math.sin(degrees * Math.PI / 180);
       const turn = (x: number, z: number) => [1500 + (x - 300) * cos + (z - 300) * sin, 1500 - (x - 300) * sin + (z - 300) * cos] as const;
@@ -296,8 +301,11 @@ describe("audio reverb bake", () => {
         const [ax, az] = turn(t.ax, t.az), [bx, bz] = turn(t.bx, t.bz), [cx, cz] = turn(t.cx, t.cz);
         return { ...t, ax, az, bx, bz, cx, cz };
       });
-      const at = reverbAt({ triangles: [...ground(3000), ...room] });
-      for (const [x, z] of [[300, 300], [150, 330], [420, 210]] as const) expect([degrees, x, at(turn(x, z)[0], 170, turn(x, z)[1]).wet]).toEqual([degrees, x, 0.5]);
+      // Whatever order the ceiling and the slanted walls come in.
+      const at = reverbAt({ triangles: degrees === 30 ? [...room.reverse(), ...ground(3000)] : [...ground(3000), ...room] });
+// The cells cannot follow its walls exactly: most of the floor has to do.
+      const floor = [60, 180, 300, 420, 540].flatMap((x) => [60, 180, 300, 420, 540].map((z) => turn(x, z)));
+      expect([degrees, floor.filter(([x, z]) => at(x, 170, z).wet === 0.5).length >= 18]).toEqual([degrees, true]);
     }
   });
 

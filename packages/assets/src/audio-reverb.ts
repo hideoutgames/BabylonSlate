@@ -664,7 +664,8 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
       for (let iy = iy0; iy <= iy1; iy += 1) {
         for (let ix = ix0; ix <= ix1; ix += 1) {
           const index = indexOf(ix, iy, iz);
-          if (slanted[index]) continue;
+          // A surface square to an axis is kept beside a slanted one too: a turned room's ceiling (`hasCeiling`).
+          if (slanted[index] && !square) continue;
           const center = [
             grid.originX + (ix + 0.5) * grid.voxelX,
             grid.originY + (iy + 0.5) * grid.voxelY,
@@ -967,40 +968,40 @@ function blendProbeField(
 }
 
 /**
- * Where the listener looks for the open: straight up first, then eight ways around them and eight halfway up, turned off
- * the axes and diagonals that walls and their corners lie along.
+ * The ways a listener looks for the open: eight around them, level, 20° and 45° up, turned off the axes and diagonals that
+ * walls and their corners lie along.
  */
-const LOOK_DIRECTIONS: readonly (readonly [number, number, number])[] = [
-  [0, 1, 0],
-  ...[0, Math.PI / 4].flatMap((up) => Array.from({ length: 8 }, (_, index) => {
-    const around = 0.2 + up / 2 + (index * Math.PI) / 4;
-    return [Math.cos(around) * Math.cos(up), Math.sin(up), Math.sin(around) * Math.cos(up)] as const;
-  })),
-];
+const LOOK_WAYS: readonly (readonly [number, number, number])[] = [[0, 0.2], [Math.PI / 9, 0.59], [Math.PI / 4, 0.2]].flatMap(([up, turn]) =>
+  Array.from({ length: 8 }, (_, index) => {
+    const around = turn! + (index * Math.PI) / 4;
+    return [Math.cos(around) * Math.cos(up!), Math.sin(up!), Math.sin(around) * Math.cos(up!)] as const;
+  }));
 
-/** The share of the ways that may still reach the open from a closed room: coarse cells lose the ends of some walls. */
-const ENCLOSED_OPEN_SHARE = 0.3;
+/** How many of those ways may lead to the open from a closed room: through a door, or where coarse cells lose a wall's end. */
+const CLOSED_ROOM_OPENINGS = 3;
+/** The same in a cell with a slanted surface, whose lines miss a wall in that cell: a third, the ways one wall takes up. */
+const CLOSED_ROOM_OPENINGS_AT_SLANT = 8;
 
-/** Whether the listener is in a closed room: something is over them, and few ways around them lead out of the level. */
+/** Whether the listener is in a closed room: something is over them, and hardly a way around them leads to the open. */
 function listenerIsEnclosed(listener: { x: number; y: number; z: number }, occupancy: AudioReverbOccupancy): boolean {
   const { sizeX, sizeY, sizeZ, voxelX, voxelY, voxelZ, originX, originY, originZ } = occupancy;
   const dx = listener.x - originX, dy = listener.y - originY, dz = listener.z - originZ;
   const x = Math.floor(dx / voxelX), y = Math.floor(dy / voxelY), z = Math.floor(dz / voxelZ);
-  // A line skips the cell it starts in, so it starts in the open and still meets a wall beside the listener. In a cell
-  // with a slanted surface, which every line into it meets, it starts at the listener.
   const own = x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ ? -1 : x + sizeX * (y + sizeY * z);
   const slanted = own >= 0 && ((occupancy.bits[own >> 3]! >> (own & 7)) & 1) === 1;
-  // On a slope the cells around are full of it, up to a cell above the listener: only a level ceiling is a room's.
-  if (slanted && !hasCeiling(occupancy, own, y, listener.y)) return false;
   const reach = sizeX * voxelX + sizeY * voxelY + sizeZ * voxelZ + Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
-  let open = 0;
-  for (const [lookX, lookY, lookZ] of LOOK_DIRECTIONS) {
+  // A line skips the cell it starts in, so it starts in the open and still meets a wall beside the listener. In a cell
+  // with a slanted surface, which every line into it meets, it starts at the listener.
+  const isOpen = (lookX: number, lookY: number, lookZ: number) => {
     const far = { x: listener.x + lookX * reach, y: listener.y + lookY * reach, z: listener.z + lookZ * reach };
-    if ((slanted ? occlusionFactor(listener, far, occupancy) : occlusionFactor(far, listener, occupancy)) > 0) continue;
-    if (lookY === 1 && !slanted) return false;
-    open += 1;
-  }
-  return open <= LOOK_DIRECTIONS.length * ENCLOSED_OPEN_SHARE;
+    return (slanted ? occlusionFactor(listener, far, occupancy) : occlusionFactor(far, listener, occupancy)) === 0;
+  };
+  // On a slope the cells around are full of it, up to a cell above the listener: only a level ceiling is a room's.
+  if (slanted ? !hasCeiling(occupancy, own, y, listener.y) : isOpen(0, 1, 0)) return false;
+  const allowed = slanted ? CLOSED_ROOM_OPENINGS_AT_SLANT : CLOSED_ROOM_OPENINGS;
+  let openings = 0;
+  for (const [lookX, lookY, lookZ] of LOOK_WAYS) if (isOpen(lookX, lookY, lookZ) && ++openings > allowed) return false;
+  return true;
 }
 
 /** Whether a surface square to Y lies above `height` in cell `own` (in row `row`) or in one over it. */
