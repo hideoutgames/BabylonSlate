@@ -1302,9 +1302,9 @@ describe("project documents as .hasset", () => {
     await service.loadCurrentProject();
     const [texture] = await service.registry!.importFile("project", "", "odd.png", pngHeader(1, 1));
     const guid = texture!.header.guid;
-    // The editor's guard: an open Texture tab's Usage, once Details changes it.
-    const tabUsages = new Map<string, string>();
-    service.setOpenTextureUsage((id) => tabUsages.get(id));
+    // The editor's guard: an open Texture tab's payload, once Details changes it.
+    const tabPayloads = new Map<string, Record<string, unknown>>();
+    service.setOpenTexturePayload((id) => tabPayloads.get(id));
     const payload = () => service.registry!.getByGuid(guid)!.header.payload;
     const encoded = () => [payload().compressionState, payload().ktx2Width, payload().ktx2Height, payload().ktx2BlockAlign];
     await service.saveDocument("tileset", "assets/Ground.tileset.hasset", { ...createDefaultTilesetPayload(), textureGuid: guid });
@@ -1312,8 +1312,8 @@ describe("project documents as .hasset", () => {
     const opened = (await service.loadDocument("texture", texture!.path)) as Record<string, unknown>;
 
     // Details sets Usage to Particle without saving: Particle pads even an atlas.
-    tabUsages.set(guid, "particle");
-    await service.retryTextureEncoding(guid, { force: true, usage: "particle" });
+    tabPayloads.set(guid, { usage: "particle" });
+    await service.retryTextureEncoding(guid, { force: true, payload: { usage: "particle" } });
     await vi.waitFor(() => expect(encoded()).toEqual(["compressed", 4, 4, 4]));
     const particleChunkId = payload().ktx2ChunkId;
 
@@ -1376,7 +1376,7 @@ describe("project documents as .hasset", () => {
     expect(await service.textureAlignmentStale("waiting")).toBe(true);
 
     // Retry Encoding, and every Details change that re-encodes, makes this call.
-    expect(await service.retryTextureEncoding("retried", { force: true, usage: "albedo" })).toBe(true);
+    expect(await service.retryTextureEncoding("retried", { force: true, payload: { usage: "albedo" } })).toBe(true);
     await vi.waitFor(() => expect(payload("retried")).toMatchObject({ compressionState: "compressed", ktx2Width: 4, ktx2Height: 4 }));
     expect(payload("waiting")).toMatchObject({ compressionState: "compressed", ktx2ChunkId: KTX2_KEY_MAX_1 });
     expect(payload("waiting")).not.toHaveProperty("ktx2Width");
@@ -1515,8 +1515,8 @@ describe("project documents as .hasset", () => {
     await installMinimalProject(storage);
     const service = new ProjectService(storage, { encode: standInEncode });
     await service.loadCurrentProject();
-    const tabUsages = new Map<string, string>();
-    service.setOpenTextureUsage((id) => tabUsages.get(id));
+    const tabPayloads = new Map<string, Record<string, unknown>>();
+    service.setOpenTexturePayload((id) => tabPayloads.get(id));
     const registry = service.registry!;
     const [texture] = await registry.importFile("project", "", "odd.png", pngHeader(1, 1));
     const guid = texture!.header.guid;
@@ -1528,8 +1528,8 @@ describe("project documents as .hasset", () => {
 
     // Texture Details sets Usage to Normal without saving; its encode is queued padded.
     const resumeEncodes = pauseTextureEncodes(service);
-    tabUsages.set(guid, "normal");
-    await service.retryTextureEncoding(guid, { force: true, usage: "normal" });
+    tabPayloads.set(guid, { usage: "normal" });
+    await service.retryTextureEncoding(guid, { force: true, payload: { usage: "normal" } });
     // A Tileset picks the texture while that encode waits: the pass leaves a pending encode alone.
     const runs = service.textureAlignmentState.runs;
     await service.saveDocument("tileset", "assets/Ground.tileset.hasset", { ...createDefaultTilesetPayload(), textureGuid: guid });

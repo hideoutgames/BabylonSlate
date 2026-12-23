@@ -278,7 +278,7 @@ export interface DocumentContextValue {
   collectPlayAreaEmissions: (scenes: readonly (SerializedScene | null | undefined)[], includeGraphs?: boolean) => Promise<Map<string, import("@haptic/assets").AreaEmissionPixels>>;
   retryTextureEncoding: (
     guid: string,
-    options?: { maxDimension?: number; force?: boolean; usage?: string },
+    options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown> },
   ) => Promise<boolean>;
   /**
    * A `compressed` Texture whose committed encode the alignment policy would

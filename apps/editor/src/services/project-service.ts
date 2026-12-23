@@ -690,7 +690,7 @@ export class ProjectService {
 
   async retryTextureEncoding(
     guid: string,
-    options?: { maxDimension?: number; force?: boolean; usage?: string },
+    options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown> },
   ): Promise<boolean> {
     return this.textures.retryTextureEncoding(guid, options);
   }
@@ -715,12 +715,12 @@ export class ProjectService {
   }
 
   /**
-   * `usageFor(guid)` is the Usage an open Texture tab shows, saved or not,
+   * `payloadFor(guid)` is the payload an open Texture tab shows, saved or not,
    * so the alignment pass checks and re-encodes as a Details edit did
-   * instead of undoing it with the saved Usage.
+   * instead of undoing it with the saved settings.
    */
-  setOpenTextureUsage(usageFor: ((guid: string) => string | undefined) | null): void {
-    this.textures.setOpenTextureUsage(usageFor);
+  setOpenTexturePayload(payloadFor: ((guid: string) => Record<string, unknown> | undefined) | null): void {
+    this.textures.setOpenTexturePayload(payloadFor);
   }
 
   /**
