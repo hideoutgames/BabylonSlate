@@ -64,6 +64,8 @@ import { ViewportZoomControls } from "./viewport-zoom-controls";
 import { usePanZoomDrive } from "../lib/use-pan-zoom-drive";
 
 const SOURCE_DECODE_MAX = 16384;
+/** Longest side the previews decode, for 1024-pixel faces: each placement change cuts and encodes all six on the main thread. */
+const PREVIEW_DECODE_MAX = 4096;
 const SKYBOX_CREATOR_SOURCE_MERGE_KEY = "skybox-creator-source";
 
 type DecodedSkyboxSource = {
@@ -116,7 +118,7 @@ function useSkyboxCreatorDecodedSource(sourceTextureGuid: string | null) {
         setUrl(objectUrl);
         const result = await decodeSourceToRgba(
           image.bytes,
-          SOURCE_DECODE_MAX,
+          PREVIEW_DECODE_MAX,
           image.mime ?? undefined,
         );
         if (!cancelled) {

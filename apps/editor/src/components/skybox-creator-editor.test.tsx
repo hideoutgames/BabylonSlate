@@ -144,6 +144,7 @@ describe("SkyboxCreatorEditor", () => {
     await waitFor(() => {
       expect(createAsset).toHaveBeenCalledTimes(6);
     });
+    expect(decodeSourceToRgba).toHaveBeenCalledWith(PNG_MAGIC, 16384, "image/png");
     expect(createAsset.mock.calls.map((call) => call[1])).toEqual([
       "Day_px.hasset",
       "Day_py.hasset",
@@ -453,11 +454,40 @@ describe("SkyboxCreatorPreview", () => {
     const blob = (URL.createObjectURL as ReturnType<typeof vi.fn>).mock
       .calls[0]![0] as Blob;
     expect(blob.type).toBe("image/png");
+    // The previews read a reduced source; Create reads it in full.
     expect(decodeSourceToRgba).toHaveBeenCalledWith(
       PNG_MAGIC,
-      16384,
+      4096,
       "image/png",
     );
+  });
+
+  it("places nothing when a handle is tapped off its edge", async () => {
+    const onChange = vi.fn();
+    render(
+      <SkyboxCreatorPreview
+        payload={{ ...createDefaultSkyboxCreatorPayload(), sourceTextureGuid: "tex-1" } as unknown as Record<string, unknown>}
+        onCreate={() => {}}
+        onChange={onChange}
+      />,
+    );
+    mockRect(screen.getByTestId("skybox-creator-net-host"), 400, 300);
+    mockRect(screen.getByTestId("skybox-creator-net"), 400, 300);
+    const handle = await screen.findByTestId("skybox-creator-source-handle-se");
+    const dispatchPointer = (type: string, x: number, y: number) => {
+      handle.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, pointerType: "touch",
+      }));
+    };
+    dispatchPointer("pointerdown", 385, 290);
+    dispatchPointer("pointerup", 385, 290);
+    expect(onChange).not.toHaveBeenCalled();
+    // A cancelled touch keeps the last place it was dragged to; its own event has no position.
+    dispatchPointer("pointerdown", 385, 290);
+    dispatchPointer("pointermove", 345, 260);
+    const dragged = onChange.mock.calls.at(-1);
+    dispatchPointer("pointercancel", 0, 0);
+    expect(onChange.mock.calls.at(-1)).toBe(dragged);
   });
 });
 

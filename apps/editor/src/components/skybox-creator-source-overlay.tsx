@@ -146,16 +146,18 @@ export function SkyboxCreatorSourceOverlay({
   };
 
   const end = (event: PointerEvent) => {
-    if (!pointers.current.delete(event.pointerId)) return;
+    const last = pointers.current.get(event.pointerId);
+    if (!last) return;
+    pointers.current.delete(event.pointerId);
     if (pointers.current.size > 0) {
       // Lifting one finger of a pinch keeps the scale; the next gesture starts fresh.
       drag.current = null;
       return;
     }
-    if (drag.current && drag.current.kind !== "pinch") {
-      const client = eventClient(event);
-      update(client.x, client.y, event.shiftKey);
-    }
+    const client = eventClient(event);
+    // Where the last move left it: a tap places nothing, and a cancelled touch reports no position.
+    const moved = event.type !== "pointercancel" && (client.x !== last.x || client.y !== last.y);
+    if (moved && drag.current && drag.current.kind !== "pinch") update(client.x, client.y, event.shiftKey);
     drag.current = null;
     setLive(null);
   };

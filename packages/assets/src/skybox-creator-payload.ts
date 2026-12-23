@@ -254,6 +254,9 @@ export function resizeSkyboxCreatorSourcePlacement(
       rotation,
     }) ?? start;
   }
+  // The edge moves as far as the pointer has, so a press beside it does not jump it there.
+  const dx = pointer.x - origin.x;
+  const dy = pointer.y - origin.y;
   const right = start.x + start.width;
   const bottom = start.y + start.height;
   let x = start.x;
@@ -261,17 +264,17 @@ export function resizeSkyboxCreatorSourcePlacement(
   let width = start.width;
   let height = start.height;
   if (handle.includes("e")) {
-    width = Math.max(0.001, pointer.x - start.x);
+    width = Math.max(0.001, start.width + dx);
   }
   if (handle.includes("w")) {
-    x = Math.min(pointer.x, right - 0.001);
+    x = Math.min(start.x + dx, right - 0.001);
     width = right - x;
   }
   if (handle.includes("s")) {
-    height = Math.max(0.001, pointer.y - start.y);
+    height = Math.max(0.001, start.height + dy);
   }
   if (handle.includes("n")) {
-    y = Math.min(pointer.y, bottom - 0.001);
+    y = Math.min(start.y + dy, bottom - 0.001);
     height = bottom - y;
   }
   return parseSkyboxCreatorSourcePlacement({ x, y, width, height }) ?? start;

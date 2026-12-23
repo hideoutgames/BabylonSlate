@@ -413,4 +413,18 @@ describe("SkyboxCreator cubemap net", () => {
       ),
     ).toEqual({ x: 0, y: 0, width: 0.8, height: 0.9 });
   });
+
+  it("keeps the size of a source whose handle is pressed off its edge, and moves the edge as far as the pointer", () => {
+    const start = { x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
+    // Touch handles reach well past the edges they resize.
+    const press = { nw: { x: 0.22, y: 0.27 }, se: { x: 0.78, y: 0.73 } };
+    for (const handle of ["nw", "se"] as const) {
+      expect(resizeSkyboxCreatorSourcePlacement(start, handle, press[handle], press[handle])).toEqual(start);
+    }
+    const wider = resizeSkyboxCreatorSourcePlacement(start, "nw", { x: 0.12, y: 0.17 }, press.nw);
+    expect(wider.x).toBeCloseTo(0.15);
+    expect(wider.y).toBeCloseTo(0.15);
+    expect(wider.x + wider.width).toBeCloseTo(0.75);
+    expect(wider.y + wider.height).toBeCloseTo(0.75);
+  });
 });
