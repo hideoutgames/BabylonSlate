@@ -10,7 +10,7 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { loadModelContainer, parentContainerRoots } from "./model-container";
+import { instantiateModelContainer, loadModelContainer, parentContainerRoots } from "./model-container";
 import { hasEngineGlbBlueprint, materializeEngineGlbBlueprint, rememberEngineGlbBlueprint } from "./glb-geometry-handover";
 import { Scene } from "@babylonjs/core/scene";
 import { installedAssetIdentity, normalizeModelImportScale } from "@haptic/assets";
@@ -565,7 +565,7 @@ function prepareModelInstance(
     const wrapper = applyModelImportScale(staging, importScale);
     bundle.ownRenderUser({ dispose: () => { if (!wrapper.isDisposed()) wrapper.dispose(true); } });
     // The load skips the file's materials; the instance's slots assign its Materials.
-    const instance = bundle.ownRenderUser(container.instantiateModelsToScene(keepSourceName, false, { doNotInstantiate: true }));
+    const instance = bundle.ownRenderUser(instantiateModelContainer(container, keepSourceName));
     for (const node of instance.rootNodes) node.parent = wrapper;
     for (const child of staging.getChildMeshes()) child.renderingGroupId = placeholder.renderingGroupId;
     return { bundle, staging, wrapper, container, instance, clips: [] };
@@ -870,11 +870,7 @@ export async function animationRetargetMatchingClips(
   try {
     sourceContainer = await loadModelContainer(scene, sourceBytes, "retarget-src.glb");
     targetContainer = await loadModelContainer(scene, targetBytes, "retarget-dst.glb");
-    instance = targetContainer.instantiateModelsToScene(
-      keepSourceName,
-      false,
-      { doNotInstantiate: true },
-    );
+    instance = instantiateModelContainer(targetContainer, keepSourceName);
     const root =
       (instance.rootNodes[0] as TransformNode | undefined) ??
       targetContainer.transformNodes[0] ??

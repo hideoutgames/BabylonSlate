@@ -77,6 +77,25 @@ export function encodeTriangleGlb(): Uint8Array {
   );
 }
 
+/** One triangle with two morph targets (blend shapes). */
+export function encodeMorphTriangleGlb(): Uint8Array {
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  const accessor = (bufferView: number, max: number[]) => ({ bufferView, componentType: FLOAT, count: 3, type: "VEC3", min: [0, 0, 0], max });
+  return encodeGlbJsonBin(
+    {
+      asset: { version: "2.0" },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 1 }, { POSITION: 2 }] }], weights: [0, 0] }],
+      accessors: [accessor(0, [1, 1, 0]), accessor(1, [0, 0, 1]), accessor(2, [0, 1, 0])],
+      bufferViews: [0, 1, 2].map((view) => ({ buffer: 0, byteOffset: view * 36, byteLength: 36 })),
+      buffers: [{ byteLength: 108 }],
+    },
+    new Uint8Array(positions.buffer),
+  );
+}
+
 /**
  * Two nodes drawing one triangle mesh; the glTF loader makes the second an
  * InstancedMesh of the first, as models that reuse a part (a mannequin's

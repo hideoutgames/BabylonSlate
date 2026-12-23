@@ -1,11 +1,12 @@
 import "./gltf-loader";
-import type { AssetContainer } from "@babylonjs/core/assetContainer";
+import type { AssetContainer, InstantiatedEntries } from "@babylonjs/core/assetContainer";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { MorphTargetManager } from "@babylonjs/core/Morph/morphTargetManager";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import { GLTFLoaderAnimationStartMode } from "@babylonjs/loaders/glTF/glTFFileLoader";
@@ -139,6 +140,33 @@ export async function loadModelContainer(
     }
   }
   return container;
+}
+
+/**
+ * An instance of a loaded Model with meshes of its own. Babylon clones each morph target manager (and its texture) with
+ * its mesh, but neither the mesh nor the entries dispose it: this instance's `dispose` does.
+ */
+export function instantiateModelContainer(
+  container: AssetContainer,
+  nameOf: (sourceName: string) => string,
+): InstantiatedEntries {
+  const instance = container.instantiateModelsToScene(nameOf, false, { doNotInstantiate: true });
+  const morphs = new Set<MorphTargetManager>();
+  for (const root of instance.rootNodes) {
+    // Read now: a disposed mesh no longer names its manager.
+    for (const node of [root, ...root.getChildMeshes(false)]) {
+      if (node instanceof Mesh && node.morphTargetManager) morphs.add(node.morphTargetManager);
+    }
+  }
+  if (morphs.size > 0) {
+    const disposeEntries = instance.dispose.bind(instance);
+    instance.dispose = () => {
+      disposeEntries();
+      for (const morph of morphs) morph.dispose();
+      morphs.clear();
+    };
+  }
+  return instance;
 }
 
 /** Parent every loaded node that has no parent yet under `parent`. */
