@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeWebLocks } from "@haptic/vfs/test-support/fake-web-locks";
 import { createMemoryOpfsRoot, opfsProjectFolder } from "@haptic/vfs/test-support/memory-opfs";
-import { createEmptyProject, isProjectOpenElsewhere, MAIN_SCENE_FILE, PRIMITIVE_MESH_DIMENSIONS, PROJECT_FILE, SourceRevisionChangedError, type SerializedScene, type ProjectStorage } from "@haptic/core";
+import { applyScalabilityPatch, createEmptyProject, defaultScalabilitySettings, isProjectOpenElsewhere, MAIN_SCENE_FILE, PRIMITIVE_MESH_DIMENSIONS, PROJECT_FILE, qualityPresetPatch, SourceRevisionChangedError, type SerializedScene, type ProjectStorage } from "@haptic/core";
 import { ElectronStorageAdapter, MemoryStorageAdapter, OpfsStorageAdapter, pickImportFiles, type ElectronProjectBridge } from "@haptic/vfs";
 import { encodeAssetDocument, SPECULATIVE_CATALOG_READ_BYTES } from "@haptic/assets";
 import { encodeHasset, decodeHasset } from "@haptic/assets/hasset";
@@ -713,6 +713,17 @@ describe("project round-trip", () => {
     // A real change is written with a new stamp.
     await service.saveProject({ ...document, metadata: { ...document.metadata, version: "2.0" } }, layouts);
     expect(JSON.parse(await storage.readText(PROJECT_FILE)).metadata.version).toBe("2.0");
+  });
+
+  it("stores a packaged Scalability level by its name, which a project reads back as the level is tuned then", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    const service = new ProjectService(storage);
+    const { document, layouts } = await service.createEmptyProject("Packaged", { kind: "2d" });
+    const exportScalability = { enabled: true, ...applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high")) };
+    await service.saveProject({ ...document, settings: { ...document.settings, exportScalability } }, layouts);
+    const stored = JSON.parse(await storage.readText(PROJECT_FILE)).settings.exportScalability;
+    expect(stored.quality.water).toEqual({ profile: "high", preset: "high" });
+    expect((await service.loadCurrentProject()).document.settings.exportScalability).toEqual(exportScalability);
   });
 
   describe("Clone", () => {

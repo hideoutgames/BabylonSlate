@@ -2,14 +2,14 @@ import { useMemo } from "react";
 import { resolveRenderSettings, type RenderProjectSettings, type RenderSettings, type ScalabilitySettings } from "@haptic/core";
 import { getAppSettingsSnapshot, useScalabilitySettings } from "../context/app-settings-context";
 
-/** This device's Scalability (Engine Settings) as it is now: what Play, Preview Build and packaging start from. */
+/** This device's Scalability (Engine Settings) as it is now: what Play starts from, and a package or Preview Build unless the project sets its own. */
 export function deviceScalability(): ScalabilitySettings {
   return getAppSettingsSnapshot().settings.scalability;
 }
 
 /**
  * What renders on this device for the open project: its authored rendering settings with this device's Scalability
- * (Engine Settings). Every editor view, asset preview, Play, Preview Build and packaging reads it here; a reader that
+ * (Engine Settings). Every editor view, asset preview and Play reads it here; a reader that
  * needs only authored fields (Render Mode, Custom Resolution, Water Blend Distance) reads the project directly.
  */
 export function deviceRenderSettings(project: RenderProjectSettings): RenderSettings {

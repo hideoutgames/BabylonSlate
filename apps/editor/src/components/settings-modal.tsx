@@ -212,7 +212,7 @@ export function SettingsModal({
   useHoldRenderingUpdates(open);
   const [search, setSearch] = useState("");
   const settingsBodyRef = useRef<HTMLDivElement>(null);
-  const [pendingFocus, setPendingFocus] = useState<{ targetId?: string } | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<{ targetId?: string; sectionId?: string } | null>(null);
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
   const [mixerPickerOpen, setMixerPickerOpen] = useState(false);
   const [appIconPickerOpen, setAppIconPickerOpen] = useState(false);
@@ -313,7 +313,10 @@ export function SettingsModal({
   useEffect(() => {
     if (!open || !pendingFocus || searching) return;
     const frame = requestAnimationFrame(() => {
-      const target = pendingFocus.targetId ? document.getElementById(pendingFocus.targetId) : null;
+      // A setting that shows only while another is on (Packaged Scalability's levels) opens at its sub-category's first.
+      const { targetId, sectionId } = pendingFocus;
+      const target = !targetId ? null : document.getElementById(targetId) ?? settingsBodyRef.current?.querySelector<HTMLElement>(
+        `[data-testid="settings-section-${sectionId}"] [data-slot="disclosure-section-content"]`) ?? null;
       const control = target?.matches("input, button, select, textarea, [tabindex]")
         ? target
         : target?.querySelector<HTMLElement>("input, button, select, textarea, [tabindex]");
@@ -418,7 +421,7 @@ export function SettingsModal({
                     setActiveCategoryId(result.categoryId);
                     setSearch("");
                     if (result.sectionId) sections.openSection(result.categoryId, result.sectionId);
-                    setPendingFocus({ targetId: result.targetId });
+                    setPendingFocus({ targetId: result.targetId, sectionId: result.sectionId });
                   }}
                 >
                   <span className="min-w-0 truncate" title={result.label}>{result.label}</span>

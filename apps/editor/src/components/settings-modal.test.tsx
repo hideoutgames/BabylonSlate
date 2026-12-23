@@ -804,6 +804,13 @@ describe("SettingsModal project authoring", () => {
     await waitFor(() => expect(document.activeElement).toBe(field));
     expect(screen.getByRole("button", { name: "Environment Lighting" }).getAttribute("aria-expanded")).toBe("true");
   });
+  it("shows Override Device Scalability for a packaged level that is not shown until it is on", async () => {
+    render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+    fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "texture anisotropy" } });
+    fireEvent.click(screen.getByRole("button", { name: /Texture Anisotropy/ }));
+    const override = await screen.findByTestId("setting-export-scalability");
+    await waitFor(() => expect(document.activeElement).toBe(override));
+  });
   it.each([
     ["render width", /Render Size/, "Resolution", "setting-render-width"],
     ["play frame cap", /Play Frame Cap/, "Play Preview", "setting-play-frame-cap"],

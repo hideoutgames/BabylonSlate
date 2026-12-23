@@ -40,6 +40,7 @@ By default a package takes the Scalability of the device that packages it, so th
 
 - The first time, it starts from this device's values, so turning it on changes nothing until you edit one. The row always says what packages start with, and from where.
 - It is saved with the project, so it reaches your teammates through source control and every device packages the same quality.
+- A group set to a level follows that level as later Haptic versions tune it. A **Custom** group keeps the values you changed, and its other values follow its level.
 - It applies to every platform and to [Preview Build](preview-build.md). The editor and **Play** keep using this device's Scalability.
 - Turning it off goes back to the packaging device's Scalability and keeps the project's values; turning it on again uses them. **Reset** turns it off and drops them.
 

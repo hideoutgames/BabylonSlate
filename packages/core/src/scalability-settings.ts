@@ -2,6 +2,7 @@ import { normalizeRenderProjectSettings, type RenderProjectSettings } from "./pr
 import {
   isQualityLevel,
   normalizeRenderingQuality,
+  QUALITY_GROUPS,
   RENDER_QUALITY_PROFILES,
   qualityPresetPatch,
   resolveRenderingQuality,
@@ -67,7 +68,8 @@ export function defaultScalabilitySettings(): ScalabilitySettings {
 
 /**
  * What a device stores of its Scalability (`storedScalabilitySettings`): the groups someone changed there. A group at a
- * level holds only the level, and a Custom one its level and the values that differ from it.
+ * level holds only the level, and a Custom one its level and the values that differ from it. A project stores its own
+ * for its packages the same way, with every group (`storedExportScalability`).
  */
 export interface StoredScalabilitySettings {
   quality?: { [K in keyof RenderingQuality]?: Partial<RenderingQuality[K]> };
@@ -132,6 +134,14 @@ export interface ExportScalability extends ScalabilitySettings {
 export function normalizeExportScalability(value: unknown): ExportScalability | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   return { enabled: (value as Partial<ExportScalability>).enabled === true, ...normalizeScalabilitySettings(value) };
+}
+
+/**
+ * What `project.json` holds of it: as on a device, a group at a level is only its level, so the project's packages
+ * follow that level as later versions tune it.
+ */
+export function storedExportScalability(own: ExportScalability | null): (StoredScalabilitySettings & { enabled: boolean }) | null {
+  return own && { enabled: own.enabled, ...storedScalabilitySettings(own, QUALITY_GROUPS) };
 }
 
 /** The Scalability a package starts with: the project's own while it is on, else the packaging device's. */

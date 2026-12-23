@@ -380,9 +380,9 @@ export const engineSettingsSchema = z.object({
   collapsedSettingsSections: z.array(z.string()).catch([]).default([]),
   postProcessingEnabled: z.boolean().default(true),
   /**
-   * This device's Scalability: every quality group and Shadows. Editor viewports, asset previews, Play and Preview
-   * Build use it with the open project's rendering settings, and packaging bakes it into the game as its starting
-   * values. Medium in every group until changed.
+   * This device's Scalability: every quality group and Shadows. Editor viewports, asset previews and Play use it with
+   * the open project's rendering settings, and a package or Preview Build starts with it unless the project sets its
+   * own (`exportScalability`). Medium in every group until changed.
    */
   scalability: z.unknown().optional().transform(normalizeScalabilitySettings),
   /** Scene viewports skip what solid shapes hide, as Play does with Scalability's Occlusion Culling on. */

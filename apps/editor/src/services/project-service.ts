@@ -34,6 +34,7 @@ import {
   PROJECT_COVER_FILES,
   projectCoverDataUrl,
   projectCoverFromDataUrl,
+  storedExportScalability,
   storedProjectAppearance,
   normalizeScene,
   normalizeSceneLayer,
@@ -2725,6 +2726,7 @@ export class ProjectService {
     const text = (updatedAt: string) => JSON.stringify({
       ...document,
       metadata: { ...document.metadata, updatedAt, ...(appearance ? { appearance: storedProjectAppearance(appearance) } : {}) },
+      settings: { ...document.settings, exportScalability: storedExportScalability(document.settings.exportScalability) },
       guid,
       kind: "project",
       version: this.migrations.currentVersion("Project"),

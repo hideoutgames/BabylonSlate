@@ -10,6 +10,7 @@ import {
   normalizeScalabilitySettings,
   packagedScalability,
   resolveRenderSettings,
+  storedExportScalability,
   storedScalabilitySettings,
 } from "./scalability-settings";
 
@@ -168,6 +169,16 @@ describe("the project's packaged Scalability", () => {
     expect(normalizeExportScalability({ enabled: "yes", ...project })).toEqual({ enabled: false, ...project });
     const stored = { enabled: true, ...project };
     expect(normalizeExportScalability(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
+  });
+
+  it("stores a level alone, which follows its later tuning, and a Custom group with the values that differ from its level", () => {
+    const custom = applyScalabilityPatch(project, qualitySettingPatch("water", { meshDensity: 0.7 }));
+    const stored = storedExportScalability({ enabled: true, ...custom })!;
+    expect(stored.quality!.textures).toEqual({ profile: "high", preset: "high" });
+    expect(stored.shadows).toEqual({ profile: "high", preset: "high" });
+    expect(stored.quality!.water).toEqual({ profile: "high", preset: "custom", meshDensity: 0.7 });
+    expect(normalizeExportScalability(JSON.parse(JSON.stringify(stored)))).toEqual({ enabled: true, ...custom });
+    expect(storedExportScalability(null)).toBeNull();
   });
 
   it("starts a package with the project's values only while it is on, and else with the packaging device's", () => {
