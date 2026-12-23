@@ -460,6 +460,34 @@ export async function runSharedOutlineProof(
     renderer.invalidate();
     await capture("all-disabled-retired");
     await capture("all-disabled-steady");
+    // The context goes and comes back with nothing changed: every identity is as the lost buffers held it.
+    for (const key of ["global", "component", "selection"]) mount(key);
+    const settle = async () => {
+      const deadline = performance.now() + 30_000;
+      for (;;) {
+        await renderer.prepare();
+        engine.beginFrame();
+        const result = renderer.render();
+        engine.endFrame();
+        if (result.rendered && result.readyForPresentation) return;
+        if (performance.now() > deadline) throw new Error(`The view did not settle: ${JSON.stringify(result)}`);
+        await waitFrame();
+      }
+    };
+    await settle();
+    await capture("before-context-loss");
+    const loss = engine._gl.getExtension("WEBGL_lose_context");
+    if (!loss) throw new Error("This browser cannot lose a context on request");
+    const lost = new Promise<void>((resolve) => engine.onContextLostObservable.addOnce(() => resolve()));
+    const restored = new Promise<void>((resolve) => engine.onContextRestoredObservable.addOnce(() => resolve()));
+    loss.loseContext();
+    await lost;
+    // The browser allows a restore only once the loss has been dispatched.
+    await waitFrame();
+    loss.restoreContext();
+    await restored;
+    await settle();
+    await capture("context-restored");
     const unpresentedRetirement = await retireWithoutDrawing();
     return {
       webGLVersion,
