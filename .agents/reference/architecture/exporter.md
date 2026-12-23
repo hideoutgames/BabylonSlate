@@ -7,7 +7,7 @@ Export Game and Preview Build: the headless `@haptic/exporter` closure and packe
 - `@haptic/exporter` imports no React, Babylon or Capacitor. Callers compile graphs and load payloads; the package tree-shakes, packs and emits files.
 - Targets: the web/itch.io zip, and native packages that wrap that same build in a prebuilt shell ([Native packages](#native-packages)); no target has its own runtime.
 - Packaged games always boot `project.json` `startupSceneGuid` (an asset guid). Never boot or tree-shake from `HprojectManifest.startupScene` or a guessed `assets/main.scene.hasset`. A missing or stale startup scene fails with `MISSING_STARTUP_SCENE_MESSAGE` ("Set Startup Scene in Project Settings."). Overlay Play and Preview Build may seed the open Scene tab for that session only (Debug **Start in Open Scene**, default on); Export Game never does.
-- Every export writes independent `assets/data-<n>.bin` files with `assetCatalogVersion: 1`; there is no packed/loose choice and no `mode` field. ZIP is delivery only, not a runtime archive. Static hosting needs no HTTP Range support.
+- Every export writes independent `assets/data-<n>-<revision>.bin` files (the first 12 hex digits of the SHA-256) with `assetCatalogVersion: 1`; there is no packed/loose choice and no `mode` field. ZIP is delivery only, not a runtime archive. Static hosting needs no HTTP Range support. Every ZIP entry is dated 1980 (`zip-time.ts`), so a browser may reuse a fetched file for years: the player asks for `game.json` with `cache: "no-cache"`, and changed data has a new file name. The name, not a query, carries the revision, so every host and shell that reads game files by path needs no rule for it. `index.html`, `player.js` and the player's other fixed names have no such protection.
 - Export Game and Preview Build share one closure and compile path (`collectAndExportGame`). A reached asset that fails to load, has a non-current format version, or whose Class / Animation Graph codegen throws fails the export by name; nothing ships silently without it.
 - Preview Build packs PNG/pixels, never KTX2 (`use-preview-build.ts` passes `transcoderAvailable: false`), so a cold iframe matches overlay Play; Export Game packs KTX2 only when the full self-hosted transcoder ships.
 - No game HUD keys in `GameManifest`; the player never hydrates a HUD and never packs EditorUtilityInterface assets.
@@ -52,7 +52,7 @@ index.html          # player CSS inlined; <title> is the project name; itch requ
 icon.png            # the App Icon at 256 px, linked as the page's favicon; only with an App Icon
 player.js           # every module a game runs; workers and the page's on-demand code stay separate files
 game.json           # catalog: required dependencies, paths, byte lengths, SHA-256
-assets/data-<n>.bin # one per asset or sidecar with a payload
+assets/data-<n>-<revision>.bin # one per asset or sidecar with a payload
 coi-serviceworker.js, havok/ (3D), assets/rapier-*.js and rapier/ (2D or physics SceneLayers), assets/recast-*.js, recast/, ktx2/, draco/, meshopt/
 player-rapier.js, player-HavokPhysics_es.js, player-recast-navigation.wasm.js
 ```
