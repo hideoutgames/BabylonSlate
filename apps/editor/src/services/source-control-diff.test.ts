@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PropertiesDiff, SceneDiff } from "@haptic/assets/asset-diff";
 import { PROJECT_FILE } from "@haptic/core";
 import { setEditorQuiet } from "../lib/editor-quiet";
-import { manyActors, sceneActor, sceneAsset } from "../testing/diff-assets";
+import { manyActors, sceneActor, sceneAsset, testAsset } from "../testing/diff-assets";
 import { integratedProjectJson, integratedSync } from "../testing/integrated-sync";
 import { DIFF_IDLE_MS, SourceControlDiffService, type DiffState } from "./source-control-diff";
 
@@ -226,6 +226,32 @@ describe("SourceControlDiffService", () => {
     expect(state.error).toMatch(/\.hasset/);
     service.stop();
     expect(diff.getSnapshot()).toMatchObject({ target: null, phase: "idle" });
+    detach();
+  });
+
+  it("shows a Code asset whose .ts source alone differs as changed, with the source's size and digest", async () => {
+    const asset = await testAsset("Code", "Mover", {});
+    const { service, storage } = await integratedSync({ files: { "assets/Mover.code.hasset": asset.bytes, "assets/Mover.ts": "speed = 1" } });
+    const diff = new SourceControlDiffService(service);
+    const detach = diff.attach();
+    diff.watch();
+    diff.open({ path: "assets/Mover.code.hasset", name: "Mover", type: "Code" });
+    const source = (state: DiffState) => state.diff!.header.find((row) => row.id === "source");
+    const same = await settled(diff);
+    expect(same.diff!.status).toBe("unchanged");
+    expect(source(same)).toMatchObject({ changed: false });
+
+    // As long as before: only its digest tells it apart.
+    await storage.writeText("assets/Mover.ts", "speed = 2");
+    await service.refreshStatus();
+    await vi.waitFor(() => expect(diff.getSnapshot().diff?.status).toBe("changed"));
+    const row = source(diff.getSnapshot())!;
+    expect(row).toMatchObject({ label: "Source", changed: true, base: expect.stringMatching(/^9 B, [0-9a-f]{7}$/), compare: expect.stringMatching(/^9 B, [0-9a-f]{7}$/) });
+    expect(row.compare).not.toBe(row.base);
+
+    await storage.remove("assets/Mover.ts");
+    await service.refreshStatus();
+    await vi.waitFor(() => expect(source(diff.getSnapshot())).toMatchObject({ changed: true, compare: null }));
     detach();
   });
 

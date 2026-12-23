@@ -107,4 +107,10 @@ When you return to Haptic after another app changed the project's files, for exa
 | File Changed on Disk | A document with unsaved edits changed | **Reload From Disk** (loses your edits) or **Keep Edits** |
 | Reload From Disk | Open documents without unsaved edits changed | **Reload From Disk** or **Keep Open** |
 
+**Reload Project** reads the project and every open document without unsaved edits again. Documents with unsaved edits stay as they are; unsaved Project Settings are lost. If the file of a document with unsaved edits changed, **File Changed on Disk** asks about it next.
+
+When documents with and without unsaved edits changed together, **File Changed on Disk** asks about the unsaved ones first, then **Reload From Disk** asks about the rest.
+
+Auto-save waits while one of these prompts is open, so it never writes over the files the prompt asks about. A new countdown starts once you answer.
+
 Changes Haptic makes itself never prompt: saving, reparenting a Class, creating, importing (any number of files), duplicating, copying, moving or deleting assets and folders in the Content Browser, baking a Scene, and enabling, disabling, importing or deleting a plugin or extension. One exception: when you import a plugin or extension over the one the project has, **File Changed on Disk** asks about its open documents with unsaved edits. Plugins and extensions Haptic loads from outside your project folder, such as the ones that come with Haptic, are not part of this check.

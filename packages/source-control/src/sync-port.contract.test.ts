@@ -412,11 +412,35 @@ describe.each([
     const { commit: a4 } = await port.commit({ paths: ["assets/a.hasset"], message: "A4", author: AUTHOR });
     await storage.writeBinary("assets/b.hasset", encode("2"));
     const { commit: b2 } = await port.commit({ paths: ["assets/b.hasset"], message: "B2", author: AUTHOR });
-    const ofA = (await port.log({ limit: 10, path: "assets/a.hasset" })).commits.map((commit) => commit.message.trim());
+    const ofA = (await port.log({ limit: 10, paths: ["assets/a.hasset"] })).commits.map((commit) => commit.message.trim());
     expect(ofA.slice(0, 3)).toEqual(["A4", "Three", "Two"]);
-    const ofB = (await port.log({ limit: 10, path: "assets/b.hasset" })).commits.map((commit) => commit.id);
+    const ofB = (await port.log({ limit: 10, paths: ["assets/b.hasset"] })).commits.map((commit) => commit.id);
     expect(ofB[0]).toBe(b2);
     expect(ofB).not.toContain(a4);
+  });
+
+  it("logs the commits that change any of several paths once, in the branch's order, in pages", async () => {
+    await fixture.teammate({ "assets/Mover.code.hasset": "1", "assets/Mover.ts": "1", "assets/b.hasset": "1" }, "Both");
+    const { port, storage } = await fixture.copy();
+    const commit = async (files: Record<string, string>, message: string) => {
+      for (const [path, text] of Object.entries(files)) await storage.writeBinary(path, encode(text));
+      await port.commit({ paths: Object.keys(files), message, author: AUTHOR });
+    };
+    await commit({ "assets/Mover.ts": "2" }, "Source 2");
+    await commit({ "assets/Mover.code.hasset": "2" }, "Asset 2");
+    await commit({ "assets/b.hasset": "2" }, "Other");
+    await commit({ "assets/Mover.ts": "3" }, "Source 3");
+    await commit({ "assets/Mover.code.hasset": "4", "assets/Mover.ts": "4" }, "Both 4");
+    await commit({ "assets/Mover.ts": "5" }, "Source 5");
+    const paths = ["assets/Mover.code.hasset", "assets/Mover.ts"];
+    const messages = async (options: { limit: number; skip?: number }, of = paths) => (await port.log({ ...options, paths: of })).commits.map((entry) => entry.message.trim());
+    expect(await messages({ limit: 10 })).toEqual(["Source 5", "Both 4", "Source 3", "Asset 2", "Source 2", "Both"]);
+    expect(await messages({ limit: 2 })).toEqual(["Source 5", "Both 4"]);
+    expect(await messages({ limit: 2, skip: 2 })).toEqual(["Source 3", "Asset 2"]);
+    expect(await messages({ limit: 2, skip: 4 })).toEqual(["Source 2", "Both"]);
+    expect(await port.log({ limit: 2, skip: 6, paths, deepen: true })).toMatchObject({ commits: [], hasMore: false });
+    // One that this branch never had adds nothing and hides nothing.
+    expect(await messages({ limit: 10 }, ["assets/Mover.code.hasset", "assets/None.ts"])).toEqual(["Both 4", "Asset 2", "Both"]);
   });
 
   it("lists the files a commit changed against its parent", async () => {

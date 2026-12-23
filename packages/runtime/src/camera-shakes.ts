@@ -138,9 +138,13 @@ export class CameraShakes implements RuntimeSubsystem {
     for (const target of [...this.sent.keys()]) {
       if (totals.has(target)) continue;
       this.sent.delete(target);
-      // A removed Scene Layer takes its view with it.
-      if (target === null || this.host.hasLayer(target)) this.host.emit({ type: "setCameraShake", sceneLayerId: target, offset: null });
+      this.still(target);
     }
+  }
+
+  /** Ends a view's offset; a removed Scene Layer took its view with it. */
+  private still(target: string | null): void {
+    if (target === null || this.host.hasLayer(target)) this.host.emit({ type: "setCameraShake", sceneLayerId: target, offset: null });
   }
 
   /** A world shake's strength for its view's current distance to the epicenter; 1 for other shakes. */
@@ -152,10 +156,10 @@ export class CameraShakes implements RuntimeSubsystem {
     return worldCameraShakeScale(Math.hypot(view.x - epicenter.x, view.y - epicenter.y, view.z - epicenter.z), inner, outer, falloff);
   }
 
-  /** A new main Scene ends every shake and leaves the view unshaken; its Scene Layers leave with the old Scene. */
+  /** A new main Scene ends every shake and leaves its view, and each Scene Layer that stays, unshaken. */
   resetForSceneLoad(): void {
     this.shakes.clear();
-    if (this.sent.has(null)) this.host.emit({ type: "setCameraShake", sceneLayerId: null, offset: null });
+    for (const target of this.sent.keys()) this.still(target);
     this.sent.clear();
   }
 

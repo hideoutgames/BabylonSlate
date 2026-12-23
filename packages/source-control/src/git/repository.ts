@@ -848,13 +848,38 @@ export class GitRepository implements SyncPort {
     }
   }
 
-  log({ limit, skip = 0, path, deepen = false, signal }: LogOptions): Promise<LogPage> {
+  /**
+   * The newest `depth` commits of the local branch that change any of
+   * `paths`, in the order the branch's own log has them. isomorphic-git
+   * follows one path at a time, so each is read on its own. Follows no renames.
+   */
+  private async logOfPaths(op: Op, paths: readonly string[], depth: number): Promise<git.ReadCommitResult[]> {
+    const found = new Map<string, git.ReadCommitResult>();
+    for (const path of paths) {
+      try {
+        // A path's log that stops at `depth` adds the commit it stopped at, which need not change the path.
+        for (const entry of (await git.log({ ...op.git, ref: this.localRef, depth, filepath: storagePath(path) })).slice(0, depth)) found.set(entry.oid, entry);
+      } catch (error) {
+        // The branch no longer has this path (or has no commit).
+        if ((error as { code?: unknown }).code !== "NotFoundError") throw error;
+      }
+    }
+    if (paths.length < 2 || found.size < 2) return [...found.values()];
+    // The same walk without a path, no further back than the commits found (all in the object cache), orders them,
+    // those of one second too.
+    const oldest = Math.min(...[...found.values()].map(({ commit }) => commit.committer.timestamp));
+    const order = new Map((await git.log({ ...op.git, ref: this.localRef, since: new Date((oldest - 1) * 1000) })).map(({ oid }, index) => [oid, index]));
+    const place = (entry: git.ReadCommitResult) => order.get(entry.oid) ?? order.size;
+    return [...found.values()].sort((a, b) => place(a) - place(b));
+  }
+
+  log({ limit, skip = 0, paths, deepen = false, signal }: LogOptions): Promise<LogPage> {
     return this.run(async (op) => {
       // isomorphic-git walks from HEAD each time; the pages before are read again (from its object cache) and left out.
       const read = async (): Promise<CommitInfo[]> => {
         try {
-          const entries = await git.log({ ...op.git, ref: this.localRef, depth: skip + limit, ...(path ? { filepath: storagePath(path) } : {}) });
-          // A path's log that stops at `depth` adds the commit it stopped at, which need not change the path.
+          const depth = skip + limit;
+          const entries = await (paths ? this.logOfPaths(op, paths, depth) : git.log({ ...op.git, ref: this.localRef, depth }));
           return entries.slice(skip, skip + limit).map(({ oid, commit }) => ({
             id: oid,
             message: commit.message,

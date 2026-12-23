@@ -161,7 +161,7 @@ describe("RuntimeParticles parameter values", () => {
       ...(parameters ? { parameters } : {}) });
 
   it("merge runtime values over the assignment's overrides and forget them when the component goes", () => {
-    const particles = new RuntimeParticles();
+    const particles = new RuntimeParticles(() => false);
     particles.setValue("actor", "a", "Heat", [5]);
     expect(particles.prepare(assign("a", { Heat: [1], Tint: [0, 1, 0, 1] }))).toMatchObject({ parameters: { Heat: [5], Tint: [0, 1, 0, 1] } });
     expect(particles.prepare(assign("b"))).not.toHaveProperty("parameters");

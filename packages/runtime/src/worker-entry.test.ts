@@ -330,6 +330,39 @@ describe("worker entry snapshot transport", () => {
     expect(snapshots().at(-1)!.frameId).toBeGreaterThan(snapshots()[paused]!.frameId);
   });
 
+  it("holds what a message starts right after the event a breakpoint stopped in", async () => {
+    const radio = createActor("radio", "Radio", { classId: "Radio", components: [{ id: "speaker", classId: "AudioComponent", properties: {} }] });
+    const { runtime, runFrames, posts } = await bootWorker(
+      { type: "load", sceneAssetGuid: "main", scene: { ...createDefaultScene(), actors: [radio] } },
+      [{ type: "loadScripts", scripts: [{
+        assetGuid: "Radio.class", classId: "Radio", parentClassId: "Actor", anchors: [],
+        source: `export async function onAudioFinished(ctx) {
+          ctx.log("log", "Radio", "begins");
+          ctx.breakpoints?.graph("Radio.class", "event-graph")?.hit("finished", "finished", ctx.self);
+          await null;
+          ctx.log("log", "Radio", "ends");
+        }`,
+        entryPoints: [{ name: "onAudioFinished", event: "onAudioFinished", isAsync: true, componentId: "speaker" }],
+      }] }]);
+    const sent = () => posts.flatMap((post) => post.kind === "command" ? [post.command] : []);
+    const heard = () => sent().flatMap((command) => command.type === "log" && command.category === "Radio" ? [command.message] : []);
+    const finish = () => send!({ type: "audioVoiceEnded", voiceId: "speaker" });
+    await vi.waitFor(() => { runFrames(1); expect(runtime.getWorld().clock.tickIndex).toBeGreaterThan(0); });
+    finish();
+    await vi.waitFor(() => expect(heard()).toEqual(["begins", "ends"]));
+
+    runtime.applyBreakpoints([{ assetGuid: "Radio.class", graphId: "event-graph", nodeId: "finished" }]);
+    finish();
+    await Promise.resolve();
+    finish();
+    // The stop's report leaves without another message to flush it.
+    await vi.waitFor(() => expect(sent()).toContainEqual(expect.objectContaining({ type: "sessionPaused", paused: true })));
+    expect(heard()).toEqual(["begins", "ends", "begins", "ends"]);
+    runtime.applyBreakpoints([]);
+    send!({ type: "setPaused", paused: false });
+    await vi.waitFor(() => expect(heard()).toHaveLength(6));
+  });
+
   it("sends a tick's commands as one batch in emission order, ahead of that tick's pose", async () => {
     const { deliver, posts, runtime, runFrames, snapshots } = await bootWorker(
       { type: "load", sceneAssetGuid: "main", scene: { ...createDefaultScene(), actors: [createActor("prop", "Prop")] } });

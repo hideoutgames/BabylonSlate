@@ -17,7 +17,9 @@ import {
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { TEXTURE_BYTE_CEILING } from "./perf-ceilings";
 import { accountedEntry, setTestTextureBudget } from "./test-support/resource-cache-budget";
-import { installTextureBytes } from "./mesh-assets";
+import { packRawRgbaTexture } from "@haptic/assets";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { applyAlbedoTexture, installTextureBytes } from "./mesh-assets";
 import { encodeRgbaPng } from "./png-encode";
 import { ktx2HeaderBytes } from "./texture-test-fixtures";
 import { pickAtCanvas } from "./picking";
@@ -414,6 +416,32 @@ describe("resource cache getTexture", () => {
     expect(imageUrl).toBe(objectUrls.mock.results[1]!.value);
     expect(imageBuffer).toBeFalsy();
     cache.dispose();
+    engine.dispose();
+  });
+
+  it("uploads installed raw RGBA pixels as pixels, for a mesh albedo and a Material, and holds no object URL", () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL");
+    const engine = textureEngine();
+    const scene = new Scene(engine);
+    const cache = new ResourceCache();
+    const uploads: string[] = [];
+    const createRaw = engine.createRawTexture.bind(engine);
+    vi.spyOn(engine, "createRawTexture").mockImplementation((...args) => {
+      uploads.push(`${args[1]}x${args[2]}:${args[0]!.byteLength}:${(args[0] as Uint8Array)[0]}`);
+      return createRaw(...args);
+    });
+    const images = vi.spyOn(engine, "createTexture");
+    // Past the 64 KiB an installed source keeps as its header.
+    const installed = installTextureBytes(new Map([["tex", packRawRgbaTexture(256, 128, new Uint8Array(256 * 128 * 4).fill(180))]]))!;
+    applyAlbedoTexture(CreatePlane("sprite", { size: 1 }, scene), scene, "tex", { textureBytes: installed, resourceCache: cache });
+    const material = acquireMaterialTexture(cache, "tex", engine, installed.get("tex")!)!;
+    expect(uploads).toEqual(["256x128:131072:180", "256x128:131072:180"]);
+    expect(images).not.toHaveBeenCalled();
+    expect(createObjectURL).not.toHaveBeenCalled();
+    material.release();
+    scene.dispose();
+    cache.flushUnreferenced();
+    expect(cache.accountedBytes()).toBe(0);
     engine.dispose();
   });
 

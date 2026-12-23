@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
+import type { CompiledScript } from "./script-host";
 
 function scene(count = 80) {
   return { ...createDefaultScene(), name: "World", actors: Array.from({ length: count }, (_, i) =>
@@ -140,6 +141,57 @@ describe("runtime departing Scene loading", () => {
       expect(runtime.getWorld().getActors()).toHaveLength(0);
       expect(commands.some((command) => (command.type === "activeScene" || command.type === "sceneRealized") && command.sceneLoadId === 2)).toBe(false);
     } finally { chunks.open(); runtime.stop(); }
+  });
+
+  it.each([false, true])("keeps what departing actors spawn as they die out of the next Scene (cooperative %s)", async (cooperativeSceneLoading) => {
+    const actorClass = (classId: string, event: string, body: string, parentClassId = "Actor"): CompiledScript => ({ assetGuid: classId, classId, parentClassId, anchors: [],
+      source: `export function run(ctx) { ${body} }`, entryPoints: [{ name: "run", event, isAsync: false }] });
+    const layerDocument = { ...createDefaultSceneLayer(), actors: [createActor("bar", "Bar", { classId: "Bar" })] };
+    const first = { ...createDefaultScene(), name: "First", actors: [
+      createActor("enemy", "Enemy", { classId: "Enemy" }), createActor("other", "Other", { classId: "Enemy" }), createActor("late", "Late", { classId: "Late" })] };
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, cooperativeSceneLoading, playScene: first, playSceneGuid: "first",
+      sceneLibrary: { next: { ...createDefaultScene(), name: "Next", actors: [createActor("door", "Door"), createActor("guard", "Guard", { classId: "Enemy" })] } },
+      sceneLayerLibrary: { hud: layerDocument }, onCommand: (command) => commands.push(command) });
+    try {
+      // Boom spawns another as it dies, which no sweep would ever finish.
+      await runtime.loadScripts([
+        actorClass("Boom", "onDestroyed", "ctx.spawnActor('Boom');"),
+        actorClass("Enemy", "onDestroyed", "const boom = ctx.spawnActor('Boom'); ctx.log('log', 'Script', boom ? 'boom' : 'none');"),
+        { assetGuid: "Late", classId: "Late", parentClassId: "Actor", anchors: [],
+          source: `export async function begin(ctx) { ctx.setVariable("waiting", await ctx.beginDeferredSpawnActorAsync("Boom")); }
+            export function end(ctx) { ctx.finishDeferredSpawnActor(ctx.getVariable("waiting")); }`,
+          entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: true }, { name: "end", event: "onDestroyed", isAsync: false }] },
+        actorClass("Bar", "onDestroyed", "ctx.spawnActor('Boom');", "SceneLayerActor"),
+      ]);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      const world = runtime.getWorld();
+      const hud = runtime.createSceneLayer("hud")!;
+      await vi.waitFor(() => { runtime.tick(); expect(world.getActors().some((actor) => actor.classId === "Bar")).toBe(true); });
+      const booms = () => world.getActors().filter((actor) => actor.classId === "Boom").length;
+      // In play a death effect appears.
+      world.destroyActorInstance(world.findActor("other")!);
+      runtime.tick();
+      expect(booms()).toBe(1);
+      const waiting = world.findActor("late")!.getVariable("waiting");
+      expect(waiting).toMatchObject({ classId: "Boom", destroyed: false });
+      commands.length = 0;
+      await runtime.changeSceneAsync("next");
+      runtime.tick();
+      expect(world.getActors().map((actor) => actor.classId).sort()).toEqual(["Actor", "Bar", "Enemy"]);
+      expect(world.findSceneLayer(hud.guid)).toBe(hud);
+      expect(waiting).toMatchObject({ destroyed: true });
+      const logs = commands.flatMap((command) => command.type === "log" ? [`${command.severity} ${command.message}`] : []);
+      expect(logs).toEqual(["log none"]);
+      // The next Scene's own actors, and a layer that stayed, spawn as before.
+      world.destroyActorInstance(world.findActor("guard")!);
+      runtime.tick();
+      expect(booms()).toBe(1);
+      world.destroyActorInstance(world.getActors().find((actor) => actor.classId === "Bar")!);
+      runtime.tick();
+      expect(booms()).toBe(2);
+    } finally { runtime.stop(); }
   });
 
   it("fails a missing host paint at the deadline without reporting the Scene ready", async () => {

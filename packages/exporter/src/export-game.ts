@@ -273,9 +273,11 @@ async function writeAssetFiles(
     // Asset IDs include namespaced sidecars (for example area-emission:guid).
     // Keep IDs in the manifest and use portable, collision-free file names.
     // An entry with no payload (a catalog-only type, a Font without a source file) gets no file.
-    const path = entryBytes.byteLength > 0 ? `assets/data-${indexInExport}.bin` : undefined;
+    // The revision in the name gives changed data a new URL, so a browser never serves an updated game its old data.
+    const revision = await hashes[indexInExport]!;
+    const path = entryBytes.byteLength > 0 ? `assets/data-${indexInExport}-${revision.slice(0, 12)}.bin` : undefined;
     if (path) files.set(path, entryBytes);
-    index.push({ ...indexEntry(asset, { path }), byteLength: entryBytes.byteLength, revision: await hashes[indexInExport]!,
+    index.push({ ...indexEntry(asset, { path }), byteLength: entryBytes.byteLength, revision,
       dependencies: [...(asset.dependencies ?? [])], requiredDependencies: [...(asset.requiredDependencies ?? [])],
       ...(asset.startupRequired ? { startupRequired: true } : {}),
       ...(streamClips ? { streamClips } : {}),

@@ -29,11 +29,19 @@ export async function alignCreatedTextures(host: RegistryHost, assets: readonly 
   if (guids.length > 0) await host.reconcileTextureAlignment({ guids });
 }
 
+/** `asset` with the encode settings of an unsaved `payload` in place of its saved ones; one it lacks is at its default. */
+function withUnsavedEncodeSettings(asset: IndexedAsset, payload: Record<string, unknown> | undefined): IndexedAsset {
+  if (!payload) return asset;
+  const { usage, downsample, compressionQuality } = payload;
+  const header = { ...asset.header, payload: { ...asset.header.payload, usage, downsample, compressionQuality } };
+  return { ...asset, header };
+}
+
 /** See `AssetRegistry.retryTextureEncoding`. */
 export async function retryTextureEncoding(
   host: RegistryHost,
   guid: string,
-  options?: { maxDimension?: number; force?: boolean; usage?: string; guard?: EncodeJobGuard },
+  options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown>; guard?: EncodeJobGuard },
 ): Promise<boolean> {
   const asset = host.byGuid.get(guid);
   if (!asset || asset.header.type !== "Texture" || !host.encodeQueue()) {
@@ -47,9 +55,9 @@ export async function retryTextureEncoding(
   if (!recoverable && options?.force !== true) {
     return false;
   }
-  const usage = options?.usage ?? String(asset.header.payload.usage ?? "albedo");
+  const latest = withUnsavedEncodeSettings(asset, options?.payload);
+  const usage = String(latest.header.payload.usage ?? "albedo");
   if (isEnvironmentTexturePayload(asset.header.payload) || !shouldCompressTexture(usage)) return false;
-  const latest = host.byGuid.get(guid) ?? asset;
   // A pending Texture requeued as it is (a project open) takes its source from the header,
   // without reading the pixels until the job starts; it is already marked pending.
   const fromHeader = !options?.guard && !options?.force && latest.header.payload.compressionState === "pending"
@@ -163,10 +171,10 @@ export interface TextureAlignmentOptions {
    */
   canWrite?: (guid: string, current?: HassetHeader) => boolean;
   /**
-   * Usage to check and re-encode with instead of the saved one: an open
-   * Texture tab's, which an unsaved Details edit may have changed.
+   * Payload whose encode settings to check and re-encode with instead of the
+   * saved ones: an open Texture tab's, which an unsaved Details edit may have changed.
    */
-  usageFor?: (guid: string) => string | undefined;
+  payloadFor?: (guid: string) => Record<string, unknown> | undefined;
   /**
    * Sizes the pass read, kept across registry remounts: KTX2 base sizes by
    * chunk sha256, and sniffed source sizes by `source:` + chunk sha256.
@@ -185,10 +193,12 @@ export async function reconcileTextureAlignment(host: RegistryHost, options: Tex
   const queue = host.encodeQueue()!;
   const requeued: string[] = [];
   for (const guid of guids) {
-    const asset = await settledTexture(host, guid);
+    const saved = await settledTexture(host, guid);
     // Already queued (an earlier pass, or a remount's): one job is enough.
-    if (queue.has(guid) || host.alignmentRequeues.has(guid) || !asset) continue;
-    const usage = options.usageFor?.(guid) ?? String(asset.header.payload.usage ?? "albedo");
+    if (queue.has(guid) || host.alignmentRequeues.has(guid) || !saved) continue;
+    const payload = options.payloadFor?.(guid);
+    const asset = withUnsavedEncodeSettings(saved, payload);
+    const usage = String(asset.header.payload.usage ?? "albedo");
     if (!isAlignmentCandidate(host, asset, usage) || !canWrite(guid)) continue;
     host.alignmentRequeues.add(guid);
     try {
@@ -196,7 +206,7 @@ export async function reconcileTextureAlignment(host: RegistryHost, options: Tex
       // Asked again after the (possibly reading) staleness check, just
       // before the requeue, so a refusal meanwhile still stops it.
       if (!canWrite(guid) || queue.has(guid)) continue;
-      if (await host.retryTextureEncoding(guid, { force: true, usage, guard })) requeued.push(guid);
+      if (await host.retryTextureEncoding(guid, { force: true, payload, guard })) requeued.push(guid);
     } catch {
       // One unreadable texture must not stop the pass.
     } finally {

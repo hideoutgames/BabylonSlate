@@ -507,6 +507,58 @@ describe("Timeline Clip asset instances", () => {
     near(back.transform.position, { x: -10, y: 0, z: 0 });
   });
 
+  it("restores the objects bound when it plays again after a Stop, as a fresh instance bound to them does", () => {
+    const outcome = (reused: boolean, unbind: "unbindAll" | "unbind" | null) => {
+      const { runtime, timeline, front, back } = instanceSetup({ whenFinished: "restore" });
+      let swing = runtime.createInstance(timeline, "swing")!;
+      const control = (action: string, object?: unknown) => timelineProxyControl(runtime, swing, action, "door", { object });
+      if (unbind) control("bind", front);
+      runtime.play(swing);
+      runtime.advance(1, [], () => true);
+      runtime.stop(swing);
+      if (unbind) control(unbind);
+      front.transform.position = { x: 5, y: 6, z: 7 };
+      if (!reused) swing = runtime.createInstance(timeline, "swing")!;
+      control("bind", back);
+      runtime.play(swing);
+      runtime.advance(1, [], () => true);
+      expect(Math.abs(back.transform.position.z)).toBeCloseTo(1);
+      runtime.advance(1.5, [], () => true);
+      expect(swing.playback.playing).toBe(false);
+      return { front: { ...front.transform.position }, back: { ...back.transform.position } };
+    };
+    const expected = { front: { x: 5, y: 6, z: 7 }, back: { x: -10, y: 0, z: 0 } };
+    for (const unbind of ["unbindAll", "unbind", null] as const) {
+      expect(outcome(false, unbind), `fresh ${unbind}`).toEqual(expected);
+      expect(outcome(true, unbind), `reused ${unbind}`).toEqual(expected);
+    }
+  });
+
+  it("captures an object bound again after an unbind anew, and keeps the values of one that stays bound", () => {
+    const { runtime, timeline, front, back } = instanceSetup({ whenFinished: "restore" });
+    const swing = runtime.createInstance(timeline, "swing", { door: front })!;
+    runtime.bind(swing, "door", back, false);
+    runtime.play(swing);
+    runtime.advance(1, [], () => true);
+    runtime.pause(swing);
+    runtime.unbind(swing, "door");
+    front.transform.position = { x: 5, y: 6, z: 7 };
+    runtime.bind(swing, "door", front, false);
+    runtime.play(swing);
+    // Binding a bound object again only updates it, and Play while it plays starts nothing over.
+    runtime.advance(0.5, [], () => true);
+    runtime.bind(swing, "door", front, true);
+    runtime.play(swing);
+    // Unbound while it plays: it was bound when it started, so the end still restores it.
+    runtime.unbind(swing, "door");
+    runtime.setPosition(swing, 1.9);
+    const left = { ...back.transform.position };
+    runtime.advance(1, [], () => true);
+    near(front.transform.position, { x: 5, y: 6, z: 7 });
+    near(back.transform.position, left);
+    expect(Math.abs(left.z)).toBeCloseTo(1);
+  });
+
   it("lets the instance created later win a property both instances animate on one object", () => {
     const { runtime, timeline, lamp } = instanceSetup();
     const first = runtime.createInstance(timeline, "swing", { glow: lamp })!;

@@ -510,6 +510,7 @@ describe("demand-driven exported sources", () => {
       { guid: "texture", type: "Texture", sceneGuid: "b", bytes: new Uint8Array([1, 2, 3]), requiredDependencies: [] },
     ] });
     if (!exported.ok) throw new Error(exported.error);
+    const [pathA, pathB, texturePath] = exported.value.manifest.assets.map(asset => asset.path);
     const reads: string[] = [];
     const game = await loadGameFromHttp("https://offline.local/", async input => {
       const path = new URL(String(input)).pathname.slice(1);
@@ -518,13 +519,13 @@ describe("demand-driven exported sources", () => {
       return new Response(body(bytes), { status: bytes ? 200 : 404 });
     });
     try {
-      expect(reads).toEqual(["game.json", "assets/data-0.bin"]);
+      expect(reads).toEqual(["game.json", pathA]);
       expect(game.scenes.has("b")).toBe(false);
       expect(game.textureBytes.size).toBe(0);
       const controller = new AbortController();
       const [first, second] = await Promise.all([game.acquireScene!("b", { consumer: "one", signal: controller.signal }), game.acquireScene!("b", { consumer: "two", signal: controller.signal })]);
-      expect(reads.filter(path => path === "assets/data-1.bin")).toHaveLength(1);
-      expect(reads.filter(path => path === "assets/data-2.bin")).toHaveLength(1);
+      expect(reads.filter(path => path === pathB)).toHaveLength(1);
+      expect(reads.filter(path => path === texturePath)).toHaveLength(1);
       first.release();
       expect(await bytesOf(game.textureBytes.get("texture"))).toEqual(new Uint8Array([1, 2, 3]));
       second.release();
@@ -535,6 +536,42 @@ describe("demand-driven exported sources", () => {
     } finally { game.dispose?.(); }
   });
 
+  it("reads an updated build past a browser cache that holds the last one", async () => {
+    const build = async (name: string) => {
+      const scene = { ...createDefaultScene(), actors: [createActor("prop", name)] };
+      const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
+        { guid: "a", type: "Scene", sceneGuid: "a", bytes: encoder.encode(JSON.stringify(scene)), requiredDependencies: ["texture"] },
+        { guid: "texture", type: "Texture", sceneGuid: "a", bytes: new Uint8Array([1, 2, 3]), requiredDependencies: [] },
+      ] });
+      if (!exported.ok) throw new Error(exported.error);
+      return exported.value.files;
+    };
+    // Every zipped file is dated 1980, so a browser may keep any answer for years without asking the host again.
+    const cache = new Map<string, Uint8Array>();
+    let downloads: string[] = [];
+    const play = async (files: ReadonlyMap<string, Uint8Array>) => {
+      downloads = [];
+      const game = await loadGameFromHttp("https://game.example/", async (input, init) => {
+        const url = String(input);
+        let bytes = init?.cache === "no-cache" ? undefined : cache.get(url);
+        if (!bytes) {
+          bytes = files.get(new URL(url).pathname.slice(1));
+          downloads.push(url);
+          if (bytes) cache.set(url, bytes);
+        }
+        return new Response(body(bytes), { status: bytes ? 200 : 404 });
+      });
+      const name = game.scenes.get("a")!.actors[0]!.name;
+      game.dispose?.();
+      return name;
+    };
+    expect(await play(await build("Old"))).toBe("Old");
+    expect(downloads).toHaveLength(3);
+    expect(await play(await build("New"))).toBe("New");
+    // The Texture did not change, so its cached file still serves.
+    expect(downloads).toHaveLength(2);
+  });
+
   it("does not publish a failed scene dependency and permits a later retry", async () => {
     const scene = encoder.encode(JSON.stringify(createDefaultScene()));
     const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
@@ -543,10 +580,11 @@ describe("demand-driven exported sources", () => {
       { guid: "texture", type: "Texture", sceneGuid: "b", bytes: new Uint8Array([1]), requiredDependencies: [] },
     ] });
     if (!exported.ok) throw new Error(exported.error);
+    const texturePath = exported.value.manifest.assets[2]!.path;
     let missing = true;
     const game = await loadGameFromHttp("https://offline.local/", async input => {
       const path = new URL(String(input)).pathname.slice(1);
-      const bytes = missing && path === "assets/data-2.bin" ? undefined : exported.value.files.get(path);
+      const bytes = missing && path === texturePath ? undefined : exported.value.files.get(path);
       return new Response(body(bytes), { status: bytes ? 200 : 404 });
     });
     try {
@@ -630,13 +668,14 @@ it("cancels a cold offline scene before publication and ignores its late storage
   ] });
   if (!exported.ok) throw new Error(exported.error);
   const files = exported.value.files;
+  const texturePath = exported.value.manifest.assets[2]!.path;
   let finish!: (bytes: Uint8Array) => void;
   let began!: () => void;
   const started = new Promise<void>(resolve => { began = resolve; });
   let delayed = true;
   const game = await loadGameFromFiles(new Map([[GAME_MANIFEST_FILE, files.get(GAME_MANIFEST_FILE)!]]), {
     readFile: async path => {
-      if (delayed && path === "assets/data-2.bin") { began(); return new Promise(resolve => { finish = resolve; }); }
+      if (delayed && path === texturePath) { began(); return new Promise(resolve => { finish = resolve; }); }
       return files.get(path)!;
     },
   });
@@ -667,14 +706,15 @@ it("rejects a corrupt deferred deployed file without reading it during startup a
   ] });
   if (!exported.ok) throw new Error(exported.error);
   const files = exported.value.files;
-  const valid = files.get("assets/data-1.bin")!;
+  const pathB = exported.value.manifest.assets[1]!.path!;
+  const valid = files.get(pathB)!;
   const corrupt = valid.slice(); corrupt[corrupt.length - 1] = corrupt[corrupt.length - 1]! ^ 1;
-  files.set("assets/data-1.bin", corrupt);
+  files.set(pathB, corrupt);
   const game = await loadGameFromFiles(files);
   try {
     expect(game.scenes.has("b")).toBe(false);
     await expect(game.acquireScene!("b", { consumer: "offline stream", signal: new AbortController().signal })).rejects.toThrow(/corrupt revision/i);
-    files.set("assets/data-1.bin", valid);
+    files.set(pathB, valid);
     const source = await game.acquireScene!("b", { consumer: "repaired stream", signal: new AbortController().signal });
     expect(source.scene).toEqual(game.scenes.get("a"));
     source.release();
@@ -689,11 +729,12 @@ it("names a deployed asset whose data file is missing by its name and path, with
   ] });
   if (!exported.ok) throw new Error(exported.error);
   const files = exported.value.files;
-  files.delete("assets/data-1.bin");
+  const pathB = exported.value.manifest.assets[1]!.path!;
+  files.delete(pathB);
   const game = await loadGameFromFiles(files);
   try {
     await expect(game.acquireScene!("b", { consumer: "offline stream", signal: new AbortController().signal }))
-      .rejects.toThrow('Scene "Second" (Levels/Second.hasset) has no data file assets/data-1.bin in this export. Asset b.');
+      .rejects.toThrow(`Scene "Second" (Levels/Second.hasset) has no data file ${pathB} in this export. Asset b.`);
   } finally { game.dispose?.(); }
 });
 

@@ -73,6 +73,8 @@ interface PendingScene extends SceneLoadIdentity {
   failed: boolean;
   completed: boolean;
   layer?: SceneLayerLoadIdentity;
+  /** A Layer Component's layer, which Clear Scene Layers leaves to its component. */
+  hosted?: boolean;
   progress: SceneLoadProgress;
   controller: AbortController;
   release: (() => void) | null;
@@ -168,12 +170,20 @@ export function createSceneLoadReadiness(options: {
       })().catch((error: unknown) => fail(scene, error));
   };
   return {
-    receive(command: { type: string; sceneAssetGuid?: unknown; sceneLoadId?: unknown; layerId?: unknown; layerLoadId?: unknown; assetGuid?: unknown; message?: unknown }): void {
+    receive(command: { type: string; sceneAssetGuid?: unknown; sceneLoadId?: unknown; layerId?: unknown; layerLoadId?: unknown; assetGuid?: unknown; host?: unknown; message?: unknown }): void {
       if (disposed) return;
       if (command.type === "sceneLayerClear") {
-        for (const layer of layers.values()) release(layer);
-        layers.clear();
+        for (const [layerId, layer] of layers) {
+          if (layer.hosted) continue;
+          release(layer);
+          layers.delete(layerId);
+        }
         publishProgress();
+        return;
+      }
+      if (command.type === "sceneLayerCreate") {
+        const layer = layers.get(String(command.layerId));
+        if (layer && command.host) layer.hosted = true;
         return;
       }
       if (command.type === "sceneLayerRemove" && typeof command.layerId === "string") {

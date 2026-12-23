@@ -6,6 +6,7 @@ import type { MaterialDocument } from "@haptic/shader-graph";
 import { describe, expect, it } from "vitest";
 import { createTestEngine } from "./test-support/test-engine";
 import "./gltf-loader";
+import { loadModelContainer } from "./model-container";
 
 /** The fixture GLB with its base color texture read through `transform`. */
 function transformedGlb(transform: Record<string, unknown>): Uint8Array {
@@ -60,6 +61,27 @@ describe("an imported KHR_texture_transform", () => {
       const [a, b] = [expected(uv), actual(uv)];
       expect(b[0]).toBeCloseTo(a[0]!, 6);
       expect(b[1]).toBeCloseTo(a[1]!, 6);
+    }
+  });
+});
+
+describe("a Model imported from a GLB that requires an image format extension", () => {
+  it.each(["EXT_texture_webp", "EXT_texture_avif"])("loads with %s", async (extension) => {
+    const split = splitGlbJsonBin(buildMinimalGlbFixture())!;
+    const [texture] = split.json.textures as Record<string, unknown>[];
+    texture!.extensions = { [extension]: { source: texture!.source } };
+    delete texture!.source;
+    split.json.extensionsUsed = [extension];
+    split.json.extensionsRequired = [extension];
+    const results = await importModel(encodeGlbJsonBin(split.json, split.bin), { fileName: "model.glb", existingGuids: new Set() });
+    const source = results.find((result) => result.type === "Model")!.chunks!.find((chunk) => chunk.mime === "model/gltf-binary")!;
+    const handle = createTestEngine();
+    try {
+      const container = await loadModelContainer(handle.scene, source.data, "model.glb");
+      expect(container.meshes.length).toBeGreaterThan(0);
+    } finally {
+      handle.scene.dispose();
+      handle.engine.dispose();
     }
   });
 });

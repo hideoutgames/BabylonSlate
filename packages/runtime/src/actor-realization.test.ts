@@ -4,7 +4,7 @@ import { createActor, createDefaultScene } from "@haptic/core";
 import { INFINITE_LOOP_DIAGNOSTIC_CODE } from "@haptic/debugger";
 import { createInProcessRuntime } from "./driver";
 import { OwnerAdmission } from "./owner-admission";
-import type { CompiledScript } from "./script-host";
+import { compiledScriptKey, type CompiledScript } from "./script-host";
 
 function tickCounter(classId: string, parentClassId: string, body = ""): CompiledScript {
   return {
@@ -86,5 +86,62 @@ describe("scripted actor realization", () => {
       guard.mockRestore();
       runtime.stop();
     }
+  });
+});
+
+describe("Classes first met in a later Scene", () => {
+  /** A Class with a variable of its own, whose Begin Play writes what it reads of `reads` to `seen`. */
+  const script = (classId: string, parentClassId: string, variable: string, reads: string[] = []): CompiledScript => ({
+    assetGuid: `${classId}.class`, classId, parentClassId, anchors: [],
+    variables: [{ name: variable, type: "float", defaultValue: classId.length }],
+    source: reads.length
+      ? `export function onBeginPlay(ctx) { ctx.self.setVariable("seen", ${JSON.stringify(reads)}.map((name) => ctx.self.getVariable(name)).join()); }`
+      : `export function on${classId}(ctx) {}`,
+    entryPoints: [reads.length ? { name: "onBeginPlay", event: "onBeginPlay", isAsync: false } : { name: `on${classId}`, isAsync: false }],
+  });
+  /** A Code class whose method its children call. */
+  const code: CompiledScript = {
+    assetGuid: "Base.code", classId: "Base", parentClassId: "Actor", anchors: [], code: { fields: [] },
+    source: "export function __define(Parent) { return class Base extends Parent { armour() { return 7; } }; }",
+    entryPoints: [{ name: "__define", isAsync: false }],
+  };
+  const base = script("Base", "Actor", "armour"), drone = script("Drone", "Base", "speed");
+  const chaser = script("ChaserDrone", "Drone", "range", ["armour", "speed", "range"]);
+  const runtimeWith = async (...loads: Array<[scripts: CompiledScript[], retain: CompiledScript[]]>) => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true });
+    for (const [scripts, retain] of loads) await runtime.replaceScriptSources(scripts, retain.map(compiledScriptKey));
+    runtime.start();
+    return runtime;
+  };
+  const lineage = (runtime: Awaited<ReturnType<typeof runtimeWith>>) => runtime.getWorld().classRegistry.ancestry("ChaserDrone").slice(0, 3);
+
+  it.each([
+    ["its parent and grandparent stay loaded", [[[base, drone], []], [[chaser], [base, drone]]]],
+    ["its parent is new too, listed after it", [[[base], []], [[chaser, drone], [base]]]],
+    ["the Scene between them had neither", [[[base, drone], []], [[], [base]], [[chaser, drone], [base]]]],
+    ["everything loads at once, children first", [[[chaser, drone, base], []]]],
+  ] as Array<[string, Array<[CompiledScript[], CompiledScript[]]>]>)("inherit from their parents when %s", async (_case, loads) => {
+    const runtime = await runtimeWith(...loads);
+    expect(lineage(runtime)).toEqual(["ChaserDrone", "Drone", "Base"]);
+    const actor = runtime.spawnScriptedActor({ classId: "ChaserDrone" });
+    // The defaults are the class names' lengths.
+    expect(actor?.getVariable("seen")).toBe("4,5,11");
+    runtime.stop();
+  });
+
+  it("extend a Code class that stayed loaded", async () => {
+    const child: CompiledScript = {
+      ...code, assetGuid: "Elite.code", classId: "Elite", parentClassId: "Base",
+      source: [
+        "export function __define(Parent) { return class Elite extends Parent { beginPlay() { this.self.setVariable('seen', this.armour()); } }; }",
+        "const call = Object.freeze({ classId: 'Elite', result: { kind: 'output', output: 'Return Value' } });",
+        "export function onBeginPlay(ctx) { ctx.codeInvoke(ctx, 'beginPlay', [], call); }",
+      ].join("\n"),
+      entryPoints: [{ name: "__define", isAsync: false }, { name: "onBeginPlay", event: "onBeginPlay", isAsync: false }],
+    };
+    const runtime = await runtimeWith([[code], []], [[child], [code]]);
+    expect(runtime.getWorld().classRegistry.ancestry("Elite").slice(0, 2)).toEqual(["Elite", "Base"]);
+    expect(runtime.spawnScriptedActor({ classId: "Elite" })?.getVariable("seen")).toBe(7);
+    runtime.stop();
   });
 });

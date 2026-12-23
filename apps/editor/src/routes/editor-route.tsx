@@ -355,7 +355,8 @@ function EditorChromeAndPrompts() {
     let refusal: string | null = null;
     for (const id of ids) {
       try {
-        closeDocument(id);
+        // Changes a Simulation keeps as the close stops it go to the unsaved-changes prompt.
+        closeDocument(id, { onUnsaved: () => setPendingTabClose((pending) => [...new Set([...(pending ?? []), id])]) });
       } catch (error) {
         console.error("[editor] document close was refused", error);
         refusal ??= errorMessage(error);

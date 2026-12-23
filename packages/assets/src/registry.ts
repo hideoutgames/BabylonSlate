@@ -537,7 +537,8 @@ export class AssetRegistry {
     if (this.roots.delete(rootId)) this.changed();
     for (const asset of [...this.byGuid.values()]) {
       if (asset.rootId === rootId) {
-        this.removeFromIndex(asset);
+        // Assets of other roots still name it: a remount of this root does not index them again.
+        this.removeFromIndex(asset, true);
       }
     }
     for (const [path, conflict] of [...this.guidConflicts]) {
@@ -954,8 +955,9 @@ export class AssetRegistry {
   }
 
   /**
-   * Re-encode a Texture. `usage` overrides the saved header's Usage so a
-   * Details edit that has not been saved yet encodes with its new policy.
+   * Re-encode a Texture. `payload` is an open tab's: its Usage, Downsample and
+   * Compression Quality replace the saved header's, so a Details edit that has
+   * not been saved yet encodes with its new settings.
    * Every job carries its source's sha256, so its commit writes nothing once
    * the file's source pixels changed. A `guard`ed re-encode (the alignment
    * pass) also writes no state before its commit, and its guard is asked
@@ -969,7 +971,7 @@ export class AssetRegistry {
    */
   retryTextureEncoding(
     guid: string,
-    options?: { maxDimension?: number; force?: boolean; usage?: string; guard?: EncodeJobGuard },
+    options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown>; guard?: EncodeJobGuard },
   ): Promise<boolean> {
     return retryTextureEncoding(this.host, guid, options);
   }
