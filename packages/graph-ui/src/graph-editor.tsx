@@ -5174,7 +5174,9 @@ function GraphEditorCanvas({
       if (point) session.pointer = point;
     };
 
-    // XYFlow drags pins with touch events and never sees `touchcancel`.
+    // XYFlow drags pins with touch events and never sees `touchcancel`: it would hold this drag until some later
+    // release, and draw it again beside a wire started before one. A release of its own ends it here; the session has
+    // ended, so nothing connects.
     const onTouchCancel = (event: Event) => {
       const session = connectDragRef.current;
       if (!session || session.connectEndHandled) return;
@@ -5188,6 +5190,7 @@ function GraphEditorCanvas({
         return;
       }
       endConnectSession(session);
+      document.dispatchEvent(new MouseEvent("mouseup"));
     };
 
     const onSecondaryPointerDown = (event: Event) => {
