@@ -687,6 +687,28 @@ describe("runtime Save Game", () => {
       } finally { runtime.stop(); }
     });
 
+    it("saves a child whose parent actor was destroyed, as an actor without a parent", async () => {
+      const storage = new MemoryStorage();
+      const actors = () => [createActor("crate", "Crate"),
+        createActor("pickup", "Pickup", { parentId: "crate", ...actorSaving({}) })];
+      const first = await level(actors(), [], storage);
+      try {
+        const world = first.runtime.getWorld();
+        expect(world.findActor("pickup")!.getVariable("parentId")).toBe("crate");
+        world.destroyActor("crate");
+        world.flushPending();
+        world.findActor("pickup")!.transform.position.x = 7;
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+      } finally { first.runtime.stop(); }
+      const next = await level(actors(), [], storage);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        const pickup = next.runtime.getWorld().findActor("pickup")!;
+        expect(pickup.getVariable("parentId")).toBeNull();
+        expect(pickup.transform.position.x).toBe(7);
+      } finally { next.runtime.stop(); }
+    });
+
     it("streams a Scene whose actor has a Save Game component, and saves without that actor", async () => {
       const storage = new MemoryStorage();
       const commands: CommandMessage[] = [];

@@ -53,7 +53,7 @@ To save an actor's position and selected variables, add a [Save Game](../compone
 
 Saved actors belong to the scene that is active when you save; switch to that scene before loading. Actors in streamed scenes and Scene Layers are not saved. Store progress that spans scenes in Save Game fields.
 
-A saved variable that names an actor or component destroyed since is saved as empty.
+A saved variable that names an actor or component destroyed since is saved as empty. An actor whose parent was destroyed is saved without a parent.
 
 Saved games keep an actor's variable values when you rename the variable in its Class. When you change the Class after saving:
 

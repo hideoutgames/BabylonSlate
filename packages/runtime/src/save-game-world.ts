@@ -271,7 +271,7 @@ export class SaveGameWorld {
    */
   private captureInitial(entry: TrackedActor): SavedActor | null {
     try {
-      return this.captureActor(entry);
+      return this.captureActor(entry, true);
     } catch (error) {
       if (error instanceof SaveGameError) return null;
       throw error;
@@ -328,7 +328,7 @@ export class SaveGameWorld {
     } finally { seen.delete(value); }
   }
 
-  private captureActor(entry: TrackedActor): SavedActor {
+  private captureActor(entry: TrackedActor, realizing = false): SavedActor {
     const { actor, id, spawned, selection: selected } = entry;
     const saved: SavedActor = { id, classId: actor.classId, spawned, destroyed: actor.destroyed, variables: {}, components: {} };
     const assetGuid = this.host.classAssetGuid(actor.classId);
@@ -343,8 +343,9 @@ export class SaveGameWorld {
       if (parent && !this.identity.has(parent) && this.host.isSpawned(parent)) {
         throw new SaveGameError("incompatible", "Register spawned parents before saving their children.");
       }
-      // Initial placed actors are registered before all parents have spawned.
-      saved.parent = parent ? this.persistentId(parent) : typeof parentGuid === "string" ? parentGuid : null;
+      // Placed actors are registered as they realize, before all parents have spawned. Later, a guid no live actor has
+      // is a destroyed parent's: the child stands where it is without one.
+      saved.parent = parent ? this.persistentId(parent) : realizing && typeof parentGuid === "string" ? parentGuid : null;
     }
     // Saved by member id; an entry whose variable or component is gone saves nothing (the Inspector offers to remove it).
     const world = this.host.world;
