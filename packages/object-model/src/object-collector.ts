@@ -16,9 +16,6 @@ export type CollectionResult = {
   cleared: number;
 };
 
-/** Containers nest at most this deep before the scan stops descending. */
-const MAX_CONTAINER_DEPTH = 64;
-
 /** Declared variable types that can hold an object reference, directly or inside a value. */
 const REFERENCE_TYPES: ReadonlySet<string> = new Set(["object", "struct", "wildcard"]);
 
@@ -34,6 +31,11 @@ let lastCycle = 0;
 function isPlainRecord(value: object): value is Record<string, unknown> {
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
+}
+
+/** Whether scripts cannot change what a container holds; freezing a Map leaves its entries writable. */
+function isFixed(value: object): boolean {
+  return Object.isFrozen(value) && !(value instanceof Map);
 }
 
 /**
@@ -68,12 +70,16 @@ export class ObjectCollector {
   private readonly collectables: EngineObject[] = [];
   private readonly sources: RootSource[] = [];
   private readonly pending: EngineObject[] = [];
+  /** Arrays, maps and records reached but not scanned yet. */
+  private readonly pendingContainers: object[] = [];
+  /** Containers reached so far, so data that is shared or leads back to itself is scanned once; `finish` starts it anew. */
+  private readonly seenContainers = new Set<object>();
   private readonly releaseHandlers: Array<(object: EngineObject) => void> = [];
   private epoch = 0;
   private result: CollectionResult = { marked: 0, collected: 0, cleared: 0 };
   private readonly visitRoot: RootVisitor = (value) => {
     this.work++;
-    this.visitValue(value, 0);
+    this.visitValue(value);
   };
   /** Work units spent since construction: one per root taken and per value inspected. */
   private work = 0;
@@ -90,7 +96,10 @@ export class ObjectCollector {
   /** Owners `step` scanned, with their variable revision right after the scan. */
   private readonly scannedOwners: EngineObject[] = [];
   private readonly scannedRevisions: number[] = [];
-  /** Containers those owners held in variables, with the index of the owner in `scannedOwners`. */
+  /**
+   * Containers those owners held in variables, with the index of the owner in
+   * `scannedOwners`; -1 for one inside a frozen container, which is not listed itself.
+   */
   private readonly scannedContainers: object[] = [];
   private readonly scannedContainerOwners: number[] = [];
 
@@ -161,8 +170,9 @@ export class ObjectCollector {
   }
 
   /**
-   * Marks until `budget` work units are spent, stopping between owners, so a
-   * step exceeds the budget by at most one owner's variables. Returns true when
+   * Marks until `budget` work units are spent, stopping between owners and
+   * containers, so a step exceeds the budget by at most the variables of one
+   * owner or the entries of one container. Returns true when
    * marking has nothing left and only `finish` remains. Run it only when no
    * script is mid-call.
    */
@@ -172,16 +182,12 @@ export class ObjectCollector {
     this.recording = true;
     try {
       while (this.work < limit) {
-        const object = this.pending.pop();
-        if (object) {
-          this.scanOwner(object);
-          continue;
-        }
+        if (this.scanNext()) continue;
         if (this.rootCursor >= this.rootSnapshot.length) return true;
         this.work++;
         this.markObject(this.rootSnapshot[this.rootCursor++]!);
       }
-      return this.pending.length === 0 && this.rootCursor >= this.rootSnapshot.length;
+      return this.pending.length === 0 && this.pendingContainers.length === 0 && this.rootCursor >= this.rootSnapshot.length;
     } finally {
       this.recording = false;
     }
@@ -198,6 +204,9 @@ export class ObjectCollector {
     this.rootSnapshot.length = 0;
     this.rootCursor = 0;
     if (!this.incremental || this.hasUnmarkedCollectable()) {
+      // A container scanned by a step may hold something else now.
+      this.seenContainers.clear();
+      for (const container of this.pendingContainers) this.seenContainers.add(container);
       for (const root of roots) {
         this.work++;
         if (root) this.markObject(root);
@@ -240,6 +249,8 @@ export class ObjectCollector {
     this.incremental = false;
     this.recording = false;
     this.pending.length = 0;
+    this.pendingContainers.length = 0;
+    this.seenContainers.clear();
     this.rootSnapshot.length = 0;
     this.rootCursor = 0;
     this.scannedOwners.length = 0;
@@ -285,7 +296,7 @@ export class ObjectCollector {
     for (let index = 0; index < containers.length; index++) {
       // -1: the owner is destroyed, or was rescanned above with the containers it holds now.
       if (revisions[containerOwners[index]!]! < 0) continue;
-      this.visitValue(containers[index], 1);
+      this.visitValue(containers[index]);
     }
   }
 
@@ -296,9 +307,21 @@ export class ObjectCollector {
     this.pending.push(object);
   }
 
-  /** Scans marked objects' variables; a worklist, so long chains never deepen the stack. */
+  /** Scans what was reached; worklists, so long chains and deep data never deepen the stack. */
   private drain(): void {
-    for (let object = this.pending.pop(); object; object = this.pending.pop()) this.scanOwner(object);
+    while (this.scanNext()) { /* scan */ }
+  }
+
+  /** Scans one container or marked object; false when none is waiting. */
+  private scanNext(): boolean {
+    const container = this.pendingContainers.pop();
+    if (container) {
+      this.scanContainer(container);
+      return true;
+    }
+    const object = this.pending.pop();
+    if (object) this.scanOwner(object);
+    return object !== undefined;
   }
 
   private scanOwner(object: EngineObject): void {
@@ -324,11 +347,8 @@ export class ObjectCollector {
         }
         continue;
       }
-      if (recording && !Object.isFrozen(value)) {
-        this.scannedContainers.push(value);
-        this.scannedContainerOwners.push(ownerIndex);
-      }
-      this.visitValue(value, 1);
+      if (recording && !isFixed(value)) this.recordContainer(value, ownerIndex);
+      this.visitValue(value);
     }
     if (recording) {
       this.scannedOwners.push(object);
@@ -337,55 +357,63 @@ export class ObjectCollector {
     }
   }
 
-  /** Marks objects held by `value` and clears its references to destroyed objects. */
-  private visitValue(value: unknown, depth: number): void {
-    if (value === null || typeof value !== "object" || depth > MAX_CONTAINER_DEPTH) return;
+  private recordContainer(container: object, ownerIndex: number): void {
+    this.scannedContainers.push(container);
+    this.scannedContainerOwners.push(ownerIndex);
+  }
+
+  /** Marks an object, or queues a container that was not reached yet; anything else holds no reference. */
+  private visitValue(value: unknown): void {
+    if (value === null || typeof value !== "object") return;
     if (value instanceof EngineObject) {
       this.markObject(value);
-      return;
+    } else if (!this.seenContainers.has(value) && (Array.isArray(value) || value instanceof Map || isPlainRecord(value))) {
+      this.seenContainers.add(value);
+      this.pendingContainers.push(value);
     }
-    if (Array.isArray(value)) {
-      this.work += value.length;
-      for (let index = 0; index < value.length; index++) {
-        const entry: unknown = value[index];
-        if (entry === null || typeof entry !== "object") continue;
-        if (entry instanceof EngineObject && entry.destroyed) {
-          value[index] = null;
-          this.result.cleared++;
-        } else {
-          this.visitValue(entry, depth + 1);
-        }
-      }
-      return;
-    }
-    if (value instanceof Map) {
-      this.work += value.size * 2;
-      for (const [key, entry] of value) {
+  }
+
+  /** Marks objects held by `container`, queues the containers in it and clears its references to destroyed objects. */
+  private scanContainer(container: object): void {
+    if (container instanceof Map) {
+      this.work += container.size * 2;
+      for (const [key, entry] of container) {
         if (key instanceof EngineObject && key.destroyed) {
-          value.delete(key);
+          container.delete(key);
           this.result.cleared++;
           continue;
         }
-        this.visitValue(key, depth + 1);
+        this.visitValue(key);
         if (entry instanceof EngineObject && entry.destroyed) {
-          value.set(key, null);
+          container.set(key, null);
           this.result.cleared++;
         } else {
-          this.visitValue(entry, depth + 1);
+          this.visitValue(entry);
         }
       }
       return;
     }
-    if (!isPlainRecord(value)) return;
-    for (const key in value) {
-      this.work++;
-      const entry = value[key];
-      if (entry instanceof EngineObject && entry.destroyed) {
-        value[key] = null;
-        this.result.cleared++;
-      } else {
-        this.visitValue(entry, depth + 1);
-      }
+    // `finish` skips frozen containers, so what can still change inside one is recorded for it here.
+    const recording = this.recording && isFixed(container);
+    if (Array.isArray(container)) {
+      this.work += container.length;
+      for (let index = 0; index < container.length; index++) this.scanSlot(container, index, container[index], recording);
+      return;
     }
+    for (const key in container) {
+      this.work++;
+      this.scanSlot(container, key, (container as Record<string, unknown>)[key], recording);
+    }
+  }
+
+  private scanSlot(container: object, key: PropertyKey, value: unknown, recording: boolean): void {
+    if (value === null || typeof value !== "object") return;
+    if (value instanceof EngineObject && value.destroyed) {
+      // A frozen container keeps it: the write is refused, and the reference reads as empty anyway.
+      if (Reflect.set(container, key, null)) this.result.cleared++;
+      return;
+    }
+    if (recording && !(value instanceof EngineObject) && !isFixed(value)) this.recordContainer(value, -1);
+    this.visitValue(value);
   }
 }
