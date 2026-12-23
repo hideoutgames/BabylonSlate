@@ -106,9 +106,11 @@ class Journal {
       return;
     }
     if (this.nodes.length >= MAX_ENTRIES) {
-      // Only the readers that have not read every entry lose any.
-      for (const reader of this.readers) if (reader.cursor < this.end) reader.overflowed = true;
-      this.clear();
+      // Only the readers in the older half lose entries, not one that is merely between its drains: the log drops that
+      // half for them, so it is dropped whole at most once per half a log of changes.
+      const kept = this.base + MAX_ENTRIES / 2;
+      for (const reader of this.readers) if (reader.cursor < kept) reader.overflowed = true;
+      this.settle();
     }
     this.last.set(node, this.end);
     this.nodes.push(node);
@@ -126,14 +128,16 @@ class Journal {
     this.last.clear();
   }
 
-  /** After a reader moved: drops what every reader has read. */
+  /** After a reader moved or lost its place: drops what every reader that still has one has read. */
   settle(): void {
     let lowest = Infinity, highest = this.base;
     this.wanted = 0;
     for (const reader of this.readers) {
+      this.wanted |= reader.kinds;
+      // It starts over at its next drain, so it holds nothing back until then.
+      if (reader.overflowed) continue;
       lowest = Math.min(lowest, reader.cursor);
       highest = Math.max(highest, reader.cursor);
-      this.wanted |= reader.kinds;
     }
     this.frontier = highest;
     if (lowest >= this.end) this.clear();
