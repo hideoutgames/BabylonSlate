@@ -1,4 +1,5 @@
 import {
+  fnv1a,
   projectCoverDataUrl,
   projectCoverFromDataUrl,
   storedProjectAppearance,
@@ -50,9 +51,12 @@ export function recentProjectsWithOpenedProject(
   ].slice(0, 20);
 }
 
-/** Derived-storage file holding a recent project's picture, so Homepage shows it without opening the folder. */
+/**
+ * Derived-storage file holding a recent project's picture, so Homepage shows it without opening the folder. Named by a
+ * hash: an id holds the folder's name or whole path, which can be longer than a file name may be.
+ */
 export function recentProjectCoverPath(id: string): string {
-  return `recent-covers/${encodeURIComponent(id)}`;
+  return `recent-covers/${[0, 1, 2, 3].map((index) => fnv1a(`${index}:${id}`)).join("")}`;
 }
 
 /** Writes the recent's picture copy from `appearance.image`, or removes it when there is none. */
