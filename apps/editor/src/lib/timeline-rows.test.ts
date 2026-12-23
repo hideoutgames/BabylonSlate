@@ -56,6 +56,24 @@ describe("timelineRows", () => {
     expect(after.map((row, index) => row === before[index])).toEqual([true, false, true, true, true, true]);
   });
 
+  it("keeps the rows an edit leaves alone, also when rows move, and updates the changed ones", () => {
+    const structure = timelineRowStructure(options);
+    const before = timelineRowValues(structure, 0.5);
+    const [door, lamp, gone] = clip.objects as [typeof clip.objects[number], typeof clip.objects[number], typeof clip.objects[number]];
+    const moved = { ...door, tracks: [{ ...door.tracks[0]!, keys: [door.tracks[0]!.keys[0]!, { ...door.tracks[0]!.keys[1]!, Time: 2 }] }, door.tracks[1]!] };
+    const next = timelineRowStructure({ ...options, scene: { ...scene }, clip: { ...clip, objects: [lamp, moved, gone] } }, structure);
+    const after = timelineRowValues(next, 0.5, undefined, before);
+    expect(after.map((row) => [row.id, before.includes(row)])).toEqual([
+      ["o-lamp", true], ["col", true], ["o-door", false], ["loc", false], ["vis", true], ["o-gone", true],
+    ]);
+    expect(after[2]!.keys.map((entry) => entry.time)).toEqual([0, 1, 2]);
+    expect(after[3]!.value).toBe("0.50, 0, 0");
+    // A renamed or missing actor changes its rows though their tracks stay.
+    const renamed = { ...scene, actors: [scene.actors[0]!, { ...scene.actors[1]!, name: "Lantern" }] };
+    expect(timelineRowStructure({ ...options, scene: renamed }, structure).find((row) => row.id === "o-lamp")!.label).toBe("Lantern");
+    expect(timelineRowStructure({ ...options, scene: { ...scene, actors: [] } }, structure).map((row) => row.muted)).toEqual([true, true, true, true, true, true]);
+  });
+
   it("marks rows that cannot animate: a missing actor or component, a property gone or of another type", () => {
     const broken: SerializedTimelineClip = {
       ...clip,
