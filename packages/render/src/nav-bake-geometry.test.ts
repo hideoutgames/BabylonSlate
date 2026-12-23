@@ -416,6 +416,30 @@ describe("collectNavBakeGeometry", () => {
     expect(wallCount([body("dynamic"), shape({ affectsNavigation: "always" })])).toBeGreaterThan(0);
   });
 
+  it("bakes an actor's own Meshes once, never those of an actor parented to it, which decide for themselves", () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const sync = new EditorSceneSync(handle.scene);
+    const box = (id: string, parentId: string | null, x: number, extra: SerializedComponent[] = [], affectsNavigation = "auto") => ({
+      ...createActor(id, id, {
+        transform: { ...identitySerializedTransform(), position: [x, 0, 0] },
+        components: [{ ...createMeshComponent(`${id}-mesh`, "box"), properties: { ...createMeshComponent("mesh", "box").properties, affectsNavigation } }, ...extra],
+      }),
+      parentId,
+    });
+    const body: SerializedComponent = { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic" } };
+    const count = (actors: SerializedScene["actors"]) => {
+      const sceneData = { ...createDefaultScene(), actors };
+      sync.apply(sceneData);
+      return collectNavBakeGeometry(sync, sceneData, "xz").indices.length;
+    };
+    const one = count([box("platform", null, 0)]);
+    expect(count([box("platform", null, 0), box("crate", "platform", 500, [body])])).toBe(one);
+    expect(count([box("platform", null, 0), box("sign", "platform", 500, [], "never")])).toBe(one);
+    expect(count([box("platform", null, 0), box("step", "platform", 500)])).toBe(2 * one);
+    sync.dispose();
+  });
+
   it("bakes a 3D Mesh only while it affects navigation: not on a moving actor under Auto, nor under Never", () => {
     const handle = createTestEngine();
     handles.push(handle);
