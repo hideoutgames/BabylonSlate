@@ -190,8 +190,9 @@ export function Collision2DOverlay({
         return;
       }
       case "point": {
+        // The pointer plus where the press landed beside the point: a press on its centre lands it exactly under the pointer.
         const point = d.start.points[d.point]!;
-        apply(setCollision2DPoint(d.start, d.point, snapPoint({ x: point.x + moveX, y: point.y + moveY }, pixels)), index);
+        apply(setCollision2DPoint(d.start, d.point, snapPoint({ x: pointer.x + (point.x - origin.x), y: pointer.y + (point.y - origin.y) }, pixels)), index);
       }
     }
   };
