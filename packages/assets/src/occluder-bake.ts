@@ -28,8 +28,8 @@ export interface ModelOccluder extends ModelOccluderBox {
 }
 
 /**
- * The occluder of a glTF or GLB model's rest-pose triangles, in the space its simple colliders use (Import Scale
- * baked, x mirrored into Babylon's left-handed space); null when it has none.
+ * The occluder of a glTF or GLB model's rest-pose triangles, in the space its simple colliders use (the Model's local
+ * space); null when it has none.
  */
 export function bakeGltfOccluder(bytes: Uint8Array, importScale: number): ModelOccluder | null {
   return bakeOccluderFromMesh(extractGltfCollisionMesh(bytes, importScale));
@@ -38,8 +38,7 @@ export function bakeGltfOccluder(bytes: Uint8Array, importScale: number): ModelO
 /** {@link bakeGltfOccluder} from triangles already read with `extractGltfCollisionMesh` or `packGltfTriangles`. */
 export function bakeOccluderFromMesh(mesh: CollisionTriangleMesh | null): ModelOccluder | null {
   if (!mesh) return null;
-  const positions = Float64Array.from(mesh.positions);
-  for (let index = 0; index < positions.length; index += 3) positions[index] = -positions[index]!;
+  const { positions } = mesh;
   const box = bakeModelOccluderBox(positions, mesh.indices);
   if (!box) return null;
   const boundsMin: [number, number, number] = [Infinity, Infinity, Infinity], boundsMax: [number, number, number] = [-Infinity, -Infinity, -Infinity];
