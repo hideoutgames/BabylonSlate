@@ -1557,8 +1557,8 @@ describe("Play missing required assets", () => {
     loading.dispose();
   });
 
-  it("names the Default Font setting, not the Scene, when a text without a Font needs one that does not exist", async () => {
-    const label = { id: "title", name: "Title", classId: "Actor", components: [{ id: "label", classId: "2DTextComponent", properties: { text: "Hi", fontAssetGuid: null } }] };
+  it.each(["2DTextComponent", "2DDropdownComponent"])("names the Default Font setting, not the Scene, when a %s without a Font needs one that does not exist", async (classId) => {
+    const label = { id: "title", name: "Title", classId: "Actor", components: [{ id: "label", classId, properties: { text: "Hi", fontAssetGuid: null } }] };
     const { host, loading } = await missingAssetFixture([{ ...MAIN, payload: { name: "Main", actors: [label] } }]);
     host.project.settings.fonts.defaultFontGuid = "MISSING_FONT";
     const preparing = acquirePlayAssetSources(host, ["main"], options);
