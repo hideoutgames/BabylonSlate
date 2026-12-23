@@ -117,8 +117,9 @@ export function particleLibraryMaterialGuids(library: ParticleLibrary): string[]
 
 /**
  * Content key of one emitter entry. A Particle Graph keys on its position-free
- * compile key plus its Material, so dragging a node never changes it while any
- * simulation or Material edit does.
+ * compile key plus its Material and Parameters (whose Defaults the compiled plan
+ * leaves out), so dragging a node never changes it while any simulation,
+ * Material or Parameter edit does.
  */
 export function particleLibraryEmitterKey(entry: ParticleLibraryEmitter): string {
   if (entry.kind === "graph") {
@@ -126,6 +127,7 @@ export function particleLibraryEmitterKey(entry: ParticleLibraryEmitter): string
       kind: "graph",
       compileKey: particleGraphCompileKey(entry.document),
       materialGuid: entry.document.materialGuid,
+      parameters: entry.document.parameters,
     });
   }
   return stableStringify(entry);
