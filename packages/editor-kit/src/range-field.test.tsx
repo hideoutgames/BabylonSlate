@@ -136,6 +136,7 @@ describe("RangeField cancelled edits", () => {
     expect(seen.at(-1)![1]).toEqual({ Min: zero, Max: { x: 10, y: 25, z: 30 } });
   });
 
+  // A guard: this already held before the baseline was cleared on a cancel.
   it("ends a scrub the platform cancels on the range it began with", () => {
     const onChange = vi.fn();
     const onCommit = vi.fn();
