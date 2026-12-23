@@ -43,7 +43,7 @@ import { conditionPins } from "../lib/breakpoint-settings";
 import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-editor";
 import { useKeybindChord, useKeybindCommand } from "../context/keybind-context";
 import { useValidation } from "../context/validation-context";
-import { useGraphEditing } from "../context/graph-editing-context";
+import { useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { useEditorSessionState } from "../context/editor-session-state-context";
 import { useAppSettings } from "../context/app-settings-context";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
@@ -156,7 +156,6 @@ export function GraphPanel(
   const { activeDocumentId, sceneMode } = useActiveDocumentState();
   const { clearFocusedNode } = usePlay();
   const {
-    selectedNodeIds,
     setSelectedNodeIds,
     setSelectedMemberId,
     activeFunctionId: focusedFunctionId,
@@ -728,8 +727,12 @@ export function GraphPanel(
     clearFocusedNode();
     setFocusDiagnostic(null);
   }, [clearFocusedNode, setFocusDiagnostic]);
+  const heldFocusId = focusNodeId && documentId === activeDocumentId && nodeTypeById.has(focusNodeId) ? focusNodeId : undefined;
+  // The selection is the focused tab's, and ends the focus this graph holds; any other open tab does not read it, so a
+  // tap renders one graph and not all of them.
+  const { selectedNodeIds } = useGraphSelection(focused || heldFocusId !== undefined);
   useEndFocusOnDeselect(
-    focusNodeId && documentId === activeDocumentId && nodeTypeById.has(focusNodeId) ? focusNodeId : undefined,
+    heldFocusId,
     selectedNodeIds,
     endFocus,
   );

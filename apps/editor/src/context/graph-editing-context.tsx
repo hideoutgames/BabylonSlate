@@ -1,5 +1,6 @@
 import {
   createContext,
+  use,
   useCallback,
   useContext,
   useMemo,
@@ -19,10 +20,14 @@ export type EditorGraphCanvasApi = GraphCanvasDropApi & {
   hydrateNode?(node: SerializedGraph["nodes"][number]): SerializedGraph["nodes"][number];
 };
 
-export interface GraphEditingContextValue {
+/** The selection in a document's graph tabs, which they share. */
+export interface GraphSelection {
   selectedNodeIds: string[];
-  setSelectedNodeIds: (nodeIds: string[]) => void;
   selectedMemberId: string | null;
+}
+
+export interface GraphEditingContextValue {
+  setSelectedNodeIds: (nodeIds: string[]) => void;
   setSelectedMemberId: (id: string | null) => void;
   /**
    * The graph tab last focused: a function member id, or null for the Class
@@ -46,6 +51,9 @@ export interface GraphEditingContextValue {
 const GraphEditingContext = createContext<GraphEditingContextValue | null>(
   null,
 );
+// Apart from the rest, so a selection renders only the panels that read it.
+const GraphSelectionContext = createContext<GraphSelection | null>(null);
+const NO_SELECTION: GraphSelection = { selectedNodeIds: [], selectedMemberId: null };
 
 /**
  * Inspector target: canvas selection first, then Compiler Results / Play focus.
@@ -127,9 +135,7 @@ export function GraphEditingProvider({
 
   const value = useMemo<GraphEditingContextValue>(
     () => ({
-      selectedNodeIds,
       setSelectedNodeIds,
-      selectedMemberId,
       setSelectedMemberId,
       activeFunctionId,
       setActiveFunctionId,
@@ -146,17 +152,22 @@ export function GraphEditingProvider({
       clearEventRenameRequest,
       eventRenameRequest,
       releaseActiveFunctionId,
-      selectedMemberId,
-      selectedNodeIds,
       setActiveFunctionId,
       setSelectedMemberId,
       setSelectedNodeIds,
     ],
   );
 
+  const selection = useMemo<GraphSelection>(
+    () => ({ selectedNodeIds, selectedMemberId }),
+    [selectedMemberId, selectedNodeIds],
+  );
+
   return (
     <GraphEditingContext.Provider value={value}>
-      {children}
+      <GraphSelectionContext.Provider value={selection}>
+        {children}
+      </GraphSelectionContext.Provider>
     </GraphEditingContext.Provider>
   );
 }
@@ -169,5 +180,15 @@ export function useGraphEditing(): GraphEditingContextValue {
     throw new Error("useGraphEditing must be used within GraphEditingProvider");
   }
   return context;
+}
+
+/** The selection. With `read` false it is empty, and changing it does not render the caller. */
+export function useGraphSelection(read = true): GraphSelection {
+  if (!read) return NO_SELECTION;
+  const selection = use(GraphSelectionContext);
+  if (!selection) {
+    throw new Error("useGraphSelection must be used within GraphEditingProvider");
+  }
+  return selection;
 }
 /* eslint-enable react-refresh/only-export-components */

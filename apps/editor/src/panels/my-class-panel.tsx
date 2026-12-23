@@ -96,7 +96,7 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useEditorSessionState } from "../context/editor-session-state-context";
 import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import { useValidation } from "../context/validation-context";
-import { useGraphEditing } from "../context/graph-editing-context";
+import { useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { useWatchStore } from "../context/watch-store-context";
 import { defaultNodeRegistry, editorLatentFunctions } from "../services/graph-validation";
 import { embeddedScriptHost, logicGraphHostClass } from "../lib/embedded-script";
@@ -1601,14 +1601,13 @@ export function MyClassPanel(props: MyClassPanelProps) {
   const interfaceDocuments = useOpenDocumentsOfKinds(INTERFACE_KINDS);
   const { setFocusDiagnostic } = useValidation();
   const {
-    selectedMemberId,
-    selectedNodeIds,
     canvasDropApi,
     setSelectedMemberId,
     setSelectedNodeIds,
     activeFunctionId,
     setActiveFunctionId,
   } = useGraphEditing();
+  const { selectedMemberId, selectedNodeIds } = useGraphSelection();
   const selectedId = selectedMemberId ?? selectedNodeIds[0] ?? null;
 
   const doc = useOpenDocument(documentId);
