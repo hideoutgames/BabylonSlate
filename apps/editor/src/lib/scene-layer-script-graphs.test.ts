@@ -206,6 +206,26 @@ describe("Self in a class's own graph", () => {
     expect(targetsOf("Item", "variables.get:LayerCamera:Camera Zoom")).toBe(1);
   });
 
+  it("places Set Gravity in a Scene's Script as a node that validates and writes the Scene itself", () => {
+    const row = paletteOf("Scene:main").find((node) => node.id === "variables.set:Scene:Gravity")!;
+    const graph: SerializedGraph = {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "set", type: row.nodeType!, position: { x: 0, y: 0 }, data: { ...row.defaultData } },
+      ],
+      edges: [{ id: "x", source: "begin", sourceHandle: "execOut", target: "set", targetHandle: "execIn" }],
+    };
+    expect(validateSerializedGraph(graph, {
+      assetGuid: "main", graphId: "main", classId: "Scene:main", parentOf: ownParentOf, hierarchy: classHierarchyFromParentOf(ownParentOf),
+      members: classMemberSymbolsFromGraphs({ "Scene:main": graph }, { parentOf: ownParentOf }),
+      knownClassIds: knownClassIdSet(ownParentOf, ["Scene:main"]),
+    }).filter((entry) => entry.severity === "error")).toEqual([]);
+    const [bundle] = compileGraphDocuments([
+      { path: "assets/Main.scene.hasset", classId: "Scene:main", className: "Main", parentClassId: "Scene", content: graph },
+    ]);
+    expect(bundle!.source).toContain('ctx.setVariableOn(ctx.self, "gravity", ');
+  });
+
   const selfClassIn = (classId: string) => {
     const type = paletteOf(classId).find((node) => node.id === "actor.getSelf")!.pins![0]!.type;
     return type.kind === "objectRef" ? type.classId : type.kind;
