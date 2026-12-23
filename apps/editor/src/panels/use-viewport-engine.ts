@@ -6,9 +6,10 @@ import {
   NavMeshDebugOverlay,
   type EngineHandle,
 } from "@haptic/render";
-import { sceneLayerCameraFrame, type EnvironmentLightingSettings, type SceneLayerNestedPreview, type SerializedScene } from "@haptic/core";
+import { sceneLayerCameraFrame, sceneLayerDesignResolution, type EnvironmentLightingSettings, type SceneLayerNestedPreview, type SerializedScene } from "@haptic/core";
 import { prefersReducedMotion } from "@haptic/editor-kit";
 import { useSceneEditing } from "../context/scene-editing-context";
+import { useProjectState } from "../context/document-context";
 import { usePlay } from "../context/play-context";
 import { attachViewportRenderGate } from "../lib/viewport-render-gate";
 import type { applyLiveGizmoToActor } from "../lib/gizmo-drag-commit";
@@ -19,6 +20,7 @@ import {
 } from "../lib/public-engine-assets";
 import { createCanvasResizeGuard, waitForCanvasSize } from "../lib/canvas-resize-guard";
 import { waitForSceneLoadingPaint } from "@haptic/render/scene-load-readiness";
+import { layerFramePose } from "../lib/layer-frame-pose";
 import { sceneViewportRenderSettings } from "../lib/scene-viewport-load";
 import { nestedPreviewDoubleTaps, previewPickOwner, withoutPreviewActors } from "../lib/scene-layer-nested-preview";
 import type { ViewportDropReady, ViewportSceneLoadState } from "./use-viewport-scene-load";
@@ -133,6 +135,9 @@ export function useViewportEngine({
     reloadWhenResumedRef.current = false;
     setReloadVersion((version) => version + 1);
   }, [editorViewsPaused, setReloadVersion]);
+  const layerResolution = sceneLayerDesignResolution(useProjectState().projectDocument?.settings.render);
+  const layerResolutionRef = useRef(layerResolution);
+  layerResolutionRef.current = layerResolution;
   const flySpeedRef = useRef(flySpeed);
   flySpeedRef.current = flySpeed;
   const cameraPreviewFrameRateRef = useRef(cameraPreviewFrameRate);
@@ -266,11 +271,9 @@ export function useViewportEngine({
         // A Scene Layer opened for the first time frames its canvas: its units are design pixels, which the default
         // 2D framing (a few world units across) would show a sliver of.
         const savedPose = loadEditorCameraPose();
-        const layerFrame = !savedPose && gridScene?.overlayEditor ? sceneLayerCameraFrame(gridScene) : null;
-        handle.editor?.camera.importSessionState(savedPose ?? (layerFrame ? {
-          pose3d: null,
-          pose2d: { target: { x: layerFrame.center[0], y: layerFrame.center[1], z: 0 }, orthoHalfHeight: layerFrame.height * 0.55, pixelZoom: 1 },
-        } : null));
+        const layerFrame = !savedPose && gridScene?.overlayEditor
+          ? sceneLayerCameraFrame(gridScene, { context: { resolution: layerResolutionRef.current } }) : null;
+        handle.editor?.camera.importSessionState(savedPose ?? (layerFrame ? layerFramePose(layerFrame, canvas) : null));
         if (handle.editor) disposers.push(registerLiveEditorCamera(handle.editor.camera));
         const navDebug = new NavMeshDebugOverlay(handle.scene);
         navDebugRef.current = navDebug;

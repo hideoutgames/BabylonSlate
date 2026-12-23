@@ -299,7 +299,8 @@ const clippingPixels = (canvas: Locator) => canvas.evaluate((canvas: HTMLCanvasE
     if (g > 150 && r < 100 && b < 110) grow(green, x, y);
     else if (b > 180 && r < 90 && g < 130) grow(blue, x, y);
     else if (r > 215 && g > 215 && b > 215) grow(white, x, y);
-    else if (r > 200 && g > 170 && b < 90) yellow.push([x, y]);
+    // The title's green is about 217; the canvas frame's line, in view too, is a close yellow (230, 178, 51) that must not count.
+    else if (r > 200 && g > 190 && b < 90) yellow.push([x, y]);
     else if (r > 170 && g < 70 && b < 70) red.push([x, y]);
   }
   const split = (blue.maxX + green.minX) / 2;
