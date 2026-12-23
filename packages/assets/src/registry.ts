@@ -1,5 +1,5 @@
-import type { PendingWrites, ProjectStorage, StorageReadOptions } from "@haptic/core";
-import { classIdForAssetPath, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, isCodeAssetPath, nextAssetCopyName, SourceRevisionChangedError, uniqueAssetFileStem, foldNameCase, caseOnlyNameMessage, portablePathError } from "@haptic/core";
+import type { PendingWrites, ProjectStorage, StorageReadOptions, StorageWriteResult } from "@haptic/core";
+import { classIdForAssetPath, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, isCodeAssetPath, isStorageNotFound, nextAssetCopyName, SourceRevisionChangedError, uniqueAssetFileStem, foldNameCase, caseOnlyNameMessage, portablePathError } from "@haptic/core";
 import type { HassetHeader } from "./hasset";
 import { ASSET_DEPENDENCY_METADATA_VERSION } from "./asset-dependencies";
 import { createVfsBlobStore, type BlobStore } from "./blob-store";
@@ -13,7 +13,7 @@ import {
   type ImportResult,
   type ImportRunner,
 } from "./importers";
-import { AccountedPayloadLoader, readAssetCatalog, validateAssetSourceLocator, type AssetSourceLocator } from "./payload-loader";
+import { AccountedPayloadLoader, readAssetCatalog, validateAssetSourceLocator, writtenAssetCatalog, type AssetCatalogRead, type AssetSourceLocator } from "./payload-loader";
 import { DOCUMENT_CHUNK_ID, type AssetDocument } from "./asset-document";
 import type { ImageSize } from "./image-size";
 import {
@@ -220,7 +220,7 @@ export class AssetRegistry {
       blobsOf: (root) => this.blobsOf(root),
       storageForAsset: (asset) => this.storageForAsset(asset),
       blobsForAsset: (asset) => this.blobsForAsset(asset),
-      statMtime: (storage, path) => this.statMtime(storage, path),
+      statMtime: (storage, path, written) => this.statMtime(storage, path, written),
       noteCompanion: (path, present) => this.noteCompanion(path, present),
     };
   }
@@ -311,12 +311,12 @@ export class AssetRegistry {
   }
 
   /** Index a file this registry just created; never evicts another asset's entry. */
-  private indexCreatedHeader(rootId: string, path: string, header: HassetHeader, mtime: number | null = null): IndexedAsset {
+  private indexCreatedHeader(rootId: string, path: string, header: HassetHeader, mtime: number | null = null, locator?: AssetSourceLocator): IndexedAsset {
     const existing = this.byPath.get(path);
     if (existing && existing.header.guid !== header.guid) {
       throw new Error(`Asset already exists: ${path} (indexed as ${existing.header.guid})`);
     }
-    const indexed = this.indexHeader(rootId, path, header, false, mtime);
+    const indexed = this.indexHeader(rootId, path, header, false, mtime, locator);
     return this.byGuid.get(header.guid) === indexed ? this.reportCreatedTexture(indexed) : indexed;
   }
 
@@ -716,22 +716,44 @@ export class AssetRegistry {
     return this.pendingWrites?.isPending(path) ?? false;
   }
 
-  /** Re-read a .hasset header after an in-place save so catalog fields stay current. */
+  /** Re-read a .hasset header (one changed outside the editor, say) so catalog fields stay current; null for a missing file. */
   async reindexPath(path: string): Promise<IndexedAsset | null> {
-    const existing = this.byPath.get(path);
-    const rootId =
-      existing?.rootId ??
-      [...this.roots.values()].find(
-        (root) => path === root.pathPrefix || path.startsWith(`${root.pathPrefix}/`),
-      )?.id;
-    // Companion files (a Code asset's `.ts`) are never indexed.
-    if (!rootId || !path.endsWith(".hasset")) return null;
+    const rootId = this.rootIdForAsset(path);
+    if (!rootId) return null;
     const storage = this.storageFor(rootId);
-    if (!(await storage.exists(path))) return null;
-    const { header: stored, locator } = await readAssetCatalog(storage, path);
+    let catalog: AssetCatalogRead;
+    try {
+      catalog = await readAssetCatalog(storage, path, {}, this.byPath.get(path)?.locator?.totalSize);
+    } catch (error) {
+      if (isStorageNotFound(error)) return null;
+      throw error;
+    }
+    return this.indexCatalog(rootId, storage, path, catalog);
+  }
+
+  /**
+   * Index the `.hasset` an in-place save just wrote, from its own `bytes` and the write's result: storage is not read
+   * again, and another program's write in between is never taken for this one (its revision differs).
+   */
+  async indexWrittenPath(path: string, bytes: Uint8Array, written: StorageWriteResult): Promise<IndexedAsset | null> {
+    const rootId = this.rootIdForAsset(path);
+    if (!rootId) return null;
+    const storage = this.storageFor(rootId);
+    return this.indexCatalog(rootId, storage, path, await writtenAssetCatalog(storage, path, bytes, written), written);
+  }
+
+  /** The root indexing the asset at `path`; companion files (a Code asset's `.ts`) are never indexed. */
+  private rootIdForAsset(path: string): string | undefined {
+    if (!path.endsWith(".hasset")) return undefined;
+    return this.byPath.get(path)?.rootId ?? [...this.roots.values()].find(
+      (root) => path === root.pathPrefix || path.startsWith(`${root.pathPrefix}/`),
+    )?.id;
+  }
+
+  private async indexCatalog(rootId: string, storage: ProjectStorage, path: string, { header: stored, locator }: AssetCatalogRead,
+    written?: StorageWriteResult): Promise<IndexedAsset> {
     const header = await headerFollowingCodeSource(storage, path, stored);
-    const mtime = await this.statMtime(storage, path);
-    return this.indexHeader(rootId, path, header, false, mtime, locator);
+    return this.indexHeader(rootId, path, header, false, await this.statMtime(storage, path, written), locator);
   }
 
   async deleteAsset(guid: string): Promise<void> {
@@ -1107,10 +1129,11 @@ export class AssetRegistry {
   private async statMtime(
     storage: ProjectStorage,
     path: string,
+    written?: StorageWriteResult,
   ): Promise<number | null> {
     let mtime: number | null;
     try {
-      mtime = (await storage.stat(path)).mtime;
+      mtime = written?.mtime !== undefined ? written.mtime : (await storage.stat(path)).mtime;
     } catch {
       mtime = null;
     }

@@ -148,6 +148,25 @@ async function scaffolded(authentic = false) {
 }
 
 describe("project documents as .hasset", () => {
+  it("saves a document with one lookup and one write", async () => {
+    const { service, storage } = await scaffolded();
+    const calls: string[] = [];
+    for (const name of ["exists", "stat", "mkdir", "readdir", "readBinary", "readBinaryRange", "writeBinary", "remove"] as const) {
+      const call = (storage[name] as (...args: unknown[]) => Promise<unknown>).bind(storage);
+      vi.spyOn(storage, name).mockImplementation(((path: string, ...args: unknown[]) => { calls.push(`${name} ${path}`); return call(path, ...args); }) as never);
+    }
+    const path = "assets/Fresh/Speed.floatcurve.hasset";
+    const curve = (value: number) => ({ keys: [{ time: 0, value }] });
+    await service.saveDocument("float-curve", path, curve(1));
+    expect(calls).toEqual([`readBinaryRange ${path}`, `writeBinary ${path}`]);
+    // A save over a file reads its header, checks the chunk it replaces, and takes its time, which says whether something
+    // else changed it.
+    calls.length = 0;
+    await service.saveDocument("float-curve", path, curve(2));
+    expect(calls).toEqual([`readBinaryRange ${path}`, `readBinaryRange ${path}`, `stat ${path}`, `writeBinary ${path}`]);
+    expect(service.registry!.getByPath(path)?.mtime).toBe((await storage.stat(path)).mtime);
+  });
+
   it.each(["rename", "move"])("restores saved Scene and Class tabs by GUID after a %s", async (operation) => {
     const { service, storage, loaded } = await scaffolded();
     const documents = new DocumentService();

@@ -104,10 +104,6 @@ export async function duplicateAssetUnlocked(
       writeBlob: (sha256, data) => destBlobs.writeBlob(sha256, data),
     });
     signal?.throwIfAborted();
-    const dir = candidate.includes("/")
-      ? candidate.slice(0, candidate.lastIndexOf("/"))
-      : "";
-    if (dir) await destStorage.mkdir(dir, true);
     // A copy of an unsaved asset is unsaved too, while it stays on the same storage.
     const sourceRoot = host.roots.get(asset.rootId);
     const destPending = host.pendingOf(root);

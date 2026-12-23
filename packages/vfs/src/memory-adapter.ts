@@ -198,14 +198,15 @@ export class MemoryStorageAdapter implements ProjectStorage {
     // Like a real filesystem, a file write never replaces a directory and its contents.
     if (parent.children.get(name!)?.kind === "dir") throw new Error(`Is a directory: ${path}`);
     const revision = String(++this.nextRevision);
+    const mtime = now();
     parent.children.set(name!, {
       kind: "file",
       data: new Uint8Array(data),
       revision,
-      mtime: now(),
+      mtime,
     });
     parent.mtime = now();
-    return { revision };
+    return { revision, mtime };
   }
 
   async readText(path: string, options?: StorageReadOptions): Promise<string> {

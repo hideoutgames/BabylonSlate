@@ -40,6 +40,21 @@ class CaseInsensitiveStorage extends MemoryStorageAdapter {
   override async stat(path: string) { return super.stat(await this.diskPath(path)); }
 }
 
+/** Every storage call from now on, by name: each costs milliseconds on disk, and more over a native bridge. */
+function storageCalls(storage: MemoryStorageAdapter): string[] {
+  const calls: string[] = [];
+  for (const name of ["exists", "stat", "mkdir", "readdir", "readBinary", "readBinaryRange", "writeBinary", "remove"] as const) {
+    const call = (storage[name] as (...args: unknown[]) => Promise<unknown>).bind(storage);
+    vi.spyOn(storage, name).mockImplementation(((...args: unknown[]) => { calls.push(name); return call(...args); }) as never);
+  }
+  return calls;
+}
+
+const readHeader = {
+  dependencyMetadataVersion: 1, requiredDependencies: [], requiredVariableNames: [], engineVersion: "0.0.0", version: 1,
+  mode: "thin" as const, dependencies: [], parentClass: null, payload: {},
+};
+
 async function writeAsset(
   storage: MemoryStorageAdapter,
   path: string,
@@ -276,6 +291,42 @@ describe("AssetRegistry", () => {
     expect(registry.getByGuid("new")?.path).toBe("assets/moved/new.hasset");
     expect(await storage.exists("assets/moved/new.hasset")).toBe(true);
     expect(await storage.exists("assets/source")).toBe(false);
+  });
+
+  it("creates an asset with one lookup and one write, and indexes it as a read of the file would", async () => {
+    const storage = await createStorage();
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const calls = storageCalls(storage);
+    const created = await registry.createAsset("project", "Fresh/Rock.hasset", {
+      guid: "rock", type: "Material", name: "Rock", version: 1, dependencies: [], payload: { roughness: 0.5 }, chunks: [],
+    });
+    expect(calls).toEqual(["exists", "writeBinary"]);
+    const read = new AssetRegistry(storage);
+    await read.mountRoot(projectContentRoot());
+    expect(created).toEqual(read.getByGuid("rock"));
+  });
+
+  it("indexes a save from its own bytes, never another program's write that followed it", async () => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/Rock.hasset", { guid: "rock", name: "Rock", type: "Material" });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const encoded = (name: string) => encodeHasset({
+      header: { ...readHeader, guid: "rock", type: "Material", name }, chunks: [],
+    });
+    const saved = await encoded("Saved");
+    const written = await storage.writeBinary("assets/Rock.hasset", saved);
+    await storage.writeBinary("assets/Rock.hasset", await encoded("Outside"));
+    const calls = storageCalls(storage);
+    const indexed = await registry.indexWrittenPath("assets/Rock.hasset", saved, written);
+    expect(calls).toEqual([]);
+    expect(indexed?.header.name).toBe("Saved");
+    // The index names the write it is of, so a read finds that the file is not it any more.
+    expect(indexed?.locator?.storageRevision).toBe(written.revision);
+    expect((await registry.reindexPath("assets/Rock.hasset"))?.header.name).toBe("Outside");
+    await storage.remove("assets/Rock.hasset");
+    expect(await registry.reindexPath("assets/Rock.hasset")).toBeNull();
   });
 
   describe("unsaved new assets (pending creation)", () => {

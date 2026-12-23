@@ -84,8 +84,6 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
       throw new SourceRevisionChangedError(`"${asset.header.name}" changed on disk before it could be moved. Try the move again.`);
     }
     await assertCompanionFree(targetStorage, newPath, (path) => takenPath(asset, path));
-    const dir = parentPath(newPath);
-    if (dir) await targetStorage.mkdir(dir, true);
     const sourcePending = host.pendingOf(source);
     const targetPending = host.pendingOf(target);
     const companion = await readCompanion(sourceStorage, asset.path);

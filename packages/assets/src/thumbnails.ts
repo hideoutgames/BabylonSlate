@@ -18,7 +18,6 @@ export async function writeThumbnail(
   assetGuid: string,
   bytes: Uint8Array,
 ): Promise<void> {
-  await derivedStorage.mkdir(thumbnailsDir(projectGuid), true);
   await derivedStorage.writeBinary(thumbnailPath(projectGuid, assetGuid), bytes);
 }
 
