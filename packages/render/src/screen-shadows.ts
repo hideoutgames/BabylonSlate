@@ -24,8 +24,8 @@ import { customWrapper, SCREEN_SHADOW_SCALE } from "./spatial-effects";
  * block of the spatial geometry pass's depth, from the block's farthest surface pixel, toward the shadowed sun and writes
  * RGBA16F: the lit share, that pixel's eye distance, which of the block's pixels share its surface and the distance of
  * one that does not (`screenShadowsShader`). Only pixels the geometry pass marks as a shadow caster's (its depth's G
- * channel, `meshCastsShadows`) occlude, so Cast Shadows holds for the march as for the map. The light block knows the
- * surface at its own pixel from that, as at full resolution, so glass, water and anything the geometry pass did not see
+ * channel, `meshCastsShadows`, never a blended surface) occlude, so the march takes the casters the map does. The light
+ * block knows the surface at its own pixel from that, as at full resolution, so glass, water and anything the geometry pass did not see
  * in front keep the sun's map alone, and blends the texels within two pixels that marched from its surface, so a contact
  * shadow's edge stays on the geometry's edge. It combines the result with the cascades by min, on receivers only.
  *

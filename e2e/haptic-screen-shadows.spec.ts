@@ -56,15 +56,20 @@ test("Screen-Space Shadows darken the sun's contact shadows the map misses and n
   const open = pixels.filter((pixel) => lit(pixel) && near(pixel) && mask.open[pixel]);
   const ramp = open.filter((pixel) => mask.surface[pixel] === "ramp");
   const beyond = pixels.filter((pixel) => mask.surface[pixel] === "floor" && mask.distance[pixel]! > fade.end);
+  const glassOff = capture(result, "glass off").pixels, glassHigh = capture(result, "glass high").pixels;
+  const glassChanged = (set: number[]) => set.filter((pixel) => difference(glassOff, glassHigh, pixel) > 2);
   // Floor seen through the glass, away from any contact shadow: the blended glass reads no screen shadows.
-  const glass = pixels.filter((pixel) => mask.surface[pixel] === "glass" && !mask.contact[pixel]);
+  const glass = pixels.filter((pixel) => mask.surface[pixel] === "pane" && !mask.contact[pixel]);
+  // Floor whose sun only the pane blocks: opaque, it darkens it; as glass, which draws into no shadow map, it must not.
+  const paneContact = pixels.filter((pixel) => mask.surface[pixel] === "floor" && near(pixel) && mask.paneContact[pixel]);
   const cel = pixels.filter((pixel) => difference(capture(result, "cel off").pixels, capture(result, "cel high").pixels, pixel) > 0);
   const report = {
     reads: result.captures.map((entry) => [entry.name, entry.screenShadows]),
     contact: pixels.filter((pixel) => lit(pixel) && near(pixel) && mask.contact[pixel]).length,
     missed: missed.length, darkened: darkened.length,
     open: open.length, openChanged: changed(open).length, ramp: ramp.length, rampChanged: changed(ramp).length,
-    beyond: beyond.length, beyondChanged: changed(beyond).length, glass: glass.length, glassChanged: changed(glass).length,
+    beyond: beyond.length, beyondChanged: changed(beyond).length, glass: glass.length, glassChanged: glassChanged(glass).length,
+    paneContact: paneContact.length, paneContactChanged: changed(paneContact).length, paneContactChangedAsGlass: glassChanged(paneContact).length,
     celChanged: cel.length, lightCompiles: result.lightCompiles,
     // The view's tasks at each capture: the march runs between the geometry pass and the objects only while planned.
     planned: result.planned,
@@ -74,7 +79,8 @@ test("Screen-Space Shadows darken the sun's contact shadows the map misses and n
   expect(errors).toEqual([]);
   // The surface's program can read them wherever the device draws their pass, at any level: with them off it draws the
   // same program with the read off (the pixels below), so a tier that turns them on or off links nothing. CEL never reads.
-  expect(report.reads).toEqual([["off", true], ["high", true], ["high, sun unshadowed", true], ["high again", true], ["cel off", false], ["cel high", false]]);
+  expect(report.reads).toEqual([["off", true], ["high", true], ["high, sun unshadowed", true], ["high again", true],
+    ["glass high", true], ["glass off", true], ["cel off", false], ["cel high", false]]);
   // Most contact pixels the map misses darken.
   expect(report.missed).toBeGreaterThan(20);
   expect(report.darkened / report.missed).toBeGreaterThan(0.5);
@@ -87,10 +93,12 @@ test("Screen-Space Shadows darken the sun's contact shadows the map misses and n
   expect(report.beyondChanged).toBe(0);
   expect(report.glass).toBeGreaterThan(30);
   expect(report.glassChanged).toBe(0);
+  expect(report.paneContactChanged).toBeGreaterThan(100);
+  expect(report.paneContactChangedAsGlass).toBe(0);
   expect(report.celChanged).toBe(0);
   expect(result.planned.map(([name, level, tasks]) => [name, level, tasks.includes("Screen shadows")])).toEqual([
     ["off", null, false], ["high", "high", true], ["high, sun unshadowed", "high", true], ["high again", "high", true],
-    ["cel off", null, false], ["cel high", null, false],
+    ["glass high", "high", true], ["glass off", null, false], ["cel off", null, false], ["cel high", null, false],
   ]);
   const tasks = result.planned[1]![2];
   expect(tasks.slice(tasks.indexOf("Spatial Geometry"), tasks.indexOf("Forward objects") + 1)).toEqual(["Spatial Geometry", "Screen shadows", "Forward objects"]);

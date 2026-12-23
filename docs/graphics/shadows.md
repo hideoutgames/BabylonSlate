@@ -124,7 +124,7 @@ The sun's shadow map has a limited number of texels, so small objects resting on
 - They see only what is on screen: an object leaving the edge of the view stops darkening the ground near it.
 - They are worked out at half the render resolution and then matched to each surface's depth, so their edges follow object edges but are slightly softer.
 - They follow each mesh's **Cast Shadows** and **Receive Shadows**, as the shadow map does: only meshes that cast shadows block the sun, and only meshes that receive shadows darken.
-- Opaque and masked surfaces receive them. Translucent surfaces don't, but glass and other translucent surfaces that cast shadows can cast them on the ground behind.
+- Opaque and masked surfaces receive them. Translucent surfaces, such as glass, neither receive nor cast them, as in the shadow map.
 - Turning them on or off recompiles lit materials once; changing between Low, Medium and High does not.
 
 ## Shadows in reflections
