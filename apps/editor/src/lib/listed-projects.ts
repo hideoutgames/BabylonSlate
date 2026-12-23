@@ -22,7 +22,7 @@ export type ListedProject = ProjectFolderHandle & {
 
 export type UpdateListedProjectOptions = {
   name: string;
-  /** Omit to preserve the current badge; supply icon/color without image to remove a photo. */
+  /** Omit to preserve the current badge; supply icon/color without image and coverFile to remove a photo. */
   appearance?: ProjectAppearance;
 };
 
@@ -64,6 +64,17 @@ export async function syncRecentProjectCover(derived: ProjectStorage, id: string
     await derived.writeBinary(path, cover.bytes);
   } else if (await derived.exists(path)) {
     await derived.remove(path);
+  }
+}
+
+/** Moves a recent's picture copy to the project's new folder id, as `moveRecentProject` moves its entry. */
+export async function moveRecentProjectCover(derived: ProjectStorage, from: string, to: string): Promise<void> {
+  const [source, target] = [recentProjectCoverPath(from), recentProjectCoverPath(to)];
+  if (await derived.exists(source)) {
+    await derived.writeBinary(target, await derived.readBinary(source));
+    await derived.remove(source);
+  } else if (await derived.exists(target)) {
+    await derived.remove(target);
   }
 }
 

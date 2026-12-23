@@ -85,12 +85,50 @@ describe("useProjectList recent pictures", () => {
     const [recent] = (await settingsStore.load()).recents;
     expect(recent!.appearance).toEqual({ icon: "box", color: "mint", coverFile: "cover.webp" });
     expect(JSON.stringify(await settingsStore.load())).not.toContain("UklGRg");
-    expect(Array.from(await derived.readBinary("recent-covers/opfs%3AWeb"))).toEqual([0x52, 0x49, 0x46, 0x46]);
+    const [copy] = await derived.readdir("recent-covers");
+    expect(Array.from(await derived.readBinary(`recent-covers/${copy!.name}`))).toEqual([0x52, 0x49, 0x46, 0x46]);
 
     await act(() => result.current.refreshProjectList());
     expect(result.current.listedProjects[0]!.appearance).toMatchObject({ coverFile: "cover.webp", image });
 
     await act(() => result.current.actions.removeListedProject(handle));
-    expect(await derived.exists("recent-covers/opfs%3AWeb")).toBe(false);
+    expect(await derived.readdir("recent-covers")).toEqual([]);
+  });
+
+  it.each([
+    ["a long Japanese name", { id: `opfs:${"\u5192".repeat(28)}`, name: "\u5192".repeat(28), tier: "opfs" }],
+    ["a folder path in Cyrillic", { id: `node:/home/anna/${"\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/".repeat(6)}Game`, name: "Game", tier: "documents" }],
+  ] as const)("records, shows and removes the picture of a project with %s", async (_what, handle) => {
+    const settingsStore = new MemoryAppSettingsStore();
+    const projectService = {
+      listProjects: vi.fn(async () => [handle]),
+      needsReconnect: vi.fn(async () => false),
+      deleteListedProject: vi.fn(async () => {}),
+    } as unknown as ProjectService;
+    const { result } = renderHook(() => useProjectList({ projectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+    const image = "data:image/webp;base64,UklGRg==";
+    const metadata = { ...createEmptyProject(handle.name).metadata, appearance: { icon: "box", color: "mint", coverFile: "cover.webp" as const, image } };
+
+    await act(() => result.current.recordRecent(handle, metadata, false));
+    await act(() => result.current.refreshProjectList());
+    expect(result.current.listedProjects.map((project) => [project.id, project.appearance?.image])).toEqual([[handle.id, image]]);
+
+    await act(() => result.current.actions.removeListedProject(handle));
+    expect(await derived.readdir("recent-covers")).toEqual([]);
+    expect((await settingsStore.load()).recents).toEqual([]);
+  });
+
+  it("records the recent when its picture's copy cannot be written, so the project still opens", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const settingsStore = new MemoryAppSettingsStore();
+    const projectService = {} as unknown as ProjectService;
+    vi.spyOn(derived, "writeBinary").mockRejectedValue(new Error("Storage is full"));
+    const { result } = renderHook(() => useProjectList({ projectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+    const metadata = { ...createEmptyProject("Web").metadata, appearance: { icon: "box", color: "mint", image: "data:image/webp;base64,UklGRg==" } };
+
+    await act(() => result.current.recordRecent(PROJECTS[0]!, metadata, false));
+    expect((await settingsStore.load()).recents.map((recent) => recent.id)).toEqual(["opfs:Web"]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 });
