@@ -166,7 +166,7 @@ describe("node breakpoints", () => {
       for (let tick = 0; tick < 12 && pauses(scenario.commands).length === 0; tick += 1) await scenario.tick();
       expect(pauses(scenario.commands)).toEqual([expect.objectContaining({ nodeId: "logB", instanceId: "hero-1" })]);
       scenario.runtime.applyDebugObserve(target, "hero-1");
-      const trace = scenario.commands.findLast((command) => command.type === "executionTrace");
+      const trace = scenario.commands.flatMap((command) => command.type === "executionTrace" ? [command] : []).at(-1);
       expect(trace).toMatchObject({ instanceId: "hero-1" });
       expect(trace?.steps?.map(([, nodeId, via]) => [nodeId, via])).toEqual(expect.arrayContaining([
         ["logA", "wait.execOut->logA.execIn"], ["logB", "logA.execOut->logB.execIn"],
