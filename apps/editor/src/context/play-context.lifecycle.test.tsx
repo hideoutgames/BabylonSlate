@@ -276,6 +276,19 @@ it("saves each trace as its recording ends, and opens the last one once the game
   expect(host.traces.open.mock.calls.map(([opened]: unknown[]) => opened)).toEqual([last]);
 });
 
+it("opens the Session Report with the errors End Play raised after Play closed", async () => {
+  const { controls, view } = await renderPlay();
+  const late = deferred<Awaited<NonNullable<PlaySessionResult["lateDiagnostics"]>>>();
+  await presentPlay(controls, view, { ...playResult(Promise.resolve(true), Promise.resolve()), lateDiagnostics: late.promise });
+  await act(async () => { await controls.current.sessionOwner.stop(); });
+  expect(view.queryByTestId("preview-session-report")).toBeNull();
+  await act(async () => { late.resolve({ droppedDiagnostics: 0,
+    diagnostics: [{ code: "runtime.script_error", severity: "error", message: "The save slot is missing.", frameId: 1, count: 1, firstFrameId: 1, lastFrameId: 1 }] }); });
+  const group = await view.findByTestId("session-report-group-toggle");
+  act(() => { group.click(); });
+  expect(view.getByTestId("preview-session-report").textContent).toContain("The save slot is missing.");
+});
+
 it("shows why Preview Build failed when a Scene viewport does not release, instead of staying at Launching", async () => {
   const { controls, view, viewport } = await renderPlay();
   viewport.suspend.mockRejectedValue(new Error("The rendering device was lost."));

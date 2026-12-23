@@ -107,4 +107,43 @@ describe("SimulationInspectionStore", () => {
     pending.resolve(identities()); await vi.advanceTimersByTimeAsync(1000);
     expect(store.getSnapshot()).toMatchObject({ connected: false, rows: [], selected: null });
   });
+
+  it("keeps the pages Load More read when the runtime structure changes", async () => {
+    vi.useFakeTimers();
+    let names = ["A", "B", "C", "D", "E", "F"];
+    let revision = 1;
+    // Like the runtime: two rows a page, and a cursor lasts for one structural revision.
+    const transport = vi.fn(async (action: RuntimeInspectionAction): Promise<RuntimeInspectorResult> => {
+      if (action.kind !== "identities") throw new Error("unexpected");
+      if (action.cursor && action.cursor.revision !== revision) return { ...result(undefined), success: false, reason: "The runtime structure changed; restart identity paging." };
+      if (!action.cursor && action.knownRevision === revision) return { ...result({ kind: "identities", rows: [], unchanged: true }), identityRevision: revision };
+      const start = action.cursor?.actorIndex ?? 0;
+      return { ...result({ kind: "identities", unchanged: false,
+        rows: names.slice(start, start + 2).map((name) => ({ identity: { ...actor, actorGuid: name }, name, classId: "Actor", kind: "actor", parent: null })),
+        ...(start + 2 < names.length ? { nextCursor: { revision, actorIndex: start + 2, componentIndex: -1 } } : {}) }), identityRevision: revision };
+    });
+    const store = new SimulationInspectionStore(); const detach = store.attach(transport); store.consume("identities");
+    const shown = () => store.getSnapshot().rows.map((row) => row.name).join("");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown()).toBe("AB");
+    store.loadMoreIdentities();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(shown()).toBe("ABCD");
+    // An actor spawns: the same number of pages is read again, no more.
+    names = ["New", ...names]; revision = 2;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(shown()).toBe("NewABC");
+    expect(store.getSnapshot().moreIdentities).toBe(true);
+    // A page asked for as the structure changes is read with the new structure.
+    revision = 3;
+    store.loadMoreIdentities();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(shown()).toBe("NewABCDE");
+    expect(store.getSnapshot().identityError).toBeNull();
+    // Another session starts at its first page.
+    detach();
+    store.attach(transport);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown()).toBe("NewA");
+  });
 });

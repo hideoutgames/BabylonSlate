@@ -388,6 +388,20 @@ describe.each(["worker", "in-process"] as const)(
       expect(terminate).toHaveBeenCalledOnce();
     });
 
+    it.runIf(mode === "worker")("reports the errors End Play raises while the worker stops, beside those Play raised", async () => {
+      let worker!: { command(command: CommandMessage): void; snapshot(buffer: Float32Array): void };
+      await play({ onWorker: (output) => { worker = output; } });
+      const error = (message: string): CommandMessage =>
+        ({ type: "diagnostic", severity: "error", code: "runtime.script_error", message, assetGuid: message, frameId: 1 });
+      worker.command(error("Tick failed"));
+      const result = session!.stop();
+      session = undefined;
+      expect(result.diagnostics.map((entry) => entry.message)).toEqual(["Tick failed"]);
+      worker.command(error("End Play failed"));
+      worker.command({ type: "runtimeStopped" });
+      expect((await result.lateDiagnostics)?.diagnostics.map((entry) => entry.message)).toEqual(["Tick failed", "End Play failed"]);
+    });
+
     it.runIf(mode === "worker")("confirms the view's release before End Play finishes, and keeps the trace the stopping worker finalizes", async () => {
       let worker!: { command(command: CommandMessage): void; snapshot(buffer: Float32Array): void };
       const runtime = await play({ onWorker: (output) => { worker = output; } });
