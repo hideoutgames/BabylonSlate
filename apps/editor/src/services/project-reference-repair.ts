@@ -16,10 +16,12 @@ import {
   isTracePath,
   moveStorageFile,
   replaceClassAssetReferences,
+  unfollowedCodeClassName,
   type AssetRegistry,
   type ClassAssetReplacement,
   type IndexedAsset,
   type PluginDescriptor,
+  type StoredValueTypes,
 } from "@haptic/assets";
 import { validateClassDeletionReplacements } from "../lib/class-deletion";
 import { classIdFromClassAsset, classLineageAuthoredComponents, isEngineClassId } from "../lib/class-asset-lookup";
@@ -75,6 +77,22 @@ export function withoutParentComponents<T>(content: T): T {
   return Array.isArray((content as { components?: unknown }).components) ? content : { ...content, components: [] };
 }
 
+/**
+ * Refuses (throws) when the Code at `path` names a Class its source cannot follow to its new class id
+ * (`unfollowedCodeClassName`), before any file changes: its code would name a Class that is gone.
+ */
+export function refuseUnfollowedCodeClassName(
+  path: string,
+  content: unknown,
+  replacements: readonly ClassAssetReplacement[],
+  types: StoredValueTypes,
+): void {
+  const kept = unfollowedCodeClassName(content, replacements, types);
+  if (!kept) return;
+  const to = kept.replacement!.classId;
+  throw new Error(`${path} names ${kept.classId} in its code, which cannot become ${to}: the code already uses the name ${to}, or it is not a name code can write. Change the code first.`);
+}
+
 async function planClassReferenceReplacements(
   host: ReferenceRepairHost,
   replacements: readonly ClassAssetReplacement[],
@@ -98,6 +116,7 @@ async function planClassReferenceReplacements(
     if (!kind || kind === "trace") continue;
     await onProgress?.(asset.path);
     const content = await host.loadDocument(kind, asset.path);
+    refuseUnfollowedCodeClassName(asset.path, content, replacements, typesOf(asset.path));
     const walked = replaceClassAssetReferences(content, replacements, typesOf(asset.path));
     // A Code child names its parent's class in its source, which a renamed asset file does not change: only its
     // header's parent id follows here, and its next save stamps it from the source again.

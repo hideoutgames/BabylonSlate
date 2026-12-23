@@ -6,6 +6,7 @@ import {
 } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
 import { guidForPath } from "./material-graph";
+import { IPAD_TEST_TAG } from "./ipad-tag";
 
 async function injectGamepad(
   page: {
@@ -272,6 +273,41 @@ test.describe("P5 visual scripting acceptance", () => {
     await expect(dialog.getByRole("heading", { name: "Content Errors" })).toBeVisible();
     await expect(dialog.getByTestId("play-blocked-row").first())
       .toContainText('Intro: "On Finished" is the name of a built-in Timeline Clip event.');
+  });
+
+  test("the Compile Errors dialog keeps its buttons in view and scrolls a long list of errors", { tag: IPAD_TEST_TAG }, async ({ page }) => {
+    await openTestProject(page);
+    // 25 Branches that each read a Float as their Condition: 25 errors, more than the dialog can show at once.
+    const branches = Array.from({ length: 25 }, (_, index) => `branch${index}`);
+    await page.evaluate(async (ids) => {
+      const host = globalThis as unknown as { __hapticTest: { setMainGraphContent: (g: unknown) => Promise<boolean> } };
+      await host.__hapticTest.setMainGraphContent({
+        nodes: [
+          { id: "tick", type: "flow.event.tick", position: { x: 40, y: 80 }, data: {} },
+          ...ids.map((id, index) => ({ id, type: "flow.branch", position: { x: 320, y: 80 + index * 160 }, data: {} })),
+        ],
+        edges: ids.map((id) => ({ id: `condition-${id}`, source: "tick", target: id, sourceHandle: "deltaSeconds", targetHandle: "condition" })),
+      });
+    }, branches);
+    await openMainScene(page);
+    await page.getByTestId("play-preview").click();
+    const dialog = page.getByTestId("play-blocked-dialog");
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    const rows = dialog.getByTestId("play-blocked-row");
+    await expect(rows).toHaveCount(25);
+    const viewport = page.viewportSize()!;
+    for (const button of [dialog.getByRole("button", { name: "Cancel" }), dialog.getByTestId("play-anyway")]) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+      const box = (await button.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+    }
+    // The list, not the dialog, scrolls: the last error comes into view while the buttons stay where they are.
+    await expect(rows.last()).not.toBeInViewport();
+    await rows.last().scrollIntoViewIfNeeded();
+    await expect(rows.last()).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByTestId("play-anyway")).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
   });
 
   test("chrome undo and redo restore a node added on the Class graph", async ({

@@ -344,8 +344,10 @@ export function DockviewShell({
     >
       <div
         ref={hostRef}
+        // Isolated: Dockview ranks its splitters at 99 and floating groups at 999, which would otherwise lie over what
+        // covers the editor (Play and Preview Build at 50, notices below that) and take its touches.
         className={cn(
-          "min-h-0 min-w-0 flex-1",
+          "isolate min-h-0 min-w-0 flex-1",
           !platformOptions.singleWindow && "dockview-frame",
         )}
       >

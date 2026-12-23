@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { closeProjectViaSettings } from "./close-project";
+import { IPAD_TEST_TAG } from "./ipad-tag";
 import { openMainScene, openTestProject } from "./open-test-project";
 import { saveAllIfEnabled } from "./save-all";
 
@@ -40,8 +41,7 @@ test.describe("Scene Outliner folders", () => {
     await expect(folderRow).toHaveAttribute("aria-expanded", "true");
     await expect(actorRow).toHaveAttribute("aria-level", "2");
 
-    await page.getByTestId("tree-row-folder:folder-1").hover();
-    await page.getByTestId("outliner-menu-folder:folder-1").click();
+    await folderRow.click({ button: "right" });
     await page.getByTestId("outliner-rename-folder-folder-1").click();
     await page.getByTestId("name-prompt-input").fill("Lighting");
     await page.getByTestId("name-prompt-confirm").click();
@@ -61,5 +61,26 @@ test.describe("Scene Outliner folders", () => {
     // The saved actor reopens inside the renamed folder.
     await expect(folderRow).toHaveAttribute("aria-expanded", "true");
     await expect(actorRow).toHaveAttribute("aria-level", "2");
+  });
+
+  test("opens a row's menu when a finger holds the row", { tag: IPAD_TEST_TAG }, async ({ page, hasTouch }) => {
+    test.skip(!hasTouch, "A finger needs a touch screen.");
+    await openTestProject(page);
+    await openMainScene(page);
+    const actorRow = page.getByTestId("tree-row-actor:actor-1");
+    await expect(actorRow).toBeVisible({ timeout: 15_000 });
+    const box = await actorRow.boundingBox();
+    expect(box).not.toBeNull();
+    const finger = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+    const session = await page.context().newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [finger] });
+    // Nothing opens until the hold has lasted: only then does the menu follow, with the finger still down.
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(page.getByTestId("outliner-duplicate-actor-1")).toBeVisible();
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await session.detach();
+    // Lifting the finger neither picks an item nor closes the menu, and the hold selected nothing.
+    await expect(page.getByTestId("outliner-duplicate-actor-1")).toBeVisible();
+    await expect(actorRow).toHaveAttribute("aria-selected", "false");
   });
 });

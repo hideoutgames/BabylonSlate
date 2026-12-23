@@ -31,7 +31,7 @@ To get the **Target**, find the Scene Streaming actor with [Get Actor of Class](
 ## What a streamed scene brings
 
 - Its actors, placed relative to the streaming actor. Each Scene Streaming actor holds one copy, so several actors can stream the same scene in different places.
-- Actors that its scripts spawn. They are removed when it unloads.
+- Actors and particle effects that its scripts spawn, placed relative to the streaming actor like its own actors, so [Get Actor Location](../scripting/class/get-actor-location.md) of one of its actors is a place to spawn at. They are removed when it unloads.
 - Not its settings. The parent scene keeps its own environment, gravity, camera, post-processing and navigation mesh, and the streamed scene's [Scene Layers](scene-layers.md) are not created.
 
 Unloading removes only that actor's copy, including anything it streamed in itself.

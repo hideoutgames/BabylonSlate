@@ -15,6 +15,7 @@ import {
 } from "./lights-2d";
 import { applyAlbedoTexture, installTextureBytes } from "./mesh-assets";
 import { ResourceCache } from "./resource-cache";
+import { Occluder2DGroup } from "./light-2d-group";
 import { createSpriteQuad } from "./sprite-quad";
 import { Light2DBlock } from "./unlit-lighting-blocks";
 
@@ -106,6 +107,24 @@ describe("pack2DLights", () => {
 });
 
 describe("2D shadow casters", () => {
+  it("keeps an actor's tile loops together, a hole in them not solid, in a turned and scaled actor too", () => {
+    const engine = new NullEngine({ renderWidth: 64, renderHeight: 64, textureSize: 4, deterministicLockstep: false, lockstepMaxSteps: 1 });
+    const scene = new Scene(engine);
+    const square = (half: number) => [-half, -half, half, -half, half, half, -half, half];
+    add2DLight(scene, record({ radius: 10 }, 0, 0));
+    const walls = new Occluder2DGroup(scene);
+    walls.update([{ closed: true, points: square(3), tiles: "solid" }, { closed: true, points: square(2), tiles: "hole" }]);
+    walls.setWorld(Matrix.Scaling(2, 1, 1).multiply(Matrix.RotationZ(Math.PI / 2)));
+    const map = shadowRowReader(scene);
+    bind2DLights(scene, { bindUniformBuffer: () => {} } as unknown as Effect);
+    // A light in the room: shadow starts behind its walls, 3 to the right and twice that up.
+    expect(map(256)).toBeCloseTo(0.3, 2);
+    expect(map(384)).toBeCloseTo(0.6, 2);
+    walls.dispose();
+    scene.dispose();
+    engine.dispose();
+  });
+
   it("poses again only the casters that changed, and redraws the shadows they reach", () => {
     const engine = new NullEngine({ renderWidth: 64, renderHeight: 64, textureSize: 4, deterministicLockstep: false, lockstepMaxSteps: 1 });
     const scene = new Scene(engine);

@@ -1,5 +1,56 @@
 import { describe, expect, it } from "vitest";
-import { findCodeCalls, findCodeMemberModifiers, findCodeNames } from "./code-calls";
+import { findCodeCalls, findCodeMemberModifiers, findCodeNames, namesCodeClass, renameCodeClassName } from "./code-calls";
+
+describe("renameCodeClassName", () => {
+  it.each([
+    ["spawnActor(Flower);", "spawnActor(Rose);"],
+    ["class A extends Flower {\n  near: Flower | null = null;\n  all = new Map<string, Flower>();\n}", "class A extends Rose {\n  near: Rose | null = null;\n  all = new Map<string, Rose>();\n}"],
+    ["const kinds = [Flower, ...Flower];", "const kinds = [Rose, ...Rose];"],
+    ["pick(day ? Flower : Weed);", "pick(day ? Rose : Weed);"],
+    ["log(`${Flower} Flower`);", "log(`${Rose} Flower`);"],
+    // A shorthand property keeps its key.
+    ["place({ Flower, size: 2 });", "place({ Flower: Rose, size: 2 });"],
+  ])("renames the class in %j", (source, renamed) => {
+    expect(renameCodeClassName(source, "Flower", "Rose")).toBe(renamed);
+  });
+
+  it.each([
+    'log("Flower"); // Flower\n/* Flower */',
+    "garden.Flower(1); FlowerBed;",
+    "const sizes = { Flower: 2 };",
+    "class A extends Actor {\n  size = 1\n  Flower = 2;\n  private Flower?: number;\n}",
+    // The source's own class, and a declaration the new name would mean instead.
+    "class Flower extends Actor {}\nspawnActor(Flower);",
+    "const Rose = 1; spawnActor(Flower);",
+    // A name the source declares, imports or exports is its own, not the Class.
+    "const Flower = 1; spawnActor(Flower);",
+    "import { Flower } from \"./garden\";\nspawnActor(Flower);",
+    "export { Flower };",
+    // Names that are never the Class: an enum's member, a label, a private member.
+    "enum Kind { Weed, Flower }",
+    "class A extends Actor {\n  #Flower = 1;\n  run() { Flower: for (;;) { break Flower; } return this.#Flower; }\n}",
+    // The new name is taken without a declaring word before it: a parameter, a destructured variable, a type's use.
+    "function plant(Rose: number) { return Flower; }",
+    "const { Rose } = garden; spawnActor(Flower);",
+    "let next: Rose | null = null; spawnActor(Flower);",
+    // No name code can write.
+    ["spawnActor(Flower);", "3D_Rose"],
+  ] as Array<string | [string, string]>)("leaves %j alone", (entry) => {
+    const [source, to] = typeof entry === "string" ? [entry, "Rose"] : entry;
+    expect(renameCodeClassName(source, "Flower", to)).toBe(source);
+  });
+
+  it("says whether a source names the Class, so that a caller can report a name it could not follow", () => {
+    expect(namesCodeClass("function plant(Rose: number) { return Flower; }", "Flower")).toBe(true);
+    expect(namesCodeClass("let near: Flower | null = null;", "Flower")).toBe(true);
+    for (const source of [
+      'log("Flower"); // Flower',
+      "garden.Flower(1); FlowerBed; const sizes = { Flower: 2 };",
+      "class Flower extends Actor {}\nspawnActor(Flower);",
+      "const Flower = 1; spawnActor(Flower);",
+    ]) expect(namesCodeClass(source, "Flower"), source).toBe(false);
+  });
+});
 
 describe("findCodeMemberModifiers", () => {
   it("reads the modifiers before each member name from the tokens, never from comments, strings or other lines", () => {

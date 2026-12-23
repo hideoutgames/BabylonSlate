@@ -1236,6 +1236,23 @@ describe("an open Code tab's members", () => {
   });
 });
 
+describe("a Code asset whose compiled module does not parse", () => {
+  it("is an error at its line and compiles to nothing, so it does not stop the other scripts from loading", async () => {
+    // Each names what the module itself binds: the Parent it is defined with, and what it calls the engine through.
+    const { bundles, diagnostics } = await compile([
+      { name: "Shadow", parent: "Actor", source: "const Kind = 1;\nconst Actor = 1;\nexport default class Shadow extends Actor {}" },
+      { name: "Scope", parent: "Actor", source: "export default class Scope extends Actor {\n  override beginPlay() { while (false); }\n}\nlet x = 1, __hapticScope = 2;" },
+      { name: "Fine", parent: "Actor", source: "export default class Fine extends Actor {}" },
+    ]);
+    expect(diagnostics.map(({ severity, code, assetGuid, bodyLine, bodyColumn }) => [severity, code, assetGuid, bodyLine, bodyColumn])).toEqual([
+      ["error", "code.syntax", "assets/Shadow.code.hasset", 2, 7],
+      ["error", "code.syntax", "assets/Scope.code.hasset", 4, 12],
+    ]);
+    expect(diagnostics[0]!.message).toBe("Line 2: The compiled class does not parse: Identifier 'Actor' has already been declared.");
+    expect(bundles.map((bundle) => bundle.classId)).toEqual(["Fine"]);
+  });
+});
+
 describe("a Code asset whose .ts file is missing", () => {
   it("compiles to nothing and names the missing file, while the others compile", async () => {
     const tools = await loadCodeTools();
