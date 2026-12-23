@@ -422,10 +422,13 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     publishReleasedSources(options.releaseInitialSources?.());
     const scoped = new Set([...preparedSourceScopes.values()].flatMap((scope) => scope.guids));
     const persistent = options.getSourceControls?.().flatMap((control) => control.type === "loadSceneContent" ? control.assetGuids : []) ?? [];
-    for (const guid of initialSourceGuids) if (!scoped.has(guid)) preparedAssetGuids.delete(guid);
+    const unscoped = [...initialSourceGuids].filter((guid) => !scoped.has(guid));
+    for (const guid of unscoped) preparedAssetGuids.delete(guid);
     initialSourceGuids.clear();
     for (const guid of persistent) if (!scoped.has(guid)) initialSourceGuids.add(guid);
     if (initialSourcesReady) publishAssetStates([...initialSourceGuids], "ready");
+    // Nothing holds the rest any more: a spawn that uses one loads it again first.
+    publishAssetStates(unscoped.filter((guid) => !initialSourceGuids.has(guid)), "unloaded", true);
     for (const guid of preparedScenes.keys()) if (!sceneSourceOwners.has(guid)) preparedScenes.delete(guid);
     for (const guid of preparedSceneReverbs.keys()) if (!sceneSourceOwners.has(guid)) preparedSceneReverbs.delete(guid);
     for (const key of ["textureBytes", "modelBytes", "modelPayloads", "complexMeshes", "spritePayloads", "spriteAnimationPayloads",
