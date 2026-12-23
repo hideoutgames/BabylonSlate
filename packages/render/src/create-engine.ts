@@ -2936,7 +2936,12 @@ function initializeEngine(
       const drawOwner = (key: string, draw: () => boolean, fallback?: () => void) => {
         const pending = pendingPresentations.get(key);
         if (!pending) { draw(); return; }
-        if (presentationFenceWaiting()) return;
+        if (presentationFenceWaiting()) {
+          // Its own attempt drew and is on screen while its fence waits: it draws again like any steady owner, with no
+          // probe, so a new layer never leaves the screen for the frames between its first draw and its acknowledgement.
+          if (pending.rendered && pending.submission && draw()) frameOwners.set(key, pending);
+          return;
+        }
         if (!presentationReady(pending)) {
           pending.rendered = false;
           pending.copied = false;
