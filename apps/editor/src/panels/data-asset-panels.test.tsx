@@ -435,7 +435,7 @@ it("preserves values while overriding a branch to None and returning to its inhe
   view.rerender(<TreeViewFixture />);
   expect(screen.getByText("Untyped Entry")).toBeTruthy();
   expect(screen.queryByLabelText("Damage")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Use Parent Definition" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use Inherited Definition" }));
   await waitFor(() => expect(tree().entries[0]!.definitionGuid).toBeUndefined());
   view.rerender(<TreeViewFixture />);
   expect((screen.getByLabelText("Damage") as HTMLInputElement).value).toBe("25");

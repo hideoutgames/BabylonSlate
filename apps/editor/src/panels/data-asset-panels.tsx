@@ -521,7 +521,7 @@ export function DataTreeValuesPanel(_props: IDockviewPanelProps) {
       <div className="flex flex-col gap-1 px-2 py-1.5">
         <div className="flex items-center gap-1">
           <DefinitionButton label="Entry Definition" assigned={Boolean(definition)} name={definition?.name ?? (effective ? "Missing Definition" : "None")} disabled={readOnly || actions.busy} onClick={() => setDefinitionPicker(true)} />
-          {entry.definitionGuid !== undefined ? <Button variant="ghost" size="sm" className={TOUCH_ACTION} disabled={readOnly || actions.busy} onClick={() => void actions.run(() => state.setEntryDefinition(entry.id, undefined))}>Use Parent Definition</Button> : null}
+          {entry.definitionGuid !== undefined ? <Button variant="ghost" size="sm" className={TOUCH_ACTION} disabled={readOnly || actions.busy} onClick={() => void actions.run(() => state.setEntryDefinition(entry.id, undefined))}>Use Inherited Definition</Button> : null}
         </div>
         <p className="text-xs text-muted-foreground">{definitionSource(state, entry)}</p>
       </div>
