@@ -432,7 +432,11 @@ export interface DocumentContextValue {
   cancelExclusiveSceneOpen: () => void;
   /** Opens or activates a transient tab (a Text Editor tab: no asset, never saved or restored). Returns its id. */
   openTransientDocument: (ref: DocumentRef, setActive?: boolean) => string;
-  closeDocument: (id: string) => void;
+  /**
+   * Closes the tab, unsaved edits included: the caller asks first. A tab that only becomes unsaved while closing (a
+   * Simulation that stops for the close and keeps its changes) stays open instead, and `onUnsaved` is called.
+   */
+  closeDocument: (id: string, options?: { onUnsaved?: () => void }) => void;
   closeDocumentsForPaths: (paths: Iterable<string>) => void;
   /**
    * After an Enum tab removes or renames a member: sets every stored value that

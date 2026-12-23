@@ -607,6 +607,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     sourceControlRef,
     bump,
     recoveryPendingRef,
+    externalChangePending: externalChangePrompt !== null,
     onCodeSourceConflict,
     folderPresence,
   });

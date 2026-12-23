@@ -94,6 +94,24 @@ export function withoutReloadedCode(result: ExternalChangeClassification, reload
   return { ...result, kind, cleanChangedPaths };
 }
 
+/**
+ * The prompt for the open documents `asked` still has to ask about: the ones with unsaved edits first (`dirty`), then
+ * the others (`clean`), so no changed document is left with its old content unasked. Null when nothing is left.
+ */
+export function promptForRemaining(
+  asked: ExternalChangeClassification,
+  dirty: string[],
+  clean: string[],
+): ExternalChangeClassification | null {
+  if (dirty.length === 0 && clean.length === 0) return null;
+  return {
+    kind: dirty.length > 0 ? "dirty-disk" : "reload-clean",
+    changedPaths: asked.changedPaths.filter((path) => dirty.includes(path) || clean.includes(path)),
+    dirtyChangedPaths: dirty,
+    cleanChangedPaths: clean,
+  };
+}
+
 /** Every path a classification found changed, added, deleted or reaching an open document. */
 function classifiedPaths(result: ExternalChangeClassification): string[] {
   return [...result.changedPaths, ...result.dirtyChangedPaths, ...result.cleanChangedPaths];
@@ -358,6 +376,11 @@ export function useExternalChanges({
     runForegroundRescanRef.current = runForegroundRescan;
   }, [runForegroundRescan]);
 
+  /**
+   * Reload Project: `project.json` and every open document without unsaved edits are read again. A document with
+   * unsaved edits is never replaced here: it keeps them, and one whose file changed is asked about next, as is one
+   * that could not be read (the snapshot moves on, so no later rescan reports either).
+   */
   const confirmExternalChangeReloadProject = useCallback(async () => {
     const authoring = documentService.getAuthoringLock();
     if (authoring.readOnly) return;
@@ -365,13 +388,15 @@ export function useExternalChanges({
     if (documentService.getAuthoringLock() !== authoring) return;
     projectSaveState.current.reset(document);
     setProjectDocument(document);
-    const paths = documentService
-      .getOpenDocumentsOrdered()
-      .filter((doc) => isAssetDocumentKind(doc.ref.kind))
-      .map((doc) => doc.ref.path);
-    await reloadDocumentsFromDisk(paths);
+    const open = documentService.getOpenDocumentsOrdered().filter((doc) => isAssetDocumentKind(doc.ref.kind));
+    const unsaved = open.filter((doc) => doc.dirty).map((doc) => doc.ref.path);
+    const failed = await reloadDocumentsFromDisk(open.filter((doc) => !doc.dirty).map((doc) => doc.ref.path)) ?? [];
     await captureMtimeSnapshot();
-    setExternalChangePrompt(null);
+    setExternalChangePrompt((current) => current && promptForRemaining(
+      current,
+      current.dirtyChangedPaths.filter((path) => unsaved.includes(path)),
+      failed,
+    ));
   }, [
     captureMtimeSnapshot,
     documentService,
@@ -385,15 +410,12 @@ export function useExternalChanges({
     async (paths: string[]) => {
       if (documentService.getAuthoringLock().readOnly) return;
       const failed = await reloadDocumentsFromDisk(paths) ?? [];
-      // The next rescan will not report these files again, so the prompt
-      // keeps offering the ones that could not be read.
-      const keep = (list: string[]) => list.filter((path) => failed.includes(path));
-      setExternalChangePrompt((current) => !current || failed.length === 0 ? null : {
-        ...current,
-        changedPaths: keep(current.changedPaths),
-        dirtyChangedPaths: keep(current.dirtyChangedPaths),
-        cleanChangedPaths: keep(current.cleanChangedPaths),
-      });
+      // The next rescan will not report these files again, so the prompt keeps offering the ones that could not be
+      // read, and the changed documents it has not asked about yet (the ones without unsaved edits, after the others).
+      const left = (list: string[]) => list.filter((path) => failed.includes(path) || !paths.includes(path));
+      setExternalChangePrompt((current) => current && promptForRemaining(
+        current, left(current.dirtyChangedPaths), left(current.cleanChangedPaths),
+      ));
     },
     [documentService, reloadDocumentsFromDisk],
   );
@@ -487,7 +509,10 @@ export function useExternalChanges({
       for (const { path } of reads.failed) if (path in previous.assets) nextAssets[path] = previous.assets[path] ?? null;
       mtimeSnapshotRef.current = { assets: nextAssets, projectJson: nextProject };
       // The snapshot has moved on, so the next rescan will not report these again: ask now.
-      if (result.dirtyChangedPaths.length > 0 || (result.kind === "reload-project" && !reloadProject)) setExternalChangePrompt(result);
+      // The documents without unsaved edits are loaded (or held by the failure below), so only the others are asked about.
+      if (result.dirtyChangedPaths.length > 0 || (result.kind === "reload-project" && !reloadProject)) {
+        setExternalChangePrompt({ ...result, cleanChangedPaths: [] });
+      }
       return reads.failed.length > 0 ? fail(reads.failed, null) : null;
     } catch (error) {
       // Stopped before the snapshot moved on: every changed file keeps its old time.
@@ -501,14 +526,19 @@ export function useExternalChanges({
   useLayoutEffect(() => {
     promptRef.current = externalChangePrompt;
   }, [externalChangePrompt]);
-  /** Keep Edits (or closing the prompt): changed Code sources on disk are overwritten by the next save. */
+  /**
+   * Keep Edits (or closing the prompt): changed Code sources on disk are overwritten by the next save. Keeping the
+   * unsaved edits answers only for their documents: the changed ones without unsaved edits are asked about next.
+   */
   const dismissExternalChange = useCallback(() => {
     const prompt = promptRef.current;
+    const next = prompt?.kind === "dirty-disk" ? promptForRemaining(prompt, [], prompt.cleanChangedPaths) : null;
     if (prompt) {
-      const code = [...new Set([...prompt.dirtyChangedPaths, ...prompt.cleanChangedPaths, ...prompt.changedPaths])].filter(isCodeAssetPath);
+      const code = [...new Set([...prompt.dirtyChangedPaths, ...prompt.cleanChangedPaths, ...prompt.changedPaths])]
+        .filter((path) => isCodeAssetPath(path) && !next?.cleanChangedPaths.includes(path));
       if (code.length > 0) void projectService.keepCodeEditsOverDisk(code);
     }
-    setExternalChangePrompt(null);
+    setExternalChangePrompt(next);
   }, [projectService]);
 
   /** Project close: the snapshot and any open reload prompt go with it. */
