@@ -92,6 +92,7 @@ import {
   timelineTrackProblemText,
   type TimelinePropertyContext,
 } from "../lib/timeline-property-catalog";
+import { usePreviewLoopActive } from "../lib/preview-loop";
 import { useTimelinePlayheadTime } from "../lib/timeline-playhead";
 import { laneSelection, timelineRowStructure, timelineRowValues, trackKeyRefs, type TimelineRowModel } from "../lib/timeline-rows";
 import {
@@ -162,9 +163,9 @@ function TransportButton({ label, shortcut, onClick, disabled, children, testId 
 }
 
 /** Timeline mode: the selected clip's keyframe timeline. */
-export function TimelinePanel(_props: IDockviewPanelProps) {
-  void _props;
+export function TimelinePanel({ api }: IDockviewPanelProps) {
   const { scene, clips, clip, commitClip, tools, proxies } = useTimelineClip();
+  const shown = usePreviewLoopActive(api);
   if (!scene || !clip) {
     return <PanelFrame>
       <Empty className="h-full gap-3 p-4" data-testid="scene-timeline-panel">
@@ -176,16 +177,18 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
       </Empty>
     </PanelFrame>;
   }
-  return <ClipTimeline key={clip.id} scene={scene} clip={clip} commitClip={commitClip} tools={tools} proxies={proxies} />;
+  return <ClipTimeline key={clip.id} scene={scene} clip={clip} commitClip={commitClip} tools={tools} proxies={proxies} shown={shown} />;
 }
 
-function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
+function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }: {
   scene: SerializedScene;
   clip: SerializedTimelineClip;
   commitClip: (clip: SerializedTimelineClip) => void;
   tools: ReturnType<typeof useSceneTools>;
   /** A clip asset's: every row is a proxy, kept while the proxy exists. */
   proxies?: boolean;
+  /** The window is on screen and no game covers it: playback runs only then. */
+  shown: boolean;
 }) {
   const session = useEditorSessionState();
   const keybinds = useKeybindings();
@@ -257,9 +260,10 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
     [assetName, rowStructure, time],
   );
 
-  // Playback previews the clip at its Play Rate; it stops at the end unless Loop is on.
+  // Playback previews the clip at its Play Rate; it stops at the end unless Loop is on. While the
+  // window is hidden it only waits, and goes on from the same time once shown.
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || !shown) return;
     let frame = 0;
     let last = performance.now();
     if (playhead.get() >= clipRef.current.length) playhead.set(0);
@@ -279,7 +283,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [looping, playhead, playing]);
+  }, [looping, playhead, playing, shown]);
 
   const selectedTrackRefs = useCallback((): TrackKeyRef[] =>
     [...selection].map((id) => keyRefFromId(id)).map((ref) => ({ trackId: ref.rowId, keyId: ref.keyId })), [selection]);

@@ -22,8 +22,12 @@ const harness = vi.hoisted(() => ({
 }));
 const assets = [{ path: "assets/Swing.timelineclip3d.hasset", header: { type: "TimelineClip3D", guid: "swing", name: "Door Swing" } }];
 
-vi.mock("../context/document-workspace-context", () => ({ useDocumentWorkspace: () => ({ documentId: DOC }) }));
+vi.mock("../context/document-workspace-context", () => ({
+  useDocumentWorkspace: () => ({ documentId: DOC }),
+  useOptionalDocumentWorkspace: () => ({ documentId: DOC }),
+}));
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
+  activeDocumentId: DOC,
   get openDocuments() {
     return [{ id: DOC, ref: { kind: "timeline-clip-3d", path: "assets/Swing.timelineclip3d.hasset" }, content: harness.content }];
   },
