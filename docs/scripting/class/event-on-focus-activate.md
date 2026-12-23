@@ -16,3 +16,4 @@ Runs when the focused 2D element is activated from the keyboard or gamepad.
 
 - Fires when the activate input is released while the element still has focus.
 - Pointer clicks and taps on a **2D Button** raise [**Event On Click**](event-on-click.md) instead.
+- To run it from another script, such as a Scene Layer Script, drag from the actor's **Get** node and choose **Assign On Focus Activate** ([React to an actor's events](../scene-scripts.md#react-to-an-actors-events)).

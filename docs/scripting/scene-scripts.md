@@ -39,6 +39,16 @@ Under **Scene Timeline Clips**, [Get Scene Timeline Clip](class/get-scene-timeli
 
 In a Scene Layer Script, [Set Actor Z-Order](class/set-actor-z-order.md) with a **Get Scene Actor** node on **Actor** moves that actor in front of or behind the others, and [Set Scene Layer Z-Order](class/set-scene-layer-z-order.md) with **Self** on **Layer** moves this copy of the layer above or below the other layers ([Z-Order](../scenes/scene-layers.md#z-order)).
 
+## React to an actor's events
+
+A button's click or a slider's change is an event of the placed actor. To run part of the script when it happens:
+
+1. Add the actor's node, such as **Get Volume Slider**, and drag from its output pin.
+2. Search for the event and choose **Assign On Value Changed**. It adds a [Bind Event](class/bind-event-to-event-dispatcher.md) node and a custom event with the new value, wired together.
+3. Connect **Event Begin Play** to the Bind node, so it listens from the start.
+
+The same reference has the component's functions and variables, such as **Set Value**, so you need no second node for them. Drag from the actor, not from its component: **Get 2D Slider (Volume Slider)** has the functions and variables, but not the events. This works for a [default actor](../scenes/actors.md#default-actors), as **Place Actors** makes them. A Class of your own handles its components' events in its own graph.
+
 ## Reach a Scene Layer Script from another graph
 
 Another graph reaches a Scene Layer Script's variables and functions through a reference to that layer:

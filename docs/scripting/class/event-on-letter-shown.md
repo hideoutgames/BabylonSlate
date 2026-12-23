@@ -23,3 +23,4 @@ Runs when a letter of a 2D Rich Text starts appearing.
 - Does not run while **Appear Modes** is Off, because the text then shows at once.
 - Runs after the reveal has moved for that tick, so the text's **Appear Progress** is already up to date.
 - Belongs to a **2D Rich Text** component. See [2D Rich Text](../../components/2d-rich-text.md#reveal-events).
+- To run it from another script, such as a Scene Layer Script, drag from the actor's **Get** node and choose **Assign On Letter Shown** ([React to an actor's events](../scene-scripts.md#react-to-an-actors-events)).
