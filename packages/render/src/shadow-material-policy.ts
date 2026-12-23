@@ -230,8 +230,7 @@ function staticCutoutNode(nodeType: string): boolean {
  * `STATIC_CUTOUT_NODES`, none of them a Per Instance parameter (each mesh's own value, written without notice).
  */
 export function hasStaticShadowCutout(plan: MaterialBuildPlan): boolean {
-  if (plan.domain !== "surface" || plan.blendMode !== "masked" || plan.cost.customBlocks > 0 || !plan.outputFlags.identityWorldPositionOffset)
-    return false;
+  if (!hasInPlaceShadowCutout(plan)) return false;
   const operations = new Map(plan.operations.map((operation) => [operation.id, operation]));
   const seen = new Set<string>();
   const pending: MaterialOperand[] = [];
@@ -247,6 +246,30 @@ export function hasStaticShadowCutout(plan: MaterialBuildPlan): boolean {
     for (const input of Object.values(operation.inputs)) pending.push(input);
   }
   return true;
+}
+
+/**
+ * Whether a Masked Surface plan cuts the mesh's own shape, whatever its Alpha Clip reads (Time too): the stock vertex
+ * stage (identity World Position Offset, no Custom GLSL), so its shadow never leaves the mesh's bounds.
+ */
+export function hasInPlaceShadowCutout(plan: MaterialBuildPlan): boolean {
+  return plan.domain === "surface" && plan.blendMode === "masked" && plan.cost.customBlocks === 0 && plan.outputFlags.identityWorldPositionOffset;
+}
+
+/** Masked Materials whose plan passed `hasInPlaceShadowCutout`. */
+const inPlaceCutouts = new WeakSet<Material>();
+
+/** Compiler-only: a Masked Material whose plan `hasInPlaceShadowCutout` vouches for. */
+export function registerInPlaceShadowCutout(material: NodeMaterial): void {
+  inPlaceCutouts.add(material);
+}
+
+/**
+ * Whether `mesh`'s shadow, though its cutout can change without notice, stays within the mesh's bounds: a registered
+ * Masked Material drawn by its own authored shadow wrapper on geometry nothing deforms beyond them (`canCacheShadowMesh`).
+ */
+export function cutsShadowInPlace(material: Material, mesh: AbstractMesh): boolean {
+  return inPlaceCutouts.has(material) && canCacheShadowMesh(mesh) && inPlaceDepthMaterial(material) !== null;
 }
 
 /** Masked Materials whose plan passed `hasStaticShadowCutout`. */
@@ -268,6 +291,16 @@ function cutoutDepthMaterial(material: Material): NodeMaterial | null {
   if (!(wrapper instanceof AuthoredShadowDepthWrapper) || isCageOnlyShadowWrapper(wrapper)) return null;
   const depth = wrapper.baseMaterial;
   return depth.constructor === NodeMaterial ? (depth as NodeMaterial) : null;
+}
+
+/** `cutoutDepthMaterial`, while nothing on it or on the Material can move vertices off the mesh's bounds; else null. */
+function inPlaceDepthMaterial(material: Material): NodeMaterial | null {
+  const depth = cutoutDepthMaterial(material);
+  // Babylon types the resolver as always set; it is unset until someone replaces the shader names.
+  if (!depth || (depth.customShaderNameResolve as unknown) || depth.pluginManager?._plugins.some((plugin) => !nativePlugins.has(plugin.constructor)))
+    return null;
+  const padding = Number(material.metadata?.boundsPadding ?? 0);
+  return Number.isFinite(padding) && padding <= 0 ? depth : null;
 }
 
 /**
@@ -299,13 +332,9 @@ const cacheableCutoutTexture = (texture: unknown): boolean =>
 function canCacheCutoutShadowFor(material: Material, mesh: AbstractMesh): boolean {
   const constructor: unknown = material.constructor;
   if (!cutouts.has(material) || constructor !== NodeMaterial) return false;
-  const depth = cutoutDepthMaterial(material);
-  // Babylon types the resolver as always set; it is unset until someone replaces the shader names.
-  if (!depth || (depth.customShaderNameResolve as unknown) || depth.pluginManager?._plugins.some((plugin) => !nativePlugins.has(plugin.constructor)))
-    return false;
-  const padding = Number(material.metadata?.boundsPadding ?? 0);
+  const depth = inPlaceDepthMaterial(material);
   return (
-    Number.isFinite(padding) && padding <= 0 &&
+    depth !== null &&
     material.alpha === 1 &&
     material.transparencyMode === Material.MATERIAL_ALPHATEST &&
     !material.needAlphaBlendingForMesh(mesh) &&

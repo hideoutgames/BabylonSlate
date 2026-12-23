@@ -77,13 +77,15 @@ import { createTilemapMeshes } from "@haptic/render/editor-proofs";
 
 /**
  * The shadow maps' savings as before them, from the current; returns the restore. Every cascade of a sun's atlas map
- * redraws whenever the map does (`AtlasCascadedShadowGenerator.keepsCascade`), a mesh whose owner notifies its writes
+ * redraws whenever the map does (`AtlasCascadedShadowGenerator.keepsCascade`) and whole (`redrawArea`), a mesh whose owner notifies its writes
  * (a sprite quad, a tilemap chunk) changes on its own, and a spot light's casters are tested against its range alone.
  */
 function referenceShadowRefresh(): () => void {
   const cascades = AtlasCascadedShadowGenerator.prototype;
   const keepsCascade = cascades.keepsCascade;
   cascades.keepsCascade = () => false;
+  const redrawArea = cascades.redrawArea;
+  cascades.redrawArea = () => null;
   const refresh = ShadowMapRefresh.prototype as unknown as {
     tracksGeometryWrites(mesh: Mesh): boolean;
     shadowCone(...args: unknown[]): unknown;
@@ -96,6 +98,7 @@ function referenceShadowRefresh(): () => void {
   refresh.shadowCone = () => null;
   return () => {
     cascades.keepsCascade = keepsCascade;
+    cascades.redrawArea = redrawArea;
     refresh.tracksGeometryWrites = tracksGeometryWrites;
     refresh.shadowCone = shadowCone;
   };
@@ -587,6 +590,38 @@ export async function runMainPassExactnessProof(options: {
     await settledFrame();
     const rewrittenTiles = counts.tiles - tilesBefore;
     const rewritten = await read();
+    // A cutout whose holes move without notice (a Per Instance parameter shifts them), standing among the other casters:
+    // every map it reaches draws in each frame, a sun cascade only where it stands. The holes move, and the images follow.
+    const cutDocument = createDefaultMaterialDocument("cutout");
+    cutDocument.blendMode = "masked";
+    cutDocument.twoSided = true;
+    cutDocument.alphaCutoff = 0.35;
+    cutDocument.nodes.push(
+      { id: "shift", type: "param.float", position: { x: 0, y: 0 }, properties: { name: "Shift", value: [0], perInstance: true } },
+      { id: "cells", type: "noise.voronoi", position: { x: 0, y: 0 }, properties: {} },
+    );
+    cutDocument.edges.push(
+      { id: "shift-cells", sourceNodeId: "shift", sourcePinId: "out", targetNodeId: "cells", targetPinId: "offset" },
+      { id: "cells-output", sourceNodeId: "cells", sourcePinId: "out", targetNodeId: "output", targetPinId: "alphaClip" },
+    );
+    const cutPlan = lowerMaterialDocument(cutDocument);
+    if (!cutPlan.ok) throw new Error("cutout did not lower");
+    const cutCompiled = compileMaterialPlan(cutPlan.plan, { scene, name: "cutout" });
+    if (!cutCompiled.ok) throw new Error("cutout did not compile");
+    await cutCompiled.ready;
+    const cutout = MeshBuilder.CreatePlane("cutout", { size: 170 }, scene);
+    cutout.position.set(-20, 130, 170);
+    cutout.rotation.y = 0.4;
+    cutout.material = cutCompiled.material;
+    for (let index = 0; index < 4; index++) await settledFrame();
+    const texelsBefore = counts.texels;
+    drawn = 0;
+    for (const shift of [1.3, 2.6, 4.1]) {
+      setMeshInstanceParameters(cutout, cutCompiled.material, new Map([["Shift", { kind: "float" as const, value: shift }]]));
+      await settledFrame();
+    }
+    const cutTexelsPerFrame = (counts.texels - texelsBefore) / drawn;
+    const cut = await read();
     captures.dispose();
     view.dispose();
     let settled = false;
@@ -597,7 +632,7 @@ export async function runMainPassExactnessProof(options: {
       await new Promise<void>((resolve) => setTimeout(resolve, 16));
     }
     await released;
-    return { still, moved, rewritten, rewrittenTiles, stillTexelsPerFrame, glFrame, movedCounters, renderer: engine.getGlInfo().renderer };
+    return { still, moved, rewritten, cut, rewrittenTiles, stillTexelsPerFrame, cutTexelsPerFrame, glFrame, movedCounters, renderer: engine.getGlInfo().renderer };
   } finally {
     block._buildBlock = build;
     controller.applyViewRefresh = applyViewRefresh;

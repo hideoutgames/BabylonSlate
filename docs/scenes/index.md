@@ -57,7 +57,7 @@ A selected 3D actor is outlined around its shape. A selected 2D element is outli
 
 As you zoom out, the grid fades its finest lines and adds coarser ones every 10, 100 and 1,000 cells, so it stays readable from up close to far above the scene. The red line is the X axis and the blue line the Z axis (green Y in 2D).
 
-**Camera Speed** sets how fast the editor camera flies, in world units per second. From **Viewport Settings** it opens beside the menu; from a hold or right-click on **Game Camera**, it opens as a small popup under the button. Like **Grid Settings**, a change applies when you press Enter or close it by tapping outside, and an invalid value is never saved.
+**Camera Speed** sets how fast the editor camera flies, in world units per second. The speed holds at low frame rates too, down to 4 frames per second. From **Viewport Settings** it opens beside the menu; from a hold or right-click on **Game Camera**, it opens as a small popup under the button. Like **Grid Settings**, a change applies when you press Enter or close it by tapping outside, and an invalid value is never saved.
 
 **Camera Speed** (default 800 units, 8 m, per second), **Joystick** (default on), **Disable Joystick in 2D Views** (default on), **Drop Distance** (default 1,000,000 units, 10 km), **Place on Surfaces** (default on), **Placement Trace Distance** (default 2500 units, 25 m) and **Stack New 2D Actors** (default **Disabled**) are in **Engine Settings > Viewport**. See [Place an actor](actors.md#place-an-actor) and [Draw order](../2d/index.md#draw-order).
 

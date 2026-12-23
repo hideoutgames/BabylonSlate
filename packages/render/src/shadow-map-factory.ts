@@ -13,7 +13,10 @@ import { Plane } from "@babylonjs/core/Maths/math.plane";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { SHADOW_FAR_CASTER_MIN_TEXELS, SHADOW_HALF_TILE_CASCADES, UNITS_PER_METRE, type ShadowSettings } from "@haptic/core";
-import { AtlasCascadedShadowGenerator, AtlasShadowGenerator, createAtlasCascadedShadowGenerator, createAtlasShadowGenerator, shadowAtlasRenderTarget, shadowTileSize } from "./shadow-atlas";
+import {
+  AtlasCascadedShadowGenerator, AtlasShadowGenerator, createAtlasCascadedShadowGenerator, createAtlasShadowGenerator, shadowAtlasRenderTarget,
+  shadowTileSize, type CascadeArea,
+} from "./shadow-atlas";
 import { readinessProbeListScope } from "./readiness-scope";
 import { shadowDebugOff } from "./shadow-debug";
 import { casterWithinShadowRange, castsNoShadowDepth, deformsWithinBounds, hasDeformingShadowBounds } from "./shadow-mesh-policy";
@@ -332,6 +335,8 @@ export function createShadowGenerator(
           : generator.getTransformMatrix();
       if (!transform) return null;
       Frustum.GetPlanesToRef(transform, planes);
+      const area = generator instanceof AtlasCascadedShadowGenerator ? generator.takePassArea() : null;
+      if (area) narrowToArea(planes, transform.m, area);
       activePlanes =
         directionalLight && slot.entry.settings!.filter === "pcf"
           ? upstream
@@ -410,6 +415,15 @@ export function createShadowGenerator(
     return !box || !boxOutside(box, activePlanes);
   };
   return generator;
+}
+
+/** Moves the side planes of a cascade's view (`Frustum.GetPlanesToRef` of its orthographic `transform`) in to `area` of it. */
+function narrowToArea(planes: readonly Plane[], transform: ArrayLike<number>, area: CascadeArea): void {
+  const x = Math.hypot(transform[0]!, transform[4]!, transform[8]!), y = Math.hypot(transform[1]!, transform[5]!, transform[9]!);
+  planes[2]!.d = (transform[12]! - area.minX) / x;
+  planes[3]!.d = (area.maxX - transform[12]!) / x;
+  planes[4]!.d = (area.maxY - transform[13]!) / y;
+  planes[5]!.d = (transform[13]! - area.minY) / y;
 }
 
 /** Whether `box` lies wholly behind one of `planes`: nothing of it is in the volume they bound. */

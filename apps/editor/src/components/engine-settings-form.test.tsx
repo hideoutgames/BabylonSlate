@@ -45,6 +45,19 @@ describe("EngineSettingsForm Reset", () => {
     expect(onChange).toHaveBeenLastCalledWith({ focusKeepPanels: { ...focusKeepPanels, scene: defaults.focusKeepPanels.scene } });
   });
 
+  it("removes the stored Debugger settings once their last changed row is reset", () => {
+    const onChange = vi.fn();
+    const defaults = defaultEngineSettings();
+    const bothChanged = { ...defaults.debuggerDefaults, pauseOnPlay: true, keepSimulationChanges: true };
+    const view = render(<EngineSettingsForm settings={{ ...defaults, debuggerDefaults: bothChanged }} onChange={onChange} categoryId="debugger" />);
+    fireEvent.click(view.getByRole("button", { name: "Reset Pause on Play" }));
+    const oneChanged = { ...bothChanged, pauseOnPlay: false };
+    expect(onChange.mock.lastCall).toStrictEqual([{ debuggerDefaults: oneChanged }]);
+    view.rerender(<EngineSettingsForm settings={{ ...defaults, debuggerDefaults: oneChanged }} onChange={onChange} categoryId="debugger" />);
+    fireEvent.click(view.getByRole("button", { name: "Reset Keep Simulation Changes" }));
+    expect(onChange.mock.lastCall).toStrictEqual([{ debuggerDefaults: undefined }]);
+  });
+
   it("offers nothing to reset on a new installation", () => {
     for (const categoryId of ["interface", "accessibility", "undo", "debugger", "viewport", "scalability", "assets", "thumbnails", "graph", "focus"] as const) {
       const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={() => {}} categoryId={categoryId} />);

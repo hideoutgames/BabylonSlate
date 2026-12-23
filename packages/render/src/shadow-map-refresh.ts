@@ -13,10 +13,12 @@ import type { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
-import { AtlasCascadedShadowGenerator, shadowTileSize } from "./shadow-atlas";
+import { AtlasCascadedShadowGenerator, shadowTileSize, type CascadeArea } from "./shadow-atlas";
 import { isShadowDistanceCulled } from "./shadow-caster-list";
 import { castsIntoCascade } from "./shadow-caster-size";
-import { canCacheShadowMaterial, canCacheShadowMaterialFor, canCacheShadowMesh, isStaticShadowCutout, writeCutoutShadowState } from "./shadow-material-policy";
+import {
+  canCacheShadowMaterial, canCacheShadowMaterialFor, canCacheShadowMesh, cutsShadowInPlace, isStaticShadowCutout, writeCutoutShadowState,
+} from "./shadow-material-policy";
 import { hasRevisionTrackedCableGeometry } from "./cable-mesh";
 import { hasRevisionTrackedDynamicMesh } from "./dynamic-runtime-mesh";
 import { hasRevisionTrackedLandscapeGeometry } from "./landscape-mesh";
@@ -79,6 +81,9 @@ const MAX_CHANGE_LOG = 1 << 14;
 
 /** Every cascade's bit: a cascaded map has at most four. */
 const ALL_CASCADES = 0xf;
+
+/** Texels a cascade's redrawn part keeps around the casters it is redrawn for (`ShadowMapRefresh.addCascadeAreas`). */
+const AREA_MARGIN_TEXELS = 2;
 
 /** How the caster walks went, counted since the refresh was made (`ShadowMapRefresh.journalDiagnostics`). */
 export interface ShadowJournalDiagnostics {
@@ -377,6 +382,13 @@ export class ShadowMapRefresh {
    * or change on their own, and every one when the camera, fit, light or settings changed (`trackCascades`).
    */
   private cascadeChanges = ALL_CASCADES;
+  /**
+   * Per cascade of `cascadeChanges`, the part of its tile that can have changed, null for all of it: the shadows of
+   * casters that change on their own without leaving their bounds (`cutsShadowInPlace`), when nothing else did.
+   */
+  private readonly cascadeAreas: (CascadeArea | null)[] = [];
+  /** `cascadeAreas`' own records, one per cascade, written over in place. */
+  private readonly areaRecords: CascadeArea[] = [];
   /** Per cascaded map, each cascade's casters as it last read them (`trackCascades`). */
   private readonly cascadeCasters = new WeakMap<RenderTargetTexture, Snapshot[]>();
   /** Scratch for a full walk after a journal walk: each automatic-LOD caster's level as the journal walk found it. */
@@ -1249,6 +1261,7 @@ export class ShadowMapRefresh {
     this.cascadeQuiet = false;
     // Every cascade, unless `trackCascades` finds which changed.
     this.cascadeChanges = ALL_CASCADES;
+    this.cascadeAreas.length = 0;
     if (continuous) {
       region.addAll();
     } else if (cascadedSun) {
@@ -1284,7 +1297,7 @@ export class ShadowMapRefresh {
     // An atlas sun map redraws only the cascades this refresh found changed (`trackCascades`); the others keep their
     // tiles. Any other reset of its counter redraws every cascade.
     if (cascadedSun instanceof AtlasCascadedShadowGenerator) {
-      cascadedSun.refreshCascades(continuous || state.changed ? this.cascadeChanges : 0, this.refreshMap);
+      cascadedSun.refreshCascades(continuous || state.changed ? this.cascadeChanges : 0, this.refreshMap, this.cascadeAreas);
     } else this.refreshMap();
     this.refreshTarget = this.refreshState = null;
     // No completion observer: readiness probes also emit onAfterUnbind without
@@ -1385,8 +1398,14 @@ export class ShadowMapRefresh {
     const all = (1 << count) - 1;
     const cascades = this.cascadeSnapshots(map, count);
     for (let cascade = 0; cascade < cascades.length; cascade++) cascades[cascade]!.begin();
-    // The cascades reached by a caster that changes on its own.
+    // The cascades reached by a caster that changes on its own, and those where one can change anywhere in them.
     let live = 0;
+    let liveAnywhere = matrices.length ? 0 : all;
+    for (let cascade = 0; cascade < count; cascade++) {
+      const area = (this.areaRecords[cascade] ??= { minX: 0, minY: 0, maxX: 0, maxY: 0 });
+      area.minX = area.minY = Infinity;
+      area.maxX = area.maxY = -Infinity;
+    }
     let continuous = false;
     const eye = camera?.globalPosition;
     const orthographic = camera?.mode === Camera.ORTHOGRAPHIC_CAMERA;
@@ -1442,6 +1461,8 @@ export class ShadowMapRefresh {
       if (record.unsafe) {
         continuous = true;
         live |= reach;
+        if (record.bounded && matrices.length && cutsShadowInPlace(mesh.material ?? mesh.getScene().defaultMaterial, mesh)) this.addCascadeAreas(mesh, reach);
+        else liveAnywhere |= reach;
       }
       state.value(mesh);
       state.value(record.revision);
@@ -1459,9 +1480,29 @@ export class ShadowMapRefresh {
       const snapshot = cascades[cascade]!;
       snapshot.end();
       if (snapshot.changed) changes |= 1 << cascade;
+      this.cascadeAreas[cascade] = everywhere || snapshot.changed || liveAnywhere & (1 << cascade) ? null : this.areaRecords[cascade]!;
     }
     this.cascadeChanges = everywhere ? ALL_CASCADES : changes;
     return continuous;
+  }
+
+  /**
+   * Widens the part to redraw of each cascade in `reach` (a bit each) by what `mesh` can draw into it: its bounding
+   * sphere in the cascade's rectangle, which the shadow bias, along the light's own ray, does not move it out of.
+   */
+  private addCascadeAreas(mesh: AbstractMesh, reach: number): void {
+    const { centerWorld: center, radiusWorld: radius } = mesh.getBoundingInfo().boundingSphere;
+    for (let cascade = 0; cascade < this.cascadeMatrices.length; cascade++) {
+      if (!(reach & (1 << cascade))) continue;
+      const m = this.cascadeMatrices[cascade]!, area = this.areaRecords[cascade]!;
+      const margin = 2 * AREA_MARGIN_TEXELS / this.cascadeSizes[cascade]!;
+      const x = center.x * m[0]! + center.y * m[4]! + center.z * m[8]! + m[12]!, width = radius * this.cascadeScales[2 * cascade]! + margin;
+      const y = center.x * m[1]! + center.y * m[5]! + center.z * m[9]! + m[13]!, height = radius * this.cascadeScales[2 * cascade + 1]! + margin;
+      area.minX = Math.min(area.minX, x - width);
+      area.maxX = Math.max(area.maxX, x + width);
+      area.minY = Math.min(area.minY, y - height);
+      area.maxY = Math.max(area.maxY, y + height);
+    }
   }
 
   /** A cascaded map's per-cascade caster snapshots (`trackCascades`), made afresh when its cascade count changes. */

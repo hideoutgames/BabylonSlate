@@ -26,7 +26,7 @@ function heldStore() {
   const pending: Array<() => void> = [];
   const store: AppSettingsStore = {
     load: async () => structuredClone(settings),
-    save: async (next) => { settings = structuredClone(next); },
+    save: async (next) => { settings = { ...defaultEngineSettings(), ...structuredClone(next) }; },
     update: (mutate) => {
       const next = structuredClone(settings);
       mutate(next);

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyScalabilityPatch,
   normalizeScalabilitySettings,
@@ -12,7 +12,17 @@ import {
   engineSettingsSchema,
 } from "./app-settings";
 import { MemoryAppSettingsStore } from "./test-support/memory-app-settings";
+import { ElectronAppSettingsStore } from "./electron-app-settings";
+import { PreferencesAppSettingsStore } from "./preferences-app-settings";
 import { WebAppSettingsStore } from "./web-app-settings";
+
+const preferences = vi.hoisted(() => new Map<string, string>());
+vi.mock("@capacitor/preferences", () => ({
+  Preferences: {
+    get: async ({ key }: { key: string }) => ({ value: preferences.get(key) ?? null }),
+    set: async ({ key, value }: { key: string; value: string }) => { preferences.set(key, value); },
+  },
+}));
 
 describe("app settings", () => {
   it("migrates local diagnostic preferences without changing an explicit trace budget or arming collection", () => {
@@ -526,5 +536,70 @@ describe("app settings", () => {
     localStorage.setItem("haptic:engine-settings", "{not-json");
     const store = new WebAppSettingsStore();
     expect((await store.load()).undoHistoryLength).toBe(50);
+  });
+});
+
+describe("stored app settings", () => {
+  const KEY = "haptic:engine-settings";
+  let electronFile: string | null = null;
+  const stores = {
+    web: { create: () => new WebAppSettingsStore(), read: () => localStorage.getItem(KEY), write: (json: string) => localStorage.setItem(KEY, json) },
+    preferences: { create: () => new PreferencesAppSettingsStore(), read: () => preferences.get(KEY) ?? null, write: (json: string) => void preferences.set(KEY, json) },
+    electron: {
+      create: () => new ElectronAppSettingsStore({
+        readSettings: async () => electronFile,
+        writeSettings: async (json) => { electronFile = json; },
+      }),
+      read: () => electronFile,
+      write: (json: string) => { electronFile = json; },
+    },
+  };
+  beforeEach(() => {
+    localStorage.clear();
+    preferences.clear();
+    electronFile = null;
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  describe.each(Object.entries(stores))("%s", (_name, { create, read, write }) => {
+    it("keeps the saved setting and gives the rest the defaults of the build and device that load them", async () => {
+      await create().update((settings) => { settings.debugMode = true; });
+      expect(JSON.parse(read()!)).toEqual({ debugMode: true });
+      // A phone's default Scalability is Medium where this test's desktop starts at High.
+      vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", maxTouchPoints: 5 });
+      const loaded = await create().load();
+      expect(loaded.debugMode).toBe(true);
+      expect(loaded.scalability.quality.geometry.preset).toBe("medium");
+    });
+
+    it("removes a setting assigned undefined and reports its default", async () => {
+      write(JSON.stringify({ viewportFlySpeed: 8, compactMode: true, undoHistoryLength: 75 }));
+      const changed = vi.fn();
+      window.addEventListener(KEY, changed);
+      const next = await create().update((settings) => { Object.assign(settings, { viewportFlySpeed: undefined, compactMode: undefined }); });
+      window.removeEventListener(KEY, changed);
+      expect(JSON.parse(read()!)).toEqual({ undoHistoryLength: 75 });
+      expect([next.viewportFlySpeed, next.undoHistoryLength]).toEqual([800, 75]);
+      // A listener merges the event over what it holds, so a removed optional setting must be in it.
+      const { detail } = changed.mock.calls[0]![0] as CustomEvent<Record<string, unknown>>;
+      expect("compactMode" in detail && detail.compactMode === undefined).toBe(true);
+    });
+
+    it("keeps a value set on purpose that equals the default", async () => {
+      await create().update((settings) => { settings.viewportFlySpeed = 800; });
+      await create().update((settings) => { settings.undoHistoryLength = 75; });
+      expect(JSON.parse(read()!)).toEqual({ viewportFlySpeed: 800, undoHistoryLength: 75 });
+    });
+
+    it("stores a setting edited in place", async () => {
+      await create().update((settings) => {
+        settings.seenReleaseVersions.push("1.2.3");
+        settings.debuggerDefaults.pauseOnPlay = true;
+      });
+      const stored = JSON.parse(read()!) as Record<string, unknown>;
+      expect(Object.keys(stored).sort()).toEqual(["debuggerDefaults", "seenReleaseVersions"]);
+      expect(stored.seenReleaseVersions).toEqual(["1.2.3"]);
+      expect((await create().load()).debuggerDefaults.pauseOnPlay).toBe(true);
+    });
   });
 });

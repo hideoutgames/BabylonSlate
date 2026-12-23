@@ -159,7 +159,7 @@ export function KeybindSettings({
           size="sm"
           disabled={!customized}
           data-testid="keybinds-reset-all"
-          onClick={() => void onChange({ keybinds: {} })}
+          onClick={() => void onChange({ keybinds: undefined })}
         >
           <RotateCcwIcon data-icon="inline-start" />
           Reset All
