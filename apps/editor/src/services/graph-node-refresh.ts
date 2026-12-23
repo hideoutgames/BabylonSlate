@@ -30,6 +30,7 @@ import {
   REROUTE_NODE_TYPE,
   pinDefaultPropertyKey,
   type GraphPin,
+  objectRef,
   ENUM_TYPED_NODE_IDS,
   enumTypedNodeTitle,
   STRUCT_TYPED_NODE_IDS,
@@ -39,7 +40,7 @@ import {
   structFieldNodeArrayPinId,
   structFieldNodePickedField,
 } from "@haptic/scripting";
-import { ENGINE_CLASS_SCRIPT_APIS } from "@haptic/object-model";
+import { ENGINE_CLASS_SCRIPT_APIS, codeBaseIsReferencedObject } from "@haptic/object-model";
 import {
   CREATE_EVENT_NODE_TYPE_ID,
   pinDefaultClassId,
@@ -80,6 +81,7 @@ import {
   type DataGraphAssetEntry,
 } from "../lib/data-graph";
 import { rerouteNodeIdLookup, wiredSource } from "../lib/reroute-wires";
+import { parentLookup } from "./graph-class-symbols";
 import type { SpawnVariableLookup } from "./spawn-variables";
 import { globalEventNodePins, type GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 
@@ -157,6 +159,8 @@ export function shouldRegeneratePins(typeId: string): boolean {
     typeId === "variables.set" ||
     typeId === "variables.getValidated" ||
     typeId === "component.getNamed" ||
+    // Typed as the graph's Class (`withSelfClassPins`).
+    typeId === "actor.getSelf" ||
     // Cast, Create Object, Spawn Actor and the rest type an output from their selector.
     SELECTOR_TYPED_OUTPUT_NODES.has(typeId) ||
     typeId === SUBSYSTEM_GET_NODE_ID ||
@@ -583,6 +587,23 @@ export function withSoftVariablePins<T extends { id: string; kind: string; soft?
   }
   if (!declaration || !isSoftLoading(declaration) || !carriesLoadingPolicy(declaration)) return pins;
   return pins.map((pin) => (pin.kind === "data" && VARIABLE_VALUE_PIN_IDS.has(pin.id) ? { ...pin, soft: true } : pin));
+}
+
+/**
+ * Get Self's output, typed as the graph's own Class. It keeps the catalog's Actor where `ctx.self` is not an object of
+ * that Class (a Behaviour Tree node and an Animation Graph run on an actor, a library on none) and where the Class's
+ * ancestry is unknown, which nothing could judge.
+ */
+export function withSelfClassPins<T extends { type: unknown }>(
+  typeId: string,
+  pins: T[],
+  options: Pick<HydrateGraphOptions, "classId" | "parentOf"> | undefined,
+): T[] {
+  const classId = options?.classId;
+  if (typeId !== "actor.getSelf" || !classId) return pins;
+  const lineage = walkAncestry(classId, parentLookup(options.parentOf));
+  if (!lineage.includes("Object") || !lineage.every(codeBaseIsReferencedObject)) return pins;
+  return pins.map((pin) => ({ ...pin, type: objectRef(classId) }));
 }
 
 /**
