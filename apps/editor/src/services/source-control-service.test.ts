@@ -735,11 +735,12 @@ describe("SourceControlService", () => {
 
   it("shows a lock someone else takes after the document opened: read-only until Edit Anyway, or only the banner over unsaved edits", async () => {
     const [clean, edited, closed] = ["assets/clean.scene.hasset", "assets/edited.scene.hasset", "assets/closed.scene.hasset"] as const;
+    const unsaved = new Set<string>([edited]);
     const service = new SourceControlService();
     const fake = new FakeLockProvider({ selfName: "Ada" });
     await service.configure({
       settings: manual, projectKey: "proj", platform: "electron", testMode: true, hosts: await signedIn(), fake,
-      openPaths: () => [clean, edited], isPathDirty: (path) => path === edited,
+      openPaths: () => [clean, edited], isPathDirty: (path) => unsaved.has(path),
     });
     service.pausePolling();
     const shown = () => [clean, edited, closed].map((path) => {
@@ -754,6 +755,11 @@ describe("SourceControlService", () => {
       const locks = [clean, edited, closed].map((path) => fake.addTheirs(path, "Bob"));
       await service.refresh();
       expect(shown()).toEqual([["Bob", true], ["Bob", false], [null, false]]);
+      // Only the unsaved edits kept it editable: closed without them, it opens read-only.
+      unsaved.delete(edited);
+      service.onOpenDocument(edited);
+      expect(shown()).toEqual([["Bob", true], ["Bob", true], [null, false]]);
+      service.setEditAnyway(edited);
       service.setEditAnyway(clean);
       await service.refresh();
       expect(shown()).toEqual([["Bob", false], ["Bob", false], [null, false]]);
@@ -765,6 +771,29 @@ describe("SourceControlService", () => {
       fake.addTheirs(clean, "Cleo");
       await service.refresh();
       expect(shown()).toEqual([["Cleo", true], [null, false], [null, false]]);
+    } finally { service.dispose(); }
+  });
+
+  it("makes a tab read-only under someone else's lock once its unsaved edits are gone", async () => {
+    const path = "assets/hero.scene.hasset";
+    let dirty = true;
+    const service = new SourceControlService();
+    const fake = new FakeLockProvider({ selfName: "Ada" });
+    fake.addTheirs(path, "Bob");
+    try {
+      await service.configure({
+        settings: manual, projectKey: "proj", platform: "electron", testMode: true, hosts: await signedIn(), fake,
+        openPaths: () => [path], isPathDirty: () => dirty,
+      });
+      service.pausePolling();
+      await service.refresh();
+      // Opened again from the Content Browser, its tab still has the edits.
+      service.onOpenDocument(path);
+      expect(service.isDocumentReadOnly(path)).toBe(false);
+      dirty = false;
+      await service.refresh();
+      expect(service.isDocumentReadOnly(path)).toBe(true);
+      expect(service.bannerFor(path)).toMatchObject({ kind: "theirs", lock: { ownerName: "Bob" } });
     } finally { service.dispose(); }
   });
 

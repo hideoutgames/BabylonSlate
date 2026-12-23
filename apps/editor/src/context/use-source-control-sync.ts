@@ -156,7 +156,7 @@ export function useSourceControlSync({
           ? { ...recent, sourceControl: sourceControlActive }
           : recent,
       );
-    });
+    }).catch((error: unknown) => console.warn("[editor] could not note source control in the Homepage's list", error));
   }, [projectService, settingsStore, sourceControlActive]);
 
   // Lock polling and the foreground rescan wait while the app is hidden or a game covers the editor.

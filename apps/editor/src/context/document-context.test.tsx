@@ -1519,7 +1519,7 @@ describe("DocumentProvider actions and route", () => {
       return original.call(this, kind, path);
     });
     try {
-      let pending!: Promise<string[]>;
+      let pending!: Promise<string[] | null>;
       act(() => { pending = actions.confirmExternalChangeReloadDocs([MAIN_SCENE_FILE]); });
       await waitFor(() => expect(finishRead).toBeTypeOf("function"));
       act(() => {

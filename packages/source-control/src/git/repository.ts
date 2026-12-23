@@ -867,7 +867,7 @@ export class GitRepository implements SyncPort {
    * in time, which mixes a merge's two sides, and ends at the first one
    * without the file.
    */
-  private async logOfPaths(op: Op, paths: readonly string[], count: number): Promise<{ oid: string; commit: CommitObject }[]> {
+  private async logOfPaths(op: Op, paths: readonly string[], count: number, signal?: AbortSignal): Promise<{ oid: string; commit: CommitObject }[]> {
     const wanted = paths.map((path) => storagePath(path).split("/"));
     const names = new Set(wanted.flat());
     // Each tree on the way to a path is read once: most commits leave the asset's folder as it was.
@@ -906,6 +906,7 @@ export class GitRepository implements SyncPort {
     const head = await this.resolve(op, this.localRef);
     if (head) await reach(head);
     while (queue.length > 0 && found.length < count) {
+      throwIfCancelled(signal);
       queue.sort((a, b) => b.commit.committer.timestamp - a.commit.committer.timestamp || a.order - b.order);
       const { oid, commit } = queue.shift()!;
       const parents: CommitObject[] = [];
@@ -931,7 +932,7 @@ export class GitRepository implements SyncPort {
       const read = async (): Promise<CommitInfo[]> => {
         try {
           const depth = skip + limit;
-          const entries = await (paths ? this.logOfPaths(op, paths, depth) : git.log({ ...op.git, ref: this.localRef, depth }));
+          const entries = await (paths ? this.logOfPaths(op, paths, depth, signal) : git.log({ ...op.git, ref: this.localRef, depth }));
           return entries.slice(skip, skip + limit).map(({ oid, commit }) => ({
             id: oid,
             message: commit.message,
@@ -945,7 +946,14 @@ export class GitRepository implements SyncPort {
         }
       };
       // Older history exists only past a boundary this branch's walk reached, not wherever the copy is shallow (another branch fetched one deep).
-      const atBoundary = async (page: readonly CommitInfo[]) => page.length < limit && (await this.reachesShallow(op));
+      // A commit at the boundary is listed for its whole files, so a page of an asset's history that has one, full or not,
+      // changes once its parent is here: it is read again after deepening.
+      const atBoundary = async (page: readonly CommitInfo[]) => {
+        if (page.length < limit) return this.reachesShallow(op);
+        if (!paths) return false;
+        const boundary = await this.shallowCommits();
+        return page.some((commit) => boundary.has(commit.id));
+      };
       let commits = await read();
       let shallow = await atBoundary(commits);
       if (deepen && shallow) {

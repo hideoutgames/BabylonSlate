@@ -322,11 +322,11 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
       const noteLockError = (error: unknown) => {
         lockErrors.push(error);
       };
-      for (const move of moves) {
+      const moveItem = async (move: ContentBrowserDropMove) => {
         if (move.kind === "folder") {
           const fromPath = move.sourcePath;
           const from = contentBrowserFolderOps(fromPath, browserRoots);
-          if (from.readOnly) continue;
+          if (from.readOnly) return;
           const folderName = fromPath.slice(fromPath.lastIndexOf("/") + 1);
           const nextFolder = `${destPath}/${folderName}`;
           const contained = allAssets.filter(
@@ -353,7 +353,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
           await transferFolderLocks(fromPath, nextFolder).catch(noteLockError);
         } else if (move.guid) {
           const before = assetRegistry.getByGuid(move.guid);
-          if (!before) continue;
+          if (!before) return;
           const fileName = before.path.slice(before.path.lastIndexOf("/") + 1);
           const relative = destRelative
             ? `${destRelative}/${fileName}`
@@ -371,6 +371,14 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
             (path) => sourceControl.lockStateForPath(path),
             (from, to) => sourceControl.transferLock(from, to),
           ).catch(noteLockError);
+        }
+      };
+      for (const move of moves) {
+        try {
+          await moveItem(move);
+        } catch (error) {
+          // An item that cannot move stops the rest; the locks left behind before it are still reported.
+          throw joinedError([error, ...lockErrors]);
         }
       }
       if (lockErrors.length > 0) throw joinedError(lockErrors);

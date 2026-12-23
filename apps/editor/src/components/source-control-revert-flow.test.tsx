@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   projectDirty: false,
   reloadProject: vi.fn<() => Promise<string | null>>(async () => null),
   saveAll: vi.fn(async (): Promise<SaveAllOutcome> => "saved"),
-  reloadDocs: vi.fn<(paths: string[]) => Promise<string[]>>(async () => []),
+  reloadDocs: vi.fn<(paths: string[]) => Promise<string[] | null>>(async () => []),
   applyPulledChanges: vi.fn<(paths: readonly string[], hold?: { release: () => void }) => Promise<PulledReloadFailure | null>>(async () => null),
   lockAuthoring: vi.fn<(reason: string) => () => void>(() => () => {}),
   writing: false,

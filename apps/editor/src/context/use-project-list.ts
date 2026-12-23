@@ -133,14 +133,19 @@ export function useProjectList({
 
   const removeListedProject = useCallback(
     async (handle: ProjectFolderHandle) => {
-      if (removeDeletesProject(handle.tier)) {
-        await projectService.deleteListedProject(handle);
+      const deletes = removeDeletesProject(handle.tier);
+      if (deletes) await projectService.deleteListedProject(handle);
+      try {
+        await settingsStore.update((settings) => {
+          settings.recents = settings.recents.filter(
+            (recent) => recent.id !== handle.id,
+          );
+        });
+      } catch (error) {
+        // The project itself is gone: the list is read again without it.
+        if (!deletes) throw error;
+        console.warn("[editor] could not take the deleted project off the Homepage's list", error);
       }
-      await settingsStore.update((settings) => {
-        settings.recents = settings.recents.filter(
-          (recent) => recent.id !== handle.id,
-        );
-      });
       await syncCover(handle.id, undefined);
       await refreshProjectList();
     },

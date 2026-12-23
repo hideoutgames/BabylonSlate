@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   sync: null as SourceControlSyncService | null,
   dirty: [] as OpenDocument[],
   saveAll: vi.fn(async (): Promise<SaveAllOutcome> => "saved"),
-  reloadDocs: vi.fn<(paths: string[]) => Promise<string[]>>(async () => []),
+  reloadDocs: vi.fn<(paths: string[]) => Promise<string[] | null>>(async () => []),
   applyPulledChanges: vi.fn<(paths: readonly string[], hold?: { release: () => void }) => Promise<PulledReloadFailure | null>>(async () => null),
   lockAuthoring: vi.fn<(reason: string) => () => void>(() => () => {}),
   withProjectWrites: null as (<T>(work: () => Promise<T>) => Promise<T>) | null,
@@ -140,6 +140,10 @@ describe("Pull", () => {
     state.reloadDocs.mockResolvedValueOnce([dirtyForest.ref.path]);
     await press("source-control-pull-discard");
     expect(error()).toBe("Your changes could not be discarded: Forest could not be read from disk.");
+    // A bake held the documents while they were read, and has ended.
+    state.reloadDocs.mockResolvedValueOnce(null);
+    await press("source-control-pull-discard");
+    expect(error()).toBe("Your changes could not be discarded: Documents were read-only for a moment. Try again.");
     expect(screen.queryByTestId("source-control-pull-confirm")).toBeNull();
     expect(onDone).not.toHaveBeenCalled();
 

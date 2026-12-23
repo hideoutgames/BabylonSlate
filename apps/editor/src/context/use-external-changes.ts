@@ -454,8 +454,8 @@ export function useExternalChanges({
   }, [askAbout, documentService]);
 
   const confirmExternalChangeReloadDocs = useCallback(
-    async (paths: string[]): Promise<string[]> => {
-      if (documentService.getAuthoringLock().readOnly) return paths;
+    async (paths: string[]): Promise<string[] | null> => {
+      if (documentService.getAuthoringLock().readOnly) return null;
       const reloaded = await reloadDocumentsFromDisk(paths);
       const failed = reloaded ?? [];
       // The next rescan will not report these files again, so the prompt keeps offering the ones that could not be
@@ -464,7 +464,7 @@ export function useExternalChanges({
       setExternalChangePrompt((current) => current && promptForRemaining(
         current, left(current.dirtyChangedPaths), left(current.cleanChangedPaths),
       ));
-      return reloaded ?? paths;
+      return reloaded;
     },
     [documentService, reloadDocumentsFromDisk],
   );

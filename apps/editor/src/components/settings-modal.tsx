@@ -233,6 +233,8 @@ export function SettingsModal({
   const [engineSettings, setEngineSettings] = useState<EngineSettings>(
     defaultEngineSettings(),
   );
+  /** Why the last Engine Settings change was not saved; null once one is. */
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     setPendingFocus(null);
@@ -240,15 +242,23 @@ export function SettingsModal({
     setSearch("");
     setActiveCategoryId(initialCategoryId ?? (scope === "engine" ? "undo" : "general"));
     if (scope === "engine") {
+      setSaveError(null);
       void store.load().then(setEngineSettings);
     }
   }, [open, scope, store, initialCategoryId]);
 
   const saveEngine = useCallback(
     async (patch: Partial<EngineSettings>) => {
-      const next = await store.update((settings) => {
-        Object.assign(settings, patch);
-      });
+      let next: EngineSettings;
+      try {
+        next = await store.update((settings) => {
+          Object.assign(settings, patch);
+        });
+      } catch (error) {
+        setSaveError(`The change could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+        return;
+      }
+      setSaveError(null);
       setEngineSettings(next);
       await onEngineSaved?.();
     },
@@ -424,6 +434,7 @@ export function SettingsModal({
         )
       ) : <div ref={settingsBodyRef} tabIndex={-1} className="flex flex-col gap-2 outline-none">
       {readOnlyReason ? <p role="status" className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
+      {scope === "engine" && saveError ? <p role="alert" className="text-sm text-destructive" data-testid="settings-save-error">{saveError}</p> : null}
       <SettingsSectionsProvider value={sections.value} page={settingsPage}>
       <EditorReadOnlyContext.Provider value={readOnlyReason !== null && !PAGES_WITH_ACTIONS.has(activeCategoryId)}>
       {scope === "engine" ? (

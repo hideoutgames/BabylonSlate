@@ -276,7 +276,10 @@ export interface LogPage {
   commits: CommitInfo[];
   /** False only when the branch's first commit was reached. */
   hasMore: boolean;
-  /** The page ended where the branch's history reaches this shallow copy's boundary: older commits come with `deepen`. */
+  /**
+   * The page reached this shallow copy's boundary: it ended there, or (with `paths`) lists a commit there, which may
+   * not have changed them. Older commits come with `deepen`, and the pages so far are then read again.
+   */
   shallow: boolean;
 }
 

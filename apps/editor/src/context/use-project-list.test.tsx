@@ -64,6 +64,22 @@ describe("useProjectList removeListedProject", () => {
     expect((await settingsStore.load()).recents.map((recent) => recent.id)).toEqual(remaining);
   });
 
+  it("reads the list again without a deleted project when this device's settings could not be read", async () => {
+    const settingsStore = new MemoryAppSettingsStore();
+    vi.spyOn(settingsStore, "update").mockRejectedValue(new Error("EBUSY"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const listProjects = vi.fn(async () => []);
+    const projectService = { listProjects, needsReconnect: vi.fn(async () => false), deleteListedProject: vi.fn(async () => {}) } as unknown as ProjectService;
+    const { result } = renderHook(() => useProjectList({ projectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+
+    await act(() => result.current.actions.removeListedProject(PROJECTS[1]!));
+    expect(listProjects).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledOnce();
+    // Remove From List changes nothing but the settings, so there it fails.
+    await expect(result.current.actions.removeListedProject(PROJECTS[2]!)).rejects.toThrow("EBUSY");
+    warn.mockRestore();
+  });
+
   it("lists every project in app storage, one never opened from here by its project.json, but no folder that is not a project", async () => {
     const storage = new MemoryStorageAdapter("documents");
     const never = await storage.openDocumentsProject("Cloned");

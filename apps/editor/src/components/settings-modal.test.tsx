@@ -507,6 +507,28 @@ it("follows the display by default and stages a Play Frame Cap in frames per sec
   expect(updateProjectSettings).toHaveBeenLastCalledWith(expect.objectContaining({ playFrameCap: 30 }));
 });
 
+it("says why an Engine Settings change was not saved, until one is", async () => {
+  const store = createAppSettingsStore();
+  const previous = await store.load();
+  const onEngineSaved = vi.fn();
+  render(<SettingsModal open onOpenChange={() => {}} scope="engine" onEngineSaved={onEngineSaved} />);
+  const failing = vi.spyOn(Object.getPrototypeOf(store) as typeof store, "update").mockRejectedValueOnce(new Error("The settings file could not be read."));
+  try {
+    const toggle = screen.getByRole("switch", { name: "Auto-Save" });
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe(String(previous.autoSave)));
+    fireEvent.click(toggle);
+    expect((await screen.findByTestId("settings-save-error")).textContent).toBe("The change could not be saved: The settings file could not be read.");
+    expect(onEngineSaved).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(onEngineSaved).toHaveBeenCalled());
+    expect(screen.queryByTestId("settings-save-error")).toBeNull();
+  } finally {
+    failing.mockRestore();
+    cleanup();
+    await store.save(previous);
+  }
+});
+
 it("finds the trace budget and persists MiB edits as bytes", async () => {
   const store = createAppSettingsStore();
   const previous = await store.load();

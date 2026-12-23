@@ -160,6 +160,8 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
       if (refusal) throw new Error(refusal);
       const kept = dirty.length > 0 ? await confirmExternalChangeReloadDocs(dirty.map((doc) => doc.ref.path)) : [];
       if (!allowed()) return;
+      // A lock that came and went while they were read (a bake) is gone by now: Discard Changes works again.
+      if (!kept) throw new Error("Documents were read-only for a moment. Try again.");
       if (kept.length > 0) {
         const names = dirty.filter((doc) => kept.includes(doc.ref.path)).map((doc) => doc.ref.label);
         throw new Error(`${names.join(", ")} could not be read from disk.`);

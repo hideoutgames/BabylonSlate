@@ -17,7 +17,12 @@ import {
   type LockProvider,
 } from "@haptic/source-control";
 
-export type DocumentLockEditMode = "editable" | "readonly" | "edit-anyway";
+/**
+ * How an open document treats the lock on it. Under someone else's: `readonly`;
+ * `edit-anyway`, which the user chose; or `unsaved`, still editable only because
+ * it had unsaved edits when the lock showed up, and read-only once it has none.
+ */
+export type DocumentLockEditMode = "editable" | "readonly" | "edit-anyway" | "unsaved";
 
 /** Verify requests one refresh sends while local lock changes keep overtaking the reply. */
 const MAX_OVERTAKEN_VERIFY_ATTEMPTS = 3;
@@ -452,12 +457,17 @@ export class SourceControlService {
 
   onOpenDocument(path: string): void {
     if (!this.active) return;
+    if (this.showTheirLock(path)) this.emit();
+  }
+
+  /** Someone else's lock on the open document at `path`: read-only behind **Edit Anyway**, or, over unsaved edits, the banner alone. */
+  private showTheirLock(path: string): boolean {
     const lock = this.locksByPath.get(path);
-    if (lock && !lock.ours && this.editMode.get(path) !== "edit-anyway") {
-      this.editMode.set(path, "readonly");
-      this.banners.set(path, { kind: "theirs", lock });
-      this.emit();
-    }
+    const mode = this.editMode.get(path);
+    if (!lock || lock.ours || mode === "edit-anyway") return false;
+    this.editMode.set(path, mode !== "readonly" && this.isPathDirty(path) ? "unsaved" : "readonly");
+    this.banners.set(path, { kind: "theirs", lock });
+    return true;
   }
 
   /**
@@ -1187,8 +1197,7 @@ export class SourceControlService {
   /**
    * Verified lock changes must not leave a former owner's edit restriction
    * behind, and a lock someone else took since a document opened shows on it
-   * as if it opened now: read-only behind **Edit Anyway**, or, with unsaved
-   * edits, the banner alone.
+   * as if it opened now.
    */
   private reconcileDocumentLockState(): void {
     for (const [path, mode] of this.editMode) {
@@ -1206,13 +1215,7 @@ export class SourceControlService {
     }
     // Another branch's list says nothing about these files.
     if (this.listBranch !== this.lockBranch) return;
-    for (const path of this.openPaths()) {
-      const lock = this.locksByPath.get(path);
-      const mode = this.editMode.get(path);
-      if (!lock || lock.ours || mode === "readonly" || mode === "edit-anyway") continue;
-      this.editMode.set(path, this.isPathDirty(path) ? "edit-anyway" : "readonly");
-      this.banners.set(path, { kind: "theirs", lock });
-    }
+    for (const path of this.openPaths()) this.showTheirLock(path);
   }
 
   private emit(): void {

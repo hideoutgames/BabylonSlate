@@ -792,6 +792,26 @@ describe("ContentBrowserWorkspace grid window", () => {
     ]);
   });
 
+  it("names a lock left behind also when a later item cannot move", async () => {
+    installRegistry([texture(0), texture(1)], ["Characters"]);
+    const moveAsset = vi.fn(async (guid: string) => {
+      if (guid === "tex-1") throw new Error("The disk is full.");
+      return { ...texture(0), path: "assets/Characters/tex-0.hasset" };
+    });
+    docs.assetRegistry = { ...(docs.assetRegistry as object), moveAsset };
+    docs.sourceControl.enabled = true;
+    docs.sourceControl.lockStateForPath.mockReturnValue("mine");
+    docs.sourceControl.transferLock.mockRejectedValueOnce(new Error("Could not transfer the lock to assets/Characters/tex-0.hasset: Offline"));
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-0.hasset"));
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-1.hasset"), { ctrlKey: true });
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/tex-1.hasset"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move…" }));
+    tapTreeRow(within(screen.getByTestId("content-browser-move-dialog")).getByTestId("tree-row-assets/Characters"));
+    fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
+    expect(await screen.findByText(/The disk is full; Could not transfer the lock to assets\/Characters\/tex-0\.hasset: Offline/)).toBeTruthy();
+  });
+
   it("renames, moves and deletes nothing while Play is stopped, when an open document could not follow, and says why", async () => {
     const asset = texture(0);
     installRegistry([asset], ["Characters"]);

@@ -589,8 +589,8 @@ export interface DocumentContextValue {
   externalChangePrompt: ExternalChangePrompt | null;
   /** Resolves to why nothing was reloaded, or null. */
   confirmExternalChangeReloadProject: () => Promise<string | null>;
-  /** Resolves to the paths that were not reloaded. */
-  confirmExternalChangeReloadDocs: (paths: string[]) => Promise<string[]>;
+  /** Resolves to the paths that could not be read; null when documents were read-only, so none was reloaded. */
+  confirmExternalChangeReloadDocs: (paths: string[]) => Promise<string[] | null>;
   dismissExternalChange: () => void;
   undoActiveDocument: () => void;
   redoActiveDocument: () => void;
