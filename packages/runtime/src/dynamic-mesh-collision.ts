@@ -1,6 +1,7 @@
 import type { ActorComponent } from "@haptic/object-model";
 import { prepareColliderShape, type ColliderShape, type Vec3 } from "@haptic/physics";
 import { collisionIndexArray, type DynamicRuntimeMeshGeometry, type Transform } from "@haptic/core";
+import { componentChain } from "./component-actor-transform";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import { sameDescriptor, transformDescriptor } from "./physics-preparation";
 
@@ -11,17 +12,6 @@ export function dynamicMeshCollisionDescriptor(component: ActorComponent): unkno
   values.push(dynamicRuntimeGeometry(component)?.collisionRevision);
   for (const entry of componentChain(component)) values.push(entry, ...transformDescriptor(entry.transform));
   return values;
-}
-
-function componentChain(component: ActorComponent): ActorComponent[] {
-  const chain: ActorComponent[] = [];
-  let current: ActorComponent | undefined = component;
-  while (current && chain.length < 128 && !chain.includes(current)) {
-    chain.push(current);
-    const parentId: string | null = current.parentId;
-    current = parentId ? component.owner?.components.find((entry) => !entry.destroyed && (entry.guid === parentId || entry.sourceId === parentId)) : undefined;
-  }
-  return chain;
 }
 
 /** No shape preparation until explicitly enabled. Cache by collision revision and local transforms. */

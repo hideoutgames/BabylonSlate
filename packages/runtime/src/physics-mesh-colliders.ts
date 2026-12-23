@@ -10,9 +10,11 @@ import {
   sameCollisionTriangleMesh,
   type CollisionFilter,
   type CollisionTriangleMesh,
+  type Transform,
 } from "@haptic/core";
 import { colliderHasVolume, type ColliderDesc, type ColliderShape, type PhysicsWorldKind, type Vec3 } from "@haptic/physics";
 import type { Actor, ActorComponent } from "@haptic/object-model";
+import { componentActorTransform } from "./component-actor-transform";
 import { DynamicMeshCollisionCache } from "./dynamic-mesh-collision";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import { componentColliderPhysicsId } from "./physics-collider-id";
@@ -29,6 +31,8 @@ export interface MeshCollidersHost {
   /** Drops a component's prepared shapes once its resolved mesh collisions change. */
   forgetGeometry(component: ActorComponent): void;
   collisionFilter(own: CollisionFilter, presetRef: unknown): CollisionFilter;
+  /** `PhysicsColliderSets.bakePlaced`. */
+  bakePlaced<T>(component: ActorComponent, local: Transform, scale: Vec3, bake: (local: Transform, scale: Vec3) => T): T;
 }
 
 /** The installed Models and cooked complex meshes (`PhysicsWorldSync.setModelContent`). */
@@ -140,7 +144,8 @@ export class MeshColliders {
 
   collectLandscapeColliders(actor: Actor, bodyId: string, scale: Vec3, colliders: Map<string, ColliderDesc>): void {
     for (const component of this.landscapePhysicsComponents(actor)) {
-      if (!colliderHasVolume("box", component.transform.scale)) continue;
+      const local = componentActorTransform(component);
+      if (!colliderHasVolume("box", local.scale)) continue;
       const names = ["width", "depth", "subdivisions", "heights", "data", "collisionsEnabled"];
       const descriptor = names.map((name) => component.getVariable(name));
       let source = this.landscapeSources.get(component);
@@ -149,7 +154,9 @@ export class MeshColliders {
         this.landscapeSources.set(component, source);
       }
       if (!source.shape) continue;
-      const baked = this.host.geometry(component, "landscape").prepare(source.shape, component.transform, scale);
+      const shape = source.shape;
+      const baked = this.host.bakePlaced(component, local, scale, (place, actorScale) =>
+        this.host.geometry(component, "landscape").prepare(shape, place, actorScale));
       const id = componentColliderPhysicsId(actor.guid, component.guid);
       colliders.set(id, { id, bodyId, ...baked, friction: 0.5, restitution: 0, isTrigger: false, ...this.meshCollisionFilter(component) });
     }
@@ -204,7 +211,8 @@ export class MeshColliders {
     colliders: Map<string, ColliderDesc>,
   ): void {
     for (const component of this.meshPhysicsComponents(actor)) {
-      if (!colliderHasVolume("box", component.transform.scale)) continue;
+      const local = componentActorTransform(component);
+      if (!colliderHasVolume("box", local.scale)) continue;
       const { layer, mask, overlapMask } = this.meshCollisionFilter(component);
       for (const collision of this.resolvedMeshCollisions(component)) {
         const colliderId = componentColliderPhysicsId(
@@ -212,7 +220,7 @@ export class MeshColliders {
           component.guid,
           collision.shapeId,
         );
-        const baked = this.host.geometry(
+        const baked = this.host.bakePlaced(component, local, scale, (place, actorScale) => this.host.geometry(
           component,
           collision.shapeId,
         ).prepareImported(
@@ -235,9 +243,9 @@ export class MeshColliders {
               z: collision.scale[2],
             },
           },
-          component.transform,
-          scale,
-        );
+          place,
+          actorScale,
+        ));
         colliders.set(colliderId, {
           id: colliderId,
           bodyId,

@@ -381,6 +381,7 @@ export function PrefabEditingProvider({
               physicsWorldFromOpenDocuments(getOpenDocuments()),
               viewportMode,
               components,
+              selectedComponent?.id,
             ),
             ...selection.properties,
             ...(slot ? { layoutSlot: slot } : {}),

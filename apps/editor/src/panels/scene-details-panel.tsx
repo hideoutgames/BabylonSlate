@@ -1349,6 +1349,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
                       overlay ? "2d" : scene.settings.physicsWorld,
                       overlay ? "2d" : scene.viewportMode,
                       entry.components,
+                      placement?.parentId,
                     ),
                     ...selection.properties,
                     ...(placement?.layoutSlot ? { layoutSlot: placement.layoutSlot } : {}),

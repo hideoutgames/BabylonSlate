@@ -396,6 +396,13 @@ describe("collectNavBakeGeometry", () => {
       ({ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box2d", halfExtents: { x: 50, y: 50 } }, ...properties } });
     const body = (motionType: string): SerializedComponent => ({ id: "rb", classId: "RigidBodyComponent", properties: { motionType } });
     expect(wallCount([body("static"), shape()])).toBeGreaterThan(0);
+    // A Collider under a moved and scaled component walls where physics puts it.
+    const pivot: SerializedComponent = { id: "pivot", classId: "SpriteComponent", properties: {},
+      transform: { position: [1000, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 1, 1] } };
+    const nested = collectNavBakeGeometry({ meshForActor: () => null }, { ...createDefaultScene("2d"),
+      actors: [createActor("thing", "Thing", { components: [pivot, { ...shape(), parentId: "pivot" }] })] }, "xy").positions.slice(12);
+    const nestedXs = nested.filter((_, index) => index % 3 === 0);
+    expect([Math.min(...nestedXs), Math.max(...nestedXs)]).toEqual([expect.closeTo(900, 5), expect.closeTo(1100, 5)]);
     // A placed character: a dynamic body, or Movement, carves nothing.
     expect(wallCount([body("dynamic"), shape()])).toBe(0);
     expect(wallCount([{ id: "move", classId: "MovementComponent", properties: {} }, shape()])).toBe(0);
@@ -475,6 +482,9 @@ describe("collectNavBakeGeometry", () => {
     it("bake an Always Collider's shape on a moving actor, placed by its component and actor transforms", () => {
       const box = shape({ kind: "box", halfExtents: { x: 100, y: 50, z: 50 } }, { affectsNavigation: "always" }, at([0, 50, 0]));
       expect(extent(collect([body("dynamic"), box], at([200, 100, 0], [2, 1, 1])).positions)).toEqual({ min: [0, 100, -50], max: [400, 200, 50] });
+      // Under a moved and scaled component, that component's transform counts too.
+      const pivot: SerializedComponent = { id: "pivot", classId: "MeshComponent", properties: { collisionMode: "none" }, transform: at([1000, 0, 0], [1, 3, 1]) };
+      expect(extent(collect([pivot, { ...box, parentId: "pivot" }]).positions)).toEqual({ min: [900, 0, -50], max: [1100, 300, 50] });
       // A sphere and a capsule bake their upright bounding cylinders.
       const sphere = extent(collect([{ id: "move", classId: "MovementComponent", properties: {} },
         shape({ kind: "sphere", radius: 100 }, { affectsNavigation: "always" })]).positions);

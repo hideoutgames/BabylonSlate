@@ -1,3 +1,4 @@
+import type { SerializedComponent } from "@haptic/core";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CAMERA_FIELD_OF_VIEW,
@@ -249,6 +250,13 @@ describe("Add Component catalog", () => {
       kind: "box",
       halfExtents: { x: 150, y: 75, z: 75 },
     });
+    // Under a component the Collider takes that component's scale, so its own size leaves it out.
+    const fitUnder = (parentId: string, siblings: SerializedComponent[]) =>
+      (defaultPropertiesFor("ColliderComponent", "3d", "3d", siblings, parentId).shape as { halfExtents: unknown }).halfExtents;
+    expect(fitUnder("m", [stretched])).toEqual({ x: 75, y: 75, z: 75 });
+    const pivot = { id: "p", classId: "SceneComponent", properties: {}, transform: { ...stretched.transform, scale: [1, 3, 1] as [number, number, number] } };
+    expect(fitUnder("p", [pivot, stretched])).toEqual({ x: 150, y: 25, z: 75 });
+    expect(fitUnder("p", [pivot, { ...stretched, parentId: "p" }])).toEqual({ x: 150, y: 75, z: 75 });
     const model = { ...box, properties: { meshKind: "box", assetGuid: "model-1" } };
     expect(defaultPropertiesFor("ColliderComponent", "3d", "3d", [model]).shape).toEqual({
       kind: "box",

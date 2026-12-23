@@ -44,6 +44,7 @@ import {
   spriteCollision2DFrame,
   type Collision2DGeometry,
 } from "@haptic/assets";
+import { authoredComponentActorTransform } from "./authored-transform-matrices";
 import { spritePayloadFor, type MeshAssetContext } from "./mesh-assets";
 import type { EditorSceneSync } from "./editor-scene-sync";
 import { visualMeshes } from "./visual-meshes";
@@ -175,7 +176,7 @@ function actorWorldPose(
 
 /**
  * An actor's 2D colliders placed as the 2D physics world places them: actor ×
- * component scale baked into the shape, the component offset turned by the
+ * component scale (its parent components' included) baked into the shape, the component offset turned by the
  * actor's planar angle. Only Colliders that affect navigation bake
  * (`colliderAffectsNavigation`: by default those that stay in place), and one
  * physics rejects bakes nothing. A Sprite Collision Collider bakes the physics
@@ -199,7 +200,7 @@ function collider2dParts(
     let baked: Array<ReturnType<typeof bakeColliderLocal>>;
     try {
       const { shape } = parseColliderProperties({ shape: component.properties.shape }, "2d");
-      const local = runtimeTransform(component.transform ?? identitySerializedTransform());
+      const local = runtimeTransform(authoredComponentActorTransform(actor, component));
       baked = shape.kind === "sprite"
         ? spriteColliderShapes(actor, spriteAssets).map((placed) => {
           const attached = placedShape2DCollider(placed, local);
@@ -243,7 +244,7 @@ function collider3dParts(actors: readonly SerializedActor[], bounds: NavBakeBoun
         continue;
       }
       actorsById ??= new Map(actors.map((entry) => [entry.id, entry]));
-      const part = colliderBakePart(actor, component.transform, shape, actorsById, bounds);
+      const part = colliderBakePart(actor, authoredComponentActorTransform(actor, component), shape, actorsById, bounds);
       if (part) parts.push(part);
     }
   }

@@ -596,8 +596,8 @@ function colliderLocalSolid(shape: NavColliderShape): { positions: number[]; ind
 }
 
 /**
- * A 3D Collider's bake solid in world space: its shape (`colliderLocalSolid`) placed by the component's local
- * transform under its actor's world transform through the parent chain, or null when the shape bakes nothing or the
+ * A 3D Collider's bake solid in world space: its shape (`colliderLocalSolid`) placed by `local`, the component's
+ * transform relative to its actor, under its actor's world transform through the parent chain, or null when the shape bakes nothing or the
  * solid misses `bakeBounds`.
  */
 export function colliderBakePart(

@@ -7,6 +7,7 @@ import {
   type Transform,
 } from "@haptic/core";
 import {
+  ColliderShearError,
   colliderHasVolume,
   multiplyQuat,
   parseColliderProperties,
@@ -18,7 +19,8 @@ import {
   type Vec3,
 } from "@haptic/physics";
 import type { Actor, ActorComponent } from "@haptic/object-model";
-import { actorParentGuid, inverseQuaternionInto, rotateVector, rotateVectorInto } from "./actor-world-transform";
+import { actorParentGuid, composeParentChildTransform, inverseQuaternionInto, rotateVector, rotateVectorInto } from "./actor-world-transform";
+import { componentActorTransform } from "./component-actor-transform";
 import { dynamicMeshCollisionDescriptor } from "./dynamic-mesh-collision";
 import { parsedMovementProperties } from "./movement-settings";
 import type { MovementDrive } from "./physics-body-classification";
@@ -68,6 +70,9 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
   private readonly collisionScratch = new DescriptorScratch();
   private readonly capsuleRotation: PhysicsTransform["rotation"] = { x: 0, y: 0, z: 0, w: 1 };
   private readonly onPublished: ((actor: Actor) => void) | undefined;
+  private readonly onSkewed: ((actor: Actor, component: ActorComponent) => void) | undefined;
+  /** Components `onSkewed` has heard of. */
+  private readonly skewed = new WeakSet<ActorComponent>();
 
   constructor(
     backend: Pick<PhysicsBackend, "kind" | "applyColliderChanges">,
@@ -75,7 +80,10 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     /** Told when an actor's published set changes or its body retires (2D lights' shadow casters follow it). */
     onPublished?: (actor: Actor) => void,
     collisionOff: ReadonlySet<string> = new Set(),
+    /** Told once per component whose parent components skew it, so that it is baked at the nearest pose (`bakePlaced`). */
+    onSkewed?: (actor: Actor, component: ActorComponent) => void,
   ) {
+    this.onSkewed = onSkewed;
     this.backend = backend;
     this.collisionOff = collisionOff;
     this.collisionPresets = collisionPresets;
@@ -242,6 +250,37 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     });
   }
 
+  /**
+   * `bake` for `component` at `local`, its place on its actor (`componentActorTransform`), under the actor's world
+   * `scale`. Turned parent components on an actor whose scale is not uniform skew a component that sits straight
+   * itself: before parents counted it ran, in the wrong place, so it must not stop Play now. It is baked at the nearest
+   * pose (its place exact, each side its length, the nearest rotation) and `onSkewed` hears of it once. A component
+   * that skews by its own transform throws, as it always has.
+   */
+  bakePlaced<T>(component: ActorComponent, local: Transform, scale: Vec3, bake: (local: Transform, scale: Vec3) => T): T {
+    if (!component.parentId) return bake(local, scale);
+    try {
+      return bake(local, scale);
+    } catch (error) {
+      if (!(error instanceof ColliderShearError)) throw error;
+      try {
+        bake(component.transform, scale);
+      } catch {
+        throw error;
+      }
+      if (!this.skewed.has(component)) {
+        this.skewed.add(component);
+        if (component.owner) this.onSkewed?.(component.owner, component);
+      }
+      const nearest = composeParentChildTransform({
+        position: { x: 0, y: 0, z: 0 },
+        rotation: { x: 0, y: 0, z: 0, w: 1 },
+        scale: this.backend.kind === "2d" ? { x: scale.x, y: scale.y, z: 1 } : scale,
+      }, local);
+      return bake(nearest, UNIT_SCALE);
+    }
+  }
+
   /** Whether a scale of 0 leaves colliders no volume in this world. */
   private flat(scale: Vec3): boolean {
     return !colliderHasVolume(this.backend.kind === "2d" ? "box2d" : "box", scale);
@@ -263,23 +302,22 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
         component.classId !== "ColliderComponent" ||
         component.destroyed ||
         component.owner !== actor ||
-        shrunkAway ||
-        this.flat(component.transform.scale)
+        shrunkAway
       ) {
         continue;
       }
+      const local = componentActorTransform(component);
+      if (this.flat(local.scale)) continue;
       const collider = this.ordinaryCollider(component);
       // A Light Only Collider casts 2D light shadows only (`SpriteTileColliders.lightOutlines`): no physics collider.
       if (collider.blocks === "light") continue;
       if (collider.shape.kind === "sprite") {
-        this.tiles.collectSpriteCollider(actor, component, collider, bodyId, scale, colliders);
+        this.tiles.collectSpriteCollider(actor, component, local, collider, bodyId, scale, colliders);
         continue;
       }
-      const baked = this.geometry(component, "ordinary").prepare(
-        collider.shape,
-        component.transform,
-        scale,
-      );
+      const shape = collider.shape;
+      const baked = this.bakePlaced(component, local, scale, (place, actorScale) =>
+        this.geometry(component, "ordinary").prepare(shape, place, actorScale));
       const id = componentColliderPhysicsId(actor.guid, component.guid);
       colliders.set(id, {
         id,
@@ -309,13 +347,16 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     this.meshes.collectDynamicMeshColliders(actor, bodyId, scale, colliders);
     // Adding buoyancy alone is enough for a physical float. Authored collision wins.
     const buoyancy = actor.components.find((c) => c.classId === "WaterBuoyancyComponent" && !c.destroyed && c.owner === actor);
-    if (this.backend.kind === "3d" && colliders.size === 0 && buoyancy && !this.flat(buoyancy.transform.scale)) {
+    const float = buoyancy && componentActorTransform(buoyancy);
+    if (this.backend.kind === "3d" && colliders.size === 0 && float && !this.flat(float.scale)) {
       const props = normalizeWaterBuoyancy(Object.fromEntries(buoyancy.variables));
       const collider = parseColliderProperties({}, "3d");
-      const transform = { ...buoyancy.transform, position: { ...buoyancy.transform.position } };
-      const offset = rotateVector(transform.rotation, { x: props.offset[0] * transform.scale.x, y: props.offset[1] * transform.scale.y, z: props.offset[2] * transform.scale.z });
-      transform.position.x += offset.x; transform.position.y += offset.y; transform.position.z += offset.z;
-      const baked = this.geometry(buoyancy, "water").prepare({ kind: "box", halfExtents: { x: props.width / 2, y: props.height / 2, z: props.length / 2 } }, transform, scale);
+      const baked = this.bakePlaced(buoyancy, float, scale, (place, actorScale) => {
+        const transform = { ...place, position: { ...place.position } };
+        const offset = rotateVector(transform.rotation, { x: props.offset[0] * transform.scale.x, y: props.offset[1] * transform.scale.y, z: props.offset[2] * transform.scale.z });
+        transform.position.x += offset.x; transform.position.y += offset.y; transform.position.z += offset.z;
+        return this.geometry(buoyancy, "water").prepare({ kind: "box", halfExtents: { x: props.width / 2, y: props.height / 2, z: props.length / 2 } }, transform, actorScale);
+      });
       const id = componentColliderPhysicsId(actor.guid, buoyancy.guid);
       colliders.set(id, { ...collider, ...baked, id, bodyId });
     }
@@ -410,7 +451,8 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
       descriptor.push(component.destroyed);
       descriptor.push(component.parentId);
       descriptor.push(componentAssetGuid(component));
-      descriptor.pushTransform(component.transform);
+      // Its place on the actor, so moving a parent component rebuilds it too.
+      descriptor.pushTransform(componentActorTransform(component));
       if (component.destroyed) continue;
       if (component.classId === "DynamicRuntimeMeshComponent")
         for (const value of dynamicMeshCollisionDescriptor(component))
@@ -550,6 +592,8 @@ const LANDSCAPE_DESCRIPTOR_VARIABLES = [
 ] as const;
 
 const WORLD_UP: Vec3 = { x: 0, y: 1, z: 0 };
+/** The actor scale of a pose that already holds it (`PhysicsColliderSets.bakePlaced`); never written. */
+const UNIT_SCALE: Vec3 = { x: 1, y: 1, z: 1 };
 const inverseScratch: PhysicsTransform["rotation"] = { x: 0, y: 0, z: 0, w: 1 };
 const upScratch: Vec3 = { x: 0, y: 0, z: 0 };
 

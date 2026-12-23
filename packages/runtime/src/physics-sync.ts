@@ -331,6 +331,11 @@ export class PhysicsWorldSync {
       /** Told once per Physics Constraint and problem when an enabled constraint joins nothing (`UnjoinedConstraint`). */
       onConstraintUnjoined?: (owner: Actor, problem: UnjoinedConstraint) => void;
       /**
+       * Told once per collision component that its parent components skew (turned parents on an actor whose scale is
+       * not uniform), so that its shapes take the nearest pose (`PhysicsColliderSets.bakePlaced`).
+       */
+      onColliderSkewed?: (owner: Actor, component: ActorComponent) => void;
+      /**
        * Display interpolation (`PhysicsInterpolation`): told just before a step writes the pose of a dynamic body or
        * a Movement character to its actor. Omitted: poses show as each step leaves them.
        */
@@ -345,7 +350,7 @@ export class PhysicsWorldSync {
     this.eligibilityRevision = options?.eligibilityRevision;
     this.contactReportingRevision = options?.contactReportingRevision;
     this.observedLayerId = options?.sceneLayerId;
-    this.colliders = new PhysicsColliderSets(backend, options?.collisionPresets, options?.onCollidersPublished, this.collisionOff);
+    this.colliders = new PhysicsColliderSets(backend, options?.collisionPresets, options?.onCollidersPublished, this.collisionOff, options?.onColliderSkewed);
     this.collidersPublished = options?.onCollidersPublished;
     this.interpolation = options?.interpolation;
     this.classifier = new PhysicsBodyClassifier(backend.kind, this.colliders.meshes);
