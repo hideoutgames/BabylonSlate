@@ -13,6 +13,7 @@ import { walkAncestry } from "@haptic/editor-kit";
 import { isTimelineClipClassId } from "@haptic/object-model";
 import { enumSwitchCasePinId, globalEventFieldPinId, memberArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
 import { DOCUMENT_FIELD_KEYS, STRUCT_FIELD_NODE_IDS, structFieldKey, type PinType } from "@haptic/scripting";
+import { isCustomEventReferenceTo, isFunctionReferenceTo, isSelfInterfaceCallOf } from "./class-member-nodes";
 import { mapDocumentTypedValues, type StoredValueWalkContext } from "./runtime-document-values";
 
 export type MemberReferenceTarget =
@@ -139,7 +140,6 @@ const SAVE_FIELD_TYPES = new Set([
   "saveGame.migrationSetField",
 ]);
 const DISPATCHER_PREFIX = "flow.dispatcher.";
-const CREATE_EVENT_TYPE = "flow.delegate.create";
 /** Fixed pin ids that a Make / Break Structure field named the same moves aside (see `struct.ts`). */
 const MAKE_FIXED_PINS: ReadonlySet<string> = new Set(["out"]);
 const BREAK_FIXED_PINS: ReadonlySet<string> = new Set(["in"]);
@@ -246,12 +246,9 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
     // Calls, Call Custom Event, dispatcher nodes, Create Event, inherited overrides and Call Parent Event name the
     // member by id, wherever they are.
     case "function":
-      return (node.type === "functions.call" || node.type === CREATE_EVENT_TYPE) && node.data.memberId === target.functionId &&
-        !(node.type === CREATE_EVENT_TYPE && node.data.memberKind !== "function");
+      return isFunctionReferenceTo(node, target.functionId);
     case "event":
-      if (node.type === "flow.event.call" || (node.type === CREATE_EVENT_TYPE && node.data.memberKind !== "function")) {
-        return node.data.memberId === target.eventId;
-      }
+      if (isCustomEventReferenceTo(node, target.eventId)) return true;
       // This Class's own Call Parent sits in the event it overrides; a subclass's overrides and calls up to it.
       if ((node.type === "flow.event.callParent" || node.type === "flow.event.custom") && !doc.isThisAsset) {
         return node.data.eventId === target.eventId;
@@ -260,8 +257,7 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
     case "dispatcher":
       return node.type.startsWith(DISPATCHER_PREFIX) && node.data.memberId === target.dispatcherId;
     case "interface":
-      return node.type === "interface.call" && node.data.interfaceGuid === target.interfaceGuid &&
-        node.data.implicitSelf === true && ctx.inHierarchy(doc.selfClassId, target.classId);
+      return isSelfInterfaceCallOf(node, target.interfaceGuid) && ctx.inHierarchy(doc.selfClassId, target.classId);
     case "component":
       if (node.data.componentId !== target.componentId) return false;
       return ctx.inHierarchy(nodeClassId(node, doc), target.classId);
