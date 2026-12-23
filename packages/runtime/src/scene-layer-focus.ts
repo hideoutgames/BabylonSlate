@@ -493,9 +493,10 @@ export class SceneLayerFocusNavigation {
   /**
    * An idle tick's `refreshed()` when its answer is known from the focused target alone, which it then refreshes; false
    * otherwise (those that can take focus for the first time get their `focused` value here, as `candidates` gives it).
-   * That holds while the focused target's layer is the topmost live layer and the one navigation last started in (`initialLayer`), and the target is still a
-   * candidate: the walk would stop at that layer with it among its candidates, so the focus and the owning layer stay as
-   * they are. Any other case (the focus lost, a layer above it, no focus) takes the full walk.
+   * That holds while no layer above the focused target's has a candidate (a picture or a fade over a menu has none), its
+   * layer is the one navigation last started in (`initialLayer`), and the target is still a candidate: the walk would
+   * stop at that layer with it among its candidates, so the focus and the owning layer stay as they are. Any other case
+   * (the focus lost, a menu opened above it, no focus) takes the full walk.
    */
   private revalidateFocusedAlone(): boolean {
     const focused = this.focused;
@@ -503,14 +504,10 @@ export class SceneLayerFocusNavigation {
     const targets = this.focusTargets();
     const layerId = focused.actor.sceneLayerId;
     if (!layerId || layerId !== this.initialLayer) return false;
-    // The last live layer in the walk's order (`compareSceneLayerStacking`).
-    let top: SceneLayer | null = null;
-    for (const layer of this.world.getSceneLayers()) {
-      if (layer.destroyed || layer.ownerComponent) continue;
-      if (!Number.isFinite(layer.zOrder)) return false;
-      if (!top || compareSceneLayerStacking(layer, top) > 0) top = layer;
-    }
-    if (top?.guid !== layerId) return false;
+    const layers = this.navigableLayers();
+    let at = layers.length - 1;
+    while (at >= 0 && layers[at]!.guid !== layerId) if (this.hasCandidate(layers[at--]!.guid)) return false;
+    if (at < 0) return false;
     const entry = targets.byLayer.get(layerId)?.find((candidate) => candidate.actor === focused.actor);
     if (!entry) return false;
     const found = this.focusedScratch;

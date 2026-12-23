@@ -147,10 +147,17 @@ describe("SceneLayer focus navigation", () => {
     tick();
     expect(f.events.slice(-1)).toEqual(["c-focus:onFocusLeave"]);
     expect(navigation.getFocused()).toBeNull();
-    // A layer drawn above takes navigation on the first idle tick it has a target.
+    // A layer drawn above without a target (a fade) changes nothing: idle ticks still read the focused target alone.
     c.actor.setVariable("visible", true);
     navigation.setFocus(b.component);
     const dialog = f.world.createSceneLayer({ assetGuid: "dialog", zOrder: 9 });
+    tick();
+    measured = [];
+    tick();
+    tick();
+    expect(measured).toEqual(["b", "b"]);
+    expect(navigation.getFocused()).toBe(b.component);
+    // It takes navigation on the first idle tick it has a target.
     const ok = f.add("ok", 0, 0, { focusInitial: true }, dialog.guid);
     tick();
     expect(navigation.getFocused()).toBe(ok.component);
