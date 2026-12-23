@@ -110,11 +110,9 @@ function useDiagnosticLocations(
       return [ref, { name: asset.name, type: asset.type, content }] as const;
     })).then((entries) => {
       if (!current) return;
-      setLoaded((previous) => {
-        const next = new Map(previous);
-        for (const entry of entries) if (entry) next.set(entry[0], entry[1]);
-        return next;
-      });
+      const found = entries.filter((entry) => entry !== null);
+      // A new map runs this effect again, so one that adds nothing (the asset is gone) would do so without end.
+      if (found.length > 0) setLoaded((previous) => new Map([...previous, ...found]));
     });
     return () => { current = false; };
   }, [diagnostics, loaded, ownerOf, sources]);

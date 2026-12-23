@@ -20,7 +20,7 @@ interface ContentBrowserAssetPaneProps {
   selectedFolderPath: string;
   touchSizing: boolean;
   onNavigate: (path: string) => void;
-  scrollerRef: GridWindow["scrollerRef"];
+  attachScroller: GridWindow["attachScroller"];
   /** The typed search is ahead of the one the grid shows. */
   searchPending: boolean;
   emptyGridBind: ContextMenuGestureBind;
@@ -63,7 +63,7 @@ export function ContentBrowserAssetPane({
   selectedFolderPath,
   touchSizing,
   onNavigate,
-  scrollerRef,
+  attachScroller,
   searchPending,
   emptyGridBind,
   selecting,
@@ -105,7 +105,7 @@ export function ContentBrowserAssetPane({
         />
       </div>
       <div
-        ref={scrollerRef}
+        ref={attachScroller}
         className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
         data-testid="content-browser-asset-grid"
         aria-busy={searchPending || undefined}
