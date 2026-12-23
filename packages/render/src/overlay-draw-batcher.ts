@@ -58,14 +58,16 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  *   mirrored member, whose faces Babylon draws the other way round, draws on its own.
  * - **Readiness.** A batch draws only when every member's own draw would draw now (Babylon's readiness gate) and its
  *   mesh is ready with their program's batch variant (the same defines and `HAPTIC_BATCH`); otherwise its members draw
- *   one by one, each through its own gate.
+ *   one by one, each through its own gate. The gate's yes is kept while nothing named the draw since (`Entry.ready`;
+ *   for a batch mesh, `Slot.askedAt`) and given to `Mesh.render` in place of asking again (`answerGate`).
  * - **Retention.** Each pass of an Engine frame (by its place among the frame's passes) keeps its members' readings,
  *   its batches and the batch meshes they filled. What changed is heard, not compared: the Scene's render change
  *   journal (`render-change-journal.ts`, with the notes Haptic's own writers add) names the members to read again, and
  *   the rest cost nothing but the list compare. Pass-wide inputs (the list, the transform, the margins, the eye, the
  *   image page's, lattice and readiness revisions) and each distinct Material and texture are polled once a pass or
- *   frame. Every `FULL_CHECK_INTERVAL`th pass, and each while verifying, the full path is worked out beside it, and a
- *   difference is healed and counted (`OverlayBatchWork`).
+ *   frame. The full path is worked out beside it for a share of its batches each pass, so for all of them in
+ *   `FULL_CHECK_INTERVAL` passes (each pass while verifying), and a difference is healed and counted
+ *   (`OverlayBatchWork`).
  *
  * Batch meshes stay out of `scene.meshes` (never culled, picked, probed or counted) and keep their buffers between
  * frames. Each is used at most once per Engine frame and uploads only the buffers whose contents changed.
@@ -129,9 +131,10 @@ interface Entry {
   alone: ClassifiedReason | null;
   /** What `sameDraw` and `drawKey` compare, as last read (`stampDraw`): a re-read that changes it regroups. */
   drawStamp: Stamp;
-  /** Babylon's readiness gate's last answer for it (`drawsNow`), and whether that answer is still good. */
+  /** Babylon's readiness gate's last answer for it (`drawsNow`), whether that answer is still good, and when it came. */
   ready: boolean;
   readyKnown: boolean;
+  askedAt: number;
   /** Whether it waits in its record's re-read list (`markDirty`). */
   queued: boolean;
   /** The kinds of change (`RenderChange` bits) that named it since it was last read: what the re-read must ask again. */
@@ -190,8 +193,9 @@ interface PassRecord {
   latticeRevision: number;
   readinessRevision: number;
   renderPassId: number;
-  /** Passes since its last full check. */
-  sinceCheck: number;
+  /** The next of its batches to check against the full path (`check`), and how many members its passes left unchecked. */
+  checkAt: number;
+  checkDue: number;
 }
 
 /** Values compared with those kept from the last time, each kept as it is put (`!==`: full precision, NaN differs). */
@@ -235,8 +239,9 @@ class Stamp {
  * skipped outright (`skippedMembers`: nothing read) or read again because the journal or a poll named them
  * (`rereadMembers`); members of passes on the full path (a new list, a lost journal, a heal) count in `fullMembers`.
  * Passes kept their batches (`retainedPasses`), grouped again (`regroupedPasses`) or took the full path
- * (`fullPasses`). Every `FULL_CHECK_INTERVAL`th retained pass, and each while `verifyRetainedOverlayBatches` is on, is
- * checked against the full path (`checkedPasses`); a difference is healed and counted in `heals`, or while verifying in
+ * (`fullPasses`). The retained passes check their batches against the full path a share at a time, and count each time
+ * they have been through all of them (`checkedPasses`: once in `FULL_CHECK_INTERVAL` passes, and each pass while
+ * `verifyRetainedOverlayBatches` is on); a difference is healed and counted in `heals`, or while verifying in
  * `mismatches`, with the kinds of input missed (`missedKinds`) and the first few differences described.
  */
 export interface OverlayBatchWork {
@@ -258,7 +263,7 @@ export interface OverlayBatchWork {
   transparentListChanges: { subMeshes: number; order: number; members: number };
 }
 
-/** Every this many retained passes, the full path is worked out beside one and a difference healed. */
+/** In how many retained passes the full path is worked out beside all of a pass's batches and a difference healed. */
 const FULL_CHECK_INTERVAL = 32;
 /** Differences `OverlayBatchWork.mismatchDetails` describes, and kinds `missedKinds` names. */
 const MAX_MISMATCH_DETAILS = 4;
@@ -309,6 +314,14 @@ interface Slot {
   serial: number;
   /** The Engine frame that last drew from it: it draws once per Engine frame. */
   usedFrame: number;
+  /**
+   * When Babylon's readiness gate last said yes to the batch mesh as it now stands (0: not since something the gate
+   * reads was written), for the batch of which first member, and in which render pass. The answer is kept while each
+   * member's own is older: what makes a member ask again makes the batch mesh ask too.
+   */
+  askedAt: number;
+  askedFor: Entry | null;
+  askedPass: number;
 }
 
 /** The arrays a batch's values are written to: a slot's, or the verifier's. */
@@ -546,7 +559,7 @@ function createEntry(subMesh: SubMesh, record: PassRecord | null): Entry {
   return {
     subMesh, record, node: null, mesh: null, material: null, binding: null, cell: null, text: null, clip: null, bake: null, ownBake: createBake(),
     extras: EXTRA_KINDS.map(() => null), layout: 0, indices: null, minX: 0, minY: 0, maxX: 0, maxY: 0, batch: -1, alone: null, drawStamp: new Stamp(),
-    ready: false, readyKnown: false, queued: false, changes: 0, polled: false, trackedMaterial: null, trackedTexture: null,
+    ready: false, readyKnown: false, askedAt: 0, queued: false, changes: 0, polled: false, trackedMaterial: null, trackedTexture: null,
     style: new Float32Array(STYLE_FLOATS), glyph: new Float32Array(TEXT_FLOATS),
   };
 }
@@ -559,7 +572,7 @@ function createRecord(): PassRecord {
   return {
     transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, dirty: [], polled: [], tally: emptyTally(),
     transform: new Float64Array(16), marginX: 0, marginY: 0, eyeX: 0, eyeY: 0, eyeZ: 0, atlas: null, atlasRevision: -1, latticeRevision: -1,
-    readinessRevision: -1, renderPassId: -1, sinceCheck: 0,
+    readinessRevision: -1, renderPassId: -1, checkAt: 0, checkDue: 0,
   };
 }
 
@@ -745,6 +758,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private passFrame = -1;
   private passCount = 0;
   private fillSerial = 0;
+  /** Counts the questions asked of Babylon's readiness gate, to tell which answers came first. */
+  private questions = 0;
   /** Per draw key, the pass's last batch of it (empty between `group` calls). */
   private readonly lastOfKey = new Map<object, number>();
   private readonly slots: Slot[] = [];
@@ -770,7 +785,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private readonly keptFills = new Map<Entry, { members: Entry[]; slot: Slot; serial: number }>();
   /** The full check's own entries, batches and arrays: it never reads or writes the retained path's. */
   private readonly checkEntries: Entry[] = [];
-  private readonly checkBatches: Batch[] = [];
+  private readonly checkedBatches: Batch[] = [];
   private checkArrays: BatchArrays = {
     positions: new Float32Array(0), extras: EXTRA_KINDS.map(() => null), worlds: new Float32Array(0), styles: new Float32Array(0), texts: new Float32Array(0),
     indices: new Float64Array(0),
@@ -861,10 +876,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       if (!record.grouped) this.fullPath(record, eye);
       else {
         this.retainedPath(record, eye);
-        if (verifies || ++record.sinceCheck >= FULL_CHECK_INTERVAL) {
-          record.sinceCheck = 0;
-          this.check(record, eye);
-        }
+        this.check(record, eye);
       }
       for (const reason of CLASSIFIED_REASONS) stats.alone[reason] += record.tally[reason];
       this.drawBatches(record, transparent, drawOne, stats);
@@ -914,7 +926,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     this.reader?.dispose();
     this.reader = null;
     this.checkEntries.length = 0;
-    this.checkBatches.length = 0;
+    this.checkedBatches.length = 0;
     this.atlas?.dispose();
     this.atlas = null;
     this.drawn.length = 0;
@@ -1140,7 +1152,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     for (const batch of record.batches) batch.serial = -1;
     this.keepPassInputs(record, eye);
     record.grouped = true;
-    record.sinceCheck = 0;
+    record.checkAt = record.checkDue = 0;
     this.work.fullPasses += 1;
     this.work.fullMembers += count;
   }
@@ -1450,6 +1462,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (!entry.readyKnown || !entry.ready) {
       entry.ready = drawsNow(entry);
       entry.readyKnown = true;
+      entry.askedAt = ++this.questions;
     }
     return entry.ready;
   }
@@ -1467,14 +1480,31 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         continue;
       }
       stats.draws += members.length;
-      // A candidate nothing matched, or whose batch could not draw as one now; the others were counted as classified.
-      for (const entry of members) if (entry.mesh) stats.alone.unmatched += 1;
-      for (const entry of members) this.drawAlone(entry.subMesh, drawOne);
+      for (const entry of members) {
+        // A candidate nothing matched, or whose batch could not draw as one now; the others were counted as classified.
+        if (entry.mesh) {
+          stats.alone.unmatched += 1;
+          if (this.ready(entry)) answerGate(entry.subMesh);
+        }
+        this.drawAlone(entry.subMesh, drawOne);
+      }
     }
   }
 
   private allReady(members: readonly Entry[]): boolean {
     for (let index = 0; index < members.length; index += 1) if (!this.ready(members[index]!)) return false;
+    return true;
+  }
+
+  /**
+   * Whether the gate's last yes to `slot`'s batch mesh still stands for `members`: nothing the gate reads of the mesh
+   * was written since, each member's own answer is older, and both still have the Effects compared then.
+   */
+  private gateHolds(slot: Slot, members: readonly Entry[]): boolean {
+    if (slot.askedAt === 0 || slot.askedFor !== members[0] || slot.askedPass !== this.scene.getEngine().currentRenderPassId) return false;
+    const effect = slot.mesh.subMeshes[0]!.effect;
+    if (!effect || effect !== slot.batchEffect || !effect.isReady()) return false;
+    for (const entry of members) if (entry.askedAt > slot.askedAt || entry.subMesh.effect !== slot.memberEffect) return false;
     return true;
   }
 
@@ -1487,7 +1517,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const slot = this.slotFor(batch, first.layout);
     batch.slot = slot;
     const mesh = slot.mesh;
-    // Set only where they differ: the batch mesh's own writes note it in the Scene's journal.
+    // Set only where they differ: the batch mesh's own writes note it in the Scene's journal. All of it is the first
+    // member's, so a batch that starts with another one has its mesh asked again (`gateHolds`).
     if (mesh.material !== first.material) mesh.material = first.material;
     if (first.binding) {
       const binding = first.cell ? pageBinding(slot, first.binding, first.cell.page) : first.binding;
@@ -1510,9 +1541,16 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       slot.serial = batch.serial = ++this.fillSerial;
     }
     const subMesh = mesh.subMeshes[0]!;
-    if (!first.material!.isReadyForSubMesh(mesh, subMesh, false)) return false;
-    const effect = subMesh.effect;
-    if (!effect || !sameProgram(slot, effect, members)) return false;
+    if (this.gateHolds(slot, members)) answerGate(subMesh);
+    else {
+      slot.askedAt = 0;
+      if (!first.material!.isReadyForSubMesh(mesh, subMesh, false)) return false;
+      const effect = subMesh.effect;
+      if (!effect || !sameProgram(slot, effect, members)) return false;
+      slot.askedAt = ++this.questions;
+      slot.askedFor = first;
+      slot.askedPass = scene.getEngine().currentRenderPassId;
+    }
     const engine = scene.getEngine();
     const scissored = first.clip !== null && enableOverlayClipScissor(scene, first.clip);
     try {
@@ -1565,7 +1603,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       slot = {
         mesh, layout, vertexCapacity: 0, indexCapacity: 0, positions: new Float32Array(0), extras: EXTRA_KINDS.map(() => null), worlds: new Float32Array(0),
         worldBuffer: null, styles: new Float32Array(0), styleBuffer: null, texts: new Float32Array(0), textBuffer: null, indices: new Uint16Array(0), vertexCount: 0, indexCount: 0, memberEffect: null, batchEffect: null,
-        pageBinding: null, owner: null, serial: -1, usedFrame: -1,
+        pageBinding: null, owner: null, serial: -1, usedFrame: -1, askedAt: 0, askedFor: null, askedPass: -1,
       };
       this.slots.push(slot);
     }
@@ -1575,6 +1613,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       slot.layout = layout;
       slot.vertexCapacity = 0;
       slot.owner = null;
+      slot.askedAt = 0;
     }
     return slot;
   }
@@ -1606,6 +1645,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     slot.vertexCount = vertexCount;
     slot.indexCount = indexCount;
     if (grow) {
+      slot.askedAt = 0;
       const blocked = mesh.getScene()._blockEntityCollection;
       mesh.getScene()._blockEntityCollection = true;
       try {
@@ -1654,71 +1694,92 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   }
 
   /**
-   * Works the full path out beside the retained pass about to draw, on the check's own entries and arrays: the same
-   * classification and readings, bounds, batches in order, readiness answers, and, for each batch about to draw from a
-   * slot without refilling it, what the slot holds. A difference is counted (in `mismatches` while verifying, else in
-   * `heals`) with the kind of input missed, and healed: the pass takes the full path before it draws.
+   * Works the full path out beside the retained pass about to draw, on the check's own entries and arrays, for the next
+   * batches of the pass (all while verifying): the same classification and readings, bounds, readiness answers, and what
+   * a slot holds that the batch would draw from without refilling; then, once through all of them, the same batches in
+   * order. A difference is counted (in `mismatches` while verifying, else in `heals`) with the kind of input missed, and
+   * healed: the pass takes the full path before it draws.
    */
   private check(record: PassRecord, eye: Eye): void {
     const work = this.work;
-    work.checkedPasses += 1;
-    let kind: string | null = null, detail = "";
-    const miss = (found: string, described: string) => {
-      if (kind) return;
-      kind = found;
-      detail = described;
-    };
-    const kept = record.entries, count = kept.length, shadow = this.checkEntries, batches = this.checkBatches;
-    try {
-      for (let index = 0; index < count; index += 1) {
-        const entry = (shadow[index] ??= createEntry(record.sorted[index]!, null));
-        entry.subMesh = record.sorted[index]!;
-        entry.alone = this.classify(entry, eye);
-        if (!kind) {
-          const found = differs(kept[index]!, entry);
-          if (found) miss(found, `member ${index} (${entry.subMesh.getMesh().name}): ${found}`);
-        }
-      }
-      if (!kind) {
-        const used = this.group(shadow, count, batches, true);
-        for (let index = 0; !kind && index < count; index += 1)
-          if (!sameBounds(kept[index]!, shadow[index]!)) miss("bounds", `member ${index} (${kept[index]!.subMesh.getMesh().name}): bounds`);
-        if (!kind && used !== record.batchCount) miss("batches", `${record.batchCount} batches, not ${used}`);
-        for (let index = 0; !kind && index < used; index += 1) {
-          const a = record.batches[index]!.entries, b = batches[index]!.entries;
-          if (a.length !== b.length || a.some((entry, at) => entry.subMesh !== b[at]!.subMesh)) miss("batches", `batch ${index}: other members`);
-        }
-      }
-      for (let index = 0; !kind && index < record.batchCount; index += 1) {
-        const batch = record.batches[index]!, members = batch.entries;
-        if (members.length < 2) continue;
-        // Asking the gate rewrites the submesh's Effect: an answer that changes, or an Effect that does, was missed.
-        // A member found not ready is asked again every pass anyway.
-        for (const entry of members) {
-          if (!entry.readyKnown || !entry.ready) continue;
-          const effect = entry.subMesh.effect, answer = entry.ready;
-          const now = drawsNow(entry);
-          if (now !== answer || entry.subMesh.effect !== effect) {
-            miss("readiness", `member ${entry.subMesh.getMesh().name}: readiness`);
-            break;
-          }
-        }
-        const slot = batch.slot;
-        if (!kind && slot && batch.serial >= 0 && slot.owner === batch && slot.serial === batch.serial) {
-          const found = this.compareSlot(slot, batches[index]!.entries);
-          if (found) miss(found, `batch ${index}: ${found}`);
-        }
-      }
-    } finally {
-      for (let index = 0; index < count; index += 1) this.release(shadow[index]!);
-      for (const batch of batches) batch.entries.length = 0;
+    if (verifies) record.checkAt = 0;
+    // A batch waits for as many passes as its members take, so the work is spread evenly over a round.
+    record.checkDue += record.entries.length / FULL_CHECK_INTERVAL;
+    let missed: Miss | null = null;
+    for (; !missed && record.checkAt < record.batchCount; record.checkAt += 1) {
+      const members = record.batches[record.checkAt]!.entries.length;
+      if (!verifies && record.checkDue < members) break;
+      record.checkDue -= members;
+      missed = this.checkBatch(record, record.checkAt, eye);
     }
-    if (!kind) return;
+    if (missed || record.checkAt >= record.batchCount) {
+      missed ??= this.checkBatches(record);
+      record.checkAt = record.checkDue = 0;
+      work.checkedPasses += 1;
+    }
+    if (!missed) return;
     if (verifies) work.mismatches += 1;
     else work.heals += 1;
-    if (!work.missedKinds.includes(kind) && work.missedKinds.length < MAX_MISSED_KINDS) work.missedKinds.push(kind);
-    if (work.mismatchDetails.length < MAX_MISMATCH_DETAILS) work.mismatchDetails.push(detail);
+    if (!work.missedKinds.includes(missed.kind) && work.missedKinds.length < MAX_MISSED_KINDS) work.missedKinds.push(missed.kind);
+    if (work.mismatchDetails.length < MAX_MISMATCH_DETAILS) work.mismatchDetails.push(`${missed.where}: ${missed.kind}`);
     this.fullPath(record, eye);
+  }
+
+  /** What of batch `index` differs from the full path's readings of its members, the gate's answers or a new fill. */
+  private checkBatch(record: PassRecord, index: number, eye: Eye): Miss | null {
+    const batch = record.batches[index]!, members = batch.entries, slot = batch.slot;
+    const fresh: Entry[] = [];
+    const inMember = (entry: Entry, kind: string): Miss => ({ kind, where: `member ${entry.subMesh.getMesh().name}` });
+    try {
+      for (let at = 0; at < members.length; at += 1) {
+        const kept = members[at]!, entry = (this.checkEntries[at] ??= createEntry(kept.subMesh, null));
+        fresh.push(entry);
+        entry.subMesh = kept.subMesh;
+        entry.alone = this.classify(entry, eye);
+        const found = differs(kept, entry);
+        if (found) return inMember(kept, found);
+        this.bound(entry, this.transform!, this.marginX, this.marginY);
+        if (!sameBounds(kept, entry)) return inMember(kept, "bounds");
+      }
+      // Asking the gate rewrites the submesh's Effect: an answer that changes, or an Effect that does, was missed.
+      // A draw found not ready is asked again every pass anyway.
+      for (const entry of members) {
+        if (!entry.mesh || !entry.readyKnown || !entry.ready) continue;
+        const effect = entry.subMesh.effect;
+        if (!drawsNow(entry) || entry.subMesh.effect !== effect) return inMember(entry, "readiness");
+      }
+      if (!slot || members.length < 2) return null;
+      if (batch.serial >= 0 && slot.owner === batch && slot.serial === batch.serial) {
+        const found = this.compareSlot(slot, fresh);
+        if (found) return { kind: found, where: `batch ${index}` };
+      }
+      if (this.gateHolds(slot, members) && slot.mesh.material === members[0]!.material) {
+        const subMesh = slot.mesh.subMeshes[0]!;
+        if (!members[0]!.material!.isReadyForSubMesh(slot.mesh, subMesh, false) || subMesh.effect !== slot.batchEffect) {
+          slot.askedAt = 0;
+          return { kind: "batchReadiness", where: `batch ${index}` };
+        }
+      }
+      return null;
+    } finally {
+      for (const entry of fresh) this.release(entry);
+    }
+  }
+
+  /** Whether the kept readings group into other batches than the kept ones. */
+  private checkBatches(record: PassRecord): Miss | null {
+    const batches = this.checkedBatches;
+    try {
+      const used = this.group(record.entries, record.entries.length, batches, false);
+      if (used !== record.batchCount) return { kind: "batches", where: `${record.batchCount} batches, not ${used}` };
+      for (let index = 0; index < used; index += 1) {
+        const a = record.batches[index]!.entries, b = batches[index]!.entries;
+        if (a.length !== b.length || a.some((entry, at) => entry !== b[at])) return { kind: "batches", where: `batch ${index}, other members` };
+      }
+      return null;
+    } finally {
+      for (const batch of batches) batch.entries.length = 0;
+    }
   }
 
   /** Which of `slot`'s arrays differ from what a fill of `members` would write now, or null when it holds just that. */
@@ -1753,6 +1814,9 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     return null;
   }
 }
+
+/** A difference `check` found: the kind of input missed, and which draw or batch it was missed for. */
+type Miss = { kind: string; where: string };
 
 /** Every kind of change: what a poll, a new member or a pass-wide change stands for. */
 const ANY_CHANGE = -1;
@@ -1822,6 +1886,15 @@ function drawsNow(entry: Entry): boolean {
   const instances = mesh._getInstancesRenderList(entry.subMesh._id, false);
   if (instances.mustReturn || !instances.renderSelf[entry.subMesh._id] || instances.hardwareInstancedRendering[entry.subMesh._id]) return false;
   return entry.material!.isReadyForSubMesh(mesh, entry.subMesh, false);
+}
+
+/**
+ * Answers Babylon's readiness gate for `subMesh` in the render under way with the yes it is known to have, as the gate
+ * notes its own: `Mesh.render` then draws without working its defines out again.
+ */
+function answerGate(subMesh: SubMesh): void {
+  const defines = subMesh.materialDefines as unknown as { _renderId: number } | null;
+  if (defines) defines._renderId = subMesh.getMesh().getScene().getRenderId();
 }
 
 /**

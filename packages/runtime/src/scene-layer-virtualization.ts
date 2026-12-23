@@ -8,6 +8,8 @@ type Pool = { layerId: string; owner: Actor; classId: string; actors: Map<number
 /** Only visible indices (plus overscan) own Actors, components and render resources. */
 export class SceneLayerVirtualization {
   private readonly pools = new Map<string, Pool>();
+  /** Layers where an item could not be created: its Class may be loaded, or fit under what holds its container, later. */
+  private readonly waiting = new Set<string>();
 
   /**
    * `byId` returns a guid index of `actors` (by default one built from them); a caller that keeps one passes it. It is
@@ -19,6 +21,7 @@ export class SceneLayerVirtualization {
     remove: (actor: Actor) => void,
     byId: () => ReadonlyMap<string, Actor> = () => new Map(actors.map(actor => [actor.guid, actor]))): boolean {
     let changed = false;
+    this.waiting.delete(layerId);
     const live = new Set<string>();
     let index: ReadonlyMap<string, Actor> | undefined;
     const ancestry = (actor: Actor): { depth: number; classes: Set<string> } => {
@@ -41,10 +44,15 @@ export class SceneLayerVirtualization {
       for (const component of owner.components) {
         if (component.destroyed || !isVirtualizedOverlayClass(component.classId)) continue;
         ancestors ??= ancestry(owner);
-        if (ancestors.depth >= OVERLAY_VIRTUALIZED_NESTING_LIMIT) break;
+        // What a list stands under can change without its layer being laid out.
+        if (ancestors.depth >= OVERLAY_VIRTUALIZED_NESTING_LIMIT) { this.waiting.add(layerId); break; }
         const key = overlayLayoutKey(owner.guid, component.guid), entry = entries.get(key);
         const p = parseOverlayContainerProperties(Object.fromEntries(component.variables));
-        if (!entry?.virtual || entry.interactive === false || !overlayVirtualizedItemsRealize(p.itemClassId, ancestors.depth, ancestors.classes)) continue;
+        if (!entry?.virtual || entry.interactive === false) continue;
+        if (!overlayVirtualizedItemsRealize(p.itemClassId, ancestors.depth, ancestors.classes)) {
+          if (p.itemClassId) this.waiting.add(layerId);
+          continue;
+        }
         live.add(key);
         let pool = this.pools.get(key);
         if (pool && (pool.classId !== p.itemClassId || pool.owner !== owner)) {
@@ -64,7 +72,7 @@ export class SceneLayerVirtualization {
           if (pool.actors.has(index)) continue;
           if (liveCount >= OVERLAY_VIRTUALIZED_LAYER_ITEM_LIMIT) break;
           const actor = spawn(owner, p.itemClassId, { itemIndex: index, virtualizedContainerId: component.guid });
-          if (actor && !actor.destroyed) { pool.actors.set(index, actor); liveCount++; changed = true; }
+          if (actor && !actor.destroyed) { pool.actors.set(index, actor); liveCount++; changed = true; } else this.waiting.add(layerId);
         }
       }
     }
@@ -76,8 +84,21 @@ export class SceneLayerVirtualization {
     return changed;
   }
 
+  /**
+   * Whether the layer still holds the items its last `sync` left: none was destroyed since, and none waits to be created.
+   * Otherwise the next `sync` has something to do though its layout did not change.
+   */
+  settled(layerId: string): boolean {
+    if (this.waiting.has(layerId)) return false;
+    for (const pool of this.pools.values()) {
+      if (pool.layerId === layerId) for (const actor of pool.actors.values()) if (actor.destroyed) return false;
+    }
+    return true;
+  }
+
   remove(layerId: string): void {
+    this.waiting.delete(layerId);
     for (const [key, pool] of this.pools) if (pool.layerId === layerId) this.pools.delete(key);
   }
-  clear(): void { this.pools.clear(); }
+  clear(): void { this.pools.clear(); this.waiting.clear(); }
 }

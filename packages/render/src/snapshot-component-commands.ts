@@ -22,7 +22,7 @@ import {
   type AssignMeshPart,
   type SnapshotSceneBinding,
 } from "./snapshot-binding";
-import { updateComponentIllumination } from "./snapshot-illumination";
+import { actorIlluminationOf, applyPlayLightProperties, updateComponentIllumination } from "./snapshot-illumination";
 import { forgetMaterialPreparation } from "./snapshot-materials";
 import { reapplyPlayVisualVisibility } from "./snapshot-visibility";
 import { batchedSpriteOf } from "./sprite-batch-handle";
@@ -281,6 +281,42 @@ export function applySpriteLookCommand(binding: SnapshotSceneBinding, command: E
     if (mesh && !mesh.isDisposed()) applySpriteLook(mesh, command.look);
   }
 }
+
+/**
+ * A light's new properties (`setLight`): its live light shines with them, and a visual still building or preparing
+ * starts with them. They are written into the slot's assignment too, which a later one is compared with.
+ */
+export function applyLightCommand(binding: SnapshotSceneBinding, { slotId, componentId, light }: Extract<CommandMessage, { type: "setLight" }>): void {
+  const assignment = visualAssignments.get(binding)?.get(slotId);
+  // An assignment's own light is its first component's.
+  const own = !!assignment && firstLightOf(assignment) === componentId;
+  for (const parts of [assignment?.parts, binding.meshParts.get(slotId)]) {
+    const part = parts?.find((entry) => entry.componentId === componentId);
+    if (part?.light) part.light = light;
+  }
+  if (own) {
+    assignment.light = light;
+    binding.lightProps.set(slotId, light);
+  }
+  const live = binding.meshes.get(slotId), prepared = pendingVisualReplacements.get(binding)?.get(slotId);
+  let shines = false;
+  for (const root of [live, prepared === live ? undefined : prepared]) {
+    for (const helper of root && actorIlluminationOf(root) || []) {
+      if (helper.componentId !== componentId || !helper.light) continue;
+      helper.lightProperties = light;
+      // One that is prepared is given them when its visual takes over.
+      if (root !== live) continue;
+      applyPlayLightProperties(helper.light, light);
+      shines = true;
+    }
+  }
+  const single = binding.lights.get(slotId);
+  if (own && single && !shines) applyPlayLightProperties(single, light);
+}
+
+/** The component whose light an assignment names as its own (`AssignMeshCommand.light`). */
+export const firstLightOf = (command: AssignMeshCommand): string | undefined =>
+  command.parts?.length ? command.parts.find((part) => part.light)?.componentId : command.light ? command.primaryComponentId : undefined;
 
 /** A Background Blur's new Blur Strength or Corner Radius: the live and prepared quads draw with it, unrebuilt. */
 export function applyBackgroundBlurCommand(binding: SnapshotSceneBinding, command: Extract<CommandMessage, { type: "setBackgroundBlur" }>): void {

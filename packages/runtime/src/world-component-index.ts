@@ -1,49 +1,119 @@
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
+import { WorldActorLists } from "./world-actor-lists";
+
+const NO_ACTORS: readonly Actor[] = Object.freeze([]);
+const NO_CLASSES: readonly string[] = Object.freeze([]);
+
+/** An actor's component classes, each once, in attachment order. */
+function componentClassIds(actor: Actor): readonly string[] {
+  const { components } = actor;
+  if (components.length === 0) return NO_CLASSES;
+  const classIds = [components[0]!.classId];
+  for (let index = 1; index < components.length; index++) {
+    const { classId } = components[index]!;
+    if (!classIds.includes(classId)) classIds.push(classId);
+  }
+  return classIds;
+}
+
+/** Several lists as one, in world order, with the lists it was made from. */
+interface MergedOwners {
+  parts: ReadonlyArray<readonly Actor[]>;
+  actors: readonly Actor[];
+}
 
 /**
- * Actors owning at least one component of each class, and actors of each class themselves, in world order, for one
- * structure revision.
+ * Actors owning at least one component of each class, and actors of each class themselves, in world order. The lists
+ * follow the World's structure changes (`WorldActorLists`), so what is asked every tick is walked anew only for the
+ * actors that spawned, ended or gained a component.
  */
 export class WorldComponentIndex {
-  private readonly byClass = new Map<string, Actor[]>();
-  private readonly byActorClass = new Map<string, Actor[]>();
+  private readonly owned: WorldActorLists;
+  private readonly classed: WorldActorLists;
+  /** The last answer to each query that named itself (`merge`): one each, so what it held goes with the next. */
+  private readonly merged = { owned: new Map<string, MergedOwners>(), classed: new Map<string, MergedOwners>() };
+  /** The structure the two id lookups below were built for. */
+  private idRevision = -1;
   private byComponentId: Map<string, ActorComponent> | null = null;
   private byComponentGuid: Map<string, ActorComponent> | null = null;
-  private readonly actorList: readonly Actor[];
+  private readonly world: World;
 
-  constructor(actors: readonly Actor[]) {
-    this.actorList = actors;
-    for (const actor of actors) {
-      if (actor.classId) {
-        const sameClass = this.byActorClass.get(actor.classId);
-        if (sameClass) sameClass.push(actor);
-        else this.byActorClass.set(actor.classId, [actor]);
-      }
-      for (const component of actor.components) {
-        let owners = this.byClass.get(component.classId);
-        if (!owners) this.byClass.set(component.classId, owners = []);
-        // An actor's components are visited together, so a repeat is always the last entry.
-        if (owners[owners.length - 1] !== actor) owners.push(actor);
-      }
-    }
+  constructor(world: World) {
+    this.world = world;
+    this.owned = new WorldActorLists(world, componentClassIds);
+    this.classed = new WorldActorLists(world, (actor) => actor.classId ? [actor.classId] : NO_CLASSES);
   }
 
   /** Never mutated once built: a walk over it is unaffected by later spawns or destroys. */
   owners(classId: string): readonly Actor[] {
-    return this.byClass.get(classId) ?? NO_OWNERS;
+    return this.owned.read(classId);
   }
 
+  /**
+   * The actors owning a component of any of `classIds`, each once, in world order; the same array while none joins or
+   * leaves. `query` names who asks: its last answer is kept, and `classIds` may change from one call to the next.
+   */
+  ownersOfAny(query: string, classIds: readonly string[]): readonly Actor[] {
+    return this.merge("owned", query, classIds);
+  }
+
+  /** The component classes some actor owns, in no order. */
   classIds(): IterableIterator<string> {
-    return this.byClass.keys();
+    return this.owned.allKeys();
+  }
+
+  /** Advances when a component class gains its first owner or loses its last. */
+  get classIdsRevision(): number {
+    return this.owned.keysRevision;
   }
 
   /** Actors whose own class is exactly `classId` (an actor without a class is in no list). Never mutated once built. */
   actors(classId: string): readonly Actor[] {
-    return this.byActorClass.get(classId) ?? NO_OWNERS;
+    return this.classed.read(classId);
   }
 
+  /** The actors of any of `classIds`, in world order; the same array while none spawns or ends. `query` as in `ownersOfAny`. */
+  actorsOfAny(query: string, classIds: readonly string[]): readonly Actor[] {
+    return this.merge("classed", query, classIds);
+  }
+
+  /** The classes some actor is of, in no order. */
   actorClassIds(): IterableIterator<string> {
-    return this.byActorClass.keys();
+    return this.classed.allKeys();
+  }
+
+  /** Advances when a class gains its first actor or loses its last. */
+  get actorClassIdsRevision(): number {
+    return this.classed.keysRevision;
+  }
+
+  private merge(kind: "owned" | "classed", query: string, classIds: readonly string[]): readonly Actor[] {
+    const lists = this[kind], merged = this.merged[kind], last = merged.get(query);
+    if (classIds.length <= 1) {
+      if (last) merged.delete(query);
+      return classIds.length === 0 ? NO_ACTORS : lists.read(classIds[0]!);
+    }
+    const parts: Array<readonly Actor[]> = [];
+    let same = last !== undefined && last.parts.length === classIds.length;
+    for (let index = 0; index < classIds.length; index++) {
+      const part = lists.read(classIds[index]!);
+      if (same && last!.parts[index] !== part) same = false;
+      parts.push(part);
+    }
+    if (same) return last!.actors;
+    const members = new Set<Actor>();
+    for (const part of parts) for (const actor of part) members.add(actor);
+    const actors = members.size === 0 ? NO_ACTORS : [...members].sort((a, b) => a.spawnOrder - b.spawnOrder);
+    merged.set(query, { parts, actors });
+    return actors;
+  }
+
+  /** The two id lookups hold for one structure revision. */
+  private freshIds(): void {
+    if (this.idRevision === this.world.structuralRevision) return;
+    this.idRevision = this.world.structuralRevision;
+    this.byComponentId = null;
+    this.byComponentGuid = null;
   }
 
   /**
@@ -52,10 +122,11 @@ export class WorldComponentIndex {
    * first use; ids are only unique per actor (instances of one prefab share a `sourceId`), so the earliest wins.
    */
   componentById(componentId: string): ActorComponent | undefined {
+    this.freshIds();
     let byId = this.byComponentId;
     if (!byId) {
       byId = this.byComponentId = new Map();
-      for (const actor of this.actorList) {
+      for (const actor of this.world.getActors()) {
         if (actor.destroyed) continue;
         for (const component of actor.components) {
           if (component.destroyed) continue;
@@ -71,10 +142,11 @@ export class WorldComponentIndex {
    * The live component whose own `guid` equals `guid` (never matching prefab `sourceId`), built lazily on first use.
    */
   componentByGuid(guid: string): ActorComponent | undefined {
+    this.freshIds();
     let byGuid = this.byComponentGuid;
     if (!byGuid) {
       byGuid = this.byComponentGuid = new Map();
-      for (const actor of this.actorList) {
+      for (const actor of this.world.getActors()) {
         if (actor.destroyed) continue;
         for (const component of actor.components) {
           if (component.destroyed) continue;
@@ -86,26 +158,20 @@ export class WorldComponentIndex {
   }
 }
 
-const NO_OWNERS: readonly Actor[] = [];
-const indexes = new WeakMap<World, { revision: number; index: WorldComponentIndex }>();
+const indexes = new WeakMap<World, WorldComponentIndex>();
 
 /**
  * Which actors own which component classes, and which actors are of which
  * class, changes only with the world
- * structure (spawn, destroy, attach), so one pass over the actors serves every
- * per-tick system until the next structural change. Membership only: enabled
- * flags, `destroyed` and properties are read live by each consumer, and a
- * destroyed component keeps its owner listed. Code that edits
- * `actor.components` in place must call `world.markStructureChanged()`.
+ * structure (spawn, destroy, attach), whose changes keep one index per World.
+ * Membership only: enabled flags, `destroyed` and properties are read live by
+ * each consumer, and a destroyed component keeps its owner listed. Code that
+ * edits `actor.components` in place must call `world.markStructureChanged()`.
  */
 export function worldComponentIndex(world: World): WorldComponentIndex {
-  const revision = world.structuralRevision;
-  let entry = indexes.get(world);
-  if (entry?.revision !== revision) {
-    entry = { revision, index: new WorldComponentIndex(world.getActors()) };
-    indexes.set(world, entry);
-  }
-  return entry.index;
+  let index = indexes.get(world);
+  if (!index) indexes.set(world, index = new WorldComponentIndex(world));
+  return index;
 }
 
 /** Actors owning a `classId` component, in `world.getActors()` order. */

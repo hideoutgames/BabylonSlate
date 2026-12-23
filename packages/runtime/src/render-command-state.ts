@@ -1,4 +1,4 @@
-import type { CommandMessage } from "@haptic/bridge";
+import type { CommandMessage, PlayLightProperties } from "@haptic/bridge";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 
@@ -25,6 +25,10 @@ export class RenderCommandState implements RuntimeSubsystem {
   readonly deformerSnapshots = new Map<number, string>();
   /** Actors whose deformers changed mid-tick; flushed after the tick. */
   readonly dirtyDeformerActors = new Set<Actor>();
+  /** Lights written mid-tick; flushed after the tick. */
+  readonly dirtyLights = new Set<ActorComponent>();
+  /** What each light was last sent with, by an assignment or `setLight`. */
+  readonly lights = new WeakMap<ActorComponent, PlayLightProperties>();
   /** Actors whose component transforms changed mid-tick; flushed after the tick. */
   readonly dirtyComponentTransformActors = new Set<Actor>();
   /** The posed binding classes (lights, fog, decals, probes, captures) a moved component carries, sent with the actor's transforms. */

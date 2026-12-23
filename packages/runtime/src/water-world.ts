@@ -165,17 +165,6 @@ const NO_ACTORS: readonly Actor[] = [];
 /** A buoyancy box's support corners on each horizontal axis, as fractions of its width and length. */
 const SUPPORT_CORNERS = [-0.5, 0.5] as const;
 
-/** The actors owning a component of a class the walk reacts to, destroyed ones included, in order. */
-function collectReactiveActors(actors: readonly Actor[]): Actor[] {
-  const reactive: Actor[] = [];
-  for (const actor of actors) {
-    for (const component of actor.components) {
-      if (reactsToClass(component.classId)) { reactive.push(actor); break; }
-    }
-  }
-  return reactive;
-}
-
 /** Where a component is in the world, attached as its actor's colliders are (`componentActorTransform`). */
 function componentWorldTransform(component: ActorComponent, world: Transform): Transform {
   return composeParentChildTransform(world, componentActorTransform(component));
@@ -224,9 +213,6 @@ export class WaterWorld {
     this.lookupWorld ? this.lookupWorld.findActor(guid) : this.byGuid.get(guid);
   private readonly defaultWater = createDefaultWaterDefinition();
   private readonly worldOf: (actors: readonly Actor[]) => World | null;
-  /** The world structure last scanned for components water reacts to, and the actors that own one. */
-  private scannedIndex: WorldComponentIndex | null = null;
-  private scannedActors: readonly Actor[] = NO_ACTORS;
   /** Per buoyancy component: each support's recent peak submersion, which weights its horizontal drag. */
   private readonly wetness = new WeakMap<ActorComponent, Float64Array>();
   private readonly drift = { x: 0, z: 0 };
@@ -234,8 +220,10 @@ export class WaterWorld {
   /** Water Blend Distance (project setting): bodies this close blend, for the step and script queries alike. */
   private blendDistance = DEFAULT_WATER_BLEND_DISTANCE;
   get hasBodies(): boolean { return this.stepState.bodies.length > 0; }
-  /** The world structure last scanned for water surface components, and whether it held any. */
-  private surfaceIndex: WorldComponentIndex | null = null;
+  /** The component classes last looked through for those water reacts to, those found, and whether one is a surface. */
+  private classIndex: WorldComponentIndex | null = null;
+  private classRevision = -1;
+  private reactiveClasses: readonly string[] = [];
   private surfacesPresent = false;
 
   /**
@@ -243,13 +231,12 @@ export class WaterWorld {
    * also where the step does not evaluate water (a 2D world has no buoyancy). The answer follows the world structure.
    */
   hasSurfaces(world: World): boolean {
-    const index = worldComponentIndex(world);
-    if (index !== this.surfaceIndex) {
-      this.surfaceIndex = index;
-      this.surfacesPresent = false;
-      for (const classId of index.classIds()) {
-        if (waterKindForClass(classId) !== null) { this.surfacesPresent = true; break; }
-      }
+    const index = worldComponentIndex(world), revision = index.classIdsRevision;
+    if (index !== this.classIndex || revision !== this.classRevision) {
+      this.classIndex = index;
+      this.classRevision = revision;
+      this.reactiveClasses = [...index.classIds()].filter(reactsToClass).sort();
+      this.surfacesPresent = this.reactiveClasses.some((classId) => waterKindForClass(classId) !== null);
     }
     return this.surfacesPresent;
   }
@@ -400,12 +387,7 @@ export class WaterWorld {
   private reactiveActors(actors: readonly Actor[]): readonly Actor[] {
     const world = this.worldOf(actors);
     if (!world) return actors;
-    const index = worldComponentIndex(world);
-    if (index !== this.scannedIndex) {
-      this.scannedIndex = index;
-      this.scannedActors = this.hasSurfaces(world) ? collectReactiveActors(world.getActors()) : NO_ACTORS;
-    }
-    return this.scannedActors;
+    return this.hasSurfaces(world) ? worldComponentIndex(world).ownersOfAny("water", this.reactiveClasses) : NO_ACTORS;
   }
 
   /**

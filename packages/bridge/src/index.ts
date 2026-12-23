@@ -54,6 +54,7 @@ export {
   type BridgeHostMessage,
   type BridgeWorkerMessage,
   type CommandMessage,
+  type PlayLightProperties,
   type GameSessionMode,
   type SessionPauseReason,
   type SessionPauseCause,

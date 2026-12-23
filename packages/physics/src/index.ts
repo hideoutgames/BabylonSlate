@@ -10,6 +10,7 @@ export type {
   PhysicsTransform,
   BodyVelocity,
   TeleportOptions,
+  BodyPlacement,
   ConstraintBase,
   ConstraintDesc,
   ColliderShape,
@@ -81,7 +82,7 @@ export {
   type PhysicsPairingWarning,
 } from "./pairing";
 
-export { prepareColliderShape } from "./collider-validation";
+export { normalizePhysicsPoseInto, prepareColliderShape } from "./collider-validation";
 export {
   COLLIDER_AFFECTS_NAVIGATION,
   colliderAffectsNavigation,

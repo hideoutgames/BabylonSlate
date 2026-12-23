@@ -55,7 +55,7 @@ function placingBox(world: World, actor: Actor): { parent: Actor; box: ActorComp
 /**
  * Scene Layer render transforms, sent as `setRenderTransforms` per actor slot after each publish's layouts. They are
  * the `renderTransform` variables of layer actors and their components, which nothing laid out, picked or simulated
- * reads (the layout gate compares only the variables the layout reads, so a write lays nothing out again): only this
+ * reads (the layout compares only the variables the layout reads, so a write lays nothing out again): only this
  * sends them, apart from the visuals, so a write never rebuilds one. Play's actor roots are flat, so each slot also
  * names its nearest ancestor with an actor-level transform, whose transform it draws with, and the layout boxes of its
  * parent that place it (with their poses under that parent and their laid-out sizes), which it draws inside of.
@@ -94,7 +94,7 @@ export class SceneLayerRenderTransforms {
 
   sync(): void {
     const world = this.host.world;
-    if (world.structuralRevision !== this.structureRevision) this.index();
+    if (world.layerStructureRevision !== this.structureRevision) this.index();
     const laidOut = this.laidOut;
     this.laidOut = false;
     if (this.holders.size === 0 && this.sent.size === 0) return;
@@ -204,7 +204,7 @@ export class SceneLayerRenderTransforms {
   /** Find the holders and the layer actors under them. */
   private index(): void {
     const world = this.host.world;
-    this.structureRevision = world.structuralRevision;
+    this.structureRevision = world.layerStructureRevision;
     this.dirty = true;
     const holders = new Set<Actor>();
     const layers = world.getSceneLayers();

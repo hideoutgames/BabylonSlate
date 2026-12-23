@@ -221,7 +221,9 @@ import {
   applyText2DAppearCommand,
   applyText2DLetterPosesCommand,
   applyOverlayVisualStyleCommand,
+  applyLightCommand,
   applySpriteLookCommand,
+  firstLightOf,
   applyTilemapCellsCommand,
   applyBackgroundBlurCommand,
   applyComponentTransformsCommand,
@@ -3800,6 +3802,14 @@ function initializeEngine(
         if (part) part.spriteLook = command.look;
         if (pending?.primaryComponentId === command.componentId) pending.spriteLook = command.look;
         applySpriteLookCommand(binding, command);
+        scheduler.invalidate("asset");
+      }
+      if (command.type === "setLight") {
+        const pending = pendingOverlayAssign.get(command.slotId);
+        if (pending && firstLightOf(pending) === command.componentId) pending.light = command.light;
+        const part = pending?.parts?.find((entry) => entry.componentId === command.componentId);
+        if (part?.light) part.light = command.light;
+        applyLightCommand(binding, command);
         scheduler.invalidate("asset");
       }
       if (command.type === "setOverlayVisualStyle") {

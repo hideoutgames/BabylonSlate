@@ -11,6 +11,7 @@ import type {
   PhysicsContactEvent,
   PhysicsTransform,
   TeleportOptions,
+  BodyPlacement,
   PhysicsWorldKind,
   RigidBodyDesc,
   RigidBodyTuning,
@@ -41,6 +42,12 @@ export interface PhysicsBackend {
   createBody(desc: RigidBodyDesc): void;
   destroyBody(bodyId: string): void;
   teleportBody(bodyId: string, transform: PhysicsTransform, options?: TeleportOptions): void;
+  /**
+   * Puts kinematic and static bodies at a pose, in order, at rest there: what `teleportBody`, then for a kinematic body
+   * `setBodyTargetTransform` to the same pose, leaves each at. One that cannot be placed throws once the others are. A
+   * backend implements it where doing them together costs less; without it, callers make those two calls.
+   */
+  placeBodies?(placements: readonly BodyPlacement[]): void;
   /** Copies `transform`, so per-step callers reuse one pose for every kinematic body. */
   setBodyTargetTransform(bodyId: string, transform: PhysicsTransform): void;
   getBodyTransform(bodyId: string): PhysicsTransform | null;

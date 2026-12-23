@@ -1296,6 +1296,17 @@ export type CommandMessage =
       look: import("@haptic/core").SpriteLook;
     }
   | {
+      /**
+       * A Light or Hemispheric Fill Light component's properties written in Play (a flicker, a Timeline): its light
+       * shines with them and nothing of its actor's visual is built or compared again. Sent once per tick, and only
+       * when they differ from those last sent.
+       */
+      type: "setLight";
+      slotId: number;
+      componentId: string;
+      light: PlayLightProperties;
+    }
+  | {
       type: "setOverlayVisualStyle";
       slotId: number;
       componentId: string;
@@ -1636,7 +1647,21 @@ export type CommandMessage =
   | { type: "layerComponentRedraw"; layerId: string }
   | { type: "sceneLayerRemove"; layerId: string }
   | { type: "sceneLayerClear" }
-  | { type: "sceneLayerLayout"; layerId: string; entries: Array<import("@haptic/core").OverlayLayoutEntry & { slotId: number; transform?: import("@haptic/core").SerializedTransform }> }
+  /**
+   * Layer elements that were laid out since the last one of these, each in place of the one of its actor and component
+   * (`overlayLayoutKey`), and the keys of those that are gone. The first of a layer holds them all.
+   */
+  | {
+      type: "sceneLayerLayout";
+      layerId: string;
+      entries: Array<import("@haptic/core").OverlayLayoutEntry & {
+        slotId: number;
+        transform?: import("@haptic/core").SerializedTransform;
+        /** A scrolling box's place in the layer's layout order, whatever came in between: its top-level actor's, then its own under it. */
+        scrollOrder?: readonly [tree: number, place: number];
+      }>;
+      removed?: string[];
+    }
   /**
    * The Scene Layer post-processing every layer shares: sent before the session's first `sceneLayerCreate` (the
    * Project Setting's passes) and after Register or Unregister Scene Layer Post-Processing.

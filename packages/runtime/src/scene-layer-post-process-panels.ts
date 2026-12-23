@@ -65,7 +65,7 @@ export class SceneLayerPostProcessPanels {
       panels.set(actor, panel);
       signature += `${actor.guid}:${panel.guid}:${String(panel.getVariable("materialGuid"))};`;
     }
-    if (world.structuralRevision === this.readRevision && signature === this.readSignature) return;
+    if (world.layerStructureRevision === this.readRevision && signature === this.readSignature) return;
     let complete = true;
     const layers = new Map<string, Array<{ payload: SceneLayerPostProcessPanelPayload; component: ActorComponent }>>();
     const layerIds = new Set<string>();
@@ -76,7 +76,7 @@ export class SceneLayerPostProcessPanels {
       layers.set(layerId, result.payloads);
     }
     // A content actor still without a render slot is read again on the next publish.
-    this.readRevision = complete ? world.structuralRevision : -1;
+    this.readRevision = complete ? world.layerStructureRevision : -1;
     this.readSignature = signature;
     for (const [layerId, entries] of layers) {
       const key = JSON.stringify(entries.map(({ payload }) =>

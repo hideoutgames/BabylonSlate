@@ -111,6 +111,8 @@ export class CommandSourcePreparation {
     const fontModes = commandFontModes(command);
     const representationKey = JSON.stringify([guids, [...fontModes].map(([guid, modes]) => [guid, [...modes].sort()])]);
     const slot = this.slotOf(command.slotId);
+    // An assignment says how every light of its actor is: a light write from before it must not come after it.
+    if (command.type === "assignMesh") slot.followers = slot.followers.filter((follower) => follower.command.type !== "setLight");
     if (command.type === "assignParticle") {
       slot.particleActor = command.actorGuid;
       this.particleSlots.set(command.actorGuid, command.slotId);

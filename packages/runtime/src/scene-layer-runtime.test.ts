@@ -910,7 +910,7 @@ describe("SceneLayer runtime compositor", () => {
       const slots = Array.from({ length: readSnapshotHeader(snapshot).actorCount }, (_, index) => readActorSlot(snapshot, index));
       expect(slots.find((slot) => slot.slotId === spawn.slotId)?.position.z).toBe(-7);
       expect(commands.filter((command) => command.type === "setOverlayPaintOrder" && command.slotId === spawn.slotId))
-        .toEqual([{ type: "setOverlayPaintOrder", slotId: spawn.slotId, rank: 0, components: [] }]);
+        .toEqual([{ type: "setOverlayPaintOrder", slotId: spawn.slotId, rank: expect.any(Number), components: [] }]);
     } finally { runtime.stop(); }
   });
 

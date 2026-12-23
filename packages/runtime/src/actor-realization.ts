@@ -53,7 +53,7 @@ interface ActorRealizationHost {
   snapshotSerial(): number;
   renderEmitter(): Pick<RenderCommandEmitter, "emitMeshAssignment">;
   audioParticles(): Pick<AudioParticleEmitter, "emitAudio" | "emitParticles" | "stopAudio" | "stopParticles">;
-  overlay(): Pick<SceneLayerOverlay, "retireSwitcher" | "initializeSpawned">;
+  overlay(): Pick<SceneLayerOverlay, "retireActor" | "initializeSpawned">;
   movement(): Pick<MovementWorldSync, "initialize">;
   dynamicMeshes(): Pick<DynamicRuntimeMeshSync, "remove">;
   textAppear(): Pick<Text2DAppearRuntime, "remove">;
@@ -111,7 +111,7 @@ export class ActorRealization {
       // Asked on every tick, so a reload that adds or removes Event Tick, or input Code binds, reaches a live actor.
       ticks: (self) => this.host.scripts().objectTicks(self, classId),
       onDestroyed: (self) => {
-        this.host.overlay().retireSwitcher(self);
+        this.host.overlay().retireActor(self);
         this.admission.runDestroyed(self, () => hooks?.onDestroyed?.(self));
       },
     };
@@ -415,7 +415,7 @@ export class ActorRealization {
     if (this.removingActors.has(actor)) return;
     this.removingActors.add(actor);
     this.host.layerComponents().detach(actor);
-    this.host.overlay().retireSwitcher(actor);
+    this.host.overlay().retireActor(actor);
     this.host.subsystems().retireActor(actor);
     this.admission.dropActor(actor);
     const slots = this.host.renderSlots();

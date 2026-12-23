@@ -36,6 +36,9 @@ import {
  *      HAPTIC_PERF_REOPEN (default 1: also time reload + reopen), HAPTIC_PERF_LABEL,
  *      HAPTIC_PERF_OUT (absolute path that also receives the JSON report),
  *      HAPTIC_PERF_PROFILE=1 (with HAPTIC_PERF_OUT: a CPU profile of each scene's Play windows beside the report),
+ *      HAPTIC_PERF_STUB_DRAWS=1 (Play's windows run with the game view's draws, clears and uniform uploads as no-ops, as a
+ *      Feature Test Check's CPU measurement does: on a software renderer the frames then run at the frame cap, so
+ *      `frameCpu`, `cpuMsPerPass` and the profile show the main thread's own warm cost, not the wait for the GPU),
  *      HAPTIC_PERF_VERIFY_SCOPED=1 (Play follows each scoped readiness probe with a whole one that must agree:
  *      `rendererWork.scopedReadinessMismatches`),
  *      HAPTIC_PERF_GPU_BUSY=1 (each Play window measures GPU-busy time per frame: `rendering.gpuBusy`),
@@ -138,6 +141,8 @@ const REOPEN = process.env.HAPTIC_PERF_REOPEN !== "0";
 const PLAYS = number("HAPTIC_PERF_PLAYS", 1, 1);
 /** A CPU profile of each scene's Play windows, beside `HAPTIC_PERF_OUT` (the measured frames carry its sampling cost). */
 const PROFILE = process.env.HAPTIC_PERF_PROFILE === "1" && !!process.env.HAPTIC_PERF_OUT;
+/** Play's windows run without their draws (`stubWebGlDraws`), so they time the main thread alone. */
+const STUB_DRAWS = process.env.HAPTIC_PERF_STUB_DRAWS === "1";
 /** Each scoped readiness probe in Play is followed by a whole one, which must agree (the measured frames carry its cost). */
 const VERIFY_SCOPED = process.env.HAPTIC_PERF_VERIFY_SCOPED === "1";
 /** Each Play window restarts the GPU-busy measurement (`gpubusy on`), so `rendering.gpuBusy` is that window's own. */
@@ -209,6 +214,7 @@ type PlayHost = {
     liveObjectCounts: () => Record<string, number>;
     spawnableWarm: () => { materials: number; models: number; ms: number } | null;
     bootTimings?: () => Record<string, unknown> | null;
+    stubWebGlDraws: (on: boolean) => boolean;
     verifyScopedReadinessProbes: (enabled: boolean) => void;
     verifyRetainedOverlayBatches: (enabled: boolean) => void;
     verifyLayerDrawLists: (enabled: boolean) => void;
@@ -562,6 +568,7 @@ async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
   for (const command of COMMANDS) await runConsoleCommand(page, command);
   // A quality change holds the last frame until its Material variants have compiled: the windows measure what follows.
   const settingsHoldMs = await waitForViewDrawing(page);
+  if (STUB_DRAWS) expect(await page.evaluate(() => (globalThis as unknown as PlayHost).__hapticPlayTest!.stubWebGlDraws(true))).toBe(true);
   await page.waitForTimeout(WARMUP_MS);
   if (PROFILE) {
     await cdp.send("Profiler.enable");
@@ -581,6 +588,7 @@ async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
     await cdp.send("Profiler.disable");
     writeFileSync(`${process.env.HAPTIC_PERF_OUT}.${scene}-play.cpuprofile`, JSON.stringify(profile));
   }
+  if (STUB_DRAWS) await page.evaluate(() => (globalThis as unknown as PlayHost).__hapticPlayTest!.stubWebGlDraws(false));
   const parity = LAYER_PARITY ? await layerParity(page) : null;
   const mirror = MIRROR_PARITY ? await mirrorParity(page) : null;
   const liveObjects = await page.evaluate(
@@ -1045,7 +1053,7 @@ test("FeatureTest performance route", async ({ page }, testInfo) => {
     viewportCss: page.viewportSize(),
     adapter,
     env: {
-      SCENES, SAMPLE_MS, SAMPLES, EDITOR_SAMPLES, WARMUP_MS, SETTLE_MS, QUALITY, FRAMECAP, LARGE_WORLD, PLAYS, COMMANDS, GPU_BUSY, VERIFY_SCOPED, VERIFY_DRAW_LISTS,
+      SCENES, SAMPLE_MS, SAMPLES, EDITOR_SAMPLES, WARMUP_MS, SETTLE_MS, QUALITY, FRAMECAP, LARGE_WORLD, PLAYS, COMMANDS, GPU_BUSY, STUB_DRAWS, VERIFY_SCOPED, VERIFY_DRAW_LISTS,
       DEVICE: DEVICE?.[0] ?? null, VIEWS, GPU_PASSES, VARIANTS, VERIFY_SNAPSHOTS,
     },
     phases: { createToInteractiveMs, bootAndCreateLongTasks, encodeWaitMs, reopenToInteractiveMs },
