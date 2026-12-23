@@ -139,7 +139,8 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
   const entries: DrawEntry[] = [];
   /**
    * Line systems of dropped duration-0 draws by layout, hidden, for the next tick's draws to rewrite. What no draw
-   * took by the end of the next render is disposed.
+   * took is disposed by the end of the next render, or when a later tick's draws replace theirs first, so ticks
+   * that no render follows keep one tick's line systems at most.
    */
   const spare = new Map<string, LinesMesh[]>();
   let seq = 0;
@@ -653,10 +654,14 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
       // the same tick (e.g. a Line Trace line and its hit marker) accumulate.
       const { meshes, materials } = build(command, () => {
         if (duration > 0) return;
+        let replacing = false;
         for (let i = entries.length - 1; i >= 0; i--) {
           const entry = entries[i]!;
           if (entry.remainingMs != null) continue;
           if (frameId != null && entry.frameId === frameId) continue;
+          // What the replaced draws did not take of the draws before them is of no use to this tick.
+          if (!replacing) disposeSpare();
+          replacing = true;
           retire(entry);
           entries.splice(i, 1);
         }

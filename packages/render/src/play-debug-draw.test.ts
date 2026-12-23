@@ -403,6 +403,29 @@ describe("play debug draw", () => {
     engine.dispose();
   });
 
+  it.each(["after", "before"] as const)("keeps one tick's hidden line systems at most while no render follows the ticks, with the tick noted %s them", (noted) => {
+    const { engine, scene } = createTestEngine();
+    setupDefaultViewport(scene);
+    const overlay = createPlayDebugDraw(scene);
+    const baseline = scene.meshes.length;
+    // Each tick's spheres have more rings than the last tick's, so no line system fits the next tick's draws.
+    const tick = (t: number) => {
+      if (noted === "before") overlay.noteSimTick(t);
+      for (let i = 0; i < 2; i++) overlay.applyCommand(draw({ kind: "sphere", duration: 0, frameId: t, center: { x: i, y: 0, z: 0 }, radius: 1, segments: 3 + t }));
+      if (noted === "after") overlay.noteSimTick(t);
+    };
+    tick(1);
+    scene.render();
+    for (let t = 2; t <= 60; t++) tick(t);
+    expect(overlayMeshes(scene)).toHaveLength(2);
+    expect(scene.meshes.length - baseline).toBeLessThanOrEqual(4);
+    scene.render();
+    expect(scene.meshes.length - baseline).toBe(2);
+    overlay.dispose();
+    expect(scene.meshes).toHaveLength(baseline);
+    engine.dispose();
+  });
+
   it("rewrites the previous tick's sphere in place when its layout matches, matching a fresh build", () => {
     const { engine, scene } = createTestEngine();
     const fresh = createTestEngine();
