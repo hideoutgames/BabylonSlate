@@ -9,6 +9,13 @@ const deflateRaw = promisify(deflateRawCallback);
 /** The executable's name in Electron's official release zip for each desktop platform. */
 const RELEASE_EXECUTABLE: Partial<Record<NodeJS.Platform, string>> = { win32: "electron.exe", linux: "electron" };
 
+/**
+ * What electron-builder changes in the release's folder when it packages the editor: it deletes Electron's sample app
+ * (the game host replaces it) and `version` (nothing reads it), and keeps Electron's licence under another name.
+ */
+const NOT_INSTALLED = new Set(["resources/default_app.asar", "version"]);
+const INSTALLED_NAME: Record<string, string> = { LICENSE: "LICENSE.electron.txt" };
+
 /** At most this many runtime files, as a release lists them (Electron's have under a hundred). */
 export const MAX_RUNTIME_FILES = 1000;
 
@@ -29,8 +36,8 @@ interface RuntimeFile {
 /**
  * This app's own Electron runtime as a zip laid out like Electron's official
  * release for the platform: `files` are the release's names, read from the
- * install folder, with the running executable stored under the release's
- * executable name. The editor packages a game for its own OS from it instead
+ * install folder as electron-builder left it, with the running executable
+ * stored under the release's executable name. The editor packages a game for its own OS from it instead
  * of carrying a second copy of the same runtime.
  */
 export async function ownRuntimeZip(options: {
@@ -47,9 +54,8 @@ export async function ownRuntimeZip(options: {
   const unix = options.platform !== "win32";
   const files: RuntimeFile[] = [];
   for (const name of options.files) {
-    // Electron's sample app is not installed beside the editor, and the game host replaces it.
-    if (name === "resources/default_app.asar") continue;
-    const path = name === releaseExecutable ? options.executablePath : join(options.installDir, normalize(name));
+    if (NOT_INSTALLED.has(name)) continue;
+    const path = name === releaseExecutable ? options.executablePath : join(options.installDir, normalize(INSTALLED_NAME[name] ?? name));
     let stat;
     try {
       stat = await lstat(path);
