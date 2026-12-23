@@ -168,6 +168,6 @@ The bundled Experimental gameplay extension [`engine-extensions/dialogue/`](../.
 
 ## Editor ScriptHost
 
-- Not the Play worker. On project open it compiles the registered utility graphs and fires `onEditorStartup`, then `onSceneOpen` if a scene tab is restored.
+- Not the Play worker. On project open it compiles (`collectEditorUtilityScripts`) the registered utilities, their graph and Code parents and every Editor Function Library (graph or Code), or nothing when none is registered, and fires `onEditorStartup`, then `onSceneOpen` if a scene tab is restored.
 - Events run on one `EngineObject` per registered, loaded utility class (`createEditorUtilityObjects` in `apps/editor/src/lib/editor-utility-scripts.ts`), created after the scripts load with its variable defaults (`hydrateClassVariableValue` over `ClassRegistry.inheritedVariables`), and kept until the host stops; never on a null self, where Get of a member variable reads nothing. Every loaded class registers in the host's own `ClassRegistry` under a loaded parent, else `Object`, so lineage dispatch and inherited variables work. Only registered classes get events, once each; one Save All that writes a scene dispatches `onSceneSaved` once (`use-project-save.ts`). Later scene opens fire `onSceneOpen`, saves fire `onSceneSaved`, and project close fires `onEditorShutdown` exactly once.
 - Changing the utility list or toggling a plugin that registers utilities disposes the host (`onEditorShutdown`) and boots the new list. Unrelated `project.json` edits and Content Browser refreshes do not reboot it.

@@ -588,29 +588,26 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         .map((plugin) => plugin.settings),
     );
     const classIds = new Set(registered.map((id) => id.trim()).filter(Boolean));
-    const selectedGuids = new Set(assets
-      .filter((asset) => classIds.has(classIdForGraphPath(asset.path)))
-      .map((asset) => asset.header.guid));
-    const documents = await loadClassGraphDocuments(selectedGuids);
-    const selected = selectEditorUtilityGraphs(documents, {
-      headers,
-      parentOf,
-      registeredClassIds: registered,
-    });
-    const typeSchemas = collectGraphTypeSchemas();
-    const transformScriptBody = await typeScriptStripperFor(selected.map((document) => document.content));
-    // Code utilities run in the same host: the registered Code classes, their Code parents and every Code Editor
-    // Function Library (which a utility may call), compiled as Play compiles Code.
-    const codeIds = new Set(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path)));
+    if (classIds.size === 0) return [];
+    // The host holds the registered classes, their parents (whose variables and events they inherit) and every Editor
+    // Function Library, which a utility may call, whether a graph or Code. Only the registered ones get an object
+    // (`createEditorUtilityObjects`).
     const wanted = new Set<string>();
     for (const asset of assets) {
-      if (asset.header.type !== CODE_ASSET_TYPE || !isEditorOnlyAsset(asset.header, parentOf)) continue;
+      if (!isEditorOnlyAsset(asset.header, parentOf)) continue;
       const classId = classIdForGraphPath(asset.path);
       if (!classIds.has(classId) && !isEditorFunctionLibraryClass(classId, parentOf)) continue;
-      for (const id of walkAncestry(classId, parentOf)) if (codeIds.has(id)) wanted.add(id);
+      for (const id of walkAncestry(classId, parentOf)) wanted.add(id);
     }
-    const codeGuids = new Set(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE && wanted.has(classIdForGraphPath(asset.path)))
+    const wantedGuids = (type: string) => new Set(assets
+      .filter((asset) => asset.header.type === type && wanted.has(classIdForGraphPath(asset.path)))
       .map((asset) => asset.header.guid));
+    const documents = await loadClassGraphDocuments(wantedGuids("Class"));
+    const selected = selectEditorUtilityGraphs(documents, { headers, parentOf, classIds: wanted });
+    const typeSchemas = collectGraphTypeSchemas();
+    const transformScriptBody = await typeScriptStripperFor(selected.map((document) => document.content));
+    // Code compiles as Play compiles it.
+    const codeGuids = wantedGuids(CODE_ASSET_TYPE);
     const code = codeGuids.size > 0
       ? await compileCodeDocuments(await loadCodeDocuments(codeGuids), codeCompileOptions(parentOf))
       : { bundles: [] as ScriptBundleEntry[] };
