@@ -7,7 +7,9 @@ import {
   encodeProjectZip,
   PLUGINS_DIR,
   PLUGIN_MANIFEST_FILE,
+  readPackageTree,
   readProjectTree,
+  withoutGitRepositoryData,
   writeProjectTree,
   type HprojectManifest,
   type ProjectTreeFile,
@@ -173,7 +175,7 @@ async function findPluginSettingsFile(
 export async function inspectHplugin(bytes: Uint8Array): Promise<InspectedHplugin> {
   // iOS pickers show every file; name a wrong pick rather than fail to unzip it.
   if (!isZipArchive(bytes)) throw new Error("Not a .hplugin: the file is not a plugin archive.");
-  const zipFiles = pluginFiles(decodeProjectZip(bytes));
+  const zipFiles = pluginFiles(withoutGitRepositoryData(decodeProjectZip(bytes)));
   const settingsFile = await findPluginSettingsFile(zipFiles);
   if (!settingsFile) {
     throw new Error("Not a .hplugin: missing PluginSettings");
@@ -214,7 +216,7 @@ export async function exportPluginZip(
   storage: ProjectStorage,
   descriptor: PluginDescriptor,
 ): Promise<Uint8Array> {
-  const tree = await readProjectTree(storage, descriptor.folderPath);
+  const tree = await readPackageTree(storage, descriptor.folderPath);
   const files: ProjectTreeFile[] = tree
     .map((file) => ({
       path: stripPrefix(file.path, descriptor.folderPath),
