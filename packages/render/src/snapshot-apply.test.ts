@@ -34,6 +34,7 @@ import { AUTHORED_LIGHT_PREFIX, setScenePixelMatchedLens } from "./scene-illumin
 import {
   applyAssignMaterial,
   applyAssignMesh,
+  applyLightCommand,
   applyComponentTransformsCommand,
   applyMaterialToActorMeshes,
   applyPossessCamera,
@@ -1094,6 +1095,39 @@ describe("createPlayMesh", () => {
     applyAssignMesh(scene, binding, withPart("body", { meshKind: "sphere" }));
     expect(binding.meshes.get(0)).not.toBe(visual);
     expect(visual!.isDisposed()).toBe(true);
+  });
+
+  it("gives a light its new properties in the visual it has or prepares, and in what a later assignment is compared with", () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const { scene } = handle;
+    const binding = createSnapshotSceneBinding();
+    const part = (componentId: string, meshKind: string) => ({ componentId, meshKind,
+      position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+    const light = (intensity: number) => ({ color: [1, 0, 0] as [number, number, number], intensity, enabled: true });
+    const lamp = (first: number, second: number): AssignMeshCommand => ({ type: "assignMesh", slotId: 0, meshKind: "box", meshAssetGuid: null, light: light(first), parts: [
+      part("body", "box"), { ...part("lamp", "light:point"), light: light(first) }, { ...part("fill", "light:spot"), light: light(second) }] });
+    applyAssignMesh(scene, binding, lamp(2, 2));
+    const visual = binding.meshes.get(0);
+    const intensities = () => scene.lights.filter((entry) => entry.name.startsWith("authoredLight:")).map((entry) => entry.intensity);
+    applyLightCommand(binding, { type: "setLight", slotId: 0, componentId: "fill", light: light(7) });
+    applyLightCommand(binding, { type: "setLight", slotId: 0, componentId: "lamp", light: light(3) });
+    expect(intensities()).toEqual([3, 7]);
+    // The whole assignment as it is now asks for nothing; one that changes the body builds with the lights as they are.
+    applyAssignMesh(scene, binding, lamp(3, 7));
+    expect(binding.meshes.get(0)).toBe(visual);
+    const rebuilt = lamp(3, 7);
+    rebuilt.parts![0]!.meshKind = "sphere";
+    applyAssignMesh(scene, binding, rebuilt);
+    expect(binding.meshes.get(0)).not.toBe(visual);
+    expect(intensities()).toEqual([3, 7]);
+
+    // An actor that is a light alone has no parts, and its light is the slot's.
+    applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, meshKind: "light:point", meshAssetGuid: null, primaryComponentId: "sun", light: light(1) });
+    applyLightCommand(binding, { type: "setLight", slotId: 1, componentId: "sun", light: light(4) });
+    applyLightCommand(binding, { type: "setLight", slotId: 1, componentId: "gone", light: light(9) });
+    applyLightCommand(binding, { type: "setLight", slotId: 5, componentId: "sun", light: light(9) });
+    expect(intensities()).toEqual([3, 7, 4]);
   });
 
   it("keeps the visual for an identical assignment, and rebuilds it for a change, an install since or another host Scene", () => {

@@ -1,4 +1,5 @@
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
+import { parseMeshCollisionMode } from "@haptic/assets";
 import type { Transform } from "@haptic/core";
 import {
   actorParentGuid,
@@ -417,6 +418,9 @@ export function hasParticipantComponent(actor: Actor, kind: "2d" | "3d"): boolea
         (kind === "3d" && component.getVariable("collisionsEnabled") === true)) &&
       (component.classId !== "DynamicRuntimeMeshComponent" ||
         (kind === "3d" && component.getVariable("enableCollision") === true)) &&
+      // Most of what moves in a game is drawn alone: a mesh with no collision has nothing here to follow it.
+      (component.classId !== "MeshComponent" ||
+        (kind === "3d" && parseMeshCollisionMode(component.getVariable("collisionMode")) !== "none")) &&
       PARTICIPANT_CLASSES.has(component.classId)
     )
       return true;

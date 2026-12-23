@@ -433,10 +433,10 @@ describe("component script API", () => {
 
   it.each([
     {
-      name: "Set Light Range re-emits assignMesh with the live range",
+      name: "Set Light Range emits setLight with the live range",
       component: { id: "c-1", classId: "LightComponent", properties: { lightKind: "point", range: 10, intensity: 1 } },
       writes: { range: 25 },
-      expected: { type: "assignMesh", light: expect.objectContaining({ range: 25 }) },
+      expected: { type: "setLight", componentId: "c-1", light: expect.objectContaining({ range: 25 }) },
     },
     {
       name: "Set Camera Near Clip re-emits assignMesh with the live clip",

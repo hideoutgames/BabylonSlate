@@ -233,6 +233,35 @@ describe("dirty-tracked PhysicsWorldSync review fixes", () => {
     }
   });
 
+  it("leaves a mesh without collision out of the pass wherever it moves, until it gets one", () => {
+    const world = createTestWorld();
+    const sync = new PhysicsWorldSync(createSoftwarePhysicsBackend("3d", { x: 0, y: 0, z: 0 }));
+    try {
+      const carrier = spawnPlain(world, "carrier"), prop = spawnPlain(world, "prop", { x: 1, parentId: carrier.guid });
+      const mesh = world.createComponent({ classId: "MeshComponent", guid: "prop-mesh", variables: { meshKind: "box", collisionMode: "none" } });
+      prop.attachComponent(mesh);
+      sync.syncFromWorld(world);
+      const lookups = vi.spyOn(world, "findActor");
+      carrier.transform.position.x = 3;
+      prop.transform.position.y = 2;
+      sync.syncFromWorld(world);
+      expect(lookups).not.toHaveBeenCalled();
+      expect(sync.getBackend().getBodyTransform("body:prop")).toBeNull();
+
+      mesh.setVariable("collisionMode", "simple");
+      sync.syncFromWorld(world);
+      expect(backendPose(sync, "prop")).toEqual({ x: 4, y: 2, z: 0 });
+      carrier.transform.position.x = 5;
+      sync.syncFromWorld(world);
+      expect(backendPose(sync, "prop")).toEqual({ x: 6, y: 2, z: 0 });
+      mesh.setVariable("collisionMode", "none");
+      sync.syncFromWorld(world);
+      expect(sync.getBackend().getBodyTransform("body:prop")).toBeNull();
+    } finally {
+      sync.dispose();
+    }
+  });
+
   it("composes dirty chains into one reused map and pose pool", () => {
     const world = createTestWorld();
     const carrier = spawnPlain(world, "carrier", { x: 1 });

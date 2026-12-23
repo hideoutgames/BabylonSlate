@@ -1,4 +1,4 @@
-import type { CommandMessage } from "@haptic/bridge";
+import type { CommandMessage, PlayLightProperties } from "@haptic/bridge";
 import {
   componentCastsShadows,
   areaRectLightBindings,
@@ -55,6 +55,7 @@ import {
 import { MaterialObject, type Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
 import { overlayPanelLayoutDest } from "./scene-layer-layout";
+import { samePlainData } from "./plain-data";
 import { overlaySlotActor } from "./scene-layer-layout-inputs";
 import { layerActorTakesPointer, layerComponentTakesInput } from "./scene-layer-visibility";
 import type { CableWorldSync } from "./cable-sync";
@@ -183,6 +184,35 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
       if (!actor.destroyed && slotId !== undefined) this.emitActorDeformers(actor, slotId);
     }
     this.state.dirtyDeformerActors.clear();
+  }
+
+  /** Send this light's properties after the current tick (`flushLights`): a Timeline's tracks write several of one light. */
+  queueLight(component: ActorComponent): void {
+    this.state.dirtyLights.add(component);
+  }
+
+  flushLights(): void {
+    for (const component of this.state.dirtyLights) this.emitLight(component);
+    this.state.dirtyLights.clear();
+  }
+
+  /** The light's properties, when they are not what its actor's assignment or the last `setLight` sent. */
+  emitLight(component: ActorComponent): void {
+    const owner = component.owner;
+    if (!owner || owner.destroyed || component.destroyed) return;
+    const slotId = this.host.slot(owner), sent = this.state.lights.get(component);
+    // One no assignment sent yet goes with the first.
+    if (slotId === undefined || !sent) return;
+    const light = lightAssignPayload(component);
+    if (samePlainData(sent, light)) return;
+    this.state.lights.set(component, light);
+    this.host.emit({ type: "setLight", slotId, componentId: component.guid, light });
+  }
+
+  private lightPayload(component: ActorComponent): PlayLightProperties {
+    const light = lightAssignPayload(component);
+    this.state.lights.set(component, light);
+    return light;
   }
 
   /** Send the component transforms that wait: those of Scene Layer actors (`layers`) once a layout ran, which places what a write moved. */
@@ -447,7 +477,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
               ...(component.classId === "2DPainterComponent" ? { painter: this.host.painters().payload(component) } : {}),
               ...(component.classId === BACKGROUND_BLUR_CLASS_ID ? { backgroundBlur: parseBackgroundBlurProperties(Object.fromEntries(component.variables)) } : {}),
               ...(component.classId === "DynamicRuntimeMeshComponent" ? { dynamicMesh: this.host.dynamicMeshes().assign(component) } : {}),
-              ...(component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent" ? { light: lightAssignPayload(component) } : {}),
+              ...(component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent" ? { light: this.lightPayload(component) } : {}),
               ...(component.classId === "CameraComponent" ? { camera: this.cameraAssignPayload(component) } : {}),
               ...nonVisualParents(component, componentsByGuid, renderableIds),
               ...(picks?.parts.has(component.guid) ? { pick: picks.parts.get(component.guid)! } : {}),
@@ -505,7 +535,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
         ...(text2dComp ? { text2d: text2dAssignPayload(text2dComp,
           text2dComp.classId === "2DRichTextComponent" ? this.richTextDraw(text2dComp) : undefined) } : {}),
         ...(camera ? { camera: this.cameraAssignPayload(camera) } : {}),
-        ...(light ? { light: lightAssignPayload(light) } : {}),
+        ...(light ? { light: this.lightPayload(light) } : {}),
         ...(overlayPanel ? { overlayPanel } : {}),
         ...(parts ? { parts } : {}),
       });
@@ -1042,7 +1072,7 @@ function text2dAssignPayload(
   };
 }
 
-function lightAssignPayload(component: ActorComponent): NonNullable<Extract<CommandMessage, { type: "assignMesh" }>["light"]> {
+function lightAssignPayload(component: ActorComponent): PlayLightProperties {
   const fill = component.classId === "HemisphericFillLightComponent";
   const ground = component.getVariable("groundColor");
   return {

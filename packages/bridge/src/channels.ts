@@ -1293,6 +1293,17 @@ export type CommandMessage =
       look: import("@haptic/core").SpriteLook;
     }
   | {
+      /**
+       * A Light or Hemispheric Fill Light component's properties written in Play (a flicker, a Timeline): its light
+       * shines with them and nothing of its actor's visual is built or compared again. Sent once per tick, and only
+       * when they differ from those last sent.
+       */
+      type: "setLight";
+      slotId: number;
+      componentId: string;
+      light: PlayLightProperties;
+    }
+  | {
       type: "setOverlayVisualStyle";
       slotId: number;
       componentId: string;
