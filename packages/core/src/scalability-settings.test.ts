@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeRenderProjectSettings } from "./project";
-import { QUALITY_GROUPS, qualityGroupLabel, qualityPresetPatch, resolveRenderingQuality, RENDER_QUALITY_PROFILES } from "./render-quality";
+import { QUALITY_GROUPS, QUALITY_LEVELS, qualityGroupLabel, qualityPresetPatch, resolveRenderingQuality, RENDER_QUALITY_PROFILES } from "./render-quality";
 import { SHADOW_PROFILES } from "./shadows";
 import {
   applyScalabilityPatch,
@@ -8,7 +8,6 @@ import {
   normalizeRenderSettings,
   normalizeScalabilitySettings,
   resolveRenderSettings,
-  startingRenderSettings,
 } from "./scalability-settings";
 
 const labels = (settings: Parameters<typeof resolveRenderingQuality>[0]) => {
@@ -16,49 +15,60 @@ const labels = (settings: Parameters<typeof resolveRenderingQuality>[0]) => {
   return QUALITY_GROUPS.map((group) => qualityGroupLabel(effective, group));
 };
 
+afterEach(() => vi.unstubAllGlobals());
+
+const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+const DEVICES: [name: string, userAgent: string, maxTouchPoints: number][] = [
+  ["iPhone app", "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", 5],
+  ["iPhone Safari", "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1", 5],
+  ["iPod", "Mozilla/5.0 (iPod touch; CPU iPhone OS 15_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", 5],
+  ["Android phone", "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36", 5],
+  ["Android phone app", "Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0 Mobile Safari/537.36", 5],
+  ["Android tablet", "Mozilla/5.0 (Linux; Android 15; SM-X910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", 5],
+  ["iPad, which reports a Mac", `${MAC} Version/26.0 Safari/605.1.15`, 5],
+  ["iPad that names itself", "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", 5],
+  ["Mac", `${MAC} Version/26.0 Safari/605.1.15`, 0],
+  ["Windows computer with a touch screen", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", 10],
+  ["device without a user agent", "", 0],
+];
+
 describe("device Scalability settings", () => {
-  it("defaults to High in every group, Shadows included", () => {
+  it.each(DEVICES)("starts at Medium in every group and keeps a stored level: %s", (_name, userAgent, maxTouchPoints) => {
+    vi.stubGlobal("navigator", { userAgent, maxTouchPoints });
+    expect(labels(defaultScalabilitySettings())).toEqual(QUALITY_GROUPS.map(() => "medium"));
+    expect(labels(normalizeScalabilitySettings(undefined))).toEqual(QUALITY_GROUPS.map(() => "medium"));
+    for (const level of QUALITY_LEVELS) {
+      const stored = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch(level));
+      expect(normalizeScalabilitySettings(JSON.parse(JSON.stringify(stored))), level).toEqual(stored);
+    }
+  });
+
+  it("defaults to Medium in every group, Shadows included", () => {
     for (const value of [undefined, null, {}, [], "high", 3]) {
       const settings = normalizeScalabilitySettings(value);
-      expect(labels(settings), String(value)).toEqual(QUALITY_GROUPS.map(() => "high"));
-      expect(settings.shadows).toMatchObject({ ...SHADOW_PROFILES.high, preset: "high" });
-      expect(settings.quality.postprocessing).toMatchObject(RENDER_QUALITY_PROFILES.high.postprocessing);
+      expect(labels(settings), String(value)).toEqual(QUALITY_GROUPS.map(() => "medium"));
+      expect(settings.shadows).toMatchObject({ ...SHADOW_PROFILES.medium, preset: "medium" });
+      expect(settings.quality.postprocessing).toMatchObject(RENDER_QUALITY_PROFILES.medium.postprocessing);
     }
-    expect(defaultScalabilitySettings()).toEqual(applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high")));
-  });
-
-  it("starts a phone or tablet at Medium in every group", () => {
-    expect(labels(defaultScalabilitySettings(true))).toEqual(QUALITY_GROUPS.map(() => "medium"));
-    expect(labels(defaultScalabilitySettings(false))).toEqual(QUALITY_GROUPS.map(() => "high"));
-  });
-
-  it("opens a game packaged at High at Medium on a tablet, but keeps lower levels and Custom groups", () => {
-    const desktop = applyScalabilityPatch(defaultScalabilitySettings(false), qualityPresetPatch("low", "water"));
-    const packaged = { ...desktop, quality: { ...desktop.quality, resolution: { scale: 0.6, profile: "high" as const, preset: "custom" as const } } };
-    const tablet = startingRenderSettings(packaged, true);
-    expect(Object.fromEntries(QUALITY_GROUPS.map((group, index) => [group, labels(tablet)[index]]))).toMatchObject({
-      shadows: "medium", textures: "medium", postprocessing: "medium", water: "low", resolution: "custom",
-    });
-    expect(tablet.quality.resolution.scale).toBe(0.6);
-    expect(startingRenderSettings(packaged, false)).toBe(packaged);
+    expect(defaultScalabilitySettings()).toEqual(applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("medium")));
   });
 
   it("hands out a fresh default each time, so an edit never reaches the next reader", () => {
     const first = defaultScalabilitySettings();
     first.quality.resolution.scale = 0.5;
     first.shadows.enabled = false;
-    expect(defaultScalabilitySettings().quality.resolution.scale).toBe(1);
+    expect(defaultScalabilitySettings().quality.resolution.scale).toBe(RENDER_QUALITY_PROFILES.medium.resolution.scale);
     expect(defaultScalabilitySettings().shadows.enabled).toBe(true);
   });
 
-  it("keeps saved groups and fills only the missing ones from High", () => {
+  it("keeps saved groups and fills only the missing ones from Medium", () => {
     const low = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low", "textures"));
     const { textures } = low.quality;
     const saved = normalizeScalabilitySettings(JSON.parse(JSON.stringify({ quality: { textures } })));
     expect(qualityGroupLabel(resolveRenderingQuality(saved), "textures")).toBe("low");
-    expect(qualityGroupLabel(resolveRenderingQuality(saved), "geometry")).toBe("high");
-    expect(qualityGroupLabel(resolveRenderingQuality(saved), "shadows")).toBe("high");
-    const custom = normalizeScalabilitySettings({ shadows: { profile: "medium", distance: 321 } });
+    expect(qualityGroupLabel(resolveRenderingQuality(saved), "geometry")).toBe("medium");
+    expect(qualityGroupLabel(resolveRenderingQuality(saved), "shadows")).toBe("medium");
+    const custom = normalizeScalabilitySettings({ shadows: { profile: "high", distance: 321 } });
     expect(custom.shadows).toMatchObject({ distance: 321, preset: "custom" });
     const roundTrip = normalizeScalabilitySettings(JSON.parse(JSON.stringify(low)));
     expect(roundTrip).toEqual(low);
@@ -121,12 +131,12 @@ describe("device Scalability settings", () => {
   });
 
   it("normalizes the composite across a boundary, both parts", () => {
-    const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("medium"));
+    const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high"));
     const composite = resolveRenderSettings(normalizeRenderProjectSettings({ blackBars: true }), device);
     expect(normalizeRenderSettings(JSON.parse(JSON.stringify(composite)))).toEqual(composite);
     const bare = normalizeRenderSettings({ mode: "cel", unknown: 1 });
     expect(bare).not.toHaveProperty("unknown");
     expect(bare.mode).toBe("cel");
-    expect(labels(bare)).toEqual(QUALITY_GROUPS.map(() => "high"));
+    expect(labels(bare)).toEqual(QUALITY_GROUPS.map(() => "medium"));
   });
 });

@@ -22,7 +22,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** This device's Scalability as Engine Settings saves and reloads it, starting at the device default (High). */
+/** This device's Scalability as Engine Settings saves and reloads it, starting at the default (Medium). */
 function Fields() {
   const [settings, setSettings] = useState(defaultScalabilitySettings);
   const save: typeof setSettings = (next) =>
@@ -88,7 +88,7 @@ it("keeps a manually matched tier Custom through saved normalization until expli
     target: { value: "2048" },
   });
   expect(selected("Textures Quality")).toBe("Custom");
-  expect(selected("Shadows Quality")).toBe("High");
+  expect(selected("Shadows Quality")).toBe("Medium");
   await select("Textures Quality", "Ultra");
   expect(screen.getByLabelText("Texture Anisotropy")).toHaveProperty(
     "value",
@@ -111,15 +111,15 @@ it("separates local illumination cost from shadow budgeting", async () => {
   expect(selected("Lighting Quality")).toBe("Custom");
   expect(screen.getByText(/32 local lights requested/)).toBeTruthy();
   expect(screen.queryByText(/Auto follows the \w+ target/)).toBeNull();
-  expect(selected("Shadows Quality")).toBe("High");
+  expect(selected("Shadows Quality")).toBe("Medium");
   await select("Lighting Quality", "Medium");
   expect(screen.getByText(/32 local lights requested/)).toBeTruthy();
 });
 
 it("switches automatic LOD and scales its distances within the Geometry tier", async () => {
   render(<Fields />);
-  expect(selected("Geometry Quality")).toBe("High");
-  expect(screen.getByLabelText("LOD Distance Scale")).toHaveProperty("value", "1.5");
+  expect(selected("Geometry Quality")).toBe("Medium");
+  expect(screen.getByLabelText("LOD Distance Scale")).toHaveProperty("value", "1.25");
   fireEvent.click(screen.getByRole("switch", { name: "Auto LOD" }));
   expect(selected("Geometry Quality")).toBe("Custom");
   expect(selected("Overall Quality")).toBe("Custom");
@@ -127,7 +127,7 @@ it("switches automatic LOD and scales its distances within the Geometry tier", a
   await select("Geometry Quality", "Low");
   expect(screen.getByRole("switch", { name: "Auto LOD" }).getAttribute("aria-checked")).toBe("true");
   expect(screen.getByLabelText("LOD Distance Scale")).toHaveProperty("value", "0.75");
-  expect(selected("Textures Quality")).toBe("High");
+  expect(selected("Textures Quality")).toBe("Medium");
 });
 
 it("shows no project-owned rows: Occlusion Culling and the shadow look are Project Settings", () => {
@@ -153,7 +153,8 @@ it("caps Mirror Reflections within the Geometry tier, with no cap at any tier", 
 
 it("edits Water quality within its tier and disables rows whose feature is off", async () => {
   render(<Fields />);
-  expect(selected("Water Quality")).toBe("High");
+  expect(selected("Water Quality")).toBe("Medium");
+  await select("Water Quality", "High");
   expect(selected("Water Reflections")).toBe("Planar");
   expect(screen.getByLabelText("Reflection Steps")).toHaveProperty("disabled", false);
   expect(screen.getByLabelText("Planar Resolution")).toHaveProperty("disabled", false);
@@ -184,26 +185,29 @@ it("edits Water quality within its tier and disables rows whose feature is off",
   expect(screen.getByLabelText("Reflection Steps")).toHaveProperty("disabled", true);
   expect(screen.getByLabelText("Water Mesh Density")).toHaveProperty("value", "0.5");
   expect(screen.getByLabelText("FFT Cascades")).toHaveProperty("value", "2");
-  expect(selected("Geometry Quality")).toBe("High");
+  expect(selected("Geometry Quality")).toBe("Medium");
 });
 
 it("allows screen-space effects per Post-Processing tier and keeps a manual allowance Custom", async () => {
   render(<Fields />);
   const allowed = (name: string) => screen.getByRole("switch", { name }).getAttribute("aria-checked");
-  expect(selected("Post-Processing Quality")).toBe("High");
-  expect(allowed("Allow Reflections")).toBe("true");
+  expect(selected("Post-Processing Quality")).toBe("Medium");
+  await select("Post-Processing Quality", "High");
+  expect([allowed("Allow Reflections"), allowed("Allow Volumetric Lighting")]).toEqual(["true", "true"]);
   await select("Post-Processing Quality", "Medium");
   expect([allowed("Allow Ambient Occlusion"), allowed("Allow Reflections"), allowed("Allow Volumetric Lighting")])
     .toEqual(["true", "true", "false"]);
   fireEvent.click(screen.getByRole("switch", { name: "Allow Volumetric Lighting" }));
   expect(allowed("Allow Volumetric Lighting")).toBe("true");
   expect(selected("Post-Processing Quality")).toBe("Custom");
-  expect(selected("Textures Quality")).toBe("High");
+  expect(selected("Textures Quality")).toBe("Medium");
 });
 
 it("shows each Post-Processing tier's effect detail and keeps a manual detail Custom", async () => {
   render(<Fields />);
   const details = () => [selected("Ambient Occlusion Detail"), selected("Volumetric Detail"), selected("Anti-Aliasing Quality")];
+  expect(details()).toEqual(["Reduced", "Reduced", "Medium"]);
+  await select("Post-Processing Quality", "High");
   expect(details()).toEqual(["Reduced", "Reduced", "High"]);
   await select("Post-Processing Quality", "Ultra");
   expect(details()).toEqual(["Full", "Full", "High"]);
@@ -217,9 +221,9 @@ it("shows each Post-Processing tier's effect detail and keeps a manual detail Cu
 });
 
 it.each([
-  ["desktop", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "High"],
-  ["tablet", "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)", "Medium"],
-])("resets a field to its group's level, and the group to the one a %s starts at", async (_device, userAgent, start) => {
+  ["desktop", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"],
+  ["tablet", "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)"],
+])("resets a field to its group's level, and the group to Medium, where a %s starts too", async (_device, userAgent) => {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
   render(<Fields />);
   expect(screen.queryAllByRole("button", { name: /^Reset / })).toHaveLength(0);
@@ -234,7 +238,7 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Reset Water Mesh Density" }));
   expect(selected("Water Quality")).toBe("Low");
   fireEvent.click(screen.getByRole("button", { name: "Reset Water Quality" }));
-  expect(selected("Overall Quality")).toBe(start);
+  expect(selected("Overall Quality")).toBe("Medium");
   expect(resets()).toEqual([]);
 });
 
@@ -245,6 +249,6 @@ it("resets a shadow field to its level", async () => {
   fireEvent.blur(cascades);
   expect(selected("Shadows Quality")).toBe("Custom");
   fireEvent.click(screen.getByRole("button", { name: "Reset Shadow Cascades" }));
-  expect(selected("Shadows Quality")).toBe("High");
+  expect(selected("Shadows Quality")).toBe("Medium");
   expect(cascades).toHaveProperty("value", "4");
 });

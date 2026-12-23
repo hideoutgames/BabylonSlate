@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { applyScalabilityPatch, defaultScalabilitySettings, qualityPresetPatch } from "../packages/core/src/index";
+import { applyScalabilityPatch, defaultScalabilitySettings, qualityPresetPatch, type QualityLevel } from "../packages/core/src/index";
 import { acceptUnsavedPlayPrompts } from "./unsaved-play";
 import { saveAllIfEnabled } from "./save-all";
 
@@ -36,11 +36,11 @@ export async function enableTapToConnect(page: Page): Promise<void> {
 }
 
 /**
- * The editor and Play draw with this device's Low Scalability on every load, for specs that need Play's images to come
- * quickly on a software GPU.
+ * The editor and Play draw with this device's Scalability at `level` on every load, for specs that measure what one
+ * level draws, or need Play's images to come quickly on a software GPU (Low).
  */
-export async function enableLowScalability(page: Page): Promise<void> {
-  const low = applyScalabilityPatch(defaultScalabilitySettings(false), qualityPresetPatch("low"));
+export async function setDeviceScalability(page: Page, level: QualityLevel): Promise<void> {
+  const chosen = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch(level));
   await page.addInitScript(({ key, scalability }) => {
     try {
       const stored = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
@@ -48,7 +48,7 @@ export async function enableLowScalability(page: Page): Promise<void> {
     } catch {
       // Frames without storage (about:blank) keep their defaults.
     }
-  }, { key: "haptic:engine-settings", scalability: low });
+  }, { key: "haptic:engine-settings", scalability: chosen });
 }
 
 /** The editor mounts beneath the splash before it accepts input. */
