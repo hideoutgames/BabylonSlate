@@ -36,6 +36,12 @@ describe("KTX2 upload (Babylon patch)", () => {
   ])("leaves %s to the decoder's own choice", async (_case, bytes) => {
     expect(await uploadDecodeOptions(bytes)).toBeUndefined();
   });
+
+  it("decodes a texture whose pixels are read back as it asks", async () => {
+    const { container, decode } = stubbedContainer();
+    await container._uploadAsync(ktx2HeaderBytes(4, 4), liveTexture(), { forceRGBA: true } as never);
+    expect(decode.mock.calls[0]![1]).toEqual({ forceRGBA: true });
+  });
 });
 
 describe("KTX2 upload of a texture disposed while it decodes (Babylon patch)", () => {

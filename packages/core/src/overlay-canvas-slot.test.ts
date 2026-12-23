@@ -188,6 +188,22 @@ describe("Canvas slots in the layout", () => {
     expect(rect(resolveOverlayLayout(centred, {}), "box")).toEqual({ x: 0, y: 0, width: 300, height: 100 });
   });
 
+  it("stretches an empty Size to Content panel's own size between Fill anchors, and its content's size once it holds something", () => {
+    // A 400 × 300 px panel, the whole canvas, anchored Fill, with Size to Content on (as a new panel has).
+    const fit = () => {
+      const entry = panel("fit", [0, 0], [4, 3], anchors([0, 0], [1, 1]));
+      entry.components[0]!.properties.layoutContainer = { sizeToContent: true };
+      return entry;
+    };
+    const box = actor("box", [component("column", "2DVerticalBoxComponent", { width: 100, height: 100 })], { parentId: "fit" });
+    // Empty, it keeps its own size: it fills the canvas and the 16:9 view (533.33 × 300 px).
+    expect(rect(resolve([fit()], same), "fit/panel")).toMatchObject({ width: 400, height: 300 });
+    expect(rect(resolve([fit()], wide), "fit/panel")).toMatchObject({ width: 533.333333, height: 300 });
+    // Holding a 100 × 100 px box, that is its size on the canvas; the anchors still add what the view is wider by.
+    expect(rect(resolve([fit(), box], same), "fit/panel")).toMatchObject({ width: 100, height: 100 });
+    expect(rect(resolve([fit(), box], wide), "fit/panel")).toMatchObject({ width: 233.333333, height: 100 });
+  });
+
   it("clips and hit-tests what a moved element holds where it is laid out", () => {
     const scroll = actor("list", [component("scroll", "2DScrollBoxComponent", { width: 100, height: 100, layoutContainer: { clipping: "clip" } })],
       { position: [150, -100], canvasSlot: anchors([1, 1]) });

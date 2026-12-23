@@ -98,6 +98,47 @@ describe("Foot Placement", () => {
     expect(at("foot.l").y).toBeCloseTo(0.1, 4);
   });
 
+  it("measures ground from where the Model stands, below the origin of an actor whose Movement capsule is centred on it", () => {
+    // Play's tree for a Mesh component 0.9 under its actor: actor → component → __importScale → rig, the feet on the floor.
+    const component = new TransformNode("actor-1|mesh", scene);
+    component.parent = nodes.actor!;
+    component.position.y = -0.9;
+    const importScale = new TransformNode("__importScale", scene);
+    importScale.parent = component;
+    nodes.hips!.parent = importScale;
+    nodes.actor!.position.y = 0.9;
+    ground("floor", -1, 1, 0);
+    place({});
+    expect(at("hips").y).toBeCloseTo(1, 4);
+    expect(at("foot.l").y).toBeCloseTo(0.1, 4);
+    expect(at("foot.r").y).toBeCloseTo(0.1, 4);
+    // Uneven ground still lifts a foot by its height above where the Model stands.
+    ground("step", 0, 1, 0.3);
+    place({});
+    expect(at("hips").y).toBeCloseTo(1, 4);
+    expect(at("foot.l").y).toBeCloseTo(0.4, 4);
+    expect(at("foot.r").y).toBeCloseTo(0.1, 4);
+  });
+
+  it("keeps the actor's origin as the ground for a Model raised over it, such as one whose origin is at its hips", () => {
+    // The actor's origin is at the feet; the Model's is at its hips, so its Mesh component raises it by their height.
+    const component = new TransformNode("actor-1|mesh", scene);
+    component.parent = nodes.actor!;
+    component.position.y = 1;
+    const importScale = new TransformNode("__importScale", scene);
+    importScale.parent = component;
+    const armature = new TransformNode("armature", scene);
+    armature.parent = importScale;
+    armature.position.y = -1;
+    nodes.hips!.parent = armature;
+    ground("floor", -1, 0, 0);
+    ground("step", 0, 1, 0.3);
+    place({});
+    expect(at("hips").y).toBeCloseTo(1, 4);
+    expect(at("foot.l").y).toBeCloseTo(0.4, 4);
+    expect(at("foot.r").y).toBeCloseTo(0.1, 4);
+  });
+
   it("turns a foot to a slope, and leaves it upright without Align to Ground", () => {
     ground("slope", -1, 1, 0, 20);
     place({ traceUp: 1, traceDown: 1 });

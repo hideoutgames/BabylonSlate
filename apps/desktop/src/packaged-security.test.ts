@@ -231,8 +231,9 @@ describe("packaged renderer boundary", () => {
       expect(() => validateIpcArguments("project:writeBinary", ["assets/a.bin", new ArrayBuffer(4), expected])).not.toThrow();
     }
     expect(() => validateIpcArguments("file:save", ["Haptic_Dark.haptic-theme.json", new ArrayBuffer(4)])).not.toThrow();
-    expect(() => validateIpcArguments("project:delete", [{ id: "node:/data/projects/Game", name: "Game", tier: "documents" }]))
-      .not.toThrow();
+    for (const channel of ["project:delete", "project:readStoredManifest"]) {
+      expect(() => validateIpcArguments(channel, [{ id: "node:/data/projects/Game", name: "Game", tier: "documents" }])).not.toThrow();
+    }
     for (const tier of ["documents", "external"]) {
       expect(() => validateIpcArguments("project:openKnown", [{ id: "node:/picked/Game", name: "Game", tier }])).not.toThrow();
     }
@@ -244,6 +245,8 @@ describe("packaged renderer boundary", () => {
       ["project:delete", [{ id: "node:/picked/Game", name: "Game", tier: "external" }]],
       ["project:delete", [{ id: "node:/data/projects/Game", name: "../Game", tier: "documents" }]],
       ["project:delete", ["node:/data/projects/Game"]], ["project:delete", []],
+      ["project:readStoredManifest", [{ id: "node:/picked/Game", name: "Game", tier: "external" }]],
+      ["project:readStoredManifest", ["node:/data/projects/Game"]],
       ["save-games:read", ["../outside"]], ["save-games:write", ["/absolute", "{}"]],
       ["save-games:remove", ["project//file"]], ["save-games:release-lock", ["../token"]],
       ["save-games:write", ["project/file", {}]],

@@ -7,6 +7,7 @@ import { createDefaultNodeRegistry, OWNED_ACTOR_GET_NODE_ID, OWNED_COMPONENT_GET
   TIMELINE_FROM_ASSET_NODE_ID, TIMELINE_GET_CLIP_NODE_ID, TIMELINE_LOADED_CLIPS_NODE_ID } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
+import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
 
 /** A SceneScript / SceneLayerScript that records its lifecycle on its owner and in the log. */
 function lifecycleScript(classId: string, parentClassId: "Scene" | "SceneLayer"): CompiledScript {
@@ -99,6 +100,125 @@ describe("SceneScript and SceneLayerScript", () => {
     runtime.stop();
   });
 
+  /**
+   * A graph whose Event Destroyed calls its own Save custom event (Target left unwired), which sets Saved and logs
+   * whether Self is valid.
+   */
+  function savingScript(classId: string, parentClassId: string): CompiledScript {
+    const nodes = createDefaultNodeRegistry();
+    return { ...compileClassScript({
+      registry: nodes, classId, parentClassId,
+      graph: {
+        id: "event-graph", kind: "event",
+        nodes: [
+          graphNode(nodes, "begin", "flow.event.beginPlay"),
+          graphNode(nodes, "end", "flow.event.destroyed"),
+          graphNode(nodes, "call", "flow.event.call", { name: "Save", implicitSelf: true }),
+          graphNode(nodes, "save", "flow.event.custom", { name: "Save" }),
+          graphNode(nodes, "mark", "variables.set", { variableName: "Saved", typeId: "bool", implicitSelf: true, "default:value": true }),
+          graphNode(nodes, "log", "debug.log", { category: "Saved" }),
+          graphNode(nodes, "self", "actor.getSelf"),
+          graphNode(nodes, "valid", "actor.isValid"),
+        ],
+        edges: [wire("end", "execOut", "call", "execIn"), wire("save", "execOut", "mark", "execIn"), wire("mark", "execOut", "log", "execIn"),
+          wire("self", "out", "valid", "target"), wire("valid", "out", "log", "message")],
+      },
+    }), assetGuid: classId.split(":")[1] ?? classId };
+  }
+
+  it("lets a Scene, a Scene Layer and a streamed Scene call their own events in Event Destroyed, as an Actor can", async () => {
+    const commands: CommandMessage[] = [];
+    const saved = () => commands.flatMap((command) => command.type === "log" && command.category === "Saved" ? [command.message] : []);
+    const level = scene("Level1", ["overlay"]);
+    level.actors = [
+      createActor("hero", "Hero", { classId: "Hero" }),
+      createActor("portal", "Portal", { classId: "SceneStreamingActor",
+        components: [{ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "part", sceneName: "Part" } }] }),
+    ];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playScene: level, playSceneGuid: "level-1",
+      sceneLibrary: { "level-2": scene("Level2"), part: { ...createDefaultScene(), name: "Part", actors: [] } },
+      sceneLayerLibrary: { overlay: createDefaultSceneLayer() },
+      onCommand: (command) => commands.push(command),
+    });
+    try {
+      await runtime.loadScripts([
+        savingScript("Hero", "Actor"),
+        savingScript(sceneAssetClassId("level-1"), "Scene"),
+        savingScript(sceneAssetClassId("part"), "Scene"),
+        savingScript(sceneLayerAssetClassId("overlay"), "SceneLayer"),
+      ]);
+      runtime.realizePlayWorld();
+      runtime.start();
+      runtime.tick();
+      const world = runtime.getWorld();
+      const main = world.currentScene!;
+      const [layer] = world.getSceneLayers();
+      const portal = world.findActor("portal")!;
+      await runtime.loadSceneStream(portal);
+      runtime.tick();
+
+      // The control: an Actor.
+      world.destroyActor("hero");
+      world.flushPending();
+      expect(saved()).toEqual(["true"]);
+      await runtime.unloadSceneStream(portal);
+      expect(saved()).toEqual(["true", "true"]);
+      runtime.removeSceneLayer(layer!.guid);
+      expect(saved()).toEqual(["true", "true", "true"]);
+      runtime.executeConsoleCommand("changescene Level2");
+      expect(saved()).toEqual(["true", "true", "true", "true"]);
+      expect([main.destroyed, layer!.destroyed]).toEqual([true, true]);
+      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+    } finally { runtime.stop(); }
+  });
+
+  it("lets a component and the Scene call their own events in the Event Destroyed they get when Play stops", async () => {
+    const level = scene("Level1");
+    level.actors = [createActor("hero", "Hero", { components: [{ id: "purse", classId: "Purse", properties: {} }] })];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: level, playSceneGuid: "level-1" });
+    await runtime.loadScripts([savingScript("Purse", "ActorComponent"), savingScript(sceneAssetClassId("level-1"), "Scene")]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    runtime.tick();
+    const main = runtime.getWorld().currentScene!;
+    const purse = runtime.getWorld().findActor("hero")!.components[0]!;
+    runtime.stop();
+    expect([main.getVariable("Saved"), purse.getVariable("Saved")]).toEqual([true, true]);
+    expect([main.destroyed, purse.destroyed]).toEqual([true, true]);
+  });
+
+  it("runs Event Destroyed once when it destroys its own Scene Layer or changes the Scene again", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playScene: scene("Level1", ["overlay"]), playSceneGuid: "level-1",
+      sceneLibrary: { "level-2": scene("Level2"), "level-3": scene("Level3") },
+      sceneLayerLibrary: { overlay: createDefaultSceneLayer() },
+      onCommand: (command) => commands.push(command),
+    });
+    const ending = (classId: string, parentClassId: string, source: string): CompiledScript => ({
+      classId, parentClassId, assetGuid: classId.split(":")[1]!, anchors: [],
+      source: `export function begin() {}
+        export function end(ctx) { ctx.log("log", "Script", "${parentClassId} " + !ctx.self.destroyed); ${source} }`,
+      entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }, { name: "end", event: "onDestroyed", isAsync: false }],
+    });
+    try {
+      await runtime.loadScripts([
+        ending(sceneAssetClassId("level-1"), "Scene", 'ctx.changeScene("Level3");'),
+        ending(sceneLayerAssetClassId("overlay"), "SceneLayer", "ctx.removeSceneLayer(ctx.self); ctx.clearSceneLayers();"),
+      ]);
+      runtime.realizePlayWorld();
+      runtime.start();
+      runtime.tick();
+      const main = runtime.getWorld().currentScene!;
+      const [layer] = runtime.getWorld().getSceneLayers();
+      runtime.executeConsoleCommand("changescene Level2");
+      runtime.tick();
+      expect(logs(commands).filter((message) => /^Scene/.test(message)).sort()).toEqual(["Scene true", "SceneLayer true"]);
+      expect([main.destroyed, layer!.destroyed]).toEqual([true, true]);
+    } finally { runtime.stop(); }
+  });
+
   it("delivers touches and the cursor to a Scene's script", async () => {
     const classId = sceneAssetClassId("level-1");
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene("Level1"), playSceneGuid: "level-1" });
@@ -122,6 +242,31 @@ describe("SceneScript and SceneLayerScript", () => {
 
     expect(level.getVariable("touch")).toBe("Began");
     expect(level.getVariable("cursor")).toBe(80);
+    runtime.stop();
+  });
+
+  it("ticks every remaining Scene Layer in the frame one of them removes itself", async () => {
+    const commands: CommandMessage[] = [];
+    const overlay = createDefaultSceneLayer();
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true,
+      playScene: scene("Level1", ["first", "second"]), playSceneGuid: "level-1",
+      sceneLayerLibrary: { first: overlay, second: overlay },
+      onCommand: (command) => commands.push(command),
+    });
+    const ticking = (assetGuid: string, source: string): CompiledScript => ({
+      ...lifecycleScript(sceneLayerAssetClassId(assetGuid), "SceneLayer"),
+      source: `export function tick(ctx) { ctx.log("log", "Script", "${assetGuid}"); ${source} }`,
+      entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
+    });
+    await runtime.loadScripts([ticking("first", "ctx.removeSceneLayer(ctx.self);"), ticking("second", "")]);
+    runtime.realizePlayWorld();
+    expect(runtime.getWorld().getSceneLayers()).toHaveLength(2);
+    runtime.start();
+    runtime.tick();
+    expect(logs(commands)).toEqual(["first", "second"]);
+    runtime.tick();
+    expect(logs(commands)).toEqual(["first", "second", "second"]);
     runtime.stop();
   });
 

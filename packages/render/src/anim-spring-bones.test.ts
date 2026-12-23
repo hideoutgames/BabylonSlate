@@ -168,6 +168,36 @@ describe("Spring Bones", () => {
     preview.dispose();
   });
 
+  it("offsets a collider in centimetres along its bone's axes whatever the Model's Import Scale, drawn there in the Preview", () => {
+    // The Model's Import Scale and a mirrored file root stand between the actor, itself at twice its size, and the rig.
+    const importScale = new TransformNode("__importScale", scene);
+    importScale.parent = nodes.actor;
+    importScale.scaling.setAll(100);
+    const fileRoot = new TransformNode("__root__", scene);
+    fileRoot.parent = importScale;
+    fileRoot.scaling.z = -1;
+    nodes.hips.parent = fileRoot;
+    nodes.hips.rotationQuaternion = Quaternion.RotationAxis(Vector3.Up(), Math.PI);
+    nodes.actor.scaling.setAll(2);
+    // The hips stand 100 cm up, turned half about Y, so their +X runs along the actor's -X, as the chain above does.
+    const change = springs({
+      stiffness: 0, damping: 0.01, gravity: [0, -981, 0], radius: 5,
+      colliders: [{ kind: "sphere", bone: "hips", offset: [120, 40, 0], radius: 50 }],
+    });
+    pose(change, 90);
+    const center = new Vector3(-120, 140, 0);
+    const nearest = Math.min(...chain().slice(1).map((at) => Vector3.Distance(at, center)));
+    // Restoring a bone's length after the push leaves it a fraction of a centimetre inside.
+    expect(nearest).toBeGreaterThan(54);
+    // The arm, a metre out from the spine, rests on it instead of hanging below the spine.
+    expect(chain()[1]!.y).toBeGreaterThan(160);
+    const preview = attachSkeletalControlPreview(nodes.actor, scene);
+    preview.update([change]);
+    const drawn = scene.getMeshByName("spring_collider_0")!.position;
+    expect(Vector3.Distance(drawn, center.scale(2))).toBeLessThan(1e-3);
+    preview.dispose();
+  });
+
   it("handles multi-substep stalls with sphere, capsule, and plane colliders and updates excludeBones without JSON.stringify", () => {
     const stringifySpy = vi.spyOn(JSON, "stringify");
     try {

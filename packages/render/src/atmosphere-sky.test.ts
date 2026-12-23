@@ -4,7 +4,7 @@ import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { parseSkyboxProperties } from "@haptic/core";
+import { computeSkyTable, parseSkyboxProperties, SKY_TABLE_HEIGHT, type SkyTable } from "@haptic/core";
 import { atmosphereSkyOf } from "./atmosphere-sky";
 import { setAuthoredLightOrder, syncDirectionalLightPolicy } from "./light-policy";
 import { ReflectedContent } from "./reflected-content";
@@ -12,6 +12,27 @@ import { createSkyboxMeshFor, isSkyboxMesh, skyboxLightingCube } from "./skybox"
 import { setSceneFogColor, skyFogGlow } from "./sky-fog";
 import { sunTint } from "./sun-tint";
 import { createTestEngine } from "./test-support/test-engine";
+import { probeVariantSwaps } from "./variant-swaps";
+
+/** Rows of sky tables the skies computed. */
+let rows = 0;
+vi.mock("@haptic/core", async (importOriginal) => {
+  const core = await importOriginal<typeof import("@haptic/core")>();
+  return {
+    ...core,
+    computeSkyTable: (...args: Parameters<typeof core.computeSkyTable>) => {
+      rows += core.SKY_TABLE_HEIGHT;
+      return core.computeSkyTable(...args);
+    },
+    beginSkyTable: (...args: Parameters<typeof core.beginSkyTable>) => {
+      const advance = core.beginSkyTable(...args);
+      return (count: number) => {
+        rows += count;
+        return advance(count);
+      };
+    },
+  };
+});
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
@@ -107,4 +128,88 @@ it("lets a mirror keep its image of a still sky, and draw it again for a sun tha
   lift(sun, 20);
   expect(changed()).toBe(true);
   expect(changed()).toBe(false);
+});
+
+/** A clear sky in a world view's steady frames, each of which looks at the sun more than once. */
+function steadySky() {
+  const scene = skyScene();
+  const { engine, sun, sky } = scene;
+  let now = 1000;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  cleanups.push(() => clock.mockRestore());
+  const look = () => {
+    sky.follow();
+    return (sky as unknown as { table: SkyTable }).table;
+  };
+  const strict = () => probeVariantSwaps(false, look);
+  strict();
+  /** One frame under a sun `degrees` high: the table it shows and the rows it computed. */
+  const frame = (degrees: number, tolerate = true) => {
+    now += 1000 / 60;
+    engine.beginFrame();
+    lift(sun, degrees);
+    rows = 0;
+    const tables = [0, 1, 2].map(() => probeVariantSwaps(tolerate, look));
+    engine.endFrame();
+    // One frame's draws share one sky.
+    expect(new Set(tables).size).toBe(1);
+    return { table: tables[0]!, rows };
+  };
+  const settings = parseSkyboxProperties({ clouds: 0 }).atmosphere;
+  const right = (degrees: number) => computeSkyTable(settings, Math.sin(degrees * Math.PI / 180));
+  return { ...scene, frame, right, settings, wait: (ms: number) => { now += ms; } };
+}
+
+it("spreads a moving sun's table over frames, shows only whole ones and ends at the sun's own", () => {
+  const { frame, right, settings, sky } = steadySky();
+  let elevation = 45;
+  frame(elevation);
+  const shown = new Set<SkyTable>();
+  // Ten degrees a second: the sun passes several steps of the table before one is complete.
+  for (let count = 0; count < 120; count++) {
+    const { table, rows: computed } = frame(elevation += 1 / 6);
+    expect(computed).toBeLessThanOrEqual(SKY_TABLE_HEIGHT / 8);
+    if (!shown.has(table)) expect(table).toEqual(computeSkyTable(settings, sky.shownSine));
+    shown.add(table);
+  }
+  expect(shown.size).toBeGreaterThan(12);
+  for (let count = 0; count < 20; count++) frame(elevation);
+  const { table, rows: computed } = frame(elevation);
+  expect(computed).toBe(0);
+  expect(table.data).toEqual(right(elevation).data);
+});
+
+it("shows the right sky at once to a sun that jumped, a view that was away and whatever draws once", () => {
+  const { frame, right, wait } = steadySky();
+  frame(45);
+  expect(frame(10).table.data).toEqual(right(10).data);
+  frame(10.5);
+  wait(1000);
+  expect(frame(11).table.data).toEqual(right(11).data);
+  // A strict probe in the middle of a table does not take the one before.
+  frame(11.5);
+  expect(frame(11.7, false).table.data).toEqual(right(11.7).data);
+});
+
+it("keeps the sunlight on every surface with the sun while its table is on its way", () => {
+  const { frame, sun } = steadySky();
+  frame(4);
+  const before = sunTint(sun);
+  const { table } = frame(3.5);
+  expect(table.sun[0]).toBeCloseTo(before[0], 10);
+  expect(sunTint(sun)[0]).toBeLessThan(before[0]);
+});
+
+it("lets a mirror draw its image again for a table that arrives after its sun stopped", () => {
+  const { frame, scene, mesh, sky } = steadySky();
+  const content = new ReflectedContent();
+  cleanups.push(() => content.dispose());
+  frame(45);
+  frame(47);
+  content.changed(scene, [mesh]);
+  expect(content.changed(scene, [mesh])).toBe(false);
+  const sine = sky.shownSine;
+  for (let count = 0; count < 20 && sky.shownSine === sine; count++) frame(47);
+  expect(sky.shownSine).not.toBe(sine);
+  expect(content.changed(scene, [mesh])).toBe(true);
 });

@@ -13,7 +13,7 @@ The Project Browser status bar names the default location for your platform.
 | Mac, Windows and Linux | **Projects Folder** | A folder inside the app's data folder. |
 | Web | **Browser Storage** | Kept by this browser on this device. Clearing the browser's site data removes it. |
 
-Projects in default storage reopen from the Project Browser without asking for a folder. If a listed project's files were deleted outside Haptic, opening it says that its files are missing; Haptic does not make a new empty project in its place. If a project's `project.json` can't be read, opening it says why and leaves the project closed, so another tab or window can open it once it's fixed.
+Every project in default storage has a card in the Project Browser and reopens from it without asking for a folder. That includes one you haven't opened on this device yet, such as a project folder you copied into **Projects** in the Files app, and one whose first opening failed. If a listed project's files were deleted outside Haptic, opening it says that its files are missing; Haptic does not make a new empty project in its place. If a project's `project.json` can't be read, opening it says why and leaves the project closed, so another tab or window can open it once it's fixed.
 
 If you delete or move a project's folder while it's open, saving fails and names the missing folder; Haptic doesn't make the folder again. Put the folder back where it was, or close the project.
 
@@ -33,7 +33,9 @@ To open the project in the new tab, choose **Ask That Tab to Close It** on the m
 - With unsaved changes, that tab asks you to **Save All**, **Discard** or **Cancel**, and says another tab asked to open the project. Saving or discarding closes it there and opens it here. **Cancel** keeps it open there, and the message says **The other tab kept the project open.**
 - If no tab answers within a few seconds, the message says **No tab answered. Close the project in the other tab or window.** This happens when the project is open in another browser profile, or in a tab the browser has paused. If that tab answered but hasn't closed the project after two minutes, the message says so instead.
 
-In those two cases the message also offers **Open Here**. It opens the project in your tab without waiting for the other one. If that other tab is still open, it becomes read-only and says **This project was opened in another tab. This tab is read-only.** Its unsaved changes stay on screen but can't be saved, and **Close Project** there closes it without saving anything. Use **Open Here** only when you can't reach the other tab: anything left unsaved there is lost. After **Cancel** in the other tab, **Open Here** isn't offered, because someone chose to keep the project open there.
+If you open or create another project, dismiss the message or have a dialog open when the other tab closes the project, it doesn't open by itself: choose its card.
+
+When no tab answered, or the other tab hasn't closed the project after two minutes, the message also offers **Open Here**. It opens the project in your tab without waiting for the other one. If that other tab is still open, it becomes read-only and says **This project was opened in another tab. This tab is read-only.** Its unsaved changes stay on screen but can't be saved, and **Close Project** there closes it without saving anything. Use **Open Here** only when you can't reach the other tab: anything left unsaved there is lost. After **Cancel** in the other tab, **Open Here** isn't offered, because someone chose to keep the project open there.
 
 You can also choose **Settings > Project Browser** in the first tab, or close that tab. Reloading or closing a tab also frees its project, even after a crash, and a project that fails to open or create stays free for other tabs. A tab in the background still counts as open. A new tab never takes over a project another tab has open. Different projects can be open in different tabs.
 
@@ -46,7 +48,7 @@ In the iPad, iPhone, Android and desktop apps you can keep a project anywhere yo
 - **New project:** in **New Project**, open **Options** and set **Location** to **Choose Folder**. You pick the folder when you choose **Create**. Pick an empty folder.
 - **Existing project:** in the Project Browser, choose **Open** and pick the project's folder (the one containing `project.json`).
 
-The project is edited in place; Haptic does not copy it. It stays in the Project Browser list, and Haptic remembers its access to the folder.
+The project is edited in place; Haptic does not copy it. It stays in the Project Browser list, and Haptic remembers its access to the folder. The list keeps the 20 projects in folders you chose that you opened most recently; to list an older one again, choose **Open** and pick its folder.
 
 On the web, **Open** offers **Import Folder** and **Import ZIP** instead. Both copy the project into browser storage; the original stays as it was.
 

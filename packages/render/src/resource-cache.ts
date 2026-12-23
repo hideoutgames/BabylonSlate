@@ -27,6 +27,11 @@ export interface TextureSamplingOptions {
   isCube?: boolean;
   hasAlpha?: boolean;
   anisotropicFilteringLevel?: number;
+  /**
+   * For pixels the CPU reads back (`readPixels`): a KTX2 decodes to RGBA in an upload of its own. A block-compressed
+   * texture cannot be a framebuffer's attachment, so reading one back fails without an error and gives zeros.
+   */
+  readable?: boolean;
 }
 
 interface CacheEntry {
@@ -203,6 +208,7 @@ function uploadSamplingKey(options: TextureSamplingOptions = {}): string {
     String(options.samplingMode ?? Texture.TRILINEAR_SAMPLINGMODE),
     options.invertY === false ? "0" : "1",
     options.isCube ? "1" : "0",
+    options.readable ? "1" : "0",
   ].join(":");
 }
 
@@ -819,6 +825,7 @@ export class ResourceCache {
           useSRGBBuffer: false,
           mimeType: ktx2.mimeType,
           forcedExtension: ktx2.forcedExtension,
+          ...(options.readable ? { loaderOptions: { forceRGBA: true } } : {}),
           // Copy only when KTX2 worker threads are active (they transfer and detach the buffer)
           // or when the view is a slice into a larger ArrayBuffer.
           buffer: fromBuffer

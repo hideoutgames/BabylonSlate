@@ -965,6 +965,13 @@ describe("project round-trip", () => {
       icon: "rocket", color: "lilac", coverFile: "cover.png", image: "data:image/png;base64,AAAA",
     });
     await service.closeProject();
+    // A Homepage card that could not load the picture still names its file: editing it keeps the picture.
+    expect(await service.updateListedProject(handle, { name: "Badge Game", appearance: { icon: "rocket", color: "coral", coverFile: "cover.png" } }))
+      .toEqual({ icon: "rocket", color: "coral", coverFile: "cover.png" });
+    expect((await service.openListedProject(handle)).document.metadata.appearance).toEqual({
+      icon: "rocket", color: "coral", coverFile: "cover.png", image: "data:image/png;base64,AAAA",
+    });
+    await service.closeProject();
     // Choosing no picture removes the cover file.
     expect(await service.updateListedProject(handle, { name: "Badge Game", appearance: { icon: "rocket", color: "lilac" } }))
       .toEqual({ icon: "rocket", color: "lilac" });

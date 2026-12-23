@@ -28,6 +28,7 @@ import { playSceneLibraryPaths } from "../lib/plugin-ui";
 import type { Diagnostic } from "@haptic/scripting";
 import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
 import { CONTENT_DIAGNOSTIC_TYPES, contentDiagnostics, projectContentDiagnosticContext } from "../lib/content-diagnostics";
+import { materialPackageWarnings } from "../lib/material-package-warnings";
 import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { isBakedNavMesh, unreadableNavMeshMessage } from "@haptic/navigation/chunk";
 import {
@@ -328,6 +329,8 @@ export async function exportProjectGameArtifact(
     const navmesh = loaded.navmeshByGuid(guid);
     return !navmesh || isBakedNavMesh(navmesh) ? [] : [unreadableNavMeshMessage(assetByGuid.get(guid)?.header.name ?? guid, loaded.sceneByGuid(guid)?.actors)];
   });
+  const materialWarnings = materialPackageWarnings(
+    [...reachableGuids].flatMap((guid) => assetByGuid.get(guid)?.header ?? []), loaded.payloadByGuid);
   const packed = await collectAndExportGame({
     startupSceneGuid,
     project: exportDocument
@@ -395,6 +398,6 @@ export async function exportProjectGameArtifact(
     assertTrustGatedNodesAllowed: (findings) => projectService.extensions.assertTrustGatedNodesAllowed(findings),
     ...(appIcon ? { appIcon } : {}),
   });
-  if (!isErr(packed)) packed.value.warnings.push(...references.warnings, ...content.map((entry) => entry.message), ...unreadableNavMeshes);
+  if (!isErr(packed)) packed.value.warnings.push(...references.warnings, ...content.map((entry) => entry.message), ...unreadableNavMeshes, ...materialWarnings);
   return packed;
 }

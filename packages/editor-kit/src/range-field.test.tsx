@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { RangeField } from "./range-field";
 import { formatRangeSummary, type RangeFieldKind, type RangeFieldValue } from "./range-values";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
@@ -84,6 +84,70 @@ describe("RangeField", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     type("range-y-min", "4");
     expect(onCommit).toHaveBeenLastCalledWith({ Min: { x: -5, y: 2, z: -5 }, Max: { x: 5, y: 4, z: 5 } });
+  });
+});
+
+describe("RangeField cancelled edits", () => {
+  /** One field over whichever range the host selects, as an Inspector row keeps its instance across selections. */
+  function Selectable({ kind, ranges, seen }: { kind: RangeFieldKind; ranges: RangeFieldValue[]; seen: RangeFieldValue[][] }) {
+    const [values, setValues] = useState(ranges);
+    const [selected, setSelected] = useState(0);
+    seen.push(values);
+    return (
+      <>
+        <button type="button" onClick={() => setSelected(1)}>Select B</button>
+        <RangeField
+          kind={kind}
+          aria-label="Spawn"
+          value={values[selected]!}
+          sensitivity={1}
+          onChange={(next) => setValues((current) => current.map((value, index) => index === selected ? next : value))}
+          defaultExpanded
+          data-testid="range"
+        />
+      </>
+    );
+  }
+  const escape = (testId: string, text: string) => {
+    const input = screen.getByTestId(testId);
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: "Escape" });
+  };
+
+  it("starts the edit after an Escape from the range shown then, not from the cancelled one", () => {
+    const seen: RangeFieldValue[][] = [];
+    render(<Selectable kind="float" ranges={[{ Min: 2, Max: 5 }, { Min: 10, Max: 20 }]} seen={seen} />);
+    // Typing 8 pushes Max along; Escape puts both ends back.
+    escape("range-min", "8");
+    expect(seen.at(-1)).toEqual([{ Min: 2, Max: 5 }, { Min: 10, Max: 20 }]);
+    fireEvent.click(screen.getByText("Select B"));
+    type("range-max", "30");
+    expect(seen.at(-1)).toEqual([{ Min: 2, Max: 5 }, { Min: 10, Max: 30 }]);
+  });
+
+  it("keeps a Vector range's other axes when an axis is edited after an Escape", () => {
+    const seen: RangeFieldValue[][] = [];
+    const zero = { x: 0, y: 0, z: 0 };
+    render(<Selectable kind="vec3" ranges={[{ Min: zero, Max: { x: 1, y: 2, z: 3 } }, { Min: zero, Max: { x: 10, y: 20, z: 30 } }]} seen={seen} />);
+    escape("range-x-min", "0.5");
+    fireEvent.click(screen.getByText("Select B"));
+    type("range-y-max", "25");
+    expect(seen.at(-1)![1]).toEqual({ Min: zero, Max: { x: 10, y: 25, z: 30 } });
+  });
+
+  // A guard: this already held before the baseline was cleared on a cancel.
+  it("ends a scrub the platform cancels on the range it began with", () => {
+    const onChange = vi.fn();
+    const onCommit = vi.fn();
+    render(<Stateful kind="float" initial={{ Min: 2, Max: 5 }} onChange={onChange} onCommit={onCommit} />);
+    const scrub = screen.getByTestId("range-min-scrub");
+    dispatchPointerEvent(scrub, "pointerdown", { clientX: 0 });
+    act(() => dispatchPointerEvent(scrub, "pointermove", { clientX: 6 }));
+    expect(onChange).toHaveBeenLastCalledWith({ Min: 8, Max: 8 });
+    act(() => dispatchPointerEvent(scrub, "pointercancel", { clientX: 6 }));
+    expect(onChange).toHaveBeenLastCalledWith({ Min: 2, Max: 5 });
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith({ Min: 2, Max: 5 });
   });
 });
 

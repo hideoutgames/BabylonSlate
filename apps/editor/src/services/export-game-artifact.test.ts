@@ -3,6 +3,8 @@ import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProj
 import { packBakedNavMesh } from "@haptic/navigation/chunk";
 import { collectAssetDependencyMetadata, createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
 import { createDefaultBehaviourTree, createDefaultBlackboard } from "@haptic/behaviour-tree";
+import { noteMaterialProgramFailure } from "@haptic/render/material-failures";
+import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import type { ProjectService } from "./project-service";
 
@@ -154,8 +156,9 @@ describe("exportProjectGameArtifact content checks", () => {
     return { dependencies, requiredDependencies };
   };
   /** Exports a startup Scene whose Intro clip has the given event tracks, beside the Team Enum and the documents `others`. */
-  async function exportScene(eventTracks: unknown[], { navmesh = null, actors, defaultFontGuid, fetchPlayer = false, others = [] }: {
-    navmesh?: Uint8Array | null; actors?: SerializedActor[]; defaultFontGuid?: string; fetchPlayer?: boolean; others?: Array<{ guid: string; type: string; name: string; payload: object }>;
+  async function exportScene(eventTracks: unknown[], { navmesh = null, actors, defaultFontGuid, fetchPlayer = false, material, others = [] }: {
+    navmesh?: Uint8Array | null; actors?: SerializedActor[]; defaultFontGuid?: string; fetchPlayer?: boolean; material?: unknown;
+    others?: Array<{ guid: string; type: string; name: string; payload: object }>;
   } = {}) {
     const project = createEmptyProject("Content Checks");
     project.settings.startupSceneGuid = "scene";
@@ -165,9 +168,12 @@ describe("exportProjectGameArtifact content checks", () => {
     const assets = [
       indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset", dependenciesOf("Scene", scene)),
       indexedAsset("team", "Enum", "Team", "assets/Team.enum.hasset", { payload: team }),
+      ...(material ? [indexedAsset("rock", "Material", "Rock", "assets/Rock.material.hasset")] : []),
       ...others.map(({ guid, type, name, payload }) => indexedAsset(guid, type, name, `assets/${name}.hasset`, dependenciesOf(type, payload))),
     ];
+    if (material) assets[0]!.header.dependencies = ["rock"];
     const read = async (_kind: string, path: string) => path === "assets/Team.enum.hasset" ? team
+      : path === "assets/Rock.material.hasset" ? material
       : others.find(({ name }) => path === `assets/${name}.hasset`)?.payload ?? scene;
     const projectService = {
       guid: "project-guid", plugins: [],
@@ -222,6 +228,26 @@ describe("exportProjectGameArtifact content checks", () => {
     expect(await warnings(new Uint8Array([1, 2, 3]), [])).toEqual([expect.stringMatching(/Place a NavMesh and choose Bake NavMesh/)]);
     expect(await warnings(bake, [navMesh])).toEqual([]);
     expect(await warnings(null, [navMesh])).toEqual([]);
+  });
+
+  it("packages a Material that failed to compile in this session with a warning naming it and its node", async () => {
+    const warnings = async (body: string) => {
+      const material = createDefaultMaterialDocument("Rock");
+      material.nodes.push({ id: "glsl", type: "custom.glsl", position: { x: 0, y: 0 }, properties: { inputs: [], outputs: [{ id: "out", name: "Out", type: "vec3" }], body } });
+      material.edges = [{ id: "out", sourceNodeId: "glsl", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" }];
+      const lowered = lowerMaterialDocument(material);
+      if (lowered.ok && body.includes("Missing"))
+        noteMaterialProgramFailure(lowered.plan, [{ code: "material.compile.glsl", severity: "error", nodeId: "glsl", message: "Fragment GLSL, line 1: 'Missing' : undeclared identifier" }]);
+      const result = await exportScene([], { material });
+      if (!result.ok) throw new Error(result.error);
+      return result.value.warnings.filter((warning) => warning.includes("Material"));
+    };
+    expect(await warnings("return Missing;")).toEqual([
+      `Material "Rock", node "Custom GLSL": Fragment GLSL, line 1: 'Missing' : undeclared identifier. A Scene that uses this Material may not load.`,
+    ]);
+    // A graph the engine refuses needs no earlier compile to be known.
+    expect(await warnings("#define X 1")).toEqual([expect.stringMatching(/^Material "Rock", node "Custom GLSL": /)]);
+    expect(await warnings("return vec3(1.0);")).toEqual([]);
   });
 
   it("fails on a Default Font that is gone once a text would draw with it, as Play stops on it", async () => {
@@ -326,5 +352,44 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     ]);
     const unused = indexedAsset("unused", "Scene", "Workshop", "assets/Workshop.scene.hasset", { classReferences: ["Lever"], requiredClassReferences: ["Lever"] });
     expect(await exportArena({}, undefined, [unused])).toEqual([]);
+  });
+});
+
+describe("exportProjectGameArtifact physics engines", () => {
+  /** Exports the startup Scene Menu, which reaches `reached` (Change Scene), beside the Scenes nothing reaches. */
+  async function exportedEngines(worlds: Record<string, "2d" | "3d">, reached: string[]) {
+    const project = createEmptyProject("Physics Engines");
+    project.settings.startupSceneGuid = "Menu";
+    const pathOf = (name: string) => `assets/${name}.scene.hasset`;
+    const assets = Object.keys(worlds).map((name) => indexedAsset(name, "Scene", name, pathOf(name), name === "Menu" ? { dependencies: reached } : {}));
+    const read = async (_kind: string, path: string) => createDefaultScene(worlds[assets.find((asset) => asset.path === path)!.header.guid]);
+    const projectService = {
+      guid: "project-guid", plugins: [],
+      registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      listExportAssets: async () => assets,
+      loadDocument: read,
+      loadDocumentWithChunks: async (kind: string, path: string) => ({ document: await read(kind, path), header: assets.find((asset) => asset.path === path)!.header, chunks: new Map() }),
+      readAssetChunk: async () => null,
+    } as unknown as ProjectService;
+    const engines = ["havok/HavokPhysics.wasm", "assets/HavokPhysics_es-1.js", "rapier/rapier_wasm2d.wasm", "assets/rapier-1.js"];
+    const result = await exportProjectGameArtifact(projectService, project, {
+      platform: "web", scalability: defaultScalabilitySettings(),
+      playerFiles: new Map(["index.html", "player.js", ...engines].map((path) => [path, new TextEncoder().encode("")])),
+    });
+    if (!result.ok) throw new Error(result.error);
+    return { startupWorld: result.value.manifest.physicsWorld, engines: engines.filter((path) => result.value.files.has(path)) };
+  }
+  const havok = ["havok/HavokPhysics.wasm", "assets/HavokPhysics_es-1.js"];
+  const rapier = ["rapier/rapier_wasm2d.wasm", "assets/rapier-1.js"];
+
+  it("ships the engine of every Scene the game reaches, whatever the Startup Scene's Physics World", async () => {
+    expect(await exportedEngines({ Menu: "2d", Level: "3d" }, ["Level"])).toEqual({ startupWorld: "2d", engines: [...havok, ...rapier] });
+    expect(await exportedEngines({ Menu: "3d", Bonus: "2d" }, ["Bonus"])).toEqual({ startupWorld: "3d", engines: [...havok, ...rapier] });
+  });
+
+  it("leaves out an engine only Scenes outside the game use", async () => {
+    expect(await exportedEngines({ Menu: "2d", Level: "2d", Unused: "3d" }, ["Level"])).toEqual({ startupWorld: "2d", engines: rapier });
+    expect(await exportedEngines({ Menu: "3d", Level: "3d", Unused: "2d" }, ["Level"])).toEqual({ startupWorld: "3d", engines: havok });
   });
 });

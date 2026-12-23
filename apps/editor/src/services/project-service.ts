@@ -142,7 +142,7 @@ import {
   type CreateProjectOptions,
   type StepProgress,
 } from "../lib/create-project";
-import type { UpdateListedProjectOptions } from "../lib/listed-projects";
+import { listedProjectFromManifest, type ListedProject, type UpdateListedProjectOptions } from "../lib/listed-projects";
 import { throwIfCancelled } from "@haptic/source-control";
 import { sameRepository } from "../lib/source-control-mode";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry, requireClassGraphPayload } from "./graph-validation";
@@ -918,6 +918,22 @@ export class ProjectService {
 
   async listProjects(): Promise<ProjectFolderHandle[]> {
     return (await this.storage.listProjects()).filter((folder) => !isAppOwnedFolder(folder.name));
+  }
+
+  /**
+   * A project in the app's own storage as the Homepage lists it without a recent, read from its `project.json`; one
+   * that cannot be read is listed under its folder name, and opening it says why. Null for a folder that holds no
+   * `project.json`: it is no project, and its card would offer to delete it.
+   */
+  async describeStoredProject(handle: ProjectFolderHandle): Promise<ListedProject | null> {
+    if (!this.storage.readStoredManifest) return null;
+    try {
+      return listedProjectFromManifest(handle, await this.storage.readStoredManifest(handle));
+    } catch (error) {
+      if (isStorageNotFound(error)) return null;
+      console.warn(`[editor] Could not read the project "${handle.name}"`, error);
+      return { ...handle, label: handle.name };
+    }
   }
 
   /** Permanently deletes a project in the app's own storage; chosen folders are never deleted. */
@@ -2823,16 +2839,23 @@ function prepareComponentChunksForSave(
 }
 /**
  * Writes the picture of `appearance` (its in-memory `image`) to its project-root cover file, removing any other cover
- * file, and returns the appearance as `project.json` stores it. Without a picture every cover file is removed.
+ * file, and returns the appearance as `project.json` stores it. An appearance naming no picture removes every cover
+ * file; one that names a `coverFile` without its `image` could not load it, so the file in the project stays.
  */
 async function writeProjectCover(storage: ProjectStorage, appearance: ProjectAppearance): Promise<ProjectAppearance> {
   const cover = appearance.image ? projectCoverFromDataUrl(appearance.image) : null;
+  const stored = storedProjectAppearance(appearance);
+  delete stored.coverFile;
+  if (!cover && appearance.coverFile) {
+    for (const file of [appearance.coverFile, ...PROJECT_COVER_FILES]) {
+      if (await storage.exists(file)) return { ...stored, coverFile: file };
+    }
+    return stored;
+  }
   if (cover) await storage.writeBinary(cover.file, cover.bytes);
   for (const file of PROJECT_COVER_FILES) {
     if (file !== cover?.file && await storage.exists(file)) await storage.remove(file);
   }
-  const stored = storedProjectAppearance(appearance);
-  delete stored.coverFile;
   return cover ? { ...stored, coverFile: cover.file } : stored;
 }
 

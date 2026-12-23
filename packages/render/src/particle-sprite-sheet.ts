@@ -7,9 +7,9 @@ import type { NodeParticleBuildState } from "@babylonjs/core/Particles/Node/node
 import type { Particle } from "@babylonjs/core/Particles/particle";
 import type { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { ParticleSpriteSheetSettings } from "@haptic/particle-graph";
+import { particleOwnValues } from "./particle-own-values";
 
 type QueueItem = { process: (particle: Particle, system: ParticleSystem) => void; previousItem: QueueItem | null; nextItem: QueueItem | null };
-type SheetParticle = Particle & { _properties: Record<string, unknown> };
 /** The system as these blocks use it: Babylon 9.40's sheet flag, creation step and update queue. */
 type SheetSystem = Pick<ParticleSystem, "spriteCellWidth" | "spriteCellHeight" | "startSpriteCellID" | "endSpriteCellID"
   | "spriteCellLoop" | "spriteRandomStartCell" | "spriteCellChangeSpeed"> & {
@@ -98,7 +98,7 @@ export class HapticSpriteSheetBlock extends NodeParticleBlock {
       const first = sheet.randomStartCell
         ? sheet.startCell + Math.floor(Math.random() * (sheet.endCell - sheet.startCell + 1))
         : sheet.startCell;
-      (particle as SheetParticle)._properties.hapticSpriteFirstCell = first;
+      particleOwnValues(particle).set("firstCell", first);
       particle.cellIndex = first;
     };
     this.output._storedValue = built;
@@ -133,7 +133,7 @@ export class HapticSpriteAnimateBlock extends NodeParticleBlock {
       if (!sheet) return;
       state.particleContext = particle;
       state.systemContext = built;
-      const first = (particle as SheetParticle)._properties.hapticSpriteFirstCell;
+      const first = particleOwnValues(particle).get("firstCell");
       particle.cellIndex = animatedSpriteCell(sheet, typeof first === "number" ? first : sheet.startCell, particle.age);
     });
     this.output._storedValue = built;

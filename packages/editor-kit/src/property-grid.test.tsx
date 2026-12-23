@@ -9,7 +9,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { PropertyGrid, type PropertyRow, type Vector3Value } from "./property-grid";
+import { PropertyGrid, type Color4Value, type PropertyRow, type RangeValue, type Vector3Value } from "./property-grid";
+import { mergePropertyRows } from "./merge-property-rows";
 import { EditorReadOnlyContext } from "./editor-read-only";
 import { AssetOpenProvider } from "./asset-picker-control";
 import {
@@ -988,5 +989,74 @@ describe("PropertyGrid", () => {
     fireEvent.blur(input, { target: { value: "Guard" } });
     expect(onChange).toHaveBeenCalledExactlyOnceWith("Guard");
     expect(onCommit).toHaveBeenCalledWith("Guard");
+  });
+
+  describe("a multi-selection's cancelled number edits", () => {
+    type VectorRow = Extract<PropertyRow, { kind: "vector3" }>;
+    /** Items the host selects together, each edited through its own row, merged as an Inspector does. */
+    function Selection<T>({ initial, row, seen }: { initial: T[]; row: (value: T, onChange: (next: T) => void) => PropertyRow; seen: T[][] }) {
+      const [items, setItems] = useState(initial);
+      seen.push(items);
+      const rows = items.map((item, index) =>
+        [row(item, (next) => setItems((current) => current.map((value, at) => at === index ? next : value)))]);
+      return <PropertyGrid rows={mergePropertyRows(rows, { batch: (apply) => apply() })} />;
+    }
+    const scaleRow = (value: Vector3Value, onChange: (next: Vector3Value) => void): VectorRow =>
+      ({ kind: "vector3", id: "scale", label: "Scale", value, linked: true, onLinkedChange: () => {}, onChange });
+    const typeAndEscape = (name: string, text: string) => {
+      const input = screen.getByRole("textbox", { name });
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.keyDown(input, { key: "Escape" });
+    };
+
+    it("puts each item's linked Scale back on Escape and when the platform cancels a scrub", () => {
+      const seen: Vector3Value[][] = [];
+      const initial: Vector3Value[] = [[1, 1, 1], [2, 4, 2]];
+      render(<Selection initial={initial} row={scaleRow} seen={seen} />);
+      typeAndEscape("Scale X", "3");
+      expect(seen).toContainEqual([[3, 3, 3], [3, 6, 3]]);
+      expect(seen.at(-1)).toEqual(initial);
+      seen.length = 0;
+      const scrub = screen.getByTestId("property-scale-x-scrub");
+      dispatchPointerEvent(scrub, "pointerdown", { clientX: 0 });
+      act(() => dispatchPointerEvent(scrub, "pointermove", { clientX: 100 }));
+      expect(seen.at(-1)).not.toEqual(initial);
+      act(() => dispatchPointerEvent(scrub, "pointercancel", { clientX: 100 }));
+      expect(seen.at(-1)).toEqual(initial);
+    });
+
+    it("puts a linked Scale with a zero axis back on Escape", () => {
+      const seen: Vector3Value[][] = [];
+      render(<Selection initial={[[0, 3, 7]]} row={scaleRow} seen={seen} />);
+      typeAndEscape("Scale X", "2");
+      expect(seen).toContainEqual([[2, 2, 2]]);
+      expect(seen.at(-1)).toEqual([[0, 3, 7]]);
+    });
+
+    it("edits one end of each item's own range, and puts each back on Escape", () => {
+      const seen: RangeValue[][] = [];
+      const initial: RangeValue[] = [[2, 5], [10, 20]];
+      render(<Selection initial={initial} seen={seen}
+        row={(value, onChange) => ({ kind: "range", id: "life", label: "Life", value, onChange })} />);
+      typeAndEscape("Life Min", "12");
+      expect(seen).toContainEqual([[12, 12], [12, 20]]);
+      expect(seen.at(-1)).toEqual(initial);
+      const min = screen.getByRole("textbox", { name: "Life Min" });
+      act(() => min.focus());
+      fireEvent.change(min, { target: { value: "4" } });
+      act(() => min.blur());
+      expect(seen.at(-1)).toEqual([[4, 5], [4, 20]]);
+    });
+
+    it("edits each item's own alpha, keeping its color, and puts each back on Escape", () => {
+      const seen: Color4Value[][] = [];
+      const initial: Color4Value[] = [[1, 0, 0, 1], [0, 1, 0, 0.5]];
+      render(<Selection initial={initial} seen={seen}
+        row={(value, onChange) => ({ kind: "color4", id: "tint", label: "Tint", value, onChange })} />);
+      typeAndEscape("Tint Alpha", "0.25");
+      expect(seen).toContainEqual([[1, 0, 0, 0.25], [0, 1, 0, 0.25]]);
+      expect(seen.at(-1)).toEqual(initial);
+    });
   });
 });

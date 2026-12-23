@@ -109,6 +109,21 @@ describe("storage adapter parity", () => {
     }
   });
 
+  it("reads the project.json of a listed project without opening it, and rejects as not found for a folder that holds none", async () => {
+    expect(await outcomes(async (storage) => {
+      await storage.writeText("project.json", "parity");
+      const opened = await storage.openDocumentsProject("Open");
+      await storage.openDocumentsProject("Empty");
+      await storage.openKnownFolder(opened);
+      const listed = await storage.listProjects();
+      const read = await Promise.all(listed.map(async (project) => [
+        project.name,
+        await storage.readStoredManifest!(project).catch((error: unknown) => (isStorageNotFound(error) ? "not-found" : String(error))),
+      ]));
+      return { read: read.sort(), bound: storage.getCurrentFolder()?.name };
+    })).toEqual(everywhere({ read: [["Empty", "not-found"], ["Open", "not-found"], ["Parity", "parity"]], bound: "Open" }));
+  });
+
   it("refuses .., a backslash and a NUL in a path", async () => {
     expect(await outcomes((storage) => storage.writeText("a/../../escape.txt", "x"))).toEqual(everywhere("rejected: Path escapes project root: a/../../escape.txt"));
     expect(await outcomes((storage) => storage.writeText("back\\slash.txt", "x")))

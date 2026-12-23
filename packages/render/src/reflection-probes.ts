@@ -390,7 +390,6 @@ export class ReflectionProbes {
       face = new RenderTargetTexture(`${name}:face`, size, this.scene, {
         generateMipMaps: false, doNotChangeAspectRatio: true, type, samplingMode: Constants.TEXTURE_NEAREST_SAMPLINGMODE,
       });
-      face.clearColor = this.scene.clearColor;
       face.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
       lease.commit([
         { handle: texture.getInternalTexture()!, bytes: cubeBytes(size), category: "environment" },
@@ -531,6 +530,9 @@ export class ReflectionProbes {
     const linear = this.scene.imageProcessingConfiguration.applyByPostProcess;
     const asDrawn = linear && texture.textureType === Constants.TEXTURETYPE_HALF_FLOAT;
     texture.gammaSpace = !asDrawn;
+    // The background is display colour; a linear face is cleared with its linear one, as the view is.
+    const clear = this.scene.clearColor;
+    face.clearColor = linear ? clear.toLinearSpace(this.scene.getEngine().useExactSrgbConversions) : clear;
     const conversion = this.conversion ??= new DisplayConversion(this.scene.getEngine());
     let drawn: boolean;
     this.capturing = true;

@@ -32,6 +32,7 @@ An object stays alive while it can be reached from an owned object through:
 - Variables of other created objects that are themselves alive.
 - An event or function that is waiting on a node such as a [Delay](class/delay.md): until it finishes, it keeps its inputs, every value it has produced so far, including the output of a Create Object it ran, and the items a [For Each](class/for-each.md) has yet to visit.
 - Behaviour Tree blackboard entries.
+- Public fields of a [Code](code.md) class, including a Function Library's and a Behaviour Tree node's, which last until Play stops or, for a node, until the actor running its tree is destroyed.
 
 These never keep an object alive:
 

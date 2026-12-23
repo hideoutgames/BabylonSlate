@@ -126,6 +126,40 @@ export function onTick(ctx) {
       : command.type === "setComponentTransforms" ? ["move"] : [])).toEqual(["assign", "play", "move", "stop", "move", "move"]);
   });
 
+  it("assigns every effect of an actor as it appears, then only the one whose property a script writes", async () => {
+    const commands: CommandMessage[] = [];
+    const particle = (id: string, playOnStart: boolean) => ({ id, classId: "ParticleComponent", properties: { particleSystemGuid: `sys-${id}`, playOnStart } });
+    const runtime = createInProcessRuntime({
+      seed: 1,
+      preferSoftwarePhysics: true,
+      playScene: { name: "Particles", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [
+        createActor("fx", "Sparks", { classId: "Torch", components: [particle("flame", false), particle("smoke", true), particle("glow", true)] }),
+      ] },
+      onCommand: (command) => commands.push(command),
+    });
+    await runtime.loadScripts([{ assetGuid: "torch-script", classId: "Torch", parentClassId: "Actor", anchors: [], source: `
+export function onTick(ctx) {
+  if (ctx.tickIndex === 0) ctx.callComponentFunction(ctx.getComponentById(ctx.self, "flame"), "playParticles", {});
+  const smoke = ctx.getComponentById(ctx.self, "smoke");
+  if (ctx.tickIndex === 1) ctx.setVariableOn(smoke, "orderInLayer", 4);
+  if (ctx.tickIndex === 2) ctx.setVariableOn(smoke, "particleSystemGuid", null);
+}`, entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }]);
+    const assigned = () => commands.splice(0).flatMap((command) => command.type === "assignParticle"
+      ? [[command.componentId, command.particleSystemGuid, command.orderInLayer]] : []);
+    runtime.realizePlayWorld();
+    expect(assigned()).toEqual([["flame", "sys-flame", 0], ["smoke", "sys-smoke", 0], ["glow", "sys-glow", 0]]);
+    runtime.start();
+    runtime.tick();
+    expect(commands).toContainEqual(expect.objectContaining({ type: "setParticlePlaying", componentId: "flame", playing: true }));
+    expect(assigned()).toEqual([]);
+    runtime.tick();
+    // The flame a script started and the glow keep playing.
+    expect(assigned()).toEqual([["smoke", "sys-smoke", 4]]);
+    runtime.tick();
+    expect(assigned()).toEqual([["smoke", null, undefined]]);
+    runtime.stop();
+  });
+
   it("emits assignParticle with a null guid on destroy so Play teardown disposes", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({

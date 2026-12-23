@@ -253,6 +253,7 @@ export function GradientEditor({
                 disabled={disabled || locked(selectedIndex)}
                 onChange={(time) => setDraft(moved(draftRef.current ?? committed, selectedIndex, time))}
                 onDragEnd={(time) => { setDraft(null); emit(moved(committed, selectedIndex, time)); }}
+                onCancel={() => setDraft(null)}
                 data-testid={`${testId}-location`}
               />
             </div>

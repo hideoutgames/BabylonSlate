@@ -516,9 +516,9 @@ export class SceneStreams implements RuntimeSubsystem {
     this.host.emit({ type: "sceneStreamRemoved", actorGuid: stream.actor.guid, streamLoadId: stream.loadId });
     for (const actor of stream.actors) this.removeActor(stream, actor);
     this.host.world().flushPending();
+    stream.scene.callOnDestroyed();
     stream.scene.destroyed = true;
     this.host.cancelInvalidTweens();
-    stream.scene.callOnDestroyed();
     this.admission.drop(stream.scene);
     // Paired with Streamed Scene Loaded; a stream that never became ready is silent.
     if (this.announced.delete(stream) && stream.actor instanceof SceneStreamingActor) {

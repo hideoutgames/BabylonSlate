@@ -1,6 +1,6 @@
 import { BabylonSlateScopedStorage, decodeBase64, encodeBase64, type BabylonSlateScopedStoragePlugin, type NativeRangeOptions, type NativeRangeRead } from "./capacitor-scoped-storage";
 import { checkThenWrite, rethrowNativeStorageRangeError, rethrowStorageReadFailure, StorageReadCounter, utf8ByteLength, validateStorageRange, validateStorageRangeResult } from "./storage-range";
-import { StorageNotFoundError } from "@haptic/core";
+import { PROJECT_FILE, StorageNotFoundError } from "@haptic/core";
 import type {
   DirEntry,
   FileStat,
@@ -208,6 +208,23 @@ export class DocumentsStorageAdapter implements ProjectStorage {
           name: f.name,
           tier: "documents" as const,
         }));
+  }
+
+  async readStoredManifest(handle: ProjectFolderHandle): Promise<string> {
+    if (handle.tier !== "documents" || !handle.id.startsWith("documents:")) {
+      throw new Error(`Documents adapter cannot read project ${handle.id}`);
+    }
+    const name = projectFolderName(handle.id.slice("documents:".length));
+    try {
+      const { data } = await this.fs.readFile({
+        path: `${this.root}/${name}/${PROJECT_FILE}`,
+        directory: this.directory,
+        encoding: "utf8",
+      });
+      return data;
+    } catch (error) {
+      return rethrowFilesystemError(error, PROJECT_FILE);
+    }
   }
 
   private async ensureDirectory(path: string, recursive = true): Promise<void> {

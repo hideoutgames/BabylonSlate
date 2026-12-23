@@ -1,4 +1,4 @@
-import { mockCubeTextureIO } from "./texture-test-fixtures";
+import { ktx2HeaderBytes, mockCubeTextureIO } from "./texture-test-fixtures";
 import { isRevealPending } from "./reveal-pending";
 import { overlayHardCutouts } from "./overlay-paint-order";
 import { bitmapGlyphRasterScale } from "./text2d-bitmap";
@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
+import type { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { Material } from "@babylonjs/core/Materials/material";
@@ -896,7 +897,7 @@ describe("Play createEngine view", () => {
   describe("a loaded Material whose program the Engine cannot compile", () => {
     const log = "FRAGMENT SHADER ERROR: 0:12: 'albedo' : undeclared identifier";
 
-    async function loadReceiver(options: { onMaterialDiagnostic?: (diagnostic: { code: string; message: string; severity?: string }) => void } = {}) {
+    async function loadReceiver(options: { assetName?: (guid: string) => string | undefined; onMaterialDiagnostic?: (diagnostic: { code: string; message: string; severity?: string }) => void } = {}) {
       const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), editor: true, ...options });
       handles.push(handle);
       const mesh = createMeshComponent("mesh", "ground");
@@ -920,6 +921,44 @@ describe("Play createEngine view", () => {
           `Shader compilation failed for "material:surface" for "${receiver.name}": ${log}`,
         );
       } finally { compile.mockRestore(); }
+    });
+
+    it("names the Material when the presentation after its failure ends in WebGL errors, until a frame presents", async () => {
+      const diagnostics: string[] = [];
+      const { handle, material } = await loadReceiver({ assetName: (guid) => guid === "surface" ? "Rock" : undefined, onMaterialDiagnostic: ({ message }) => diagnostics.push(message) });
+      material.onError?.({ getCompilationError: () => log } as Effect, log);
+      await Promise.resolve();
+      expect(diagnostics).toEqual([`Material "Rock": ${log}`]);
+      await handle.prewarmSceneMaterials();
+      let failing = true;
+      const submitted = vi.spyOn(presentation, "submitPresentedFrame").mockImplementation((_engine, draw) => {
+        draw();
+        return { completed: failing ? Promise.reject(new Error("Scene presentation WebGL errors: 1282")) : Promise.resolve(), cancel: () => {}, fenceWaiting: () => false };
+      });
+      const engine = handle.scene.getEngine();
+      const present = async () => {
+        const presented = handle.presentFirstFrame().then(() => "presented", (error: Error) => error.message);
+        for (let frame = 0; frame < 3; frame += 1) { engine.beginFrame(); renderViews(engine as NullEngine); engine.endFrame(); await Promise.resolve(); }
+        return presented;
+      };
+      try {
+        // The presentation's own error leads: the Material is context, not a proven cause.
+        expect(await present()).toBe(`Scene presentation WebGL errors: 1282. Failed to compile earlier: Material "Rock": ${log}`);
+        failing = false;
+        expect(await present()).toBe("presented");
+        failing = true;
+        expect(await present()).toBe("Scene presentation WebGL errors: 1282");
+      } finally { submitted.mockRestore(); }
+    });
+
+    it("names the Material and the node when a Scene's sources cannot prepare it", async () => {
+      const document = createDefaultMaterialDocument("Rock");
+      document.nodes.push({ id: "glsl", type: "custom.glsl", position: { x: 0, y: 0 }, properties: { inputs: [], outputs: [{ id: "out", name: "Out", type: "vec3" }], body: "#define X 1" } });
+      document.edges = [{ id: "out", sourceNodeId: "glsl", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" }];
+      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true, assetName: () => "Rock" });
+      handles.push(handle);
+      await expect(handle.acquireSceneSources({ materialDocuments: new Map([["surface", document]]) }, { prepare: true }))
+        .rejects.toThrow(/^Material "Rock", node "Custom GLSL": /);
     });
 
     it("reports the compiler's log and keeps the mesh drawn with the default Material", async () => {
@@ -1817,6 +1856,102 @@ describe("Play createEngine view", () => {
       vi.spyOn(engine, "getRenderingCanvas").mockReturnValue(new FakeCanvas() as unknown as HTMLCanvasElement);
     return engine._renderViews();
   }
+
+  it("uploads the Texture a Noise node reads back uncompressed, whatever the one Materials sample is", async () => {
+    const engine = sharedEngine();
+    const upload = vi.spyOn(engine, "createTexture");
+    const graph = createDefaultParticleGraphDocument();
+    graph.materialGuid = "smoke";
+    graph.nodes.push({ id: "noise", type: "update.noise", position: { x: 0, y: 0 }, properties: { textureGuid: "clouds" } });
+    graph.edges = graph.edges.filter((edge) => edge.id !== "e-velocity-color");
+    graph.edges.push(
+      { id: "e-velocity-noise", sourceNodeId: "velocity", sourcePinId: "out", targetNodeId: "noise", targetPinId: "particle" },
+      { id: "e-noise-color", sourceNodeId: "noise", sourcePinId: "out", targetNodeId: "updateColor", targetPinId: "particle" },
+    );
+    const clouds = ktx2HeaderBytes(4, 4);
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
+      sharedEngine: engine, playMode: true, textureBytes: new Map([["clouds", clouds]]),
+      materialDocuments: new Map([["smoke", createDefaultMaterialDocument("Smoke", "particle")]]),
+      particleLibrary: {
+        emitters: new Map<string, ParticleLibraryEmitter>([["fire", { kind: "graph", document: graph }]]),
+        systems: new Map([["system", { ...createDefaultParticleSystemPayload(), emitterGuids: ["fire"] }]]),
+      },
+    });
+    handles.push(handle);
+    /** The loader options of each KTX2 upload since the last look: the decoder's per-texture choices. */
+    const uploads = () => upload.mock.calls.splice(0).filter((args) => args.includes("image/ktx2"))
+      .map((args) => args.find((arg) => typeof arg === "object" && arg !== null && "forceRGBA" in arg) ?? null);
+    handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "fire", classId: "Actor" });
+    handle.applyCommand({ type: "assignParticle", slotId: 1, actorGuid: "fire", componentId: "particle", particleSystemGuid: "system" });
+    expect(uploads()).toEqual([{ forceRGBA: true }]);
+    // Whoever samples the same Texture gets an upload of its own, in the device's block format.
+    const lease = acquireMaterialTexture(handle.resourceCache, "clouds", engine, clouds);
+    expect(uploads()).toEqual([null]);
+    lease!.release();
+  });
+
+  it("runs a spawned effect's Pre Warm where its actor is and at its scale, once the actor's first pose is in", async () => {
+    const engine = sharedEngine();
+    // The sun's cascaded shadow map, which the actors' boxes ask for.
+    engine._features.supportCSM = true;
+    const graph = createDefaultParticleGraphDocument();
+    graph.materialGuid = "smoke";
+    graph.settings.prewarm = 1;
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
+      sharedEngine: engine, playMode: true,
+      materialDocuments: new Map([["smoke", createDefaultMaterialDocument("Smoke", "particle")]]),
+      particleLibrary: {
+        emitters: new Map<string, ParticleLibraryEmitter>([["campfire", { kind: "graph", document: graph }]]),
+        systems: new Map([["system", { ...createDefaultParticleSystemPayload(), emitterGuids: ["campfire"], space: "world" }]]),
+      },
+    });
+    handles.push(handle);
+    const spawn = (slotId: number) => {
+      handle.applyCommand({ type: "spawn", slotId, actorGuid: `fire-${slotId}`, classId: "Actor" });
+      handle.applyCommand({ type: "assignMesh", slotId, meshKind: "box", meshAssetGuid: null });
+      handle.applyCommand({ type: "assignParticle", slotId, actorGuid: `fire-${slotId}`, componentId: "particle", particleSystemGuid: "system" });
+    };
+    /** The poses of actors 0 to `count` - 1: each 100 m further along X, and at scale 2. */
+    const pose = (frameId: number, count: number) => {
+      const snapshot = new Float32Array(snapshotFloatCount(8));
+      writeSnapshotHeader(snapshot, { frameId, tickIndex: frameId, actorCount: count, scriptMs: 0, physicsMs: 0 });
+      for (let slotId = 0; slotId < count; slotId++) {
+        writeActorSlot(snapshot, slotId, { slotId, position: { x: 10_000 * (slotId + 1), y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+          scale: { x: 2, y: 2, z: 2 }, flags: SNAPSHOT_FLAG_VISIBLE });
+      }
+      handle.pushSnapshot(snapshot);
+    };
+    const frame = async () => {
+      handle.scheduler.invalidate("manual");
+      engine.onBeginFrameObservable.notifyObservers(engine);
+      renderViews(engine);
+      engine.onEndFrameObservable.notifyObservers(engine);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    const fires = () => handle.scene.particleSystems.filter((system) => system.name.startsWith("particle:fire-")) as ParticleSystem[];
+    spawn(0);
+    pose(1, 1);
+    await handle.prewarmSceneMaterials();
+    let presented = false;
+    const pending = handle.presentFirstFrame().then(() => { presented = true; });
+    for (let index = 0; index < 20 && !(presented && fires()[0]?.isStarted()); index++) await frame();
+    await pending;
+    expect(fires()[0]!.isStarted()).toBe(true);
+    // The second fire is ready as soon as it is assigned. Its commands are in before its pose, and a frame draws in between.
+    spawn(1);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await frame();
+    pose(2, 2);
+    for (let index = 0; index < 5 && !fires()[1]!.isStarted(); index++) await frame();
+    for (const [index, system] of fires().entries()) {
+      // A second of particles within a few metres of their fire, drawn at its scale.
+      expect(system.particles.length).toBeGreaterThan(5);
+      for (const particle of system.particles) {
+        expect(Math.abs(particle.position.x - 10_000 * (index + 1))).toBeLessThan(1_000);
+        expect((particle as unknown as { hapticEffectScale: number }).hapticEffectScale).toBeCloseTo(2, 5);
+      }
+    }
+  });
 
   it("retires particle owners on world replacement and SceneLayer lifecycle commands", async () => {
     const engine = sharedEngine();

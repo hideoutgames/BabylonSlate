@@ -14,7 +14,7 @@ import {
   createMaterialPreviewScene,
   type MaterialPreviewScene,
 } from "./material-preview";
-import { MODEL_IMPORT_SCALE_NODE_NAME } from "./glb-anim";
+import { MODEL_IMPORT_SCALE_NODE_NAME } from "./skeleton-preview";
 import { VisualBundle } from "./visual-bundle";
 import {
   isGltfModelBytes,

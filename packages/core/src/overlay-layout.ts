@@ -510,11 +510,12 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   /** A scale-sized component's rectangle at scale 1: the `OVERLAY_SURFACE_SIZE` square, or a Texture's pixels. */
   const surfaceNative = (n: Node): Size => n.classId === "2DTextureComponent" ? textureNative(n) : [OVERLAY_SURFACE_SIZE, OVERLAY_SURFACE_SIZE];
   /**
-   * What a slot parent insets its cell by (its container padding, layer units): a non-box parent's container Padding, a
-   * box's own Padding (plus a Safe Area's insets). Not a child's slot padding, which `slotPadding` and `align` take.
+   * What a slot parent insets its cell by (its container padding, layer units): a non-box parent's container Padding
+   * (an actor's is its root visual's, one element with it: its own block's is not read), a box's own Padding (plus a
+   * Safe Area's insets). Not a child's slot padding, which `slotPadding` and `align` take.
    */
   function containerPadding(n: Node): OverlayLayoutInsets {
-    if (!isBox(n)) return overlayContainerPadding(n.container);
+    if (!isBox(n)) return overlayContainerPadding((visuals.get(n) ?? n).container);
     const p = { left: n.props.paddingLeft, top: n.props.paddingTop, right: n.props.paddingRight, bottom: n.props.paddingBottom };
     if (n.classId === "2DSafeAreaComponent") {
       const safe = parseOverlayContainerProperties(n.component?.properties);
@@ -817,14 +818,12 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   }
   /**
    * A content-sized element's desired size (`hugs`): its content as Size to Content measures it (`elementContent`), or,
-   * holding nothing, its Padding alone (the larger of an actor's and its root visual's), so an empty one is 0 × 0.
+   * holding nothing, its Padding alone, so an empty one is 0 × 0.
    */
   function hugged(n: Node, width: number | undefined): Size {
-    const sources = contentSources(n);
-    if (sources.some(source => items(source).length > 0)) return elementContent(n, width);
-    let w = 0, h = 0;
-    for (const source of sources) { const pad = containerPadding(source); w = Math.max(w, pad.left + pad.right); h = Math.max(h, pad.top + pad.bottom); }
-    return [w, h];
+    if (contentSources(n).some(source => items(source).length > 0)) return elementContent(n, width);
+    const pad = containerPadding(n);
+    return [pad.left + pad.right, pad.top + pad.bottom];
   }
   function desired(n: Node, width: number | undefined): Size {
     const result = ((): Size => {

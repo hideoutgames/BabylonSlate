@@ -261,10 +261,11 @@ it.each([
   },
 );
 
-it.each(["displaySpace", "sceneLinear"] as const)(
-  "clears the %s scene targets inside the objects pass, with the view's clear settings as each frame finds them",
-  async (mode) => {
+it.each([["displaySpace", false], ["sceneLinear", false], ["sceneLinear", true]] as const)(
+  "clears the %s scene targets inside the objects pass, with the view's clear settings as each frame finds them (exact sRGB curve: %s)",
+  async (mode, exact) => {
     const { engine, scene, camera } = host();
+    Object.defineProperty(engine, "useExactSrgbConversions", { value: exact });
     engine.getCaps().maxMSAASamples = 4;
     allowSceneScreenShadows(scene, () => false);
     requestSceneAntiAliasingMode(scene, "msaa4");
@@ -286,8 +287,9 @@ it.each(["displaySpace", "sceneLinear"] as const)(
     expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
     scene.autoClear = false;
     expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
-    // A Scene Linear scene colour holds linear values: the display-space clear colour converted, as the clear task did.
-    const color = mode === "sceneLinear" ? [0.0474, 0.2176, 0.531, 1] : [0.25, 0.5, 0.75, 1];
+    // A Scene Linear scene colour holds linear values: the display-space clear colour by the Engine's curve, the exact
+    // one ((c + 0.055) / 1.055) ^ 2.4 or the power 2.2, as the Display Color stage encodes it back.
+    const color = mode === "displaySpace" ? [0.25, 0.5, 0.75, 1] : exact ? [0.0509, 0.214, 0.5225, 1] : [0.0474, 0.2176, 0.531, 1];
     expect(clears).toEqual([
       { pass: "Forward objects", color, attachments: [0x8ce0], flags: [true, true, true, 0] },
       { pass: "Forward objects", color, attachments: [0x8ce0], flags: [false, true, true, 0] },

@@ -189,6 +189,7 @@ export type GameManifest = {
   pixelPerfect: boolean;
   /** Nearest Texture Filtering as the game draws it (`nearestTextureFiltering`: only with Pixel-Perfect Mode). */
   nearestTextures: boolean;
+  /** The Startup Scene's Physics World; a later Scene brings its own. */
   physicsWorld: "2d" | "3d";
   /** The platform the game was packaged for; the player's platform modules for other platforms were left out. */
   platform: import("@haptic/core").BuildPlatform;
@@ -241,6 +242,7 @@ export type ExportGameOptions = {
   pixelPerfect?: boolean;
   /** Nearest Texture Filtering as the game draws it (`nearestTextureFiltering`). */
   nearestTextures?: boolean;
+  /** The Startup Scene's Physics World, which the player starts with; the other Scenes' are read from `assets`. */
   physicsWorld?: "2d" | "3d";
   /** The platform this export is packaged for: its platform modules ship, other platforms' are left out. */
   platform: import("@haptic/core").BuildPlatform;

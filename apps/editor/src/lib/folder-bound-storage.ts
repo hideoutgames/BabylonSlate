@@ -1,11 +1,12 @@
 import type { ProjectStorage } from "@haptic/core";
 
-/** Calls that bind, release or delete folders: a bound view never makes them. */
+/** Calls that bind, release or delete folders, or look at other projects': a bound view never makes them. */
 const BINDING = new Set<PropertyKey>([
   "pickProjectFolder",
   "openDocumentsProject",
   "openKnownFolder",
   "listProjects",
+  "readStoredManifest",
   "releaseFolder",
   "needsReconnect",
   "reconnectFolder",
