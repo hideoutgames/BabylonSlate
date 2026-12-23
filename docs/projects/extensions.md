@@ -137,7 +137,7 @@ Each extension is a folder in the project's `extensions` folder:
 | `extension.json` | The settings above. |
 | `index.ts` | The editor entry. |
 | `game.ts` | The game entry, for gameplay extensions. Haptic creates it when you turn Editor Only off and save. |
-| `code/` | Files you create with **New Code File** or add with **Add Code File**: `.ts`, `.tsx`, `.js` or `.jsx`. |
+| `code/` | Files you create with **New Code File** or add with **Add Code File**: `.ts`, `.tsx`, `.js` or `.jsx`. Two names cannot differ only by case. |
 | `assets/` | Content for gameplay extensions. |
 
 You can edit code files in the **Edit Extension** dialog or open the folder in another code editor. Haptic reads the files again when it reloads extensions, when Play starts and when you export.
