@@ -59,6 +59,19 @@ describe("Save Game graph execution", () => {
     }
   });
 
+  it("gives a failed Load Game an empty Save, Actors Restored false and no Saved Scene", async () => {
+    const run = compile([node("entry", "flow.entry"), node("load", "saveGame.loadGame"),
+      node("read", "debug.executeScript", { inputs: [{ name: "save", type: { kind: "structRef", guid: "engine:SaveGameInfo" } },
+        { name: "restored", type: { kind: "bool" } }, { name: "scene", type: { kind: "assetRef", assetType: "Scene" } }],
+      body: "ctx.read.push({ save, restored, scene });" })],
+    [edge("entry", "execOut", "load", "execIn"), edge("load", "completed", "read", "execIn"), edge("load", "failed", "read", "execIn"),
+      edge("load", "value", "read", "in_save"), edge("load", "actorsRestored", "read", "in_restored"), edge("load", "savedScene", "read", "in_scene")]);
+    const read: unknown[] = [];
+    await run({ read, loadGame: async () => ({ ok: true, value: { slot: "a", actorsRestored: true, savedScene: "level-2" } }) });
+    await run({ read, loadGame: async () => ({ ok: false, error: { code: "missing", message: "No save" } }) });
+    expect(read).toEqual([{ save: { slot: "a" }, restored: true, scene: "level-2" }, { save: {}, restored: false, scene: "" }]);
+  });
+
   it("passes explicit slots/profiles and leaves default selection to the service", async () => {
     const run = compile([node("entry", "flow.entry"), node("first", "saveGame.saveGame", { "default:slot": "checkpoint", "default:profile": "player-2" }),
       node("default", "saveGame.loadGame")], [edge("entry", "execOut", "first", "execIn"), edge("first", "completed", "default", "execIn")]);

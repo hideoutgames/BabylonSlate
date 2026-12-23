@@ -10,7 +10,7 @@ import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene, SceneOptions } from "@babylonjs/core/scene";
-import { prewarmMaterial } from "./material-compiler";
+import { compileUnlessBroken, prewarmMaterial } from "./material-compiler";
 import { isEngineDefaultMaterial } from "./default-material";
 import { syncSceneLighting } from "./scene-lighting";
 import { isEnvironmentLightingReady } from "./environment-lighting";
@@ -113,7 +113,7 @@ function compileUnlessDisposed(material: Material, mesh: AbstractMesh, compile: 
   return new Promise<void>((resolve, reject) => {
     const materialGone = material.onDisposeObservable.addOnce(() => resolve());
     const meshGone = mesh.onDisposeObservable.addOnce(() => resolve());
-    void compile().then(resolve, reject).finally(() => {
+    void compileUnlessBroken(material, compile()).then(resolve, reject).finally(() => {
       material.onDisposeObservable.remove(materialGone);
       mesh.onDisposeObservable.remove(meshGone);
     });

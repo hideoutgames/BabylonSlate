@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import {
   MaterialLibrary,
   attachMaterialPreviewGestures,
@@ -21,6 +22,7 @@ import {
   acquireMaterialTexture,
   materialTextureSampling,
   installPreviewEnvironment,
+  materialDoesNotCompile,
   materialUnavailable,
   resourceCacheForEngine,
   type MaterialPreviewPresenter,
@@ -352,6 +354,23 @@ export function MaterialEditingProvider({
     setSharedEngine(hasContent ? play?.ensureSharedEngine() ?? null : null);
   }, [play, hasContent]);
 
+  /** Draws `material` as the previewed Material: on the mesh, or on its Domain's own stage. */
+  const showMaterial = useCallback((host: MaterialPreviewScene, domain: MaterialDomain, material: NodeMaterial) => {
+    host.applyParticleMaterial?.(domain === "particle" ? material : null);
+    host.applyPostProcess(null);
+    host.applyMaterial(domain === "particle" ? null : material);
+  }, []);
+  /** Shows the checkerboard the game draws while this Material does not compile (a Post-Process one is skipped there). */
+  const drawFallback = useCallback(() => {
+    const host = hostRef.current;
+    const fallback = host && document ? libraryRef.current?.fallbackFor(host.scene, documentId, document.domain) : null;
+    if (!host || !document || !fallback) return;
+    showMaterial(host, document.domain, fallback);
+    redraw();
+  }, [document, documentId, redraw, showMaterial]);
+  const drawFallbackRef = useRef(drawFallback);
+  drawFallbackRef.current = drawFallback;
+
   useEffect(() => {
     if (libraryRef.current) return;
     libraryRef.current = new MaterialLibrary({
@@ -370,6 +389,7 @@ export function MaterialEditingProvider({
         if (diagnostic.code !== "material.compile.failed") return;
         setCompileDiagnostics((current) => current.some((entry) => entry.code === diagnostic.code && entry.message === diagnostic.message) ? current : [...current, diagnostic]);
         dispatch({ type: "programError", error: diagnostic.message });
+        drawFallbackRef.current();
       },
     });
   }, []);
@@ -674,27 +694,24 @@ export function MaterialEditingProvider({
           durationMs,
           error: errors[0]?.message,
         });
+        if (materialDoesNotCompile(errors)) drawFallback();
         finishManualRender();
         return;
       }
       setCompileDiagnostics([]);
-      host.applyParticleMaterial?.(document.domain === "particle" ? result.material : null);
       if (document.domain === "postProcess") {
+        host.applyParticleMaterial?.(null);
         host.applyMaterial(null);
         host.applyPostProcess({ library, materialGuid: documentId, document });
-      } else if (document.domain === "particle") {
-        host.applyMaterial(null);
-        host.applyPostProcess(null);
       } else {
-        host.applyPostProcess(null);
-        host.applyMaterial(result.material);
+        showMaterial(host, document.domain, result.material);
       }
       applyInstanceParametersRef.current();
       dispatch({ type: "result", generation, ok: true, durationMs });
       redraw();
       finishManualRender();
     },
-    [document, documentId, finishManualRender, redraw],
+    [document, documentId, drawFallback, finishManualRender, redraw, showMaterial],
   );
 
   // Compile whatever the state machine queued, after Texture bytes are ready.

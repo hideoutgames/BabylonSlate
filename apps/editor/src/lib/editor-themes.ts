@@ -80,7 +80,7 @@ const DEFAULT_COLORS = {
   "pin-wildcard": "#9ba6b1",
   "pin-delegate": "#df6065",
   "pin-particle": "#8cf7d3",
-  "asset-scene": "#eec96e",
+  "asset-scene": "#fec92f",
   "asset-graph": "#52b0b1",
   "asset-render-target": "#eb8a7d",
   "asset-sprite": "#d573d3",

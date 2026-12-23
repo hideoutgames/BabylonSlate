@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { RichTextStyle } from "@haptic/core";
+import { text2DGlyphMetrics, type RichTextStyle } from "@haptic/core";
 import { FontRegistry, type FontFaceLike } from "./font-registry";
 import { createTestEngine } from "./test-support/test-engine";
 import { configureOverlayPaintOrder, OverlayPaintOrder, setOverlayHardCutouts } from "./overlay-paint-order";
@@ -8,6 +8,7 @@ import { createText2DMesh, text2DMeshLayout } from "./text2d-mesh";
 import {
   bitmapGlyphKey,
   bitmapGlyphRasterScale,
+  canvasText2DFontSource,
   forgetRasterizedGlyphs,
   glyphCellIdentity,
   measureBitmapGlyph,
@@ -85,7 +86,7 @@ describe("rasterizeBitmapGlyph", () => {
     }
   });
 
-  it("draws ink as the outline, except a bold the canvas makes itself, and measures at the canvas's default", () => {
+  it("draws ink as the outline, except a bold the canvas makes itself, and measures at the font's own advance", () => {
     const { engine, scene } = createTestEngine();
     const previous = (globalThis as { document?: unknown }).document;
     const drawn: string[] = [];
@@ -126,15 +127,39 @@ describe("rasterizeBitmapGlyph", () => {
         return [...new Set(drawn)];
       };
       expect([inScene(false), inScene(true)]).toEqual([outline, byDefault]);
-      // On the canvas glyphs were just drawn with, a new one still measures as before: 60 px at 100 px, plus the padding.
+      // On the canvas glyphs were just drawn with, a new one still measures as before: 50 px at 100 px, plus the padding.
       const measured = measureBitmapGlyph("B", { ...STYLE, size: 100 }, '"Regular Only"', scratch);
-      expect(measured.layoutWidth).toBe(64);
+      expect(measured.layoutWidth).toBe(54);
     } finally {
       if (previous === undefined) Reflect.deleteProperty(globalThis, "document");
       else (globalThis as { document: unknown }).document = previous;
       forgetRasterizedGlyphs();
       scene.dispose();
       engine.dispose();
+    }
+  });
+
+  it("advances an upright and an italic glyph by the font's own advance where the canvas hints both to whole pixels", () => {
+    const previous = (globalThis as { document?: unknown }).document;
+    // Onest's "a" at 100 px, as Chromium measures it where the platform hints text fully.
+    const context = {
+      font: "", textRendering: "auto", textBaseline: "", textAlign: "",
+      measureText() {
+        const hinted = this.font.startsWith("italic") ? 55 : 56;
+        return { width: this.textRendering === "geometricPrecision" ? 55.5 : hinted, fontBoundingBoxAscent: 97, fontBoundingBoxDescent: 31 };
+      },
+    };
+    (globalThis as { document: unknown }).document = { createElement: () => ({ width: 1, height: 1, getContext: () => context }) };
+    try {
+      forgetRasterizedGlyphs();
+      const metrics = text2DGlyphMetrics({ stack: '"Onest"', pixelSize: 0 }, canvasText2DFontSource);
+      for (const italic of [false, true]) expect(metrics.measureGlyph("a", { ...STYLE, size: 32, italic }).advance, `italic ${italic}`).toBeCloseTo(17.76, 6);
+      // A pixel font measures on the same canvas at its default.
+      expect(context.textRendering).toBe("auto");
+    } finally {
+      if (previous === undefined) Reflect.deleteProperty(globalThis, "document");
+      else (globalThis as { document: unknown }).document = previous;
+      forgetRasterizedGlyphs();
     }
   });
 

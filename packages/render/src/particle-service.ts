@@ -134,6 +134,9 @@ export type ParticlePreviewStats = {
   backend: "gpu" | "cpu" | "mixed" | "none";
   approximate: boolean;
 };
+/** A system's Material. `fallback`, once it failed, leases what draws instead: null when the failure is not the Material's. */
+export type ParticleMaterialLease = ResourceLease<NodeMaterial> & { fallback?: () => ParticleMaterialLease | null };
+
 /**
  * Who leases a slot's Material. `instanceKey` is the service's one key: particle Material parameters are not driven per
  * system (no reader writes them), so every slot and spawn of the service shares the Material of a generation, and a
@@ -156,7 +159,7 @@ type SlotBase = {
   index: number;
   emitterGuid: string;
   system: IParticleSystem;
-  lease: ResourceLease<NodeMaterial>;
+  lease: ParticleMaterialLease;
   pending: number;
   /** Authored simulation speed; the live `updateSpeed` is this × the time scale, or 0 while halted. */
   updateSpeed: number;
@@ -253,7 +256,7 @@ type SpawnTrigger = {
   live: number;
   closed: boolean;
   /** Holds the spawned emitter's Material while the slot plays, so a spawn has it prepared. */
-  lease: ResourceLease<NodeMaterial> | null;
+  lease: ParticleMaterialLease | null;
 };
 /**
  * A spawned emitter: the asset a Spawn Emitter plays, on an emitter node of its own at the
@@ -467,7 +470,7 @@ export class ParticleService {
   private readonly gpuRequested: boolean;
   private readonly globalParameters: GlobalParameterValueSource | undefined;
   private readonly statsScope: "global" | "local";
-  private readonly acquireMaterial?: (guid: string, owner: ParticleMaterialOwner) => ResourceLease<NodeMaterial> | null;
+  private readonly acquireMaterial?: (guid: string, owner: ParticleMaterialOwner) => ParticleMaterialLease | null;
   private readonly acquireTexture?: (guid: string) => ResourceLease<BaseTexture> | null;
   private readonly acquireModelGeometry?: (guid: string) => Promise<ParticleMeshGeometry | null> | null;
   /** Mesh Shape Model geometry by guid, loaded once per service; null while it loads or when it failed. */
@@ -523,7 +526,7 @@ export class ParticleService {
     scene: Scene;
     gpuSupported?: boolean;
     /** A null lease skips the slot with `particle.missing_material`. */
-    acquireMaterial?: (guid: string, owner: ParticleMaterialOwner) => ResourceLease<NodeMaterial> | null;
+    acquireMaterial?: (guid: string, owner: ParticleMaterialOwner) => ParticleMaterialLease | null;
     resolveEmitter?: (slotId: number) => AbstractMesh | null;
     /** A null result means that the intended owner is not available yet. */
     sceneForSlot?: (slotId: number) => Scene | null;
@@ -1671,7 +1674,7 @@ export class ParticleService {
   }
 
   private createBasicSlot(entry: LiveComponent, context: SlotContext, slot: { index: number; guid: string },
-    payload: ParticleEmitterPayload, lease: ResourceLease<NodeMaterial>): CreatedSlot {
+    payload: ParticleEmitterPayload, lease: ParticleMaterialLease): CreatedSlot {
     const basePlan = resolveBasicEmitterPlan(payload, { backend: context.backend, space: context.space });
     const effectScale = this.slotEffectScale(entry, context.node);
     const plan = scaleBasicEmitterPlan(this.basicParameterPlan(entry, slot.index, payload, basePlan), effectScale);
@@ -1701,7 +1704,7 @@ export class ParticleService {
 
   /** Builds synchronously; build problems are reported per graph node and skip only this slot. */
   private createGraphSlot(entry: LiveComponent, context: SlotContext, slot: { index: number; guid: string },
-    plan: ParticleBuildPlan, lease: ResourceLease<NodeMaterial>, materialGuid: string, document: ParticleGraphDocument, depth = 0): CreatedSlot | null {
+    plan: ParticleBuildPlan, lease: ParticleMaterialLease, materialGuid: string, document: ParticleGraphDocument, depth = 0): CreatedSlot | null {
     const triggers: SpawnTrigger[] = [];
     const realized = realizeParticleGraph(plan, { scene: context.host, name: `particle:${entry.key}:${slot.index}`,
       emitter: context.node, space: context.space, noise: (textureGuid) => this.noiseSource(entry, textureGuid),
@@ -1733,7 +1736,7 @@ export class ParticleService {
    * preparation, and that rejection only settles the wait instead of failing the slot.
    */
   private waitFor(entry: LiveComponent, record: SlotRecord, generation: number, ready: Promise<void>,
-    lease?: ResourceLease<NodeMaterial>): void {
+    lease?: ParticleMaterialLease): void {
     record.pending += 1;
     const settle = () => {
       if (!this.current(entry, generation) || !entry.systems.includes(record)) return;
@@ -1743,8 +1746,15 @@ export class ParticleService {
       else this.startIfReady(entry);
     };
     void ready.then(settle, (error: unknown) => {
-      if (lease && record.lease !== lease) settle();
-      else this.failSlot(entry, record, generation, error);
+      if (lease && record.lease !== lease) { settle(); return; }
+      const fallback = this.current(entry, generation) && entry.systems.includes(record) ? lease?.fallback?.() : null;
+      if (!lease || !fallback) { this.failSlot(entry, record, generation, error); return; }
+      record.lease = fallback;
+      lease.release();
+      try {
+        this.waitFor(entry, record, generation, bindParticleMaterial(record.system, fallback.resource), fallback);
+        settle();
+      } catch (failure) { this.failSlot(entry, record, generation, failure); }
     });
   }
 

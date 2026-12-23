@@ -11,6 +11,7 @@ import {
   type SaveGameField,
   type SaveGameFailure,
   type SaveGameInfo,
+  type SaveGameLoadInfo,
   type SaveGameMigration,
   type SaveGameMigrationData,
   type SaveGameOptions,
@@ -162,7 +163,7 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
     return result;
   }
 
-  loadGame(options: SaveGameOptions = {}): Promise<SaveGameResult<SaveGameInfo>> {
+  loadGame(options: SaveGameOptions = {}): Promise<SaveGameResult<SaveGameLoadInfo>> {
     return this.run(async () => {
       const address = this.address(options);
       const existing = await this.readSlot(address);
@@ -173,9 +174,9 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
       let staged: unknown;
       try { staged = this.options.stageState ? await this.options.stageState(migrated.state, data as TData) : migrated.state; }
       catch (error) { throw error instanceof SaveGameError ? error : new SaveGameError("corrupt", "Saved gameplay state could not be staged."); }
-      const info = this.info(existing.latest.body, existing.recovered);
+      const info: SaveGameLoadInfo = { ...this.info(existing.latest.body, existing.recovered), actorsRestored: false, savedScene: "" };
       await this.boundary(async () => {
-        try { await this.options.applyState?.(staged); }
+        try { Object.assign(info, await this.options.applyState?.(staged)); }
         catch (error) { throw error instanceof SaveGameError ? error : new SaveGameError("apply-failed", "Saved gameplay state could not be applied."); }
         this.replaceData(data);
         // Notification failures must not report an already applied load as failed.

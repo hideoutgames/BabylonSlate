@@ -29,7 +29,7 @@ import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
 /** Parses stripped JavaScript as acorn does (`CodeTools.parse`). */
 export type CodeApiParse = (code: string) => unknown;
 
-type AstNode = { type: string; start: number; end: number; loc: { start: { line: number; column: number } } } & Record<string, unknown>;
+export type AstNode = { type: string; start: number; end: number; loc: { start: { line: number; column: number } } } & Record<string, unknown>;
 
 /** The second parameter of a Code module's `__define`: the runtime's `CodeApiScope`. */
 export const CODE_API_SCOPE = "__hapticScope";
@@ -62,7 +62,7 @@ interface CodeApiReferences {
   calls: Array<{ key: string; line: number; column: number; args: AstNode[] }>;
 }
 
-function isNode(value: unknown): value is AstNode {
+export function isNode(value: unknown): value is AstNode {
   return value !== null && typeof value === "object" && typeof (value as { type?: unknown }).type === "string";
 }
 
@@ -71,7 +71,7 @@ function identifierName(node: unknown): string | null {
 }
 
 /** Names a pattern declares (`const { a, b: [c] } = …`). */
-function patternNames(pattern: unknown, into: Set<string>): void {
+export function patternNames(pattern: unknown, into: Set<string>): void {
   if (!isNode(pattern)) return;
   if (pattern.type === "Identifier") into.add(String(pattern.name));
   else if (pattern.type === "ObjectPattern") for (const property of pattern.properties as AstNode[]) patternNames(property.type === "RestElement" ? property.argument : property.value, into);

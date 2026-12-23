@@ -75,6 +75,15 @@ export interface SaveGameInfo {
   status: "ok" | "corrupt" | "incompatible";
   error?: SaveGameFailure;
 }
+/** What a load did with a save's gameplay state, which belongs to the Scene the save was made in. */
+export interface SaveGameStateReport {
+  /** Whether the current Scene is the saved one, so its saved actors were restored; else they were skipped. */
+  actorsRestored: boolean;
+  /** Asset guid of the Scene the save was made in; empty when the host keeps no gameplay state. */
+  savedScene: string;
+}
+/** A loaded save and what the load did. */
+export interface SaveGameLoadInfo extends SaveGameInfo, SaveGameStateReport {}
 export interface SaveGameMigrationData {
   schemaVersion: number;
   /** Persisted field IDs, independent of display names. */
@@ -94,12 +103,12 @@ export interface SaveGameServiceOptions<TData extends object = Record<string, Sa
   /** Run capture/apply while simulation is suspended at its next boundary. */
   atBoundary?: <T>(operation: () => T | Promise<T>) => Promise<T>;
   captureState?: (data: TData) => SaveGameValue | Promise<SaveGameValue>;
-  /** Validate and prepare without modifying the live world. */
+  /** Validate and prepare without modifying the live world. It may change `data`, the field values the load is about to apply. */
   stageState?: (state: SaveGameValue, data: TData) => unknown | Promise<unknown>;
   /** Must restore its previous world if applying a staged load throws. */
-  applyState?: (staged: unknown) => void | Promise<void>;
+  applyState?: (staged: unknown) => void | SaveGameStateReport | Promise<void | SaveGameStateReport>;
   resetState?: () => void | Promise<void>;
-  onGameLoaded?: (info: SaveGameInfo, data: TData) => void;
+  onGameLoaded?: (info: SaveGameLoadInfo, data: TData) => void;
   /** Optional host codec can move encoding and hashing into a worker. */
   encode?: (value: SaveGameValue) => Promise<string>;
   /**

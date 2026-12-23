@@ -651,10 +651,10 @@ describe("SceneOutlinerPanel menus", () => {
     expect((await screen.findByRole("textbox", { name: "Rename North Wall (Mesh)" }) as HTMLInputElement).value).toBe("North Wall");
   });
 
-  it.each(["right-click", "touch hold"])("opens a row's menu with a %s, and keeps the selection", async (gesture) => {
+  it.each(["right-click", "touch hold"])("opens a row's menu with a %s, which selects an unselected row and keeps a selected group", async (gesture) => {
     const scene = createDefaultScene();
     scene.folders = [{ id: "props", name: "Props", parentFolderId: null }];
-    scene.actors = [createActor("actor-1", "Cube"), createActor("actor-2", "Ball")];
+    scene.actors = [createActor("actor-1", "Cube"), createActor("actor-2", "Ball"), createActor("actor-3", "Cone")];
     harness.scene = scene;
     render(
       <SceneEditingProvider>
@@ -678,18 +678,71 @@ describe("SceneOutlinerPanel menus", () => {
         vi.useRealTimers();
       }
     };
+    const selected = () => screen.getAllByRole("treeitem", { hidden: true })
+      .filter((row) => row.getAttribute("aria-selected") === "true")
+      .map((row) => row.getAttribute("data-testid"));
+    const choose = async (testId: string) => {
+      const item = screen.getByTestId(testId);
+      fireEvent.pointerDown(item, { pointerType: "mouse" });
+      fireEvent.click(item);
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    };
+
+    // Another row takes the selection, a folder included; Select adds it to the one it replaced.
     openMenu(screen.getByTestId("tree-row-folder:props"));
     expect(screen.getByTestId("outliner-rename-folder-props")).toBeTruthy();
+    expect(selected()).toEqual(["tree-row-folder:props"]);
+    expect(screen.getByRole("menuitem", { name: "Select" })).toBeTruthy();
+    await choose("outliner-select-folder-props");
+    expect(selected()).toEqual(["tree-row-folder:props", "tree-row-actor:actor-1"]);
+    openMenu(screen.getByTestId("tree-row-actor:actor-2"));
+    expect(selected()).toEqual(["tree-row-actor:actor-2"]);
+    expect(screen.getByRole("menuitem", { name: "Select" })).toBeTruthy();
+    await choose("outliner-select-actor-2");
+    expect(selected()).toEqual(["tree-row-folder:props", "tree-row-actor:actor-1", "tree-row-actor:actor-2"]);
+
+    // A selected row keeps the group: Deselect takes only that row out.
+    openMenu(screen.getByTestId("tree-row-folder:props"));
+    expect(selected()).toHaveLength(3);
+    expect(screen.getByRole("menuitem", { name: "Deselect" })).toBeTruthy();
+    await choose("outliner-select-folder-props");
+    expect(selected()).toEqual(["tree-row-actor:actor-1", "tree-row-actor:actor-2"]);
+
+    // The rest of the menu acts on the group.
+    openMenu(screen.getByTestId("tree-row-actor:actor-2"));
+    expect(selected()).toEqual(["tree-row-actor:actor-1", "tree-row-actor:actor-2"]);
+    await choose("outliner-duplicate-actor-2");
+    expect(applySceneChange.mock.calls[0]![1].actors.map((actor) => actor.name))
+      .toEqual(["Cube", "Ball", "Cone", "Cube Copy", "Ball Copy"]);
+  });
+
+  it.each(["scene", "scene-layer"] as const)("acts only on an unselected row right-clicked in a %s, and offers no Select without a selection to add to", async (kind) => {
+    harness.documentKind = kind;
+    const scene = kind === "scene" ? createDefaultScene() : sceneLayerToEditorScene(createDefaultSceneLayer());
+    scene.actors = [createActor("actor-1", "Cube"), createActor("actor-2", "Ball"), createActor("actor-3", "Cone")];
+    harness.scene = scene;
+    render(
+      <SceneEditingProvider>
+        <SceneOutlinerPanel {...({} as IDockviewPanelProps)} />
+      </SceneEditingProvider>,
+    );
+    const row = (id: string) => screen.getByTestId(`tree-row-actor:${id}`);
+    fireEvent.contextMenu(row("actor-1"), { clientX: 20, clientY: 30 });
+    expect(row("actor-1").getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("menuitem", { name: /^(Select|Deselect)$/ })).toBeNull();
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
-    openMenu(screen.getByTestId("tree-row-actor:actor-2"));
-    expect(screen.getByRole("menuitem", { name: "Select" })).toBeTruthy();
-    expect(screen.getByTestId("tree-row-actor:actor-1").getAttribute("aria-selected")).toBe("true");
-    fireEvent.pointerDown(screen.getByTestId("outliner-duplicate-actor-2"), { pointerType: "mouse" });
-    fireEvent.click(screen.getByTestId("outliner-duplicate-actor-2"));
-    expect(applySceneChange.mock.calls[0]![1].actors.map((actor) => actor.name)).toEqual(["Cube", "Ball", "Ball Copy"]);
+    fireEvent.click(screen.getByTestId("outliner-menu-actor-2"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Select" }));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    fireEvent.contextMenu(row("actor-3"), { clientX: 20, clientY: 30 });
+    // With one actor selected, Delete asks nothing and leaves the replaced selection's actors.
+    const remove = screen.getByTestId("outliner-delete-actor-3");
+    fireEvent.pointerDown(remove, { pointerType: "mouse" });
+    fireEvent.click(remove);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(applySceneChange.mock.calls[0]![1].actors.map((actor) => actor.name)).toEqual(["Cube", "Ball"]);
   });
 
   it("opens Duplicate/Delete from the row menu button", async () => {

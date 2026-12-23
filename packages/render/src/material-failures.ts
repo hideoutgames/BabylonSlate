@@ -2,6 +2,17 @@ import { materialNodeDefinition, materialNodeTitle, type MaterialBuildPlan, type
 
 type Functions = Readonly<Record<string, MaterialFunctionDocument>>;
 
+/**
+ * Whether `diagnostics` say the Material does not compile, so the checkerboard draws instead
+ * (`MaterialLibrary.fallbackFor`): a failure that follows from the plan itself, so the same plan fails again. Not a
+ * cancellation, not a texture that is not ready (its own preparation reports it, and the generation hash carries the
+ * texture's identity), and not a stall (a compile that saw no shader finish for its bound says nothing about the program).
+ */
+export function materialDoesNotCompile(diagnostics: readonly Pick<MaterialDiagnostic, "code">[]): boolean {
+  return diagnostics.some((diagnostic) => !NOT_THE_PLAN.has(diagnostic.code));
+}
+const NOT_THE_PLAN: ReadonlySet<string> = new Set(["material.compile.cancelled", "material.missingTexture", "material.compile.stalled"]);
+
 /** What failed to compile in this page by program, so packaging can warn without compiling anything itself. */
 const failedPrograms = new Map<string, readonly MaterialDiagnostic[]>();
 

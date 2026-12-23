@@ -4,6 +4,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { CommandMessage, MaterialParameterValue, RuntimeMaterialEditPreparation } from "@haptic/bridge";
 import { MaterialLibrary, ownedMaterialPreparation } from "./material-library";
 import { prewarmMaterial } from "./material-compiler";
+import { isMaterialFallback } from "./material-fallback";
 import { applyMaterialBounds } from "./material-bounds";
 import { everyInstanceParameter } from "./instance-parameters";
 import { applyMaterialToActorMeshes, componentIdForPlayMesh, meshForPlayComponent, takesUserInterfaceMaterial, wantsOverlayUnlitMaterial,
@@ -65,7 +66,7 @@ export class RuntimeMaterialEditOwner {
         const material = stage.shared ? shared
           : binding.resolveMaterial?.(request.materialGuid, { scene: component.getScene(), unlit: stage.unlit, instanceKey: stage.key, parameters: values });
         // A 2D component draws only a User Interface Material (`applyMaterialToActorMeshes`).
-        if (!material || (takesUserInterfaceMaterial(binding, request.slotId) && !acceptsUserInterfaceMaterial(material)))
+        if (!material || isMaterialFallback(material) || (takesUserInterfaceMaterial(binding, request.slotId) && !acceptsUserInterfaceMaterial(material)))
           throw new Error("The requested material is unavailable for this visual.");
         stage.material = material as NodeMaterial;
         const diagnostics = await ownedMaterialPreparation(material);
