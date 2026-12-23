@@ -1,8 +1,9 @@
 import { PROJECT_FILE } from "@haptic/core";
-import type { AssetVersionSource } from "@haptic/assets/asset-diff";
+import { sha256Hex } from "@haptic/assets";
+import { formatBytes, valueRow, type AssetVersionSource } from "@haptic/assets/asset-diff";
 import { AssetDiffClient } from "@haptic/assets/asset-diff-client";
 import { diffProjectVersions, EMPTY_PROJECT_DIFF_LOOKUP, type ProjectDiffLookup } from "@haptic/assets/project-settings-diff";
-import { assetBlobFolder } from "../lib/source-control-changes";
+import { assetBlobFolder, withCodeCompanion } from "../lib/source-control-changes";
 import { refLabel, type DiffLoader, type DiffRef, type DiffTarget } from "./source-control-diff";
 import type { SourceControlSyncService } from "./source-control-sync";
 
@@ -39,10 +40,15 @@ function versionSource(sync: SourceControlSyncService, path: string, commit: str
   };
 }
 
-/** One version of `project.json`: the working copy's file, or a commit's (none for a side with no commit). */
-function readProjectFile(sync: SourceControlSyncService, ref: DiffRef, commit: string | null): Promise<Uint8Array | null> {
-  if (ref.kind === "working") return sync.readWorking(PROJECT_FILE);
-  return commit ? sync.readFileAt(PROJECT_FILE, commit) : Promise.resolve(null);
+/** One version of a plain file (`project.json`, a Code asset's `.ts`): the working copy's, or a commit's (none for a side with no commit). */
+function readPlainFile(sync: SourceControlSyncService, path: string, ref: DiffRef, commit: string | null): Promise<Uint8Array | null> {
+  if (ref.kind === "working") return sync.readWorking(path);
+  return commit ? sync.readFileAt(path, commit) : Promise.resolve(null);
+}
+
+/** A source file's size and digest, as a Texture's Source reads; undefined for a version without one. */
+async function sourceLabel(bytes: Uint8Array | null): Promise<string | undefined> {
+  return bytes ? `${formatBytes(bytes.byteLength)}, ${(await sha256Hex(bytes)).slice(0, 7)}` : undefined;
 }
 
 /**
@@ -57,8 +63,8 @@ export function createDiffLoader(sync: SourceControlSyncService, lookup: () => P
       if (target.path === PROJECT_FILE) {
         const snapshot = sync.getSnapshot();
         const [base, compare] = await Promise.all([
-          readProjectFile(sync, target.base, commits.base),
-          readProjectFile(sync, target.compare, commits.compare),
+          readPlainFile(sync, PROJECT_FILE, target.base, commits.base),
+          readPlainFile(sync, PROJECT_FILE, target.compare, commits.compare),
         ]);
         signal.throwIfAborted();
         return diffProjectVersions(
@@ -69,12 +75,22 @@ export function createDiffLoader(sync: SourceControlSyncService, lookup: () => P
       }
       // Folder markers and other files are plain files: only assets and Project Settings are compared.
       if (!target.path.endsWith(".hasset")) throw new Error(`${target.name} is not an asset, so it has no diff.`);
-      return client.diff({
+      const diff = await client.diff({
         path: target.path,
         base: versionSource(sync, target.path, commits.base, target.base.kind === "working", signal),
         compare: versionSource(sync, target.path, commits.compare, target.compare.kind === "working", signal),
         signal,
       });
+      // A Code asset's source is a file of its own, which its `.code.hasset` says nothing about.
+      const source = withCodeCompanion(target.path)[1];
+      if (!source) return diff;
+      const [base, compare] = await Promise.all([
+        readPlainFile(sync, source, target.base, commits.base).then(sourceLabel),
+        readPlainFile(sync, source, target.compare, commits.compare).then(sourceLabel),
+      ]);
+      signal.throwIfAborted();
+      const row = valueRow("source", "Source", base, compare, String);
+      return { ...diff, status: diff.status === "unchanged" && row.changed ? "changed" : diff.status, header: [...diff.header, row] };
     },
     dispose: () => client.dispose(),
   };

@@ -542,13 +542,14 @@ export class EditorExtensionService {
         })),
       });
       try {
+        // Removed first: on a disk that ignores case, a new file may be a removed one under another case.
+        for (const path of changes.remove) {
+          if (previous.get(path) !== null) await this.storage.remove(`${entry.folderPath}/${path}`);
+        }
         for (const file of changes.write) {
           const full = `${entry.folderPath}/${file.path}`;
           await this.storage.mkdir(full.slice(0, full.lastIndexOf("/")), true);
           await this.storage.writeText(full, file.source);
-        }
-        for (const path of changes.remove) {
-          if (previous.get(path) !== null) await this.storage.remove(`${entry.folderPath}/${path}`);
         }
         await this.storage.writeBinary(entry.settingsPath, encodeExtensionSettings(normalized));
       } catch (cause) {
