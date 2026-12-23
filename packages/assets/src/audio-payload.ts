@@ -5,8 +5,10 @@ import { concatBytes, readU32LE, writeU32LE } from "./bytes";
 export const AUDIO_OCCUPANCY_GRID_MAX_X = 24;
 export const AUDIO_OCCUPANCY_GRID_MAX_Y = 24;
 export const AUDIO_OCCUPANCY_GRID_MAX_Z = 16;
-/** The reverb bake's voxel edge (2 m). */
+/** The reverb bake's voxel edge (2 m), unless an axis has too few or too many for its level (`clampGridAxis`). */
 export const AUDIO_VOXEL_SIZE = 2 * UNITS_PER_METRE;
+/** An axis longer than one voxel gets at least this many cells, so a storey or a closet has empty ones between its walls. */
+export const AUDIO_MIN_AXIS_CELLS = 4;
 export const AUDIO_MAX_PROBES = 32;
 export const AUDIO_BAKE_WORKER_TIMEOUT_MS = 8_000;
 export const AUDIO_GEOMETRY_COLLECT_SLICE = 8;

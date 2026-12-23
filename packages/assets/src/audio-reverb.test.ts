@@ -250,16 +250,42 @@ describe("audio reverb bake", () => {
     expect(openness(2400, 1600, 2400)).toBeLessThan(0.7);
   });
 
-  it("bakes the smallest closed room as enclosed as a large one, and an open floor as open", () => {
-    const probes = (geometry: Parameters<typeof bakeAudioReverb>[0]) => decodeAudioReverbChunk(bakeAudioReverb(geometry))!.probes;
-    // 6 m across is three cells: its only empty cell has a wall on every side.
-    const [small, ...others] = probes(shell(600, 600, 600));
-    expect(others).toEqual([]);
-    const large = probes(shell(2400, 1600, 2400)).reduce((most, probe) => (probe.openness < most.openness ? probe : most));
-    expect(small).toMatchObject({ openness: 0, wet: large.wet, decay: large.decay });
-    const floor = { ax: 0, ay: 0, az: 0, bx: 3000, by: 0, bz: 0, cx: 0, cy: 0, cz: 3000 };
-    const post = { ax: 0, ay: 0, az: 0, bx: 0, by: 800, bz: 0, cx: 0, cy: 0, cz: 200 };
-    for (const probe of probes({ triangles: [floor, post] })) expect(probe.openness).toBeGreaterThan(0.6);
+  /** What a listener at `at` hears of the reverb baked from `geometry`. */
+  function reverbAt(geometry: Parameters<typeof bakeAudioReverb>[0]) {
+    const field = decodeAudioReverbChunk(bakeAudioReverb(geometry))!;
+    return (x: number, y: number, z: number) => interpolateAudioReverb({ x, y, z }, field.probes, field.occupancy);
+  }
+  /** The same shell with its corner moved to (x, y, z). */
+  const moved = (geometry: ReturnType<typeof shell>, x: number, y: number, z: number) => geometry.triangles.map((t) => ({
+    ax: t.ax + x, ay: t.ay + y, az: t.az + z, bx: t.bx + x, by: t.by + y, bz: t.bz + z, cx: t.cx + x, cy: t.cy + y, cz: t.cz + z,
+  }));
+  /** A 15 cm thick floor of `size` with its top at y = 0. */
+  const ground = (size: number) => moved(shell(size, 15, size), 0, -15, 0);
+
+  it("bakes a closed room as closed whatever its size, from a closet to a hall", () => {
+    const rounded = ({ wet, decay, damping }: ReturnType<typeof interpolateAudioReverb>) => [wet, decay, damping].map((value) => Number(value.toFixed(6)));
+    expect(rounded(reverbAt(shell(2400, 1600, 2400))(1200, 800, 1200))).toEqual([0.5, 0.7, 0.7]);
+    for (const [width, height, length] of [[600, 600, 600], [400, 300, 500], [800, 250, 800], [2400, 300, 1600]] as const) {
+      const at = reverbAt(shell(width, height, length));
+      for (const [x, z] of [[width / 2, length / 2], [40, 40]] as const) {
+        expect([width, height, length, x, ...rounded(at(x, 170, z))]).toEqual([width, height, length, x, 0.5, 0.7, 0.7]);
+      }
+    }
+  });
+
+  it("keeps a level open around the solid props and closed rooms in it, and each room closed", () => {
+    const open = reverbAt({ triangles: [...ground(3000), ...moved(shell(20, 500, 20), 0, 0, 0)] })(2500, 170, 2500);
+    expect(open.wet).toBeLessThan(0.2);
+    for (const size of [500, 800, 1000]) {
+      const at = reverbAt({ triangles: [...ground(3000), ...moved(shell(size, size, size), 1000, 0, 1000)] });
+      // In the far corner, and 1 m from the wall.
+      for (const [x, z] of [[2730, 2410], [890, 1230], [1110 + size, 1230]] as const) {
+        expect([size, x, at(x, 170, z).wet < 0.2]).toEqual([size, x, true]);
+      }
+      const inside = at(1000 + size / 2, size / 2, 1000 + size / 2);
+      expect(inside.wet).toBeCloseTo(0.5, 6);
+      expect(inside.decay).toBeCloseTo(0.7, 6);
+    }
   });
 
   describe("muffling between two points", () => {
@@ -310,6 +336,15 @@ describe("audio reverb bake", () => {
       const occupancy = decodeAudioReverbChunk(bakeAudioReverb({ triangles }))!.occupancy!;
       expect(occlusionFactor({ x: 30, y: -300, z: 30 }, { x: 130, y: 300, z: 30 }, occupancy)).toBe(0.5);
       expect(occlusionFactor({ x: -300, y: 60, z: 30 }, { x: 300, y: 60, z: 30 }, occupancy)).toBe(0);
+    });
+
+    it("counts a wall in a level no taller than one storey", async () => {
+      for (const height of [250, 300, 350]) {
+        const walls = [0, 1000, 2000].flatMap((x) => moved(shell(15, height, 2000), x, 0, 0));
+        const occupancy = decodeAudioReverbChunk(bakeAudioReverb({ triangles: [...ground(2015), ...walls] }))!.occupancy;
+        expect([height, occlusionFactor({ x: 500, y: 100, z: 700 }, { x: 1500, y: 150, z: 900 }, occupancy)]).toEqual([height, 0.5]);
+        expect([height, occlusionFactor({ x: 200, y: 100, z: 700 }, { x: 800, y: 150, z: 900 }, occupancy)]).toEqual([height, 0]);
+      }
     });
 
     it("counts a floor between two storeys and the walls of a level from outside it", async () => {

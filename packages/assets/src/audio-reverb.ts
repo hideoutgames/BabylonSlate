@@ -13,6 +13,7 @@ import { complexCollisionMeshForMeshKind } from "./mesh-collision";
 import {
   AUDIO_GEOMETRY_COLLECT_SLICE,
   AUDIO_MAX_PROBES,
+  AUDIO_MIN_AXIS_CELLS,
   AUDIO_OCCUPANCY_GRID_MAX_X,
   AUDIO_OCCUPANCY_GRID_MAX_Y,
   AUDIO_OCCUPANCY_GRID_MAX_Z,
@@ -241,8 +242,10 @@ export function occlusionFactor(
     next[axis] = (cell[axis]! + (along > 0 ? 1 : 0) - at) / along;
     spacing[axis] = Math.abs(1 / along);
   }
-  // Both faces of one wall, or a face on the border of two cells, are one wall: closer together than half a cell.
-  const wallGap = Math.min(occupancy.voxelX, occupancy.voxelY, occupancy.voxelZ) / 2 /
+  // Both faces of one wall, or a face on the border of two cells, are one wall: closer together than half a
+  // cell. A low level's finer cells along one axis make no wall thinner.
+  const voxels = [occupancy.voxelX, occupancy.voxelY, occupancy.voxelZ];
+  const wallGap = Math.max(Math.min(...voxels), Math.min(AUDIO_VOXEL_SIZE, Math.max(...voxels))) / 2 /
     Math.hypot(listener.x - emitter.x, listener.y - emitter.y, listener.z - emitter.z);
   let walls = 0;
   let lastWall = Number.NEGATIVE_INFINITY;
@@ -583,6 +586,9 @@ function clampGridAxis(
   if (size > maxCells) {
     voxel = safeExtent / maxCells;
     size = maxCells;
+  } else if (size > 1 && size < AUDIO_MIN_AXIS_CELLS) {
+    voxel = safeExtent / AUDIO_MIN_AXIS_CELLS;
+    size = AUDIO_MIN_AXIS_CELLS;
   }
   return { size, voxel };
 }
@@ -871,14 +877,15 @@ function cellCenter(
   };
 }
 
+/** At most `limit` probes, spread evenly over `cells` (in grid order). */
 function subsampleCells(
-  cells: number[],
+  cells: readonly number[],
+  limit: number,
   grid: InternalGrid,
   exterior: Uint8Array,
 ): AudioReverbProbe[] {
   if (cells.length === 0) return [];
-  cells.sort((a, b) => a - b);
-  const stride = Math.max(1, Math.ceil(cells.length / AUDIO_MAX_PROBES));
+  const stride = Math.max(1, Math.ceil(cells.length / limit));
   const probes: AudioReverbProbe[] = [];
   const indexOf = (ix: number, iy: number, iz: number) =>
     ix + iy * grid.sizeX + iz * grid.sizeX * grid.sizeY;
@@ -889,7 +896,7 @@ function subsampleCells(
     const iz = (plane / grid.sizeY) | 0;
     return [ix, iy, iz] as const;
   };
-  for (let i = 0; i < cells.length && probes.length < AUDIO_MAX_PROBES; i += stride) {
+  for (let i = 0; i < cells.length; i += stride) {
     const index = cells[i]!;
     const [ix, iy, iz] = decode(index);
     const probe = cellCenter(grid, ix, iy, iz);
@@ -933,18 +940,16 @@ export function bakeAudioReverb(geometry: AudioReverbGeometry): Uint8Array {
   }
   const grid = buildOccupancy(geometry);
   const exterior = floodExterior(grid);
-  const interior: number[] = [];
-  const empty: number[] = [];
+  const enclosed: number[] = [];
+  const open: number[] = [];
   for (let i = 0; i < grid.occupied.length; i += 1) {
-    if (grid.occupied[i]) continue;
-    empty.push(i);
-    if (!exterior[i]) interior.push(i);
+    if (!grid.occupied[i]) (exterior[i] ? open : enclosed).push(i);
   }
-  const probes = subsampleCells(
-    interior.length > 0 ? interior : empty,
-    grid,
-    exterior,
-  );
+  // Both kinds share the budget, so a room and the ground outside it (or beside a solid prop) each have their own.
+  const half = AUDIO_MAX_PROBES / 2;
+  const openLimit = Math.max(half, AUDIO_MAX_PROBES - enclosed.length);
+  const openProbes = subsampleCells(open, openLimit, grid, exterior);
+  const probes = [...subsampleCells(enclosed, AUDIO_MAX_PROBES - openProbes.length, grid, exterior), ...openProbes];
   if (probes.length === 0) {
     return dryAudioReverbFallbackBytes(geometryHash);
   }
@@ -956,7 +961,6 @@ export function bakeAudioReverb(geometry: AudioReverbGeometry): Uint8Array {
   });
 }
 
-/** Inverse-distance blend of at most two nearest probes. */
 export type InterpolatedAudioReverb = {
   wet: number;
   decay: number;
@@ -978,15 +982,27 @@ function blendProbeField(
   return (first * weightFirst + second * weightSecond) / (weightFirst + weightSecond);
 }
 
+/**
+ * Inverse-distance blend of the at most two nearest probes that no wall of `occupancy` hides from the listener: the
+ * other side of a wall, or the inside of a solid prop, is another space. A listener whose own cell hides every probe
+ * (on a slope) looks past that cell; where walls still hide every probe, the nearest ones answer.
+ */
 export function interpolateAudioReverb(
   listener: { x: number; y: number; z: number },
   probes: readonly AudioReverbProbe[],
+  occupancy?: AudioReverbOccupancy | null,
 ): InterpolatedAudioReverb {
-  if (probes.length === 0) return { ...DRY_REVERB_PROFILE };
-  if (probes.length === 1) {
-    const probe = probes[0]!;
-    return { wet: probe.wet, decay: probe.decay, damping: probe.damping };
-  }
+  // A line skips the cell it starts in: a probe's is empty, the listener's may hold the wall beside them.
+  return blendNearestProbes(listener, probes, (probe) => occlusionFactor(probe, listener, occupancy) > 0) ??
+    blendNearestProbes(listener, probes, (probe) => occlusionFactor(listener, probe, occupancy) > 0) ??
+    blendNearestProbes(listener, probes, () => false) ?? { ...DRY_REVERB_PROFILE };
+}
+
+function blendNearestProbes(
+  listener: { x: number; y: number; z: number },
+  probes: readonly AudioReverbProbe[],
+  hidden: (probe: AudioReverbProbe) => boolean,
+): InterpolatedAudioReverb | null {
   let first: AudioReverbProbe | null = null;
   let second: AudioReverbProbe | null = null;
   let firstDist = Infinity;
@@ -997,17 +1013,18 @@ export function interpolateAudioReverb(
       probe.y - listener.y,
       probe.z - listener.z,
     );
+    if (!(dist < secondDist) || hidden(probe)) continue;
     if (dist < firstDist) {
       second = first;
       secondDist = firstDist;
       first = probe;
       firstDist = dist;
-    } else if (dist < secondDist) {
+    } else {
       second = probe;
       secondDist = dist;
     }
   }
-  if (!first) return { ...DRY_REVERB_PROFILE };
+  if (!first) return null;
   if (!second || firstDist === 0) {
     return { wet: first.wet, decay: first.decay, damping: first.damping };
   }

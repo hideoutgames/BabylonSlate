@@ -286,7 +286,7 @@ describe("audio reverb bake controller", () => {
     expect(dry()).toEqual([true]);
     expect(diagnostics).toEqual([{
       code: "audio.reverb_bake_failed",
-      message: "The reverb of \"Main\" could not be baked, so its sounds play without reverb or wall muffling: Audio reverb bake worker failed. Save again to retry.",
+      message: "The reverb of \"Main\" could not be baked, so its sounds play without reverb or wall muffling: Audio reverb bake worker failed. The next save of the Scene tries again.",
     }]);
     broken = false;
     await controller.flush("assets/Main.scene.hasset", scene);

@@ -313,7 +313,7 @@ export function createAudioReverbBakeController(options: {
         code: "audio.reverb_bake_failed",
         message: timedOut
           ? `The reverb of "${assetName(path)}" took longer than ${timeoutMs / 1000} seconds to bake, so its sounds play without reverb or wall muffling. Use fewer or simpler static meshes in the Scene, then save it.`
-          : `The reverb of "${assetName(path)}" could not be baked, so its sounds play without reverb or wall muffling: ${reason}. Save again to retry.`,
+          : `The reverb of "${assetName(path)}" could not be baked, so its sounds play without reverb or wall muffling: ${reason}. The next save of the Scene tries again.`,
       });
       return { hash, bytes: dryAudioReverbFallbackBytes(hash), retry: !timedOut };
     } finally {
