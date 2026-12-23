@@ -28,6 +28,7 @@ import {
   text2dFontGuidsFromScene,
   text2dImageGuidsFromScene,
   text3DFontGuidsFromScene,
+  waterKindForClass,
   type CollisionTriangleMesh,
   type SerializedGraph,
   type SerializedScene,
@@ -135,16 +136,26 @@ export function overlayTextureGuidsFromScene(
   return found;
 }
 
-/** Font guids on 3D Text and overlay 2D Text / 2D Rich Text. */
+/** Render Targets that captures draw into and Water assets that water bodies use. */
+export function renderTargetAndWaterGuidsFromScene(
+  scene: SerializedScene | null | undefined,
+): string[] {
+  return (scene?.actors ?? []).flatMap((actor) => actor.components.flatMap(({ classId, properties }) =>
+    stringGuid(classId === "RenderTargetCaptureComponent" ? properties.renderTargetGuid
+      : waterKindForClass(classId) ? properties.assetGuid : null) ?? []));
+}
+
+/** Font guids on 3D Text and overlay 2D Text / 2D Rich Text, where an empty Font is `defaultFontGuid`. */
 export function playFontGuidsFromScenes(
   scenes: readonly (SerializedScene | null | undefined)[],
+  defaultFontGuid?: string | null,
 ): string[] {
   const found: string[] = [];
   const seen = new Set<string>();
   for (const scene of scenes) {
     for (const guid of [
       ...text3DFontGuidsFromScene(scene),
-      ...text2dFontGuidsFromScene(scene),
+      ...text2dFontGuidsFromScene(scene, defaultFontGuid),
     ]) {
       if (seen.has(guid)) continue;
       seen.add(guid);
