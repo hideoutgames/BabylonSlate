@@ -69,6 +69,21 @@ describe("NodePalette", () => {
     return [...paletteItems()].map((el) => el.getAttribute("data-testid"));
   }
 
+  it("does not blame Context Sensitive for a node the chosen category hides", () => {
+    const listed: PaletteNode = { id: "actors.location", title: "Get Actor Location", category: "Actor", pins: [execOut] };
+    const hidden: PaletteNode = { id: "math.hidden", title: "Get Actor Angle", category: "Math", pins: [execOut], outOfContext: true };
+    const math: PaletteNode = { id: "math.add", title: "Add", category: "Math", pins: [execOut] };
+    const { getByPlaceholderText, getByTestId, queryByTestId, getByText } = render(
+      <NodePalette open onOpenChange={() => {}} onAddNode={() => {}} presentation="panel" paletteNodes={[listed, hidden, math]} />,
+    );
+    fireEvent.click(getByTestId("node-palette-sidebar-Math"));
+    fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "location" } });
+    expect(getByText("No matches")).toBeTruthy();
+    expect(queryByTestId("node-palette-hidden")).toBeNull();
+    fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "actor angle" } });
+    expect(getByTestId("node-palette-hidden").querySelector("p")!.textContent).toBe("Context Sensitive hides Get Actor Angle.");
+  });
+
   it("names the node Context Sensitive hides from a search, and turns it off", () => {
     // Pure nodes have no exec pin, so a wire dragged from one does not list them.
     const pure = (id: string, title: string): PaletteNode => ({ id, title, category: "Actor", pins: [{ ...stringIn, id: "value", direction: "out" }] });

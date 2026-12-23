@@ -88,8 +88,8 @@ export interface CatalogMenuProps<T extends CatalogMenuItem> {
   itemDocumentation?: (item: T) => DocumentationTarget | null | undefined;
   /** Right side of the title row (Add Node's Context Sensitive checkbox). */
   headerAccessory?: ReactNode;
-  /** What an empty list shows in place of "No matches"; undefined keeps it. */
-  renderEmpty?: (args: { query: string; focusSearch: () => void }) => ReactNode;
+  /** What an empty list shows in place of "No matches"; undefined keeps it. `category` is the chosen sidebar category. */
+  renderEmpty?: (args: { query: string; category: string | null; focusSearch: () => void }) => ReactNode;
   searchLabel: string;
   searchPlaceholder: string;
   treeLabel: string;
@@ -567,7 +567,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
             : undefined)}
         >
           {rows.length === 0 ? (
-            renderEmpty?.({ query: search, focusSearch: () => searchRef.current?.focus() }) ?? (
+            renderEmpty?.({ query: search, category: sidebar ? sidebarCategory : null, focusSearch: () => searchRef.current?.focus() }) ?? (
               <p className="px-2 py-3 text-sm text-muted-foreground">No matches</p>
             )
           ) : (

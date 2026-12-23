@@ -256,9 +256,11 @@ export function NodePalette({
   );
 
   /** A search that finds nothing here but would without Context Sensitive says so, and offers to turn it off. */
-  const renderEmpty = ({ query, focusSearch }: { query: string; focusSearch: () => void }) => {
+  const renderEmpty = ({ query, category, focusSearch }: { query: string; category: string | null; focusSearch: () => void }) => {
     if (!contextSensitive || !query.trim()) return undefined;
-    const hidden = searchPaletteNodes(paletteNodes ?? [], query, learnedScores);
+    // A chosen category hides nodes too: only those that would show without Context Sensitive count.
+    const hidden = searchPaletteNodes(paletteNodes ?? [], query, learnedScores)
+      .filter((node) => !allNodes.includes(node) && (category === null || node.category === category));
     if (hidden.length === 0) return undefined;
     const others = hidden.length === 1 ? "" : hidden.length === 2 ? " and 1 other node" : ` and ${hidden.length - 1} other nodes`;
     return (
