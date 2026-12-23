@@ -142,6 +142,28 @@ it("Havok bounds a ball joint and enforces exact anchor distance after transacti
   } finally { backend.dispose(); }
 });
 
+it("Havok pins the two anchors together for a distance constraint of zero, also when a longer one is shortened to zero", async () => {
+  const backend = await HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: -9.81 * M, z: 0 } });
+  try {
+    body(backend, "anchor", "static");
+    body(backend, "arm", "dynamic", pose(1));
+    backend.createConstraint({ ...base, kind: "distance", distance: 0 });
+    step(backend);
+    // The arm hangs from its anchor one metre from its centre, so its centre stays one metre from the origin.
+    let p = at(backend);
+    expect(Math.hypot(p.x, p.y, p.z)).toBeCloseTo(1, 1);
+    expect(p.y).toBeLessThan(-0.5);
+    backend.createConstraint({ ...base, kind: "distance", anchorB: { x: 0, y: 0, z: 0 }, distance: 2 * M });
+    step(backend);
+    p = at(backend);
+    expect(Math.hypot(p.x, p.y, p.z)).toBeCloseTo(2, 1);
+    backend.createConstraint({ ...base, kind: "distance", anchorB: { x: 0, y: 0, z: 0 }, distance: 0 });
+    step(backend);
+    p = at(backend);
+    expect(Math.hypot(p.x, p.y, p.z)).toBeCloseTo(0, 1);
+  } finally { backend.dispose(); }
+});
+
 it("rejects unsupported or nonplanar native constraints instead of approximating their physics", async () => {
   const backend = await Rapier2DPhysicsBackend.create({ kind: "2d", gravity: { x: 0, y: 0, z: 0 } });
   try {

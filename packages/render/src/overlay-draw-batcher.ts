@@ -22,6 +22,7 @@ import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
 import { disableOverlayClipScissor, enableOverlayClipScissor, overlayDrawClip } from "./overlay-layout-render";
 import { overlayVisualStyle, shareOverlayVisualStyle } from "./overlay-visual-style";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
+import { spriteTintOf } from "./sprite-tint";
 import { onSceneReadinessScope, sceneUnscopedReadinessRevision } from "./scene-readiness-signal";
 import { hasStockOrPlannedVertexStage } from "./shadow-material-policy";
 import { bindTextMaterialGlyph, textMaterialGlyphBinding, type TextMaterialBinding } from "./text-material-block";
@@ -620,7 +621,9 @@ function styleOf(entry: Entry): void {
   // An authored Material reads the tint alone.
   const binding = entry.binding, { opacity, tint } = overlayVisualStyle(entry.mesh!);
   style[0] = binding?.color[0] ?? 1; style[1] = binding?.color[1] ?? 1; style[2] = binding?.color[2] ?? 1; style[3] = binding?.alpha ?? 1;
-  style[4] = tint[0]; style[5] = tint[1]; style[6] = tint[2]; style[7] = tint[3] * opacity;
+  // A Sprite's own Tint multiplies the overlay's (`bindUnlitUniforms`).
+  const sprite = spriteTintOf(entry.mesh!);
+  style[4] = tint[0] * sprite[0]; style[5] = tint[1] * sprite[1]; style[6] = tint[2] * sprite[2]; style[7] = tint[3] * opacity * sprite[3];
   // The texel grid the member's own draw binds: over the whole of the texture, or over its image's cell where this
   // batch samples the page.
   unlitTexelGrid(binding?.texture ?? null, style, 8);

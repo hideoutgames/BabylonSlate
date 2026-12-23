@@ -27,7 +27,7 @@ Each type adds its own settings:
 | --- | --- |
 | Fixed | **Local Frame Rotation** and **Target Frame Rotation** set the locked relative orientation, in degrees. |
 | Hinge | **Local Hinge Axis**, **Target Hinge Axis**, **Local Reference Axis** and **Target Reference Axis** (3D), and **Angle Limits** with **Minimum Angle** and **Maximum Angle** (default -45 and 45). |
-| Distance | **Distance** keeps the anchors exactly this far apart. It is not a maximum rope length. |
+| Distance | **Distance** keeps the anchors exactly this far apart. It is not a maximum rope length. 0 pins the two anchors together. |
 
 ## Notes
 
