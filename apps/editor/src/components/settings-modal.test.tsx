@@ -1205,7 +1205,7 @@ describe("SettingsModal project authoring", () => {
     expect(screen.queryByTestId("quality-antialiasing-method")).toBeNull();
   });
 
-  it("keeps Scalability and the device's Shadows out of Project Settings and its search", () => {
+  it("keeps Scalability and the device's Shadows out of Rendering, and finds them under the project's Packaged Scalability", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" initialCategoryId="rendering" />);
     expect(screen.queryByRole("button", { name: "Scalability" })).toBeNull();
     expect(screen.queryByLabelText("Overall Quality")).toBeNull();
@@ -1215,6 +1215,7 @@ describe("SettingsModal project authoring", () => {
     for (const query of ["overall quality", "shadow cascades", "texture anisotropy", "anti-aliasing quality"]) {
       fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: query } });
       expect(screen.queryAllByRole("button", { name: /Rendering › (Scalability|Shadows|Quality)/ }), query).toEqual([]);
+      expect(screen.getAllByRole("button", { name: /Export › Packaged Scalability/ }), query).toHaveLength(1);
     }
   });
 

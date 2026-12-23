@@ -35,6 +35,43 @@ function indexedAsset(
   };
 }
 
+describe("exportProjectGameArtifact Scalability", () => {
+  const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
+  const own = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra"));
+
+  /** The Scalability the game's manifest starts it with. */
+  async function startsWith(exportScalability: ProjectSettings["exportScalability"], previewBuild = false) {
+    const project = createEmptyProject("Quality");
+    project.settings.startupSceneGuid = "scene";
+    project.settings.exportScalability = exportScalability;
+    const scene = createDefaultScene("3d");
+    const assets = [indexedAsset("scene", "Scene", "Start", "assets/Start.scene.hasset")];
+    const projectService = {
+      guid: "project-guid", plugins: [],
+      registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      listExportAssets: async () => assets,
+      loadDocument: async () => scene,
+      loadDocumentWithChunks: async () => ({ document: scene, header: assets[0]!.header, chunks: new Map() }),
+      readAssetChunk: async () => null,
+    } as unknown as ProjectService;
+    const result = await exportProjectGameArtifact(projectService, project, {
+      platform: "web", scalability: device, previewBuild,
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+    });
+    if (!result.ok) throw new Error(result.error);
+    const { quality, shadows } = result.value.manifest.render;
+    return { quality, shadows };
+  }
+
+  it.each([["a package", false], ["a Preview Build", true]])("starts %s with the project's own values while they are on, else with this device's", async (_name, previewBuild) => {
+    const deviceStart = { quality: device.quality, shadows: device.shadows };
+    expect(await startsWith(null, previewBuild)).toMatchObject(deviceStart);
+    expect(await startsWith({ enabled: false, ...own }, previewBuild)).toMatchObject(deviceStart);
+    expect(await startsWith({ enabled: true, ...own }, previewBuild)).toMatchObject({ quality: own.quality, shadows: own.shadows });
+  });
+});
+
 describe("exportProjectGameArtifact reachability-first loading", () => {
   it("skips loading unreached binary assets and unreached scenes while discovering JSON references", async () => {
     const project = createEmptyProject("Reachability Test");

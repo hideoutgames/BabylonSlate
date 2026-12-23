@@ -19,6 +19,8 @@ import {
   normalizeRenderProjectSettings,
   type ProjectSettings,
 } from "./project";
+import { qualitySettingPatch } from "./render-quality";
+import { applyScalabilityPatch, defaultScalabilitySettings } from "./scalability-settings";
 
 describe("project schema", () => {
   it("normalizes untrusted render defaults without retaining editor or session state", () => {
@@ -626,6 +628,12 @@ describe("project schema", () => {
       fileCountWarn: 10,
       fileCountFail: 20,
     });
+  });
+
+  it("lets packages take the packaging device's Scalability until the project sets its own", () => {
+    expect(normalizeProjectSettings(undefined).exportScalability).toBeNull();
+    const own = { enabled: true, ...applyScalabilityPatch(defaultScalabilitySettings(), qualitySettingPatch("resolution", { scale: 1 })) };
+    expect(normalizeProjectSettings(JSON.parse(JSON.stringify({ exportScalability: own }))).exportScalability).toEqual(own);
   });
 
   it("defaults Always Package Folders to none and keeps each saved folder once, normalized", () => {

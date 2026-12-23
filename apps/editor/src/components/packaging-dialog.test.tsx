@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { applyScalabilityPatch, ok, qualityPresetPatch } from "@haptic/core";
+import { applyScalabilityPatch, defaultScalabilitySettings, ok, qualityPresetPatch, qualitySettingPatch } from "@haptic/core";
 import { encodeIcns } from "@haptic/exporter/app-icon";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { appIconImages } from "@haptic/exporter/test-support/app-icon-images";
@@ -15,7 +15,7 @@ const { exportGameArtifact, zipExportedGame, appendLog, project, shells } = vi.h
   exportGameArtifact: vi.fn(),
   appendLog: vi.fn(),
   zipExportedGame: vi.fn(),
-  project: { startupSceneGuid: "scene-main" as string | null, iconTextureGuid: null as string | null },
+  project: { startupSceneGuid: "scene-main" as string | null, iconTextureGuid: null as string | null, pixelated: false, exportScalability: null as import("@haptic/core").ProjectSettings["exportScalability"] },
   shells: { manifest: null as GameShellManifest | null, loadDesktopShell: vi.fn() },
 }));
 
@@ -55,6 +55,8 @@ vi.mock("../context/document-context", async () => {
     projectDocument.settings.startupSceneGuid = project.startupSceneGuid;
     projectDocument.settings.appIdentity.iconTextureGuid = project.iconTextureGuid;
     projectDocument.settings.alwaysPackageFolders = ["assets/Audio", "assets/Localization"];
+    projectDocument.settings.exportScalability = project.exportScalability;
+    if (project.pixelated) projectDocument.settings.render = { ...projectDocument.settings.render, customResolution: true, upscaling: "pixelated" };
     return {
       projectDocument,
       projectGuid: "harbour-guid",
@@ -73,6 +75,8 @@ afterEach(() => {
   appendLog.mockReset();
   project.startupSceneGuid = "scene-main";
   project.iconTextureGuid = null;
+  project.pixelated = false;
+  project.exportScalability = null;
   shells.manifest = null;
   shells.loadDesktopShell.mockReset();
   vi.restoreAllMocks();
@@ -413,6 +417,55 @@ it.each(["android", "ios"] as const)("names the Overall Quality the game starts 
   } finally {
     delete (globalThis as { haptic?: unknown }).haptic;
   }
+});
+
+it("warns when the game starts below full resolution, naming the Resolution Scale, unless Pixelated draws in full anyway", async () => {
+  const store = new MemoryAppSettingsStore();
+  const settings = defaultEngineSettings();
+  await store.save({ ...settings, scalability: applyScalabilityPatch(settings.scalability, qualitySettingPatch("resolution", { scale: 0.4 })) });
+  const dialog = () => <AppSettingsProvider store={store}><PackagingDialog open onOpenChange={() => {}} onOpenProjectSettings={vi.fn()} /></AppSettingsProvider>;
+  let view!: ReturnType<typeof render>;
+  await act(async () => { view = render(dialog()); });
+  const warning = () => screen.queryByTestId("packaging-resolution-scale");
+  expect(warning()?.textContent).toContain("Resolution Scale Is 40%");
+  expect(warning()?.textContent).toContain("Engine Settings > Scalability");
+  // It is a warning: the game can still be packaged.
+  expect((screen.getByTestId("packaging-package") as HTMLButtonElement).disabled).toBe(false);
+
+  const scale = (value: number) => act(async () => { await updateAppSettings((latest) => { latest.scalability = applyScalabilityPatch(latest.scalability, qualitySettingPatch("resolution", { scale: value })); }); });
+  // Never "100%" for a scale that is not.
+  await scale(0.999);
+  expect(warning()?.textContent).toContain("Resolution Scale Is 99%");
+  await scale(1);
+  expect(warning()).toBeNull();
+  await scale(0.85);
+  expect(warning()?.textContent).toContain("Resolution Scale Is 85%");
+  project.pixelated = true;
+  await act(async () => { view.rerender(dialog()); });
+  expect(warning()).toBeNull();
+});
+
+it("says whether the packaged Scalability is this device's or the project's own, and warns where to change it", async () => {
+  const row = (label: string) => summary().getByText(label).parentElement!.querySelector("dd")!.textContent;
+  const own = (scale: number) => applyScalabilityPatch(defaultScalabilitySettings(), { ...qualityPresetPatch("ultra"), ...qualitySettingPatch("resolution", { scale }) });
+  // Kept but off: the device's.
+  project.exportScalability = { enabled: false, ...own(0.6) };
+  await renderDialog();
+  expect([row("Scalability From"), row("Overall Quality")]).toEqual(["This Device", "Medium"]);
+  expect(screen.getByTestId("packaging-resolution-scale").textContent).toContain("Engine Settings > Scalability");
+  cleanup();
+
+  project.exportScalability = { enabled: true, ...own(0.6) };
+  await renderDialog();
+  expect([row("Scalability From"), row("Overall Quality")]).toEqual(["Project Override", "Custom"]);
+  expect(screen.getByTestId("packaging-resolution-scale").textContent).toContain("Resolution Scale Is 60%");
+  expect(screen.getByTestId("packaging-resolution-scale").textContent).toContain("Project Settings > Export > Packaged Scalability");
+  cleanup();
+
+  project.exportScalability = { enabled: true, ...applyScalabilityPatch(own(1), qualityPresetPatch("high")) };
+  await renderDialog();
+  expect([row("Scalability From"), row("Overall Quality")]).toEqual(["Project Override", "High"]);
+  expect(screen.queryByTestId("packaging-resolution-scale")).toBeNull();
 });
 
 it("keeps Android packaging off until the build tools are found, and names the signing key", async () => {

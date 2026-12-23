@@ -21,11 +21,11 @@ import {
 } from "./shadows";
 
 /**
- * Scalability: every quality group and the Shadows settings. They belong to the device (its Engine Settings), never to
- * a project: the editor, Play and Preview Build use the values of the device they run on, and packaging bakes the
- * packaging device's values into the game, which starts with them on every device. The device decides quality and
- * cost; the project decides methods and content-dependent values (its Anti-Aliasing Method, shadow defaults and
- * Occlusion Culling).
+ * Scalability: every quality group and the Shadows settings. They belong to the device (its Engine Settings): the editor
+ * and Play use the values of the device they run on, and packaging bakes the packaging device's values, or the
+ * project's own for its packages (`ExportScalability`), into the game, which starts with them on every device. The
+ * device decides quality and cost; the project decides methods and content-dependent values (its Anti-Aliasing Method,
+ * shadow defaults and Occlusion Culling).
  */
 export interface ScalabilitySettings {
   quality: RenderingQuality;
@@ -118,6 +118,25 @@ export function normalizeScalabilitySettings(value: unknown): ScalabilitySetting
     quality: normalizeRenderingQuality(quality),
     shadows: source.shadows === undefined ? defaults.shadows : normalizeShadowScalabilitySettings(source.shadows),
   };
+}
+
+/**
+ * The project's own Scalability for its packages (Project Settings → Export → Packaged Scalability): while `enabled`,
+ * packages and Preview Builds start with it whichever device makes them. The values stay while it is off.
+ */
+export interface ExportScalability extends ScalabilitySettings {
+  enabled: boolean;
+}
+
+/** Null until the project first turned it on. */
+export function normalizeExportScalability(value: unknown): ExportScalability | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return { enabled: (value as Partial<ExportScalability>).enabled === true, ...normalizeScalabilitySettings(value) };
+}
+
+/** The Scalability a package starts with: the project's own while it is on, else the packaging device's. */
+export function packagedScalability(own: ExportScalability | null | undefined, device: ScalabilitySettings): ScalabilitySettings {
+  return own?.enabled ? { quality: own.quality, shadows: own.shadows } : device;
 }
 
 /** The one place a project's rendering settings and a device's Scalability become what renders. */

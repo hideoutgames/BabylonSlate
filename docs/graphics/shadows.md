@@ -26,7 +26,7 @@ Shadows have a budget separate from the [light budget](lighting.md#light-budget)
 Shadow settings live in two places:
 
 - **Project Settings > Rendering > Shadows** holds how shadows look on your project's content. No quality level changes them, so every device draws them the same.
-- **Engine Settings > Scalability > Shadows** holds what shadows cost. These belong to this device: the editor, Play and Preview Build use them, and a game you package starts with the packaging device's values.
+- **Engine Settings > Scalability > Shadows** holds what shadows cost. These belong to this device: the editor and Play use them, and a game you package or a Preview Build starts with them, unless the project sets its own [Packaged Scalability](../publishing/index.md#packaged-scalability).
 
 ### Project shadow settings
 

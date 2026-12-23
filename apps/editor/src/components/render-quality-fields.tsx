@@ -1,4 +1,5 @@
 import {
+  QUALITY_GROUP_LABELS,
   QUALITY_GROUPS,
   QUALITY_LEVELS,
   DEFAULT_QUALITY_LEVEL,
@@ -64,15 +65,6 @@ import { Switch } from "@haptic/ui/components/switch";
 import { settingReset, withoutQualityGroups, type SettingReset } from "../lib/setting-reset";
 import { SettingsField } from "./settings-field";
 
-const labels = {
-  shadows: "Shadows",
-  lighting: "Lighting",
-  resolution: "Resolution",
-  textures: "Textures",
-  geometry: "Geometry",
-  water: "Water",
-  postprocessing: "Post-Processing",
-};
 /** Each runs only when the project's Effects also enable it. */
 const postProcessingEffects: { field: PostProcessingEffectField; label: string; hint: string }[] = [
   { field: "ambientOcclusion", label: "Allow Ambient Occlusion", hint: "Runs the project's Ambient Occlusion when it is enabled." },
@@ -104,7 +96,7 @@ const reflectionLabels: Record<WaterReflectionMode, string> = {
   planar: "Planar",
 };
 
-/** This device's Scalability presets and quality fields (Engine Settings → Scalability). */
+/** Scalability presets and quality fields: this device's (Engine Settings → Scalability) or a project's for its packages. */
 export function RenderQualityFields({
   settings,
   onChange,
@@ -167,11 +159,11 @@ export function RenderQualityFields({
           (group) => {
             const label = (
               <FieldLabel htmlFor={`quality-${group ?? "all"}`}>
-                {group ? `${labels[group]} Quality` : "Overall Quality"}
+                {group ? `${QUALITY_GROUP_LABELS[group]} Quality` : "Overall Quality"}
               </FieldLabel>
             );
             return (
-              <SettingsField key={group ?? "all"} name={group ? `${labels[group]} Quality` : "Overall Quality"} reset={levelReset(group)}>
+              <SettingsField key={group ?? "all"} name={group ? `${QUALITY_GROUP_LABELS[group]} Quality` : "Overall Quality"} reset={levelReset(group)}>
                 {group ? label : (
                   <LabelHint hint="Low targets a budget Android phone, Medium an Apple A16, and Ultra a high-end gaming PC.">
                     {label}

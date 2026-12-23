@@ -5,8 +5,10 @@ import { SHADOW_PROFILES } from "./shadows";
 import {
   applyScalabilityPatch,
   defaultScalabilitySettings,
+  normalizeExportScalability,
   normalizeRenderSettings,
   normalizeScalabilitySettings,
+  packagedScalability,
   resolveRenderSettings,
   storedScalabilitySettings,
 } from "./scalability-settings";
@@ -153,5 +155,25 @@ describe("device Scalability settings", () => {
     expect(bare).not.toHaveProperty("unknown");
     expect(bare.mode).toBe("cel");
     expect(labels(bare)).toEqual(QUALITY_GROUPS.map(() => "medium"));
+  });
+});
+
+describe("the project's packaged Scalability", () => {
+  const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
+  const project = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high"));
+
+  it("is not set by default, and off unless it says it is on", () => {
+    for (const value of [undefined, null, [], "high", true]) expect(normalizeExportScalability(value), String(value)).toBeNull();
+    expect(normalizeExportScalability({})).toEqual({ enabled: false, ...defaultScalabilitySettings() });
+    expect(normalizeExportScalability({ enabled: "yes", ...project })).toEqual({ enabled: false, ...project });
+    const stored = { enabled: true, ...project };
+    expect(normalizeExportScalability(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
+  });
+
+  it("starts a package with the project's values only while it is on, and else with the packaging device's", () => {
+    expect(packagedScalability(null, device)).toBe(device);
+    expect(packagedScalability(undefined, device)).toBe(device);
+    expect(packagedScalability({ enabled: false, ...project }, device)).toBe(device);
+    expect(packagedScalability({ enabled: true, ...project }, device)).toEqual(project);
   });
 });
