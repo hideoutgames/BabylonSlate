@@ -111,10 +111,10 @@ import { shouldPublishGraphDiagnostics } from "../lib/graph-diagnostics-scope";
 import {
   MODEL_DOCUMENT_KINDS,
   modelSimpleColliderCounter,
-  physicsPairingDiagnostics,
+  classPhysicsDiagnostics,
 } from "../lib/physics-pairing-diagnostics";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
-import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
+import { mergedPrefabViewsForGraph } from "../lib/component-graph-members";
 import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import {
   applyLogicGraphCommit,
@@ -586,13 +586,9 @@ export function GraphPanel(
             ...switcherEntryValueDiagnostics(positionFreeContent.actorDefaults?.properties, name, values, anchor),
           ];
         })() : []),
-        ...physicsPairingDiagnostics(
-          [
-            {
-              id: PREFAB_ROOT_ID,
-              components: positionFreeContent?.components ?? [],
-            },
-          ],
+        ...classPhysicsDiagnostics(
+          positionFreeContent?.components,
+          mergedPrefabViewsForGraph({ graph: positionFreeContent, classId, parentClass, parentOf, parentGraphs: otherClassGraphs }),
           {
             assetGuid,
             graphId: documentId,

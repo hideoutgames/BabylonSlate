@@ -402,7 +402,7 @@ describe("Graph panel", () => {
     ).toBeTruthy();
   });
 
-  it("offers a Get row for a component its parent Class adds", async () => {
+  it("offers a Get row for a component its parent Class adds, and counts its parent's Rigid Body for its own Collider", async () => {
     render(
       <DocumentProvider>
         <MainClassGraph />
@@ -429,7 +429,10 @@ describe("Graph panel", () => {
     await act(() =>
       actions.applyGraphChange(baseId, {
         ...baseGraph,
-        components: [...(baseGraph.components ?? []), createText3DComponent("label")],
+        components: [
+          ...(baseGraph.components ?? []), createText3DComponent("label"),
+          { id: "body", classId: "RigidBodyComponent", name: "Rigid Body", properties: {} },
+        ],
       }),
     );
     seen.graphId = documentId({ kind: "graph", path: child.path });
@@ -443,6 +446,17 @@ describe("Graph panel", () => {
     expect(
       await within(screen.getByTestId("node-palette")).findByText("Get 3D Text"),
     ).toBeTruthy();
+
+    const childGraph = openContent<SerializedGraph>(seen.graphId);
+    await act(() =>
+      actions.applyGraphChange(seen.graphId, {
+        ...childGraph,
+        components: [{ id: "shape", classId: "ColliderComponent", name: "Collider", properties: {} }],
+      }),
+    );
+    // Longer than the validation debounce.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1000)));
+    expect(seen.validation!.diagnostics.filter((row) => row.code.startsWith("physics."))).toEqual([]);
   });
 
   it("duplicates a custom event under a free name and leaves a second Event Tick out", async () => {

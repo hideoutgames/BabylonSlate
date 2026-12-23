@@ -431,15 +431,16 @@ describe("pinDefaultPropertyRows", () => {
       { kind: "number", id: "a", label: "a", value: 2 },
       { kind: "text", id: "msg", label: "message", value: "hi" },
       { kind: "vector3", id: "uv", label: "uv", value: [1, 2, 0], axes: ["X", "Y"] },
-      { kind: "color", id: "tint", label: "tint", value: [1, 0, 0] },
+      // With its alpha: a pin whose default is transparent would otherwise stay invisible whatever color is typed.
+      { kind: "color4", id: "tint", label: "tint", value: [1, 0, 0, 0.5] },
     ]);
     const numberRow = rows[0];
     if (numberRow?.kind === "number") numberRow.onChange(4);
     expect(onPatch).toHaveBeenCalledWith({ "default:a": 4 });
     const colorRow = rows[3];
-    if (colorRow?.kind === "color") colorRow.onChange([0, 1, 0]);
+    if (colorRow?.kind === "color4") colorRow.onChange([0, 1, 0, 0.75]);
     expect(onPatch).toHaveBeenCalledWith({
-      "default:tint": { x: 0, y: 1, z: 0, w: 0.5 },
+      "default:tint": { x: 0, y: 1, z: 0, w: 0.75 },
     });
   });
 

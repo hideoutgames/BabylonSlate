@@ -32,7 +32,6 @@ import {
   FLOAT,
   INT,
   STRING,
-  colorRgbToPinDefault,
   customEasingCurveEnumLabel,
   defaultJsValue,
   enumAcceptsCustomEasingCurves,
@@ -52,7 +51,6 @@ import {
   pinDefaultAsString,
   pinDefaultAsVec3Tuple,
   pinDefaultAsVec4Tuple,
-  pinDefaultColorRgb,
   pinDefaultPropertyKey,
   pinTypeForMember,
   pinTypeForVariable,
@@ -516,13 +514,12 @@ function pushPinDefaultRows(
         break;
       case "color":
         rows.push({
-          kind: "color",
+          kind: "color4",
           id: entry.pinId,
           label: entry.name,
-          value: pinDefaultColorRgb(entry.value),
-          defaultValue: pinDefaultColorRgb(typeDefault),
-          onChange: (value) =>
-            onPatch({ [key]: colorRgbToPinDefault(value, entry.value) }),
+          value: pinDefaultAsVec4Tuple(entry.value),
+          defaultValue: pinDefaultAsVec4Tuple(typeDefault),
+          onChange: (value) => onPatch({ [key]: vec4TupleToObject(value) }),
         });
         break;
       case "vec4":

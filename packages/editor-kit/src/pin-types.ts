@@ -164,4 +164,8 @@ export const ASSET_REF_PICKER_TYPES = [
   "Animation",
   "Timeline",
   "CameraShake",
+  "Scene",
+  "SceneLayer",
+  "Tileset",
+  "GlobalParameterCollection",
 ] as const;
