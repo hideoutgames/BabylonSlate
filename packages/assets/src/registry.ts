@@ -537,7 +537,8 @@ export class AssetRegistry {
     if (this.roots.delete(rootId)) this.changed();
     for (const asset of [...this.byGuid.values()]) {
       if (asset.rootId === rootId) {
-        this.removeFromIndex(asset);
+        // Assets of other roots still name it: a remount of this root does not index them again.
+        this.removeFromIndex(asset, true);
       }
     }
     for (const [path, conflict] of [...this.guidConflicts]) {
