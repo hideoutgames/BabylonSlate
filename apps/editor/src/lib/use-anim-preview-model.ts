@@ -12,7 +12,8 @@ import { useModelSourceBytes } from "./use-model-source-bytes";
 /**
  * What a 3D animation preview shows: the Models it can show (those on `skeletonGuid`, or with no Skeleton the Models
  * the Animations come from), the chosen one (else the first) with its file, and each Animation as a clip on it: one of
- * its own, bound from another Model on the Skeleton, or retargeted from its source.
+ * its own, bound from another Model on the Skeleton, or retargeted from its source. An additive Animation brings the
+ * base Animation its change is taken from, as Play loads it.
  */
 export function useAnimPreviewModel({
   skeletonGuid,
@@ -25,7 +26,16 @@ export function useAnimPreviewModel({
 }) {
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { readAssetChunk } = useDocumentActions();
-  const guidsKey = animationGuids.join("|");
+  const guidsKey = useMemo(() => {
+    void registryEpoch;
+    const guids = new Set(animationGuids);
+    for (const guid of animationGuids) {
+      const asset = assetRegistry?.getByGuid(guid);
+      const base = asset?.header.type === "Animation" ? normalizeAnimationPayload(asset.header.payload ?? {}).additive?.animationGuid : undefined;
+      if (base) guids.add(base);
+    }
+    return [...guids].join("|");
+  }, [animationGuids, assetRegistry, registryEpoch]);
   const models = useMemo(() => {
     void registryEpoch;
     const assets = assetRegistry?.list() ?? [];
