@@ -44,7 +44,7 @@ describe("PlayOverlayChrome", () => {
     expect(screen.getByRole("button", { name: "Console" })).toBeTruthy();
   });
 
-  it("leaves the keyboard with the game when Stats or its card is pressed", () => {
+  it("leaves the keyboard with the game when Stats or its panel is pressed", () => {
     renderChrome({ statsOpen: true, stats: <StatsHud fps={60} scriptMs={1} physicsMs={2} expanded onExpandedChange={() => {}} onDetailsToggle={() => {}} /> });
     for (const name of ["Stats", "Show FPS Only", "Details"]) {
       expect(fireEvent.mouseDown(screen.getByRole("button", { name })), name).toBe(false);

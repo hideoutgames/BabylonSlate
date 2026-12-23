@@ -154,12 +154,12 @@ export type StatsHudRow = {
 };
 
 export type StatsHudModel = {
-  /** The frame rate against the rate the game is paced at. */
-  pace: "on-time" | "slow" | "late";
+  /** The frame rate against the rate the game is paced at; null until a frame rate is measured. */
+  pace: "on-time" | "slow" | "late" | null;
   /** What a frame's script and physics may spend (`gameFrameBudgetMs` of `frameIntervalMs`). */
   budgetMs: number;
   overBudget: boolean;
-  /** The frame time, which always stands beside the frame rate, then the opened card's six numbers that say where it goes. */
+  /** The frame time, which always stands beside the frame rate, then the opened panel's six numbers that say where it goes. */
   frame: readonly StatsHudMetric[];
   /** `stat <group>` sections in display order. */
   rows: readonly StatsHudRow[];
@@ -172,6 +172,9 @@ export function formatStatBytes(bytes: number): string {
 }
 
 const ms = (value: number) => ({ text: value.toFixed(2), unit: " ms" });
+
+/** Fewer decimals the longer it is, so a number beside another still fits its line in a frame that took seconds. */
+const shortMs = (value: number) => value.toFixed(value < 100 ? 2 : value < 1000 ? 1 : 0);
 
 /** The bytes with their unit apart from the number. */
 function byteText(bytes: number): { text: string; unit: string } {
@@ -259,7 +262,7 @@ function renderingMetrics(rendering: StatsHudRendering): (StatsHudMetric | null)
   ];
 }
 
-/** Shorter phase names, where the full one does not fit half a line. */
+/** The phases Stats names shorter than a trace does, as its other lines are. */
 const SHORT_PHASE_LABELS: Partial<Record<TickTimingPhase, string>> = { gameInstance: "Game", sceneSubsystems: "Subsystems", sceneSystems: "Systems", garbageCollection: "GC" };
 
 function groupMetrics(group: StatGroup, input: StatsHudInput, budgetMs: number, overBudget: boolean): StatsHudMetric[] {
@@ -267,7 +270,7 @@ function groupMetrics(group: StatGroup, input: StatsHudInput, budgetMs: number, 
     case "unit":
       return present([
         { id: overBudget ? "over-budget" : "budget", label: overBudget ? "Over Budget" : "Budget",
-          text: `${(input.scriptMs + input.physicsMs).toFixed(2)} / ${budgetMs.toFixed(2)}`, raw: budgetMs, warn: overBudget },
+          text: `${shortMs(input.scriptMs + input.physicsMs)} / ${budgetMs.toFixed(2)}`, raw: budgetMs, warn: overBudget },
         input.framesPerSecond == null ? null
           : { id: "frames-per-second", label: "Frames", text: String(Math.round(input.framesPerSecond)), unit: "/s", raw: input.framesPerSecond },
         input.physicsStepsPerSecond == null ? null
@@ -321,7 +324,8 @@ function groupMetrics(group: StatGroup, input: StatsHudInput, budgetMs: number, 
 /** Under nine tenths of the rate the game is paced at a frame rate is slow, and under six tenths late. */
 function framePace(fps: number, frameIntervalMs: number | undefined): StatsHudModel["pace"] {
   const target = 1000 / (frameIntervalMs && frameIntervalMs > 0 ? frameIntervalMs : UNMEASURED_FRAME_INTERVAL_MS);
-  if (fps <= 0 || fps >= target * 0.9) return "on-time";
+  if (fps <= 0) return null;
+  if (fps >= target * 0.9) return "on-time";
   return fps >= target * 0.6 ? "slow" : "late";
 }
 

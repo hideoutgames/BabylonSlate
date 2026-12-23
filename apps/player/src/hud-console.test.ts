@@ -67,6 +67,18 @@ describe("Player console HUD commands", () => {
     expect(memory()).toBe("MemoryTextures2.0 KB");
   });
 
+  it("colors the frame rate only once one is measured", () => {
+    const element = document.createElement("div");
+    const hud = mountPlayerHud(element, { bundleDebugger: true });
+    const fps = element.querySelector<HTMLElement>('[data-stat="fps"]')!;
+    expect([fps.textContent, fps.dataset.pace]).toEqual(["0 FPS", undefined]);
+    const measure = (value: number) => hud.setStats({ ticks: 0, fps: value, scriptMs: 0, physicsMs: 0, draws: 0, frameIntervalMs: 1000 / 60 });
+    measure(60);
+    expect(fps.dataset.pace).toBe("on-time");
+    measure(0);
+    expect(fps.dataset.pace).toBeUndefined();
+  });
+
   it("starts hidden when the host owns the Stats toggle", () => {
     const element = document.createElement("div");
     mountPlayerHud(element, { bundleDebugger: true, visible: false });

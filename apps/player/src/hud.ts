@@ -281,7 +281,8 @@ export function mountPlayerHud(
     panel.toggleAttribute("data-open", open);
     const [frameTime, ...numbers] = model.frame;
     const fps = keep("fps", "span", "stats-hud-fps", (made) => { made.dataset.stat = "fps"; });
-    if (fps.dataset.pace !== model.pace) fps.dataset.pace = model.pace;
+    if (model.pace === null) delete fps.dataset.pace;
+    else if (fps.dataset.pace !== model.pace) fps.dataset.pace = model.pace;
     write(fps, `${stats.fps.toFixed(0)} FPS`);
     const time = keep("time", "span", "stats-hud-time");
     write(time, frameTime ? `${frameTime.text}${frameTime.unit ?? ""}` : "");

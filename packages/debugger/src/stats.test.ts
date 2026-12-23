@@ -89,7 +89,7 @@ describe("statsHudModel", () => {
     expect(pace(80, 1000 / 120)).toBe("slow");
     // Until the interval is measured, 60 Hz; without a frame yet, nothing to judge.
     expect(pace(57, 0)).toBe("on-time");
-    expect(pace(0, 1000 / 60)).toBe("on-time");
+    expect(pace(0, 1000 / 60)).toBeNull();
   });
 
   it("splits the script time into the tick's timed phases when the host reports them, physics being shown above", () => {
@@ -120,6 +120,10 @@ describe("statsHudModel", () => {
       over: true, budget: { id: "over-budget", label: "Over Budget", text: "9.00 / 7.33", warn: true }, marked: ["script-ms", "physics-ms"],
     });
     expect(budget(4)).toEqual({ over: false, budget: { id: "budget", label: "Budget", text: "7.00 / 7.33", warn: false }, marked: [] });
+    // A frame that hangs drops decimals rather than its label: a column is 25 characters, half of one between the two.
+    const hangs = [97, 106.25, 1231].map((scriptMs) => statsHudModel({ fps: 1, scriptMs, physicsMs: 3, frameIntervalMs: 1000 / 60 }, ["unit"]).rows[0]!.metrics[0]!);
+    expect(hangs.map(({ text }) => text)).toEqual(["100.0 / 15.67", "109.3 / 15.67", "1234 / 15.67"]);
+    expect(Math.max(...hangs.map(({ label, text }) => label!.length + 0.5 + text.length))).toBeLessThanOrEqual(25);
   });
 
   it.each([

@@ -184,7 +184,7 @@ export const StatsHud = memo(function StatsHud({
     >
       <div className="stats-hud-block stats-hud-main">
         <div className="stats-hud-header">
-          <span className="stats-hud-fps" data-testid="play-fps" data-fps={String(fps)} data-pace={model.pace}>{fps} FPS</span>
+          <span className="stats-hud-fps" data-testid="play-fps" data-fps={String(fps)} data-pace={model.pace ?? undefined}>{fps} FPS</span>
           {frameTime ? <span className="stats-hud-time" data-testid={METRIC_TEST_IDS[frameTime.id]}>{frameTime.text}{frameTime.unit}</span> : null}
           {onExpandedChange ? (
             <IconActionButton
