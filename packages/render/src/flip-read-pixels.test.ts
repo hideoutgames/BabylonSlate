@@ -47,7 +47,7 @@ describe("readDrawnTarget", () => {
   /** A target on an Engine whose GPU has not reached the read yet; only the calls the read makes are modelled. */
   function drawn(webGLVersion: number) {
     const calls: string[] = [];
-    let finish = (_pixels: Uint8Array) => {};
+    let finish: ((pixels: Uint8Array) => void) | undefined;
     const engine = {
       webGLVersion,
       _gl: { RGBA: 6408, UNSIGNED_BYTE: 5121, fenceSync: () => ({}) },
@@ -62,7 +62,7 @@ describe("readDrawnTarget", () => {
       renderTarget: {}, getScene: () => ({ getEngine: () => engine }), getSize: () => ({ width: 4, height: 2 }),
       readPixels: () => { calls.push("blocking read"); return Promise.resolve(new Uint8Array(32)); },
     } as unknown as RenderTargetTexture;
-    return { calls, target, finish: (pixels: Uint8Array) => finish(pixels) };
+    return { calls, target, finish: (pixels: Uint8Array) => finish?.(pixels) };
   }
 
   it("copies behind a fence and frees the framebuffer at once, so a thumbnail never holds the editor for the GPU", async () => {
