@@ -1193,7 +1193,7 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
   add(staticBlock("ft-phys-fence-ramp", "Fence Ramp", at(fenceX, 0.43, fenceZ + 2.4), [2.4, 0.1, 2.4], { rotationDeg: [-20, 0, 0], materialGuid: palette.surface }));
   add(ball("ft-phys-fence-ball-small", "Small Fence Ball", at(fenceX - 0.6, 0.9, fenceZ + 3), 0.15, { materialGuid: palette.emissive }));
   add(ball("ft-phys-fence-ball-large", "Large Fence Ball", at(fenceX + 0.6, 1.1, fenceZ + 3), 0.35, { materialGuid: palette.instance }));
-  add(staticBlock("ft-phys-fence-stop", "Fence Ball Stop", at(fenceX, 0.15, fenceZ - 2.6), [3, 0.3, 0.2]));
+  add(staticBlock("ft-phys-fence-stop", "Fence Ball Stop", at(fenceX, 0.15, fenceZ - 1.7), [3, 0.3, 0.2]));
 }
 
 // ---------------------------------------------------------------------------
