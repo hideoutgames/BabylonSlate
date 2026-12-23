@@ -146,7 +146,7 @@ export function defaultPlayerIndexHtml(): string {
     html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
     #player-root { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
     canvas { display: block; }
-    #player-hud { position: fixed; top: 8px; left: 8px; color: #fff; font: 12px/1.4 ui-monospace, monospace; pointer-events: none; }
+    #player-hud { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); pointer-events: none; }
     #player-error { position: fixed; inset: 0; z-index: 2147483647; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; background: #000; color: #fff; font: 12px/1.4 ui-monospace, monospace; text-align: center; overflow: auto; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
     #player-error[hidden] { display: none; }
     #player-error p { margin: 0; max-width: 100%; }

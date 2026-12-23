@@ -66,6 +66,21 @@ describe("timelineTransformEdit", () => {
     [keyed.pitch, keyed.yaw, keyed.roll].forEach((angle, axis) => expect(angle).toBeCloseTo(turned[axis]!, 3));
   });
 
+  it.each<[string, SerializedTimelineClip["objects"][number]["tracks"][number]["target"], unknown, { width: unknown; scale: number[] }]>([
+    ["its position only: the drag goes to its Width", { kind: "transform", property: "location" }, { x: 0, y: 0, z: 0 }, { width: 600, scale: [1, 1, 1] }],
+    ["its scale: the drag is keyed, and its Width stays", { kind: "transform", property: "scale" }, { x: 1, y: 1, z: 1 }, { width: undefined, scale: [1, 1, 1] }],
+    ["its Width: the drag goes to its scale", { kind: "component", componentId: "control", property: "width" }, 400, { width: undefined, scale: [1.5, 1, 1] }],
+  ])("resizes a 2D Slider whose clip animates %s", (_name, target, value, expected) => {
+    const animated: SerializedTimelineClip = { ...createTimelineClip("c", "Intro"), objects: [{ id: "o", actorId: "slider", tracks: [
+      { id: "t", target, valueType: target.property === "width" ? "float" : "vec3", keys: [key("k", 0, value)] },
+    ] }] };
+    const base = { ...scene(animated), actors: [createActor("slider", "Slider", { components: [{ id: "control", classId: "2DSliderComponent", properties: {} }] })] };
+    const live = { actorId: "slider", position: [0, 0, 0] as [number, number, number], rotation: identity, scale: [1.5, 1, 1] as [number, number, number] };
+    const edit = timelineTransformEdit(base, animated, 0, [live], { autoKey: true, unkeyed: new Map(), newId: ids() });
+    const slider = edit.scene.actors[0]!;
+    expect({ width: slider.components[0]!.properties.width, scale: slider.transform.scale }).toEqual(expected);
+  });
+
   it("edits the document for a muted track's channel", () => {
     const muted = clip(true);
     const base = scene(muted);

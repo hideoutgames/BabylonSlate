@@ -51,7 +51,7 @@ export function PlayOverlayChrome({
     >
       {/* A phone held upright has no room beside the toolbar: Stats goes under it. */}
       <div className="safe-overlay-chrome flex h-full items-start justify-between gap-2 @max-md/play-bar:flex-col-reverse">
-        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-2">
+        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-2 @max-md/play-bar:w-full">
           <div hidden={!statsOpen || (tool !== null && fullScreen)} className="min-h-0 shrink">
             {stats}
           </div>
@@ -65,6 +65,12 @@ export function PlayOverlayChrome({
           statsOpen={statsOpen}
           onStatsToggle={onStatsToggle}
           leading={simulating ? null : <>
+            {/* First: the bar grows to the left, so Resume stands where Pause was pressed. */}
+            {paused && onStep ? (
+              <PlayBarButton label="Step One Tick" data-testid="play-overlay-step" onClick={() => onStep()}>
+                <SkipForwardIcon />
+              </PlayBarButton>
+            ) : null}
             {paused ? (
               <PlayBarButton label="Resume" data-testid="play-overlay-pause" className="play-resume" disabled={pausePending} aria-pressed onClick={onPauseToggle}>
                 <PlayIcon fill="currentColor" />
@@ -74,11 +80,6 @@ export function PlayOverlayChrome({
                 <PauseIcon fill="currentColor" />
               </PlayBarButton>
             )}
-            {paused && onStep ? (
-              <PlayBarButton label="Step One Tick" data-testid="play-overlay-step" onClick={() => onStep()}>
-                <SkipForwardIcon />
-              </PlayBarButton>
-            ) : null}
           </>}
           {...(simulating ? {} : { onStop: onClose })}
         />
@@ -101,7 +102,7 @@ export function PlayToolbar({ tools, tool, onToolsToggle, statsOpen, onStatsTogg
   onStatsToggle: () => void;
   statsDisabled?: boolean;
   toolsDisabled?: boolean;
-  /** Pause and Step. */
+  /** Step and Pause. */
   leading?: ReactNode;
   /** Absent where another toolbar stops the session. */
   onStop?: () => void;

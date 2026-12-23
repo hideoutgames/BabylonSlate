@@ -6,7 +6,6 @@ import {
   createText2DComponent,
   parseText2DProperties,
   resolveText2DRenderer,
-  text2dFontGuidsFromScene,
   text2dImageGuidsFromScene,
   text2dMsdfDescription,
   text2dMsdfStatus,
@@ -42,7 +41,7 @@ describe("2DTextComponent helpers", () => {
     expect(createText2DComponent("text").properties.pixelScale).toBe(1);
   });
 
-  it("collects Font and inline image guids from overlay text components", () => {
+  it("collects inline image guids from overlay text components", () => {
     const scene = createDefaultScene();
     scene.actors.push(
       createActor("hud", "Hud", {
@@ -52,14 +51,12 @@ describe("2DTextComponent helpers", () => {
             ...createRichText2DComponent("rich"),
             properties: {
               ...createRichText2DComponent("rich").properties,
-              fontAssetGuid: "font-display",
               text: "[img=tex-a]Hi[img=tex-a][img=tex-b]",
             },
           },
         ],
       }),
     );
-    expect(text2dFontGuidsFromScene(scene)).toEqual(["font-display"]);
     expect(text2dImageGuidsFromScene(scene)).toEqual(["tex-a", "tex-b"]);
   });
 

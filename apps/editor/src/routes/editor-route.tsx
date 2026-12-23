@@ -295,7 +295,7 @@ function EditorChromeAndPrompts() {
     confirmExternalChangeReloadDocs,
     dismissExternalChange,
   } = useDocumentActions();
-  const { clearPendingTarget } = useProjectSearch();
+  const { dropSearchResult } = useProjectSearch();
   /** Close Project found unsaved work; the prompt lists it live. */
   const [projectClosePrompt, setProjectClosePrompt] = useState(false);
   const closeRequest = useRef(0);
@@ -510,9 +510,9 @@ function EditorChromeAndPrompts() {
           if (projectClosePrompt) answerOtherTab("kept");
           setProjectClosePrompt(false);
           setPendingTabClose(null);
-          cancelExclusiveSceneOpen();
           // A search result in the Scene that stays closed must not take over when it is opened later.
-          clearPendingTarget();
+          if (pendingExclusiveScene) dropSearchResult();
+          cancelExclusiveSceneOpen();
         }}
         onDiscard={() => {
           closeRequest.current += 1;

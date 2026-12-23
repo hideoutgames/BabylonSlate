@@ -240,6 +240,33 @@ export function overlayOwnSize(component: Pick<SerializedComponent, "classId" | 
   return Object.keys(own).length > 0 ? own : undefined;
 }
 
+/** The Width and Height `component` stores, or draws with where it stores none, on the axes `own` (`overlayOwnSize`) lists. */
+function storedOwnSize({ classId, properties }: Pick<SerializedComponent, "classId" | "properties">, own: OverlayOwnSize): OverlayOwnSize {
+  const { width, height } = isUIControl2DClass(classId) ? parseUIControl2DProperties(classId, properties)
+    : classId === "2DPainterComponent" ? parsePainter2DProperties(properties) : parseOverlayLayoutProperties(properties, classId);
+  return { ...(own.width === undefined ? {} : { width }), ...(own.height === undefined ? {} : { height }) };
+}
+
+/**
+ * A viewport resize of `component` from scale `from` to `to` as a Size edit writes it: the Width and Height it has of its
+ * own take the change and keep the scale, so what it draws is resized, never stretched. Null when it changes no such axis.
+ */
+export function overlayOwnSizeResize(component: SerializedComponent, from: readonly [number, number, number], to: readonly [number, number, number]):
+  { scale: [number, number, number]; size: OverlayOwnSize } | null {
+  const own = overlayOwnSize(component);
+  if (!own) return null;
+  const stored = storedOwnSize(component, own), size: OverlayOwnSize = {};
+  const scale: [number, number, number] = [to[0], to[1], to[2]];
+  for (const axis of [0, 1] as const) {
+    const value = stored[OWN_KEYS[axis]], factor = to[axis] / from[axis];
+    // The transform box keeps each side's sign; a mirrored or zero scale has no size to write.
+    if (value === undefined || !(factor > 0) || !Number.isFinite(factor)) continue;
+    scale[axis] = from[axis];
+    if (Math.abs(factor - 1) > 1e-6) size[OWN_KEYS[axis]] = value * factor;
+  }
+  return Object.keys(size).length > 0 ? { scale, size } : null;
+}
+
 /**
  * The component a Size edit resizes through its own properties instead of the actor's scale: the only component of an
  * actor, at its root and origin (it is the actor's own visual), when it is a 2D Text or Rich Text (its wrap, as the

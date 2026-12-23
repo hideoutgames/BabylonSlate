@@ -444,17 +444,39 @@ export function findTraceNode(
   return undefined;
 }
 
-/** The names on the way to a value, a list's own left out: `Mannequin`, `Position`, `X`. */
-export function traceTrail(roots: TraceValueNode[], id: string): string[] | null {
-  const trail: string[] = [];
-  let nodes = roots;
-  for (;;) {
-    const next: TraceValueNode | undefined = nodes.find((node) => node.id === id || id.startsWith(`${node.id}/`));
-    if (!next) return null;
-    if (next.id === id || trail.length || !Array.isArray(next.value)) trail.push(next.label);
-    if (next.id === id) return trail;
-    nodes = next.children;
-  }
+/**
+ * Reads the names on the way to a value, a list's own left out: `Mannequin`, `Position`, `X`; null when `roots` do not
+ * hold it. Each list it passes is indexed once, so a tick's many changes do not each walk every object.
+ */
+export function traceTrails(roots: readonly TraceValueNode[]): (id: string) => string[] | null {
+  type Level = Map<string, { node: TraceValueNode; order: number }>;
+  const levels = new Map<TraceValueNode | null, Level>();
+  const level = (parent: TraceValueNode | null): Level => {
+    let found = levels.get(parent);
+    if (!found) levels.set(parent, (found = new Map((parent ? parent.children : roots).map((node, order) => [node.id, { node, order }]))));
+    return found;
+  };
+  /** The first of `parent`'s nodes that is `id` or holds it: its id is `id` up to one of the slashes. */
+  const towards = (parent: TraceValueNode | null, id: string): TraceValueNode | undefined => {
+    const nodes = level(parent);
+    let first = nodes.get(id);
+    for (let slash = id.indexOf("/", 1); slash > 0; slash = id.indexOf("/", slash + 1)) {
+      const holder = nodes.get(id.slice(0, slash));
+      if (holder && (!first || holder.order < first.order)) first = holder;
+    }
+    return first?.node;
+  };
+  return (id) => {
+    const trail: string[] = [];
+    let node: TraceValueNode | null = null;
+    for (;;) {
+      const next = towards(node, id);
+      if (!next) return null;
+      if (next.id === id || trail.length || !Array.isArray(next.value)) trail.push(next.label);
+      if (next.id === id) return trail;
+      node = next;
+    }
+  };
 }
 
 type TraceChange = {

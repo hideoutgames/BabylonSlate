@@ -12,6 +12,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { createTestEngine } from "./test-support/test-engine";
 import { createGizmoHost } from "./gizmo-host";
 import { renderTransformOf } from "@haptic/core";
+import { createUIControl2DMesh } from "./ui-controls2d-mesh";
 import { setNodeRenderTransform, syncSceneRenderTransforms } from "./render-transform";
 import {
   applyOverlayBoxDrag,
@@ -943,6 +944,15 @@ describe("overlayBoxLocalBounds", () => {
     origin.metadata = { editorPickProxy: true };
     const bounds = overlayBoxLocalBounds(origin, [origin]);
     expect(bounds).toEqual({ minX: -50, maxX: 50, minY: -50, maxY: 50 });
+  });
+
+  it.each(["2DSliderComponent", "2DRangeSliderComponent"])("frames a %s by its Width and Height, not by the thumbs past its ends", (classId) => {
+    const { scene } = createHandle();
+    const origin = createUIControl2DMesh(scene, "slider", { classId, properties: { width: 400, height: 60, value: 0, lowerValue: 0, upperValue: 1 } });
+    const parts = origin.getChildMeshes().filter((mesh) => mesh.isEnabled());
+    for (const mesh of [origin, ...parts]) mesh.computeWorldMatrix(true);
+    expect(Math.min(...parts.map((mesh) => mesh.getBoundingInfo().boundingBox.minimumWorld.x))).toBeLessThan(-200);
+    expect(overlayBoxLocalBounds(origin, [origin, ...parts])).toEqual({ minX: -200, maxX: 200, minY: -30, maxY: 30 });
   });
 
   it("uses only the wrap plane for 2D text, ignoring overflowing glyphs", () => {

@@ -1441,6 +1441,7 @@ export class ProjectService {
       blobs: this.blobs,
       catalogClassIds: SEARCH_CATALOG_CLASS_IDS,
       nodeTitle: searchNodeTitle,
+      nodeTypeTitle: (typeId) => defaultNodeRegistry().get(typeId)?.title ?? "",
       componentLabel: componentTypeLabel,
       extensionAssetTypeTitle: (type) => findExtensionAssetType(this.extensions.getSnapshot().assetTypes, type)?.title,
     });

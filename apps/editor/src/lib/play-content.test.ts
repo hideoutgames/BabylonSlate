@@ -41,8 +41,8 @@ import {
   playSceneByGuid,
   materialClosureFromGuids,
   overlayTextureGuidsFromScene,
-  playFontGuidsFromScenes,
 } from "./play-content";
+import { sceneViewportFonts } from "./scene-viewport-assets";
 
 describe("collectPlayScriptDocuments", () => {
   it("keeps Class graphs and drops editor-only assets", () => {
@@ -583,7 +583,7 @@ describe("SceneLayer Play collection", () => {
       "tex-banner",
       "tex-inline",
     ]);
-    expect(playFontGuidsFromScenes(scenes)).toEqual(["font-hud"]);
+    expect(sceneViewportFonts(scenes[0]!)).toEqual([["font-hud", "bitmap"]]);
     expect(materialAssetGuidsFromScene(scenes[0])).toEqual(["mat-background", "mat-joystick", "mat-unlit", "mat-normal", "mat-pressed"]);
     expect(spriteAssetGuidsFromScene(scenes[0])).toEqual(["sprite-hud"]);
   });

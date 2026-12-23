@@ -331,4 +331,12 @@ describe("a project search result", () => {
     expect(state.setSceneMode.mock.calls).toEqual([[levelId, "script"]]);
     expect(selectedMembers()).toEqual(["", ""]);
   });
+
+  it("selects a Class's variable without changing a Scene mode", async () => {
+    await open("graph", HERO);
+    state.search.pendingTarget = { kind: "script-member", graphPath: HERO, host: "Class", memberId: "lives" };
+    render(editor());
+    expect(selectedMembers()).toEqual(["lives"]);
+    expect(state.setSceneMode).not.toHaveBeenCalled();
+  });
 });

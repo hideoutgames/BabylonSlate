@@ -50,7 +50,7 @@ const state = vi.hoisted(() => ({
   }),
   openDocument: vi.fn<(ref: DocumentRef) => Promise<void>>(async () => {}),
   confirmExclusiveSceneOpen: vi.fn<(mode: "save" | "discard") => Promise<void>>(async () => {}),
-  clearPendingTarget: vi.fn(),
+  dropSearchResult: vi.fn(),
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
@@ -118,7 +118,7 @@ vi.mock("../context/material-render-control-context", () => ({
 }));
 vi.mock("../context/project-search-context", () => ({
   ProjectSearchProvider: ({ children }: { children: ReactNode }) => children,
-  useProjectSearch: () => ({ clearPendingTarget: state.clearPendingTarget }),
+  useProjectSearch: () => ({ dropSearchResult: state.dropSearchResult }),
 }));
 vi.mock("../components/component-gallery", () => ({
   ComponentGallery: () => null,
@@ -577,14 +577,14 @@ describe("exclusive Scene open", () => {
   });
 
   it("forgets the search result it was opened for when it is cancelled, but not when changes are discarded", () => {
-    state.clearPendingTarget.mockClear();
+    state.dropSearchResult.mockClear();
     state.pendingExclusiveScene = createDocumentRef("scene", "assets/Level.scene.hasset");
     render(<EditorRoute />);
     fireEvent.click(screen.getByTestId("dirty-discard"));
     expect(state.confirmExclusiveSceneOpen).toHaveBeenCalledWith("discard");
-    expect(state.clearPendingTarget).not.toHaveBeenCalled();
+    expect(state.dropSearchResult).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("dirty-cancel"));
-    expect(state.clearPendingTarget).toHaveBeenCalledOnce();
+    expect(state.dropSearchResult).toHaveBeenCalledOnce();
   });
 });
 

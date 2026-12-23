@@ -5,6 +5,7 @@ import { GraphEditor, type GraphEditorProps } from "./graph-editor";
 import type { GraphDocument, PaletteNode, SerializedPin } from "./graph-types";
 import { GraphInteractionSettingsContext, type GraphInteractionSettings } from "./graph-interaction-settings";
 import { setGraphToolMode } from "./graph-tool-mode";
+import { NodeRenameField } from "./node-title";
 
 afterEach(() => {
   cleanup();
@@ -932,5 +933,31 @@ describe("rename after Add Node", () => {
     fireEvent.change(input, { target: { value: "Albedo" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onCommit).toHaveBeenCalledWith(expect.any(String), "Albedo");
+  });
+
+  it("still takes the focus of an Add Node that a busy editor closes late", () => {
+    vi.useFakeTimers();
+    const field = (open: boolean) => <>
+      <button type="button">Add Node</button>
+      {/* A window that is not modal, such as Play's tools, never holds the focus back. */}
+      <div role="dialog" aria-label="Play Tools" />
+      {open ? <div role="dialog" aria-modal="true" aria-label="Add Node"><input aria-label="Search" /></div> : null}
+      <NodeRenameField title="NewEvent" onDone={vi.fn()} />
+    </>;
+    const { rerender, getByRole, getByTestId } = render(field(true));
+    getByRole("textbox", { name: "Search" }).focus();
+    // The second press of a double-click on the palette's row.
+    pointer(getByRole("dialog", { name: "Add Node" }), "pointerdown", 0, 0);
+    // Placing the node held the page for seconds; then the dialog closes and hands focus back to its button.
+    vi.advanceTimersByTime(4_000);
+    rerender(field(false));
+    getByRole("button", { name: "Add Node" }).focus();
+    vi.advanceTimersByTime(100);
+    expect(document.activeElement).toBe(getByTestId("graph-node-rename"));
+    // Later, focus that moves on by itself stays where it went.
+    vi.advanceTimersByTime(4_000);
+    getByRole("button", { name: "Add Node" }).focus();
+    vi.advanceTimersByTime(100);
+    expect(document.activeElement).toBe(getByRole("button", { name: "Add Node" }));
   });
 });

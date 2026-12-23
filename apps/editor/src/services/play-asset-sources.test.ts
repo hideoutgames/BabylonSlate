@@ -1350,6 +1350,16 @@ describe("Play source ownership", () => {
     // Appending a subset set back onto the union reuses the existing controls reference in O(delta).
     live.add(sets[2]);
     expect(controls()).toBe(afterRelease);
+    // A sound the Scene already holds, ending: the union it added nothing to stays as it is.
+    live.delete(sets[2]);
+    expect(controls()).toBe(afterRelease);
+    // Once the sets it repeated go, what it alone still holds is merged from it.
+    live.add(sets[2]);
+    controls();
+    live.delete(sets[1]);
+    const audioOf = (messages: ReturnType<typeof controls>) => messages.flatMap((message) => message.type === "loadSceneContent" ? message.assetGuids : []);
+    expect(audioOf(controls())).toContain("audio");
+    expect(audioOf(controls())).not.toContain("scene");
     live.clear();
     expect(controls()).toEqual(emptyPlaySourceControls());
     for (const set of sets) set.release();

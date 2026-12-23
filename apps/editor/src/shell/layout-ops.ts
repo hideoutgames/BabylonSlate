@@ -74,9 +74,7 @@ export function resolveFocusKeepPanelIds(
 }
 
 export interface FocusableDockApi {
-  getPanel: (id: string) =>
-    | { api: { close: () => void }; group?: { activePanel?: { id: string } } }
-    | undefined;
+  getPanel: (id: string) => { api: { close: () => void }; group?: { activePanel?: { id: string } } } | undefined;
   panels?: ReadonlyArray<{ id: string }>;
   activePanel?: { id: string };
 }

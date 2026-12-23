@@ -15,7 +15,7 @@ import { PhoneDiffPickers } from "../components/source-control-diff-pickers";
 import { useDocumentActions, useIntegratedSyncState } from "../context/document-context";
 import { refLabel, type DiffTarget } from "../services/source-control-diff";
 import { DiffPlaceholder, StatusBadge, useDiffWindowShown } from "./diff-common";
-import { ASSET_ITEM, GROUP_PREFIX, hasDiff, sceneScriptSelection } from "./diff-status";
+import { ASSET_ITEM, GROUP_PREFIX, hasDiff, sceneScriptSelection, scriptGraphItem } from "./diff-status";
 import { graphDiffSection, hasDiffCanvas } from "./diff-graph-canvas-model";
 import { PropertyDiffTable, type DiffLayout as Layout } from "./diff-property-table";
 import { TextureDiffView } from "./diff-texture-view";
@@ -175,7 +175,7 @@ export function DiffContents({ api }: { api?: DockviewPanelApi } = {}) {
           <GraphDiffView
             graph={graph}
             selection={graphSelection}
-            onSelect={(id) => diffService.select(id)}
+            onSelect={(id) => diffService.select(view.kind === "scene" ? scriptGraphItem(id) : id)}
             assetType={diff.type}
             baseLabel={baseLabel}
             compareLabel={compareLabel}

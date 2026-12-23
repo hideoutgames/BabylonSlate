@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { PIN_COLOR_VAR } from "@haptic/ui/lib/data-types";
 import { defaultEngineSettings } from "@haptic/vfs";
 import {
   BUILT_IN_EDITOR_THEMES,
@@ -52,6 +53,11 @@ describe("editor themes", () => {
     }
   });
 
+  it("sets the color of every pin type, which would keep its dark color in a light theme otherwise", () => {
+    const pins = Object.values(PIN_COLOR_VAR).map((value) => value.slice("var(--".length, -1));
+    expect(THEME_COLOR_KEYS.filter((key) => key.startsWith("pin-")).sort()).toEqual([...pins].sort());
+  });
+
   it("lists every theme color in exactly one Style group", () => {
     const grouped = THEME_COLOR_GROUPS.flatMap((group) => group.colors.map((color) => color.key));
     expect([...grouped].sort()).toEqual([...THEME_COLOR_KEYS].sort());
@@ -99,6 +105,11 @@ describe("editor themes", () => {
       }
       for (const key of THEME_COLOR_KEYS.filter((entry) => entry.startsWith("node-") && entry !== "node-title-foreground")) {
         expect(contrast(colors["node-title-foreground"], colors[key]), `${name} ${key}`).toBeGreaterThanOrEqual(3);
+      }
+      // Pins and wires that are near white on dark themes turn dark on light ones.
+      for (const key of ["pin-exec", "pin-pose", "pin-frame"] as const) {
+        expect(contrast(colors[key], colors["graph-canvas"]), `${name} ${key}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(colors[key], colors["graph-node"]), `${name} ${key}`).toBeGreaterThanOrEqual(4.5);
       }
     }
   });

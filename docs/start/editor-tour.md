@@ -89,7 +89,7 @@ To edit with more room, tap the button next to the property name (**Open … in 
 ## Windows and Focus
 
 - **Windows** lists the windows the active document can show. Tick or untick one to show or hide it.
-- **Focus** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) hides every window except the main one, such as the viewport or the graph, and the tab in front of it. Choose it again to restore the layout.
+- **Focus** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) hides every window except the main one, such as the viewport or the graph, and the tab in front of it, such as a function's graph or the Prefab. Choose it again to restore the layout.
 
 Drag a window's tab to dock it somewhere else. See [Windows and Layout](../editor/index.md).
 

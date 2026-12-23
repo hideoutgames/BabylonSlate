@@ -274,12 +274,15 @@ function PrefabAssetPicker({
 
 export function PrefabComponentDetails({
   component,
+  batch,
   onUpdate,
   onUpdateTransform,
   onPaste,
   ...shared
 }: PrefabDetailsSharedProps & {
   component: SerializedComponent;
+  /** Runs one edit's writes as one change: a Size edit can set the scale and a property. */
+  batch: (apply: () => void) => void;
   onUpdate: ComponentPropertyUpdate;
   onUpdateTransform: (transform: SerializedTransform) => void;
   /** Applies a copied component of this class to this one, as one edit (the header menu's Paste). */
@@ -333,7 +336,7 @@ export function PrefabComponentDetails({
           onUpdateTransform,
           { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: inherited?.transform, pixelUnits: layer },
         ), component, components, laidOut,
-        (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(), onUpdateTransform, onUpdate), { layer })}
+        (edit) => batch(() => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(), onUpdateTransform, onUpdate)), { layer })}
         data-testid="prefab-component-transform-grid"
       />}
       <div className="overflow-hidden border-t border-border pt-1">

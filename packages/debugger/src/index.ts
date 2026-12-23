@@ -44,6 +44,7 @@ export {
   STATS_GRAPH_INTERVAL_MS,
   STATS_GRAPH_WIDTH,
   statsGraphPaths,
+  statsHudBlocks,
   statsHudModel,
   withGraphSample,
   type StatGroup,
@@ -54,6 +55,7 @@ export {
   type StatsHudRendering,
   type StatsHudRow,
 } from "./stats";
+export { STATS_HUD_CSS } from "./stats-hud-css";
 export {
   DEFAULT_INFINITE_LOOP_COUNT,
   INFINITE_LOOP_DIAGNOSTIC_CODE,

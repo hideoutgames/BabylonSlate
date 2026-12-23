@@ -33,6 +33,8 @@ interface ProjectSearchContextValue {
   cancelSearchRebuild: () => void;
   pendingTarget: SearchOpenTarget | null;
   clearPendingTarget: () => void;
+  /** Forgets a result whose Scene the user did not open after all (Cancel at the unsaved Scene's prompt). */
+  dropSearchResult: () => void;
   openSearchResult: (entry: SearchEntry) => Promise<void>;
   /** Shows the Content Browser with the asset selected in its folder, even one that opens as a document. */
   revealAsset: (guid: string, path: string) => void;
@@ -54,7 +56,7 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
   const generationRef = useRef(0);
   // Rebuilds start from events; read the index and registry as of the last
   // commit and the open documents live, so edits need not re-render this.
-  const latest = { searchIndex, assetRegistry, getOpenDocuments };
+  const latest = { searchIndex, assetRegistry, getOpenDocuments, pendingTarget };
   const latestRef = useRef(latest);
   useLayoutEffect(() => {
     latestRef.current = latest;
@@ -113,6 +115,13 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
     setPendingTarget(null);
   }, []);
 
+  const dropSearchResult = useCallback(() => {
+    if (!latestRef.current.pendingTarget) return;
+    setPendingTarget(null);
+    // The node it would have opened at, stored for the Scene that stays closed.
+    setFocusDiagnostic(null);
+  }, [setFocusDiagnostic]);
+
   const openSearchResult = useCallback(
     async (entry: SearchEntry) => {
       const dest = documentOpenForTarget(entry.target);
@@ -168,6 +177,7 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       cancelSearchRebuild,
       pendingTarget,
       clearPendingTarget,
+      dropSearchResult,
       openSearchResult,
       revealAsset,
     }),
@@ -175,6 +185,7 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       beginSearchRebuild,
       cancelSearchRebuild,
       clearPendingTarget,
+      dropSearchResult,
       openSearchResult,
       revealAsset,
       pendingTarget,

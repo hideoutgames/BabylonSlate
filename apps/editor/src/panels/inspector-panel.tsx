@@ -406,6 +406,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
         <PrefabComponentDetails
           {...prefabDetailsProps()}
           component={selectedPrefabComponent}
+          batch={batchComponentEdits}
           onUpdate={(property, value, alsoSet) =>
             updateComponent(selectedPrefabComponent.id, property, value, alsoSet)
           }

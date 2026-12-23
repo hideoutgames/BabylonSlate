@@ -107,10 +107,15 @@ test.describe("Global project search", () => {
     await expect(page.getByTestId("scene-mode-select")).toContainText("Design", { timeout: 10_000 });
     await expect(page.getByTestId("tree-row-actor:actor-1")).toHaveAttribute("aria-selected", "true", { timeout: 10_000 });
 
-    // With unsaved changes the open Scene asks first, and the other Scene still opens in Script mode at the variable.
+    // With unsaved changes the open Scene asks first: Cancel stays there and forgets the result, and the other Scene
+    // still opens in Script mode at the variable.
     await page.getByTestId("tree-row-actor:actor-1").hover();
     await page.getByTestId("outliner-menu-actor-1").click();
     await page.getByTestId("outliner-duplicate-actor-1").click();
+    await search("Cave Word", "function");
+    await page.getByTestId("dirty-cancel").click();
+    await expect(page.getByTestId("dirty-close-dialog")).toHaveCount(0);
+    await expect(page.getByTestId("scene-mode-select")).toContainText("Design");
     await search("Cave Speed", "variable");
     await page.getByTestId("dirty-discard").click();
     await expect(page.getByTestId("scene-mode-select")).toContainText("Script", { timeout: 20_000 });

@@ -44,6 +44,7 @@ const {
   collectPlayModelPayloads,
   collectPlayAudio,
   prefabDocs,
+  commitComponentGizmo,
   commitComponentTransforms,
   commitComponentProperties,
   viewportState,
@@ -53,6 +54,7 @@ const {
     engine: { id: "created" },
     editor: {
       setLayerPreviews: vi.fn(),
+      selectedActorTransforms: vi.fn((): ReturnType<NonNullable<import("@haptic/render").EngineHandle["editor"]>["selectedActorTransforms"]> => []),
       camera: {
         importSessionState: vi.fn(),
         exportSessionState: vi.fn(() => ({})),
@@ -103,6 +105,7 @@ const {
     dispose: disposeFn,
     handle,
     createEngineMock,
+    commitComponentGizmo: vi.fn(),
     commitComponentTransforms: vi.fn(),
     commitComponentProperties: vi.fn(),
     viewportState: {
@@ -221,7 +224,7 @@ vi.mock("../context/prefab-editing-context", () => ({
     selectedIds: prefabState.selectedIds,
     setSelectedId: pickSelection.setSelectedId,
     updateComponentTransform: vi.fn(),
-    commitComponentGizmo: vi.fn(),
+    commitComponentGizmo,
     commitComponentTransforms,
     commitComponentProperties,
     applyPivotTransform: vi.fn(),
@@ -342,6 +345,7 @@ describe("PrefabViewportPanel engine", () => {
     handle.setMaterialDocuments.mockClear();
     handle.setMeshAssets.mockClear();
     handle.whenEditorModelsReady.mockReset().mockResolvedValue();
+    commitComponentGizmo.mockClear();
     commitComponentTransforms.mockClear();
     commitComponentProperties.mockClear();
     collectPlayMaterialLibrary.mockClear();
@@ -418,6 +422,28 @@ describe("PrefabViewportPanel engine", () => {
     const properties = { points: [[0, 2, 0], [4, 5, 6]], curvature: 0.5 };
     act(() => options.onComponentShapeEdit?.({ actorId: "path", componentId: "path", properties }));
     expect(commitComponentProperties).toHaveBeenCalledExactlyOnceWith("path", properties);
+  });
+
+  it("writes a viewport resize to a component's own Width and Height, and its scale where it has none", async () => {
+    const transform = { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [2, 1, 1] as [number, number, number] };
+    prefabState.components = [
+      { id: "slider", classId: "2DSliderComponent", properties: { width: 200, height: 20 }, transform },
+      { id: "panel", classId: "2DPanelComponent", properties: {}, transform },
+    ];
+    prefabState.selectedIds = ["slider"];
+    const { rerender } = render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
+    await waitFor(() => expect(createEngineMock).toHaveBeenCalled());
+    const options = createEngineMock.mock.calls.at(-1)![1] as import("@haptic/render").CreateEngineOptions;
+    const resize = (actorId: string) => {
+      handle.editor.selectedActorTransforms.mockReturnValueOnce([{ actorId, position: [30, 0, 0], rotation: [0, 0, 0, 1], scale: [3, 1, 1] }]);
+      act(() => options.onGizmoDragEnd?.());
+    };
+    resize("slider");
+    expect(commitComponentGizmo).toHaveBeenLastCalledWith("slider", { ...transform, position: [30, 0, 0] }, { width: 300 });
+    prefabState.selectedIds = ["panel"];
+    rerender(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
+    resize("panel");
+    expect(commitComponentGizmo).toHaveBeenLastCalledWith("panel", { ...transform, position: [30, 0, 0], scale: [3, 1, 1] }, undefined);
   });
 
   it("resolves attenuation for selected prefab Audio Components", async () => {

@@ -1,6 +1,7 @@
 import { assetTypeLabel, type ProjectStorage } from "@haptic/core";
 import { readStoredAssetDocument, type AssetDocument } from "./asset-document";
 import type { BlobStore } from "./blob-store";
+import { isExtensionGeneratedRootId } from "./content-root";
 import type { AssetRegistry, IndexedAsset } from "./registry";
 
 export const DEFAULT_SEARCH_LIMIT = 80;
@@ -60,6 +61,8 @@ export interface ProjectSearchIndexOptions {
   catalogClassIds?: readonly string[];
   /** A graph node's title as its canvas shows it, from its type and stored data; its type id without this. */
   nodeTitle?: (typeId: string, data: Record<string, unknown>) => string;
+  /** A node type's own title, such as `Get Variable`, which also finds the nodes whose canvas title names something else. */
+  nodeTypeTitle?: (typeId: string) => string;
   /** A component class's name, such as `2D Text`; its id without this. */
   componentLabel?: (classId: string) => string;
   /** The title an enabled extension declares for its asset type, so a row names it as the editor does. */
@@ -87,6 +90,7 @@ export class ProjectSearchIndex {
   private readonly blobs: BlobStore | undefined;
   private readonly catalogClassIds: readonly string[];
   private readonly nodeTitle: (typeId: string, data: Record<string, unknown>) => string;
+  private readonly nodeTypeTitle: (typeId: string) => string;
   private readonly componentLabel: (classId: string) => string;
   private readonly extensionAssetTypeTitle: ((type: string) => string | undefined) | undefined;
   private readonly limit: number;
@@ -98,6 +102,7 @@ export class ProjectSearchIndex {
     this.blobs = options.blobs;
     this.catalogClassIds = options.catalogClassIds ?? [];
     this.nodeTitle = options.nodeTitle ?? ((typeId) => typeId);
+    this.nodeTypeTitle = options.nodeTypeTitle ?? (() => "");
     this.componentLabel = options.componentLabel ?? ((classId) => classId);
     this.extensionAssetTypeTitle = options.extensionAssetTypeTitle;
     this.limit = options.limit ?? DEFAULT_SEARCH_LIMIT;
@@ -122,6 +127,7 @@ export class ProjectSearchIndex {
       blobs: this.blobs,
       catalogClassIds: this.catalogClassIds,
       nodeTitle: this.nodeTitle,
+      nodeTypeTitle: this.nodeTypeTitle,
       componentLabel: this.componentLabel,
       extensionAssetTypeTitle: this.extensionAssetTypeTitle,
       limit: this.limit,
@@ -423,7 +429,7 @@ export class ProjectSearchIndex {
         kind: "graph-node",
         label: this.nodeTitle(typeId, data) || nodeId,
         description: `${graphName}, ${asset.path}`,
-        keywords: [nodeId, typeId, ...collectStringLeaves(data)],
+        keywords: [nodeId, typeId, this.nodeTypeTitle(typeId), ...collectStringLeaves(data)],
         target: { kind: "graph-node", graphPath: asset.path, host, nodeId },
         sourceGuid: asset.header.guid,
         sourcePath: asset.path,
@@ -456,9 +462,12 @@ export class ProjectSearchIndex {
   }
 }
 
-/** Header-only assets (placeholders, unresolved, non-document types) have no chunk to read. */
+/**
+ * Header-only assets (placeholders, unresolved, non-document types) have no chunk to read, and an extension's generated
+ * Classes no graph to open.
+ */
 function readsDocument(asset: IndexedAsset): boolean {
-  if (asset.placeholder || asset.header.type === "Unresolved") return false;
+  if (asset.placeholder || asset.header.type === "Unresolved" || isExtensionGeneratedRootId(asset.rootId)) return false;
   return DOCUMENT_TYPES.has(asset.header.type);
 }
 

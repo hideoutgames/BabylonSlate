@@ -1,11 +1,13 @@
-import { memo, useEffect, useRef, useState, type MouseEvent } from "react";
+import { Fragment, memo, useEffect, useRef, useState, type MouseEvent } from "react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import {
   STAT_GROUP_LABELS,
   STATS_GRAPH,
   STATS_GRAPH_INTERVAL_MS,
   STATS_GRAPH_WIDTH,
+  STATS_HUD_CSS,
   statsGraphPaths,
+  statsHudBlocks,
   statsHudModel,
   withGraphSample,
   type StatGroup,
@@ -46,14 +48,14 @@ export type StatsHudProps = {
   ticks?: number;
   collectableObjects?: number;
   garbageCollectionMs?: number;
-  /** Its card, with the graph and the numbers; without it, and without a section, the plain frame rate. */
+  /** Its panel, with the graph and the numbers; without it, and without a section, the plain frame rate. */
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   /** Optional sections enabled with `stat <group>`, in display order. */
   groups?: readonly StatGroup[];
   /** Shows or hides every section; without it only `stat <group>` does. */
   onDetailsToggle?: (open: boolean) => void;
-  /** False while a parent keeps the card mounted but hidden; its graph stops sampling. */
+  /** False while a parent keeps Stats mounted but hidden; its graph stops sampling. */
   visible?: boolean;
 };
 
@@ -73,35 +75,38 @@ const METRIC_RAW_ATTRIBUTES: Readonly<Record<string, `data-${string}`>> = {
   draws: "data-draws",
 };
 
-/** What each of the graph's colors stands for. */
-const METRIC_SWATCH: Readonly<Record<string, string>> = { "script-ms": "bg-trace-script", "physics-ms": "bg-tick-physics" };
+/** The graph's color for the number, shown before its name. */
+const METRIC_KEY: Readonly<Record<string, string>> = { "script-ms": "script", "physics-ms": "physics" };
 
-/** A name with its number at the end of its half of the line, or of the whole line. */
-function Metric({ metric }: { metric: StatsHudMetric }) {
-  const rawAttribute = METRIC_RAW_ATTRIBUTES[metric.id];
-  const swatch = METRIC_SWATCH[metric.id];
+/** A name with its number at the end of the line. Its props are plain values, so a sample renders only the lines it changed. */
+const MetricLine = memo(function MetricLine({ id, label, text, unit, raw, warn, part }: Omit<StatsHudMetric, "parts"> & { part?: boolean }) {
+  const rawAttribute = METRIC_RAW_ATTRIBUTES[id];
   return (
     <div
-      data-testid={METRIC_TEST_IDS[metric.id] ?? `stats-hud-${metric.id}`}
-      className={cn("flex min-w-0 gap-x-1.5", metric.span && "col-span-2", metric.span === "text" ? "flex-col" : "items-baseline justify-between")}
-      {...(rawAttribute && metric.raw !== undefined ? { [rawAttribute]: String(metric.raw) } : {})}
+      data-testid={METRIC_TEST_IDS[id] ?? `stats-hud-${id}`}
+      className={cn("stats-hud-line", part && "stats-hud-part", label === undefined && "stats-hud-prose")}
+      data-warn={warn ? "" : undefined}
+      {...(rawAttribute && raw !== undefined ? { [rawAttribute]: String(raw) } : {})}
     >
-      {metric.label ? (
-        <span className={cn("truncate", metric.warn ? "text-destructive" : "text-muted-foreground")}>
-          {swatch ? <span className={cn("mr-1 inline-block size-1.5 rounded-[1px] align-middle", swatch)} aria-hidden="true" /> : null}
-          {metric.label}
-        </span>
-      ) : null}
-      <span className={cn("shrink-0", metric.span === "text" && "shrink whitespace-normal", metric.warn && "text-destructive")}>{metric.text}</span>
+      {label === undefined ? text : <>
+        <span className="stats-hud-label" data-key={METRIC_KEY[id]}>{label}</span>
+        <span className="stats-hud-value">{text}{unit ? <span className="stats-hud-unit">{unit}</span> : null}</span>
+      </>}
     </div>
   );
+});
+
+function MetricLines({ metrics }: { metrics: readonly StatsHudMetric[] }) {
+  return metrics.map(({ parts, ...metric }) => (
+    <Fragment key={metric.id}>
+      <MetricLine {...metric} />
+      {parts?.map((part) => <MetricLine key={part.id} {...part} part />)}
+    </Fragment>
+  ));
 }
 
-const CARD = "max-w-full shrink-0 rounded-lg border border-foreground/10 bg-sidebar/85 px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-foreground tabular-nums shadow-md backdrop-blur-lg";
-const WIDE = "w-60";
-const GRID = "grid grid-cols-2 gap-x-3";
 /** Its buttons: small to see, with a finger's press area around them, and as quiet when they opened something. */
-const PRESS = "pointer-events-auto relative text-muted-foreground hover:bg-foreground/10 aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-foreground/10 aria-expanded:hover:text-foreground pointer-coarse:after:absolute";
+const PRESS = "pointer-events-auto relative rounded-sm [&_svg]:-translate-y-px text-white/60 hover:bg-white/10 hover:text-white aria-expanded:bg-transparent aria-expanded:text-white/60 aria-expanded:hover:bg-white/10 aria-expanded:hover:text-white pointer-coarse:after:absolute";
 /** A press on them leaves the keyboard with the game. */
 const keepKeyboard = (event: MouseEvent) => event.preventDefault();
 
@@ -112,27 +117,26 @@ function BudgetGraph({ samples, budgetMs }: { samples: readonly StatsGraphSample
     <svg
       viewBox={`0 0 ${STATS_GRAPH_WIDTH} ${STATS_GRAPH.height}`}
       preserveAspectRatio="none"
-      className="my-1 block h-6 w-full"
+      className="stats-hud-graph"
       data-testid="stats-hud-graph"
       data-samples={samples.length}
       aria-hidden="true"
     >
-      <path d={paths.script} className="fill-trace-script" />
-      <path d={paths.physics} className="fill-tick-physics" />
-      <path d={paths.over} className="fill-destructive" data-over={paths.over ? "" : undefined} />
-      <line x1={0} x2={STATS_GRAPH_WIDTH} y1={STATS_GRAPH.budgetY} y2={STATS_GRAPH.budgetY} strokeDasharray="3 3" className="stroke-foreground/35" vectorEffect="non-scaling-stroke" />
+      <path d={paths.script} className="stats-hud-script" />
+      <path d={paths.physics} className="stats-hud-physics" />
+      <path d={paths.over} className="stats-hud-over" data-over={paths.over ? "" : undefined} />
+      <line x1={0} x2={STATS_GRAPH_WIDTH} y1={STATS_GRAPH.budgetY} y2={STATS_GRAPH.budgetY} />
     </svg>
   );
 }
 
-const PACE_TONE = { "on-time": "text-foreground", slow: "text-(--warning)", late: "text-destructive" } as const;
-
 /**
- * Play Stats: the plain frame rate and frame time in one line. Its arrow opens the card, with the last ticks against
- * their budget and the six numbers that say where the time goes; Details, or `stat <group>` in the Console, adds a card
- * for each section under it. The cards fill the height they have, then a next column where there is room. They take no
- * press but their buttons', so the game plays on underneath. Memoized: the Play overlay keeps this mounted while hidden
- * and sets its values only while it shows, so overlay renders that change none skip it.
+ * Play Stats: the plain frame rate and frame time in one line, set as the viewport's Show FPS is. Its arrow opens the
+ * panel, with the last ticks against their budget and the six numbers that say where the time goes; Details, or
+ * `stat <group>` in the Console, adds a section for each group under it. The panel fills the height it has, then a next
+ * column where there is room for a whole one (`STATS_HUD_CSS`, shared with exported games). It takes no press but its
+ * buttons', so the game plays on underneath. Memoized: the Play overlay keeps this mounted while hidden and sets its
+ * values only while it shows, so overlay renders that change none skip it.
  */
 export const StatsHud = memo(function StatsHud({
   expanded = false,
@@ -169,25 +173,24 @@ export const StatsHud = memo(function StatsHud({
   const detailed = groups.length > 0;
   const open = expanded || detailed;
 
-  return (
+  return <>
+    <style href="haptic-stats-hud" precedence="default">{STATS_HUD_CSS}</style>
     <div
-      className="pointer-events-none flex h-full flex-col flex-wrap content-start gap-1.5 @max-2xl/play-bar:flex-nowrap @max-2xl/play-bar:overflow-hidden"
+      className="stats-hud pointer-events-none h-full"
       data-testid="stats-hud"
+      data-open={open ? "" : undefined}
       data-groups={groups.join(" ")}
       data-budget-ms={model.budgetMs.toFixed(2)}
     >
-      <div className={cn(CARD, open ? WIDE : "w-fit")}>
-        <div className="flex items-baseline gap-2">
-          <span data-testid="play-fps" data-fps={String(fps)}>
-            <span className={cn("mr-1 text-base leading-5 font-semibold", PACE_TONE[model.pace])}>{fps}</span>
-            <span className="text-muted-foreground">FPS</span>
-          </span>
-          <span className="ml-auto text-muted-foreground">{frameTime ? <Metric metric={frameTime} /> : null}</span>
+      <div className="stats-hud-block stats-hud-main">
+        <div className="stats-hud-header">
+          <span className="stats-hud-fps" data-testid="play-fps" data-fps={String(fps)} data-pace={model.pace ?? undefined}>{fps} FPS</span>
+          {frameTime ? <span className="stats-hud-time" data-testid={METRIC_TEST_IDS[frameTime.id]}>{frameTime.text}{frameTime.unit}</span> : null}
           {onExpandedChange ? (
             <IconActionButton
               variant="ghost"
               size="icon-xs"
-              className={cn(PRESS, "-mr-1.5 size-5 self-center pointer-coarse:after:-inset-3")}
+              className={cn(PRESS, "-mr-1 ml-1 size-[13px] pointer-coarse:after:-inset-y-4 pointer-coarse:after:-right-2 pointer-coarse:after:-left-6", !open && "text-white/90 drop-shadow-[0_1px_1px_rgb(0_0_0/0.75)]")}
               label={open ? "Show FPS Only" : "Show Timings"}
               aria-expanded={open}
               data-testid="stats-hud-expand"
@@ -203,17 +206,17 @@ export const StatsHud = memo(function StatsHud({
         </div>
         {open ? <>
           <BudgetGraph samples={samples} budgetMs={model.budgetMs} />
-          <div className={GRID} data-testid="stats-hud-numbers">{numbers.map((metric) => <Metric key={metric.id} metric={metric} />)}</div>
+          <div data-testid="stats-hud-numbers"><MetricLines metrics={numbers} /></div>
           {onDetailsToggle ? (
             <Button
               variant="ghost"
               size="xs"
-              className={cn(PRESS, "-mx-[7px] mt-0.5 h-5 gap-1 px-1.5 text-[11px] font-normal pointer-coarse:after:-inset-x-1 pointer-coarse:after:-top-1 pointer-coarse:after:-bottom-3")}
+              className={cn(PRESS, "-mx-[5px] mt-0.5 h-[13px] gap-1 px-1 [font:inherit] pointer-coarse:after:-inset-x-1 pointer-coarse:after:-top-3 pointer-coarse:after:-bottom-4")}
               aria-expanded={detailed}
               data-testid="stats-hud-details"
               onMouseDown={keepKeyboard}
               onClick={() => {
-                // A section the console added may have opened the card; it stays when the sections go.
+                // A section the console added may have opened the panel; it stays when the sections go.
                 if (!expanded) onExpandedChange?.(true);
                 onDetailsToggle(!detailed);
               }}
@@ -224,13 +227,15 @@ export const StatsHud = memo(function StatsHud({
         </> : null}
       </div>
       {model.rows.map(({ group, metrics }) => (
-        <section key={group} className={cn(CARD, WIDE)} aria-label={STAT_GROUP_LABELS[group]} data-testid={`stats-hud-group-${group}`}>
-          <h3 className="font-semibold">{STAT_GROUP_LABELS[group]}</h3>
-          {metrics.length
-            ? <div className={GRID}>{metrics.map((metric) => <Metric key={metric.id} metric={metric} />)}</div>
-            : <p className="text-muted-foreground">Unavailable</p>}
+        <section key={group} className="stats-hud-section" aria-label={STAT_GROUP_LABELS[group]} data-testid={`stats-hud-group-${group}`}>
+          {statsHudBlocks(metrics).map((block, index) => (
+            <div key={index === 0 ? "lines" : block[0]!.id} className="stats-hud-block">
+              {index === 0 ? <h3 className="stats-hud-title">{STAT_GROUP_LABELS[group]}</h3> : null}
+              {metrics.length ? <MetricLines metrics={block} /> : <p className="stats-hud-none">Unavailable</p>}
+            </div>
+          ))}
         </section>
       ))}
     </div>
-  );
+  </>;
 });

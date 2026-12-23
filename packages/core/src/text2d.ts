@@ -334,29 +334,6 @@ export function createRichText2DComponent(id: string): SerializedComponent {
   };
 }
 
-function isText2DClass(classId: string): boolean {
-  return (TEXT2D_COMPONENT_CLASS_IDS as readonly string[]).includes(classId);
-}
-
-/** The effective Fonts (`text2DEffectiveFontGuid`) of the scene's texts; without `defaultFontGuid` only the Fonts they name. */
-export function text2dFontGuidsFromScene(
-  scene: SerializedScene | null | undefined,
-  defaultFontGuid?: string | null,
-): string[] {
-  const found: string[] = [];
-  const seen = new Set<string>();
-  for (const actor of scene?.actors ?? []) {
-    for (const component of actor.components) {
-      if (!isText2DClass(component.classId)) continue;
-      const guid = text2DEffectiveFontGuid(parseText2DProperties(component.properties).fontAssetGuid, defaultFontGuid);
-      if (!guid || seen.has(guid)) continue;
-      seen.add(guid);
-      found.push(guid);
-    }
-  }
-  return found;
-}
-
 export function text2dImageGuidsFromScene(
   scene: SerializedScene | null | undefined,
 ): string[] {

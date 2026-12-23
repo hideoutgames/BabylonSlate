@@ -21,8 +21,10 @@ Results are grouped:
 | Components | Components on actors: the component's name, its type (such as `2D Text`) and its short text settings | Opens the scene or Scene Layer and selects the actor. |
 | Functions | Functions of a Class, of a scene's or Scene Layer's Script, and of a [Script Interface](../scripting/interfaces.md) | Opens the function, or the Script Interface. |
 | Variables | Variables, local variables and Event Dispatchers of a Class or of a scene's or Scene Layer's Script | Opens the Class or Script and selects the variable; a local variable opens its function. |
-| Graph Nodes | Nodes by the title their graph shows, such as **Get Health**, in the Event Graph and every function | Opens the graph the node is in and focuses the node. |
+| Graph Nodes | Nodes by the title their graph shows, such as **Get Health**, in the Event Graph and every function, or by their type or short text | Opens the graph the node is in and focuses the node. |
 | Classes | Your Classes and the engine's built-in classes | Opens your Class. Built-in classes are listed for reference. |
+
+A result in a Scene Script or Scene Layer Script opens its Scene or Scene Layer in [Script mode](../scripting/scene-scripts.md).
 
 Search shows up to 80 results. If what you want is missing, type more of its name.
 
@@ -37,5 +39,5 @@ Search shows up to 80 results. If what you want is missing, type more of its nam
 ## Notes
 
 - Content in disabled plugins is not searched. Enabled plugin content is, even when **Show Plugin Content** is off.
-- Search looks at names and short text, not inside textures, models or sounds.
+- Search looks at names and short text, not inside textures, models, sounds or code. The nodes of materials, particle systems, Animation Graphs and Behaviour Trees are not listed.
 - To filter the Content Browser grid instead, use its own search field (<kbd>Mod</kbd>+<kbd>F</kbd> while it has focus).

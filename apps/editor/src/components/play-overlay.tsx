@@ -305,7 +305,7 @@ function patchHudReadout(hud: LiveValue<PlayHudReadout>, patch: Partial<PlayHudR
  * The Stats HUD fed from live values: stats ticks and polls render it alone,
  * not the Play overlay around it.
  */
-function LiveStatsHud({ hud, rendering, ...card }: {
+function LiveStatsHud({ hud, rendering, ...props }: {
   hud: LiveValue<PlayHudReadout>;
   rendering: LiveValue<RenderDiagnostics | undefined>;
   groups: readonly StatGroup[];
@@ -313,7 +313,7 @@ function LiveStatsHud({ hud, rendering, ...card }: {
   visible: boolean;
 }) {
   const { statsExpanded } = usePlayTools();
-  return <StatsHud {...useLiveValue(hud)} rendering={useLiveValue(rendering)} expanded={statsExpanded} onExpandedChange={playTools.setStatsExpanded} {...card} />;
+  return <StatsHud {...useLiveValue(hud)} rendering={useLiveValue(rendering)} expanded={statsExpanded} onExpandedChange={playTools.setStatsExpanded} {...props} />;
 }
 
 function LightsDebugReadout({ rendering }: { rendering: LiveValue<RenderDiagnostics | undefined> }) {
@@ -371,7 +371,7 @@ function AudioDebugReadout({ running }: { running: boolean }) {
   );
 }
 
-/** The e2e readouts of a test build; the Play session's stats ticks render them alone. */
+/** The e2e readouts of a test build, out of the layout; the Play session's stats ticks render them alone. */
 function PlayTestReadouts({ moveX, actorGuids, actorYs }: {
   moveX: LiveValue<number | null>;
   actorGuids: LiveValue<readonly string[]>;
@@ -394,8 +394,9 @@ function PlayTestReadouts({ moveX, actorGuids, actorYs }: {
       <span
         data-testid="play-actor-guids"
         data-guids={guids.join(",")}
+        className="sr-only"
       />
-      <span data-testid="play-actor-y" data-ys={ys.join(",")} />
+      <span data-testid="play-actor-y" data-ys={ys.join(",")} className="sr-only" />
     </>
   );
 }
@@ -1435,23 +1436,23 @@ function PlayOverlayView({
         // `audiodebug` is on while the audio service publishes voices; its readout then refreshes per frame.
         update("audioDebug", audioStats.debugVoices !== undefined, setAudioDebugShown);
         if (current) {
-          // The plain frame rate measures nothing else: only Stats opened to its card shows the numbers read here.
-          const statsCard = statsOpenRef.current && (playTools.getSnapshot().statsExpanded || statGroupsRef.current.length > 0);
+          // The plain frame rate measures nothing else: only Stats opened to its panel shows the numbers read here.
+          const statsPanel = statsOpenRef.current && (playTools.getSnapshot().statsExpanded || statGroupsRef.current.length > 0);
           // Rendering diagnostics scan the Scene's meshes and lights, and the first read keeps
-          // frame-phase timing on. Only that card and the debug overlays show them.
+          // frame-phase timing on. Only that panel and the debug overlays show them.
           const lights = current.handle.lightsDebugEnabled();
           update("lights", lights, setLightsDebug);
           // `showocclusion`: a 2D canvas of the occlusion buffer over the view; it compiles nothing.
           const occlusion = current.handle.occlusionOverlay();
           update("occlusion", occlusion !== null, setOcclusionShown);
           if (occlusion?.buffer && occlusionCanvasRef.current) drawOcclusionOverlay(occlusionCanvasRef.current, occlusion.buffer);
-          if (statsCard || lights || occlusion) renderingReadout.set(current.handle.renderDiagnostics());
+          if (statsPanel || lights || occlusion) renderingReadout.set(current.handle.renderDiagnostics());
           if (testMode) {
             update("passes", current.handle.postProcessPassCount(), setPostProcessPasses);
             update("materials", current.handle.assignedMaterialGuids().join(","), setAssignedMaterials);
           }
           update("freeCam", current.handle.isFreeCamEnabled(), setFreeCamEnabled);
-          if (statsCard) {
+          if (statsPanel) {
             if (!hostMemoryInFlight.current) {
               hostMemoryInFlight.current = true;
               void getHostMemoryStats()

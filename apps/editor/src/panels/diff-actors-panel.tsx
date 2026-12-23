@@ -19,7 +19,7 @@ import { StatusMarker } from "../components/source-control-markers";
 import { useRegistryState } from "../context/document-context";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { DiffCountBadges, useDiffWindowShown } from "./diff-common";
-import { ASSET_ITEM, GROUP_PREFIX, hasDiff, nodeSummary, SCRIPT_ITEM, STATUS_TONE } from "./diff-status";
+import { ASSET_ITEM, GROUP_PREFIX, hasDiff, nodeSummary, SCRIPT_ITEM, sceneScriptSelection, STATUS_TONE } from "./diff-status";
 import { ListedFileIcon, useAssetVisuals, type AssetVisualLookup } from "./source-control-list";
 
 /** One row of the tree before collapse and search: its parent and whether it changed. */
@@ -219,7 +219,8 @@ export function DiffActorsContents({ api }: { api?: DockviewPanelApi } = {}) {
         <div className="flex min-h-0 flex-1 flex-col">
           <TreeView
             nodes={nodes}
-            selectedId={state.selection}
+            // A graph chosen on the canvas of a Scene Script has no row of its own: the script's is selected.
+            selectedId={view.kind === "scene" && sceneScriptSelection(state.selection) !== undefined && !rows.some((row) => row.id === state.selection) ? SCRIPT_ITEM : state.selection}
             onSelect={select}
             onToggleExpanded={toggle}
             emptyLabel={query.trim() ? "No Matches." : "Nothing Changed."}

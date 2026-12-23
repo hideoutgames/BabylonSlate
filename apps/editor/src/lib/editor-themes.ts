@@ -72,6 +72,7 @@ const DEFAULT_COLORS = {
   "pin-quat": "#c196df",
   "pin-transform": "#ee9560",
   "pin-color": "#edaaa8",
+  "pin-palette-color": "#e573a3",
   "pin-object": "#559ce4",
   "pin-class": "#8291e6",
   "pin-struct": "#8291e6",
@@ -80,6 +81,8 @@ const DEFAULT_COLORS = {
   "pin-wildcard": "#9ba6b1",
   "pin-delegate": "#df6065",
   "pin-particle": "#8cf7d3",
+  "pin-pose": "#f6f2e3",
+  "pin-frame": "#e8dffc",
   "asset-scene": "#fec92f",
   "asset-graph": "#52b0b1",
   "asset-render-target": "#eb8a7d",
@@ -220,6 +223,7 @@ export const THEME_COLOR_GROUPS: ThemeColorGroup[] = [
       color("pin-quat", "Quaternion"),
       color("pin-transform", "Transform"),
       color("pin-color", "Color"),
+      color("pin-palette-color", "Palette Color"),
       color("pin-object", "Object"),
       color("pin-class", "Class"),
       color("pin-struct", "Struct"),
@@ -228,6 +232,8 @@ export const THEME_COLOR_GROUPS: ThemeColorGroup[] = [
       color("pin-wildcard", "Wildcard"),
       color("pin-delegate", "Delegate"),
       color("pin-particle", "Particle"),
+      color("pin-pose", "Pose"),
+      color("pin-frame", "Frame"),
     ],
   },
   {
@@ -382,13 +388,16 @@ const HAPTIC_WHITE_COLORS: ThemeColors = {
   "graph-node": "#fafafa",
   "graph-state-selected": "#ff8000",
   "graph-state-entry": "#2f9e5c",
-  "pin-exec": "#3a3a3a",
   ...riderCodeColors(true, "#e2e2e2"),
   ...Object.fromEntries(
-    THEME_COLOR_KEYS.filter((key) => (key.startsWith("pin-") && key !== "pin-exec") || key.startsWith("asset-")).map(
+    THEME_COLOR_KEYS.filter((key) => key.startsWith("pin-") || key.startsWith("asset-")).map(
       (key) => [key, mix(DEFAULT_COLORS[key], "#000000", 0.18)],
     ),
   ),
+  // Near white on Haptic Dark, so a darker shade would still be lost on this canvas.
+  "pin-exec": "#3a3a3a",
+  "pin-pose": "#3a3221",
+  "pin-frame": "#40384f",
 };
 
 /** The few colors a ported theme supplies; everything else is derived from them. */
@@ -486,6 +495,7 @@ function paletteColors(palette: ThemePalette): ThemeColors {
     "pin-quat": pin(mix(purple, pink, 0.5)),
     "pin-transform": pin(orange),
     "pin-color": pin(mix(red, "#ffffff", 0.4)),
+    "pin-palette-color": pin(mix(pink, red, 0.25)),
     "pin-object": pin(blue),
     "pin-class": pin(mix(blue, purple, 0.5)),
     "pin-struct": pin(mix(blue, purple, 0.5)),
@@ -494,6 +504,8 @@ function paletteColors(palette: ThemePalette): ThemeColors {
     "pin-wildcard": palette.mutedForeground,
     "pin-delegate": pin(mix(red, pink, 0.5)),
     "pin-particle": pin(mix(cyan, green, 0.4)),
+    "pin-pose": mix(palette.foreground, yellow, 0.12),
+    "pin-frame": mix(palette.foreground, purple, 0.2),
     "asset-scene": pin(yellow),
     "asset-graph": pin(cyan),
     "asset-render-target": pin(mix(red, orange, 0.25)),

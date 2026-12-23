@@ -61,6 +61,17 @@ describe("mountPlayerPrintOverlay", () => {
     overlay.dispose();
   });
 
+  it("lists the newest print first, as editor Play does", () => {
+    vi.useFakeTimers();
+    const parent = fakeNode();
+    vi.stubGlobal("document", { createElement: () => fakeNode() });
+
+    const overlay = mountPlayerPrintOverlay(parent as unknown as HTMLElement);
+    for (const message of ["first", "second"]) overlay.applyPrint({ message, key: message, duration: 5 });
+    expect(parent.children[0]!.children.map((row) => row.textContent)).toEqual(["second", "first"]);
+    overlay.dispose();
+  });
+
   it("shows an empty message as a row that keeps its line height", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000);

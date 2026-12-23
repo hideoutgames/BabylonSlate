@@ -85,6 +85,7 @@ import {
 } from "../lib/play-content";
 import { fontGuidsForSceneRepresentation, fontMsdfMapsFromPairs } from "../lib/play-fonts";
 import { savedMaterialLibraryKey } from "../lib/material-asset-revision";
+import { overlayOwnSizeResize } from "../lib/overlay-size-rows";
 import { sceneViewportRootGuids, VIEWPORT_WORKING_DOCUMENT_KINDS, viewportWorkingDocumentKey } from "../lib/scene-viewport-assets";
 import { savedAreaEmissionKey } from "../lib/collect-area-emissions";
 import { AreaEmissionPreparer } from "../components/area-emission-preparer";
@@ -357,16 +358,14 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
           if (!overlayPrefabRef.current) applyPivotTransformRef.current(transform);
           return;
         }
-        commitComponentGizmoRef.current(
-          selected,
-          transform,
-          live.text2dWrap
-            ? {
-                wrapWidth: live.text2dWrap.wrapWidth,
-                wrapHeight: live.text2dWrap.wrapHeight,
-              }
-            : undefined,
-        );
+        if (live.text2dWrap) {
+          commitComponentGizmoRef.current(selected, transform, { wrapWidth: live.text2dWrap.wrapWidth, wrapHeight: live.text2dWrap.wrapHeight });
+          return;
+        }
+        // A resize writes what the component's Size row writes: its own Width and Height where it has them, else its scale.
+        const component = componentsRef.current.find((entry) => entry.id === selected);
+        const resized = component ? overlayOwnSizeResize(component, component.transform?.scale ?? [1, 1, 1], live.scale) : null;
+        commitComponentGizmoRef.current(selected, resized ? { ...transform, scale: resized.scale } : transform, resized?.size);
       },
       onComponentShapeEdit: (edit) => {
         commitComponentPropertiesRef.current(edit.componentId, edit.properties);

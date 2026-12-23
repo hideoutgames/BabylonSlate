@@ -1273,7 +1273,9 @@ export function mergePreparedPlaySources(entries: Iterable<PreparedPlaySources>)
  * Merged source controls for the live preparations, rebuilt only when the set of
  * preparations changes. Append-only additions merge incrementally in O(delta) and
  * reuse the existing controls array reference when the new preparation adds no
- * unseen or changed entries, avoiding O(N^2) rebuilds during Play startup.
+ * unseen or changed entries, avoiding O(N^2) rebuilds during Play startup. Such a
+ * preparation also leaves without a rebuild: a sound the Scene already holds plays
+ * and ends on the same union.
  * `reset` drops the retained union at session end.
  */
 export function createMergedPlaySourceControls(entries: () => Iterable<PreparedPlaySources>): {
@@ -1281,6 +1283,8 @@ export function createMergedPlaySourceControls(entries: () => Iterable<PreparedP
   reset(): void;
 } {
   let members: PreparedPlaySources[] = [];
+  /** Members that added nothing to the ones before them; the union holds without them while those others stay. */
+  let redundant = new Set<PreparedPlaySources>();
   let state: {
     game: PreparedPlaySources["game"];
     content: PreparedPlaySources["content"];
@@ -1293,8 +1297,18 @@ export function createMergedPlaySourceControls(entries: () => Iterable<PreparedP
     }
     if (!current.length) {
       members = [];
+      redundant.clear();
       state = null;
       return emptyPlaySourceControls();
+    }
+    if (state && redundant.size) {
+      const live = new Set(current);
+      const kept = members.filter((entry) => live.has(entry) || !redundant.has(entry));
+      if (kept.length < members.length) {
+        for (const entry of redundant) if (!live.has(entry)) redundant.delete(entry);
+        members = kept;
+        if (current.length === members.length && current.every((entry, index) => entry === members[index])) return state.controls;
+      }
     }
     if (
       state &&
@@ -1302,8 +1316,9 @@ export function createMergedPlaySourceControls(entries: () => Iterable<PreparedP
       members.every((entry, index) => current[index] === entry)
     ) {
       const added = current.slice(members.length);
-      let changed = false;
+      let anyChanged = false;
       for (const next of added) {
+        let changed = false;
         if (mergeContainersDetectingChange(state.game, next.game)) changed = true;
         if (mergeContainersDetectingChange(state.game.manifest, next.game.manifest)) changed = true;
         if (mergeContainersDetectingChange(state.content, next.content)) changed = true;
@@ -1314,16 +1329,19 @@ export function createMergedPlaySourceControls(entries: () => Iterable<PreparedP
           state.content.globalParameterCatalog = collections;
           changed = true;
         }
+        if (changed) anyChanged = true;
+        else redundant.add(next);
       }
       members = current;
-      if (changed) state.controls = packedSourceControls(state.game, state.content);
+      if (anyChanged) state.controls = packedSourceControls(state.game, state.content);
       return state.controls;
     }
     members = current;
+    redundant = new Set();
     state = mergePreparedPlaySources(current);
     return state?.controls ?? emptyPlaySourceControls();
   };
-  get.reset = () => { members = []; state = null; };
+  get.reset = () => { members = []; redundant.clear(); state = null; };
   return get;
 }
 

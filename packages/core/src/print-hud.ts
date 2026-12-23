@@ -85,11 +85,19 @@ export function applyPrintHudCommand(
   return fresh;
 }
 
+/** The most lines the HUD draws: more than fit in the half of a screen it may take, where the older ones are cut off. */
+const PRINT_HUD_LINES = 100;
+
+/** The prints the HUD draws, newest first. A script can print each tick for minutes, so the ones no screen reaches are left out. */
 export function visiblePrintHudEntries(
   entries: readonly PrintHudEntry[],
   now = Date.now(),
 ): PrintHudEntry[] {
-  return entries.filter((entry) => entry.expiresAt > now);
+  const visible: PrintHudEntry[] = [];
+  for (let index = entries.length - 1; index >= 0 && visible.length < PRINT_HUD_LINES; index--) {
+    if (entries[index]!.expiresAt > now) visible.push(entries[index]!);
+  }
+  return visible;
 }
 
 /** Delay until the soonest visible expiry, or `null` when nothing is showing. */

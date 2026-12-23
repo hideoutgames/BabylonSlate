@@ -1,8 +1,4 @@
-import {
-  identitySerializedTransform,
-  type SerializedComponent,
-  type SerializedScene,
-} from "./scene";
+import { identitySerializedTransform, type SerializedComponent } from "./scene";
 import { UNITS_PER_METRE } from "./world-units";
 
 const DEFAULT_TEXT3D_TEXT = "Text";
@@ -93,21 +89,4 @@ export function createText3DComponent(id: string): SerializedComponent {
     parentId: null,
     transform: identitySerializedTransform(),
   };
-}
-
-export function text3DFontGuidsFromScene(
-  scene: SerializedScene | null | undefined,
-): string[] {
-  const found: string[] = [];
-  const seen = new Set<string>();
-  for (const actor of scene?.actors ?? []) {
-    for (const component of actor.components) {
-      if (component.classId !== "Text3DComponent") continue;
-      const guid = parseText3DFontAssetGuid(component.properties.fontAssetGuid);
-      if (!guid || seen.has(guid)) continue;
-      seen.add(guid);
-      found.push(guid);
-    }
-  }
-  return found;
 }
