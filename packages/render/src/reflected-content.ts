@@ -2,6 +2,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Light } from "@babylonjs/core/Lights/light";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
+import type { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
@@ -20,9 +21,12 @@ import { hasRevisionTrackedCableGeometry } from "./cable-mesh";
 import { hasRevisionTrackedDynamicMesh } from "./dynamic-runtime-mesh";
 import { geometryRevision, unwatchGeometry, watchGeometry } from "./geometry-revision";
 import { hasRevisionTrackedLandscapeGeometry } from "./landscape-mesh";
+import { instanceParameterRevision } from "./instance-parameters";
 import { hasMeshLatticeDeformer } from "./lattice-deformer-binding";
+import { globalParameterBlockValue } from "./material-global-parameter";
 import { materialParameterRevision } from "./material-parameters";
 import { hasOwnerNotifiedGeometry } from "./geometry-revision";
+import { meshEnvironmentRevision } from "./mesh-environment";
 import { overlayVisualStyle } from "./overlay-visual-style";
 import { renderSettingsOwner, sceneRenderingSettings } from "./render-settings";
 import { forEachShadowChangeSince, shadowChangeSequence, type ShadowChange } from "./shadow-change-journal";
@@ -136,19 +140,22 @@ function projectBox(m: Float64Array, box: ArrayLike<number>, at: number, rect: F
   }
 }
 
-/** Per compiled Material and its build and parameter revision: whether its look can change on its own. */
-const compiledVolatility = new WeakMap<NodeMaterial, { buildId: number; revision: number; volatile: boolean }>();
+/** A compiled Material's build and parameter revision, whether its look can change on its own, and its Global Parameters. */
+type CompiledLook = { buildId: number; revision: number; volatile: boolean; globals: readonly NodeMaterialBlock[] };
+const compiledLooks = new WeakMap<NodeMaterial, CompiledLook>();
 
-function compiledMaterialIsVolatile(material: NodeMaterial, revision: number): boolean {
-  const cached = compiledVolatility.get(material);
-  if (cached && cached.buildId === material.buildId && cached.revision === revision) return cached.volatile;
+function compiledLook(material: NodeMaterial, revision: number): CompiledLook {
+  const cached = compiledLooks.get(material);
+  if (cached && cached.buildId === material.buildId && cached.revision === revision) return cached;
   // Time inputs animate every frame (Babylon's build lists them).
   const shared = Reflect.get(material, "_sharedData") as { animatedInputs?: readonly unknown[] } | undefined;
   let volatile = (shared?.animatedInputs?.length ?? 0) > 0;
   for (const block of material.attachedBlocks) if (!volatile && DYNAMIC_BLOCKS.has(block.getClassName())) volatile = true;
   if (!volatile) for (const texture of material.getActiveTextures()) if (isDynamicTexture(texture)) { volatile = true; break; }
-  compiledVolatility.set(material, { buildId: material.buildId, revision, volatile });
-  return volatile;
+  const globals = material.attachedBlocks.filter((block) => globalParameterBlockValue(block) !== undefined);
+  const look = { buildId: material.buildId, revision, volatile, globals };
+  compiledLooks.set(material, look);
+  return look;
 }
 
 /**
@@ -318,6 +325,7 @@ export class ReflectedContent {
     state.value(scene.environmentTexture);
     state.value(scene.environmentTexture?.level);
     state.value(scene.environmentIntensity);
+    state.value(meshEnvironmentRevision(scene));
     state.color(scene.ambientColor);
     state.value(scene.fogEnabled);
     state.value(scene.fogMode);
@@ -417,6 +425,7 @@ export class ReflectedContent {
         state.value(part.materialIndex);
       }
     const material = mesh.material ?? scene.defaultMaterial;
+    state.value(instanceParameterRevision(mesh));
     let volatile = this.materialState(material);
     // An unlit Material binds each mesh's own values per draw (Babylon binds an instance as its source).
     if (hasPerMeshBindings(material) && this.unlitState(source)) volatile = true;
@@ -477,7 +486,9 @@ export class ReflectedContent {
     if (revision !== undefined && material instanceof NodeMaterial) {
       state.value(material.buildId);
       state.value(revision);
-      return compiledMaterialIsVolatile(material, revision);
+      const look = compiledLook(material, revision);
+      for (const block of look.globals) state.value(globalParameterBlockValue(block));
+      return look.volatile;
     }
     const type = material.constructor;
     if ((type !== StandardMaterial && type !== PBRMaterial) || material.onBindObservable.hasObservers()) return true;

@@ -174,6 +174,56 @@ it("frees a runtime probe's raw capture cube once its filtered cube publishes, a
   expect(probes.diagnostics()[0]?.published).toBe(true);
 });
 
+it("captures while the game keeps spawning meshes that no probe records, and once more only when the recorded ones change", async () => {
+  const { scene, inside, root, probes } = fixture();
+  probes.setStaticPredicate((mesh) => mesh === inside || mesh.name === "wall");
+  probes.upsert("actor", root, reflectionProbeBindings([{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [800, 400, 800], resolution: 64 } }]));
+  let now = performance.now();
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const captures = () => vi.mocked(drawOutsideSceneView).mock.calls.length;
+  /** A shot every half second for `seconds`, each gone after the next, and a frame after each. */
+  const shoot = async (seconds: number) => {
+    const before = captures();
+    let last: Mesh | undefined;
+    for (let shot = 0; shot < seconds * 2; shot += 1) {
+      const next = MeshBuilder.CreateBox("projectile", { size: 5 }, scene);
+      last?.dispose();
+      last = next;
+      now += 500;
+      scene.onBeforeRenderObservable.notifyObservers(scene);
+      await Promise.resolve();
+    }
+    return captures() - before;
+  };
+  expect(await shoot(10)).toBe(1);
+  await vi.waitFor(() => expect(probes.diagnostics()[0]?.published).toBe(true));
+  expect(await shoot(10)).toBe(0);
+  MeshBuilder.CreateBox("wall", { size: 100 }, scene);
+  expect(await shoot(10)).toBe(1);
+});
+
+it("captures again at once from a restored graphics context, also when the loss failed the capture under way", async () => {
+  const { scene, publish, probes } = fixture();
+  const engine = scene.getEngine();
+  const captures = () => vi.mocked(drawOutsideSceneView).mock.calls.length;
+  await publish([800, 400, 800]);
+  const before = captures();
+  // The very next frame: nothing in the Scene changed that would have to settle.
+  engine.onContextRestoredObservable.notifyObservers(engine);
+  let fail!: (error: Error) => void;
+  vi.mocked(filterEnvironment).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+  scene.onBeforeRenderObservable.notifyObservers(scene);
+  expect(captures()).toBe(before + 1);
+  // Lost again while that capture is filtered: its failure, heard only after the restore, is not the probe's.
+  engine.onContextRestoredObservable.notifyObservers(engine);
+  fail(new Error("The context was lost"));
+  await vi.waitFor(() => {
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    expect(captures()).toBe(before + 2);
+  });
+  expect(probes.diagnostics()[0]?.published).toBe(true);
+});
+
 /** Runs the capture's draw with the GPU work recorded in order instead of done. */
 function recordedCapture(scene: Scene, conversionReady: boolean) {
   const engine = scene.getEngine();

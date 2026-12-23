@@ -25,7 +25,7 @@ import { drawBorrowedTarget } from "./framegraph-borrowed-draw";
 import { environmentPolynomial } from "./environment-irradiance";
 import { createFilteredEnvironmentTarget, filterEnvironment, type FilteredEnvironmentTarget } from "./environment-prefilter";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
-import { markMeshEnvironmentChanged, setMeshEnvironmentResolver } from "./mesh-environment";
+import { markMeshEnvironmentChanged, noteMeshEnvironmentDrawn, setMeshEnvironmentResolver } from "./mesh-environment";
 import { drawOutsideSceneView } from "./render-target-capture";
 import { withDrawPass } from "./draw-passes";
 import { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
@@ -39,6 +39,8 @@ import { drawingMesh, isInstanceSource } from "./instance-source";
 
 /** Edits and mesh changes settle this long before probes recapture, so a drag recaptures once. */
 export const REFLECTION_PROBE_RECAPTURE_DELAY_MS = 750;
+/** The longest a run of mesh changes holds a capture back: a game that keeps spawning never lets them settle. */
+export const REFLECTION_PROBE_MESH_WAIT_MS = 3_000;
 const NEAR = 0.05 * UNITS_PER_METRE;
 
 /**
@@ -131,6 +133,8 @@ export class ReflectionProbes {
   /** The pass that stores a drawn face in the cube; made at the first capture. */
   private conversion: DisplayConversion | null = null;
   private dirtyAt = -1;
+  /** When the wait for the mesh changes under way began (`REFLECTION_PROBE_MESH_WAIT_MS`). */
+  private dirtySince = -1;
   private disposed = false;
   private authored: SerializedScene | null = null;
   private readonly world = Matrix.Identity();
@@ -146,7 +150,15 @@ export class ReflectionProbes {
   private readonly viewProjection = Matrix.Identity();
   private readonly planes = Frustum.GetPlanes(Matrix.Identity());
   private readonly beforeRender = () => this.update();
-  private readonly meshesChanged = () => this.markDirty();
+  /**
+   * Any mesh, a projectile too: whether it is one a capture records is known only once it is placed and filled. The
+   * capture then asks whether the recorded set changed.
+   */
+  private readonly meshesChanged = () => {
+    const since = this.dirtySince;
+    this.markDirty();
+    if (since >= 0) this.dirtySince = since;
+  };
 
   constructor(scene: Scene) {
     this.scene = scene;
@@ -156,7 +168,7 @@ export class ReflectionProbes {
     // The restored context's cubes are empty. Nothing is settling: the captures start with the next frame.
     onContextRestored(scene, () => {
       this.markDirty(true);
-      this.dirtyAt -= REFLECTION_PROBE_RECAPTURE_DELAY_MS;
+      this.dirtySince -= REFLECTION_PROBE_MESH_WAIT_MS;
     });
     scene.onDisposeObservable.addOnce(() => this.dispose());
   }
@@ -233,7 +245,7 @@ export class ReflectionProbes {
   markDirty(force = false): void {
     if (this.disposed) return;
     if (force) for (const probes of this.probes.values()) for (const probe of probes) { probe.captured = ""; probe.failed = false; }
-    this.dirtyAt = performance.now();
+    this.dirtyAt = this.dirtySince = performance.now();
   }
 
   /** Probe states, in registration order. */
@@ -318,7 +330,9 @@ export class ReflectionProbes {
   private update(): void {
     if (this.disposed || this.capturing || !this.probes.size) return;
     for (const probes of this.probes.values()) for (const probe of probes) this.place(probe);
-    if (this.dirtyAt < 0 || performance.now() - this.dirtyAt < REFLECTION_PROBE_RECAPTURE_DELAY_MS) return;
+    if (this.dirtyAt < 0) return;
+    const now = performance.now();
+    if (now - this.dirtyAt < REFLECTION_PROBE_RECAPTURE_DELAY_MS && now - this.dirtySince < REFLECTION_PROBE_MESH_WAIT_MS) return;
     // One capture per frame: six draws of the static scene are the CPU cost.
     // The signature is built once, for the first probe that can take a capture: none while every probe is busy.
     let signature: string | undefined;
@@ -334,8 +348,8 @@ export class ReflectionProbes {
       refused = true;
     }
     // A refused recapture tries again once the delay passes again, when the ledger may have room.
-    if (refused) this.dirtyAt = performance.now();
-    else if (!pending) this.dirtyAt = -1;
+    if (refused) this.markDirty();
+    else if (!pending) this.dirtyAt = this.dirtySince = -1;
   }
 
   /** The probe's world box from its actor's current pose. */
@@ -358,7 +372,7 @@ export class ReflectionProbes {
     view.boundingBoxPosition = center.clone();
     view.boundingBoxSize = size.clone();
     // Frozen materials keep the old box in their uniform buffers until forced to rebind.
-    markMeshEnvironmentChanged(view);
+    markMeshEnvironmentChanged(this.scene, view);
     if (probe.published) this.generation++;
   }
 
@@ -601,7 +615,10 @@ export class ReflectionProbes {
         const first = !probe.published;
         probe.published = true;
         if (first) this.republish();
-        else markSceneReadinessDirty(this.scene, "reflectionProbes");
+        else {
+          noteMeshEnvironmentDrawn(this.scene);
+          markSceneReadinessDirty(this.scene, "reflectionProbes");
+        }
       }, (error: unknown) => {
         // One superseded meanwhile (an edit, a lost context) captures again.
         if (!current() || probe.captured !== signature) return;

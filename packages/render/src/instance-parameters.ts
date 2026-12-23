@@ -115,9 +115,25 @@ function holderValue(holder: AbstractMesh, record: MaterialInstanceParameters, p
   return typeof resolved === "number" ? resolved : resolved.clone();
 }
 
+/** Per mesh, how often a per-instance value it draws with changed. */
+const valueRevisions = new WeakMap<AbstractMesh, number>();
+
+/** Changes whenever a per-instance value `mesh` draws with does, which no revision of its Material shows. */
+export function instanceParameterRevision(mesh: AbstractMesh): number {
+  return valueRevisions.get(mesh) ?? 0;
+}
+
+/** Writes the value of `record`'s `parameter` that `holder` draws with. */
+function writeValue(holder: AbstractMesh, record: MaterialInstanceParameters, parameter: InstanceParameter): void {
+  const value = holderValue(holder, record, parameter);
+  const held = holder.instancedBuffers[parameter.attribute] as number | Color4 | undefined;
+  if (typeof value === "number" ? held !== value : !(held instanceof Color4 && held.equals(value))) valueRevisions.set(holder, instanceParameterRevision(holder) + 1);
+  holder.instancedBuffers[parameter.attribute] = value;
+}
+
 /** Writes every per-instance value of `record` that `holder` draws with. */
 function writeHolder(holder: AbstractMesh, record: MaterialInstanceParameters): void {
-  for (const parameter of record.parameters.values()) holder.instancedBuffers[parameter.attribute] = holderValue(holder, record, parameter);
+  for (const parameter of record.parameters.values()) writeValue(holder, record, parameter);
 }
 
 /**
@@ -203,8 +219,7 @@ export function setInstanceParameterValue(material: Material, name: string, valu
   record.values.set(name, next);
   for (const mesh of record.meshes) {
     if (mesh.isDisposed() || preparedFor.get(mesh) !== material) continue;
-    for (const holder of [mesh, ...(mesh as Mesh).instances ?? []])
-      holder.instancedBuffers[parameter.attribute] = holderValue(holder, record, parameter);
+    for (const holder of [mesh, ...(mesh as Mesh).instances ?? []]) writeValue(holder, record, parameter);
   }
   return true;
 }
