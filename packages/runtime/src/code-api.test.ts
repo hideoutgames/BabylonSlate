@@ -43,17 +43,20 @@ describe("the node API scope", () => {
   it("restores the saved call after an await until the next await lets go of it", async () => {
     const { call, api } = scope();
     const seen: unknown[] = [];
-    // The resumed segment: `scope.resume(scope.save(), await scope.leave(…))` restored the call, and its next
+    // The resumed segment: `scope.resume(scope.save(), await scope.leave(…, waits))` restored the call, and its next
     // await lets go of it before suspending; a callback that runs after it in the same turn finds none.
     queueMicrotask(() => {
       api.resume(call, undefined);
       seen.push(["segment", probe(api)]);
-      api.leave(undefined);
+      // A function it calls reaches its own first await: the code goes on with the call.
+      api.leave(undefined, 0);
+      seen.push(["called", probe(api)]);
+      api.leave(undefined, 1);
       seen.push(["waiting", probe(api)]);
     });
     queueMicrotask(() => seen.push(["same turn", probe(api)]));
     for (let turn = 0; turn < 4; turn++) await Promise.resolve();
-    expect(seen).toEqual([["segment", call.ctx], ["waiting", CODE_API_OUTSIDE_CALL], ["same turn", CODE_API_OUTSIDE_CALL]]);
+    expect(seen).toEqual([["segment", call.ctx], ["called", call.ctx], ["waiting", CODE_API_OUTSIDE_CALL], ["same turn", CODE_API_OUTSIDE_CALL]]);
   });
 
   it("keeps the call after a segment that ends the method, until the end of that microtask turn", async () => {

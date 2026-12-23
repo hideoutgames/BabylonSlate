@@ -3,12 +3,14 @@
  * or engine `Math.<fn>` (all of them when it uses `Engine` or `Math` as a value), declared before
  * the module's `__define`, which receives the runtime's `CodeApiScope` as its second parameter and
  * declares `Engine` and `Math` from it on its first line. A source that names neither and has no
- * loop is unchanged and pays nothing. The function text is the node registry's own code generation, never asset data.
+ * loop and no `await` is unchanged and pays nothing. The function text is the node registry's own code generation,
+ * never asset data.
  *
- * Every `await` in a source that uses the API becomes `scope.resume(scope.save(), await …)`, on the
- * same line, so a call after the await reaches the context the method ran with before it
- * (`code-api.ts` in the runtime). Every loop body starts with `scope.loop()`, the infinite-loop guard graphs carry
- * (`code-loop-guard.ts`), in every build but a release export, also in a source that names no engine function.
+ * Every `await` becomes `scope.resume(scope.save(), await …)`, on the same line, so what the code does after it
+ * still belongs to the call it ran in before it (`code-api.ts` in the runtime), also in a source that names no
+ * engine function: it may call a method that does (a child's override), or reach another object's members. Every
+ * loop body starts with `scope.loop()`, the infinite-loop guard graphs carry (`code-loop-guard.ts`), in every build
+ * but a release export, also in a source that names no engine function.
  * Lines never move: the helpers go above the module and every anchor moves down with it, and each rewritten line's
  * column map follows its insertions, so an error still names the line and column the user wrote.
  */
@@ -35,14 +37,20 @@ export const CODE_API_SCOPE = "__hapticScope";
 const NAMES = ["Engine", "Math"] as const;
 type ApiName = (typeof NAMES)[number];
 
+/** An `async` function: how many `await`s are directly in it, and where its body opens (none: an arrow's expression). */
+interface AsyncFunction {
+  awaits: number;
+  body?: number;
+}
+
 interface CodeApiReferences {
   /** `Namespace.function` per `Engine.Namespace.function`, with where each is and whether its function is async. */
   engine: Array<{ key: string; line: number; column: number; inAsync: boolean }>;
   math: Set<string>;
   /** Each name used as a value, where it is first. */
   dynamic: Map<ApiName, { line: number; column: number }>;
-  /** Each `await`, and the expression it waits for. */
-  awaits: Array<{ start: number; end: number; argumentStart: number; argumentEnd: number }>;
+  /** Each `await`, the expression it waits for, and the async function it is in. */
+  awaits: Array<{ start: number; end: number; argumentStart: number; argumentEnd: number; fn: AsyncFunction }>;
   /** Each `for await`, where it is. */
   forAwaits: Array<{ line: number; column: number }>;
   declared: Set<ApiName>;
@@ -118,12 +126,15 @@ function findReferences(program: AstNode): CodeApiReferences {
   const dynamic = (name: ApiName, at: AstNode) => {
     if (!refs.dynamic.has(name)) refs.dynamic.set(name, { line: at.loc.start.line, column: at.loc.start.column + 1 });
   };
-  const visit = (node: AstNode, parent: AstNode | null, key: string, inAsync: boolean): void => {
+  const visit = (node: AstNode, parent: AstNode | null, key: string, inAsync: AsyncFunction | null): void => {
     const isFunction = node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression";
-    const async = isFunction ? node.async === true : inAsync;
-    if (node.type === "AwaitExpression") {
+    const body = node.body as AstNode;
+    const async = !isFunction ? inAsync : node.async !== true ? null
+      : { awaits: 0, ...(body.type === "BlockStatement" ? { body: body.start + 1 } : {}) };
+    if (node.type === "AwaitExpression" && inAsync) {
       const argument = node.argument as AstNode;
-      refs.awaits.push({ start: node.start, end: node.end, argumentStart: argument.start, argumentEnd: argument.end });
+      inAsync.awaits++;
+      refs.awaits.push({ start: node.start, end: node.end, argumentStart: argument.start, argumentEnd: argument.end, fn: inAsync });
     }
     if (node.type === "CallExpression" && isNode(node.callee) && node.callee.type === "MemberExpression" && !node.callee.computed) {
       const outer = node.callee as AstNode;
@@ -150,7 +161,7 @@ function findReferences(program: AstNode): CodeApiReferences {
         const namespace = node.computed ? null : identifierName(node.property);
         const outer = parent?.type === "MemberExpression" && key === "object" && !parent.computed ? identifierName(parent.property) : null;
         if (namespace && outer) {
-          refs.engine.push({ key: `${namespace}.${outer}`, line: node.loc.start.line, column: node.loc.start.column + 1, inAsync });
+          refs.engine.push({ key: `${namespace}.${outer}`, line: node.loc.start.line, column: node.loc.start.column + 1, inAsync: inAsync !== null });
         } else {
           dynamic("Engine", node);
         }
@@ -174,8 +185,33 @@ function findReferences(program: AstNode): CodeApiReferences {
       }
     }
   };
-  visit(program, null, "", false);
+  visit(program, null, "", null);
   return refs;
+}
+
+/** Counts, in an `async` function, the `await`s its run has reached. */
+const CODE_API_WAITS = "__hapticWaits";
+
+/**
+ * `await x` → `scope.resume(scope.save(), await scope.leave((x), waits++))`: the call is saved before `x`, let go just
+ * before the wait, and restored first thing after it. At the first `await` a function's run reaches, the code that
+ * called it goes on next, so `leave` keeps the call for it: `waits` is 0 then.
+ */
+function awaitEdits(awaits: CodeApiReferences["awaits"]): CodeSourceEdit[] {
+  const counted = new Set<AsyncFunction>();
+  const edits = awaits.flatMap(({ start, end, argumentStart, argumentEnd, fn }): CodeSourceEdit[] => {
+    if (fn.body !== undefined) counted.add(fn);
+    // An arrow's expression has nowhere to count: its only `await` is its first, and of several any may follow another.
+    // `x` keeps parentheses of its own: `await (a, b)` waits for `b`.
+    const waits = fn.body !== undefined ? `${CODE_API_WAITS}++` : fn.awaits === 1 ? "0" : "1";
+    return [
+      { at: start, text: `${CODE_API_SCOPE}.resume(${CODE_API_SCOPE}.save(), ` },
+      { at: argumentStart, text: `${CODE_API_SCOPE}.leave((` },
+      { at: argumentEnd, text: `), ${waits})`, close: true },
+      { at: end, text: ")", close: true },
+    ];
+  });
+  return [...[...counted].map((fn) => ({ at: fn.body!, text: `let ${CODE_API_WAITS} = 0;` })), ...edits];
 }
 
 /** Whether a source may read an engine member: some `.name` is a member's, or it reads `this[…]`. */
@@ -478,12 +514,13 @@ export function applyCodeApi(
   // The infinite-loop guard, where graphs of the same build carry theirs: everywhere but a release export.
   const mayLoop = options.stripDevelopmentOnly !== true && /\b(?:for|while|do)\b/.test(analysis.stripped);
   const mayUseApi = /\b(?:Engine|Math)\b/.test(analysis.stripped) || mayUseEngineMembers(analysis.stripped);
-  if (!mayLoop && !mayUseApi) return result;
+  if (!mayLoop && !mayUseApi && !/\bawait\b/.test(analysis.stripped)) return result;
   const program = parse(analysis.stripped) as AstNode;
-  const loops = mayLoop ? codeLoopGuardEdits(program, analysis.stripped, CODE_API_SCOPE) : [];
-  const guarded = (): CodeCompileResult => loops.length > 0 ? { ...result, entry: rewriteModule(entry, analysis.stripped, loops, null) } : result;
-  if (!mayUseApi) return guarded();
   const refs = findReferences(program);
+  // Loops first: a loop's guard is outside a body's await.
+  const guards: CodeSourceEdit[] = [...(mayLoop ? codeLoopGuardEdits(program, analysis.stripped, CODE_API_SCOPE) : []), ...awaitEdits(refs.awaits)];
+  const withoutApi = (): CodeCompileResult => guards.length > 0 ? { ...result, entry: rewriteModule(entry, analysis.stripped, guards, null) } : result;
+  if (!mayUseApi) return withoutApi();
   const api = codeNodeApi();
   const byKey = new Map<string, NodeApiFunction>(api.functions.map((fn) => [`${fn.namespace}.${fn.name}`, fn]));
   const diagnostics: CodeSourceDiagnostic[] = [];
@@ -551,15 +588,8 @@ export function applyCodeApi(
     ...(tags ? { projectTagSources: tags } : {}),
     ...(members.length > 0 ? { members: members.map(({ name, bases, fn, get, set, call }) => ({ name, bases, fn, get, set, call })) } : {}),
   });
-  if (!module) return guarded();
-  // `await x` → `scope.resume(scope.save(), await scope.leave(x))`: the call is saved before `x`, let go just
-  // before the wait, and restored first thing after it. Loops first: a loop's guard is outside a body's await.
-  const edits: CodeSourceEdit[] = [...loops, ...refs.awaits.flatMap((span) => [
-    { at: span.start, text: `${CODE_API_SCOPE}.resume(${CODE_API_SCOPE}.save(), ` },
-    { at: span.argumentStart, text: `${CODE_API_SCOPE}.leave(` },
-    { at: span.argumentEnd, text: ")", close: true },
-    { at: span.end, text: ")", close: true },
-  ]), ...loads.edits];
+  if (!module) return withoutApi();
+  const edits: CodeSourceEdit[] = [...guards, ...loads.edits];
   const trustGatedNodes: TrustGatedNode[] = [...(entry.trustGatedNodes ?? []), ...module.trustGatedNodes];
   const rewritten = rewriteModule(entry, analysis.stripped, edits, module);
   return {
