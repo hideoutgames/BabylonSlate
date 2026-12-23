@@ -1149,6 +1149,30 @@ describe("validateGraphs", () => {
     expect(uses.every((d) => d.nodeId === "set")).toBe(true);
   });
 
+  it.each(["variables.get", "variables.set", "variables.getValidated"])("reports a pasted %s of another Class's variable, and not of a parent's or a wired object's", (typeId) => {
+    const members: ClassMemberSymbol[] = [{ id: "health", name: "Health", kind: "variable", classId: "Hero", typeId: "float" }];
+    const parents: Record<string, string> = { Hero: "Actor", Boss: "Hero", Door: "Actor", Actor: "Object" };
+    const isSubclassOf = (child: string, parent: string): boolean =>
+      child === parent || (parents[child] !== undefined && isSubclassOf(parents[child], parent));
+    const missing = (classId: string, implicitSelf: boolean) =>
+      validateGraphs([{
+        id: "main",
+        kind: "event",
+        nodes: [flowEntry(), {
+          id: "use", typeId, position: { x: 0, y: 0 },
+          pins: [pin("execIn", "exec", "in", EXEC), pin("value", "Health", typeId === "variables.set" ? "in" : "out", FLOAT)],
+          properties: { variableId: "health", variableName: "Health", classId: "Hero", implicitSelf },
+        }],
+        edges: [execThen("entry", "use")],
+      }], { assetGuid: classId, classId, members, hierarchy: { isSubclassOf } })
+        .filter((entry) => entry.code === "member.missing_variable").map((entry) => entry.message);
+
+    expect(missing("Door", true)).toEqual(["Door does not have the variable Health of Hero. Choose another variable or delete the node"]);
+    expect(missing("Hero", true)).toEqual([]);
+    expect(missing("Boss", true)).toEqual([]);
+    expect(missing("Door", false)).toEqual([]);
+  });
+
   it("errors when two locals of one function compile to the same identifier", () => {
     const local = (id: string, name: string, functionId: string) =>
       ({ id, name, kind: "variable" as const, classId: "Hero", functionId });

@@ -58,7 +58,7 @@
 
 | Code | What it means and what to do |
 | --- | --- |
-| `member.missing_variable` | The node's variable no longer exists, or a stored value was set for a variable its Class no longer has (the game ignores that value). Choose another variable or delete the node; remove a stored value with **Remove Value** in the **Inspector**. |
+| `member.missing_variable` | The node's variable no longer exists, the node was pasted from another Class whose variable this Class does not have, or a stored value was set for a variable its Class no longer has (the game ignores that value). Choose another variable or delete the node; remove a stored value with **Remove Value** in the **Inspector**. |
 | `member.value_type_mismatch` | A stored value no longer fits its variable, whose type changed, so the game uses the variable's default. Set the value again. |
 | `member.missing_function` | The node's function no longer exists. Choose another function, or delete the node. |
 | `member.missing_event` | The node's custom event no longer exists. Choose another one, or delete the node. |

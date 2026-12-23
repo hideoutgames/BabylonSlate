@@ -10,7 +10,7 @@ import {
   type TypeContext,
   type ValidateOptions,
 } from "./type-context";
-import { acceptsObjectReference, isAssignable, pinTypeEquals, type PinType } from "./types";
+import { acceptsObjectReference, isAssignable, pinTypeEquals, type ClassHierarchy, type PinType } from "./types";
 import { graphNodeTitle, isWritableVariableOutput } from "./variable-references";
 import {
   isClassConstraintTypeId,
@@ -1051,6 +1051,23 @@ function validateMemberBindings(
             nodeId: node.id,
           }),
         );
+      } else if (
+        // A node without a Target uses Self's variable; one pasted from another Class names a variable Self does not have.
+        !local && node.properties.implicitSelf === true && ctx.classId && ctx.hierarchy && found.classId !== ctx.classId &&
+        selfOutsideClasses(
+          members.flatMap((member) => member.kind === "variable" && member.id === variableId && member.classId ? [member.classId] : []),
+          ctx.classId, ctx.hierarchy,
+        )
+      ) {
+        out.push(
+          diagnostic({
+            code: "member.missing_variable",
+            message: `${classLabel(ctx.classId)} does not have the variable ${found.name} of ${classLabel(found.classId)}. Choose another variable or delete the node`,
+            assetGuid: ctx.assetGuid,
+            graphId: graph.id,
+            nodeId: node.id,
+          }),
+        );
       } else if (node.typeId === "variables.set" && found.getOnly) {
         out.push(
           diagnostic({
@@ -1763,10 +1780,16 @@ function selfOutsidePinClass(pin: GraphPin, ctx: TypeContext): string | null {
   const { classId, hierarchy } = ctx;
   if (!classId || !hierarchy || pin.type.kind !== "objectRef") return null;
   const accepted = [pin.type.classId, ...(pin.accepts ?? []).flatMap((type) => type.kind === "objectRef" ? [type.classId] : [])];
+  const outside = selfOutsideClasses(accepted, classId, hierarchy);
+  return outside && humanizePropertyLabel(outside);
+}
+
+/** The first class of `accepted` when `classId` is none of them and extends none; null when it does, or the hierarchy does not know them. */
+function selfOutsideClasses(accepted: readonly string[], classId: string, hierarchy: ClassHierarchy): string | null {
   if (accepted.includes("Object") || !hierarchy.isSubclassOf(classId, "Object")) return null;
   const known = accepted.filter((accepts) => hierarchy.isSubclassOf(accepts, "Object"));
   if (known.length === 0 || known.some((accepts) => hierarchy.isSubclassOf(classId, accepts))) return null;
-  return humanizePropertyLabel(known[0]!);
+  return known[0]!;
 }
 
 /** "a Vector2", "an Int". */
