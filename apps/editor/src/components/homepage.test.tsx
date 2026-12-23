@@ -758,7 +758,8 @@ describe("Haptic project browser", () => {
     await waitFor(() =>
       expect(onUpdateProject).toHaveBeenCalledWith(
         expect.objectContaining({ name: "Game" }),
-        expect.objectContaining({ name: "Renamed" }),
+        // The appearance was not touched, so the project keeps its own.
+        { name: "Renamed" },
       ),
     );
     // An update has no percent.

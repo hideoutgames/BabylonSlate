@@ -987,7 +987,8 @@ export function Homepage({
               if (editTarget)
                 await onUpdateProject(editTarget, {
                   name: name.trim(),
-                  appearance,
+                  // Only a changed appearance: a card can lack the project's picture, and saving it would lose that.
+                  ...(appearance === (editTarget.appearance ?? DEFAULT_PROJECT_APPEARANCE) ? {} : { appearance }),
                 });
               else {
                 const remote = sourceControlAvailable && hosting === "remote";

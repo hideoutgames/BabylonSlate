@@ -112,6 +112,7 @@ import { useProjectSave } from "./use-project-save";
 import { useDocumentTabs } from "./use-document-tabs";
 import { useAssetFileOperations } from "./use-asset-file-operations";
 import { useProjectLifecycle } from "./use-project-lifecycle";
+import { moveRecentProjectCover } from "../lib/listed-projects";
 import { moveRecentProject, ProjectFolderPresence } from "../lib/project-folder-presence";
 import { ProjectFolderPresenceContext } from "./project-folder-presence-context";
 import { useProjectAssetActions } from "./use-project-asset-actions";
@@ -403,6 +404,9 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       if (before && after && before.id !== after.id) {
         await settingsStore.update((settings) => {
           settings.recents = moveRecentProject(settings.recents, before, after);
+        });
+        await ensureDerived().then((derived) => moveRecentProjectCover(derived, before.id, after.id)).catch((error: unknown) => {
+          console.warn("[editor] Could not move the Homepage's copy of the project picture", error);
         });
       }
     },

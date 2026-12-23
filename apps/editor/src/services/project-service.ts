@@ -2780,16 +2780,23 @@ function prepareComponentChunksForSave(
 }
 /**
  * Writes the picture of `appearance` (its in-memory `image`) to its project-root cover file, removing any other cover
- * file, and returns the appearance as `project.json` stores it. Without a picture every cover file is removed.
+ * file, and returns the appearance as `project.json` stores it. An appearance naming no picture removes every cover
+ * file; one that names a `coverFile` without its `image` could not load it, so the file in the project stays.
  */
 async function writeProjectCover(storage: ProjectStorage, appearance: ProjectAppearance): Promise<ProjectAppearance> {
   const cover = appearance.image ? projectCoverFromDataUrl(appearance.image) : null;
+  const stored = storedProjectAppearance(appearance);
+  delete stored.coverFile;
+  if (!cover && appearance.coverFile) {
+    for (const file of [appearance.coverFile, ...PROJECT_COVER_FILES]) {
+      if (await storage.exists(file)) return { ...stored, coverFile: file };
+    }
+    return stored;
+  }
   if (cover) await storage.writeBinary(cover.file, cover.bytes);
   for (const file of PROJECT_COVER_FILES) {
     if (file !== cover?.file && await storage.exists(file)) await storage.remove(file);
   }
-  const stored = storedProjectAppearance(appearance);
-  delete stored.coverFile;
   return cover ? { ...stored, coverFile: cover.file } : stored;
 }
 
