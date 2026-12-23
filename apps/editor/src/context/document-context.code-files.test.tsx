@@ -252,8 +252,10 @@ describe("Code documents and their .ts file", () => {
     await act(() => actions.replaceClassReferencesBeforeDelete([{ guid: gone.header.guid, classId: "Gone", replacement: { guid: kept.header.guid, classId: "Kept" } }], new Set([gone.header.guid])));
 
     expect(await act(() => actions.saveAll())).toBe("source-changed");
-    expect(await (await outside()).readText(SOURCE)).toBe(theirs);
-    expect(openCode().source).toBe(mine);
+    // The delete wrote its replacement into the file's text, over the outside edit it read, and into the tab's own text.
+    const followed = (source: string) => source.replace("extends Gone", "extends Kept");
+    expect(await (await outside()).readText(SOURCE)).toBe(followed(theirs));
+    expect(openCode().source).toBe(followed(mine));
     expect(codeDirty()).toBe(true);
     await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));
   });

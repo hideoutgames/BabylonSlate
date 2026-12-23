@@ -2026,7 +2026,7 @@ export class ProjectService {
       | SerializedSceneLayer
       | SerializedGraph
       | Record<string, unknown>,
-    options?: { parentClass?: string | null; type?: string; fromTab?: boolean },
+    options?: { parentClass?: string | null; type?: string; fromTab?: boolean; fileRewrite?: boolean },
   ): Promise<void> {
     return this.withDocumentWrite(path, (currentPath) => this.saveDocumentUnlocked(kind, currentPath, content, options));
   }
@@ -2054,23 +2054,26 @@ export class ProjectService {
    * nothing written) until Keep Edits or a reload. The revision kept afterwards is the one the write
    * returned, so the folder watch's report of this write reads as the editor's own.
    */
-  private async writeCodeDocument(path: string, storage: ProjectStorage, code: CodeAssetPayload, writeAsset: () => Promise<void>, fromTab: boolean): Promise<void> {
+  private async writeCodeDocument(path: string, storage: ProjectStorage, code: CodeAssetPayload, writeAsset: () => Promise<void>, fromTab: boolean, fileRewrite: boolean): Promise<void> {
     const key = this.codeSourceKey(path);
     const { current, writeSource, conflict, expected } = await this.codeSourceWrite(path, storage, code);
-    if (conflict) throw new CodeSourceChangedError(path);
+    // A file rewrite (`fileRewrite`: a Class delete replacing references) saves the text it just read from the file,
+    // so it overwrites no outside change.
+    if (conflict && !fileRewrite) throw new CodeSourceChangedError(path);
     let sourceRevision: string | null;
     try {
       ({ sourceRevision } = await writeCodeAsset(storage, path, {
         source: writeSource ? code.source : undefined,
-        expectedSourceRevision: expected,
+        expectedSourceRevision: fileRewrite ? current?.revision ?? null : expected,
         writeAsset,
       }));
     } catch (error) {
       if (isStorageWriteConflict(error)) throw new CodeSourceChangedError(path);
       throw error;
     }
-    if (writeSource) this.rememberCodeSource(key, sourceRevision, code.source);
-    // A file rewrite saves the text it just read, which the open tab may not hold.
+    // A file rewrite saves the text it just read, which the open tab may not hold: over an outside change the tab
+    // has not taken, the revision the tab knows stays, so its next save is still refused.
+    if (writeSource) { if (!conflict) this.rememberCodeSource(key, sourceRevision, code.source); }
     else if (fromTab) this.rememberCodeSource(key, current?.revision ?? null, current?.source ?? null);
     // The asset's mtime covers its `.ts`: the index takes this write's, so the change snapshot does not see it as external.
     if (writeSource) await this.assetRegistry?.reindexPath(path);
@@ -2152,7 +2155,7 @@ export class ProjectService {
     kind: AssetDocumentKind,
     path: string,
     content: SerializedScene | SerializedSceneLayer | SerializedGraph | Record<string, unknown>,
-    options?: { parentClass?: string | null; type?: string; fromTab?: boolean },
+    options?: { parentClass?: string | null; type?: string; fromTab?: boolean; fileRewrite?: boolean },
   ): Promise<void> {
     if (kind === "trace" || isTracePath(path)) {
       throw new Error("Trace documents are read-only");
@@ -2302,7 +2305,7 @@ export class ProjectService {
     );
     // Reported as the editor's own write: a save outside Save All (a Class reparent) recaptures no snapshot.
     const writeAsset = () => storeDocumentBytes(this.files, path, stored, bytes, this.assetRegistry, suppliedChunkIds(extraChunks), this.reportOwnAssetWrite);
-    if (code) await this.writeCodeDocument(path, storage, code, writeAsset, options?.fromTab === true);
+    if (code) await this.writeCodeDocument(path, storage, code, writeAsset, options?.fromTab === true, options?.fileRewrite === true);
     else await writeAsset();
     if (pluginContentChanged && ownerPlugin) {
       // In the settings file's own write queue, so a PluginSettings save is
