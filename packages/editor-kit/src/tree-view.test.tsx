@@ -1216,6 +1216,28 @@ describe("TreeView", () => {
     expect(onReparent).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["above", 10, 60],
+    ["below", 10, 240],
+    ["beside", 260, 110],
+  ])("drops nothing when a row is released %s the tree", (_side, clientX, clientY) => {
+    const onReparent = vi.fn();
+    render(<TreeView nodes={nodes} onReparent={onReparent} data-testid="tree" />);
+    const tree = screen.getByTestId("tree");
+    tree.getBoundingClientRect = () =>
+      ({ top: 100, left: 0, right: 200, bottom: 184, width: 200, height: 84 }) as DOMRect;
+    // Scrolled rows continue above the box, so a point over the header still lines up with one.
+    tree.scrollTop = 50;
+    const row = screen.getByTestId("tree-row-child");
+    dispatchPointerEvent(row, "pointerdown", { pointerType: "mouse", clientX: 10, clientY: 140 });
+    act(() => dispatchPointerEvent(row, "pointermove", { pointerType: "mouse", clientX: 10, clientY: 115 }));
+    expect(tree.querySelector("[data-drop-target], [data-drop-before], [data-drop-after]")).not.toBeNull();
+    act(() => dispatchPointerEvent(row, "pointermove", { pointerType: "mouse", clientX, clientY }));
+    expect(tree.querySelector("[data-drop-target], [data-drop-before], [data-drop-after]")).toBeNull();
+    dispatchPointerEvent(row, "pointerup", { pointerType: "mouse", clientX, clientY });
+    expect(onReparent).not.toHaveBeenCalled();
+  });
+
   it("still reparents when both callbacks are set and the pointer stays inside", () => {
     const onExternalDrop = vi.fn();
     const onReparent = vi.fn();

@@ -693,9 +693,9 @@ export function TreeView({
         if (drag.longPressTimer) clearTimeout(drag.longPressTimer);
         drag.longPressTimer = null;
       }
-      if (!inside && onExternalDrop) {
+      if (!inside) {
         setDropHint(undefined);
-        onExternalDragMove?.(drag.nodeId, event.clientX, event.clientY);
+        if (onExternalDrop) onExternalDragMove?.(drag.nodeId, event.clientX, event.clientY);
         return;
       }
       if (onReparent) {
@@ -753,8 +753,9 @@ export function TreeView({
         select(drag.nodeId, { additive: true });
       } else if (drag.armed) {
         const inside = pointerInsideTree(event.clientX, event.clientY);
-        if (!inside && onExternalDrop) {
-          onExternalDrop(drag.nodeId, event.clientX, event.clientY);
+        if (!inside) {
+          // With nowhere outside to take the row, a release there cancels the drag.
+          onExternalDrop?.(drag.nodeId, event.clientX, event.clientY);
         } else if (onReparent) {
           const target = dropAtClientY(event.clientY);
           if (target.id !== drag.nodeId) {
