@@ -83,44 +83,44 @@ interface SlotPlay {
   waits: Array<{ phase: "blendOut" | "completed"; resolve: (value: boolean) => void }>;
 }
 
-/** Cached per document: true only when the graph has no state/clip events or root motion tracks that depend on ticking off-screen. */
-const graphCullableCache = new WeakMap<AnimGraphDocument, boolean>();
+/** Cached per document: true only when the graph has no state/clip events or root motion, so its clocks serve only the drawn pose. */
+const poseOnlyGraphCache = new WeakMap<AnimGraphDocument, boolean>();
 
-function graphCanCullOffscreen(document: AnimGraphDocument): boolean {
-  const cached = graphCullableCache.get(document);
+function graphIsPoseOnly(document: AnimGraphDocument): boolean {
+  const cached = poseOnlyGraphCache.get(document);
   if (cached !== undefined) return cached;
-  let cullable = true;
+  let poseOnly = true;
   for (const state of document.stateMachine.states) {
     if (state.events?.enter || state.events?.exit || state.events?.fullyBlended) {
-      cullable = false;
+      poseOnly = false;
       break;
     }
     for (const node of state.stateGraph.nodes) {
       const data = node.data as Record<string, unknown> | undefined;
       if (!data) continue;
       if (data.rootMotion) {
-        cullable = false;
+        poseOnly = false;
         break;
       }
       if (Array.isArray(data.events) && data.events.length > 0) {
-        cullable = false;
+        poseOnly = false;
         break;
       }
       const blendSpace = data.blendSpace as { samples?: unknown } | undefined;
       if (Array.isArray(blendSpace?.samples)) {
         for (const sample of blendSpace.samples as Array<Record<string, unknown>>) {
           if (sample?.rootMotion || (Array.isArray(sample?.events) && sample.events.length > 0)) {
-            cullable = false;
+            poseOnly = false;
             break;
           }
         }
-        if (!cullable) break;
+        if (!poseOnly) break;
       }
     }
-    if (!cullable) break;
+    if (!poseOnly) break;
   }
-  graphCullableCache.set(document, cullable);
-  return cullable;
+  poseOnlyGraphCache.set(document, poseOnly);
+  return poseOnly;
 }
 
 interface RegisteredGraph {
@@ -176,15 +176,13 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   /** Each initialized Animation Object's Global Event registration key, by component guid. */
   private readonly globalEventKeys = new Map<string, object>();
   private readonly pendingJumpByComponent = new Map<string, string>();
-  /** Accumulated dt for `whenVisible` components skipped while off-screen, flushed on re-entry. */
-  private readonly deferredDtByComponent = new Map<string, number>();
   /** Last emitted structural `animState` descriptor per component so steady-state ticks emit binary `animClocks`. */
   private readonly lastCompactByComponent = new Map<string, CompactAnimRecord>();
   /** Components whose last emitted frame set a sprite clip, so 3D graphs never call `setSpriteClip(actor, null)` each tick. */
   private readonly hadSpriteClip = new Set<string>();
   /** Reusable per-tick buffer collecting steady-state `[slotId, stateNormTime, layerCount, t0, w0, ...]`. */
   private readonly pendingClocks: number[] = [];
-  /** Main-thread visibility bitset for `whenVisible` actors (bit `slotId` = 1 when visible). */
+  /** Main-thread visibility bitset for `whenVisible` actors (bit `slotId` = 1 when visible): it decides what is sent to render, never what is evaluated. */
   private visibilityMask: Uint32Array | null = null;
   private visibilityMaxSlotId = -1;
   /** Play and Stop Slot Animation requests since a component's last evaluation, in order. */
@@ -216,7 +214,6 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       this.graphByComponent,
       this.evalByComponent,
       this.pendingJumpByComponent,
-      this.deferredDtByComponent,
       this.lastCompactByComponent,
     ];
   }
@@ -370,7 +367,6 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     for (const evalKey of [...this.globalEventKeys.keys()]) this.forgetGlobalEvents(evalKey);
     this.liveGraphByComponent.clear();
     this.pendingJumpByComponent.clear();
-    this.deferredDtByComponent.clear();
     this.lastCompactByComponent.clear();
     this.hadSpriteClip.clear();
     this.pendingClocks.length = 0;
@@ -387,7 +383,6 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       this.dropSlotPlays(component.guid);
       this.evalByComponent.delete(component.guid);
       this.pendingJumpByComponent.delete(component.guid);
-      this.deferredDtByComponent.delete(component.guid);
       this.lastCompactByComponent.delete(component.guid);
       this.hadSpriteClip.delete(component.guid);
       this.graphByComponent.delete(component.guid);
@@ -870,36 +865,8 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       const scripts = this.host.scripts();
       const hasUpdateEvent = scripts.hasAnimEvent ? scripts.hasAnimEvent(objectClassId, "onUpdateAnimation") : true;
       const hit = this.stateMachineBreakpoints(guid, component, actor);
-      const previous = this.evalByComponent.get(evalKey) ?? null;
-      if (
-        tickMode === "whenVisible" &&
-        !this.isSlotVisible(slotId) &&
-        previous !== null &&
-        this.initializedGraphByComponent.get(evalKey) === guid &&
-        !this.pendingJumpByComponent.has(evalKey) &&
-        !this.slotRequestsByComponent.has(evalKey) &&
-        !previous.slots &&
-        !hit &&
-        component !== this.debugComponent &&
-        !this.host.frameTrace(component) &&
-        !(scripts.hasAnimEvent?.(objectClassId, "onUpdateAnimation") ?? false) &&
-        graphCanCullOffscreen(document)
-      ) {
-        this.deferredDtByComponent.set(evalKey, (this.deferredDtByComponent.get(evalKey) ?? 0) + dtSeconds);
-        continue;
-      }
-      const deferredDt = this.deferredDtByComponent.get(evalKey) ?? 0;
-      if (deferredDt > 0) this.deferredDtByComponent.delete(evalKey);
       this.seedVariables(component, document);
       const jumpTo = this.pendingJumpByComponent.get(evalKey);
-      let effectiveDt = dtSeconds + deferredDt;
-      if (deferredDt > 0 && (jumpTo || this.slotRequestsByComponent.has(evalKey))) {
-        // What was playing gets the unseen time first: a slot play or a jump asked for now starts at its start.
-        // Only a graph with no events or root motion is skipped unseen, so this evaluation has nothing to report.
-        const { decideTransition, poseData } = this.evaluationCallbacks(component, actor, guid, registered);
-        this.evalByComponent.set(evalKey, evaluateAnimGraph(document, previous, deferredDt, { decideTransition, poseData }));
-        effectiveDt = dtSeconds;
-      }
       if (jumpTo) {
         this.pendingJumpByComponent.delete(evalKey);
         const jumped = animEvalWithJump(document, this.evalByComponent.get(evalKey) ?? null, jumpTo);
@@ -932,7 +899,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
             objectClassId,
             "onUpdateAnimation",
             actor,
-            effectiveDt,
+            dtSeconds,
             extras,
           );
         }
@@ -945,7 +912,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       const next = evaluateAnimGraph(
         document,
         evalPrevious,
-        effectiveDt,
+        dtSeconds,
         {
           decideTransition: callbacks.decideTransition,
           transitionTaken: hit ? (transition) => { taken = transition; } : undefined,
@@ -954,12 +921,12 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
         },
       );
       this.evalByComponent.set(evalKey, next);
-      if (next.rootMotion) this.host.applyRootMotion(actor, next.rootMotion, effectiveDt);
+      if (next.rootMotion) this.host.applyRootMotion(actor, next.rootMotion, dtSeconds);
       // A play's waits resume their scripts here, in the tick it blended out or ended.
       if (next.slotEvents) {
         for (let i = 0; i < next.slotEvents.length; i++) this.settleSlotEvent(next.slotEvents[i]!);
       }
-      if (next.events) this.fireEvents(next.events, objectClassId, actor, effectiveDt, { variableStore: component, animFacts: next.facts });
+      if (next.events) this.fireEvents(next.events, objectClassId, actor, dtSeconds, { variableStore: component, animFacts: next.facts });
       if (hit) this.reportStateBreakpoints(hit, evalPrevious, next, taken);
       // The followed component reports to the debugger; another, while breakpoints are set, for the frame a stop shows.
       const sink = component === this.debugComponent ? this.debugSink : this.host.frameTrace(component);
@@ -1001,6 +968,17 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       if (canCompact) {
         const prevCompact = this.lastCompactByComponent.get(evalKey);
         if (prevCompact && sameCompactStructure(prevCompact, slotId, whenVisible, next)) {
+          // Unseen, the pose is not drawn: its clocks wait for the first tick after it is seen. A state, clip or loop
+          // change is still sent below, and render holds it, so the actor comes back into view in its current state.
+          if (
+            whenVisible &&
+            !this.isSlotVisible(slotId) &&
+            !next.slots &&
+            !(scripts.hasAnimEvent?.(objectClassId, "onUpdateAnimation") ?? false) &&
+            graphIsPoseOnly(document)
+          ) {
+            continue;
+          }
           const clocks = this.pendingClocks;
           clocks.push(slotId, next.normalisedTime, next.layers.length);
           for (let i = 0; i < next.layers.length; i++) {

@@ -11,6 +11,7 @@ import {
 } from "@haptic/anim-graph";
 import { ANIM_STATE_MACHINE_DEBUG_GRAPH_ID, type CommandMessage } from "@haptic/bridge";
 import { Actor, ActorComponent, ClassRegistry, World } from "@haptic/object-model";
+import { addClipState, addTransition, setStateClip } from "./anim-graph-test-fixtures";
 import { AnimGraphRuntime } from "./anim-graph-runtime";
 import { ScriptBreakpoints, type BreakpointHit } from "./script-breakpoints";
 import type { SlotClipLoad, SlotClipLoader } from "./script-host";
@@ -24,6 +25,7 @@ function setup(document: AnimGraphDocument, count = 1, breakpoints = new ScriptB
   });
   const gate = { canTick: true, playAnimationOwns: false };
   const invokeAnimEvent = vi.fn();
+  const invokeAnimRule = vi.fn();
   const setSpriteClip = vi.fn();
   const playEventSound = vi.fn();
   const spawnEventParticles = vi.fn();
@@ -36,7 +38,7 @@ function setup(document: AnimGraphDocument, count = 1, breakpoints = new ScriptB
     slot: (actor) => actors.indexOf(actor),
     hasRenderSlot: () => true,
     playAnimationOwns: () => gate.playAnimationOwns,
-    scripts: () => ({ invokeAnimEvent, invokeAnimRule: vi.fn(), invokeAnimPose: vi.fn() }),
+    scripts: () => ({ invokeAnimEvent, invokeAnimRule, invokeAnimPose: vi.fn() }),
     setSpriteClip,
     breakpoints: () => breakpoints,
     frameTrace: () => null,
@@ -46,7 +48,7 @@ function setup(document: AnimGraphDocument, count = 1, breakpoints = new ScriptB
     applyRootMotion,
   });
   runtime.register("graph", document);
-  return { actors, applyRootMotion, emitted, gate, invokeAnimEvent, playEventSound, runtime, setSpriteClip, spawnEventParticles };
+  return { actors, applyRootMotion, emitted, gate, invokeAnimEvent, invokeAnimRule, playEventSound, runtime, setSpriteClip, spawnEventParticles };
 }
 
 describe("AnimGraphRuntime", () => {
@@ -531,7 +533,7 @@ describe("AnimGraphRuntime slots", () => {
     expect(clocks.data[4]).toBeCloseTo(1, 5);
   });
 
-  it("culls off-screen whenVisible evaluation for side-effect-free graphs and catches up with deferredDt on re-entry", () => {
+  it("sends no off-screen whenVisible clocks for side-effect-free graphs, and the current ones on re-entry", () => {
     const document = createDefaultAnimGraph();
     const { actors, emitted, runtime } = setup(document);
     actors[0]!.components[0]!.setVariable("tickMode", "whenVisible");
@@ -545,7 +547,7 @@ describe("AnimGraphRuntime slots", () => {
     runtime.tick(0.1);
     expect(emitted).toHaveLength(1);
 
-    // Return slot 0 to view: accumulated deferredDt (0.2s) + current tick (0.1s) catches phase up to 0.4s.
+    // Return slot 0 to view: 0.1 s seen, 0.2 s unseen and this tick are 0.4 s.
     runtime.setVisibility(new Uint32Array([1]), 0);
     runtime.tick(0.1);
     expect(emitted).toHaveLength(2);
@@ -553,7 +555,7 @@ describe("AnimGraphRuntime slots", () => {
     expect(clocks?.type).toBe("animClocks");
     if (clocks?.type === "animClocks") expect(clocks.data[1]).toBeCloseTo(0.4, 5);
 
-    // A graph with state/clip events is never culled off-screen so notifies still fire.
+    // A graph with state/clip events keeps sending its clocks off-screen.
     const withEvents = createDefaultAnimGraph();
     withEvents.stateMachine.states[0]!.events = { enter: "Started" };
     const ev = setup(withEvents);
@@ -563,7 +565,7 @@ describe("AnimGraphRuntime slots", () => {
     ev.runtime.tick(0.1);
     expect(ev.emitted).toHaveLength(2);
 
-    // A Blend Space whose sample carries clip events or root motion must NOT be culled off-screen.
+    // A Blend Space whose sample carries clip events or root motion keeps sending its clocks off-screen too.
     const makeBlendSpaceDoc = (sampleExtra: Record<string, unknown>) => {
       const doc = createDefaultAnimGraph();
       doc.stateMachine.states[0]!.stateGraph.nodes.push({
@@ -594,13 +596,60 @@ describe("AnimGraphRuntime slots", () => {
     bsRootMotion.runtime.tick(0.1);
     expect(bsRootMotion.emitted).toHaveLength(2);
 
-    // A Blend Space without events or root motion IS still culled off-screen.
+    // A Blend Space without events or root motion sends none off-screen.
     const bsPlain = setup(makeBlendSpaceDoc({}));
     bsPlain.actors[0]!.components[0]!.setVariable("tickMode", "whenVisible");
     bsPlain.runtime.tick(0.1);
     bsPlain.runtime.setVisibility(new Uint32Array([0]), 0);
     bsPlain.runtime.tick(0.1);
     expect(bsPlain.emitted).toHaveLength(1);
+  });
+
+  it("runs an off-screen When Visible State Machine as Always does, sending no pose clocks until it is seen", () => {
+    const document = createDefaultAnimGraph();
+    const attackId = document.stateMachine.states[0]!.id;
+    document.stateMachine.states[0]!.name = "Attack";
+    setStateClip(document, attackId, { assetGuid: "slash", clipName: "slash", durationMs: 10_000, loop: true });
+    addClipState(document, "rest", "Rest", { assetGuid: "rest", clipName: "rest", durationMs: 10_000, loop: true });
+    addTransition(document, "attack-rest", attackId, "rest", 0.2);
+    let attackOver = false;
+    const start = (tickMode: string) => {
+      const made = setup(document);
+      made.invokeAnimRule.mockImplementation(() => ({ enter: attackOver, exit: true }));
+      const component = made.actors[0]!.components[0]!;
+      component.setVariable("tickMode", tickMode);
+      return { ...made, stateName: () => made.runtime.getCurrentState(component)?.name };
+    };
+    const always = start("always");
+    const unseen = start("whenVisible");
+    /** Ticks both graphs, which must stay in the same state at the same time, and returns what the unseen one sent. */
+    const tick = () => {
+      const sent = unseen.emitted.length;
+      always.runtime.tick(0.1);
+      unseen.runtime.tick(0.1);
+      expect(unseen.runtime.traceStates()[0]!.state).toEqual(always.runtime.traceStates()[0]!.state);
+      return unseen.emitted.slice(sent);
+    };
+    tick();
+    unseen.runtime.setVisibility(new Uint32Array([0]), 0);
+    expect(tick()).toEqual([]);
+    expect(unseen.stateName()).toBe("Attack");
+
+    // The transition fires unseen. Only the change is sent, marked for render to hold; none of the ticks after it are.
+    attackOver = true;
+    const change = tick();
+    expect(unseen.stateName()).toBe("Rest");
+    expect(change).toEqual([expect.objectContaining({ type: "animState", stateId: "rest", whenVisible: true })]);
+    for (let i = 0; i < 3; i++) tick();
+    const settled = unseen.emitted.at(-1);
+    expect(settled?.type === "animState" ? settled.layers?.map((layer) => layer.clipAssetGuid) : null).toEqual(["rest"]);
+    for (let i = 0; i < 5; i++) expect(tick()).toEqual([]);
+
+    // Seen again: the first tick sends exactly what Always sends, 0.9 s (the ticks since it entered) into Rest's 10 s clip.
+    unseen.runtime.setVisibility(new Uint32Array([1]), 0);
+    const [clocks] = tick();
+    expect(clocks).toEqual(always.emitted.at(-1));
+    expect(clocks?.type === "animClocks" ? clocks.data[3] : null).toBeCloseTo(0.09, 5);
   });
 
   it("starts a slot play or a jumped-to state at its start after off-screen time, which only what already played gets", () => {
