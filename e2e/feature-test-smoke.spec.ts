@@ -60,6 +60,11 @@ test("the Feature Test main scene loads in the editor and in Play without sessio
   await createFeatureTestProject(page);
   await openFeatureTestScene(page, "main");
   await clickPlayAndWaitForOverlay(page);
+  // The starter's Game Instance runs `ft_stats` 1.75 s into the game and prints what it counted. How long after the load
+  // that is depends on the quality level and the machine, and a Play closed while the command's Class still loads ends
+  // the command as failed, which the starter asserts on. Watched from here, as the print leaves the screen again.
+  const statsPrinted = page.getByText("FeatureTest score").first()
+    .waitFor({ state: "attached", timeout: PLAY_LOAD_MS + 60_000 }).then(() => true, () => false);
   // A failed presentation ends Play by itself. "loaded" counts only after the load was seen running.
   let outcome: Awaited<ReturnType<typeof playLoad>> = null;
   let started = false;
@@ -71,6 +76,7 @@ test("the Feature Test main scene loads in the editor and in Play without sessio
   let splitting: string[] | null = null;
   let layers: LayerBatches | null = null;
   if (outcome === "loaded") {
+    expect(await statsPrinted, "the starter's ft_stats command prints its counts").toBe(true);
     await page.waitForTimeout(PLAY_MS);
     // The starter draws every kind of light, a sky, reflection probes and Materials of every kind: what splits its
     // shaders into several programs is what would split a game's.
