@@ -7,13 +7,14 @@ import { newAssetGuid } from "../guid";
 import { sniffSourceImageSize } from "../image-size";
 import { shouldCompressTexture } from "../texture-compression";
 import { MATERIAL_PAYLOAD_VERSION } from "../migration";
-import { cookGeneratedCollisionFromTriangles } from "../simple-collision";
+import { cookGeneratedCollisionFromTriangles, type ModelSimpleCollider } from "../simple-collision";
 import { normalizeModelPayload, DEFAULT_MODEL_IMPORT_SCALE } from "../model-payload";
 import { normalizeSkeletonPayload } from "../skeleton-payload";
 import { findMatchingSkeleton } from "../skeleton-match";
 import { nextCopyName } from "../unique-names";
 import type { ImportOptions, ImportResult } from "./types";
 import { baseName, extensionOf } from "./util";
+import { takeGltfCollision } from "./gltf-collision";
 import { importedGltfMaterial } from "./gltf-material";
 import { assertImageSizeWithinLimits } from "./image";
 import {
@@ -68,23 +69,33 @@ export async function importModel(
   const mime =
     ingested.mime || MIME_BY_EXTENSION[extension] || "application/octet-stream";
 
+  const importScale =
+    typeof options.modelImportScale === "number" &&
+    Number.isFinite(options.modelImportScale) &&
+    options.modelImportScale > 0
+      ? options.modelImportScale
+      : DEFAULT_MODEL_IMPORT_SCALE;
+  // The colliders and occluder read the geometry synchronously and decode meshopt data, so the import waits for the
+  // decoder first.
+  await gltfGeometryDecodersReady();
+  // The file's own collision leaves the source before anything reads what the Model draws.
+  const source = takeGltfCollision(ingested.bytes, importScale);
+
   const browse =
     mime === "model/gltf+json"
-      ? parseGltfJsonForBrowse(new TextDecoder().decode(ingested.bytes))
-      : parseGlbForBrowse(ingested.bytes);
+      ? parseGltfJsonForBrowse(new TextDecoder().decode(source.bytes))
+      : parseGlbForBrowse(source.bytes);
 
   if (!browse) {
     throw new Error(UNSUPPORTED_MODEL_FORMAT);
   }
-  // The collider and occluder read the geometry synchronously and decode meshopt data, so the import waits for the
-  // decoder first.
-  await gltfGeometryDecodersReady();
   return importFromBrowse(
     name,
     mime,
-    ingested.bytes,
+    source.bytes,
     browse,
-    options.modelImportScale,
+    importScale,
+    source.colliders,
     options.skeletons,
   );
 }
@@ -100,7 +111,8 @@ function importFromBrowse(
   mime: string,
   bytes: Uint8Array,
   browse: GlbBrowseParse,
-  modelImportScale?: number,
+  importScale: number,
+  fileColliders: readonly ModelSimpleCollider[],
   skeletons: ImportOptions["skeletons"] = [],
 ): ImportResult[] {
   const results: ImportResult[] = [];
@@ -263,22 +275,18 @@ function importFromBrowse(
       ? browse.materials.map((material) => material.name)
       : materialGuids.map(() => "Material");
 
-  const importScale =
-    typeof modelImportScale === "number" &&
-    Number.isFinite(modelImportScale) &&
-    modelImportScale > 0
-      ? modelImportScale
-      : DEFAULT_MODEL_IMPORT_SCALE;
   // Rest-pose geometry is read once for the collider and the occluder. A
   // skinned model's vertices leave their rest pose, so it gets neither, and a
   // model whose clips move its meshes gets no occluder, which stays at rest.
   // Geometry the read cannot decode (Draco, malformed) gets a placeholder box
   // the size of the Model's declared bounds, and no occluder: an occluder must
   // lie inside the surface, which bounds do not.
+  // Collision the file itself carries stands in for the generated collider, for a skinned model too (at rest).
   const read = skeletonGuid == null ? readGltfTriangles(bytes, importScale) : null;
   const triangles = read?.triangles ?? null;
-  const simpleColliders =
-    read
+  const simpleColliders = fileColliders.length > 0
+    ? fileColliders
+    : read
       ? [cookGeneratedCollisionFromTriangles(triangles, {
           placeholderBounds: read.problem ? readGltfPositionBounds(bytes, importScale) : null,
         })]
@@ -306,6 +314,7 @@ function importFromBrowse(
         skeletonGuid,
         importScale,
         simpleColliders,
+        fileCollision: fileColliders.length > 0,
         occluder,
       }),
     } as Record<string, unknown>,

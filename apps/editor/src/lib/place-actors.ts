@@ -1,3 +1,4 @@
+import { modelStartsWithCollision } from "@haptic/assets";
 import { isClassAssetType } from "@haptic/core";
 import { clearScenePropertyReferences, remapScenePropertyReferences } from "@haptic/core";
 import {
@@ -77,6 +78,8 @@ export type PlaceActorKind =
       path?: string;
       assetType?: string;
       classId?: string;
+      /** A Model whose file carried collision: its Mesh starts at Use Simple Collision in a 3D physics world. */
+      startsWithCollision?: boolean;
       /** A Class asset's bases, most specific first, for the icon the Content Browser shows. */
       ancestry?: string[];
       components?: SerializedComponent[];
@@ -322,6 +325,7 @@ export function projectPlaceActors(
       name: string;
       type?: string;
       parentClass?: string | null;
+      payload?: Record<string, unknown>;
     };
   }>,
   prefabForGuid?: (guid: string) => SerializedComponent[] | undefined,
@@ -373,6 +377,7 @@ export function projectPlaceActors(
         ...(asset.header.type === "Class"
           ? { ancestry: walkAncestry(asset.header.parentClass ?? "Object", parentOf) }
           : {}),
+        ...(asset.header.type === "Model" && modelStartsWithCollision(asset.header.payload) ? { startsWithCollision: true } : {}),
         components: prefabForGuid?.(asset.header.guid),
       },
     }));
@@ -802,7 +807,8 @@ export function spawnPlacedActor(
         ],
       }));
     }
-    const component = createMeshComponent(`${id}-mesh`, "box");
+    const collides = kind.startsWithCollision && !overlay && scene.settings.physicsWorld === "3d";
+    const component = createMeshComponent(`${id}-mesh`, "box", collides ? "simple" : "none");
     component.properties.assetGuid = kind.guid;
     return finish(createActor(id, kind.name, { transform, components: [component] }));
   }

@@ -17,7 +17,7 @@ Select an actor, then choose **Add Component > Rendering > Mesh**. You can also 
 | Mesh Kind | Box, Sphere, Cylinder, Plane or Ground. Shown only while no Asset is set. Default Box. |
 | Asset | A [Model](../assets/model.md). It replaces the built-in shape. |
 | Material | A Material or Material Instance. With a Model, the default is the Model's own materials. |
-| Collision | **Use Simple Collision**, **Use Complex Collision** or **No Collision**. Default No Collision. 3D physics only. |
+| Collision | **Use Simple Collision**, **Use Complex Collision** or **No Collision**. Default No Collision, or Use Simple Collision when you place a Model whose file has [collision meshes](../assets/model.md#collision-meshes). 3D physics only. |
 | Layer | The collision layer this mesh is on. Shown when Collision is on. |
 | Collision Preset | A project Collision Preset (default **Default**) or **Custom**; Layer and Collision Responses are read only unless Custom. Shown when Collision is on. |
 | Collision Responses | Ignore, Overlap or Block for every layer. Shown when Collision is on. |
@@ -31,7 +31,7 @@ Select an actor, then choose **Add Component > Rendering > Mesh**. You can also 
 - Works in world scenes and in Scene Layers.
 - Simple collision uses the Model's simple colliders, or the built-in shape for a primitive. Complex collision uses the visible triangles in the rest pose and does not follow skeletal animation. A negative (mirrored) scale collides like the mirrored mesh.
 - Complex collision cannot read a Model whose meshes are Draco-compressed. Such a Mesh has no collision, and Play and Preview Build show a warning. Export the model without Draco compression and import it again. Meshopt-compressed meshes collide normally.
-- A Model with a skeleton starts with no simple colliders, so **Use Simple Collision** produces no collision for it. Add shapes under the Model's **Colliders**, or use **Use Complex Collision**. Compiler Results warns about this.
+- A Model whose file has [collision meshes](../assets/model.md#collision-meshes) uses them as its simple colliders. Another Model with a skeleton starts with none, so **Use Simple Collision** produces no collision for it. Add shapes under the Model's **Colliders**, or use **Use Complex Collision**. Compiler Results warns about this.
 - A Mesh with collision on is solid without a Rigid Body. Add a [Rigid Body](rigid-body.md) to make it move. A [Collider](collider.md) on the same actor adds its shape to the Mesh's body, for example as a trigger volume.
 - **No Collision** makes no body. A Collider on that actor then needs a Rigid Body.
 - Mesh collision works only in a 3D physics world. In a 2D scene the **Collision** setting is hidden, the Mesh does not collide, and Compiler Results warns when it was left on.

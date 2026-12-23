@@ -95,7 +95,7 @@ export function AddComponentMenu({
   const recentIds = useRecentlyUsedIds("component");
   const recordRecentlyUsed = useRecordRecentlyUsed("component");
   const offered = useMemo(
-    () => [...addableComponentsForHost({ overlay, physicsWorld }), ...addableProjectItemsForHost(projectItems, { overlay })],
+    () => [...addableComponentsForHost({ overlay, physicsWorld }), ...addableProjectItemsForHost(projectItems, { overlay, physicsWorld })],
     [overlay, physicsWorld, projectItems],
   );
   const items = useMemo(() => {

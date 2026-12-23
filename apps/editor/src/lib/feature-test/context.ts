@@ -136,6 +136,8 @@ export interface FeatureTestAssets {
   };
   /** Holiday Pack Model guids by file stem. */
   models: Record<FeatureTestHolidayModel, string>;
+  /** `present-a-cube` imported with its two meshes named a second time as `UBX_` collision. */
+  collisionPresent: string;
   /** Rigid node Animation guids imported with `cabin-door-rotate`, keyed by clip name. */
   doorAnimations: Record<string, string>;
   /** Basic 3D Mannequin import (Model, hierarchy Skeleton, 27 clips, idle Anim Graph, Class). */
@@ -382,6 +384,7 @@ function emptyAssets(): FeatureTestAssets {
       spriteSheet: "",
     },
     models: {} as Record<FeatureTestHolidayModel, string>,
+    collisionPresent: "",
     doorAnimations: {},
     mannequin: {
       modelGuid: "",

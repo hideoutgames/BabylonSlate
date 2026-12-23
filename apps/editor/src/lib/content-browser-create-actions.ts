@@ -14,6 +14,7 @@ import {
   createDefaultTilemapPayload,
   type ImportResult,
   type TilesetPayload,
+  modelStartsWithCollision,
 } from "@haptic/assets";
 import {
   createDataDefinitionAsset,
@@ -167,13 +168,16 @@ export function buildTextureMaterialAssetResult(group: MaterialTextureGroup, gui
 /** Asset types Create Actor turns into components. */
 export const ACTOR_SOURCE_TYPES: ReadonlySet<string> = new Set(["Model", "Sprite", "ParticleSystem"]);
 
+/** What {@link componentsForAssets} reads of an asset's header. */
+type ComponentSourceHeader = { guid: string; type: string; payload?: Record<string, unknown> };
+
 /**
  * One component per asset, as placing it in a scene makes: a Mesh for a
  * Model, a Sprite for a Sprite, a Particle (playing on start) for a Particle
  * System. Other types are skipped. Ids are stable per kind and order.
  */
 export function componentsForAssets(
-  assets: ReadonlyArray<{ guid: string; type: string }>,
+  assets: ReadonlyArray<ComponentSourceHeader>,
   idPrefix: string,
 ): SerializedComponent[] {
   const counts = new Map<string, number>();
@@ -184,7 +188,7 @@ export function componentsForAssets(
   };
   return assets.flatMap((asset): SerializedComponent[] => {
     if (asset.type === "Model") {
-      const component = createMeshComponent(nextId("mesh"), "box");
+      const component = createMeshComponent(nextId("mesh"), "box", modelStartsWithCollision(asset.payload) ? "simple" : "none");
       component.properties.assetGuid = asset.guid;
       return [component];
     }
@@ -203,8 +207,8 @@ export function componentsForAssets(
 }
 
 /** A Prefab holding one Mesh component per Model, all at its origin. */
-export function buildModelPrefabAssetResult(modelGuids: readonly string[], guid: string, name: string): ImportResult {
-  const payload = { components: componentsForAssets(modelGuids.map((model) => ({ guid: model, type: "Model" })), "prefab") };
+export function buildModelPrefabAssetResult(models: readonly ComponentSourceHeader[], guid: string, name: string): ImportResult {
+  const payload = { components: componentsForAssets(models, "prefab") };
   const result = documentAsset("Prefab", name, guid, payload);
   return { ...result, dependencies: assetHeaderDependencies("Prefab", result.payload) };
 }

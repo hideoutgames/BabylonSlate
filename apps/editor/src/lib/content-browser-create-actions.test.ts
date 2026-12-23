@@ -115,8 +115,20 @@ describe("Content Browser Create actions", () => {
     ]);
   });
 
+  it("starts a Model whose file carried collision at Use Simple Collision, and every other one without", () => {
+    const models = [
+      { guid: "rock", type: "Model", payload: { fileCollision: true, simpleColliderCount: 2 } },
+      { guid: "crate", type: "Model", payload: { simpleColliderCount: 1 } },
+      // Its author deleted the file's shapes.
+      { guid: "bare", type: "Model", payload: { fileCollision: true, simpleColliderCount: 0 } },
+    ];
+    expect(componentsForAssets(models, "actor").map(({ properties }) => properties.collisionMode)).toEqual(["simple", "none", "none"]);
+    const prefab = buildModelPrefabAssetResult(models, "props", "Rock").payload as { components: Array<{ properties: Record<string, unknown> }> };
+    expect(prefab.components.map(({ properties }) => properties.collisionMode)).toEqual(["simple", "none", "none"]);
+  });
+
   it("builds one Prefab holding every Model and depending on each", () => {
-    const result = buildModelPrefabAssetResult(["crate", "barrel"], "props", "Crate");
+    const result = buildModelPrefabAssetResult([{ guid: "crate", type: "Model" }, { guid: "barrel", type: "Model" }], "props", "Crate");
     const components = (result.payload as { components: Array<{ classId: string; properties: { assetGuid?: string } }> }).components;
     expect(components.map((component) => [component.classId, component.properties.assetGuid])).toEqual([
       ["MeshComponent", "crate"],
