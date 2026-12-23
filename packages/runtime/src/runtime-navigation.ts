@@ -836,19 +836,26 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (!id) return true;
     this.navAgentByActor.set(actor.guid, id);
     this.agentChanges++;
+    // What is known of its route was asked from where it left the crowd.
+    this.routeChecks.delete(actor.guid);
     const target = this.navTargetByActor.get(actor.guid);
-    if (target && !target.ended && this.nav.setAgentTarget(id, target)) target.revision = this.nav.navMeshRevision();
+    if (target && !target.ended) {
+      target.reachable = null;
+      target.stranded = false;
+      target.still = 0;
+      if (this.nav.setAgentTarget(id, target)) target.revision = this.nav.navMeshRevision();
+    }
     return false;
   }
 
   /**
    * A script placed the actor (Set Actor Location, Teleport, Move Character): the crowd goes on from there toward the
-   * same destination instead of putting it back. A turn alone leaves the agent, and physics places a dynamic one.
+   * same destination instead of putting it back. A turn alone leaves the agent.
    */
   placeAgent(actor: Actor): void {
     const nav = this.nav;
     const agentId = this.navAgentByActor.get(actor.guid);
-    if (!nav || !agentId || this.isDynamicNavActor(actor) || this.host.world().findActor(actor.guid) !== actor) return;
+    if (!nav || !agentId || this.host.world().findActor(actor.guid) !== actor) return;
     const placed = this.navActorWorldPosition(actor);
     const at = nav.agentPosition(agentId);
     if (at) {
@@ -874,9 +881,6 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const walk = this.navTargetByActor.get(actor.guid);
     const joined = this.navAgentByActor.get(actor.guid);
     if (!walk || walk.ended || !joined) return;
-    this.routeChecks.delete(actor.guid);
-    walk.still = 0;
-    walk.stranded = false;
     walk.reachable = this.checkRoute(nav, actor, joined, walk);
   }
 
