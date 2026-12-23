@@ -1,3 +1,4 @@
+import type { SerializedComponent } from "@haptic/core";
 import {
   act,
   cleanup,
@@ -482,6 +483,27 @@ describe("chrome Compile", () => {
 
     await waitFor(() => expect(state.setDiagnostics).toHaveBeenCalledOnce());
     expect(state.setDiagnostics).toHaveBeenCalledWith([]);
+  });
+
+  it("counts a parent Class's Rigid Body for the focused class's own Collider", async () => {
+    const compile = async (parentComponents: SerializedComponent[]) => {
+      const classAsset = (name: string, parentClass: string) => ({ path: `assets/${name}.class.hasset`, header: { guid: name, type: "Class", name, parentClass } });
+      const assets = [classAsset("Base", "Actor"), classAsset("Hero", "Base")];
+      const find = (test: (asset: (typeof assets)[number]) => boolean) => assets.find(test);
+      state.registry = { generation: 1, list: () => assets, getByPath: (path: string) => find((asset) => asset.path === path), getByGuid: (guid: string) => find((asset) => asset.header.guid === guid) } as never;
+      const graph = (name: string, components: SerializedComponent[]): OpenDocument =>
+        ({ ...openDocument(name, createDocumentRef("graph", `assets/${name}.class.hasset`)), content: { nodes: [], edges: [], components } });
+      state.activeId = "Hero";
+      state.documents = [graph("Base", parentComponents), graph("Hero", [{ id: "shape", classId: "ColliderComponent", properties: {} }])];
+      state.setDiagnostics.mockClear();
+      render(<Chrome />);
+      fireEvent.click(screen.getByTestId("compile-graph"));
+      await waitFor(() => expect(state.setDiagnostics).toHaveBeenCalledOnce());
+      cleanup();
+      return (state.setDiagnostics.mock.calls[0]![0] as Diagnostic[]).map((row) => row.componentId);
+    };
+    expect(await compile([])).toEqual(["shape"]);
+    expect(await compile([{ id: "body", classId: "RigidBodyComponent", properties: {} }])).toEqual([]);
   });
 });
 

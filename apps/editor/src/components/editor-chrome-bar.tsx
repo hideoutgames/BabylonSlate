@@ -111,8 +111,11 @@ import { GraphDebugInstanceSelect } from "./graph-debug-instance-select";
 import { documentGraphDebugTarget } from "../lib/graph-debug-target";
 import { useValidation } from "../context/validation-context";
 import type { OpenDocument } from "../services/document-service";
-import { modelSimpleColliderCounter, physicsPairingDiagnostics } from "../lib/physics-pairing-diagnostics";
-import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
+import { classPhysicsDiagnostics, modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
+import { mergePrefabComponents } from "../lib/prefab-preview";
+import { prefabAncestors } from "../lib/prefab-component-views";
+import { classParentLookup } from "../lib/content-browser-helpers";
+import { classIdForGraphPath } from "../services/script-compiler";
 import { SettingsModal } from "./settings-modal";
 import { PackagingDialog } from "./packaging-dialog";
 import { useProvideProjectSettingsOpener } from "./project-settings-opener";
@@ -653,19 +656,18 @@ export function EditorChromeBar({
       assetRegistry,
       openDocuments.filter((doc) => doc.ref.kind === "model"),
     );
+    const assets = assetRegistry?.list() ?? [];
     const diagnostics = [
       ...result.diagnostics.filter(
         (entry) => entry.assetGuid === focused?.ref.path,
       ),
       ...(focused?.content
-        ? physicsPairingDiagnostics(
-            [
-              {
-                id: PREFAB_ROOT_ID,
-                components:
-                  (focused.content as SerializedGraph).components ?? [],
-              },
-            ],
+        ? classPhysicsDiagnostics(
+            (focused.content as SerializedGraph).components,
+            mergePrefabComponents(
+              prefabAncestors(classIdForGraphPath(focused.ref.path), classParentLookup(assets), assets, openDocuments),
+              (focused.content as SerializedGraph).components ?? [],
+            ),
             { assetGuid: focused.ref.path, graphId: focused.id, modelSimpleColliderCount },
           )
         : []),

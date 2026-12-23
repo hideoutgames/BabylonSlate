@@ -1,3 +1,5 @@
+import type { SerializedComponent } from "@haptic/core";
+import { PREFAB_ROOT_ID } from "./prefab-preview";
 import { diagnostic, type Diagnostic } from "@haptic/scripting";
 import { modelSimpleColliderCount, normalizeModelPayload, type AssetRegistry } from "@haptic/assets";
 import {
@@ -24,6 +26,20 @@ export function modelSimpleColliderCounter(
     const open = openModels.find((doc) => doc.ref.path === asset.path);
     return open ? normalizeModelPayload(open.content).simpleColliders.length : modelSimpleColliderCount(asset.header.payload ?? {});
   };
+}
+
+/**
+ * Pairing warnings for a Class's prefab: its whole lineage's components (`merged`) decide them, so an inherited Rigid
+ * Body counts, and only those about a component of its own (`own`) are its rows; an ancestor reports the rest.
+ */
+export function classPhysicsDiagnostics(
+  own: readonly SerializedComponent[] | undefined,
+  merged: readonly SerializedComponent[],
+  options: Parameters<typeof physicsPairingDiagnostics>[1],
+): Diagnostic[] {
+  const ids = new Set(own?.map((component) => component.id));
+  return physicsPairingDiagnostics([{ id: PREFAB_ROOT_ID, components: [...merged] }], options)
+    .filter((row) => ids.has(row.componentId ?? ""));
 }
 
 /**
