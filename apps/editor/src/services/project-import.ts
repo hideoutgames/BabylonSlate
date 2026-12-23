@@ -1,5 +1,5 @@
 import { unzipSync } from "fflate";
-import { isZipArchive, withoutGitRepositoryData, type ProjectTreeFile } from "@haptic/assets";
+import { isZipArchive, withoutGitRepositoryData, zipEntryPath, type ProjectTreeFile } from "@haptic/assets";
 
 export const PROJECT_IMPORT_LIMIT = 200 * 1024 * 1024;
 
@@ -21,7 +21,7 @@ export function readProjectArchive(bytes: Uint8Array): ProjectTreeFile[] {
   return normalizeImportedProject(
     Object.entries(archive)
       .filter(([path]) => !path.endsWith("/"))
-      .map(([path, data]) => ({ path, data })),
+      .map(([name, data]) => ({ path: zipEntryPath(name), data })),
   );
 }
 

@@ -1,6 +1,6 @@
 import { newGuid, type ProjectStorage } from "@haptic/core";
 import { Unzip, UnzipInflate, unzipSync } from "fflate";
-import { encodeProjectZip, readProjectTree, writeProjectTree, type ProjectTreeFile } from "./hproject";
+import { encodeProjectZip, readProjectTree, writeProjectTree, zipEntryPath, type ProjectTreeFile } from "./hproject";
 import { discoverEngineExtensions, discoverProjectExtensions, type ExtensionDescriptor } from "./extension-host";
 import { decodeExtensionSettings, encodeExtensionSettings, EXTENSIONS_DIR, EXTENSION_MANIFEST_FILE, EXTENSION_MANIFEST_MAX_BYTES, isExtensionCodePath, isExtensionPackagePath, type ExtensionSettings } from "./extension-settings";
 import { isZipArchive } from "./importers/zip-import";
@@ -118,7 +118,7 @@ export function unzipExtensionArchive(bytes: Uint8Array, maxExpandedBytes = MAX_
   try {
     unzipSync(bytes, { filter(file) {
       if (file.name.endsWith("/") && file.originalSize === 0) return false;
-      declaredPath(file.name);
+      declaredPath(zipEntryPath(file.name));
       declaredBytes += Math.max(file.originalSize, file.size);
       if (declaredBytes > maxExpandedBytes ||
           (file.name === EXTENSION_MANIFEST_FILE && file.originalSize > EXTENSION_MANIFEST_MAX_BYTES)) {
@@ -150,14 +150,15 @@ export function unzipExtensionArchive(bytes: Uint8Array, maxExpandedBytes = MAX_
         if (!final) return;
         // A folder entry carries no data; one with data is checked as a file and refused.
         if (file.name.endsWith("/") && size === 0) return;
-        checkPath(file.name);
+        const path = zipEntryPath(file.name);
+        checkPath(path);
         const joined = new Uint8Array(size);
         let offset = 0;
         for (const chunk of chunks) {
           joined.set(chunk, offset);
           offset += chunk.byteLength;
         }
-        files.push({ path: file.name, data: joined });
+        files.push({ path, data: joined });
       } catch (cause) {
         failure = cause;
         file.terminate();

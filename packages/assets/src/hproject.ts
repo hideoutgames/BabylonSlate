@@ -116,10 +116,23 @@ export function encodeProjectZip(files: ProjectTreeFile[]): Uint8Array {
   return zipSync(record, { level: 6, mtime: SAFE_ZIP_MTIME });
 }
 
+/**
+ * An entry's path as `fflate` gives it, with a UTF-8 name read as one. A ZIP can write UTF-8 without the flag that
+ * marks it (macOS Finder does), and `fflate` reads such a name byte for byte.
+ */
+export function zipEntryPath(name: string): string {
+  if (!/^[\0-\xff]*[\x80-\xff][\0-\xff]*$/.test(name)) return name;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(name, (char) => char.charCodeAt(0)));
+  } catch {
+    return name;
+  }
+}
+
 export function decodeProjectZip(bytes: Uint8Array): ProjectTreeFile[] {
   const record = unzipSync(bytes);
   return Object.entries(record)
-    .map(([path, data]) => ({ path, data }))
+    .map(([name, data]) => ({ path: zipEntryPath(name), data }))
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 
