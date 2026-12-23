@@ -1294,8 +1294,10 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     return a && b ? colliderPairResponse(a, b) : "ignore";
   }
 
-  private isCharacterBody(bodyId: string): boolean {
-    for (const character of this.characters.values()) if (character.desc.bodyId === bodyId) return true;
+  /** Whether a character controller alone moves the body: a Dynamic one still simulates between its moves. */
+  private isCharacterBody(body: BodyRecord): boolean {
+    if (body.desc.motionType === "dynamic") return false;
+    for (const character of this.characters.values()) if (character.desc.bodyId === body.desc.id) return true;
     return false;
   }
 
@@ -1332,8 +1334,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     // A character controller stops its capsule a skin short of every surface, so it never touches a Static or
     // Kinematic body; Rapier's contact margin would still report one once it arrives fast. As on Havok, no hit.
     if (response !== "overlap" && started &&
-      ((this.isCharacterBody(bodyA.desc.id) && bodyB.desc.motionType !== "dynamic") ||
-        (this.isCharacterBody(bodyB.desc.id) && bodyA.desc.motionType !== "dynamic"))) return;
+      ((this.isCharacterBody(bodyA) && bodyB.desc.motionType !== "dynamic") ||
+        (this.isCharacterBody(bodyB) && bodyA.desc.motionType !== "dynamic"))) return;
     if (response === "overlap") {
       if (started) {
         if (this.triggerPairs.has(key)) {

@@ -381,4 +381,30 @@ describe("overlaps Havok does not report as a body enters the world", () => {
       expect(more).toEqual([]);
     } finally { backend.dispose(); }
   });
+
+  it.each(["3d", "2d"] as const)("in %s keeps reporting a Dynamic body's hits after Move Character moved it", async (kind) => {
+    const hits = async (moved: boolean) => {
+      const backend = await createPhysicsBackend({ kind, gravity: { x: 0, y: -9.81 * M, z: 0 } });
+      const box = (hx: number, hy: number) => kind === "3d" ? { kind: "box" as const, halfExtents: { x: hx, y: hy, z: hx } }
+        : { kind: "box2d" as const, halfExtents: { x: hx, y: hy } };
+      try {
+        spawn(backend, "floor", "static", { x: 0, y: -0.5, z: 0 }, box(5, 0.5));
+        spawn(backend, "crate", "dynamic", { x: 0, y: 1, z: 0 }, box(0.5, 0.5));
+        backend.updateBody("crate", { gravityScale: 1 });
+        if (moved) {
+          backend.createCharacterController({ id: "crate", bodyId: "crate", offset: 1, groundSnapDistance: 10 });
+          backend.moveCharacter("crate", { x: 1, y: 0, z: 0 }, 1 / 60);
+        }
+        let count = 0;
+        for (let step = 0; step < 120; step++) {
+          backend.step(1 / 60);
+          count += backend.pollContacts().filter((event) => event.kind === "hit").length;
+        }
+        return count;
+      } finally { backend.dispose(); }
+    };
+    const untouched = await hits(false);
+    expect(untouched).toBeGreaterThan(60);
+    expect(Math.abs(await hits(true) - untouched)).toBeLessThan(5);
+  });
 });
