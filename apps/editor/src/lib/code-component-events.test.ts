@@ -476,6 +476,32 @@ describe("component events in Code: other families through their engine paths, b
     expect(code.components).toEqual(["slider"]);
   });
 
+  it("keeps the object a Code Component holds in a public field through a garbage collection, as a Code Actor's field does", async () => {
+    const holder = (parent: string) => `export default class ${parent === "Actor" ? "HolderActor" : "Holder"} extends ${parent} {
+  weapon: Weapon | null = null;
+  override beginPlay() {
+    this.weapon = Engine.Object.createObject(Weapon) as Weapon;
+    Engine.Object.collectGarbage();
+  }
+  override tick() {
+    this.log(\`${parent} \${Engine.Actor.isValid(this.weapon!)}\`);
+  }
+}
+`;
+    const scripts = await compiled([
+      { name: "Weapon", parent: "Object", source: "export default class Weapon extends Object {}\n" },
+      { name: "Holder", parent: "ActorComponent", source: holder("ActorComponent") },
+      { name: "HolderActor", parent: "Actor", source: holder("Actor") },
+    ]);
+    const { values, errors } = await scene(scripts, [
+      createActor("a", "A", { classId: "HolderActor" }),
+      createActor("b", "B", { components: [{ id: "holder", classId: "CodeComponent", properties: { codeGuid: "Holder" } }] }),
+    ]);
+    expect(errors).toEqual([]);
+    // Begin Play's collection ran at the end of the first tick: the second tick reads both fields.
+    expect(values.slice(-2)).toEqual(["Actor true", "ActorComponent true"]);
+  });
+
   it("runs click with no component when a pointer names none of a Scene Layer actor's buttons, as an unbound Event On Click", async () => {
     const run = async (scripts: ScriptBundleEntry[]) => {
       const layer = createDefaultSceneLayer();

@@ -109,6 +109,11 @@ type CodeInstance = TickIntervalSchedule & {
   graphOverridden?: { codeClass: CodeClass; names: ReadonlySet<string> };
 };
 
+/** Whether two compiled scripts are the same data (a host may send an unchanged script again as a new message). */
+function sameScript(a: CompiledScript, b: CompiledScript): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
 /** A new instance's state, its Tick Interval schedule not started. */
 function codeInstance(instance: Record<string, unknown>, className: string, graphOverridden?: CodeInstance["graphOverridden"]): CodeInstance {
   return { instance, tickIntervalElapsed: 0, tickIntervalRemaining: 0, tickIntervalScheduled: 0, className, ...(graphOverridden ? { graphOverridden } : {}) };
@@ -144,6 +149,10 @@ export class CodeClassTable {
   private detached = new WeakMap<EngineObject, Map<string, CodeInstance>>();
   private statics = new Map<string, CodeInstance>();
   private readonly bases = new Map<string, CodeClass>();
+  /** Every script of the loaded union (Code and graph) per class id, in load order: what `replace` compares the next one with. */
+  private loaded = new Map<string, LoadedScript[]>();
+  /** The scripts of the classes removed since the last reload: a class that comes back changed is a reload. */
+  private readonly retired = new Map<string, readonly CompiledScript[]>();
   /** The calls in progress, innermost last, with the instance each runs on. */
   private readonly stack: Array<{ ctx: ScriptContext; instance: object }> = [];
   /** Contexts of `async` methods still running, per instance, newest last. */
@@ -203,13 +212,23 @@ export class CodeClassTable {
   }
 
   /**
-   * The Code classes of a loaded union. Built classes and instances are dropped, so after a reload
-   * every object makes a new instance of its new class on its next call; its fields keep their
-   * values, which live in the object's variables.
+   * The Code classes of a loaded union; returns whether it was a reload. A union that only adds or removes whole
+   * classes (a Class loaded on demand during Play, a released source) changes nothing an object already runs, so
+   * built classes, instances, delegates and waiting `async` methods stay. Anything else is a reload: built classes
+   * and instances are dropped, so every object makes a new instance of its new class on its next call; its fields
+   * keep their values, which live in the object's variables.
    */
-  replace(loaded: Iterable<LoadedScript>): void {
+  replace(loaded: Iterable<LoadedScript>): boolean {
     const entries = new Map<string, CodeEntry>();
     const list = [...loaded];
+    const previous = this.loaded;
+    this.loaded = new Map();
+    for (const entry of list) {
+      const scripts = this.loaded.get(entry.script.classId);
+      if (scripts) scripts.push(entry);
+      else this.loaded.set(entry.script.classId, [entry]);
+    }
+    const removed = this.removedBy(previous, list);
     for (const { script, exports } of list) {
       const define = exports[CODE_DEFINE_EXPORT];
       if (!script.code || typeof define !== "function") continue;
@@ -232,11 +251,19 @@ export class CodeClassTable {
       });
     }
     this.entries = entries;
+    this.engineMemberNames = new Set(list.flatMap(({ script }) => script.code?.engineMembers ?? []));
+    if (removed) {
+      for (const classId of removed) {
+        this.classes.delete(classId);
+        this.graphChildClasses.delete(classId);
+        this.statics.delete(classId);
+      }
+      return false;
+    }
     // Functions passed as events belong to the classes this replaces: their timers end (`EventDelegate.live`).
     this.generation++;
     this.delegates = new WeakMap();
     this.dispatchers.clear();
-    this.engineMemberNames = new Set(list.flatMap(({ script }) => script.code?.engineMembers ?? []));
     this.classes = new Map();
     this.graphChildClasses = new Map();
     this.instances = new WeakMap();
@@ -244,6 +271,35 @@ export class CodeClassTable {
     this.statics = new Map();
     this.asyncContexts = new WeakMap();
     this.engineReceivers = new WeakMap();
+    this.retired.clear();
+    return true;
+  }
+
+  /**
+   * The class ids `list` no longer loads, when that and new classes are all it changes; null for a reload: a class
+   * still loaded has other scripts, another module or other compiled data, or its parent's scripts are gone.
+   */
+  private removedBy(previous: ReadonlyMap<string, readonly LoadedScript[]>, list: readonly LoadedScript[]): ReadonlySet<string> | null {
+    if (list.length === 0) return null;
+    // `ScriptHost.replaceScripts` reuses the exports of an unchanged module.
+    const same = (a: LoadedScript, b: LoadedScript) => a.exports === b.exports && sameScript(a.script, b.script);
+    for (const [classId, scripts] of this.loaded) {
+      const before = previous.get(classId);
+      if (before) {
+        if (before.length !== scripts.length || !scripts.every((entry, index) => same(before[index]!, entry))) return null;
+        continue;
+      }
+      // A class that comes back after its removal may still have instances (a created object's, a Behaviour Tree
+      // node's on its actor).
+      const retired = this.retired.get(classId);
+      if (retired && (retired.length !== scripts.length || !scripts.every((entry, index) => sameScript(retired[index]!, entry.script)))) return null;
+    }
+    const removed = new Set<string>();
+    for (const classId of previous.keys()) if (!this.loaded.has(classId)) removed.add(classId);
+    for (const entry of list) if (entry.script.parentClassId !== undefined && removed.has(entry.script.parentClassId)) return null;
+    for (const classId of removed) this.retired.set(classId, previous.get(classId)!.map((entry) => entry.script));
+    for (const classId of this.loaded.keys()) this.retired.delete(classId);
+    return removed;
   }
 
   clear(): void {
