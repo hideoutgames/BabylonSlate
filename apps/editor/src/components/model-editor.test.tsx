@@ -348,6 +348,28 @@ describe("ModelColliders", () => {
     expect(screen.getByTestId("model-collider-gizmo-scale")).toBeTruthy();
   });
 
+  it("lists an imported triangle shape, moves it with its triangles, and offers no way to add an empty one", () => {
+    const arch = {
+      id: "arch", name: "Arch Collision", kind: "mesh", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
+      points: [{ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }, { x: 0, y: 10, z: 0 }], indices: [0, 1, 2],
+    };
+    const onChange = vi.fn();
+    render(
+      <ModelColliderSessionProvider>
+        <ModelColliders payload={{ materialSlots: [], simpleColliders: [arch] }} onChange={onChange} />
+      </ModelColliderSessionProvider>,
+    );
+    const row = screen.getByRole("treeitem", { name: "Arch Collision" });
+    act(() => { dispatchPointerEvent(row, "pointerdown"); dispatchPointerEvent(row, "pointerup"); });
+    const x = screen.getByTestId<HTMLInputElement>("property-position-x");
+    fireEvent.change(x, { target: { value: "50" } });
+    fireEvent.blur(x);
+    expect(onChange.mock.lastCall![0].simpleColliders).toEqual([{ ...arch, position: [50, 0, 0] }]);
+    fireEvent.click(screen.getByTestId("model-add-collider"));
+    expect(screen.getByTestId("model-add-collider-generated")).toBeTruthy();
+    expect(screen.queryByTestId("model-add-collider-mesh")).toBeNull();
+  });
+
   it("cooks Generated Collision from the open Model source chunk", () => {
     render(<ColliderHarness sourceBytes={encodeTriangleGlb()} />);
     fireEvent.click(screen.getByTestId("model-add-collider"));
