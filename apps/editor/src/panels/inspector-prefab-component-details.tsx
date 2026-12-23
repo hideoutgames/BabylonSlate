@@ -313,6 +313,7 @@ export function PrefabComponentDetails({
     editors: valueRowEditors,
     variables: classVariables,
     stored: component.variables,
+    inherited: inherited?.variables,
     showAll: classVariables.length > 0,
     update: (memberId, value) => onUpdate(variableOverrideKey(memberId), value),
   })];

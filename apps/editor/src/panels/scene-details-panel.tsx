@@ -733,6 +733,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           editors: valueRowEditors,
           variables: classVariables,
           stored: component.variables,
+          inherited: template?.variables,
           showAll: classVariables.length > 0,
           update: (memberId, value) => updateComponent(variableOverrideKey(memberId), value),
         }),
