@@ -22,7 +22,7 @@ const BYTE = 5120;
 const UNSIGNED_BYTE = 5121;
 const SHORT = 5122;
 
-type Mat4 = Float64Array;
+export type Mat4 = Float64Array;
 
 function identityMat(): Mat4 {
   return new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -486,16 +486,15 @@ function appendPrimitive(
 }
 
 /**
- * Calls `visit` with every primitive of the default scene (every node when it has none) and its node's world matrix,
+ * Calls `visit` with every node of the default scene (every node when it has none), its index and its world matrix,
  * as the cook reads them: a node reached twice (through a cycle, or from two parents) once, a node scaled to nothing on
  * every axis skipped with its children, and a hierarchy deeper than {@link GLTF_MAX_NODE_DEPTH} an import limit.
  */
-function forEachScenePrimitive(
+export function forEachSceneNode(
   json: Record<string, unknown>,
-  visit: (primitive: Record<string, unknown>, world: Mat4) => void,
+  visit: (node: Record<string, unknown>, world: Mat4, index: number) => void,
 ): void {
   const nodes = Array.isArray(json.nodes) ? json.nodes : [];
-  const meshes = Array.isArray(json.meshes) ? json.meshes : [];
   const seen = new Set<number>();
   const walk = (nodeIndex: number, parent: Mat4, depth: number): void => {
     if (seen.has(nodeIndex)) return;
@@ -504,10 +503,7 @@ function forEachScenePrimitive(
     const node = asRecord(nodes[nodeIndex]);
     if (isCollapsedNode(node)) return;
     const world = multiplyMat(parent, nodeMatrix(node));
-    if (typeof node.mesh === "number") {
-      const primitives = asRecord(meshes[node.mesh]).primitives;
-      for (const primitive of Array.isArray(primitives) ? primitives : []) visit(asRecord(primitive), world);
-    }
+    visit(node, world, nodeIndex);
     const children = Array.isArray(node.children) ? node.children : [];
     for (const child of children) {
       if (typeof child === "number") walk(child, world, depth + 1);
@@ -524,6 +520,58 @@ function forEachScenePrimitive(
   } else {
     for (let i = 0; i < nodes.length; i++) walk(i, identityMat(), 1);
   }
+}
+
+/** Mesh `meshIndex`'s primitives. */
+function meshPrimitives(json: Record<string, unknown>, meshIndex: number): Record<string, unknown>[] {
+  const primitives = asRecord((Array.isArray(json.meshes) ? json.meshes : [])[meshIndex]).primitives;
+  return Array.isArray(primitives) ? primitives.map(asRecord) : [];
+}
+
+/** Calls `visit` with every primitive {@link forEachSceneNode}'s nodes draw and its node's world matrix. */
+function forEachScenePrimitive(
+  json: Record<string, unknown>,
+  visit: (primitive: Record<string, unknown>, world: Mat4) => void,
+): void {
+  forEachSceneNode(json, (node, world) => {
+    if (typeof node.mesh !== "number") return;
+    for (const primitive of meshPrimitives(json, node.mesh)) visit(primitive, world);
+  });
+}
+
+/**
+ * One mesh's triangles under a node's world matrix, in the same space as {@link readGltfTriangles}' (Import Scale
+ * baked, X mirrored). Throws `GltfGeometryUnreadableError` for geometry it cannot read.
+ */
+export function readGltfMeshTriangles(
+  json: Record<string, unknown>,
+  bin: Uint8Array,
+  meshIndex: number,
+  world: Mat4,
+  importScale: number,
+): GltfTriangles {
+  const triangles: GltfTriangles = { positions: [], indices: [] };
+  for (const primitive of meshPrimitives(json, meshIndex)) {
+    appendPrimitive(json, bin, primitive, world, importScaleOf(importScale), triangles.positions, triangles.indices);
+  }
+  return triangles;
+}
+
+/**
+ * The corners of the boxes one mesh's POSITION accessors declare (`min` and `max`, which glTF requires), xyz per corner
+ * in {@link readGltfMeshTriangles}' space: what is known of a mesh whose data cannot be read. Empty when any is missing.
+ */
+export function readGltfMeshBoundsCorners(
+  json: Record<string, unknown>,
+  meshIndex: number,
+  world: Mat4,
+  importScale: number,
+): number[] {
+  const corners: number[] = [];
+  for (const primitive of meshPrimitives(json, meshIndex)) {
+    if (!appendBoundsCorners(json, primitive, world, importScaleOf(importScale), corners)) return [];
+  }
+  return corners;
 }
 
 /** A usable Import Scale: positive and finite, else 1. */
@@ -678,6 +726,35 @@ function positionBound(accessor: Record<string, unknown>, bound: unknown): [numb
 }
 
 /**
+ * Appends the 8 corners of the box a triangle primitive's POSITION accessor declares, moved by `world`, scaled and
+ * X mirrored; a primitive that draws no triangles adds nothing. False when its bounds are missing.
+ */
+function appendBoundsCorners(
+  json: Record<string, unknown>,
+  primitive: Record<string, unknown>,
+  world: Mat4,
+  scale: number,
+  corners: number[],
+): boolean {
+  const positionIndex = positionAccessor(primitive);
+  if (triangleMode(primitive) === null || positionIndex < 0) return true;
+  const accessor = asRecord((Array.isArray(json.accessors) ? json.accessors : [])[positionIndex]);
+  const low = positionBound(accessor, accessor.min);
+  const high = positionBound(accessor, accessor.max);
+  if (!low || !high) return false;
+  for (let corner = 0; corner < 8; corner++) {
+    const x = corner & 1 ? high[0] : low[0];
+    const y = corner & 2 ? high[1] : low[1];
+    const z = corner & 4 ? high[2] : low[2];
+    for (let axis = 0; axis < 3; axis++) {
+      const authored = (world[axis]! * x + world[4 + axis]! * y + world[8 + axis]! * z + world[12 + axis]!) * scale;
+      corners.push(axis === 0 ? 0 - authored : authored);
+    }
+  }
+  return true;
+}
+
+/**
  * The box around the default scene's triangle geometry, from each POSITION accessor's declared `min` and `max` (which
  * glTF requires) instead of its data, so it is known for geometry the cook cannot read, such as Draco. The bounds of
  * every primitive the cook would read are moved by their node's world matrix (its 8 corners, so a rotated node gets the
@@ -689,33 +766,19 @@ export function readGltfPositionBounds(bytes: Uint8Array, importScale: number): 
   if (!parsed) return null;
   const { json } = parsed;
   const scale = importScaleOf(importScale);
-  const accessors = Array.isArray(json.accessors) ? json.accessors : [];
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const corners: number[] = [];
   let complete = true;
   forEachScenePrimitive(json, (primitive, world) => {
-    const positionIndex = positionAccessor(primitive);
-    if (!complete || triangleMode(primitive) === null || positionIndex < 0) return;
-    const accessor = asRecord(accessors[positionIndex]);
-    const low = positionBound(accessor, accessor.min);
-    const high = positionBound(accessor, accessor.max);
-    if (!low || !high) {
-      complete = false;
-      return;
-    }
-    for (let corner = 0; corner < 8; corner++) {
-      const x = corner & 1 ? high[0] : low[0];
-      const y = corner & 2 ? high[1] : low[1];
-      const z = corner & 4 ? high[2] : low[2];
-      for (let axis = 0; axis < 3; axis++) {
-        const authored = (world[axis]! * x + world[4 + axis]! * y + world[8 + axis]! * z + world[12 + axis]!) * scale;
-        const value = axis === 0 ? 0 - authored : authored;
-        min[axis] = Math.min(min[axis]!, value);
-        max[axis] = Math.max(max[axis]!, value);
-      }
-    }
+    complete &&= appendBoundsCorners(json, primitive, world, scale, corners);
   });
-  return complete && min.every(Number.isFinite) && max.every(Number.isFinite) ? { min, max } : null;
+  if (!complete || corners.length === 0) return null;
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < corners.length; i++) {
+    min[i % 3] = Math.min(min[i % 3]!, corners[i]!);
+    max[i % 3] = Math.max(max[i % 3]!, corners[i]!);
+  }
+  return min.every(Number.isFinite) && max.every(Number.isFinite) ? { min, max } : null;
 }
 
 /** Unit cube GLB (size 1, centered) for importer / hull tests. */
