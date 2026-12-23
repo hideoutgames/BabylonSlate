@@ -9,11 +9,11 @@ import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-ev
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { SceneToolsProvider } from "../context/scene-tools-context";
 import { syncEditorPlayState } from "@haptic/render";
-import { createActor, createDefaultScene, createEmptyProject, engineCommandBus, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, createEmptyProject, createMeshComponent, engineCommandBus, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedComponent, type SerializedScene } from "@haptic/core";
 import { createAppSettingsStore } from "@haptic/vfs";
 import { useState } from "react";
 import { SettingsModal } from "../components/settings-modal";
-import { areaEmissionChunkId, encodeAssetDocument, readAssetDocumentHeader, type AssetRegistry, type AreaEmissionPixels } from "@haptic/assets";
+import { areaEmissionChunkId, encodeAssetDocument, readAssetDocumentHeader, textureSpriteId, type AssetRegistry, type AreaEmissionPixels } from "@haptic/assets";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { playAudioLibraryFromAssets } from "../lib/play-audio";
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
@@ -1687,6 +1687,62 @@ describe("ViewportPanel engine", () => {
       refresh();
       await waitFor(() => expect(handle.setMeshAssets).toHaveBeenCalled());
       expect([...handle.setMeshAssets.mock.calls.at(-1)![0][installed].keys()]).toEqual(["chosen"]);
+    });
+
+    it("reads a scene no more for a scrubbed component value than for a scrubbed transform", async () => {
+      let reads = 0;
+      const counted = <T extends { components: unknown }>(actor: T): T => {
+        const { components } = actor;
+        return Object.defineProperty({ ...actor }, "components", { enumerable: true, get: () => { reads += 1; return components; } });
+      };
+      const mesh = createMeshComponent("mesh");
+      const actor = createActor("actor-0", "Actor 0", { components: [mesh] });
+      const others = Array.from({ length: 49 }, (_, index) => counted(createActor(`actor-${index + 1}`, "Other", { components: [createMeshComponent("mesh")] })));
+      const settings = createDefaultScene();
+      const show = (first: typeof actor) => {
+        documents.openDocuments = [{
+          id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+          content: { ...settings, actors: [counted(first), ...others] },
+        }];
+      };
+      show(actor);
+      const refresh = await renderReady();
+      const walks = async (sample: (value: number) => typeof actor) => {
+        show(sample(1));
+        await act(async () => refresh());
+        show(sample(2));
+        reads = 0;
+        await act(async () => refresh());
+        return reads / (others.length + 1);
+      };
+      const transformWalks = await walks((x) => ({ ...actor, transform: { ...actor.transform, position: [x, 0, 0] } }));
+      const componentWalks = await walks((value) => ({ ...actor, components: [{ ...mesh, properties: { ...mesh.properties, scrubbed: value, vector: [value, 0, 0] } }] }));
+      expect(componentWalks).toBeLessThan(transformWalks + 1);
+    });
+
+    it.each<[string, string, Partial<SerializedComponent>, Partial<SerializedComponent>]>([
+      ["a Model", "MeshComponent", { properties: { assetGuid: null } }, { properties: { assetGuid: "model" } }],
+      ["a material instance Texture", "MeshComponent",
+        { properties: { materialGuid: "m" }, materialInstance: { materialGuid: "m", parameters: { Mask: { kind: "texture", textureAssetGuid: "a" } } } },
+        { properties: { materialGuid: "m" }, materialInstance: { materialGuid: "m", parameters: { Mask: { kind: "texture", textureAssetGuid: "b" } } } }],
+      ["a foliage batch's Material", "FoliageComponent",
+        { properties: { batches: [{ modelGuid: "tree", materialGuid: null, cullDistance: 1 }] } },
+        { properties: { batches: [{ modelGuid: "tree", materialGuid: "bark", cullDistance: 1 }] } }],
+      ["a skybox face", "SkyboxComponent", { properties: { faces: { px: "a" } } }, { properties: { faces: { px: "b" } } }],
+      ["a Sprite made from a Texture", "SpriteComponent", { properties: { assetGuid: "sprite" } }, { properties: { assetGuid: textureSpriteId("sprite") } }],
+      ["an image in a Rich Text", "2DRichTextComponent", { properties: { text: "[img=11111111-1111-4111-8111-111111111111]" } }, { properties: { text: "[img=22222222-2222-4222-8222-222222222222]" } }],
+    ])("collects again for %s chosen after a scrub", async (_label, classId, before, after) => {
+      const component = (values: Partial<SerializedComponent>, size: number): SerializedComponent =>
+        ({ id: "component", classId, ...values, properties: { ...values.properties, size } });
+      open([component(before, 0)]);
+      const refresh = await renderReady();
+      const collections = documents.collectPlayMaterialLibrary.mock.calls.length;
+      open([component(before, 1)]);
+      await act(async () => refresh());
+      expect(documents.collectPlayMaterialLibrary).toHaveBeenCalledTimes(collections);
+      open([component(after, 1)]);
+      refresh();
+      await waitFor(() => expect(documents.collectPlayMaterialLibrary).toHaveBeenCalledTimes(collections + 1));
     });
   });
 

@@ -120,10 +120,19 @@ export interface ViewportSceneLoadDeps {
  * Texture-encoding swaps. React runs its effects in call order, so the panel
  * calls it where these effects have always run.
  */
+/** True when only numbers differ, at any depth: no number names an asset, so asset scans of both values agree. */
+function sameExceptNumbers(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if ((a === undefined || typeof a === "number") && (b === undefined || typeof b === "number")) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  return Object.keys({ ...a, ...b }).every((key) => sameExceptNumbers(a[key as never], b[key as never]));
+}
+
 /**
- * True when two Scene snapshots keep the exact same settings, actor classes,
- * component arrays and actor properties, so only transforms, names, folders or
- * visibility/lock flags changed and asset/emission scans produce the same result.
+ * True when two Scene snapshots keep the exact same settings, actor classes and
+ * actor properties, and components that differ only in numbers, so asset and
+ * emission scans produce the same result: a transform or a component value is
+ * being scrubbed, or names, folders or visibility/lock flags changed.
  */
 function sameSceneAssetReferences(
   previous: SerializedScene | null,
@@ -141,8 +150,8 @@ function sameSceneAssetReferences(
     if (
       a.id !== b.id ||
       a.classId !== b.classId ||
-      a.components !== b.components ||
-      a.properties !== b.properties
+      a.properties !== b.properties ||
+      !sameExceptNumbers(a.components, b.components)
     ) {
       return false;
     }
@@ -229,8 +238,8 @@ export function useViewportSceneLoad({
     return savedMaterialLibraryKey(assetRegistry?.list() ?? []);
   }, [assetRegistry, registryEpoch]);
   // Retain the last scene whose asset-bearing fields (settings, actor classes,
-  // components, actor properties) changed so transform scrubs skip full-scene
-  // asset key and area-emission scans.
+  // components, actor properties) changed so transform and component value scrubs
+  // skip full-scene asset key and area-emission scans.
   const assetScanSceneRef = useRef<SerializedScene | null>(contentScene);
   if (!sameSceneAssetReferences(assetScanSceneRef.current, contentScene)) {
     assetScanSceneRef.current = contentScene;
