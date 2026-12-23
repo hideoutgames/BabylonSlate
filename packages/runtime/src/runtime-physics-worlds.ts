@@ -12,7 +12,7 @@ import {
   type WaterDefinition,
 } from "@haptic/core";
 import type { ModelPayload, SpriteAnimationPayload, SpritePayload, TilemapPayload, TilesetPayload } from "@haptic/assets";
-import type { Actor, World } from "@haptic/object-model";
+import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import {
   createPhysicsBackend,
   createSoftwarePhysicsBackend,
@@ -181,6 +181,10 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   private readonly constraintUnjoined = (owner: Actor, problem: UnjoinedConstraint): void =>
     this.host.warnActor(owner, "physics.constraint_unjoined", unjoinedConstraintMessage(owner, problem, (actor) => this.host.actorName(actor)));
 
+  /** Parent components skew a collision component, which takes the nearest pose: a Session Report warning on its actor. */
+  private readonly colliderSkewed = (owner: Actor, component: ActorComponent): void =>
+    this.host.warnActor(owner, "physics.collider_skewed", skewedColliderMessage(this.host.actorName(owner), component.classId));
+
   /** Only a 2D world's shapes cast 2D light shadows. */
   private readonly occludersChanged = (actor: Actor): void => {
     if (this.worldKind === "2d") this.host.occludersChanged?.(actor);
@@ -211,6 +215,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         interpolation: this.interpolation,
         onCollidersPublished: this.occludersChanged,
         onConstraintUnjoined: this.constraintUnjoined,
+        onColliderSkewed: this.colliderSkewed,
         deferUnsupportedConstraints: !this.preferSoftwarePhysics,
       },
     );
@@ -390,6 +395,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       interpolation: this.interpolation,
       onCollidersPublished: this.occludersChanged,
       onConstraintUnjoined: this.constraintUnjoined,
+      onColliderSkewed: this.colliderSkewed,
     });
     this.nativeLayerBackend = layerBackend;
     // Layer worlds already created move to native worlds with their own gravity.
@@ -446,6 +452,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         interpolation: this.interpolation,
         onCollidersPublished: this.occludersChanged,
         onConstraintUnjoined: this.constraintUnjoined,
+        onColliderSkewed: this.colliderSkewed,
         deferUnsupportedConstraints: !this.preferSoftwarePhysics && backend instanceof SoftwarePhysicsBackend,
       });
       this.bindContent(sync);
@@ -713,6 +720,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       interpolation: this.interpolation,
       deferUnsupportedConstraints: !this.preferSoftwarePhysics && backend instanceof SoftwarePhysicsBackend,
       onConstraintUnjoined: this.constraintUnjoined,
+      onColliderSkewed: this.colliderSkewed,
     });
     this.bindContent(sync);
     return sync;
@@ -853,4 +861,11 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       componentIdFromColliderPhysicsId(colliderId),
     );
   }
+}
+
+/** What the Session Report says about a collision component of `classId` on the actor `name` that its parent components skew. */
+export function skewedColliderMessage(name: string, classId: string): string {
+  const kind = classId.replace(/Component$/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
+  return `The collision of a ${kind} on "${name}" is skewed: it is under turned components, and the actor's scale is not the same on every axis. ` +
+    "It collides as the nearest shape without the skew. Give the actor one scale for every axis, or turn those components by quarter turns only.";
 }

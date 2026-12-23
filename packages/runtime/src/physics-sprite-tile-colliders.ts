@@ -43,6 +43,8 @@ export interface SpriteTileCollidersHost {
   geometry(component: ActorComponent, id: string): PreparedColliderGeometry;
   ordinaryCollider(component: ActorComponent): ReturnType<typeof parseColliderProperties>;
   collisionFilter(own: CollisionFilter, presetRef: unknown): CollisionFilter;
+  /** `PhysicsColliderSets.bakePlaced`. */
+  bakePlaced<T>(component: ActorComponent, local: Transform, scale: Vec3, bake: (local: Transform, scale: Vec3) => T): T;
 }
 
 /** The installed tilemaps and tilesets (`PhysicsWorldSync.setTileContent`). */
@@ -239,10 +241,12 @@ export class SpriteTileColliders {
       // as the tilemap's visual does.
       for (const collider of prepared.colliders) {
         // A circle tile shape keeps its map-local centre as its translation until the component transform moves it.
-        const local = collider.shape.kind === "circle" && collider.translation
-          ? placedShape2DCollider({ kind: "circle", center: collider.translation, radius: 0 }, placed).local
-          : placed;
-        const baked = this.host.geometry(tilemap, collider.id).prepare(collider.shape, local, scale);
+        const baked = this.host.bakePlaced(tilemap, placed, scale, (place, actorScale) => {
+          const local = collider.shape.kind === "circle" && collider.translation
+            ? placedShape2DCollider({ kind: "circle", center: collider.translation, radius: 0 }, place).local
+            : place;
+          return this.host.geometry(tilemap, collider.id).prepare(collider.shape, local, actorScale);
+        });
         colliders.set(collider.id, { ...collider, bodyId, ...baked });
       }
     }
@@ -268,8 +272,10 @@ export class SpriteTileColliders {
     if (!shown) return;
     const filter = this.host.collisionFilter(collider, component.getVariable("collisionPreset"));
     collision2DPhysicsGeometry(shown.collision, shown.frame).forEach((placed, index) => {
-      const { shape, local } = placedShape2DCollider(placed, placement);
-      const baked = bakeColliderLocal(shape, local, scale);
+      const baked = this.host.bakePlaced(component, placement, scale, (place, actorScale) => {
+        const { shape, local } = placedShape2DCollider(placed, place);
+        return bakeColliderLocal(shape, local, actorScale);
+      });
       const id = componentColliderPhysicsId(actor.guid, component.guid, `sprite:${index}`);
       colliders.set(id, {
         id,

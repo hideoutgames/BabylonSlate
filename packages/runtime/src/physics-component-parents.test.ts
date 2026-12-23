@@ -13,14 +13,14 @@ const backends: Record<string, () => Promise<PhysicsBackend>> = {
 const cleanups: Array<() => void> = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
-async function wall(name: string) {
+async function wall(name: string, options?: ConstructorParameters<typeof PhysicsWorldSync>[1]) {
   const registry = new ClassRegistry();
   registry.register({ id: "Actor", kind: "actor", parentClassId: null, variables: [], implementedInterfaces: [] });
   for (const id of ["RigidBodyComponent", "ColliderComponent", "MeshComponent", "SpringArmComponent"])
     registry.register({ id, kind: "component", parentClassId: null, variables: [], implementedInterfaces: [] });
   const world = new World({ seed: 1, dt: 1 / 60, classRegistry: registry });
   const backend = await backends[name]!();
-  const sync = new PhysicsWorldSync(backend);
+  const sync = new PhysicsWorldSync(backend, options);
   cleanups.push(() => sync.dispose());
   const actor: Actor = world.createActor({ classId: "Actor", guid: "wall", variables: {} });
   const attach = (guid: string, classId: string, variables: Record<string, unknown> = {}, parentId: string | null = null): ActorComponent => {
@@ -30,6 +30,7 @@ async function wall(name: string) {
   };
   attach("body", "RigidBodyComponent", { motionType: "static" });
   return {
+    actor,
     attach,
     spawn: () => world.spawnActorNow(actor),
     /** The x at which a trace along +X at height `y` first meets the wall, or null. */
@@ -72,6 +73,28 @@ describe.each(Object.keys(backends))("collision under a parent component in a %s
     collider.parentId = "mesh";
     mesh.transform.scale.x = 0;
     expect(faceAt(-400)).toBeNull();
+  });
+
+  it("gives a Collider that only its parents skew the nearest pose and one warning, and still rejects one that skews itself", async () => {
+    const skewed: string[] = [];
+    const { actor, attach, spawn, faceAt } = await wall(name, { onColliderSkewed: (owner, component) => skewed.push(`${owner.guid}:${component.guid}`) });
+    actor.transform.scale.x = 2;
+    const mesh = attach("mesh", "MeshComponent", { collisionMode: "none" });
+    // An eighth of a turn about Z on an actor twice as wide makes the box a rhombus, which no collider is.
+    const eighth = { z: Math.sin(Math.PI / 8), w: Math.cos(Math.PI / 8) };
+    Object.assign(mesh.transform.rotation, eighth);
+    const collider = attach("collider", "ColliderComponent", box(name), "mesh");
+    spawn();
+    // Both sides keep their length, 50 × √2.5, and the turn stays an eighth: a corner at 79.06 × √2.
+    expect([faceAt(0), faceAt(20), faceAt(-60)]).toEqual([-112, -92, -52]);
+    // Moved, it is baked again and reported no second time.
+    mesh.transform.position.y = 10;
+    expect(faceAt(10)).toBe(-112);
+    expect(skewed).toEqual(["wall:collider"]);
+    // Turned itself on such an actor it never ran, with or without a parent.
+    Object.assign(mesh.transform.rotation, { z: 0, w: 1 });
+    Object.assign(collider.transform.rotation, eighth);
+    expect(() => faceAt(0)).toThrow("unsupported shear");
   });
 });
 

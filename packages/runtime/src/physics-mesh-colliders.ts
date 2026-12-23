@@ -10,6 +10,7 @@ import {
   sameCollisionTriangleMesh,
   type CollisionFilter,
   type CollisionTriangleMesh,
+  type Transform,
 } from "@haptic/core";
 import { colliderHasVolume, type ColliderDesc, type ColliderShape, type PhysicsWorldKind, type Vec3 } from "@haptic/physics";
 import type { Actor, ActorComponent } from "@haptic/object-model";
@@ -30,6 +31,8 @@ export interface MeshCollidersHost {
   /** Drops a component's prepared shapes once its resolved mesh collisions change. */
   forgetGeometry(component: ActorComponent): void;
   collisionFilter(own: CollisionFilter, presetRef: unknown): CollisionFilter;
+  /** `PhysicsColliderSets.bakePlaced`. */
+  bakePlaced<T>(component: ActorComponent, local: Transform, scale: Vec3, bake: (local: Transform, scale: Vec3) => T): T;
 }
 
 /** The installed Models and cooked complex meshes (`PhysicsWorldSync.setModelContent`). */
@@ -151,7 +154,9 @@ export class MeshColliders {
         this.landscapeSources.set(component, source);
       }
       if (!source.shape) continue;
-      const baked = this.host.geometry(component, "landscape").prepare(source.shape, local, scale);
+      const shape = source.shape;
+      const baked = this.host.bakePlaced(component, local, scale, (place, actorScale) =>
+        this.host.geometry(component, "landscape").prepare(shape, place, actorScale));
       const id = componentColliderPhysicsId(actor.guid, component.guid);
       colliders.set(id, { id, bodyId, ...baked, friction: 0.5, restitution: 0, isTrigger: false, ...this.meshCollisionFilter(component) });
     }
@@ -215,7 +220,7 @@ export class MeshColliders {
           component.guid,
           collision.shapeId,
         );
-        const baked = this.host.geometry(
+        const baked = this.host.bakePlaced(component, local, scale, (place, actorScale) => this.host.geometry(
           component,
           collision.shapeId,
         ).prepareImported(
@@ -238,9 +243,9 @@ export class MeshColliders {
               z: collision.scale[2],
             },
           },
-          local,
-          scale,
-        );
+          place,
+          actorScale,
+        ));
         colliders.set(colliderId, {
           id: colliderId,
           bodyId,

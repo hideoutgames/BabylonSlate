@@ -60,6 +60,7 @@ export {
 } from "./component-props";
 export {
   bakeColliderLocal,
+  ColliderShearError,
   colliderHasVolume,
   isFlatScale,
   assertColliderLocalPose,
