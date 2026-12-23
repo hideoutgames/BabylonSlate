@@ -1,5 +1,6 @@
 import type { OverlayLayoutCanvas, OverlaySafeAreaInsets, OverlayVisibility, SerializedActor, Transform, VirtualizedItem } from "@haptic/core";
 import { ActorComponent, type Actor } from "@haptic/object-model";
+import type { SceneLayerWrites } from "./scene-layer-writes";
 import { actorLayoutName, actorLayoutParentId, actorLayoutVisibility, holdsLayoutDesign, sameActorLayoutBlocks, sameActorVirtualItem, sameLayoutProperties, type ActorLayoutBlocks, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
 
 type Owner = Actor | ActorComponent;
@@ -37,6 +38,13 @@ interface Recorded {
   /** Per listed actor of the layer: its layout blocks (slot, container, size limits) as the layout read them. */
   actorBlocks: Array<ActorLayoutBlocks | undefined>;
   actorItems: Array<VirtualizedItem | undefined>;
+  /** The very list laid out: the same array holds the same actors, so only their writes can tell them apart. */
+  list: readonly Actor[];
+  /** Per listed actor: where its owners start; and each actor's place in the list, made when first asked for. */
+  cursors: number[];
+  places: Map<Actor, number> | null;
+  /** Whether an owner is a Rich Text, whose reveal the layout read. */
+  richText: boolean;
   /** The owners derived from that list (an owner actor, then its live components). */
   owners: readonly Owner[];
   /** Per owner: variables revision, transform revision and, for a component, its parent id and the variables the layout read. */
@@ -60,24 +68,31 @@ interface Recorded {
   canvas: string;
 }
 
+/** A canvas the gate compares as one string: a view change (a resize) lays the layer out again. */
+const canvasKey = (canvas: OverlayLayoutCanvas | undefined): string => canvas ? JSON.stringify(canvas) : "";
+
 /**
  * Recognises a Scene Layer whose layout inputs cannot have changed, without
  * building them. After each layout it records the listed actors, owners,
  * variables revisions, transform revisions, component parent ids, the live
  * transforms the layout left behind, pixels per unit, safe area and the texture
  * sizes it measured. `unchanged` re-reads those revisions in O(1) per owner and
- * allocates nothing. An owner whose variables or transform revision advanced is
+ * allocates nothing; with `writes`, a list that is the very array recorded is re-read
+ * only for the actors written since, so a layer nothing wrote to costs no walk at all.
+ * An owner whose variables or transform revision advanced is
  * compared by the exact values the layout reads from it, so a write to an
  * unrelated variable (an opacity a Timeline animates, a script's own counter)
  * or a round-trip transform write leaves the layer unchanged. A layer that
  * cannot be recorded exactly (a non-number in a transform) is never reported
  * unchanged.
  */
-/** A canvas the gate compares as one string: a view change (a resize) lays the layer out again. */
-const canvasKey = (canvas: OverlayLayoutCanvas | undefined): string => canvas ? JSON.stringify(canvas) : "";
-
 export class SceneLayerLayoutGate {
   private readonly layers = new Map<string, Recorded>();
+  private readonly writes: SceneLayerWrites | undefined;
+
+  constructor(writes?: SceneLayerWrites) {
+    this.writes = writes;
+  }
 
   unchanged(layerId: string, actors: readonly Actor[], owners: readonly Owner[] | undefined,
     texturePixelSizes: TextureSizes, safeAreaInsets: Partial<OverlaySafeAreaInsets>, text?: SceneLayerTextInputs, canvas?: OverlayLayoutCanvas): boolean {
@@ -91,48 +106,68 @@ export class SceneLayerLayoutGate {
       const size = texturePixelSizes[recorded.textureGuids[index]!];
       if (!same(size?.width, recorded.textureWidths[index]) || !same(size?.height, recorded.textureHeights[index])) return false;
     }
-    const { poses, designs, revisions, transformRevisions, parentIds, properties } = recorded;
     // Some text revealed letters or draws another text: it lays out only the layers whose own Rich Texts changed.
-    const revealed = recorded.revealRevision !== text?.revealRevision;
-    let cursor = 0;
-    for (let index = 0; index < actors.length; index++) {
-      const actor = actors[index]!;
-      if (actor !== recorded.actors[index]) return false;
-      const role = actor.sceneLayerId !== layerId ? 0 : actor.destroyed ? 1 : 2;
-      if (role !== recorded.roles[index]) return false;
-      if (role === 0) continue;
-      if (actor.variablesRevision !== recorded.actorRevisions[index]) {
-        // Every listed actor of the layer feeds the virtual item map, not only the live ones.
-        if (!sameActorVirtualItem(actor, recorded.actorItems[index])) return false;
-        if (role === 2 && (actorLayoutName(actor) !== recorded.actorNames[index] || actorLayoutParentId(actor) !== recorded.actorParentIds[index] ||
-          actorLayoutVisibility(actor) !== recorded.actorVisibility[index] || !sameActorLayoutBlocks(actor, recorded.actorBlocks[index]))) return false;
-        recorded.actorRevisions[index] = actor.variablesRevision;
+    const revealed = recorded.revealRevision !== text?.revealRevision && recorded.richText;
+    if (this.writes && !revealed && recorded.list === actors) {
+      const places = recorded.places ??= new Map(actors.map((actor, index) => [actor, index]));
+      for (const actor of this.writes.written(layerId)) {
+        const index = places.get(actor);
+        if (index !== undefined && this.next(recorded, layerId, actor, index, recorded.cursors[index]!, false, text) < 0) return false;
       }
-      if (role === 1) continue;
-      if (owners[cursor] !== actor) return false;
-      if (actor.transformRevision !== transformRevisions[cursor]) {
-        if (designs[cursor] && !holdsLayoutDesign(actor) || !samePose(actor.transform, poses, cursor * POSE_LENGTH)) return false;
-        transformRevisions[cursor] = actor.transformRevision;
+    } else {
+      let cursor = 0;
+      for (let index = 0; index < actors.length; index++) {
+        const actor = actors[index]!;
+        if (actor !== recorded.actors[index]) return false;
+        cursor = this.next(recorded, layerId, actor, index, cursor, revealed, text);
+        if (cursor < 0) return false;
       }
-      cursor++;
-      for (const component of actor.components) {
-        if (component.destroyed) continue;
-        if (owners[cursor] !== component || component.parentId !== parentIds[cursor]) return false;
-        if (component.transformRevision !== transformRevisions[cursor]) {
-          if (!samePose(component.transform, poses, cursor * POSE_LENGTH)) return false;
-          transformRevisions[cursor] = component.transformRevision;
-        }
-        if (component.variablesRevision !== revisions[cursor] || revealed && component.classId === "2DRichTextComponent") {
-          const read = properties[cursor];
-          if (!read || !sameLayoutProperties(component, read, text)) return false;
-          revisions[cursor] = component.variablesRevision;
-        }
-        cursor++;
-      }
+      if (cursor !== owners.length) return false;
+      recorded.list = actors;
+      recorded.places = null;
     }
-    if (cursor !== owners.length) return false;
+    this.writes?.take(layerId);
     recorded.revealRevision = text?.revealRevision;
     return true;
+  }
+
+  /** Where the owners after `actor`'s start, when everything the layout reads from it and its components is as recorded; else -1. */
+  private next(recorded: Recorded, layerId: string, actor: Actor, index: number, cursor: number, revealed: boolean, text: SceneLayerTextInputs | undefined): number {
+    const { owners, poses, designs, revisions, transformRevisions, parentIds, properties } = recorded;
+    const role = actor.sceneLayerId !== layerId ? 0 : actor.destroyed ? 1 : 2;
+    if (role !== recorded.roles[index]) return -1;
+    if (role === 0) return cursor;
+    if (actor.variablesRevision !== recorded.actorRevisions[index]) {
+      // Every listed actor of the layer feeds the virtual item map, not only the live ones.
+      if (!sameActorVirtualItem(actor, recorded.actorItems[index])) return -1;
+      if (role === 2 && (actorLayoutName(actor) !== recorded.actorNames[index] || actorLayoutParentId(actor) !== recorded.actorParentIds[index] ||
+        actorLayoutVisibility(actor) !== recorded.actorVisibility[index] || !sameActorLayoutBlocks(actor, recorded.actorBlocks[index]))) return -1;
+      recorded.actorRevisions[index] = actor.variablesRevision;
+    }
+    if (role === 1) return cursor;
+    if (owners[cursor] !== actor) return -1;
+    if (actor.transformRevision !== transformRevisions[cursor]) {
+      if (designs[cursor] && !holdsLayoutDesign(actor) || !samePose(actor.transform, poses, cursor * POSE_LENGTH)) return -1;
+      transformRevisions[cursor] = actor.transformRevision;
+    }
+    cursor++;
+    for (const component of actor.components) {
+      if (component.destroyed) continue;
+      if (owners[cursor] !== component || component.parentId !== parentIds[cursor]) return -1;
+      if (component.transformRevision !== transformRevisions[cursor]) {
+        if (!samePose(component.transform, poses, cursor * POSE_LENGTH)) return -1;
+        transformRevisions[cursor] = component.transformRevision;
+      }
+      if (component.variablesRevision !== revisions[cursor] || revealed && component.classId === "2DRichTextComponent") {
+        const read = properties[cursor];
+        if (!read || !sameLayoutProperties(component, read, text)) return -1;
+        revisions[cursor] = component.variablesRevision;
+      }
+      cursor++;
+    }
+    // Its owners end where the next actor's start: a component it lost would leave one over.
+    const following = owners[cursor];
+    return following === undefined || !(following instanceof ActorComponent) ? cursor : -1;
   }
 
   /**
@@ -145,7 +180,7 @@ export class SceneLayerLayoutGate {
     const previous = this.layers.get(layerId);
     const poses = previous?.poses.length === owners.length * POSE_LENGTH ? previous.poses : new Float64Array(owners.length * POSE_LENGTH);
     const recorded: Recorded = previous ?? {
-      actors: [], roles: [], actorRevisions: [], actorNames: [], actorParentIds: [], actorVisibility: [], actorBlocks: [], actorItems: [],
+      actors: [], roles: [], list: actors, cursors: [], places: null, richText: false, actorRevisions: [], actorNames: [], actorParentIds: [], actorVisibility: [], actorBlocks: [], actorItems: [],
       owners, revisions: [], transformRevisions: [], parentIds: [], properties: [], poses, designs: [],
       safeArea: [], textureGuids: [], textureWidths: [], textureHeights: [], fontsRevision: undefined, revealRevision: undefined, canvas: "",
     };
@@ -154,7 +189,10 @@ export class SceneLayerLayoutGate {
     recorded.canvas = canvasKey(canvas);
     recorded.actors.length = recorded.roles.length = recorded.actorRevisions.length = actors.length;
     recorded.actorNames.length = recorded.actorParentIds.length = recorded.actorVisibility.length = recorded.actorItems.length = actors.length;
-    recorded.actorBlocks.length = actors.length;
+    recorded.actorBlocks.length = recorded.cursors.length = actors.length;
+    recorded.list = actors;
+    recorded.places = null;
+    recorded.richText = false;
     recorded.properties.length = owners.length;
     let entries = 0, slot = 0;
     for (let index = 0; index < actors.length; index++) {
@@ -164,6 +202,7 @@ export class SceneLayerLayoutGate {
       recorded.roles[index] = role;
       recorded.actorRevisions[index] = actor.variablesRevision;
       recorded.actorItems[index] = role === 0 ? undefined : virtualItems[actor.guid];
+      recorded.cursors[index] = slot;
       if (role !== 2) continue;
       const entry = source[entries++]!;
       recorded.actorNames[index] = entry.name;
@@ -191,14 +230,17 @@ export class SceneLayerLayoutGate {
       recorded.designs[cursor] = !(owner instanceof ActorComponent) && holdsLayoutDesign(owner);
       if (!(owner instanceof ActorComponent)) { recorded.parentIds[cursor] = null; continue; }
       recorded.parentIds[cursor] = owner.parentId;
+      if (owner.classId === "2DRichTextComponent") recorded.richText = true;
       const guid = owner.getVariable("textureGuid");
       if (typeof guid !== "string") continue;
       const size = texturePixelSizes[guid];
       recorded.textureGuids.push(guid); recorded.textureWidths.push(size?.width); recorded.textureHeights.push(size?.height);
     }
+    // What was just laid out and placed is what was recorded: only later writes count.
+    this.writes?.take(layerId);
     if (exact) this.layers.set(layerId, recorded); else this.layers.delete(layerId);
   }
 
-  remove(layerId: string): void { this.layers.delete(layerId); }
-  clear(): void { this.layers.clear(); }
+  remove(layerId: string): void { this.layers.delete(layerId); this.writes?.remove(layerId); }
+  clear(): void { this.layers.clear(); this.writes?.clear(); }
 }

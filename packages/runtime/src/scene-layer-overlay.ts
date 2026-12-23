@@ -43,6 +43,7 @@ import { SceneLayerFocusNavigation } from "./scene-layer-focus";
 import { focusLayoutEntry, revealFocusedElement } from "./scene-layer-focus-layout";
 import { SceneLayerLayout } from "./scene-layer-layout";
 import { SceneLayerTextLayout, type SceneLayerTextReveals } from "./scene-layer-text-layout";
+import { SceneLayerWrites } from "./scene-layer-writes";
 import { SceneLayerVirtualization } from "./scene-layer-virtualization";
 import { SceneLayerPostProcessPanels } from "./scene-layer-post-process-panels";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
@@ -112,9 +113,11 @@ const CENTRED_STICKS: Joystick2DAxisSource = { touchAxis: () => 0 };
  * actors for `SceneLayers` and forgets a removed layer's layout state.
  */
 export class SceneLayerOverlay {
-  private readonly layout = new SceneLayerLayout();
+  private readonly layout: SceneLayerLayout;
   private readonly textLayout: SceneLayerTextLayout;
   private readonly virtualization = new SceneLayerVirtualization();
+  /** Layers whose virtualized items are those of their last layout: nothing to spawn or retire until the next one. */
+  private readonly virtualized = new Set<string>();
   private readonly postProcessPanels: SceneLayerPostProcessPanels;
   private readonly renderTransforms: SceneLayerRenderTransforms;
   private readonly paintOrder: SceneLayerPaintOrder;
@@ -155,6 +158,7 @@ export class SceneLayerOverlay {
       requestGlyphs: (requests) => host.emit({ type: "requestText2DGlyphs", requests }),
     }, () => deps.textReveals?.());
     const { world, admission, uiControls } = deps;
+    this.layout = new SceneLayerLayout(new SceneLayerWrites(world));
     this.joysticks = new Joystick2DVectors(world, admission);
     this.postProcessPanels = new SceneLayerPostProcessPanels({
       world,
@@ -333,6 +337,16 @@ export class SceneLayerOverlay {
     if (actor) this.renderTransforms.note(actor);
   }
 
+  /**
+   * A layer actor got its render slot: what is sent per slot is read again, since that needs no structure change and an
+   * actor without a slot is left out.
+   */
+  noteSlot(): void {
+    this.paintOrder.noteLayout();
+    this.opacity.noteSlot();
+    this.buttonHelpers.note();
+  }
+
   /** A write changed the Opacity of a layer actor's component: the next publish sends what its subtree inherits. */
   noteOpacity(actor: Actor): void {
     this.opacity.noteOpacity(actor);
@@ -377,13 +391,15 @@ export class SceneLayerOverlay {
         const text = this.textLayout.layout();
         const canvas = this.layoutCanvas(layer);
         let result = this.layout.update(layer.guid, this.layerActors(layer.guid), texturePixelSizes, safeAreaInsets, text, canvas);
+        if (this.layout.unchanged && this.virtualized.has(layer.guid)) continue;
+        this.virtualized.delete(layer.guid);
         // Only this layer's actors own its virtual items; the index holds them without scanning the World.
         if (this.virtualization.sync(layer.guid, this.layerActors(layer.guid), result?.entries ?? this.layout.entries(layer.guid),
           (owner, classId, defaults) => this.spawnActor(owner, classId, defaults),
           (actor) => this.removeActorSubtree(actor), () => this.actorGuidIndex())) {
           // Syncing spawned or retired actors; layerActors re-reads the index they invalidated.
           result = this.layout.update(layer.guid, this.layerActors(layer.guid), texturePixelSizes, safeAreaInsets, text, canvas) ?? result;
-        }
+        } else this.virtualized.add(layer.guid);
         if (!result || layer.destroyed) continue;
         // Box sizes and poses are what box render transforms turn about.
         this.renderTransforms.noteLayout();
@@ -639,6 +655,7 @@ export class SceneLayerOverlay {
     this.measuredViews.delete(layerGuid);
     this.layout.remove(layerGuid);
     this.virtualization.remove(layerGuid);
+    this.virtualized.delete(layerGuid);
     this.postProcessPanels.forget(layerGuid);
     this.focus.refresh();
   }
@@ -653,6 +670,7 @@ export class SceneLayerOverlay {
     this.focus.clearFocus();
     this.layout.clear();
     this.virtualization.clear();
+    this.virtualized.clear();
     this.actorGuids = null;
   }
 

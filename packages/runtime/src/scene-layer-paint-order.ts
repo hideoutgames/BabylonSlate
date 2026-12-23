@@ -15,7 +15,7 @@ export interface SceneLayerPaintOrderHost {
  * (`overlayPaintOrder`: parents before children, siblings in World order, which is authored order for loaded actors
  * and spawn order after) with their components in attach-tree order. The renderer breaks Z-Order ties with it.
  *
- * Read again after a structure change (a spawn, destroy or component change) or a layout (a re-parent is a layout
+ * Read again after a structure change in a layer (a spawn, destroy or component change; the world's own leave it) or a layout (a re-parent is a layout
  * input); only slots whose place changed are sent.
  */
 export class SceneLayerPaintOrder {
@@ -36,8 +36,8 @@ export class SceneLayerPaintOrder {
 
   sync(): void {
     const world = this.host.world;
-    if (world.structuralRevision !== this.structureRevision) {
-      this.structureRevision = world.structuralRevision;
+    if (world.layerStructureRevision !== this.structureRevision) {
+      this.structureRevision = world.layerStructureRevision;
       this.dirty = true;
     }
     if (!this.dirty) return;

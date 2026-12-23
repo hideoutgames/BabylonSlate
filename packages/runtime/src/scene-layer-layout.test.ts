@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { ClassRegistry, World, type Actor, type ActorComponent } from "@haptic/object-model";
 import { SceneLayerLayout } from "./scene-layer-layout";
+import { SceneLayerWrites } from "./scene-layer-writes";
+import { sceneLayerActors } from "./world-layer-index";
 
 function row(world: World, layerId: string, id: string, authoredX: number) {
   const actor = world.createActor({ guid: id, classId: "SceneLayerActor", sceneLayerId: layerId });
@@ -58,14 +60,35 @@ describe("runtime layout ownership", () => {
   });
 });
 
-describe("unchanged layer detection", () => {
+describe.each([
+  ["walking the layer", false],
+  // As a session runs it: the layer's own kept list, checked for the actors the World says were written.
+  ["checking the actors written", true],
+])("unchanged layer detection, %s", (_mode, followed) => {
   function settled() {
     const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
-    const layout = new SceneLayerLayout();
+    const layout = new SceneLayerLayout(followed ? new SceneLayerWrites(world) : undefined);
     const owner = row(world, "layer", "a", 7);
-    expect(layout.update("layer", world.getActors())).not.toBeNull();
-    return { world, layout, ...owner, update: () => layout.update("layer", world.getActors()) };
+    const update = () => layout.update("layer", followed ? sceneLayerActors(world, "layer") : world.getActors());
+    expect(update()).not.toBeNull();
+    return { world, layout, ...owner, update };
   }
+
+  it("looks at a layer nothing wrote to only where it has no notifications to go by", () => {
+    const f = settled();
+    const looks = vi.spyOn(f.child, "variablesRevision", "get");
+    expect(f.update()).toBeNull();
+    expect(looks.mock.calls.length > 0).toBe(!followed);
+    // Another actor's write is checked for that actor alone; the world's own never reach the layer.
+    f.world.spawnActorNow(f.world.createActor({ guid: "bullet", classId: "Actor" })).transform.position.x = 5;
+    const sibling = f.world.spawnActorNow(f.world.createActor({ guid: "sibling", classId: "SceneLayerActor", sceneLayerId: "layer" }));
+    expect(f.update()).not.toBeNull();
+    looks.mockClear();
+    sibling.setVariable("score", 1);
+    expect(f.update()).toBeNull();
+    expect(looks.mock.calls.length > 0).toBe(!followed);
+  });
+
   const readsVariables = (...owners: Array<Actor | ActorComponent>) => owners.map((owner) => vi.spyOn(owner, "getVariable"));
 
   it("reads no variable of a layer nothing wrote to, and ignores rewriting a value with itself", () => {

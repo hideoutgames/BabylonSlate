@@ -94,7 +94,7 @@ export class SceneLayerRenderTransforms {
 
   sync(): void {
     const world = this.host.world;
-    if (world.structuralRevision !== this.structureRevision) this.index();
+    if (world.layerStructureRevision !== this.structureRevision) this.index();
     const laidOut = this.laidOut;
     this.laidOut = false;
     if (this.holders.size === 0 && this.sent.size === 0) return;
@@ -204,7 +204,7 @@ export class SceneLayerRenderTransforms {
   /** Find the holders and the layer actors under them. */
   private index(): void {
     const world = this.host.world;
-    this.structureRevision = world.structuralRevision;
+    this.structureRevision = world.layerStructureRevision;
     this.dirty = true;
     const holders = new Set<Actor>();
     const layers = world.getSceneLayers();

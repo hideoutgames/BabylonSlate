@@ -1,49 +1,41 @@
 import type { Actor, ActorComponent, ClassRegistry, World } from "@haptic/object-model";
 import { worldComponentIndex } from "./world-component-index";
 
-/** The components a class query returns: the actors owning one, in world order, and the classes that match. */
-interface ComponentMatches {
-  owners: readonly Actor[];
-  /** The one matching class, or null when `classIds` holds several. */
-  only: string | null;
-  classIds: ReadonlySet<string>;
-}
-
-/** One world's answers, for one world structure revision and one class registry revision. */
-interface ClassQueries {
-  structure: number;
+/** The classes in use that are a queried Class or descend from it, for one set of classes in use and one class registry revision. */
+interface Matching {
+  classIds: readonly string[];
   registry: ClassRegistry | undefined;
   classes: number;
-  actors: Map<string, readonly Actor[]>;
-  components: Map<string, ComponentMatches>;
+  inUse: number;
 }
 
-const NO_ACTORS: readonly Actor[] = [];
+/** One world's resolved Classes: of actors, and of components. */
+interface ClassQueries {
+  actors: Map<string, Matching>;
+  components: Map<string, Matching>;
+}
+
 const queries = new WeakMap<World, ClassQueries>();
 
 /**
- * Which actors are of a Class or own a component of one changes only with the world structure (spawn, destroy,
- * attach) and which Classes descend from which only with the class registry, so each target Class is resolved once
- * per pair of revisions. Membership only: `destroyed` is read live by the callers below.
+ * The ids of the classes in use that are `target` or descend from it. Which Classes descend from which changes only
+ * with the class registry, and which are in use only when one gains its first or loses its last actor or owner, so a
+ * target is resolved again only then, not on every spawn; the actors come from the index's lists.
  */
-function classQueries(world: World, registry: ClassRegistry | undefined): ClassQueries {
-  const structure = world.structuralRevision;
+function matching(world: World, registry: ClassRegistry | undefined, target: string, kind: keyof ClassQueries): readonly string[] {
+  let cache = queries.get(world);
+  if (!cache) queries.set(world, cache = { actors: new Map(), components: new Map() });
+  const index = worldComponentIndex(world);
   const classes = registry?.revision ?? 0;
-  let entry = queries.get(world);
-  if (!entry || entry.structure !== structure || entry.registry !== registry || entry.classes !== classes) {
-    entry = { structure, registry, classes, actors: new Map(), components: new Map() };
-    queries.set(world, entry);
+  const inUse = kind === "actors" ? index.actorClassIdsRevision : index.classIdsRevision;
+  const last = cache[kind].get(target);
+  if (last && last.registry === registry && last.classes === classes && last.inUse === inUse) return last.classIds;
+  const classIds: string[] = [];
+  for (const id of kind === "actors" ? index.actorClassIds() : index.classIds()) {
+    if (id === target || (registry?.isA(id, target) ?? false)) classIds.push(id);
   }
-  return entry;
-}
-
-/** The ids among `classIds` that are `target` or descend from it. */
-function matchingClassIds(classIds: Iterable<string>, target: string, registry: ClassRegistry | undefined): string[] {
-  const matching: string[] = [];
-  for (const id of classIds) {
-    if (id === target || (registry?.isA(id, target) ?? false)) matching.push(id);
-  }
-  return matching;
+  cache[kind].set(target, { classIds, registry, classes, inUse });
+  return classIds;
 }
 
 /**
@@ -51,40 +43,7 @@ function matchingClassIds(classIds: Iterable<string>, target: string, registry: 
  * them. The returned list is shared: copy it before handing it to a script.
  */
 export function actorsOfClass(world: World, registry: ClassRegistry | undefined, target: string): readonly Actor[] {
-  const cache = classQueries(world, registry);
-  let actors = cache.actors.get(target);
-  if (!actors) {
-    const index = worldComponentIndex(world);
-    const matching = matchingClassIds(index.actorClassIds(), target, registry);
-    if (matching.length === 0) actors = NO_ACTORS;
-    else if (matching.length === 1) actors = index.actors(matching[0]!);
-    else {
-      // Several subclasses: one pass over the actor list keeps world order across them.
-      const ids = new Set(matching);
-      actors = world.getActors().filter((actor) => ids.has(actor.classId));
-    }
-    cache.actors.set(target, actors);
-  }
-  return actors;
-}
-
-function componentMatches(world: World, registry: ClassRegistry | undefined, target: string): ComponentMatches {
-  const cache = classQueries(world, registry);
-  let matches = cache.components.get(target);
-  if (!matches) {
-    const index = worldComponentIndex(world);
-    const matching = matchingClassIds(index.classIds(), target, registry);
-    let owners: readonly Actor[] = NO_ACTORS;
-    if (matching.length === 1) owners = index.owners(matching[0]!);
-    else if (matching.length > 1) {
-      const owning = new Set<Actor>();
-      for (const id of matching) for (const owner of index.owners(id)) owning.add(owner);
-      owners = world.getActors().filter((actor) => owning.has(actor));
-    }
-    matches = { owners, only: matching.length === 1 ? matching[0]! : null, classIds: new Set(matching) };
-    cache.components.set(target, matches);
-  }
-  return matches;
+  return worldComponentIndex(world).actorsOfAny(matching(world, registry, target, "actors"));
 }
 
 /**
@@ -98,12 +57,13 @@ export function componentsOfClass(
   into: ActorComponent[] | null,
   leftOut?: ((actor: Actor) => boolean) | null,
 ): ActorComponent | null {
-  const { owners, only, classIds } = componentMatches(world, registry, target);
-  for (const actor of owners) {
+  const classIds = matching(world, registry, target, "components");
+  const only = classIds.length === 1 ? classIds[0]! : null;
+  for (const actor of worldComponentIndex(world).ownersOfAny(classIds)) {
     if (actor.destroyed || leftOut?.(actor)) continue;
     for (const component of actor.components) {
       if (component.destroyed) continue;
-      if (only !== null ? component.classId !== only : !classIds.has(component.classId)) continue;
+      if (only !== null ? component.classId !== only : !classIds.includes(component.classId)) continue;
       if (!into) return component;
       into.push(component);
     }

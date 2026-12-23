@@ -238,7 +238,7 @@ export function createSimulation(rt: RuntimeComposition, options: RuntimeDriverO
 }
 
 export function createOverlay(rt: RuntimeComposition, options: RuntimeDriverOptions): SceneLayerOverlay {
-  return new SceneLayerOverlay({
+  const overlay = new SceneLayerOverlay({
     world: rt.world,
     focusNavigation: options.focusNavigation,
     layersTakeInput: () => rt.inputMode.layersTakeInput(),
@@ -273,6 +273,11 @@ export function createOverlay(rt: RuntimeComposition, options: RuntimeDriverOpti
     syncOverlayPhysics: () => rt.physics.syncLayers(),
     emit: (command) => rt.emit(command),
   });
+  rt.renderSlots.addObserver({
+    onSlotAllocated: (_slotId, actor) => { if (actor.sceneLayerId !== null) overlay.noteSlot(); },
+    onSlotReleased: () => {},
+  });
+  return overlay;
 }
 
 export function createLayerComponents(rt: RuntimeComposition): LayerComponents {

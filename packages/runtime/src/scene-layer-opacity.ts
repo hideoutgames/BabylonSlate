@@ -14,7 +14,7 @@ export interface SceneLayerOpacityHost {
  * Scene Layer inherited Opacity, sent as `setOverlayInheritedOpacity` per actor slot: what each visual component's
  * ancestors multiply its own Opacity by (`overlayInheritedOpacity`). Only slots whose values changed are sent.
  *
- * Nothing runs on a tick that changed nothing. A spawn, destroy or component change (the World's structural revision)
+ * Nothing runs on a tick that changed nothing. A spawn, destroy or component change in a layer (the World's `layerStructureRevision`)
  * or a re-parent (a layout that moved an actor under another) resolves every layer again; an Opacity write (a script,
  * a Tween 2D Opacity tick) resolves only the written actor's subtree, from its ancestors' values.
  */
@@ -41,6 +41,11 @@ export class SceneLayerOpacity {
     this.layoutMoved = true;
   }
 
+  /** A layer actor got its render slot: every layer resolves again, as after a spawn. */
+  noteSlot(): void {
+    this.full = true;
+  }
+
   /** A component of `actor` had its Opacity written. */
   noteOpacity(actor: Actor): void {
     if (actor.sceneLayerId) this.written.add(actor);
@@ -48,8 +53,8 @@ export class SceneLayerOpacity {
 
   sync(): void {
     const world = this.host.world;
-    if (world.structuralRevision !== this.structureRevision) {
-      this.structureRevision = world.structuralRevision;
+    if (world.layerStructureRevision !== this.structureRevision) {
+      this.structureRevision = world.layerStructureRevision;
       this.full = true;
     }
     if (!this.full && this.layoutMoved) {

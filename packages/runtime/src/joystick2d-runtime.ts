@@ -69,9 +69,9 @@ export class Joystick2DVectors {
     }
   }
 
-  /** Joystick components change only with the World's structure, so the actor walk reruns only then. */
+  /** Joystick components change only with the Scene Layers' structure, so the actor walk reruns only then. */
   private joysticks(): readonly JoystickEntry[] {
-    const revision = this.world.structuralRevision;
+    const revision = this.world.layerStructureRevision;
     if (revision === this.revision) return this.entries;
     const entries: JoystickEntry[] = [];
     for (const actor of this.world.getActors()) {

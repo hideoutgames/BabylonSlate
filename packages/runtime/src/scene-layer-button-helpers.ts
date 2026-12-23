@@ -18,7 +18,7 @@ export interface SceneLayerButtonHelpersHost {
  * actors: a helper that was spawned, attached, detached, destroyed, given or left without a label or had its Hit Test
  * written sends the two again.
  *
- * Read again after a structure change (a re-parent counts as one) or `note`; only an actor whose buttons differ from
+ * Read again after a structure change in a layer (a re-parent counts as one) or `note`; only an actor whose buttons differ from
  * what its last assignment sent is sent.
  */
 export class SceneLayerButtonHelpers {
@@ -39,9 +39,9 @@ export class SceneLayerButtonHelpers {
 
   sync(): void {
     const { world, slot, render } = this.host;
-    if (!this.dirty && world.structuralRevision === this.structureRevision) return;
+    if (!this.dirty && world.layerStructureRevision === this.structureRevision) return;
     this.dirty = false;
-    this.structureRevision = world.structuralRevision;
+    this.structureRevision = world.layerStructureRevision;
     const affected = this.parents;
     this.parents = new Set();
     for (const helper of componentOwners(world, "2DButtonComponent")) {

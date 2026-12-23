@@ -3,6 +3,7 @@ import { Actor, ActorComponent } from "@haptic/object-model";
 import { samePlainData } from "./plain-data";
 import { hasLayerVisibility } from "./scene-layer-visibility";
 import { SceneLayerLayoutGate } from "./scene-layer-layout-gate";
+import type { SceneLayerWrites } from "./scene-layer-writes";
 import { actorLayoutBlocks, actorLayoutName, actorLayoutParentId, actorLayoutVisibility, actorVirtualItem, holdsLayoutDesign, layoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
 
 /** An element's design pose and the pose layout applied from it; `design`: scripts read the design pose (`holdsLayoutDesign`). */
@@ -45,7 +46,15 @@ export class SceneLayerLayout {
   private readonly results = new Map<string, OverlayLayoutResult>();
   private readonly owners = new Map<string, Array<Actor | ActorComponent>>();
   /** Recognises an unchanged layer before its inputs are built; see `SceneLayerLayoutGate`. */
-  private readonly gate = new SceneLayerLayoutGate();
+  private readonly gate: SceneLayerLayoutGate;
+  /** The last `update` found nothing the layout reads changed since its layer was laid out. */
+  unchanged = false;
+
+  /** With `writes`, a layer is checked only for the actors written since its last layout. */
+  constructor(writes?: SceneLayerWrites) {
+    this.gate = new SceneLayerLayoutGate(writes);
+  }
+
   entries(layerId: string): ReadonlyMap<string, OverlayLayoutEntry> { return this.results.get(layerId)?.entries ?? new Map(); }
   /** The design pose: reused while the live pose is still the one layout applied. */
   private authored(target: Actor | ActorComponent): SerializedTransform {
@@ -164,7 +173,8 @@ export class SceneLayerLayout {
   update(layerId: string, actors: readonly Actor[], texturePixelSizes: Readonly<Record<string, { width: number; height: number }>> = {}, safeAreaInsets: Partial<OverlaySafeAreaInsets> = {}, text?: SceneLayerLayoutText, canvas?: OverlayLayoutCanvas): OverlayLayoutResult | null {
     const textInputs = text?.inputs;
     // Nothing the layout reads has changed since it last ran: skip building its inputs.
-    if (this.gate.unchanged(layerId, actors, this.owners.get(layerId), texturePixelSizes, safeAreaInsets, textInputs, canvas)) return null;
+    this.unchanged = this.gate.unchanged(layerId, actors, this.owners.get(layerId), texturePixelSizes, safeAreaInsets, textInputs, canvas);
+    if (this.unchanged) return null;
     const owners = actors.filter(actor => actor.sceneLayerId === layerId && !actor.destroyed).flatMap(actor => [actor, ...actor.components.filter(component => !component.destroyed)]);
     const source: SerializedActor[] = actors.filter(a => a.sceneLayerId === layerId && !a.destroyed).map(a => ({
       id: a.guid, classId: a.classId, name: actorLayoutName(a), parentId: actorLayoutParentId(a),
