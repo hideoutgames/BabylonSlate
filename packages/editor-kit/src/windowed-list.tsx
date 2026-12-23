@@ -50,6 +50,13 @@ function findWindowedListScrollParent(
   return null;
 }
 
+/** How far `list` starts below the top of `viewport`'s content: what the scroll region shows above it. 0 before layout. */
+function listOffset(list: HTMLElement | null, viewport: HTMLElement): number {
+  const bounds = list?.getBoundingClientRect();
+  if (!bounds || bounds.height === 0) return 0;
+  return bounds.top - viewport.getBoundingClientRect().top + viewport.scrollTop;
+}
+
 export type WindowedListProps = {
   itemCount: number;
   /** One height for every row, or a per-row height (e.g. compact group headers). */
@@ -83,6 +90,7 @@ export function WindowedList({
   // `null` until measured: the first render windows by a typical height rather
   // than mounting every row (a remount per search query would otherwise do so).
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  // From the list's own top, so other content may come before it in the scroll region.
   const [scrollTop, setScrollTop] = useState(0);
   const sliceInput: Omit<WindowedSliceInput, "scrollTop"> = {
     itemCount,
@@ -107,18 +115,20 @@ export function WindowedList({
       setViewportHeight((previous) =>
         windowedViewportHeight(viewport, previous ?? 0),
       );
-      setScrollTop(viewport.scrollTop);
+      setScrollTop(viewport.scrollTop - listOffset(listRef.current, viewport));
     };
     read();
     // Commits only when the scroll changes the mounted rows.
     const onScroll = () => {
-      const next = viewport.scrollTop;
+      const next = viewport.scrollTop - listOffset(listRef.current, viewport);
       setScrollTop((previous) => windowedScrollTop(previous, next, sliceInputRef.current));
     };
     viewport.addEventListener("scroll", onScroll, { passive: true });
     const observer =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
     observer?.observe(viewport);
+    // Content above the list that grows or shrinks moves it without a scroll.
+    if (viewport.firstElementChild) observer?.observe(viewport.firstElementChild);
     return () => {
       viewport.removeEventListener("scroll", onScroll);
       observer?.disconnect();
@@ -129,17 +139,13 @@ export function WindowedList({
     if (activeIndex < 0 || activeIndex >= itemCount) return;
     const viewport = findWindowedListScrollParent(listRef.current);
     if (!viewport || viewport.clientHeight === 0) return;
-    const bounds = listRef.current?.getBoundingClientRect();
-    const listTop =
-      bounds && bounds.height > 0
-        ? bounds.top - viewport.getBoundingClientRect().top + viewport.scrollTop
-        : 0;
+    const listTop = listOffset(listRef.current, viewport);
     const top = listTop + rowTop(activeIndex);
     const bottom = top + rowSize(activeIndex);
     if (top < viewport.scrollTop) viewport.scrollTop = top;
     else if (bottom > viewport.scrollTop + viewport.clientHeight)
       viewport.scrollTop = bottom - viewport.clientHeight;
-    setScrollTop(viewport.scrollTop);
+    setScrollTop(viewport.scrollTop - listTop);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- row geometry derives from rowHeight.
   }, [activeIndex, itemCount, rowHeight]);
 

@@ -69,18 +69,28 @@ const HistoryRow = memo(function HistoryRow({ id, subject, detail, hash, first, 
   );
 });
 
-/** A file of the selected commit (or of the uncommitted changes); opens its diff, when there is a version to compare it with. */
-function AssetRow({ row, onOpen }: { row: ChangeRow; onOpen: ((row: ChangeRow) => void) | null }) {
+/** The files of the selected commit (or the uncommitted changes), windowed: a first commit lists the whole project. Each opens its diff, when there is a version to compare it with. */
+function AssetList({ label, rows, onOpen }: { label: string; rows: readonly ChangeRow[]; onOpen: ((row: ChangeRow) => void) | null }) {
   const visualOf = useAssetVisuals();
+  const rowHeight = useListRowHeight();
   return (
-    <li>
-      <Button variant="ghost" size="sm" className="w-full justify-start gap-2 px-2 font-normal" disabled={!onOpen} data-testid={`history-asset-${row.id}`} onClick={() => onOpen?.(row)}>
-        <ListedFileIcon path={row.id} type={row.type} visualOf={visualOf} />
-        <span className="truncate">{row.name}</span>
-        <span className="min-w-0 flex-1 truncate text-left text-xs text-muted-foreground">{row.folder}</span>
-        <StatusMarker status={row.kind} />
-      </Button>
-    </li>
+    <div role="list" aria-label={label} data-testid="history-assets">
+      <WindowedList itemCount={rows.length} rowHeight={rowHeight}>
+        {(index) => {
+          const row = rows[index]!;
+          return (
+            <div role="listitem" className="h-full">
+              <Button variant="ghost" size="sm" className="h-full w-full justify-start gap-2 px-2 font-normal" disabled={!onOpen} data-testid={`history-asset-${row.id}`} onClick={() => onOpen?.(row)}>
+                <ListedFileIcon path={row.id} type={row.type} visualOf={visualOf} />
+                <span className="truncate">{row.name}</span>
+                <span className="min-w-0 flex-1 truncate text-left text-xs text-muted-foreground">{row.folder}</span>
+                <StatusMarker status={row.kind} />
+              </Button>
+            </div>
+          );
+        }}
+      </WindowedList>
+    </div>
   );
 }
 
@@ -162,16 +172,12 @@ function CommitDetails({ commit, asset, lookup, now }: { commit: CommitInfo; ass
         ) : null}
         {current?.files && rows.length === 0 ? <p className="px-2 py-1 text-sm text-muted-foreground">No Asset Changes.</p> : null}
         {rows.length > 0 ? (
-          <ul className="flex flex-col" data-testid="history-assets">
-            {rows.map((row) => (
-              <AssetRow
-                key={row.id}
-                row={row}
-                // What the commit did to it: its parent's version against the commit's (a first commit has none).
-                onOpen={parent ? (open) => openDiff({ path: open.id, name: open.name, type: open.type, base: { kind: "commit", id: parent }, compare: { kind: "commit", id: commit.id } }) : null}
-              />
-            ))}
-          </ul>
+          <AssetList
+            label="Assets in This Commit"
+            rows={rows}
+            // What the commit did to it: its parent's version against the commit's (a first commit has none).
+            onOpen={parent ? (open) => openDiff({ path: open.id, name: open.name, type: open.type, base: { kind: "commit", id: parent }, compare: { kind: "commit", id: commit.id } }) : null}
+          />
         ) : null}
       </section>
     </div>
@@ -185,9 +191,7 @@ function WorkingDetails({ rows }: { rows: readonly ChangeRow[] }) {
     <div className="flex flex-col py-2" data-testid="history-details">
       <section className="flex flex-col" aria-label="Uncommitted Changes">
         <ListHeading count={rows.length}><h3>Uncommitted Changes</h3></ListHeading>
-        <ul className="flex flex-col" data-testid="history-assets">
-          {rows.map((row) => <AssetRow key={row.id} row={row} onOpen={(open) => openDiff({ path: open.id, name: open.name, type: open.type })} />)}
-        </ul>
+        <AssetList label="Uncommitted Changes" rows={rows} onOpen={(open) => openDiff({ path: open.id, name: open.name, type: open.type })} />
       </section>
     </div>
   );
