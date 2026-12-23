@@ -41,6 +41,7 @@ import {
   sameColliderPose,
 } from "./collider-validation";
 import { listDebugCollidersFromRecords } from "./debug-colliders";
+import { PlacedBodies } from "./placed-bodies";
 import { loadHavokModule } from "./havok-loader";
 import { multiplyQuat, rotateQuatVec } from "./collider-bake";
 import { copyConstraintDesc } from "./constraint-validation";
@@ -100,8 +101,6 @@ const SOLID_DENSITY = 1000;
 const NEGLIGIBLE_DENSITY = 1e-12;
 /** How deep (world units) an overlap Havok missed must be to open: faces that touch do not overlap, and what is barely inside is leaving. */
 const MISSED_OVERLAP_DEPTH = 1;
-/** A body with its place and reach at hand, for the many distance checks of `holdMissedOverlaps`. */
-type PlacedBody = Vec3 & { record: BodyRecord; reach: number };
 
 function havokMotionType(havok: HavokPhysicsWithBindings, motion: MotionType): HavokMotionType {
   switch (motion) {
@@ -1072,13 +1071,15 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     if (this.overlapBodies.size > 0) {
       // Of an overlapping pair one body is a trigger and one is not static. A trigger that entered finds its pairs
       // itself, so another body looks only among those that did not.
-      const triggers = this.place([...this.overlapBodies].filter((record) => !entered.has(record)));
-      const looseTriggers = triggers.filter(({ record }) => record.desc.motionType !== "static");
-      let loose: PlacedBody[] | undefined;
+      const triggers = [...this.overlapBodies].filter((record) => !entered.has(record));
+      let near: PlacedBodies<BodyRecord> | undefined, looseNear: typeof near, loose: typeof near;
       for (const record of entered) {
         const fixed = record.desc.motionType === "static";
-        if (!this.overlapBodies.has(record)) this.holdMissedNear(record, fixed ? looseTriggers : triggers);
-        else if (fixed) this.holdMissedNear(record, loose ??= this.place([...this.activeMotionBodies]));
+        if (!this.overlapBodies.has(record)) {
+          this.holdMissedNear(record, fixed
+            ? looseNear ??= this.placed(triggers.filter(({ desc }) => desc.motionType !== "static"))
+            : near ??= this.placed(triggers));
+        } else if (fixed) this.holdMissedNear(record, loose ??= this.placed([...this.activeMotionBodies]));
         else this.queries.overlapping(record, MISSED_OVERLAP_DEPTH, (other) => {
           if (!this.contacts.overlapOpen(record, other)) this.contacts.holdOverlap(record, other);
         });
@@ -1087,20 +1088,19 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     entered.clear();
   }
 
-  private place(records: BodyRecord[]): PlacedBody[] {
-    return records.map((record) => ({ record, ...record.pose.position, reach: this.queries.reach(record) }));
+  /** `records` as they stand now, for up to every body that entered to look among. */
+  private placed(records: BodyRecord[]): PlacedBodies<BodyRecord> {
+    return new PlacedBodies(
+      records.map((record) => ({ record, position: record.pose.position, reach: this.queries.reach(record) })),
+      this.enteredBodies.size,
+    );
   }
 
-  private holdMissedNear(record: BodyRecord, others: readonly PlacedBody[]): void {
-    if (others.length === 0) return;
-    const { x, y, z } = record.pose.position;
-    const reach = this.queries.reach(record);
-    for (const other of others) {
-      const near = reach + other.reach;
-      if (Math.abs(other.x - x) > near || Math.abs(other.y - y) > near || Math.abs(other.z - z) > near) continue;
-      if (!this.contacts.overlapOpen(record, other.record) && this.queries.overlap(record, other.record, MISSED_OVERLAP_DEPTH))
-        this.contacts.holdOverlap(record, other.record);
-    }
+  private holdMissedNear(record: BodyRecord, others: PlacedBodies<BodyRecord>): void {
+    others.forEachNear(record.pose.position, this.queries.reach(record), (other) => {
+      if (!this.contacts.overlapOpen(record, other) && this.queries.overlap(record, other, MISSED_OVERLAP_DEPTH))
+        this.contacts.holdOverlap(record, other);
+    });
   }
 
   private markBodyAwake(record: BodyRecord): void {
