@@ -59,6 +59,8 @@ export interface GlbBrowseParse {
   bones: SkeletonBone[];
   /** The file draws something: it has at least one glTF mesh (an animation library has none). */
   hasMeshes: boolean;
+  /** A clip moves a mesh, or a node above one, or changes its blend shapes. Material animations do not count. */
+  animatesMeshes: boolean;
 }
 
 const GLB_MAGIC = 0x46546c67;
@@ -647,14 +649,14 @@ function browseFromGltfJson(
 
   const animations = gltfAnimationClips(json);
 
-  const { rigKind, bones } = classifyGltfRig(
+  const { rigKind, bones, animatesMeshes } = classifyGltfRig(
     nodesJson,
     skinsJson,
     animationsJson,
   );
 
   const hasMeshes = Array.isArray(json.meshes) && json.meshes.length > 0;
-  return { materials, images: images_out, animations, rigKind, bones, hasMeshes };
+  return { materials, images: images_out, animations, rigKind, bones, hasMeshes, animatesMeshes };
 }
 
 /**
@@ -763,21 +765,8 @@ function classifyGltfRig(
   nodes: unknown[],
   skins: unknown[],
   animations: unknown[],
-): { rigKind: GlbRigKind; bones: SkeletonBone[] } {
+): Pick<GlbBrowseParse, "rigKind" | "bones" | "animatesMeshes"> {
   const parent = buildParentIndex(nodes);
-  if (skins.length > 0) {
-    const joints: number[] = [];
-    for (const skin of skins) {
-      const list = Array.isArray((skin as Record<string, unknown>).joints)
-        ? ((skin as Record<string, unknown>).joints as unknown[])
-        : [];
-      for (const joint of list) {
-        if (typeof joint === "number" && joint >= 0 && joint < nodes.length) joints.push(joint);
-      }
-    }
-    return { rigKind: "skin", bones: rigBones(nodes, joints, parent) };
-  }
-
   const targeted = new Set<number>();
   for (const animation of animations) {
     const channels = Array.isArray((animation as Record<string, unknown>).channels)
@@ -790,23 +779,38 @@ function classifyGltfRig(
       if (typeof target?.node === "number") targeted.add(target.node);
     }
   }
-  if (targeted.size === 0) return { rigKind: "none", bones: [] };
+  const meshParts = new Set<number>();
+  for (const index of targeted) collectMeshParts(nodes, index, meshParts);
+  const animatesMeshes = meshParts.size > 0;
+  if (skins.length > 0) {
+    const joints: number[] = [];
+    for (const skin of skins) {
+      const list = Array.isArray((skin as Record<string, unknown>).joints)
+        ? ((skin as Record<string, unknown>).joints as unknown[])
+        : [];
+      for (const joint of list) {
+        if (typeof joint === "number" && joint >= 0 && joint < nodes.length) joints.push(joint);
+      }
+    }
+    return { rigKind: "skin", bones: rigBones(nodes, joints, parent), animatesMeshes };
+  }
+
+  if (targeted.size === 0) return { rigKind: "none", bones: [], animatesMeshes };
 
   // A file with animations and no mesh at all (an animation library) is its animated node tree. It records no rest
   // pose: what its nodes hold in the channels its clips key is a frame of a clip.
   if (!nodes.some((node) => typeof (node as Record<string, unknown> | undefined)?.mesh === "number")) {
     const keyed = keyedRestChannels(animations);
     const bones = rigBones(nodes, hierarchyTreeNodes(nodes.length, targeted, parent), parent, keyed);
-    return { rigKind: "hierarchy", bones };
+    return { rigKind: "hierarchy", bones, animatesMeshes };
   }
-  const meshParts = new Set<number>();
-  for (const index of targeted) collectMeshParts(nodes, index, meshParts);
   if (!parentedMeshesShareAncestor([...meshParts], parent)) {
-    return { rigKind: "none", bones: [] };
+    return { rigKind: "none", bones: [], animatesMeshes };
   }
   return {
     rigKind: "hierarchy",
     bones: rigBones(nodes, hierarchyTreeNodes(nodes.length, meshParts, parent), parent),
+    animatesMeshes,
   };
 }
 

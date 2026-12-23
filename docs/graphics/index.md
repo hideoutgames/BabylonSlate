@@ -55,7 +55,7 @@ Targets are guides, not guarantees. Profile on the devices you ship to.
 With **Occlusion Culling** on (**Project Settings > Rendering > Pipeline**, on by default), Play, Preview Build and exported games skip objects that are wholly hidden behind solid shapes. Fewer draws can raise the frame rate in dense scenes, such as streets and rooms. Whether it pays depends on your content, so it is a project setting, not a quality level's. To turn it off completely, clear it in **Project Settings**, which covers Play and every game you package, and in **Engine Settings** > **Viewport**, which covers the editor's Scene viewports.
 
 - Box, Sphere and Cylinder meshes from a Mesh component hide what is behind them, and Plane meshes do when two-sided.
-- An imported model hides what is behind it when it is closed and solid: on import, Haptic finds a box that fits inside it, and uses that box. Open, flat or animated models do not hide anything, and a model only hides things while you look at it from outside.
+- An imported model hides what is behind it when it is closed and solid: on import, Haptic finds a box that fits inside it, and uses that box. Open and flat models, and models whose animations move or deform their meshes, do not hide anything, and a model only hides things while you look at it from outside. The box stays as it was found until you import the model again.
 - A Mesh component's **Occluder** chooses per object: **Auto**, **Always** (even when small on screen) or **Never**.
 - A shape hides things only while it is opaque, fills enough of the screen, and is not see-through or animated by its material.
 - Objects are only skipped when no part of them could be in view. Shadows, reflections, captures and picking still include them.
