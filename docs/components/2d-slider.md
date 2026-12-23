@@ -31,6 +31,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 - Scene Layers only.
 - Players drag anywhere on the control. The drag continues when the pointer leaves it.
 - With focus, the arrow keys move the value by one Step (or 1/100 of the range when Step is 0). <kbd>Home</kbd> and <kbd>End</kbd> jump to Min and Max.
+- On a gamepad, left and right move the value by the same amount, and up and down move the focus. A **Focus Left** or **Focus Right** neighbor is only used while the slider is Read Only.
 - Read and write the value from a graph with the **Value** variable, **Set Value** and **Increment**. **Increment** adds a number of Steps.
 - [Event On Value Changed](../scripting/class/event-on-value-changed.md) runs each time the value changes, including while dragging.
 - Fade or tint it with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).

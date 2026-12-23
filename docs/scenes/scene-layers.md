@@ -380,7 +380,7 @@ To keep taps and keys away from the game while a menu is open, or away from the 
 
 ## Keyboard and gamepad focus
 
-**2D Button** and the form controls can take focus; add **2D Focus Target** to make anything else focusable. Each one has **Focus Enabled**, **Initial Focus** and **Focus Up**, **Focus Down**, **Focus Left** and **Focus Right** (Automatic picks the nearest element in that direction; elements that overlap sideways are in line, whatever their widths).
+**2D Button** and the form controls can take focus; add **2D Focus Target** to make anything else focusable. Each one has **Focus Enabled**, **Initial Focus** and **Focus Up**, **Focus Down**, **Focus Left** and **Focus Right** (Automatic picks the nearest element in that direction; elements that overlap sideways are in line, whatever their widths). On a [2D Slider](../components/2d-slider.md), [2D Range Slider](../components/2d-range-slider.md) or [2D Numeric Input](../components/2d-numeric-input.md), left and right change the value instead of moving the focus.
 
 **Project Settings > Focus Navigation** turns the system on or off and sets **Navigation Input** (an Input Axis), **Activate Input** (an Input Action), **Repeat Delay** (0.4 s), **Repeat Interval** (0.1 s) and **Wrap Navigation**. Without inputs, the arrow keys, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, the D-pad and the left stick move focus, and <kbd>Enter</kbd>, <kbd>Space</kbd> or the bottom face button activates. <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> step through the elements in order, so the game does not receive <kbd>Tab</kbd> while a layer shows an element that can take focus. At any other time you can bind it like any other key.
 

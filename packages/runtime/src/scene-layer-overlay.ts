@@ -211,6 +211,7 @@ export class SceneLayerOverlay {
         return entry?.rect;
       },
       activation: (component, held) => this.buttons.activation(component, held),
+      adjust: (component, direction) => uiControls.adjust(component, direction),
       onFocusChange: (actor, component) => revealFocusedElement(this.layout, world, actor, component,
         (layerId, actorId, componentId, x, y) => this.applyScroll(layerId, actorId, componentId, x, y)),
     });

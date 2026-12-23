@@ -31,6 +31,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 - Scene Layers only.
 - A press moves the handle nearest to it. The handles cannot cross, and both use the Thumb Material or Texture.
 - With focus, the arrow keys move the lower handle. Hold <kbd>Shift</kbd> to move the upper handle. <kbd>Home</kbd> and <kbd>End</kbd> jump the chosen handle to Min and Max.
+- On a gamepad, left and right move the lower handle, and up and down move the focus. A **Focus Left** or **Focus Right** neighbor is only used while the slider is Read Only.
 - Set both handles from a graph with **Set Range**. The two values are sorted and clamped.
 - [Event On Range Changed](../scripting/class/event-on-range-changed.md) runs when either value changes and gives you both.
 - Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Width** and **Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.
