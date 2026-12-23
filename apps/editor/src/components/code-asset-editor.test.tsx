@@ -81,3 +81,17 @@ it("compiles again when the class it extends joins the project", async () => {
   await settle();
   expect(screen.queryByTestId("code-problems")).toBeNull();
 });
+
+it.each([
+  ["Global Event", 'Engine.GlobalEvents.call("Scored#00000000-0000-4000-8000-000000000001", { score: 1 });', "is not a Global Event of this project",
+    { type: "GlobalEvent", payload: { name: "Scored", fields: [{ id: "points", name: "score", typeId: "int" }] } }],
+  ["asset", 'void Engine.Assets.loadAsset<Texture>("Rock#00000000-0000-4000-8000-000000000001");', "No asset has the reference", { type: "Texture", payload: {} }],
+])("reports a reference to a %s the project does not have, as Play does, until it does", async (_kind, line, problem, header) => {
+  const view = await openTab(`export default class Hero extends Actor {\n  override beginPlay(): void {\n    ${line}\n  }\n}\n`);
+  expect(screen.getByTestId("code-problems").textContent).toContain(problem);
+  harness.registry = { list: () => [{ path: "assets/Named.hasset", header: { name: "Named", guid: "00000000-0000-4000-8000-000000000001", ...header } }] };
+  harness.epoch += 1;
+  view.rerender(tab());
+  await settle();
+  expect(screen.queryByTestId("code-problems")).toBeNull();
+});

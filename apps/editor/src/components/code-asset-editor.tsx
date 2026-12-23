@@ -24,6 +24,7 @@ import { codeParentMembers, headerCodeMethods, headerDispatcherNames } from "../
 import { codeTemplateSource } from "../lib/code-template";
 import type { CodeSourceAnalysis } from "../lib/code-source";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
+import { useGlobalEventCatalog } from "../lib/use-global-event-catalog";
 import { CODE_OVERRIDE_KEYWORD, codeOverrideFix } from "../lib/code-validation";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
 import { codeParentCatalog, resolveCodeParent } from "../lib/code-header";
@@ -79,6 +80,8 @@ function describeMember(member: { eventType?: string }): string | undefined {
 /** The source's analysis and its diagnostics against its Parent, as Play reports them. */
 function useCodeDiagnostics(source: string, path: string, parentClass: string, payload: CodeAssetPayload, assets: RegistryAssets) {
   const tools = useCodeTools();
+  const globalEvents = useGlobalEventCatalog();
+  const assetTypes = useMemo(() => new Map(assets.map((entry) => [entry.header.guid, { type: entry.header.type }])), [assets]);
   return useMemo(() => {
     if (!tools || !path) return { analysis: null as CodeSourceAnalysis | null, diagnostics: [] as Diagnostic[], liveParent: parentClass };
     const codeAssets = new Map(assets.filter((entry) => entry.header.type === CODE_ASSET_TYPE).map((entry) => [classIdFromClassAsset(entry), entry]));
@@ -89,13 +92,15 @@ function useCodeDiagnostics(source: string, path: string, parentClass: string, p
       headerMethods: (classId) => headerCodeMethods(codeAssets.get(classId)),
       headerDispatchers: (classId) => headerDispatcherNames(codeAssets.get(classId)),
       parentCatalog: codeParentCatalog(assets),
+      assetOf: (guid) => assetTypes.get(guid),
+      globalEvents,
     });
     const analysis = tools.analyze(source, parentClass);
     // The parent the source names, for completion: the saved one while `extends` names nothing it resolves to.
     const named = analysis.extendsName ? resolveCodeParent(analysis.extendsName, codeParentCatalog(assets), classIdFromClassAsset({ path, header: { type: CODE_ASSET_TYPE, name: "" } })) : null;
     const liveParent = named && "parentClassId" in named ? named.parentClassId : parentClass;
     return { analysis, diagnostics, liveParent };
-  }, [assets, parentClass, path, payload, source, tools]);
+  }, [assets, assetTypes, globalEvents, parentClass, path, payload, source, tools]);
 }
 
 /**
