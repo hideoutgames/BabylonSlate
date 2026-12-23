@@ -47,7 +47,7 @@ import {
 import { VisualBundle } from "./visual-bundle";
 import { materialRestore, setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { bindTextMaterialGlyph } from "./text-material-block";
-import { glyphBatchVertexData, glyphPlanePositions, writeGlyphBatchPositions, type GlyphBatchQuad } from "./text2d-glyph-batch";
+import { glyphBatchPenBox, glyphBatchVertexData, glyphPlanePositions, writeGlyphBatchPositions, type GlyphBatchQuad } from "./text2d-glyph-batch";
 import { parsedText2DMsdfAtlas, text2DMsdfPairJson } from "./text2d-layout-fonts";
 import { sceneGlyphAtlas, type AtlasGlyph, type GlyphAtlasPage } from "./text2d-glyph-atlas";
 import { overlayHardCutouts } from "./overlay-paint-order";
@@ -220,11 +220,10 @@ function snapLayoutToPixels(layout: Text2DLayout): Text2DLayout {
   const snap = (edge: number) => Math.round(edge);
   return {
     ...layout,
-    items: layout.items.map((item) => ({
-      ...item,
-      x: snap(item.x - item.width / 2) + item.width / 2,
-      y: snap(item.y - item.height / 2) + item.height / 2,
-    })),
+    items: layout.items.map((item) => {
+      const x = snap(item.x - item.width / 2) + item.width / 2;
+      return { ...item, x, penX: item.kind === "underline" ? 0 : item.penX + x - item.x, y: snap(item.y - item.height / 2) + item.height / 2 };
+    }),
   };
 }
 
@@ -784,6 +783,7 @@ function glyphBatchQuad(plan: Text2DPlan, item: Text2DLayoutItem): GlyphBatchQua
     scaleX: 1,
     scaleY: 1,
     uvs: msdf ? item.uvs : bitmapGlyphOf(plan, item)?.uvs,
+    pen: [item.penX, item.penX + item.advance],
   };
 }
 
@@ -921,6 +921,8 @@ export function createText2DMesh(
         ...(child.metadata ?? {}),
         text2dGlyph: true,
         text2dSource: item.kind === "image" ? "image" : item.source,
+        // Along its line a glyph measures from its pen to its advance, not its padded quad (`renderLayoutWorldBounds`).
+        ...(item.kind === "glyph" ? { text2dPenBox: [item.penX - item.x, item.penX + item.advance - item.x] } : {}),
       };
       if (item.kind !== "image") {
         const atlasUv = msdf ? item.uvs : item.ch ? bitmapGlyphOf(plan, item)?.uvs : undefined;
@@ -955,6 +957,7 @@ export function createText2DMesh(
       let positions: Float32Array | undefined;
       mesh.metadata = {
         ...mesh.metadata,
+        text2dPenBox: glyphBatchPenBox(batch.quads),
         text2dCounterScale: (counterX: number, counterY: number) => {
           positions ??= new Float32Array(batch.quads.length * 12);
           writeGlyphBatchPositions(batch.quads, positions, counterX, counterY);
@@ -1057,6 +1060,7 @@ export function text2DRedraw(
         batch.quads = quads;
         batch.mesh.name = batch.mesh.id = glyphBatchName(built.name, index);
         replaceVertexData(batch.mesh, glyphBatchVertexData(quads));
+        batch.mesh.metadata = { ...batch.mesh.metadata, text2dPenBox: glyphBatchPenBox(quads) };
       });
       if (wrapW !== built.wrapW || wrapH !== built.wrapH) {
         replaceVertexData(root, CreatePlaneVertexData({ width: wrapW, height: wrapH }));
