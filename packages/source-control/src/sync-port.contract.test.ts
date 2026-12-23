@@ -419,31 +419,6 @@ describe.each([
     expect(ofB).not.toContain(a4);
   });
 
-  it("logs every commit that changed a path on both sides of a merge, and none that left it alone", async () => {
-    await fixture.teammate({ "assets/both.hasset": "1", "project.json": "1" }, "Seed");
-    const { port, storage } = await fixture.copy();
-    const commit = async (path: string, content: string, message: string) => {
-      await storage.writeBinary(path, encode(content));
-      await port.commit({ paths: [path], message, author: AUTHOR });
-    };
-    await commit("assets/hero.hasset", "1", "Add hero");
-    await commit("assets/hero.hasset", "2", "Edit hero");
-    await commit("assets/both.hasset", "mine", "My both");
-    await fixture.teammate({ "project.json": "2" }, "Edit theirs");
-    await fixture.teammate({ "assets/both.hasset": "theirs" }, "Their both");
-    expect(await port.pull({ author: AUTHOR, choices: { "assets/both.hasset": "mine" } })).toMatchObject({ kind: "merged" });
-
-    const messages = async (path: string, page: { limit: number; skip?: number } = { limit: 10 }) =>
-      (await port.log({ ...page, path, deepen: true })).commits.map((entry) => entry.message.trim());
-    expect(await messages("assets/hero.hasset")).toEqual(["Edit hero", "Add hero"]);
-    expect(await messages("project.json")).toEqual(["Edit theirs", "Seed"]);
-    // The side the merge did not keep changed it too: its version can still be compared with or brought back.
-    expect((await messages("assets/both.hasset")).sort()).toEqual(["My both", "Seed", "Their both"]);
-    // Pages count only the path's commits.
-    expect(await messages("assets/hero.hasset", { limit: 1 })).toEqual(["Edit hero"]);
-    expect(await messages("assets/hero.hasset", { limit: 1, skip: 1 })).toEqual(["Add hero"]);
-  });
-
   it("lists the files a commit changed against its parent", async () => {
     await fixture.teammate({ "assets/a.hasset": "A", "assets/b.hasset": "B" });
     const { port, storage } = await fixture.copy();

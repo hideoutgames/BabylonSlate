@@ -253,7 +253,7 @@ export interface LogOptions extends TransferOptions {
   limit: number;
   /** Commits to leave out first: the ones earlier pages listed. */
   skip?: number;
-  /** Only commits that change this path: their version of it is none of their parents'. */
+  /** Only commits that change this path. */
   path?: string;
   /** Fetch older history once when the page ends at this shallow copy's boundary (writes `.git`). */
   deepen?: boolean;

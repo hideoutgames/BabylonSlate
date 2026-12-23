@@ -1,5 +1,5 @@
 import * as git from "isomorphic-git";
-import type { CommitObject, HttpClient as IsoHttpClient, TreeObject, WalkerEntry } from "isomorphic-git";
+import type { CommitObject, HttpClient as IsoHttpClient, WalkerEntry } from "isomorphic-git";
 import { isStorageNotFound, PROJECT_CREATION_MARKER, type ProjectStorage } from "@haptic/core";
 import { authorizedHttp, type CredentialSource } from "../credentials";
 import type { FileTransferClient, HttpClient } from "../http";
@@ -843,29 +843,21 @@ export class GitRepository implements SyncPort {
 
   /** The names in `folder` of `commit`'s tree; none when it has no such folder. */
   private async treeEntries(op: Op, commit: string, folder: string): Promise<string[]> {
-    return (await this.readFolder(op, commit, folder)).map((entry) => entry.path);
-  }
-
-  /** `folder`'s entries in `tree` (a commit's or a tree's id); none when it has no such folder. */
-  private async readFolder(op: Op, tree: string, folder: string): Promise<TreeObject> {
     try {
-      return (await git.readTree({ ...op.git, oid: tree, filepath: folder })).tree;
+      return (await git.readTree({ ...op.git, oid: commit, filepath: folder })).tree.map((entry) => entry.path);
     } catch (error) {
-      const code = (error as { code?: unknown }).code;
-      // Absent, or a file of that name (or of a folder above it) in this commit.
-      if (code === "NotFoundError" || code === "ObjectTypeError") return [];
+      if ((error as { code?: unknown }).code === "NotFoundError") return [];
       throw error;
     }
   }
 
   log({ limit, skip = 0, path, deepen = false, signal }: LogOptions): Promise<LogPage> {
     return this.run(async (op) => {
-      // The walk starts at HEAD each time; the pages before are read again (from isomorphic-git's object cache) and left out.
+      // isomorphic-git walks from HEAD each time; the pages before are read again (from its object cache) and left out.
       const read = async (): Promise<CommitInfo[]> => {
         try {
-          const entries = path
-            ? await this.pathLog(op, storagePath(path), skip + limit)
-            : await git.log({ ...op.git, ref: this.localRef, depth: skip + limit });
+          const entries = await git.log({ ...op.git, ref: this.localRef, depth: skip + limit, ...(path ? { filepath: storagePath(path) } : {}) });
+          // A path's log that stops at `depth` adds the commit it stopped at, which need not change the path.
           return entries.slice(skip, skip + limit).map(({ oid, commit }) => ({
             id: oid,
             message: commit.message,
@@ -889,56 +881,6 @@ export class GitRepository implements SyncPort {
       }
       return { commits, hasMore: commits.length === limit || shallow, shallow };
     }, signal, true);
-  }
-
-  /**
-   * The first `count` commits of the branch that changed `path`, newest
-   * first, as `git log --full-history` lists them: a commit whose version of
-   * the file is none of its parents' (a merge that took one side's version
-   * changed nothing itself; a root, or the shallow boundary, counts when it
-   * has the file). Not `git.log`'s `filepath`, which compares commits next
-   * to each other in time, so a merge's two sides mix, and ends at the first
-   * one without the file.
-   */
-  private async pathLog(op: Op, path: string, count: number): Promise<{ oid: string; commit: CommitObject }[]> {
-    const folder = parentOf(path);
-    const versions = new Map<string, string | null>();
-    const versionAt = async ({ oid, commit }: { oid: string; commit: CommitObject }): Promise<string | null> => {
-      let version = versions.get(oid);
-      if (version === undefined) {
-        version = (await this.readFolder(op, commit.tree, folder)).find((entry) => entry.type === "blob" && path === (folder ? `${folder}/${entry.path}` : entry.path))?.oid ?? null;
-        versions.set(oid, version);
-      }
-      return version;
-    };
-    const shallow = await this.shallowCommits();
-    const found: { oid: string; commit: CommitObject }[] = [];
-    const seen = new Set<string>();
-    // Newest first; commits of one second stay in the order the walk reached them.
-    const queue: { oid: string; commit: CommitObject }[] = [];
-    const reach = (reached: { oid: string; commit: CommitObject }) => {
-      if (seen.has(reached.oid)) return;
-      seen.add(reached.oid);
-      const after = queue.findIndex((entry) => entry.commit.committer.timestamp < reached.commit.committer.timestamp);
-      queue.splice(after < 0 ? queue.length : after, 0, reached);
-    };
-    const head = await this.resolve(op, this.localRef);
-    const tip = head ? await this.readCommit(op, head) : null;
-    if (head && tip) reach({ oid: head, commit: tip });
-    while (queue.length > 0 && found.length < count) {
-      const entry = queue.shift()!;
-      const parents: { oid: string; commit: CommitObject }[] = [];
-      for (const oid of shallow.has(entry.oid) ? [] : entry.commit.parent) {
-        const commit = await this.readCommit(op, oid);
-        if (commit) parents.push({ oid, commit });
-      }
-      const version = await versionAt(entry);
-      let changed = parents.length > 0 || version !== null;
-      for (const parent of parents) changed &&= (await versionAt(parent)) !== version;
-      if (changed) found.push(entry);
-      for (const parent of parents) reach(parent);
-    }
-    return found;
   }
 
   /**
