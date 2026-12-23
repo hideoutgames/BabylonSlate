@@ -12,7 +12,7 @@ Plays a Particle System once at a place in the world, without an actor class of 
 | --- | --- | --- |
 | In | Exec |  |
 | System | Particle System | The Particle System to play. Required: with none chosen, **Compiler Results** shows an error. A wired Particle System that is None when the node runs spawns nothing, leaves **Effect** None and is reported once in the **Output Log**. |
-| Location | Vector3 | Where the effect plays, in world space. |
+| Location | Vector3 | Where the effect plays: in world space, or relative to the Scene Streaming actor when the graph runs in a streamed Scene. |
 | Rotation | Rotator | The effect's rotation. |
 | Scale | Vector3 | The effect's scale. Default (1, 1, 1). |
 | Auto Destroy | Bool | Removes the effect when it finishes or is stopped. Default on. |
@@ -26,6 +26,7 @@ Plays a Particle System once at a place in the world, without an actor class of 
 
 ## Notes
 
+- From a graph in a [streamed Scene](../../scenes/streaming.md), **Location**, **Rotation** and **Scale** are relative to the Scene Streaming actor, the space [Get Actor Location](get-actor-location.md) reads for that Scene's actors, so the location of an actor there plays the effect on it. The effect belongs to the streamed Scene and is removed when it unloads.
 - **Effect** carries one [Particle](../../components/particle.md) component. Use [Get Component](get-component.md) on it to call **Stop**, **Emit Burst** or the parameter functions.
 - A looping Particle System with **Auto Destroy** plays until its Particle component's **Stop** is called; it then finishes its particles and is removed.
 - Up to 256 spawned effects play at once. Beyond that the oldest one stops and is removed, and a warning is logged once.
