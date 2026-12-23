@@ -82,6 +82,7 @@ import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
+import { ThinDepthPeelingRenderer } from "@babylonjs/core/Rendering/thinDepthPeelingRenderer";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { ParticleInputBlock } from "@babylonjs/core/Particles/Node/Blocks/particleInputBlock";
 import { NodeParticleBlock } from "@babylonjs/core/Particles/Node/nodeParticleBlock";
@@ -206,6 +207,7 @@ const OWNERS = {
   SubMesh: { cls: SubMesh, make: ({ box }) => box.subMeshes[0]! },
   TextureBlock: { cls: TextureBlock },
   ThinBloomEffect: { cls: ThinBloomEffect },
+  ThinDepthPeelingRenderer: { cls: ThinDepthPeelingRenderer },
   ThinParticleSystem: { cls: ThinParticleSystem, make: ({ particles }) => particles },
   TransformNode: { cls: TransformNode, make: ({ scene }) => new TransformNode("contract node", scene) },
   WebAudioBus: { cls: _WebAudioBus },
@@ -366,6 +368,10 @@ const INVENTORY: Record<string, Row[]> = {
     patched("Engine", "_bindTexture", "every texture bind asks for its sampler object", ["_bindSamplerObject"]),
   ],
   "haptic-lights.ts": [method("Engine", "_releaseBuffer")],
+  "idle-depth-peeling.ts": [
+    method("ThinDepthPeelingRenderer", "_createEffects"), method("ThinDepthPeelingRenderer", "_createRenderPassIds"),
+    method("ThinDepthPeelingRenderer", "_disposeTextures"),
+  ],
   "instance-pool.ts": [
     field("SubMesh", "_drawWrappers", "array"), field("Node", "_internalMetadata"), field("InstancedMesh", "_sourceMesh", "object"),
     method("InstancedMesh", "_syncSubMeshes"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),

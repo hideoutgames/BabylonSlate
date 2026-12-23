@@ -22,6 +22,7 @@ import { waitForPreviewMeshesReady } from "./preview-readiness";
 import { PreparationTimedOut } from "./scene-render-coordinator";
 import { createHeldThreadBudget, SCENE_CAPTURE_CEILING_MS } from "./stall-deadline";
 import { DriverCompileWatch } from "./driver-compile";
+import { keepCaptureEffects } from "./effect-bridge";
 import { flipReadPixelsRgba } from "./flip-read-pixels";
 import { encodeRgbaPngCompressed } from "./png-encode";
 import { nativePreparationForEngine } from "./native-preparation";
@@ -101,6 +102,7 @@ async function captureAdmittedModelThumbnail(
   const wanted = () => !options.signal?.aborted;
   /** No image because a wait's bound or the capture's ceiling ran out, rather than for a reason of the asset. */
   const ranOut = () => thumbnailMiss(wanted(), { ceiling: compiles.ceiling, stalled: timedOut });
+  const endCapture = keepCaptureEffects(engine);
   const host = createModelPreviewScene(engine, { transparent: true });
   const binding = bindResourceCacheToHandle(resourceCacheForEngine(engine));
   const materials = thumbnailMaterials(engine, host.scene, sources, binding.cache);
@@ -184,5 +186,6 @@ async function captureAdmittedModelThumbnail(
     // The Scene still holds cache-bound resources until its renderer releases.
     await host.whenReleased().catch(() => {});
     binding.dispose();
+    endCapture();
   }
 }
