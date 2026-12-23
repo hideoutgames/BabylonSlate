@@ -49,18 +49,21 @@ export interface StoredAsset {
 }
 
 /**
- * Reads what `path` holds with the one lookup its header takes: a storage call costs milliseconds each, more over a
- * native bridge, and a save makes several. `sizeHint` is the file's last known size (`readAssetCatalog`).
+ * Reads what `path` holds with the fewest storage calls: each costs milliseconds, more over a native bridge, and a save
+ * makes several. An `indexed` file is read at once (`sizeHint` is its last known size, see `readAssetCatalog`), any other
+ * is looked for first, since it is mostly the one a new asset is about to create. Only `exists` says that no file is
+ * there: a host may report a file it cannot open as not found, and a write must never replace that one.
  */
-export async function readStoredAsset(files: AssetFileAccess, path: string, sizeHint?: number | null): Promise<StoredAsset> {
+export async function readStoredAsset(files: AssetFileAccess, path: string, indexed: boolean, sizeHint?: number | null): Promise<StoredAsset> {
   const storage = files.storageFor(path);
   try {
+    if (!indexed && !(await storage.exists(path))) return { existing: null, missing: true };
     // The header is all a rewrite's metadata needs, so only it is read.
     let catalog: AssetCatalogRead | null = null;
     try {
       catalog = await readAssetCatalog(storage, path, {}, sizeHint);
     } catch (error) {
-      if (isStorageNotFound(error)) return { existing: null, missing: true };
+      if (indexed && isStorageNotFound(error) && !(await storage.exists(path))) return { existing: null, missing: true };
       // Parsed from the whole file below, which fails or succeeds on its own terms.
     }
     const header = catalog?.header ?? readAssetDocumentHeader(await storage.readBinary(path));

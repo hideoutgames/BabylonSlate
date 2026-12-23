@@ -269,6 +269,15 @@ describe("node storage adapter", () => {
     expect(storage.getCurrentFolder()?.name).toBe("Open");
   });
 
+  it("answers a write with the revision and mtime of the file it left", async () => {
+    dir = await mkdtemp(join(tmpdir(), "haptic-node-written-"));
+    const storage = new NodeStorageAdapter(dir);
+    await storage.openDocumentsProject("Game");
+    const written = await storage.writeBinary("deep/er/a.bin", new Uint8Array([1, 2]));
+    expect(written.mtime).toBe((await storage.stat("deep/er/a.bin")).mtime);
+    expect(written.revision).toBe((await storage.readBinaryRange("deep/er/a.bin", 0, 0)).revision);
+  });
+
   it("reports distinct strong source revisions across rapid back-to-back same-size writes", async () => {
     dir = await mkdtemp(join(tmpdir(), "haptic-node-rev-"));
     const storage = new NodeStorageAdapter(dir);

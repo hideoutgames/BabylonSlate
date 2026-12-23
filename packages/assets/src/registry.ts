@@ -725,17 +725,20 @@ export class AssetRegistry {
     try {
       catalog = await readAssetCatalog(storage, path, {}, this.byPath.get(path)?.locator?.totalSize);
     } catch (error) {
-      if (isStorageNotFound(error)) return null;
+      // Some hosts also report a file they cannot open as not found.
+      if (isStorageNotFound(error) && !(await storage.exists(path))) return null;
       throw error;
     }
     return this.indexCatalog(rootId, storage, path, catalog);
   }
 
   /**
-   * Index the `.hasset` an in-place save just wrote, from its own `bytes` and the write's result: storage is not read
-   * again, and another program's write in between is never taken for this one (its revision differs).
+   * Index the `.hasset` an in-place save just wrote. From its own `bytes` where the write says what it left (its `mtime`):
+   * storage is not read again, and another program's write in between is never taken for this one, as its revision and
+   * mtime differ. Read back where it does not, since a separate `stat` could be of that other write.
    */
   async indexWrittenPath(path: string, bytes: Uint8Array, written: StorageWriteResult): Promise<IndexedAsset | null> {
+    if (written.mtime === undefined) return this.reindexPath(path);
     const rootId = this.rootIdForAsset(path);
     if (!rootId) return null;
     const storage = this.storageFor(rootId);

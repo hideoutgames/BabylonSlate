@@ -10,7 +10,7 @@ import { buildMinimalGlbFixture } from "./test-support/glb-fixtures";
 import { EncodeQueue } from "./encode-queue";
 import { AssetRegistry, createImportLinks, RegistryGenerationClock } from "./registry";
 import { ThumbnailDecodeLru } from "./thumbnails";
-import { SourceRevisionChangedError, type ProjectStorageReader, type StorageReadOptions } from "@haptic/core";
+import { SourceRevisionChangedError, StorageNotFoundError, type ProjectStorageReader, type StorageReadOptions } from "@haptic/core";
 import { createFontPayload } from "./font-payload";
 
 async function createStorage(): Promise<MemoryStorageAdapter> {
@@ -327,6 +327,39 @@ describe("AssetRegistry", () => {
     expect((await registry.reindexPath("assets/Rock.hasset"))?.header.name).toBe("Outside");
     await storage.remove("assets/Rock.hasset");
     expect(await registry.reindexPath("assets/Rock.hasset")).toBeNull();
+  });
+
+  it("reads a save back where storage does not say what the write left, and never locates a new asset by a later stat", async () => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/Rock.hasset", { guid: "rock", name: "Rock", type: "Material" });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const encoded = (name: string) => encodeHasset({
+      header: { ...readHeader, guid: "rock", type: "Material", name }, chunks: [],
+    });
+    const saved = await encoded("Saved");
+    const { revision } = await storage.writeBinary("assets/Rock.hasset", saved);
+    await storage.writeBinary("assets/Rock.hasset", await encoded("Outside"));
+    const indexed = await registry.indexWrittenPath("assets/Rock.hasset", saved, { revision });
+    expect(indexed?.header.name).toBe("Outside");
+    expect(indexed?.mtime).toBe((await storage.stat("assets/Rock.hasset")).mtime);
+
+    const write = storage.writeBinary.bind(storage);
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (path, data, options) => ({ revision: (await write(path, data, options)).revision }));
+    const created = await registry.createAsset("project", "Pebble.hasset", {
+      guid: "pebble", type: "Material", name: "Pebble", version: 1, dependencies: [], payload: {}, chunks: [],
+    });
+    expect(created.locator).toBeUndefined();
+    expect(created.mtime).toBe((await storage.stat("assets/Pebble.hasset")).mtime);
+  });
+
+  it("reports a file storage has but cannot open, rather than dropping it as deleted", async () => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/Rock.hasset", { guid: "rock", name: "Rock", type: "Material" });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    vi.spyOn(storage, "readBinaryRange").mockImplementation((path) => Promise.reject(new StorageNotFoundError(path)));
+    await expect(registry.reindexPath("assets/Rock.hasset")).rejects.toThrow("File not found");
   });
 
   describe("unsaved new assets (pending creation)", () => {

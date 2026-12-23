@@ -2674,7 +2674,8 @@ export class ProjectService {
 
   /** What a write of `path` replaces, read at the size the registry last saw the file with. */
   private storedAsset(path: string): Promise<StoredAsset> {
-    return readStoredAsset(this.files, path, this.assetRegistry?.getByPath(path)?.locator?.totalSize);
+    const indexed = this.assetRegistry?.getByPath(path);
+    return readStoredAsset(this.files, path, indexed !== undefined, indexed?.locator?.totalSize);
   }
 
   /**

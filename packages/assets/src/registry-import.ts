@@ -115,7 +115,8 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
   let written: StorageWriteResult | undefined;
   if (pending) pending.stage(path, bytes);
   else written = await storage.writeBinary(path, bytes);
-  const catalog = written ? await writtenAssetCatalog(storage, path, bytes, written) : null;
+  // Located by what the write left only where it says so: the `stat` below may already be of another program's write.
+  const catalog = written?.mtime !== undefined ? await writtenAssetCatalog(storage, path, bytes, written) : null;
   // Indexed from the source just written as its `.ts`.
   const header = codeHeaderWithSourceReferences(catalog?.header ?? readHassetHeader(bytes), code?.source ?? null);
   const mtime = await host.statMtime(storage, path, written);

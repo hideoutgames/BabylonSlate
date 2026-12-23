@@ -57,7 +57,7 @@ export interface StorageWriteOptions {
 export interface StorageWriteResult {
   /** The revision `readBinaryRange` reports for the bytes just written, until anything writes the file again. */
   revision: string;
-  /** What `stat` reports as the written file's `mtime`; omitted by an adapter that would have to ask for it. */
+  /** What `stat` reports as the written file's `mtime`; omitted by an adapter that would have to ask for it, by when it may be of another write. */
   mtime?: number | null;
 }
 

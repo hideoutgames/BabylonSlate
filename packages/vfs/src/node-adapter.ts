@@ -300,7 +300,8 @@ export class NodeStorageAdapter implements ProjectStorage {
         // Keyed by the real path reads look up: a file this write created had none before it, and the
         // project folder may have been opened through a link (macOS's temporary folder is one).
         nodeWriteRevisions.set(await realpath(target).catch(() => target), gen);
-        return { revision: nodeRevision(await file.stat({ bigint: true }), gen) };
+        const [exact, info] = await Promise.all([file.stat({ bigint: true }), file.stat()]);
+        return { revision: nodeRevision(exact, gen), mtime: info.mtimeMs };
       } finally {
         await file.close();
       }
