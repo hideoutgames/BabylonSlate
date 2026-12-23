@@ -7,11 +7,11 @@ import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent, identitySerializedTransform, resolveOverlayLayout, type SerializedActor, type SerializedComponent } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent, identitySerializedTransform, resolveOverlayLayout, type OverlayLayoutRect, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
 import { createTestEngine } from "./test-support/test-engine";
 import { EditorSceneSync } from "./editor-scene-sync";
-import { applyEditorLayoutClips, OverlayLayoutRenderer, overlayClipAllowsPoint, overlayDrawClip } from "./overlay-layout-render";
+import { applyEditorLayoutClips, OverlayLayoutRenderer, overlayClipAllowsPoint, overlayClipOf, overlayDrawClip } from "./overlay-layout-render";
 import { canCacheShadowMaterial } from "./shadow-material-policy";
 import { openRenderChangeReader } from "./render-change-journal";
 import { applySceneToBabylonScene, editorComponentMeshName, editorMeshName, helperBillboardIconOf } from "./scene-loader";
@@ -112,7 +112,7 @@ describe("SceneLayer layout rendering", () => {
     const apply = (clipped: boolean) => {
       const current = clipped ? entries : [];
       if (mode === "editor") applyEditorLayoutClips(scene, new Map(current.map((entry, index) => [String(index), entry])));
-      else renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: current });
+      else renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: current, ...(clipped ? {} : { removed: ["panel", "panel/unclipped"] }) });
     };
     apply(true);
     expect(canCacheShadowMaterial(material, glyph)).toBe(false);
@@ -306,11 +306,39 @@ describe("SceneLayer layout rendering", () => {
     const touch = { minTargetPx: 240, canvasCssHeight: 256 };
     expect(compositor.pickHits(240, 64, touch).map(hit => hit.actorGuid)).toEqual(["button"]);
     expect(compositor.pickHits(240, 192, touch)).toEqual([]);
-    renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [] });
+    renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [], removed: ["button"] });
     expect(compositor.pickHits(128, 192).map(hit => hit.actorGuid)).toEqual(["button"]);
     renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [entry] });
     renderer.remove("hud");
     expect(compositor.pickHits(128, 192).map(hit => hit.actorGuid)).toEqual(["button"]);
+  });
+
+  it("applies a command to the elements it names alone, and lets go of the ones it removes", () => {
+    const { engine, scene } = createTestEngine();
+    const renderer = new OverlayLayoutRenderer(() => scene);
+    cleanup.push(() => { renderer.dispose(); scene.dispose(); engine.dispose(); });
+    const [first, second] = [1, 2].map((slot) => new Mesh(`actor-${slot}|text`, scene));
+    const at = (actorId: string, slotId: number, x: number, clip: OverlayLayoutRect | null = null) => ({ actorId, componentId: "text", slotId, scrollAncestors: [], clip,
+      rect: { x, y: 0, width: 2, height: 2 }, transform: { ...identitySerializedTransform(), position: [x, 0, 0] as [number, number, number] } });
+    const clip = { x: 0, y: 0, width: 1, height: 1 };
+    renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [at("a", 1, 1, clip), at("b", 2, 2)] });
+    // What is not named keeps its pose, its clip and whatever else wrote to its mesh since.
+    first!.position.x = 40;
+    renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [at("b", 2, 5)] });
+    expect([first!.position.x, second!.position.x]).toEqual([40, 5]);
+    expect([overlayClipOf(first!), overlayClipOf(second!)]).toEqual([clip, null]);
+    // Two actors that swap render slots each take the other's mesh, clips included.
+    renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [at("a", 2, 1, clip), at("b", 1, 5)] });
+    expect([overlayClipOf(first!), overlayClipOf(second!)]).toEqual([null, clip]);
+    expect([first!.position.x, second!.position.x]).toEqual([5, 1]);
+    renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [], removed: ["a/text"] });
+    expect(overlayClipOf(second!)).toBeNull();
+    // A new visual takes the entries kept for it, whichever command brought them.
+    second!.dispose();
+    renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [at("c", 3, 7, clip)] });
+    const late = new Mesh("actor-3|text", scene);
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    expect([late.position.x, overlayClipOf(late)]).toEqual([7, clip]);
   });
 
   it("installs retained clips on a visual that arrives after the layout command", () => {

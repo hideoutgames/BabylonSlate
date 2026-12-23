@@ -137,6 +137,23 @@ export type OverlayLayoutOptions = {
    * their Canvas slots (`overlay-canvas-slot.ts`). Without it, or with equal rectangles, nothing moves for the view.
    */
   canvas?: OverlayLayoutCanvas;
+  /**
+   * What the whole document's elements decide for all of them (`overlayLayoutTraits`), when `source` is only some of its
+   * trees. A top-level actor and what is under it never read or move another's, so the trees laid out apart with the
+   * document's traits are laid out as in it.
+   */
+  traits?: OverlayLayoutTraits;
+};
+/** What any element of a document switches on for the whole of it. */
+export type OverlayLayoutTraits = {
+  /** Something is slotted, sizes to its content or is a layout box. */
+  readonly layout: boolean;
+  /** A Visibility other than Visible, which is laid out too, so what draws follows from it (`drawn`). */
+  readonly visibility: boolean;
+  /** A text that clips itself (Overflow Policy Clip) and so bounds its own drawing: its layout entry carries the clip. */
+  readonly textClips: boolean;
+  /** Top-level elements follow the view by their Canvas slots, and a sized one is placed by its Alignment point. */
+  readonly canvas: boolean;
 };
 /**
  * A Rich Text's revealed portion while a Size to Revealed reveal plays: the count of its started reveal characters. The
@@ -315,34 +332,52 @@ function serializedVirtualItems(source: readonly SerializedActor[]): Record<stri
   }
   return items;
 }
-export function resolveOverlayLayout(source: readonly SerializedActor[], options: OverlayLayoutOptions = {}): OverlayLayoutResult {
-  const sourceById = new Map<string, SerializedActor>();
-  for (const actor of source) if (!sourceById.has(actor.id)) sourceById.set(actor.id, actor);
-  // Slotted actors by id, slotted components by layout key.
+/** The first actor of each id. */
+function actorsById(source: readonly SerializedActor[]): Map<string, SerializedActor> {
+  const byId = new Map<string, SerializedActor>();
+  for (const actor of source) if (!byId.has(actor.id)) byId.set(actor.id, actor);
+  return byId;
+}
+/** Slotted actors by id, slotted components by layout key. */
+function slottedElements(source: readonly SerializedActor[], sourceById: ReadonlyMap<string, SerializedActor>): Set<string> {
   const slotted = new Set<string>();
-  const sizesToContent = (blocks: { layoutContainer?: unknown }) => normalizeOverlayLayoutContainer(blocks.layoutContainer)?.sizeToContent === true;
-  let containerLayout = false;
   for (const actor of source) {
     if (overlaySlotParent(actor, id => sourceById.get(id))) slotted.add(actor.id);
-    if (sizesToContent(actor)) containerLayout = true;
+    if (actor.components.length === 0) continue;
     const componentById = new Map(actor.components.map(c => [c.id, c]));
     for (const component of actor.components) {
       if (overlaySlotParentComponent(component, id => componentById.get(id))) slotted.add(overlayLayoutKey(actor.id, component.id));
-      if (sizesToContent(component.properties)) containerLayout = true;
     }
   }
-  const hasLayout = slotted.size > 0 || containerLayout || source.some(a => a.components.some(c => isOverlayLayoutClass(c.classId)));
-  // A Visibility other than Visible is laid out too, so what draws follows from it (`drawn`).
-  // A 2D component's stored `visible` is not read: a laid-out copy drops it.
-  const visibilityStates = source.some(a => overlayActorVisibility(a) !== "visible" || a.components.some(c => overlayComponentVisibility(c) !== "visible"
-    || isOverlayVisibilityComponentClass(c.classId) && c.properties.visible === false));
-  // A text that clips itself (Overflow Policy Clip) bounds its own drawing: its layout entry carries the clip.
-  const textClips = source.some(a => a.components.some(c => TEXT_CLASSES.has(c.classId) && c.properties.overflowPolicy === "clip"));
-  // Top-level elements follow the view by their Canvas slots, and a sized one is placed by its Alignment point.
-  const canvas = options.canvas && !sameSceneLayerRect(options.canvas.design, options.canvas.view) ? options.canvas : undefined;
+  return slotted;
+}
+/** The canvas when its view differs from its design: only then do Canvas slots move anything for it. */
+const movingCanvas = (canvas: OverlayLayoutCanvas | undefined): OverlayLayoutCanvas | undefined =>
+  canvas && !sameSceneLayerRect(canvas.design, canvas.view) ? canvas : undefined;
+function traitsOf(source: readonly SerializedActor[], sourceById: ReadonlyMap<string, SerializedActor>, slotted: ReadonlySet<string>, canvas: OverlayLayoutCanvas | undefined): OverlayLayoutTraits {
+  const sizesToContent = (blocks: { layoutContainer?: unknown }) => normalizeOverlayLayoutContainer(blocks.layoutContainer)?.sizeToContent === true;
   const topLevel = (a: SerializedActor) => !a.parentId || a.parentId === a.id || !sourceById.has(a.parentId);
-  const canvasPlaced = source.some(a => topLevel(a) && (canvas !== undefined || (normalizeOverlayCanvasSlot(a.canvasSlot)?.alignmentX ?? 0.5) !== 0.5
-    || (normalizeOverlayCanvasSlot(a.canvasSlot)?.alignmentY ?? 0.5) !== 0.5));
+  const offCentre = (a: SerializedActor) => { const slot = normalizeOverlayCanvasSlot(a.canvasSlot); return (slot?.alignmentX ?? 0.5) !== 0.5 || (slot?.alignmentY ?? 0.5) !== 0.5; };
+  return {
+    layout: slotted.size > 0 || source.some(a => sizesToContent(a) || a.components.some(c => sizesToContent(c.properties) || isOverlayLayoutClass(c.classId))),
+    // A 2D component's stored `visible` is not read: a laid-out copy drops it.
+    visibility: source.some(a => overlayActorVisibility(a) !== "visible" || a.components.some(c => overlayComponentVisibility(c) !== "visible"
+      || isOverlayVisibilityComponentClass(c.classId) && c.properties.visible === false)),
+    textClips: source.some(a => a.components.some(c => TEXT_CLASSES.has(c.classId) && c.properties.overflowPolicy === "clip")),
+    canvas: source.some(a => topLevel(a) && (canvas !== undefined || offCentre(a))),
+  };
+}
+/** What `source`'s elements switch on for a whole document (`OverlayLayoutOptions.traits`): a document's are any of its trees'. */
+export function overlayLayoutTraits(source: readonly SerializedActor[], canvas?: OverlayLayoutCanvas): OverlayLayoutTraits {
+  const sourceById = actorsById(source);
+  return traitsOf(source, sourceById, slottedElements(source, sourceById), movingCanvas(canvas));
+}
+export function resolveOverlayLayout(source: readonly SerializedActor[], options: OverlayLayoutOptions = {}): OverlayLayoutResult {
+  const sourceById = actorsById(source);
+  const slotted = slottedElements(source, sourceById);
+  // Top-level elements follow the view by their Canvas slots, and a sized one is placed by its Alignment point.
+  const canvas = movingCanvas(options.canvas);
+  const { layout: hasLayout, visibility: visibilityStates, textClips, canvas: canvasPlaced } = options.traits ?? traitsOf(source, sourceById, slotted, canvas);
   if (!hasLayout && !visibilityStates && !textClips && !canvasPlaced && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), contentSized: new Set() };
   const actors = source.map(a => ({ ...a, transform: copyTransform(a.transform), components: a.components.map(c => ({ ...c, properties: { ...c.properties }, transform: c.transform ? copyTransform(c.transform) : identitySerializedTransform() })) }));
   const nodes = new Map<string, Node>(), actorNodes = new Map<string, Node>();

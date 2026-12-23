@@ -6,6 +6,8 @@ import {
   type SerializedActor, type SerializedComponent, type SerializedSceneLayer,
 } from "@haptic/core";
 import { TICK_TIMING_PHASES } from "@haptic/debugger";
+import { initNavigation } from "@haptic/navigation";
+import { generateNavMesh } from "@haptic/navigation/bake";
 import { createInProcessRuntime, type RuntimeDriver, type RuntimeDriverOptions } from "./driver";
 import type { CompiledScript } from "./script-host";
 import { verifySnapshotPublishes } from "./snapshot-verification";
@@ -64,6 +66,8 @@ interface Workload {
   actors: SerializedActor[];
   layer?: SerializedSceneLayer;
   runtime?: Partial<RuntimeDriverOptions>;
+  /** Loads what the session needs before it starts. */
+  ready?: (runtime: RuntimeDriver) => Promise<void>;
   /** Runs once the session has started. */
   begin?: (runtime: RuntimeDriver) => void;
 }
@@ -163,6 +167,153 @@ const WORKLOADS: Record<string, () => Workload> = {
         part(`crate-${index}-body`, "RigidBodyComponent", { motionType: "kinematic" }), part(`crate-${index}-collider`, "ColliderComponent", { shape: box(0.4 * M) })] });
     })],
   }),
+  /** 300 pickups, each with a looping tween of its place and another of its turn. */
+  tweens: () => ({
+    scripts: [script("Bobber", `export function onBeginPlay(ctx) {
+      const actor = ctx.self, { x, y, z } = actor.transform.position;
+      const bob = async () => {
+        for (;;) {
+          if (!await ctx.tweenProperty(actor, "actor.position", "vec3", { x, y, z }, { x, y: y + 50, z }, 0.7, "easeInOut")) return;
+          if (!await ctx.tweenProperty(actor, "actor.position", "vec3", { x, y: y + 50, z }, { x, y, z }, 0.7, "easeInOut")) return;
+        }
+      };
+      void bob();
+    }`, ["onBeginPlay"])],
+    actors: Array.from({ length: 300 }, (_, index) => createActor(`pickup-${index}`, `Pickup ${index}`, {
+      classId: "Bobber", transform: at([...grid(index, 20, 3 * M), 0] as unknown as Vec), components: [createMeshComponent(`pickup-${index}-mesh`, "box", "none")],
+    })),
+  }),
+  /** 80 actors that each look around with three Line Traces and a Sphere Overlap a tick, among 800 static props. */
+  traces: () => ({
+    scripts: [script("Scout", `export function onTick(ctx) {
+      const { x, y, z } = ctx.self.transform.position, turn = ctx.tickIndex / 30;
+      for (let ray = 0; ray < 3; ray++) {
+        const angle = turn + ray * 2;
+        const hit = ctx.lineTrace({ x, y, z }, { x: x + Math.cos(angle) * 2000, y, z: z + Math.sin(angle) * 2000 }, "Visibility");
+        if (hit.Hit) ctx.setVariable("Seen", hit.Distance);
+      }
+      ctx.setVariable("Near", ctx.sphereOverlap({ x, y, z }, 600).length);
+    }`, ["onTick"])],
+    actors: [floor3d(), ...props(800), ...Array.from({ length: 80 }, (_, index) => {
+      const [x, z] = grid(index, 10, 6 * M);
+      return createActor(`scout-${index}`, `Scout ${index}`, { classId: "Scout", transform: at([x, 0.5 * M, z]), components: [createMeshComponent(`scout-${index}-mesh`, "capsule", "none")] });
+    })],
+  }),
+  /** 100 moving vehicles of six actors each, three deep, every actor with two mesh components. */
+  families: () => ({
+    scripts: [SPIN],
+    actors: Array.from({ length: 100 }, (_, index) => [
+      ["", -1], ["-turret", 0], ["-barrel", 1], ["-wheel-a", 0], ["-wheel-b", 0], ["-flag", 2],
+    ].map(([suffix, parent], place, family) => createActor(`tank-${index}${suffix}`, `Tank ${index}${suffix}`, {
+      classId: place < 2 ? "Spinner" : "Actor", parentId: parent === -1 ? undefined : `tank-${index}${family[parent as number]![0]}`,
+      transform: at(place === 0 ? [...grid(index, 10, 8 * M), 0] as unknown as Vec : [20 * place, 30, 0]),
+      components: [createMeshComponent(`tank-${index}${suffix}-mesh`, "box", "none"), createMeshComponent(`tank-${index}${suffix}-trim`, "box", "none")],
+    }))).flat(),
+  }),
+  /** 150 actors whose scripts write to what they draw each tick: a mesh's visibility, a light's intensity, a scale. */
+  flicker: () => ({
+    scripts: [script("Flicker", `export function onTick(ctx) {
+      const [mesh, light] = ctx.self.components;
+      ctx.setVariableOn(light, "intensity", 1 + Math.sin(ctx.tickIndex / 10));
+      if (ctx.tickIndex % 8 === 0) ctx.setVariableOn(mesh, "visible", ctx.tickIndex % 16 === 0);
+      ctx.setActorScaleXYZ(ctx.self, 1, 1 + Math.sin(ctx.tickIndex / 10) / 4, 1);
+    }`, ["onTick"])],
+    actors: Array.from({ length: 150 }, (_, index) => createActor(`lamp-${index}`, `Lamp ${index}`, {
+      classId: "Flicker", transform: at([...grid(index, 15, 3 * M), 0] as unknown as Vec),
+      components: [createMeshComponent(`lamp-${index}-mesh`, "box", "none"), part(`lamp-${index}-light`, "LightComponent", { lightType: "point", intensity: 1 })],
+    })),
+  }),
+  /** 40 enemies on a Behaviour Tree (a guarded chase beside a patrol, its target written each tick) and a navmesh. */
+  brains: () => ({
+    scripts: [
+      script("Brain", `export function onTick(ctx) {
+        const phase = ctx.tickIndex / 40;
+        ctx.setVariable("Seen", Math.sin(phase + ctx.self.guid.length) > 0);
+      }`, ["onTick"], { parentClassId: "Actor" }),
+      { ...script("BTTask_Look", `export function onBtTick(ctx) { ctx.setBlackboard("seen", ctx.self.getVariable("Seen") === true); if (ctx.tickIndex % 20 === 0) ctx.btFinish("success"); }`, []),
+        entryPoints: [{ name: "onBtTick", event: "onBtTick", isAsync: false }] },
+    ],
+    actors: Array.from({ length: 40 }, (_, index) => createActor(`enemy-${index}`, `Enemy ${index}`, {
+      classId: "Brain", transform: at([...grid(index, 8, 3 * M), 0] as unknown as Vec),
+      components: [createMeshComponent(`enemy-${index}-mesh`, "capsule", "none"), part(`enemy-${index}-tree`, "BehaviourTreeComponent", { treeGuid: "enemy-tree" })],
+    })),
+    runtime: {
+      behaviourTrees: { "enemy-tree": { name: "Enemy", rootId: "root", blackboardGuid: "enemy-board", nodes: [
+        { id: "root", kind: "sequence", classId: "bt.composite.sequence", children: ["look", "wait"], decorators: [], services: [], properties: {} },
+        { id: "look", kind: "task", classId: "BTTask_Look", children: [], decorators: [], services: [], properties: {} },
+        { id: "wait", kind: "task", classId: "bt.task.wait", children: [], decorators: [], services: [], properties: { durationMs: 300 } },
+      ] } },
+      blackboards: { "enemy-board": { name: "Enemy", keys: [{ name: "seen", type: { kind: "bool" }, defaultValue: false }] } },
+    },
+  }),
+  /** 60 agents walking to the hero, who never stands still, on a 100 m square of ground. */
+  chasers: () => ({
+    scripts: [SPIN, script("Chaser", `export function onTick(ctx) {
+      if (ctx.tickIndex % 10 === 0) ctx.moveTo(ctx.self, ctx.scene?.findActor?.("hero")?.transform.position ?? { x: 0, y: 0, z: 0 });
+    }`, ["onTick"])],
+    actors: [createActor("hero", "Hero", { classId: "Spinner", transform: at([0, 0, 0]) }), ...Array.from({ length: 60 }, (_, index) => {
+      const [x, z] = grid(index, 8, 5 * M);
+      return createActor(`chaser-${index}`, `Chaser ${index}`, { classId: "Chaser", transform: at([x + M, 0, z + M]),
+        components: [createMeshComponent(`chaser-${index}-mesh`, "capsule", "none"), part(`chaser-${index}-nav`, "NavAgentComponent", { radius: 0.4 * M, height: 2 * M, maxSpeed: 3.5 * M })] });
+    })],
+    ready: async (runtime) => {
+      const half = 50 * M;
+      await initNavigation();
+      await runtime.loadNavMesh(await generateNavMesh({ positions: [-half, 0, -half, half, 0, -half, half, 0, half, -half, 0, half], indices: [0, 3, 2, 0, 2, 1] }));
+    },
+  }),
+  /** One dispatcher with 200 listeners called every tick, and 40 actors that each ask for all 200 of a class. */
+  events: () => ({
+    scripts: [
+      script("Listener", `export function heard(ctx) { ctx.setVariable("Heard", ctx.tickIndex); }`, [], { entryPoints: [{ name: "heard", event: "Heard", isAsync: false }] as never }),
+      script("Caller", `export function onTick(ctx) {
+        let total = 0;
+        for (const actor of ctx.getAllActorsOfClass("Listener")) { ctx.invokeCustomEvent(actor, "Heard", {}); total++; }
+        ctx.setVariable("Total", total);
+      }`, ["onTick"]),
+      script("Seeker", `export function onTick(ctx) {
+        const { x, y } = ctx.self.transform.position;
+        let best = Infinity;
+        for (const actor of ctx.getAllActorsOfClass("Listener")) {
+          const place = actor.transform.position;
+          best = Math.min(best, (place.x - x) ** 2 + (place.y - y) ** 2);
+        }
+        ctx.setVariable("Nearest", best);
+      }`, ["onTick"]),
+    ],
+    actors: [createActor("caller", "Caller", { classId: "Caller" }),
+      ...Array.from({ length: 200 }, (_, index) => createActor(`listener-${index}`, `Listener ${index}`, { classId: "Listener", transform: at([...grid(index, 20, M), 0] as unknown as Vec) })),
+      ...Array.from({ length: 40 }, (_, index) => createActor(`seeker-${index}`, `Seeker ${index}`, { classId: "Seeker", transform: at([...grid(index, 8, 2 * M), 0] as unknown as Vec) }))],
+  }),
+  /** 250 dynamic boxes that never rest, 2D (Rapier). */
+  bodies2d: () => {
+    const load = WORKLOADS.bodies!();
+    return { ...load, runtime: { physicsWorld: "2d" }, actors: load.actors.map((actor) => ({ ...actor, components: actor.components.map((entry) => {
+      const shape = (entry.properties as { shape?: { halfExtents: { x: number; y: number } } }).shape;
+      return shape ? { ...entry, properties: { ...entry.properties, shape: { kind: "box2d", halfExtents: { x: shape.halfExtents.x, y: shape.halfExtents.y } } } } : entry;
+    }) })) } as Workload;
+  },
+  /** A HUD in a finished game: 30 readouts written every tick in nested layout boxes of 150 elements, over 100 movers. */
+  readouts: () => {
+    const movers = WORKLOADS.movers!(), layer = readouts();
+    return { ...movers, ...layer, actors: movers.actors.slice(0, 100) };
+  },
+  /** Damage numbers: a Scene Layer Actor with a text spawns every third tick and drifts for 40, over a HUD of 300. */
+  numbers: () => {
+    const layer = hud("Dealer");
+    return { ...layer, actors: [], scripts: [...layer.scripts,
+      script("Number", `export function onTick(ctx) {
+        const age = ctx.getVariable("Age") + 1;
+        ctx.setVariable("Age", age);
+        if (age > 40) { ctx.destroyActor(ctx.self); return; }
+        ctx.addActorWorldOffset(ctx.self, { x: 0, y: 2, z: 0 });
+      }`, ["onTick"], { parentClassId: "SceneLayerActor", variables: [{ name: "Age", type: { kind: "int" }, defaultValue: 0 }] as unknown as CompiledScript["variables"],
+        components: [part("number-text", "2DTextComponent", { text: "42", fontSize: 32 })] as unknown as CompiledScript["components"] }),
+      script("Dealer", `export function onTick(ctx) {
+        if (ctx.tickIndex % 3) return;
+        ctx.spawnActor("Number", { position: { x: 100, y: 100, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+      }`, ["onTick"], { parentClassId: "SceneLayerActor" })] };
+  },
   /** A HUD of 300 elements, 100 of them buttons, where nothing changes but one counter, over a world of 300 movers. */
   hud: () => ({ ...WORKLOADS.movers!(), ...hud() }),
   /** That HUD over the churn: every tick spawns and ends actors of the world only. */
@@ -178,10 +329,34 @@ const WALKER = script("Walker", `export function onTick(ctx) {
   ctx.callComponentFunction(motor, "setMovementInput", { direction: { x: Math.cos(angle), y: 0, z: Math.sin(angle) } });
 }`, ["onTick"]);
 
-function hud() {
+/** Nested boxes: five columns of ten rows, each row a label and a readout; the readouts of three columns change every tick. */
+function readouts() {
+  const layer = createDefaultSceneLayer();
+  layer.actors = Array.from({ length: 5 }, (_, column) => [
+    createActor(`column-${column}`, `Column ${column}`, { classId: "SceneLayerActor", transform: at([column * 300, 0, 0]),
+      components: [part(`column-${column}-box`, "2DVerticalBoxComponent", { width: 280, height: 900 })] }),
+    ...Array.from({ length: 10 }, (_, row) => [
+      createActor(`row-${column}-${row}`, `Row ${column} ${row}`, { classId: "SceneLayerActor", parentId: `column-${column}`,
+        components: [part(`row-${column}-${row}-box`, "2DHorizontalBoxComponent", { width: 280, height: 80 })] }),
+      createActor(`label-${column}-${row}`, `Label ${column} ${row}`, { classId: "SceneLayerActor", parentId: `row-${column}-${row}`,
+        components: [part(`label-${column}-${row}-text`, "2DTextComponent", { text: `Label ${row}`, fontSize: 24 })] }),
+      createActor(`value-${column}-${row}`, `Value ${column} ${row}`, { classId: column < 3 ? "Readout" : "SceneLayerActor", parentId: `row-${column}-${row}`,
+        components: [part(`value-${column}-${row}-text`, "2DTextComponent", { text: "0", fontSize: 24 })] }),
+    ]).flat(),
+  ]).flat();
+  return {
+    layer,
+    scripts: [SPIN, script("Readout", `export function onTick(ctx) {
+      ctx.callComponentFunction(ctx.self.components[0], "setText", { text: String(ctx.tickIndex) });
+    }`, ["onTick"], { parentClassId: "SceneLayerActor" })],
+    begin: (runtime: RuntimeDriver) => { runtime.createSceneLayer("hud"); },
+  };
+}
+
+function hud(second = "SceneLayerActor") {
   const layer = createDefaultSceneLayer();
   layer.actors = Array.from({ length: 300 }, (_, index) => createActor(`hud-${index}`, `Hud ${index}`, {
-    classId: index === 0 ? "Counter" : "SceneLayerActor",
+    classId: index === 0 ? "Counter" : index === 1 ? second : "SceneLayerActor",
     parentId: index >= 10 ? `hud-${index % 10}` : undefined,
     transform: at([(index % 20) * 40, Math.floor(index / 20) * 40, 0]),
     components: [index % 3 === 0
@@ -233,6 +408,7 @@ describe.skipIf(!ENABLED)("game frame cost by workload", () => {
         await runtime.loadScripts(load.scripts ?? []);
         await runtime.realizePlayWorld();
         await runtime.loadPhysics();
+        await load.ready?.(runtime);
         runtime.start();
         load.begin?.(runtime);
         const step = async () => { runtime.tick(); await Promise.resolve(); };

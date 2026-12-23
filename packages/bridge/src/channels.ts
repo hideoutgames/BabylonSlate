@@ -1633,7 +1633,16 @@ export type CommandMessage =
   | { type: "layerComponentRedraw"; layerId: string }
   | { type: "sceneLayerRemove"; layerId: string }
   | { type: "sceneLayerClear" }
-  | { type: "sceneLayerLayout"; layerId: string; entries: Array<import("@haptic/core").OverlayLayoutEntry & { slotId: number; transform?: import("@haptic/core").SerializedTransform }> }
+  /**
+   * Layer elements that were laid out since the last one of these, each in place of the one of its actor and component
+   * (`overlayLayoutKey`), and the keys of those that are gone. The first of a layer holds them all.
+   */
+  | {
+      type: "sceneLayerLayout";
+      layerId: string;
+      entries: Array<import("@haptic/core").OverlayLayoutEntry & { slotId: number; transform?: import("@haptic/core").SerializedTransform }>;
+      removed?: string[];
+    }
   /**
    * The Scene Layer post-processing every layer shares: sent before the session's first `sceneLayerCreate` (the
    * Project Setting's passes) and after Register or Unregister Scene Layer Post-Processing.

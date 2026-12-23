@@ -7,7 +7,7 @@ import type { Actor, ActorComponent } from "@haptic/object-model";
 
 /**
  * What a Scene Layer's layout reads from its owners' variables. `SceneLayerLayout` builds its inputs with these and
- * `SceneLayerLayoutGate` compares one written owner against them, so both read exactly the same values. Text reads
+ * `SceneLayerActorRecord` compares one written owner against them, so both read exactly the same values. Text reads
  * every property its glyph layout depends on (face, size, style, wrap), so a write that changes a text's measured size
  * lays the layer out again and any other does not.
  */

@@ -274,7 +274,7 @@ export function createOverlay(rt: RuntimeComposition, options: RuntimeDriverOpti
     emit: (command) => rt.emit(command),
   });
   rt.renderSlots.addObserver({
-    onSlotAllocated: (_slotId, actor) => { if (actor.sceneLayerId !== null) overlay.noteSlot(); },
+    onSlotAllocated: (_slotId, actor) => { if (actor.sceneLayerId !== null) overlay.noteSlot(actor); },
     onSlotReleased: () => {},
   });
   return overlay;
