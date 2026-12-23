@@ -209,9 +209,9 @@ The graphs stay read-only: watching never changes your assets or the running gam
 
 ## Stats
 
-Stats is one line in the corner of the game: the frame rate, with the time between frames beside it. The rate turns yellow when the game runs slower than the rate it is paced at, and red when it falls well below it. Play, Simulate, Preview Build and exported games that include the debugger show the same line, and it updates five times a second.
+Stats is one line of plain text in the corner of the game: the frame rate, with the time between frames beside it. The rate is green while the game keeps the rate it is paced at, yellow when it runs slower and red when it falls well below it. Play, Simulate, Preview Build and exported games that include the debugger show the same line, and it updates five times a second.
 
-In Play and Simulate, the arrow on the line opens it into a card with the timings, and closes it again. Stats opens the way you left it, also after you restart the editor. The card has:
+In Play and Simulate, the arrow on the line opens it into a panel with the timings, and closes it again. Stats opens the way you left it, also after you restart the editor. The panel has:
 
 - A graph of the last ticks, with **Script** and **Physics** stacked, against a dashed line for the [frame budget](#frame-budget). A tick over the budget is red.
 - Six numbers that say where the time goes:
@@ -224,7 +224,7 @@ In Play and Simulate, the arrow on the line opens it into a card with the timing
 | **Draws** | The last frame's draw calls. |
 | **Memory** | What the game's textures and geometry take. |
 
-**Details** under the numbers shows and hides the rest, one card for each part. The `stat unit`, `stat memory`, `stat draws` and `stat threads` [console commands](console.md) open the card with one part each, in Preview Build and exported games too.
+**Details** under the numbers shows and hides the rest, a section for each part. The `stat unit`, `stat memory`, `stat draws` and `stat threads` [console commands](console.md) open the panel with one section each, in Preview Build and exported games too. A panel taller than the game goes on in columns beside it. On a small screen that has no room for another column the last sections are left out: show the one you need with its command.
 
 ### Frame budget
 
@@ -245,11 +245,17 @@ All times are averages over the ticks since Stats last updated. That keeps the f
 
 ### Rendering
 
-**Rendering** (`stat draws`) shows draw calls, meshes, textures, the CPU and GPU time of a frame, the draw calls into shadow maps and the resolution the game world draws at.
+**Rendering** (`stat draws`) shows draw calls, meshes, textures, the CPU and GPU time of a frame, the draw calls into shadow maps and the resolution the game world draws at. **Frames in Flight** counts the drawn frames that wait for the GPU against how many may, and **Frames Skipped** those that did not draw because of it.
 
 **Passes** splits the last frame's draw calls by what drew them, listing only the parts that drew. **Objects** is the main scene pass, **Geometry** the extra scene pass ambient occlusion, reflections, volumetric lighting and screen-space shadows read, **Shadows** the shadow maps, **Captures** Render Target Captures, **Mirrors** Mirror surfaces, **Probes** Reflection Probes, **Water** the water's own passes (its scene copy, reflections and waves), **Outlines** the outline effect, **Post** post-processing, **Layers** Scene Layers and **Other** everything else. A capture, mirror, probe, water reflection or Scene Layer counts everything it draws, its own shadow maps included. The parts add up to the draw calls.
 
-**First Draws** counts the shaders the game drew for the first time after the scene appeared, how many of those were prepared while the scene loaded, and the longest frame that drew one. Drawing a shader for the first time can make that frame much longer on some devices, so the row is highlighted once such a frame took more than 100 ms. Frames drawn while a scene loads are not counted.
+**Occlusion** shows while [occlusion culling](../graphics/index.md#occlusion-culling) works: **Culled** counts the objects it left out of those it tested, **Triangles** what it drew to test them and **Time** what that took. It says **Idle** while it finds nothing to leave out and runs only now and then, and **Runs** says how often.
+
+**First Draws** counts the shaders the game drew for the first time after the scene appeared, **Prepared at Load** how many of those were prepared while the scene loaded, **Load Programs** the shader programs there were when the load ended, and **Worst Frame** the longest frame that drew one. Drawing a shader for the first time can make that frame much longer on some devices, so the row is red once such a frame took more than 100 ms. Frames drawn while a scene loads are not counted.
+
+**Programs** counts the shader programs there are now. **Material Builds** counts the materials in use, with each instance and variant, and **Material Programs** the different programs those share.
+
+**Reduced Quality** lists the quality settings this device draws below what you asked for.
 
 ### Threads
 

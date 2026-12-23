@@ -1,6 +1,6 @@
 import { WEBKIT_SMOKE_TAG } from "./ipad-tag";
 import { createContentBrowserAsset, openMainScene, openTestProject, waitForSceneViewportReady } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, dropEditorWorldDuringPlay, openPlayTool, waitForPlayLoaded, waitForPlayOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, dropEditorWorldDuringPlay, openPlayTool, openStatsTimings, waitForPlayLoaded, waitForPlayOverlay } from "./play";
 import { previewPhysicsScene } from "./preview-scene-fixture";
 import { expectSpheresRollDownhill, setPreviewScene } from "./preview-parity";
 import { expect, test } from "./profile-context";
@@ -64,6 +64,43 @@ test.describe("P4 Play overlay and session report", () => {
       "data-node-id",
       "throw-node",
     );
+  });
+
+  test("Stats fills whole columns beside the toolbar, its numbers on one edge, on a desktop and on a phone held either way", async ({ page }) => {
+    test.setTimeout(120_000);
+    await openTestProject(page);
+    await openMainScene(page);
+    await clickPlayAndWaitForOverlay(page);
+    await waitForPlayLoaded(page);
+    await openStatsTimings(page);
+    // Every section: more than one column holds on a phone.
+    await page.getByTestId("stats-hud-details").click();
+    await expect(page.getByTestId("stats-hud-group-threads")).toBeAttached();
+    const layout = () => page.evaluate(() => {
+      const rect = (element: Element) => element.getBoundingClientRect();
+      const hud = document.querySelector('[data-testid="stats-hud"]')!;
+      const toolbar = rect(document.querySelector('[role="toolbar"][aria-label="Play Controls"]')!);
+      const area = rect(hud);
+      const blocks = [...hud.querySelectorAll(".stats-hud-block")].map((block) => ({ box: rect(block), numbers: [...block.querySelectorAll(".stats-hud-value")] }));
+      // A column past the last whole one is not shown.
+      const shown = blocks.filter(({ box }) => box.left < area.right - 1);
+      const column = shown[0]!.box.width;
+      return {
+        columns: Math.round((area.width + 1) / (column + 1)),
+        wholeColumns: Math.abs(((area.width + 1) / (column + 1)) % 1 - 0.5) > 0.49,
+        cut: shown.filter(({ box }) => box.right > area.right + 0.5 || box.bottom > innerHeight || box.right > innerWidth).length,
+        underToolbar: shown.filter(({ box }) => box.right > toolbar.left && box.left < toolbar.right && box.bottom > toolbar.top && box.top < toolbar.bottom).length,
+        offEdge: shown.flatMap(({ box, numbers }) => numbers.filter((number) => Math.abs(box.right - 6 - rect(number).right) > 0.5)).length,
+        // Either is composed again for every frame of the game behind it.
+        composed: [hud, ...hud.querySelectorAll("*")].filter((element) => getComputedStyle(element).backdropFilter !== "none").length,
+      };
+    });
+    const fits = { wholeColumns: true, cut: 0, underToolbar: 0, offEdge: 0, composed: 0 };
+    for (const [size, columns] of [[{ width: 1280, height: 720 }, 5], [{ width: 844, height: 390 }, 3], [{ width: 390, height: 844 }, 2]] as const) {
+      await page.setViewportSize(size);
+      await expect.poll(layout, { message: `${size.width} x ${size.height}` }).toEqual({ ...fits, columns });
+    }
+    await page.getByTestId("play-overlay-close").click();
   });
 
   test("Escape stops Play like Stop; with the console open it closes the console first", async ({ page }) => {

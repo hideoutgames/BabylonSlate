@@ -216,7 +216,7 @@ export function mountPlayerHud(
     return found;
   };
   /** A name with its number at the end of the line. */
-  const line = (owner: string, { id, label, text, unit = "", warn }: StatsHudMetric, part = false) => {
+  const line = (owner: string, { id, label, text, unit, warn }: StatsHudMetric, part = false) => {
     const key = `${owner}/${id}`;
     const row = keep(key, "div", `stats-hud-line${part ? " stats-hud-part" : ""}${label === undefined ? " stats-hud-prose" : ""}`, (made) => { made.dataset.metric = id; });
     row.toggleAttribute("data-warn", warn === true);
@@ -226,11 +226,14 @@ export function mountPlayerHud(
     }
     const name = keep(`${key}/label`, "span", "stats-hud-label", (made) => { if (METRIC_KEY[id]) made.dataset.key = METRIC_KEY[id]; });
     const number = keep(`${key}/text`, "span", "");
-    const after = keep(`${key}/unit`, "span", "stats-hud-unit");
-    const value = keep(`${key}/value`, "span", "stats-hud-value", (made) => made.append(number, after));
+    const value = keep(`${key}/value`, "span", "stats-hud-value");
     write(name, label);
     write(number, text);
-    write(after, unit);
+    if (unit) {
+      const after = keep(`${key}/unit`, "span", "stats-hud-unit");
+      write(after, unit);
+      arrange(value, [number, after]);
+    } else arrange(value, [number]);
     arrange(row, [name, value]);
     return row;
   };
