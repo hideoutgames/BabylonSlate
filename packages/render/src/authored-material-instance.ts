@@ -3,7 +3,8 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SerializedComponent } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
-import { ownedMaterialPreparation } from "./material-library";
+import { isMaterialFallback } from "./material-fallback";
+import { materialDoesNotCompile, ownedMaterialPreparation } from "./material-library";
 import { applyMaterialBounds } from "./material-bounds";
 import { isPoolMember } from "./instance-pool";
 import { pooledLeafOf, setDrawnMaterial } from "./pooled-visuals";
@@ -42,7 +43,8 @@ function drawWith(mesh: AbstractMesh, material: Material | null): void {
 
 function release(owner: Owner): void {
   for (const [mesh, material] of owner.originals) {
-    if (!mesh.isDisposed() && mesh.material === owner.active?.material) {
+    // The active Material can have failed since: the library drew its checkerboard instead.
+    if (!mesh.isDisposed() && (mesh.material === owner.active?.material || isMaterialFallback(mesh.material))) {
       drawWith(mesh, material);
     }
   }
@@ -168,7 +170,10 @@ export function applyAuthoredMaterialInstance(
   markSceneReadinessDirty(visual.getScene(), "materialInstance");
   const preparation = (ownedMaterialPreparation(material) ?? Promise.resolve([])).then((diagnostics) => {
     if (owned.pending !== request || visual.isDisposed() || visual.getScene().isDisposed) return;
-    if (diagnostics.length) throw new Error(diagnostics.map((entry) => entry.message).join("; "));
+    // One that does not compile draws the library's checkerboard, which the resolver now answers with.
+    const fallback = materialDoesNotCompile(diagnostics) ? resolve(guid, { scene: visual.getScene(), unlit: options.unlit, instanceKey: key, parameters }) : null;
+    if (isMaterialFallback(fallback)) request.material = fallback!;
+    else if (diagnostics.length) throw new Error(diagnostics.map((entry) => entry.message).join("; "));
     const previous = owned.active;
     owned.active = request;
     owned.pending = undefined;

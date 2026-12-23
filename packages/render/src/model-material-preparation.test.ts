@@ -11,6 +11,7 @@ import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { beginSlotModelAnimLoad, createModelActorRoot, invalidateSlotAnimLoad } from "./glb-anim";
 import { setSceneInstancing } from "./instance-pool";
+import { isMaterialFallback } from "./material-fallback";
 import { MaterialLibrary } from "./material-library";
 import { encodeUvHierarchyGlb } from "./glb-test-fixtures";
 import { createSnapshotSceneBinding } from "./snapshot-apply";
@@ -203,7 +204,7 @@ describe("staged model material admission", () => {
     expect(textures.released).not.toHaveBeenCalledWith("pending");
   });
 
-  it("retains the predecessor material when a replacement graph cannot compile its mesh variant", async () => {
+  it("loads the model with the checkerboard when a replacement graph cannot compile its mesh variant", async () => {
     const f = await host();
     const textures = delayedTextures(f.scene);
     const first = textures.library.acquire(f.scene, "material", textureDocument("working"));
@@ -219,10 +220,10 @@ describe("staged model material admission", () => {
       expect(assigned).toBe(first.material);
       for (const mesh of visualMeshes(staging)) mesh.material = assigned;
     });
-    await expect(load).rejects.toThrow("replacement mesh variant failed");
-    expect(visualMeshes(f.root)).toEqual(f.previous);
-    for (const mesh of f.previous) expect(mesh.material).toBe(first.material);
-    expect(f.scene.materials).toContain(first.material);
+    await load;
+    expect(visualMeshes(f.root)).not.toEqual(f.previous);
+    expect(visualMeshes(f.root).every((mesh) => isMaterialFallback(mesh.material))).toBe(true);
+    expect(f.scene.materials).not.toContain(first.material);
   });
 
   it("preserves the old model and borrowed material on native prewarm failure, then retries", async () => {

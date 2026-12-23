@@ -81,9 +81,19 @@ A Material Function is a reusable subgraph. Define its pins with [Function Input
 
 The [Custom GLSL](../scripting/material/custom-glsl.md) node runs your own GLSL function body. Define typed inputs and outputs in the Inspector, return the first output and assign any extra outputs by name. Texture inputs arrive as samplers you can read with `texture2D`.
 
-Use **Render** after editing Custom GLSL. If compilation fails, the last working Material stays in use and Compiler Results lists each shader error on its own row, with its line in the **Function Body** when it is known.
+Use **Render** after editing Custom GLSL. If compilation fails, a [checkerboard](#materials-that-do-not-compile) draws instead and Compiler Results lists each shader error on its own row, with its line in the **Function Body** when it is known.
 
 To turn existing fragment GLSL into an editable node graph, enable the Experimental **GLSL to Material** extension. See [Extensions](../projects/extensions.md).
+
+## Materials that do not compile
+
+A Material whose graph has an error, or whose shader the device cannot compile, draws as an unlit pink and black checkerboard until you fix it. Every object that uses it shows the checkerboard: meshes, landscapes, decals, particles, 2D Text and 2D components. The **Preview**, the viewport, Play, Preview Build and exported games all show it, and the game keeps running.
+
+- The error is reported once for each Material, not for each object, and names the Material and the node at fault. The Material's **Compiler Results** list it, Play adds it to the **Output Log** and the **Preview Session Report**, and an exported game adds it to its own log.
+- Once the Material compiles again, the viewport and the **Preview** draw it in place of the checkerboard.
+- A Post-Process Material that does not compile is skipped instead, so it never covers the game.
+
+A Material Instance shows the checkerboard while its parent Material does not compile. A missing Texture is a different problem and never shows it.
 
 ## Change Materials from scripts
 

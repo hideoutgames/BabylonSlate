@@ -50,6 +50,7 @@ import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, componentCount, isPerInstanceParam
 import { globalParameterDefaults, type GlobalParameterValueSource } from "./global-parameter-values";
 import { createGlobalParameterBlock } from "./material-global-parameter";
 import { attachInstanceParameters, createInstanceParameterBlock, indexLetters, instanceParameterAttribute, type InstanceParameter } from "./instance-parameters";
+import { materialDoesNotCompile } from "./material-failures";
 import { materialGlslDiagnostics } from "./material-glsl-diagnostics";
 import {
   blockAdapterFor,
@@ -182,6 +183,28 @@ export type AuthoredOutlineVariant = AuthoredMaterialVariant;
 type AuthoredVariantKind = AuthoredSurfaceVariant | "water";
 const authoredVariantFactories = new WeakMap<Material, (kind: AuthoredSurfaceVariant) => AuthoredMaterialVariant | undefined>();
 /** Each water variant's base Material (`acquireWaterVariant`). */
+/** Materials whose owner retires them when their program cannot link (`CompileMaterialOptions.onLinkError`). */
+const linkFailureOwners = new WeakMap<Material, (errors: string) => void>();
+/**
+ * Waits for `compile`, a warm-up of `material`. A Material asset that does not compile ends it instead of failing the
+ * load: its owner hears of it, as it does from the Engine, and draws the checkerboard. Anything else rejects: a stall, a
+ * missing Texture, or a program no library owns (built-in water, an engine Material).
+ */
+export async function compileUnlessBroken(material: Material, compile: Promise<void>): Promise<void> {
+  try {
+    await compile;
+  } catch (error) {
+    const retire = linkFailureOwners.get(material);
+    if (!retire) throw error;
+    // A failed build reaches the owner through `ready`.
+    if (materialDoesNotCompile(await materialBuilds.get(material as NodeMaterial) ?? [])) return;
+    // Babylon rejects a failed program with the shader log itself, a string.
+    if (typeof error !== "string") throw error;
+    retire(error);
+    await Promise.resolve();
+  }
+}
+
 const waterVariantBases = new WeakMap<Material, Material>();
 const waterVariantFactories = new WeakMap<Material, () => AuthoredMaterialVariant>();
 const authoredShadowFactories = new WeakMap<Material, { ensure(): void; acquire(): void; release(): void }>();
@@ -995,7 +1018,7 @@ export function compileMaterialPlan(
   let shaderProbe: Mesh | null = null;
   let failedShaderEffect: Effect | null = null;
   let linkReported = false;
-  const reportLinkFailure = (effect: Effect, errors: string) => {
+  const reportLinkFailure = (effect: Effect | null, errors: string) => {
     // While the build is pending, its own probe turns the failure into the result (`ready`).
     if (buildState !== "ready" || disposed || linkReported) return;
     linkReported = true;
@@ -1003,7 +1026,7 @@ export function compileMaterialPlan(
     forgetSharedProgram(material);
     const program = options.surfaceVariant ? `${SURFACE_VARIANT_LABELS[options.surfaceVariant]} program: ` : "";
     const report = options.onLinkError ?? ((rows: readonly MaterialDiagnostic[]) => rows.forEach((row) => options.onTextureError?.(row)));
-    report(materialGlslDiagnostics(errors || effect.getCompilationError(), plan.operations, effect).map(({ message, line, nodeId }) => ({
+    report(materialGlslDiagnostics(errors || (effect?.getCompilationError() ?? ""), plan.operations, effect).map(({ message, line, nodeId }) => ({
       code: "material.compile.failed",
       message: program + (message || "The Material's shader failed to link. Reopen the Material."),
       severity: "error",
@@ -1015,6 +1038,7 @@ export function compileMaterialPlan(
     failedShaderEffect = effect;
     reportLinkFailure(effect, errors);
   };
+  if (options.onLinkError) linkFailureOwners.set(material, (errors) => reportLinkFailure(null, errors));
   // The Engine returns a cached Effect to a second requester without calling its `onError`. Materials that share a
   // program (a root, its Material Instances and per-component copies adopt one build id) would otherwise stay bound
   // to an Effect that never links. Babylon raises this once per failed Effect, named by its first creator's build id.

@@ -36,7 +36,8 @@ import { poolModelLeaves } from "./pooled-model-leaves";
 import { VisualBundle } from "./visual-bundle";
 import { registerModelOccluder } from "./view-occlusion";
 import { ownedMaterialPreparation } from "./material-library";
-import { prewarmMaterial } from "./material-compiler";
+import { compileUnlessBroken, prewarmMaterial } from "./material-compiler";
+import { materialDoesNotCompile } from "./material-failures";
 import { createHeldThreadBudget, createStallDeadline, SCENE_SHADER_WARM_TIMEOUT_MS } from "./stall-deadline";
 import { DriverCompileWatch } from "./driver-compile";
 import { drawnMaterialVariants } from "./drawn-variants";
@@ -520,7 +521,8 @@ export async function prepareInstanceMaterials(
           // budget starts only after those preparations complete.
           const diagnostics = await Promise.race([preparation, cancellation]);
           check();
-          if (diagnostics.length) throw new Error(diagnostics.map((entry) => entry.message).join("; "));
+          // One that does not compile draws the checkerboard, which the library has given the mesh: ask it again.
+          if (diagnostics.length && !materialDoesNotCompile(diagnostics)) throw new Error(diagnostics.map((entry) => entry.message).join("; "));
         }
         const stillAssigned = () => {
           if (part.isDisposed() || batchOf(part) !== mesh) return false;
@@ -546,13 +548,13 @@ export async function prepareInstanceMaterials(
             try {
               if (drawn.plain) {
                 deadline.advance(`material "${material.name}" for "${mesh.name}"`);
-                if (material instanceof NodeMaterial) await prewarmMaterial(material, mesh);
-                else await material.forceCompilationAsync(mesh);
+                await compileUnlessBroken(material, material instanceof NodeMaterial ? prewarmMaterial(material, mesh) : material.forceCompilationAsync(mesh));
                 check();
+                if (!stillAssigned()) return;
               }
               if (drawn.instanced) {
                 deadline.advance(`material "${material.name}" for instances of "${mesh.name}"`);
-                await compileInstancedVariant(material, mesh);
+                await compileUnlessBroken(material, compileInstancedVariant(material, mesh));
                 check();
               }
             } finally { material.allowShaderHotSwapping = hotSwap; }

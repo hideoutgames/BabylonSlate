@@ -1,6 +1,7 @@
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
-import { MaterialLibrary, ownedMaterialPreparation } from "./material-library";
+import { isMaterialFallback } from "./material-fallback";
+import { MaterialLibrary, materialDoesNotCompile, ownedMaterialPreparation } from "./material-library";
 import { componentIdForPlayMesh, takesUserInterfaceMaterial, wantsOverlayUnlitMaterial, type SnapshotSceneBinding } from "./snapshot-apply";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
 import { prepareSceneStream } from "./scene-stream-preparation";
@@ -40,7 +41,8 @@ export async function drainFinalAuthoringResources(scene: Scene, binding: Snapsh
       const componentKey = `${slot}|${componentId ?? ""}`;
       const ownAssignment = binding.componentMaterialGuids.has(componentKey);
       const guid = ownAssignment ? binding.componentMaterialGuids.get(componentKey) : binding.materialAssetGuids.get(slot);
-      if (!guid) continue;
+      // A Material that does not compile draws the checkerboard: the library reported it, and nothing is left to prepare.
+      if (!guid || isMaterialFallback(mesh.material)) continue;
       const key = binding.materialParameters.has(componentKey) || ownAssignment ? componentKey : `${slot}|`;
       const parameters = binding.materialParameters.get(key);
       const resolveOptions = { unlit: wantsOverlayUnlitMaterial(binding, slot), ...(parameters?.materialAssetGuid === guid ? { instanceKey: key } : {}) };
@@ -53,6 +55,7 @@ export async function drainFinalAuthoringResources(scene: Scene, binding: Snapsh
         const diagnostics = await waitForFinalAuthoringPreparation(ownedMaterialPreparation(material), options.signal);
         options.assertCurrent();
         options.signal.throwIfAborted();
+        if (diagnostics && materialDoesNotCompile(diagnostics)) continue;
         if (diagnostics?.length) throw new Error(`Material ${guid}: ${diagnostics.map(entry => entry.message).join("; ")}`);
       }
       // Composed text/tiles own their assignment through the visual preparation

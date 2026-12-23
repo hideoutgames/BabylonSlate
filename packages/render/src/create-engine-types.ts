@@ -598,7 +598,7 @@ export interface CreateEngineOptions {
     message: string;
     severity?: string;
     nodeId?: string;
-  }) => void;
+  }, assetGuid: string) => void;
   /** The first Scene's NavMesh Blocker volumes, drawn with Play `shownav`; a loaded Scene brings its own. */
   navBlockers?: readonly NavDebugBlockerPose[] | null;
   /** Authored SceneLayer joystick input for the host input ring. */

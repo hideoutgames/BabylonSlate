@@ -21,6 +21,8 @@ Double-tap a Material to open it.
 - **Inspector**: the Material's settings, or the selected node's properties. With several nodes selected, it shows the properties and input defaults they all have, such as **A** and **B** for an **Add** and a **Multiply**, with **Mixed Values** where they differ. An edit changes every selected node, and typing a sum such as `Mixed Values+4` changes each from its own value ([multi-selection](../start/editor-tour.md#scene-panels)).
 - **Compiler Results**: problems with the graph. Tap one to jump to its node, or double-tap it to also bring **Graph** forward. Right-click or hold one to copy it.
 
+While the Material does not compile, everything that uses it draws a pink and black checkerboard, in the Preview, the viewport and the game ([Materials that do not compile](../graphics/materials.md#materials-that-do-not-compile)).
+
 Simple graphs refresh the Preview as you edit. For expensive graphs, Custom GLSL and post-process Materials, choose **Render** in the toolbar. With no node selected, the Inspector also shows the graph's cost: operations and texture samples.
 
 When the Preview cannot draw, a red line at its bottom says why, for example when the device lacks a graphics feature the Preview needs. The line stays until the Preview draws again: the Material compiling successfully does not clear it, since the graph may be fine while the Preview still cannot show it.
