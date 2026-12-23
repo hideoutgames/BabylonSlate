@@ -176,8 +176,8 @@ import {
   readStoredAsset,
   readUnindexedAssetDocument,
   storeDocumentBytes,
-  type StoredAsset,
   type AssetFileAccess,
+  type ExistingAssetMeta,
 } from "./project-asset-files";
 import {
   clearDeletedAssetReferences,
@@ -2214,7 +2214,8 @@ export class ProjectService {
       throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
-    const { existing, missing } = await this.storedAsset(path);
+    const existing = await this.storedAsset(path);
+    const missing = existing === null;
     const type = isExtensionDocumentKind(kind)
       ? extensionAssetTypeForSave(existing?.type ?? options?.type)
       : isAssetDocumentKind(kind)
@@ -2477,7 +2478,8 @@ export class ProjectService {
       throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
-    const { existing, missing } = await this.storedAsset(path);
+    const existing = await this.storedAsset(path);
+    const missing = existing === null;
     const guid = await this.guidForAsset(path, missing);
     const stored = existing?.catalog ?? null;
     const type = existing?.type ?? "Scene";
@@ -2641,7 +2643,8 @@ export class ProjectService {
       throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
-    const { existing, missing } = await this.storedAsset(path);
+    const existing = await this.storedAsset(path);
+    const missing = existing === null;
     const stored = existing?.catalog ?? null;
     const kept = missing ? [] : await keptChunksFor(this.files, path, stored, new Set(omit));
     const chunks = added ? [...kept, added] : kept;
@@ -2683,7 +2686,7 @@ export class ProjectService {
   }
 
   /** What a write of `path` replaces, read at the size the registry last saw the file with. */
-  private storedAsset(path: string): Promise<StoredAsset> {
+  private storedAsset(path: string): Promise<ExistingAssetMeta | null> {
     const indexed = this.assetRegistry?.getByPath(path);
     return readStoredAsset(this.files, path, indexed !== undefined, indexed?.locator?.totalSize);
   }

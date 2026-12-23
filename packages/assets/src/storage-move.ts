@@ -64,9 +64,6 @@ export async function moveStorageFile(
   replacement = original,
 ): Promise<void> {
   const aliases = await targetAliasesSource(storage, from, to);
-  const slash = to.lastIndexOf("/");
-  const parent = slash < 0 ? "" : to.slice(0, slash);
-  if (parent) await storage.mkdir(parent, true);
   if (!aliases) {
     await storage.writeBinary(to, replacement);
     // If removal fails, the complete destination remains available for recovery.

@@ -40,34 +40,27 @@ export interface ExistingAssetMeta {
 }
 
 /**
- * What a write of `path` replaces. `missing` when no file is there: the write then creates it, and asks storage nothing
- * more about it. Neither when a file is there that cannot be read.
+ * What a write of `path` replaces, or null when no file is there: the write then creates it, and asks storage nothing
+ * more about it. A file that is there and cannot be read refuses the write: without its header the write would keep
+ * neither its parent class nor its name. It costs the fewest storage calls: each takes milliseconds, more over a native
+ * bridge, and a save makes several. An `indexed` file is read at once (`sizeHint` is its last known size, see
+ * `readAssetCatalog`), any other is looked for first, since it is mostly the one a new asset is about to create. Only
+ * `exists` says that no file is there: a host may report a file it cannot open as not found.
  */
-export interface StoredAsset {
-  existing: ExistingAssetMeta | null;
-  missing: boolean;
-}
-
-/**
- * Reads what `path` holds with the fewest storage calls: each costs milliseconds, more over a native bridge, and a save
- * makes several. An `indexed` file is read at once (`sizeHint` is its last known size, see `readAssetCatalog`), any other
- * is looked for first, since it is mostly the one a new asset is about to create. Only `exists` says that no file is
- * there: a host may report a file it cannot open as not found, and a write must never replace that one.
- */
-export async function readStoredAsset(files: AssetFileAccess, path: string, indexed: boolean, sizeHint?: number | null): Promise<StoredAsset> {
+export async function readStoredAsset(files: AssetFileAccess, path: string, indexed: boolean, sizeHint?: number | null): Promise<ExistingAssetMeta | null> {
   const storage = files.storageFor(path);
   try {
-    if (!indexed && !(await storage.exists(path))) return { existing: null, missing: true };
+    if (!indexed && !(await storage.exists(path))) return null;
     // The header is all a rewrite's metadata needs, so only it is read.
     let catalog: AssetCatalogRead | null = null;
     try {
       catalog = await readAssetCatalog(storage, path, {}, sizeHint);
     } catch (error) {
-      if (indexed && isStorageNotFound(error) && !(await storage.exists(path))) return { existing: null, missing: true };
+      if (indexed && isStorageNotFound(error) && !(await storage.exists(path))) return null;
       // Parsed from the whole file below, which fails or succeeds on its own terms.
     }
     const header = catalog?.header ?? readAssetDocumentHeader(await storage.readBinary(path));
-    const existing: ExistingAssetMeta = {
+    return {
       type: header.type,
       name: header.name,
       parentClass: header.parentClass ?? null,
@@ -77,9 +70,8 @@ export async function readStoredAsset(files: AssetFileAccess, path: string, inde
       payload: header.payload,
       catalog,
     };
-    return { existing, missing: false };
-  } catch {
-    return { existing: null, missing: false };
+  } catch (cause) {
+    throw new Error(`${path} could not be read, so it was not overwritten.`, { cause });
   }
 }
 
@@ -176,7 +168,8 @@ export async function storeDocumentBytes(
     }
   }
   const previousMtime = reportOwnWrite && !missing ? await storage.stat(path).then((stat) => stat.mtime, () => null) : null;
-  const written = await storage.writeBinary(path, bytes);
+  // A file another program put there since the lookup is not replaced unread.
+  const written = await storage.writeBinary(path, bytes, missing ? { expectedRevision: null } : undefined);
   const indexed = await registry?.indexWrittenPath(path, bytes, written);
   if (reportOwnWrite && indexed) reportOwnWrite({ path, previousMtime, mtime: indexed.mtime ?? null });
 }
