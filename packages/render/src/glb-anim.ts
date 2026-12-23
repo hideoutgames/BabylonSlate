@@ -16,6 +16,7 @@ import { installedAssetIdentity, normalizeModelImportScale } from "@haptic/asset
 import { applyAnimStateToScene, sceneAnimHostFromBinding } from "./anim-apply";
 import { bindPoseClip, type PoseClip, type PoseClipSource } from "./anim-pose";
 import { isGltfModelBytes } from "./model-mesh";
+import { MODEL_IMPORT_SCALE_NODE_NAME } from "./skeleton-preview";
 import {
   bindAnimationGroupByName,
   buildAnimationTargetLookup,
@@ -59,7 +60,6 @@ export type ModelAnimLoadBinding = Pick<
 const MODEL_PLACEHOLDER_KEY = "editorModelPlaceholder";
 const MODEL_INSTANCE_KEY = "hapticModelInstance";
 const MODEL_LOAD_KEY = "hapticModelLoadKey";
-export const MODEL_IMPORT_SCALE_NODE_NAME = "__importScale";
 
 type ModelPlaceholderMeta = {
   disposeModelOnDespawn?: boolean;
