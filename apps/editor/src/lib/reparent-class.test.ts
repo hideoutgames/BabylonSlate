@@ -123,6 +123,19 @@ describe("tryReparentUserClass", () => {
     const parents: Record<string, string> = { Orphan: "Missing", Lost: "Orphan", Hero: "Actor", MyGame: "GameInstance", Actor: "Object", GameInstance: "Object" };
     const parentOf = (id: string) => parents[id] ?? null;
 
+    it.each([
+      ["Orphan", "Actor", true],
+      ["Orphan", "Hero", true],
+      ["Lost", "Hero", true],
+      ["Orphan", "GameInstance", "Orphan's parent class Missing cannot be found, so its kind is unknown and only an Actor parent is allowed."],
+      ["Orphan", "Lost", "Orphan cannot be its own parent or the child of one of its subclasses."],
+      ["Orphan", "Missing", "Missing's parent class Missing cannot be found, so it cannot be a parent until that is fixed."],
+    ])("reparents %s under %s: %s", (classId, newParentId, expected) => {
+      const assets = [classAsset("assets/Lost.class.hasset", "Orphan"), classAsset("assets/Orphan.class.hasset", "Missing"), hero];
+      const result = tryReparentUserClass({ classId, newParentId, assets });
+      expect(result.ok || result.error).toBe(expected);
+    });
+
     it("knows no kind for it rather than calling it an Object", () => {
       expect(classKindBase("Orphan", parentOf)).toBeNull();
       expect(classKindBase("Lost", parentOf)).toBeNull();

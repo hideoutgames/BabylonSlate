@@ -57,6 +57,8 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
     unsavedAssets: [] as { path: string; label: string }[],
     setActiveDocument: vi.fn(),
     tabOrder: [] as string[],
+    ensureAssetDocument: vi.fn(async (ref: { path: string }) => ref.path),
+    applyAssetDocumentChange: vi.fn(async (_id: string, _next: Record<string, unknown>) => true),
     loadAssetThumbnail,
     thumbnailsEnabled: true,
     // Set below: hoisted code runs before the imports it would need.
@@ -308,6 +310,43 @@ afterEach(async () => {
       clientHeightDescriptor,
     );
   }
+});
+
+describe("Assign Skeleton", () => {
+  const bone = (name: string, parent: string | null) => ({ name, parent, position: [0, parent ? 1 : 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+  const BODY = [bone("root", null), bone("hips", "root")];
+  const ARM = [...BODY, bone("arm", "hips")];
+  const HAND = [...ARM, bone("hand", "arm")];
+  const entry = (guid: string, type: string, payload: Record<string, unknown>): IndexedAsset => {
+    const asset = texture(0);
+    return { ...asset, path: `assets/${guid}.hasset`, header: { ...asset.header, guid, type, name: guid, payload } };
+  };
+
+  it("keeps the bones another Model added to the Skeleton while they are unsaved", async () => {
+    docs.thumbnailsEnabled = false;
+    installRegistry([
+      entry("shared-rig", "Skeleton", { modelGuid: "", kind: "skin", bones: BODY }),
+      entry("other-rig", "Skeleton", { modelGuid: "", kind: "skin", bones: BODY }),
+      entry("rogue-rig", "Skeleton", { modelGuid: "", kind: "skin", bones: ARM }),
+      entry("rogue", "Model", { materialSlots: [], skeletonGuid: "rogue-rig" }),
+    ]);
+    // Knight went onto the shared Skeleton first, and that is not saved yet.
+    docs.openDocuments = [{ id: "assets/shared-rig.hasset", ref: { path: "assets/shared-rig.hasset" }, content: { modelGuid: "", kind: "skin", bones: HAND } }];
+    render(<ContentBrowserWorkspace />);
+    const assign = async (skeletonGuid: string) => {
+      docs.applyAssetDocumentChange.mockClear();
+      fireEvent.contextMenu(screen.getByTestId("content-item-assets/rogue.hasset"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Assign Skeleton…" }));
+      fireEvent.click(await screen.findByTestId(`search-item-${skeletonGuid}`));
+      await waitFor(() => expect(docs.applyAssetDocumentChange).toHaveBeenCalledWith("assets/rogue.hasset", { skeletonGuid }));
+      await waitFor(() => expect(screen.queryByTestId("content-browser-assign-skeleton-picker")).toBeNull());
+      return docs.applyAssetDocumentChange.mock.calls.map(([id]) => id);
+    };
+    // Rogue's bones are all there already; written from the saved Skeleton they would replace the unsaved ones.
+    expect(await assign("shared-rig")).toEqual(["assets/rogue.hasset"]);
+    expect(await assign("other-rig")).toEqual(["assets/rogue.hasset", "assets/other-rig.hasset"]);
+    expect(docs.applyAssetDocumentChange).toHaveBeenLastCalledWith("assets/other-rig.hasset", expect.objectContaining({ bones: ARM.map((entry) => expect.objectContaining({ name: entry.name })) }));
+  });
 });
 
 describe("ContentBrowserWorkspace referenced Class deletion", () => {

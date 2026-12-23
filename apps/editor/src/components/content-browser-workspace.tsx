@@ -78,7 +78,7 @@ import {
 } from "../lib/content-browser-helpers";
 import { revealAssetFromTarget } from "../lib/search-navigation";
 import { writeRetargetedAnimations } from "../lib/animation-retarget";
-import { assignableSkeletons, planAssignSkeleton } from "../lib/assign-skeleton";
+import { assignableSkeletons, planAssignSkeleton, withOpenDocumentPayloads } from "../lib/assign-skeleton";
 import { asRecord } from "../lib/as-record";
 import {
   contentBrowserColumnCount,
@@ -395,11 +395,12 @@ function ContentBrowserWorkspaceBody({
       const modelGuid = menuTargetGuidsRef.current[0];
       if (!skeletonGuid || !modelGuid || !assetRegistry) return;
       const plan = planAssignSkeleton(
-        assetRegistry.list().map((asset) => ({
+        // An earlier Assign Skeleton that is not saved yet lives in these documents only.
+        withOpenDocumentPayloads(assetRegistry.list().map((asset) => ({
           path: asset.path,
           readOnly: assetRegistry.getRoot(asset.rootId)?.readOnly === true,
           header: asset.header,
-        })),
+        })), getOpenDocuments()),
         modelGuid,
         skeletonGuid,
       );
@@ -1252,7 +1253,7 @@ function ContentBrowserWorkspaceBody({
         open={assignSkeletonPickerOpen}
         onOpenChange={setAssignSkeletonPickerOpen}
         assets={assignSkeletonPickerOpen && menuTargetGuidsRef.current[0]
-          ? assignableSkeletons(allAssets, menuTargetGuidsRef.current[0]).map((asset) => ({
+          ? assignableSkeletons(withOpenDocumentPayloads(allAssets, getOpenDocuments()), menuTargetGuidsRef.current[0]).map((asset) => ({
               guid: asset.header.guid,
               name: asset.header.name,
               type: asset.header.type,
