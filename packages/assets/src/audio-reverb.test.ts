@@ -279,6 +279,18 @@ describe("audio reverb bake", () => {
     for (const [x, z] of [[-90, 600], [-350, -330], [1900, 710], [700, 1590]] as const) expect([x, z, at(x, 170, z).wet < 0.3]).toEqual([x, z, true]);
   });
 
+  it("hardly ever jumps as the listener walks through a closed room of about two of a large level's cells", () => {
+    // 6 × 8 m in a level 60 m across, whose cells lose parts of the room's walls.
+    const room = [0, 500].flatMap((y) => moved(shell(600, 15, 800), 0, y, 0))
+      .concat([0, 585].flatMap((x) => moved(shell(15, 500, 800), x, 0, 0)), [0, 785].flatMap((z) => moved(shell(600, 500, 15), 0, 0, z)));
+    const at = reverbAt({ triangles: [...moved(shell(6000, 15, 6000), -2700, -15, -2600), ...room] });
+    let jumps = 0;
+    for (let x = 60; x <= 540; x += 60) for (let z = 60; z < 740; z += 10) {
+      if (Math.abs(at(x, 170, z + 10).wet - at(x, 170, z).wet) > 0.15) jumps += 1;
+    }
+    expect(jumps).toBeLessThan(10);
+  });
+
   it("hears the ground under a bridge, a roof on posts, a canopy or a porch as open, and beside a house in a large level", () => {
     const under = reverbAt({ triangles: [...ground(4000), ...moved(shell(200, 2000, 200), 100, 0, 100), ...moved(shell(2800, 40, 400), 600, 1200, 1400)] });
     for (const y of [120, 170, 195]) expect([y, under(2000, y, 1600).wet < 0.3]).toEqual([y, true]);

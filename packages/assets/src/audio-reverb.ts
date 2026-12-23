@@ -935,7 +935,7 @@ export function bakeAudioReverb(geometry: AudioReverbGeometry): Uint8Array {
   }
   const grid = buildOccupancy(geometry);
   const exterior = floodExterior(grid);
-  // Every closed room sounds the same (`listenerIsEnclosed`), so only the open cells need probes.
+  // Every closed room sounds the same (`listenerEnclosure`), so only the open cells need probes.
   const open: number[] = [];
   for (let i = 0; i < exterior.length; i += 1) if (exterior[i]) open.push(i);
   return encodeAudioReverbChunk({
@@ -981,9 +981,14 @@ const LOOK_WAYS: readonly (readonly [number, number, number])[] = [[0, 0.2], [Ma
 const CLOSED_ROOM_OPENINGS = 3;
 /** The same in a cell with a slanted surface, whose lines miss a wall in that cell: a third, the ways one wall takes up. */
 const CLOSED_ROOM_OPENINGS_AT_SLANT = 8;
+/**
+ * How many more ways it takes to hear the open alone. Between the two the reverb blends, so a step that finds one more
+ * way out, at an open side or where coarse cells lose part of a wall, changes it a little instead of switching it.
+ */
+const OPENING_FADE = 2.5;
 
-/** Whether the listener is in a closed room: something is over them, and hardly a way around them leads to the open. */
-function listenerIsEnclosed(listener: { x: number; y: number; z: number }, occupancy: AudioReverbOccupancy): boolean {
+/** How closed in the listener is, 0..1: 1 in a closed room, with something overhead and hardly a way around them to the open. */
+function listenerEnclosure(listener: { x: number; y: number; z: number }, occupancy: AudioReverbOccupancy): number {
   const { sizeX, sizeY, sizeZ, voxelX, voxelY, voxelZ, originX, originY, originZ } = occupancy;
   const dx = listener.x - originX, dy = listener.y - originY, dz = listener.z - originZ;
   const x = Math.floor(dx / voxelX), y = Math.floor(dy / voxelY), z = Math.floor(dz / voxelZ);
@@ -997,11 +1002,11 @@ function listenerIsEnclosed(listener: { x: number; y: number; z: number }, occup
     return (slanted ? occlusionFactor(listener, far, occupancy) : occlusionFactor(far, listener, occupancy)) === 0;
   };
   // On a slope the cells around are full of it, up to a cell above the listener: only a level ceiling is a room's.
-  if (slanted ? !hasCeiling(occupancy, own, y, listener.y) : isOpen(0, 1, 0)) return false;
-  const allowed = slanted ? CLOSED_ROOM_OPENINGS_AT_SLANT : CLOSED_ROOM_OPENINGS;
+  if (slanted ? !hasCeiling(occupancy, own, y, listener.y) : isOpen(0, 1, 0)) return 0;
+  const open = (slanted ? CLOSED_ROOM_OPENINGS_AT_SLANT : CLOSED_ROOM_OPENINGS) + OPENING_FADE;
   let openings = 0;
-  for (const [lookX, lookY, lookZ] of LOOK_WAYS) if (isOpen(lookX, lookY, lookZ) && ++openings > allowed) return false;
-  return true;
+  for (const [lookX, lookY, lookZ] of LOOK_WAYS) if (isOpen(lookX, lookY, lookZ) && ++openings >= open) return 0;
+  return Math.min(1, (open - openings) / OPENING_FADE);
 }
 
 /** Whether a surface square to Y lies above `height` in cell `own` (in row `row`) or in one over it. */
@@ -1015,15 +1020,31 @@ function hasCeiling(occupancy: AudioReverbOccupancy, own: number, row: number, h
 }
 
 /**
- * The reverb around the listener: a closed room's in one, whatever its size, otherwise the inverse-distance blend of the
- * at most two nearest probes, which lie in the open.
+ * The reverb around the listener: a closed room's in one, whatever its size, the open's (`openReverb`) outside, and a
+ * blend of the two where only part of the way around the listener is closed.
  */
 export function interpolateAudioReverb(
   listener: { x: number; y: number; z: number },
   probes: readonly AudioReverbProbe[],
   occupancy?: AudioReverbOccupancy | null,
 ): InterpolatedAudioReverb {
-  if (occupancy && listenerIsEnclosed(listener, occupancy)) return reverbProfile(0);
+  const enclosure = occupancy ? listenerEnclosure(listener, occupancy) : 0;
+  if (enclosure === 1) return reverbProfile(0);
+  const open = openReverb(listener, probes);
+  if (enclosure === 0) return open;
+  const closed = reverbProfile(0);
+  return {
+    wet: blendProbeField(closed.wet, open.wet, enclosure, 1 - enclosure),
+    decay: blendProbeField(closed.decay, open.decay, enclosure, 1 - enclosure),
+    damping: blendProbeField(closed.damping, open.damping, enclosure, 1 - enclosure),
+  };
+}
+
+/** The inverse-distance blend of the at most two nearest probes, which lie in the open. */
+function openReverb(
+  listener: { x: number; y: number; z: number },
+  probes: readonly AudioReverbProbe[],
+): InterpolatedAudioReverb {
   if (probes.length === 0) return { ...DRY_REVERB_PROFILE };
   if (probes.length === 1) {
     const probe = probes[0]!;
