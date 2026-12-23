@@ -2655,7 +2655,7 @@ describe("GraphEditor", () => {
     }
   });
 
-  it("draws only the next wire after a cancelled one, never both", () => {
+  it.each(["a wire", "a wire a second finger had ended", "a press that had not moved yet"])("draws only the next wire after the system cancels %s, never both", (cancels) => {
     const restoreLayout = stubMeasuredGraphLayout();
     try {
       const onChange = vi.fn();
@@ -2675,9 +2675,13 @@ describe("GraphEditor", () => {
       };
       act(() => {
         touch(cancelled, "touchstart", 7, { x: 22, y: 22 });
-        touch(document, "touchmove", 7, farDrop);
-        // The system took the touch: a notification, an app switch.
-        touch(document, "touchcancel", 7, farDrop);
+        if (cancels !== "a press that had not moved yet") touch(document, "touchmove", 7, farDrop);
+        if (cancels === "a wire a second finger had ended") {
+          const [first, second] = [{ identifier: 7, clientX: farDrop.x, clientY: farDrop.y, target: cancelled }, { identifier: 9, clientX: 40, clientY: 40, target: cancelled }] as unknown as Touch[];
+          cancelled.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [first!, second!], targetTouches: [first!, second!], changedTouches: [second!] }));
+        }
+        // The system took every touch: a notification, an app switch.
+        touch(cancelled, "touchcancel", 7, farDrop);
       });
       act(() => {
         touch(source, "touchstart", 8, { x: 622, y: 322 });
