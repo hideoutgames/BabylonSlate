@@ -56,8 +56,9 @@ const MAX_HITS = 16;
 /** Two contact points closer than this are one (0.1 mm). */
 const SAME_POINT = 1e-4 * UNITS_PER_METRE;
 /** A teleport shorter than this leaves a character on the ground it stands on (a script that turns it writes its pose). */
-const NO_CENTER: Readonly<Vec3> = { x: 0, y: 0, z: 0 };
 const TELEPORT_EPS = 0.001 * UNITS_PER_METRE;
+/** The capsule's centre when the controller names none: the body's origin. */
+const NO_CENTER: Readonly<Vec3> = { x: 0, y: 0, z: 0 };
 /** Character solves shorter than this push bodies as if they took the fixed physics step (a discrete move with dt 0). */
 const MIN_CHARACTER_SOLVE_DT = 1e-3;
 /** Share of the relative approach speed a push removes, and the penetration recovery rate (Babylon's controller). */
