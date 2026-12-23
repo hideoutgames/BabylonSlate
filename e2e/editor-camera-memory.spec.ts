@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { PROJECT_FILE, type ProjectDocument } from "../packages/core/src/index";
+import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { openMinimalTestProject } from "./minimal-project";
-import { openListedTestProject, openMainScene } from "./open-test-project";
+import { createContentBrowserAsset, openAssetFromBrowser, openListedTestProject, openMainScene, waitForSceneViewportReady } from "./open-test-project";
 import { saveAllIfEnabled } from "./save-all";
 
 type Vec = { x: number; y: number; z: number };
@@ -181,3 +183,26 @@ test("the editor camera is remembered per scene across Save All and a reload, an
   expectClose(reset2d.orthoHalfHeight, 600);
   expectClose(reset2d.pixelZoom, 1);
 });
+
+for (const pixelPerfect of [false, true]) {
+  test(`a new Scene Layer opens with its whole canvas in view${pixelPerfect ? " in a Pixel-Perfect project" : ""}`, async ({ page }) => {
+    // Between the Outliner and the Inspector, the Viewport is then taller than it is wide.
+    await page.setViewportSize({ width: 1100, height: 900 });
+    const files = await minimalProjectFiles();
+    const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!)) as ProjectDocument;
+    project.settings.twoD.pixelPerfect = pixelPerfect;
+    files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
+    await openMinimalTestProject(page, files);
+    await createContentBrowserAsset(page, "SceneLayer", "Hud");
+    await openAssetFromBrowser(page, "assets/Hud.scenelayer.hasset");
+    await waitForSceneViewportReady(page);
+    const pose = (await shownPose(page, "2d")).pose2d!;
+    const box = (await page.getByTestId("viewport-canvas").boundingBox())!;
+    const halfWidth = pose.orthoHalfHeight * box.width / box.height;
+    // The 1920 × 1080 canvas centred on the origin, close to filling the view.
+    expectSameVec(pose.target, { x: 0, y: 0, z: 0 });
+    expect(halfWidth).toBeGreaterThan(960);
+    expect(pose.orthoHalfHeight).toBeGreaterThan(540);
+    expect(Math.min(halfWidth / 960, pose.orthoHalfHeight / 540)).toBeLessThan(1.25);
+  });
+}

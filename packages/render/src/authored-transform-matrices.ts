@@ -44,6 +44,32 @@ export function authoredComponentActorTransform(
   };
 }
 
+/**
+ * The local transform under `parentId` (the actor origin for null) that sits where `component` does on the same actor.
+ * Null when a zero scale on either chain leaves no such pose.
+ */
+export function authoredComponentRelativeTransform(
+  actor: Pick<SerializedActor, "components">,
+  component: SerializedComponent,
+  parentId: string | null,
+): SerializedTransform | null {
+  const parent = parentId ? actor.components.find((entry) => entry.id === parentId) : undefined;
+  if (!parent) return authoredComponentActorTransform(actor, component);
+  if (parent.id === component.id) return identitySerializedTransform();
+  const frame = authoredTransformMatrix(authoredComponentActorTransform(actor, parent));
+  const offset = springArmChildOffset(parent);
+  if (offset) Matrix.Translation(offset[0], offset[1], offset[2]).multiplyToRef(frame, frame);
+  if (Math.abs(frame.determinant()) < 1e-12) return null;
+  const matrix = authoredTransformMatrix(authoredComponentActorTransform(actor, component)).multiply(Matrix.Invert(frame));
+  const scale = new Vector3(), rotation = new Quaternion(), position = new Vector3();
+  if (!matrix.decompose(scale, rotation, position)) return null;
+  return {
+    position: [position.x, position.y, position.z],
+    rotation: [rotation.x, rotation.y, rotation.z, rotation.w],
+    scale: [scale.x, scale.y, scale.z],
+  };
+}
+
 /** Resolve serialized actor parents once per changed document, retaining shear. */
 export function authoredActorMatrices(actors: readonly SerializedActor[]): (actor: SerializedActor) => Matrix {
   const byId = new Map(actors.map((actor) => [actor.id, actor]));

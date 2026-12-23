@@ -39,7 +39,7 @@ const ANDROID_TYPES: Record<AndroidPackageFormat, string> = { apk: "application/
 
 /** The saved web package's file name. */
 export function gameArchiveName(projectName: string): string {
-  return `${projectName.replace(/\s+/g, "_")}.zip`;
+  return `${projectName.replace(/\s+/g, "_")}-Web.zip`;
 }
 
 /** The players this copy of Haptic carries, read once `active` turns on. */

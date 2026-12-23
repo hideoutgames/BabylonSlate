@@ -22,6 +22,7 @@ import {
   listChildFoldersFromTrees,
   listDescendantFoldersFromTrees,
   sortAssets,
+  sortFolderTrees,
   sortChildFolders,
   assetTypeFilterChips,
   visualForIndexedAsset,
@@ -238,11 +239,12 @@ export function useContentBrowserModel(deps: ContentBrowserModelDeps) {
     [gridSearch, folderGuids, sortedAssets, typeFilters],
   );
 
-  // The tree follows the Filter menu's types but not the search; folders always show.
+  // The tree follows the Filter menu's types and the grid's order but not the search; folders always show.
   const treeAssets = useMemo(
-    () => (typeFilters.length > 0 ? filterAssets(allAssets, { folderGuids: null, typeFilters, search: "" }) : allAssets),
-    [allAssets, typeFilters],
+    () => (typeFilters.length > 0 ? filterAssets(sortedAssets, { folderGuids: null, typeFilters, search: "" }) : sortedAssets),
+    [sortedAssets, typeFilters],
   );
+  const sortedFolderTrees = useMemo(() => sortFolderTrees(folderTrees, sortMode), [folderTrees, sortMode]);
 
   const sortedChildFolders = useMemo(() => {
     if (folderTrees.length === 0) return [];
@@ -317,6 +319,7 @@ export function useContentBrowserModel(deps: ContentBrowserModelDeps) {
     folderRoot,
     isReadOnlyFolder,
     folderTrees,
+    sortedFolderTrees,
     allAssets,
     treeAssets,
     referenceAssets,

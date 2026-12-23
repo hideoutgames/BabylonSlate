@@ -8,7 +8,7 @@ Gives an actor a collision shape. It can block other colliders or act as a trigg
 
 ## Add it
 
-Select an actor, then choose **Add Component > Physics > Collider**. If the actor has a built-in shape Mesh, the Collider is sized to fit it. Pair it with a [Rigid Body](rigid-body.md).
+Select an actor, then choose **Add Component > Physics > Collider**. If the actor has a built-in shape Mesh, the Collider is sized to fit it and placed on it. Pair it with a [Rigid Body](rigid-body.md).
 
 A Collider is simulated only on an actor that has a body: a Rigid Body, or a [Mesh](mesh.md) with collision on, a [Blocking Volume](blocking-volume.md), a Tilemap or enabled Landscape collisions, which are static bodies of their own and take the Collider's shape too. On any other actor the Collider is ignored and **Compiler Results** warns that it is not simulated. For a trigger volume or a fixed collider, add a Rigid Body and set its **Motion Type** to **Static**.
 

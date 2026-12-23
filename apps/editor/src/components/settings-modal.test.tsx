@@ -1005,7 +1005,10 @@ describe("SettingsModal project authoring", () => {
       return "blob:project-archive";
     });
     const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const names: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    });
     try {
       render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
       fireEvent.click(screen.getByTestId("settings-modal-category-export"));
@@ -1013,7 +1016,8 @@ describe("SettingsModal project authoring", () => {
       await act(async () => {
         fireEvent.click(screen.getByTestId("export-project"));
       });
-      expect(click).toHaveBeenCalledTimes(1);
+      // Told apart from the web package, My_Game-Web.zip.
+      expect(names).toEqual(["Demo-Project.zip"]);
       expect(blobs.map((blob) => blob.size)).toEqual([3]);
       // Safari and WKWebView read the blob URL after the click returns.
       expect(revokeUrl).not.toHaveBeenCalled();

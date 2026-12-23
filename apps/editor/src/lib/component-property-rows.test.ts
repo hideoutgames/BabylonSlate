@@ -725,9 +725,11 @@ describe("componentPropertyRows", () => {
     expect(bundled.rows.find((row) => row.id.endsWith("-typeface-note"))).toMatchObject({
       kind: "text",
       label: "Typeface",
-      value: "Bundled ASCII (no Font facetype chunk)",
+      value: "Built-in",
       disabled: true,
     });
+    // Nothing to fix without a Font: the built-in typeface is the default.
+    expect(bundled.rows.find((row) => row.id.endsWith("-typeface-note"))?.status).toBeUndefined();
 
     const missing = rowsFor(
       {
@@ -742,7 +744,8 @@ describe("componentPropertyRows", () => {
     );
     expect(missing.rows.find((row) => row.id.endsWith("-typeface-note"))).toMatchObject({
       kind: "text",
-      value: "Bundled ASCII (no Font facetype chunk)",
+      value: "Built-in",
+      status: "This Font has no typeface data for 3D Text. Import its facetype.js JSON to use it.",
       disabled: true,
     });
   });

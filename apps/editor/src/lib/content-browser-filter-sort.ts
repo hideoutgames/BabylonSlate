@@ -2,7 +2,7 @@
  * Content Browser grid search, type filter options and sort orders.
  * `content-browser-helpers.ts` re-exports the names its importers use.
  */
-import type { IndexedAsset } from "@haptic/assets";
+import type { FolderNode, IndexedAsset } from "@haptic/assets";
 import { assetTypeLabel } from "@haptic/core";
 
 type AssetSearchHaystack = {
@@ -160,6 +160,11 @@ export function sortChildFolders<T extends { name: string }>(
     if (byName !== 0) return descending ? -byName : byName;
     return 0;
   });
+}
+
+/** `trees` with every folder's sub-folders in the grid's order; the content roots keep theirs. */
+export function sortFolderTrees(trees: readonly FolderNode[], mode: ContentBrowserSortMode): FolderNode[] {
+  return trees.map((tree) => ({ ...tree, children: sortFolderTrees(sortChildFolders(tree.children, mode), mode) }));
 }
 
 /** One Filter menu entry per asset type present, by the type's name (`typeLabel`, which knows extension titles). */

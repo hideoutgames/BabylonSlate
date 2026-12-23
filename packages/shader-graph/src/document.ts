@@ -398,7 +398,8 @@ export function createDefaultMaterialDocument(
  * position, pin defaults and wires. Between Material Output and Decal Output
  * the node changes type and keeps the wires and defaults of the pins both have;
  * any other switch replaces the terminal with an unwired one. Switching to
- * Particle also wires Particle Color into the new Particle Output.
+ * Particle also wires Particle Color into the new Particle Output; switching
+ * to User Interface keeps the wires into the old terminal's color and Opacity.
  */
 export function setMaterialDomain(
   doc: MaterialDocument,
@@ -443,11 +444,16 @@ export function setMaterialDomain(
     ...forcedSettings,
     domain,
     nodes: kept,
-    edges: doc.edges.filter(
-      (edge) =>
-        keptIds.has(edge.sourceNodeId) && keptIds.has(edge.targetNodeId) && edge.targetNodeId !== replaced?.id &&
-        (!retyped.has(edge.targetNodeId) || terminalPins.has(edge.targetPinId)),
-    ),
+    edges: doc.edges.flatMap((edge) => {
+      if (!keptIds.has(edge.sourceNodeId) || !keptIds.has(edge.targetNodeId)) return [];
+      if (edge.targetNodeId === replaced?.id) {
+        if (domain !== "ui") return [];
+        // Base Color is the Color of a Material Output or Decal Output.
+        const targetPinId = edge.targetPinId === "baseColor" ? "color" : edge.targetPinId;
+        return terminalPins.has(targetPinId) ? [{ ...edge, targetPinId }] : [];
+      }
+      return !retyped.has(edge.targetNodeId) || terminalPins.has(edge.targetPinId) ? [edge] : [];
+    }),
   });
   return domain === "particle" ? withParticleColorWired(switched) : switched;
 }

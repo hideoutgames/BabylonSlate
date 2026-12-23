@@ -54,6 +54,7 @@ import {
   physicsWorldFromOpenDocuments,
   type AddComponentSelection,
 } from "../panels/add-component-catalog";
+import { fittedColliderTransform } from "../lib/fitted-collider";
 import { classParentLookup } from "../lib/content-browser-helpers";
 import { componentPropertiesUnder, componentSlotUnder } from "../lib/add-into-container";
 import { replaceComponentContainer, wrapComponents as wrapComponentViews } from "../lib/wrap-and-replace";
@@ -386,7 +387,8 @@ export function PrefabEditingProvider({
             ...(slot ? { layoutSlot: slot } : {}),
           }, selectedComponent),
           parentId: selectedComponent ? selectedComponent.id : null,
-          transform: identitySerializedTransform(),
+          transform: selection.classId === "ColliderComponent"
+            ? fittedColliderTransform(components, selectedComponent?.id ?? null) : identitySerializedTransform(),
         },
       ];
       upsertLocalFromViews(next);
