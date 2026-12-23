@@ -412,7 +412,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.assertHealthy(record);
     // A static body has no velocity to keep and nothing to wake.
     if (record.desc.motionType === "static" && !record.axisLock) {
-      this.placeRecord(record, pose);
+      this.placeRecord(record, transform);
       this.contacts.refreshTriggerPairs([record]);
       return;
     }
@@ -1109,20 +1109,26 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   }
 
   placeBodies(placements: readonly BodyPlacement[]): void {
-    const placed: BodyRecord[] = [];
+    const placed: BodyRecord[] = [], failures: unknown[] = [];
     for (const { bodyId, transform } of placements) {
       const record = this.bodies.get(bodyId);
       if (!record) continue;
-      if (record.desc.motionType === "dynamic" || record.axisLock) {
-        this.teleportBody(bodyId, transform);
-        if (record.desc.motionType === "kinematic") this.setBodyTargetTransform(bodyId, transform);
-        continue;
+      // One that cannot be placed does not keep the others where they were.
+      try {
+        if (record.desc.motionType === "dynamic" || record.axisLock) {
+          this.teleportBody(bodyId, transform);
+          if (record.desc.motionType === "kinematic") this.setBodyTargetTransform(bodyId, transform);
+          continue;
+        }
+        this.assertHealthy(record);
+        this.placeRecord(record, transform);
+        placed.push(record);
+      } catch (error) {
+        failures.push(error);
       }
-      this.assertHealthy(record);
-      this.placeRecord(record, transform);
-      placed.push(record);
     }
     this.contacts.refreshTriggerPairs(placed);
+    if (failures.length > 0) throw failures.length === 1 ? failures[0] : new AggregateError(failures, `Havok could not place ${failures.length} bodies`);
   }
 
   /**
@@ -1153,6 +1159,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const at = record.desc.transform;
     at.position.x = p.x; at.position.y = p.y; at.position.z = p.z;
     at.rotation.x = r.x; at.rotation.y = r.y; at.rotation.z = r.z; at.rotation.w = r.w;
+    this.characterControllers.bodyTeleported(record.desc.id, p);
   }
 
   /**

@@ -56,7 +56,8 @@ export { actorLocalPhysicsTransform } from "./physics-readback";
 /** A scripted move whose native body has yet to follow (`PhysicsWorldSync.deferPlacement`). */
 interface PendingPlacement extends BodyPlacement {
   actorId: string;
-  options: TeleportOptions | undefined;
+  /** Not a static body that every move so far left where it stands: one moved away and back still wakes what rests on it. */
+  moved: boolean;
   /** The actor's `transformRevision` as of the move: unchanged, its transform is still the pose. */
   revision: number;
 }
@@ -178,9 +179,9 @@ export class PhysicsWorldSync {
   private buoyantOwners: readonly Actor[] | null = null;
   private buoyantOwnerSet: ReadonlySet<Actor> = new Set();
   /**
-   * Moves scripts made of kinematic and static bodies that no query or step has asked about yet, in write order: a body
-   * several nodes move in one tick, or one nothing looks at before the step, is placed natively once
-   * (`flushPlacements`). Everything that reads or writes the backend flushes them first.
+   * Moves scripts made of kinematic and static bodies that no query or step has asked about yet, in the order the actors
+   * first moved: a body several nodes move in one tick, or one nothing looks at before the step, is placed natively
+   * once (`flushPlacements`). Everything that reads or writes the backend flushes them first.
    */
   private readonly placements = new Map<Actor, PendingPlacement>();
   private readonly placementPool: PendingPlacement[] = [];
@@ -627,11 +628,11 @@ export class PhysicsWorldSync {
   /**
    * Queue a script's move of `actor`'s kinematic or static body instead of placing it natively at once, or false where
    * placing it may change more than its pose: an actor under a parent (its chain is composed as of the write), one whose
-   * colliders, scale or membership changed since they were published, a Movement or scripted character, a dynamic body.
-   * The pose is the one the write left, whatever moves the actor before the flush; an invalid one throws here, in the
-   * script that wrote it.
+   * colliders, scale or membership changed since they were published, the host of other actors' shapes (their own moves
+   * are published with it), a Movement or scripted character, a dynamic body. The pose is the one the write left,
+   * whatever moves the actor before the flush; an invalid one throws here, in the script that wrote it.
    */
-  private deferPlacement(actor: Actor, options: TeleportOptions | undefined): boolean {
+  private deferPlacement(actor: Actor): boolean {
     const actorId = actor.guid;
     if (this.needsFullSync || this.bodyOwnerByActor.get(actorId) !== actor) return false;
     const motion = this.appliedBodyProperties.get(actorId)?.value.motionType;
@@ -640,58 +641,77 @@ export class PhysicsWorldSync {
     if (
       !published || published.x !== scale.x || published.y !== scale.y || published.z !== scale.z ||
       actorParentGuid(actor) !== null || this.dirtyStructure.has(actor) || this.dirtyProperties.has(actor) ||
-      this.hosting.isHosted(actorId) || this.suppressedActors.has(actor) ||
+      this.hosting.isHosted(actorId) || this.hosting.hostedChildren(actorId) !== undefined ||
+      this.suppressedActors.has(actor) || this.hasNewDynamicMesh(actor) ||
       this.movementControllerDescriptors.has(actorId) || this.characterByActor.has(actorId) ||
       // Display interpolation still shows it between two steps: its transform is not where physics has it.
       this.interpolation?.copyTruePose(actor, this.truePose)
     ) return false;
     normalizePhysicsPoseInto(transform, this.placementCheck);
+    // A backend that takes moves one by one tells a body moved away and back from one that never moved.
+    if (!this.backend.placeBodies && this.placements.has(actor)) this.flushPlacements();
     let placement = this.placements.get(actor);
-    // Bodies return to the world in the order of their last writes.
-    if (placement) this.placements.delete(actor);
-    else placement = this.placementPool.pop() ??
-      { actorId, bodyId: "", options, revision: 0, transform: { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } } };
-    placement.actorId = actorId;
+    if (!placement) {
+      placement = this.placementPool.pop() ??
+        { actorId, bodyId: "", revision: 0, moved: false, transform: { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } } };
+      placement.actorId = actorId;
+      placement.moved = motion === "kinematic";
+      this.placements.set(actor, placement);
+    }
     placement.bodyId = this.bodyByActor.get(actorId)!;
-    placement.options = options;
+    placement.moved ||= !this.standsAt(actorId, transform);
     placement.revision = actor.transformRevision;
     physicsPoseInto(transform, placement.transform);
-    this.placements.set(actor, placement);
     return true;
   }
 
-  /** Place every queued move's native body (`placements`), leaving each as `teleportActor` followed by a pass would. */
+  /** Whether a runtime mesh of `actor` that collides got new geometry since its colliders were published. */
+  private hasNewDynamicMesh(actor: Actor): boolean {
+    if (this.dynamicMeshRevisions.size === 0) return false;
+    for (const component of actor.components) {
+      const tracked = this.dynamicMeshRevisions.get(component);
+      if (tracked && dynamicRuntimeGeometry(component)?.collisionRevision !== tracked.revision) return true;
+    }
+    return false;
+  }
+
+  /** Place every queued move's native body (`placements`), leaving each as `teleportActor` would have. */
   private flushPlacements(): void {
     if (this.placements.size === 0) return;
-    const batch = this.placementBatch;
+    const { backend, placementBatch: batch } = this;
     batch.length = 0;
     for (const [actor, placement] of this.placements) {
       batch.push(placement);
       const { actorId } = placement;
-      if (this.bodyByActor.get(actorId) !== placement.bodyId) { placement.bodyId = ""; continue; }
+      // A static body written where it stood would only refresh native membership and trigger pairs.
+      if (!placement.moved || this.bodyByActor.get(actorId) !== placement.bodyId) { placement.bodyId = ""; continue; }
+      if (this.isStaticBody(actorId)) this.staticPoses.set(actorId, physicsPoseDescriptor(placement.transform));
+      else this.recordKinematicTargetWritten(actorId, placement.transform);
+      // Together with the placement comes what the next pass does for a move: nothing is left for it here.
+      if (!backend.placeBodies) continue;
       this.placed.set(actor, placement.revision);
-      if (!this.isStaticBody(actorId)) {
-        this.recordKinematicTargetWritten(actorId, placement.transform);
-        // At rest at its target: the pass has no second one to send.
-        this.kinematicTargets.get(actorId)!.settleTicks = 0;
-        continue;
-      }
-      // Rewriting a static body's unchanged pose would only refresh native membership and trigger pairs.
-      const descriptor = physicsPoseDescriptor(placement.transform);
-      if (sameDescriptor(this.staticPoses.get(actorId), descriptor)) placement.bodyId = "";
-      else this.staticPoses.set(actorId, descriptor);
+      const target = this.kinematicTargets.get(actorId);
+      if (target) target.settleTicks = 0;
     }
-    this.placements.clear();
     try {
-      if (this.backend.placeBodies) this.backend.placeBodies(batch);
+      if (backend.placeBodies) backend.placeBodies(batch);
       else {
-        for (const { actorId, bodyId, transform, options } of batch) {
+        for (const { actorId, bodyId, transform } of batch) {
           if (!bodyId) continue;
-          this.backend.teleportBody(bodyId, transform, options);
-          if (!this.isStaticBody(actorId)) this.backend.setBodyTargetTransform(bodyId, transform);
+          backend.teleportBody(bodyId, transform);
+          if (!this.isStaticBody(actorId)) backend.setBodyTargetTransform(bodyId, transform);
         }
       }
+    } catch (error) {
+      // Whichever were not placed, the next pass writes them again.
+      for (const [actor, { actorId }] of this.placements) {
+        this.placed.delete(actor);
+        this.staticPoses.delete(actorId);
+        this.kinematicTargets.delete(actorId);
+      }
+      throw error;
     } finally {
+      this.placements.clear();
       for (const placement of batch) this.placementPool.push(placement);
       batch.length = 0;
     }
@@ -1443,6 +1463,13 @@ export class PhysicsWorldSync {
    * A pose moved by the actor or any ancestor is teleported once per change.
    */
   private syncStaticPose(actor: Actor, bodyId: string, world: Transform): void {
+    if (this.standsAt(actor.guid, world)) return;
+    this.backend.teleportBody(bodyId, physicsPose(world));
+    this.staticPoses.set(actor.guid, this.poseScratch.slice());
+  }
+
+  /** Whether a static body was last placed at `world`, whose descriptor `poseScratch` then holds. */
+  private standsAt(actorId: string, world: Transform): boolean {
     // Same layout as `physicsPoseDescriptor`, which creation stores.
     const descriptor = this.poseScratch;
     descriptor[0] = world.position.x;
@@ -1452,9 +1479,7 @@ export class PhysicsWorldSync {
     descriptor[4] = world.rotation.y;
     descriptor[5] = world.rotation.z;
     descriptor[6] = world.rotation.w;
-    if (sameDescriptor(this.staticPoses.get(actor.guid), descriptor)) return;
-    this.backend.teleportBody(bodyId, physicsPose(world));
-    this.staticPoses.set(actor.guid, descriptor.slice());
+    return sameDescriptor(this.staticPoses.get(actorId), descriptor);
   }
 
   /**
@@ -1688,7 +1713,7 @@ export class PhysicsWorldSync {
     if (actor.destroyed || !this.actorFilter(actor)) return;
     this.bindWorld(world);
     if (world.findActor(actor.guid) !== actor) return;
-    if (this.deferPlacement(actor, options)) return;
+    if (options?.velocity !== "reset" && this.deferPlacement(actor)) return;
     // Most of what a script or a tween moves has no part in physics: nothing to host, make or place.
     if (!this.bodyOwnerByActor.has(actor.guid) && !this.participates(actor)) return;
     this.flushPlacements();

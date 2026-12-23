@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { identityTransform, UNITS_PER_METRE } from "@haptic/core";
+import { createSeededRng, identityTransform, UNITS_PER_METRE } from "@haptic/core";
 import { ClassRegistry, World, type Actor } from "@haptic/object-model";
 import { createPhysicsBackend, createSoftwarePhysicsBackend, type BodyPlacement, type PhysicsBackend } from "@haptic/physics";
+import { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
 import { PhysicsWorldSync } from "./physics-sync";
 
 const M = UNITS_PER_METRE;
@@ -129,4 +130,137 @@ describe("scripted moves of kinematic and static bodies", () => {
       expect(at(3 * M)).toEqual(["lift"]);
     } finally { sync.dispose(); }
   });
+
+  it("answers a query with the shapes a host carries where their own actors now are", async () => {
+    const { world, spawn, sync, step, move } = setup(await havok());
+    try {
+      const lift = spawn("lift", 0, "kinematic");
+      const pivot = world.createActor({ classId: "Actor", guid: "pivot", transform: { ...identityTransform(), position: { x: 2 * M, y: 0, z: 0 } }, variables: { parentId: "lift" } });
+      world.spawnActorNow(pivot);
+      spawn("plate", 0, "static", {}, "pivot");
+      step();
+      const under = (x: number) => sync.lineTrace({ x, y: 5 * M, z: 0 }, { x, y: -5 * M, z: 0 })?.actorId ?? null;
+      expect(under(2 * M)).toBe("plate");
+      pivot.transform.position.x = 4 * M;
+      move(lift, M / 10);
+      expect(under(4.1 * M)).toBe("plate");
+      expect(under(2.1 * M)).toBeNull();
+    } finally { sync.dispose(); }
+  });
+
+  it("answers a query with a runtime mesh's new geometry after a move of its actor", async () => {
+    const { world, sync, step, move } = setup(await havok());
+    const meshes = new DynamicRuntimeMeshSync({ slot: () => 0, eligible: () => true, emit: () => {} });
+    try {
+      const actor = world.createActor({ classId: "Actor", guid: "ground", transform: identityTransform() });
+      const component = world.createComponent({ classId: "DynamicRuntimeMeshComponent", variables: { enableCollision: true } });
+      actor.attachComponent(component);
+      world.spawnActorNow(actor);
+      const raise = (y: number) => expect(meshes.invoke(component, "setDynamicMeshGeometry", {
+        positions: [-M, y, -M, M, y, -M, M, y, M, -M, y, M], indices: [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2],
+      }).success).toBe(true);
+      const top = () => sync.lineTrace({ x: 0, y: 9 * M, z: 0 }, { x: 0, y: -M, z: 0 })?.distance;
+      raise(0);
+      step();
+      expect(top()).toBeCloseTo(9 * M, 1);
+      raise(2 * M);
+      move(actor, M / 4);
+      expect(top()).toBeCloseTo(7 * M, 1);
+    } finally { meshes.dispose(); sync.dispose(); }
+  });
+
+  it("stops a kinematic body at once for a teleport that resets velocity, whatever other moves share its tick", async () => {
+    const { world, spawn, sync, step, move } = setup(await havok());
+    try {
+      const actor = spawn("lift", 0, "kinematic");
+      step();
+      // A plain transform write is a target, which gives the body the velocity that reaches it.
+      actor.transform.position.x = M / 4;
+      step();
+      const speed = () => sync.actorBodyVelocity("lift")!.linear.x;
+      expect(speed()).toBeGreaterThan(M);
+      move(actor, 2 * M);
+      expect(speed()).toBeGreaterThan(M);
+      move(actor, 3 * M);
+      actor.transform.position.x = 4 * M;
+      sync.teleportActor(actor, world, { velocity: "reset" });
+      move(actor, 5 * M);
+      expect(speed()).toBe(0);
+      expect(sync.getBackend().getBodyTransform("body:lift")?.position.x).toBe(5 * M);
+    } finally { sync.dispose(); }
+  });
+
+  it("begins the overlaps of a tick in the order its actors first moved", async () => {
+    const { spawn, sync, step, move } = setup(await havok());
+    try {
+      const first = spawn("first", 40 * M, "static", { isTrigger: true }), second = spawn("second", 50 * M, "static", { isTrigger: true });
+      spawn("runner-first", 0, "dynamic");
+      spawn("runner-second", 10 * M, "dynamic");
+      step();
+      // Havok reports no overlap for a body running out of a range that comes down on it: the engine holds those itself.
+      for (const id of ["runner-first", "runner-second"]) sync.setActorLinearVelocity(id, { x: 6 * M, y: 0, z: 0 });
+      expect(sync.getBackend().pollContacts()).toEqual([]);
+      move(first, 5 * M);
+      move(second, 9.6 * M);
+      move(first, -0.4 * M);
+      step();
+      const begun = sync.getBackend().pollContacts().map(({ kind, actorAId, actorBId }) => [kind, ...[actorAId, actorBId].sort()]);
+      expect(begun).toEqual([["overlapBegin", "first", "runner-first"], ["overlapBegin", "runner-second", "second"]]);
+    } finally { sync.dispose(); }
+  });
+
+  it("places a static body that moved away and back in one tick, and not one written where it stands", async () => {
+    const backend = await havok(), native = countPlacements(backend);
+    const { spawn, sync, step, move } = setup(backend);
+    try {
+      const slab = spawn("slab", 0, "static");
+      step();
+      const placed = native.placed;
+      move(slab, 0);
+      step();
+      expect(native.placed).toBe(placed);
+      move(slab, 5 * M);
+      move(slab, 0);
+      step();
+      expect(native.placed).toBe(placed + 1);
+    } finally { sync.dispose(); }
+  });
+
+  it.each(["2d", "software", "3d"])("shows scripts of random moves, turns and queries the same with moves queued as with each placed at once, %s", async (kind) => {
+    // The break: a move that waits is seen, or steps, where or when a placed one is not.
+    const planar = kind === "2d";
+    const run = async (seed: number, atOnce: boolean) => {
+      const { spawn, sync, step, move } = setup(kind === "software" ? createSoftwarePhysicsBackend("3d", { x: 0, y: 0, z: 0 }) : await createPhysicsBackend({ kind: planar ? "2d" : "3d", gravity: { x: 0, y: 0, z: 0 } }));
+      const rng = createSeededRng(seed), int = (count: number) => Math.floor(rng.nextFloat() * count), place = () => (int(13) - 6) * 0.5 * M;
+      const seen: unknown[] = [];
+      try {
+        const shape = { shape: planar ? { kind: "box2d", halfExtents: { x: 40, y: 40 } } : { kind: "box", halfExtents: { x: 40, y: 40, z: 40 } } };
+        const actors = Array.from({ length: 9 }, (_, index) => spawn(`body-${index}`, place(), index % 3 === 0 ? "static" : "kinematic", { ...shape, isTrigger: index % 3 === 1 }));
+        const op = () => {
+          const actor = actors[int(actors.length)]!, roll = rng.nextFloat();
+          if (roll < 0.6) move(actor, place());
+          else if (roll < 0.7) { const x = actor.transform.position.x; move(actor, place()); move(actor, x); }
+          else if (roll < 0.8) { const half = rng.nextFloat() * 1.5; Object.assign(actor.transform.rotation, { z: Math.sin(half), w: Math.cos(half) }); move(actor, place()); }
+          else if (roll < 0.9) seen.push(["overlap", [...sync.sphereOverlap({ x: place(), y: 0, z: 0 }, M / 2).actorIds].sort()]);
+          else seen.push(["velocity", sync.actorBodyVelocity(actor.guid)!.linear.x]);
+          if (atOnce) sync.getBackend();
+        };
+        step();
+        for (let tick = 0; tick < 30; tick++) {
+          if (tick % 5 < 4) for (let count = int(7); count > 0; count--) op();
+          step(tick % 3 ? undefined : () => { op(); return true; });
+          seen.push([tick, sync.getBackend().pollContacts().map((event) => [event.kind, event.actorAId, event.actorBId].join(" ")).sort()]);
+          seen.push(actors.map((actor) => [actor.transform.position.x, actor.transform.position.y, actor.transform.rotation.z].map((value) => Math.round(value * 100) + 0)));
+        }
+      } finally { sync.dispose(); }
+      return seen;
+    };
+    let contacts = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const queued = await run(seed, false);
+      expect(queued, `seed ${seed}`).toEqual(await run(seed, true));
+      contacts += queued.filter((entry) => Array.isArray(entry) && Array.isArray(entry[1]) && typeof entry[0] === "number").reduce((sum: number, entry) => sum + (entry as unknown[][])[1]!.length, 0);
+    }
+    expect(contacts).toBeGreaterThan(100);
+  }, 20_000);
 });

@@ -86,4 +86,38 @@ describe("Havok placeBodies", () => {
       expect(() => backend.placeBodies([{ bodyId: "gone", transform: before! }])).not.toThrow();
     } finally { backend.dispose(); }
   });
+
+  it("places the others when one cannot be placed", async () => {
+    const backend = await world();
+    try {
+      backend.step(1 / 60);
+      backend.pollContacts();
+      const at = (x: number): PhysicsTransform => ({ position: { x, y: 3 * M, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+      expect(() => backend.placeBodies([{ bodyId: "range", transform: at(0) }, { bodyId: "platform", transform: at(Number.NaN) }, { bodyId: "sensor", transform: at(2 * M) }])).toThrow();
+      expect(backend.getBodyTransform("range")?.position).toEqual({ x: 0, y: 3 * M, z: 0 });
+      expect(backend.getBodyTransform("sensor")?.position).toEqual({ x: 2 * M, y: 3 * M, z: 0 });
+      backend.step(1 / 60);
+      const begun = backend.pollContacts().filter(({ kind }) => kind === "overlapBegin").flatMap(({ actorAId, actorBId }) => [actorAId, actorBId]);
+      expect(begun).toContain("actor-range");
+      expect(begun).toContain("actor-sensor");
+    } finally { backend.dispose(); }
+  });
+
+  it.each(["teleportBody", "placeBodies"])("leaves a character no footing where %s puts its body, also a static one", async (how) => {
+    const backend = await world();
+    try {
+      const at = (y: number): PhysicsTransform => ({ position: { x: 20 * M, y: y * M, z: 20 * M }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+      for (const motionType of ["static", "kinematic"] as const) {
+        const id = `hero-${motionType}`;
+        backend.createBody({ id, actorId: id, motionType, mass: 1, linearDamping: 0, angularDamping: 0, gravityScale: 1, transform: at(1) });
+        backend.createCharacterController({ id, bodyId: id, offset: 1, groundSnapDistance: 10, radius: 40, height: 180 });
+        for (let tick = 0; tick < 5; tick++) backend.moveCharacter(id, { x: 0, y: -0.1 * M, z: 0 }, 1 / 60);
+        expect(backend.moveCharacter(id, { x: 0, y: 0, z: 0 }, 1 / 60)?.grounded, motionType).toBe(true);
+        if (how === "teleportBody") backend.teleportBody(id, at(6));
+        else backend.placeBodies([{ bodyId: id, transform: at(6) }]);
+        expect(backend.moveCharacter(id, { x: 0, y: 0, z: 0 }, 1 / 60)?.grounded, motionType).toBe(false);
+        backend.destroyBody(id);
+      }
+    } finally { backend.dispose(); }
+  });
 });
