@@ -5,6 +5,7 @@ import {
   ModuleStage,
   PropertyGrid,
   assetRowIdentity,
+  unresolvedPickerLabel,
   type PropertyRow,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
@@ -91,7 +92,7 @@ export function AnimationEventsEditor({
   };
   const assetIdentity = (guid: string, type: string) => {
     const asset = guid ? assetRegistry?.getByGuid(guid) : undefined;
-    return assetRowIdentity(asset ? { name: asset.header.name, type: asset.header.type } : guid ? { name: guid, type } : undefined);
+    return assetRowIdentity(asset ? { name: asset.header.name, type: asset.header.type } : guid ? { name: unresolvedPickerLabel(guid), type } : undefined);
   };
   const rowsFor = (event: EditableAnimationEvent): PropertyRow[] => {
     const rows: PropertyRow[] = [

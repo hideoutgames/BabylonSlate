@@ -633,7 +633,8 @@ export function CatalogMenu<T extends CatalogMenuItem>({
                       onFocus={() => setActiveKey(row.key)}
                     >
                       {renderLeading?.(item)}
-                      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                      {/* A name gives way only after its description: cut names of one family all read the same. */}
+                      <span className={cn("flex-1 truncate", panel && item.description ? "min-w-[min(55%,13rem)]" : "min-w-0")}>{item.title}</span>
                       {panel && item.description ? (
                         <span className="min-w-0 flex-[2] truncate text-xs text-muted-foreground">
                           {item.description}

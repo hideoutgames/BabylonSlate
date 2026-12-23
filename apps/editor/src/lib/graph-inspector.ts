@@ -1,7 +1,9 @@
 import {
-  assetTypeLabel, ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
+  ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
 } from "@haptic/core";
+import { assetRefTypeLabel } from "./asset-ref-picker-types";
 import { danglingEnumValueMessage } from "./enum-member-messages";
+import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
 import { SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY, spawnActorPreloadsClass } from "@haptic/assets";
 import { dataGraphMetadata, dataGraphNodeTitle, isDataGraphNode, type DataGraphAssetEntry } from "./data-graph";
 import { inputAssetLabels } from "./input-asset-catalog";
@@ -19,6 +21,7 @@ import {
   normalizeRangeFieldValue,
   classRowIdentity,
   assetRowIdentity,
+  unresolvedPickerLabel,
   humanizePropertyLabel,
 } from "@haptic/editor-kit";
 import type { GraphPin, LiteralPinDefault, PinType } from "@haptic/scripting";
@@ -389,6 +392,8 @@ export function pinDefaultPropertyRows(
     schemas?: TypeSchemas;
     /** The Input asset types an Input pin lists ({@link inputTypeAssetTypes}); both by default. */
     inputAssetTypes?: readonly string[];
+    /** The project's extension asset types, whose titles name an asset pin of one of them. */
+    extensionAssetTypes?: readonly ExtensionAssetTypeDescriptor[];
   },
 ): PropertyRow[] {
   const rows: PropertyRow[] = [];
@@ -587,6 +592,7 @@ function pushPinDefaultRows(
       }
       case "assetRef": {
         const assetType = entry.type.assetType;
+        const typeLabel = (type: string) => assetRefTypeLabel(type, mappingNames?.extensionAssetTypes ?? []);
         const current = pinDefaultAsString(entry.value);
         const listed = mappingNames?.assetEntries?.find(
           (item) => item.id === current,
@@ -595,7 +601,7 @@ function pushPinDefaultRows(
           listed
             ? { name: listed.name, type: listed.type }
             : current
-              ? { name: current, type: assetType }
+              ? { name: unresolvedPickerLabel(current), type: assetType }
               : undefined,
         );
         rows.push({
@@ -605,9 +611,9 @@ function pushPinDefaultRows(
           value: current || null,
           defaultValue: pinDefaultAsString(typeDefault) || null,
           displayLabel: identity.displayLabel,
-          displayType: identity.displayType,
+          displayType: identity.displayType && typeLabel(identity.displayType),
           visual: identity.visual,
-          placeholder: assetType ? assetTypeLabel(assetType) : "Any Asset",
+          placeholder: assetType ? typeLabel(assetType) : "Any Asset",
           ...(assetType ? { assetTypes: [assetType] } : {}),
           onPick: () => mappingNames?.onPickAsset?.(entry.pinId, assetType),
           onChange: (value) => onPatch({ [key]: value }),

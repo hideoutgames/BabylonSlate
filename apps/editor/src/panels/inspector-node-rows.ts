@@ -60,7 +60,7 @@ export interface GraphNodeRowsEnv {
   hydratedInspectGraph: SerializedGraph | null;
   catalogs: Pick<
     InspectorCatalogs,
-    "dataAssets" | "enumMembers" | "objectClassEntries" | "pickerAssets" | "typeCatalog" | "typeSchemas"
+    "dataAssets" | "enumMembers" | "extensionAssetTypes" | "objectClassEntries" | "pickerAssets" | "typeCatalog" | "typeSchemas"
   >;
   tags: ReadonlyArray<{ id: number; path: string }>;
   /** A Timeline Proxy node's clip asset. */
@@ -127,6 +127,7 @@ export function graphNodeInspectorRows(node: GraphNode, env: GraphNodeRowsEnv) {
       env.onPickAsset({ pinId, assetType, allowedTypes: assetPickerAllowedTypes(assetType) }),
     schemas: typeSchemas,
     inputAssetTypes: inputTypeAssetTypes(node.type),
+    extensionAssetTypes: catalogs.extensionAssetTypes,
   };
   const pinDefaults: PropertyRow[] = [];
   const pinDefaultKeys = new Map<PropertyRow, string>();

@@ -20,6 +20,8 @@ import {
   assetPickerAllowedTypes, collectEnumMembers, dataNodePathOptions, inputEventBindingRow, inputTypeAssetTypes, pinDefaultPropertyRows,
 } from "../lib/graph-inspector";
 import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { useExtensionAssetTypes } from "../components/use-extension-asset-types";
+import type { ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { DataTreeEntryField } from "../components/data-tree-entry-picker";
 import { ParticleParameterNamePin } from "../components/particle-parameter-name-pin";
 import { GlobalParameterNamePin } from "../components/global-parameter-name-pin";
@@ -71,6 +73,8 @@ export interface GraphPinDefaultCatalogs {
   enumMembers: EnumMemberChoices;
   materialDocuments: MaterialDocuments;
   dataTrees: readonly DataGraphAssetEntry[];
+  /** The project's extension asset types, for their titles. */
+  extensionAssetTypes?: readonly ExtensionAssetTypeDescriptor[];
 }
 
 const CatalogContext = createContext<GraphPinDefaultCatalogs | null>(null);
@@ -125,6 +129,7 @@ export function GraphPinDefaultEditor({ request, catalogs, editorGraph: hostEdit
       onPickClass: (rowId, classId) => { if (!disabled) setPick({ kind: "class", rowId, classId, source: valueSignature }); },
       onPickAsset: (rowId, assetType) => { if (!disabled) setPick({ kind: "asset", rowId, assetType, source: valueSignature }); },
       inputAssetTypes: inputTypeAssetTypes(request.nodeType),
+      extensionAssetTypes: catalogs.extensionAssetTypes,
     },
   );
   // The event's pin holds a whole Input Binding; its dropdown is the Inspector's, which sets only its Input.
@@ -208,11 +213,12 @@ export function GraphPinDefaultsProvider({ children }: { children: ReactNode }) 
     classEntries: subclassClassEntries("Object", assets, { editorGraph: true }),
     parentOf: classParentLookup(assets),
   }), [assets]);
+  const extensionAssetTypes = useExtensionAssetTypes();
   const enumMembers = useMemo(() => collectEnumMembers(enumDocuments, assets), [enumDocuments, assets]);
   const dataTrees = useMemo(() => collectDataGraphAssets(assets, treeDocuments), [assets, treeDocuments]);
   const catalogs = useMemo<GraphPinDefaultCatalogs>(() => ({
-    ...registryCatalogs, assets, materialDocuments, enumMembers, dataTrees,
-  }), [registryCatalogs, assets, materialDocuments, enumMembers, dataTrees]);
+    ...registryCatalogs, assets, materialDocuments, enumMembers, dataTrees, extensionAssetTypes,
+  }), [registryCatalogs, assets, materialDocuments, enumMembers, dataTrees, extensionAssetTypes]);
   // Pin rows re-render whenever this renderer changes, so it reads only the Data Trees that decide
   // whether a string pin gets an entry picker; the editors read the other catalogs from context.
   const render = useCallback<PinDefaultEditorRenderer>((request) => {

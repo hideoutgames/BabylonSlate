@@ -22,6 +22,12 @@ const NO_LOCKING_STATUSES = new Set([404, 501]);
 /** At most this many pages of one lock verify, as the host API caps its longest listing (`MAX_TREE_PAGES`). */
 export const MAX_LOCK_PAGES = 200;
 
+/**
+ * How long one lock request waits for the host. The hosts' own HTTP may wait forever, which would leave a refresh, or an
+ * edit waiting for its lock, without an end; a request the host answers later shows in the next refresh.
+ */
+export const LOCK_REQUEST_TIMEOUT_MS = 30_000;
+
 /** GitHub and GitLab always have the locking API, so there a 404 means the token cannot see the repository. */
 const HOSTS_WITH_LOCKING = new Set<CredentialKind>(["github", "gitlab", "gitlab-token"]);
 
@@ -141,16 +147,18 @@ export class GitLfsLockProvider implements LockProvider {
     url: string;
     body?: unknown;
   }): Promise<LockResult<{ status: number; json: Record<string, unknown> | null; kind: CredentialKind }>> {
+    const { host } = new URL(this.origin);
     let credential;
     try {
-      credential = await this.credential.current();
+      // An expired sign-in is renewed here, which is a request too.
+      credential = await answeredInTime(Promise.resolve(this.credential.current()), host);
     } catch (error) {
       return err({ kind: "offline", message: errorMessage(error) });
     }
     if (!credential || !credentialAllowsOrigin(credential, this.origin)) {
       return err({
         kind: "unauthorized",
-        message: `Sign in to ${new URL(this.origin).host} to use file locking.`,
+        message: `Sign in to ${host} to use file locking.`,
       });
     }
     const headers: Record<string, string> = { Accept: LFS_JSON };
@@ -166,7 +174,7 @@ export class GitLfsLockProvider implements LockProvider {
     let response: HttpResponse;
     try {
       // A 401 renews the credential (a GitLab sign-in refreshes) and retries once.
-      response = await authorizedHttp(this.credential, this.http, "basic")(request);
+      response = await answeredInTime(authorizedHttp(this.credential, this.http, "basic")(request), host);
     } catch (error) {
       return err({ kind: "offline", message: errorMessage(error) });
     }
@@ -206,6 +214,15 @@ export class GitLfsLockProvider implements LockProvider {
       status,
     });
   }
+}
+
+/** `request`, or a rejection once the host has not answered within {@link LOCK_REQUEST_TIMEOUT_MS}. */
+function answeredInTime<T>(request: Promise<T>, host: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${host} did not answer.`)), LOCK_REQUEST_TIMEOUT_MS);
+  });
+  return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
 }
 
 /**

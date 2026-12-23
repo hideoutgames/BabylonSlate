@@ -1850,6 +1850,16 @@ describe("scriptPaletteNodes", () => {
     );
   });
 
+  it("keeps actor nodes out of context where Self is no actor, so Add Node offers them only from a dragged actor", () => {
+    const outOfContext = (parentClass: string, id: string) =>
+      scriptPaletteNodes(registry, { parentClass }).find((node) => node.id === id)!.outOfContext === true;
+    for (const host of ["GameInstance", "Object", "FunctionLibrary"]) {
+      expect([host, outOfContext(host, "transform.setLocation")]).toEqual([host, true]);
+      expect([host, outOfContext(host, "debug.print")]).toEqual([host, false]);
+    }
+    expect(outOfContext("Actor", "transform.setLocation")).toBe(false);
+  });
+
   it("injects Cast to scene display names and Get-only placed components", () => {
     const nodes = scriptPaletteNodes(registry, {
       parentClass: "GameInstance",

@@ -6,6 +6,7 @@ import {
   PropertyGrid,
   PropertySectionTitle,
   assetRowIdentity,
+  unresolvedPickerLabel,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { FieldDescription } from "@haptic/ui/components/field";
@@ -86,7 +87,7 @@ export function MaterialInstanceDetailsPanel(_props: IDockviewPanelProps) {
   };
   const textureIdentity = (guid: string) => {
     const header = assetRegistry?.getByGuid(guid)?.header;
-    return assetRowIdentity(header ? { name: header.name, type: header.type } : { name: guid, type: "Texture" });
+    return assetRowIdentity(header ? { name: header.name, type: header.type } : { name: unresolvedPickerLabel(guid), type: "Texture" });
   };
 
   return (
