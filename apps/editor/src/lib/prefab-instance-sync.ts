@@ -13,7 +13,6 @@ import {
   variableOverrideKey,
   variableOverrideMemberId,
 } from "@haptic/core";
-import { walkAncestry } from "@haptic/editor-kit";
 import {
   expandMeshMaterialOverrides,
   MESH_MATERIAL_KEYS,
@@ -467,17 +466,6 @@ export function mergedPrefabComponentsForClass(options: {
   ));
 }
 
-/**
- * The template placed instances of a Class follow: `mergedPrefabComponentsForClass`, and an empty one for a lineage
- * without authored components, so an instance drops what the lineage gave it before (an Undo of the first component, a
- * new parent) and keeps its own. Null for a Class that is not known, or has an ancestor that is not: its rows stay.
- */
-function instanceTemplateForClass(options: Parameters<typeof mergedPrefabComponentsForClass>[0]): SerializedComponent[] | null {
-  const merged = mergedPrefabComponentsForClass(options);
-  if (merged || !options.graphs[options.classId]) return merged;
-  return walkAncestry(options.classId, (id) => options.parentOf(id) ?? null).at(-1) === "Object" ? [] : null;
-}
-
 export function prefabTemplatesByClassId(options: {
   classIds: readonly string[];
   parentOf: (classId: string) => string | null | undefined;
@@ -485,12 +473,12 @@ export function prefabTemplatesByClassId(options: {
 }): Record<string, SerializedComponent[]> {
   const templates: Record<string, SerializedComponent[]> = {};
   for (const classId of options.classIds) {
-    const template = instanceTemplateForClass({
+    const merged = mergedPrefabComponentsForClass({
       classId,
       parentOf: options.parentOf,
       graphs: options.graphs,
     });
-    if (template) templates[classId] = template;
+    if (merged) templates[classId] = merged;
   }
   return templates;
 }
@@ -518,7 +506,7 @@ export function instanceTemplatesForDocuments(
       resolved.add(key);
       const template = actor.prefabGuid
         ? sources.prefabComponents(actor.prefabGuid)
-        : instanceTemplateForClass({ classId: actor.classId, parentOf: sources.parentOf, graphs: sources.classGraphs });
+        : mergedPrefabComponentsForClass({ classId: actor.classId, parentOf: sources.parentOf, graphs: sources.classGraphs });
       if (template) templates[key] = template;
     }
   }
