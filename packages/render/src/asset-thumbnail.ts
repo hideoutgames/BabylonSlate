@@ -32,7 +32,7 @@ import { PreparationTimedOut } from "./scene-render-coordinator";
 import { createHeldThreadBound, createHeldThreadBudget, SCENE_CAPTURE_CEILING_MS, type HeldThreadBudget } from "./stall-deadline";
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
 import { keepCaptureEffects } from "./effect-bridge";
-import { flipReadPixelsRgba } from "./flip-read-pixels";
+import { flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
 import { encodeRgbaPngCompressed } from "./png-encode";
 import { thumbnailMiss, type ThumbnailCaptureResult } from "./thumbnail-capture";
 
@@ -320,7 +320,7 @@ export async function captureAssetThumbnailPng(
       bounds.timedOut = !host.scene.isDisposed;
       return ranOut();
     }
-    const readback = await whileCurrent(Promise.resolve(target.readPixels()), current, bounds);
+    const readback = await whileCurrent(readDrawnTarget(target), current, bounds);
     if (!readback || !current()) return ranOut();
     const pixels = readback instanceof ArrayBuffer ? new Uint8Array(readback)
       : new Uint8Array(readback.buffer, readback.byteOffset, readback.byteLength);

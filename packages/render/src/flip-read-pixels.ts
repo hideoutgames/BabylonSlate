@@ -1,4 +1,6 @@
+import type { Engine } from "@babylonjs/core/Engines/engine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
+import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 
 /**
  * Copy Babylon RGBA render targets to Canvas2D / PNG. A render target's rows are read bottom-up.
@@ -28,6 +30,29 @@ export function flipReadPixelsRgba(
     flipped.set(bytes.subarray(src, src + row), (height - 1 - y) * row);
   }
   return flipped;
+}
+
+/**
+ * The RGBA8 pixels of a `target` just drawn, bottom row first, without holding the main thread for them: WebGL2 copies
+ * into a pixel buffer behind a fence, which settles once the GPU has drawn the target, where `readPixels` waits there and
+ * then for every queued draw and its programs' first use. Other engines read synchronously. The target must stay
+ * allocated until the read settles.
+ */
+export function readDrawnTarget(target: RenderTargetTexture): Promise<ArrayBuffer | ArrayBufferView | null> {
+  const engine = target.getScene()?.getEngine() as Engine | undefined;
+  const gl = engine?._gl as WebGL2RenderingContext | undefined;
+  const wrapper = target.renderTarget;
+  if (engine && wrapper && engine.webGLVersion >= 2 && typeof gl?.fenceSync === "function") {
+    const { width, height } = target.getSize();
+    engine.bindFramebuffer(wrapper);
+    try {
+      const read = engine._readPixelsAsync(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(width * height * 4));
+      if (read) return read;
+    } finally {
+      engine.unBindFramebuffer(wrapper, true);
+    }
+  }
+  return Promise.resolve(target.readPixels());
 }
 
 /**

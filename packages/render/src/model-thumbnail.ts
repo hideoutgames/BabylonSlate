@@ -23,7 +23,7 @@ import { PreparationTimedOut } from "./scene-render-coordinator";
 import { createHeldThreadBudget, SCENE_CAPTURE_CEILING_MS } from "./stall-deadline";
 import { DriverCompileWatch } from "./driver-compile";
 import { keepCaptureEffects } from "./effect-bridge";
-import { flipReadPixelsRgba } from "./flip-read-pixels";
+import { flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
 import { encodeRgbaPngCompressed } from "./png-encode";
 import { nativePreparationForEngine } from "./native-preparation";
 import { thumbnailMiss, type ThumbnailCaptureResult } from "./thumbnail-capture";
@@ -165,7 +165,7 @@ async function captureAdmittedModelThumbnail(
       timedOut = true;
       return ranOut();
     }
-    const buffer = await rtt.readPixels();
+    const buffer = await readDrawnTarget(rtt);
     if (!buffer || !wanted()) return thumbnailMiss(wanted());
     const pixels = rgbaBytesFromReadback(buffer, size * size * 4);
     if (!pixels) return thumbnailMiss(wanted());
