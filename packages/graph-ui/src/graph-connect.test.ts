@@ -200,6 +200,18 @@ describe("pinRefusalReason", () => {
     );
   });
 
+  it("says a reference input takes a variable's Get when the value's type is right", () => {
+    const floatArray = { kind: "array", element: { kind: "float" } } as const;
+    const scores: SerializedPin = { ...stringOut, id: "value", type: floatArray };
+    const target: SerializedPin = { ...stringIn, id: "target", name: "Target Array", reference: "required", type: floatArray };
+    // As the Class graph's rule: a reference input takes a writable variable of its type.
+    const rule = (outgoing: SerializedPin, incoming: SerializedPin) =>
+      outgoing.reference === "writable" && pinTypeDisplayName(outgoing.type) === pinTypeDisplayName(incoming.type);
+    expect(pinRefusalReason(scores, target, rule)).toBe("Target Array changes a variable, so wire a variable's Get");
+    expect(pinRefusalReason({ ...scores, type: { kind: "float" } }, target, rule)).toBe("Float does not connect to Float Array");
+    expect(pinRefusalReason({ ...scores, reference: "writable" }, target, rule)).toBeNull();
+  });
+
   it("does not repeat one type name when only a host rule refuses", () => {
     expect(pinRefusalReason(stringOut, stringIn, () => false)).toBe("These pins can't connect");
   });

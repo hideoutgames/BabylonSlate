@@ -279,6 +279,20 @@ describe("GraphConnectionLineView refusal", () => {
     );
   });
 
+  it("keeps the hint's size and distance on screen when the canvas is zoomed out", () => {
+    const placed = (zoom: number, width?: number) => {
+      const { getByTestId, unmount } = renderLine({ width, pointer: { x: 200, y: 0 }, toHandle: { id: "message" }, refusal: "Float does not connect to Vector3", fromX: 0, fromY: 0, toX: 200, toY: 0, zoom });
+      const [, x, y, scale] = /^translate\((\S+) (\S+)\) scale\((\S+)\)$/.exec(getByTestId("connection-refusal").closest("foreignObject")!.getAttribute("transform")!)!;
+      unmount();
+      return [(Number(x) - 200) * zoom, Number(y) * zoom, Number(scale) * zoom].map((value) => Math.round(value * 100) / 100);
+    };
+    expect(placed(1)).toEqual([14, 0, 1]);
+    expect(placed(0.2)).toEqual([14, 0, 1]);
+    // In the right half of the canvas it ends left of the pointer.
+    expect(placed(0.2, 401)).toEqual([14, 0, 1]);
+    expect(placed(0.2, 399)).toEqual([-494, 0, 1]);
+  });
+
   it("shows nothing without a refusal", () => {
     const { queryByTestId } = renderLine({ toHandle: { id: "execIn" } });
     expect(queryByTestId("connection-refusal")).toBeNull();
