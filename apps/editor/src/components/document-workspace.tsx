@@ -29,7 +29,7 @@ import { NavBakeProvider } from "../context/nav-bake-context";
 import { AudioReverbBakeProvider } from "../context/audio-reverb-bake-context";
 import { PrefabEditingProvider, usePrefabEditing } from "../context/prefab-editing-context";
 import { useOptionalValidation } from "../context/validation-context";
-import { GraphEditingProvider, useGraphEditing } from "../context/graph-editing-context";
+import { GraphEditingProvider, useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { MaterialEditingProvider } from "../context/material-editing-context";
 import { ParticleGraphEditingProvider } from "../context/particle-graph-editing-context";
 import { ExtensionGraphEditingProvider } from "../context/extension-graph-editing-context";
@@ -142,7 +142,8 @@ function DiagnosticSelection({ documentId, path, kind }: { documentId: string; p
   const validation = useOptionalValidation();
   const focus = validation?.focusDiagnostic;
   const setFocusDiagnostic = validation?.setFocusDiagnostic;
-  const { selectedMemberId, setSelectedMemberId } = useGraphEditing();
+  const { setSelectedMemberId } = useGraphEditing();
+  const { selectedMemberId } = useGraphSelection();
   const memberId = focus && !focus.nodeId && (focus.assetGuid === path || focus.assetGuid === documentId) ? focus.memberId : undefined;
   const sceneEditing = useOptionalSceneEditing();
   const prefabEditing = usePrefabEditing();

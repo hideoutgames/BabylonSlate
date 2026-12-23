@@ -7,7 +7,7 @@ import { EditorSessionStateProvider } from "../context/editor-session-state-cont
 import { useValidation, ValidationProvider } from "../context/validation-context";
 import type { Diagnostic } from "@haptic/scripting";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
-import { useGraphEditing } from "../context/graph-editing-context";
+import { useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { useSceneEditing } from "../context/scene-editing-context";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import {
@@ -88,7 +88,8 @@ function ViewProbe() {
   const { documentId: id } = useDocumentWorkspace();
   const { saveEditorCameraPose, loadEditorCameraPose, selectedActorIds } = useSceneEditing();
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(id);
-  const { selectedMemberId, setSelectedMemberId } = useGraphEditing();
+  const { setSelectedMemberId } = useGraphEditing();
+  const { selectedMemberId } = useGraphSelection();
   const liveCamera = useRef<EditorCameraSessionState | null>(null);
   const [restored, setRestored] = useState<EditorCameraSessionState | null>(null);
   useEffect(() => {
@@ -257,7 +258,6 @@ describe("selection from a focused diagnostic", () => {
   it("selects the Actor a focused row names in its Scene, and the component in its Class", async () => {
     const level = "assets/Level.scene.hasset";
     const levelId = documentId({ kind: "scene", path: level });
-  const selectedMembers = () => screen.getAllByTestId("member").map((element) => element.textContent);
     await open("scene", level);
     const scene = (diagnostic: Diagnostic) => (
       <ValidationProvider scopeKey={levelId}>{editor()}<Focus diagnostic={diagnostic} /></ValidationProvider>
