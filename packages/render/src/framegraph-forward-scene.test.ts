@@ -92,6 +92,48 @@ function captureRenderFrame<T>(engine: AbstractEngine, draw: () => T) {
  * The Scene's object renderers but the light block's one-texel shadow atlas stand-in, which the first lighting sync
  * makes and the Scene keeps: the graph's own tasks' renderers.
  */
+it("probes nothing more when Babylon announces a Material, light or camera a probe of every mesh passed with", async () => {
+  const { scene, camera } = host();
+  const mesh = MeshBuilder.CreateBox("box", {}, scene);
+  mesh.material = new StandardMaterial("first", scene);
+  new PointLight("first light", Vector3.Up(), scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  // Past the announcements of what the Scene started with.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await vi.waitFor(() => expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true }));
+
+  // Made and probed in one task, as a view's own preparation does: Babylon announces all three a task later.
+  let announced = 0;
+  scene.onNewMaterialAddedObservable.add(() => { announced += 1; });
+  scene.onNewLightAddedObservable.add(() => { announced += 1; });
+  scene.onNewCameraAddedObservable.add(() => { announced += 1; });
+  new StandardMaterial("late", scene);
+  const light = new PointLight("late light", Vector3.Up(), scene);
+  light.setEnabled(false);
+  new FreeCamera("late camera", Vector3.Zero(), scene);
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect(graph.readinessDirty).toBe(false);
+  expect(announced).toBe(0);
+  const probed = graph.strictReadinessChecks;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(announced).toBe(3);
+  expect(graph.readinessDirty).toBe(false);
+  for (let frame = 0; frame < 3; frame += 1) expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect(graph.strictReadinessChecks).toBe(probed);
+
+  // A light is followed from the probe that passed with it, so a change before its announcement still marks.
+  const unannounced = new PointLight("unannounced light", Vector3.Up(), scene);
+  unannounced.setEnabled(false);
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect(graph.readinessDirty).toBe(false);
+  unannounced.setEnabled(true);
+  expect(announced).toBe(3);
+  expect(graph.readinessDirty).toBe(true);
+  graph.dispose();
+});
+
 const graphRenderers = (scene: Scene) => scene.objectRenderers.filter((renderer) => renderer.name !== "hapticShadowAtlasPlaceholder");
 
 function host(engine = new NullEngine()) {

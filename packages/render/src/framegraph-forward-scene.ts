@@ -615,6 +615,14 @@ export class ForwardSceneFrameGraph {
   private readonly knownMeshes = new WeakSet<AbstractMesh>();
   /** Meshes the membership count found, and marked, before Babylon announced them. */
   private readonly foundBeforeAnnounced = new WeakSet<AbstractMesh>();
+  /**
+   * Meshes, Materials, lights and cameras that were in the Scene when a probe of every mesh passed, until they leave it.
+   * Babylon announces an added one on a later task: an announcement that follows such a probe tells the graph nothing
+   * new, and a mark for it would probe the Scene and draw a settled view once more.
+   */
+  private readonly probedMembers = new WeakSet<AbstractMesh | Material | Light | Camera>();
+  /** The Scene's mesh, Material, light and camera counts when `probedMembers` last took them in. */
+  private readonly probedMemberCounts = [-1, -1, -1, -1];
   /** Mesh removals Babylon announced since the last membership count (it announces a removal at once). */
   private removedMeshes = 0;
   /** The Scene's particle systems this graph has seen. */
@@ -687,6 +695,8 @@ export class ForwardSceneFrameGraph {
       // and marked it, and its probe has run.
       if (this.foundBeforeAnnounced.delete(mesh)) return;
       this.knownMeshes.add(mesh);
+      // So has the probe of a mesh that was in the Scene before this graph, or before a preparation that ended first.
+      if (this.probedMembers.has(mesh)) return;
       this.markReadinessDirty("meshAdded", [mesh]);
     });
     watch(scene.onMeshRemovedObservable, (mesh) => {
@@ -695,15 +705,28 @@ export class ForwardSceneFrameGraph {
       this.polledUndrawn.delete(mesh);
       this.knownMeshes.delete(mesh);
       this.foundBeforeAnnounced.delete(mesh);
+      this.probedMembers.delete(mesh);
       this.removedMeshes += 1;
       // A mesh that leaves needs nothing compiled. An instance's source can: its batch may draw with another variant
       // once the instance is gone (its last one, so it draws without instancing again; a pool group's warm-up stand-in).
       if (mesh.isAnInstance) this.markReadinessDirty("meshRemoved", [(mesh as InstancedMesh).sourceMesh]);
     });
-    watch(scene.onNewMaterialAddedObservable, mark("materialAdded"));
-    watch(scene.onMaterialRemovedObservable, mark("materialRemoved"));
-    watch(scene.onNewLightAddedObservable, (light) => { this.watchLight(light); this.markReadinessDirty("lightAdded"); });
-    watch(scene.onLightRemovedObservable, (light) => { this.unwatchLight(light); this.markReadinessDirty("lightRemoved"); });
+    const markUnprobed = (reason: SceneReadinessDirtyReason) => (member: Material | Light | Camera) => {
+      if (!this.probedMembers.has(member)) this.markReadinessDirty(reason);
+    };
+    watch(scene.onNewMaterialAddedObservable, markUnprobed("materialAdded"));
+    const markGone = (reason: SceneReadinessDirtyReason) => (member: Material | Light | Camera) => {
+      // One that joins again is new to the next probe.
+      this.probedMembers.delete(member);
+      this.markReadinessDirty(reason);
+    };
+    watch(scene.onMaterialRemovedObservable, markGone("materialRemoved"));
+    watch(scene.onNewLightAddedObservable, (light) => {
+      // One removed before its announcement is not followed (its removal was announced at once).
+      if (scene.lights.indexOf(light) >= 0) this.watchLight(light);
+      markUnprobed("lightAdded")(light);
+    });
+    watch(scene.onLightRemovedObservable, (light) => { this.unwatchLight(light); markGone("lightRemoved")(light); });
     // A particle system's readiness placeholder is drawn by nothing (`particle-readiness-texture.ts`).
     watch(scene.onNewTextureAddedObservable, (texture) => {
       if (!isParticleReadinessTexture(texture)) this.markReadinessDirty("textureAdded");
@@ -711,8 +734,8 @@ export class ForwardSceneFrameGraph {
     watch(scene.onTextureRemovedObservable, (texture) => {
       if (!isParticleReadinessTexture(texture)) this.markReadinessDirty("textureRemoved");
     });
-    watch(scene.onNewCameraAddedObservable, mark("cameraAdded"));
-    watch(scene.onCameraRemovedObservable, mark("cameraRemoved"));
+    watch(scene.onNewCameraAddedObservable, markUnprobed("cameraAdded"));
+    watch(scene.onCameraRemovedObservable, markGone("cameraRemoved"));
     // Babylon clears and restores activeCamera inside its own graph render;
     // the coordinator also pins it per frame. Only authored changes count.
     watch(scene.onActiveCameraChanged, () => {
@@ -1020,12 +1043,30 @@ export class ForwardSceneFrameGraph {
     this.readinessRevision += 1;
   }
 
+  /** A probe of every mesh passed with these in the Scene; a light is followed from here, not from its announcement. */
+  private noteProbedMembers(): void {
+    const { meshes, materials, lights, cameras } = this.scene;
+    // Unchanged counts mean the same members nearly always. Where one joined as another left, its announcement marks.
+    const counts = this.probedMemberCounts;
+    if (counts[0] === meshes.length && counts[1] === materials.length && counts[2] === lights.length && counts[3] === cameras.length) return;
+    counts[0] = meshes.length; counts[1] = materials.length; counts[2] = lights.length; counts[3] = cameras.length;
+    for (let index = 0; index < meshes.length; index += 1) this.probedMembers.add(meshes[index]!);
+    for (let index = 0; index < materials.length; index += 1) this.probedMembers.add(materials[index]!);
+    for (let index = 0; index < cameras.length; index += 1) this.probedMembers.add(cameras[index]!);
+    for (let index = 0; index < lights.length; index += 1) {
+      this.probedMembers.add(lights[index]!);
+      this.watchLight(lights[index]!);
+    }
+  }
+
   /** A graph-level probe passed: it covers the outline task along with every other task. */
   private markGraphProbed(): void {
     // What the probe passed over stays unasked until it becomes drawable: a scoped probe the undrawn meshes it named,
     // any other every undrawn mesh.
-    if (!this.scopedProbePassed) this.wholeProbesPassed += 1;
-    else for (const mesh of this.scopedMeshes) if (this.undrawn.has(mesh)) this.passedOver.add(mesh);
+    if (!this.scopedProbePassed) {
+      this.wholeProbesPassed += 1;
+      this.noteProbedMembers();
+    } else for (const mesh of this.scopedMeshes) if (this.undrawn.has(mesh)) this.passedOver.add(mesh);
     this.scopedProbePassed = false;
     this.readinessDirtyFlag = false;
     this.unscopedMark = false;
