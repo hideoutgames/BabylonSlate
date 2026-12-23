@@ -112,7 +112,6 @@ test("a breakpoint stops editor Play behind the editor at the node, and Resume r
   await page.getByTestId("play-overlay-close").click();
   await expect(overlay).toHaveCount(0, { timeout: 30_000 });
 });
-});
 
 test("Play stopped by an error says what it is and where until it resumes", async ({ page }) => {
   test.setTimeout(240_000);
