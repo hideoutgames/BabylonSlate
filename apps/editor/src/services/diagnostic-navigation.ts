@@ -144,8 +144,8 @@ export async function navigateToSessionReportEntry(
   // A tab change that raced the open would leave the new tab in the background.
   host.setActiveDocument(id);
   // An Animation Graph's Graph or Animation Object panel brings itself forward for the node it holds.
-  if ((document.kind === "scene" || document.kind === "scene-layer") && nav.focusedNodeId) {
-    // A node of a Scene's script shows in Script mode.
+  if ((document.kind === "scene" || document.kind === "scene-layer") && (nav.focusedNodeId || (entry.memberId && !entry.actorId))) {
+    // A node of a Scene's script, and a variable it declares, show in Script mode.
     host.setSceneMode(id, "script");
   }
   host.requestDocumentFocus(id);
