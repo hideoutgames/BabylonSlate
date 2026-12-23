@@ -9,7 +9,7 @@ function storeWith(patch: Partial<EngineSettings>): AppSettingsStore {
   let settings = { ...defaultEngineSettings(), ...patch };
   return {
     load: async () => settings,
-    save: async (next) => { settings = next; },
+    save: async (next) => { settings = { ...defaultEngineSettings(), ...next }; },
     update: async (mutate) => { mutate(settings); return settings; },
   };
 }
