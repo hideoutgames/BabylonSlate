@@ -19,7 +19,7 @@ import {
   type SerializedComponent,
 } from "@haptic/core";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
-import { MODEL_MATERIALS_PICKER_VALUE } from "./mesh-material-properties";
+import { MODEL_MATERIALS_PICKER_VALUE, patchInspectorComponentField } from "./mesh-material-properties";
 import {
   ENGINE_BASE_CLASS_IDS,
   ENGINE_COMPONENT_CLASS_IDS,
@@ -337,17 +337,18 @@ function templatedPropertySections(
   context: ComponentPropertyContext,
   template: SerializedComponent,
 ): ComponentPropertySections {
-  // The rows of the Class's component. No rotation field (the angles typed there are this component's) and no element
-  // Size to Content (the placed actor's), so their handlers reach nothing but `write`.
-  const classRows = (properties: Record<string, unknown>, write: ComponentPropertyUpdate): ComponentPropertySections =>
-    componentPropertySections(actorId, { ...component, properties }, write, { ...context, rotation: undefined, elementSizeToContent: undefined });
-  const byId = ({ layout, own }: ComponentPropertySections) => new Map([...layout, ...own].map((row) => [row.id, row as ClassRow]));
+  // The component's rows with other properties, by id. No rotation field (the angles typed there are this component's)
+  // and no element Size to Content (the placed actor's), so their handlers reach nothing but `write`.
+  const rowsWith = (properties: Record<string, unknown>, write: ComponentPropertyUpdate = () => {}): Map<string, ReadRow> => {
+    const { layout, own } = componentPropertySections(actorId, { ...component, properties }, write, { ...context, rotation: undefined, elementSizeToContent: undefined });
+    return new Map([...layout, ...own].map((row) => [row.id, row as ReadRow]));
+  };
   // By property: what the Class's row of the row being edited stores for the value it shows.
   let stored = new Map<string, unknown>();
-  let edited: ClassRow | null = null;
-  const shared = byId(classRows(template.properties, (property, value, alsoSet) => {
+  let edited: ReadRow | null = null;
+  const shared = rowsWith(template.properties, (property, value, alsoSet) => {
     for (const [key, entry] of [[property, value] as const, ...Object.entries(alsoSet ?? {})]) stored.set(key, entry);
-  }));
+  });
   /** Whether `property` with `value` is as the Class has it. */
   const follows = (property: string, value: unknown): boolean => {
     if (!edited) return false;
@@ -356,14 +357,21 @@ function templatedPropertySections(
     if (template.properties[property] !== undefined) return jsonEqual(value, template.properties[property]);
     // One the Class does not store: its row reads the same with it. Only numbers and switches show all that they hold.
     return (typeof value === "number" || typeof value === "boolean") &&
-      jsonEqual(byId(classRows({ ...template.properties, [property]: value }, () => {})).get(edited.id)?.value, edited.value);
+      jsonEqual(rowsWith({ ...template.properties, [property]: value }).get(edited.id)?.value, edited.value);
   };
+  /** What every row of this component reads after a write. */
+  const reads = (property: string, value: unknown, alsoSet?: Readonly<Record<string, unknown>>) =>
+    [...rowsWith(patchInspectorComponentField(component, property, value, alsoSet).properties)].map(([id, row]) => [id, row.value]);
   const own = componentPropertySections(actorId, component, (property, value, alsoSet) => {
     // Coupled properties go back together or not at all; a sky's single face is written as it is.
     const coupled = Object.entries(alsoSet ?? {});
-    const asClass = !property.includes(".") && follows(property, value) && coupled.every(([key, entry]) => follows(key, entry));
-    if (!asClass) update(property, value, alsoSet);
-    else update(property, storedByClass(template, property), alsoSet && Object.fromEntries(coupled.map(([key]) => [key, storedByClass(template, key)])));
+    if (!property.includes(".") && follows(property, value) && coupled.every(([key, entry]) => follows(key, entry))) {
+      const shares = storedByClass(template, property);
+      const alsoShares = alsoSet && Object.fromEntries(coupled.map(([key]) => [key, storedByClass(template, key)]));
+      // A property of this component's own can limit what the Class stores (an Inner Angle by its Outer Angle).
+      if (jsonEqual(reads(property, shares, alsoShares), reads(property, value, alsoSet))) return update(property, shares, alsoShares);
+    }
+    update(property, value, alsoSet);
   }, context);
   const templated = (section: keyof ComponentPropertySections): PropertyRow[] =>
     withPropertyDefaults(own[section], template.classId, template.properties, false).map((row) => {
@@ -384,7 +392,7 @@ function templatedPropertySections(
   return { layout: templated("layout"), own: templated("own") };
 }
 
-type ClassRow = { id: string; kind: string; value?: unknown; onChange?: (value: unknown) => void };
+type ReadRow = { id: string; kind: string; value?: unknown; onChange?: (value: unknown) => void };
 
 /**
  * Whether a row can take the Class's value back: not a Save Game's variables, which are choices of this component, nor a

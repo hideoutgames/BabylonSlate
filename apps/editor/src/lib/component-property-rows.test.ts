@@ -1716,6 +1716,16 @@ describe("Reset of a component that follows a Class's", () => {
     expect(kept).toEqual([]);
   });
 
+  it("stores the value typed, not the Class's, where the component's own limits make the Class's read differently", () => {
+    // The Class's untouched Inner Angle (360) reads as its Outer Angle, 90; the copy's Outer Angle is 180.
+    const light = defaultPropertiesFor("Light2DComponent");
+    expect(reset("Light2DComponent", "innerAngle", { outerAngle: 180 }, { ...light, outerAngle: 90 }).properties).toMatchObject({ outerAngle: 180, innerAngle: 90 });
+    const slider = defaultPropertiesFor("2DSliderComponent");
+    expect(reset("2DSliderComponent", "value", { max: 10 }, { ...slider, max: 1, value: 5 }).properties).toMatchObject({ max: 10, value: 1 });
+    // The copy's own Model would show its Materials where the Class's Box shows none.
+    expect(reset("MeshComponent", "materialGuid", { assetGuid: "mesh-1" }, { assetGuid: null, meshKind: "box" }).properties).toMatchObject({ assetGuid: "mesh-1", materialGuid: null, materialSource: "override" });
+  });
+
   it("keeps a Landscape's sculpted heights when its Cells are Reset", () => {
     const sculpted = parseLandscapeProperties({ subdivisions: 16 });
     sculpted.heights.fill(50);

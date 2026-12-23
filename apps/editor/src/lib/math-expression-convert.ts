@@ -65,12 +65,17 @@ export function canConvertToMathExpression(graph: SerializedGraph, nodeIds: read
 
 /**
  * Whether a path of wires leaves `selected` and comes back into it. A node that runs (a Set) ends the path: it stores
- * its value before what reads it. One a compile skips passes its input straight through, as a pure node does.
+ * its value before what reads it. One a compile skips passes its input straight through, as a pure node does, so only
+ * wires that carry values count.
  */
 function leavesAndReturns(graph: SerializedGraph, selected: ReadonlySet<string>, registry: NodeRegistry): boolean {
   const byId = new Map(graph.nodes.map((node) => [node.id, node] as const));
   const targets = new Map<string, string[]>();
-  for (const { source, target } of graph.edges) targets.set(source, [...(targets.get(source) ?? []), target]);
+  for (const { source, sourceHandle, target } of graph.edges) {
+    const node = byId.get(source);
+    if (!node || pinsOf(node, registry).find((pin) => pin.id === sourceHandle)?.kind === "exec") continue;
+    targets.set(source, [...(targets.get(source) ?? []), target]);
+  }
   const reached = new Set<string>();
   const queue = [...selected];
   for (let next = queue.pop(); next !== undefined; next = queue.pop()) {

@@ -189,6 +189,11 @@ describe("Convert to Math Expression", () => {
     const offered = (state: string, on: string, ids: string[]) => canConvertToMathExpression(hydrateSerializedGraphForEditor(graph(state, on), registry), ids, registry);
     expect(["enabled", "disabled", "developmentOnly"].map((state) => offered(state, "set_Y", ["sum", "scaled"]))).toEqual([true, false, false]);
     expect(["enabled", "disabled", "developmentOnly"].map((state) => offered(state, "sum", ["sum"]))).toEqual([true, false, false]);
+    // Two of them joined by execution alone pass no value on.
+    const apart = graph("disabled", "set_Y");
+    apart.nodes.push({ ...set("X"), data: { ...set("X").data, enabledState: "disabled" } });
+    apart.edges = [...apart.edges.filter((edge) => edge.target !== "set_Y"), wire("entry.execOut", "set_X.execIn"), wire("set_X.execOut", "set_Y.execIn"), wire("sum.out", "set_X.value")];
+    expect(canConvertToMathExpression(hydrateSerializedGraphForEditor(apart, registry), ["sum", "scaled"], registry)).toBe(true);
   });
 
   it("reads a selected node through a Set, which runs between them, with identical results", () => {
