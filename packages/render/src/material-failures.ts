@@ -8,7 +8,7 @@ type Functions = Readonly<Record<string, MaterialFunctionDocument>>;
  * cancellation, not a texture that is not ready (its own preparation reports it, and the generation hash carries the
  * texture's identity), and not a stall (a compile that saw no shader finish for its bound says nothing about the program).
  */
-export function materialDoesNotCompile(diagnostics: readonly MaterialDiagnostic[]): boolean {
+export function materialDoesNotCompile(diagnostics: readonly Pick<MaterialDiagnostic, "code">[]): boolean {
   return diagnostics.some((diagnostic) => !NOT_THE_PLAN.has(diagnostic.code));
 }
 const NOT_THE_PLAN: ReadonlySet<string> = new Set(["material.compile.cancelled", "material.missingTexture", "material.compile.stalled"]);
