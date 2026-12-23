@@ -201,6 +201,9 @@ export class EngineGpuProbe {
   /** Whether no view may render now (`SerialFrameProbe.holding`). */
   get holding(): boolean { return this.serialProbe.holding; }
 
+  /** Whether a probe reads the frames now, which must then all reach the GPU. */
+  get active(): boolean { return this.uninstall !== null || this.serialProbe.running || this.burstProbe.active || this.timers.running; }
+
   /** A view is about to render in this Engine frame. */
   frameStarted(): void {
     // The pass timers time only Engine frames a view renders in, from its start: a frame the backpressure or the

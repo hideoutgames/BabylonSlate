@@ -296,6 +296,8 @@ describe("shared shadow lifecycle", () => {
     controller.register(spot, true);
     controller.sync();
     expect((spot.getShadowGenerator() as AtlasShadowGenerator).tile.layer).toBe(1);
+    // Nothing the faces show changed since they drew: a reset has them all drawn again.
+    generator.getShadowMap()!.resetRefreshCounter();
     expect(render().clears).toEqual(["0 page", "4 tile", "5 tile"]);
   });
 

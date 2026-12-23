@@ -39,10 +39,12 @@ import { hasMeshLatticeDeformer, setLatticeBinding } from "./lattice-deformer-bi
 import { refreshMeshLatticeDeformer, setMeshLatticeDeformer, type LatticeDeformerConfig } from "./lattice-deformer";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { InternalTexture, InternalTextureSource } from "@babylonjs/core/Materials/Textures/internalTexture";
+import { setTileBasedGpu } from "./device-profile";
 import { followPose, updatePoseBounds } from "./pose-bounds";
 import { skinnedRig, skinnedStrip } from "./skinned-test-fixtures";
 import { ReflectedContent } from "./reflected-content";
-import { shadowAtlasDrawCounts, type AtlasCascadedShadowGenerator } from "./shadow-atlas";
+import { writeSceneShadowDebug } from "./shadow-debug";
+import { shadowAtlasDrawCounts, type AtlasCascadedShadowGenerator, type AtlasShadowGenerator } from "./shadow-atlas";
 import { HAPTIC_SHADOW_VIEW_VEC4S, hapticLightBuffer, hapticShadowViews, writeHapticLights } from "./haptic-lights";
 import type { AtlasShadow } from "./shadow-atlas";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -787,10 +789,154 @@ describe("local shadow refresh", () => {
   });
 });
 
+/**
+ * A point light (256-texel faces) whose tiles share their page with a spot light's, a small caster beside the light on
+ * its +X side and one below it, and what each frame draws: the atlas's tiles and texels, and the point light's faces by
+ * the casters they list.
+ */
+async function sharedPage() {
+  const base = await fixture();
+  const { scene, mesh: below, material, light, controller } = base;
+  updateSceneRenderingSettings(scene, { shadows: normalizeShadowSettings({ cascades: 1, localMapSize: 256, maxLocalLights: 2 }) });
+  const spot = new SpotLight("spot", new Vector3(40, 3, 0), Vector3.Down(), 1, 2, scene);
+  controller.register(spot, true);
+  light.position.set(0, 3, 0);
+  light.range = 20;
+  below.unfreezeWorldMatrix();
+  below.position.set(0, -2, 0);
+  const beside = MeshBuilder.CreateBox("beside", { size: 0.5 }, scene);
+  beside.material = material;
+  beside.position.set(5, 3, 0);
+  controller.setParticipation(beside, { castShadows: true });
+  controller.sync();
+  const generator = controller.generator(light) as AtlasShadowGenerator, map = generator.getShadowMap()!;
+  await generator.forceCompilationAsync();
+  await (controller.generator(spot) as AtlasShadowGenerator).forceCompilationAsync();
+  const list = map.getCustomRenderList!;
+  let faces: (readonly [number, string[]])[] = [];
+  map.getCustomRenderList = (layer, meshes, length) => {
+    const casters = list.call(map, layer, meshes, length);
+    if (casters?.length) faces.push([layer, casters.map((caster) => caster.name)]);
+    return casters;
+  };
+  const counts = shadowAtlasDrawCounts(scene);
+  const frame = () => {
+    const { tiles, texels } = counts;
+    faces = [];
+    scene.render();
+    scene.getEngine().endFrame();
+    return { tiles: counts.tiles - tiles, texels: counts.texels - texels, faces };
+  };
+  for (let index = 0; index < 4; index++) frame();
+  return { ...base, below, beside, spot, generator, frame };
+}
+
+describe("a local light's map where casters changed", () => {
+  const FACE = 256 ** 2;
+
+  it("shares a page between the two lights, and draws nothing while nothing moves", async () => {
+    const { generator, controller, spot, frame } = await sharedPage();
+    expect(new Set(generator.tiles.map((tile) => tile.layer))).toEqual(new Set([(controller.generator(spot) as AtlasShadowGenerator).tile.layer]));
+    expect(frame()).toEqual({ tiles: 0, texels: 0, faces: [] });
+  });
+
+  it("redraws only the face a moved caster is in, only where it was and is, with the casters there", async () => {
+    const { beside, frame } = await sharedPage();
+    beside.position.y += 0.3;
+    const moved = frame();
+    // +X is the first face; the caster below the light is in none of what it redraws.
+    expect(moved).toMatchObject({ tiles: 1, faces: [[0, ["beside"]]] });
+    expect(moved.texels).toBeGreaterThan(0);
+    expect(moved.texels).toBeLessThan(FACE / 8);
+    expect(frame().tiles).toBe(0);
+  });
+
+  it("redraws both faces of a caster that moved from one to another, and lists what else is there", async () => {
+    const { beside, below, frame } = await sharedPage();
+    // From beside the light to below it, in front of the other caster.
+    beside.position.set(0, 0, 0);
+    const moved = frame();
+    expect(moved.tiles).toBe(2);
+    // Where it was, nothing is left to draw.
+    expect(moved.faces).toHaveLength(1);
+    expect(new Set(moved.faces[0]![1])).toEqual(new Set([beside.name, below.name]));
+  });
+
+  it("clears where a caster left, was hidden or was removed", async () => {
+    const { beside, frame } = await sharedPage();
+    beside.isVisible = false;
+    expect(frame()).toMatchObject({ tiles: 1, faces: [] });
+    beside.isVisible = true;
+    expect(frame()).toMatchObject({ tiles: 1, faces: [[0, ["beside"]]] });
+    beside.dispose();
+    expect(frame()).toMatchObject({ tiles: 1, faces: [] });
+  });
+
+  it("redraws every face whole when the light changes, and when a caster draws past its bounds", async () => {
+    const { light, beside, frame } = await sharedPage();
+    light.position.y += 0.5;
+    expect(frame()).toMatchObject({ tiles: 6, texels: 6 * FACE });
+    // A vertex stage of its own (a morph) moves its vertices where no bounds say.
+    beside.morphTargetManager = new MorphTargetManager(beside.getScene());
+    expect(frame()).toMatchObject({ tiles: 6, texels: 6 * FACE });
+  });
+
+  it("redraws only where a skinned caster was and is, once its bounds follow its skeleton", async () => {
+    const { scene, material, controller, beside, frame } = await sharedPage();
+    beside.dispose();
+    const { skeleton, arm } = skinnedRig(scene);
+    // Beside the light on its +X side, facing it.
+    const strip = skinnedStrip(scene, skeleton, "strip", [0, 0, 0, 0.3, 0, 0, 0, 0.4, 0, 0.3, 0.4, 0]);
+    strip.position.set(6, 3, 0);
+    strip.material = material;
+    controller.setParticipation(strip, { castShadows: true });
+    controller.sync();
+    const bend = () => {
+      arm.position = new Vector3(arm.position.x + 0.05, 2, 0);
+      updatePoseBounds(scene);
+      return frame();
+    };
+    for (let index = 0; index < 4; index++) bend();
+    // Its bind-pose bounds say nothing of where it is drawn.
+    expect(bend()).toMatchObject({ tiles: 6, texels: 6 * FACE });
+    expect(followPose(strip)).toBe(true);
+    bend();
+    const bent = bend();
+    expect(bent).toMatchObject({ tiles: 1, faces: [[0, ["strip"]]] });
+    expect(bent.texels).toBeLessThan(FACE / 4);
+  });
+
+  it("redraws a whole face for a caster that reaches behind its view's eye", async () => {
+    const { beside, frame } = await sharedPage();
+    // Beside the light and as deep as its position: the faces along Z see it on both sides of their eye.
+    beside.scaling.z = 8;
+    beside.position.x = 1;
+    const moved = frame();
+    expect(moved.tiles).toBeGreaterThanOrEqual(3);
+    expect(moved.texels).toBeGreaterThan(2 * FACE);
+  });
+
+  it("draws a page that holds its tiles alone whole on a tile-based GPU, whichever face changed: it is cleared, not loaded", async () => {
+    const { scene, beside, spot, controller, frame, generator } = await sharedPage();
+    spot.dispose();
+    controller.sync();
+    frame();
+    beside.position.y += 0.3;
+    expect(frame()).toMatchObject({ tiles: 1 });
+    setTileBasedGpu(scene.getEngine(), true);
+    beside.position.y += 0.3;
+    expect(frame()).toMatchObject({ tiles: generator.tiles.length, texels: generator.tiles.length * FACE });
+    writeSceneShadowDebug(scene, "wholepages", false);
+    beside.position.y += 0.3;
+    expect(frame()).toMatchObject({ tiles: 1 });
+  });
+});
+
 /** A cascaded sun over two boxes. */
-async function cascadedSun() {
+async function cascadedSun(maxTextureSize?: number) {
   const engine = new NullEngine();
   engines.push(engine);
+  if (maxTextureSize) engine.getCaps().maxTextureSize = maxTextureSize;
   Object.assign(engine.getCaps(), { maxTexturesImageUnits: 16 });
   // Every shipped Engine draws cascades with hardware depth comparison: the sun's atlas map is one.
   engine._features.supportCSM = true;
@@ -1535,8 +1681,8 @@ describe("the changed-set caster pipeline", () => {
  * drew, `listed` which cascades' caster lists hold a mesh, and `misses` the list and walk disagreements a full read
  * found since its last call (every frame is checked while `verifyRenderChangeJournal` is on).
  */
-async function cascadedTiles() {
-  const sun = await cascadedSun();
+async function cascadedTiles(maxTextureSize?: number) {
+  const sun = await cascadedSun(maxTextureSize);
   const { scene, map } = sun;
   const counts = shadowAtlasDrawCounts(scene);
   const tiles = () => {
@@ -1580,6 +1726,124 @@ async function depthReady(sun: Awaited<ReturnType<typeof cascadedTiles>>, mesh: 
   }
   expect(ready()).toBe(true);
 }
+
+describe("a sun's cascades where casters changed", () => {
+  const SIZE = 512, TILE = SIZE ** 2;
+
+  /** The cascaded sun over its near caster and two far ones only the second cascade draws, with what each frame drew. */
+  async function farCasters() {
+    // Two tiles of one page, as in any larger atlas: NullEngine's texture limit gives each its own.
+    const sun = await cascadedTiles(2048);
+    const { scene, material, map, controller } = sun;
+    expect((sun.generator as AtlasCascadedShadowGenerator).tiles.map(({ layer, size }) => [layer, size])).toEqual([[0, SIZE], [0, SIZE]]);
+    // Holds the bounds of the casters, and so the cascades' depth range, whatever moves among them.
+    const mast = MeshBuilder.CreateBox("mast", { size: 1, height: 40 }, scene);
+    mast.position.set(14, 0, 26);
+    mast.material = material;
+    controller.setParticipation(mast, { castShadows: true });
+    const [far, aside] = [-2, 8].map((x) => {
+      const mesh = MeshBuilder.CreateBox(`far ${x}`, { size: 0.8 }, scene);
+      mesh.position.set(x, 1, 26);
+      mesh.material = material;
+      controller.setParticipation(mesh, { castShadows: true });
+      return mesh;
+    }) as [Mesh, Mesh];
+    const list = map.getCustomRenderList!;
+    let passes: string[][] = [];
+    map.getCustomRenderList = (layer, meshes, length) => {
+      const casters = list.call(map, layer, meshes, length);
+      if (casters?.length) passes.push([...casters].map((caster) => caster.name));
+      return casters;
+    };
+    const counts = shadowAtlasDrawCounts(scene);
+    const frame = () => {
+      const { tiles, texels } = counts;
+      passes = [];
+      scene.render();
+      scene.getEngine().endFrame();
+      return { tiles: counts.tiles - tiles, texels: counts.texels - texels, passes };
+    };
+    sun.settleTiles();
+    expect([sun.listed(far), sun.listed(aside)]).toEqual([[false, true], [false, true]]);
+    return { ...sun, far, aside, mast, frame };
+  }
+  it.each([true, false])("redraws a far cascade only where a caster moved while the near one is kept, whose depth the page is loaded for (tile-based GPU: %s)", async (tiled) => {
+    const { scene, far, frame } = await farCasters();
+    setTileBasedGpu(scene.getEngine(), tiled);
+    far.position.y += 0.3;
+    const moved = frame();
+    expect(moved).toMatchObject({ tiles: 1, passes: [[far.name]] });
+    expect(moved.texels).toBeGreaterThan(0);
+    expect(moved.texels).toBeLessThan(TILE / 8);
+    expect(frame()).toEqual({ tiles: 0, texels: 0, passes: [] });
+  });
+
+  it("redraws every cascade whole on a tile-based GPU when casters changed in all of them: the page is cleared, not loaded", async () => {
+    const { scene, far, near, frame } = await farCasters();
+    const move = () => {
+      far.position.y += 0.1;
+      near.position.y += 0.1;
+      return frame();
+    };
+    // The near cascade was drawn before the mast joined, in another depth range.
+    move();
+    // Another GPU loads nothing: each cascade redraws what moved in it.
+    const parts = move();
+    expect(parts.tiles).toBe(2);
+    expect(parts.texels).toBeLessThan(TILE / 2);
+    setTileBasedGpu(scene.getEngine(), true);
+    expect(move()).toMatchObject({ tiles: 2, texels: 2 * TILE });
+    writeSceneShadowDebug(scene, "wholepages", false);
+    expect(move().texels).toBeLessThan(TILE / 2);
+  });
+
+  it("redraws a cascade whole when a caster that moved changes the depth range the light fits to the casters", async () => {
+    const { far, aside, mast, generator, frame } = await farCasters();
+    mast.dispose();
+    frame();
+    const view = () => [...(generator as AtlasCascadedShadowGenerator).drawnViews[1]!.m];
+    const before = view();
+    // Above every other caster: each texel of the tile is stored in another range.
+    far.position.y += 6;
+    expect(frame()).toMatchObject({ tiles: 1, texels: TILE });
+    expect(view()).not.toEqual(before);
+    // One among the others leaves the range as it is.
+    aside.position.y += 0.1;
+    expect(frame().texels).toBeLessThan(TILE / 8);
+  });
+
+  it("redraws whole where a skinned caster stands when the view stops: the pose the last moving frame drew is not known", async () => {
+    const { scene, material, controller, camera, frame } = await farCasters();
+    const { skeleton, arm } = skinnedRig(scene);
+    const strip = skinnedStrip(scene, skeleton, "strip", [0, 0, 0, 0.3, 0, 0, 0, 0.4, 0, 0.3, 0.4, 0]);
+    strip.position.set(-2, 1, 28);
+    strip.material = material;
+    controller.setParticipation(strip, { castShadows: true });
+    controller.sync();
+    expect(followPose(strip)).toBe(true);
+    const pose = (x: number) => {
+      arm.position = new Vector3(x, 2, 0);
+      updatePoseBounds(scene);
+      return frame();
+    };
+    for (let index = 0; index < 4; index++) pose(0);
+    expect(pose(0.1).texels).toBeLessThan(TILE / 8);
+    camera.position.x += 0.5;
+    pose(-1);
+    // Still again, and the arm is elsewhere: what the frame before drew of it must go too.
+    expect(pose(0.1)).toMatchObject({ tiles: 1, texels: TILE });
+    expect(pose(0.15).texels).toBeLessThan(TILE / 8);
+  });
+
+  it("redraws every cascade whole for a caster that left in the frame the view stopped: where it stood is not known", async () => {
+    const { camera, near, frame } = await farCasters();
+    camera.position.x += 1;
+    frame();
+    near.dispose();
+    expect(frame()).toMatchObject({ tiles: 2, texels: 2 * TILE });
+    expect(frame().tiles).toBe(0);
+  });
+});
 
 describe("casters whose every part blends", () => {
   afterEach(() => verifyRenderChangeJournal(false));
@@ -1814,9 +2078,10 @@ describe("cutout casters", () => {
     expect([animated.tiles(), animated.tiles(), animated.tiles()]).toEqual([2, 2, 2]);
   });
 
-  it("redraws a cutout cut by Time in the part of each cascade it covers, with the casters there, and every cascade whole once the view or a caster moves", async () => {
+  it("redraws a cutout cut by Time in the part of each cascade it covers, with the casters there, and every cascade whole once the view moves, or on a tile-based GPU a caster", async () => {
     const sun = await cutoutSun(byTime());
     const { scene, camera, map, near, material, controller } = sun;
+    setTileBasedGpu(scene.getEngine(), true);
     const counts = shadowAtlasDrawCounts(scene);
     // Beside the near caster: in both cascades, clear of what it covers in them.
     const aside = MeshBuilder.CreateBox("aside", {}, scene);

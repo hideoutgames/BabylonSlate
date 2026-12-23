@@ -37,5 +37,5 @@ Use the first source that exists.
 - Do not rebuild shipped packages or systems to close a gap (`shader-graph`, `anim-graph`, `scripting`, `physics`, `debugger`, `behaviour-tree`, `navigation`, and the systems engine-plan lists as shipped). Wire hosts in `apps/editor` and bind the existing `render` / `runtime` helpers; additive work extends a system without reopening or replacing it.
 - Do not start parked polish unless asked: pin flash on tap-to-navigate, behaviour-tree collapse-inactive-subtree and capped auto-layout.
 - Do not change a performance-motivated default (for example sprite and tilemap alpha test vs blend) without on-device measurements on the baseline device.
-- Never dirty-skip or freeze a visible editor viewport.
+- Never dirty-skip or freeze a visible editor viewport. It runs every due frame; only an idle frame identical to the last submitted one may withhold its GPU work ([render.md](architecture/render.md), Repeated frames).
 - Hardware-only checks (A16 frame rate, WKWebView behaviour, physical-device storage, two-device lock visibility) stay open work until run on hardware; never report them as passed from desktop, emulation or CI runs.

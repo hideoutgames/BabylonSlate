@@ -875,13 +875,14 @@ async function measureViews(page: Page) {
 /** Waits until Play's view draws frames again, and returns how long that took. */
 async function waitForViewDrawing(page: Page): Promise<number> {
   const started = Date.now();
-  let last = -1;
+  let last = -1, steady = 0;
   await expect
     .poll(async () => {
       const drawn = await page.evaluate(() => (globalThis as unknown as PlayHost).__hapticPlayTest?.rendering()?.presentation?.drawn ?? 0);
-      const drawing = last >= 0 && drawn - last >= 5;
+      // Three half seconds in a row that each drew: a frame count would never pass on a machine that draws slowly.
+      steady = last >= 0 && drawn > last ? steady + 1 : 0;
       last = drawn;
-      return drawing;
+      return steady >= 3;
     }, { timeout: 360_000, intervals: [500] })
     .toBe(true);
   return Date.now() - started;

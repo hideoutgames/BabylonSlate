@@ -1,4 +1,6 @@
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { isMobileGpuDevice } from "@haptic/core";
+import { isSoftwareGlRenderer } from "./ktx2-transcoder";
 import { TEXTURE_BYTE_CEILING } from "./perf-ceilings";
 
 type DeviceNavigator = Pick<Navigator, "userAgent" | "maxTouchPoints">;
@@ -49,6 +51,27 @@ export function deviceProfile(nav: DeviceNavigator | undefined = globalThis.navi
   if (!nav) return DESKTOP;
   if (profiled?.nav !== nav) profiled = { nav, profile: isMobileGpuDevice(nav) ? MOBILE : DESKTOP };
   return profiled.profile;
+}
+
+const tileBased = new WeakMap<AbstractEngine, boolean>();
+
+/**
+ * Whether the Engine's GPU draws tile by tile: a render pass that does not start from a clear of its whole target loads
+ * all of it first, however little it draws. Phones' and tablets' do, and Apple's computers', which no user agent tells:
+ * ASTC textures do, which hardly any other desktop GPU offers (software GL does, and loads nothing).
+ */
+export function isTileBasedGpu(engine: AbstractEngine): boolean {
+  let tiled = tileBased.get(engine);
+  if (tiled === undefined) {
+    const renderer = (engine as { getGlInfo?: () => { renderer?: string } }).getGlInfo?.().renderer ?? "";
+    tileBased.set(engine, (tiled = deviceProfile().mobile || (!!engine.getCaps().astc && !isSoftwareGlRenderer(renderer))));
+  }
+  return tiled;
+}
+
+/** Tests and proofs: `engine`'s GPU counts as a tile-based one, or as another. */
+export function setTileBasedGpu(engine: AbstractEngine, tiled: boolean): void {
+  tileBased.set(engine, tiled);
 }
 
 /** The limit a texture budget of `requested` bytes meets on this device, for `qualityLimits`. */
