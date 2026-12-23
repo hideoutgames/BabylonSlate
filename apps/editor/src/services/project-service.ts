@@ -1,5 +1,5 @@
 import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError, stripRepositoryUrlCredentials } from "@haptic/core";
-import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
+import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, codeSourcePathFor, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
 import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, MemoryStorageAdapter, PendingWriteStorage, pickImportFiles, saveFile, type PendingFlushResult } from "@haptic/vfs";
@@ -9,7 +9,7 @@ import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunc
 import { EditorExtensionService } from "./editor-extension-service";
 import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, ReadOnlyAssetError, withExclusiveWriter, withProjectWriter, type ProjectSceneWriter, type ProjectWriteLease, type ProjectWriteLockOptions } from "./project-write-admission";
 import { guardProjectAssetRegistry } from "./project-authoring-ports";
-import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionGeneratedRootId, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
+import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionGeneratedRootId, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, decodeCodeSource, encodeCodeSource, readCodeSource, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
 import { generateExtensionAssets } from "../lib/extension-generated-assets";
 import { classHeaderContextForSave } from "./class-header-latency";
 import type {
@@ -1559,6 +1559,7 @@ export class ProjectService {
       remountRegistry: this.remountRegistry.bind(this),
       readStoredAssetDocument: (kind, path) => this.readStoredAssetDocument(kind, path),
       documentContent: (kind, raw) => this.documentContent(kind, raw),
+      backupCodeSource: this.backupCodeSource.bind(this),
     };
   }
 
@@ -2091,6 +2092,36 @@ export class ProjectService {
     const known = this.codeSourceRevisions.get(this.codeSourceKey(path));
     const found = current?.revision ?? null;
     return { current, writeSource, conflict: writeSource && known !== undefined && found !== known, expected: known ?? found };
+  }
+
+  /** See `ReferenceRepairHost.backupCodeSource`. */
+  private async backupCodeSource(path: string, rewriteOf: string, written: string): Promise<() => Promise<boolean>> {
+    await this.codeSourcesCarried;
+    const key = this.codeSourceKey(path);
+    const storage = this.storageForPath(path);
+    const sourcePath = codeSourcePathFor(path);
+    const knownRevision = this.codeSourceRevisions.get(key);
+    const upToDate = knownRevision !== undefined && (await readCodeSource(storage, path))?.revision === knownRevision;
+    // The file's own bytes, so a byte order mark comes back too; one that changed since the rewrite read it is refused, not written.
+    const stored = await storage.readBinary(sourcePath).catch((error: unknown) => {
+      if (isStorageNotFound(error)) return null;
+      throw error;
+    });
+    const bytes = stored && decodeCodeSource(stored) === rewriteOf ? stored : encodeCodeSource(rewriteOf);
+    return async () => {
+      const current = await readCodeSource(storage, path);
+      if (current?.source === rewriteOf) return true;
+      if (current?.source !== written) return false;
+      // Only over the text just read: a save by another app landing now stays, and this rejects.
+      const { revision } = await storage.writeBinary(sourcePath, bytes, { expectedRevision: current.revision });
+      // A tab that was up to date is so again, at the restored file's new revision. The rewrite left a stale one as it was.
+      if (upToDate) this.rememberCodeSource(key, revision, rewriteOf);
+      else if (knownRevision === undefined) {
+        this.codeSourceRevisions.delete(key);
+        this.codeSourceTexts.delete(key);
+      }
+      return true;
+    };
   }
 
   /**

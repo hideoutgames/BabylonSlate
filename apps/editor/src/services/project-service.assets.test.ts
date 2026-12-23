@@ -370,6 +370,87 @@ describe("project documents as .hasset", () => {
     expect(service.registry!.getByGuid(hero.header.guid)!.path).toBe(hero.path);
   });
 
+  describe.each(["rename", "delete"])("a Class %s refused after it rewrote one Code file", (operation) => {
+    /** Two Code files extend Hero; the second to be rewritten changes outside, so the operation is refused after the first. */
+    async function refusedAfterOne(prepare?: (storage: MemoryStorageAdapter, first: string) => Promise<void>) {
+      const { service, storage } = await scaffolded();
+      const create = (name: string) => createProjectAsset({ registry: service.registry!, rootId: "project", folderRelative: "", type: "Class", name, parentClass: "Actor" });
+      const [hero, kept] = [await create("Hero"), await create("Kept")];
+      const text = (name: string, note = "") => `export default class ${name} extends Hero {}${note}\n`;
+      await service.saveDocument("code", "assets/Door.code.hasset", { source: text("Door") });
+      await service.saveDocument("code", "assets/Gate.code.hasset", { source: text("Gate") });
+      const [first, second] = service.registry!.list().filter((asset) => asset.header.type === "Code").map((asset) => asset.path);
+      const [firstName, secondName] = [first!, second!].map((path) => (path.includes("Door") ? "Door" : "Gate"));
+      const [firstSource, secondSource] = [`assets/${firstName}.ts`, `assets/${secondName}.ts`];
+      await prepare?.(storage, firstName!);
+      const before = [await storage.readBinary(firstSource), await storage.readBinary(first!)];
+      const theirs = text(secondName!, " // theirs");
+      const beforeWrite = () => storage.writeText(secondSource, theirs).then(() => {});
+      const error = await (operation === "rename"
+        ? service.renameAsset(hero.header.guid, "Champion", { beforeWrite })
+        : service.replaceClassReferencesBeforeDelete([{ guid: hero.header.guid, classId: "Hero", replacement: { guid: kept.header.guid, classId: "Kept" } }], new Set([hero.header.guid]), undefined, { beforeWrite })
+      ).then(() => null, (reason: unknown) => reason as Error);
+      expect(await storage.readText(secondSource)).toBe(theirs);
+      expect(service.registry!.getByGuid(hero.header.guid)!.path).toBe(hero.path);
+      return { service, storage, error, before, first: first!, firstSource, older: text(firstName!, " // mine") };
+    }
+
+    it("puts the first file back, and its tab saves as before", async () => {
+      const { service, storage, error, before, first, firstSource, older } = await refusedAfterOne();
+      expect(error).toBeInstanceOf(CodeSourceChangedError);
+      expect([await storage.readBinary(firstSource), await storage.readBinary(first)]).toEqual(before);
+      expect(await service.saveDocumentUnlessSourceChanged("code", first, { source: older })).toBe(true);
+    });
+
+    it("puts an outside edit of the first file back byte for byte, and still refuses its tab's save", async () => {
+      const { service, storage, error, before, first, firstSource, older } = await refusedAfterOne((files, name) =>
+        files.writeBinary(`assets/${name}.ts`, new TextEncoder().encode(`\uFEFFexport default class ${name} extends Hero {} // theirs\n`)).then(() => {}));
+      expect(error).toBeInstanceOf(CodeSourceChangedError);
+      expect([await storage.readBinary(firstSource), await storage.readBinary(first)]).toEqual(before);
+      expect(await service.saveDocumentUnlessSourceChanged("code", first, { source: older })).toBe(false);
+    });
+
+    it("leaves the first file alone and names it when another app saved it meanwhile", async () => {
+      const { storage, error, firstSource } = await refusedAfterOne(async (files, name) => {
+        const write = files.writeBinary.bind(files);
+        let raced = false;
+        vi.spyOn(files, "writeBinary").mockImplementation(async (path, bytes, options) => {
+          const written = await write(path, bytes, options);
+          if (path === `assets/${name}.ts` && !raced) {
+            raced = true;
+            await write(path, new TextEncoder().encode("// saved meanwhile\n"));
+          }
+          return written;
+        });
+      });
+      expect(error?.message).toContain(`could not be restored: ${firstSource}.`);
+      expect(error?.cause).toBeInstanceOf(CodeSourceChangedError);
+      expect(await storage.readText(firstSource)).toBe("// saved meanwhile\n");
+    });
+  });
+
+  it.each(["rename", "delete"])("puts a Code file back when its asset file cannot be written during a Class %s, and its tab saves as before", async (operation) => {
+    const { service, storage } = await scaffolded();
+    const create = (name: string) => createProjectAsset({ registry: service.registry!, rootId: "project", folderRelative: "", type: "Class", name, parentClass: "Actor" });
+    const [hero, kept] = [await create("Hero"), await create("Kept")];
+    const path = "assets/Door.code.hasset";
+    const source = "export default class Door extends Hero {}\n";
+    await service.saveDocument("code", path, { source });
+    const write = storage.writeBinary.bind(storage);
+    let fail = true;
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (target, bytes, options) => {
+      if (target === path && fail) { fail = false; throw new Error("Disk full"); }
+      return write(target, bytes, options);
+    });
+    await expect(operation === "rename"
+      ? service.renameAsset(hero.header.guid, "Champion")
+      : service.replaceClassReferencesBeforeDelete([{ guid: hero.header.guid, classId: "Hero", replacement: { guid: kept.header.guid, classId: "Kept" } }], new Set([hero.header.guid])),
+    ).rejects.toThrow("Disk full");
+    expect(fail).toBe(false);
+    expect(await storage.readText("assets/Door.ts")).toBe(source);
+    expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: `${source}// mine\n` })).toBe(true);
+  });
+
   it.each(["rename", "move", "folder move"])("saves an open Code document after a %s of its asset, and still refuses over an outside edit", async (operation) => {
     const { service, storage } = await scaffolded();
     const source = (n: number) => `export default class Door extends Actor {\n  knock(): number { return ${n}; }\n}\n`;
