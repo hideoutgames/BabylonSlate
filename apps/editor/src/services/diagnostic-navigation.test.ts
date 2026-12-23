@@ -227,10 +227,13 @@ describe("navigateToSessionReportEntry", () => {
     }
   });
 
-  it("shows a Scene's script for one of its nodes, and leaves an Actor's Scene in its mode", async () => {
+  it("shows a Scene's script for one of its nodes or a variable it declares, and leaves an Actor's Scene in its mode", async () => {
     const { host, calls } = fakeHost();
     await navigateToSessionReportEntry(entry({ assetGuid: "arena-guid", nodeId: "spawn" }), host);
     expect(calls).toContain("scene mode scene:assets/Arena.scene.hasset script");
+    const declared = fakeHost();
+    await navigateToSessionReportEntry({ ...entry({ assetGuid: "arena-guid" }), memberId: "stats" }, declared.host);
+    expect(declared.calls).toContain("scene mode scene:assets/Arena.scene.hasset script");
     const actor = fakeHost();
     await navigateToSessionReportEntry({ ...entry({ assetGuid: "arena-guid" }), actorId: "guard", componentId: "rich" }, actor.host);
     expect(actor.calls.some((call) => call.startsWith("scene mode"))).toBe(false);

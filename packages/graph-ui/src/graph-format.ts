@@ -1253,7 +1253,7 @@ function collapseKnotTrees(
 }
 
 type Point = { x: number; y: number };
-type Obstacle = Box & { id: string };
+type Obstacle = Box & { id: string; knot?: boolean };
 /** Positioned node boxes sorted by left edge, for range queries along X. */
 type Obstacles = { boxes: Obstacle[]; maxWidth: number };
 
@@ -1292,7 +1292,7 @@ function boxesAcross(obstacles: Obstacles, minX: number, maxX: number): Obstacle
 
 /**
  * The first box (from source to target) that the wire the editor draws between two pins
- * (`bezierPoints`) runs within `clearance` of.
+ * (`bezierPoints`) runs within `clearance` of (`knotClearance` for a placed knot).
  */
 function firstObstruction(
   from: Point,
@@ -1300,6 +1300,7 @@ function firstObstruction(
   ends: readonly string[],
   obstacles: Obstacles,
   clearance = WIRE_CLEARANCE,
+  knotClearance = clearance,
 ): Obstacle | undefined {
   const offset = controlOffset(to.x - from.x);
   const first = { x: from.x + offset, y: from.y };
@@ -1321,7 +1322,8 @@ function firstObstruction(
     const y = from.y + (to.y - from.y) * (3 * u * t * t + t * t * t);
     const hit = near.find((box) => {
       if (work) work.tests++;
-      return x > box.x - clearance && x < box.x + box.width + clearance && y > box.y - clearance && y < box.y + box.height + clearance;
+      const gap = box.knot ? knotClearance : clearance;
+      return x > box.x - gap && x < box.x + box.width + gap && y > box.y - gap && y < box.y + box.height + gap;
     });
     if (hit) return hit;
   }
@@ -1451,6 +1453,12 @@ function distanceToBox(point: Point, box: Box): number {
 
 /** A knot keeps this far from other wires, and a wire this far from other wires' knots. */
 const WIRE_GAP = 2 * WIRE_CLEARANCE;
+/**
+ * The distance between a wire and another wire's knot where no route keeps `WIRE_GAP`: the wires of several outputs
+ * drop beside their node through the 20 units between it and their knots, so a third one passes close to the
+ * knots of the first two, which reads better than a wire hidden behind the nodes in its way.
+ */
+const CROWDED_GAP = WIRE_CLEARANCE / 4;
 /** Level runs of different wires keep this far apart. */
 const RUN_SPACING = WIRE_SPACING / 2;
 
@@ -1531,14 +1539,23 @@ function legOf(from: Point, to: Point, ends: readonly string[]): Leg {
  * keep `WIRE_GAP` from other wires; its legs keep `WIRE_GAP` from other wires' knots, and its level
  * runs `RUN_SPACING` from other level runs beside them. `near` holds other outputs' wires only:
  * one output's wires meet at their output and may share a trunk; its knots still keep off the
- * output's own direct wires (`own`).
+ * output's own direct wires (`own`). With `crowded`, wires and knots keep `CROWDED_GAP` from each other.
  */
-function routeFits(legs: readonly Leg[], knots: readonly Box[], obstacles: Obstacles, near: readonly Laid[], own: readonly Piece[] = []): boolean {
+function routeFits(
+  legs: readonly Leg[],
+  knots: readonly Box[],
+  obstacles: Obstacles,
+  near: readonly Laid[],
+  own: readonly Piece[] = [],
+  crowded = false,
+): boolean {
+  const wireGap = crowded ? CROWDED_GAP : WIRE_GAP;
+  const knotClearance = crowded ? CROWDED_GAP : WIRE_CLEARANCE;
   for (const knot of knots) {
     if (boxInTheWay(knot, obstacles)) return false;
-    for (const piece of own) if (pieceNearBox(piece, knot, WIRE_GAP)) return false;
+    for (const piece of own) if (pieceNearBox(piece, knot, wireGap)) return false;
     for (const other of near) {
-      for (const piece of other.pieces) if (pieceNearBox(piece, knot, WIRE_GAP)) return false;
+      for (const piece of other.pieces) if (pieceNearBox(piece, knot, wireGap)) return false;
     }
   }
   for (const { piece, ends } of legs) {
@@ -1546,13 +1563,14 @@ function routeFits(legs: readonly Leg[], knots: readonly Box[], obstacles: Obsta
     if (piece.level) {
       for (const box of boxesAcross(obstacles, piece.from.x - WIRE_CLEARANCE, piece.to.x + WIRE_CLEARANCE)) {
         if (ends.includes(box.id) || box.x >= piece.to.x || box.x + box.width <= piece.from.x) continue;
-        if (piece.from.y > box.y - WIRE_CLEARANCE && piece.from.y < box.y + box.height + WIRE_CLEARANCE) return false;
+        const clearance = box.knot ? knotClearance : WIRE_CLEARANCE;
+        if (piece.from.y > box.y - clearance && piece.from.y < box.y + box.height + clearance) return false;
       }
-    } else if (firstObstruction(piece.from, piece.to, ends, obstacles, WIRE_CLEARANCE)) {
+    } else if (firstObstruction(piece.from, piece.to, ends, obstacles, WIRE_CLEARANCE, knotClearance)) {
       return false;
     }
     for (const other of near) {
-      for (const knot of other.knots) if (pieceNearBox(piece, knot, WIRE_GAP)) return false;
+      for (const knot of other.knots) if (pieceNearBox(piece, knot, wireGap)) return false;
       if (!piece.level) continue;
       for (const run of other.pieces) {
         if (!run.level) continue;
@@ -1616,7 +1634,8 @@ function dropPlan(source: string, from: Point, wire: Wire, size: Size): Plan | u
 
 /**
  * Heights a trunk may take, nearest the output's first: the output's own, `extra`, and the heights
- * just above and below each box between the output and the farthest input.
+ * just above and below each box between the output and the farthest input, the `LANE_CANDIDATES` nearest
+ * and the lowest and highest.
  */
 function trunkLanes(from: Point, toX: number, size: Size, obstacles: Obstacles, extra: readonly number[]): number[] {
   const lanes = new Set<number>([from.y, ...extra]);
@@ -1625,8 +1644,10 @@ function trunkLanes(from: Point, toX: number, size: Size, obstacles: Obstacles, 
     lanes.add(box.y + box.height + WIRE_GAP + half);
     lanes.add(box.y - WIRE_GAP - half);
   }
-  // Nearest first; below before above at one distance.
-  return [...lanes].sort((a, b) => Math.abs(a - from.y) - Math.abs(b - from.y) || b - a).slice(0, LANE_CANDIDATES);
+  // Nearest first; below before above at one distance. The lowest and the highest run clear of every box, however
+  // crowded the nearest are.
+  const sorted = [...lanes].sort((a, b) => Math.abs(a - from.y) - Math.abs(b - from.y) || b - a);
+  return [...new Set([...sorted.slice(0, LANE_CANDIDATES), Math.max(...lanes), Math.min(...lanes)])];
 }
 
 /**
@@ -1635,7 +1656,8 @@ function trunkLanes(from: Point, toX: number, size: Size, obstacles: Obstacles, 
  * of its output (a loop's return), which no forward route can reach. The other wires of an output
  * take knots only where a node of the block is in their way: one comb for all of them (one knot
  * before each input, on one trunk), else each its own comb or drop; each the route with the fewest
- * knots, then the fewest crossings, then the trunk nearest the output. Every leg runs left to right.
+ * knots, then the fewest crossings, then the trunk nearest the output. A wire no route of which keeps its
+ * distance from other wires' knots passes them closer (`CROWDED_GAP`). Every leg runs left to right.
  * Existing knots on an output's wires move when the new route has their shape (`shapeKey`), so a
  * second Format changes nothing; otherwise they go (`removed`), their direct wires come back
  * (`wires`), and the new route's knots are added.
@@ -1697,7 +1719,7 @@ function wireRouter(
   const place = (boxes: readonly Box[]) => {
     for (const box of boxes) {
       placedKnots++;
-      insertObstacle(obstacles, { id: `\u0000knot${placedKnots}`, ...box });
+      insertObstacle(obstacles, { id: `\u0000knot${placedKnots}`, knot: true, ...box });
     }
   };
   const lay = (group: string, pieces: Piece[], knots: Box[]) => {
@@ -1707,13 +1729,13 @@ function wireRouter(
    * The best of `candidates` (fewest knots first) that fits: fewest knots, then fewest crossings,
    * then the earliest. Its knots become obstacles at once.
    */
-  const best = (group: string, candidates: readonly Plan[], own: readonly Piece[]): Plan | undefined => {
+  const best = (group: string, candidates: readonly Plan[], own: readonly Piece[], crowded = false): Plan | undefined => {
     let chosen: { plan: Plan; cost: number[] } | undefined;
     for (const [order, plan] of candidates.entries()) {
       if (chosen && (plan.knots.length > chosen.cost[0]! || chosen.cost[1] === 0)) break;
       const pieces = plan.legs.map((leg) => leg.piece);
       const near = wiresNear(index, routeBounds(pieces, plan.boxes), WIRE_GAP + RUN_SPACING).filter((other) => other.group !== group);
-      if (!routeFits(plan.legs, plan.boxes, obstacles, near, own)) continue;
+      if (!routeFits(plan.legs, plan.boxes, obstacles, near, own, crowded)) continue;
       let crossed = 0;
       for (const other of near) crossed += crossings(pieces, other.pieces);
       const cost = [plan.knots.length, crossed, order];
@@ -1781,7 +1803,8 @@ function wireRouter(
         if (comb) plans.push(comb);
         else {
           for (const wire of group.far) {
-            const plan = best(group.key, combs(group.source, group.from, [wire], size), group.direct);
+            const candidates = combs(group.source, group.from, [wire], size);
+            const plan = best(group.key, candidates, group.direct) ?? best(group.key, candidates, group.direct, true);
             if (plan) plans.push(plan);
           }
         }

@@ -199,6 +199,7 @@ import {
   nodesIntersectingMarquee,
 } from "./graph-marquee";
 import { attachGraphDragClickRelease } from "./graph-drag-click";
+import { attachNodeTouchSlop, NODE_DRAG_THRESHOLD_PX } from "./graph-node-press";
 import { attachGraphPanDrag } from "./graph-pan-drag";
 import { startConnectAutoPan, type ConnectAutoPanHandle } from "./graph-connect-auto-pan";
 import { panForSmallerView } from "./graph-selection-view";
@@ -1996,7 +1997,9 @@ function GraphEditorCanvas({
     );
     setEdges(
       next.edges.map((edge) =>
-        localItems.has(edge) ? revealed(edge as Edge) : toFlowEdges([edge as GraphDocument["edges"][number]])[0]!,
+        localItems.has(edge)
+          ? revealed(edge as Edge)
+          : { ...toFlowEdges([edge as GraphDocument["edges"][number]])[0]!, ...(edge.selected ? { selected: true } : {}) },
       ),
     );
   }, [initialGraph, knownTypes, nodeDragHandle, signatureOf]);
@@ -3237,6 +3240,34 @@ function GraphEditorCanvas({
     ],
   );
 
+  /** The wire `connectDraggedToNode` builds from one node's handle onto another node, or null for none. */
+  const hostConnection = useCallback(
+    (fromNodeId: string, fromHandleId: string, toNodeId: string, toHandleId: string | null, released: { x: number; y: number } | null) => {
+      const lookup = storeApi.getState().nodeLookup;
+      const rectOf = (nodeId: string): GraphNodeRect | null => {
+        const internal = lookup.get(nodeId);
+        const width = internal?.measured.width;
+        const height = internal?.measured.height;
+        if (!internal || width === undefined || height === undefined) return null;
+        return { ...internal.internals.positionAbsolute, width, height };
+      };
+      const next = connectDraggedToNode?.({
+        fromNodeId,
+        fromHandleId,
+        toNodeId,
+        toHandleId,
+        point: released ? screenToFlowPosition(released) : null,
+        fromRect: rectOf(fromNodeId),
+        toRect: rectOf(toNodeId),
+      });
+      const { source, target, sourceHandle, targetHandle } = next ?? {};
+      if (!source || !target || !sourceHandle || !targetHandle) return null;
+      const built = { source, target, sourceHandle, targetHandle };
+      return isValidConnection(built) ? built : null;
+    },
+    [connectDraggedToNode, isValidConnection, screenToFlowPosition, storeApi],
+  );
+
   const onPinTap = useCallback(
     (nodeId: string, pinId: string, direction: "in" | "out") => {
       if (readOnly) {
@@ -3252,13 +3283,23 @@ function GraphEditorCanvas({
       };
       const activePin = pendingPinRef.current;
       // Either side starts a connection. Tapping the chosen pin again cancels
-      // it; another pin on the same side replaces it.
-      if (!activePin || activePin.direction === direction) {
+      // it; another pin on the same side (of the same node, where the host builds the wire) replaces it.
+      const sameSide = connectDraggedToNode ? activePin?.nodeId === nodeId : activePin?.direction === direction;
+      if (!activePin || sameSide) {
         choose(
           activePin?.nodeId === nodeId && activePin.pinId === pinId
             ? null
             : { nodeId, pinId, direction },
         );
+        return;
+      }
+
+      // The host builds the wire from the node chosen first, as it does for a drag.
+      if (connectDraggedToNode) {
+        const built = hostConnection(activePin.nodeId, activePin.pinId, nodeId, pinId, null);
+        if (!built) return;
+        addEdge(built.source, built.sourceHandle, built.target, built.targetHandle);
+        choose(null);
         return;
       }
 
@@ -3283,7 +3324,7 @@ function GraphEditorCanvas({
       addEdge(from.nodeId, from.pinId, to.nodeId, to.pinId);
       choose(null);
     },
-    [addEdge, isValidConnection, onPinSelect, readOnly, tapToConnect],
+    [addEdge, connectDraggedToNode, hostConnection, isValidConnection, onPinSelect, readOnly, tapToConnect],
   );
 
   // Turning the setting off drops a pin chosen while it was on.
@@ -3524,26 +3565,8 @@ function GraphEditorCanvas({
       // The host builds the wire onto another node: from the dragged handle, onto the handle or body released on.
       const commitDraggedToNode = (toNodeId: string, toHandleId: string | null) => {
         if (!connectDraggedToNode || toNodeId === fromNode.id) return false;
-        const lookup = storeApi.getState().nodeLookup;
-        const rectOf = (nodeId: string): GraphNodeRect | null => {
-          const internal = lookup.get(nodeId);
-          const width = internal?.measured.width;
-          const height = internal?.measured.height;
-          if (!internal || width === undefined || height === undefined) return null;
-          return { ...internal.internals.positionAbsolute, width, height };
-        };
-        const released = clientPoint(event);
-        const next = connectDraggedToNode({
-          fromNodeId: fromNode.id,
-          fromHandleId: pinId,
-          toNodeId,
-          toHandleId,
-          point: released ? screenToFlowPosition(released) : null,
-          fromRect: rectOf(fromNode.id),
-          toRect: rectOf(toNodeId),
-        });
-        if (!next?.sourceHandle || !next.targetHandle || !isValidConnection(next)) return true;
-        addEdge(next.source, next.sourceHandle, next.target, next.targetHandle);
+        const built = hostConnection(fromNode.id, pinId, toNodeId, toHandleId, clientPoint(event));
+        if (built) addEdge(built.source, built.sourceHandle, built.target, built.targetHandle);
         return true;
       };
       if (connectDraggedToNode && !connectCommitted) {
@@ -3663,6 +3686,7 @@ function GraphEditorCanvas({
       connectEndMode,
       edgeBreaksAtPin,
       flushEmissions,
+      hostConnection,
       isValidConnection,
       normalizeConnection,
       pinCompatibility,
@@ -5080,6 +5104,7 @@ function GraphEditorCanvas({
   }, []);
 
   useEffect(attachGraphDragClickRelease, []);
+  useEffect(() => (wrapperRef.current ? attachNodeTouchSlop(wrapperRef.current) : undefined), []);
 
   // Pan: a drag that starts on a node, a pin, a wire or a knot pans too (empty pane pans in every mode).
   useEffect(() => {
@@ -5491,6 +5516,7 @@ function GraphEditorCanvas({
     () => ({
       nodeState,
       onPinTap,
+      tapToConnect: tapToConnect && !readOnly,
       onPinDefaultChange: pinDefaultsDisabled ? undefined : onPinDefaultChange,
       onFormulaCommit: readOnly ? undefined : onFormulaCommit,
       renderPinDefaultEditor,
@@ -5531,6 +5557,7 @@ function GraphEditorCanvas({
       onPinDefaultChange,
       onFormulaCommit,
       readOnly,
+      tapToConnect,
       pinDefaultsDisabled,
       renderPinDefaultEditor,
       pinDisplayType,
@@ -5692,10 +5719,11 @@ function GraphEditorCanvas({
           edgeTypes={edgeTypes}
           // Pan never moves a node: `attachGraphPanDrag` pans from it instead.
           nodesDraggable={nodesDraggable && toolMode !== "pan"}
+          nodeDragThreshold={NODE_DRAG_THRESHOLD_PX}
+          nodeClickDistance={NODE_DRAG_THRESHOLD_PX}
           nodesConnectable={!readOnly}
-          // Pin handles route taps through onPinTap; this covers handles
-          // without one (Animation Graph state sides).
-          connectOnClick={tapToConnect && !readOnly}
+          // Every handle routes its taps through onPinTap.
+          connectOnClick={false}
           elementsSelectable
           edgesReconnectable={false}
           onlyRenderVisibleElements={false}

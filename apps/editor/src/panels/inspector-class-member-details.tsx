@@ -420,14 +420,22 @@ function ClassMemberRows({
             }
             addLabel="Add Item"
             data-testid="inspector-member-defaults"
-            renderItem={({ item, index, onChange: changeItem }) => (
-              <PropertyGrid
-                orientation="horizontal"
-                hideLabels
-                density="compact"
-                rows={entryRows("value", index, item, changeItem)}
-              />
-            )}
+            renderItem={({ item, index, onChange: changeItem }) => {
+              const rows = entryRows("value", index, item, changeItem);
+              const name = `Item ${index + 1}`;
+              // One value needs no name beside it; a Structure's fields do, without the item's own in front.
+              if (rows.every((row) => row.label === name)) {
+                return <PropertyGrid orientation="horizontal" hideLabels density="compact" rows={rows} />;
+              }
+              return (
+                <div role="group" aria-label={name}>
+                  <PropertyGrid
+                    density="compact"
+                    rows={rows.map((row) => ({ ...row, label: row.label.replace(`${name} `, "") }))}
+                  />
+                </div>
+              );
+            }}
           />
         ) : null}
         {container === "map" ? (

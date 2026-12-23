@@ -51,8 +51,10 @@ export const VALUE_KEY_KINDS: ReadonlySet<PinType["kind"]> = new Set<PinType["ki
  *
  * `__storedKey(m, k)` returns the key stored in `m` that equals `k` in O(1) amortized time via a
  * per-Map canonical structural key index (`__vkIndex`), falling back cleanly to linear scan for
- * unindexable keys (`NaN`, nested `Map`, non-plain objects). `__valueIndexOf(l, v)` is the
- * value-type counterpart of `indexOf`.
+ * unindexable keys (`NaN`, nested `Map`, non-plain objects). Every compiled module shares the one
+ * index (`Symbol.for`, as `COW_HELPERS` does), so a change one Class makes is in it for the others.
+ * A Code class changes a Map it holds without the index, so a key the index lacks is looked for in
+ * the Map itself. `__valueIndexOf(l, v)` is the value-type counterpart of `indexOf`.
  */
 export const VALUE_HELPERS =
   "var __valueHas=Object.prototype.hasOwnProperty,__valueEquals=(a,b)=>{if(a===b)return true;" +
@@ -65,7 +67,7 @@ export const VALUE_HELPERS =
   "if(c!==0)return false;" +
   "for(const n in a)if(__valueHas.call(a,n)&&!(__valueHas.call(b,n)&&__valueEquals(a[n],b[n])))return false;" +
   "return true;}," +
-  "__vkIndex=new WeakMap()," +
+  "__vkIndex=(globalThis[Symbol.for(\"haptic.map.keys\")]??=new WeakMap()),__vkCode=(globalThis[Symbol.for(\"haptic.cow.code\")]??={})," +
   "__valueKey=(v,d=0)=>{if(d>16)return null;if(v===null)return \"N\";const t=typeof v;" +
   "if(t===\"number\")return Number.isNaN(v)?null:(v===0?\"n0\":\"n\"+v);" +
   "if(t===\"string\")return \"s\"+v.length+\":\"+v;" +
@@ -84,7 +86,7 @@ export const VALUE_HELPERS =
   "__syncVk=(m)=>{let idx=__vkIndex.get(m);if(!idx||idx.size!==m.size){const keys=new Map();let all=true;" +
   "for(const e of m.keys()){const ck=__valueKey(e);if(ck!==null)keys.set(ck,e);else all=false;}idx={size:m.size,keys,all};__vkIndex.set(m,idx);}return idx;}," +
   "__storedKey=(m,k)=>{if(k===null||typeof k!==\"object\"||m.has(k))return k;const ck=__valueKey(k);" +
-  "if(ck!==null){const idx=__syncVk(m),hit=idx.keys.get(ck);if(hit!==undefined){if(m.has(hit)&&__valueEquals(hit,k))return hit;idx.keys.delete(ck);}if(idx.all)return k;}" +
+  "if(ck!==null){const idx=__syncVk(m),hit=idx.keys.get(ck);if(hit!==undefined){if(m.has(hit)&&__valueEquals(hit,k))return hit;idx.keys.delete(ck);}if(idx.all&&__vkCode.holds?.(m)!==true)return k;}" +
   "for(const e of m.keys())if(__valueEquals(e,k))return e;return k;}," +
   "__mapSetVal=(m,k,v)=>{const s=__storedKey(m,k);m.set(s,v);const idx=__vkIndex.get(m);" +
   "if(idx){if(s===k){const ck=__valueKey(k);if(ck!==null)idx.keys.set(ck,k);else idx.all=false;}idx.size=m.size;}return m;}," +

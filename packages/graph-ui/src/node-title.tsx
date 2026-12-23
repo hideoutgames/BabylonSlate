@@ -9,7 +9,8 @@ const RENAME_FOCUS_CLAIM_MS = 1500;
 /**
  * A node title's inline rename field. A host may open it while a modal dialog still holds focus
  * (a node just added from Add Node, whose dialog then returns focus to its opener), so until the
- * person presses elsewhere it takes focus, with its text selected, once no other dialog is open.
+ * person presses elsewhere it takes focus, with its text selected, once no other dialog is open and
+ * the node shows.
  */
 export function NodeRenameField({
   title,
@@ -37,6 +38,8 @@ export function NodeRenameField({
       }
       input.focus({ preventScroll: true });
       input.select();
+      // React Flow keeps a new node hidden until it has measured it, and a hidden field takes no focus.
+      if (document.activeElement !== input) frame = requestAnimationFrame(claim);
     };
     const onPointerDown = (event: PointerEvent) => {
       if (event.target !== input) pressedElsewhere = true;

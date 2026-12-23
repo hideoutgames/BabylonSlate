@@ -20,6 +20,8 @@ export type Diagnostic = {
    * Play or a compile itself (`play`), which the graph's live validation cannot tell to be fixed.
    */
   source?: "content" | "play";
+  /** The Class's own declaration (a variable, function or Event Dispatcher) the problem is in, when no node holds it. */
+  memberId?: string;
 };
 
 export function diagnostic(
@@ -40,6 +42,7 @@ export function diagnostic(
     actorId: partial.actorId,
     componentId: partial.componentId,
     ...(partial.source ? { source: partial.source } : {}),
+    ...(partial.memberId !== undefined ? { memberId: partial.memberId } : {}),
   };
 }
 

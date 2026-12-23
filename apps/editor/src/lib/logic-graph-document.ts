@@ -764,7 +764,7 @@ function paletteActors(actors: readonly SerializedActor[]): PaletteActors {
   return projected;
 }
 
-/** Closed Scene headers in registry order; they depend on the registry alone. */
+/** Closed Scenes in registry order, named by their asset; they depend on the registry alone. */
 export function collectSceneHeadersForPalette(
   assets: ReadonlyArray<{
     header: {
@@ -780,10 +780,8 @@ export function collectSceneHeadersForPalette(
     if (asset.header.type !== "Scene") continue;
     const guid = asset.header.guid?.trim();
     if (!guid) continue;
-    byGuid.set(
-      guid,
-      paletteSceneFromContent(guid, asset.header.payload ?? {}, asset.header.name),
-    );
+    // The header has no Scene name of its own: a Scene without one normalises to "Untitled".
+    byGuid.set(guid, { ...paletteSceneFromContent(guid, asset.header.payload ?? {}, asset.header.name), name: asset.header.name });
   }
   return [...byGuid.values()];
 }
@@ -808,7 +806,7 @@ export function withOpenScenesForPalette(
     const guid = guidForPath(doc.ref.path);
     if (!guid) continue;
     const scene = doc.content as SerializedScene;
-    byGuid.set(guid, { guid, name: scene.name || guid, actors: paletteActors(scene.actors) });
+    byGuid.set(guid, { guid, name: byGuid.get(guid)?.name ?? (scene.name || guid), actors: paletteActors(scene.actors) });
   }
   return [...byGuid.values()];
 }

@@ -489,6 +489,16 @@ describe("collectSceneDocumentsForPalette", () => {
     expect(scenes).toMatchObject([{ guid: "scene-1", name: "Main Hall", actors: [{ name: "Door", components: [{ id: "box", classId: "BoxTriggerComponent" }] }] }]);
   });
 
+  it("names a closed Scene, and an open one, by its asset", () => {
+    const hall = { path: "assets/Hall.scene.hasset", header: { guid: "scene-1", type: "Scene", name: "Hall" } };
+    // A saved Scene's header holds no name of its own.
+    expect(collectSceneDocumentsForPalette({ assets: [hall], openDocuments: [] })).toEqual([{ guid: "scene-1", name: "Hall", actors: [] }]);
+    expect(collectSceneDocumentsForPalette({
+      assets: [hall],
+      openDocuments: [{ ref: { kind: "scene", path: hall.path }, content: createDefaultScene() }],
+    })[0]!.name).toBe("Hall");
+  });
+
   it("indexes Scene assets by guid and prefers open document actors", () => {
     const scenes = collectSceneDocumentsForPalette({
       assets: [
@@ -536,7 +546,7 @@ describe("collectSceneDocumentsForPalette", () => {
     expect(scenes).toEqual([
       {
         guid: "scene-1",
-        name: "Main Hall Live",
+        name: "Hall",
         actors: [
           {
             name: "Hero",

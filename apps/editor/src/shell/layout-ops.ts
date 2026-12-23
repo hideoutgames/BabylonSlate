@@ -1,5 +1,6 @@
 import { isAnimGraphDocumentKind } from "@haptic/core";
 import type { EngineSettings } from "@haptic/vfs";
+import { graphContentPrimaryPanelId, isGraphContentPanelId } from "./function-graph-panels";
 import {
   isDockviewDocumentKind,
   listDockWindows,
@@ -73,7 +74,9 @@ export function resolveFocusKeepPanelIds(
 }
 
 export interface FocusableDockApi {
-  getPanel: (id: string) => { api: { close: () => void } } | undefined;
+  getPanel: (id: string) =>
+    | { api: { close: () => void }; group?: { activePanel?: { id: string } } }
+    | undefined;
   panels?: ReadonlyArray<{ id: string }>;
   activePanel?: { id: string };
 }
@@ -81,7 +84,9 @@ export interface FocusableDockApi {
 /**
  * Collapse the dock to keep-listed panels that are already open. When none of
  * them is open, the primary panel, or else the active one, stays so Focus
- * never empties the dock.
+ * never empties the dock. A kept primary panel brings along the tab in front of
+ * it, which is the one in use, and a kept graph its open function or state
+ * graph tabs.
  */
 export function applyFocusLayout(
   kind: FocusDocumentKind,
@@ -91,12 +96,17 @@ export function applyFocusLayout(
 ): void {
   const keep = new Set(resolveFocusKeepPanelIds(kind, keepPanelIds, options));
   const openIds = (api.panels ?? []).map((panel) => panel.id);
+  const primary = primaryDockPanel(kind, options);
   if (!openIds.some((id) => keep.has(id))) {
-    const primary = primaryDockPanel(kind, options);
     const fallback = openIds.includes(primary)
       ? primary
       : (api.activePanel?.id ?? openIds[0]);
     if (fallback) keep.add(fallback);
+  }
+  const inFront = keep.has(primary) ? api.getPanel(primary)?.group?.activePanel?.id : undefined;
+  if (inFront) keep.add(inFront);
+  for (const id of openIds) {
+    if (isGraphContentPanelId(id) && keep.has(graphContentPrimaryPanelId(id))) keep.add(id);
   }
   for (const id of openIds) {
     if (!keep.has(id)) {

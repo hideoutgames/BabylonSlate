@@ -422,7 +422,9 @@ function mergeTransitions(
     ids.add(prev.id);
     resultPairs.add(forwardKey);
   }
-  return result;
+  // Transitions of equal priority are tried in this order, so an edit of the canvas keeps it; new ones go last.
+  const order = new Map(previous.map((row, index) => [row.id, index]));
+  return result.sort((a, b) => (order.get(a.id) ?? previous.length) - (order.get(b.id) ?? previous.length));
 }
 
 /** A State Machine as its canvas graph: a node per state and State Alias, an edge per transition pair. */

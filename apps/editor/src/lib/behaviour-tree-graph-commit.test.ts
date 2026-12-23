@@ -52,6 +52,36 @@ describe("commitBehaviourTreeGraphChange", () => {
       "wait",
     ]);
   });
+  it("draws a node added as the last child right of its siblings, so the order holds on the next edit", () => {
+    let doc = treeWithSiblings();
+    doc.editorPositions = {
+      root: { x: 200, y: 0 }, sequence: { x: 200, y: 180 }, task: { x: 80, y: 360 }, wait: { x: 330, y: 360 },
+      // Another branch's node stands where the next child would go.
+      other: { x: 600, y: 380 },
+    };
+    doc.nodes.push({ ...doc.nodes.find((node) => node.id === "task")!, id: "other" });
+    doc.nodes.find((node) => node.id === "root")!.children = ["sequence", "other"];
+    const added = (id: string, position: { x: number; y: number }) => {
+      const graph = behaviourTreeToSerialized(doc);
+      const task = graph.nodes.find((entry) => entry.id === "task")!;
+      graph.nodes = [...graph.nodes, { ...task, id, position }];
+      doc = commitBehaviourTreeGraphChange(doc, graph, undefined, "sequence").next;
+    };
+    const order = () => doc.nodes.find((node) => node.id === "sequence")!.children;
+    // Add Node puts a new node in the middle of the view, here between the siblings.
+    added("move", { x: 210, y: 300 });
+    expect(order()).toEqual(["task", "wait", "move"]);
+    expect(doc.editorPositions!.move).toEqual({ x: 848, y: 360 });
+    added("wait-2", { x: 210, y: 300 });
+    expect(order()).toEqual(["task", "wait", "move", "wait-2"]);
+    // One added further right already stays where it was put.
+    added("move-2", { x: 1500, y: 700 });
+    expect(doc.editorPositions!["move-2"]).toEqual({ x: 1500, y: 700 });
+    // Any later edit of the canvas reads the order from the positions.
+    expect(commitBehaviourTreeGraphChange(doc, behaviourTreeToSerialized(doc), undefined, "sequence").next.nodes.find((node) => node.id === "sequence")!.children)
+      .toEqual(["task", "wait", "move", "wait-2", "move-2"]);
+  });
+
   // The graph a drag from `claimed`'s parent pin to empty canvas leaves: a new Selector wired above it at its place.
   it.each([
     ["first", "a", ["new", "b", "c"]],

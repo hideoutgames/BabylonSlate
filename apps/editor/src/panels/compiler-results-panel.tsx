@@ -319,10 +319,11 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     if (!kind || !isDockviewDocumentKind(kind)) return true;
     const dock = props.containerApi as IDockviewPanelProps["containerApi"] | undefined;
     const resultsGroupId = props.api?.group?.id;
-    const graph = d.nodeId ? serializedGraphFromDocument(kind, doc?.content) : null;
+    const graph = d.nodeId || d.memberId ? serializedGraphFromDocument(kind, doc?.content) : null;
     const owner = graph && d.nodeId ? graphOwningNode(graph, d.nodeId) : null;
-    if ((kind === "scene" || kind === "scene-layer") && owner && sceneMode !== "script") {
-      // A Scene's script shows in Script mode: Open switches to it, and its graph routes the focus.
+    const declared = !d.nodeId && graph?.members?.some((member) => member.id === d.memberId) === true;
+    if ((kind === "scene" || kind === "scene-layer") && (owner || declared) && sceneMode !== "script") {
+      // A Scene's script and its members show in Script mode: Open switches to it, and its graph routes the focus.
       if (open && documentId) setSceneMode(documentId, "script");
       return false;
     }
@@ -371,6 +372,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
           bodyLine: d.bodyLine,
           actorId: d.actorId,
           componentId: d.componentId,
+          memberId: d.memberId,
         });
       } else {
         void focusDiagnosticNode(focusHost, d);

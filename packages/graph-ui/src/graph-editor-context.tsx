@@ -26,6 +26,8 @@ export type GraphEditorContextValue = {
   /** A Math Expression node's formula typed on the canvas; unset when the graph is read-only. */
   onFormulaCommit?: (nodeId: string, formula: string) => void;
   onPinTap: (nodeId: string, pinId: string, direction: "in" | "out") => void;
+  /** Tap to Connect Pins is on and the canvas can be edited; without it a state's sides take no tap. */
+  tapToConnect?: boolean;
   pinDisplayType: (nodeId: string, pinId: string) => PinTypeRef | undefined;
   pinTypeNames?: PinTypeNames;
   connectEndMode: ConnectEndMode;

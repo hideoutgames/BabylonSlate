@@ -11,7 +11,7 @@ export type DiagnosticsUpdate = {
   replaces?: (diagnostic: Diagnostic) => boolean;
   /**
    * A live check's rows that other documents' lists may also hold (Play's, for the same asset and
-   * graph): a row it matches that this publish no longer reports (same code, node and pin) leaves
+   * graph): a row it matches that this publish no longer reports (same code, node or member, and pin) leaves
    * every other list too, so fixing a problem in its Class clears it from the Scene's Play results.
    * Rows still reported, and rows it newly reports, leave the other lists as they are.
    */
@@ -19,7 +19,7 @@ export type DiagnosticsUpdate = {
 };
 
 /** A row as a live check and Play both report it, whichever list holds it. */
-const settledRowKey = (entry: Diagnostic) => `${entry.code}\u0000${entry.nodeId ?? ""}\u0000${entry.pinId ?? ""}`;
+const settledRowKey = (entry: Diagnostic) => `${entry.code}\u0000${entry.nodeId ?? entry.memberId ?? ""}\u0000${entry.pinId ?? ""}`;
 
 type ValidationContextValue = {
   diagnostics: Diagnostic[];
@@ -48,6 +48,7 @@ const DIAGNOSTIC_FIELDS = Object.keys({
   actorId: true,
   componentId: true,
   source: true,
+  memberId: true,
 } satisfies Record<keyof Diagnostic, true>) as (keyof Diagnostic)[];
 
 function sameDiagnostics(a: readonly Diagnostic[], b: readonly Diagnostic[]): boolean {

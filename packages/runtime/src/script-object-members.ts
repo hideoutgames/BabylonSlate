@@ -78,11 +78,11 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
   // Set Element Visibility names it does not know, each reported once.
   const unknownVisibilities = new Set<string>();
   const worldOf = (actor: Actor): Transform | null => actorChainWorldTransform(actor, findActor);
-  /** The rotation of the frame an actor's transform is relative to: its parent actor's world rotation. */
-  const parentRotation = (actor: Actor) => {
+  /** The frame an actor's transform is relative to: its parent actor's world pose, or undefined without a parent in the world. */
+  const parentPose = (actor: Actor): Transform | null | undefined => {
     const parentId = actorParentGuid(actor);
     const parent = parentId ? findActor(parentId) : undefined;
-    return parent ? worldOf(parent)?.rotation ?? null : { x: 0, y: 0, z: 0, w: 1 };
+    return parent && worldOf(parent);
   };
   const addActorLocalOffsetXYZ = (actor: unknown, dx: number, dy: number, dz: number): void => {
     const target = transformTarget(actor);
@@ -119,9 +119,10 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     if (!target || !Number.isFinite(pitch) || !Number.isFinite(yaw) || !Number.isFinite(roll)) return;
     eulerToQuatScratch(pitch, yaw, roll);
     let dx = EULER_SCRATCH.x, dy = EULER_SCRATCH.y, dz = EULER_SCRATCH.z, dw = EULER_SCRATCH.w;
-    if (actorParentGuid(target) !== null) {
-      const parent = parentRotation(target);
-      if (!parent) return;
+    const frame = parentPose(target);
+    if (frame === null) return;
+    if (frame) {
+      const { rotation: parent, scale } = frame;
       // World delta in the parent's frame: parent⁻¹ × delta × parent, applied before the local rotation.
       const inv = inverseQuaternionInto(parent, INV_PARENT_SCRATCH);
       const tx = inv.w * dx + inv.x * dw + inv.y * dz - inv.z * dy;
@@ -132,6 +133,12 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
       dy = tw * parent.y - tx * parent.z + ty * parent.w + tz * parent.x;
       dz = tw * parent.z + tx * parent.y - ty * parent.x + tz * parent.w;
       dw = tw * parent.w - tx * parent.x - ty * parent.y - tz * parent.z;
+      // A mirrored parent turns the child's axes over, so the delta turns the other way about each of them that flips.
+      // An uneven scale only skews what is drawn: solving its matrix for the rotation would stop turning after a while.
+      const flipX = scale.x < 0, flipY = scale.y < 0, flipZ = scale.z < 0;
+      if (flipY !== flipZ) dx = -dx;
+      if (flipX !== flipZ) dy = -dy;
+      if (flipX !== flipY) dz = -dz;
     }
     const r = target.transform.rotation;
     const px = dw * r.x + dx * r.w + dy * r.z - dz * r.y;

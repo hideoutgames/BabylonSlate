@@ -20,7 +20,7 @@ import { NodeBreakpointTab } from "./graph-nodes";
 import { useNodeMenu } from "./use-node-menu";
 import { useGraphEditorContext } from "./graph-editor-context";
 import { NodeRenameField, useNodeTitleGestures, useRenameValue } from "./node-title";
-import { useNodeRename } from "./graph-node-state";
+import { useNodeRename, usePendingPinId } from "./graph-node-state";
 
 /**
  * A state or alias card's title, or its inline rename field while the host renames it. Only a State Alias leads with
@@ -98,10 +98,20 @@ function useConnectedSides(id: string): string {
 /** A state card's four sides, each with an incoming and an outgoing plate. */
 function AnimStateHandles({ id }: { id: string }) {
   const connectedSides = useConnectedSides(id).split(" ");
+  const { onPinTap, tapToConnect } = useGraphEditorContext();
+  const chosenPin = usePendingPinId(id);
   return (
     <>
       {ANIM_STATE_SIDES.map((side) => (
-        <span key={side} className="contents">
+        // A side's two plates overlap, so a tap on either chooses the side; while taps do not connect, it selects the state.
+        <span
+          key={side}
+          className="contents"
+          onClick={tapToConnect ? (event) => {
+            event.stopPropagation();
+            onPinTap(id, `${side}-out`, "out");
+          } : undefined}
+        >
           <Handle
             type="target"
             position={SIDE_POSITION[side]}
@@ -116,6 +126,7 @@ function AnimStateHandles({ id }: { id: string }) {
             position={SIDE_POSITION[side]}
             id={`${side}-out`}
             data-connected={connectedSides.includes(side) ? "true" : undefined}
+            data-chosen={chosenPin === `${side}-out` ? "true" : undefined}
             className={cn(
               "anim-state-handle anim-state-handle-source",
               `anim-state-handle-${side}`,

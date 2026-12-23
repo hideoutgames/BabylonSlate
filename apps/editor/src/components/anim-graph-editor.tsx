@@ -821,7 +821,9 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
       refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
     [dataAssets, typeCatalog.schemas],
   );
-  const rulePinActions = useScriptGraphPinActions({ graph: ruleGraph, commit: commitRuleGraph, hierarchy, refreshNodes: refreshRuleNodes });
+  const rulePinActions = useScriptGraphPinActions({
+    graph: ruleGraph, storedEdges: openTransition?.ruleGraph?.edges, commit: commitRuleGraph, hierarchy, refreshNodes: refreshRuleNodes,
+  });
 
   if (openTransition && ruleGraph) {
     return (
@@ -1070,7 +1072,9 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
       refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
     [dataAssets, typeCatalog.schemas],
   );
-  const posePinActions = useScriptGraphPinActions({ graph: poseGraph, commit: commitPoseGraph, hierarchy, refreshNodes: refreshPoseNodes });
+  const posePinActions = useScriptGraphPinActions({
+    graph: poseGraph, storedEdges: stateGraph?.edges, commit: commitPoseGraph, hierarchy, refreshNodes: refreshPoseNodes,
+  });
   return (
     <PanelFrame className="flex-1">
       <div className="flex h-full min-h-0 flex-col" data-testid="anim-pose-graph" data-state-id={stateId} onPointerDownCapture={claimCanvas}>

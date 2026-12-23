@@ -79,6 +79,7 @@ export type PinTypePickerProps = {
   /** Borderless row trigger for dense lists; the default is an outline button. */
   compact?: boolean;
   disabled?: boolean;
+  className?: string;
   "data-testid"?: string;
 };
 
@@ -92,8 +93,10 @@ export function PinTypePicker({
   labels,
   compact = false,
   disabled = false,
+  className,
   "data-testid": testId = "pin-type-picker",
 }: PinTypePickerProps) {
+  const label = labels?.[value] ?? pinPickerLabel(value);
   return (
     <PinTypeMenu
       open={open}
@@ -113,7 +116,9 @@ export function PinTypePicker({
           compact
             ? "h-6 shrink-0 px-1.5 font-normal text-muted-foreground hover:text-foreground pointer-coarse:min-h-[var(--touch-control)]"
             : "min-h-[var(--chrome-row,28px)]",
+          className,
         )}
+        title={compact ? label : undefined}
         data-testid={testId}
         aria-label="Pin type"
       >
@@ -121,7 +126,7 @@ export function PinTypePicker({
         <TypeColorMark
           colorVar={pinPickerColorVar(value)}
           shape={pinPickerShape(value)}
-          label={labels?.[value] ?? pinPickerLabel(value)}
+          label={label}
         />
       </Button>
     </PinTypeMenu>

@@ -260,10 +260,8 @@ export function reconcileCanvasGraph(options: {
   const localEdgeById = new Map(options.localEdges.map((edge) => [edge.id, edge]));
   const edges = options.incoming.edges.map((edge) => {
     const local = localEdgeById.get(edge.id);
-    // An outside edit clears the edge selection, so a selected edge is made anew.
     if (
       local &&
-      !local.selected &&
       local.source === edge.source &&
       local.target === edge.target &&
       (local.sourceHandle ?? undefined) === edge.sourceHandle &&
@@ -279,6 +277,8 @@ export function reconcileCanvasGraph(options: {
       sourceHandle: edge.sourceHandle,
       targetHandle: edge.targetHandle,
       ...(edge.type ? { type: edge.type } : {}),
+      // A changed wire stays selected, as a changed node does.
+      ...(local?.selected ? { selected: true } : {}),
     };
   });
   return { nodes, edges };

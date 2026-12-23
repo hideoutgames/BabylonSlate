@@ -48,6 +48,7 @@ import { SkeletonEditingProvider } from "../context/skeleton-editing-context";
 import { TracePlaybackProvider } from "../context/trace-playback-context";
 import { ModelColliderSessionProvider } from "../context/model-collider-session";
 import { opensScriptMode, sceneFocusActorId } from "../lib/search-navigation";
+import { useEndFocusOnDeselect } from "../lib/use-end-focus-on-deselect";
 import { useDocumentFocusRequest } from "../lib/document-focus-request";
 import {
   useDocumentWorkingSet,
@@ -131,21 +132,30 @@ function PendingScriptSearchFocus({ id, path }: { id: string; path: string }) {
 }
 
 /**
- * Selects the Actor (Scene, Scene Layer) or component (Class, Prefab) that a diagnostic focused on this
- * document names, when it names no node: a Play preparation row that opened this document for a
- * missing asset lands on what uses it.
+ * Selects the Actor (Scene, Scene Layer), component (Class, Prefab) or Class member that a diagnostic focused on
+ * this document names, when it names no node: a Play preparation row that opened this document for a
+ * missing asset lands on what uses it, and an error in a variable's declaration on the variable. Choosing
+ * something else ends a member's focus, so its row can be chosen again.
  */
-function DiagnosticSelection({ documentId, kind }: { documentId: string; kind: string }) {
-  const focus = useOptionalValidation()?.focusDiagnostic;
+function DiagnosticSelection({ documentId, path, kind }: { documentId: string; path: string; kind: string }) {
+  const validation = useOptionalValidation();
+  const focus = validation?.focusDiagnostic;
+  const setFocusDiagnostic = validation?.setFocusDiagnostic;
+  const { selectedMemberId, setSelectedMemberId } = useGraphEditing();
+  const memberId = focus && !focus.nodeId && (focus.assetGuid === path || focus.assetGuid === documentId) ? focus.memberId : undefined;
   const sceneEditing = useOptionalSceneEditing();
   const prefabEditing = usePrefabEditing();
   const selectActor = sceneEditing?.selectActor;
   const setSelectedComponent = prefabEditing.setSelectedId;
   useEffect(() => {
+    if (memberId) setSelectedMemberId(memberId);
     if (!focus || focus.nodeId || focus.graphId !== documentId) return;
     if ((kind === "scene" || kind === "scene-layer") && focus.actorId) selectActor?.(focus.actorId);
     else if ((kind === "graph" || kind === "prefab") && focus.componentId) setSelectedComponent(focus.componentId);
-  }, [documentId, focus, kind, selectActor, setSelectedComponent]);
+  }, [documentId, focus, kind, memberId, selectActor, setSelectedComponent, setSelectedMemberId]);
+  const selectedMembers = useMemo(() => (selectedMemberId ? [selectedMemberId] : []), [selectedMemberId]);
+  const endFocus = useCallback(() => setFocusDiagnostic?.(null), [setFocusDiagnostic]);
+  useEndFocusOnDeselect(memberId, selectedMembers, endFocus);
   return null;
 }
 
@@ -916,7 +926,7 @@ export function DocumentWorkspace() {
                 <PendingSceneSearchFocus id={id} scenePath={doc.ref.path} scriptMode={parseSceneDocumentLayout(doc.layout, doc.ref.kind).sceneMode === "script"} />
               ) : null}
               <PendingScriptSearchFocus id={id} path={doc.ref.path} />
-              <DiagnosticSelection documentId={id} kind={doc.ref.kind} />
+              <DiagnosticSelection documentId={id} path={doc.ref.path} kind={doc.ref.kind} />
               <DocumentShell
                 id={id}
                 path={doc.ref.path}

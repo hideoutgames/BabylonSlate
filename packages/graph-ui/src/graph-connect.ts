@@ -395,6 +395,10 @@ export function pinRefusalReason(
   }
   const outgoing = source.direction === "out" ? source : target;
   const incoming = source.direction === "in" ? source : target;
+  // A value of the right type, where only the variable that holds one will do.
+  if (incoming.reference === "required" && pinsAreCompatible({ ...outgoing, reference: "writable" }, incoming, rule)) {
+    return `${incoming.literalLabel ? incoming.name : humanizePropertyLabel(incoming.name)} changes a variable, so wire the Get of one you can set`;
+  }
   const from = pinTypeDisplayName(outgoing.type, names);
   const to = pinTypeDisplayName(incoming.type, names);
   return from === to

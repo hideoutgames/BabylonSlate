@@ -6,6 +6,7 @@ import {
 } from "@xyflow/react";
 import { useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { Badge } from "@haptic/ui/components/badge";
+import { cn } from "@haptic/ui/lib/utils";
 import {
   collectDisplayConnectPins,
   connectEndAction,
@@ -38,6 +39,8 @@ export type GraphConnectionLineViewProps = {
   root?: ParentNode;
   /** Where `root` sits on screen now (client px); pins and nodes measured earlier follow it. */
   origin?: { x: number; y: number };
+  /** The canvas width on screen; past its middle a hint opens to the left of the pointer, so the edge cuts none off. */
+  width?: number;
   /** The canvas zoom; the hint's distances scale with it as the release's do. */
   zoom: number;
   /** The canvas pan and zoom; pins and nodes are measured again when it changes, as when `nodes` does. */
@@ -63,19 +66,23 @@ function pinOnDraggedNode(
 
 const declaredType = () => undefined;
 const NO_ORIGIN = { x: 0, y: 0 };
+/** A hint's box: as wide as the longest text, which one opening to the left ends at its right side. */
+const HINT_WIDTH_PX = 480;
 
+/** The hint's place beside the pointer, the same distance away on screen at every zoom. */
 function hintOffset(
   fromX: number,
   fromY: number,
   toX: number,
   toY: number,
+  zoom: number,
 ): { x: number; y: number } {
   const dx = toX - fromX;
   const dy = toY - fromY;
   const len = Math.hypot(dx, dy) || 1;
   return {
-    x: toX + (dx / len) * 14 + (-dy / len) * 10,
-    y: toY + (dy / len) * 14 + (dx / len) * 10,
+    x: toX + ((dx / len) * 14 + (-dy / len) * 10) / zoom,
+    y: toY + ((dy / len) * 14 + (dx / len) * 10 - 10) / zoom,
   };
 }
 
@@ -130,6 +137,7 @@ export function GraphConnectionLineView({
   pinDisplayType = declaredType,
   root = document,
   origin = NO_ORIGIN,
+  width,
   zoom,
   transform,
   connectEndMode = "default",
@@ -204,7 +212,7 @@ export function GraphConnectionLineView({
     : connectEndMode === "add-node" ||
       (nodeIdAt(geometry(origin), pointer) === null &&
         connectEndHintAction(pointer, fromNode.id, pinsInReach(geometry(origin), pointer, zoom), connectEndMode, zoom) === "add-node");
-  const badge = hintOffset(fromX, fromY, toX, toY);
+  const badge = hintOffset(fromX, fromY, toX, toY, zoom);
   const shownRefusal = conversion ? null : refusal;
   // A hidden refusal keeps its last reason, so the next pin refusing for the same reason changes no text.
   const [refusalText, setRefusalText] = useState("");
@@ -217,10 +225,13 @@ export function GraphConnectionLineView({
   // app's non-subject `:has()` rules (`.x:has(...) > *`), any element or text node added or removed anywhere makes
   // the browser restyle the whole document, so a badge mounted or relabelled on every pin or node the wire
   // crossed cost a full restyle each time.
+  // The canvas zoom is taken back out, so the text keeps its size on screen.
+  const opensLeft = width !== undefined && pointer.x - origin.x > width / 2;
+  const badgeX = opensLeft ? Math.min(badge.x, toX - 14 / zoom) - HINT_WIDTH_PX / zoom : badge.x;
+  const badgeSide = opensLeft ? "ml-auto" : undefined;
   const badgeBox = (shown: boolean) => ({
-    x: badge.x,
-    y: badge.y - 10,
-    width: 260,
+    transform: `translate(${badgeX} ${badge.y}) scale(${1 / zoom})`,
+    width: HINT_WIDTH_PX,
     height: 24,
     overflow: "visible",
     className: "pointer-events-none",
@@ -239,7 +250,7 @@ export function GraphConnectionLineView({
           variant="default"
           data-testid={conversion ? "convert-hint" : shownAddNode ? "add-node-hint" : undefined}
           aria-hidden="true"
-          className="pointer-events-none whitespace-nowrap shadow-md"
+          className={cn("pointer-events-none flex whitespace-nowrap shadow-md", badgeSide)}
         >
           {conversion ?? addNodeLabel}
         </Badge>
@@ -249,7 +260,7 @@ export function GraphConnectionLineView({
           variant="default"
           data-testid={shownAddPin ? "add-pin-hint" : undefined}
           aria-hidden="true"
-          className="pointer-events-none flex items-center gap-1 whitespace-nowrap shadow-md"
+          className={cn("pointer-events-none flex items-center gap-1 whitespace-nowrap shadow-md", badgeSide)}
         >
           <span aria-hidden="true" className="text-sm font-semibold leading-none">+</span>
           Add Pin
@@ -260,7 +271,7 @@ export function GraphConnectionLineView({
           variant="destructive"
           role="status"
           data-testid={shownRefusal ? "connection-refusal" : undefined}
-          className="pointer-events-none whitespace-nowrap bg-popover shadow-md"
+          className={cn("pointer-events-none flex whitespace-nowrap bg-popover shadow-md", badgeSide)}
         >
           {shownRefusal ?? refusalText}
         </Badge>
@@ -296,6 +307,7 @@ export function GraphConnectionLine(props: ConnectionLineComponentProps) {
   const nodes = useStore((state) => state.nodes);
   const flow = useStore((state) => state.domNode);
   const transform = useStore((state) => state.transform);
+  const width = useStore((state) => state.width);
   const { acceptsPinDrop, connectEndMode, connectionLineKind, connectionRefusal, pinCompatibility, pinConversionLabel, pinDisplayType } = useGraphEditorContext();
   const fromNodeId = props.fromNode.id;
   const fromPinId = props.fromHandle.id;
@@ -361,6 +373,7 @@ export function GraphConnectionLine(props: ConnectionLineComponentProps) {
       pinDisplayType={pinDisplayType}
       root={flow ?? document}
       origin={origin ? { x: origin.left, y: origin.top } : undefined}
+      width={width}
       zoom={transform[2]}
       transform={transform}
       connectEndMode={connectEndMode}

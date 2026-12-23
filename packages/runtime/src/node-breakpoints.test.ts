@@ -133,6 +133,47 @@ describe("node breakpoints", () => {
     } finally { scenario.stop(); }
   });
 
+  it.each([
+    ["no object was followed", null],
+    ["the editor followed the object then, and another one since", "hero-1"],
+  ])("keep the frame of a run that began in an earlier tick and stopped after a Delay, when %s", async (_name, followed) => {
+    const waiting = compileClassScript({
+      registry,
+      classId: "Hero",
+      compile: { instrumentExecutionTrace: true },
+      graph: {
+        id: "event-graph",
+        kind: "event",
+        nodes: [
+          graphNode(registry, "tick", "flow.event.tick"),
+          graphNode(registry, "once", "flow.doOnce"),
+          graphNode(registry, "wait", "timers.delay", { "default:duration": 0.05 }),
+          log("logA", "a"),
+          log("logB", "b"),
+        ],
+        edges: [
+          wire("tick", "execOut", "once", "execIn"), wire("once", "then", "wait", "execIn"),
+          wire("wait", "execOut", "logA", "execIn"), wire("logA", "execOut", "logB", "execIn"),
+        ],
+      },
+    });
+    const target = { kind: "class" as const, classId: "Hero" };
+    const scenario = await startGraphScenario({ scripts: [waiting], actors: heroes, runtime: { breakpoints: [at("logB")] } });
+    try {
+      if (followed) scenario.runtime.applyDebugObserve(target, followed);
+      await scenario.tick();
+      if (followed) scenario.runtime.applyDebugObserve(target, "hero-2");
+      for (let tick = 0; tick < 12 && pauses(scenario.commands).length === 0; tick += 1) await scenario.tick();
+      expect(pauses(scenario.commands)).toEqual([expect.objectContaining({ nodeId: "logB", instanceId: "hero-1" })]);
+      scenario.runtime.applyDebugObserve(target, "hero-1");
+      const trace = scenario.commands.flatMap((command) => command.type === "executionTrace" ? [command] : []).at(-1);
+      expect(trace).toMatchObject({ instanceId: "hero-1" });
+      expect(trace?.steps?.map(([, nodeId, via]) => [nodeId, via])).toEqual(expect.arrayContaining([
+        ["logA", "wait.execOut->logA.execIn"], ["logB", "logA.execOut->logB.execIn"],
+      ]));
+    } finally { scenario.stop(); }
+  });
+
   it("drop a kept stop frame once the next tick ends", async () => {
     const scenario = await startGraphScenario({
       scripts: [heroScript()],

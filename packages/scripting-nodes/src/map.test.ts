@@ -249,6 +249,24 @@ describe("value comparison helpers", () => {
     __valueIndexOf(list: readonly unknown[], value: unknown): number;
   };
 
+  it("find a key another module put in a Map of the same size", () => {
+    const load = () => new Function(`${VALUE_HELPERS} return { __storedKey, __mapSetVal, __mapDelVal };`)() as {
+      __storedKey(map: Map<unknown, unknown>, key: unknown): unknown;
+      __mapSetVal(map: Map<unknown, unknown>, key: unknown, value: unknown): void;
+      __mapDelVal(map: Map<unknown, unknown>, key: unknown): boolean;
+    };
+    const [one, other] = [load(), load()];
+    const map = new Map<unknown, unknown>();
+    one.__mapSetVal(map, { x: 1, y: 0, z: 0 }, "first");
+
+    expect(other.__mapDelVal(map, { x: 1, y: 0, z: 0 })).toBe(true);
+    other.__mapSetVal(map, { x: 2, y: 0, z: 0 }, "second");
+
+    expect(map.get(one.__storedKey(map, { x: 2, y: 0, z: 0 }))).toBe("second");
+    one.__mapSetVal(map, { x: 2, y: 0, z: 0 }, "third");
+    expect([...map]).toEqual([[{ x: 2, y: 0, z: 0 }, "third"]]);
+  });
+
   it("compares Map-typed Structure fields entry by entry, with value-type keys", () => {
     const loadout = (ammo: number, slot = { x: 1, y: 0 }) => ({ Name: "Rifle", Ammo: new Map([["clip", ammo]]), Slots: new Map([[slot, "primary"]]) });
 

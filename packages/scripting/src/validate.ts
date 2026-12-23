@@ -10,7 +10,7 @@ import {
   type TypeContext,
   type ValidateOptions,
 } from "./type-context";
-import { acceptsObjectReference, isAssignable, pinTypeEquals, type PinType } from "./types";
+import { acceptsObjectReference, isAssignable, pinTypeEquals, type ClassHierarchy, type PinType } from "./types";
 import { graphNodeTitle, isWritableVariableOutput } from "./variable-references";
 import {
   isClassConstraintTypeId,
@@ -945,6 +945,7 @@ function validateMemberBindings(
             : `Local variables "${previous}" and "${local.name}" compile to the same name. Rename one of them.`,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
+        memberId: local.id,
       }),
     );
   }
@@ -963,6 +964,7 @@ function validateMemberBindings(
             message: `"${member.name}" uses a Class that is not in this project. Choose another Class for it.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
+            memberId: member.id,
           }),
         );
       }
@@ -1044,6 +1046,23 @@ function validateMemberBindings(
           diagnostic({
             code: "member.missing_variable",
             message: `Local variable "${found.name}" belongs to another function. Choose a variable of this function, or delete the node.`,
+            assetGuid: ctx.assetGuid,
+            graphId: graph.id,
+            nodeId: node.id,
+          }),
+        );
+      } else if (
+        // A node without a Target uses Self's variable; one pasted from another Class names a variable Self does not have.
+        !local && node.properties.implicitSelf === true && ctx.classId && ctx.hierarchy && found.classId !== ctx.classId &&
+        selfOutsideClasses(
+          members.flatMap((member) => member.kind === "variable" && member.id === variableId && member.classId ? [member.classId] : []),
+          ctx.classId, ctx.hierarchy,
+        )
+      ) {
+        out.push(
+          diagnostic({
+            code: "member.missing_variable",
+            message: `${classLabel(ctx.classId)} does not have the variable ${found.name} of ${classLabel(stringProp(node.properties, "classId") ?? found.classId)}. Choose another variable or delete the node`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,
@@ -1164,6 +1183,7 @@ function validateMemberDeclarations(
   const at = (member: ClassMemberSymbol) => ({
     assetGuid: ctx.assetGuid,
     graphId: member.kind === "function" && graphIds.has(member.id) ? member.id : (graphs[0]?.id ?? ""),
+    memberId: member.id,
   });
   const label = (id: string) => classDisplayLabel(ctx, id);
   const named = (member: ClassMemberSymbol) =>
@@ -1269,6 +1289,7 @@ function validateFunctionNames(graphs: readonly LogicGraph[], ctx: TypeContext):
         : `Functions "${other}" and "${member.name}" compile to the same name "${ident}". Rename one of them.`,
       assetGuid: ctx.assetGuid,
       graphId: graphs[0]?.id ?? "",
+      memberId: member.id,
     })];
   });
 }
@@ -1310,11 +1331,12 @@ function validateDispatcherDeclarations(
             : `Event Dispatchers "${other.name}" and "${member.name}" compile to the same name "${ident}"; rename one of them`,
         assetGuid: ctx.assetGuid,
         graphId,
+        memberId: member.id,
       }),
     );
   });
 
-  const staleDelegate = (label: string, row: VariableTypeSpec) => {
+  const staleDelegate = (memberId: string, label: string, row: VariableTypeSpec) => {
     if (row.typeId !== "delegate") return;
     const source = parseDelegateSignatureSource(row.typeClassId);
     if (!source) return;
@@ -1335,13 +1357,14 @@ function validateDispatcherDeclarations(
         message: `Delegate "${label}" copies the inputs of ${source.name} of ${classDisplayLabel(ctx, source.classId)}, which have changed. Choose its Signature again.`,
         assetGuid: ctx.assetGuid,
         graphId,
+        memberId,
       }),
     );
   };
   for (const member of members) {
     if (!own(member)) continue;
-    staleDelegate(member.name, member);
-    for (const row of member.pins ?? []) staleDelegate(`${member.name}: ${row.name}`, row);
+    staleDelegate(member.id, member.name, member);
+    for (const row of member.pins ?? []) staleDelegate(member.id, `${member.name}: ${row.name}`, row);
   }
   return out;
 }
@@ -1389,6 +1412,7 @@ function validateInterfaceAndOverrides(
   const at = (member?: ClassMemberSymbol) => ({
     assetGuid: ctx.assetGuid,
     graphId: member && graphIds.has(member.id) ? member.id : eventGraphId,
+    ...(member ? { memberId: member.id } : {}),
   });
   const label = (classId: string | undefined) => (classId ? classDisplayLabel(ctx, classId) : "This Class");
   const functions = (ctx.members ?? []).filter((member) => member.kind === "function");
@@ -1503,7 +1527,7 @@ function validateFunctionExecPins(
           : `Function "${member.name}" needs an exec input and an exec output; only a Pure function can leave them out. Add the missing exec pin, or turn on Pure.`,
         assetGuid: ctx.assetGuid,
         graphId: graph?.id ?? member.id,
-        ...(endpoint ? { nodeId: endpoint.id } : {}),
+        ...(endpoint ? { nodeId: endpoint.id } : { memberId: member.id }),
       }),
     );
   }
@@ -1552,9 +1576,10 @@ function reportTypeGuid(
   graphId: string,
   kind: "structRef" | "enumRef",
   guid: string | undefined,
-  nodeId?: string,
-  pinId?: string,
+  /** The node (and pin) that uses the type, or the variable declared with it. */
+  at: { nodeId?: string; pinId?: string; member?: ClassMemberSymbol },
 ): void {
+  const { nodeId, pinId, member } = at;
   const unboundCode =
     kind === "structRef" ? "type.unbound_struct" : "type.unbound_enum";
   const label = kind === "structRef" ? "Structure" : "Enum";
@@ -1562,11 +1587,14 @@ function reportTypeGuid(
     out.push(
       diagnostic({
         code: unboundCode,
-        message: `No ${label} is chosen here. Choose one in the Inspector.`,
+        message: member
+          ? `"${member.name}" has no ${label} chosen. Choose one in the Inspector.`
+          : `No ${label} is chosen here. Choose one in the Inspector.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId,
         pinId,
+        memberId: member?.id,
       }),
     );
     return;
@@ -1575,11 +1603,14 @@ function reportTypeGuid(
     out.push(
       diagnostic({
         code: "ref.unknown_guid",
-        message: `The ${label} used here is no longer in this project. Choose another ${label}, or delete what uses it.`,
+        message: member
+          ? `"${member.name}" uses ${kind === "enumRef" ? "an" : "a"} ${label} that is no longer in this project. Choose another ${label} for it, or delete it.`
+          : `The ${label} used here is no longer in this project. Choose another ${label}, or delete what uses it.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId,
         pinId,
+        memberId: member?.id,
       }),
     );
   }
@@ -1611,6 +1642,7 @@ function validateMemberTypes(
           message: `"${member.name}" has a type this editor does not know. Choose another type for it.`,
           assetGuid: ctx.assetGuid,
           graphId,
+          memberId: member.id,
         }),
       );
     }
@@ -1621,6 +1653,7 @@ function validateMemberTypes(
       graphId,
       member.typeId === "struct" ? "structRef" : "enumRef",
       member.typeClassId?.trim() || undefined,
+      { member },
     );
   }
   return out;
@@ -1640,16 +1673,16 @@ function validateTypeRefs(
         graph.id,
         typeId === "struct" ? "structRef" : "enumRef",
         stringProp(node.properties, "typeClassId"),
-        node.id,
+        { nodeId: node.id },
       );
     }
     const structGuid = stringProp(node.properties, "structGuid");
     if (STRUCT_TYPED_NODE_IDS.has(node.typeId)) {
-      reportTypeGuid(out, ctx, graph.id, "structRef", structGuid, node.id);
+      reportTypeGuid(out, ctx, graph.id, "structRef", structGuid, { nodeId: node.id });
     }
     const enumGuid = stringProp(node.properties, "enumGuid");
     if (ENUM_TYPED_NODE_IDS.has(node.typeId)) {
-      reportTypeGuid(out, ctx, graph.id, "enumRef", enumGuid, node.id);
+      reportTypeGuid(out, ctx, graph.id, "enumRef", enumGuid, { nodeId: node.id });
     }
     for (const pin of node.pins) {
       if (pin.type.kind === "structRef" || pin.type.kind === "enumRef") {
@@ -1659,8 +1692,7 @@ function validateTypeRefs(
           graph.id,
           pin.type.kind,
           pin.type.guid.trim() || undefined,
-          node.id,
-          pin.id,
+          { nodeId: node.id, pinId: pin.id },
         );
       }
     }
@@ -1748,10 +1780,16 @@ function selfOutsidePinClass(pin: GraphPin, ctx: TypeContext): string | null {
   const { classId, hierarchy } = ctx;
   if (!classId || !hierarchy || pin.type.kind !== "objectRef") return null;
   const accepted = [pin.type.classId, ...(pin.accepts ?? []).flatMap((type) => type.kind === "objectRef" ? [type.classId] : [])];
+  const outside = selfOutsideClasses(accepted, classId, hierarchy);
+  return outside && humanizePropertyLabel(outside);
+}
+
+/** The first class of `accepted` when `classId` is none of them and extends none; null when it does, or the hierarchy does not know them. */
+function selfOutsideClasses(accepted: readonly string[], classId: string, hierarchy: ClassHierarchy): string | null {
   if (accepted.includes("Object") || !hierarchy.isSubclassOf(classId, "Object")) return null;
   const known = accepted.filter((accepts) => hierarchy.isSubclassOf(accepts, "Object"));
   if (known.length === 0 || known.some((accepts) => hierarchy.isSubclassOf(classId, accepts))) return null;
-  return humanizePropertyLabel(known[0]!);
+  return known[0]!;
 }
 
 /** "a Vector2", "an Int". */
@@ -2017,9 +2055,14 @@ function validateUnknownNodeTypes(
     }));
 }
 
+/** What each pin of a node typed by an Enum or Structure is of it: the pin's id is the member's, which a message leaves out. */
+const MEMBER_PIN_OF: Readonly<Record<string, string>> = {
+  "enum.switch": "a case", "enum.select": "an option", "struct.make": "a field", "struct.break": "a field", "struct.setMembers": "a field",
+};
+
 /**
  * Saved wires that name a pin their node lacks (`LogicGraph.droppedEdges`): loading leaves them out, so they carry
- * nothing. An error for an execution wire (the node after it never runs from there) or a wire into a required input,
+ * nothing and the canvas does not draw them; Refresh Node on either node removes them. An error for an execution wire (the node after it never runs from there) or a wire into a required input,
  * else a warning (the input reads its default). A wire at a node of an unknown type is reported with that node.
  */
 function validateDroppedEdges(graph: LogicGraph, ctx: TypeContext, registry: ValidateOptions["registry"]): Diagnostic[] {
@@ -2038,11 +2081,13 @@ function validateDroppedEdges(graph: LogicGraph, ctx: TypeContext, registry: Val
       && (tp.mustBeSet === true || tp.requiredToRun !== undefined || tp.reference === "required" || tp.subject === true);
     const from = nodeTitle(source, registry);
     const to = nodeTitle(target, registry);
-    const [owner, missing] = tp ? [from, edge.sourcePinId] : [to, edge.targetPinId];
-    const named = `names pin "${missing}", which ${owner} does not have`;
+    const [owner, ownerTitle, missing] = tp ? [source, from, edge.sourcePinId] : [target, to, edge.targetPinId];
+    const member = MEMBER_PIN_OF[owner.typeId];
+    const named = member ? `is of ${member} ${ownerTitle} no longer has` : `names pin "${missing}", which ${ownerTitle} does not have`;
+    const remedy = "Choose Refresh Node on either node to remove the wire, then connect the pins you want.";
     const message = exec
-      ? `The execution wire from ${from} to ${to} ${named}, so ${to} never runs from it. Reconnect the wire to an existing pin, or delete it.`
-      : `The wire from ${from} to ${to}${tp ? ` input "${humanizePropertyLabel(tp.name)}"` : ""} ${named}, so ${to} reads ${required ? "nothing" : "its default"} there. Reconnect the wire to an existing pin, or delete it.`;
+      ? `The execution wire from ${from} to ${to} ${named}, so ${to} never runs from it. ${remedy}`
+      : `The wire from ${from} to ${to}${tp ? ` input "${humanizePropertyLabel(tp.name)}"` : ""} ${named}, so ${to} reads ${required ? "nothing" : "its default"} there. ${remedy}`;
     out.push(diagnostic({
       severity: exec || required ? "error" : "warning",
       code: "ref.missing_pin",

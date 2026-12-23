@@ -270,10 +270,10 @@ describe("GraphEditor display caching", () => {
       expect(graph.onChange).not.toHaveBeenCalled();
     });
 
-    it("shows moved and removed nodes and changed wires, and keeps the node selection", () => {
+    it("shows moved and removed nodes and changed wires, and keeps the nodes and wires selected", () => {
       const graph = renderChain();
       act(() => graph.state().onNodesChange!([{ id: "n1", type: "select", selected: true }]));
-      act(() => graph.state().onEdgesChange!([{ id: "e2", type: "select", selected: true }]));
+      act(() => graph.state().onEdgesChange!(["e0", "e2"].map((id) => ({ id, type: "select" as const, selected: true }))));
       const edited = structuredClone(graph.original);
       edited.nodes[3]!.position = { x: 900, y: 400 };
       edited.nodes.splice(19, 1);
@@ -285,8 +285,8 @@ describe("GraphEditor display caching", () => {
       expect(nodes.find((node) => node.id === "n3")!.position).toEqual({ x: 900, y: 400 });
       expect(nodes.filter((node) => node.selected).map((node) => node.id)).toEqual(["n1"]);
       expect(edges.map((edge) => [edge.id, edge.target])).toEqual(edited.edges.map((edge) => [edge.id, edge.target]));
-      // As before, a refresh from the document drops the wire selection.
-      expect(edges.some((edge) => edge.selected)).toBe(false);
+      // One of the selected wires changed its end, the other nothing.
+      expect(edges.filter((edge) => edge.selected).map((edge) => edge.id)).toEqual(["e0", "e2"]);
     });
   });
 });

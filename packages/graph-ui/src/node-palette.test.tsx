@@ -69,6 +69,46 @@ describe("NodePalette", () => {
     return [...paletteItems()].map((el) => el.getAttribute("data-testid"));
   }
 
+  it("does not blame Context Sensitive for a node the chosen category hides", () => {
+    const listed: PaletteNode = { id: "actors.location", title: "Get Actor Location", category: "Actor", pins: [execOut] };
+    const hidden: PaletteNode = { id: "math.hidden", title: "Get Actor Angle", category: "Math", pins: [execOut], outOfContext: true };
+    const math: PaletteNode = { id: "math.add", title: "Add", category: "Math", pins: [execOut] };
+    const { getByPlaceholderText, getByTestId, queryByTestId, getByText } = render(
+      <NodePalette open onOpenChange={() => {}} onAddNode={() => {}} presentation="panel" paletteNodes={[listed, hidden, math]} />,
+    );
+    fireEvent.click(getByTestId("node-palette-sidebar-Math"));
+    fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "location" } });
+    expect(getByText("No matches")).toBeTruthy();
+    expect(queryByTestId("node-palette-hidden")).toBeNull();
+    fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "actor angle" } });
+    expect(getByTestId("node-palette-hidden").querySelector("p")!.textContent).toBe("Context Sensitive hides Get Actor Angle.");
+  });
+
+  it("names the node Context Sensitive hides from a search, and turns it off", () => {
+    // Pure nodes have no exec pin, so a wire dragged from one does not list them.
+    const pure = (id: string, title: string): PaletteNode => ({ id, title, category: "Actor", pins: [{ ...stringIn, id: "value", direction: "out" }] });
+    const { getByPlaceholderText, getByRole, getByTestId, queryByTestId, getByText } = render(
+      <NodePalette
+        open onOpenChange={() => {}} onAddNode={() => {}} filterPin={execOut}
+        paletteNodes={[log, pure("actors.all", "Get All Actors of Class"), pure("actors.allTagged", "Get All Actors with Tag")]}
+      />,
+    );
+    const search = getByPlaceholderText("Search nodes");
+    fireEvent.change(search, { target: { value: "no such node" } });
+    expect(getByText("No matches")).toBeTruthy();
+    expect(queryByTestId("node-palette-hidden")).toBeNull();
+    fireEvent.change(search, { target: { value: "get all actors of class" } });
+    expect(getByTestId("node-palette-hidden").querySelector("p")!.textContent).toBe("Context Sensitive hides Get All Actors of Class.");
+    fireEvent.change(search, { target: { value: "get all actors" } });
+    expect(getByTestId("node-palette-hidden").querySelector("p")!.textContent).toMatch(/ and 1 other node\.$/);
+    expect(itemIds()).toEqual([]);
+
+    fireEvent.click(getByRole("button", { name: "Turn Off Context Sensitive" }));
+    expect(getByTestId("node-palette-context-sensitive").getAttribute("aria-checked")).toBe("false");
+    expect(itemIds().sort()).toEqual(["node-palette-item-actors.all", "node-palette-item-actors.allTagged"]);
+    expect(document.activeElement).toBe(search);
+  });
+
   it("retains node contracts and selection when finding a node through its alias", () => {
     const onAddNode = vi.fn();
     const node = { ...log, description: "Changes only this running session.", searchAliases: ["session output"] };

@@ -1175,7 +1175,13 @@ export function GraphPanel(
   }, [activeFunctionId, classId, dataAssets, doc, documentActions, documentId, graph, graphContent]);
   commitConversionRef.current = commitCanvasGraph;
   // Add Pin, Convert to <Type> wires and the pin menu, each one change through the canvas's commit.
-  const pinActions = useScriptGraphPinActions({ graph, commit: commitCanvasGraph, hierarchy, refreshNodes });
+  const pinActions = useScriptGraphPinActions({
+    graph,
+    storedEdges: (activeFunctionId ? graphContent?.functionGraphs?.[activeFunctionId] : graphContent)?.edges,
+    commit: commitCanvasGraph,
+    hierarchy,
+    refreshNodes,
+  });
   // A wire of another type onto a Make Array or Make Map holding values asks before retyping it.
   const containerRetype = useMakeContainerRetype({ graph, commit: commitCanvasGraph, hierarchy, pinTypeNames });
   // A pin's menu: the pin actions (none on a read-only canvas), then Watch Pin for a pin the node

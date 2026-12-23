@@ -17,7 +17,7 @@ import type { GraphFormatLayout } from "./format-layout";
 import type { PinCompatibilityRule } from "./graph-connect";
 import { estimateGraphNodeSize } from "./graph-virtualize";
 import { treeNodeTypes } from "./tree-node";
-import { animGraphEdgeTypes } from "./anim-graph-nodes";
+import { animGraphEdgeTypes, animGraphNodeTypes } from "./anim-graph-nodes";
 import { nodeRoleClass, type NodeVisualRole } from "./node-theme";
 import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
 import { getAddNodeHistory } from "./add-node-history";
@@ -2975,6 +2975,65 @@ describe("GraphEditor", () => {
     } finally {
       restoreLayout();
     }
+  });
+
+  it.each([["editable", false], ["read-only", true]])("selects a state tapped on one of its sides while Tap to Connect Pins is off (%s)", (_label, readOnly) => {
+    const { container } = render(
+      <GraphEditor
+        initialGraph={{ nodes: [{ id: "run", type: "anim.state", position: { x: 0, y: 0 }, data: { title: "Run" } }], edges: [] }}
+        nodeTypes={animGraphNodeTypes}
+        edgeTypes={animGraphEdgeTypes}
+        connectionMode="loose"
+        readOnly={readOnly}
+      />,
+    );
+    fireEvent.click(container.querySelector('[data-id="run"] [data-handleid="left-in"]')!);
+    expect(container.querySelector('.react-flow__node[data-id="run"]')!.classList.contains("selected")).toBe(true);
+  });
+
+  it("builds a transition from the first state whose side is tapped to the second", () => {
+    const onChange = vi.fn();
+    const connectDraggedToNode = (drag: GraphNodeDrag) => drag.toNodeId === "any" ? null : {
+      source: drag.fromNodeId, target: drag.toNodeId, sourceHandle: drag.fromHandleId, targetHandle: drag.toHandleId!.replace("-out", "-in"),
+    };
+    const { container } = renderTapToConnect(
+      <GraphEditor
+        initialGraph={{
+          nodes: [
+            { id: "idle", type: "anim.state", position: { x: 0, y: 0 }, data: { title: "Idle" } },
+            { id: "run", type: "anim.state", position: { x: 300, y: 0 }, data: { title: "Run" } },
+            { id: "any", type: "anim.alias", position: { x: 600, y: 0 }, data: { title: "Any" } },
+          ],
+          edges: [],
+        }}
+        nodeTypes={animGraphNodeTypes}
+        edgeTypes={animGraphEdgeTypes}
+        connectionMode="loose"
+        connectDraggedToNode={connectDraggedToNode}
+        onChange={onChange}
+      />,
+    );
+    const side = (node: string, handle: string) => container.querySelector(`[data-id="${node}"] [data-handleid="${handle}"]`)!;
+    const chosen = () => [...container.querySelectorAll("[data-chosen]")].map((handle) => handle.getAttribute("data-handleid"));
+
+    // Another side of the same state replaces the chosen one, and the same side again drops it.
+    fireEvent.click(side("run", "top-in"));
+    expect(chosen()).toEqual(["top-out"]);
+    fireEvent.click(side("run", "left-out"));
+    expect(chosen()).toEqual(["left-out"]);
+    fireEvent.click(side("run", "left-in"));
+    expect(chosen()).toEqual([]);
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Nothing enters the alias, so the side stays chosen for the next tap.
+    fireEvent.click(side("run", "left-out"));
+    fireEvent.click(side("any", "left-out"));
+    expect(chosen()).toEqual(["left-out"]);
+    fireEvent.click(side("idle", "right-in"));
+    expect(chosen()).toEqual([]);
+    expect((onChange.mock.lastCall![0] as GraphDocument).edges).toEqual([
+      expect.objectContaining({ source: "run", sourceHandle: "left-out", target: "idle", targetHandle: "right-in" }),
+    ]);
   });
 
   it("breaks the dragged pin's wires without opening Add Node on a near release in zone-add-node mode", () => {

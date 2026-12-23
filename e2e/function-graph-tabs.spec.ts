@@ -29,6 +29,17 @@ test.describe("Class function graphs", () => {
     await expect(dockTab(page, "Event Graph")).toHaveCount(1);
     await expect(dockTab(page, "Jump")).toHaveCount(1);
 
+    // Focus fills the space with the tab in use, and its graphs stay reachable.
+    const activeTab = page.locator(".dv-active-tab").filter({ hasText: /^Jump$/ });
+    await expect(activeTab).toHaveCount(1);
+    await page.getByTestId("focus-layout").click();
+    await expect(page.getByTestId("my-class-panel")).toHaveCount(0);
+    await expect(activeTab).toHaveCount(1);
+    await expect(dockTab(page, "Event Graph")).toHaveCount(1);
+    await expect(dockTab(page, "Prefab")).toHaveCount(0);
+    await page.getByTestId("focus-layout").click();
+    await expect(page.getByTestId("my-class-panel")).toBeVisible();
+
     // Event Graph stays open; selecting the function again reuses its tab.
     await dockTab(page, "Event Graph").click();
     await expect(
@@ -84,6 +95,28 @@ test.describe("Class function graphs", () => {
         return Math.abs(sourceY - execY) < Math.abs(sourceY - oldRowY) / 2;
       })
       .toBe(true);
+  });
+
+  test("keep room for a Structure input's name beside its long type", async ({ page }) => {
+    await openTestProject(page);
+    await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
+    await expect(page.getByTestId("my-class-panel")).toBeVisible({ timeout: 15_000 });
+    await addFunction(page, "Hit");
+    await page.getByTestId("class-fn-in-add").click();
+    await page.getByTestId("class-fn-in-add-menu").getByTestId("search-item-struct").click();
+    const name = page.locator('[data-testid^="class-fn-in-p_"][data-testid$="-name"]');
+    const boxOf = async (suffix: string) =>
+      (await page.locator(`[data-testid^="class-fn-in-p_"][data-testid$="-${suffix}"]`).boundingBox())!;
+    // The new row's name is open for typing.
+    await expect(name).toBeFocused();
+    expect((await boxOf("name")).width).toBeGreaterThan(80);
+    await page.keyboard.type("Damage");
+    await page.keyboard.press("Enter");
+    await expect(name).toHaveText("Damage");
+    const [label, type, up] = [await boxOf("name"), await boxOf("type"), await boxOf("move-up")];
+    expect(label.width).toBeGreaterThan(50);
+    expect(label.x + label.width).toBeLessThanOrEqual(type.x);
+    expect(type.x + type.width).toBeLessThanOrEqual(up.x);
   });
 
   test("add a pin of a wire's type where it is dropped on the Output node's body", async ({ page }) => {

@@ -1,4 +1,6 @@
 import {
+  BT_LAYOUT_NODE_HEIGHT,
+  BT_LAYOUT_NODE_WIDTH,
   applyNodePositions,
   canReparentNode,
   createDefaultBehaviourTree,
@@ -11,6 +13,27 @@ import type { SerializedGraph } from "@haptic/core";
 /** The tree a Behaviour Tree document body holds, or a new default tree when it holds none. */
 export function asTree(payload: Record<string, unknown>): BehaviourTreeDocument {
   return parseBehaviourTreeDocument(payload) ?? createDefaultBehaviourTree();
+}
+
+/**
+ * The tree with a node just added as the last child of `parentId` drawn right of its siblings, clear of other nodes:
+ * children run from left to right, so drawn among them it would change places on the next edit.
+ */
+function placeLastChild(tree: BehaviourTreeDocument, nodeId: string, parentId: string): BehaviourTreeDocument {
+  const positions = tree.editorPositions ?? {};
+  const own = positions[nodeId];
+  const siblings = (tree.nodes.find((node) => node.id === parentId)?.children ?? [])
+    .flatMap((id) => id !== nodeId && positions[id] ? [positions[id]] : []);
+  const last = siblings.reduce((right, position) => (position.x > right.x ? position : right), siblings[0]!);
+  if (!own || !last || own.x > last.x) return tree;
+  const others = Object.entries(positions).flatMap(([id, position]) => id === nodeId ? [] : [position]);
+  let x = last.x + BT_LAYOUT_NODE_WIDTH;
+  for (let blocked = true; blocked;) {
+    const over = others.find((other) => Math.abs(other.x - x) < BT_LAYOUT_NODE_WIDTH && Math.abs(other.y - last.y) < BT_LAYOUT_NODE_HEIGHT);
+    blocked = over !== undefined;
+    if (over) x = over.x + BT_LAYOUT_NODE_WIDTH;
+  }
+  return { ...tree, editorPositions: { ...positions, [nodeId]: { x, y: last.y } } };
 }
 
 /**
@@ -40,6 +63,7 @@ function attachNewBehaviourTreeNodes(
         return { ...node, children: target === above?.id ? children.sort((a, b) => x(a) - x(b)) : children };
       }),
     };
+    if (target !== above?.id) tree = placeLastChild(tree, orphan.id, target);
   }
   return tree;
 }

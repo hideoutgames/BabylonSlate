@@ -37,7 +37,7 @@ export interface ScriptGraphRecorder {
 
 /** `ctx.debugTrace`: null for every instance but the followed one. */
 export interface ScriptDebugTrace {
-  /** The recorder for one graph of one asset, or null once the observation has ended. */
+  /** The recorder for one graph of one asset, or null when nothing records it. */
   graph(assetGuid: string, graphId: string): ScriptGraphRecorder | null;
 }
 
@@ -179,6 +179,15 @@ class GraphRecorder implements ScriptGraphRecorder {
     }
   }
 
+  /** Forgets everything recorded, once its sink is closed. */
+  release(): void {
+    this.nodes.clear();
+    this.edges.clear();
+    this.inputs.clear();
+    this.outputs.clear();
+    this.pending = [];
+  }
+
   /** Everything recorded since the last drain, or null when nothing ran. */
   drain(): DebugGraphTrace | null {
     if (this.nodes.size === 0 && this.edges.size === 0 && this.pending.length === 0) return null;
@@ -208,7 +217,7 @@ class GraphRecorder implements ScriptGraphRecorder {
 type StepRecord = { recorder: GraphRecorder; nodeId: string; via: string | null; values: DebugGraphTrace["values"] };
 
 /**
- * The recorders of one followed instance. A new follow gets a new sink, so a late run of the old one is ignored.
+ * The recorders of one instance, for as long as the editor follows it or for one tick. A closed sink records nothing.
  * Besides each graph's trace, it keeps the tick's visits in run order across graphs (`drainSteps`).
  */
 export class ExecutionTraceSink implements ScriptDebugTrace, StepLog {
@@ -304,25 +313,89 @@ export class ExecutionTraceSink implements ScriptDebugTrace, StepLog {
 
   close(): void {
     this.closed = true;
+    // An object keeps its last sink and recorders until its next run, so they let go of what they recorded.
+    for (const byGraph of this.recorders.values()) for (const recorder of byGraph.values()) recorder.release();
     this.recorders.clear();
+    this.steps = [];
+    this.latest.clear();
+    this.pendingVia.clear();
+    this.stepTexts.clear();
   }
 }
 
 /** The most objects one tick records for a breakpoint stop; the runs of later ones that tick are not recorded. */
 export const DEBUG_FRAME_OBJECTS_PER_TICK = 256;
 
-/** One object's `ctx.debugTrace` while breakpoints are set and the editor does not follow it. */
-class FrameTrace implements ScriptDebugTrace {
-  /** This tick's recording, made when the object first runs a graph of an asset with a breakpoint. */
+/**
+ * One object's `ctx.debugTrace`. Its graphs' recorders are looked up once per run, and a run can wait across ticks,
+ * so each probe goes to the sink that records the object now: the editor's when it follows the object, else this
+ * tick's when the graph's asset has a breakpoint.
+ */
+class ObjectTrace implements ScriptDebugTrace {
+  /** Records the object while the editor follows it. */
+  followed: ExecutionTraceSink | null = null;
+  /** This tick's recording of an object the editor does not follow, made when it first runs a graph of an asset with a breakpoint. */
   sink: ExecutionTraceSink | null = null;
   private readonly frames: BreakpointFrameRecorder;
+  private readonly graphs = new Map<string, Map<string, ObjectGraphTrace>>();
 
   constructor(frames: BreakpointFrameRecorder) {
     this.frames = frames;
   }
 
   graph(assetGuid: string, graphId: string): ScriptGraphRecorder | null {
-    return this.frames.graphOf(this, assetGuid, graphId);
+    if (!this.followed && !this.frames.records(assetGuid)) return null;
+    let byGraph = this.graphs.get(assetGuid);
+    if (!byGraph) this.graphs.set(assetGuid, byGraph = new Map());
+    let graph = byGraph.get(graphId);
+    if (!graph) byGraph.set(graphId, graph = new ObjectGraphTrace(this, assetGuid, graphId));
+    return graph;
+  }
+
+  /** @internal */
+  sinkFor(assetGuid: string): ExecutionTraceSink | null {
+    return this.followed ?? this.frames.sinkFor(this, assetGuid);
+  }
+}
+
+/** One graph of an `ObjectTrace`: each probe goes to the graph's recorder in the sink of the moment. */
+class ObjectGraphTrace implements ScriptGraphRecorder {
+  private sink: ExecutionTraceSink | null = null;
+  private recorder: ScriptGraphRecorder | null = null;
+  private readonly trace: ObjectTrace;
+  private readonly assetGuid: string;
+  private readonly graphId: string;
+
+  constructor(trace: ObjectTrace, assetGuid: string, graphId: string) {
+    this.trace = trace;
+    this.assetGuid = assetGuid;
+    this.graphId = graphId;
+  }
+
+  exec(nodeId: string): void {
+    this.current()?.exec(nodeId);
+  }
+
+  edge(edgeId: string): void {
+    this.current()?.edge(edgeId);
+  }
+
+  read<T>(nodeId: string, pinId: string, value: T): T {
+    this.current()?.read(nodeId, pinId, value);
+    return value;
+  }
+
+  write(nodeId: string, pinId: string, value: unknown): void {
+    this.current()?.write(nodeId, pinId, value);
+  }
+
+  private current(): ScriptGraphRecorder | null {
+    const sink = this.trace.sinkFor(this.assetGuid);
+    if (sink !== this.sink) {
+      this.sink = sink;
+      this.recorder = sink?.graph(this.assetGuid, this.graphId) ?? null;
+    }
+    return this.recorder;
   }
 }
 
@@ -343,8 +416,8 @@ type StopFrame = {
  * own sink instead.
  */
 export class BreakpointFrameRecorder {
-  private readonly traces = new WeakMap<object, FrameTrace>();
-  private touched: FrameTrace[] = [];
+  private readonly traces = new WeakMap<object, ObjectTrace>();
+  private touched: ObjectTrace[] = [];
   private stopped: object | null = null;
   private kept: StopFrame | null = null;
   private readonly breakpoints: () => ScriptBreakpoints | null;
@@ -356,20 +429,29 @@ export class BreakpointFrameRecorder {
   /** `ctx.debugTrace` (or a tree's or State Machine's recorder) for `object`; null while no breakpoint is set. */
   traceFor(object: unknown): ScriptDebugTrace | null {
     if (object === null || typeof object !== "object" || this.breakpoints()?.empty !== false) return null;
+    return this.traceOf(object);
+  }
+
+  private traceOf(object: object): ObjectTrace {
     let trace = this.traces.get(object);
-    if (!trace) this.traces.set(object, trace = new FrameTrace(this));
+    if (!trace) this.traces.set(object, trace = new ObjectTrace(this));
     return trace;
   }
 
-  /** @internal */
-  graphOf(trace: FrameTrace, assetGuid: string, graphId: string): ScriptGraphRecorder | null {
-    if (!this.breakpoints()?.hasAsset(assetGuid)) return null;
+  /** @internal Whether a stop can show the asset's graphs: one of them has a breakpoint. */
+  records(assetGuid: string): boolean {
+    return this.breakpoints()?.hasAsset(assetGuid) === true;
+  }
+
+  /** @internal This tick's sink of an object the editor does not follow. */
+  sinkFor(trace: ObjectTrace, assetGuid: string): ExecutionTraceSink | null {
+    if (!this.records(assetGuid)) return null;
     if (!trace.sink) {
       if (this.touched.length >= DEBUG_FRAME_OBJECTS_PER_TICK) return null;
       trace.sink = new ExecutionTraceSink();
       this.touched.push(trace);
     }
-    return trace.sink.graph(assetGuid, graphId);
+    return trace.sink;
   }
 
   /** A breakpoint stopped `object` (the first hit of the tick): its recording is kept when the tick ends. */
@@ -378,15 +460,24 @@ export class BreakpointFrameRecorder {
   }
 
   /**
-   * The editor follows `object` from now on: its recording so far this tick, if any, which goes on in the
-   * same sink, so a follow that starts mid-tick loses nothing.
+   * The editor follows `object` from now on. Its recording so far this tick, if any, goes on in the same sink, so
+   * a follow that starts mid-tick loses nothing, and neither does a run under way.
    */
-  adopt(object: object): ExecutionTraceSink | null {
-    const trace = this.traces.get(object);
-    const sink = trace?.sink ?? null;
-    if (trace) trace.sink = null;
+  follow(object: object): { trace: ScriptDebugTrace; sink: ExecutionTraceSink } {
+    const trace = this.traceOf(object);
+    const sink = trace.sink ?? new ExecutionTraceSink();
+    trace.followed = sink;
+    trace.sink = null;
     if (this.stopped === object) this.stopped = null;
-    return sink;
+    return { trace, sink };
+  }
+
+  /** The editor follows `object` no more; its runs under way record for a stop like any other's. */
+  unfollow(object: object): void {
+    const trace = this.traces.get(object);
+    if (!trace?.followed) return;
+    trace.followed.close();
+    trace.followed = null;
   }
 
   /** The tick ended: keep the stopped object's recording, drop every other one and any frame kept before. */
@@ -516,8 +607,8 @@ function sameComponentRoster(world: World, target: DebugObserveTarget, sent: Rea
 export interface ScriptDebugObserverHost {
   world(): World;
   emit(command: CommandMessage): void;
-  /** Routes `ctx.debugTrace` to `sink` for runs on `object`; null removes it. */
-  setDebugTrace(object: EngineObject | null, sink: ScriptDebugTrace | null): void;
+  /** Routes `ctx.debugTrace` to `trace` for runs on `object`; null removes it. */
+  setDebugTrace(object: EngineObject | null, trace: ScriptDebugTrace | null): void;
   /** The session's breakpoints, which decide what the stop frame recorder records. */
   breakpoints(): ScriptBreakpoints | null;
 }
@@ -613,13 +704,14 @@ export class ScriptDebugObserver {
   }
 
   private follow(object: EngineObject | null): void {
-    this.sink?.close();
+    if (this.followed) this.frames.unfollow(this.followed);
     this.followed = object;
     // A follow that starts mid-tick carries on the recording the stop frame recorder began.
-    this.sink = object ? this.frames.adopt(object) ?? new ExecutionTraceSink() : null;
+    const follow = object ? this.frames.follow(object) : null;
+    this.sink = follow?.sink ?? null;
     this.variableTexts = new Map();
     this.variablesRevision = Number.NaN;
-    this.host.setDebugTrace(object, this.sink);
+    this.host.setDebugTrace(object, follow?.trace ?? null);
   }
 
   /** The editor followed the object a breakpoint stopped: send the frame it stopped in, which no follow recorded. */
