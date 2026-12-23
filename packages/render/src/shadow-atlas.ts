@@ -1266,7 +1266,10 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
    * refresh in this Engine frame found (`refreshCascades`), holds what a redraw would draw everywhere else.
    */
   redrawArea(cascade: number): CascadeArea | null {
-    return this.redraws.area(cascade);
+    const area = this.redraws.area(cascade);
+    // The bind fits each cascade's depth range to the casters' bounds: where a caster at their edge moved, every texel is
+    // stored in another range than the one the rest of the tile holds.
+    return area && this.views[cascade]!.equals(this.getCascadeTransformMatrix(cascade)!) ? area : null;
   }
 
   /**

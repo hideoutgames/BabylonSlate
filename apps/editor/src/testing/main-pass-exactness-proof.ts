@@ -616,6 +616,8 @@ export async function runMainPassExactnessProof(options: {
     for (let step = 0; step < 10; step++) {
       const angle = step * 0.7, radius = step === 5 ? 10 : 110;
       box.position.set(40 + radius * Math.cos(angle), step === 5 ? 60 : 120 + 12 * step, 280 + radius * Math.sin(angle));
+      // Above every other caster for a step: the depth range the sun's cascades are fitted to moves, and moves back.
+      if (step === 7) box.position.y = 900;
       box.rotation.y += 0.25;
       rig.arm.position = new Vector3(9 * step, 2, 5 * step);
       await settledFrame();

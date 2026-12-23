@@ -1344,7 +1344,7 @@ export class ShadowMapRefresh {
    */
   private changedCascades(generator: AtlasCascadedShadowGenerator): number {
     const tiles = this.tileChanges, areas = this.tileAreas;
-    areas.length = 0;
+    areas.fill(null);
     if (this.cascadesEverywhere) return ALL_CASCADES;
     const count = generator.numCascades;
     let cascades = this.cascadeChanges;
@@ -1442,10 +1442,10 @@ export class ShadowMapRefresh {
     if (skipped !== undefined) {
       this.cascadeSkipped.delete(map);
       quiet = !state.changed && this.changeCursor() === skipped;
-      // What the map saw is gone, so where a caster that left since stood is not known.
+      // What the map saw is gone, so where a caster that left since stood, and in which cascades, is not known.
       if (!quiet) {
+        state.changed = true;
         region.addAll();
-        this.tileChanges.addWhole();
       }
     }
     this.cascadeQuiet = quiet;
@@ -1565,9 +1565,15 @@ export class ShadowMapRefresh {
   ): boolean {
     let kept = this.localRanges.get(map);
     if (!kept) this.localRanges.set(map, (kept = { cursor: 0, members: new Map(), live: new Set(), valid: false }));
+    // The last refresh was not a local one (a clipping plane's draws every frame): what it drew may not be what this draws.
+    const wasLocal = kept.valid;
+    if (!wasLocal) {
+      region.addAll();
+      this.tileChanges.addWhole();
+    }
     const cursor = kept.cursor;
     kept.cursor = this.changeCursor();
-    let changed = false;
+    let changed = !wasLocal;
     // The visits are written over in place (`queueVisit`), and shortened after: emptied first, the list's storage would
     // be made again as it grew.
     const visits = this.localVisits;
@@ -1783,6 +1789,9 @@ export class ShadowMapRefresh {
     // Without a region, what the map saw is only noted (a quiet frame after skipped ones, `trackCascades`).
     if (region && (!entry || record.unsafe || entry.revision !== record.revision || entry.level !== level)) {
       if (entry) this.addSeen(entry, region);
+      // Its pose may have changed since the skipped frame that drew it, which counts as no change: where it was is gone.
+      else if (this.cascadeQuiet && record.unsafe && !(bounded && cutsShadowInPlace(mesh.material ?? mesh.getScene().defaultMaterial, mesh)))
+        this.addChange(region, box, false, false, reach);
       this.addChange(region, box, bounded, exact, reach);
     }
     // Every field is written below, so an entry another map or caster dropped serves as a new one.

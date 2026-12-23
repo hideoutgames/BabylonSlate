@@ -824,6 +824,7 @@ async function sharedPage() {
     const { tiles, texels } = counts;
     faces = [];
     scene.render();
+    scene.getEngine().endFrame();
     return { tiles: counts.tiles - tiles, texels: counts.texels - texels, faces };
   };
   for (let index = 0; index < 4; index++) frame();
@@ -1735,6 +1736,11 @@ describe("a sun's cascades where casters changed", () => {
     const sun = await cascadedTiles(2048);
     const { scene, material, map, controller } = sun;
     expect((sun.generator as AtlasCascadedShadowGenerator).tiles.map(({ layer, size }) => [layer, size])).toEqual([[0, SIZE], [0, SIZE]]);
+    // Holds the bounds of the casters, and so the cascades' depth range, whatever moves among them.
+    const mast = MeshBuilder.CreateBox("mast", { size: 1, height: 40 }, scene);
+    mast.position.set(14, 0, 26);
+    mast.material = material;
+    controller.setParticipation(mast, { castShadows: true });
     const [far, aside] = [-2, 8].map((x) => {
       const mesh = MeshBuilder.CreateBox(`far ${x}`, { size: 0.8 }, scene);
       mesh.position.set(x, 1, 26);
@@ -1754,11 +1760,12 @@ describe("a sun's cascades where casters changed", () => {
       const { tiles, texels } = counts;
       passes = [];
       scene.render();
+      scene.getEngine().endFrame();
       return { tiles: counts.tiles - tiles, texels: counts.texels - texels, passes };
     };
     sun.settleTiles();
     expect([sun.listed(far), sun.listed(aside)]).toEqual([[false, true], [false, true]]);
-    return { ...sun, far, aside, frame };
+    return { ...sun, far, aside, mast, frame };
   }
   it.each([true, false])("redraws a far cascade only where a caster moved while the near one is kept, whose depth the page is loaded for (tile-based GPU: %s)", async (tiled) => {
     const { scene, far, frame } = await farCasters();
@@ -1778,6 +1785,8 @@ describe("a sun's cascades where casters changed", () => {
       near.position.y += 0.1;
       return frame();
     };
+    // The near cascade was drawn before the mast joined, in another depth range.
+    move();
     // Another GPU loads nothing: each cascade redraws what moved in it.
     const parts = move();
     expect(parts.tiles).toBe(2);
@@ -1786,6 +1795,44 @@ describe("a sun's cascades where casters changed", () => {
     expect(move()).toMatchObject({ tiles: 2, texels: 2 * TILE });
     writeSceneShadowDebug(scene, "wholepages", false);
     expect(move().texels).toBeLessThan(TILE / 2);
+  });
+
+  it("redraws a cascade whole when a caster that moved changes the depth range the light fits to the casters", async () => {
+    const { far, aside, mast, generator, frame } = await farCasters();
+    mast.dispose();
+    frame();
+    const view = () => [...(generator as AtlasCascadedShadowGenerator).drawnViews[1]!.m];
+    const before = view();
+    // Above every other caster: each texel of the tile is stored in another range.
+    far.position.y += 6;
+    expect(frame()).toMatchObject({ tiles: 1, texels: TILE });
+    expect(view()).not.toEqual(before);
+    // One among the others leaves the range as it is.
+    aside.position.y += 0.1;
+    expect(frame().texels).toBeLessThan(TILE / 8);
+  });
+
+  it("redraws whole where a skinned caster stands when the view stops: the pose the last moving frame drew is not known", async () => {
+    const { scene, material, controller, camera, frame } = await farCasters();
+    const { skeleton, arm } = skinnedRig(scene);
+    const strip = skinnedStrip(scene, skeleton, "strip", [0, 0, 0, 0.3, 0, 0, 0, 0.4, 0, 0.3, 0.4, 0]);
+    strip.position.set(-2, 1, 28);
+    strip.material = material;
+    controller.setParticipation(strip, { castShadows: true });
+    controller.sync();
+    expect(followPose(strip)).toBe(true);
+    const pose = (x: number) => {
+      arm.position = new Vector3(x, 2, 0);
+      updatePoseBounds(scene);
+      return frame();
+    };
+    for (let index = 0; index < 4; index++) pose(0);
+    expect(pose(0.1).texels).toBeLessThan(TILE / 8);
+    camera.position.x += 0.5;
+    pose(-1);
+    // Still again, and the arm is elsewhere: what the frame before drew of it must go too.
+    expect(pose(0.1)).toMatchObject({ tiles: 1, texels: TILE });
+    expect(pose(0.15).texels).toBeLessThan(TILE / 8);
   });
 
   it("redraws every cascade whole for a caster that left in the frame the view stopped: where it stood is not known", async () => {

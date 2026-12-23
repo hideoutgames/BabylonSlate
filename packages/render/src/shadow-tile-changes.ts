@@ -20,7 +20,7 @@ export class ShadowTileChanges {
   private readonly rect = new Float64Array(4);
 
   begin(): void {
-    this.count = this.whole = this.views.length = 0;
+    this.count = this.whole = 0;
   }
 
   /** Adds the map's next tile: `view`, its view-projection, and its `size` in texels. */
