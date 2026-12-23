@@ -140,7 +140,7 @@ Each extension is a folder in the project's `extensions` folder:
 | `code/` | Files you create with **New Code File** or add with **Add Code File**: `.ts`, `.tsx`, `.js` or `.jsx`. |
 | `assets/` | Content for gameplay extensions. |
 
-You can edit code files in the **Edit Extension** dialog or open the folder in another code editor. Haptic reads the files again when it reloads extensions, when Play starts and when you export. A Git repository of the extension's own (`.git`) is never part of an exported extension.
+You can edit code files in the **Edit Extension** dialog or open the folder in another code editor. Haptic reads the files again when it reloads extensions, when Play starts and when you export.
 
 Files import each other with relative paths, such as `import { clamp } from "./code/math";`. You can leave out `.ts`, `.tsx`, `.js` and `.jsx`, import a `.ts` or `.tsx` file by its `.js` name, and import a folder's `index` file by the folder name. Imports of packages or of files outside the extension are not supported. Type-only imports are ignored, so they can name anything.
 
@@ -850,7 +850,7 @@ Errors stop the graph from compiling. Haptic compiles every graph when you play,
 
 ## Share extensions
 
-- **Export** offers **Export to File** (a `.hextension` file, saved as in [Saving exported files](index.md#saving-exported-files)) and **Export to Engine Extensions**. Both include every code file and the content folder.
+- **Export** offers **Export to File** (a `.hextension` file, saved as in [Saving exported files](index.md#saving-exported-files)) and **Export to Engine Extensions**. Both include every file in the extension's folder, except hidden files and folders, whose names start with a dot (such as `.git` and `.env`), and private key files (such as `id_rsa`, `.pem`, `.key`, `.p12`, `.pfx` and `.mobileprovision`). Keep passwords and keys out of the folder.
 - **Import Extension** adds a `.hextension` file. Imported extensions stay disabled until you enable them, and run only in a [trusted project](#trust-project-extensions). Replacing an installed extension asks first; its open assets then show the imported version. Deleting an extension closes them.
 - Packages are limited to 64 MiB compressed, 256 MiB expanded and 4,096 files, and each code file to 1 MiB.
 

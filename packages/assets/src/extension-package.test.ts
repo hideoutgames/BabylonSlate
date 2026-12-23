@@ -114,6 +114,17 @@ describe("Extension packages", () => {
     expect(incoming.files.map((file) => file.path).filter((path) => path.includes(".git"))).toEqual([]);
   });
 
+  it("leaves hidden files and private keys out of an extension's package", async () => {
+    const { source, descriptor, incoming } = await extensionPackage();
+    for (const path of [".env", ".npmrc", "assets/.DS_Store", "id_ed25519", "code/server.key"]) {
+      if (path.startsWith("code/")) await source.mkdir("extensions/tools/code", true);
+      await source.writeText(`extensions/tools/${path}`, "private");
+    }
+    const packed = decodeProjectZip(await exportExtensionZip(source, descriptor));
+    expect(packed.map((file) => file.path)).toEqual(incoming.files.map((file) => file.path));
+    expect(packed.map((file) => file.path)).toContain("assets/.blobs/blob");
+  });
+
   it("requires replacement for same-version imports and removes obsolete files only after confirmation", async () => {
     const { source, descriptor, incoming } = await extensionPackage();
     await source.writeText("extensions/tools/obsolete.js", "old");

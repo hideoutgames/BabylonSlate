@@ -343,19 +343,35 @@ describe("importPluginZip", () => {
     const storage = await projectStorage();
     const descriptor = await writeProjectPlugin(storage, "pack", createDefaultPluginSettings({ pluginGuid: "pack-guid", displayName: "Pack" }));
     const bytes = new TextEncoder().encode("private");
-    for (const path of [".git/config", ".git/objects/ab/cd", "assets/lib/.git", ".gitignore"]) {
+    for (const path of [".git/config", ".git/objects/ab/cd", "assets/lib/.git"]) {
       await storage.mkdir(dirname(`plugins/pack/${path}`), true);
       await storage.writeBinary(`plugins/pack/${path}`, bytes);
     }
     const packed = decodeProjectZip(await exportPluginZip(storage, descriptor));
-    expect(packed.filter((file) => file.data.length === bytes.length).map((file) => file.path)).toEqual([".gitignore"]);
+    expect(packed.filter((file) => file.data.length === bytes.length).map((file) => file.path)).toEqual([]);
 
     // A folder that ignores case would take .GIT/hooks for the repository's own.
-    const incoming = await inspectHplugin(encodeProjectZip([...packed, { path: ".git/config", data: bytes }, { path: ".GIT/hooks/pre-commit", data: bytes }]));
+    const incoming = await inspectHplugin(encodeProjectZip([...packed, { path: ".gitignore", data: bytes }, { path: ".git/config", data: bytes }, { path: ".GIT/hooks/pre-commit", data: bytes }]));
     const target = await projectStorage();
     await applyPluginImport(target, incoming, { kind: "install", folderName: "pack" });
     expect((await target.readdir("plugins/pack")).map((entry) => entry.name).filter((name) => /^\.git$/i.test(name))).toEqual([]);
     expect(await target.exists("plugins/pack/.gitignore")).toBe(true);
+  });
+
+  it("leaves hidden files and private keys out of a plugin's package, unread, and keeps its content store", async () => {
+    const storage = await projectStorage();
+    const descriptor = await writeProjectPlugin(storage, "pack", createDefaultPluginSettings({ pluginGuid: "pack-guid", displayName: "Pack" }));
+    const secret = [".env", ".npmrc", ".DS_Store", "assets/.DS_Store", "assets/.blobs/.DS_Store", ".cache/token.txt", "keys/.blobs/token", "id_rsa", "keys/ID_ED25519",
+      "keys/server.pem", "keys/server.KEY", "store.p12", "store.pfx", "App.mobileprovision"];
+    const own = ["assets/.blobs/deadbeef", "assets/notes.env.txt", "assets/id_rsa.hasset", "keys/readme.md"];
+    for (const path of [...secret, ...own]) {
+      await storage.mkdir(dirname(`plugins/pack/${path}`), true);
+      await storage.writeText(`plugins/pack/${path}`, "text");
+    }
+    const read = vi.spyOn(storage, "readBinary");
+    const packed = decodeProjectZip(await exportPluginZip(storage, descriptor));
+    expect(packed.map((file) => file.path).sort()).toEqual([...own, "pack.plugin.hasset", "plugin.json"].sort());
+    expect(read.mock.calls.map(([path]) => path)).not.toContain("plugins/pack/.env");
   });
 
   it("treats the same guid at a new version as an in-place update", async () => {

@@ -142,9 +142,20 @@ export function withoutGitRepositoryData(files: ProjectTreeFile[]): ProjectTreeF
   return files.filter((file) => !file.path.split("/").some(isGitRepositoryEntry));
 }
 
-/** The files a plugin or extension folder ships in its package: its own, never a Git repository's data. */
+/** Private keys and signing files, by the names key tools give them. */
+const PRIVATE_KEY_FILE = /^id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?$|\.(?:pem|key|p12|pfx|mobileprovision)$/i;
+
+/**
+ * The files a plugin or extension folder ships in its package. Left out, unread, as they may hold credentials or only
+ * matter on this disk: every file and folder whose name starts with a dot (`.git`, `.env`, `.npmrc`, `.DS_Store`),
+ * except the content store `assets/.blobs`, and private key files.
+ */
 export async function readPackageTree(storage: ProjectStorage, folderPath: string): Promise<ProjectTreeFile[]> {
-  return readProjectTree(storage, folderPath, (path) => isGitRepositoryEntry(entryName(path)));
+  return readProjectTree(storage, folderPath, (path, isDir) => {
+    const name = entryName(path);
+    if (name.startsWith(".")) return !isDir || path !== `${folderPath}/${BLOBS_DIR}`;
+    return !isDir && PRIVATE_KEY_FILE.test(name);
+  });
 }
 
 /**
