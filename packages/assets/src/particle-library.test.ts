@@ -103,6 +103,15 @@ describe("particle library graph entries", () => {
     expect(keyOf(graph((doc) => (doc.materialGuid = "mat-other")))).not.toBe(key);
   });
 
+  it("changes the library key on a Parameter's Default", () => {
+    const withDefault = (value: number) => graph((doc) => {
+      doc.nodes.push({ id: "param", type: "input.parameter", position: { x: 0, y: 0 }, properties: { parameterId: "par-1", valueType: "float" } });
+      doc.parameters = [{ id: "par-1", name: "Life", type: "float", defaultValue: [value] }];
+    });
+    expect(keyOf(withDefault(1))).toBe(keyOf(withDefault(1)));
+    expect(keyOf(withDefault(9))).not.toBe(keyOf(withDefault(1)));
+  });
+
   it("indexes a Particle Graph's Material and its Noise Textures", () => {
     const payload = graph().payload as unknown as Record<string, unknown>;
     expect(particleAssetDependencies("ParticleGraph", payload)).toEqual(["mat-graph"]);

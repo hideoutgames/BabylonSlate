@@ -1,5 +1,6 @@
 import {
   applyNodePositions,
+  canReparentNode,
   createDefaultBehaviourTree,
   parseBehaviourTreeDocument,
   serializedToBehaviourTree,
@@ -12,29 +13,35 @@ export function asTree(payload: Record<string, unknown>): BehaviourTreeDocument 
   return parseBehaviourTreeDocument(payload) ?? createDefaultBehaviourTree();
 }
 
+/**
+ * Gives each new node no wire reached a parent: a node added above an existing one takes its place under its old
+ * parent, among the siblings by position; any other becomes the last child of `parentId`, or of the root when that is
+ * in the new node's own branch.
+ */
 function attachNewBehaviourTreeNodes(
   next: BehaviourTreeDocument,
   previous: BehaviourTreeDocument,
   parentId: string | null,
 ): BehaviourTreeDocument {
-  if (!parentId) return next;
-  const parent = next.nodes.find((node) => node.id === parentId);
-  if (!parent || parent.kind === "task") return next;
   const prevIds = new Set(previous.nodes.map((node) => node.id));
   const claimed = new Set(next.nodes.flatMap((node) => node.children));
-  const orphans = next.nodes.filter(
-    (node) =>
-      !prevIds.has(node.id) && !claimed.has(node.id) && node.id !== next.rootId,
-  );
-  if (orphans.length === 0) return next;
-  return {
-    ...next,
-    nodes: next.nodes.map((node) =>
-      node.id === parentId
-        ? { ...node, children: [...node.children, ...orphans.map((row) => row.id)] }
-        : node,
-    ),
-  };
+  const x = (id: string) => next.editorPositions?.[id]?.x ?? 0;
+  let tree = next;
+  for (const orphan of next.nodes) {
+    if (prevIds.has(orphan.id) || claimed.has(orphan.id)) continue;
+    const above = previous.nodes.find((node) => node.children.some((id) => orphan.children.includes(id)));
+    const target = [above?.id, parentId, next.rootId].find((id) => id && canReparentNode(tree, orphan.id, id));
+    if (!target) continue;
+    tree = {
+      ...tree,
+      nodes: tree.nodes.map((node) => {
+        if (node.id !== target) return node;
+        const children = [...node.children, orphan.id];
+        return { ...node, children: target === above?.id ? children.sort((a, b) => x(a) - x(b)) : children };
+      }),
+    };
+  }
+  return tree;
 }
 
 export function commitBehaviourTreeGraphChange(

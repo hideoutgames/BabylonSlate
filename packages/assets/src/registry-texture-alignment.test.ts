@@ -470,7 +470,7 @@ describe("texture encode alignment", () => {
     }, { dependencies: ["atlas"] }));
     const { registry, jobs, queue } = await mount(storage);
 
-    expect(await registry.retryTextureEncoding("atlas", { force: true, usage: "particle" })).toBe(true);
+    expect(await registry.retryTextureEncoding("atlas", { force: true, payload: { usage: "particle" } })).toBe(true);
     await vi.waitFor(() => {
       expect(queue.depth).toBe(0);
       expect(jobs).toHaveLength(1);
@@ -479,6 +479,22 @@ describe("texture encode alignment", () => {
     expect(chunks).toContain(await particleKeyMax1());
     // Switching the Usage back binds this 1x1 encode straight away.
     expect(chunks).toContain(KEY_MAX_1);
+  });
+
+  it("re-aligns with the unsaved Downsample and Compression Quality an open tab shows", async () => {
+    const storage = await storageWithProject("unsaved-settings");
+    // The tab's 1/2 makes a 64x60 source 32x30, off the block grid; the saved settings have no Downsample.
+    const id = await textureEncodeChunkId(
+      textureEncodeSettingsFor({ usage: "albedo", width: 64, height: 60, downsample: 2, compressionQuality: 4 }, DEFAULT_TEXTURE_ENCODE_SETTINGS),
+      "albedo",
+    );
+    await writeTexture(storage, "assets/odd.hasset", "odd", { source: [64, 60], committed: { id, size: [32, 30] } });
+    const { registry, jobs } = await mount(storage);
+    const payloadFor = () => ({ usage: "albedo", downsample: 2, compressionQuality: 4 });
+
+    expect(await registry.reconcileTextureAlignment({ payloadFor })).toEqual(["odd"]);
+    await vi.waitFor(() => expect(jobs).toHaveLength(1));
+    expect(jobs[0]!.settings).toMatchObject({ maxDimension: 32, quality: 4, blockAlign: 4 });
   });
 
   it("writes nothing until a requeued encode commits, and asks the guard again when it starts and commits", async () => {
