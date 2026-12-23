@@ -352,10 +352,14 @@ export class SceneLayerFocusNavigation {
     const sign = direction === "right" || direction === "up" ? 1 : -1;
     const distances = candidates.filter((entry) => entry.component !== current.component).map((entry) => {
       const dx = entry.bounds.x - current.bounds.x, dy = entry.bounds.y - current.bounds.y;
-      return { entry, along: (horizontal ? dx : dy) * sign, across: Math.abs(horizontal ? dy : dx) };
+      const along = (horizontal ? dx : dy) * sign, across = Math.abs(horizontal ? dy : dx);
+      const reachX = (entry.bounds.width + current.bounds.width) / 2, reachY = (entry.bounds.height + current.bounds.height) / 2;
+      // One wholly past this one that overlaps it sideways is in line: a column's narrow elements as much as its wide ones.
+      const inLine = along >= (horizontal ? reachX : reachY) - 0.0001 && across < (horizontal ? reachY : reachX);
+      return { entry, along, across, cost: inLine ? along : along + across * 3 };
     });
     const forward = distances.filter((entry) => entry.along > 0.0001)
-      .sort((a, b) => (a.along + a.across * 3) - (b.along + b.across * 3));
+      .sort((a, b) => a.cost - b.cost || a.across - b.across);
     const next = forward[0]?.entry ?? (this.settings.wrap
       ? distances.sort((a, b) => a.along - b.along || a.across - b.across)[0]?.entry : undefined);
     if (next) this.transition(next);

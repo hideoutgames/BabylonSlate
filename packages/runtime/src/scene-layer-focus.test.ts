@@ -50,6 +50,36 @@ describe("SceneLayer focus navigation", () => {
     expect(f.navigation.getFocused()).toBe(top.component);
   });
 
+  /** A Transform's scale is an unlaid-out target's size. */
+  const boxes = (f: ReturnType<typeof fixture>, rects: Record<string, [left: number, top: number, width: number, height: number]>) => {
+    for (const [id, [left, top, width, height]] of Object.entries(rects)) {
+      f.add(id, left + width / 2, -top - height / 2).actor.transform.scale = { x: width, y: height, z: 1 };
+    }
+    const from = (id: string, direction: "up" | "down" | "left" | "right") => {
+      f.navigation.setFocus(f.world.findActor(id));
+      f.navigation.move(direction);
+      return f.navigation.getFocused()!.owner!.guid;
+    };
+    return from;
+  };
+
+  it("visits every control of a left-aligned column, narrow ones included, in order both ways", () => {
+    const from = boxes(fixture(), {
+      music: [0, 0, 400, 40], sound: [0, 60, 400, 40], toggle: [0, 120, 80, 40], checkbox: [0, 180, 40, 40], quality: [0, 240, 400, 60], back: [0, 320, 200, 60],
+    });
+    const column = ["music", "sound", "toggle", "checkbox", "quality", "back"];
+    expect(column.slice(0, -1).map((id) => from(id, "down"))).toEqual(column.slice(1));
+    expect(column.slice(1).map((id) => from(id, "up"))).toEqual(column.slice(0, -1));
+  });
+
+  it("goes to the control most in line when several lie the same way, and not to a wide one above that only reaches further", () => {
+    const from = boxes(fixture(), { wide: [0, 0, 400, 60], left: [0, 100, 100, 60], middle: [150, 100, 100, 60], right: [300, 100, 100, 60] });
+    expect([from("wide", "down"), from("right", "up"), from("left", "right"), from("right", "left")]).toEqual(["middle", "wide", "middle", "middle"]);
+    // The slider's centre is to the right of the toggle, but it is above it.
+    const row = boxes(fixture(), { slider: [0, 0, 400, 60], toggle: [0, 100, 60, 60], reset: [460, 100, 60, 60] });
+    expect([row("toggle", "right"), row("reset", "left"), row("toggle", "up")]).toEqual(["reset", "toggle", "slider"]);
+  });
+
   it("walks only the topmost layer with a candidate, and falls to the next layer when that one has none", () => {
     const f = fixture();
     const middle = f.world.createSceneLayer({ assetGuid: "pause", zOrder: 5 });
