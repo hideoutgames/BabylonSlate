@@ -453,10 +453,11 @@ export interface DocumentContextValue {
    * held it (in assets that use the Enum, open or not) to its replacement, and
    * writes the change into the Enum's file too, as one file operation like an
    * asset rename. It cannot be undone; open tabs follow in place, keeping
-   * their unsaved edits, and lose their Undo history. The Enum tab keeps its
-   * own. Resolves with how many assets changed (0: nothing was
-   * written) and how many Map entries kept the member as their key because
-   * their Map already had the replacement.
+   * their unsaved edits, and lose their Undo history, as does the Enum tab
+   * (also when nothing was written); a Structure tab keeps its own. Resolves
+   * with how many assets changed (0: nothing was written) and how many Map
+   * entries kept the member as their key because their Map already had the
+   * replacement.
    */
   rewriteTypeMemberValues: (request: TypeMemberValuesRewrite) => Promise<{ assets: number; keptMapKeys: number }>;
   replaceClassReferencesBeforeDelete: (
