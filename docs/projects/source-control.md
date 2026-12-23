@@ -196,7 +196,7 @@ Haptic reads the base version from the project's history, so a diff needs no net
 
 **History** lists commits, newest first, with their message, author and age:
 
-- **This Asset** shows the commits that changed the asset or **Project Settings** you last compared, or the asset you were editing when you chose **Open History**. For a Code asset, that includes commits that changed only its `.ts` source. Folders have no history, so comparing one leaves it as it was. **All Assets** shows every commit on your branch.
+- **This Asset** shows the commits that changed the asset or **Project Settings** you last compared, or the asset you were editing when you chose **Open History**. For a Code asset, that includes commits that changed only its `.ts` source. Commits you pulled are listed beside your own, and so are a version a pull conflict didn't keep and a commit that deleted the asset. Folders have no history, so comparing one leaves it as it was. **All Assets** shows every commit on your branch.
 - A line joins the commits. **Uncommitted Changes** comes first while there are any; choose it to list them, and an asset to see its diff.
 - Choose a commit to see its full message, author, time and short id (**Copy Commit Id** copies the full one), and the assets it changed, marked **+**, **M** or **−** as in **Changes**: choose one to see what that commit did to it.
 - With **This Asset**, **Compare With Working Copy** opens the asset's diff from that commit to your working copy, and **Revert to This Version** puts the asset back as that commit has it, as [Revert Asset](#revert-an-asset) does.

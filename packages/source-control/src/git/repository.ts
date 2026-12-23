@@ -857,33 +857,77 @@ export class GitRepository implements SyncPort {
   }
 
   /**
-   * The newest `depth` commits of the local branch that change any of
-   * `paths`, in the order the branch's own log has them. isomorphic-git
-   * follows one path at a time, so each is read on its own. Follows no renames.
+   * The newest `count` commits of the local branch that changed any of
+   * `paths`, in the order the branch's own log has them: those whose files
+   * differ from every parent's. Both sides of a merge are read, so the version
+   * a merge did not keep is listed, as is a deletion, and the merge itself only
+   * when it made a version neither side had. A root, or a commit whose parents this copy
+   * lacks, counts when it has one of the files. Follows no renames. Not
+   * isomorphic-git's `filepath` log: it compares commits that are neighbours
+   * in time, which mixes a merge's two sides, and ends at the first one
+   * without the file.
    */
-  private async logOfPaths(op: Op, paths: readonly string[], depth: number): Promise<git.ReadCommitResult[]> {
-    const found = new Map<string, git.ReadCommitResult>();
-    for (const path of paths) {
-      try {
-        // A path's log that stops at `depth` adds the commit it stopped at, which need not change the path.
-        for (const entry of (await git.log({ ...op.git, ref: this.localRef, depth, filepath: storagePath(path) })).slice(0, depth)) found.set(entry.oid, entry);
-      } catch (error) {
-        // The branch no longer has this path (or has no commit).
-        if ((error as { code?: unknown }).code !== "NotFoundError") throw error;
+  private async logOfPaths(op: Op, paths: readonly string[], count: number): Promise<{ oid: string; commit: CommitObject }[]> {
+    const wanted = paths.map((path) => storagePath(path).split("/"));
+    const names = new Set(wanted.flat());
+    // Each tree on the way to a path is read once: most commits leave the asset's folder as it was.
+    const trees = new Map<string, Map<string, { oid: string; type: string }>>();
+    const entriesOf = async (tree: string) => {
+      let entries = trees.get(tree);
+      if (!entries) {
+        entries = new Map((await git.readTree({ ...op.git, oid: tree })).tree.filter(({ path }) => names.has(path)).map(({ path, oid, type }) => [path, { oid, type }]));
+        trees.set(tree, entries);
       }
+      return entries;
+    };
+    /** Each path's blob id in `commit`, null when it has no such file. */
+    const versionsAt = async (commit: CommitObject) => {
+      const versions: (string | null)[] = [];
+      for (const segments of wanted) {
+        let entry: { oid: string; type: string } | undefined = { oid: commit.tree, type: "tree" };
+        for (const name of segments) entry = entry?.type === "tree" ? (await entriesOf(entry.oid)).get(name) : undefined;
+        versions.push(entry?.type === "blob" ? entry.oid : null);
+      }
+      return versions;
+    };
+    const shallow = await this.shallowCommits();
+    const found: { oid: string; commit: CommitObject }[] = [];
+    const seen = new Set<string>();
+    // Newest first, commits of one second in the order the walk reached them, as `git.log` walks.
+    const queue: { oid: string; commit: CommitObject; order: number }[] = [];
+    const reach = async (oid: string): Promise<CommitObject | null> => {
+      const commit = await this.readCommit(op, oid);
+      if (commit && !seen.has(oid)) {
+        seen.add(oid);
+        queue.push({ oid, commit, order: seen.size });
+      }
+      return commit;
+    };
+    const head = await this.resolve(op, this.localRef);
+    if (head) await reach(head);
+    while (queue.length > 0 && found.length < count) {
+      queue.sort((a, b) => b.commit.committer.timestamp - a.commit.committer.timestamp || a.order - b.order);
+      const { oid, commit } = queue.shift()!;
+      const parents: CommitObject[] = [];
+      for (const id of shallow.has(oid) ? [] : commit.parent) {
+        const parent = await reach(id);
+        if (parent) parents.push(parent);
+      }
+      const versions = await versionsAt(commit);
+      let changed = parents.length > 0 || versions.some((version) => version !== null);
+      for (const parent of parents) {
+        if (!changed) break;
+        const before = await versionsAt(parent);
+        changed = versions.some((version, index) => version !== before[index]);
+      }
+      if (changed) found.push({ oid, commit });
     }
-    if (paths.length < 2 || found.size < 2) return [...found.values()];
-    // The same walk without a path, no further back than the commits found (all in the object cache), orders them,
-    // those of one second too.
-    const oldest = Math.min(...[...found.values()].map(({ commit }) => commit.committer.timestamp));
-    const order = new Map((await git.log({ ...op.git, ref: this.localRef, since: new Date((oldest - 1) * 1000) })).map(({ oid }, index) => [oid, index]));
-    const place = (entry: git.ReadCommitResult) => order.get(entry.oid) ?? order.size;
-    return [...found.values()].sort((a, b) => place(a) - place(b));
+    return found;
   }
 
   log({ limit, skip = 0, paths, deepen = false, signal }: LogOptions): Promise<LogPage> {
     return this.run(async (op) => {
-      // isomorphic-git walks from HEAD each time; the pages before are read again (from its object cache) and left out.
+      // Each read walks from HEAD; the pages before are read again (from isomorphic-git's object cache) and left out.
       const read = async (): Promise<CommitInfo[]> => {
         try {
           const depth = skip + limit;

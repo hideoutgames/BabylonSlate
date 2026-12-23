@@ -624,7 +624,7 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect((await storage.readText(".git/shallow")).trim()).toBe(art);
 
     server.requests.length = 0;
-    for (const options of [{ limit: 50 }, { limit: 50, deepen: true }, { limit: 50, path: "assets/a.hasset", deepen: true }]) {
+    for (const options of [{ limit: 50 }, { limit: 50, deepen: true }, { limit: 50, paths: ["assets/a.hasset"], deepen: true }]) {
       const page = await repository.log(options);
       expect(page.commits.map((commit) => commit.message.trim())).toEqual(["Two", "One"]);
       expect(page).toMatchObject({ hasMore: false, shallow: false });

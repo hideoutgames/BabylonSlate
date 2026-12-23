@@ -253,7 +253,11 @@ export interface LogOptions extends TransferOptions {
   limit: number;
   /** Commits to leave out first: the ones earlier pages listed. */
   skip?: number;
-  /** Only commits that change any of these paths. */
+  /**
+   * Only commits that changed any of these paths: their files differ from every
+   * parent's. So the version a merge did not keep and a deletion are listed, and
+   * a merge that took one side's files is not.
+   */
   paths?: readonly string[];
   /** Fetch older history once when the page ends at this shallow copy's boundary (writes `.git`). */
   deepen?: boolean;
