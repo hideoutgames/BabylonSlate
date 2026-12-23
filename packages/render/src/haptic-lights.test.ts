@@ -998,6 +998,28 @@ describe("HapticLightingBlock and the HapticLights block", () => {
     expect([0, 1, 2, 3].map((index) => records[index * 16 + 15]).sort()).toEqual([-1, 0, 0, 1]);
   });
 
+  it("keeps a light that went dark and comes back unchanged its own record, whatever another Scene lit meanwhile", () => {
+    const { engine, scene } = host();
+    const moved = new PointLight("moved", new Vector3(1, 0, 0), scene);
+    const steady = new PointLight("steady", new Vector3(2, 0, 0), scene);
+    syncSceneLighting(scene);
+    steady.setEnabled(false);
+    syncSceneLighting(scene);
+    // Another view's Scene, lit by as many lights of its own.
+    const other = new Scene(engine);
+    new FreeCamera("other camera", new Vector3(0, 0, -5), other);
+    new PointLight("other a", new Vector3(70, 0, 0), other);
+    new PointLight("other b", new Vector3(80, 0, 0), other);
+    syncSceneLighting(other);
+    moved.position.x = 3;
+    syncSceneLighting(scene);
+    steady.setEnabled(true);
+    syncSceneLighting(scene);
+    const buffer = hapticLightBuffer(scene) as unknown as { _bufferData: Float32Array; _uniformLocations: Record<string, number> };
+    const at = buffer._uniformLocations["hapticPoint"]!;
+    expect([...new Set([buffer._bufferData[at], buffer._bufferData[at + 12]])].sort()).toEqual([2, 3]);
+  });
+
   it("skips redundant HapticLights UBO uploads when lighting state is unchanged", () => {
     const { scene } = host();
     const light = new PointLight("lamp", new Vector3(1, 2, 3), scene);

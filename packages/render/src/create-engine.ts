@@ -247,7 +247,7 @@ import {
 import { albedo2DTextureGuids, applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
 import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures } from "./nearest-textures";
 import { FontRegistry } from "./font-registry";
-import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClip } from "./anim-apply";
+import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClipHandler } from "./anim-apply";
 import { AnimVisibilityGate } from "./anim-visibility";
 import { InsideFrustumWatches } from "./inside-frustum";
 import { shareFootPlacementBounds } from "./anim-foot-placement";
@@ -1377,7 +1377,7 @@ function initializeEngine(
   onRollback(() => particleService?.dispose());
   // One adapter per binding, shared by every animState replay: sprite sources
   // are read when a clip resolves, so applying a command allocates no host.
-  const animHostOptions = (onMissingClip?: (info: MissingAnimClip) => void): NonNullable<Parameters<typeof sceneAnimHostFromBinding>[1]> => ({
+  const animHostOptions = (onMissingClip?: MissingAnimClipHandler): NonNullable<Parameters<typeof sceneAnimHostFromBinding>[1]> => ({
     get spritePayloads() { return binding.spritePayloads ?? options.spritePayloads; },
     get spriteAnimations() { return binding.spriteAnimations ?? options.spriteAnimations; },
     applyTexture: (mesh, guid) => applyAlbedoTexture(mesh, mesh.getScene(), guid, binding),
@@ -1393,7 +1393,7 @@ function initializeEngine(
     if (info.clipKind === "animation" && (!clips || clips.length === 0)) return;
     // A clip loaded since the slot's Model was built (Play Slot Animation loads one on demand) binds once it is
     // built again; until then the slot keeps its pose and the clip is not missing.
-    if (info.clipKind === "animation" && rebuildSlotForLoadedClip(binding, info.slotId, info.clipAssetGuid)) return;
+    if (info.clipKind === "animation" && rebuildSlotForLoadedClip(binding, info.slotId, info.clipAssetGuid)) return true;
     warnMissingClip(info);
   }));
   // Each slot's latest animation state is posed before the next snapshot is applied and before each render, and an
@@ -1957,6 +1957,7 @@ function initializeEngine(
     outlineHost,
     scheduler,
     worldRenderer,
+    animVisibility,
     markSnapshotStale: () => { appliedSnapshotIdentity = null; },
   });
 
@@ -3678,6 +3679,7 @@ function initializeEngine(
         await drainFinalAuthoringResources(scene, binding, materialLibrary, {
           signal: controller.signal, assertCurrent: assert,
           pendingParticles: (slots) => particleService?.pendingSlotPreparation(slots) ?? [],
+          assetName: options.assetName,
         });
         assert();
         return { commandRevision };

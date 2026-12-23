@@ -1,5 +1,6 @@
 /** Canonical spellings for tokens that Title Case would otherwise mangle. */
 const ACRONYMS: Record<string, string> = {
+  "1d": "1D",
   "2d": "2D",
   "3d": "3D",
   ui: "UI",

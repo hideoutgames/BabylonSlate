@@ -164,7 +164,8 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     runtime.pause();
     const pausedTick = world.clock.tickIndex;
     commands.length = 0;
-    expect(runtime.executeConsoleCommand('possess "Camera"').success).toBe(true);
+    // It names the actor as it was asked for, not by its guid.
+    expect(runtime.executeConsoleCommand('possess "Camera"')).toEqual({ success: true, output: "possessed Camera" });
     expect(commands).toContainEqual({ type: "setFreeCam", enabled: false });
     expect(commands).toContainEqual({ type: "possessCamera", slotId: 0 });
     expect(runtime.executeConsoleCommand('destroyactor "cam"').success).toBe(true);

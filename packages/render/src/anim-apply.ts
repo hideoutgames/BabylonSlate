@@ -237,6 +237,9 @@ export interface MissingAnimClip {
   clipKind: "animation" | "sprite";
 }
 
+/** Hears of a clip its slot lacks. True when the clip is on its way: the slot holds its pose until it is bound. */
+export type MissingAnimClipHandler = (info: MissingAnimClip) => unknown;
+
 /** Passes each missing clip on once per slot and clip, so a state that replays every frame reports it once. */
 export function onceMissingClip(report: (info: MissingAnimClip) => void): (info: MissingAnimClip) => void {
   const reported = new Set<string>();
@@ -253,7 +256,7 @@ interface SceneAnimHost {
   /** The slot's own clips; layers resolve only from these, never another actor's. */
   getPoseClips(slotId: number): readonly PoseClip[];
   getSpriteSlot?(slotId: number): SpriteAnimSlot | undefined;
-  onMissingClip?(info: MissingAnimClip): void;
+  onMissingClip?: MissingAnimClipHandler;
 }
 
 function animStateLayers(command: AnimStateCommand): AnimClipLayer[] {
@@ -515,6 +518,8 @@ export function applyAnimStateToScene(
   let spriteSecondary: AnimClipLayer | undefined;
   let count = 0;
   let additivePoolUsed = 0;
+  /** A layer that counts waits for its clip: without it the pose would sink toward rest until the clip is there. */
+  let waits = false;
   const slotClips = scene.getPoseClips(command.slotId);
   try {
     for (let i = 0; i < layers.length; i++) {
@@ -530,12 +535,13 @@ export function applyAnimStateToScene(
       // not play another actor's clip of the same name.
       const clip = findClip(slotClips, layer.clipName, layer.clipAssetGuid);
       if (!clip) {
-        scene.onMissingClip?.({
+        const onItsWay = scene.onMissingClip?.({
           slotId: command.slotId,
           clipName: layer.clipName,
           clipAssetGuid: layer.clipAssetGuid,
           clipKind: "animation",
         });
+        if (onItsWay === true && layer.weight > 0) waits = true;
         continue;
       }
       // An additive layer adds its change from its base pose: the rest pose, or its base clip on this slot.
@@ -544,7 +550,8 @@ export function applyAnimStateToScene(
         const base = layer.additiveBase;
         const reference = base ? findClip(slotClips, base.clipName, base.clipAssetGuid) ?? null : null;
         if (base && !reference) {
-          scene.onMissingClip?.({ slotId: command.slotId, clipName: base.clipName, clipAssetGuid: base.clipAssetGuid, clipKind: "animation" });
+          const onItsWay = scene.onMissingClip?.({ slotId: command.slotId, clipName: base.clipName, clipAssetGuid: base.clipAssetGuid, clipKind: "animation" });
+          if (onItsWay === true && layer.weight > 0) waits = true;
         }
         let pooled = poseAdditivePool[additivePoolUsed];
         if (!pooled) {
@@ -579,7 +586,7 @@ export function applyAnimStateToScene(
       if (poseLayers[at]!.stateId !== command.stateId) poseLayers[at] = layer;
     }
     // What no layer plays rests.
-    if (slotClips.length > 0) {
+    if (slotClips.length > 0 && !waits) {
       for (let i = 0; i < count; i++) poseFrames[i] = clipFrame(poseClips[i]!, poseLayers[i]!.normalisedTime);
       // Additive and root motion clips need the layering too.
       let perClip = false;
@@ -615,7 +622,7 @@ export function sceneAnimHostFromBinding(
     spritePayloads?: ReadonlyMap<string, SpritePayload>;
     spriteAnimations?: ReadonlyMap<string, SpriteAnimationPayload>;
     applyTexture?: (mesh: Mesh, textureGuid: string | null | undefined) => void;
-    onMissingClip?: (info: MissingAnimClip) => void;
+    onMissingClip?: MissingAnimClipHandler;
   } = {},
 ): SceneAnimHost {
   let boundSlotId = -1;

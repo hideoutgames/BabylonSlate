@@ -45,6 +45,8 @@ describe("humanizePropertyLabel", () => {
 
   it("hyphenates Post-Process and Post-Processing", () => {
     expect(humanizePropertyLabel("postProcessing")).toBe("Post-Processing");
+    expect(humanizePropertyLabel("1d")).toBe("1D");
+    expect(humanizePropertyLabel("1d Number")).toBe("1D Number");
     expect(humanizePropertyLabel("2DPostProcessingPanel")).toBe("2D Post-Processing Panel");
     expect(humanizePropertyLabel("postProcessMaterial")).toBe("Post-Process Material");
   });

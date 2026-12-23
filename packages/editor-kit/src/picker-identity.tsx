@@ -1,5 +1,6 @@
 import { useContext, type ReactNode } from "react";
 import { isThumbnailableAssetType } from "@haptic/assets";
+import { assetTypeLabel } from "@haptic/core";
 import { AssetThumbnail, PickerAssetGuidContext, useAssetThumbnailUrl } from "./asset-thumbnail";
 import { TypeVisualIcon, resolveTypeVisual, type TypeVisualQuery } from "./type-visuals";
 
@@ -50,7 +51,7 @@ export function assetRowIdentity(
   if (!asset) return {};
   return {
     displayLabel: asset.name,
-    displayType: asset.type,
+    displayType: assetTypeLabel(asset.type),
     visual: { assetType: asset.type },
   };
 }

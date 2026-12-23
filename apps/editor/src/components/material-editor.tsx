@@ -1079,7 +1079,8 @@ function MaterialCostSummary() {
       data-testid="material-cost"
       data-cost-class={costClass}
     >
-      {cost.operations} operations, {cost.textureSamples} texture samples,{" "}
+      {cost.operations} {cost.operations === 1 ? "operation" : "operations"}, {cost.textureSamples}{" "}
+      {cost.textureSamples === 1 ? "texture sample" : "texture samples"},{" "}
       {costClass === "cheap" ? "renders automatically" : "press Render"}
     </p>
   );

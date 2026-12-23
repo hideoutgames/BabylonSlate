@@ -527,6 +527,33 @@ describe("applyAnimStateToScene", () => {
     expect(missing).toEqual(["gone"]);
   });
 
+  it("holds the pose while a layer's clip is on its way, and lets it rest where the clip is missing or weighs nothing", () => {
+    const pose = { value: 0 };
+    const walk = frameClip("Walk", 20, "walk", pose);
+    const wave = frameClip("Wave", 40, "wave", pose);
+    let clips = [walk];
+    let onItsWay = true;
+    const play = (time: number, waveWeight: number) => applyAnimStateToScene({ getPoseClips: () => clips, onMissingClip: () => onItsWay }, {
+      type: "animState", slotId: 1, stateId: "s", normalisedTime: 0, blendWeights: { s: 1 },
+      layers: [
+        { stateId: "s", clipAssetGuid: "walk", clipName: "Walk", clipKind: "animation", normalisedTime: time, weight: 1 - waveWeight },
+        { stateId: "s", clipAssetGuid: "wave", clipName: "Wave", clipKind: "animation", normalisedTime: 0.5, weight: waveWeight },
+      ],
+    });
+    play(0.5, 0);
+    expect(pose.value).toBeCloseTo(10);
+    // Wave blends in before its clip is bound: half of the pose must not go to rest.
+    play(0.6, 0.5);
+    expect(pose.value).toBeCloseTo(10);
+    clips = [walk, wave];
+    play(0.6, 0.5);
+    expect(pose.value).toBeCloseTo(0.5 * 12 + 0.5 * 20);
+    clips = [walk];
+    onItsWay = false;
+    play(0.6, 0.5);
+    expect(pose.value).toBeCloseTo(6);
+  });
+
   it("resolves clips by name and clip asset in a slot with many clips, following clip list changes", () => {
     const seeks: string[] = [];
     const clip = (name: string, clipAssetGuid: string) =>
