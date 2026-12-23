@@ -48,8 +48,9 @@ function changesIn(data: Record<string, unknown>): DiffValueChange[] {
 
 /**
  * A node component drawn as it is, outlined and tagged with what changed.
- * Pin nodes list the changed values in their body (`renderNodeBody`); a
- * family's own node cards, which draw no body, list them below.
+ * Pin nodes list the changed values in their body (`renderNodeBody`); every
+ * other card (a variable Get, a Reroute, a Math Expression, a family's own),
+ * which draws no body, lists them below.
  */
 function withDiffFrame(Inner: NodeComponent, valuesBelow: boolean): NodeComponent {
   function DiffNode(props: NodeComponentProps) {
@@ -75,11 +76,10 @@ function diffNodeTypes(family: NodeTypes | undefined): NodeTypes {
   const key = family ?? PIN_NODES_ONLY;
   const cached = wrapped.get(key);
   if (cached) return cached;
-  const types: NodeTypes = {
-    pinNode: withDiffFrame(graphNodeTypes.pinNode as NodeComponent, false),
-    variableGet: withDiffFrame(graphNodeTypes.variableGet as NodeComponent, true),
-  };
-  for (const [type, component] of Object.entries(family ?? {})) types[type] = withDiffFrame(component, true);
+  const types: NodeTypes = {};
+  for (const [type, component] of Object.entries({ ...graphNodeTypes, ...family })) {
+    types[type] = withDiffFrame(component as NodeComponent, component !== graphNodeTypes.pinNode);
+  }
   wrapped.set(key, types);
   return types;
 }

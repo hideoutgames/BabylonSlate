@@ -345,6 +345,60 @@ describe("Source Control diff windows", () => {
     await waitFor(() => expect(canvas.querySelectorAll("[data-diff-status]").length).toBe(2));
   });
 
+  it("frames changed Reroute and Math Expression nodes too, with a Math Expression's changed formula below it", async () => {
+    const data = (type: string, title: string, rest: Record<string, unknown>) => ({ id: type, type: "pinNode", position: { x: 0, y: 0 }, data: { __nodeType: type, title, __pins: [], ...rest } });
+    const wildcard = (id: string, direction: string) => ({ id, name: id, kind: "data", direction, type: { kind: "wildcard" } });
+    const graph = (formula: string, knots: string[]) => ({
+      nodes: [
+        data("math.expression", "Math Expression", { formula }),
+        ...knots.map((id) => ({ ...data("flow.reroute", "Reroute", { __pins: [wildcard("in", "in"), wildcard("out", "out")] }), id })),
+      ],
+      edges: [], members: [],
+    });
+    const path = "assets/Player.class.hasset";
+    const sync = await integratedSync({ files: { [path]: (await testAsset("Class", "Player", { document: graph("a + 1", ["old"]) })).bytes } });
+    state.sync = sync.service;
+    await sync.storage.writeBinary(path, (await testAsset("Class", "Player", { document: graph("a + 2", ["new"]) })).bytes);
+    await sync.service.refreshStatus();
+    renderTab();
+    act(() => diffService!.open({ path, name: "Player", type: "Class" }));
+    const canvas = await screen.findByTestId("diff-graph", {}, { timeout: 5000 });
+    await waitFor(() => expect(canvas.querySelectorAll("[data-diff-status]").length).toBe(3));
+    const status = (id: string) => canvas.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"] [data-diff-status]`)?.dataset.diffStatus;
+    expect([status("math.expression"), status("new"), status("old")]).toEqual(["changed", "added", "removed"]);
+    expect(within(canvas).getByTestId("diff-pin-changes").textContent).toContain("a + 1a + 2");
+  });
+
+  it("lists a Scene Script's changed members in Items, below it, and shows a function's graph", async () => {
+    const script = (members: unknown[], title: string) => ({
+      nodes: [], edges: [], members,
+      functionGraphs: { open: { nodes: [{ id: "print", type: "pinNode", position: { x: 0, y: 0 }, data: { __nodeType: "call.custom", title, __pins: [] } }], edges: [] } },
+    });
+    const open = { id: "open", kind: "function", name: "Open Gate" };
+    const version = (value: unknown) => testAsset("Scene", "Forest", { document: { name: "Forest", viewportMode: "3d", settings: {}, actors: [], folders: [], script: value } });
+    const base = await version(script([{ id: "lives", kind: "variable", name: "Lives", typeId: "int", defaultValue: 3 }, open], "Print"));
+    const sync = await integratedSync({ files: { [PATH]: base.bytes } });
+    state.sync = sync.service;
+    await sync.storage.writeBinary(PATH, (await version(script([
+      { id: "lives", kind: "variable", name: "Lives", typeId: "int", defaultValue: 5 }, { id: "wave", kind: "variable", name: "Wave", typeId: "int" }, open,
+    ], "Play Sound"))).bytes);
+    await sync.service.refreshStatus();
+    renderTab();
+    const tree = await screen.findByTestId("diff-actors-tree");
+    const rows = () => within(tree).getAllByRole("treeitem").map((row) => [row.getAttribute("aria-level"), row.textContent]);
+    expect(rows()).toEqual([
+      ["1", expect.stringContaining("Forest")],
+      ["1", expect.stringContaining("Scene Script")],
+      ["2", "Variables"],
+      ["3", expect.stringContaining("LivesInt: 5")],
+      ["3", expect.stringContaining("Wave")],
+      ["2", "Functions"],
+      ["3", expect.stringContaining("Open Gate")],
+    ]);
+    act(() => tap(within(tree).getByText("Open Gate")));
+    expect(await screen.findByTestId("diff-graph")).toBeTruthy();
+  });
+
   it("compares a Texture's facts and counts the Materials that use it, with no preview where none decodes", async () => {
     const path = "assets/Rock.texture.hasset";
     const texture = (width: number) => testAsset("Texture", "Rock", { payload: { width, height: width, usage: "albedo" }, chunks: [{ id: "source", kind: "source", mime: "image/png", data: new Uint8Array(64).fill(width % 251) }] });
