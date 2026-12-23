@@ -77,7 +77,8 @@ export class SceneLayerOpacity {
       const seen = new Set<Actor>([root]);
       for (let parentId = this.parents.get(root) ?? null; parentId;) {
         const parent = this.byGuid.get(parentId);
-        if (!parent || seen.has(parent)) break;
+        // A parent in another layer passes nothing on, as every layer resolved by itself says (`full`).
+        if (!parent || seen.has(parent) || parent.sceneLayerId !== root.sceneLayerId) break;
         seen.add(parent);
         ancestors.push(parent);
         parentId = this.parents.get(parent) ?? null;
@@ -140,7 +141,7 @@ export class SceneLayerOpacity {
       if (seen.has(actor) || actor.destroyed) continue;
       seen.add(actor);
       result.push(actor);
-      for (const child of this.children.get(actor.guid) ?? []) stack.push(child);
+      for (const child of this.children.get(actor.guid) ?? []) if (child.sceneLayerId === root.sceneLayerId) stack.push(child);
     }
     return result;
   }

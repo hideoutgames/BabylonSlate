@@ -378,9 +378,11 @@ export class SceneLayerOverlay {
   private sendLayout(layerId: string): void {
     const { laid, removed } = this.layout.takeChanges(layerId);
     const entries: Extract<CommandMessage, { type: "sceneLayerLayout" }>["entries"] = [];
-    for (const { entry, transform, scrollOrder } of laid.values()) {
+    for (const [key, { entry, transform, scrollOrder }] of laid) {
       const slotId = this.host.guidSlot(entry.actorId);
       if (slotId !== undefined) entries.push({ ...entry, slotId, transform, ...(scrollOrder ? { scrollOrder } : {}) });
+      // Laid out once more between losing its slot and its destruction (`retireActor`).
+      else if (this.deps.world.findActor(entry.actorId)?.destroyQueued) removed.push(key);
     }
     this.host.emit({ type: "sceneLayerLayout", layerId, entries, ...(removed.length > 0 ? { removed } : {}) });
   }
@@ -677,9 +679,10 @@ export class SceneLayerOverlay {
     this.focus.refresh();
   }
 
-  /** The driver begins removing this actor, or it was destroyed: release its switcher selection. */
-  retireSwitcher(actor: Actor): void {
+  /** The driver begins removing this actor, or it was destroyed: release its switcher selection and what it was laid out at. */
+  retireActor(actor: Actor): void {
     this.switchers.retire(actor);
+    this.layout.retire(actor);
   }
 
   /** Stop: clear focus, then every layer's layout and virtualization. */

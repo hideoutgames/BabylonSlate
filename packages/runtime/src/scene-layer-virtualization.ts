@@ -8,7 +8,7 @@ type Pool = { layerId: string; owner: Actor; classId: string; actors: Map<number
 /** Only visible indices (plus overscan) own Actors, components and render resources. */
 export class SceneLayerVirtualization {
   private readonly pools = new Map<string, Pool>();
-  /** Layers where an item could not be created: its Class may be loaded, or fit under its container, later. */
+  /** Layers where an item could not be created: its Class may be loaded, or fit under what holds its container, later. */
   private readonly waiting = new Set<string>();
 
   /**
@@ -44,10 +44,15 @@ export class SceneLayerVirtualization {
       for (const component of owner.components) {
         if (component.destroyed || !isVirtualizedOverlayClass(component.classId)) continue;
         ancestors ??= ancestry(owner);
-        if (ancestors.depth >= OVERLAY_VIRTUALIZED_NESTING_LIMIT) break;
+        // What a list stands under can change without its layer being laid out.
+        if (ancestors.depth >= OVERLAY_VIRTUALIZED_NESTING_LIMIT) { this.waiting.add(layerId); break; }
         const key = overlayLayoutKey(owner.guid, component.guid), entry = entries.get(key);
         const p = parseOverlayContainerProperties(Object.fromEntries(component.variables));
-        if (!entry?.virtual || entry.interactive === false || !overlayVirtualizedItemsRealize(p.itemClassId, ancestors.depth, ancestors.classes)) continue;
+        if (!entry?.virtual || entry.interactive === false) continue;
+        if (!overlayVirtualizedItemsRealize(p.itemClassId, ancestors.depth, ancestors.classes)) {
+          if (p.itemClassId) this.waiting.add(layerId);
+          continue;
+        }
         live.add(key);
         let pool = this.pools.get(key);
         if (pool && (pool.classId !== p.itemClassId || pool.owner !== owner)) {

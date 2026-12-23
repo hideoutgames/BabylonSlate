@@ -508,6 +508,15 @@ export class SceneLayerLayout {
       if (entry) state.laid.set(key, this.laidEntry(entry, transform));
     }
   }
+  /** The actor lost its render slot ahead of the World letting it go: nothing of it is drawn any more. */
+  retire(actor: Actor): void {
+    const state = actor.sceneLayerId === null ? undefined : this.layers.get(actor.sceneLayerId);
+    const record = state?.records.get(actor.guid);
+    if (!state || record?.actor !== actor || !record.laid) return;
+    for (const key of [actor.guid, ...record.laid.components.map(({ id }) => overlayLayoutKey(actor.guid, id))]) {
+      if (state.entries.has(key)) state.removed.add(key);
+    }
+  }
   private laidEntry(entry: OverlayLayoutEntry, transform: SerializedTransform | undefined): SceneLayerLaidEntry {
     const scrollOrder = this.scrollOrders.get(entry);
     return scrollOrder ? { entry, transform, scrollOrder } : { entry, transform };

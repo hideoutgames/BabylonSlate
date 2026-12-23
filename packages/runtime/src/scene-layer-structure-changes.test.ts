@@ -47,7 +47,8 @@ describe("Scene Layer hierarchy, read where it changed", () => {
         (actor) => run(actor, (ctx) => { ctx.spawnActor(pick(Object.keys(CLASSES)), { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } }); }),
         (actor) => world.destroyActorInstance(actor),
         (actor) => {
-          const parent = pick([null, ...actors().filter((other) => other.sceneLayerId === actor.sceneLayerId)]);
+          // Now and then one of the other layer, which passes nothing on.
+          const across = rng.nextFloat() < 0.2, parent = pick([null, ...actors().filter((other) => across || other.sceneLayerId === actor.sceneLayerId)]);
           for (let at: Actor | undefined = parent ?? undefined; at; at = parentOf(at)) if (at === actor) return;
           if (parent) actor.setVariable("parentId", parent.guid); else actor.variables.delete("parentId");
         },
