@@ -42,7 +42,7 @@ const MAX_TARGET_CELL = 0.25 * UNITS_PER_METRE;
 const SCAN_MS = 100;
 /** Moving objects rebuild their neighbourhood at most this often. */
 const MOVE_MS = 33;
-/** A moving surface cuts every object again at most this often (milliseconds). */
+/** A moving surface cuts every object again this long (milliseconds) after its last cut of all of them was through. */
 const SURFACE_MOVE_MS = 150;
 const SURFACE_SAME = 0, SURFACE_MOVED = 1, SURFACE_CHANGED = 2;
 /**
@@ -144,6 +144,8 @@ type Piece = {
   geometry: Geometry | null;
   revision: number;
   stale: boolean;
+  /** The `surfaceEpoch` it was last sliced in (or found in): an older one waits for the last full cut to reach it. */
+  epoch: number;
   /** XZ bounds of the triangles inside the wave envelope; null when none reach it. */
   bounds: Rect | null;
   /** Per layer: x0, z0, x1, z1 cross-section segments at that layer's height. */
@@ -355,7 +357,13 @@ export class WaterContactField {
   private lastScan = -Infinity;
   /** Milliseconds this surface's periodic scans run ahead of the others' (`SCAN_PHASES`). */
   private readonly scanPhase = (scanPhases++ % SCAN_PHASES) * SCAN_MS / SCAN_PHASES;
+  /** When stale placements were last looked at, for `MOVE_MS`. */
   private lastBuild = -Infinity;
+  /**
+   * When the last cut of every object was through, for `SURFACE_MOVE_MS`: a moving surface then leaves its windows that
+   * long to be built before the next cut replaces them. Objects that move or wait in between never delay it.
+   */
+  private lastFull = -Infinity;
   /** The surface moved since its last full rebuild, which waits for `SURFACE_MOVE_MS` to pass. */
   private surfaceMoved = false;
   /** Every object is cut again and every cell rebuilt at the next update (`invalidate`, or a change while released). */
@@ -390,9 +398,10 @@ export class WaterContactField {
    * Track objects and queue what changed, then build the scene's queued windows within the frame's budget. Returns true
    * when the texture changed. A changed wave envelope, contact range or cell cap cuts every object again (within the
    * budget, at least one object per update) and queues every cell, keeping a texture bound throughout; so does a moved
-   * surface, but while it keeps moving (a dragged, animated or tide-driven body) at most every `SURFACE_MOVE_MS`: its
-   * contacts lag its pose by that much plus the queue, and its last pose always lands. `force` instead cuts every
-   * object and builds every cell before it returns. A released texture (`releaseTexture`) waits for `restore`.
+   * surface, but while it keeps moving (a dragged, animated or tide-driven body) only once the last cut has been through
+   * for `SURFACE_MOVE_MS`: its contacts lag its pose by that much plus the cut and the queue, and its last pose always
+   * lands. `force` instead cuts every object and builds every cell before it returns. A released texture
+   * (`releaseTexture`) waits for `restore`.
    */
   update(now: number, force = false): boolean {
     return this.step(now, force ? FORCE : FRAME);
@@ -424,9 +433,9 @@ export class WaterContactField {
     // A settle builds what is at the worker itself; a forced rebuild builds everything anyway.
     if (sync) this.invalidateFlight(mode === SETTLE);
     const rebuildAll = mode === FORCE || surface === SURFACE_CHANGED || this.reshaped;
-    const recut = !rebuildAll && this.surfaceMoved && (sync || this.lastBuild === -Infinity || now - this.lastBuild >= SURFACE_MOVE_MS);
+    const recut = !rebuildAll && this.surfaceMoved && (sync || now - this.lastFull >= SURFACE_MOVE_MS);
     const full = rebuildAll || recut;
-    if (full) { this.surfaceMoved = false; this.reshaped = false; }
+    if (full) { this.surfaceMoved = false; this.reshaped = false; this.lastFull = now; }
     if (full) { this.surfaceEpoch++; for (const piece of this.pieces.values()) piece.stale = true; }
     if (full || now - this.lastScan >= SCAN_MS) {
       // The first scan sets this surface's phase; later ones keep their spacing.
@@ -440,11 +449,13 @@ export class WaterContactField {
     const budget = frameBudget(this.scene);
     if (stale && (full || sync || this.backlog || now - this.lastBuild >= MOVE_MS)) {
       this.lastBuild = now;
-      const start = performance.now();
-      changed = this.rebuild(rebuildAll, recut, now, sync, budget.spent, start);
-      // Re-slicing and full rebuilds are not queued but count against the frame; a full one is the frame's progress too.
-      budget.spent += Math.max(performance.now() - start, MIN_WINDOW_MS);
-      if (rebuildAll) budget.ran++;
+      if (full || sync || this.dirty.length > 0 || this.unparked()) {
+        const start = performance.now();
+        changed = this.rebuild(rebuildAll, recut, now, sync, budget.spent, start);
+        // Re-slicing and full rebuilds are not queued but count against the frame; a full one is the frame's progress too.
+        budget.spent += Math.max(performance.now() - start, MIN_WINDOW_MS);
+        if (rebuildAll) budget.ran++;
+      } else this.backlog = false;
     }
     if (mode === SETTLE && this.queue.length > 0 && this.data) {
       const start = performance.now();
@@ -765,7 +776,7 @@ export class WaterContactField {
       if (!piece) {
         const geometry = sourceGeometry(mesh);
         if (geometry) watchGeometry(geometry);
-        this.pieces.set(key, { mesh, instance, matrix: new Float64Array(matrix), geometry, revision: NaN, stale: true, bounds: null, contours: [], closed: [], triangles: new Float64Array() });
+        this.pieces.set(key, { mesh, instance, matrix: new Float64Array(matrix), geometry, revision: NaN, stale: true, epoch: this.surfaceEpoch, bounds: null, contours: [], closed: [], triangles: new Float64Array() });
       } else if (piece.mesh !== mesh || (instance >= 0 ? !sameMatrix(piece.matrix, matrix) : movedBeyond(piece.matrix, matrix, localReach(mesh), this.moveTolerance()))) {
         piece.mesh = mesh; piece.matrix.set(matrix); piece.stale = true;
       } else if (this.geometryChanged(piece)) piece.stale = true;
@@ -859,7 +870,7 @@ export class WaterContactField {
   /**
    * Whether a stale placement can wait unsliced: this surface draws neither where its contacts were nor anywhere within
    * range of where it is (a blending neighbour owns the water there, `WaterFieldSurface.draws`), so no cell it would
-   * change is seen. It stays stale and is asked again at each rebuild, which follows any change of `draws`.
+   * change is seen. It stays stale and is asked again every `MOVE_MS`, so it follows any change of `draws`.
    */
   private parked(piece: Piece): boolean {
     if (!this.rect || !this.surface.draws || piece.instance >= 0 || piece.mesh.isDisposed()) return false;
@@ -868,6 +879,12 @@ export class WaterContactField {
     if (!this.undrawnArea(min.x - grow, min.z - grow, max.x + grow, max.z + grow)) return false;
     const before = piece.bounds;
     return !before || this.undrawnArea(before.minX - grow, before.minZ - grow, before.maxX + grow, before.maxZ + grow);
+  }
+
+  /** Whether a stale placement is not `parked`: only then is there anything to rebuild for the stale ones. */
+  private unparked(): boolean {
+    for (const piece of this.pieces.values()) if (piece.stale && !this.parked(piece)) return true;
+    return false;
   }
 
   /**
@@ -892,7 +909,7 @@ export class WaterContactField {
    * thin piece's mid-height) get their X/Z, by the same arithmetic as `Vector3.TransformCoordinatesFromFloatsToRef`.
    */
   private slice(piece: Piece): void {
-    piece.stale = false; piece.bounds = null; piece.contours = []; piece.closed = []; piece.triangles = NO_VALUES;
+    piece.stale = false; piece.epoch = this.surfaceEpoch; piece.bounds = null; piece.contours = []; piece.closed = []; piece.triangles = NO_VALUES;
     const mesh = piece.mesh;
     if (mesh.isDisposed()) return;
     const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh as Mesh;
@@ -1055,7 +1072,12 @@ export class WaterContactField {
     for (const [key, piece] of this.pieces) {
       if (!piece.stale) continue;
       if (!sync && !rebuildAll && !recut && this.parked(piece)) continue;
-      if (!sync && sliced > 0 && spent + performance.now() - start >= WATER_CONTACT_FRAME_BUDGET_MS) { this.backlog = true; break; }
+      if (!sync && sliced > 0 && spent + performance.now() - start >= WATER_CONTACT_FRAME_BUDGET_MS) {
+        this.backlog = true;
+        // The least recently sliced come first, so the last full cut is through once it stops at one it already cut.
+        if (piece.epoch !== this.surfaceEpoch) this.lastFull = now;
+        break;
+      }
       const before = piece.bounds;
       this.slice(piece);
       sliced++;

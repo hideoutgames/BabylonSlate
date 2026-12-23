@@ -85,6 +85,12 @@ function host(floatingOrigin = false) {
   return { engine, scene, camera, captures, root, settings, draws, particleDraws, stored };
 }
 
+/** The frame counters as `Scene.render` leaves them for its observers: the Engine's and the Scene's own. */
+function nextFrame(scene: Scene) {
+  (scene.getEngine() as unknown as { _frameId: number })._frameId += 1;
+  (scene as unknown as { _frameId: number })._frameId += 1;
+}
+
 it("manual capture allocates only on demand, coalesces requests and preserves the last frame", () => {
   const { scene, camera, captures, draws, engine } = host();
   const output = captures.acquireTexture("texture")!.resource;
@@ -1026,14 +1032,14 @@ describe("an every-frame capture draws only while something shows its output", (
   /** An every-frame capture and a screen, in front of the view's camera, whose Material samples its output. */
   function shown() {
     const made = host();
-    const { scene, engine, captures, root, settings } = made;
+    const { scene, captures, root, settings } = made;
     captures.configure("capture", { ...settings, captureEveryFrame: true }, () => root);
     const screen = MeshBuilder.CreatePlane("screen", { size: 100 }, scene);
     const material = new StandardMaterial("screen", scene);
     material.emissiveTexture = captures.acquireTexture("texture")!.resource;
     screen.material = material;
     const frame = () => {
-      (engine as unknown as { _frameId: number })._frameId += 1;
+      nextFrame(scene);
       const before = made.draws.length;
       captures.render();
       return made.draws.length - before;
@@ -1111,6 +1117,16 @@ describe("an every-frame capture draws only while something shows its output", (
     expect(frame()).toBe(1);
   });
 
+  it("draws in the next render after a reflection lists the screen, whatever Engine frames a frame cap skips between", () => {
+    const { scene, engine, camera, frame, place, screen } = shown();
+    camera.setTarget(new Vector3(0, 0, -1000));
+    place(300);
+    expect([frame(), frame()]).toEqual([1, 0]);
+    notePassListed(scene, [screen]);
+    (engine as unknown as { _frameId: number })._frameId += 3;
+    expect([frame(), frame()]).toEqual([1, 0]);
+  });
+
   it("answers who shows each output from the same lists and entries every frame", () => {
     // The break: a list per Material and an entry per shown output made on every frame (`materialSamples`,
     // `findShown`), which the scene view's every frame reads.
@@ -1151,7 +1167,7 @@ describe("Update Rate", () => {
   /** `shown()`'s capture and screen at `rate`, in a Play Scene unless `play` is false; counts the capture's own work. */
   function rated(rate: string, play = true, before?: (scene: Scene) => void) {
     const made = host();
-    const { scene, engine, captures, root, settings } = made;
+    const { scene, captures, root, settings } = made;
     if (play) setSceneHonoursUpdateRates(scene);
     before?.(scene);
     const everyFrame = { ...settings, captureEveryFrame: true, updateRate: rate } as typeof settings;
@@ -1164,7 +1180,7 @@ describe("Update Rate", () => {
     const placements = vi.spyOn(root, "computeWorldMatrix");
     const asks = vi.spyOn(screen, "getTotalVertices");
     const frame = () => {
-      (engine as unknown as { _frameId: number })._frameId += 1;
+      nextFrame(scene);
       const before = made.draws.length;
       captures.render();
       return made.draws.length - before;

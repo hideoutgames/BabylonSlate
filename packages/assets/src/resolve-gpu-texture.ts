@@ -111,7 +111,8 @@ export async function resolveGpuTexture(
   const blockAlign = textureEncodeBlockAlign(usage);
   const settings: TextureEncodeSettings = {
     ...encodeBase,
-    maxDimension: Math.min(targetEdge, encodeBase.maxDimension),
+    // The LOD's floor holds only its own reduction: a Downsample below it is encoded, and bound, at its own size.
+    maxDimension: Math.min(targetEdge, authoredTextureMaxDimension({ sourceEdge, downsample }), encodeBase.maxDimension),
     quality:
       typeof header.payload.compressionQuality === "number"
         ? header.payload.compressionQuality
@@ -122,33 +123,11 @@ export async function resolveGpuTexture(
   const selected = selectTextureChunk(header, {
     preferredChunkId,
   });
-  let selectedChunkId = selected.chunk.id;
-  let selectedBytes: Uint8Array | null = null;
-  if (blockAlign && selected.kind === "ktx2") {
-    // Particle Textures bind only a block-aligned KTX2, the size Particle encodes at.
-    // When the preferred id misses, the first retained KTX2 was selected,
-    // which may be an older encode (another Usage's, or an earlier Particle
-    // quality), aligned or not: the committed encode comes first.
-    const committed = header.payload.ktx2ChunkId;
-    if (
-      selectedChunkId !== preferredChunkId &&
-      typeof committed === "string" &&
-      committed !== selectedChunkId &&
-      header.chunks.some((chunk) => chunk.id === committed)
-    ) {
-      const committedBytes = await readChunk(committed);
-      if (committedBytes && isKtx2BlockAligned(committedBytes, blockAlign)) {
-        selectedChunkId = committed;
-        selectedBytes = committedBytes;
-      }
-    }
-    selectedBytes ??= await readChunk(selectedChunkId);
-    if (!(selectedBytes && isKtx2BlockAligned(selectedBytes, blockAlign))) {
-      selectedBytes = null;
-    }
-  } else {
-    selectedBytes = await readChunk(selectedChunkId);
-  }
+  const selectedChunkId = selected.chunk.id;
+  let selectedBytes = await readChunk(selectedChunkId);
+  // Particle Textures bind only a block-aligned KTX2, the size Particle encodes at: when the preferred id misses, the
+  // chunk selected may be another Usage's encode.
+  if (blockAlign && selected.kind === "ktx2" && !(selectedBytes && isKtx2BlockAligned(selectedBytes, blockAlign))) selectedBytes = null;
   const lodOn = lod?.enabled === true && !isTextureLodExemptUsage(usage);
   const ktx2MatchesPreferred =
     selected.kind === "ktx2" && selectedChunkId === preferredChunkId;

@@ -1396,7 +1396,7 @@ describe("what casters share", () => {
     // The Material's depth state is every caster's.
     offset = 2;
     refresh.syncCasters(scene, casters);
-    expect(revisions()).toEqual(walked.map((revision) => revision + 1));
+    for (const [index, revision] of revisions().entries()) expect(revision).not.toBe(walked[index]);
     expect(changed).toEqual([first, second, instance]);
 
     // A source's parts are its own and its instance's, not another mesh's.

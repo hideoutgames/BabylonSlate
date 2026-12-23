@@ -214,6 +214,18 @@ describe("editor tap picking", () => {
     ).toEqual(["spk"]);
   });
 
+  it("marquee-selects what the box shows, never an actor behind the camera whose origin the projection mirrors into it", () => {
+    prepareView(new Vector3(0, 0, 0));
+    const eye = scene.activeCamera!.globalPosition;
+    const boxAt = (id: string, x: number, y: number, z: number) => createActor(id, id, {
+      transform: { ...identitySerializedTransform(), position: [x, y, z] }, components: [createMeshComponent("mesh", "box")],
+    });
+    const sync = new EditorSceneSync(scene);
+    sync.apply(sceneWith([boxAt("ahead", 0, 0, 0), boxAt("behind", 2 * eye.x, 2 * eye.y, 2 * eye.z)]));
+    const names = meshNamesInCanvasRect(scene, { x: 0, y: 0, width: WIDTH, height: HEIGHT }, WIDTH, HEIGHT);
+    expect([...new Set(names.map((name) => sync.actorForMesh(name)))]).toEqual(["ahead"]);
+  });
+
   it("picks a model at the visual center when the glTF node is translated", async () => {
     const translation: [number, number, number] = [4, 0, 0];
     const visual = new Vector3(4.25, 0.25, 0.25);

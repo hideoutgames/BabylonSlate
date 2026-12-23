@@ -203,6 +203,9 @@ test("shared production outlines preserve consumers, occlusion and bounded work"
     expect(snapshot.outline.drawingPassCount, snapshot.name).toBeLessThanOrEqual(5);
     expect(snapshot.outline.renderRecordCount, snapshot.name).toBeLessThanOrEqual(8);
   }
+  // Instanced actors keep their outlines over a lost and restored context.
+  expect(at("before-context-loss").lanes).toEqual(original.lanes);
+  expect(at("context-restored").lanes).toEqual(original.lanes);
   expect(report.unpresentedRetirement.preparedPath).toBe("frameGraph");
   expect(report.unpresentedRetirement.allocated.reservedBytes).toBeGreaterThan(report.unpresentedRetirement.before.reservedBytes);
   expect(report.unpresentedRetirement.after).toEqual(report.unpresentedRetirement.before);

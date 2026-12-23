@@ -683,7 +683,7 @@ export class RenderTargetCaptures {
       textures.push(texture);
       targets.push(this.textureDefinitions.get(guid)?.renderTargetGuid ?? undefined);
     }
-    const frame = this.scene.getEngine().frameId;
+    const frame = updateRateTick(this.scene);
     const camera = this.scene.activeCamera;
     // The camera's pose as it is now, not the matrices its last render left: this runs before the view's own update.
     if (camera) {
@@ -798,14 +798,14 @@ export class RenderTargetCaptures {
     return undefined;
   }
   /**
-   * A reflection or a capture is about to draw `meshes`: the outputs they sample are shown in the next frame too (a
+   * A reflection or a capture is about to draw `meshes`: the outputs they sample are shown in the next render too (a
    * reflection lists after this frame's captures drew). An output seen only through another capture's image is one
    * image further from a view; past `SHOWN_THROUGH_CAPTURES` it no longer counts, so captures that only show each
    * other stop once no view or reflection shows either.
    */
   private noteListed(meshes: readonly AbstractMesh[], capture?: string): void {
     if (!this.consumers.size) return;
-    const frame = this.scene.getEngine().frameId + 1;
+    const frame = updateRateTick(this.scene) + 1;
     const depth = capture === undefined ? 0 : (this.shown.get(capture)?.depth ?? 0) + 1;
     if (depth > SHOWN_THROUGH_CAPTURES) return;
     for (const mesh of meshes) {
@@ -824,7 +824,7 @@ export class RenderTargetCaptures {
     if (this.unplaced.has(guid)) return "unplaced Material";
     for (const [texture, definition] of this.textureDefinitions) if (definition.renderTargetGuid === guid && this.heldElsewhere.has(texture)) return "another Scene";
     const entry = this.shown.get(guid);
-    if (!entry || entry.frame < this.scene.getEngine().frameId) return null;
+    if (!entry || entry.frame < updateRateTick(this.scene)) return null;
     return entry.by;
   }
   /** Rebuilds the actor roots after any registration or mesh change; true when it did. */

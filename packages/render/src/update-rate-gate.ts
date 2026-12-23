@@ -16,11 +16,12 @@ export function sceneHonoursUpdateRates(scene: Scene): boolean {
 }
 
 /**
- * The frame both owners count rates by: the Engine's, so a Mirror and a capture of one Scene share it and their phases
- * stagger them against each other too.
+ * The frame both owners count by: the Scene's own renders, so a Mirror and a capture of one Scene share it and their
+ * phases stagger them against each other too. Never the Engine's `frameId`, which also counts the frames the Scene sat
+ * out (a frame cap, GPU backpressure): at half the display's rate every render falls on the same parity.
  */
 export function updateRateTick(scene: Scene): number {
-  return scene.getEngine().frameId;
+  return scene.getFrameId();
 }
 
 /** Whether a surface drawing every `interval`th frame, offset by `phase`, is due at `tick`. */

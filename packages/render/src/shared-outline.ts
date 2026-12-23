@@ -87,7 +87,7 @@ export class SharedOutlineOwner {
   identityRevision = 0;
   /** Bumps whenever an instance source gains or loses its identity stream, which dirties that source's attributes. */
   sourceRevision = 0;
-  private readonly stopWatchingMeshes: () => void;
+  private readonly stopWatching: () => void;
 
   private constructor(scene: Scene) {
     this.scene = scene;
@@ -97,8 +97,18 @@ export class SharedOutlineOwner {
       const record = this.sources.get(mesh as Mesh);
       if (record) this.releaseSource(mesh as Mesh, record);
     });
-    this.stopWatchingMeshes = () => {
+    // The passes' buffers are this owner's alone, so no rebuild after a lost context reaches them, and unchanged
+    // identities would never upload again: every pass makes its buffer anew.
+    const engine = scene.getEngine();
+    const restored = engine.onContextRestoredObservable.add(() => {
+      for (const record of this.sources.values()) {
+        for (const buffer of record.buffers.values()) this.releaseBuffer(buffer);
+        record.buffers.clear();
+      }
+    });
+    this.stopWatching = () => {
       scene.onNewMeshAddedObservable.remove(added); scene.onMeshRemovedObservable.remove(removed);
+      engine.onContextRestoredObservable.remove(restored);
     };
     scene.onDisposeObservable.addOnce(() => this.dispose());
   }
@@ -304,7 +314,12 @@ export class SharedOutlineOwner {
     if (replacement) this.invalidateBindings(source, pass);
   }
   private retireBuffer(record: BufferRecord): void {
-    record.buffer.dispose(); this.bufferBytes -= record.data.byteLength;
+    record.buffer.dispose();
+    this.releaseBuffer(record);
+  }
+  /** Gives up a buffer's reservation: its handle is disposed, or belonged to a lost context (which deletes nothing). */
+  private releaseBuffer(record: BufferRecord): void {
+    this.bufferBytes -= record.data.byteLength;
     this.trackRelease(releaseManagedRenderLeaseAfterDisposal(this.scene.getEngine(), record.lease));
   }
   private releaseSource(source: Mesh, record: SourceRecord): void {
@@ -365,7 +380,7 @@ export class SharedOutlineOwner {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.stopWatchingMeshes();
+    this.stopWatching();
     for (const view of [...this.views]) view.dispose();
     for (const [source, record] of this.sources) this.releaseSource(source, record);
     this.meshIdentity.clear(); owners.delete(this.scene);

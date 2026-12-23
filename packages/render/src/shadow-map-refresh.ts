@@ -399,6 +399,11 @@ export class ShadowMapRefresh {
     mismatches: 0, missedKinds: [],
   };
   private sharedRevision = 0;
+  /**
+   * The last revision given to a caster. One count for them all, so a caster that left and came back (a translucent
+   * Material for a while) never has a revision its earlier record had: `RetainedShadowCasters` keeps draws by it.
+   */
+  private casterRevision = 0;
   /** Scratch for the cascaded map being applied: transform matrices, then x/y axis scales per cascade. */
   private readonly cascadeMatrices: ArrayLike<number>[] = [];
   private readonly cascadeScales = new Float64Array(8);
@@ -871,7 +876,7 @@ export class ShadowMapRefresh {
     if (!moved) return;
     record.worldValue.markAsUpdated();
     record.snapshot.rewrite(0, ++record.transformRevision);
-    record.revision++;
+    record.revision = ++this.casterRevision;
     this.casterChanged?.(record.mesh);
   }
 
@@ -943,7 +948,7 @@ export class ShadowMapRefresh {
     state.value(cageRevision);
     state.end();
     if (state.changed) {
-      record.revision++;
+      record.revision = ++this.casterRevision;
       this.casterChanged?.(mesh);
     }
     record.shown = enabled && mesh.isVisible && !distanceCulled;

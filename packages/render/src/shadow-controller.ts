@@ -1113,6 +1113,8 @@ export class SceneShadowController {
       parkEmptyShadowAtlas(this.scene);
       released = true;
     }
+    // Play's Scene admits lights against what the Engine's other Scenes hold: a paused view holds none.
+    reserveSceneShadows(this.scene, { bytes: 0, passes: 0 });
     if (released) {
       markSceneReadinessDirty(this.scene, "shadowMap");
       invalidateShadowReceiverHandoffs(this.scene);

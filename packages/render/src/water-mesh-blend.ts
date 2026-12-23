@@ -11,6 +11,7 @@ import {
   beginBlend, blendFit, blendInputs, blendRange, createBlendInputs, finishBlend, globalReachRows, globalWriteRows, sceneBlends, type BlendInputs,
   type SceneBlend,
 } from "./water-mesh-blend-data";
+import { gridFitsNeighbours } from "./water-mesh-grid";
 import { centredGrid, globalRestRange, restDataRange, uploadGlobalRows, uploadRestData } from "./water-mesh-rest-data";
 import { NO_PARTNERS, type RestBuffers, type Surface, type SurfaceBlend } from "./water-mesh-surface";
 
@@ -146,7 +147,8 @@ export function syncSceneBlend(scene: Scene, entries: Set<Surface>): void {
       continue;
     }
     // A level surface whose grid extension is unchanged keeps its grid and refreshes only its rest data, spread over
-    // frames (`advanceBlendRebuild`); anything else builds a new grid at once.
+    // frames (`advanceBlendRebuild`); anything else builds a new grid at once, as does a river whose neighbours now ask
+    // its rows for another width.
     const level = Math.abs(s.blendMatrix[1]!) < 1e-9 && Math.abs(s.blendMatrix[9]!) < 1e-9;
     if (previous && previous.reach === reach && level) {
       previous.self = self;
@@ -155,11 +157,13 @@ export function syncSceneBlend(scene: Scene, entries: Set<Surface>): void {
       if (stage?.active) { state.waiting = true; continue; }
       // Moving neighbours: keep the previous blend data until the refresh interval passes.
       if (now - previous.built < WATER_BLEND_REFRESH_MS) { state.waiting = true; continue; }
-      beginBlendRebuild(s, previous, key, index, bodies, now);
-      continue;
+      if (gridFitsNeighbours(s)) {
+        beginBlendRebuild(s, previous, key, index, bodies, now);
+        continue;
+      }
     }
     if (stage) stage.active = false;
-    s.blend = { self, reach, key: key.slice(), built: now, restVaries: false, heightScale: 1, partners: [null, null, null] };
+    s.blend = { self, reach, widening: null, key: key.slice(), built: now, restVaries: false, heightScale: 1, partners: [null, null, null] };
     s.version++;
   }
 }

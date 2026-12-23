@@ -86,7 +86,7 @@ import { createGeometryCaptureOutput } from "./geometry-capture-output";
 import { AuthoredShadowFragmentOutput, createAuthoredShadowVertexOutput } from "./authored-shadow-output";
 import { AuthoredShadowDepthWrapper } from "./authored-shadow-depth-wrapper";
 import { applyLatticeDeformerPlumbing, LatticeDeformerBlock } from "./lattice-deformer-block";
-import { WaterCoverageBlock, WaterCutBlock } from "./water-node-blocks";
+import { WaterCoverageBlock, WaterCutBlock, WaterNodeBlock } from "./water-node-blocks";
 import { WaterSurfaceBlock } from "./water-surface-block";
 import { WaterWavesBlock } from "./water-waves-block";
 import { markCageShadowWrapper, registerLatticeShadowAdapter } from "./lattice-deformer-binding";
@@ -1198,7 +1198,8 @@ export function compileMaterialPlan(
   // Frozen NodeMaterials skip forced bindings when another mesh shared the effect.
   // Bone palettes, morph weights and text atlases belong to each mesh, even
   // when their material is static.
-  // So do Cast Shadows (the geometry pass's caster mark) and, below, Receive Shadows.
+  // So do Cast Shadows (the geometry pass's caster mark) and, below, Receive Shadows and what the water nodes read of
+  // the body they draw (its fields, cut and colours).
   const perMeshBlocks = created.filter(
     (block): block is BonesBlock | MorphTargetsBlock | TextMaterialBlock | LatticeDeformerBlock | OverlayStyleBlock | WaterWavesBlock | GeometrySurfaceOutputBlock =>
       block instanceof BonesBlock || block instanceof MorphTargetsBlock || block instanceof TextMaterialBlock || block instanceof LatticeDeformerBlock || block instanceof OverlayStyleBlock || block instanceof WaterWavesBlock || block instanceof GeometrySurfaceOutputBlock,
@@ -1216,7 +1217,8 @@ export function compileMaterialPlan(
     markDrawBatchMaterial(material, plan.domain === "text");
   // The light block rebinds only its receiver terms.
   const lightingBlocks = created.filter((block): block is HapticLightingBlock => block instanceof HapticLightingBlock);
-  if (perMeshBlocks.length > 0 || lightingBlocks.length > 0 || record) {
+  const waterBlocks = created.filter((block): block is WaterNodeBlock => block instanceof WaterNodeBlock);
+  if (perMeshBlocks.length > 0 || lightingBlocks.length > 0 || waterBlocks.length > 0 || record) {
     material.onBindObservable.add((mesh) => {
       // A pool member Babylon draws on its own (`_actAsRegularMesh`, its handedness apart from its source's) binds as
       // itself: an instance carries no bones, morphs or per-mesh text, so it rebinds as a rigid mesh does.
@@ -1225,6 +1227,11 @@ export function compileMaterialPlan(
       if (effect) {
         for (const block of perMeshBlocks) block.bind(effect, material, mesh as Mesh);
         for (const block of lightingBlocks) block.bindReceiver(effect, mesh as Mesh);
+        if (waterBlocks.length > 0) {
+          // Water Reflection reads the drawn sub-mesh's defines, which every sub-mesh this program draws shares.
+          const drawn = mesh.subMeshes.find((subMesh) => subMesh.effect === effect);
+          for (const block of waterBlocks) block.bind(effect, material, mesh as Mesh, drawn);
+        }
         // The Material's record too: one binding point serves every program's record.
         if (record && effect.getUniformBuffersNames().includes(MATERIAL_RECORD_BLOCK)) record.bind(effect);
       }

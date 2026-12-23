@@ -630,6 +630,8 @@ const INVENTORY: Record<string, Row[]> = {
     field("PBRBaseMaterial", "_opacityTexture", "null"), field("StandardMaterial", "_opacityTexture", "null"),
     method("Mesh", "_processRendering"), method("Geometry", "_releaseVertexArrayObject"), method("SubMesh", "_removeDrawWrapper"),
     field("PBRBaseMaterial", "_useAlphaFresnel", "boolean"), field("PBRBaseMaterial", "_useAlphaFromAlbedoTexture", "boolean"),
+    // Read by name: which blocks decide a variant's program.
+    referenced("NodeMaterial", "_sharedData"),
   ],
   "shared-outline-task.ts": [field("FrameGraphTask", "_frameGraph", "object")],
   "shared-outline.ts": [

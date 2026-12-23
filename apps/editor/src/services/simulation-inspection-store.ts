@@ -3,6 +3,7 @@ import {
   type RuntimeIdentityCursor, type RuntimeIdentityRow, type RuntimeInspectorPayload, type RuntimeInspectorResult,
   type RuntimeObjectIdentity,
 } from "@haptic/bridge";
+import type { RuntimeTapTarget } from "@haptic/render";
 import type { RuntimeInspectionAction, RuntimeInspectionWriteOptions } from "./runtime-inspector-client";
 
 type Selection = Extract<RuntimeInspectorPayload, { kind: "selection" }>;
@@ -83,16 +84,20 @@ export class SimulationInspectionStore {
   }
 
   select = (selected: RuntimeObjectIdentity | null): void => {
-    if (selected && this.state.selected && runtimeIdentityKey(selected) === runtimeIdentityKey(this.state.selected)) return;
     ++this.selectionGeneration;
+    if (selected && this.state.selected && runtimeIdentityKey(selected) === runtimeIdentityKey(this.state.selected)) return;
     this.selectionOffset = 0;
 
     this.publish({ selected, selection: null, selectionError: null });
     this.schedule(0);
   };
-  async pick(actorGuid: string, slotId: number): Promise<void> {
+  /** Selects what a tap hit once that is known, unless something was tapped or selected after it. Undefined changes nothing. */
+  async pick(tapped: Promise<RuntimeTapTarget | undefined>): Promise<void> {
     const selectionGeneration = ++this.selectionGeneration;
-    const result = await this.request({ kind: "resolvePick", actorGuid, slotId });
+    const target = await tapped;
+    if (target === undefined || selectionGeneration !== this.selectionGeneration) return;
+    if (!target) { this.select(null); return; }
+    const result = await this.request({ kind: "resolvePick", actorGuid: target.actorGuid, slotId: target.slotId });
     if (selectionGeneration !== this.selectionGeneration) return;
     if (result.payload?.kind !== "identity") throw new Error("The runtime could not resolve the picked object.");
     this.select(result.payload.row.identity);

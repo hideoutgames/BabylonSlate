@@ -424,8 +424,8 @@ function bindSky(effect: Effect, scene: Scene, texture: BaseTexture | null): voi
   effect.setMatrix(ENV_MATRIX, texture.getReflectionTextureMatrix());
 }
 
-/** The shared base: every water node block is fragment-only, has defines and binds per draw. */
-abstract class WaterNodeBlock extends NodeMaterialBlock {
+/** The shared base: every water node block is fragment-only, has defines and binds per draw, for the body it draws. */
+export abstract class WaterNodeBlock extends NodeMaterialBlock {
   constructor(name: string) {
     super(name, NodeMaterialBlockTargets.Fragment);
   }

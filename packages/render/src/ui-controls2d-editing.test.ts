@@ -5,6 +5,7 @@ import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { createUIControl2DMesh, uiControl2DMesh } from "./ui-controls2d-mesh";
 import { UIControls2DInput, type SceneLayerControlEvent } from "./ui-controls2d-input";
 import { text2DMeshLayout } from "./text2d-mesh";
+import { overlayVisualStyle, setOverlayInheritedOpacity } from "./overlay-visual-style";
 import { createPlayGameInput } from "./play-game-input";
 import { createOverlayPointerState } from "./scene-layer-pointer";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
@@ -31,7 +32,7 @@ function editing(classId = "2DTextInputComponent", navigate?: (reverse: boolean)
   const caret = layer.scene.getMeshByName("control:caret")!;
   const selection = layer.scene.getMeshByName("control:selection")!;
   const renderedText = () => text2DMeshLayout(layer.scene.getMeshByName("control:label") as typeof mesh)?.items.map(item => item.ch ?? "").join("");
-  return { visual, native, caret, selection, input, events, renderedText, canvas };
+  return { visual, native, caret, selection, input, events, renderedText, canvas, scene: layer.scene };
 }
 
 /** Play's own pointer listeners over `field`'s canvas: a press left of x 500 lands on the control, any other on nothing. */
@@ -420,4 +421,23 @@ it("opens no editor for a script on a field that is read-only or disabled", () =
     expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
     document.body.replaceChildren();
   }
+});
+
+it.each([
+  ["2DTextInputComponent", "label", (field: ReturnType<typeof editing>) => { field.native.value = "typed"; field.native.dispatchEvent(new InputEvent("input")); }],
+  ["2DNumericInputComponent", "label", (field: ReturnType<typeof editing>) => { field.native.value = "42"; field.native.dispatchEvent(new InputEvent("input")); }],
+  ["2DDropdownComponent", "option-label:1", ({ visual }: ReturnType<typeof editing>) => { visual.setExpanded(false); visual.setExpanded(true); }],
+])("keeps a parent's Opacity on the texts a %s writes anew", (classId, id, change) => {
+  const field = editing(classId, undefined, { options: ["one", "two"], opacity: 0.8 });
+  // What the control's ancestors give it; set before and after its texts exist, as a fade does.
+  setOverlayInheritedOpacity(field.scene, "control", 0.5);
+  change(field);
+  const texts = () => {
+    const root = field.scene.getMeshByName(`control:${id}`)!;
+    return [root, ...root.getChildMeshes()].map((mesh) => overlayVisualStyle(mesh).opacity);
+  };
+  expect(texts().length).toBeGreaterThan(1);
+  for (const opacity of texts()) expect(opacity).toBeCloseTo(0.4);
+  setOverlayInheritedOpacity(field.scene, "control", 0.25);
+  for (const opacity of texts()) expect(opacity).toBeCloseTo(0.2);
 });

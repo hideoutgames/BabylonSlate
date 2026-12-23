@@ -535,6 +535,16 @@ export function parseGltfJsonForBrowse(
   }
 }
 
+/**
+ * The image a texture shows: its own, else the WebP one its `EXT_texture_webp` names, the only one of a file without a
+ * PNG or JPEG copy. An image in a format no import reads (KTX2, AVIF) is none.
+ */
+function textureImage(texture: unknown): number | null {
+  const record = texture as { source?: unknown; extensions?: { EXT_texture_webp?: { source?: unknown } | null } | null } | null | undefined;
+  const source = typeof record?.source === "number" ? record.source : record?.extensions?.EXT_texture_webp?.source;
+  return typeof source === "number" ? source : null;
+}
+
 /** glTF sampler `magFilter` for nearest filtering. */
 const GL_NEAREST = 9728;
 
@@ -603,8 +613,9 @@ function browseFromGltfJson(
     const sampler = (texture as Record<string, unknown> | undefined)?.sampler;
     return typeof sampler === "number" && (samplersJson[sampler] as Record<string, unknown> | undefined)?.magFilter === GL_NEAREST;
   });
+  const textureImages = texturesJson.map(textureImage);
   for (const [index, image] of images.entries()) {
-    const readers = texturesJson.flatMap((texture, at) => (texture as Record<string, unknown> | undefined)?.source === index ? [nearestTextures[at]] : []);
+    const readers = textureImages.flatMap((source, at) => source === index ? [nearestTextures[at]] : []);
     if (readers.length > 0 && readers.every(Boolean)) image.nearest = true;
   }
 
@@ -621,21 +632,13 @@ function browseFromGltfJson(
       | undefined;
     const baseColor = pbr?.baseColorTexture as Record<string, unknown> | undefined;
     if (baseColor && typeof baseColor.index === "number") {
-      const texture = texturesJson[baseColor.index] as
-        | Record<string, unknown>
-        | undefined;
-      if (texture && typeof texture.source === "number") {
-        albedoImageIndex = texture.source as number;
-      }
+      albedoImageIndex = textureImages[baseColor.index] ?? null;
     }
     return {
       name,
       albedoImageIndex,
       source: material,
-      textureImages: texturesJson.map((texture) => {
-        const source = (texture as Record<string, unknown>)?.source;
-        return typeof source === "number" ? source : null;
-      }),
+      textureImages,
       nearestTextures,
       unlit: Boolean(
         (material.extensions as Record<string, unknown> | undefined)

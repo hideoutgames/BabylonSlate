@@ -100,6 +100,55 @@ describe("SimulationInspectionStore", () => {
     expect(store.getSnapshot()).toBe(settled);
   });
 
+  describe("a tap in the viewport, whose pick waits for a pass that draws it", () => {
+    const other: RuntimeObjectIdentity = { sceneInstanceId: "root", actorGuid: "other", actorToken: 2 };
+    type Tapped = { actorGuid: string; slotId: number } | null | undefined;
+    const row = (identity: RuntimeObjectIdentity) =>
+      result({ kind: "identity", row: { identity, name: identity.actorGuid, classId: "Actor", kind: "actor", parent: null } });
+    const connected = (transport: (action: RuntimeInspectionAction) => Promise<RuntimeInspectorResult>) => {
+      const store = new SimulationInspectionStore(); store.attach(transport);
+      return store;
+    };
+
+    it("selects what it hit, or nothing where it hit nothing", async () => {
+      const store = connected(async () => row(actor));
+      await store.pick(Promise.resolve({ actorGuid: "actor", slotId: 1 }));
+      expect(store.getSnapshot().selected).toEqual(actor);
+      await store.pick(Promise.resolve(undefined));
+      expect(store.getSnapshot().selected).toEqual(actor);
+      await store.pick(Promise.resolve(null));
+      expect(store.getSnapshot().selected).toBeNull();
+    });
+
+    it.each<[string, Tapped, RuntimeObjectIdentity | null]>([
+      ["an actor", { actorGuid: "actor", slotId: 1 }, null], ["nothing", null, null],
+      ["an actor and the selected one was chosen again", { actorGuid: "actor", slotId: 1 }, other],
+    ])(
+      "leaves what was selected elsewhere meanwhile when it then hit %s", async (_name, target, selected) => {
+        const store = connected(async () => row(actor)), tapped = deferred<Tapped>();
+        store.select(selected);
+        const picking = store.pick(tapped.promise);
+        store.select(other);
+        tapped.resolve(target);
+        await picking;
+        expect(store.getSnapshot().selected).toEqual(other);
+      });
+
+    it("gives way to a later tap, whichever the runtime answers first", async () => {
+      const lookup = deferred<RuntimeInspectorResult>(), second = deferred<Tapped>();
+      const store = connected((action) => action.kind === "resolvePick" && action.actorGuid === "actor" ? lookup.promise : Promise.resolve(row(other)));
+      const first = store.pick(Promise.resolve({ actorGuid: "actor", slotId: 1 }));
+      await Promise.resolve();
+      const later = store.pick(second.promise);
+      lookup.resolve(row(actor));
+      await first;
+      expect(store.getSnapshot().selected).toBeNull();
+      second.resolve({ actorGuid: "other", slotId: 2 });
+      await later;
+      expect(store.getSnapshot().selected).toEqual(other);
+    });
+  });
+
   it("detaches session data and ignores stopped-session replies", async () => {
     vi.useFakeTimers(); const pending = deferred<RuntimeInspectorResult>();
     const store = new SimulationInspectionStore(); const detach = store.attach(() => pending.promise);

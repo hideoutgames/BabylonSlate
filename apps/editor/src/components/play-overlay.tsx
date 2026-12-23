@@ -1341,10 +1341,7 @@ function PlayOverlayView({
       if (simulating && inspectionStore) {
         inspectionDetachRef.current = inspectionStore.attach((action, options) => session.requestRuntimeInspection(action, options));
         const tools = session.handle.attachRuntimeTransformTools({
-          onPick: target => {
-            if (!target) inspectionStore.select(null);
-            else void inspectionStore.pick(target.actorGuid, target.slotId).catch(error => setControlError(String(error)));
-          },
+          onPick: tapped => { void inspectionStore.pick(tapped).catch(error => setControlError(String(error))); },
           onTransform: ({ target, transform, space, phase }) => inspectionStore.request({ kind: "setTransform", target, transform, space },
             phase === "commit" ? { final: true } : { continuous: true }),
           onSelectionLost: (target, reason) => inspectionStore.selectionUnavailable(target, reason),
