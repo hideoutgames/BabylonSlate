@@ -106,7 +106,7 @@ When **Render Mode** is **CEL**, **Project Settings > Rendering > CEL Shading** 
 | **Specular**, **Specular Strength**, **Specular Size** | On, 0.2, 0.2 | Stylised highlights from point, spot, directional and area lights; a Hemispheric Fill Light gives none. Strength 0 also turns them off. **Specular Size** is roughly the highlight's radius as a share of a sphere's radius. Highlights fade out as a Material's **Roughness** rises from 0.5 to 1; a fully rough Material shows none. |
 | **Light Color Influence** | 1 | How much light color tints surfaces. 0 uses neutral light. |
 | **Light Mixing** | Strongest Light | **Strongest Light** keeps the dominant light's color, **Additive** sums lights, **Blend** mixes colors at the strongest light's brightness. |
-| **Outlines**, **Outline Color**, **Outline Width** | On, near black, 1.5 px | Silhouette outlines on eligible geometry. |
+| **Outlines**, **Outline Color**, **Outline Width** | On, near black, 1.5 px | Silhouette outlines on eligible geometry. Water takes none of its own and hides the outlines of what lies under it. |
 | **Outline Distance Fade**, **Outline Fade Start**, **Outline Fade End** | Off, 5,000, 10,000 | Shrinks outlines with camera distance. Distances from the camera, in world units (centimetres): the default fade runs from 50 m to 100 m. |
 
 A strong light does not flatten the bands: they follow how directly a surface faces it, and at the defaults every surface within 60° of facing a light of intensity 1.5 or more is fully lit. A weaker light reaches fewer bands.
