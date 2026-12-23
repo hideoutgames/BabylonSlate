@@ -18,6 +18,9 @@ import {
 } from "../testing/class-model-kit";
 
 const FLOAT = { kind: "float" } as const;
+const EDITORS: Parameters<typeof classVariableValueRows>[0]["editors"] = {
+  schemas: { enums: {}, structs: {} }, enumMembers: {}, assetEntries: [], classEntries: [], onPick: () => undefined,
+};
 const HEALTH: GraphClassMember = { id: "var-health", kind: "variable", name: "Health", typeId: "float", defaultValue: 100 };
 
 /** Base declares Health (100); its Begin Play logs Health. */
@@ -67,7 +70,7 @@ describe("Class variable values by member id", () => {
     const rows = classVariableValueRows({
       idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
       variables: lineageVariables("Base", { Base: base().graph }, () => null),
-      stored: placed.variables, showAll: false, update: () => undefined,
+      stored: placed.variables, showAll: false, update: () => undefined, editors: EDITORS,
     });
     expect(rows.map((row) => [row.label, row.error])).toEqual([
       ["Health", 'Hero 1\'s Health value "lots" is not a Float any more, so the game uses the variable\'s default. Set the value again.'],
@@ -88,9 +91,9 @@ describe("Class variable values by member id", () => {
 
   it("names a mismatched Enum value's Enum in the Inspector's rows when the schemas are given", () => {
     const mood = { id: "var-mood", name: "Mood", typeId: "enum", typeClassId: "mood-guid", classId: "Base" } as const;
-    const rows = (schemas?: Parameters<typeof classVariableValueRows>[0]["schemas"]) => classVariableValueRows({
+    const rows = (schemas = EDITORS.schemas) => classVariableValueRows({
       idPrefix: "a0", ownerLabel: "Hero 1", className: "Base", variables: [mood], stored: { "var-mood": 3 }, showAll: false,
-      update: () => undefined, ...(schemas ? { schemas } : {}),
+      update: () => undefined, editors: { ...EDITORS, schemas },
     }).map((row) => row.error);
     expect(rows({ enums: { "mood-guid": { name: "Feeling", members: [] } }, structs: {} }))
       .toEqual(["Hero 1's Mood value 3 is not a Feeling any more, so the game uses the variable's default. Set the value again."]);
@@ -106,7 +109,7 @@ describe("Class variable values by member id", () => {
     const rows = classVariableValueRows({
       idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
       variables: lineageVariables("Base", { Base: base().graph }, () => null),
-      stored: placed.variables, showAll: false, update: (id, value) => removed.push([id, value]),
+      stored: placed.variables, showAll: false, update: (id, value) => removed.push([id, value]), editors: EDITORS,
     });
     expect(rows.map((row) => [row.label, row.error ?? null])).toEqual([
       ["Health", null],
@@ -230,7 +233,7 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
     const rows = classVariableValueRows({
       idPrefix: "a0", ownerLabel: "Hero 1", className: "Child",
       variables: lineageVariables("Child", { Base: base().graph, Child: child({ [HEALTH.id]: 75 }).graph }, (id) => (id === "Child" ? "Base" : null)),
-      stored: undefined, showAll: true, update: (id, value) => writes.push([id, value]),
+      stored: undefined, showAll: true, update: (id, value) => writes.push([id, value]), editors: EDITORS,
     });
     expect(rows.map((row) => [row.label, "value" in row ? row.value : null, "defaultValue" in row ? row.defaultValue : null])).toEqual([["Health", 75, 75]]);
     const health = rows[0]! as { onChange: (value: unknown) => void };

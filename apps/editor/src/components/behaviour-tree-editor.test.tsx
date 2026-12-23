@@ -184,6 +184,26 @@ vi.mock("../context/document-context", async () => {
           },
           {
             header: {
+              guid: "mood",
+              name: "Mood",
+              type: "Enum",
+              parentClass: null,
+              payload: { members: [{ id: "calm", name: "Calm", value: 0 }, { id: "angry", name: "Angry", value: 1 }] },
+            },
+            path: "assets/Mood.enum.hasset",
+          },
+          {
+            header: {
+              guid: "stats",
+              name: "Stats",
+              type: "Structure",
+              parentClass: null,
+              payload: { fields: [{ id: "f-speed", name: "Speed", typeId: "float", defaultValue: 4 }] },
+            },
+            path: "assets/Stats.structure.hasset",
+          },
+          {
+            header: {
               guid: "sprite-run",
               name: "Run",
               type: "SpriteAnimation",
@@ -928,6 +948,83 @@ describe("BehaviourTreeEditor", () => {
     expect(screen.getByTestId("property-value").getAttribute("role")).toBe(
       "checkbox",
     );
+  });
+
+  describe("a Set Blackboard value typed by a project type", () => {
+    const typed = (value: unknown, ...keys: string[]) => {
+      const doc = treeWithSetBlackboard(keys[0]!, value);
+      for (const [index, key] of keys.slice(1).entries()) {
+        doc.nodes.push({ id: `task-${index + 2}`, kind: "task", classId: "bt.task.setBlackboard", children: [], decorators: [], services: [], properties: { key, value } });
+        doc.nodes.find((node) => node.id === "sequence")!.children.push(`task-${index + 2}`);
+      }
+      const view = renderTree(doc);
+      act(() => void store.applyAssetDocumentChange(BB_ID, {
+        name: "Guard",
+        keys: [
+          { name: "mood", type: { kind: "enumRef", guid: "mood" } },
+          { name: "stats", type: { kind: "structRef", guid: "stats" } },
+          { name: "weapon", type: { kind: "classRef", classId: "BTTask" } },
+          { name: "sound", type: { kind: "assetRef", assetType: "Audio" } },
+          { name: "prey", type: { kind: "objectRef", classId: "Actor" } },
+        ],
+      }));
+      return view;
+    };
+    const valueOf = (id = "task") => lastCommit().nodes.find((node) => node.id === id)?.properties.value;
+
+    it("lists an Enum key's members", async () => {
+      typed("calm", "mood");
+      fireEvent.click(screen.getByTestId("bt-node-task"));
+      fireEvent.click(screen.getByTestId("property-value"));
+      const angry = await screen.findByRole("option", { name: "Angry" });
+      fireEvent.pointerDown(angry);
+      fireEvent.click(angry);
+      expect(valueOf()).toBe("angry");
+    });
+
+    it("edits a Structure key's fields, never as text", () => {
+      typed({ "f-speed": 7 }, "stats");
+      fireEvent.click(screen.getByTestId("bt-node-task"));
+      expect(screen.queryByDisplayValue("[object Object]")).toBeNull();
+      const speed = screen.getByRole("textbox", { name: "Value Speed" });
+      fireEvent.change(speed, { target: { value: "9" } });
+      fireEvent.blur(speed);
+      expect(valueOf()).toEqual({ "f-speed": 9 });
+    });
+
+    it("picks a Class key's Class", async () => {
+      typed("", "weapon");
+      fireEvent.click(screen.getByTestId("bt-node-task"));
+      fireEvent.click(screen.getByTestId("property-value"));
+      fireEvent.click(await screen.findByTestId("search-item-BTTask_Custom"));
+      expect(valueOf()).toBe("BTTask_Custom");
+    });
+
+    it("shows no Value for an Object key, which has no literal", () => {
+      typed(null, "prey");
+      fireEvent.click(screen.getByTestId("bt-node-task"));
+      expect(screen.getByTestId("property-key")).toBeTruthy();
+      expect(screen.queryByTestId("property-value")).toBeNull();
+    });
+
+    it("gives one Asset pick to every selected node with that key type, and none to nodes of different types", async () => {
+      const select = (container: HTMLElement) => {
+        fireEvent.keyDown(document.body, { key: "Control", code: "ControlLeft" });
+        for (const id of ["task", "task-2"]) fireEvent.click(container.querySelector(`.react-flow__node[data-id="${id}"]`)!);
+        fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" });
+        return act(async () => {});
+      };
+      const same = typed("", "sound", "sound");
+      await select(same.container);
+      fireEvent.click(screen.getByTestId("property-value"));
+      fireEvent.click(await screen.findByTestId("search-item-audio-1"));
+      expect([valueOf(), valueOf("task-2")]).toEqual(["audio-1", "audio-1"]);
+      cleanup();
+      const mixed = typed("", "sound", "weapon");
+      await select(mixed.container);
+      expect(screen.getByTestId("property-key")).toBeTruthy();
+      expect(screen.queryByTestId("property-value")).toBeNull();
+    });
   });
 
   it("shows a canvas diagnostic on an empty composite", () => {
