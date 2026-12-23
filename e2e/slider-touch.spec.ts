@@ -101,7 +101,8 @@ test(
 test(
   "a tap on a property field edits it; only a hold opens the row's Copy and Paste menu",
   { tag: IPAD_TEST_TAG },
-  async ({ page }) => {
+  async ({ page, hasTouch }) => {
+    test.skip(!hasTouch, "Taps need a touch screen.");
     await openGallerySlider(page);
     const grid = page.getByTestId("gallery-property-grid");
     const speed = grid.getByTestId("property-gallery-speed");
