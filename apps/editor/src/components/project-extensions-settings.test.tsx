@@ -332,6 +332,8 @@ describe("ProjectExtensionsSettings", () => {
     }, "export function activate() {}");
     const bytes = await exportExtensionZip(incomingStorage, incoming);
     harness.pick.mockResolvedValue([{ name: "Tools.hextension", bytes }]);
+    await storage.mkdir("extensions/tools/assets/Loot", true);
+    await storage.writeText("extensions/tools/assets/Loot/Mine.class.hasset", "mine");
     render(<ProjectExtensionsSettings />);
 
     fireEvent.click(screen.getByRole("button", { name: "Import Extension" }));
@@ -344,6 +346,7 @@ describe("ProjectExtensionsSettings", () => {
     await waitFor(() => expect(harness.overrides.tools).toEqual({ enabled: false }));
 
     expect(await storage.readText("extensions/tools/index.ts")).toBe("export function activate() {}");
+    expect(screen.getByTestId("settings-extension-kept-assets").textContent).toContain("Loot/Mine.class.hasset");
     expect(harness.followReplacedFolder).toHaveBeenCalledExactlyOnceWith("extensions");
     expect(harness.service!.getSnapshot().commands).toEqual([]);
     expect(screen.getByRole("switch", { name: "Enable Tools" }).getAttribute("aria-checked")).toBe("false");
