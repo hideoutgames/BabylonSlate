@@ -132,8 +132,9 @@ import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies"
 import { extensionAssetPayloadReferences, findExtensionAssetType, resolveExtensionAssetPayload } from "../lib/extension-asset-types";
 import {
   SEARCH_CATALOG_CLASS_IDS,
-  searchNodeTitles,
+  searchNodeTitle,
 } from "../lib/search-catalog";
+import { componentTypeLabel } from "../panels/add-component-catalog";
 import { isPluginDocumentReadOnly, pluginRootId } from "../lib/plugin-ui";
 import { requestProjectThumbnails } from "../lib/model-thumbnail-queue";
 import {
@@ -1439,7 +1440,8 @@ export class ProjectService {
     this.projectSearchIndex = new ProjectSearchIndex(this.storage, {
       blobs: this.blobs,
       catalogClassIds: SEARCH_CATALOG_CLASS_IDS,
-      nodeTitles: searchNodeTitles(),
+      nodeTitle: searchNodeTitle,
+      componentLabel: componentTypeLabel,
       extensionAssetTypeTitle: (type) => findExtensionAssetType(this.extensions.getSnapshot().assetTypes, type)?.title,
     });
     this.bindThumbnailWriter();

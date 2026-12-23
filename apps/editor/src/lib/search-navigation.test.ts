@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { SearchEntry } from "@haptic/assets";
+import type { SearchEntry, SearchOpenTarget } from "@haptic/assets";
 import {
   documentOpenForTarget,
+  graphFocusNodeId,
   groupSearchEntries,
+  opensScriptMode,
   revealAssetFromTarget,
 } from "./search-navigation";
 
@@ -51,23 +53,29 @@ describe("documentOpenForTarget", () => {
         sceneType: "SceneLayer",
         actorId: "bar",
         componentId: "fill",
+        componentClass: "2DPanelComponent",
       }),
     ).toEqual({ kind: "scene-layer", path: "assets/hud.layer.hasset" });
     expect(
       documentOpenForTarget({
         kind: "graph-node",
         graphPath: "assets/main.class.hasset",
+        host: "Class",
         nodeId: "log-1",
       }),
     ).toEqual({ kind: "graph", path: "assets/main.class.hasset" });
-    expect(
-      documentOpenForTarget({
-        kind: "variable",
-        name: "health",
-        graphPath: "assets/main.class.hasset",
-        nodeId: "var-1",
-      }),
-    ).toEqual({ kind: "graph", path: "assets/main.class.hasset" });
+  });
+
+  it("opens a Scene's and a Scene Layer's own script in that document's Script mode", () => {
+    const member: SearchOpenTarget = { kind: "script-member", graphPath: "assets/main.scene.hasset", host: "Scene", memberId: "speed" };
+    const node: SearchOpenTarget = { kind: "graph-node", graphPath: "assets/hud.layer.hasset", host: "SceneLayer", nodeId: "log-1" };
+    expect(documentOpenForTarget(member)).toEqual({ kind: "scene", path: "assets/main.scene.hasset" });
+    expect(documentOpenForTarget(node)).toEqual({ kind: "scene-layer", path: "assets/hud.layer.hasset" });
+    expect([member, node].map(opensScriptMode)).toEqual([true, true]);
+    expect(opensScriptMode({ ...node, host: "Class" })).toBe(false);
+    // A variable has no node to go to; a function goes to its Input node.
+    expect(graphFocusNodeId(member)).toBeNull();
+    expect(graphFocusNodeId({ ...member, nodeId: "in" })).toBe("in");
   });
 
   it("opens settings documents for import and type assets", () => {

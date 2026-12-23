@@ -99,7 +99,7 @@ export function GlobalSearchDialog({
         <DialogHeader className="shrink-0 px-4 pt-3 pb-1 pr-12">
           <DialogTitle>Search Project</DialogTitle>
           <DialogDescription>
-            Find assets, actors, graph nodes, classes, and variables.
+            Find assets, actors, components, functions, variables, graph nodes and classes.
           </DialogDescription>
         </DialogHeader>
         <div className="shrink-0 border-b px-4 pt-1 pb-3">
@@ -185,7 +185,7 @@ export function GlobalSearchDialog({
                 </EmptyMedia>
                 <EmptyTitle>Type to Search</EmptyTitle>
                 <EmptyDescription>
-                  Names, class ids, graph nodes, and variable names.
+                  Names, class ids and short text settings.
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -197,7 +197,7 @@ export function GlobalSearchDialog({
               <EmptyHeader>
                 <EmptyTitle>No Matches</EmptyTitle>
                 <EmptyDescription>
-                  Nothing in this project contains “{shownNeedle.trim()}”.
+                  No asset, actor, component, function, variable, graph node or class matches “{shownNeedle.trim()}”.
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>

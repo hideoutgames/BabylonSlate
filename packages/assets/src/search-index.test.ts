@@ -260,13 +260,7 @@ describe("ProjectSearchIndex", () => {
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const index = new ProjectSearchIndex(storage, {
-      nodeTitles: {
-        "debug.log": "Log",
-        "variables.get": "Get Variable",
-        "variables.getValidated": "Validated Get",
-        "debug.executeScript": "Execute Script",
-        "flow.reroute": "Reroute",
-      },
+      nodeTitle: (typeId, data) => (typeId.startsWith("variables.") ? `Get ${String(data.variableName)}` : typeId === "flow.reroute" ? "Reroute" : "Log"),
     });
     await index.rebuild(registry);
     // A Reroute knot is wiring, not something to find.
@@ -284,15 +278,13 @@ describe("ProjectSearchIndex", () => {
       nodeId: "log-1",
     });
 
-    const variables = index.query("health");
-    expect(variables.some((hit) => hit.kind === "variable" && hit.label === "health")).toBe(
-      true,
-    );
-    expect(
-      index
-        .query("targetActor")
-        .some((hit) => hit.kind === "variable" && hit.label === "targetActor"),
-    ).toBe(true);
+    // Named as in the graph, with the graph they are in.
+    expect(index.query("health").map((hit) => [hit.kind, hit.label, hit.description])).toEqual([
+      ["graph-node", "Get health", "Event Graph, assets/main.class.hasset"],
+    ]);
+    expect(index.query("targetActor").map((hit) => hit.target)).toEqual([
+      { kind: "graph-node", graphPath: "assets/main.class.hasset", host: "Class", nodeId: "var-2" },
+    ]);
 
     expect(index.query("uniqueBodyTokenShouldNotMatch")).toEqual([]);
   });
@@ -317,7 +309,7 @@ describe("ProjectSearchIndex", () => {
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const index = new ProjectSearchIndex(storage, {
-      nodeTitles: { "debug.log": "Log" },
+      nodeTitle: () => "Log",
     });
     await index.rebuild(registry);
     expect(
@@ -346,10 +338,129 @@ describe("ProjectSearchIndex", () => {
     });
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
-    const index = new ProjectSearchIndex(storage, { nodeTitles: { "debug.log": "Log" } });
+    const index = new ProjectSearchIndex(storage, { nodeTitle: () => "Log" });
     await index.rebuild(registry);
     expect(index.query("healing now").map((hit) => hit.target)).toEqual([
-      { kind: "graph-node", graphPath: "assets/hero.class.hasset", nodeId: "heal-log" },
+      { kind: "graph-node", graphPath: "assets/hero.class.hasset", host: "Class", nodeId: "heal-log" },
+    ]);
+  });
+
+  it("finds a script's functions, variables and Event Dispatchers, and names each Call with the graph it is in", async () => {
+    const storage = await createStorage();
+    const call = (id: string) => ({ id, type: "functions.call", data: { functionName: "SetGlow", classId: "PlanetBody" } });
+    await writeDocument(storage, "assets/PlanetBody.class.hasset", {
+      guid: "class-1",
+      type: "Class",
+      name: "PlanetBody",
+      payload: {
+        nodes: [call("call-1")],
+        edges: [],
+        members: [
+          { id: "fn-glow", kind: "function", name: "SetGlow", pins: [] },
+          { id: "fn-orbit", kind: "function", name: "Orbit", pins: [] },
+          { id: "var-radius", kind: "variable", name: "OrbitRadius", typeId: "float" },
+          { id: "var-angle", kind: "variable", name: "LocalAngle", typeId: "float", functionId: "fn-orbit" },
+          { id: "on-eclipse", kind: "dispatcher", name: "OnEclipse", pins: [] },
+        ],
+        functionGraphs: {
+          "fn-glow": { nodes: [{ id: "glow-in", type: "flow.function.input", data: {} }], edges: [] },
+          "fn-orbit": { nodes: [{ id: "orbit-in", type: "flow.function.input", data: {} }, call("call-2")], edges: [] },
+        },
+      },
+    });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const index = new ProjectSearchIndex(storage, {
+      nodeTitle: (typeId, data) => (typeId === "functions.call" ? String(data.functionName) : "Input"),
+    });
+    await index.rebuild(registry);
+    const path = "assets/PlanetBody.class.hasset";
+    const rows = (needle: string) => index.query(needle).map(({ kind, label, description }) => [kind, label, description]);
+    expect(rows("SetGlow")).toEqual([
+      ["function", "SetGlow", `Function, ${path}`],
+      ["graph-node", "SetGlow", `Event Graph, ${path}`],
+      ["graph-node", "SetGlow", `Orbit, ${path}`],
+    ]);
+    expect(rows("OrbitRadius")).toEqual([["variable", "OrbitRadius", `Variable, ${path}`]]);
+    expect(rows("LocalAngle")).toEqual([["variable", "LocalAngle", `Variable of Orbit, ${path}`]]);
+    expect(rows("OnEclipse")).toEqual([["variable", "OnEclipse", `Event Dispatcher, ${path}`]]);
+    // A function opens at the start of its graph, and so does a variable of its own; other members are selected.
+    const target = (needle: string) => index.query(needle)[0]!.target;
+    const member = { kind: "script-member", graphPath: path, host: "Class" };
+    expect(target("SetGlow")).toEqual({ ...member, memberId: "fn-glow", nodeId: "glow-in" });
+    expect(target("LocalAngle")).toEqual({ ...member, memberId: "var-angle", nodeId: "orbit-in" });
+    expect(target("OrbitRadius")).toEqual({ ...member, memberId: "var-radius" });
+  });
+
+  it("looks inside the scripts of Scenes and Scene Layers", async () => {
+    const storage = await createStorage();
+    const script = (word: string) => ({
+      nodes: [{ id: `${word}-node`, type: "debug.log", data: { "default:message": `${word} message` } }],
+      edges: [],
+      members: [{ id: `${word}-speed`, kind: "variable", name: `${word} Speed`, typeId: "float" }, { id: `${word}-fn`, kind: "function", name: `${word} Word`, pins: [] }],
+      functionGraphs: { [`${word}-fn`]: { nodes: [{ id: `${word}-in`, type: "flow.function.input", data: {} }], edges: [] } },
+    });
+    await writeDocument(storage, "assets/main.scene.hasset", { guid: "scene-1", type: "Scene", name: "Main", payload: { actors: [], script: script("Fall") } });
+    await writeDocument(storage, "assets/board.layer.hasset", { guid: "layer-1", type: "SceneLayer", name: "Board", payload: { actors: [], script: script("Forge") } });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const index = new ProjectSearchIndex(storage);
+    await index.rebuild(registry);
+    const targets = (needle: string) => index.query(needle).map((hit) => hit.target);
+    const scene = { graphPath: "assets/main.scene.hasset", host: "Scene" };
+    const layer = { graphPath: "assets/board.layer.hasset", host: "SceneLayer" };
+    expect(targets("fall speed")).toEqual([{ kind: "script-member", ...scene, memberId: "Fall-speed" }]);
+    expect(targets("fall message")).toEqual([{ kind: "graph-node", ...scene, nodeId: "Fall-node" }]);
+    expect(targets("forge word")).toEqual([{ kind: "script-member", ...layer, memberId: "Forge-fn", nodeId: "Forge-in" }]);
+    expect(targets("forge message")).toEqual([{ kind: "graph-node", ...layer, nodeId: "Forge-node" }]);
+  });
+
+  it("finds a Script Interface's functions, as its open tab has them", async () => {
+    const storage = await createStorage();
+    await writeDocument(storage, "assets/Heatable.interface.hasset", {
+      guid: "interface-1", type: "ScriptInterface", name: "Heatable", payload: { methods: [{ id: "m-1", name: "Set Heat", pins: [] }] },
+    });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const index = new ProjectSearchIndex(storage);
+    await index.rebuild(registry);
+    expect(index.query("set heat").map(({ kind, label, description, target }) => ({ kind, label, description, target }))).toEqual([{
+      kind: "function", label: "Set Heat", description: "Heatable, assets/Heatable.interface.hasset",
+      target: { kind: "asset", path: "assets/Heatable.interface.hasset", guid: "interface-1", assetType: "ScriptInterface" },
+    }]);
+    await index.rebuild(registry, { openDocuments: [{ path: "assets/Heatable.interface.hasset", payload: { methods: [{ id: "m-1", name: "Cool Down", pins: [] }] } }] });
+    expect(index.query("set heat")).toEqual([]);
+    expect(index.query("cool down")).toHaveLength(1);
+  });
+
+  it("names a component as the Inspector does, and finds it by its own name, its type and its class id", async () => {
+    const storage = await createStorage();
+    await writeDocument(storage, "assets/garden.scene.hasset", {
+      guid: "scene-1",
+      type: "Scene",
+      name: "Garden",
+      payload: {
+        actors: [{
+          id: "flower", name: "Flower", classId: "Actor", components: [
+            { id: "petal", classId: "MeshComponent", name: "Petal1", properties: {} },
+            { id: "label", classId: "2DTextComponent", properties: {} },
+          ],
+        }],
+      },
+    });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const names: Record<string, string> = { MeshComponent: "Mesh", "2DTextComponent": "2D Text" };
+    const index = new ProjectSearchIndex(storage, { componentLabel: (classId) => names[classId] ?? classId, catalogClassIds: ["2DTextComponent"] });
+    await index.rebuild(registry);
+    const rows = (needle: string) => index.query(needle).map(({ kind, label, description }) => [kind, label, description]);
+    const petal = ["component", "Petal1", "Mesh on Flower, assets/garden.scene.hasset"];
+    expect(rows("petal1")).toEqual([petal]);
+    expect(rows("meshcomponent")).toEqual([petal]);
+    expect(rows("2d text")).toEqual([
+      ["component", "2D Text", "Flower, assets/garden.scene.hasset"],
+      // The engine class, by the name of its component.
+      ["class", "2DTextComponent", "Engine class"],
     ]);
   });
 
@@ -379,6 +490,7 @@ describe("ProjectSearchIndex", () => {
       sceneType: "SceneLayer",
       actorId: "health-bar",
       componentId: "bar",
+      componentClass: "2DProgressBarComponent",
     });
   });
 

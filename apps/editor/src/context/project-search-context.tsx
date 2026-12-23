@@ -19,6 +19,7 @@ import { useValidation } from "./validation-context";
 import {
   documentOpenForTarget,
   graphFocusNodeId,
+  opensScriptMode,
   revealAssetFromTarget,
   sceneFocusActorId,
 } from "../lib/search-navigation";
@@ -42,7 +43,7 @@ const ProjectSearchContext = createContext<ProjectSearchContextValue | null>(
 );
 
 export function ProjectSearchProvider({ children }: { children: ReactNode }) {
-  const { openDocument, setActiveDocument, getOpenDocuments } = useDocumentActions();
+  const { openDocument, setActiveDocument, setSceneMode, getOpenDocuments } = useDocumentActions();
   const { searchIndex, assetRegistry } = useRegistryState();
   const { setFocusDiagnostic } = useValidation();
   const [pendingTarget, setPendingTarget] = useState<SearchOpenTarget | null>(
@@ -117,14 +118,15 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       const dest = documentOpenForTarget(entry.target);
       const actorId = sceneFocusActorId(entry.target);
       const reveal = revealAssetFromTarget(entry.target);
-      if (actorId || reveal) {
+      const nodeId = graphFocusNodeId(entry.target);
+      // A member with no node to go to is selected in the Class window once its document shows.
+      if (actorId || reveal || (entry.target.kind === "script-member" && !nodeId)) {
         setPendingTarget(entry.target);
       }
 
       if (dest.kind !== "content-browser") {
         const id = documentId({ kind: dest.kind, path: dest.path });
         const alreadyOpen = getOpenDocuments().some((doc) => doc.id === id);
-        const nodeId = graphFocusNodeId(entry.target);
         if (nodeId) {
           setFocusDiagnostic({
             severity: "info",
@@ -144,12 +146,13 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
             label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
           });
         }
+        if (opensScriptMode(entry.target)) setSceneMode(id, "script");
         return;
       }
 
       setActiveDocument(CONTENT_BROWSER_ID);
     },
-    [getOpenDocuments, openDocument, setActiveDocument, setFocusDiagnostic],
+    [getOpenDocuments, openDocument, setActiveDocument, setFocusDiagnostic, setSceneMode],
   );
 
   const revealAsset = useCallback((guid: string, path: string) => {

@@ -1,4 +1,4 @@
-import type { SearchEntry, SearchEntryKind, SearchOpenTarget } from "@haptic/assets";
+import type { SearchEntry, SearchEntryKind, SearchOpenTarget, SearchScriptHost } from "@haptic/assets";
 import {
   documentKindForAssetType,
   type AssetDocumentKind,
@@ -15,14 +15,18 @@ const SEARCH_RESULT_GROUPS: Array<{ kind: SearchEntryKind; label: string }> = [
   { kind: "asset", label: "Assets" },
   { kind: "actor", label: "Actors" },
   { kind: "component", label: "Components" },
+  { kind: "function", label: "Functions" },
+  { kind: "variable", label: "Variables" },
   { kind: "graph-node", label: "Graph Nodes" },
   { kind: "class", label: "Classes" },
-  { kind: "variable", label: "Variables" },
 ];
 
 export type SearchDocumentOpen =
   | { kind: AssetDocumentKind; path: string }
   | { kind: "content-browser"; path: string };
+
+/** The tab each asset with a script opens in; a Scene's and a Scene Layer's script is its Script mode. */
+const SCRIPT_DOCUMENT_KINDS = { Class: "graph", Scene: "scene", SceneLayer: "scene-layer" } as const satisfies Record<SearchScriptHost, AssetDocumentKind>;
 
 export function documentOpenForTarget(target: SearchOpenTarget): SearchDocumentOpen {
   switch (target.kind) {
@@ -33,10 +37,10 @@ export function documentOpenForTarget(target: SearchOpenTarget): SearchDocumentO
     }
     case "scene-actor":
     case "scene-component":
-      return { kind: target.sceneType === "SceneLayer" ? "scene-layer" : "scene", path: target.scenePath };
+      return { kind: SCRIPT_DOCUMENT_KINDS[target.sceneType], path: target.scenePath };
     case "graph-node":
-    case "variable":
-      return { kind: "graph", path: target.graphPath };
+    case "script-member":
+      return { kind: SCRIPT_DOCUMENT_KINDS[target.host], path: target.graphPath };
     case "class":
       if (target.path) {
         return { kind: "graph", path: target.path };
@@ -68,10 +72,15 @@ export function groupSearchEntries(
 }
 
 export function graphFocusNodeId(target: SearchOpenTarget): string | null {
-  if (target.kind === "graph-node" || target.kind === "variable") {
-    return target.nodeId;
+  if (target.kind === "graph-node" || target.kind === "script-member") {
+    return target.nodeId ?? null;
   }
   return null;
+}
+
+/** Whether the target is in the script of a Scene or Scene Layer, which its Script mode shows. */
+export function opensScriptMode(target: SearchOpenTarget): boolean {
+  return (target.kind === "graph-node" || target.kind === "script-member") && target.host !== "Class";
 }
 
 export function sceneFocusActorId(target: SearchOpenTarget): string | null {
@@ -104,10 +113,7 @@ export function visualForSearchEntry(entry: SearchEntry): TypeVisual {
     return resolveActorTypeVisual({ classId });
   }
   if (entry.kind === "component") {
-    return resolveTypeVisual({ classId: entry.label });
+    return resolveTypeVisual({ classId: target.kind === "scene-component" ? target.componentClass : entry.label });
   }
-  if (entry.kind === "graph-node" || entry.kind === "variable") {
-    return resolveTypeVisual({ assetType: "Graph" });
-  }
-  return resolveTypeVisual({});
+  return resolveTypeVisual({ assetType: "Graph" });
 }
