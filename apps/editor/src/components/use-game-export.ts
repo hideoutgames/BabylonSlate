@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { advanceBuildNumber, isErr, resolvedAppIdentity, type ProjectDocument } from "@haptic/core";
+import { advanceBuildNumber, exportFileStem, isErr, resolvedAppIdentity, type ProjectDocument } from "@haptic/core";
 import { callMain, getElectronGameShellBridge, type EngineSettings, type SaveFileResult } from "@haptic/vfs";
 import { ANDROID_ICON_SIZES, type AndroidPackageFormat } from "@haptic/exporter/native-android";
 import type { IosPackageFormat } from "@haptic/exporter/native-ios";
@@ -39,7 +39,7 @@ const ANDROID_TYPES: Record<AndroidPackageFormat, string> = { apk: "application/
 
 /** The saved web package's file name. */
 export function gameArchiveName(projectName: string): string {
-  return `${projectName.replace(/\s+/g, "_")}-Web.zip`;
+  return `${exportFileStem(projectName, "-Web.zip")}-Web.zip`;
 }
 
 /** The players this copy of Haptic carries, read once `active` turns on. */

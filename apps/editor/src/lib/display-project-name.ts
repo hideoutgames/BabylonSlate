@@ -1,4 +1,6 @@
-/** Export Project download filename: project name with spaces as `_`, then `-Project.zip`, as packages end in their platform. */
+import { exportFileStem } from "@haptic/core";
+
+/** Export Project download filename: the project's name (`exportFileStem`), then `-Project.zip`, as packages end in their platform. */
 export function projectArchiveDownloadName(name: string): string {
-  return `${name.replace(/\s+/g, "_")}-Project.zip`;
+  return `${exportFileStem(name, "-Project.zip")}-Project.zip`;
 }

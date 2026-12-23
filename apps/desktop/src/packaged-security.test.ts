@@ -237,7 +237,13 @@ describe("packaged renderer boundary", () => {
     for (const tier of ["documents", "external"]) {
       expect(() => validateIpcArguments("project:openKnown", [{ id: "node:/picked/Game", name: "Game", tier }])).not.toThrow();
     }
+    // A chosen folder's handle carries the project's display name; its id says which folder.
+    for (const name of ["Doom: Remake", "What Now?", "A/B", "Trailing. ", "x".repeat(400)]) {
+      expect(() => validateIpcArguments("project:openKnown", [{ id: "node:/picked/Game", name, tier: "external" }])).not.toThrow();
+      expect(() => validateIpcArguments("project:openKnown", [{ id: "node:/data/projects/Game", name, tier: "documents" }])).toThrow();
+    }
     for (const [channel, args] of [
+      ["project:openKnown", [{ id: "node:/picked/Game", name: 7, tier: "external" }]], ["project:openKnown", [{ id: "node:/picked/Game", name: "Game", tier: "web" }]],
       // An export names a file, never a folder: the save dialog picks where it goes.
       ["file:save", ["../outside.zip", new ArrayBuffer(1)]], ["file:save", ["C:\\secret.zip", new ArrayBuffer(1)]],
       ["file:save", ["", new ArrayBuffer(1)]], ["file:save", [".", new ArrayBuffer(1)]],

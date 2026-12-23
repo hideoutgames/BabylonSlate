@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DesktopSecretStore,
+  ifPresent,
   SecretDecryptionUnavailableError,
   type SafeStorage,
   type SecretStoreFiles,
@@ -42,6 +43,15 @@ function createHarness(initial = "", backend?: string): {
 }
 
 const ciphertext = (value: string) => Buffer.from(`encrypted:${value}`).toString("base64");
+
+describe("ifPresent", () => {
+  it("answers null only for a file that is not there, never for one that could not be read", async () => {
+    const failing = (code: string) => Promise.reject(Object.assign(new Error(code), { code }));
+    expect(await ifPresent(Promise.resolve("{}"))).toBe("{}");
+    expect(await ifPresent(failing("ENOENT"))).toBeNull();
+    for (const code of ["EBUSY", "EACCES", "EPERM", "EIO", "EMFILE"]) await expect(ifPresent(failing(code))).rejects.toThrow(code);
+  });
+});
 
 describe("desktop secret store", () => {
   it("stores only safeStorage ciphertext", async () => {
