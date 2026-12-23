@@ -9,6 +9,7 @@ import {
   propertyRows,
   sameValue,
   statusOf,
+  unionKeys,
   valueRow,
   type DiffCounts,
   type DiffStatus,
@@ -185,12 +186,17 @@ function pinName(id: string, base: ComparedNode | undefined, compare: ComparedNo
   return typeof pin?.name === "string" && pin.name !== "" ? pin.name : humanizePropertyLabel(id);
 }
 
+/** The most rows one changed list or object of a node shows: its card on the canvas lists them all. */
+const MAX_NODE_LIST_ROWS = 12;
+
 /** A stored field as rows: an object (a task's settings) by its own keys, anything else as `detailRows` gives it. */
 function fieldRows(key: string, before: unknown, after: unknown): PropertyDiffRow[] {
   if ((isPlainObject(before) || before === undefined) && (isPlainObject(after) || after === undefined)) {
-    return propertyRows(before as Record<string, unknown> | undefined, after as Record<string, unknown> | undefined, `${key}.`).filter((row) => row.changed);
+    return unionKeys(before, after)
+      .flatMap((name) => detailRows(`${key}.${name}`, humanizePropertyLabel(name), before?.[name], after?.[name], MAX_NODE_LIST_ROWS))
+      .filter((row) => row.changed);
   }
-  return detailRows(key, SHOWN_META.get(key) ?? humanizePropertyLabel(key), before, after);
+  return detailRows(key, SHOWN_META.get(key) ?? humanizePropertyLabel(key), before, after, MAX_NODE_LIST_ROWS);
 }
 
 function nodeDiff(base: ComparedNode | undefined, compare: ComparedNode | undefined, connections: number): GraphNodeDiff | null {
@@ -208,7 +214,7 @@ function nodeDiff(base: ComparedNode | undefined, compare: ComparedNode | undefi
     if (sameValue(before, after)) continue;
     if (key.startsWith(PIN_DEFAULT_PREFIX)) {
       const id = key.slice(PIN_DEFAULT_PREFIX.length);
-      pins.push(...detailRows(id, pinName(id, base, compare), before, after).map((row) => ({ id: row.id, name: row.label, base: row.base, compare: row.compare })));
+      pins.push(...detailRows(id, pinName(id, base, compare), before, after, MAX_NODE_LIST_ROWS).map((row) => ({ id: row.id, name: row.label, base: row.base, compare: row.compare })));
     } else if (key.startsWith(PIN_TYPE_PREFIX)) {
       // A Material math input's own type; unset is Float.
       const id = key.slice(PIN_TYPE_PREFIX.length);

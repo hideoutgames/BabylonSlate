@@ -331,6 +331,18 @@ describe("asset diffs", () => {
     expect(view.groups.flatMap((group) => group.rows).filter((row) => row.changed)).toEqual([]);
   });
 
+  it("lists the first changes of a graph node's long list, as its card on the canvas shows them, and counts the rest", async () => {
+    const tree = (offset: number) => ({
+      name: "Guard", rootId: "root", blackboardGuid: null, editorPositions: {},
+      nodes: [{ id: "root", kind: "task", classId: "Patrol", children: [], decorators: [], services: [], properties: { waits: Array.from({ length: 100 }, (_, index) => index + offset) } }],
+    });
+    const { view } = await diff(await asset("BehaviourTree", { document: tree(0) }), await asset("BehaviourTree", { document: tree(1) }));
+    const { fields } = (view as GraphDiff).sections[0]!.nodes[0]!;
+    expect(fields).toHaveLength(12);
+    expect(fields[0]).toMatchObject({ label: "Waits › Item 1", base: "0", compare: "1" });
+    expect(fields.at(-1)).toMatchObject({ label: "Waits › More", compare: "89 More Changes" });
+  });
+
   it("compares an Animation Graph's State Machine, each state's and rule's graph, its Variables and the transitions' settings", async () => {
     const script = (value: number) => ({ nodes: [{ id: "play", type: "pinNode", position: { x: 0, y: 0 }, data: { __nodeType: "anim.pose.play", title: "Play Animation", "default:rate": value } }], edges: [] });
     const state = (id: string, name: string, x: number, rate = 1) => ({ id, name, position: { x, y: 0 }, stateGraph: script(rate) });
@@ -568,6 +580,20 @@ describe("asset diffs", () => {
     expect(rows!.rows[0]).toMatchObject({ label: "Rows › Row 0 › Value", base: "0", compare: "1" });
     expect(rows!.rows.at(-1)).toMatchObject({ label: "Rows › More", base: null, compare: "801 More Changes", changed: true });
     expect(columns!.rows).toEqual([{ id: "columns.layout:last", label: "Layout › Last", base: "1", compare: "2", changed: true }]);
+  });
+
+  it("counts the changes of a painted map too large to list, and shows long texts from where they part", async () => {
+    // Every tile of a 512 × 512 map moved to the next tile of its Tileset.
+    const layers = (offset: number) => [{ id: "ground", name: "Ground", tiles: Array.from({ length: 512 * 512 }, (_, index) => index + offset) }];
+    const notes = (end: string) => `${"The same long introduction to both versions of this note. ".repeat(3)}${end}`;
+    const { view } = await diff(
+      await asset("DataTable", { document: { layers: layers(0), notes: notes("Goes left.") } }),
+      await asset("DataTable", { document: { layers: layers(1), notes: notes("Turns right.") } }),
+    );
+    const { rows } = (view as PropertiesDiff).groups[0]!;
+    expect(rows.filter((row) => row.id.startsWith("layers"))).toHaveLength(200);
+    expect(rows.find((row) => row.id === "layers:more")).toMatchObject({ compare: `${512 * 512 - 199} More Changes` });
+    expect(rows.find((row) => row.id === "notes")).toMatchObject({ base: "…sions of this note. Goes left.", compare: "…sions of this note. Turns right." });
   });
 
   it("rejects a version that is not an asset, and a blob neither copy nor server has", async () => {
