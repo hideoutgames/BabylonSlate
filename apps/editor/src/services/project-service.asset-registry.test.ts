@@ -110,33 +110,72 @@ describe("Asset Registry queries in Play", () => {
 });
 
 describe("a graph Class that Code names", () => {
-  it("keeps being the class Code spawns after a rename, which rewrites its name in the source", async () => {
+  const flowerGraph = (message: string) => ({
+    nodes: [
+      { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: { __nodeType: "flow.event.beginPlay" } },
+      { id: "log", type: "debug.log", position: { x: 0, y: 0 }, data: { __nodeType: "debug.log", "default:message": message } },
+    ],
+    edges: [{ id: "exec", source: "begin", sourceHandle: "execOut", target: "log", targetHandle: "execIn" }],
+    members: [],
+  });
+  const spawner = (name: string, before = "") =>
+    `export default class Spawner extends Actor {\n  // Flower\n  override async beginPlay(): Promise<void> {\n    ${before}await Engine.Actor.spawnActor(${name});\n  }\n}\n`;
+
+  /** A graph Class Flower that logs "bloom", and a Code Actor in the scene whose `source` spawns it. */
+  async function gardenProject(source: string) {
     const storage = new MemoryStorageAdapter("documents");
     await storage.openDocumentsProject("Garden");
     const service = new ProjectService(storage);
     open = service;
     const { document } = await service.loadCurrentProject();
     await service.extensions.refresh({}, true);
-    await service.saveDocument("graph", "assets/Flower.class.hasset", {
-      nodes: [
-        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: { __nodeType: "flow.event.beginPlay" } },
-        { id: "log", type: "debug.log", position: { x: 0, y: 0 }, data: { __nodeType: "debug.log", "default:message": "bloom" } },
-      ],
-      edges: [{ id: "exec", source: "begin", sourceHandle: "execOut", target: "log", targetHandle: "execIn" }],
-      members: [],
-    }, { parentClass: "Actor" });
-    const source = (name: string) =>
-      `export default class Spawner extends Actor {\n  // Flower\n  override async beginPlay(): Promise<void> {\n    await Engine.Actor.spawnActor(${name});\n  }\n}\n`;
-    await service.saveDocument("code", "assets/Spawner.code.hasset", { source: source("Flower") }, { parentClass: "Actor" });
+    await service.saveDocument("graph", "assets/Flower.class.hasset", flowerGraph("bloom"), { parentClass: "Actor" });
+    await service.saveDocument("code", "assets/Spawner.code.hasset", { source }, { parentClass: "Actor" });
     const scenePath = document.scenes[0]!;
     const scene = (await service.loadDocument("scene", scenePath)) as SerializedScene;
     await service.saveDocument("scene", scenePath, { ...scene, actors: [...scene.actors, createActor("spawner", "Spawner", { classId: "Spawner" })] });
+    const guidOf = (path: string) => service.registry!.getByPath(path)!.header.guid;
+    return { service, document, scenePath, guidOf };
+  }
 
-    await service.renameAsset(service.registry!.getByPath("assets/Flower.class.hasset")!.header.guid, "Rose");
+  it("keeps being the class Code spawns after a rename, which rewrites its name in the source", async () => {
+    const { service, document, scenePath, guidOf } = await gardenProject(spawner("Flower"));
 
-    expect(await service.loadDocument("code", "assets/Spawner.code.hasset")).toMatchObject({ source: source("Rose") });
+    await service.renameAsset(guidOf("assets/Flower.class.hasset"), "Rose");
+
+    expect(await service.loadDocument("code", "assets/Spawner.code.hasset")).toMatchObject({ source: spawner("Rose") });
     const run = await runProjectScene({ project: service, document, scenePath, ticks: 3, extensions: true });
     expect(run.problems).toEqual([]);
     expect(run.logs).toContain("bloom");
+  });
+
+  it("refuses a rename to a name the code already uses, before any file changes", async () => {
+    const source = spawner("Flower", "const Rose = 1;\n    ");
+    const { service, guidOf } = await gardenProject(source);
+    const guid = guidOf("assets/Flower.class.hasset");
+
+    await expect(service.renameAsset(guid, "Rose")).rejects.toThrow(
+      "assets/Spawner.code.hasset names Flower in its code, which cannot become Rose",
+    );
+
+    expect(service.registry!.getByGuid(guid)!.path).toBe("assets/Flower.class.hasset");
+    expect(await service.loadDocument("code", "assets/Spawner.code.hasset")).toMatchObject({ source });
+  });
+
+  it("names the Class chosen under Replace Class when its own is deleted", async () => {
+    const { service, document, scenePath, guidOf } = await gardenProject(spawner("Flower"));
+    await service.saveDocument("graph", "assets/Rose.class.hasset", flowerGraph("rose"), { parentClass: "Actor" });
+    const flower = guidOf("assets/Flower.class.hasset");
+
+    await service.replaceClassReferencesBeforeDelete(
+      [{ guid: flower, classId: "Flower", replacement: { guid: guidOf("assets/Rose.class.hasset"), classId: "Rose" } }],
+      new Set([flower]),
+    );
+    await service.registry!.deleteAsset(flower);
+
+    expect(await service.loadDocument("code", "assets/Spawner.code.hasset")).toMatchObject({ source: spawner("Rose") });
+    const run = await runProjectScene({ project: service, document, scenePath, ticks: 3, extensions: true });
+    expect(run.problems).toEqual([]);
+    expect(run.logs).toContain("rose");
   });
 });

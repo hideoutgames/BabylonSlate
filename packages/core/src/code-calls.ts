@@ -305,42 +305,82 @@ export function findCodeNames(source: string): Set<string> {
 /** The words TypeScript and JavaScript allow before a class member's name. */
 const MEMBER_MODIFIERS = new Set(["public", "protected", "private", "readonly", "declare", "abstract", "override", "static", "async", "get", "set", "accessor"]);
 
-/** The words a declaration writes before its name. */
-const DECLARING_WORDS = new Set(["class", "const", "let", "var", "function", "interface", "type", "enum", "namespace", "import"]);
+/** The words that declare the value named after them. */
+const VALUE_DECLARING_WORDS = new Set(["class", "const", "let", "var", "function", "enum", "namespace", "import"]);
 
 /**
- * `source` with the class name `from` written as `to` wherever it is a name of its own, in types too: never a member
- * (`x.Flower`, `{ Flower: 1 }`), a string, a comment or a template's text. Unchanged when the source declares a class
- * `from`, which is then its own, or anything named `to`, which the renamed name would mean instead.
+ * Where `tokens` write `name` as a name of its own, in types too: never a member (`x.Flower`, `{ Flower: 1 }`, an enum's
+ * member, `#Flower`), a label, a string, a comment or a template's text. `shorthand`: the name is also a key
+ * (`{ Flower }`). `declared`: the source declares a value of that name, or imports or exports it, so the name is its own.
+ */
+function findOwnNames(tokens: readonly Token[], name: string): { uses: Array<{ token: Token; shorthand: boolean }>; declared: boolean } {
+  const isPunct = (index: number, values: string) => tokens[index]?.type === "punct" && values.includes(tokens[index]!.value);
+  const isWord = (index: number, words: ReadonlySet<string> | string) => {
+    const token = tokens[index];
+    return token?.type === "name" && (typeof words === "string" ? token.value === words : words.has(token.value));
+  };
+  const uses: Array<{ token: Token; shorthand: boolean }> = [];
+  let declared = false;
+  // Each open bracket; a brace that lists an import's or export's names or an enum's members says so.
+  const brackets: string[] = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]!;
+    if (isPunct(index, "([")) brackets.push(token.value);
+    else if (isPunct(index, "{")) {
+      const names = isWord(index - 1, "import") || isWord(index - 1, "export") || (isWord(index - 1, "type") && isWord(index - 2, "import"));
+      brackets.push(names ? "names" : isWord(index - 2, "enum") ? "enum" : "{");
+    } else if (isPunct(index, ")]}")) brackets.pop();
+    if (token.type !== "name" || token.value !== name) continue;
+    // A member (`x.Flower`, `#Flower`), not a spread (`...Flower`).
+    if ((isPunct(index - 1, ".") && !isPunct(index - 2, ".")) || isPunct(index - 1, "#")) continue;
+    const inside = brackets.at(-1);
+    if (inside === "names" || isWord(index - 1, VALUE_DECLARING_WORDS) || (isWord(index - 1, "as") && isPunct(index - 2, "*"))) {
+      declared = true;
+      continue;
+    }
+    if (inside === "enum" && isPunct(index - 1, "{,")) continue;
+    // A label where a statement jumps to it (`break Flower`) and where one starts (`Flower: for (…)`).
+    if ((isWord(index - 1, "break") || isWord(index - 1, "continue")) && tokens[index - 1]!.line === token.line) continue;
+    if (inside === undefined && (index === 0 || isPunct(index - 1, "};")) && isPunct(index + 1, ":")) continue;
+    const inBraces = inside === "{";
+    const startsMember = inBraces && (isPunct(index - 1, "{};,") || isWord(index - 1, MEMBER_MODIFIERS) ||
+      (tokens[index - 1]!.line < token.line && endsValue(tokens, index - 1)));
+    if (startsMember && (isPunct(index + 1, ":=(") || (isPunct(index + 1, "?!") && isPunct(index + 2, ":")))) continue;
+    uses.push({ token, shorthand: inBraces && isPunct(index - 1, "{,") && isPunct(index + 1, ",}") });
+  }
+  return { uses, declared };
+}
+
+/**
+ * Whether `source` writes `name` as a name of its own that it does not declare: what names a graph Class of that class
+ * id (`renameCodeClassName`). A parameter or a destructured variable of that name still counts.
+ */
+export function namesCodeClass(source: string, name: string): boolean {
+  if (!source.includes(name) || !isCodeIdentifier(name)) return false;
+  const { uses, declared } = findOwnNames(tokenize(source), name);
+  return uses.length > 0 && !declared;
+}
+
+/**
+ * `source` with the class name `from` written as `to` wherever it is a name of its own, in types too
+ * (`findOwnNames`); `{ Flower }` keeps its key. Unchanged when the source declares, imports or exports `from`, which is
+ * then its own, and when it already writes `to` as a name of its own, which the renamed name would mean instead:
+ * `namesCodeClass(result, from)` then still holds, for the caller to report.
  */
 export function renameCodeClassName(source: string, from: string, to: string): string {
   if (!source.includes(from) || !isCodeIdentifier(from) || !isCodeIdentifier(to)) return source;
   const tokens = tokenize(source);
-  const isPunct = (index: number, values: string) => tokens[index]?.type === "punct" && values.includes(tokens[index]!.value);
-  const follows = (index: number, words: ReadonlySet<string>) => tokens[index - 1]?.type === "name" && words.has(tokens[index - 1]!.value);
-  if (tokens.some((token, index) => token.type === "name" && (token.value === from
-    ? tokens[index - 1]?.type === "name" && tokens[index - 1]!.value === "class"
-    : token.value === to && follows(index, DECLARING_WORDS)))) return source;
-  const brackets: string[] = [];
+  const { uses, declared } = findOwnNames(tokens, from);
+  if (declared || uses.length === 0) return source;
+  const taken = findOwnNames(tokens, to);
+  if (taken.declared || taken.uses.length > 0) return source;
   let result = "";
   let copied = 0;
-  for (let index = 0; index < tokens.length; index++) {
-    const token = tokens[index]!;
-    if (isPunct(index, "([{")) brackets.push(token.value);
-    else if (isPunct(index, ")]}")) brackets.pop();
-    if (token.type !== "name" || token.value !== from) continue;
-    // A member (`x.Flower`), not a spread (`...Flower`).
-    if (isPunct(index - 1, ".") && !isPunct(index - 2, ".")) continue;
-    const inBraces = brackets.at(-1) === "{";
-    const startsMember = inBraces && (isPunct(index - 1, "{};,") || follows(index, MEMBER_MODIFIERS) ||
-      (tokens[index - 1]!.line < token.line && endsValue(tokens, index - 1)));
-    if (startsMember && (isPunct(index + 1, ":=(") || (isPunct(index + 1, "?!") && isPunct(index + 2, ":")))) continue;
-    // `{ Flower }` keeps its key.
-    const shorthand = inBraces && isPunct(index - 1, "{,") && isPunct(index + 1, ",}");
+  for (const { token, shorthand } of uses) {
     result += `${source.slice(copied, token.start)}${shorthand ? `${from}: ` : ""}${to}`;
     copied = token.end;
   }
-  return copied === 0 ? source : result + source.slice(copied);
+  return result + source.slice(copied);
 }
 
 /** A class member's name as the caller found it: its 1-based line, and a 1-based column it is written at or after. */

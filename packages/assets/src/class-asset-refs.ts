@@ -1,5 +1,5 @@
 import { holdsBlackboardValue } from "@haptic/behaviour-tree/catalog";
-import { renameCodeClassName } from "@haptic/core";
+import { namesCodeClass, renameCodeClassName } from "@haptic/core";
 import {
   isDataAssetPayload, isDataGraphNodePayload, mapClassRefText, mapDataAssetReferences, mapDataGraphLiteralReferences,
   mapDataGraphReferences, mapFieldValue, type DataDefinitionFieldsResolver, type ReferenceMapper,
@@ -71,6 +71,24 @@ function withCodeClassNames<T>(value: T, replacements: readonly ClassAssetReplac
   const source = replacements.reduce((text, { guid, classId, replacement }) =>
     replacement && codeNamesClass(guid) && codeNamesClass(replacement.guid) ? renameCodeClassName(text, classId, replacement.classId) : text, value.source);
   return source === value.source ? value : { ...value, source };
+}
+
+/**
+ * The first replacement a Code asset's source names but cannot follow: its code already writes the new class id as a
+ * name of its own, or the id is not a name code can write (`renameCodeClassName` leaves the source as it is). The
+ * caller refuses the operation rather than leave code that names a Class that is gone.
+ */
+export function unfollowedCodeClassName(
+  value: unknown,
+  replacements: readonly ClassAssetReplacement[],
+  types: StoredValueTypes = {},
+): ClassAssetReplacement | undefined {
+  const { codeNamesClass } = types;
+  if (!codeNamesClass || !isRow(value) || typeof value.source !== "string") return undefined;
+  const source = value.source;
+  return replacements.find(({ guid, classId, replacement }) =>
+    replacement && replacement.classId !== classId && codeNamesClass(guid) && codeNamesClass(replacement.guid) &&
+    namesCodeClass(source, classId) && renameCodeClassName(source, classId, replacement.classId) === source);
 }
 
 /** A pin type as the row a variable of that type has. */
