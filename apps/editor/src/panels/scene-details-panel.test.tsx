@@ -670,6 +670,28 @@ describe("shared actor Details", () => {
     expect(["x", "y", "z"].map((axis) => Number.parseFloat((screen.getByTestId(field.replace(/x$/, axis)) as HTMLInputElement).value))).toEqual([120, 0, 0]);
   });
 
+  it("edits the Save Game settings of every selected actor", () => {
+    harness.scene = { ...scene(), actors: ["a", "b"].map((id) =>
+      createActor(id, id, { components: [{ id: `${id}-save`, classId: "SaveGameComponent", properties: { actorVariables: ["gone"] } }] })) };
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.click(screen.getByTestId("property-a-a-save-save-transform"));
+    const next = harness.applySceneChange.mock.calls.at(-1)![1];
+    expect(next.actors.map((actor) => actor.components[0]!.properties.saveTransform)).toEqual([false, false]);
+    // Remove takes a lost selection off one actor, so only a single actor shows it.
+    expect(screen.queryByTestId("save-game-remove-gone")).toBeNull();
+  });
+
+  it("unlocks every axis with Lock Position's Reset", () => {
+    harness.scene = { ...scene(), actors: [createActor("a", "a", { components: [{ id: "body", classId: "RigidBodyComponent",
+      properties: { motionType: "dynamic", lockPositionX: true, lockPositionY: true, lockPositionZ: true } }] })] };
+    harness.selectedActorIds = ["a"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.click(screen.getByTestId("property-a-body-lockPosition-reset"));
+    expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
+    expect(harness.applySceneChange.mock.calls[0]![1].actors[0]!.components[0]!.properties)
+      .toMatchObject({ lockPositionX: false, lockPositionY: false, lockPositionZ: false });
+  });
+
   it("shows differing axes as Mixed Values and resets the whole selected property", () => {
     scene().actors[0]!.transform.position = [0, 0, 0];
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);

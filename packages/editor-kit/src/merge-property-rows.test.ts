@@ -75,6 +75,11 @@ describe("mergePropertyRows", () => {
     expect(onChange[1]).toHaveBeenCalledWith(0b1100);
   });
 
+  it("leaves out custom rows, whose control writes only the item that rendered it", () => {
+    const custom = (): PropertyRow => ({ kind: "custom", id: "gone", label: "Unknown Variable", value: "v", render: () => null });
+    expect(mergePropertyRows([[custom(), numberRow("a", 1)], [custom(), numberRow("a", 1)]], { batch: (apply) => apply() }).map((row) => row.id)).toEqual(["a"]);
+  });
+
   it("marks each differing margin side, and edits a side on every item while keeping each item's others", () => {
     const onChange = [vi.fn(), vi.fn()];
     const margin = (value: [number, number, number, number], index: number): PropertyRow =>

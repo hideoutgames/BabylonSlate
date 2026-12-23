@@ -4,6 +4,7 @@ import {
   type CollisionResponse,
 } from "@haptic/core";
 import { cn } from "@haptic/ui/lib/utils";
+import { MIXED_VALUES_LABEL } from "./numeric-expression";
 
 export interface CollisionResponsesValue {
   /** Layers blocked. */
@@ -17,6 +18,10 @@ export interface CollisionResponsesFieldProps {
   layers: readonly string[];
   value: CollisionResponsesValue;
   onChange: (next: CollisionResponsesValue) => void;
+  /** Multi-selection: takes an edit as the layers it sets instead of `onChange`, so each item keeps its other layers. */
+  onLayersChange?: (layers: readonly number[], response: CollisionResponse) => void;
+  /** Multi-selection: layers whose response differs between items; they show none checked. */
+  mixedLayers?: readonly boolean[];
   disabled?: boolean;
   "data-testid"?: string;
 }
@@ -27,6 +32,15 @@ const RESPONSES: readonly { value: CollisionResponse; label: string }[] = [
   { value: "block", label: "Block" },
 ];
 
+/** `value` with every layer of `layers` (by index) set to `response`. */
+export function setCollisionResponses(
+  value: CollisionResponsesValue,
+  layers: readonly number[],
+  response: CollisionResponse,
+): CollisionResponsesValue {
+  return layers.reduce<CollisionResponsesValue>((next, index) => setCollisionResponse(next, index, response), value);
+}
+
 /**
  * Ignore / Overlap / Block per collision layer (Unreal's Collision
  * Responses): one radio row per layer, a header row that sets every layer.
@@ -35,11 +49,15 @@ export function CollisionResponsesField({
   layers,
   value,
   onChange,
+  onLayersChange,
+  mixedLayers,
   disabled,
   "data-testid": testId = "collision-responses",
 }: CollisionResponsesFieldProps) {
-  const setAll = (response: CollisionResponse) =>
-    onChange(layers.reduce<CollisionResponsesValue>((next, _, index) => setCollisionResponse(next, index, response), value));
+  const setLayers = (indices: readonly number[], response: CollisionResponse) => {
+    if (onLayersChange) onLayersChange(indices, response);
+    else onChange(setCollisionResponses(value, indices, response));
+  };
   return (
     <table className="w-full border-separate border-spacing-0 text-xs" data-testid={testId} aria-label="Collision Responses">
       <thead>
@@ -53,7 +71,7 @@ export function CollisionResponsesField({
                 className="rounded px-1 text-muted-foreground hover:text-foreground disabled:pointer-events-none"
                 aria-label={`Set All Layers to ${response.label}`}
                 data-testid={`${testId}-all-${response.value}`}
-                onClick={() => setAll(response.value)}
+                onClick={() => setLayers(layers.map((_, index) => index), response.value)}
               >
                 {response.label}
               </button>
@@ -63,9 +81,10 @@ export function CollisionResponsesField({
       </thead>
       <tbody>
         {layers.map((layer, index) => {
-          const current = collisionResponseTo(value, (1 << index) >>> 0);
+          const mixed = mixedLayers?.[index] === true;
+          const current = mixed ? null : collisionResponseTo(value, (1 << index) >>> 0);
           return (
-            <tr key={layer} role="radiogroup" aria-label={`${layer} Response`}>
+            <tr key={layer} role="radiogroup" aria-label={`${layer} Response`} title={mixed ? MIXED_VALUES_LABEL : undefined}>
               <th scope="row" className="max-w-0 truncate py-0.5 pr-2 text-left font-normal text-foreground">{layer}</th>
               {RESPONSES.map((response) => {
                 const checked = current === response.value;
@@ -79,7 +98,7 @@ export function CollisionResponsesField({
                       disabled={disabled}
                       data-testid={`${testId}-${index}-${response.value}`}
                       className="inline-flex size-6 items-center justify-center rounded-full disabled:opacity-50 pointer-coarse:size-[calc(var(--touch-control)-4px)]"
-                      onClick={() => onChange(setCollisionResponse(value, index, response.value))}
+                      onClick={() => setLayers([index], response.value)}
                     >
                       <span
                         className={cn(

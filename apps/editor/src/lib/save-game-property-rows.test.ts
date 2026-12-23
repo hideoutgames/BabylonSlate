@@ -69,7 +69,7 @@ describe("Save Game component selection", () => {
       actorSaveVariables: () => ({ className: "Hero", variables: [{ id: "saveTransform", name: "saveTransform" }] }),
     });
     const withDefaults = applyPrefabPropertyDefaults(rows, { id: "tpl", classId: "SaveGameComponent", properties });
-    const row = withDefaults.find((entry) => entry.id === "save-actor-variable-saveTransform");
+    const row = withDefaults.find((entry) => entry.id === "hero-save-actor-variable-saveTransform");
     expect(row).toBeDefined();
     expect(row?.defaultValue).toBeUndefined();
   });
