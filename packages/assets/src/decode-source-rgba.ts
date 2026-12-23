@@ -1,3 +1,4 @@
+import { decodeStraightAlphaPng, resizeStraightAlpha } from "./straight-alpha-png";
 import { textureEncodeSize } from "./texture-compression";
 
 export interface DecodedRgbaImage {
@@ -24,6 +25,11 @@ type HtmlImageCtor = new () => {
 export interface DecodeSourceOptions {
   /** Encode path only: round each clamped edge up to this multiple. */
   blockAlign?: number;
+  /**
+   * For pixels that become a texture with transparency: a PNG keeps the colour its transparent texels are stored with
+   * (`decodeStraightAlphaPng`), which a canvas turns black. Slower than the canvas, which other files still go through.
+   */
+  straightAlpha?: boolean;
 }
 
 /**
@@ -37,6 +43,10 @@ export async function decodeSourceToRgba(
   mime?: string,
   options: DecodeSourceOptions = {},
 ): Promise<DecodedRgbaImage> {
+  if (options.straightAlpha) {
+    const pixels = decodeStraightAlpha(source, maxDimension, options.blockAlign);
+    if (pixels) return pixels;
+  }
   const copy = source.slice();
   const blob = new Blob([copy], mime ? { type: mime } : undefined);
   const drawable = await decodeToDrawable(blob);
@@ -45,6 +55,15 @@ export async function decodeSourceToRgba(
   } finally {
     drawable.close?.();
   }
+}
+
+function decodeStraightAlpha(source: Uint8Array, maxDimension: number, blockAlign?: number): DecodedRgbaImage | null {
+  let decoded: ReturnType<typeof decodeStraightAlphaPng>;
+  // A damaged file is the platform's to draw or refuse.
+  try { decoded = decodeStraightAlphaPng(source); } catch { return null; }
+  if (!decoded) return null;
+  const { clamped, ...size } = textureEncodeSize(decoded.width, decoded.height, { maxDimension, blockAlign });
+  return { rgba: resizeStraightAlpha(decoded.rgba, decoded.width, decoded.height, size), ...size, clamped };
 }
 
 function htmlImageCtor(): HtmlImageCtor | undefined {

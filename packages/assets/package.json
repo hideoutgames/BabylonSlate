@@ -5,6 +5,7 @@
   "type": "module",
   "sideEffects": [
     "./src/area-emission-worker.ts",
+    "./src/straight-alpha-worker.ts",
     "./src/asset-diff-worker.ts",
     "./src/audio-reverb-worker.ts",
     "./src/import-worker.ts",
