@@ -340,6 +340,132 @@ describe("cold command source preparation", () => {
     preparation.dispose();
   });
 
+  describe("after one of a slot's assignments fails", () => {
+    function setup(options: { concurrency?: number } = {}) {
+      const loads = new Map<string, ReturnType<typeof deferred<() => void>>>();
+      const calls: string[] = [];
+      const applied: string[] = [];
+      const errors: string[] = [];
+      const released: string[] = [];
+      const preparation = new CommandSourcePreparation({ ...options, onError: (error) => errors.push(error.message) });
+      preparation.setLoader(([guid]) => { calls.push(guid!); const load = deferred<() => void>(); loads.set(guid!, load); return load.promise; });
+      const send = (command: CommandMessage) => {
+        const apply = (prepared: CommandMessage) => {
+          const slot = "slotId" in prepared && prepared.slotId !== 7 ? `@${prepared.slotId}` : "";
+          if (prepared.type === "assignMesh") {
+            if (prepared.meshAssetGuid === "broken") throw new Error("Broken model");
+            applied.push(prepared.meshAssetGuid + slot);
+          }
+          else if (prepared.type === "assignMaterial") applied.push(prepared.materialAssetGuid + slot);
+          else if (prepared.type === "assignParticle") applied.push(prepared.particleSystemGuid + slot);
+          else applied.push(prepared.type + slot);
+        };
+        if (!preparation.receive(command, apply)) apply(command);
+      };
+      const settle = async (guid: string, failure?: string) => {
+        if (failure) loads.get(guid)!.reject(new Error(failure));
+        else loads.get(guid)!.resolve(() => { released.push(guid); });
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      };
+      return { preparation, calls, applied, errors, released, send, settle };
+    }
+    const material = (guid: string, slotId = 7): CommandMessage => ({ type: "assignMaterial", slotId, materialAssetGuid: guid });
+    const attach: CommandMessage = { type: "attachToBone", slotId: 7, targetSlotId: 3, boneName: "hand" };
+
+    it("applies the slot's later commands and keeps reporting the failure until its own kind is assigned again", async () => {
+      const { preparation, calls, applied, released, send, settle } = setup();
+      send(material("bad"));
+      await settle("bad", "Missing source file");
+      send(mesh("model"));
+      send(attach);
+      expect(applied).toEqual([]);
+      await settle("model");
+      expect(applied).toEqual(["model", "attachToBone"]);
+      await expect(preparation.whenReady([7])).rejects.toThrow("Missing source file");
+      expect(preparation.pendingSlotIds()).toEqual([7]);
+      // The same assignment again tries its load again.
+      send(material("bad"));
+      expect(calls).toEqual(["bad", "model", "bad"]);
+      await settle("bad");
+      await preparation.whenReady([7]);
+      expect(applied).toEqual(["model", "attachToBone", "bad"]);
+      expect(preparation.pendingSlotIds()).toEqual([]);
+      preparation.dispose();
+      expect(released.sort()).toEqual(["bad", "model"]);
+    });
+
+    it.each([
+      { name: "the failed one was sent first", order: ["material", "mesh"] },
+      { name: "the failed one was sent last", order: ["mesh", "material"] },
+    ])("still applies what was loading beside it, in order, when $name", async ({ order }) => {
+      for (const settleFirst of ["material", "mesh"]) {
+        const { preparation, applied, send, settle } = setup();
+        for (const kind of order) send(kind === "mesh" ? mesh("model") : material("bad"));
+        send(attach);
+        send({ type: "assignParticle", slotId: 7, actorGuid: "actor", componentId: "flame", particleSystemGuid: "sparks", play: true });
+        await settle("sparks");
+        const fail = () => settle("bad", "Missing source file");
+        if (settleFirst === "material") { await fail(); await settle("model"); }
+        else { await settle("model"); await fail(); }
+        expect(applied).toEqual(["model", "sparks", "attachToBone"]);
+        await expect(preparation.whenReady([7])).rejects.toThrow("Missing source file");
+        preparation.dispose();
+      }
+    });
+
+    it("keeps the rest of the slot when an assignment fails to apply, and releases its sources", async () => {
+      const { preparation, applied, errors, released, send, settle } = setup();
+      send(mesh("broken"));
+      send(material("steel"));
+      send(attach);
+      await settle("steel");
+      expect(applied).toEqual([]);
+      await settle("broken");
+      expect(applied).toEqual(["steel", "attachToBone"]);
+      expect(released).toEqual(["broken"]);
+      expect(errors).toEqual([expect.stringContaining("Broken model")]);
+      await expect(preparation.whenReady([7])).rejects.toThrow("Broken model");
+      preparation.dispose();
+    });
+
+    it("forgets the failure with the slot that despawns", async () => {
+      const { preparation, applied, send, settle } = setup();
+      send(material("bad"));
+      send(mesh("model"));
+      await settle("bad", "Missing source file");
+      send({ type: "despawn", slotId: 7, actorGuid: "actor" });
+      await settle("model");
+      await preparation.whenReady();
+      expect(applied).toEqual(["despawn"]);
+      send(mesh("model"));
+      await settle("model");
+      await preparation.whenReady([7]);
+      expect(applied).toEqual(["despawn", "model"]);
+      preparation.dispose();
+    });
+
+    it("fails every slot that shares the load, and holds back none of them", async () => {
+      const { preparation, calls, applied, errors, send, settle } = setup();
+      send(material("bad"));
+      send(material("bad", 8));
+      send({ ...mesh("model"), slotId: 8 });
+      await settle("bad", "Missing source file");
+      await settle("model");
+      expect(calls).toEqual(["bad", "model"]);
+      expect(errors).toHaveLength(2);
+      expect(applied).toEqual(["model@8"]);
+      await expect(preparation.whenReady([7])).rejects.toThrow("Missing source file");
+      await expect(preparation.whenReady([8])).rejects.toThrow("Missing source file");
+      // One of them tries again; the other's failure stands.
+      send(material("bad", 8));
+      await settle("bad");
+      await preparation.whenReady([8]);
+      expect(applied).toEqual(["model@8", "bad@8"]);
+      await expect(preparation.whenReady([7])).rejects.toThrow("Missing source file");
+      preparation.dispose();
+    });
+  });
+
   it("applies a re-emitted assignment in place when the slot already holds its sources", async () => {
     const loads: string[][] = [];
     const released: string[] = [];

@@ -42,6 +42,7 @@ interface SlotSources {
   /** Queued, loading or waiting for those before them, in the order they arrived. */
   pending: Map<string, Request>;
   retained: Map<string, { release: () => void; representationKey: string }>;
+  /** Reported by `whenReady` until the same kind and component is assigned again; they hold back nothing else. */
   failures: Map<string, Error>;
   followers: Follower[];
   /** The actor whose effects it holds. */
@@ -294,12 +295,11 @@ export class CommandSourcePreparation {
         slot.pending.delete(request.key);
         const error = new Error(`Assets ${request.guids.join(", ")} for actor slot ${request.slotId} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
         slot.failures.set(request.key, error);
-        slot.followers.push(...request.followers);
-        this.giveUp(slot);
         request.reject(error);
         this.onError(error);
-        // The previous visual stays valid; commands queued behind it still apply.
-        this.flushFollowers(request.slotId);
+        // The previous visual stays valid; what was sent for it and for the rest of the slot still applies.
+        applyAll(request.followers);
+        this.publishSlot(request.slotId);
       }
     } finally {
       try { if (release) this.release(release, first.slotId); }
@@ -309,19 +309,18 @@ export class CommandSourcePreparation {
 
   private publishSlot(slotId: number): void {
     const requested = this.slots.get(slotId);
-    if (!requested || requested.failures.size) return;
+    if (!requested) return;
     for (const request of [...requested.pending.values()]) {
       const release = request.preparedRelease;
       if (!release) return;
       try { request.apply(request.command); }
       catch (cause) {
         const error = new Error(`Prepared assignment for actor slot ${slotId} failed: ${String(cause)}`, { cause });
-        const failed = this.slotOf(slotId);
-        failed.failures.set(request.key, error);
-        this.giveUp(failed);
+        this.cancel(request);
+        this.slotOf(slotId).failures.set(request.key, error);
         this.onError(error);
-        this.flushFollowers(slotId);
-        return;
+        applyAll(request.followers);
+        continue;
       }
       const slot = this.slotOf(slotId);
       const previous = slot.retained.get(request.key);
@@ -331,29 +330,25 @@ export class CommandSourcePreparation {
       try { previous?.release(); }
       catch (error) { this.onError(new Error(`Source cleanup for actor slot ${slotId} failed: ${String(error)}`, { cause: error })); }
       request.resolve();
-      for (const follower of request.followers.splice(0)) follower.apply(follower.command);
+      applyAll(request.followers);
     }
     this.flushFollowers(slotId);
-  }
-
-  /** One of the slot's assignments failed: the others are given up, and what waited for them applies to what it shows. */
-  private giveUp(slot: SlotSources): void {
-    for (const pending of [...slot.pending.values()]) {
-      slot.followers.push(...pending.followers);
-      this.cancel(pending);
-    }
   }
 
   private flushFollowers(slotId: number): void {
     const slot = this.slots.get(slotId);
     if (!slot || slot.pending.size) return;
-    for (const { command, apply } of slot.followers.splice(0)) apply(command);
+    applyAll(slot.followers);
   }
 
   private release(release: () => void, slotId: number): void {
     try { release(); }
     catch (cause) { this.onError(new Error(`Source cleanup for actor slot ${slotId} failed: ${String(cause)}`, { cause })); }
   }
+}
+
+function applyAll(followers: Follower[]): void {
+  for (const { command, apply } of followers.splice(0)) apply(command);
 }
 
 function commandFontModes(command: Assignment): CommandFontModes {
