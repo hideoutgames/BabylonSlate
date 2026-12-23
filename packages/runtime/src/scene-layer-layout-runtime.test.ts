@@ -320,7 +320,7 @@ describe("Scene Layer slots in Play", () => {
     const text = (id: string, parentId: string, value: string, classId = "2DTextComponent", extra: Record<string, unknown> = {}) =>
       createActor(id, id, { classId: "SceneLayerActor", parentId, components: [{ id: "text", classId, properties: { text: value, size: 32, wrapWidth: 0, wrapHeight: 0, ...extra } }] });
     const panel = (id: string, parentId: string | null, extra: Partial<SerializedActor> = {}) =>
-      createActor(id, id, { classId: "SceneLayerActor", parentId, ...extra, components: [{ id: "surface", classId: "2DPanelComponent", properties: { layoutContainer: { ...padding, sizeToContent: true } } }] });
+      createActor(id, id, { classId: "SceneLayerActor", parentId, layoutContainer: { ...padding, sizeToContent: true }, ...extra, components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }] });
     layer.actors = [
       panel("panel", null, { transform: { position: [100, 200, 0], rotation: [0, 0, 0, 1], scale: [9, 9, 1] } }),
       createActor("column", "column", { classId: "SceneLayerActor", parentId: "panel", components: [{ id: "box", classId: "2DVerticalBoxComponent", properties: { widthMode: "content", heightMode: "content", gap: 10 } }] }),
@@ -367,8 +367,8 @@ describe("Scene Layer slots in Play", () => {
   function labelLayer(text: string) {
     const layer = createDefaultSceneLayer();
     layer.actors = [
-      createActor("panel", "panel", { classId: "SceneLayerActor",
-        components: [{ id: "surface", classId: "2DPanelComponent", properties: { layoutContainer: { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10, sizeToContent: true } } }] }),
+      createActor("panel", "panel", { classId: "SceneLayerActor", layoutContainer: { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10, sizeToContent: true },
+        components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }] }),
       createActor("label", "label", { classId: "SceneLayerActor", parentId: "panel", components: [{ id: "text", classId: "2DTextComponent", properties: { text, size: 40, wrapWidth: 0, wrapHeight: 0 } }] }),
     ];
     return layer;
@@ -491,20 +491,6 @@ describe("Scene Layer slots in Play", () => {
       expect(button.components[0]!.getVariable("layoutContainer")).toBeUndefined();
       expect(button.getVariable("layoutContainer")).toBeUndefined();
       expect(session.rect("button", "hit")).toEqual(hugged);
-      // The actor and its button share one Content Padding: set on the actor it is stored on the button, read from
-      // either, and grows the button around its placed label.
-      setScriptLayoutBlock(button, "container", { padding: { x: 50, y: 20, z: 50, w: 20 } }, write, session.world);
-      session.runtime.tick();
-      expect(button.getVariable("layoutContainer")).toBeUndefined();
-      expect(button.components[0]!.getVariable("layoutContainer")).toEqual({ paddingLeft: 50, paddingTop: 20, paddingRight: 50, paddingBottom: 20 });
-      expect(scriptLayoutBlock(session.world, button, "container")).toMatchObject({ padding: { x: 50, y: 20, z: 50, w: 20 } });
-      expect(session.rect("button", "hit").width).toBeCloseTo(hugged.width + 100);
-      expect(session.rect("button", "hit").height).toBeCloseTo(hugged.height + 40);
-      // Set on the button component, the actor reads the same value and the label follows.
-      setScriptLayoutBlock(button.components[0]!, "container", { padding: { x: 10, y: 0, z: 10, w: 0 } }, write, session.world);
-      session.runtime.tick();
-      expect(scriptLayoutBlock(session.world, button, "container")).toMatchObject({ padding: { x: 10, y: 0, z: 10, w: 0 } });
-      expect(session.rect("button", "hit").width).toBeCloseTo(hugged.width + 20);
     } finally { session.runtime.stop(); }
   });
 
@@ -753,7 +739,7 @@ describe("Scene Layer slots in Play", () => {
 
   it("gives an unwrapped Ellipsis text its cell's box in Play as the editor does, and sends its renderer the box and line wrap", () => {
     const layer = labelLayer("A label much wider than its panel");
-    layer.actors[0] = { ...layer.actors[0]!, components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }], transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 0.5, 1] } };
+    layer.actors[0] = { ...layer.actors[0]!, layoutContainer: undefined, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 0.5, 1] } };
     Object.assign(layer.actors[1]!.components[0]!.properties, { autoWrap: false, overflowPolicy: "ellipsis" });
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
@@ -780,7 +766,7 @@ describe("Scene Layer slots in Play", () => {
 
   it("carries a Clip container's clip on its contents' layout entries, and lays out again when a script sets Clipping", () => {
     const layer = labelLayer("A label much wider than its panel");
-    layer.actors[0] = { ...layer.actors[0]!, components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }], transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 0.5, 1] } };
+    layer.actors[0] = { ...layer.actors[0]!, layoutContainer: undefined, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 0.5, 1] } };
     // A text that does not wrap automatically keeps its size in the smaller panel.
     layer.actors[1]!.components[0]!.properties.autoWrap = false;
     const session = play(layer);

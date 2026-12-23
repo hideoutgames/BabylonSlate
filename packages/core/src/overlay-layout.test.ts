@@ -41,6 +41,28 @@ describe("nested SceneLayer layout", () => {
     expect(result.entries.get("visible/active-scroll")).toMatchObject({ interactive: true });
   });
 
+  it("insets child actors by the actor's Content Padding and child components by its root visual's", () => {
+    const pad = (horizontal: number, vertical: number) => ({ paddingLeft: horizontal, paddingRight: horizontal, paddingTop: vertical, paddingBottom: vertical });
+    // A free Size to Content panel around a 980 px wide column with a 100 px high Painter in it.
+    const around = (container: Record<string, number>, own: Record<string, number>) => resolveOverlayLayout([
+      { ...actor("panel", [component("surface", "2DPanelComponent", { layoutContainer: { sizeToContent: true, ...own } })]), layoutContainer: container },
+      actor("column", [component("box", "2DVerticalBoxComponent", { width: 980, widthMode: "fixed", heightMode: "content", gap: 14 })], "panel"),
+      actor("line", [component("fill", "2DPainterComponent", { width: 200, height: 100 })], "column"),
+    ]);
+    // The padding only on the actor, then on both: the actor's is the one around the child actor.
+    for (const own of [{}, pad(48, 36)]) {
+      const result = around(pad(36, 22), own);
+      expect(rect(result, "panel")).toEqual({ x: 0, y: 0, width: 1052, height: 144 });
+      expect(rect(result, "column")).toEqual({ x: 0, y: 0, width: 980, height: 100 });
+    }
+    // A button around a component label is that component plus the button's own padding, not the actor's.
+    const button = { ...actor("button", [component("hit", "2DButtonComponent", { layoutContainer: { sizeToContent: true, ...pad(28, 14) } }),
+      component("label", "2DPainterComponent", { width: 120, height: 40 }, "hit")]), layoutContainer: pad(5, 5) };
+    const result = resolveOverlayLayout([button]);
+    expect(rect(result, "button")).toEqual({ x: 0, y: 0, width: 176, height: 68 });
+    expect(rect(result, "button/label")).toEqual({ x: 0, y: 0, width: 120, height: 40 });
+  });
+
   it("measures standalone visual bounds on request without arranging or cloning authored transforms", () => {
     const surface = component("surface", "2DTextureComponent", { textureGuid: "icon", paddingLeft: 400 });
     surface.transform!.position = [400, 200, 0];
@@ -209,24 +231,10 @@ describe("pixel layout values", () => {
 
   it("insets a panel's children by its container Padding in pixels", () => {
     // A panel's own size is its scale over a 100 px square; its container Padding of 50 px on top.
-    const panel = actor("panel", [component("surface", "2DPanelComponent", { layoutContainer: { paddingTop: 50 } })]);
+    const panel = { ...actor("panel", [component("surface", "2DPanelComponent")]), layoutContainer: { paddingTop: 50 } };
     panel.transform.scale = [4, 2, 1];
     const child = actor("child", [component("visual", "2DMaterialComponent")], "panel");
     expect(rect(resolveOverlayLayout([panel, child]), "child/visual")).toEqual({ x: 0, y: -25, width: 400, height: 150 });
-  });
-
-  it("gives an actor and its root visual one Content Padding, the visual's, for child actors and child components alike", () => {
-    // A 400 × 200 px panel padded 50 px on top: a child actor and a child component both fill the same inset cell.
-    const panel = actor("panel", [component("surface", "2DPanelComponent", { layoutContainer: { paddingTop: 50 } }),
-      component("inner", "2DMaterialComponent", {}, "surface")]);
-    panel.transform.scale = [4, 2, 1];
-    const child = actor("child", [component("visual", "2DMaterialComponent")], "panel");
-    const result = resolveOverlayLayout([panel, child]);
-    expect(rect(result, "child/visual")).toEqual({ x: 0, y: -25, width: 400, height: 150 });
-    expect(rect(result, "panel/inner")).toEqual({ x: 0, y: -25, width: 400, height: 150 });
-    // A padding stored in the actor's own block is no second setting: it is not read.
-    const stale = { ...panel, layoutContainer: { paddingTop: 80, paddingLeft: 40 } };
-    expect(rect(resolveOverlayLayout([stale, child]), "child/visual")).toEqual({ x: 0, y: -25, width: 400, height: 150 });
   });
 
   it("measures controls, Painters, Joysticks and Spacers in pixels and writes their Fill sizes back in pixels", () => {
@@ -460,9 +468,7 @@ describe("slotted children", () => {
   });
 
   it("insets the alignment by the child's slot padding and the parent's container padding, given in pixels", () => {
-    const padded = panel("button", [4, 2]);
-    padded.components[0]!.properties.layoutContainer = { paddingRight: 25, paddingTop: 10 };
-    const source = [padded,
+    const source = [panel("button", [4, 2], { layoutContainer: { paddingRight: 25, paddingTop: 10 } }),
       text("label", "button", { layoutSlot: { horizontalAlignment: "right", verticalAlignment: "top", paddingRight: 10, paddingTop: 20 } })];
     const box = resolveOverlayLayout(source, measured).entries.get("label/text")!.rect;
     expect(box.x).toBeCloseTo(1000 + 200 - 25 - 10 - 50);
@@ -661,7 +667,9 @@ describe("slotted children", () => {
 describe("Size to Content", () => {
   /** A Size to Content panel padded by `padding` pixels all round. */
   const sizedPanel = (id: string, parentId: string | null, padding = 25) => {
-    return actor(id, [component("surface", "2DPanelComponent", { layoutContainer: { sizeToContent: true, paddingLeft: padding, paddingTop: padding, paddingRight: padding, paddingBottom: padding } })], parentId);
+    const entry = actor(id, [component("surface", "2DPanelComponent")], parentId);
+    entry.layoutContainer = { sizeToContent: true, paddingLeft: padding, paddingTop: padding, paddingRight: padding, paddingBottom: padding };
+    return entry;
   };
 
   it("sizes a free root visual to its children and padding about its position, ignoring its stored scale", () => {
@@ -718,10 +726,11 @@ describe("Size to Content", () => {
 describe("Clipping", () => {
   /** A 400 × 200 px panel (at 1000, 0 when free) holding what it is given, padded by `padding` pixels. */
   const panel = (id: string, clipping?: "overflow" | "clip", padding = 0, parentId: string | null = null) => {
-    const result = actor(id, [component(`${id}-quad`, "2DPanelComponent", padding ? { layoutContainer: { paddingLeft: padding, paddingTop: padding, paddingRight: padding, paddingBottom: padding } } : {})], parentId);
+    const result = actor(id, [component(`${id}-quad`, "2DPanelComponent")], parentId);
     result.transform.scale = [4, 2, 1];
     if (parentId === null) result.transform.position = [1000, 0, 0];
-    if (clipping) result.layoutContainer = { clipping };
+    result.layoutContainer = { ...(clipping ? { clipping } : {}),
+      ...(padding ? { paddingLeft: padding, paddingTop: padding, paddingRight: padding, paddingBottom: padding } : {}) };
     return result;
   };
   /** A label of 0.2-unit glyphs: 40 of them are twice as wide as the panel. */
@@ -1079,10 +1088,9 @@ describe("panel boxes", () => {
 describe("Unreal-style text, cells and Size to Content", () => {
   /** A 2D Button actor of `scale` at the origin, padded by `padding` pixels; Size to Content on its button component (as a new one is placed) when `sized`. */
   const button = (id: string, scale: [number, number], options: { sized?: boolean; padding?: number; parentId?: string | null } = {}) => {
-    const container = { ...(options.sized ? { sizeToContent: true } : {}),
-      ...(options.padding ? { paddingLeft: options.padding, paddingTop: options.padding, paddingRight: options.padding, paddingBottom: options.padding } : {}) };
-    const entry = actor(id, [component("hit", "2DButtonComponent", options.sized || options.padding ? { layoutContainer: container } : {})], options.parentId ?? null);
+    const entry = actor(id, [component("hit", "2DButtonComponent", options.sized ? { layoutContainer: { sizeToContent: true } } : {})], options.parentId ?? null);
     entry.transform.scale = [scale[0], scale[1], 1];
+    if (options.padding) entry.layoutContainer = { paddingLeft: options.padding, paddingTop: options.padding, paddingRight: options.padding, paddingBottom: options.padding };
     return entry;
   };
   /** A 2D Text actor as a new one is placed: no Wrap Width or Wrap Height, Auto Wrap Text on. */
@@ -1127,8 +1135,9 @@ describe("Unreal-style text, cells and Size to Content", () => {
 
   it("sizes a placed panel-and-button actor to its content and keeps a free one's own size", () => {
     const pressable = (parentId: string | null) => {
-      const entry = actor("pressable", [component("quad", "2DPanelComponent", { layoutContainer: { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 } }), component("hit", "2DButtonComponent")], parentId);
+      const entry = actor("pressable", [component("quad", "2DPanelComponent"), component("hit", "2DButtonComponent")], parentId);
       entry.transform.scale = [4, 2, 1];
+      entry.layoutContainer = { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 };
       return entry;
     };
     const box = actor("box", [component("overlay", "2DOverlayBoxComponent", { width: 1000, height: 1000 })]);
@@ -1362,7 +1371,7 @@ describe("Visibility", () => {
 
   it("keeps a Hidden label's size in a placed panel, which a Collapsed one frees", () => {
     const box = actor("box", [component("overlay", "2DOverlayBoxComponent", { width: 1000, height: 1000 })]);
-    const panel = actor("panel", [component("quad", "2DPanelComponent", { layoutContainer: { paddingLeft: 10, paddingRight: 10 } })], "box");
+    const panel = { ...actor("panel", [component("quad", "2DPanelComponent")], "box"), layoutContainer: { paddingLeft: 10, paddingRight: 10 } };
     const label = (state: SerializedActor["visibility"]) => ({ ...actor("label", [component("text", "2DTextComponent", label5())], "panel"), ...(state ? { visibility: state } : {}) });
     const label5 = () => ({ text: "abcde", size: 32, wrapWidth: 0, wrapHeight: 0 });
     expect(rect(resolveOverlayLayout([box, panel, label("hidden")], measured), "panel/quad")).toMatchObject({ width: 120, height: 33 });

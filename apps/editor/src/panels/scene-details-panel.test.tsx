@@ -1075,8 +1075,8 @@ describe("SceneDetailsPanel authoring", () => {
 
   it("keeps Scale for an actor without measured 2D content and disables a free Size to Content actor's Size while it holds content", () => {
     scene().viewportMode = "2d";
-    const fit = createActor("fit", "Fit", { classId: "SceneLayerActor", components: [{ id: "panel", classId: "2DPanelComponent",
-      properties: { layoutContainer: { sizeToContent: true, paddingLeft: 100, paddingTop: 50 } } }] });
+    const fit = { ...createActor("fit", "Fit", { classId: "SceneLayerActor", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
+      layoutContainer: { sizeToContent: true, paddingLeft: 100, paddingTop: 50 } };
     const inner = { ...createActor("inner", "Inner", { classId: "SceneLayerActor", parentId: "fit", components: [{ id: "quad", classId: "2DMaterialComponent", properties: {} }] }),
       transform: { ...identitySerializedTransform(), scale: [2, 1, 1] as [number, number, number] } };
     scene().actors = [createActor("group", "Group", { classId: "SceneLayerActor" }), fit, inner];

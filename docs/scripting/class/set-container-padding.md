@@ -22,5 +22,5 @@ Sets the space a Scene Layer actor or 2D component keeps between its edges and i
 
 ## Notes
 
-- It sets the element's **Content Padding**; on a layout box, the box's own. An actor and the panel, button, texture or material at its top share one Content Padding, so setting it on either sets both. To set the space kept around the element in its own cell, use [Set Slot Padding](set-slot-padding.md). See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
+- It sets the element's **Content Padding**; on a layout box, the box's own. Set it on an actor to inset its child actors, or on the panel, button, texture or material at its top to inset the components attached beneath that component. To set the space kept around the element in its own cell, use [Set Slot Padding](set-slot-padding.md). See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
 - The layer is laid out again on the next frame. If **Target** is empty when the node runs, nothing happens and an error is logged.

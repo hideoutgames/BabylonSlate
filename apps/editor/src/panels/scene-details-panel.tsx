@@ -107,7 +107,7 @@ import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-ass
 import { spatialTransformPropertyRows, type TransformRowsMode } from "../lib/transform-property-rows";
 import { selectionTransformPropertyRows } from "../lib/selection-transform-property-rows";
 import { overlayVisibilityRow } from "../lib/overlay-visibility-rows";
-import { componentLayoutAxes, keepSlottedPosition, overlayContainerPropertyRows, overlayElementSizeToContent, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
+import { componentLayoutAxes, keepSlottedPosition, overlayActorHoldsActors, overlayContainerPropertyRows, overlayElementSizeToContent, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
 import { useOverlayLaidOut } from "../lib/overlay-laid-out";
 import { fittedColliderTransform } from "../lib/fitted-collider";
 import { overlayCanvasPropertyRows } from "../lib/overlay-canvas-property-rows";
@@ -681,8 +681,9 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         : undefined,
       componentClipping: laidOut ? (targetId, component) => laidOut.clipping(targetId, component.id) : undefined,
       elementSizeToContent: (targetId, component) => {
-        const target = sceneRef.current?.actors.find((candidate) => candidate.id === targetId);
-        return target ? overlayElementSizeToContent(target, component, (update) => updateActorById(targetId, update), (id) => sceneRef.current?.actors.find((candidate) => candidate.id === id)) : undefined;
+        const actors = sceneRef.current?.actors ?? [], target = actors.find((candidate) => candidate.id === targetId);
+        return target ? overlayElementSizeToContent(target, component, (update) => updateActorById(targetId, update), (id) => actors.find((candidate) => candidate.id === id),
+          overlayActorHoldsActors(target, actors)) : undefined;
       },
       actorComponents: (targetId) =>
         ownersById.get(targetId)?.components
@@ -1128,7 +1129,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const visibleSizeRows = overlay ? filterRows(layoutTransform.size, "Layout Size") : [];
   const visibleSizeLimitRows = overlay ? filterRows(overlaySizeLimitPropertyRows(spatialActors, sceneActorById, updateSelectedActors), "Layout Size Limits") : [];
   const visibleZOrderRows = overlay ? filterRows(layoutTransform.zOrder, "Order") : [];
-  const visibleContainerRows = overlay ? filterRows(overlayContainerPropertyRows(spatialActors, updateSelectedActors, laidOut ? (id) => laidOut.clipping(id) : undefined, sceneActorById), "Layout Container") : [];
+  const visibleContainerRows = overlay ? filterRows(overlayContainerPropertyRows(spatialActors, updateSelectedActors, laidOut ? (id) => laidOut.clipping(id) : undefined, sceneActorById,
+    (actor) => overlayActorHoldsActors(actor, [...actorsById.values()])), "Layout Container") : [];
   // Render Transform: drawn only, never laid out or hit (`render-transform-property-rows.ts`).
   const visibleRenderTransformRows = overlay && spatialActors.length > 0 ? filterRows(actorRenderTransformPropertyRows(spatialActors, updateSelectedActors,
     { scaleLink: linkedScale.link(`${scaleLinkKey.actor(actor.id)}/renderScale`) }), "Render Transform") : [];

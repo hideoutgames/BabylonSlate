@@ -34,11 +34,7 @@ const card = (title: string, tint: [number, number, number, number], body: [numb
   text("title", title, 56, "column"),
   panel("body", tint, body, "column"),
 ];
-const menuComponents = (): SerializedComponent[] => {
-  const frame = panel("frame", [0.16, 0.17, 0.22, 1], [6, 5.5]);
-  // The frame holds the Menu's Content Padding and Size to Content: the actor and its panel are one element.
-  return [{ ...frame, properties: { ...frame.properties, layoutContainer: { sizeToContent: true, paddingLeft: 40, paddingTop: 40, paddingRight: 40, paddingBottom: 40 } } }];
-};
+const menuComponents = (): SerializedComponent[] => [panel("frame", [0.16, 0.17, 0.22, 1], [6, 5.5])];
 /** An item: a 2D Panel with no Texture (it draws nothing) beside a yellow label, both at the Class's root. */
 const itemComponents = (): SerializedComponent[] => [panel("background", [0.18, 0.42, 0.5, 1], [5, 0.9]), text("label", "Item", 40, null, [1, 1, 0])];
 
@@ -75,7 +71,8 @@ async function project() {
   }));
   const layer = createDefaultSceneLayer();
   layer.actors = [
-    createActor("switcher", "Menu", { classId: "Menu", transform: transform(-450, 0), components: placedInstanceRows(menuComponents()) }),
+    createActor("switcher", "Menu", { classId: "Menu", transform: transform(-450, 0), components: placedInstanceRows(menuComponents()),
+      layoutContainer: { sizeToContent: true, paddingLeft: 40, paddingTop: 40, paddingRight: 40, paddingBottom: 40 } }),
     createActor("list", "Item List", { classId: "SceneLayerActor", transform: transform(450, 0), components: [
       panel("list-background", [0.1, 0.11, 0.14, 1], [5.6, 7]),
       { id: "items", classId: "2DVirtualizedListComponent", parentId: null, transform: transform(0, 0),

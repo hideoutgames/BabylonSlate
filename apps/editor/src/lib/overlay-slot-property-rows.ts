@@ -7,7 +7,6 @@ import {
   normalizeOverlayLayoutSize,
   normalizeOverlayLayoutSlot,
   overlayActorContentSized,
-  overlayActorElementPadding,
   overlayActorElementSizesToContent,
   overlayActorRootVisual,
   overlayActorSizesToContent,
@@ -140,33 +139,24 @@ const CONTENT_STATUS = "Content sets the size";
 /** Whether a placed actor has no size of its own (`overlayActorContentSized`): its content and Padding size it. */
 const placedContentSized = (actor: SerializedActor, lookup: ActorLookup) => overlayActorContentSized(actor) && !!overlaySlotParent(actor, lookup);
 
-/** The settings an actor shares with its root visual as one element: Content Padding and Size to Content. */
-type ElementContainerFields = Partial<Pick<OverlayLayoutContainer, "paddingLeft" | "paddingTop" | "paddingRight" | "paddingBottom" | "sizeToContent">>;
-const ELEMENT_CONTAINER_KEYS = ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom", "sizeToContent"] as const;
-
 /**
- * The actor with its element's Content Padding or Size to Content set (`overlayActorElementPadding`,
- * `overlayActorElementSizesToContent`): stored on its root visual, the block its component card shows too, and cleared
- * from the actor's own block, so the two never disagree. Without a root visual the actor's own block holds them.
+ * The actor with its element's Size to Content set (`overlayActorElementSizesToContent`): stored on its root visual,
+ * the block its component card shows too, and cleared from the actor's own block, so the two never disagree.
  */
-export function withOverlayElementContainer(actor: SerializedActor, fields: ElementContainerFields): SerializedActor {
+export function withOverlayElementSizeToContent(actor: SerializedActor, value: boolean): SerializedActor {
   const visual = overlayActorRootVisual(actor);
+  if (!visual) return withOverlayLayoutContainer(actor, { ...normalizeOverlayLayoutContainer(actor.layoutContainer), sizeToContent: value || undefined });
   const own = normalizeOverlayLayoutContainer(actor.layoutContainer);
-  if (!visual) return withOverlayLayoutContainer(actor, { ...own, ...fields });
-  const kept: OverlayLayoutContainer = { ...own };
-  for (const key of ELEMENT_CONTAINER_KEYS) delete kept[key];
-  const next = withOverlayLayoutContainer(actor, kept);
+  const next = own?.sizeToContent ? withOverlayLayoutContainer(actor, { ...own, sizeToContent: undefined }) : { ...actor };
   next.components = actor.components.map((component) => {
     if (component !== visual) return component;
-    const container = normalizeOverlayLayoutContainer({ ...normalizeOverlayLayoutContainer(component.properties.layoutContainer), ...fields });
+    const container = normalizeOverlayLayoutContainer({ ...normalizeOverlayLayoutContainer(component.properties.layoutContainer), sizeToContent: value || undefined });
     const properties = { ...component.properties };
     if (container) properties.layoutContainer = container; else delete properties.layoutContainer;
     return { ...component, properties };
   });
   return next;
 }
-export const withOverlayElementSizeToContent = (actor: SerializedActor, value: boolean): SerializedActor =>
-  withOverlayElementContainer(actor, { sizeToContent: value || undefined });
 
 /**
  * Whether a slot fills its parent on each axis: Fill alignment, and on a stack's main axis also Size Fill (an Auto
@@ -312,31 +302,30 @@ function namedSlotRow(actors: readonly SerializedActor[], parents: readonly Seri
  * The Container rows of actors that are all slot parents without a layout box (boxes keep their own Padding and
  * Clipping): Padding, Size to Content when every one is a scale-sized visual with a size of its own (not a placed
  * panel or button, which its content always sizes: `lookup` finds its parent), and Clipping, showing what an Inherit
- * one resolves to (`clipping`, the layout's, by actor id).
+ * one resolves to (`clipping`, the layout's, by actor id). Content Padding is left out when no actor's has an effect
+ * (`contentPaddingsInUse`; `holdsActors` says whether an actor places child actors, and without it the row always shows).
  */
 export function overlayContainerPropertyRows(actors: readonly SerializedActor[], update: UpdateActors, clipping?: (actorId: string) => OverlayEffectiveClipping | undefined,
-  lookup?: ActorLookup): PropertyRow[] {
+  lookup?: ActorLookup, holdsActors?: (actor: SerializedActor) => boolean): PropertyRow[] {
   if (actors.length === 0 || !actors.every(overlaySlotParentUsesPadding)) return [];
+  const padded = !holdsActors || actors.some((actor) => contentPaddingsInUse(actor, holdsActors(actor)).actor);
   const containers = actors.map((actor) => normalizeOverlayLayoutContainer(actor.layoutContainer));
-  // One element with its root visual: the row shows and writes the Content Padding its card shows.
-  const paddings = actors.map((actor): MarginValue => { const pad = overlayActorElementPadding(actor); return [pad.left, pad.top, pad.right, pad.bottom]; });
-  const sides = mixedSides(paddings);
+  const paddings = containers.map(containerPadding), sides = mixedSides(paddings);
   const apply = (actor: SerializedActor, fields: Partial<OverlayLayoutContainer>) =>
     overlaySlotParentUsesPadding(actor) ? withOverlayLayoutContainer(actor, { ...normalizeOverlayLayoutContainer(actor.layoutContainer), ...fields }) : actor;
-  const applyPadding = (actor: SerializedActor, value: MarginValue) => overlaySlotParentUsesPadding(actor) ? withOverlayElementContainer(actor, paddingFields(value)) : actor;
   const sizable = actors.every((actor) => overlayActorSizesToContent(actor) && !(lookup && placedContentSized(actor, lookup)));
   // One element with its root visual: the row shows and writes the Size to Content its card shows.
   const sized = actors.map(asksSizeToContent);
   return [
-    {
+    ...(padded ? [{
       kind: "margin", id: "actor-padding", label: CONTAINER_PADDING_LABEL, value: paddings[0]!, defaultValue: NO_PADDING, min: 0, ...LAYOUT_PIXEL_ROW, description: CONTAINER_PADDING_DESCRIPTION,
       mixed: sides.some(Boolean), mixedSides: sides, itemValues: paddings,
-      onChange: (value) => update((actor) => applyPadding(actor, value)),
+      onChange: (value) => update((actor) => apply(actor, paddingFields(value))),
       onItemValuesChange: (values) => {
         const byId = new Map(actors.map((actor, index) => [actor.id, values[index]]));
-        update((actor) => { const value = byId.get(actor.id); return value ? applyPadding(actor, value) : actor; });
+        update((actor) => { const value = byId.get(actor.id); return value ? apply(actor, paddingFields(value)) : actor; });
       },
-    },
+    } satisfies PropertyRow] : []),
     ...(sizable ? [{
       kind: "boolean", id: "actor-size-to-content", label: "Size to Content", value: sized[0]!, mixed: sized.some((value) => value !== sized[0]),
       defaultValue: false, description: "Sizes this element to its children and Padding instead of its own Width and Height.",
@@ -345,6 +334,23 @@ export function overlayContainerPropertyRows(actors: readonly SerializedActor[],
     clippingRow("actor-clipping", containers.map(overlayContainerClipping), actors.map((actor) => clipping?.(actor.id)),
       (value) => update((actor) => apply(actor, { clipping: value }))),
   ];
+}
+
+/** Whether an actor places child actors: one of `actors` has it as its slot parent (`overlaySlotParent`). */
+export const overlayActorHoldsActors = (actor: SerializedActor, actors: readonly SerializedActor[]): boolean =>
+  actors.some((child) => child.parentId === actor.id && overlaySlotParent(child, (id) => id === actor.id ? actor : undefined) !== null);
+
+/**
+ * Which of an actor element's two Content Paddings has an effect, so the Inspector shows only that row: the actor's insets
+ * the child actors it places (`holdsActors`), its root visual's the components placed beneath that visual. While the
+ * element holds nothing the actor's row shows, and the visual's only when it stores one, which then counts too.
+ */
+function contentPaddingsInUse(actor: SerializedActor, holdsActors: boolean): { actor: boolean; visual: boolean } {
+  const visual = overlayActorRootVisual(actor);
+  if (!visual) return { actor: true, visual: false };
+  const holdsComponents = actor.components.some((component) => parentComponentOf(component, actor.components)?.id === visual.id);
+  if (holdsActors || holdsComponents) return { actor: holdsActors, visual: holdsComponents };
+  return { actor: true, visual: containerPadding(normalizeOverlayLayoutContainer(visual.properties.layoutContainer)).some((side) => side > 0) };
 }
 
 /** The Size Limits rows of actors that are all slotted or all sized to their content: Min and Max Width and Height. */
@@ -484,6 +490,7 @@ export function componentSlotPropertyRows(actorId: string, component: Serialized
  * size of its own, Size to Content (not a panel or button placed under a parent component among `siblings`, nor the
  * visual of a placed actor, `element.placed`: content always sizes those); then Clipping on every one that has it (not
  * a Scroll Box, Mask Panel or virtualized list, which always clip), showing what Inherit resolves to (`resolved`, the layout's).
+ * An actor's root visual whose Padding has no effect (`element.unpadded`) has no Padding row.
  */
 export function componentPaddingPropertyRows(actorId: string, component: SerializedComponent, update: ComponentUpdate, resolved?: OverlayEffectiveClipping,
   element?: ElementSizeToContent, siblings?: readonly SerializedComponent[]): PropertyRow[] {
@@ -493,10 +500,10 @@ export function componentPaddingPropertyRows(actorId: string, component: Seriali
   const clipping = clippingRow(`${actorId}-${component.id}-clipping`, [overlayContainerClipping(container)], [resolved], (value) => write({ clipping: value }));
   if (!overlaySlotParentClassUsesPadding(component.classId)) return [clipping];
   return [
-    {
+    ...(element?.unpadded ? [] : [{
       kind: "margin", id: `${actorId}-${component.id}-padding`, label: CONTAINER_PADDING_LABEL, value: containerPadding(container), defaultValue: NO_PADDING, min: 0, ...LAYOUT_PIXEL_ROW, description: CONTAINER_PADDING_DESCRIPTION,
       onChange: (value) => write(paddingFields(value)),
-    },
+    } satisfies PropertyRow]),
     ...(overlayClassSizesToContent(component.classId) && !element?.placed && !(isOverlayContentSizedClass(component.classId) && siblings && parentComponentOf(component, siblings)) ? [{
       kind: "boolean", id: `${actorId}-${component.id}-size-to-content`, label: "Size to Content", value: element ? element.value : container?.sizeToContent === true,
       defaultValue: false, description: "Sizes this element to its children and Padding instead of its own Width and Height.",
@@ -509,15 +516,21 @@ export function componentPaddingPropertyRows(actorId: string, component: Seriali
 /**
  * An actor's root visual's Size to Content as one element with its actor (`overlayActorElementSizesToContent`): the
  * card row shows and writes what the actor's own row does (`withOverlayElementSizeToContent`). `placed`: the actor is
- * a placed panel or button, which its content always sizes, so the card has no row.
+ * a placed panel or button, which its content always sizes, so the card has no row. `unpadded`: the visual's own Content
+ * Padding has no effect (`contentPaddingsInUse`), so the card leaves that row to the actor's.
  */
-export type ElementSizeToContent = { value: boolean; write: (value: boolean) => void; placed?: boolean };
+export type ElementSizeToContent = { value: boolean; write: (value: boolean) => void; placed?: boolean; unpadded?: boolean };
 
-/** The element Size to Content of `component` when it is `actor`'s root visual (`lookup` finds its parent); undefined otherwise. */
-export function overlayElementSizeToContent(actor: SerializedActor, component: SerializedComponent, update: UpdateActors, lookup?: ActorLookup): ElementSizeToContent | undefined {
+/**
+ * The element Size to Content of `component` when it is `actor`'s root visual (`lookup` finds its parent, `holdsActors`
+ * whether it places child actors); undefined otherwise.
+ */
+export function overlayElementSizeToContent(actor: SerializedActor, component: SerializedComponent, update: UpdateActors, lookup?: ActorLookup,
+  holdsActors?: boolean): ElementSizeToContent | undefined {
   if (overlayActorRootVisual(actor)?.id !== component.id) return undefined;
   return { value: asksSizeToContent(actor), write: (value) => update((entry) => entry.id === actor.id ? withOverlayElementSizeToContent(entry, value) : entry),
-    ...(lookup && placedContentSized(actor, lookup) ? { placed: true } : {}) };
+    ...(lookup && placedContentSized(actor, lookup) ? { placed: true } : {}),
+    ...(holdsActors !== undefined && !contentPaddingsInUse(actor, holdsActors).visual ? { unpadded: true } : {}) };
 }
 
 /** The Size Limits rows of a component that is slotted or sized to its content. */
