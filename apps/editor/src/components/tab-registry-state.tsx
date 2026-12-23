@@ -6,6 +6,7 @@ import type { RegistryState } from "../context/document-context-types";
 const LiveRegistryStateContext = createContext<RegistryState | null>(null);
 
 /** The registry state as it is now, also in a tab behind another: for the few components that act for the project, not for the window they are in. */
+// eslint-disable-next-line react-refresh/only-export-components -- it reads this file's context
 export function useLiveRegistryState(): RegistryState {
   const shown = useRegistryState();
   return useContext(LiveRegistryStateContext) ?? shown;
