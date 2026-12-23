@@ -90,6 +90,56 @@ describe("Collision2DOverlay", () => {
     expect((changes.at(-1)!.next[1] as { radius: number }).radius).toBeCloseTo(0.3);
   });
 
+  it("follows only the finger that pressed, from where it pressed, and keeps a click's jitter a click", () => {
+    const changes: Array<{ next: Collision2D; mergeKey?: string }> = [];
+    render(<Harness changes={changes} initial={[{ kind: "polygon", points: [{ x: 0.2, y: 0.2 }, { x: 0.8, y: 0.2 }, { x: 0.5, y: 0.8 }], blocks: "light" }]} />);
+    sizeHost();
+    fireEvent.click(screen.getByTestId("list-row-0"));
+    const point = screen.getByTestId("overlay-point-2");
+    const send = (type: "pointerdown" | "pointermove" | "pointerup", pointerId: number, x: number, y: number, init = {}) =>
+      act(() => dispatchPointerEvent(point, type, { pointerId, isPrimary: pointerId === 1, clientX: x, clientY: y, ...init }));
+    // A finger's roll, and a right-click dragged away, edit nothing.
+    send("pointerdown", 1, 50, 80);
+    send("pointermove", 1, 53, 82);
+    send("pointerup", 1, 53, 82);
+    send("pointerdown", 1, 50, 80, { pointerType: "mouse", button: 2 });
+    send("pointermove", 1, 90, 90, { pointerType: "mouse" });
+    send("pointerup", 1, 90, 90, { pointerType: "mouse", button: 2 });
+    expect(changes).toEqual([]);
+    // Pressed 4 px beside the point: it moves as far as the finger, without jumping under it. A second finger moves and ends nothing.
+    send("pointerdown", 1, 54, 80);
+    send("pointerdown", 2, 10, 10);
+    send("pointermove", 2, 12, 40);
+    send("pointerup", 2, 12, 40);
+    expect(changes).toEqual([]);
+    send("pointermove", 1, 54, 90);
+    send("pointerup", 1, 54, 90);
+    const moved = (changes.at(-1)!.next[0] as { points: Array<{ x: number; y: number }> }).points[2]!;
+    expect([moved.x, moved.y].map((value) => Number(value.toFixed(4)))).toEqual([0.5, 0.9]);
+  });
+
+  it("puts the shapes back when the platform cancels a drag, an added point included", () => {
+    const changes: Array<{ next: Collision2D; mergeKey?: string }> = [];
+    const initial: Collision2D = [{ kind: "box", x: 0.25, y: 0.25, width: 0.5, height: 0.5, blocks: "physicsAndLight" },
+      { kind: "chain", points: [{ x: 0.1, y: 0.5 }, { x: 0.9, y: 0.5 }], loop: false, blocks: "physics" }];
+    render(<Harness changes={changes} initial={initial} />);
+    sizeHost();
+    fireEvent.click(screen.getByTestId("list-row-0"));
+    const box = screen.getByTestId("overlay-shape-0");
+    act(() => dispatchPointerEvent(box, "pointerdown", { clientX: 50, clientY: 50 }));
+    act(() => dispatchPointerEvent(box, "pointermove", { clientX: 60, clientY: 50 }));
+    expect(changes.at(-1)!.next).not.toEqual(initial);
+    act(() => dispatchPointerEvent(box, "pointercancel", { clientX: 0, clientY: 0 }));
+    // One undo step with the drag's own edits.
+    expect(changes.at(-1)).toEqual({ next: initial, mergeKey: "collision2d:shape" });
+
+    fireEvent.click(screen.getByTestId("list-row-1"));
+    act(() => dispatchPointerEvent(screen.getByTestId("overlay-add-point-0"), "pointerdown", { clientX: 50, clientY: 50 }));
+    expect(changes.at(-1)!.next[1]).toMatchObject({ points: [{ x: 0.1 }, { x: 0.5 }, { x: 0.9 }] });
+    act(() => dispatchPointerEvent(screen.getByTestId("overlay"), "pointercancel", {}));
+    expect(changes.at(-1)!.next).toEqual(initial);
+  });
+
   it("draws shapes by Blocks and takes no edits read-only", () => {
     const changes: Array<{ next: Collision2D; mergeKey?: string }> = [];
     render(<Harness readOnly changes={changes} initial={[
