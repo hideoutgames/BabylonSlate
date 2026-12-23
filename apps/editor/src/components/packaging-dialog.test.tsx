@@ -125,6 +125,27 @@ it("packages the project for the web and downloads the archive named after it", 
   expect(screen.getByText("Game package downloaded. Check your downloads.")).toBeTruthy();
 });
 
+it("starts clean when it opens again, except for a package that finished while it was closed", async () => {
+  exportGameArtifact.mockResolvedValue(ok({ files: [], warnings: [] }));
+  let finish: (archive: Uint8Array) => void = () => {};
+  zipExportedGame.mockResolvedValueOnce(new Uint8Array([1])).mockImplementationOnce(() => new Promise<Uint8Array>((resolve) => { finish = resolve; }));
+  captureDownloads();
+  const dialog = (open: boolean) => <PackagingDialog open={open} onOpenChange={() => {}} onOpenProjectSettings={() => {}} />;
+  const downloaded = () => screen.queryByText("Game package downloaded. Check your downloads.");
+  const { rerender } = render(dialog(true));
+  await act(async () => { fireEvent.click(await screen.findByTestId("packaging-package")); });
+  expect(downloaded()).not.toBeNull();
+  await act(async () => { rerender(dialog(false)); });
+  await act(async () => { rerender(dialog(true)); });
+  expect(downloaded()).toBeNull();
+
+  await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
+  await act(async () => { rerender(dialog(false)); });
+  await act(async () => { finish(new Uint8Array([1])); });
+  await act(async () => { rerender(dialog(true)); });
+  expect(downloaded()).not.toBeNull();
+});
+
 it("lists the export's warnings after packaging and writes each to the Output Log once", async () => {
   const warnings = [
     "Model SM_Rock uses Use Complex Collision, but it has no mesh. It has no collision in the game.",
