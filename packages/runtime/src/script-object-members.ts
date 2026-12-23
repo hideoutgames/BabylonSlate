@@ -18,7 +18,7 @@ import {
 } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, writeObservedPosition, writeObservedRotation, writeObservedScale } from "@haptic/object-model";
 import {
-  actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid, copyTransform, inverseQuaternionInto, multiplyQuaternion,
+  actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid, copyTransform, inverseQuaternionInto,
 } from "./actor-world-transform";
 import type { HostContextMembers } from "./script-context-types";
 import { asActor, asActorComponent, finiteRotator, finiteVector, transformTarget } from "./script-host-helpers";
@@ -123,13 +123,6 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     if (frame === null) return;
     if (frame) {
       const { rotation: parent, scale } = frame;
-      if (scale.x !== scale.y || scale.y !== scale.z) {
-        // A mirrored or unevenly scaled parent turns its child's axes over or skews them: only its whole matrix
-        // gives the local rotation, as for Set Actor World Rotation.
-        const world = worldPose(target);
-        if (world) setWorldChannel(target, "rotation", multiplyQuaternion({ x: dx, y: dy, z: dz, w: dw }, world.rotation));
-        return;
-      }
       // World delta in the parent's frame: parent⁻¹ × delta × parent, applied before the local rotation.
       const inv = inverseQuaternionInto(parent, INV_PARENT_SCRATCH);
       const tx = inv.w * dx + inv.x * dw + inv.y * dz - inv.z * dy;
@@ -140,6 +133,12 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
       dy = tw * parent.y - tx * parent.z + ty * parent.w + tz * parent.x;
       dz = tw * parent.z + tx * parent.y - ty * parent.x + tz * parent.w;
       dw = tw * parent.w - tx * parent.x - ty * parent.y - tz * parent.z;
+      // A mirrored parent turns the child's axes over, so the delta turns the other way about each of them that flips.
+      // An uneven scale only skews what is drawn: solving its matrix for the rotation would stop turning after a while.
+      const flipX = scale.x < 0, flipY = scale.y < 0, flipZ = scale.z < 0;
+      if (flipY !== flipZ) dx = -dx;
+      if (flipX !== flipZ) dy = -dy;
+      if (flipX !== flipY) dz = -dz;
     }
     const r = target.transform.rotation;
     const px = dw * r.x + dx * r.w + dy * r.z - dz * r.y;
