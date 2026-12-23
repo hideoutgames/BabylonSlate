@@ -1243,8 +1243,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     } catch (error) {
       if (!isInfiniteLoopError(error)) throw error;
     }
-    // A breakpoint in Begin Play keeps the frame it stopped in, as a tick's does.
-    this.scriptDebug.endStartup(this.world.clock.tickIndex);
+    // A breakpoint in Begin Play keeps the frame it stopped in, as a tick's does, once its pause applies.
+    if (!this.breakpointStop) this.scriptDebug.endStartup(this.world.clock.tickIndex);
   }
 
   /**
@@ -1428,11 +1428,12 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.settleBreakpointStop();
   }
 
-  /** Applies the pause of a breakpoint hit outside a tick, then sends its report. */
+  /** Applies the pause of a breakpoint hit outside a tick, then sends the frame it stopped in and its report. */
   private settleBreakpointStop(): void {
     const stop = this.breakpointStop;
     if (!stop || this.ticks.processing) return;
     this.breakpointStop = null;
+    this.scriptDebug.flush(this.world.clock.tickIndex);
     this.settlePauseChanges();
     this.emit(stop);
   }

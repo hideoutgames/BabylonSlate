@@ -88,10 +88,11 @@ async function start(breakpoints: Breakpoint[], replaced: CompiledScript[] = [])
   const layer = runtime.createSceneLayer("hud", 0)!;
   const logs = () => commands.flatMap((command) => command.type === "log" && command.category === "Probe" ? [command.message] : []);
   const stops = () => commands.flatMap((command) => command.type === "sessionPaused" && command.cause ? [command.cause.nodeId] : []);
+  const traces = () => commands.flatMap((command) => command.type === "executionTrace" ? [command] : []);
   const click = () => runtime.applySceneLayerPointer({
     type: "sceneLayerPointer", layerId: layer.guid, actorGuid: `${layer.guid}:button`, event: "onClick", componentId: "hit",
   });
-  return { runtime, layer, commands, logs, stops, click };
+  return { runtime, layer, commands, logs, stops, traces, click };
 }
 
 const at = (classId: string, nodeId: string): Breakpoint => ({ assetGuid: `${classId}.class`, graphId: "event-graph", nodeId });
@@ -213,5 +214,36 @@ describe("a game with a breakpoint", () => {
     expect(plain.logs).toEqual(["Menu.Show", "Door.Ring", "before true", "after undefined", "later undefined"]);
     const stopped = await played([at("Button", "clicked")]);
     expect(stopped.logs).toEqual(plain.logs);
+  });
+});
+
+describe("the frame a breakpoint outside a tick stopped in", () => {
+  const target = { kind: "class", classId: "Button" } as const;
+  const clicked = (instanceId: string) => expect.objectContaining({
+    target, instanceId, graphs: [expect.objectContaining({ assetGuid: "Button.class", graphId: "event-graph", nodes: ["clicked", "second"] })],
+    steps: [[0, "clicked", null, []], [0, "second", null, []]],
+  });
+
+  it.each(["after the stop", "before the click"])("reaches the editor once when it follows the object %s", async (when) => {
+    const { runtime, layer, traces, stops, click } = await start([at("Button", "clicked")]);
+    const id = `${layer.guid}:button`;
+    try {
+      runtime.start();
+      runtime.tick();
+      if (when === "before the click") runtime.applyDebugObserve(target, id);
+      click();
+      await nextTask();
+      expect(stops()).toEqual(["clicked"]);
+      if (when === "after the stop") {
+        expect(traces()).toEqual([]);
+        runtime.applyDebugObserve(target, id);
+      }
+      expect(traces()).toEqual([clicked(id)]);
+      runtime.resume();
+      runtime.tick();
+      await nextTask();
+      runtime.tick();
+      expect(traces()).toHaveLength(1);
+    } finally { runtime.stop(); }
   });
 });
