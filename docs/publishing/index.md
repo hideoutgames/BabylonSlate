@@ -13,7 +13,7 @@
 
 1. In the toolbar, choose **Settings > Packaging** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>).
 2. In the platform list, select a platform under **Available**. Platforms under **Unavailable** can't be packaged with this copy of Haptic.
-3. Check the summary: the output file, **Startup Scene**, **Overall Quality** (the [Scalability](../editor/settings.md#scalability) the game starts with, taken from this device), **Bundle Debugger** and **Always Package Folders**. If no Startup Scene is set, choose **Game Settings** to set one; **Package** stays unavailable until you do.
+3. Check the summary: the output file, **Startup Scene**, **Overall Quality** (the [quality the game starts with](#quality-in-the-packaged-game), taken from this device), **Bundle Debugger** and **Always Package Folders**. If no Startup Scene is set, choose **Game Settings** to set one; **Package** stays unavailable until you do.
 4. Choose **Package**.
 5. Save the file when Haptic asks (see [Saving exported files](../projects/index.md#saving-exported-files)); in a browser, a message such as **Game package downloaded. Check your downloads.** appears. The file is named after the project (after **App Identity > Display Name** for macOS, Android and iOS, when it is set), with underscores for spaces, and packages end in `-Web`, `-Windows`, `-Linux`, `-macOS`, `-Android` or `-iOS`.
 
@@ -24,6 +24,14 @@ If packaging fails, the reason appears in the **Packaging** window. A part of th
 Packaging finishes and saves even when the export has warnings, such as a Model whose complex collision can't be built or a file count above **File Count Warn**. The **Packaging** window then lists them under **N Packaging Warnings**, and each one also goes to the **Output Log**.
 
 A Material that does not compile is a warning too, naming the Material and the node at fault. The package still runs: objects that use the Material draw a [pink and black checkerboard](../graphics/materials.md#materials-that-do-not-compile). Packaging does not compile shaders itself: it knows of an error that already appeared since you opened Haptic, in a preview, the viewport or Play, so run each Scene in Play before you package.
+
+## Quality in the packaged game
+
+The **Overall Quality** in the **Packaging** window is the quality players start with on every device: a game packaged at **High** opens at High on a phone too. It is this device's [Scalability](../editor/settings.md#scalability).
+
+- A device starts at **Medium**, so a game is packaged at Medium unless you change it in **Engine Settings > Scalability**.
+- A computer whose **Overall Quality** already shows High packages at High until you set it to **Medium** there.
+- For a game that also runs on phones, package at Medium or lower, or lower the quality on slower devices [from a script](../graphics/index.md#change-quality-from-scripts). Phones and tablets still limit textures and very large shadow maps: see [Scalability](../graphics/index.md#scalability).
 
 ## App icon
 
