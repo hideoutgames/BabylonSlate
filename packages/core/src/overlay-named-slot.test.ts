@@ -8,8 +8,8 @@ const component = (id: string, classId: string, properties: Record<string, unkno
   ({ id, classId, properties, parentId, transform: identitySerializedTransform() });
 const actor = (id: string, components: SerializedComponent[], parentId: string | null = null, extra: Partial<SerializedActor> = {}): SerializedActor =>
   ({ ...createActor(id, id, { classId: "SceneLayerActor" }), parentId, components, ...extra });
-/** Every glyph advances 62.5 and is 70 + 20 high at the 100 px reference: a 32 px glyph advances 20 px, a line is 33 high. */
-const source: Text2DFontSource = { glyph: () => ({ width: 62.5, ascent: 70, descent: 20 }), pixelGlyph: () => null, pixelLine: () => null };
+/** Every glyph 50 × (70 + 20) at the 100 px reference: a 32 px glyph is 20 px wide, a line 33 high. */
+const source: Text2DFontSource = { glyph: () => ({ width: 50, ascent: 70, descent: 20 }), pixelGlyph: () => null, pixelLine: () => null };
 const options = { text: { source } };
 const text = (id: string, value: string) => component(id, "2DTextComponent", { text: value, size: 32, wrapWidth: 0, wrapHeight: 0 });
 const round = (value: number) => Math.round(value * 1e6) / 1e6;

@@ -17,19 +17,7 @@ export type GlyphBatchQuad = {
   scaleY: number;
   /** Atlas rectangle; without one the quad keeps a plane's 0..1 UVs. */
   uvs?: { u0: number; v0: number; u1: number; v1: number };
-  /** The glyph's box along its line, from its pen to its advance; its quad without one. */
-  pen?: readonly [number, number];
 };
-
-/** The quads' extent along their lines, pen to advance (`text2dPenBox`): what a measure of a drawn text reads for a batch. */
-export function glyphBatchPenBox(quads: readonly GlyphBatchQuad[]): [number, number] {
-  let min = Infinity, max = -Infinity;
-  for (const quad of quads) {
-    min = Math.min(min, quad.pen?.[0] ?? quad.x - quad.width / 2);
-    max = Math.max(max, quad.pen?.[1] ?? quad.x + quad.width / 2);
-  }
-  return [min, max];
-}
 
 /** Corner order of Babylon's `CreatePlane`, which the glyph UVs and winding follow. */
 const CORNERS = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as const;

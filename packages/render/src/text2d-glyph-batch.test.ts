@@ -6,8 +6,7 @@ import { createTestEngine } from "./test-support/test-engine";
 import { unlitBinding } from "./unlit-material-blocks";
 import { writeOverlayBoxTransform } from "./overlay-transform-box";
 import { textMaterialGlyphBinding } from "./text-material-block";
-import { renderLayoutWorldBounds } from "./render-transform";
-import { createText2DMesh, text2DMeshLayout, text2DRedraw, updateText2DAppear } from "./text2d-mesh";
+import { createText2DMesh, text2DMeshLayout, updateText2DAppear } from "./text2d-mesh";
 import type { GlyphMetricsProvider, Text2DLayoutItem } from "./text2d-layout";
 
 const handles: Array<ReturnType<typeof createTestEngine>> = [];
@@ -142,37 +141,6 @@ describe("static glyph batching", () => {
     const positions = positionsOf(batch!);
     const expected = items.flatMap((item) => perGlyphCorners(item, false));
     positions.forEach((value, index) => expect(value).toBeCloseTo(expected[index]!, 5));
-  });
-
-  it("measures a drawn text from pen to advance, not by its glyphs' padded quads", () => {
-    // Each glyph advances 0.2 and draws in a 0.3 wide quad that starts 0.05 before its pen, as a padded bitmap cell does.
-    const padded: GlyphMetricsProvider = {
-      measureGlyph: () => ({ width: 0.3, height: 0.4, bearingX: -0.05, bearingY: 0, advance: 0.2, source: "bitmap" }),
-      measureImage: () => ({ width: 0.2, height: 0.2 }),
-    };
-    const { scene } = host();
-    const extent = (root: Mesh) => {
-      let min = Infinity, max = -Infinity;
-      for (const mesh of glyphMeshes(root)) {
-        mesh.computeWorldMatrix(true);
-        const bounds = renderLayoutWorldBounds(mesh);
-        min = Math.min(min, bounds.minX); max = Math.max(max, bounds.maxX);
-      }
-      return [Number(min.toFixed(6)), Number(max.toFixed(6))];
-    };
-    // "ABC" is 0.6 wide, centred: one batch whose quads reach 0.05 past it on both sides.
-    const root = createText2DMesh(scene, "padded", { text: "ABC", size: 32 }, undefined, { metrics: padded });
-    const [batch] = glyphMeshes(root);
-    expect(batch!.getBoundingInfo().boundingBox.minimum.x).toBeCloseTo(-0.35, 6);
-    expect(extent(root)).toEqual([-0.3, 0.3]);
-    // A glyph on its own plane measures the same way.
-    const waved = createText2DMesh(scene, "waved", { text: "A[wave=2]B[/wave]C", size: 32 }, undefined, { rich: true, metrics: padded });
-    expect(glyphMeshes(waved)).toHaveLength(2);
-    expect(extent(waved)).toEqual([-0.3, 0.3]);
-    // A redraw in place measures its new glyphs.
-    const redraw = text2DRedraw(root, { text: "ABCDE", size: 32 }, undefined, { metrics: padded });
-    redraw!.apply();
-    expect(extent(root)).toEqual([-0.5, 0.5]);
   });
 
   it("keeps glyphs with a letter effect on their own animated plane", () => {

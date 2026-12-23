@@ -20,8 +20,6 @@ export type GlyphMetrics = {
   baseline?: number;
   /** How far the quad reaches past the glyph's cell on the left and on the right, for ink that leans out of it (`text2DItalicOverhang`). */
   overhang?: number;
-  /** Its box along the line is its advance from the pen, not its quad (a padded cell or an atlas cell): underlines run under that. */
-  penBox?: boolean;
 };
 
 export type GlyphMetricsProvider = {
@@ -46,9 +44,6 @@ export type Text2DLayoutItem = {
   uvs?: GlyphMetrics["uvs"];
   /** The line it lies on, top first (`Text2DLayout.lines`). */
   line: number;
-  /** A glyph's or image's pen position before it, on the layout's x axis (a caret before it stands there), and how far the pen moves over it; 0 for an underline. */
-  penX: number;
-  advance: number;
   /** A glyph's or image's pen position after it, from its line's start; 0 for an underline. */
   advanceEnd: number;
   /** The glyph's line box height (`GlyphMetrics.lineHeight`): the same for a glyph in either renderer, so effects scale by it. */
@@ -118,7 +113,6 @@ type Pending = {
   lineHeight?: number;
   baseline?: number;
   overhang?: number;
-  penBox?: boolean;
   index: number;
 };
 
@@ -215,8 +209,6 @@ function flushLine(
       rotatePhase: rotatePhaseFor(entry.index),
       uvs: entry.uvs,
       line: lineIndex,
-      penX: cursorX,
-      advance: entry.advance,
       // Summed as `lineWidth` is, so the last item's end is the line's width exactly.
       advanceEnd: pen += entry.advance,
       lineHeight: entry.lineHeight ?? entry.height,
@@ -245,18 +237,17 @@ function flushLine(
       hoverPhase: 0,
       rotatePhase: 0,
       line: lineIndex,
-      penX: 0,
-      advance: 0,
       advanceEnd: 0,
       lineHeight: underlineThickness,
     });
     runStart = null;
   };
   cursorX = shift;
-  // A glyph's box along the line: its quad less an italic quad's overhang, or for a glyph whose quad is a padded cell or
-  // an atlas cell (`penBox`) its advance from the pen, so underlines run the same under either renderer.
-  const boxBearing = (entry: Pending) => entry.penBox ? 0 : entry.bearingX + (entry.overhang ?? 0);
-  const boxWidth = (entry: Pending) => entry.penBox ? entry.advance : entry.width - (entry.overhang ?? 0) * 2;
+  // A glyph's box along the line: its quad, or for an MSDF glyph (whose quad is its atlas cell) the Bitmap cell it
+  // stands in, its advance from the pen, so underlines run the same under either renderer. An italic quad's overhang is
+  // no part of the box.
+  const boxBearing = (entry: Pending) => entry.source === "msdf" ? 0 : entry.bearingX + (entry.overhang ?? 0);
+  const boxWidth = (entry: Pending) => entry.source === "msdf" ? entry.advance : entry.width - (entry.overhang ?? 0) * 2;
   for (let index = 0; index < line.length; index++) {
     const entry = line[index]!;
     const left = cursorX + boxBearing(entry);
@@ -356,7 +347,7 @@ function ellipsizeLines(lines: Array<{ pending: Pending[]; width: number; height
       const ellipsis: Pending = {
         kind: "glyph", ch: TEXT2D_ELLIPSIS, width: glyph.width, height: glyph.height, advance: glyph.advance, bearingX: glyph.bearingX,
         bearingY: glyph.bearingY, style, effects: last.effects, source: glyph.source, inkBounds: glyph.inkBounds, uvs: glyph.uvs,
-        lineHeight: glyph.lineHeight, baseline: glyph.baseline, overhang: glyph.overhang, penBox: glyph.penBox, index: last.index,
+        lineHeight: glyph.lineHeight, baseline: glyph.baseline, overhang: glyph.overhang, index: last.index,
       };
       entry.pending = [...entry.pending.slice(0, keep), ellipsis];
       entry.width = width;
@@ -462,7 +453,6 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
       lineHeight: metrics.lineHeight,
       baseline: metrics.baseline,
       overhang: metrics.overhang,
-      penBox: metrics.penBox,
       index: span.index,
     });
   }
@@ -676,20 +666,14 @@ const CANVAS_ITALIC_SLANT = 0.25;
 export const text2DItalicOverhang = (style: Pick<RichTextStyle, "size" | "italic">): number =>
   style.italic ? Math.ceil(Math.max(1, Math.round(style.size)) * CANVAS_ITALIC_SLANT) : 0;
 
-/**
- * A bitmap glyph's cell in pixels at `style`'s size, scaled from its raw reference measure: the quad the glyph is drawn
- * in, its pen `pad` from the left edge and its `baseline` row from the top. `advance` is the font's own, without the
- * padding: the cell is what is drawn, the advance what the pen moves by.
- */
-export function text2DBitmapGlyphCell(raw: Text2DRawGlyph, style: Pick<RichTextStyle, "size" | "outline">): { width: number; height: number; pad: number; baseline: number; ascent: number; advance: number } {
+/** A bitmap glyph's cell in pixels at `style`'s size, scaled from its raw reference measure; `baseline` is its baseline row from the top. */
+export function text2DBitmapGlyphCell(raw: Text2DRawGlyph, style: Pick<RichTextStyle, "size" | "outline">): { width: number; height: number; pad: number; baseline: number; ascent: number } {
   const size = Math.max(1, Math.round(style.size)), scale = size / TEXT2D_REFERENCE_SIZE, pad = text2DBitmapGlyphPad(style.outline);
   const ascent = raw.ascent > 0 ? raw.ascent * scale : style.size * 0.8;
   const descent = raw.descent > 0 ? raw.descent * scale : style.size * 0.25;
   const height = Math.max(1, Math.ceil(ascent + descent + pad * 2));
-  const advance = raw.width > 0 ? raw.width * scale : style.size * 0.5;
   return {
-    width: Math.max(1, Math.ceil(advance + pad * 2)),
-    advance,
+    width: Math.max(1, Math.ceil((raw.width > 0 ? raw.width * scale : style.size * 0.5) + pad * 2)),
     height,
     pad,
     // The ink box sits centred in the cell, so the rounding up shares out evenly above and below.
@@ -699,11 +683,11 @@ export function text2DBitmapGlyphCell(raw: Text2DRawGlyph, style: Pick<RichTextS
 }
 
 /**
- * An MSDF glyph laid out as Bitmap lays the same glyph out, in pixels: the atlas's own advance and the line box of the
- * glyph's Bitmap cell (`text2DBitmapGlyphCell`, from `common.lineHeight` and `common.base`; a bitmap face's estimate
- * without them), at the size Bitmap draws (whole pixels), and the atlas cell's quad placed where Bitmap draws the glyph:
- * from the pen, on the cell's baseline. A text therefore breaks, spaces and sizes the same in both renderers.
- * `centerX`/`centerY` place the quad's centre from the pen and up from the cell's centre; `baseline` is the
+ * An MSDF glyph laid out as Bitmap lays the same glyph out, in pixels: the glyph's Bitmap cell (`text2DBitmapGlyphCell`)
+ * from the atlas's own advance and line box (`common.lineHeight`, `common.base`; a bitmap face's estimate without them),
+ * at the size Bitmap draws (whole pixels), and the atlas cell's quad placed in it where Bitmap draws the glyph: the pen at
+ * the cell's padding, on the cell's baseline. A text therefore breaks, spaces and sizes the same in both renderers.
+ * `centerX`/`centerY` place the quad's centre from the cell's left edge and up from the cell's centre; `baseline` is the
  * baseline's height above the quad's centre.
  */
 export function text2DMsdfGlyphCell(atlas: Text2DMsdfAtlas, glyph: Text2DMsdfGlyph, style: Pick<RichTextStyle, "size" | "outline">): {
@@ -720,8 +704,8 @@ export function text2DMsdfGlyphCell(atlas: Text2DMsdfAtlas, glyph: Text2DMsdfGly
   const baselineUp = cell.height / 2 - cell.baseline;
   const centerY = baselineUp + (base - glyph.yoffset) * texel - height / 2;
   return {
-    advance: glyph.xadvance * texel, lineHeight: cell.height, width, height,
-    centerX: glyph.xoffset * texel + width / 2, centerY, baseline: baselineUp - centerY, texel,
+    advance: cell.width, lineHeight: cell.height, width, height,
+    centerX: cell.pad + glyph.xoffset * texel + width / 2, centerY, baseline: baselineUp - centerY, texel,
   };
 }
 
@@ -741,28 +725,22 @@ export function text2DPixelGlyphCell(raw: Text2DRawPixelGlyph, line: Text2DRawPi
 export type Text2DFontFace = { stack: string; pixelSize: number; msdf?: Text2DMsdfAtlas | null };
 
 /**
- * The glyph metrics of one text's face, in layer units (design pixels): what `layoutText2D` lays it out with. A glyph
- * advances by its font's own advance (the source's measure, or its atlas's `xadvance`), and its quad is the padded cell
- * it is drawn in, around the pen. Whitespace advances by the font's own too, and 0.4 em where nothing measures it; a
- * glyph without a source takes the bundled face's cell and advances by it. An MSDF glyph missing from its atlas takes
- * its bitmap cell. Drawing hosts add ink bounds; neither they nor anything else a host adds changes a layout's size.
+ * The glyph metrics of one text's face, in layer units (design pixels): what `layoutText2D` lays it out with. Whitespace advances 0.4 em
+ * on a bitmap face; an MSDF glyph missing from its atlas takes its bitmap cell. Drawing hosts add ink bounds; neither
+ * they nor anything else a host adds changes a layout's size.
  */
 export function text2DGlyphMetrics(face: Text2DFontFace, source?: Text2DFontSource | null): GlyphMetricsProvider {
-  const space = (advance: number, style: RichTextStyle): GlyphMetrics => ({ width: advance, height: style.size, bearingX: 0, bearingY: 0, advance, source: "bitmap" });
   const bitmap: GlyphMetricsProvider = {
     measureGlyph(ch, style) {
-      const raw = source?.glyph(face.stack, ch, style.bold, style.italic) ?? null;
-      if (!ch.trim()) return space(raw && raw.width > 0 ? raw.width * Math.max(1, Math.round(style.size)) / TEXT2D_REFERENCE_SIZE : style.size * 0.4, style);
-      if (!raw) {
-        // The bundled face has no italic, and its padding is the only gap between its letters.
-        const cell = text2DSoftwareGlyphCell(style);
-        return { width: cell.width, height: cell.height, bearingX: 0, bearingY: 0, advance: cell.width, source: "bitmap" };
+      if (!ch.trim()) {
+        const world = style.size;
+        return { width: world * 0.4, height: world, bearingX: 0, bearingY: 0, advance: world * 0.4, source: "bitmap" };
       }
-      const cell = text2DBitmapGlyphCell(raw, style), overhang = text2DItalicOverhang(style);
-      return {
-        width: cell.width + overhang * 2, height: cell.height, bearingX: -cell.pad - overhang, bearingY: 0, advance: cell.advance, source: "bitmap", penBox: true,
-        ...(overhang ? { overhang } : {}),
-      };
+      const raw = source?.glyph(face.stack, ch, style.bold, style.italic) ?? null;
+      const cell = raw ? text2DBitmapGlyphCell(raw, style) : text2DSoftwareGlyphCell(style);
+      // The bundled face has no italic.
+      const overhang = raw ? text2DItalicOverhang(style) : 0;
+      return { width: cell.width + overhang * 2, height: cell.height, bearingX: 0 - overhang, bearingY: 0, advance: cell.width, source: "bitmap", ...(overhang ? { overhang } : {}) };
     },
     measureImage(_guid, sizePx) {
       const height = sizePx;
@@ -786,7 +764,6 @@ export function text2DGlyphMetrics(face: Text2DFontFace, source?: Text2DFontSour
   return {
     measureGlyph(ch, style) {
       const glyph = atlas.chars.get(ch.codePointAt(0) ?? -1);
-      if (glyph && glyph.xadvance > 0 && !ch.trim()) return space(glyph.xadvance * Math.max(1, Math.round(style.size)) / atlas.size, style);
       if (!glyph || glyph.width <= 0) return bitmap.measureGlyph(ch, style);
       const cell = text2DMsdfGlyphCell(atlas, glyph, style);
       const width = cell.width, height = cell.height;
@@ -794,7 +771,7 @@ export function text2DGlyphMetrics(face: Text2DFontFace, source?: Text2DFontSour
       const margin = Math.min(height / 2, atlas.distanceRange / 2 * cell.texel);
       return {
         width, height, bearingX: cell.centerX - width / 2, bearingY: cell.centerY,
-        advance: cell.advance, lineHeight: cell.lineHeight, baseline: cell.baseline, source: "msdf", penBox: true,
+        advance: cell.advance, lineHeight: cell.lineHeight, baseline: cell.baseline, source: "msdf",
         inkBounds: { top: height / 2 - margin, bottom: margin - height / 2 },
         uvs: { u0: glyph.x / atlas.scaleW, v0: 1 - (glyph.y + glyph.height) / atlas.scaleH, u1: (glyph.x + glyph.width) / atlas.scaleW, v1: 1 - glyph.y / atlas.scaleH },
       };

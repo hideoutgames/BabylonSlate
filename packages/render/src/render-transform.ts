@@ -221,23 +221,17 @@ export function renderLayoutFrameWorld(node: TransformNode, out: Matrix = new Ma
   return out;
 }
 
-/**
- * World-axis bounds of the mesh's local box at its laid-out pose (its world bounds when nothing transforms it). A 2D
- * Text glyph mesh measures along its line from pen to advance (`text2dPenBox`, local x), not its quads: those are padded
- * cells that reach past the text's laid-out box.
- */
+/** World-axis bounds of the mesh's local box at its laid-out pose (its world bounds when nothing transforms it). */
 export function renderLayoutWorldBounds(mesh: AbstractMesh): { minX: number; minY: number; maxX: number; maxY: number; minZ: number; maxZ: number } {
   const box = mesh.getBoundingInfo().boundingBox;
-  const pen = (mesh.metadata as { text2dPenBox?: readonly [number, number] } | null)?.text2dPenBox;
-  if (!pen && !hasRenderTransform(mesh)) {
+  if (!hasRenderTransform(mesh)) {
     const { minimumWorld: min, maximumWorld: max } = box;
     return { minX: min.x, minY: min.y, minZ: min.z, maxX: max.x, maxY: max.y, maxZ: max.z };
   }
   const world = renderLayoutWorldMatrix(mesh);
   const bounds = { minX: Infinity, minY: Infinity, minZ: Infinity, maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity };
   for (const corner of box.vectors) {
-    if (pen) Vector3.TransformCoordinatesFromFloatsToRef(corner.x === box.minimum.x ? pen[0] : pen[1], corner.y, corner.z, world, scratchCorner);
-    else Vector3.TransformCoordinatesToRef(corner, world, scratchCorner);
+    Vector3.TransformCoordinatesToRef(corner, world, scratchCorner);
     bounds.minX = Math.min(bounds.minX, scratchCorner.x); bounds.maxX = Math.max(bounds.maxX, scratchCorner.x);
     bounds.minY = Math.min(bounds.minY, scratchCorner.y); bounds.maxY = Math.max(bounds.maxY, scratchCorner.y);
     bounds.minZ = Math.min(bounds.minZ, scratchCorner.z); bounds.maxZ = Math.max(bounds.maxZ, scratchCorner.z);
