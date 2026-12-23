@@ -1124,18 +1124,29 @@ describe("validateGraphs", () => {
       variable("Hero", "local-2", "Temp", { functionId: "fn-hero" }),
       variable("Door", "local-3", "Speed", { functionId: "fn-door" }),
     ];
-    const codes = (classId: string, parentOfDoor: string) =>
-      validateGraphs([{ id: "main", kind: "event", nodes: [], edges: [] }], {
+    const validate = (classId: string, parentOfDoor: string, nodes: GraphNode[] = [], edges: GraphEdge[] = []) =>
+      validateGraphs([{ id: "main", kind: "event", nodes, edges }], {
         assetGuid: classId,
         classId,
         members,
         knownClassIds: new Set(["Hero", "Door", "Actor"]),
         hierarchy: { isSubclassOf: (child, parent) => child === parent || (child === "Door" && parent === parentOfDoor) },
-      }).map((d) => d.code);
+      });
+    const codes = (classId: string, parentOfDoor: string) => validate(classId, parentOfDoor).map((d) => d.code);
     expect(codes("Hero", "Actor")).toEqual(["member.local_name_conflict", "member.unknown_class"]);
     expect(codes("Door", "Actor")).toEqual([]);
     // Door's local has the name of a variable it inherits once Hero is its parent.
     expect(codes("Door", "Hero")).toEqual(["member.local_name_conflict"]);
+    // A child that sets the broken variable it inherits is still told, on the node that does.
+    const uses = validate("Door", "Hero", [flowEntry(), {
+      id: "set",
+      typeId: "variables.set",
+      position: { x: 0, y: 0 },
+      pins: [pin("execIn", "exec", "in", EXEC), pin("value", "Ally", "in", objectRef("DeletedClass"))],
+      properties: { variableId: "ally", variableName: "Ally", typeClassId: "DeletedClass", classId: "Hero" },
+    }], [execThen("entry", "set")]).filter((d) => d.code === "member.unknown_class");
+    expect(uses.length).toBeGreaterThan(0);
+    expect(uses.every((d) => d.nodeId === "set")).toBe(true);
   });
 
   it("errors when two locals of one function compile to the same identifier", () => {
