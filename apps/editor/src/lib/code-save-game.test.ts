@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { createDefaultScene, type SaveGameDefinition, type SaveGameStorage } from "@haptic/core";
+import { createActor, createDefaultScene, type SaveGameDefinition, type SaveGameStorage } from "@haptic/core";
 import { codeBaseMembersFor, ENGINE_CODE_BASE_CLASSES, engineClassAncestry } from "@haptic/object-model";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { compileGraph, type GraphEdge, type GraphNode } from "@haptic/scripting";
@@ -58,10 +58,10 @@ const VERSION_2: SaveGameDefinition = { ...VERSION_1, schemaVersion: 2 };
 const settle = async () => { for (let turn = 0; turn < 12; turn++) await new Promise((resolve) => setTimeout(resolve, 0)); };
 
 /** One Play session on `storage` with `definition` as the default Save Game: spawns `classId` (or makes it the Game Instance) and lets it run. */
-async function play(scripts: ScriptBundleEntry[], classId: string, storage: MemoryStorage, definition: SaveGameDefinition, gameInstance = false) {
+async function play(scripts: ScriptBundleEntry[], classId: string, storage: MemoryStorage, definition: SaveGameDefinition, gameInstance = false, playSceneGuid = "scene") {
   const commands: CommandMessage[] = [];
   const runtime: RuntimeDriver = createInProcessRuntime({
-    seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command), playSceneGuid: "scene", playScene: createDefaultScene(),
+    seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command), playSceneGuid, playScene: createDefaultScene(),
     ...(gameInstance ? { gameInstanceClass: classId } : {}),
   });
   runtime.configureSaveGame({ projectId: "project", definition, storage });
@@ -289,5 +289,66 @@ describe("Save Games from Code", () => {
     expect(code.errors).toEqual([]);
     // The version 1 save's 7 coins, counted in hundreds then.
     expect(code.lines).toEqual(["coins 700"]);
+  });
+
+  it("runs the several levels example of the Classes in Code page: the fields load in Level 1, then the actors in the saved Level 2", async () => {
+    const level = (x: number) => {
+      const scene = createDefaultScene();
+      const hero = createActor("hero", "Hero", { components: [{ id: "save", classId: "SaveGameComponent", properties: {} }] });
+      hero.transform.position = [x, 0, 0];
+      scene.actors = [hero];
+      return scene;
+    };
+    const storage = new MemoryStorage();
+    const session = (playSceneGuid: string, gameInstanceClass?: string) => {
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playSceneGuid, playScene: level(1), sceneLibrary: { "level-2": level(2) }, ...(gameInstanceClass ? { gameInstanceClass } : {}) });
+      return { runtime, service: runtime.configureSaveGame({ projectId: "project", definition: VERSION_1, storage }), hero: () => runtime.getWorld().findActor("hero")! };
+    };
+    const saved = session("level-2");
+    try {
+      await saved.runtime.realizePlayWorld();
+      saved.runtime.start();
+      saved.service.getSaveData().Coins = 7;
+      saved.hero().transform.position.x = 42;
+      expect(await saved.service.saveGame()).toMatchObject({ ok: true });
+    } finally {
+      saved.runtime.stop();
+    }
+    const example = docsCodeBlock("scripting/code.md › Save games in code › 2");
+    const scripts = await compiled([{ name: "Levels", parent: "GameInstance", source: example }]);
+    const game = session("level-1", "Levels");
+    try {
+      await game.runtime.loadScripts(scripts);
+      await game.runtime.realizePlayWorld();
+      game.runtime.start();
+      const placed = game.hero();
+      for (let index = 0; index < 20; index++) {
+        game.runtime.tick();
+        await settle();
+      }
+      // Level 1's Hero went with its Scene, unmoved by the first load.
+      expect(placed.transform.position.x).toBe(1);
+      expect(game.hero()).not.toBe(placed);
+      expect(game.hero().transform.position.x).toBe(42);
+      expect(game.service.getSaveData().Coins).toBe(7);
+    } finally {
+      game.runtime.stop();
+    }
+  });
+
+  it("report the saved Scene and whether its actors were restored, as the Load Game node does", async () => {
+    const report = { name: "Report", parent: "Actor", source: `export default class Report extends Actor {
+  override async beginPlay() {
+    const loaded = await Engine.SaveGame.loadGame();
+    this.log(loaded.errorCode === "", loaded.actorsRestored, loaded.savedScene, Object.keys(loaded.save).includes("savedScene"));
+  }
+}
+` };
+    const storage = new MemoryStorage();
+    await savedAtVersion1(storage, 7);
+    const scripts = await compiled([report]);
+    expect((await play(scripts, "Report", storage, VERSION_1)).lines).toEqual(["true true scene false"]);
+    expect((await play(scripts, "Report", storage, VERSION_1, false, "other-scene")).lines).toEqual(["true false scene false"]);
+    expect((await play(scripts, "Report", new MemoryStorage(), VERSION_1)).lines).toEqual(["false false  false"]);
   });
 });

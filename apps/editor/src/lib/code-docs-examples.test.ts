@@ -326,6 +326,10 @@ const REGISTRY: Record<string, Entry> = {
     project: (text) => ({ code: [doc("Progress", "GameInstance", text)] }),
     ranBy: "code-save-game.test.ts",
   },
+  "scripting/code.md › Save games in code › 2": {
+    project: (text) => ({ code: [doc("Levels", "GameInstance", text)] }),
+    ranBy: "code-save-game.test.ts",
+  },
   "scripting/code.md › Variables and starting values › 1": {
     project: (text) => ({ code: [doc("Door", "Actor", inClass("Door", "Actor", text))] }),
     // Graphs, the Inspector and save games see each field under its name in Title Case, with its type.

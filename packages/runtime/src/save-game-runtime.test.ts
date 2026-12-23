@@ -44,12 +44,13 @@ const recordLoadedHeroes = onGameLoaded(`for (const hero of ctx.getAllActorsOfCl
   hero.setVariable('loadedCoins', ctx.getSaveData().coins);
   hero.setVariable('loadedTarget', hero.getVariable('target'));
 }`);
-async function boot(storage: MemoryStorage, options: { sceneId?: string; onCommand?: (command: CommandMessage) => void; scripts?: CompiledScript[]; actorScript?: CompiledScript; gameInstance?: CompiledScript; definition?: SaveGameDefinition; referenceTarget?: boolean; classAssetGuids?: Record<string, string> } = {}) {
+async function boot(storage: MemoryStorage, options: { sceneId?: string; onCommand?: (command: CommandMessage) => void; scripts?: CompiledScript[]; actorScript?: CompiledScript; gameInstance?: CompiledScript; definition?: SaveGameDefinition; referenceTarget?: boolean; fieldsOnly?: boolean; classAssetGuids?: Record<string, string> } = {}) {
   const scene = createDefaultScene();
   const actorScript = options.actorScript ?? heroScript;
   scene.actors = [createActor("hero", "Hero", { classId: actorScript.classId, components: structuredClone(components) }),
     createActor("door", "Door", { components: [{ id: "door-save", classId: "SaveGameComponent", properties: {} }] })];
   if (options.referenceTarget) scene.actors.push(createActor("reference-only", "Reference Target"));
+  if (options.fieldsOnly) scene.actors = [];
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
     playScene: scene, playSceneGuid: options.sceneId ?? "level", onCommand: options.onCommand, classAssetGuids: options.classAssetGuids });
   const service = runtime.configureSaveGame({ projectId: "project", definition: options.definition ?? definition, storage });
@@ -393,20 +394,107 @@ describe("runtime Save Game", () => {
     })]);
   });
 
-  it("rejects incompatible scenes without changing live values or discarding the checkpoint", async () => {
+  it("loads a save that holds only fields in a Scene it was not made in, and names its Scene", async () => {
     const storage = new MemoryStorage();
-    const first = await boot(storage);
+    const first = await boot(storage, { sceneId: "level-2", fieldsOnly: true });
     try { first.service.getSaveData().coins = 5; expect((await first.service.saveGame()).ok).toBe(true); }
     finally { first.runtime.stop(); }
-    const original = [...storage.files];
-    const other = await boot(storage, { sceneId: "different-level" });
+    const other = await boot(storage, { sceneId: "level-1", fieldsOnly: true });
     try {
-      hero(other.runtime).setVariable("health", 27);
-      expect(await other.service.loadGame()).toMatchObject({ ok: false, error: { code: "incompatible" } });
-      expect(hero(other.runtime).getVariable("health")).toBe(27);
-      expect(other.service.getSaveData().coins).toBe(0);
-      expect([...storage.files]).toEqual(original);
+      expect(await other.service.loadGame()).toMatchObject({ ok: true, value: { slot: "default", actorsRestored: false, savedScene: "level-2" } });
+      expect(other.service.getSaveData().coins).toBe(5);
     } finally { other.runtime.stop(); }
+  });
+
+  it("loads the fields of a save made in another Scene and leaves this Scene's actors as they are", async () => {
+    const storage = new MemoryStorage();
+    const refs: SaveGameDefinition = { ...definition, fields: [...definition.fields,
+      { id: "target", name: "target", type: "actor", defaultValue: null },
+      { id: "party", name: "party", type: "actor", container: "array", defaultValue: [] },
+      { id: "posts", name: "posts", type: "actor", container: "map", keyType: "string", defaultValue: [] }] };
+    const first = await boot(storage, { sceneId: "level-2", definition: refs, referenceTarget: true });
+    try {
+      const companion = first.runtime.spawnScriptedActor({ classId: "Hero" })!;
+      first.runtime.registerSaveActor(companion, "companion");
+      hero(first.runtime).setVariable("health", 42);
+      hero(first.runtime).transform.position.x = 12;
+      Object.assign(first.service.getSaveData(), { coins: 5, target: "reference-only", party: ["hero", "companion"], posts: [{ key: "gate", value: "hero" }] });
+      first.runtime.getWorld().destroyActor("door");
+      first.runtime.getWorld().flushPending();
+      expect(await first.service.saveGame()).toMatchObject({ ok: true });
+      expect(await first.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: true, savedScene: "level-2" } });
+    } finally { first.runtime.stop(); }
+    const original = [...storage.files];
+    const other = await boot(storage, { sceneId: "level-1", definition: refs });
+    try {
+      const spawned = other.runtime.spawnScriptedActor({ classId: "Hero" })!;
+      hero(other.runtime).setVariable("health", 27);
+      expect(await other.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: false, savedScene: "level-2" } });
+      // Actor Reference fields name actors of the saved Scene, also where this Scene has an actor with the same id.
+      expect(other.service.getSaveData()).toEqual({ coins: 5, target: null, party: [null, null], posts: [{ key: "gate", value: null }] });
+      expect(hero(other.runtime).getVariable("health")).toBe(27);
+      expect(hero(other.runtime).transform.position.x).toBe(0);
+      expect(other.runtime.getWorld().findActor("door")).toBeDefined();
+      expect(other.runtime.getWorld().findActor("companion")).toBeUndefined();
+      expect(spawned.destroyed).toBe(false);
+      // The Game Instance hears of the load, with the loaded fields.
+      expect(hero(other.runtime).getVariable("loadedCoins")).toBe(5);
+      expect([...storage.files]).toEqual(original);
+      // The next save is this Scene's own.
+      expect(await other.service.saveGame()).toMatchObject({ ok: true });
+      expect(await other.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: true, savedScene: "level-1" } });
+    } finally { other.runtime.stop(); }
+  });
+
+  it("lets a graph change to the saved Scene and load again to restore its actors", async () => {
+    const storage = new MemoryStorage();
+    const saved = await boot(storage, { sceneId: "level-2" });
+    try {
+      hero(saved.runtime).setVariable("health", 42);
+      saved.service.getSaveData().coins = 5;
+      expect((await saved.service.saveGame()).ok).toBe(true);
+    } finally { saved.runtime.stop(); }
+    const registry = createDefaultNodeRegistry();
+    const node = (id: string, typeId: string, properties: Record<string, unknown> = {}) => graphNode(registry, id, typeId, properties);
+    const resuming = { variableName: "Resuming", typeId: "bool", implicitSelf: true };
+    const game = compileClassScript({ registry, classId: "Levels", parentClassId: "GameInstance",
+      variables: [{ id: "m-resuming", name: "Resuming", type: "bool", defaultValue: false }],
+      graph: { id: "levels", kind: "event", nodes: [
+        node("first", "flow.event.firstSceneLoaded"), node("load", "saveGame.loadGame"),
+        node("log", "debug.log", { category: "Load" }), node("restored", "flow.branch"),
+        node("resume", "variables.set", { ...resuming, "default:value": true }), node("change", "scene.change"),
+        node("finish", "flow.event.sceneFinishLoading"), node("read", "variables.get", resuming), node("again", "flow.branch"),
+        node("done", "variables.set", { ...resuming, "default:value": false }), node("reload", "saveGame.loadGame"),
+        node("relog", "debug.log", { category: "Load" }),
+      ], edges: [
+        wire("first", "execOut", "load", "execIn"), wire("load", "completed", "log", "execIn"), wire("load", "actorsRestored", "log", "message"),
+        wire("log", "execOut", "restored", "execIn"), wire("load", "actorsRestored", "restored", "condition"),
+        wire("restored", "false", "resume", "execIn"), wire("resume", "execOut", "change", "execIn"), wire("load", "savedScene", "change", "scene"),
+        wire("finish", "execOut", "again", "execIn"), wire("read", "value", "again", "condition"),
+        wire("again", "true", "done", "execIn"), wire("done", "execOut", "reload", "execIn"),
+        wire("reload", "completed", "relog", "execIn"), wire("reload", "actorsRestored", "relog", "message"),
+      ] } });
+    const level2 = createDefaultScene();
+    level2.actors = [createActor("hero", "Hero", { classId: "Hero", components: structuredClone(components) }),
+      createActor("door", "Door", { components: [{ id: "door-save", classId: "SaveGameComponent", properties: {} }] })];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), playSceneGuid: "level-1",
+      sceneLibrary: { "level-2": level2 }, gameInstanceClass: "Levels", onCommand: (command) => commands.push(command) });
+    const service = runtime.configureSaveGame({ projectId: "project", definition, storage });
+    const loads = () => commands.flatMap((command) => command.type === "log" && command.category === "Load" ? [command.message] : []);
+    try {
+      await runtime.loadScripts([heroScript, game]);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      for (let index = 0; index < 40 && loads().length < 2; index++) {
+        runtime.tick();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      expect(loads()).toEqual(["false", "true"]);
+      expect(service.getSaveData().coins).toBe(5);
+      expect(hero(runtime).getVariable("health")).toBe(42);
+      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+    } finally { runtime.stop(); }
   });
 
   it("rolls back selected values if a restored actor cannot be admitted by the renderer", async () => {
