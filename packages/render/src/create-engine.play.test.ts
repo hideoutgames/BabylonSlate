@@ -7473,9 +7473,10 @@ describe("Play createEngine view", () => {
       vi.spyOn(DisplayConversion.prototype, "ready").mockReturnValue(true), vi.spyOn(DisplayConversion.prototype, "draw").mockImplementation(() => {})];
     try {
       // Frames 1 to 4: the first image, then the capture's phase falls on the even frames.
-      (engine as unknown as { _frameId: number })._frameId = 0;
+      const counter = handle.scene as unknown as { _frameId: number };
+      counter._frameId = 0;
       for (let i = 0; i < 4; i++) {
-        (engine as unknown as { _frameId: number })._frameId += 1;
+        counter._frameId += 1;
         captures.render();
       }
       expect(captures.diagnostics()[0]).toMatchObject({ draws: 4 - skipped, rateSkips: skipped });

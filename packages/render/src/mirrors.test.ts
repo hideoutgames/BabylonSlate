@@ -894,9 +894,9 @@ describe("Update Rate", () => {
     return { ...view, surfaces, moving };
   }
 
-  /** Settles eight renders (Engine frames 0 to 7) with a still view: the next render is frame 8. */
+  /** Settles seven renders (the Scene's frames 1 to 7) with a still view: the next render is frame 8. */
   function settle(frame: () => string[]) {
-    for (let i = 0; i < 7; i++) frame();
+    for (let i = 0; i < 6; i++) frame();
     expect(frame()).toEqual([]);
   }
 
@@ -967,13 +967,29 @@ describe("Update Rate", () => {
     expect(frame()).toEqual(["mirror:mirror"]);
   });
 
+  it("keeps every Mirror's turn while a frame cap renders only some of the Engine's frames", () => {
+    // The break: turns counted by the Engine's frames, whose skipped ones always fell on the same Mirror.
+    const { engine, frame, moving } = ratedHost("every2ndFrame", { left: new Vector3(-1.5, 1, 3), right: new Vector3(1.5, 1, 3) });
+    settle(frame);
+    const capped = () => {
+      // 30 frames a second on a 60 Hz display: the render loop sits out every other Engine frame.
+      engine.beginFrame();
+      engine.endFrame();
+      return moving();
+    };
+    for (let i = 0; i < 3; i++) {
+      expect(capped()).toEqual(["mirror:left"]);
+      expect(capped()).toEqual(["mirror:right"]);
+    }
+  });
+
   it("leaves the budget to choose among due Mirrors, and keeps one it passed over due on the renders after", () => {
     const { scene, frame, moving } = ratedHost("every2ndFrame", {
       // Phases by registration: a, c and e on the even frames, b and d on the odd ones.
       a: new Vector3(0, 1, 3), b: new Vector3(-3, 1, 9), c: new Vector3(-2, 1, 4), d: new Vector3(3, 1, 10), e: new Vector3(2, 1, 6),
     });
-    // Frames 0 to 10; the view starts moving on frame 11.
-    for (let i = 0; i < 10; i++) frame();
+    // Frames 1 to 10; the view starts moving on frame 11.
+    for (let i = 0; i < 9; i++) frame();
     expect(frame()).toEqual([]);
     expect(moving()).toEqual(["mirror:b", "mirror:d"]);
     // Three are due and two may draw: the nearest two do, the third keeps its image and stays due.
