@@ -1,4 +1,4 @@
-import { CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
+import { CODE_ASSET_TYPE, codeSourcePathFor, isClassAssetType, isCodeAssetPath, isStorageNotFound } from "@haptic/core";
 import {
   documentKindForAssetType,
   PROJECT_FILE,
@@ -14,6 +14,7 @@ import {
   createReadAhead,
   fallbackParentClass,
   isTracePath,
+  moveStorageFile,
   replaceClassAssetReferences,
   type AssetRegistry,
   type ClassAssetReplacement,
@@ -226,6 +227,14 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
   const plans = await planClassReferenceReplacements(host, replacements, new Set());
   const backups = await backupFiles(host, plans);
   const original = await host.storageFor(before.path).readBinary(before.path);
+  // A Code asset's `.ts` moves with it, so it goes back with it too (a broken asset has none).
+  const sourcePath = isCodeAssetPath(before.path) ? codeSourcePathFor(before.path) : null;
+  const originalSource = sourcePath
+    ? await host.storageFor(before.path).readBinary(sourcePath).catch((error: unknown) => {
+      if (isStorageNotFound(error)) return null;
+      throw error;
+    })
+    : null;
   const projectText = await host.storage.readText(PROJECT_FILE);
   const project = JSON.parse(projectText) as ProjectDocument;
   const settings = replaceClassAssetReferences(project.settings, replacements);
@@ -246,11 +255,15 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
       catch { failures.push(path); return false; }
     };
     const storage = host.storageFor(renamed.path);
-    const sourceRestored = await restore(before.path, () => storage.writeBinary(before.path, original));
+    // Moved back, not written and removed: a name that differs only by letter case is the same file on
+    // macOS, Windows and iOS disks, where removing the new name would remove the restored original.
+    const moveBack = (from: string, to: string, bytes: Uint8Array) =>
+      restore(to, () => (from === to ? storage.writeBinary(to, bytes) : moveStorageFile(storage, from, to, bytes)));
+    await moveBack(renamed.path, before.path, original);
+    if (sourcePath && originalSource) await moveBack(codeSourcePathFor(renamed.path), sourcePath, originalSource);
     for (const backup of backups) {
       if (backup.path !== before.path) await restore(backup.path, () => backup.storage.writeBinary(backup.path, backup.bytes));
     }
-    if (sourceRestored && renamed.path !== before.path) await restore(renamed.path, () => storage.remove(renamed.path));
     await restore(PROJECT_FILE, () => host.storage.writeText(PROJECT_FILE, projectText));
     await restore("Asset Registry", () => host.remountRegistry().then(() => {}));
     if (failures.length) throw new Error(`Class rename failed and some files could not be restored: ${failures.join(", ")}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });

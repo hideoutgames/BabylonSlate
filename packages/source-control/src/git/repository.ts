@@ -1,6 +1,6 @@
 import * as git from "isomorphic-git";
 import type { CommitObject, HttpClient as IsoHttpClient, WalkerEntry } from "isomorphic-git";
-import { isStorageNotFound, PROJECT_CREATION_MARKER, type ProjectStorage } from "@haptic/core";
+import { foldNameCase, isStorageNotFound, PROJECT_CREATION_MARKER, type DirEntry, type ProjectStorage } from "@haptic/core";
 import { authorizedHttp, type CredentialSource } from "../credentials";
 import type { FileTransferClient, HttpClient } from "../http";
 import { parseRepositoryUrl, repositoryCloneUrl } from "../lfs-endpoint";
@@ -11,6 +11,7 @@ import {
   hasLfsRule,
   INCOMING_LIMIT,
   isValidBranchName,
+  caseCollisionError,
   SyncError,
   throwIfCancelled,
   uncommittedChangesError,
@@ -525,6 +526,7 @@ export class GitRepository implements SyncPort {
       const { conflicts, writes, kept, ready } = planPull(incoming.map((entry) => ({ ...entry, mine: mine.get(entry.path) ?? null })), choices);
       if (!ready) return { kind: "conflicts", conflicts };
       const byPath = new Map(incoming.map((entry) => [entry.path, entry]));
+      await this.refuseCaseCollisions(writes.filter((path) => byPath.get(path)!.theirs !== null && (mine.get(path) ?? null) === null), new Set(writes), "pull");
       const pulled = new Set([...writes, ...kept]);
       // A merge commits the index: what another app staged elsewhere must not ride along (refused before any change when it would be lost).
       const staged = fastForward ? [] : await this.stagedOutside(op, local, (path) => pulled.has(path), "pull");
@@ -965,6 +967,7 @@ export class GitRepository implements SyncPort {
       // An LFS object's file the target lacks stays, untracked: it may be the only copy of an unpushed commit's object.
       // One already there is the object the target names (by name and size), so it is taken as it is.
       const writes = differing.filter(({ path, to }) => mine(path) !== to).map(({ path }) => path);
+      await this.refuseCaseCollisions(differing.filter(({ path, to }) => to !== null && mine(path) === null).map(({ path }) => path), new Set(writes), "switch");
       await this.downloadMissing(op, target, new Set(writes));
       if (writes.length > 0) await git.checkout({ ...op.git, ref: target, filepaths: writes, force: true, noUpdateHead: true });
       // A file that already holds the other branch's version keeps it; only its index entry moves.
@@ -1308,6 +1311,49 @@ export class GitRepository implements SyncPort {
       else out.set(entry.path, await gitBlobSha1((await op.fs.promises.readFile(entry.path)) as Uint8Array));
     }
     return out;
+  }
+
+  /**
+   * Refuses (`case-collision`) before anything is written when a file the
+   * operation would create (`created`, absent under its own spelling) reaches
+   * a file stored under another letter case: a disk that ignores case (macOS,
+   * Windows, iOS) holds the two as one file, so the write would replace it.
+   * A file the operation itself replaces or removes (`replaced`) is no
+   * collision: that is a rename by case, and removals are applied first.
+   */
+  private async refuseCaseCollisions(created: readonly string[], replaced: ReadonlySet<string>, action: "pull" | "switch"): Promise<void> {
+    const listings = new Map<string, Promise<DirEntry[] | null>>();
+    const list = (folder: string) => {
+      let listing = listings.get(folder);
+      if (!listing) {
+        listing = this.storage.readdir(folder).catch((error: unknown) => {
+          if (isStorageNotFound(error)) return null;
+          throw error;
+        });
+        listings.set(folder, listing);
+      }
+      return listing;
+    };
+    const collisions: Array<{ path: string; existing: string }> = [];
+    for (const path of created) {
+      const segments = path.split("/");
+      let stored: string | null = "";
+      for (const [index, segment] of segments.entries()) {
+        const entries: DirEntry[] | null = await list(stored);
+        const folded = foldNameCase(segment);
+        const entry = entries?.find((item) => item.name === segment) ?? entries?.find((item) => foldNameCase(item.name) === folded);
+        // Nothing is stored there, or a file stands where a folder is needed (not a matter of case).
+        if (!entry || (!entry.isDir && index < segments.length - 1)) {
+          stored = null;
+          break;
+        }
+        stored = stored ? `${stored}/${entry.name}` : entry.name;
+      }
+      if (stored === null || stored === path || replaced.has(stored)) continue;
+      // On a disk that tells the two spellings apart the other file is not reached, and both can stay.
+      if (await this.storage.exists(path)) collisions.push({ path, existing: stored });
+    }
+    if (collisions.length > 0) throw caseCollisionError(collisions, action);
   }
 
   /** The LFS objects `commit` holds (only under `paths` when given), by working tree path. */
