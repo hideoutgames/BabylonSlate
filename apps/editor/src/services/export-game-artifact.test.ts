@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, type ProjectSettings, type SerializedActor } from "@haptic/core";
 import { packBakedNavMesh } from "@haptic/navigation/chunk";
 import { createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
+import { noteMaterialProgramFailure } from "@haptic/render/material-failures";
+import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import type { ProjectService } from "./project-service";
 
@@ -149,7 +151,7 @@ describe("exportProjectGameArtifact reachability-first loading", () => {
 describe("exportProjectGameArtifact content checks", () => {
   const team = { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] };
   /** Exports a startup Scene whose Intro clip has the given event tracks, beside the Team Enum. */
-  async function exportScene(eventTracks: unknown[], { navmesh = null, actors, defaultFontGuid }: { navmesh?: Uint8Array | null; actors?: SerializedActor[]; defaultFontGuid?: string } = {}) {
+  async function exportScene(eventTracks: unknown[], { navmesh = null, actors, defaultFontGuid, material }: { navmesh?: Uint8Array | null; actors?: SerializedActor[]; defaultFontGuid?: string; material?: unknown } = {}) {
     const project = createEmptyProject("Content Checks");
     project.settings.startupSceneGuid = "scene";
     if (defaultFontGuid !== undefined) project.settings.fonts.defaultFontGuid = defaultFontGuid;
@@ -158,8 +160,10 @@ describe("exportProjectGameArtifact content checks", () => {
     const assets = [
       indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset"),
       indexedAsset("team", "Enum", "Team", "assets/Team.enum.hasset", { payload: team }),
+      ...(material ? [indexedAsset("rock", "Material", "Rock", "assets/Rock.material.hasset")] : []),
     ];
-    const read = async (_kind: string, path: string) => path === "assets/Team.enum.hasset" ? team : scene;
+    if (material) assets[0]!.header.dependencies = ["rock"];
+    const read = async (_kind: string, path: string) => path === "assets/Team.enum.hasset" ? team : path === "assets/Rock.material.hasset" ? material : scene;
     const projectService = {
       guid: "project-guid", plugins: [],
       registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
@@ -197,6 +201,26 @@ describe("exportProjectGameArtifact content checks", () => {
     expect(await warnings(new Uint8Array([1, 2, 3]), [])).toEqual([expect.stringMatching(/Place a NavMesh and choose Bake NavMesh/)]);
     expect(await warnings(bake, [navMesh])).toEqual([]);
     expect(await warnings(null, [navMesh])).toEqual([]);
+  });
+
+  it("packages a Material that failed to compile in this session with a warning naming it and its node", async () => {
+    const warnings = async (body: string) => {
+      const material = createDefaultMaterialDocument("Rock");
+      material.nodes.push({ id: "glsl", type: "custom.glsl", position: { x: 0, y: 0 }, properties: { inputs: [], outputs: [{ id: "out", name: "Out", type: "vec3" }], body } });
+      material.edges = [{ id: "out", sourceNodeId: "glsl", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" }];
+      const lowered = lowerMaterialDocument(material);
+      if (lowered.ok && body.includes("Missing"))
+        noteMaterialProgramFailure(lowered.plan, [{ code: "material.compile.glsl", severity: "error", nodeId: "glsl", message: "Fragment GLSL, line 1: 'Missing' : undeclared identifier" }]);
+      const result = await exportScene([], { material });
+      if (!result.ok) throw new Error(result.error);
+      return result.value.warnings.filter((warning) => warning.includes("Material"));
+    };
+    expect(await warnings("return Missing;")).toEqual([
+      `Material "Rock", node "Custom GLSL": Fragment GLSL, line 1: 'Missing' : undeclared identifier. A Scene that uses this Material may not load.`,
+    ]);
+    // A graph the engine refuses needs no earlier compile to be known.
+    expect(await warnings("#define X 1")).toEqual([expect.stringMatching(/^Material "Rock", node "Custom GLSL": /)]);
+    expect(await warnings("return vec3(1.0);")).toEqual([]);
   });
 
   it("fails on a Default Font that is gone once a text would draw with it, as Play stops on it", async () => {

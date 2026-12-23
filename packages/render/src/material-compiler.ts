@@ -50,7 +50,7 @@ import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, componentCount, isPerInstanceParam
 import { globalParameterDefaults, type GlobalParameterValueSource } from "./global-parameter-values";
 import { createGlobalParameterBlock } from "./material-global-parameter";
 import { attachInstanceParameters, createInstanceParameterBlock, indexLetters, instanceParameterAttribute, type InstanceParameter } from "./instance-parameters";
-import { materialGlslDiagnostic, shaderLinkLog } from "./material-glsl-diagnostics";
+import { materialGlslDiagnostics } from "./material-glsl-diagnostics";
 import {
   blockAdapterFor,
   babylonTypeFor,
@@ -137,10 +137,10 @@ interface CompileMaterialOptions {
   onTextureError?: (diagnostic: MaterialDiagnostic) => void;
   /**
    * The Engine could not link one of the program's Effects after `ready` accepted the build, so the material
-   * cannot draw (a readiness probe never passes). Called once with the compiler's log; the owner retires the
-   * generation so its meshes fall back. Without it the diagnostic goes to `onTextureError`.
+   * cannot draw (a readiness probe never passes). Called once with the compiler's errors; the owner retires the
+   * generation so its meshes fall back. Without it the diagnostics go to `onTextureError`.
    */
-  onLinkError?: (diagnostic: MaterialDiagnostic) => void;
+  onLinkError?: (diagnostics: readonly MaterialDiagnostic[]) => void;
   /** What Global Parameter nodes read: a Play session's values, else the editor's defaults. */
   globalParameters?: GlobalParameterValueSource;
 }
@@ -1000,13 +1000,15 @@ export function compileMaterialPlan(
     linkReported = true;
     // Whoever compiles the same shaders next must not adopt this build id, whether or not the owner retires this one.
     forgetSharedProgram(material);
-    const log = shaderLinkLog(errors || effect.getCompilationError()) || "The Material's shader failed to link. Reopen the Material.";
-    const diagnostic: MaterialDiagnostic = {
+    const program = options.surfaceVariant ? `${SURFACE_VARIANT_LABELS[options.surfaceVariant]} program: ` : "";
+    const report = options.onLinkError ?? ((rows: readonly MaterialDiagnostic[]) => rows.forEach((row) => options.onTextureError?.(row)));
+    report(materialGlslDiagnostics(errors || effect.getCompilationError(), plan.operations, effect).map(({ message, line, nodeId }) => ({
       code: "material.compile.failed",
-      message: options.surfaceVariant ? `${SURFACE_VARIANT_LABELS[options.surfaceVariant]} program: ${log}` : log,
+      message: program + (message || "The Material's shader failed to link. Reopen the Material."),
       severity: "error",
-    };
-    (options.onLinkError ?? options.onTextureError)?.(diagnostic);
+      // Only a mapped line proves the Custom GLSL node is at fault: a link can fail for the Scene's lights.
+      ...(line ? { line, nodeId } : {}),
+    })));
   };
   material.onError = (effect, errors) => {
     failedShaderEffect = effect;
@@ -1098,7 +1100,7 @@ export function compileMaterialPlan(
         } catch (error) {
           finishShaderCheck();
           buildState = "failed";
-          settleBuild([materialGlslDiagnostic(String(error), plan.operations)]);
+          settleBuild(materialGlslDiagnostics(String(error), plan.operations));
           return;
         }
         // Where links are synchronous the readiness probe links the probe effect
@@ -1151,11 +1153,11 @@ export function compileMaterialPlan(
             if (compileBound.expired()) throw new MaterialCompileStalled("The Custom GLSL shader took too long to compile. Simplify its Function Body, or reopen the Material.");
             shaderTimer = setTimeout(check, 16);
           } catch (error) {
-            const glsl = materialGlslDiagnostic(error instanceof Error ? error.message : String(error), plan.operations, failedShaderEffect ?? shaderProbe?.subMeshes[0]?.effect ?? shaderPostProcess?.getEffect() ?? shaderParticles?.getCustomEffect());
-            const diagnostic = error instanceof MaterialCompileStalled ? { ...glsl, code: "material.compile.stalled" } : glsl;
+            const glsl = materialGlslDiagnostics(error instanceof Error ? error.message : String(error), plan.operations, failedShaderEffect ?? shaderProbe?.subMeshes[0]?.effect ?? shaderPostProcess?.getEffect() ?? shaderParticles?.getCustomEffect());
+            const failure = error instanceof MaterialCompileStalled ? glsl.map((row) => ({ ...row, code: "material.compile.stalled" })) : glsl;
             finishShaderCheck();
             buildState = "failed";
-            settleBuild([diagnostic]);
+            settleBuild(failure);
           }
         };
         check();

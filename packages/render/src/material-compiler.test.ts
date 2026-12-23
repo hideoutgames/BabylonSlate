@@ -1956,7 +1956,7 @@ describe("material compiler", () => {
     });
 
     // A stall says nothing about the program, but a compile error does: only the error is a GLSL diagnostic.
-    it("settles a Custom GLSL compile error as a GLSL diagnostic, not as a stall", async () => {
+    it("settles a Custom GLSL compile error as one GLSL diagnostic per shader error, not as a stall", async () => {
       vi.useFakeTimers();
       const { texture, loaded, result } = await compileWithLoadingTexture();
       loaded.mockReturnValue(true);
@@ -1966,7 +1966,9 @@ describe("material compiler", () => {
         const effect = args[1].effect;
         if (effect) {
           vi.spyOn(effect, "isReady").mockReturnValue(false);
-          vi.spyOn(effect, "getCompilationError").mockReturnValue("FRAGMENT SHADER ERROR: 0:3: syntax error");
+          vi.spyOn(effect, "getCompilationError").mockReturnValue(
+            "Error: FRAGMENT SHADER ERROR: 0:3: syntax error\nERROR: 0:7: undeclared identifier\n\n    at Effect._prepareEffect (http://localhost/index.js:1:1)",
+          );
           vi.spyOn(effect, "allFallbacksProcessed").mockReturnValue(true);
         }
         return false;
@@ -1975,7 +1977,10 @@ describe("material compiler", () => {
       texture.onLoadObservable.notifyObservers(texture);
       await rebuilt;
       vi.advanceTimersByTime(100);
-      expect(await result.ready).toEqual([expect.objectContaining({ code: "material.compile.glsl", message: expect.stringContaining("syntax error") })]);
+      expect(await result.ready).toEqual([
+        expect.objectContaining({ code: "material.compile.glsl", message: "FRAGMENT SHADER ERROR: 0:3: syntax error" }),
+        expect.objectContaining({ code: "material.compile.glsl", message: "FRAGMENT SHADER ERROR: 0:7: undeclared identifier" }),
+      ]);
     });
 
     // A parallel-compile driver (D3D11 through ANGLE) reports completion only, so a probe effect still pending is not
