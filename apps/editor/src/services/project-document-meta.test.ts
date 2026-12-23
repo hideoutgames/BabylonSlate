@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { TIMELINE_CLIPS_META, createTimelineClip } from "@haptic/core";
 import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
+import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
+import { classMemberSymbolsFromGraphs } from "./graph-class-symbols";
 import { headerMetaForSave } from "./project-document-meta";
 
 describe("headerMetaForSave", () => {
@@ -22,6 +24,25 @@ describe("headerMetaForSave", () => {
     });
     expect(headerMetaForSave("SceneLayer", { actors: [] })).toBeUndefined();
     expect(headerMetaForSave("Scene", { actors: [], script })).toBeUndefined();
+  });
+
+  it("lists the Custom Events Add Node placed without a member, so a closed Class or Scene Layer offers the events it has open", () => {
+    const placed = (id: string, data: Record<string, unknown>) => ({ id, type: "flow.event.custom", position: { x: 0, y: 0 }, data });
+    const graph = {
+      nodes: [
+        placed("open-node", { name: "Open", pins: [{ id: "by", name: "By", typeId: "string", direction: "out" }] }),
+        placed("close-node", { name: "Close" }),
+        placed("parent-node", { name: "Knock", eventQualifier: "Inherited", eventId: "parent-knock" }),
+      ],
+      edges: [],
+      members: [{ id: "close", kind: "event" as const, name: "Close" }],
+    };
+    const events = (payload: Record<string, unknown> | undefined) => classMemberSymbolsFromGraphs({ Door: classGraphFromHeaderPayload(payload) }, { parentOf: () => "Actor" })
+      .filter((symbol) => symbol.classId === "Door" && symbol.kind === "event")
+      .map(({ id, name, pins }) => ({ id, name, pins: (pins ?? []).map((pin) => pin.name) }));
+    const expected = [{ id: "close", name: "Close", pins: [] }, { id: "open-node", name: "Open", pins: ["By"] }];
+    expect(events(headerMetaForSave("Class", graph))).toEqual(expected);
+    expect(events(headerMetaForSave("SceneLayer", { actors: [], script: graph })?.script as Record<string, unknown> | undefined)).toEqual(expected);
   });
 
   it("lists a Blackboard's keys and their types, which type the values Behaviour Trees hold", () => {

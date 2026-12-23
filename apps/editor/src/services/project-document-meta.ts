@@ -46,6 +46,7 @@ import { isCarriedChunk } from "@haptic/assets/hasset";
 import { parseBlackboardDocument } from "@haptic/behaviour-tree";
 import { materialHeaderMeta } from "../lib/material-asset-filters";
 import { EMBEDDED_SCRIPT_HEADER_META, embeddedScriptHeaderMeta } from "../lib/embedded-script-header";
+import { withPlacedCustomEventMembers } from "./graph-class-symbols";
 import { asEnumAsset, asStructureAsset } from "../lib/type-asset-payload";
 import { latentFunctionKey } from "@haptic/scripting";
 
@@ -121,8 +122,9 @@ export function headerMetaForSave(
   // Closed Prefabs sync placed instances and place new ones from the header alone.
   if (type === "Prefab") return { ...normalizePrefab(content) };
   if (type === "Class") {
+    const declared = withPlacedCustomEventMembers(content as SerializedGraph);
     // A function that waits returns a Promise to Code, which `async` tells it (`codeIdeGraphClasses`).
-    const graph = classContext ? withLatentFunctionsMarked(content as SerializedGraph, classContext) : content;
+    const graph = classContext ? withLatentFunctionsMarked(declared, classContext) : declared;
     return classHeaderMeta(
       graph as {
         members?: Array<{
