@@ -1,7 +1,7 @@
 import {
   QUALITY_GROUPS,
   QUALITY_LEVELS,
-  defaultQualityLevel,
+  DEFAULT_QUALITY_LEVEL,
   overallQualityLabel,
   qualityGroupLabel,
   qualityPresetPatch,
@@ -121,7 +121,6 @@ export function RenderQualityFields({
   hideTitle?: boolean;
 }) {
   const effective = resolveRenderingQuality(settings);
-  const defaultLevel = defaultQualityLevel();
   const apply = (level: QualityLevel, group?: QualityGroup) => {
     onChange(
       applyScalabilityPatch(settings, qualityPresetPatch(level, group)),
@@ -137,14 +136,14 @@ export function RenderQualityFields({
   const displayLabel = (value: string) =>
     value[0]!.toUpperCase() + value.slice(1);
   const overall = overallQualityLabel(effective);
-  /** A quality level goes back to the one this device starts at. */
+  /** A quality level goes back to the one every device starts at. */
   const levelReset = (group?: QualityGroup): SettingReset => ({
-    changed: (group ? qualityGroupLabel(effective, group) : overall) !== defaultLevel,
-    restore: () => apply(defaultLevel, group),
+    changed: (group ? qualityGroupLabel(effective, group) : overall) !== DEFAULT_QUALITY_LEVEL,
+    restore: () => apply(DEFAULT_QUALITY_LEVEL, group),
   });
   /** A field goes back to its group's level, and the group with it once its last changed field is back. */
   const fieldReset = <G extends Exclude<QualityGroup, "shadows">>(group: G, key: keyof RenderingQuality[G]): SettingReset => {
-    const level = effective[group].profile ?? defaultLevel;
+    const level = effective[group].profile ?? DEFAULT_QUALITY_LEVEL;
     const expected = qualityPresetPatch(level, group)[group] as unknown as Record<PropertyKey, unknown>;
     const own = effective[group] as unknown as Record<PropertyKey, unknown>;
     return settingReset(own[key], expected[key], (value) => {
