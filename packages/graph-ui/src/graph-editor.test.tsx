@@ -617,6 +617,56 @@ function stubMeasuredGraphLayout(): () => void {
   };
 }
 
+/**
+ * Lays graphs out as a dock does: nothing under `[data-hidden-tab]` has a size, a shown pane is 1000 x 600 and a
+ * node 200 x 80. `frame` delivers resizes to each observer in the order they were created, as a browser does.
+ */
+function stubTabLayout(): { frame: () => Promise<void>; restore: () => void } {
+  const shown = (element: Element) => element.isConnected && !element.closest("[data-hidden-tab]");
+  const sizeOf = (element: Element) =>
+    !shown(element) ? { width: 0, height: 0 }
+      : element.classList.contains("react-flow__node") ? { width: 200, height: 80 }
+        : { width: 1000, height: 600 };
+  const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return sizeOf(this).width; });
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return sizeOf(this).height; });
+  const previousVisibility = Object.getOwnPropertyDescriptor(Element.prototype, "checkVisibility");
+  Object.defineProperty(Element.prototype, "checkVisibility", { configurable: true, value(this: Element) { return shown(this); } });
+  const observers: TabResizeObserver[] = [];
+  class TabResizeObserver {
+    private readonly sizes = new Map<Element, string>();
+    constructor(private readonly callback: ResizeObserverCallback) { observers.push(this); }
+    observe(target: Element): void { this.sizes.set(target, ""); }
+    unobserve(target: Element): void { this.sizes.delete(target); }
+    disconnect(): void { this.sizes.clear(); }
+    deliver(): void {
+      const entries: ResizeObserverEntry[] = [];
+      for (const [target, before] of this.sizes) {
+        const contentRect = { ...sizeOf(target), x: 0, y: 0 };
+        const now = `${contentRect.width}x${contentRect.height}`;
+        if (now === before) continue;
+        this.sizes.set(target, now);
+        entries.push({ target, contentRect } as unknown as ResizeObserverEntry);
+      }
+      if (entries.length > 0) this.callback(entries, this as unknown as ResizeObserver);
+    }
+  }
+  const previousObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = TabResizeObserver as unknown as typeof ResizeObserver;
+  return {
+    frame: () => act(async () => {
+      for (const observer of [...observers]) observer.deliver();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }),
+    restore: () => {
+      width.mockRestore();
+      height.mockRestore();
+      if (previousVisibility) Object.defineProperty(Element.prototype, "checkVisibility", previousVisibility);
+      else delete (Element.prototype as Partial<Element>).checkVisibility;
+      globalThis.ResizeObserver = previousObserver;
+    },
+  };
+}
+
 function mockHandleRect(handle: Element, rect: {
   left: number;
   top: number;
@@ -798,6 +848,39 @@ describe("GraphEditor", () => {
     expect(screen.getByTestId("graph-editor").getAttribute("data-restore-viewport")).toBe(
       "true",
     );
+  });
+
+  it.each([
+    // The box of both nodes is 1100 x 480, centred on (550, 240): it belongs in the middle of the 1000 x 600 pane.
+    { name: "fits", saved: null },
+    { name: "keeps the saved view of", saved: { x: 24, y: -8, zoom: 0.8 } },
+  ])("$name a graph opened in a hidden tab when the tab is first shown", async ({ saved }) => {
+    const layout = stubTabLayout();
+    const host = document.createElement("div");
+    host.setAttribute("data-hidden-tab", "");
+    document.body.append(host);
+    try {
+      const at = (id: string, x: number, y: number) => ({ id, type: "debug.log", position: { x, y }, data: { message: id, __pins: debugLogPins } });
+      render(
+        <GraphEditor initialGraph={{ nodes: [at("entry", 0, 0), at("return", 900, 400)], edges: [] }} sessionViewport={saved} />,
+        { container: host },
+      );
+      for (let index = 0; index < 3; index += 1) await layout.frame();
+      host.removeAttribute("data-hidden-tab");
+      for (let index = 0; index < 4; index += 1) await layout.frame();
+      const [x, y, zoom] = host.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number, number];
+      if (saved) {
+        expect({ x, y, zoom }).toEqual(saved);
+      } else {
+        expect(x + 550 * zoom).toBeCloseTo(500, 0);
+        expect(y + 240 * zoom).toBeCloseTo(300, 0);
+        expect(zoom).toBe(0.5); // The default zoom caps the fit; a fit to no size gives 0.1.
+      }
+    } finally {
+      cleanup();
+      host.remove();
+      layout.restore();
+    }
   });
 
   it("still mounts every node when the jsdom viewport is 0", () => {
@@ -4605,6 +4688,13 @@ describe("GraphEditor", () => {
 
     await waitFor(() => {
       expect(onSelectionChange).toHaveBeenCalledWith(["log-a"]);
+    });
+
+    // The host may have moved its own selection on (a Class member), so a click on the still-selected node reports it again.
+    onSelectionChange.mockClear();
+    fireEvent.click(node!);
+    await waitFor(() => {
+      expect(onSelectionChange.mock.calls).toEqual([[["log-a"]]]);
     });
     expect(onChange).not.toHaveBeenCalled();
   });

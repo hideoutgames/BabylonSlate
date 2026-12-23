@@ -22,7 +22,7 @@ export function defaultSaveGameDefinition(
   catch { return undefined; }
 }
 
-/** Registry headers omit document chunks; closed definitions must be loaded. */
+/** Registry headers omit document chunks: a closed definition, or one whose restored tab has not loaded, is read from its file. */
 export async function loadDefaultSaveGameDefinition(
   guid: string | null | undefined,
   assets: ReadonlyArray<SaveAsset>,
@@ -33,7 +33,7 @@ export async function loadDefaultSaveGameDefinition(
   const asset = assets.find((entry) => entry.header.guid === guid && entry.header.type === "SaveGame");
   if (!asset) return undefined;
   const open = documents.find((entry) => entry.ref.kind === "save-game" && entry.ref.path === asset.path);
-  try { return validateSaveGameDefinition(open ? open.content : await loadAssetDocument("save-game", asset.path)); }
+  try { return validateSaveGameDefinition(open?.content ?? await loadAssetDocument("save-game", asset.path)); }
   catch { return undefined; }
 }
 
