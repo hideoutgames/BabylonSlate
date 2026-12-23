@@ -40,8 +40,10 @@ vi.mock("@babylonjs/core/AudioV2", () => ({
   CreateStreamingSoundAsync: audio.createStreamingSound,
   SoundState: { Stopped: 1, Starting: 2, Started: 3, FailedToStart: 4, Paused: 5 },
 }));
-import { BUILT_IN_FALLOFF_CURVES } from "@haptic/assets";
+import { BUILT_IN_FALLOFF_CURVES, createDefaultAudioPayload } from "@haptic/assets";
+import { AudioService } from "./audio-service";
 import { BabylonAudioPlaybackBackend } from "./babylon-audio-backend";
+import { NativePreparationScheduler } from "./native-preparation";
 
 const request = { voiceId: "voice", assetGuid: "audio", source: new Uint8Array([1]), gain: 1, loop: false, reverbSend: false };
 
@@ -93,6 +95,34 @@ describe("Babylon audio backend lifecycle", () => {
     const late = await audio.createSound.mock.results[2]!.value as ReturnType<typeof audio.sound>;
     expect(late.pause).toHaveBeenCalledTimes(1);
     backend.dispose();
+  });
+
+  it("plays a decoded WAV just below the size that imports as Streamed, within the default budgets", async () => {
+    const wav = new Uint8Array(5 * 1024 * 1024 - 1);
+    const view = new DataView(wav.buffer);
+    wav.set(new TextEncoder().encode("RIFF....WAVEfmt "));
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 2, true);
+    view.setUint32(24, 44_100, true);
+    view.setUint32(28, 176_400, true);
+    view.setUint16(32, 4, true);
+    view.setUint16(34, 16, true);
+    wav.set(new TextEncoder().encode("data"), 36);
+    view.setUint32(40, wav.byteLength - 44, true);
+    const diagnostics: string[] = [];
+    const service = new AudioService({ backend: new BabylonAudioPlaybackBackend(), preparation: new NativePreparationScheduler(),
+      onDiagnostic: ({ message }) => diagnostics.push(message) });
+    service.setLibrary({ mixerGuid: null, mixers: new Map(), channels: new Map(), attenuations: new Map(),
+      audio: new Map([["ambience", createDefaultAudioPayload()]]) });
+    service.setSourceBytes("ambience", wav);
+    try {
+      await service.unlockAsync();
+      service.handleCommand({ type: "playSound", assetGuid: "ambience", volume: 1, frameId: 1 });
+      await service.flush();
+      expect(diagnostics).toEqual([]);
+      expect(audio.createSound).toHaveBeenCalledOnce();
+    } finally { service.dispose(); }
   });
 
   it("uses each selected clip's bytes rather than reusing the first preview buffer", async () => {

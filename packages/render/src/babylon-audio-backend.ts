@@ -15,6 +15,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
   AUDIO_MUFFLE_LOWPASS_HZ,
   AUDIO_SHARED_REVERB_BUSES,
+  estimateDecodedAudioBytes,
   mimeForAudioBytes,
 } from "@haptic/assets";
 import type {
@@ -29,6 +30,9 @@ import {
 } from "./parametric-reverb";
 
 type LiveAudioSound = StaticSound | StreamingSound;
+
+/** The usual output rate, for an estimate made before the audio context exists. */
+const DEFAULT_OUTPUT_SAMPLE_RATE = 48_000;
 
 /** The parts of an AudioV2 sound instance a streamed voice watches (`_AbstractSoundInstance` is internal). */
 type StreamInstance = {
@@ -166,6 +170,10 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
       const instance = newestInstance(sound);
       if (instance?.state === SoundState.FailedToStart) instance.play();
     }
+  }
+
+  estimateDecodedBytes(bytes: Uint8Array): number {
+    return estimateDecodedAudioBytes(bytes, this.audioContext?.sampleRate ?? DEFAULT_OUTPUT_SAMPLE_RATE);
   }
 
   async decode(
