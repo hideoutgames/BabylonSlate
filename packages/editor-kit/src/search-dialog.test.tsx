@@ -146,9 +146,11 @@ describe("SearchDialog", () => {
         title="Pick"
         items={[
           { id: "create", label: "Create New Animation", pinned: true, keepOpen: true },
-          { id: "none", label: "None", description: "Clear reference" },
+          { id: "none", label: "None", description: "Clear reference", clears: true },
           { id: "start", label: "Sprint Start" },
           { id: "sprint", label: "Sprint" },
+          { id: "north", label: "North Wall", description: "Reference" },
+          { id: "stone", label: "Stone" },
         ]}
         onSelect={onSelect}
         data-testid="picker"
@@ -158,15 +160,18 @@ describe("SearchDialog", () => {
     fireEvent.keyDown(query, { key: "Enter" });
     expect(onSelect).not.toHaveBeenCalled();
     // Its own name before a longer one listed first; a name before a description that mentions it.
-    for (const [typed, id] of [["sprint", "sprint"], ["spr", "start"], ["re", "none"]] as const) {
+    // None empties the field, so only its whole name takes it.
+    for (const [typed, id] of [["sprint", "sprint"], ["spr", "start"], ["ref", "north"], ["no", "north"], ["one", "stone"], ["none", "none"]] as const) {
       fireEvent.change(query, { target: { value: typed } });
       expect(screen.getByTestId(`search-item-${id}`).getAttribute("aria-selected")).toBe("true");
       fireEvent.keyDown(query, { key: "Enter" });
       expect(onSelect).toHaveBeenLastCalledWith(id, typed);
     }
     onSelect.mockClear();
-    fireEvent.change(query, { target: { value: "Slide" } });
-    fireEvent.keyDown(query, { key: "Enter" });
+    for (const typed of ["clear", "Slide"]) {
+      fireEvent.change(query, { target: { value: typed } });
+      fireEvent.keyDown(query, { key: "Enter" });
+    }
     expect(onSelect).not.toHaveBeenCalled();
   });
 

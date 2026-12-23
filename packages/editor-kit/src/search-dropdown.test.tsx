@@ -115,6 +115,31 @@ describe("SearchDropdown", () => {
     expect(document.activeElement).not.toBe(screen.getByTestId("palette-query"));
   });
 
+  it("goes on from the highlighted match with the arrow keys", async () => {
+    render(
+      <SearchDropdown
+        open
+        title="New Asset"
+        items={["Enumerator", "Structure of Enum", "Enum", "Enum Set"].map((label) => ({ id: label, label }))}
+        onSelect={() => {}}
+        data-testid="palette"
+      >
+        <button type="button">New Asset</button>
+      </SearchDropdown>,
+    );
+    const query = screen.getByTestId("palette-query");
+    const press = async (from: Element, key: string, to: string) => {
+      fireEvent.keyDown(from, { key });
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId(`search-item-${to}`)));
+    };
+    for (const [key, first, second] of [["ArrowDown", "Enum Set", "Enumerator"], ["ArrowUp", "Structure of Enum", "Enumerator"]] as const) {
+      await waitFor(() => { query.focus(); expect(document.activeElement).toBe(query); });
+      fireEvent.change(query, { target: { value: "enum" } });
+      await press(query, key, first);
+      await press(document.activeElement!, key, second);
+    }
+  });
+
   it("moves from the search field into the results with the arrow keys", async () => {
     const onSelect = vi.fn();
     render(

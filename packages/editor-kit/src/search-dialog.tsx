@@ -55,6 +55,8 @@ export interface SearchDialogItem {
    * the results. Arrow keys enter the list on an unpinned row.
    */
   pinned?: boolean;
+  /** Empties the field, such as None: Enter takes it only once its whole name is typed. */
+  clears?: boolean;
   /** Selecting keeps the dialog open and the query; the caller closes it. */
   keepOpen?: boolean;
 }
@@ -145,12 +147,13 @@ export function filterSearchItems(
 
 /**
  * The result Enter takes while something is typed, highlighted until the user moves: the item whose label matches
- * best (exactly, from its start, anywhere), else the first one listed. Never a pinned row, so Enter creates nothing.
+ * best (exactly, from its start, anywhere), else the first one listed. Never a pinned row, so Enter creates nothing,
+ * and a row that empties the field only for its whole name.
  */
 export function bestSearchItem(items: readonly SearchDialogItem[], query: string): SearchDialogItem | undefined {
   const needle = query.trim().toLowerCase();
   if (!needle) return undefined;
-  const results = items.filter((item) => !item.pinned);
+  const results = items.filter((item) => !item.pinned && (!item.clears || item.label.toLowerCase() === needle));
   const labelled = (matches: (label: string) => boolean) => results.find((item) => matches(item.label.toLowerCase()));
   return labelled((label) => label === needle)
     ?? labelled((label) => label.startsWith(needle))

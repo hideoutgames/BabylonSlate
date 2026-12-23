@@ -162,7 +162,18 @@ export function SearchDropdown({
               // Escape closes and the arrows move into the results; other keys
               // stay in the field instead of driving menu typeahead. Ctrl and
               // Cmd chords, which typeahead ignores, reach editor shortcuts.
-              if (MENU_KEYS.has(event.key)) return;
+              if (MENU_KEYS.has(event.key)) {
+                // The arrows go on from the row Enter would take; at either end, and with none, the menu's own do.
+                const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+                if (step === 0 || !enterRowRef.current || enterId === undefined) return;
+                const rows = [...(popupRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+                const next = rows[rows.indexOf(enterRowRef.current) + step];
+                if (!next) return;
+                event.preventDefault();
+                event.stopPropagation();
+                next.focus();
+                return;
+              }
               stopPlainKeyPropagation(event);
               if (event.key !== "Enter" || event.nativeEvent.isComposing || enterId === undefined) return;
               event.preventDefault();

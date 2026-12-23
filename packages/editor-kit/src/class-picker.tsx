@@ -108,7 +108,7 @@ export function ClassPicker({
     return [
       ...createRows,
       ...(allowNone
-        ? [{ id: NONE_ID, label: "None", description: "Clear reference" }]
+        ? [{ id: NONE_ID, label: "None", description: "Clear reference", clears: true }]
         : []),
       ...rows,
     ];
