@@ -373,6 +373,8 @@ export class DocumentService {
   markLayoutWritten(layouts: ProjectLayouts): void {
     this.tabsWritten = assetTabs(layouts.tabOrder);
     this.editorCamerasWritten = editorCameraSnapshot(layouts.editorCameras);
+    // A tab opened or closed while the file was being written may have looked like no change until now.
+    this.noteTabChange();
   }
 
   /** Tab changes and camera moves and releases, for the writer that keeps `layout.json` current. */

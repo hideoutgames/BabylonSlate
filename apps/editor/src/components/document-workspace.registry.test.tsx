@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { AssetRegistry, projectContentRoot } from "@haptic/assets";
+import { createActor, createDefaultScene, identitySerializedTransform } from "@haptic/core";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { DocumentWorkspace } from "./document-workspace";
 import type { OpenDocument } from "../services/document-service";
@@ -188,6 +189,20 @@ describe("tabs behind another", () => {
       const { container } = render(<DocumentWorkspace />);
       expect([...container.querySelectorAll("[data-live]")].map((tab) => tab.getAttribute("data-live"))).toEqual(["true", "false", "true", "true", "true"]);
     } finally { state.simulationDocumentId = null; }
+  });
+
+  it.each([true, false])("a Scene follows them there while its NavMesh bakes at every save (Auto Bake on Save: %s)", (autoBakeOnSave) => {
+    state.tabs = ["front", "level"];
+    state.mountedIds = new Set(state.tabs);
+    const navMesh = createActor("nav", "NavMesh", {
+      components: [{ id: "navmesh", classId: "NavMeshComponent", properties: { autoBakeOnSave }, transform: identitySerializedTransform() }],
+    });
+    state.documents = [
+      { id: "front", ref: { kind: "graph", path: "assets/front.class.hasset", label: "front" }, content: { nodes: [], edges: [] }, layout: null, dirty: false },
+      { id: "level", ref: { kind: "scene", path: "assets/level.scene.hasset", label: "level" }, content: { ...createDefaultScene(), actors: [navMesh] }, layout: null, dirty: false },
+    ];
+    const { container } = render(<DocumentWorkspace />);
+    expect([...container.querySelectorAll("[data-live]")].map((tab) => tab.getAttribute("data-live"))).toEqual(["true", String(autoBakeOnSave)]);
   });
 });
 

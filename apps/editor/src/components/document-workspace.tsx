@@ -48,6 +48,8 @@ import { SkeletonEditingProvider } from "../context/skeleton-editing-context";
 import { TracePlaybackProvider } from "../context/trace-playback-context";
 import { ModelColliderSessionProvider } from "../context/model-collider-session";
 import { opensScriptMode, sceneFocusActorId } from "../lib/search-navigation";
+import type { OpenDocument } from "../services/document-service";
+import { navMeshAutoBakeProperties } from "../lib/nav-bake-save";
 import { useEndFocusOnDeselect } from "../lib/use-end-focus-on-deselect";
 import { useDocumentFocusRequest } from "../lib/document-focus-request";
 import {
@@ -86,6 +88,9 @@ const TextEditorWorkspace = lazy(() =>
 const DocumentationWorkspace = lazy(() =>
   import("./documentation-workspace").then((module) => ({ default: module.DocumentationWorkspace })),
 );
+
+const bakesNavMeshOnSave = (doc: OpenDocument | undefined) =>
+  doc?.ref.kind === "scene" && navMeshAutoBakeProperties(doc.content as SerializedScene | null).length > 0;
 
 /** Selects the actor a project search result names; Script mode, which shows no actors, gives way to Design. */
 function PendingSceneSearchFocus({ id, scenePath, scriptMode }: { id: string; scenePath: string; scriptMode: boolean }) {
@@ -952,8 +957,10 @@ export function DocumentWorkspace() {
         );
       }).map((workspace, index) => {
         const id = visibleTabOrder[index]!;
-        // An asset tab behind another follows no saves; a Simulation keeps its document running there.
-        const live = id === resolvedActiveId || id === simulationDocumentId || isChromeDocumentId(id) || isTransientDocumentId(id);
+        // An asset tab behind another follows no saves; a Simulation keeps its document running there, and a Scene with
+        // Auto Bake on Save bakes from its viewport at every save, so that one draws the assets as they are.
+        const live = id === resolvedActiveId || id === simulationDocumentId || isChromeDocumentId(id) || isTransientDocumentId(id) ||
+          bakesNavMeshOnSave(openDocuments.find((entry) => entry.id === id));
         return workspace && <TabRegistryState key={id} live={live}>{workspace}</TabRegistryState>;
       })}
     </div>

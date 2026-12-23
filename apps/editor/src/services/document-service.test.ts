@@ -1470,6 +1470,25 @@ describe("DocumentService revisions", () => {
   });
 });
 
+describe("DocumentService remembered tabs", () => {
+  it("reports a tab closed again while layout.json was being written with it", async () => {
+    const service = new DocumentService();
+    service.ensureContentBrowserTab();
+    const activity = vi.fn();
+    service.onLayoutActivity(activity);
+    const id = await service.openDocument(createMockProjectService({ loadDocument: vi.fn(async () => ({ nodes: [], edges: [] })) }), { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" });
+    const writing = service.buildLayouts();
+    // Back to what the file held when the write began.
+    service.closeDocument(id);
+    activity.mockClear();
+    service.markLayoutWritten(writing);
+    expect(activity).toHaveBeenCalledWith("changed");
+    activity.mockClear();
+    service.markLayoutWritten(service.buildLayouts());
+    expect(activity).not.toHaveBeenCalled();
+  });
+});
+
 describe("DocumentService remembered editor cameras", () => {
   const pose = { pose3d: { target: { x: 1, y: 2, z: 3 }, alpha: 0.4, beta: 1, radius: 20 }, pose2d: null };
 

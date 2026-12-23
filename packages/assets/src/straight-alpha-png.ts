@@ -24,6 +24,8 @@ const BIT_DEPTHS: Record<number, readonly number[]> = {
 };
 /** `gAMA` of sRGB, in 100000ths. */
 const SRGB_GAMMA = 45455;
+/** `cHRM` of sRGB, in 100000ths: white, red, green and blue, each x then y. */
+const SRGB_CHROMATICITIES = [31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000];
 
 /** The EXIF orientation of an `eXIf` chunk; 1, upright, when it holds none. */
 function exifOrientation(exif: Uint8Array): number {
@@ -79,6 +81,7 @@ function readLayout(bytes: Uint8Array): PngLayout | null {
   if (!layout.width || !layout.height || !BIT_DEPTHS[layout.colorType]?.includes(layout.bitDepth) || bytes[28] !== 0) return null;
   let gamma: number | null = null;
   let srgb = false;
+  let otherPrimaries = false;
   for (let at = 33; at + 12 <= bytes.byteLength;) {
     const length = view.getUint32(at);
     const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
@@ -89,6 +92,9 @@ function readLayout(bytes: Uint8Array): PngLayout | null {
     else if (type === "IDAT") layout.data.push(chunk);
     else if (type === "sRGB") srgb = true;
     else if (type === "gAMA" && length === 4) gamma = view.getUint32(at + 8);
+    else if (type === "cHRM" && length === 32) {
+      otherPrimaries = SRGB_CHROMATICITIES.some((value, index) => Math.abs(view.getUint32(at + 8 + index * 4) - value) > 1000);
+    }
     else if (type === "iCCP") {
       if (!isSrgbProfile(chunk)) return null;
       srgb = true;
@@ -96,7 +102,7 @@ function readLayout(bytes: Uint8Array): PngLayout | null {
     else if (type === "IEND") break;
     at += 12 + length;
   }
-  if (!srgb && gamma !== null && Math.abs(gamma - SRGB_GAMMA) > 100) return null;
+  if (!srgb && (otherPrimaries || (gamma !== null && Math.abs(gamma - SRGB_GAMMA) > 100))) return null;
   if (layout.colorType !== GRAY_ALPHA && layout.colorType !== RGBA && !layout.transparency) return null;
   if (layout.colorType === PALETTE && !layout.palette) return null;
   return layout.data.length ? layout : null;

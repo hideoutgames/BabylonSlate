@@ -40,6 +40,10 @@ describe("decodeStraightAlphaPng", () => {
 
   const leaf: PngFixture = { width: 1, height: 1, colorType: 6, bitDepth: 8, rows: [[10, 200, 30, 0]] };
   const exif = (orientation: number) => [...ascii("II"), 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0];
+  const primaries = (...values: number[]) => values.flatMap((value) => {
+    const stored = Math.round(value * 100_000);
+    return [0, stored >> 16, (stored >> 8) & 0xff, stored & 0xff];
+  });
   /** An `iCCP` chunk with this name and a profile whose only tag is its description, as ICC version 4 stores it. */
   const profile = (name: string, description: string) => {
     const text = [...description].flatMap((letter) => [0, letter.charCodeAt(0)]);
@@ -58,6 +62,8 @@ describe("decodeStraightAlphaPng", () => {
     ["one with an sRGB profile", { ...leaf, chunks: [["iCCP", [...ascii("sRGB IEC61966-2.1"), 0, 0]], ["gAMA", [0, 1, 134, 160]]] }, true],
     ["linear colours", { ...leaf, chunks: [["gAMA", [0, 1, 134, 160]]] }, false],
     ["sRGB colours", { ...leaf, chunks: [["gAMA", [0, 0, 0xb1, 0x8f]]] }, true],
+    ["sRGB's own primaries", { ...leaf, chunks: [["cHRM", primaries(0.3127, 0.329, 0.64, 0.33, 0.3, 0.6, 0.15, 0.06)]] }, true],
+    ["Adobe RGB's primaries", { ...leaf, chunks: [["cHRM", primaries(0.3127, 0.329, 0.64, 0.33, 0.21, 0.71, 0.15, 0.06)]] }, false],
     ["a turned photo", { ...leaf, chunks: [["eXIf", exif(6)]] }, false],
     ["an upright one", { ...leaf, chunks: [["eXIf", exif(1)]] }, true],
   ])("decodes %s only when its stored values are upright sRGB with transparency", (_name, png, decodes) => {
