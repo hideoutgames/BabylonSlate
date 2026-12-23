@@ -36,7 +36,7 @@ import { CLUSTER_COUNT, CLUSTER_HEADER_FLOATS } from "./light-clusters";
 const VIEW = HAPTIC_SHADOW_VIEW_VEC4S * 4;
 import { isForwardLightExcluded } from "./light-policy";
 import { PlanarMirrorCamera } from "./planar-mirror";
-import { updateSceneRenderingSettings } from "./render-settings";
+import { sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
 import { compileMaterialPlan } from "./material-compiler";
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { sceneLightingLimits, syncSceneLighting } from "./scene-lighting";
@@ -752,6 +752,28 @@ describe("HapticLightingBlock and the HapticLights block", () => {
     scene.activeCamera = main;
     expect(sunRecord()).toEqual(drawn);
     expect(spotView()).toEqual(lampView);
+  });
+
+  it("keeps every Material's defines while a planar reflection draws, under a sun with Contact Hardening", () => {
+    const { engine, scene } = host();
+    engine._features.supportCSM = true;
+    engine._features.supportShadowSamplers = true;
+    const main = scene.activeCamera!;
+    const reflection = new PlanarMirrorCamera("mirror", new Vector3(0, 2, 10), scene, false);
+    const sun = new DirectionalLight("sun", new Vector3(0.2, -1, 0.3), scene);
+    const cascades = createAtlasCascadedShadowGenerator(sun, EDGE / 4, 2, EDGE)!;
+    const changed = vi.fn();
+    sceneRenderingSettings(scene).listeners.add(changed);
+    cascades.useContactHardeningShadow = true;
+    syncSceneLighting(scene);
+    // The settings listeners mark every Material dirty: once for the sun's filter, never for the camera that draws.
+    expect(changed).toHaveBeenCalledTimes(1);
+    for (const camera of [reflection, main, reflection, main]) { scene.activeCamera = camera; syncSceneLighting(scene); }
+    expect(changed).toHaveBeenCalledTimes(1);
+    cascades.useContactHardeningShadow = false;
+    cascades.usePercentageCloserFiltering = true;
+    syncSceneLighting(scene);
+    expect(changed).toHaveBeenCalledTimes(2);
   });
 
   it("makes the atlas again after a failed shadow allocation released it with the first tile", () => {

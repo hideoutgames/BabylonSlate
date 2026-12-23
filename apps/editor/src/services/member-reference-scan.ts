@@ -11,7 +11,7 @@
  * is counted as unchecked instead of failing the delete.
  */
 import type { AssetRegistry, IndexedAsset, StoredValueTypes } from "@haptic/assets";
-import { CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
+import { CODE_ASSET_TYPE, isClassAssetType, isCodeAssetPath } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
 import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
@@ -316,7 +316,10 @@ export function typeMemberValueRewriter(
 export function storedValueTypes(registry: ReferenceAssets, openDocuments: OpenReferenceDocuments = []): (path: string) => StoredValueTypes {
   const options = currentReferenceOptions(registry, openDocuments);
   const parentOf = options.parentOf ?? (() => null);
-  const parents = new Map((registry?.list() ?? []).map((asset) => [asset.path, asset.header.parentClass] as const));
+  const assets = registry?.list() ?? [];
+  const graphClasses = new Set(assets.flatMap(({ header }) => (header.type === "Class" ? [header.guid] : [])));
+  const codeNamesClass = (guid: string) => graphClasses.has(guid);
+  const parents = new Map(assets.map((asset) => [asset.path, asset.header.parentClass] as const));
   const engineStructs = mergeEngineTypeSchemas().structs;
   const variables = new Map<string, readonly MemberReferenceSlot[]>();
   const shared: StoredValueTypes = {
@@ -329,5 +332,5 @@ export function storedValueTypes(registry: ReferenceAssets, openDocuments: OpenR
     graphPins: (type, data) => options.graphPins?.(typeof data.__nodeType === "string" ? data.__nodeType : type, data),
     blackboardKeys: options.blackboardKeys,
   };
-  return (path) => ({ ...shared, parentClass: parents.get(path) });
+  return (path) => ({ ...shared, parentClass: parents.get(path), ...(isCodeAssetPath(path) ? { codeNamesClass } : {}) });
 }
