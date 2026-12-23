@@ -589,14 +589,17 @@ describe("ParticleService", () => {
     });
 
     it("keeps a system's programs while any preparation or the scene load holds it, and releases them with the last", async () => {
-      const { scene, service, frame } = host();
-      recordDraws(scene, new Set());
+      const drawn = new Set<unknown>();
+      const { scene, service, frame } = host({ programsDrawn: (system) => drawn.has(system) });
+      recordDraws(scene, drawn);
       service.setLibrary({ emitters: new Map([["em-1", basic()]]), systems: systems(["added"]) });
       const first = {};
       const second = {};
       const warmed = service.warmSpawnableSystems(first, ["added"], new Set(["added"]));
       const [system] = scene.particleSystems;
       const effect = program(system);
+      // Prepared, the frame draws it: a frame before that draws nothing, and the preparation would wait out its stall bound.
+      await vi.waitFor(() => expect(service.spawnableSystemsPending()).toBe(false));
       frame();
       await warmed;
       // A later preparation of the same sources holds it too, preparing nothing again; so does the next scene load.
