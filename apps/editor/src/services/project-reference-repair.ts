@@ -14,6 +14,7 @@ import {
   createReadAhead,
   fallbackParentClass,
   isTracePath,
+  moveStorageFile,
   replaceClassAssetReferences,
   type AssetRegistry,
   type ClassAssetReplacement,
@@ -246,11 +247,14 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
       catch { failures.push(path); return false; }
     };
     const storage = host.storageFor(renamed.path);
-    const sourceRestored = await restore(before.path, () => storage.writeBinary(before.path, original));
+    // Moved back, not written and removed: a name that differs only by letter case is the same file on
+    // macOS, Windows and iOS disks, where removing the new name would remove the restored original.
+    const moveBack = (from: string, to: string, bytes: Uint8Array) =>
+      restore(to, () => (from === to ? storage.writeBinary(to, bytes) : moveStorageFile(storage, from, to, bytes)));
+    await moveBack(renamed.path, before.path, original);
     for (const backup of backups) {
       if (backup.path !== before.path) await restore(backup.path, () => backup.storage.writeBinary(backup.path, backup.bytes));
     }
-    if (sourceRestored && renamed.path !== before.path) await restore(renamed.path, () => storage.remove(renamed.path));
     await restore(PROJECT_FILE, () => host.storage.writeText(PROJECT_FILE, projectText));
     await restore("Asset Registry", () => host.remountRegistry().then(() => {}));
     if (failures.length) throw new Error(`Class rename failed and some files could not be restored: ${failures.join(", ")}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });

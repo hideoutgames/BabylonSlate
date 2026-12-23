@@ -70,7 +70,7 @@ export * from "./execute-script-scan";
 export * from "./migration";
 export * from "./project-manifest";
 export * from "./payload-loader";
-export { STORAGE_MOVE_BACKUP_PREFIX } from "./storage-move";
+export { STORAGE_MOVE_BACKUP_PREFIX, moveStorageFile } from "./storage-move";
 export * from "./plugin-host";
 export * from "./plugin-package";
 export * from "./plugin-settings";

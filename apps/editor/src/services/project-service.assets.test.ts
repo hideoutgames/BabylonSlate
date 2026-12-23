@@ -57,6 +57,7 @@ import {
 import { NAVMESH_CHUNK_ID } from "@haptic/navigation";
 import { parseAnimGraphDocument, singlePlayerOf } from "@haptic/anim-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
+import { caseInsensitiveStorage } from "@haptic/vfs/test-support/case-insensitive-storage";
 import { createProjectAsset } from "../lib/create-project-asset";
 import { ProjectService } from "./project-service";
 import { CodeSourceChangedError } from "./code-source-conflict";
@@ -427,6 +428,30 @@ describe("project documents as .hasset", () => {
     expect(await storage.exists(sourcePath)).toBe(true);
     expect(await storage.exists("assets/Champion.class.hasset")).toBe(false);
     expect(await storage.readBinary(MAIN_SCENE_FILE)).toEqual(sceneBytes);
+    expect(service.registry!.getByGuid(sourceGuid)?.path).toBe(sourcePath);
+  });
+
+  it("puts a Class back under its old name when a case-only rename fails on a disk that ignores letter case", async () => {
+    const disk = new MemoryStorageAdapter("documents");
+    await disk.openDocumentsProject("CaseRename.hproject");
+    await installMinimalProject(disk);
+    const storage = caseInsensitiveStorage(disk);
+    const service = new ProjectService(storage);
+    await service.loadCurrentProject();
+    const sourcePath = "assets/enemy.class.hasset";
+    await service.saveDocument("graph", sourcePath, { nodes: [], edges: [] }, { parentClass: "Actor" });
+    await service.saveDocument("scene", MAIN_SCENE_FILE, { ...createDefaultScene(), actors: [createActor("enemy", "Enemy", { classId: "enemy" })] });
+    const sourceGuid = service.guidForPath(sourcePath)!;
+    const classBytes = await storage.readBinary(sourcePath);
+    const write = disk.writeBinary.bind(disk);
+    let fail = true;
+    vi.spyOn(disk, "writeBinary").mockImplementation(async (path, bytes) => {
+      if (path === MAIN_SCENE_FILE && fail) { fail = false; throw new Error("Disk full"); }
+      return write(path, bytes);
+    });
+    await expect(service.renameAsset(sourceGuid, "Enemy")).rejects.toThrow("Disk full");
+    expect((await disk.readdir("assets")).map((entry) => entry.name).filter((name) => /enemy/i.test(name))).toEqual(["enemy.class.hasset"]);
+    expect(await storage.readBinary(sourcePath)).toEqual(classBytes);
     expect(service.registry!.getByGuid(sourceGuid)?.path).toBe(sourcePath);
   });
 
