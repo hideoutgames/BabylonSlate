@@ -333,7 +333,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
         if (!first) return [];
         // One Prefab holding every selected Model.
         return [await writeBeside(registry, first, "Prefab", first.header.name, (guid, name) =>
-          buildModelPrefabAssetResult(models.map((asset) => asset.header.guid), guid, name))];
+          buildModelPrefabAssetResult(models.map((asset) => asset.header), guid, name))];
       }),
     },
     {
@@ -347,7 +347,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
         // One Actor Class with a component per selected asset.
         return [await createProjectAssetBeside(registry, first, "Class", first.header.name, {
           parentClass: "Actor",
-          classComponents: componentsForAssets(sources.map((asset) => ({ guid: asset.header.guid, type: asset.header.type })), "actor"),
+          classComponents: componentsForAssets(sources.map((asset) => asset.header), "actor"),
           classParentOf,
           parentGraphs: classGraphs(registry),
         })];

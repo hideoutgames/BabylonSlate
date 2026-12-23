@@ -46,7 +46,7 @@ The defaults below are the Medium level, which every device starts with.
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Shadows Enabled** | On | Lets eligible lights cast real-time shadows. |
-| **Shadow Distance** | 15,000 | Directional shadow coverage around the camera, in world units (150 m). A shorter distance gives every shadow in it more detail. |
+| **Shadow Distance** | 15,000 | Directional shadow coverage around the camera, in world units (150 m), 100 (1 m) or more. A shorter distance gives every shadow in it more detail. |
 | **Directional Map Size** | 2048 | Resolution per cascade, 256 to 8192. 8192 needs a 1 GiB shadow map; see [8192 directional maps](#8192-directional-maps). |
 | **First Cascade Detail** | Map Size | **Map Size** or **Twice Map Size**: the resolution of the cascade nearest the camera. See [First cascade detail](#first-cascade-detail). |
 | **Shadow Cascades** | 4 | Splits directional coverage, 1 to 4, to keep detail near the camera. |
@@ -124,7 +124,7 @@ The sun's shadow map has a limited number of texels, so small objects resting on
 - They see only what is on screen: an object leaving the edge of the view stops darkening the ground near it.
 - They are worked out at half the render resolution and then matched to each surface's depth, so their edges follow object edges but are slightly softer.
 - They follow each mesh's **Cast Shadows** and **Receive Shadows**, as the shadow map does: only meshes that cast shadows block the sun, and only meshes that receive shadows darken.
-- Opaque and masked surfaces receive them. Translucent surfaces don't, but glass and other translucent surfaces that cast shadows can cast them on the ground behind.
+- Opaque and masked surfaces receive them. Translucent surfaces, such as glass, neither receive nor cast them, as in the shadow map.
 - Turning them on or off recompiles lit materials once; changing between Low, Medium and High does not.
 
 ## Shadows in reflections

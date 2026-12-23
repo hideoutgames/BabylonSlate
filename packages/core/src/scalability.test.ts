@@ -4,7 +4,7 @@ import { normalizeRenderSettings } from "./scalability-settings";
 
 function session() {
   const transactions: ScalabilityTransaction[] = [];
-  const settings = new ScalabilitySession(normalizeRenderSettings({ mode: "cel", width: 800, height: 450 }), 30, { shadowOverrides: { distance: 75 } }, (value) => transactions.push(value));
+  const settings = new ScalabilitySession(normalizeRenderSettings({ mode: "cel", width: 800, height: 450 }), 30, { shadowOverrides: { distance: 7500 } }, (value) => transactions.push(value));
   return { settings, transactions };
 }
 describe("runtime scalability session", () => {
@@ -70,7 +70,7 @@ describe("runtime scalability session", () => {
     expect(settings.requested.render.mode).toBe("cel");
     settings.request({ kind: "reset" });
     expect(settings.requested.frameCap).toBe(30);
-    expect(settings.requested.render.shadows?.distance).toBe(75);
+    expect(settings.requested.render.shadows?.distance).toBe(7500);
     expect(settings.overrides).toEqual({});
   });
   it("treats repeated requests as no-ops, including identical console requests", () => {
@@ -232,16 +232,16 @@ describe("runtime scalability session", () => {
   });
   it("overrides the project's shadow fields over the Scene's, keeps the Shadows level and survives a Shadows preset", () => {
     const settings = new ScalabilitySession(normalizeRenderSettings({ shadows: { filter: "pcf", softness: 0.1 } }), 30,
-      { shadowOverrides: { softness: 0.2, distance: 75 } });
-    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcf", softness: 0.2, distance: 75 });
-    settings.request({ kind: "patch", render: { shadows: { filter: "pcss", softness: 0.6, distance: 90 } } });
-    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 90 });
-    expect(settings.overrides.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 90 });
+      { shadowOverrides: { softness: 0.2, distance: 7500 } });
+    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcf", softness: 0.2, distance: 7500 });
+    settings.request({ kind: "patch", render: { shadows: { filter: "pcss", softness: 0.6, distance: 9000 } } });
+    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 9000 });
+    expect(settings.overrides.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 9000 });
     settings.request({ kind: "preset", preset: "ultra", group: "shadows" });
     expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, preset: "ultra", distance: 40000 });
     settings.request({ kind: "reset", group: "shadows" });
-    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 75 });
+    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 7500 });
     settings.request({ kind: "reset" });
-    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcf", softness: 0.2, distance: 75 });
+    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcf", softness: 0.2, distance: 7500 });
   });
 });

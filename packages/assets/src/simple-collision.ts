@@ -1,4 +1,4 @@
-import { UNITS_PER_METRE, type CollisionTriangleMesh } from "@haptic/core";
+import { collisionIndexArray, UNITS_PER_METRE, type CollisionTriangleMesh } from "@haptic/core";
 import { newAssetGuid } from "./guid";
 import { convexHull3d, type HullVec3 } from "./convex-hull";
 import { readGltfPositionBounds, readGltfTriangles, type GltfBounds, type GltfTriangles } from "./glb-geometry";
@@ -10,7 +10,9 @@ export type ModelSimpleColliderKind =
   | "capsule"
   | "cylinder"
   | "cone"
-  | "generated";
+  | "generated"
+  /** The triangles of a collision mesh in the imported file; the Model editor adds none. */
+  | "mesh";
 
 export type ModelSimpleCollider = {
   id: string;
@@ -24,6 +26,9 @@ export type ModelSimpleCollider = {
   halfHeight?: number;
   height?: number;
   points?: HullVec3[];
+  /** A `mesh`'s vertices as xyz triples, and its triangles' corners. */
+  positions?: number[];
+  indices?: number[];
 };
 
 export const IDENTITY_SIMPLE_COLLIDER_TRANSFORM = {
@@ -40,6 +45,7 @@ export const SIMPLE_COLLIDER_KIND_LABELS: Record<ModelSimpleColliderKind, string
     cylinder: "Cylinder",
     cone: "Cone",
     generated: "Generated Collision",
+    mesh: "Triangle Mesh",
   };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -90,6 +96,10 @@ function parsePoints(value: unknown): HullVec3[] {
   });
 }
 
+function parseNumbers(value: unknown): number[] {
+  return Array.isArray(value) ? value.map((entry) => numberOr(entry, 0)) : [];
+}
+
 function parseKind(value: unknown): ModelSimpleColliderKind {
   if (
     value === "box" ||
@@ -97,7 +107,8 @@ function parseKind(value: unknown): ModelSimpleColliderKind {
     value === "capsule" ||
     value === "cylinder" ||
     value === "cone" ||
-    value === "generated"
+    value === "generated" ||
+    value === "mesh"
   ) {
     return value;
   }
@@ -161,6 +172,8 @@ export function createDefaultSimpleCollider(
       return { ...base, kind, radius: 0.5 * m, height: m };
     case "generated":
       return { ...base, kind, points: [] };
+    case "mesh":
+      return { ...base, kind, positions: [], indices: [] };
     case "box":
     default:
       return { ...base, kind: "box", halfExtents: { x: 0.5 * m, y: 0.5 * m, z: 0.5 * m } };
@@ -208,6 +221,8 @@ function normalizeModelSimpleCollider(value: unknown): ModelSimpleCollider {
       };
     case "generated":
       return { ...base, kind, points: parsePoints(record.points) };
+    case "mesh":
+      return { ...base, kind, positions: parseNumbers(record.positions), indices: parseNumbers(record.indices) };
     case "box":
     default: {
       const extents = asRecord(record.halfExtents);
@@ -364,6 +379,10 @@ export function simpleColliderToPhysicsShape(
       };
     case "generated":
       return { kind: "convex", points: collider.points ?? [] };
+    case "mesh": {
+      const positions = Float32Array.from(collider.positions ?? []);
+      return { kind: "mesh", positions, indices: collisionIndexArray(collider.indices ?? [], positions.length / 3) };
+    }
     case "box":
     default:
       return {

@@ -19,8 +19,9 @@ import type { MaterialPlumbing } from "./material-block-registry";
 
 /**
  * Surface output with the same geometry encodings as Babylon's native materials, except the view depth's second channel:
- * 1 where the drawn mesh casts shadows, 0 elsewhere (`meshCastsShadows`), which only a pass with an RG depth target keeps
- * (Screen-Space Shadows march over casters alone). Bound per mesh; the compiler rebinds it for frozen Materials.
+ * 1 where the drawn mesh casts shadows (`meshCastsShadows`) and does not blend, as no shadow map draws a blended surface,
+ * 0 elsewhere, which only a pass with an RG depth target keeps (Screen-Space Shadows march over casters alone). Bound per
+ * mesh; the compiler rebinds it for frozen Materials.
  */
 export class GeometrySurfaceOutputBlock extends FragmentOutputBlock {
   private casterUniform = "";
@@ -62,7 +63,7 @@ export class GeometrySurfaceOutputBlock extends FragmentOutputBlock {
   }
   override bind(effect: Effect, material: NodeMaterial, mesh?: Mesh): void {
     super.bind(effect, material, mesh);
-    effect.setFloat(this.casterUniform, mesh && meshCastsShadows(mesh) ? 1 : 0);
+    effect.setFloat(this.casterUniform, mesh && meshCastsShadows(mesh) && !material.needAlphaBlendingForMesh(mesh) ? 1 : 0);
     // Only the fading variant declares the range.
     if (!meshCanFoliageFade(mesh)) return;
     const fade = foliageFadeForMesh(mesh);

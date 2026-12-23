@@ -798,7 +798,7 @@ describe("a Scene's shadow maps", () => {
     const camera = new UniversalCamera("camera", new Vector3(0, 3, -12), scene);
     camera.setTarget(Vector3.Zero());
     scene.activeCamera = camera;
-    updateSceneRenderingSettings(scene, { shadows: normalizeShadowSettings({ cascades: 2, distance: 40, mapSize: 512, maxLocalLights: 1 }) });
+    updateSceneRenderingSettings(scene, { shadows: normalizeShadowSettings({ cascades: 2, distance: 100, mapSize: 512, maxLocalLights: 1 }) });
     const added = new Promise<void>((resolve) => scene.onNewMeshAddedObservable.addOnce(() => resolve()));
     const material = new StandardMaterial("opaque", scene);
     const rigid = CreateBox("rigid", {}, scene);

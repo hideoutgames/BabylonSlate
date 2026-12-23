@@ -134,7 +134,7 @@ export const DEFAULT_SHADOW_SETTINGS: Readonly<ShadowSettings> = {
   ...SHADOW_PROFILES.medium,
 };
 export const SHADOW_LIMITS = {
-  distance: [1, 1_000_000 * UNITS_PER_METRE],
+  distance: [UNITS_PER_METRE, 1_000_000 * UNITS_PER_METRE],
   fadeFraction: [0, 0.5],
   cascades: [1, 4],
   softness: [0, 1],

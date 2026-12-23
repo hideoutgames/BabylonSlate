@@ -285,7 +285,7 @@ export function collectGltfExternalUris(
 }
 
 /** The objects that can name a texture's image: the texture itself and its extensions (`EXT_texture_webp`, `KHR_texture_basisu`). */
-function textureSourceHolders(texture: unknown): Array<Record<string, unknown>> {
+export function textureSourceHolders(texture: unknown): Array<Record<string, unknown>> {
   if (!texture || typeof texture !== "object") return [];
   const holders = [texture as Record<string, unknown>];
   const extensions = holders[0]!.extensions;
@@ -304,7 +304,7 @@ function textureSourceHolders(texture: unknown): Array<Record<string, unknown>> 
  * JSON holds no cycles, but its nesting is the file's to choose, so a material nested deeper than
  * {@link GLTF_MAX_MATERIAL_DEPTH} fails by name rather than with a stack overflow.
  */
-function remapMaterialTextureRefs(
+export function remapMaterialTextureRefs(
   node: unknown,
   indexMap: ReadonlyMap<number, number>,
   depth = 1,

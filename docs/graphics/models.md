@@ -15,6 +15,8 @@ When a file refers to texture files outside it, pick them together with the mode
 | [Skeleton](../assets/skeleton.md) | When the model is rigged with a skin, or built from parented mesh parts. |
 | [Animation](../assets/animation.md) | One per animation clip in the file. |
 
+Collision meshes in the file become the Model's colliders and are not drawn. See [Collision meshes](../assets/model.md#collision-meshes).
+
 ## Place a model
 
 - Drag a Model from **Place Actors > Project**, or add a [Mesh](../components/mesh.md) component and pick the Model in **Asset**.

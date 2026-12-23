@@ -27,6 +27,8 @@ export interface ModelPayload {
   importScale: number;
   /** Authored / generated simple collision volumes in model local space. */
   simpleColliders: ModelSimpleCollider[];
+  /** The colliders came from collision in the imported file, so a placed Mesh starts with them on ({@link modelStartsWithCollision}). */
+  fileCollision?: true;
   /**
    * Generate simplified levels of detail when the model loads. Missing values
    * normalize to true so existing models gain automatic LOD.
@@ -105,6 +107,7 @@ export function normalizeModelPayload(value: unknown): ModelPayload {
     skeletonGuid: nullableGuid(record.skeletonGuid),
     importScale: normalizeModelImportScale(record.importScale),
     simpleColliders: normalizeModelSimpleColliders(record.simpleColliders),
+    ...(record.fileCollision === true ? { fileCollision: true } : {}),
     autoLod: record.autoLod !== false,
     occluder: normalizeModelOccluder(record.occluder),
     ...(Array.isArray(record.sockets) && record.sockets.length > 0 ? { sockets: normalizeSkeletonSockets(record.sockets) } : {}),
@@ -136,6 +139,11 @@ export function modelSimpleColliderCount(payload: unknown): number {
   const record = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
   if (typeof record.simpleColliderCount === "number") return record.simpleColliderCount;
   return normalizeModelPayload(payload).simpleColliders.length;
+}
+
+/** Whether a Mesh placed with this Model (its payload or header summary) starts at Use Simple Collision: its file carried collision. */
+export function modelStartsWithCollision(payload: unknown): boolean {
+  return asRecord(payload).fileCollision === true && modelSimpleColliderCount(payload) > 0;
 }
 
 /** Skeleton + slot Material guids on a Model header. */

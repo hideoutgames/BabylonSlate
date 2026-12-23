@@ -360,6 +360,17 @@ describe("projectAddComponentItems", () => {
     expect(ADDABLE_COMPONENT_CLASSES.find((entry) => entry.id === "CodeComponent")).toMatchObject({ label: "Code", category: "Scripting" });
   });
 
+  it("adds a Model whose file carried collision at Use Simple Collision, but not where physics is 2D", () => {
+    const items = projectAddComponentItems([
+      { path: "assets/Rock.model.hasset", header: { guid: "rock", name: "Rock", type: "Model", payload: { fileCollision: true, simpleColliderCount: 1 } } },
+    ]);
+    const mode = (options: Parameters<typeof addableProjectItemsForHost>[1]) =>
+      addableProjectItemsForHost(items, options).map((item) => item.properties);
+    expect(mode({ overlay: false, physicsWorld: "3d" })).toEqual([{ assetGuid: "rock", collisionMode: "simple" }]);
+    expect(mode({ overlay: false, physicsWorld: "2d" })).toEqual([{ assetGuid: "rock", collisionMode: "none" }]);
+    expect(mode({ overlay: true })).toEqual([{ assetGuid: "rock", collisionMode: "none" }]);
+  });
+
   it("binds a Model asset onto MeshComponent.assetGuid", () => {
     const items = projectAddComponentItems([
       asset({ guid: "hero", name: "Hero", type: "Model" }),

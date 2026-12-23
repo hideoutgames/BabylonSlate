@@ -116,6 +116,20 @@ describe("attachViewportFlyKeys", () => {
     expect(moved.normalize().dot(forward)).toBeCloseTo(1, 4);
   });
 
+  it.each([
+    ["at 5 fps", Array<number>(10).fill(200), 1600],
+    ["through one 10 s stall", [10_000], 200],
+  ])("flies at the set distance per second %s", (_case, frameGaps, distance) => {
+    const { controller } = attach("3d", { speed: 800 });
+    controller.camera.getViewMatrix();
+    const positionBefore = controller.camera.position.clone();
+    target.emit("keydown", key("KeyW"));
+    pump(0);
+    for (const gap of frameGaps) pump(gap);
+    controller.camera.getViewMatrix();
+    expect(controller.camera.position.subtract(positionBefore).length()).toBeCloseTo(distance, 1);
+  });
+
   it("reads fly speed each tick so Engine Settings apply live", () => {
     let speed = 8;
     const { controller } = attach("3d", { speed: () => speed });

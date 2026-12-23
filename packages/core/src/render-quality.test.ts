@@ -237,6 +237,14 @@ describe("rendering quality sessions", () => {
     session.execute("water", "reset");
     expect(session.effective().water).toMatchObject({ ...RENDER_QUALITY_PROFILES.medium.water, preset: "medium" });
   });
+  it("takes the whole Shadow Distance range from the console, and refuses what lies outside it", () => {
+    const session = new RenderingQualitySession();
+    for (const [value, success] of [["99", false], ["100", true], ["40000000", true], ["100000000", true], ["100000001", false]] as const) {
+      session.execute("shadows", "distance", "15000");
+      expect(session.execute("shadows", "distance", value).success, value).toBe(success);
+      expect(session.effective().shadows.distance, value).toBe(success ? Number(value) : 15000);
+    }
+  });
   it("switches automatic LOD and its distance scale from the console", () => {
     const session = new RenderingQualitySession();
     expect(session.execute("geometry", "lod", "off").success).toBe(true);

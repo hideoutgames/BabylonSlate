@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DEFAULT_FLY_SPEED } from "@haptic/render";
+import { DEFAULT_FLY_SPEED, flyStepSeconds } from "@haptic/render";
 import { cn } from "@haptic/ui/lib/utils";
 import { useDisableJoystickIn2D, useViewportJoystickEnabled } from "../context/app-settings-context";
 import { useSceneEditing } from "../context/scene-editing-context";
@@ -56,8 +56,7 @@ export function ViewportJoystick({
   const speedRef = useRef(speed);
   speedRef.current = speed;
   const frameRef = useRef(0);
-  const lastTimeRef = useRef(0);
-  const hasLastTimeRef = useRef(false);
+  const lastTimeRef = useRef<number | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
 
@@ -66,18 +65,13 @@ export function ViewportJoystick({
       cancelAnimationFrame(frameRef.current);
       frameRef.current = 0;
     }
-    hasLastTimeRef.current = false;
-    lastTimeRef.current = 0;
+    lastTimeRef.current = null;
   }, []);
 
   const tick = useCallback((time: number) => {
     frameRef.current = 0;
-    let dt = 0;
-    if (hasLastTimeRef.current) {
-      dt = Math.min(0.05, Math.max(0, (time - lastTimeRef.current) / 1000));
-    }
+    const dt = flyStepSeconds(lastTimeRef.current, time);
     lastTimeRef.current = time;
-    hasLastTimeRef.current = true;
     const { x, y } = valueRef.current;
     if (x !== 0 || y !== 0) {
       onFlyRef.current(y * speedRef.current * dt, x * speedRef.current * dt);

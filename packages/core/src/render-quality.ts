@@ -2,6 +2,7 @@ import {
   isShadowProjectField,
   normalizeShadowSettings,
   normalizeShadowOverrides,
+  SHADOW_LIMITS,
   SHADOW_PROFILES,
   SCREEN_SHADOWS_QUALITIES,
   type ScreenShadowsQuality,
@@ -753,8 +754,8 @@ export class RenderingQualitySession {
         group === "shadows" &&
         choice === "distance" &&
         Number.isFinite(numeric) &&
-        numeric >= 1 &&
-        numeric <= 1_000_000
+        numeric >= SHADOW_LIMITS.distance[0] &&
+        numeric <= SHADOW_LIMITS.distance[1]
       )
         this.overrides = {
           ...this.overrides,
