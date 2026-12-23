@@ -1,5 +1,4 @@
 import { FrameDeltaSmoother } from "@haptic/bridge";
-import { StillView } from "./still-view";
 
 export type InvalidationReason =
   | "snapshot"
@@ -47,13 +46,6 @@ export function pacedFrameIntervalMs(capFps: number, refreshIntervalMs: number):
  */
 export const IDLE_HALF_RATE_DELAY_MS = 1000;
 
-/** What changed in a view's Scene since its last drawn frame, asked while the view holds a still picture. */
-export interface StillChanges {
-  pending(): boolean;
-  /** The view draws again: nothing need be followed until it next holds. */
-  release(): void;
-}
-
 /**
  * Dirty-driven render scheduler with refcounted continuous-render leases.
  * Visible editor viewports always render continuously plus a frame cap, at half
@@ -66,9 +58,6 @@ export interface StillChanges {
  * again, and turning the setting on. A signal raised while a frame draws (between
  * the `shouldRender` that admitted it and `noteRendered`) is that frame's own
  * animation, such as editor cables stepping, and is not activity.
- *
- * An idle view whose owner records its frames (`holdStillPictures`) also stops
- * drawing while they come out alike (`still-view.ts`), but for one check a second.
  */
 export class RenderScheduler {
   private dirty = false;
@@ -114,13 +103,6 @@ export class RenderScheduler {
   /** Activity since the last gate check, which timestamps it on the caller's clock. */
   private activityPending = true;
   private lastActivityAt: number | null = null;
-  /** The view's stillness while it idles, for an owner that records its frames (`holdStillPictures`). */
-  private still: StillView | null = null;
-  private stillChanges: StillChanges | null = null;
-  /** The last drawn frame raised a signal of its own: something in it goes on. */
-  private raisedByFrame = false;
-  /** Frames due that the view answered with the picture it holds. */
-  private stillFrames = 0;
   private renderedFrames = 0;
   private invalidations = 0;
   private lastSecond = nowMs();
@@ -170,29 +152,6 @@ export class RenderScheduler {
   setIdleHalfRate(value: boolean): void {
     if (value !== this.idleHalfRate) this.activityPending = true;
     this.idleHalfRate = value;
-  }
-
-  /**
-   * The owner records the frames `recordsFrame` asks for and reports them (`noteRecorded`), so an idle view with Half
-   * Rate When Idle on holds its picture while nothing in it changes. `changes` ends a hold for a change nothing told
-   * the scheduler of, which otherwise shows with the next check.
-   */
-  holdStillPictures(changes: StillChanges | null = null): void {
-    this.still ??= new StillView();
-    this.stillChanges = changes;
-  }
-
-  /** Whether the frame admitted at `now` is to be recorded for `noteRecorded`. */
-  recordsFrame(now: number): boolean {
-    return this.still !== null && this.isHalfRate(now) && this.still.wantsRecord(now);
-  }
-
-  /**
-   * The frame drawn at `now` (after `noteRendered`), recorded as `fingerprint`. One that raised a signal while it drew
-   * asked for another, so it counts as unlike any.
-   */
-  noteRecorded(now: number, fingerprint: number | null): void {
-    if (this.isHalfRate(now)) this.still?.drew(now, this.raisedByFrame ? null : fingerprint);
   }
 
   setPaused(value: boolean): void {
@@ -357,20 +316,9 @@ export class RenderScheduler {
     // draws at the next full-rate slot instead of waiting for a half-rate one. A quarter-slot tolerance absorbs callback
     // jitter and a frame that began after its admission check, while still skipping the in-between callback of a
     // display faster than the cap.
-    const halfRate = this.isHalfRate(now);
-    if (this.lastRenderAt !== null && halfRate) {
+    if (this.lastRenderAt !== null && this.isHalfRate(now)) {
       const minDelta = this.frameIntervalMs();
       if (now + minDelta / 4 < this.lastRenderAt + 2 * minDelta) return false;
-    }
-    if (this.still) {
-      if (!halfRate) this.still.wake();
-      else if (this.still.holds(now) && this.stillChanges?.pending()) this.still.wake();
-      else if (this.still.holds(now)) {
-        this.nextRenderAt = this.nextSlot(this.nextRenderAt, now);
-        this.lastRenderAt = now;
-        this.stillFrames += 1;
-        return false;
-      }
     }
     return true;
   }
@@ -413,11 +361,11 @@ export class RenderScheduler {
   /**
    * An Engine frame of `deltaMs` ended without this view drawing. While the view runs (a frame cap, GPU backpressure or
    * a load skipped it), its next drawn frame is given that time (`takeFrameDelta`); a view that is paused, not shown,
-   * obstructed, idle, holding a still picture or `held` by its owner stands still, so nothing is kept for it.
+   * obstructed, idle or `held` by its owner stands still, so nothing is kept for it.
    */
   noteUndrawnFrame(deltaMs: number, held = false): void {
     const obstructed = (this.obstructed || this.obstructionLeases > 0) && !this.loadingOwners;
-    const runs = !held && !this.still?.isStill && !this.paused && this.isShown() && !obstructed &&
+    const runs = !held && !this.paused && this.isShown() && !obstructed &&
       (this.alwaysRender || this.continuous > 0 || this.dirty);
     this.undrawnMs = runs ? this.undrawnMs + this.shownDelta(deltaMs) : 0;
     this.resumedPage = false;
@@ -462,7 +410,6 @@ export class RenderScheduler {
 
   /** `now` is when the frame began (its cadence slot); `endedAt` when its work finished. */
   noteRendered(now: number = nowMs(), endedAt: number = now): void {
-    this.stillChanges?.release();
     this.lastFrameEndedAt = endedAt;
     this.lastFrameMs = Math.max(0, endedAt - now);
     this.awaitingNextCheck = true;
@@ -470,7 +417,6 @@ export class RenderScheduler {
     this.dirty = false;
     this.pausedFrameRequested = false;
     // Raised by this frame's own drawing, not by the user (see the class comment).
-    this.raisedByFrame = this.activityPending;
     this.activityPending = false;
     if (this.continuous > 0 || this.lastActivityAt === null) this.lastActivityAt = now;
     this.nextRenderAt = this.nextSlot(this.nextRenderAt, now);
@@ -481,8 +427,6 @@ export class RenderScheduler {
 
   stats(): {
     renderedFrames: number;
-    /** Frames due that the view answered with the picture it held, drawing nothing (`holdStillPictures`). */
-    stillFrames: number;
     invalidations: number;
     renderedFps: number;
     invalidationsPerSecond: number;
@@ -490,7 +434,6 @@ export class RenderScheduler {
     this.rollStats();
     return {
       renderedFrames: this.renderedFrames,
-      stillFrames: this.stillFrames,
       invalidations: this.invalidations,
       renderedFps: this.renderedFps,
       invalidationsPerSecond: this.invalidationsPerSecond,
@@ -502,8 +445,6 @@ export class RenderScheduler {
     return {
       idleHalfRate: this.idleHalfRate,
       halfRate: this.isHalfRate(now),
-      /** The idle view stands still and holds its picture, drawing one check a second. */
-      still: this.still?.isStill === true && this.isHalfRate(now),
       paused: this.paused,
       pausedFrameRequested: this.pausedFrameRequested,
       documentVisible: this.documentVisible,

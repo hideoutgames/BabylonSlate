@@ -102,7 +102,7 @@ A cap is paced in whole refreshes of the display, so every frame is the same len
 
 Haptic measures the display while the game runs, so the first frames after Play starts run at the cap itself until the measurement settles. A cap at or above the display's refresh rate runs once per refresh, like Display Refresh Rate. [Set Frame Cap](../scripting/class/set-frame-cap.md) changes the cap for the session.
 
-The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Settings > Viewport**, halved while the viewport sits idle when **Half Rate When Idle** is on; an idle viewport where nothing moves stops drawing until something changes. Turn on **Override Scalability** there to lower resolution or skip post-processing in editor previews only; packaged games are unchanged.
+The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Settings > Viewport**, halved while the viewport sits idle when **Half Rate When Idle** is on. Turn on **Override Scalability** there to lower resolution or skip post-processing in editor previews only; packaged games are unchanged.
 
 ## Viewport Mode
 

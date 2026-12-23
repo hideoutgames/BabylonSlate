@@ -163,8 +163,6 @@ import {
 import { setupDefaultViewport } from "./viewport";
 import { createWorldLayerCamera } from "./world-layer-camera";
 import { RenderScheduler } from "./render-scheduler";
-import { recordFrame } from "./gl-frame-fingerprint";
-import { stillSceneChanges } from "./still-scene";
 import { frameClockMs, frameEpochMs } from "./frame-clock";
 import type { LayerCameraState } from "@haptic/core";
 import { createCameraMotionProbe, observeViewInput } from "./view-activity";
@@ -990,8 +988,6 @@ function initializeEngine(
   // activity. Play holds a render lease and never halves.
   const editorActivity = options.editor === true && !options.playMode;
   const cameraMoved = editorActivity ? createCameraMotionProbe() : null;
-  // An idle editor view whose frames come out alike holds its picture (`still-view.ts`): `renderLoop` records them.
-  if (editorActivity) scheduler.holdStillPictures(stillSceneChanges(scene));
   const releaseViewInput = editorActivity ? observeViewInput(canvas, () => scheduler.noteActivity()) : null;
   onRollback(() => releaseViewInput?.());
   if (options.frameCap !== undefined) {
@@ -2982,8 +2978,6 @@ function initializeEngine(
     const engineClock = engine as unknown as { _deltaTime: number };
     const engineDelta = engineClock._deltaTime;
     engineClock._deltaTime = scheduler.takeFrameDelta(engineDelta);
-    const recording = scheduler.recordsFrame(frameStart) ? recordFrame(engine) : null;
-    let fingerprint: number | null = null;
     try {
       let presentingLayers = NO_PRESENTING_LAYERS;
       if (pendingPresentations.size) {
@@ -3184,7 +3178,6 @@ function initializeEngine(
       cancelPresentation(error instanceof Error ? error : new Error(String(error)));
       return;
     } finally {
-      if (recording) fingerprint = recording();
       engineClock._deltaTime = engineDelta;
       endDrawPassFrame(drawPasses);
       frameScope?.dispose();
@@ -3203,7 +3196,6 @@ function initializeEngine(
     scheduler.noteRendered(frameStart, performance.now());
     // After `noteRendered`, so camera motion counts as activity (Half Rate When Idle) though the frame drew it.
     if (cameraMoved?.(scene.frameGraph?.findMainCamera() ?? scene.activeCamera)) scheduler.noteActivity();
-    if (recording) scheduler.noteRecorded(frameStart, fingerprint);
     lastRenderCpuMs = performance.now() - renderStart;
     renderCpuMean.add(lastRenderCpuMs);
     if (profileReceipt) {

@@ -27,12 +27,12 @@ describe("framesPerSecond", () => {
 });
 
 describe("ViewportFpsCounter", () => {
-  let frames = 0, held = 0;
-  const scheduler = () => ({ stats: () => ({ renderedFrames: frames, stillFrames: held }) });
+  let frames = 0;
+  const scheduler = () => ({ stats: () => ({ renderedFrames: frames }) });
 
   beforeEach(() => {
     vi.useFakeTimers();
-    frames = held = 0;
+    frames = 0;
     prefs.showFps = true;
   });
   afterEach(() => {
@@ -57,16 +57,6 @@ describe("ViewportFpsCounter", () => {
     // 21 frames over the last second.
     expect(screen.getByTestId("viewport-fps").textContent).toBe("21 FPS");
     expect(screen.getByTestId("viewport-fps").getAttribute("data-tone")).toBe("poor");
-  });
-
-  it("counts the frames an idle view answers with the picture it holds", () => {
-    render(<ViewportFpsCounter scheduler={scheduler} />);
-    tick(8);
-    for (let quarter = 0; quarter < 8; quarter += 1) act(() => {
-      held += quarter % 2 ? 7 : 8;
-      vi.advanceTimersByTime(FPS_UPDATE_MS);
-    });
-    expect(screen.getByTestId("viewport-fps").textContent).toBe("30 FPS");
   });
 
   it("keeps its samples when the host re-renders with a new scheduler getter", () => {
