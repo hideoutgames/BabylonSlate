@@ -12,7 +12,7 @@
  * Lines never move: the helpers go above the module and every anchor moves down with it, and each rewritten line's
  * column map follows its insertions, so an error still names the line and column the user wrote.
  */
-import { assetReferenceLabel, assetTypeLabel, findCodeCalls, isClassAssetType, parseAssetReference, type TagRegistry, type TrustGatedNode } from "@haptic/core";
+import { assetReferenceLabel, assetTypeLabel, findCodeCalls, isClassAssetType, parseAssetReference, type CodeCall, type TagRegistry, type TrustGatedNode } from "@haptic/core";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, INPUT_REFERENCE_CALLS, isNodeApiEventType, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction, type NodeApiModule } from "@haptic/scripting";
 import { codeMemberBasesOf } from "@haptic/object-model";
@@ -273,6 +273,14 @@ function fieldKind(field: GlobalEventField): { kind: string; type: string } {
   return { kind: kinds[field.typeId] ?? "any", type: single };
 }
 
+/** Hidden arguments inserted in a call of the stripped code. */
+type LoadAssetEdit = { at: number; text: string };
+
+/** `args` after the written arguments of `call`, whose list may end in a comma already. */
+function hiddenArguments(call: CodeCall, args: readonly string[]): LoadAssetEdit {
+  return { at: call.close, text: `${call.arguments.length > 0 && !call.trailingComma ? ", " : ""}${args.join(", ")}` };
+}
+
 /** A Global Event as its functions check calls against it. */
 function globalEventTable(event: { guid: string; name: string; fields: readonly GlobalEventField[] }): GlobalEventTable {
   return { guid: event.guid, name: event.name, fields: event.fields.map((field) => ({ id: field.id, name: field.name, ...fieldKind(field) })) };
@@ -328,7 +336,7 @@ function globalEventCalls(
       const written = 2;
       const missing = Math.max(0, written - call.arguments.length);
       if (call.arguments.length <= written && call.arguments.length > 0) {
-        edits.push({ at: call.close, text: `${", undefined".repeat(missing)}, ${table}, ${location}` });
+        edits.push(hiddenArguments(call, [...Array<string>(missing).fill("undefined"), table, location]));
       }
     }
   }
@@ -392,16 +400,12 @@ function inputCalls(
       // The written arguments left out are undefined; where the call is follows them.
       const written = fn.params.length;
       if (call.arguments.length > written) continue;
-      const parts = [...Array<string>(written - call.arguments.length).fill("undefined"), JSON.stringify(where(call.line))];
-      edits.push({ at: call.close, text: `${call.arguments.length > 0 ? ", " : ""}${parts.join(", ")}` });
+      edits.push(hiddenArguments(call, [...Array<string>(written - call.arguments.length).fill("undefined"), JSON.stringify(where(call.line))]));
     }
   }
   diagnostics.sort((a, b) => a.line - b.line || a.column - b.column);
   return { diagnostics, edits };
 }
-
-/** What a `loadAsset` call checks at runtime, and the hidden arguments that carry it. */
-type LoadAssetEdit = { at: number; text: string };
 
 /**
  * The `Engine.Assets.loadAsset` calls of a source: their problems, and the hidden arguments each gets in the
@@ -450,8 +454,8 @@ function loadAssetCalls(
     }
     // The hidden arguments: the type argument (none written is unchecked) and where the call is.
     const location = JSON.stringify(where(call.line));
-    if (call.arguments.length === 1) edits.push({ at: call.close, text: `, ${type !== undefined ? JSON.stringify(type) : "undefined"}, ${location}` });
-    else if (call.arguments.length === 2) edits.push({ at: call.close, text: `, ${location}` });
+    if (call.arguments.length === 1) edits.push(hiddenArguments(call, [type !== undefined ? JSON.stringify(type) : "undefined", location]));
+    else if (call.arguments.length === 2) edits.push(hiddenArguments(call, [location]));
   }
   return { diagnostics, edits };
 }

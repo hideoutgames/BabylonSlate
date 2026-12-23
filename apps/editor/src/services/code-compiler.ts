@@ -81,6 +81,29 @@ function diagnosticOf(path: string, entry: CodeSourceDiagnostic): Diagnostic {
   };
 }
 
+/**
+ * Why the compiled module of `entry` does not parse, at the authored line, or null: a name the source declares that the
+ * module binds itself (its Parent's). Every script of a game loads together, so one such module would stop them all.
+ * The engine functions above `__define` are not read: they are the node registry's code, and may be long.
+ */
+function moduleSyntaxProblem(entry: ScriptBundleEntry, parse: CodeTools["parse"]): CodeSourceDiagnostic | null {
+  const define = entry.source.search(/^export function __define\(/m);
+  const above = entry.source.slice(0, define).split("\n").length - 1;
+  try {
+    parse(entry.source.slice(define));
+    return null;
+  } catch (error) {
+    const { message, loc } = error as Error & { loc?: { line: number; column: number } };
+    const anchor = loc && entry.anchors.find((candidate) => candidate.line === loc.line + above);
+    return {
+      code: "code.syntax",
+      message: `The compiled class does not parse: ${message.replace(/ \(\d+:\d+\)$/, "")}.`,
+      line: anchor?.bodyLine ?? 1,
+      column: loc && anchor ? anchor.bodyColumnMap?.[loc.column] ?? loc.column + 1 : 1,
+    };
+  }
+}
+
 /** Why `parentClassId` cannot be a Code asset's parent, or null. */
 export function codeParentError(parentClassId: string, options: CodeCompileOptions): string | null {
   if (options.codeClassIds.has(parentClassId) || ENGINE_CODE_BASE_CLASSES.includes(parentClassId)) return null;
@@ -267,7 +290,9 @@ export function compileCodeDocumentsWith(
     const valued = applyCodeClassValues(result, analysis.stripped, analysis.extendsName, tools.parse, classValues, editorCode);
     const engineBase = codeEngineBaseOf(parentClassId, options.parentOf);
     diagnostics.push(...[...interfaces.diagnostics, ...valued.diagnostics, ...codeUnreachableMemberDiagnostics(analysis, engineBase)].map((entry) => diagnosticOf(doc.path, entry)));
-    if (valued.entry) bundles.push(valued.entry);
+    const broken = valued.entry && moduleSyntaxProblem(valued.entry, tools.parse);
+    if (broken) diagnostics.push(diagnosticOf(doc.path, broken));
+    else if (valued.entry) bundles.push(valued.entry);
   }
   return { bundles, diagnostics };
 }
