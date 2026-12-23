@@ -218,7 +218,7 @@ describe("shadow flags", () => {
 });
 
 describe("retention", () => {
-  it("keeps an emptied group that drew for a respawn, which reuses its source, until the next load releases it", () => {
+  it("keeps an emptied group that drew for a respawn, which reuses its source, until a load that does not draw it presents", () => {
     const { pool, key, released } = fixture();
     const member = pool.join(key(), "member");
     const source = member.sourceMesh;
@@ -230,7 +230,15 @@ describe("retention", () => {
     expect(pool.diagnostics()).toMatchObject({ groups: 1, retained: 0 });
     noteDrawn(respawn);
     respawn.dispose();
-    pool.releaseRetained();
+    // The next load joins it again (a level restart, its spawn warm-up), so its end leaves it for respawns.
+    pool.expireRetained();
+    const staged = pool.join(key(), "staged");
+    noteDrawn(staged);
+    staged.dispose();
+    pool.releaseExpired();
+    expect([source.isDisposed(), pool.diagnostics().retained]).toEqual([false, 1]);
+    pool.expireRetained();
+    pool.releaseExpired();
     expect([source.isDisposed(), released, pool.diagnostics().retained]).toEqual([true, ["box"], 0]);
   });
 

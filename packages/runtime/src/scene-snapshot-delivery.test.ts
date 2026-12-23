@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
 import { snapshotFloatCount, type CommandMessage } from "@haptic/bridge";
 import { readActorSlot } from "@haptic/bridge/read-actor-slot";
 import { createInProcessRuntime } from "./driver";
@@ -32,6 +32,38 @@ describe("Scene batch snapshot delivery", () => {
     available = true;
     delivery.flush();
     expect(sent).toEqual([{ type: "sceneLayerRealized", layerId: "retained", layerLoadId: 1 }]);
+  });
+  it("keeps a Layer Component's layer marker through Clear Scene Layers and drops the others", async () => {
+    let available = false;
+    const sent: CommandMessage[] = [];
+    const received: CommandMessage[] = [];
+    const delivery = createSceneSnapshotDelivery({ publishSnapshot: () => available, send: (command) => sent.push(command) });
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sceneLayerLibrary: { hud: createDefaultSceneLayer() },
+      playScene: { ...createDefaultScene(), actors: [createActor("enemy", "Enemy", {
+        components: [{ id: "bar", classId: "LayerComponent", properties: { layerAssetGuid: "hud", drawSize: [100, 20] } }] })] },
+      onCommand: (command) => { received.push(command); delivery.receive(command); } });
+    try {
+      await runtime.realizePlayWorld();
+      runtime.start();
+      const loose = runtime.createSceneLayer("hud")!;
+      const hosted = runtime.getWorld().getSceneLayers().find((layer) => layer.ownerComponent)!;
+      expect(received.flatMap((command) => command.type === "sceneLayerRealized" ? [command.layerId] : [])).toEqual([hosted.guid, loose.guid]);
+      runtime.clearSceneLayers();
+      expect(runtime.getWorld().getSceneLayers()).toEqual([hosted]);
+      // A clear alone, with no removal before it, drops a layer nothing hosts.
+      delivery.receive({ type: "sceneLayerRealized", layerId: "loose", layerLoadId: 9 });
+      delivery.receive({ type: "sceneLayerClear" });
+      available = true;
+      delivery.flush();
+      expect(sent.flatMap((command) => command.type === "sceneLayerRealized" ? [command.layerId] : [])).toEqual([hosted.guid]);
+      // Its component removing it still drops a marker that waits.
+      available = false;
+      delivery.receive({ type: "sceneLayerRealized", layerId: hosted.guid, layerLoadId: 10 });
+      delivery.receive({ type: "sceneLayerRemove", layerId: hosted.guid });
+      available = true;
+      delivery.flush();
+      expect(sent.filter((command) => command.type === "sceneLayerRealized")).toHaveLength(1);
+    } finally { runtime.stop(); }
   });
   it("holds the batch until a resized transport accepts the complete authored pose", async () => {
     const events: Array<string | number> = [];

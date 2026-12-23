@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultSceneSettings, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultSceneLayer, createDefaultSceneSettings, type SerializedScene } from "@haptic/core";
 import { createInProcessRuntime } from "./driver";
 import { RuntimeParticles } from "./runtime-particles";
 
@@ -21,7 +21,7 @@ function send(particles: RuntimeParticles, command: CommandMessage): CommandMess
 
 describe("RuntimeParticles", () => {
   it("gives every Play a newer generation and none to assignments and Stops that do not play", () => {
-    const particles = new RuntimeParticles();
+    const particles = new RuntimeParticles(() => false);
     expect(send(particles, assign("a"))).toMatchObject({ generation: 1 });
     expect(send(particles, assign("b", false))).not.toHaveProperty("generation");
     expect(send(particles, playing(true, "b"))).toMatchObject({ generation: 2 });
@@ -33,7 +33,7 @@ describe("RuntimeParticles", () => {
   });
 
   it("ends playback on a current report and ignores one an earlier Play made stale", () => {
-    const particles = new RuntimeParticles();
+    const particles = new RuntimeParticles(() => false);
     send(particles, assign("a"));
     send(particles, assign("b"));
     expect(particles.isPlaying("actor")).toBe(true);
@@ -56,7 +56,7 @@ describe("RuntimeParticles", () => {
   });
 
   it("forgets cleared components and every component with each Scene load after the first", () => {
-    const particles = new RuntimeParticles();
+    const particles = new RuntimeParticles(() => false);
     send(particles, { type: "activeScene", sceneAssetGuid: "boot", sceneLoadId: 1 });
     send(particles, assign("a"));
     send(particles, { ...assign("a"), particleSystemGuid: null });
@@ -135,6 +135,43 @@ describe("particle playback reports in the runtime", () => {
       generation, reason: "failed" });
     expect(finishedLogs(commands)).toEqual(["Finished:false"]);
     runtime.stop();
+  });
+
+  it.each(["test", "next"])("keeps the playback and parameters of a Scene Layer that stays through a change to %s, and no Scene actor's", async (target) => {
+    const commands: CommandMessage[] = [];
+    const hud = { ...createDefaultSceneLayer(), actors: [createActor("fire", "Fire", { classId: "HudFire",
+      components: [{ id: "sparks", classId: "ParticleComponent", properties: { particleSystemGuid: "system", playOnStart: true } }] })] };
+    const quiet = particleScene();
+    quiet.actors[0]!.components[0]!.properties.playOnStart = false;
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: particleScene(), playSceneGuid: "test",
+      sceneLibrary: { next: quiet }, sceneLayerLibrary: { hud },
+      onCommand: (command) => commands.push(command) });
+    await runtime.loadScripts([{ assetGuid: "hud-script", classId: "HudFire", parentClassId: "SceneLayerActor", anchors: [],
+      source: 'export function onParticlesFinished(ctx) { ctx.log("log", "Finished", ctx.args.reason); }',
+      entryPoints: [{ name: "onParticlesFinished", event: "onParticlesFinished", isAsync: false, componentId: "sparks" }] }]);
+    const particles = (runtime as unknown as { particles: RuntimeParticles }).particles;
+    const state = (actorGuid: string) => { const { guid } = runtime.getWorld().findActor(actorGuid)!.components[0]!;
+      return { playing: particles.isPlaying(actorGuid, guid), rate: particles.value(actorGuid, guid, "Rate") }; };
+    try {
+      await runtime.realizePlayWorld();
+      runtime.start();
+      const layer = runtime.createSceneLayer("hud")!;
+      await vi.waitFor(() => { runtime.tick(); expect(runtime.getWorld().findActor(`${layer.guid}:fire`)).toBeDefined(); });
+      const fire = `${layer.guid}:fire`;
+      for (const guid of [fire, "emitter"]) particles.setValue(guid, runtime.getWorld().findActor(guid)!.components[0]!.guid, "Rate", [7]);
+      expect([state(fire), state("emitter")]).toEqual([{ playing: true, rate: [7] }, { playing: true, rate: [7] }]);
+      const slot = commands.flatMap((command) => command.type === "assignParticle" && command.actorGuid === fire ? [command] : []).at(-1)!;
+      await runtime.changeSceneAsync(target);
+      runtime.tick();
+      expect(state(fire)).toEqual({ playing: true, rate: [7] });
+      // The next Scene's actor of the same guid starts from nothing: only the reloaded one has Play on Start.
+      expect(state("emitter")).toEqual({ playing: target === "test", rate: undefined });
+      runtime.applyParticlePlaybackEnded({ type: "particlePlaybackEnded", actorGuid: fire, componentId: slot.componentId,
+        generation: lastPlay(commands.filter((command) => "actorGuid" in command && command.actorGuid === fire)), reason: "finished" });
+      runtime.tick();
+      expect(state(fire).playing).toBe(false);
+      expect(finishedLogs(commands)).toEqual(["Finished"]);
+    } finally { runtime.stop(); }
   });
 
   it("finds the reporting actor by its guid without walking the world, and never a destroyed one", async () => {

@@ -26,6 +26,12 @@ export class RuntimeParticles {
   /** Runtime parameter values by component (`valueKey`), then name. */
   private readonly values = new Map<string, Map<string, number[]>>();
   private readonly warnedNames = new Set<string>();
+  /** Whether an actor stays through a Scene load with its slot: a live Scene Layer's. */
+  private readonly stays: (actorGuid: string) => boolean;
+
+  constructor(stays: (actorGuid: string) => boolean) {
+    this.stays = stays;
+  }
 
   /** The session's parameter catalog (`load`, `loadSceneContent`); values already set are kept. */
   replaceCatalog(catalog: ParticleParameterCatalog | undefined): void {
@@ -104,11 +110,11 @@ export class RuntimeParticles {
         if (command.playing && command.generation !== undefined) state.generation = command.generation;
       }
     } else if (command.type === "activeScene") {
-      // The render host retires every particle system for every Scene load after the boot Scene's, the same Scene
-      // loaded again (a level restart) included.
+      // The render host retires every Scene actor's particle systems for every Scene load after the boot Scene's, the
+      // same Scene loaded again (a level restart) included. Those of a Scene Layer that stays play on.
       if (this.activeSceneLoadId !== undefined && command.sceneLoadId !== this.activeSceneLoadId) {
-        this.byActor.clear();
-        this.values.clear();
+        for (const guid of this.byActor.keys()) if (!this.stays(guid)) this.byActor.delete(guid);
+        for (const key of this.values.keys()) if (!this.stays(key.slice(0, key.indexOf("\n")))) this.values.delete(key);
       }
       this.activeSceneLoadId = command.sceneLoadId;
     }
