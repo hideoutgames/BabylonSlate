@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { extractGltfCollisionMesh } from "../glb-geometry";
 import { modelStartsWithCollision, normalizeModelPayload } from "../model-payload";
 import type { ModelSimpleCollider } from "../simple-collision";
-import { boxMesh, capsuleMesh, sceneGlb, turnedMesh, type FixtureNode } from "../test-support/collision-glb";
+import { boxMesh, capsuleMesh, joinedMesh, sceneGlb, towerGlb, turnedMesh, type FixtureMesh, type FixtureNode } from "../test-support/collision-glb";
 import { ONE_BY_ONE_PNG } from "../test-support/glb-fixtures";
 import { encodeGlbJsonBin, splitGlbJsonBin } from "./glb-parse";
 import { namedCollision, takeGltfCollision } from "./gltf-collision";
@@ -150,6 +151,75 @@ describe("collision meshes named in the file", () => {
     delete (json.accessors as Json[])[2]!.bufferView;
     const taken = takeGltfCollision(encodeGlbJsonBin(json, bin), 1);
     expect(taken.colliders).toMatchObject([{ kind: "box", position: [-4, 0, 0], halfExtents: { x: 1, y: 2, z: 3 } }]);
+  });
+});
+
+describe("collision meshes marked in the file", () => {
+  const marked = (collision: unknown, ...meshes: FixtureMesh[]): FixtureNode => ({ name: "Walls", mesh: joinedMesh(...meshes), extras: { collision } });
+
+  /** A collider as "name: kind, smallest corner to largest corner, corners". */
+  const summary = ({ name, kind, position, points, positions }: ModelSimpleCollider): string => {
+    const corners = points?.map(({ x, y, z }) => [x, y, z]) ?? Array.from({ length: positions!.length / 3 }, (_, i) => positions!.slice(i * 3, i * 3 + 3));
+    const reach = (pick: (...values: number[]) => number) => rounded([0, 1, 2].map((axis) => pick(...corners.map((corner) => corner[axis]!)) + position[axis]!)).join(" ");
+    return `${name}: ${kind}, ${reach(Math.min)} to ${reach(Math.max)}, ${corners.length}`;
+  };
+
+  it("makes a hull for each separate part of a convex one, also where parts touch, and triangles of one with a dent", () => {
+    // Metres become centimetres, and X is mirrored; the arm's is where the arm is at rest.
+    expect(takeGltfCollision(towerGlb(), 100).colliders.map(summary)).toEqual([
+      "Arm Collision: generated, -300 300 -50 to -100 400 50, 8",
+      "Walls Collision Part 1: generated, -100 0 -100 to 100 400 100, 8",
+      "Walls Collision Part 2: generated, 0 0 100 to 100 100 300, 8",
+      "Walls Collision Part 3: generated, 300 0 -100 to 400 200 100, 8",
+      "Arch Collision: mesh, -700 0 0 to -400 300 100, 20",
+    ]);
+  });
+
+  it("keeps parts that touch apart in a node that mirrors them, which turns their triangles inside out", () => {
+    // Eight cubes around one point: only the way their inner sides face says which belong together.
+    const cubes = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => boxMesh([1, 1, 1], [x, y, z]))));
+    const parts = colliders([{ ...marked("convex", ...cubes), scale: [-1, 1, 1] }], 1);
+    expect(parts.map(({ points }) => points!.length)).toEqual(Array(8).fill(8));
+    expect(summary(parts[0]!)).toBe("Walls Part 1: generated, -2 -2 -2 to 0 0 0, 8");
+  });
+
+  it("keeps every corner of a finely modelled part, where a hull around a whole mesh is thinned out to 64", () => {
+    const slices = Array.from({ length: 48 }, (_, i) => (i / 48) * 2 * Math.PI);
+    const ring = (y: number) => slices.flatMap((angle) => [Math.cos(angle), y, Math.sin(angle)]);
+    const next = (i: number) => (i + 1) % 48;
+    const drum: FixtureMesh = {
+      positions: [...ring(0), ...ring(2)],
+      indices: slices.flatMap((_, i) => [i, i + 48, next(i), next(i), i + 48, next(i) + 48, 0, i, next(i), 48, next(i) + 48, i + 48]),
+    };
+    expect(colliders([marked("convex", drum)], 1)[0]!.points).toHaveLength(96);
+    expect(colliders([ROCK, { name: "UCX_Rock", mesh: drum }], 1)[0]!.points).toHaveLength(64);
+  });
+
+  it("keeps the triangles of a flat part, but not of a strip without a width that a tool left beside a solid one", () => {
+    const bothSides = (positions: number[]): FixtureMesh => ({ positions, indices: [0, 1, 2, 2, 1, 0] });
+    const plate = bothSides([5, 0, 0, 6, 0, 0, 6, 1, 0]);
+    const strip = bothSides([-1, 1, 1, 0, 1, 1.0001, 1, 1, 1]);
+    expect(colliders([marked("convex", plate)], 1).map(summary)).toEqual(["Walls: mesh, -6 0 0 to -5 1 0, 3"]);
+    // Not quite flat, but physics refuses a hull this thin.
+    const [bent] = colliders([marked("convex", boxMesh([100, 100, 1e-10]))], 1);
+    expect(bent).toMatchObject({ kind: "mesh" });
+    expect(colliders([marked("convex", boxMesh([1, 1, 1]), strip, plate)], 1).map(summary)).toEqual([
+      "Walls Part 1: generated, -1 -1 -1 to 1 1 1, 8", "Walls Part 2: mesh, -6 0 0 to -5 1 0, 3",
+    ]);
+  });
+
+  it("leaves out triangles that rounding would flatten, which physics refuses", () => {
+    // 1000.0001 has more digits than the seven that are kept.
+    const thin: FixtureMesh = { positions: [1000, 0, 0, 1000, 1, 0, 1000.0001, 0.5, 0, 1000, 0, 0.5], indices: [0, 1, 2, 0, 1, 3] };
+    const [shape] = takeGltfCollision(sceneGlb([ROCK, marked("mesh", thin)]), 1).colliders;
+    expect(shape!.indices).toHaveLength(3);
+  });
+
+  it("reads no other mark, and a mark before a name", () => {
+    for (const collision of ["box", "Convex", "constructor", true, 1, null, ["mesh"]]) {
+      expect(colliders([ROCK, marked(collision, boxMesh([1, 1, 1]))]), JSON.stringify(collision)).toEqual([]);
+    }
+    expect(colliders([ROCK, { ...marked("mesh", boxMesh([1, 1, 1])), name: "UBX_Rock" }])).toMatchObject([{ kind: "mesh", name: "UBX_Rock" }]);
   });
 });
 
@@ -305,6 +375,30 @@ describe("a Model imported from a file with collision meshes", () => {
     const { payload, source } = modelOf(await importRock(sceneGlb([{ name: "USP_Slide", mesh: boxMesh([1, 1, 1]) }, { name: "USP_Frame", mesh: boxMesh([1, 1, 1]) }])));
     expect(payload.simpleColliders).toMatchObject([{ kind: "generated", name: "Generated Collision" }]);
     expect(source.meshes).toHaveLength(2);
+  });
+
+  it("takes marked ones out of a file with nothing else to draw, where such names would mean nothing", async () => {
+    const mark = { extras: { collision: "convex" } };
+    const results = await importRock(sceneGlb([{ ...ROCK, ...mark }]));
+    expect(results.map(({ type }) => type)).toEqual(["Model"]);
+    const { payload, source } = modelOf(results);
+    expect(payload).toMatchObject({ simpleColliders: [{ kind: "generated", name: "Rock" }], materialSlots: [], occluder: null });
+    expect(source.meshes).toBeUndefined();
+    expect(modelOf(await importRock(sceneGlb([{ ...ROCK, ...mark }, { name: "UBX_Rock", mesh: boxMesh([1, 1, 1]) }]))).source.meshes).toHaveLength(1);
+  });
+
+  it("imports a file of Tile3D's as the same file without collision, but for its colliders", async () => {
+    const marked = await importRock(towerGlb());
+    const plain = await importRock(towerGlb({ collision: false }));
+    // The clip moves the arm alone: its collision, a child, makes no Skeleton of it.
+    expect(marked.map(({ type }) => type)).toEqual(["Model", "Material", "Animation"]);
+    const comparable = ([model, ...others]: ImportResult[]) => {
+      const text = JSON.stringify([{ ...model!.payload, simpleColliders: [], fileCollision: true }, ...others]);
+      return JSON.parse([model!, ...others].reduce((all, { guid }, i) => all.replaceAll(guid, `guid ${i}`), text)) as unknown;
+    };
+    expect(comparable(marked)).toEqual(comparable(plain));
+    const drawn = ([model]: ImportResult[]) => extractGltfCollisionMesh(model!.chunks[0]!.data);
+    expect(drawn(marked)).toEqual(drawn(plain));
   });
 
   it("imports a file without collision byte for byte as before, with the generated hull", async () => {

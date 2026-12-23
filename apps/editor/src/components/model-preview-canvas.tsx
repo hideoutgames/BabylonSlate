@@ -322,7 +322,7 @@ export function ModelPreviewCanvas({
           `model-collider:${collider.id}_overlay`,
           simpleColliderToPhysicsShape(collider) as ColliderShape,
           undefined,
-          { pickable: true },
+          { pickable: true, bends: true },
         );
         visual.parent = host.mesh;
         visual.metadata = {

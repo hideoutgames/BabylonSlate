@@ -27,7 +27,7 @@ import { m, metrePoint, stressPoint, zonePoint, type FeatureTestZoneId } from ".
 
 /**
  * Physics area: rigid bodies (dynamic, kinematic, static, damping, negative
- * gravity), every 3D collider shape, collision layers, a trigger, constraints
+ * gravity), every 3D collider shape, Models with collision from their files, collision layers, a trigger, constraints
  * of every kind, ragdolls, a blocking volume and scripted Movement walkers in
  * the Physics and Constraints and Movement zones, plus the `FT_Stress` body
  * pile. Classes: `FT_PhysWalker`, `FT_PhysBodyWalker`, `FT_PhysFlyer`, `FT_PhysLaunchPad`,
@@ -843,28 +843,41 @@ async function saveTickMeter(ctx: FeatureTestContext, palette: Palette): Promise
   return { ref, components };
 }
 
+/** Where `cabin-fence` stands (zone-local metres) and how large: its lower rail is 0.4 to 0.8 m up, 0.2 m thick. */
+const FENCE = { x: 9.7, z: 7.5, scale: 4 } as const;
+
 /**
  * Where `FT_PhysQueryProbe` looks (zone-local metres): straight down onto the Ramp Bumper (a static box whose top is
- * 0.6 m up) and onto the Collision Mesh Present (the box of its lid's `UBX_` mesh), and around the Dynamic Stack, whose 15 boxes have not moved yet when Begin Play runs.
+ * 0.6 m up) and onto the Collision Mesh Present (the box of its lid's `UBX_` mesh), across the Collision Parts Fence
+ * under and at its lower rail, and around the Dynamic Stack, whose 15 boxes have not moved yet when Begin Play runs.
  */
 const QUERY = {
   bumper: { x: -2.4, z: -7.5, top: 0.6, from: 3, to: -1 },
   // `present-a-cube`'s lid reaches 0.5707 m, drawn three times as large; half a metre aside is clear of the crate on it.
   present: { x: 3.5, z: -4, scale: 3, lid: 0.5707, aside: 0.5, from: 3, to: 1 },
+  fence: { under: 0.2, rail: 0.6, reach: 1, thickness: 0.2 },
   stack: { center: [-8, 1.9, 0] as Vec3, halfSize: [2.2, 1.9, 0.4] as Vec3, boxes: 15 },
 } as const;
 
 /**
  * Physics queries in Play, checked on Begin Play: Line Trace down onto the static Ramp Bumper (Static channel) hits it
- * at its top, Distance 2.4 m, and onto the Collision Mesh Present, whose collision came from its file; Box Overlap Actors around the Dynamic Stack (Dynamic channel) counts its 15 boxes. It
- * prints a line the scene check requires. Logic only: it draws nothing.
+ * at its top, Distance 2.4 m, and onto the Collision Mesh Present, whose collision came from its file; the Collision
+ * Parts Fence, whose collision did too, is free under its lower rail and solid at it; Box Overlap Actors around the
+ * Dynamic Stack (Dynamic channel) counts its 15 boxes. It prints a line the scene check requires. Logic only: it draws
+ * nothing.
  */
 async function saveQueryProbe(ctx: FeatureTestContext): Promise<PlacedClass> {
   const point = (x: number, y: number, z: number) => {
     const [px, py, pz] = zonePoint("physics", [x, y, z]);
     return { x: px, y: py, z: pz };
   };
-  const { bumper, present, stack } = QUERY;
+  const { bumper, present, fence, stack } = QUERY;
+  const acrossFence = (height: number) => ({
+    "default:start": point(FENCE.x, height, FENCE.z + fence.reach),
+    "default:end": point(FENCE.x, height, FENCE.z - fence.reach),
+    "default:channel": "Static",
+    "default:drawDebug": false,
+  });
   const graph = classGraph({
     actorDefaults: { eventTick: "disabled" },
     nodes: [
@@ -894,6 +907,16 @@ async function saveQueryProbe(ctx: FeatureTestContext): Promise<PlacedClass> {
         "default:expected": Math.round((present.from - present.lid * present.scale) * 100),
         "default:message": "Line Trace did not hit the Collision Mesh Present on the box its file gives its lid",
       }),
+      gNode("fence-under", "physics.lineTrace", 240, 1200, acrossFence(fence.under)),
+      gNode("fence-free", "boolean.not", 500, 1500),
+      gNode("assert-free", "debug.assert", 500, 1200, { "default:message": "The Collision Parts Fence is closed under its lower rail" }),
+      gNode("fence-rail", "physics.lineTrace", 760, 1200, acrossFence(fence.rail)),
+      gNode("rail-cm", "math.mul", 1020, 1500, { "default:b": 100 / m(1) }),
+      gNode("rail-rounded", "math.round", 1260, 1500),
+      gNode("assert-rail", "debug.assertEqual", 1280, 1200, {
+        "default:expected": Math.round((fence.reach - fence.thickness / 2) * 100),
+        "default:message": "Line Trace did not hit the Collision Parts Fence at its lower rail",
+      }),
       gNode("overlap", "physics.boxOverlap", 1020, 0, {
         "default:center": point(...stack.center),
         "default:halfSize": { x: m(stack.halfSize[0]), y: m(stack.halfSize[1]), z: m(stack.halfSize[2]) },
@@ -910,7 +933,11 @@ async function saveQueryProbe(ctx: FeatureTestContext): Promise<PlacedClass> {
       gExec("assert-hit", "assert-distance"),
       gExec("assert-distance", "present-trace"),
       gExec("present-trace", "assert-present"),
-      gExec("assert-present", "overlap"),
+      gExec("assert-present", "fence-under"),
+      gExec("fence-under", "assert-free"),
+      gExec("assert-free", "fence-rail"),
+      gExec("fence-rail", "assert-rail"),
+      gExec("assert-rail", "overlap"),
       gExec("overlap", "assert-overlap"),
       gExec("assert-overlap", "heard"),
       gWire("trace", "hit", "assert-hit", "condition"),
@@ -920,6 +947,11 @@ async function saveQueryProbe(ctx: FeatureTestContext): Promise<PlacedClass> {
       gWire("present-trace", "distance", "present-cm", "a"),
       gWire("present-cm", "out", "present-rounded", "in"),
       gWire("present-rounded", "out", "assert-present", "actual"),
+      gWire("fence-under", "hit", "fence-free", "in"),
+      gWire("fence-free", "out", "assert-free", "condition"),
+      gWire("fence-rail", "distance", "rail-cm", "a"),
+      gWire("rail-cm", "out", "rail-rounded", "in"),
+      gWire("rail-rounded", "out", "assert-rail", "actual"),
       gWire("overlap", "count", "assert-overlap", "actual"),
     ],
   });
@@ -1149,6 +1181,19 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
         body: { mass: 0.5 },
       }));
   }
+
+  // Collision from the file, a hull for each part: the fence's posts and rails touch, and still the small ball rolls
+  // down the ramp and under the rails. The large one stops at them.
+  const { x: fenceX, z: fenceZ, scale: fenceScale } = FENCE;
+  label("collision-parts", fenceX, fenceZ, "Collision Parts");
+  // The file's fence stands 0.55 m beside and 0.95 m before its origin.
+  add(actor("ft-phys-fence", "Collision Parts Fence", tf(at(round(fenceX - 0.55 * fenceScale), 0, round(fenceZ - 0.95 * fenceScale)), { scale: [fenceScale, fenceScale, fenceScale] }), [
+    meshComp("ft-phys-fence-mesh", "box", { collision: "simple", assetGuid: requireRef(ctx.assets.models["cabin-fence"], "the cabin-fence Model") }),
+  ]));
+  add(staticBlock("ft-phys-fence-ramp", "Fence Ramp", at(fenceX, 0.43, fenceZ + 2.4), [2.4, 0.1, 2.4], { rotationDeg: [-20, 0, 0], materialGuid: palette.surface }));
+  add(ball("ft-phys-fence-ball-small", "Small Fence Ball", at(fenceX - 0.6, 0.9, fenceZ + 3), 0.15, { materialGuid: palette.emissive }));
+  add(ball("ft-phys-fence-ball-large", "Large Fence Ball", at(fenceX + 0.6, 1.1, fenceZ + 3), 0.35, { materialGuid: palette.instance }));
+  add(staticBlock("ft-phys-fence-stop", "Fence Ball Stop", at(fenceX, 0.15, fenceZ - 1.7), [3, 0.3, 0.2]));
 }
 
 // ---------------------------------------------------------------------------
