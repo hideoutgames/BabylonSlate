@@ -552,6 +552,8 @@ export type GraphPasteResult = { nodes: CanvasNode[]; edges?: Edge[]; notice?: s
 const NOTICE_MS = 4000;
 /** A stable default, so the menu and key handlers do not rebuild every render. */
 const NO_HIDDEN_TOOLBAR_ACTIONS: NonNullable<GraphEditorProps["hiddenToolbarActions"]> = [];
+/** One object: XYFlow renders every wire when this changes. */
+const DEFAULT_EDGE_OPTIONS: DefaultEdgeOptions = { type: "default" };
 const REPLACED_WIRE_NOTICE = "Replaced the existing wire. Use a Sequence to run several.";
 /**
  * A pin to connect and the empty canvas (the pane element itself, which also holds the nodes) handle their own
@@ -1517,7 +1519,7 @@ function GraphEditorCanvas({
   onPinSelect,
   nodeTypes: nodeTypesProp,
   edgeTypes,
-  defaultEdgeOptions = { type: "default" },
+  defaultEdgeOptions = DEFAULT_EDGE_OPTIONS,
   nodesDraggable: nodesDraggableProp,
   toolbarExtra,
   selectedAttachmentId = null,

@@ -128,6 +128,8 @@ import { SCRIPT_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 const DATA_TREE_KINDS = ["data-tree"] as const;
 const NO_SUBSCRIBE = () => () => {};
 const ANIM_PALETTE_NODES = animPaletteNodes();
+/** One object: the canvas renders every wire when this changes. */
+const TRANSITION_EDGE_OPTIONS = { type: "animTransition" };
 
 const VARIABLE_TYPES = [
   "bool",
@@ -888,9 +890,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
           defaultZoom={defaultZoom}
           sessionViewport={sessionViewport}
           onSessionViewportChange={onSessionViewportChange}
-          defaultEdgeOptions={{
-            type: "animTransition",
-          }}
+          defaultEdgeOptions={TRANSITION_EDGE_OPTIONS}
           diagnostics={graphDiagnostics}
           selectedNodeId={selectedId ?? undefined}
           selectedEdgeId={selectedEdgeId}
