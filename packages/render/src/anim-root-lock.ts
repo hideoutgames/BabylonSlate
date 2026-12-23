@@ -26,7 +26,7 @@ export interface RootLock {
 }
 
 const LOADER_ROOTS: ReadonlySet<string> = new Set(["__root__", "__fbx_root__"]);
-const locks = new WeakMap<PoseClip, Map<string, RootLock | null>>();
+const locks = new WeakMap<PoseClip, Map<string, RootLock[] | null>>();
 
 interface NamedNode {
   name?: unknown;
@@ -45,54 +45,59 @@ function parentRotation(node: NamedNode): Quaternion {
   return out;
 }
 
-/** The lock of `bone` in `clip`, worked out once per clip and bone; null when the clip does not move the bone. */
-export function rootLockOf(clip: PoseClip, bone: string, samplePoseTrack: TrackSampler): RootLock | null {
+/**
+ * The locks of `bone` in `clip` by channel, worked out once per clip and bone; null when the clip does not move the
+ * bone. A clip several Models of one actor share has a lock for each Model's bone.
+ */
+export function rootLocksOf(clip: PoseClip, bone: string, samplePoseTrack: TrackSampler): RootLock[] | null {
   let byBone = locks.get(clip);
   if (!byBone) {
     byBone = new Map();
     locks.set(clip, byBone);
   }
-  if (byBone.has(bone)) return byBone.get(bone)!;
-  let position = -1;
-  let rotation = -1;
-  let target: NamedNode | null = null;
+  const known = byBone.get(bone);
+  if (known !== undefined) return known;
+  const targets = new Map<NamedNode, { position: number; rotation: number }>();
   clip.channels.forEach((channel, i) => {
     const node = channel.binding.target as NamedNode | null;
     if (!node || node.name !== bone || channel.path.length !== 1) return;
-    if (channel.path[0] === "position" && channel.track.components === 3) position = i;
-    if (channel.path[0] === "rotationQuaternion" && channel.track.quaternion) rotation = i;
-    target = node;
+    const found = targets.get(node) ?? { position: -1, rotation: -1 };
+    if (channel.path[0] === "position" && channel.track.components === 3) found.position = i;
+    if (channel.path[0] === "rotationQuaternion" && channel.track.quaternion) found.rotation = i;
+    targets.set(node, found);
   });
-  if (!target || (position < 0 && rotation < 0)) {
-    byBone.set(bone, null);
-    return null;
+  const byChannel: RootLock[] = [];
+  for (const [target, { position, rotation }] of targets) {
+    const first = new Float64Array(4);
+    const firstPosition = Vector3.Zero();
+    const firstRotation = Quaternion.Identity();
+    if (position >= 0) {
+      const track = clip.channels[position]!.track;
+      samplePoseTrack(track, track.frames[0] ?? clip.from, first);
+      firstPosition.set(first[0]!, first[1]!, first[2]!);
+    }
+    if (rotation >= 0) {
+      const track = clip.channels[rotation]!.track;
+      samplePoseTrack(track, track.frames[0] ?? clip.from, first);
+      firstRotation.set(first[0]!, first[1]!, first[2]!, first[3]!).normalize();
+    }
+    const parent = parentRotation(target);
+    const firstModel = parent.multiply(firstRotation);
+    const lock: RootLock = {
+      position,
+      rotation,
+      firstPosition,
+      firstRotation,
+      parent,
+      parentInverse: Quaternion.Inverse(parent),
+      firstModelInverse: Quaternion.Inverse(firstModel),
+    };
+    if (position >= 0) byChannel[position] = lock;
+    if (rotation >= 0) byChannel[rotation] = lock;
   }
-  const first = new Float64Array(4);
-  const firstPosition = Vector3.Zero();
-  const firstRotation = Quaternion.Identity();
-  if (position >= 0) {
-    const track = clip.channels[position]!.track;
-    samplePoseTrack(track, track.frames[0] ?? clip.from, first);
-    firstPosition.set(first[0]!, first[1]!, first[2]!);
-  }
-  if (rotation >= 0) {
-    const track = clip.channels[rotation]!.track;
-    samplePoseTrack(track, track.frames[0] ?? clip.from, first);
-    firstRotation.set(first[0]!, first[1]!, first[2]!, first[3]!).normalize();
-  }
-  const parent = parentRotation(target);
-  const firstModel = parent.multiply(firstRotation);
-  const lock: RootLock = {
-    position,
-    rotation,
-    firstPosition,
-    firstRotation,
-    parent,
-    parentInverse: Quaternion.Inverse(parent),
-    firstModelInverse: Quaternion.Inverse(firstModel),
-  };
-  byBone.set(bone, lock);
-  return lock;
+  const found = byChannel.length > 0 ? byChannel : null;
+  byBone.set(bone, found);
+  return found;
 }
 
 const travel = new Vector3();

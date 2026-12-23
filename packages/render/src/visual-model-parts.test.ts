@@ -4,6 +4,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeParentedAnimatedTriangleGlb } from "./glb-test-fixtures";
+import { applyAnimStateToScene, sceneAnimHostFromBinding, type MissingAnimClip } from "./anim-apply";
 import * as modelContainer from "./model-container";
 import * as visualFactory from "./snapshot-visual-factory";
 import { applyAssignMesh, applyAssignMaterial, applySetMaterialParameter, createSnapshotSceneBinding, disposeSnapshotBinding, retirePlaySlot, type AssignMeshCommand } from "./snapshot-apply";
@@ -286,5 +287,103 @@ describe("Play multipart model publication", () => {
       expect(triangles.length).toBeGreaterThan(0);
       for (const mesh of triangles) expect(mesh.material).toBe(materials.get("m2"));
     } finally { disposeSnapshotBinding(f.binding); f.scene.dispose(); }
+  });
+});
+
+describe("clips shared by the parts of one actor", () => {
+  /** `body` owns Walk (its part node rises from 0 to 1); `cloth` owns Sway and plays the body's Walk by name. */
+  function sharedFixture() {
+    const f = fixture();
+    f.binding.modelSources = new Map([
+      ["body", installAssetBytes(encodeParentedAnimatedTriangleGlb("Walk"))],
+      ["cloth", installAssetBytes(encodeParentedAnimatedTriangleGlb("Sway"))],
+    ]);
+    f.binding.modelClipAnimationGuids = new Map([["body", new Map([["Walk", "walk"]])], ["cloth", new Map([["Sway", "sway"]])]]);
+    f.binding.retargetAnimationLoads = new Map([
+      ["cloth", [{ animationGuid: "walk", sourceModelGuid: "body", clipName: "Walk", bindByName: true }]],
+    ]);
+    return f;
+  }
+  const missing: MissingAnimClip[] = [];
+  function pose(f: ReturnType<typeof fixture>, layers: Array<{ clip: "Walk" | "Sway"; at: number; weight: number; additive?: boolean; from?: number }>) {
+    missing.length = 0;
+    applyAnimStateToScene(sceneAnimHostFromBinding(f.binding, { onMissingClip: (info) => missing.push(info) }), {
+      type: "animState", slotId: 1, stateId: "s", blendWeights: {}, clipName: layers[0]!.clip, normalisedTime: layers[0]!.at, clipKind: "animation",
+      layers: layers.map(({ clip, at, weight, additive, from }) => ({
+        stateId: "s", clipName: clip, clipAssetGuid: clip.toLowerCase(), clipKind: "animation" as const, normalisedTime: at, weight,
+        ...(additive ? { additive } : {}),
+        ...(from === undefined ? {} : { additiveBase: { clipName: clip, clipAssetGuid: clip.toLowerCase(), normalisedTime: from } }),
+      })),
+    });
+  }
+  /** Each part's animated node height, in the parts' order. */
+  const heights = (f: ReturnType<typeof fixture>) => f.binding.meshes.get(1)!.getChildTransformNodes(false)
+    .filter((node) => node.name === "part").map((node) => Number(node.position.y.toFixed(4)));
+  const assign = async (f: ReturnType<typeof fixture>, first: string, second: string) => {
+    applyAssignMesh(f.scene, f.binding, parts(first, second));
+    await f.binding.slotAnimLoads!.get(1);
+  };
+
+  it.each([["body", "cloth"], ["cloth", "body"], ["body", "body"]])("poses every part that has the clip (%s, %s)", async (first, second) => {
+    const f = sharedFixture();
+    try {
+      await assign(f, first, second);
+      pose(f, [{ clip: "Walk", at: 0.25, weight: 1 }]);
+      expect(heights(f)).toEqual([0.25, 0.25]);
+      pose(f, [{ clip: "Walk", at: 1, weight: 0.5 }]);
+      expect(heights(f)).toEqual([0.5, 0.5]);
+      // An additive layer's change is from the clip's own pose on each part.
+      pose(f, [{ clip: "Walk", at: 0.75, weight: 1, additive: true, from: 0.5 }]);
+      expect(heights(f)).toEqual([0.25, 0.25]);
+      expect(missing).toEqual([]);
+    } finally { disposeSnapshotBinding(f.binding); f.scene.dispose(); }
+  });
+
+  it("rests a part without a clip and blends the others on their own", async () => {
+    const f = sharedFixture();
+    try {
+      await assign(f, "body", "cloth");
+      pose(f, [{ clip: "Sway", at: 0.5, weight: 1 }]);
+      expect(heights(f)).toEqual([0, 0.5]);
+      pose(f, [{ clip: "Walk", at: 1, weight: 0.5 }, { clip: "Sway", at: 0.5, weight: 0.5 }]);
+      expect(heights(f)).toEqual([0.5, 0.75]);
+      expect(missing).toEqual([]);
+    } finally { disposeSnapshotBinding(f.binding); f.scene.dispose(); }
+  });
+
+  it("keeps a clip that a part lists twice apart, so no published clip drives one property twice", async () => {
+    const f = sharedFixture();
+    const row = f.binding.retargetAnimationLoads!.get("cloth")![0]!;
+    f.binding.retargetAnimationLoads = new Map([["cloth", [row, row]]]);
+    try {
+      await assign(f, "body", "cloth");
+      const walks = f.binding.slotPoseClips!.get(1)!.filter((clip) => clip.name === "Walk");
+      expect(walks).toHaveLength(2);
+      for (const { channels } of walks) {
+        expect(new Set(channels.map((channel) => channel.binding.target)).size).toBe(channels.length);
+      }
+      pose(f, [{ clip: "Walk", at: 0.25, weight: 1 }]);
+      expect(heights(f)).toEqual([0.25, 0.25]);
+    } finally { disposeSnapshotBinding(f.binding); f.scene.dispose(); }
+  });
+
+  it.each([0, 1])("keeps posing the other part when part %i goes, and both again once it is back", async (gone) => {
+    const f = sharedFixture();
+    try {
+      await assign(f, "body", "cloth");
+      pose(f, [{ clip: "Walk", at: 0.25, weight: 1 }]);
+      const roots = f.binding.meshes.get(1)!.getChildMeshes(true);
+      expect(roots).toHaveLength(2);
+      const kept = roots[1 - gone]!.getChildTransformNodes(false).find((node) => node.name === "part")!;
+      const lost = roots[gone]!.getChildTransformNodes(false).find((node) => node.name === "part")!;
+      roots[gone]!.dispose();
+      pose(f, [{ clip: "Walk", at: 0.75, weight: 1 }]);
+      expect(kept.position.y).toBeCloseTo(0.75, 6);
+      expect(lost.position.y).toBeCloseTo(0.25, 6);
+      await assign(f, "cloth", "body");
+      pose(f, [{ clip: "Walk", at: 0.5, weight: 1 }]);
+      expect(heights(f)).toEqual([0.5, 0.5]);
+    } finally { disposeSnapshotBinding(f.binding); f.scene.dispose(); }
+    expect(f.binding.slotPoseClips?.size ?? 0).toBe(0);
   });
 });

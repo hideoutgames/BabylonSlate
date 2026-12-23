@@ -63,4 +63,26 @@ describe("root motion lock", () => {
     expect(nodes.hips.position.z).toBeCloseTo(1.5, 6);
     expect(Math.abs(Quaternion.Dot(nodes.hips.rotationQuaternion!, Quaternion.Identity()))).toBeCloseTo(1, 6);
   });
+
+  it("holds the root bone of every part a shared clip poses, each in its own Model's axes", () => {
+    // A second part whose Armature is not turned: the same bone's ground is its X and Z.
+    const loader = new TransformNode("__root__", scene);
+    const hips = new TransformNode("hips", scene);
+    hips.parent = loader;
+    hips.rotationQuaternion = Quaternion.Identity();
+    const walk = travelClip();
+    const position = new Animation("walk-position", "position", 30, Animation.ANIMATIONTYPE_VECTOR3);
+    position.setKeys([{ frame: 0, value: new Vector3(0, 1, 0) }, { frame: 30, value: new Vector3(3, 1.5, 2) }]);
+    const group = new AnimationGroup("walk", scene);
+    group.addTargetedAnimation(position, hips);
+    const other = bindPoseClip(group, "walk");
+    const channels = [...walk.channels, ...other.channels];
+    const clips: PoseClip[] = [{ ...walk, channels, keyHints: new Int32Array(channels.length) }];
+    applyPose(poseRigFor(clips), 1, clips, [30], [1], { masks: [], blends: [], modifiers: [], rootLock: ["hips"] });
+    expect(nodes.hips.position.y).toBeCloseTo(0, 6);
+    expect(nodes.hips.position.z).toBeCloseTo(1.5, 6);
+    expect(hips.position.x).toBeCloseTo(0, 6);
+    expect(hips.position.y).toBeCloseTo(1.5, 6);
+    expect(hips.position.z).toBeCloseTo(0, 6);
+  });
 });

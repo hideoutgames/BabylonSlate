@@ -24,7 +24,7 @@ import {
   type BoneNode,
 } from "./anim-bone-modifiers";
 import { applySpringBones } from "./anim-spring-bones";
-import { holdRoot, rootLockOf } from "./anim-root-lock";
+import { holdRoot, rootLocksOf } from "./anim-root-lock";
 import { applyFootPlacement, sceneOfNode } from "./anim-foot-placement";
 
 /**
@@ -620,7 +620,7 @@ export interface PoseLayering {
   readonly modifiers: readonly AnimBoneModifier[];
   /** Per clip: present when it plays additively (Apply Additive), with the pose its change is from. */
   readonly additive?: ArrayLike<PoseAdditive | undefined>;
-  /** Per clip: its root motion bone, which it holds in place across the ground (`rootLockOf`). */
+  /** Per clip: its root motion bone, which it holds in place across the ground (`rootLocksOf`). */
   readonly rootLock?: ArrayLike<string | undefined>;
 }
 
@@ -947,7 +947,7 @@ export function applyPose(
     const hints = clip.keyHints;
     // A root motion clip holds its root bone in place across the ground; the actor moves instead.
     const lockBone = layering?.rootLock?.[l];
-    const lock = lockBone ? rootLockOf(clip, lockBone, samplePoseTrack) : null;
+    const locks = lockBone ? rootLocksOf(clip, lockBone, samplePoseTrack) : null;
     for (let i = 0; i < indices.length; i++) {
       const index = indices[i]!;
       if (index < 0) continue;
@@ -956,6 +956,7 @@ export function applyPose(
       if (!(w > 0)) continue;
       const at = index * STRIDE;
       const n = components[index]!;
+      const lock = locks?.[i];
       if (stamps[index] !== generation) {
         // The first clip on this property samples straight into it.
         stamps[index] = generation;
