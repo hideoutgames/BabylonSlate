@@ -53,6 +53,14 @@ describe("normalizeModelSimpleColliders", () => {
       halfExtents: { x: 50, y: 50, z: 50 },
     });
   });
+
+  it("keeps the whole triangles of a mesh and drops those that name a point there is not", () => {
+    const points = [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }];
+    const mesh = (indices: unknown) => normalizeModelSimpleColliders([{ kind: "mesh", id: "a", points, indices }])[0];
+    expect(mesh([0, 1, 2, 0, 1, 3, 2, 1, 0, 0, 1])).toMatchObject({ kind: "mesh", name: "Triangle Mesh", points, indices: [0, 1, 2, 2, 1, 0] });
+    expect(mesh([0, 1, -1, 0, 1.5, 2, "0", 1, 2])!.indices).toEqual([]);
+    expect(mesh(undefined)!.indices).toEqual([]);
+  });
 });
 
 describe("generateSimpleCollisionFromPoints", () => {
@@ -227,5 +235,12 @@ describe("simpleColliderToPhysicsShape", () => {
         height: 1.5,
       }),
     ).toEqual({ kind: "cylinder", radius: 0.5, height: 1.5 });
+  });
+
+  it("hands a mesh to physics as packed triangles", () => {
+    expect(simpleColliderToPhysicsShape({
+      id: "m", name: "Arch", kind: "mesh", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
+      points: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 2, z: 0 }], indices: [0, 1, 2],
+    })).toEqual({ kind: "mesh", positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 2, 0]), indices: new Uint16Array([0, 1, 2]) });
   });
 });

@@ -1,5 +1,5 @@
 /** Triangle lists whose triangles know what they touch, and the separate solids in them. */
-import type { HullVec3 } from "./convex-hull";
+import { convexHullMesh, type HullVec3 } from "./convex-hull";
 import type { GltfTriangles } from "./glb-geometry";
 
 /** A triangle list in which triangles that meet name the same point. */
@@ -64,8 +64,8 @@ function pickTriangles({ points, indices }: TriangleSurface, triangles: Iterable
   return picked;
 }
 
-/** How far the points of a surface reach, from the first of them. */
-function reachOf(points: readonly HullVec3[]): number {
+/** How far some points reach, from the first of them. */
+export function reachOf(points: readonly HullVec3[]): number {
   return points.reduce((far, point) => Math.max(far, length(sub(point, points[0]!))), 0);
 }
 
@@ -86,27 +86,27 @@ export function sturdyTriangles(surface: TriangleSurface, share = 1e-6): Triangl
   return pickTriangles(surface, sturdy);
 }
 
-/**
- * Whether a surface has no dent that `hull`, the corners of the convex hull around it, would fill: then all of them lie
- * on one side of each of its triangles. Dents of less than a hundredth of its size do not count.
- */
-export function followsHull(surface: TriangleSurface, hull: readonly HullVec3[]): boolean {
-  const slack = reachOf(surface.points) * 0.01;
+/** Measures how deep points lie below the surface of the convex hull around `corners`; it is negative for one outside. */
+export function depthInHull(corners: readonly HullVec3[]): (point: HullVec3) => number {
+  const hull = convexHullMesh(corners);
   // The direction a sliver faces is mostly rounding.
-  const { points, indices } = sturdyTriangles(surface, 1e-3);
-  for (let i = 0; i < indices.length; i += 3) {
-    const a = points[indices[i]!]!;
-    const facing = cross(sub(points[indices[i + 1]!]!, a), sub(points[indices[i + 2]!]!, a));
+  const { points, indices } = sturdyTriangles({ points: hull.vertices, indices: hull.indices }, 1e-3);
+  const planes = Array.from({ length: indices.length / 3 }, (_, triangle) => {
+    const [a, b, c] = [0, 1, 2].map((corner) => points[indices[triangle * 3 + corner]!]!) as [HullVec3, HullVec3, HullVec3];
+    const facing = cross(sub(b, a), sub(c, a));
     const size = length(facing);
-    let front = 0, back = 0;
-    for (const corner of hull) {
-      const distance = dot(facing, sub(corner, a)) / size;
-      front = Math.max(front, distance);
-      back = Math.min(back, distance);
-    }
-    if (front > slack && back < -slack) return false;
-  }
-  return true;
+    return { facing, size, height: dot(facing, a) };
+  });
+  return (point) => planes.reduce((least, { facing, size, height }) => Math.min(least, (height - dot(facing, point)) / size), Infinity);
+}
+
+/** The middle of each triangle of a surface. */
+export function triangleMiddles({ points, indices }: TriangleSurface): HullVec3[] {
+  return Array.from({ length: indices.length / 3 }, (_, triangle) => {
+    const corners = [0, 1, 2].map((corner) => points[indices[triangle * 3 + corner]!]!);
+    const middle = (axis: "x" | "y" | "z") => corners.reduce((sum, corner) => sum + corner[axis], 0) / 3;
+    return { x: middle("x"), y: middle("y"), z: middle("z") };
+  });
 }
 
 /** Numbers that belong together (union-find). */

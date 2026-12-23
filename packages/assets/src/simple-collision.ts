@@ -1,15 +1,8 @@
 import { packCollisionTriangleMesh, UNITS_PER_METRE, type CollisionTriangleMesh } from "@haptic/core";
 import { newAssetGuid } from "./guid";
 import { convexHull3d, type HullVec3 } from "./convex-hull";
-import {
-  readGltfPositionBounds,
-  readGltfTriangles,
-  type GltfBounds,
-  type GltfCollisionNode,
-  type GltfTriangles,
-} from "./glb-geometry";
+import { readGltfPositionBounds, readGltfTriangles, type GltfBounds, type GltfTriangles } from "./glb-geometry";
 import { normalizeModelImportScale } from "./model-payload";
-import { followsHull, separateSolids, sturdyTriangles, weldTriangles } from "./triangle-solids";
 
 export type ModelSimpleColliderKind =
   | "box"
@@ -343,42 +336,6 @@ export function cookGeneratedCollisionFromTriangles(
     points.push({ x: positions[index]!, y: positions[index + 1]!, z: positions[index + 2]! });
   }
   return generateSimpleCollisionFromPoints(points, { id: options?.id, name });
-}
-
-/**
- * The most corners a hull somebody shaped keeps, against {@link GENERATED_COLLISION_MAX_POINTS} for one made around a
- * whole model: Havok holds a hull of up to 64 corners exactly and rounds a finer one off by less than thinning it out
- * would.
- */
-const AUTHORED_HULL_MAX_POINTS = 256;
-
-/**
- * The simple colliders of a model's collision nodes, named after them. A "convex" node makes a hull for each of its
- * separate solids, a "mesh" node one collider of its triangles. A solid of a "convex" node that is flat or has a dent
- * after all keeps its triangles too, so nothing ever collides where there is no shape. Each collider stands at the
- * middle of its shape, and with it the Model editor's gizmo.
- */
-export function cookCollisionNodes(nodes: readonly GltfCollisionNode[]): ModelSimpleCollider[] {
-  const colliders: ModelSimpleCollider[] = [];
-  for (const node of nodes) {
-    const surface = weldTriangles(node.triangles);
-    for (const piece of node.kind === "convex" ? separateSolids(surface) : [surface]) {
-      const hull = node.kind === "convex" ? convexHull3d(piece.points, AUTHORED_HULL_MAX_POINTS) : [];
-      const mesh = hull.length >= 4 && followsHull(piece, hull) ? null : sturdyTriangles(piece);
-      const points = mesh?.points ?? hull;
-      if (points.length === 0) continue;
-      const [x, y, z] = boundsBoxFromPoints(points).center;
-      colliders.push({
-        ...createDefaultSimpleCollider(mesh ? "mesh" : "generated", {
-          name: uniqueSimpleColliderName(colliders, node.name),
-        }),
-        position: [x, y, z],
-        points: points.map((point) => ({ x: point.x - x, y: point.y - y, z: point.z - z })),
-        ...(mesh ? { indices: mesh.indices } : {}),
-      });
-    }
-  }
-  return colliders;
 }
 
 function coneConvexPoints(

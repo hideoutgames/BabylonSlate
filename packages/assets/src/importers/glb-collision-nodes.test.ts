@@ -36,9 +36,9 @@ describe("importing a model with collision nodes", () => {
     // Metres become centimetres, and the file's X is mirrored as it is for the drawn mesh.
     expect(describeColliders(colliders)).toEqual([
       "Arm Collision: generated, -300 300 -50 to -100 400 50, 8",
-      "Walls Collision: generated, -100 0 -100 to 100 400 100, 8",
-      "Walls Collision 2: generated, 0 0 100 to 100 100 300, 8",
-      "Walls Collision 3: generated, 300 0 -100 to 400 200 100, 8",
+      "Walls Collision Part 1: generated, -100 0 -100 to 100 400 100, 8",
+      "Walls Collision Part 2: generated, 0 0 100 to 100 100 300, 8",
+      "Walls Collision Part 3: generated, 300 0 -100 to 400 200 100, 8",
       "Arch Collision: mesh, -700 0 0 to -400 300 100, 16",
     ]);
     expect(colliders.at(-1)!.indices).toHaveLength(28 * 3);
@@ -99,8 +99,8 @@ describe("importing a model with collision nodes", () => {
     ]));
     expect(describeColliders(collidersOf(results))).toEqual([
       "Turned: generated, -300 0 -200 to 0 100 0, 8",
-      "Mirrored: generated, -1000 0 0 to -900 100 100, 8",
-      "Mirrored 2: generated, -900 0 0 to -800 200 100, 8",
+      "Mirrored Part 1: generated, -1000 0 0 to -900 100 100, 8",
+      "Mirrored Part 2: generated, -900 0 0 to -800 200 100, 8",
     ]);
   });
 
