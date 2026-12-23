@@ -50,6 +50,7 @@ import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, componentCount, isPerInstanceParam
 import { globalParameterDefaults, type GlobalParameterValueSource } from "./global-parameter-values";
 import { createGlobalParameterBlock } from "./material-global-parameter";
 import { attachInstanceParameters, createInstanceParameterBlock, indexLetters, instanceParameterAttribute, type InstanceParameter } from "./instance-parameters";
+import { materialDoesNotCompile } from "./material-failures";
 import { materialGlslDiagnostics } from "./material-glsl-diagnostics";
 import {
   blockAdapterFor,
@@ -185,14 +186,25 @@ const authoredVariantFactories = new WeakMap<Material, (kind: AuthoredSurfaceVar
 /** Materials whose owner retires them when their program cannot link (`CompileMaterialOptions.onLinkError`). */
 const linkFailureOwners = new WeakMap<Material, (errors: string) => void>();
 /**
- * Tells `material`'s owner that its program does not compile, for a warm-up that finds a failure the Engine never
- * reported to it. False when nobody owns it (built-in water, an engine Material): the caller must fail.
+ * Waits for `compile`, a warm-up of `material`. A Material asset that does not compile ends it instead of failing the
+ * load: its owner hears of it, as it does from the Engine, and draws the checkerboard. Anything else rejects: a stall, a
+ * missing Texture, or a program no library owns (built-in water, an engine Material).
  */
-export function retireUncompilableMaterial(material: Material, errors: string): boolean {
-  const retire = linkFailureOwners.get(material);
-  retire?.(errors);
-  return retire !== undefined;
+export async function compileUnlessBroken(material: Material, compile: Promise<void>): Promise<void> {
+  try {
+    await compile;
+  } catch (error) {
+    const retire = linkFailureOwners.get(material);
+    if (!retire) throw error;
+    // A failed build reaches the owner through `ready`.
+    if (materialDoesNotCompile(await materialBuilds.get(material as NodeMaterial) ?? [])) return;
+    // Babylon rejects a failed program with the shader log itself, a string.
+    if (typeof error !== "string") throw error;
+    retire(error);
+    await Promise.resolve();
+  }
 }
+
 const waterVariantBases = new WeakMap<Material, Material>();
 const waterVariantFactories = new WeakMap<Material, () => AuthoredMaterialVariant>();
 const authoredShadowFactories = new WeakMap<Material, { ensure(): void; acquire(): void; release(): void }>();

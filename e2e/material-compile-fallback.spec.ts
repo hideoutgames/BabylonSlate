@@ -79,7 +79,7 @@ test("a Material that does not compile draws a checkerboard in the Viewport, Pla
   await expect.poll(tick, { timeout: 30_000 }).toBeGreaterThan(before + 30);
   await page.screenshot({ path: testInfo.outputPath("play.png") });
   await page.getByTestId("play-overlay-close").click();
-  // Three boxes draw it; the report has the one shader error, naming the Material and its node.
+  // Three boxes draw it; the report has its error once, naming the Material and its node.
   const report = page.getByTestId("preview-session-report");
   await expect(report).toBeVisible();
   for (const toggle of await report.getByTestId("session-report-group-toggle").all()) await toggle.click();

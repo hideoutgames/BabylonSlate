@@ -10,7 +10,7 @@ import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene, SceneOptions } from "@babylonjs/core/scene";
-import { prewarmMaterial, retireUncompilableMaterial } from "./material-compiler";
+import { compileUnlessBroken, prewarmMaterial } from "./material-compiler";
 import { isEngineDefaultMaterial } from "./default-material";
 import { syncSceneLighting } from "./scene-lighting";
 import { isEnvironmentLightingReady } from "./environment-lighting";
@@ -113,12 +113,7 @@ function compileUnlessDisposed(material: Material, mesh: AbstractMesh, compile: 
   return new Promise<void>((resolve, reject) => {
     const materialGone = material.onDisposeObservable.addOnce(() => resolve());
     const meshGone = mesh.onDisposeObservable.addOnce(() => resolve());
-    // A Material asset whose program does not compile draws its checkerboard instead of failing the load. Babylon
-    // rejects with the shader log itself, a string; anything else (a stall) is no failed program.
-    void compile().then(resolve, (error: unknown) => {
-      if (typeof error === "string" && retireUncompilableMaterial(material, error)) resolve();
-      else reject(error);
-    }).finally(() => {
+    void compileUnlessBroken(material, compile()).then(resolve, reject).finally(() => {
       material.onDisposeObservable.remove(materialGone);
       mesh.onDisposeObservable.remove(meshGone);
     });

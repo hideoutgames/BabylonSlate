@@ -29,7 +29,7 @@ import { rebindWaterMeshMaterial } from "./water-mesh";
 import { markSceneReadinessDirty, onSceneReceiversChanged } from "./scene-readiness-signal";
 import { shaderErrorRows } from "./material-glsl-diagnostics";
 import { createMaterialFallback } from "./material-fallback";
-import { forgetMaterialProgramFailure, noteMaterialProgramFailure } from "./material-failures";
+import { forgetMaterialProgramFailure, materialDoesNotCompile, noteMaterialProgramFailure } from "./material-failures";
 import {
   compileMaterialPlan,
   MaterialCompileStalled,
@@ -39,6 +39,8 @@ import {
   type AuthoredMaterialVariant,
   waterVariantBase,
 } from "./material-compiler";
+
+export { materialDoesNotCompile };
 
 interface AcquiredMaterial {
   ok: true;
@@ -149,17 +151,6 @@ function isRetired(entry: CacheEntry, scene: Scene): boolean {
 }
 
 const NO_FUNCTIONS: Record<string, MaterialFunctionDocument> = Object.freeze({});
-
-/**
- * Whether `diagnostics` say the Material does not compile, so the checkerboard draws instead (`fallbackFor`): a failure
- * that follows from the plan itself, so the same plan fails again. Not a cancellation, not a texture that
- * is not ready (its own preparation reports it, and the generation hash carries the texture's identity), and not a
- * stall (a compile that saw no shader finish for its bound says nothing about the program).
- */
-export function materialDoesNotCompile(diagnostics: readonly MaterialDiagnostic[]): boolean {
-  return diagnostics.some((diagnostic) => !NOT_THE_PLAN.has(diagnostic.code));
-}
-const NOT_THE_PLAN: ReadonlySet<string> = new Set(["material.compile.cancelled", "material.missingTexture", "material.compile.stalled"]);
 
 interface MaterialLibraryOptions {
   particlePreview?: boolean;

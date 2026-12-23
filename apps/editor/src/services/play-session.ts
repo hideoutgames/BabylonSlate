@@ -17,6 +17,7 @@ import {
 import type { DebugInspectSnapshot } from "@haptic/object-model";
 import {
   createEngine,
+  materialDoesNotCompile,
   navDebugBlockersFromActors,
   postProcessDiagnosticMessage,
   unlockAudioOnUserActivation,
@@ -145,6 +146,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     textures: textureCountBefore,
   };
 
+  const hostDiagnostics = new SessionDiagnosticAggregator();
   let worker: GameWorkerHost | null = null;
   let runtime: RuntimeDriver | null = null;
   // eslint-disable-next-line prefer-const -- runtime command handlers installed first may run before assignment.
@@ -349,7 +351,9 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     onParticleDiagnostic: (diagnostic) => {
       options.onLog?.(diagnostic.message, diagnostic.severity ?? "warning");
     },
-    onMaterialDiagnostic: (diagnostic) => {
+    onMaterialDiagnostic: (diagnostic, assetGuid) => {
+      // The game goes on with the checkerboard, so the Session Report is where the broken Material stands out.
+      if (materialDoesNotCompile([diagnostic])) hostDiagnostics.push({ code: diagnostic.code, severity: "error", message: diagnostic.message, frameId: 0, assetGuid, nodeId: diagnostic.nodeId });
       options.onLog?.(
         diagnostic.message,
         diagnostic.severity === "error" ? "error" : "warning",
@@ -465,7 +469,6 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   // Aggregates diagnostics received over the command channel (Worker mode).
   // The in-process path already aggregates via `runtime.getDiagnostics()`.
   const workerDiagnostics = new SessionDiagnosticAggregator();
-  const hostDiagnostics = new SessionDiagnosticAggregator();
 
   // Every actor spawned this session, oldest first: a test build's readout. Elsewhere nothing reads it, so it is not
   // kept (a session that keeps spawning would grow it without end).

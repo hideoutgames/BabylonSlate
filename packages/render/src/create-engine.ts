@@ -1239,7 +1239,7 @@ function initializeEngine(
   };
   const reportMaterialDiagnostic = (diagnostic: MaterialDiagnostic, assetGuid: string) => {
     const named = options.assetName?.(assetGuid) !== undefined;
-    options.onMaterialDiagnostic?.(named ? { ...diagnostic, message: materialFailure(assetGuid, [diagnostic]) } : diagnostic);
+    options.onMaterialDiagnostic?.(named ? { ...diagnostic, message: materialFailure(assetGuid, [diagnostic]) } : diagnostic, assetGuid);
   };
   /** The documents whose failure was reported: a Material is reported once, however many objects draw with it. */
   const reportedMaterials = new Map<string, string>();
