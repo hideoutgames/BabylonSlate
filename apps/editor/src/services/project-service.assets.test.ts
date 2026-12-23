@@ -262,7 +262,7 @@ describe("project documents as .hasset", () => {
     const { service, storage } = await scaffolded();
     const path = "assets/Door.code.hasset";
     await service.saveDocument("code", path, { source: "export default class Door extends Actor {}\n" });
-    await service.loadDocument("code", path);
+    await service.loadDocument("code", path, { forTab: true });
     // The IDE saves the moment the editor's write lands, before anything could read the file again.
     const write = storage.writeBinary.bind(storage);
     let raced = false;
@@ -287,7 +287,7 @@ describe("project documents as .hasset", () => {
     const source = (n: number) => `export default class Door extends Actor {\n  knock(): number { return ${n}; }\n}\n`;
     await service.registry!.createFolder("project", "Doors");
     const created = await createProjectAsset({ registry: service.registry!, rootId: "project", folderRelative: "Doors", type: "Code", name: "Door", parentClass: "Actor" });
-    await service.loadDocument("code", created.path);
+    await service.loadDocument("code", created.path, { forTab: true });
     expect(await service.saveDocumentUnlessSourceChanged("code", created.path, { source: source(1) })).toBe(true);
     const guid = created.header.guid;
     if (operation === "rename") await service.renameAsset(guid, "Gate");
@@ -315,7 +315,7 @@ describe("project documents as .hasset", () => {
     // As New Asset makes it: held in memory until Save All writes the new assets.
     const created = await createProjectAsset({ registry: service.registry!, pending: true, rootId: "project", folderRelative: "", type: "Code", name: "Door", parentClass: "Actor" });
     const path = created.path;
-    await service.loadDocument("code", path);
+    await service.loadDocument("code", path, { forTab: true });
     const source = (n: number) => `export default class Door extends Actor {\n  knock(): number { return ${n}; }\n}\n`;
     if (editedWhilePending) expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: source(0) })).toBe(true);
     await service.saveUnsavedAssets();

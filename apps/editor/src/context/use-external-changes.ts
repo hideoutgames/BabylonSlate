@@ -211,7 +211,7 @@ export function useExternalChanges({
         );
         if (!doc || !isAssetDocumentKind(doc.ref.kind)) continue;
         try {
-          const loaded = await projectService.loadDocument(doc.ref.kind, doc.ref.path);
+          const loaded = await projectService.loadDocument(doc.ref.kind, doc.ref.path, { forTab: true });
           reads.contents.push({ id: doc.id, content: editorTabContentForKind(doc.ref.kind, loaded) as NonNullable<typeof doc.content> });
         } catch (error) {
           if (!(await projectService.documentExists(path).catch(() => true))) {

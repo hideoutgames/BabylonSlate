@@ -644,7 +644,7 @@ export class DocumentService {
       scope = projectService.createAssetLoadScope?.(`Asset Editor: ${id}`);
       if (options?.beforeLoad) await options.beforeLoad(ref);
       controller.signal.throwIfAborted();
-      const loaded = await projectService.loadDocument(ref.kind, ref.path, { scope, signal: controller.signal });
+      const loaded = await projectService.loadDocument(ref.kind, ref.path, { scope, signal: controller.signal, forTab: true });
       controller.signal.throwIfAborted();
       if (this.state !== owner) {
         throw new DOMException("The document's project was closed", "AbortError");

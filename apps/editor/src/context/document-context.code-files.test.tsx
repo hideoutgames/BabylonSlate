@@ -232,6 +232,32 @@ describe("Code documents and their .ts file", () => {
     expect(codeDirty()).toBe(true);
   });
 
+  it.each([
+    { reader: "a Class delete that only reads it", parent: "Actor" },
+    { reader: "a Class delete that saves it with its new Parent", parent: "Gone" },
+  ])("still asks about an outside edit of the .ts after $reader", async ({ parent }) => {
+    const actions = await openCodeProject();
+    const create = (name: string) => act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "Class", name, parentClass: "Actor" }));
+    const [gone, kept] = [await create("Gone"), await create("Kept")];
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: openCode().source.replace("extends Actor", `extends ${parent}`) }));
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    expect(documents().assetRegistry!.getByPath(ASSET)!.header.parentClass).toBe(parent);
+    const mine = `${openCode().source}// mine\n`;
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: mine }));
+    const theirs = `export default class Mover extends ${parent} {} // theirs\n`;
+    await editOutside(theirs);
+
+    // It reads every asset of the project for references to the Class, the open Code asset included.
+    await act(() => actions.replaceClassReferencesBeforeDelete([{ guid: gone.header.guid, classId: "Gone", replacement: { guid: kept.header.guid, classId: "Kept" } }], new Set([gone.header.guid])));
+
+    expect(await act(() => actions.saveAll())).toBe("source-changed");
+    expect(await (await outside()).readText(SOURCE)).toBe(theirs);
+    expect(openCode().source).toBe(mine);
+    expect(codeDirty()).toBe(true);
+    await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));
+  });
+
   it("Reload From Disk takes the file's text over unsaved edits", async () => {
     const actions = await openCodeProject();
     await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// mine\n` }));
