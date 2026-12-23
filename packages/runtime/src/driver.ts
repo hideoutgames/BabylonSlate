@@ -305,7 +305,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   // Leaf services, built by field initializers: they take no other subsystem.
   /** Voices `emit` started and has not stopped, for trace frames and restore; draws their clip and pitch. */
   readonly voices = new RuntimeVoices(() => this.seed);
-  readonly particles = new RuntimeParticles();
+  readonly particles = new RuntimeParticles((actorGuid) => Boolean(this.world.findActor(actorGuid)?.sceneLayerId));
   /** Get Frames per Second over the last second of real frames. */
   readonly frameRate = new FrameRateMeter();
   /** Display blend of physics poses between fixed steps; every physics world reports to it. */
