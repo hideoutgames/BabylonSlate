@@ -93,4 +93,32 @@ test.describe("Code assets", () => {
     await expect(codeSource(page)).toContainText("saved = 2;");
     await expect(codeSource(page)).toContainText('this.print("Hello from Code", 30);');
   });
+
+  test("Save All's key right after typing in a Code tab saves the text when nothing else is unsaved", async ({ page }) => {
+    test.setTimeout(180_000);
+    await openTestProject(page);
+    await createContentBrowserAsset(page, "Code", "Greeter", "Actor");
+    const codeTab = page.locator('[data-testid="document-tab"][data-document-kind="code"]');
+    await codeTab.getByTestId("document-tab-select").click();
+    await expect(codeSource(page)).toContainText("export default class Greeter extends Actor {");
+    const saveAll = page.getByTestId("save-all-project");
+    await saveAllIfEnabled(page);
+    await expect(saveAll).toBeDisabled();
+
+    // The typed line is still the editor's own draft (it commits after a pause) when the key arrives.
+    await codeSource(page).locator(".cm-line").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText("  quick = 7;");
+    await page.keyboard.press("ControlOrMeta+s");
+    // Longer than the editor's own pause: nothing is left to commit and nothing is unsaved.
+    await page.waitForTimeout(1_500);
+    await expect(codeTab.getByLabel("Unsaved Changes", { exact: true })).toHaveCount(0);
+    await expect(saveAll).toBeDisabled();
+
+    await page.reload();
+    await openTestProject(page);
+    await openAssetFromBrowser(page, CODE_PATH);
+    await expect(codeSource(page)).toContainText("quick = 7;");
+  });
 });
