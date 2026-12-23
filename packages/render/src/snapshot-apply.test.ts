@@ -1067,9 +1067,10 @@ describe("createPlayMesh", () => {
       part("body", "box", 0),
       { ...part("lamp", "light:point", 1), light: { color: [1, 0, 0], intensity: 2, enabled: true } },
     ] };
+    // Each command is its own object, as one from the game is: the slot keeps and updates the parts it was given.
     const withPart = (componentId: string, change: Record<string, unknown>): AssignMeshCommand =>
-      ({ ...command, parts: command.parts!.map(p => p.componentId === componentId ? { ...p, ...change } : p) });
-    applyAssignMesh(scene, binding, command);
+      ({ ...command, parts: structuredClone(command.parts!).map(p => p.componentId === componentId ? { ...p, ...change } : p) });
+    applyAssignMesh(scene, binding, structuredClone(command));
     const visual = binding.meshes.get(0);
 
     applyAssignMesh(scene, binding, withPart("lamp", { light: { color: [1, 0, 0], intensity: 4, enabled: true } }));
