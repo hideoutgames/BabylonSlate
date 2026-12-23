@@ -28,6 +28,16 @@ describe("AddComponentMenu", () => {
     expect(onSelect).toHaveBeenCalledWith({ classId: "MovementComponent" });
   });
 
+  it("adds the component whose name matches best to a world actor on Enter, before one that only mentions the word", () => {
+    const onSelect = vi.fn();
+    render(<AddComponentMenu open onOpenChange={vi.fn()} onSelect={onSelect} />);
+    const search = screen.getByTestId("add-component-catalog-search");
+    // Nav Agent's category and description sort before Rendering's Mesh.
+    fireEvent.change(search, { target: { value: "Mesh" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith({ classId: "MeshComponent" });
+  });
+
   it("offers constraints in both physics worlds and restricts skeletal ragdolls to 3D", () => {
     const onSelect = vi.fn();
     const view = render(<AddComponentMenu open onOpenChange={vi.fn()} onSelect={onSelect} physicsWorld="2d" />);
