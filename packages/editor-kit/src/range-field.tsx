@@ -37,6 +37,7 @@ export function RangeField({
   const axes = AXES[kind];
   const [expanded, setExpanded] = useState(defaultExpanded);
   const editorId = useId();
+  /** The range where the live edit began; every edit clears it when it ends, however it ends. */
   const baseline = useRef<Ends | null>(null);
   const current = endsOf(kind, value);
   const integer = kind === "int";
@@ -52,6 +53,15 @@ export function RangeField({
     const final = toValue(kind, applyEdit(start, axis, end, next, integer, source === "typed"));
     if (JSON.stringify(final) !== JSON.stringify(value)) onChange(final);
     onCommit?.(final);
+  };
+
+  const cancel = (source: "drag" | "typed") => {
+    const start = baseline.current;
+    baseline.current = null;
+    const restored = start ? toValue(kind, start) : value;
+    if (start) onChange(restored);
+    // A cancelled scrub still ends its gesture, on the range it began with.
+    if (source === "drag") onCommit?.(restored);
   };
 
   const pair = (axis: number, label: string, prefix: string) => (
@@ -73,6 +83,7 @@ export function RangeField({
             disabled={disabled}
             onChange={(next) => change(axis, end, next)}
             onDragEnd={(next, source) => commit(axis, end, next, source)}
+            onCancel={cancel}
             data-testid={testId ? `${testId}-${axes[axis] ? `${axes[axis].key}-` : ""}${end}` : undefined}
           />
         );
