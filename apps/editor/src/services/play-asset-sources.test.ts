@@ -823,7 +823,7 @@ describe("Play source ownership", () => {
     const widths: Record<string, number> = { Body: 50, Display: 90, serif: 30 };
     const faces = new Set<string>();
     onTestFinished(() => { vi.unstubAllGlobals(); });
-    vi.stubGlobal("FontFace", class { constructor(readonly family: string) {} async load() { faces.add(this.family); return this; } });
+    vi.stubGlobal("FontFace", class { family: string; constructor(family: string) { this.family = family; } async load() { faces.add(this.family); return this; } });
     vi.stubGlobal("document", { fonts: { add: () => undefined, delete: (face: { family: string }) => faces.delete(face.family) },
       createElement: () => ({ width: 1, height: 1, getContext: () => ({
         font: "",
