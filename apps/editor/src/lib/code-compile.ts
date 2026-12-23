@@ -532,6 +532,7 @@ export function codeHeaderMeta(
           kind: "variable",
           name: field.variable,
           ...codeFieldValueType(field, types),
+          ...(field.computed ? {} : { defaultValue: codeDefaultValue(field.literal) }),
         })),
         // Its Event Dispatchers, as a graph Class's dispatcher members: graphs Call, Bind and Assign them on its objects.
         ...(analysis.dispatchers ?? []).map((dispatcher) => ({

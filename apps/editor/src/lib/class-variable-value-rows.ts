@@ -7,7 +7,7 @@
 import { createElement } from "react";
 import { walkAncestry, type PropertyRow } from "@haptic/editor-kit";
 import type { GraphClassMember, SerializedGraph } from "@haptic/core";
-import { defaultJsValue, hydrateStructInstance, pinTypeDisplayName, pinTypeForVariable, type TypeSchemas } from "@haptic/scripting";
+import { defaultJsValue, hydrateStructInstance, pinTypeDisplayName, pinTypeForVariable, slotValueForDocument, type TypeSchemas } from "@haptic/scripting";
 import { Button } from "@haptic/ui/components/button";
 import { typedValueRows, type ValueRowEditors } from "./typed-value-rows";
 
@@ -15,6 +15,8 @@ import { typedValueRows, type ValueRowEditors } from "./typed-value-rows";
 export type LineageVariable = Pick<GraphClassMember, "id" | "name" | "typeId" | "typeClassId" | "container" | "defaultValue"> & {
   /** The Class that declares it. */
   classId: string;
+  /** The default is a Code field's literal, which names Enum members and Structure fields where documents store ids. */
+  codeDefault?: true;
 };
 
 /**
@@ -33,11 +35,12 @@ export function lineageVariables(
     const graph = graphs[id];
     for (const member of graph?.members ?? []) {
       if (member.kind !== "variable" || member.functionId || member.propertyKey) continue;
-      out.set(member.id, { id: member.id, name: member.name, typeId: member.typeId, typeClassId: member.typeClassId, container: member.container, defaultValue: member.defaultValue, classId: id });
+      out.set(member.id, { id: member.id, name: member.name, typeId: member.typeId, typeClassId: member.typeClassId, container: member.container, defaultValue: member.defaultValue, classId: id,
+        ...(member.id.startsWith("code:") ? { codeDefault: true as const } : {}) });
     }
     for (const [memberId, value] of Object.entries(graph?.classDefaults ?? {})) {
       const inherited = out.get(memberId);
-      if (inherited) out.set(memberId, { ...inherited, defaultValue: value });
+      if (inherited) out.set(memberId, { ...inherited, defaultValue: value, codeDefault: undefined });
     }
   }
   return [...out.values()];
@@ -134,7 +137,10 @@ export function classVariableValueRows(input: {
 }): PropertyRow[] {
   const stored = input.stored ?? {};
   const rows: PropertyRow[] = [];
-  for (const variable of input.variables) {
+  for (const declared of input.variables) {
+    const variable = declared.codeDefault
+      ? { ...declared, defaultValue: slotValueForDocument(declared, declared.defaultValue, input.editors.schemas) }
+      : declared;
     const has = Object.hasOwn(stored, variable.id);
     if (!has && !input.showAll) continue;
     const fits = !has || valueFitsVariable(variable, stored[variable.id]);

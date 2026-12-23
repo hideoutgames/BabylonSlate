@@ -10,6 +10,7 @@ import { patchClassMember } from "../lib/class-members";
 import { countMemberReferences } from "../lib/member-references";
 import { classVariableValueRows, lineageVariables, valueTypeMismatchMessage } from "../lib/class-variable-value-rows";
 import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
+import { codeHeaderForSave } from "./code-compiler";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { pasteSceneActors } from "../lib/scene-actor-clipboard";
 import { syncActorComponentsFromPrefab } from "../lib/prefab-instance-sync";
@@ -248,6 +249,44 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
     const graphs = { Base: base().graph, Child: header, Leaf: { nodes: [], edges: [] } };
     const parentOf = (id: string) => ({ Leaf: "Child", Child: "Base" } as Record<string, string>)[id] ?? null;
     expect(lineageVariables("Child", graphs, parentOf).map((variable) => [variable.name, variable.defaultValue])).toEqual([["Health", 75]]);
+  });
+
+  it.each([
+    ["a graph Class", () => Promise.resolve(classHeaderMeta({ members: [
+      { id: "var-speed", kind: "variable", name: "Speed", typeId: "float", defaultValue: 600 },
+      { id: "var-offset", kind: "variable", name: "Offset", typeId: "vec3", defaultValue: { x: 10, y: 20, z: 30 } },
+    ] })), "var-offset"],
+    ["a Code class", async () => (await codeHeaderForSave({ source: "export default class Base extends Actor {\n  speed = 600;\n  offset = { x: 10, y: 20, z: 30 };\n}\n" }, "Actor", [], "Base")).meta, "code:offset"],
+  ] as const)("the rows of %s that is saved and closed start at its variables' defaults, and editing one axis keeps the others", async (_label, header, offsetId) => {
+    const saved = classGraphFromHeaderPayload(JSON.parse(JSON.stringify(await header())) as Record<string, unknown>);
+    const writes: Array<[string, unknown]> = [];
+    const rows = classVariableValueRows({
+      idPrefix: "a0", ownerLabel: "Hero 1", className: "Base", editors: EDITORS,
+      variables: lineageVariables("Base", { Base: saved }, () => null),
+      stored: undefined, showAll: true, update: (id, value) => writes.push([id, value]),
+    });
+    expect(rows.map((row) => [row.label, row.value])).toEqual([["Speed", 600], ["Offset", [10, 20, 30]]]);
+    (rows[1] as { onChange: (value: unknown) => void }).onChange([15, 20, 30]);
+    expect(writes).toEqual([[offsetId, { x: 15, y: 20, z: 30 }]]);
+  });
+
+  it("a Code field's Enum and Structure defaults show by the members and fields they name", async () => {
+    const mood = { id: "m-calm", name: "Calm", value: 0 }, angry = { id: "m-angry", name: "Angry", value: 1 };
+    const fields = [{ id: "f-speed", name: "Speed", typeId: "float", defaultValue: 1 }];
+    const assets = [
+      { path: "assets/Mood.enum.hasset", header: { type: "Enum", name: "Mood", guid: "mood", payload: { members: [mood, angry] } } },
+      { path: "assets/Stats.structure.hasset", header: { type: "Structure", name: "Stats", guid: "stats", payload: { fields } } },
+    ];
+    const source = "export default class Base extends Actor {\n  mood: Mood = \"Angry\";\n  stats: Stats = { Speed: 9 };\n}\n";
+    const { meta } = await codeHeaderForSave({ source }, "Actor", assets, "Base");
+    const rows = classVariableValueRows({
+      idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
+      editors: { ...EDITORS, enumMembers: { mood: [mood, angry] },
+        schemas: { enums: { mood: { name: "Mood", members: [mood, angry] } }, structs: { stats: { name: "Stats", fields } } } },
+      variables: lineageVariables("Base", { Base: classGraphFromHeaderPayload(meta as unknown as Record<string, unknown>) }, () => null),
+      stored: undefined, showAll: true, update: () => undefined,
+    });
+    expect(rows.map((row) => [row.label, row.value, row.error])).toEqual([["Mood", "m-angry", undefined], ["Stats Speed", 9, undefined]]);
   });
 
   it("Compiler Results warn, by display names and cause first, about a value whose variable is gone or no longer takes it", () => {
