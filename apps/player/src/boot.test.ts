@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createActor, createText2DComponent, createDefaultWaterDefinition, createDefaultScene, createDefaultRenderTargetCaptureProperties, DEFAULT_RENDER_PROJECT_SETTINGS,
   SaveGameService, createSaveStorageClient, type SaveGameConfiguration, type SaveGameStorage, type Text2DFontMetricsTable, type Text2DLayoutFonts,
-  normalizeRenderSettings,
+  mergeText2DLayoutFonts, normalizeRenderSettings,
 } from "@haptic/core";
 import { encodePackedAudioAsset } from "@haptic/assets";
 import { exportGame, packedSourceControls } from "@haptic/exporter";
@@ -625,6 +625,73 @@ describe("player startup and Stop ownership", () => {
     worker.command({ channel: "command", payload: { type: "requestText2DGlyphs", requests: [{ stack: "Body", pixelSize: 0, ch: "☃", variant: 0 }] } });
     await vi.waitFor(() => expect(controls().filter((control) => control.type === "loadText2DGlyphs")).toEqual([{ type: "loadText2DGlyphs", table: glyphs }]));
     expect(vi.mocked(rendering.measureText2DGlyphs)).toHaveBeenCalledWith([{ stack: "Body", pixelSize: 0, ch: "☃", variant: 0 }]);
+  });
+
+  it("measures a Font that loads with a later Scene in its own face, and sends it before that Scene is ready", async () => {
+    const { canvas } = await fixture();
+    // The canvas draws the first loaded family of a stack, at that family's own width.
+    const widths: Record<string, number> = { Body: 50, Title: 90, "sans-serif": 30 };
+    const loaded = new Set<string>();
+    vi.stubGlobal("FontFace", class { constructor(readonly family: string) {} async load() { loaded.add(this.family); return this; } });
+    onTestFinished(() => { Reflect.deleteProperty(document, "fonts"); });
+    Object.defineProperty(document, "fonts", { configurable: true, value: { add: () => undefined, delete: () => true } });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => ({
+      font: "",
+      measureText(this: { font: string }) {
+        const families = this.font.slice(this.font.indexOf("px") + 2).split(",").map((family) => family.trim().replaceAll('"', ""));
+        return { width: widths[families.find((family) => family === "sans-serif" || loaded.has(family))!]!, fontBoundingBoxAscent: 80, fontBoundingBoxDescent: 20 };
+      },
+    })) as never);
+    const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+    // A Font's source loads with the texts that draw it.
+    const scene = (fontAssetGuid: string) => {
+      const text = createText2DComponent("label-text");
+      return encode({ ...createDefaultScene(), actors: [createActor("label", "Label", { components: [{ ...text, properties: { ...text.properties, fontAssetGuid } }] })] });
+    };
+    const packed = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "world", scripts: [], defaultFontGuid: "body",
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), assets: [
+        { guid: "world", type: "Scene", sceneGuid: "world", name: "World", requiredDependencies: ["body"], bytes: scene("body") },
+        { guid: "arcade", type: "Scene", sceneGuid: "arcade", name: "Arcade", requiredDependencies: ["title"], bytes: scene("title") },
+        { guid: "body", type: "Font", sceneGuid: "world", name: "Body", requiredDependencies: [], bytes: new Uint8Array([1, 2, 3]) },
+        { guid: "title", type: "Font", sceneGuid: "arcade", name: "Title", requiredDependencies: [], bytes: new Uint8Array([4, 5, 6]) },
+      ] });
+    if (!packed.ok) throw new Error(packed.error);
+    const measured = vi.spyOn(rendering, "measureText2DLayoutFonts");
+    const game = await loadGameFromFiles(packed.value.files);
+    // An acquisition still under way has brought the Title's atlas and not yet its source.
+    game.fontMsdfJson.set("title", encode({ info: { size: 32 }, common: { scaleW: 64, scaleH: 64 }, chars: [{ id: 72, x: 0, y: 0, width: 20, height: 20, xoffset: 0, yoffset: 0, xadvance: 22 }] }));
+    game.fontMsdfPng.set("title", new Blob([new Uint8Array([1])]));
+    sessions.push(startPlayer({ game, canvas }));
+    const worker = TestWorker.instances[0]!;
+    const controls = () => worker.messages.flatMap((message) => message.channel === "control" ? [message.payload] : []);
+    const sent = () => controls().flatMap((control) => control.type === "loadText2DLayoutFonts" && control.fonts ? [control.fonts] : []);
+    const body = '"Body", sans-serif', title = '"Title", "Body", sans-serif';
+    /** The game worker's table: what it was sent, merged as it merges it. */
+    const width = (stack: string) => {
+      const table = sent().map((fonts) => structuredClone(fonts)).reduce((into, fonts) => mergeText2DLayoutFonts(into, fonts));
+      return table.table.glyphs[stack]?.map((variant) => variant.H?.[0]);
+    };
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(width(body)).toEqual([50, 50, 50, 50]);
+    expect(sent()[0]!.fontCssStackByGuid).toEqual({ body, title });
+    // The Title is not loaded yet: it has no measure, not the Body's.
+    expect(width(title)).toBeUndefined();
+    expect(sent()[0]!.msdf).toEqual({});
+
+    const visit = async (requestId: number) => {
+      worker.command({ channel: "command", payload: { type: "sceneSourceRequested", requestId, assetGuid: "arcade", consumer: "transition" } });
+      await vi.waitFor(() => expect(controls().some((control) => control.type === "sceneSourceResponse" && control.requestId === requestId)).toBe(true));
+    };
+    await visit(1);
+    const order = controls().map((control) => control.type);
+    expect(order.lastIndexOf("loadText2DLayoutFonts")).toBeLessThan(order.indexOf("sceneSourceResponse"));
+    expect(width(title)).toEqual([90, 90, 90, 90]);
+    expect(sent().at(-1)!.msdf).toHaveProperty("title");
+    expect(width(body)).toEqual([50, 50, 50, 50]);
+    // A Font measured once is not measured again.
+    const measures = measured.mock.calls.length;
+    await visit(2);
+    expect(measured).toHaveBeenCalledTimes(measures);
   });
 
   it("releases its held Scene Layers when it measures no layout fonts", async () => {

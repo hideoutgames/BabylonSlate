@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import v8 from "node:v8";
 import { runInNewContext } from "node:vm";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createActor, createDocumentRef, createEmptyProject, documentId, normalizeSceneLayer, SCENE_SCHEMA_VERSION, type TrustGatedNode } from "@haptic/core";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { createInProcessRuntime } from "@haptic/runtime";
@@ -819,6 +819,23 @@ describe("Play source ownership", () => {
     project.settings.fonts.globalFallback = "serif";
     const host = { registry, project, createScope: (owner: string) => loading.createScope(owner), compile: async () => ({ bundles: [], diagnostics: [] }) };
     const signal = new AbortController().signal;
+    // The canvas draws the first loaded family of a stack, at that family's own width.
+    const widths: Record<string, number> = { Body: 50, Display: 90, serif: 30 };
+    const faces = new Set<string>();
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    vi.stubGlobal("FontFace", class { constructor(readonly family: string) {} async load() { faces.add(this.family); return this; } });
+    vi.stubGlobal("document", { fonts: { add: () => undefined, delete: (face: { family: string }) => faces.delete(face.family) },
+      createElement: () => ({ width: 1, height: 1, getContext: () => ({
+        font: "",
+        measureText(this: { font: string }) {
+          const families = this.font.slice(this.font.indexOf("px") + 2).split(",").map((family) => family.trim().replaceAll('"', ""));
+          return { width: widths[families.find((family) => family === "serif" || faces.has(family))!]!, fontBoundingBoxAscent: 80, fontBoundingBoxDescent: 20 };
+        },
+      }) }) });
+    const measured = (source: Awaited<ReturnType<typeof acquirePlayAssetSources>>) => {
+      const control = source.controls.find((entry) => entry.type === "loadText2DLayoutFonts");
+      return control?.type === "loadText2DLayoutFonts" ? Object.entries(control.fonts!.table.glyphs).map(([stack, variants]) => [stack, variants.map((glyphs) => glyphs.H![0])]) : undefined;
+    };
     const display = await acquirePlayAssetSources(host, [], {
       consumer: "Display label", signal, fontModes: new Map([["display", new Set(["bitmap" as const])]]),
     });
@@ -829,6 +846,9 @@ describe("Play source ownership", () => {
     // Engine source unions keep the last acquisition's default stack, so each one names the default Font.
     expect(display.sources.assets?.fontCssStack).toBe('"Body", serif');
     expect(defaultLabel.sources.assets?.fontCssStack).toBe('"Body", serif');
+    // Scene Layer text lays out from each Font's own face: a load measures its own Fonts, and none it did not load.
+    expect(measured(display)).toEqual([['"Body", serif', [50, 50, 50, 50]], ['"Display", "Body", serif', [90, 90, 90, 90]]]);
+    expect(measured(defaultLabel)).toEqual([['"Body", serif', [50, 50, 50, 50]]]);
     display.release(); defaultLabel.release();
     loading.dispose();
   });
