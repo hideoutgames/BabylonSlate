@@ -47,6 +47,10 @@ async function fetchBytes(
   }
 }
 
+/**
+ * The built player's files. A file `player-files.json` lists is part of the game, so one that does not download throws
+ * and names it. Without a readable list the names are a guess, and a missing one is left out.
+ */
 export async function loadPlayerDistFiles(
   base: string = playerHostBase(),
   fetchImpl: typeof fetch = fetch,
@@ -55,6 +59,7 @@ export async function loadPlayerDistFiles(
   const root = new URL(base, originBase()).href;
   const listBytes = await fetchBytes(new URL("player-files.json", root).href, fetchImpl);
   let names = [...PLAYER_CANDIDATES];
+  let listed = false;
   if (listBytes) {
     try {
       const parsed = JSON.parse(new TextDecoder().decode(listBytes)) as unknown;
@@ -63,6 +68,7 @@ export async function loadPlayerDistFiles(
           (entry): entry is string =>
             typeof entry === "string" && isPlayerFileName(entry),
         );
+        listed = true;
       }
     } catch {
       /* fall back to candidates */
@@ -71,6 +77,7 @@ export async function loadPlayerDistFiles(
   for (const name of names) {
     const bytes = await fetchBytes(new URL(name, root).href, fetchImpl);
     if (bytes) files.set(name, bytes);
+    else if (listed) throw new Error(`The player file "${name}" could not be downloaded, so the game cannot be built. Check your connection and try again.`);
   }
   if (!files.has("index.html")) {
     files.set("index.html", new TextEncoder().encode(defaultPlayerIndexHtml()));
