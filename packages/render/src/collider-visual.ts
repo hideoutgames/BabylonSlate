@@ -241,10 +241,43 @@ export function createColliderVisualMesh(
   name: string,
   shape: AuthoredColliderShape,
   color: Color3 = COLLIDER_COLOR,
-  options?: { pickable?: boolean },
+  /** `bends` draws a triangle shape where it bends, dents included, instead of the hull around it. */
+  options?: { pickable?: boolean; bends?: boolean },
 ): Mesh {
   // Sprite Collision has no shape of its own: the Sprite and Sprite Animation editors show its shapes.
-  return createDashedEdgesMesh(scene, name, shape.kind === "sprite" ? [] : shapeEdges(shape), color, options);
+  const edges = shape.kind === "sprite" ? [] : (options?.bends && shape.kind === "mesh" && bendEdges(shape)) || shapeEdges(shape);
+  return createDashedEdgesMesh(scene, name, edges, color, options);
+}
+
+/** The most edges drawn of a triangle shape. One with more shows its hull. */
+const MAX_BEND_EDGES = 1000;
+/** Triangles whose directions differ by less than about two degrees are one flat side. */
+const FLAT_SIDE = 0.9994;
+
+/** The edges at which a triangle shape bends or ends, without those inside a flat side; null when there are too many. */
+function bendEdges({ positions, indices }: Extract<ColliderShape, { kind: "mesh" }>): Array<[Vector3, Vector3]> | null {
+  const count = positions.length / 3;
+  const point = (index: number) => Vector3.FromArray(positions, index * 3);
+  const facings = new Map<number, Vector3[]>();
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const corners = [indices[i]!, indices[i + 1]!, indices[i + 2]!] as const;
+    const [a, b, c] = corners.map(point) as [Vector3, Vector3, Vector3];
+    const facing = Vector3.Cross(b.subtract(a), c.subtract(a)).normalize();
+    for (let side = 0; side < 3; side++) {
+      const from = corners[side]!, to = corners[(side + 1) % 3]!;
+      const edge = Math.min(from, to) * count + Math.max(from, to);
+      const known = facings.get(edge);
+      if (known) known.push(facing);
+      else facings.set(edge, [facing]);
+    }
+  }
+  const edges: Array<[Vector3, Vector3]> = [];
+  for (const [edge, [one, other, ...more]] of facings) {
+    if (other && more.length === 0 && Vector3.Dot(one!, other) > FLAT_SIDE) continue;
+    if (edges.length === MAX_BEND_EDGES) return null;
+    edges.push([point(Math.floor(edge / count)), point(edge % count)]);
+  }
+  return edges;
 }
 
 function shapeEdges(shape: ColliderShape): Array<[Vector3, Vector3]> {

@@ -42,11 +42,15 @@ export function attachMeshCollisionDashes(
     complexMesh,
   });
   const scene = mesh.getScene();
+  // Complex collision follows the mesh that is drawn, so its hull is enough. A Model's own triangle shape shows only here.
+  const bends = parseMeshCollisionMode(component.properties.collisionMode) === "simple";
   for (const collision of collisions) {
     const visual = createColliderVisualMesh(
       scene,
       `${mesh.name}:mesh-collider:${collision.shapeId}`,
       collision.shape as ColliderShape,
+      undefined,
+      { bends },
     );
     visual.metadata = {
       ...(typeof visual.metadata === "object" && visual.metadata
