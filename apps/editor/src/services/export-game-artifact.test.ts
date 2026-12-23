@@ -275,3 +275,42 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     expect(await exportArena({}, undefined, [unused])).toEqual([]);
   });
 });
+
+describe("exportProjectGameArtifact physics engines", () => {
+  /** Exports the startup Scene Menu, which reaches `reached` (Change Scene), beside the Scenes nothing reaches. */
+  async function exportedEngines(worlds: Record<string, "2d" | "3d">, reached: string[]) {
+    const project = createEmptyProject("Physics Engines");
+    project.settings.startupSceneGuid = "Menu";
+    const pathOf = (name: string) => `assets/${name}.scene.hasset`;
+    const assets = Object.keys(worlds).map((name) => indexedAsset(name, "Scene", name, pathOf(name), name === "Menu" ? { dependencies: reached } : {}));
+    const read = async (_kind: string, path: string) => createDefaultScene(worlds[assets.find((asset) => asset.path === path)!.header.guid]);
+    const projectService = {
+      guid: "project-guid", plugins: [],
+      registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      listExportAssets: async () => assets,
+      loadDocument: read,
+      loadDocumentWithChunks: async (kind: string, path: string) => ({ document: await read(kind, path), header: assets.find((asset) => asset.path === path)!.header, chunks: new Map() }),
+      readAssetChunk: async () => null,
+    } as unknown as ProjectService;
+    const engines = ["havok/HavokPhysics.wasm", "assets/HavokPhysics_es-1.js", "rapier/rapier_wasm2d.wasm", "assets/rapier-1.js"];
+    const result = await exportProjectGameArtifact(projectService, project, {
+      platform: "web", scalability: defaultScalabilitySettings(),
+      playerFiles: new Map(["index.html", "player.js", ...engines].map((path) => [path, new TextEncoder().encode("")])),
+    });
+    if (!result.ok) throw new Error(result.error);
+    return { startupWorld: result.value.manifest.physicsWorld, engines: engines.filter((path) => result.value.files.has(path)) };
+  }
+  const havok = ["havok/HavokPhysics.wasm", "assets/HavokPhysics_es-1.js"];
+  const rapier = ["rapier/rapier_wasm2d.wasm", "assets/rapier-1.js"];
+
+  it("ships the engine of every Scene the game reaches, whatever the Startup Scene's Physics World", async () => {
+    expect(await exportedEngines({ Menu: "2d", Level: "3d" }, ["Level"])).toEqual({ startupWorld: "2d", engines: [...havok, ...rapier] });
+    expect(await exportedEngines({ Menu: "3d", Bonus: "2d" }, ["Bonus"])).toEqual({ startupWorld: "3d", engines: [...havok, ...rapier] });
+  });
+
+  it("leaves out an engine only Scenes outside the game use", async () => {
+    expect(await exportedEngines({ Menu: "2d", Level: "2d", Unused: "3d" }, ["Level"])).toEqual({ startupWorld: "2d", engines: rapier });
+    expect(await exportedEngines({ Menu: "3d", Level: "3d", Unused: "2d" }, ["Level"])).toEqual({ startupWorld: "3d", engines: havok });
+  });
+});
