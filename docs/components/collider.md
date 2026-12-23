@@ -28,7 +28,7 @@ A Collider is simulated only on an actor that has a body: a Rigid Body, or a [Me
 | Layer | The collision layer the collider is on. |
 | Collision Preset | A project Collision Preset (default **Default**) or **Custom**. |
 | Collision Responses | Ignore, Overlap or Block for every layer. Default Block. |
-| Is Trigger | Detects overlaps without blocking. Default off. |
+| Is Trigger | Detects overlaps without blocking, and adds no weight to a Rigid Body. Default off. |
 | Render in Game | Draws the shape in Play and exports. Default off. |
 | Transform | Position, rotation and scale of the shape relative to the component it is under, or to the actor when it is under none. |
 
