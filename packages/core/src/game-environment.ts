@@ -44,8 +44,8 @@ export function devicePlatformFromUserAgent(facts: UserAgentFacts): DevicePlatfo
 }
 
 /**
- * Whether this is a phone or tablet, in a browser, the iOS or Android app or an exported game: its GPU, memory and
- * default quality are a tier below a desktop's.
+ * Whether this is a phone or tablet, in a browser, the iOS or Android app or an exported game: its GPU and
+ * memory are a tier below a desktop's.
  */
 export function isMobileGpuDevice(nav: Partial<UserAgentFacts> | undefined = globalThis.navigator): boolean {
   const platform = devicePlatformFromUserAgent({ userAgent: nav?.userAgent ?? "", maxTouchPoints: nav?.maxTouchPoints });

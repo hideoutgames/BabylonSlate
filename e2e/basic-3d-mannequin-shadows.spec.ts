@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 import { normalizeEnvironmentLightingSettings, normalizeRenderingQuality } from "../packages/core/src/index";
 import type { RenderShadingSettings, ShadowDiagnostics } from "../packages/render/src/index";
-import { openMainScene, waitForEditorInteractive } from "./open-test-project";
+import { openMainScene, setDeviceScalability, waitForEditorInteractive } from "./open-test-project";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 import { captureMannequinLuminance as luminance, captureMannequinPixels as capture, mannequinContactCoverage, mannequinShadowEdgeError, mannequinShadowMetrics, mannequinShadowPixels, mannequinShadowSamples, type MannequinGeometry } from "./mannequin-shadow-pixels";
 
@@ -19,7 +19,7 @@ type Viewport = {
 };
 declare global { interface Window { __hapticViewportTest: Viewport } }
 
-// The default PBR High editor view. The hosts spec adds CEL.
+// The PBR editor view at High. The hosts spec adds CEL and draws at the default level, Medium.
 const variant = { mode: "pbr", profile: "high" } as const;
 test(`Basic 3D mannequin ${variant.mode} ${variant.profile} keeps shadows with collider helpers visible`, async ({ page }, testInfo) => {
   test.setTimeout(180_000);
@@ -28,6 +28,7 @@ test(`Basic 3D mannequin ${variant.mode} ${variant.profile} keeps shadows with c
   page.on("console", message => {
     if (["warning", "error"].includes(message.type()) && /shader|ERROR: 0:|GL_INVALID|WebGL: INVALID_|GL_OUT_OF_MEMORY|context lost/i.test(message.text())) errors.push(message.text());
   });
+  await setDeviceScalability(page, variant.profile);
   await page.goto("/?test=1");
   await page.waitForFunction(() => crossOriginIsolated);
   await expect(page.getByTestId("homepage")).toBeVisible();

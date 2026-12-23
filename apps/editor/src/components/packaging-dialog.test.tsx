@@ -392,8 +392,9 @@ it("packages an Android game in the desktop app in the chosen format, with the A
   }
 });
 
-it("names the Overall Quality the game starts with, at most Medium in an Android package", async () => {
-  androidApp({ keystore: null, alias: "", problems: [] });
+it.each(["android", "ios"] as const)("names the Overall Quality the game starts with, the same in the %s package as on the web", async (platform) => {
+  if (platform === "android") androidApp({ keystore: null, alias: "", problems: [] });
+  else iosApp();
   const store = new MemoryAppSettingsStore();
   const settings = defaultEngineSettings();
   await store.save({ ...settings, scalability: applyScalabilityPatch(settings.scalability, qualityPresetPatch("ultra")) });
@@ -403,8 +404,8 @@ it("names the Overall Quality the game starts with, at most Medium in an Android
       render(<AppSettingsProvider store={store}><PackagingDialog open onOpenChange={() => {}} onOpenProjectSettings={vi.fn()} /></AppSettingsProvider>);
     });
     expect(quality()).toBe("Ultra");
-    await act(async () => { fireEvent.click(screen.getByTestId("packaging-target-android")); });
-    expect(quality()).toBe("Medium");
+    await act(async () => { fireEvent.click(screen.getByTestId(`packaging-target-${platform}`)); });
+    expect(quality()).toBe("Ultra");
 
     // Groups at different levels.
     await act(async () => { await updateAppSettings((latest) => { latest.scalability = applyScalabilityPatch(latest.scalability, qualityPresetPatch("low", "water")); }); });
