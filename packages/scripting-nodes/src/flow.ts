@@ -1062,7 +1062,8 @@ function functionEndpointPins(
       },
     ];
   });
-  if (mapped.length > 0) return mapped;
+  // A function with values but no exec row on this side (a Pure one that only computes) has no exec pin here.
+  if (mapped.length > 0 || rows.some((row) => row?.typeId !== undefined && row.typeId !== "exec")) return mapped;
   return endpoint === "input"
     ? [pin("exec", "then", "out", EXEC)]
     : [pin("then", "then", "in", EXEC)];

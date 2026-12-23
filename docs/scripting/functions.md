@@ -25,7 +25,7 @@ Select the function in the **Class** window, or click an empty part of its graph
 | Inputs | Values passed in. They appear as outputs of the **Input** node and as inputs of each Call node. Select an Int, Float or Vector input to give it a **Unit**; the Call node's value field then shows it, such as 250 ms. Select any input to make it [Pass-By-Reference](#pass-by-reference). |
 | Outputs | Values returned. They appear as inputs of the **Output** node and as outputs of each Call node. |
 
-Renaming an input or output keeps the wires to it and the values typed into it, on every Call node in every class. Move a pin up or down in **Inputs** or **Outputs** to reorder it on the nodes. Select a pin and choose **Duplicate**, beside the add buttons, to add a copy of it right after it, with the same type, default and settings and a free name such as **Amount_1**. Every pin list has it: event outputs, Event Dispatcher inputs, Script Interface pins, Global Event and Data Definition fields.
+Renaming an input or output keeps the wires to it and the values typed into it, on every Call node in every class. Move a pin up or down in **Inputs** or **Outputs** to reorder it on the nodes. Removing one also removes the wires to it in this class. Select a pin and choose **Duplicate**, beside the add buttons, to add a copy of it right after it, with the same type, default and settings and a free name such as **Amount_1**. Every pin list has it: event outputs, Event Dispatcher inputs, Script Interface pins, Global Event and Data Definition fields.
 
 Select the **Input** node in the function's graph to edit **Inputs** in the **Inspector**, or the **Output** node to edit **Outputs**, without leaving the graph.
 
@@ -43,7 +43,7 @@ You can also add a pin from the graph. Drag a wire from an output pin onto the b
 Turn on **Pure** for a function that returns values, such as a calculation. Its Call nodes have no exec pins and show the pure **ƒ** icon, like [pure nodes](index.md). A Pure Call runs when a node that reads its outputs runs: once for each such node, however many of its outputs that node reads.
 
 - The function's own graph keeps its exec pins, so it can run any node between **Input** and **Output**, including other functions.
-- To make a function that only computes values, also remove the exec pins from **Inputs** and **Outputs**. The **Output** node then returns what it reads, without exec wires. A Pure function needs both exec pins or neither.
+- To make a function that only computes values, also remove the exec pins from **Inputs** and **Outputs**; the exec wires between **Input** and **Output** go with them. The **Output** node then returns what it reads, without exec wires. A Pure function needs both exec pins or neither.
 - A function that is not Pure needs an exec input and an exec output. **Compiler Results** reports an error when one is missing.
 - A Pure function cannot wait. A latent node in it, such as [Delay](class/delay.md), or a Call of a function that waits, is reported in **Compiler Results**.
 - Turning **Pure** on removes the exec wires of every Call node of the function, in this class and in others; what ran into each Call now runs straight on to what followed it. Turning it off gives the Call nodes exec pins again, unconnected.

@@ -21,6 +21,7 @@ import {
   DISPATCHER_NODE_TYPE_IDS,
   OUTPUT_DELEGATE_PIN_ID,
   memberRowPinId,
+  flowNodes,
   functionCallNodes,
   type DispatcherNodeAction,
 } from "@haptic/scripting-nodes";
@@ -200,30 +201,49 @@ function syncEventPins(
   };
 }
 
+type GraphSlice = Pick<SerializedGraph, "nodes" | "edges">;
+
+const FUNCTION_PIN_DEFINITIONS = new Map([...flowNodes, ...functionCallNodes].map((def) => [def.id, def]));
+
+/** `slice` with the function's rows on each node `isOwn` picks, without the wires to the pins the change took away. */
+function withFunctionRows<T extends GraphSlice>(
+  slice: T,
+  pins: GraphClassMemberPin[],
+  isOwn: (node: SerializedGraph["nodes"][number]) => boolean,
+): T {
+  const removed = new Set<string>();
+  const nodes = slice.nodes.map((node) => {
+    if (!isOwn(node)) return node;
+    const nextData: Record<string, unknown> = { ...node.data, pins };
+    delete nextData.__pins;
+    const pinsOf = (data: Record<string, unknown>) => FUNCTION_PIN_DEFINITIONS.get(node.type)?.pins(data) ?? [];
+    const kept = new Set(pinsOf(nextData).map((pin) => pin.id));
+    for (const pin of pinsOf(node.data)) if (!kept.has(pin.id)) removed.add(`${node.id}\0${pin.id}`);
+    return { ...node, data: nextData };
+  });
+  if (removed.size === 0) return { ...slice, nodes };
+  const edges = slice.edges.filter((edge) =>
+    !removed.has(`${edge.source}\0${edge.sourceHandle}`) && !removed.has(`${edge.target}\0${edge.targetHandle}`));
+  return { ...slice, nodes, edges };
+}
+
 function syncFunctionGraphPins(
   graph: SerializedGraph,
   memberId: string,
   pins: GraphClassMemberPin[],
 ): SerializedGraph {
-  const syncCalls = (nodes: SerializedGraph["nodes"]) =>
-    nodes.map((node) => {
-      if (!isFunctionCallOf(node, memberId)) return node;
-      const nextData: Record<string, unknown> = { ...node.data, pins };
-      delete nextData.__pins;
-      return { ...node, data: nextData };
-    });
+  const isCall = (node: SerializedGraph["nodes"][number]) => isFunctionCallOf(node, memberId);
   // Calls live in the Event Graph and in other functions (or recursively).
   const functionGraphs = graph.functionGraphs
     ? Object.fromEntries(
         Object.entries(graph.functionGraphs).map(([id, entry]) => [
           id,
-          { ...entry, nodes: syncCalls(entry.nodes) },
+          withFunctionRows(entry, pins, isCall),
         ]),
       )
     : undefined;
   const withCalls: SerializedGraph = {
-    ...graph,
-    nodes: syncCalls(graph.nodes),
+    ...withFunctionRows(graph, pins, isCall),
     ...(functionGraphs ? { functionGraphs } : {}),
   };
   const slice = withCalls.functionGraphs?.[memberId];
@@ -232,30 +252,11 @@ function syncFunctionGraphPins(
     ...withCalls,
     functionGraphs: {
       ...withCalls.functionGraphs,
-      [memberId]: {
-        ...slice,
-        nodes: slice.nodes.map((node) => {
-          if (
-            node.type !== "flow.function.input" &&
-            node.type !== "flow.function.output"
-          ) {
-            return node;
-          }
-          const nextData: Record<string, unknown> = { ...node.data, pins };
-          delete nextData.__pins;
-          return {
-            ...node,
-            data: nextData,
-          };
-        }),
-      },
+      [memberId]: withFunctionRows(slice, pins, (node) =>
+        node.type === "flow.function.input" || node.type === "flow.function.output"),
     },
   };
 }
-
-const CALL_FUNCTION_DEFINITION = functionCallNodes.find((def) => def.id === "functions.call");
-
-type GraphSlice = Pick<SerializedGraph, "nodes" | "edges">;
 
 /**
  * Rewires a Call that lost its exec pins: what ran into it runs straight on
@@ -266,7 +267,7 @@ function bypassExecWires(
   edges: SerializedGraph["edges"],
   node: SerializedGraph["nodes"][number],
 ): SerializedGraph["edges"] {
-  const pins = CALL_FUNCTION_DEFINITION?.pins(node.data) ?? [];
+  const pins = FUNCTION_PIN_DEFINITIONS.get("functions.call")?.pins(node.data) ?? [];
   const execPin = (id: string | undefined, direction: "in" | "out") =>
     pins.some((pin) => pin.id === id && pin.kind === "exec" && pin.direction === direction);
   const into = edges.filter((edge) => edge.target === node.id && execPin(edge.targetHandle, "in"));
