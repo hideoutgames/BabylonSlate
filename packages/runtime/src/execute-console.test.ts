@@ -44,6 +44,57 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     expect(await operation).toMatchObject({ success: false });
   });
 
+  it.each([
+    ["its Class loads", "cold", false],
+    ["it runs", "cold", true],
+    ["it is quit, which stops the session itself", "quit", false],
+  ])("ends the graph that waits for a command quietly when Play stops while %s", async (_when, command, loaded) => {
+    const registry = createDefaultNodeRegistry();
+    // The caller is the Game Instance, which Stop does not destroy as it does the Scene's actors.
+    const caller = compileClassScript({ registry, classId: "Caller", parentClassId: "GameInstance", graph: {
+      id: "caller",
+      kind: "event",
+      nodes: [
+        graphNode(registry, "init", "flow.event.init"),
+        graphNode(registry, "run", "debug.executeConsoleCommand", { "default:command": command }),
+        graphNode(registry, "completed", "debug.printString", { "default:inString": "completed" }),
+        graphNode(registry, "failed", "debug.assert", { "default:condition": false, "default:message": "failed" }),
+      ],
+      edges: [
+        wire("init", "execOut", "run", "execIn"),
+        wire("run", "completed", "completed", "execIn"),
+        wire("run", "failed", "failed", "execIn"),
+      ],
+    } });
+    const cold = { assetGuid: "cold.class", classId: "Cold", parentClassId: "DebugCommand", anchors: [],
+      entryPoints: [{ name: "onCommandRun", event: "onCommandRun", isAsync: true }],
+      source: 'export async function onCommandRun(ctx) { ctx.log("log", "Cold", "running"); await ctx.delay(60); ctx.log("log", "Cold", "ran on"); }' };
+    const { runtime, commands, tick } = await startGraphScenario({
+      scripts: loaded ? [caller, cold] : [caller],
+      runtime: { gameInstanceClass: "Caller", classAssetGuids: { Cold: "cold.class" },
+        consoleCommands: [{ classId: "Cold", assetGuid: "cold.class", name: "cold", description: "", category: "game", parameters: [] }] },
+    });
+    const logs = () => commands.flatMap((entry) => entry.type === "log" || entry.type === "print" || entry.type === "diagnostic" ? [entry.message] : []);
+    if (command === "cold") {
+      const request = commands.find((entry) => entry.type === "assetPreload");
+      if (request?.type !== "assetPreload") throw new Error("Expected the command to load its Class");
+      if (loaded) {
+        runtime.setAssetLoadStates([{ guid: "cold.class", state: "ready" }]);
+        runtime.notifyAssetPreloadResult({ preloadId: request.preloadId, success: true });
+        await tick();
+      }
+      expect(logs()).toEqual(loaded ? ["running"] : []);
+      runtime.stop();
+    }
+    const stoppedAt = commands.length;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runtime.executeConsoleCommand("help")).toEqual({ success: false, output: "The runtime session has ended" });
+    expect(logs()).toEqual(loaded ? ["running"] : []);
+    // Its Class is let go within the Stop; nothing is sent afterwards.
+    if (command === "cold") expect(commands.filter((entry) => entry.type === "assetPreloadRelease")).toHaveLength(1);
+    expect(commands.slice(stoppedAt)).toEqual([]);
+  });
+
   it("refuses synchronous and asynchronous commands alike once the session stopped", async () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,

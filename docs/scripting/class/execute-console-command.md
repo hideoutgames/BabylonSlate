@@ -25,6 +25,7 @@ Runs a console command and waits for it to finish.
 ## Notes
 
 - Only works while the game is running; in Editor Utility graphs **Failed** always runs.
-- **Failed** also runs for an unknown command, a failing command, or after the session has ended.
+- **Failed** also runs for an unknown command or a failing command.
+- When the game stops before the command finishes, and after a `quit` command, neither **Completed** nor **Failed** runs.
 - Commands that exist only for debugging are not available in exported games without the debugger.
 - Latent: the node finishes later without pausing the rest of the game.
