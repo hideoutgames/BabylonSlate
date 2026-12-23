@@ -1130,6 +1130,31 @@ describe("validateGraphs", () => {
     ]);
   });
 
+  it("does not search the members again for each unwired input", () => {
+    const memberReads = (nodes: number) => {
+      let reads = 0;
+      const members = new Proxy(
+        Array.from({ length: 50 }, (_, i) => ({ id: `fn-${i}`, name: `Function ${i}`, kind: "function" as const, classId: "Actor" })),
+        { get: (target, key, receiver) => {
+          if (typeof key === "string" && /^\d+$/.test(key)) reads += 1;
+          return Reflect.get(target, key, receiver) as unknown;
+        } },
+      );
+      const graph: LogicGraph = {
+        id: "g",
+        kind: "event",
+        nodes: Array.from({ length: nodes }, (_, i) => ({
+          id: `n${i}`, typeId: "math.add", position: { x: 0, y: 0 }, properties: {},
+          pins: [pin("a", "A", "in", FLOAT), pin("b", "B", "in", FLOAT)],
+        })),
+        edges: [],
+      };
+      validateGraphs([graph], { assetGuid: "a", classId: "Hero", members });
+      return reads;
+    };
+    expect(memberReads(40)).toBe(memberReads(1));
+  });
+
   it("errors unknown class constraints when a known-class table is provided", () => {
     const graph: LogicGraph = {
       id: "g",
