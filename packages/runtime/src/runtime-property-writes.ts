@@ -108,6 +108,21 @@ export class RuntimePropertyWrites {
   }
 
   /**
+   * Add Component put a component on `owner`: what the actor draws is sent again with it, as a write to one of its
+   * properties would, and a Scene Layer lays out again. An actor without its slot is not realized yet, and its
+   * realization sends every component it has by then. Nothing plays yet: a new Audio or Particle component has no
+   * asset until a write gives it one. Its body follows from the World's component change (physics sync).
+   */
+  componentAdded(owner: Actor, component: ActorComponent): void {
+    // Its own On Creation may have removed it or destroyed its actor.
+    if (owner.destroyed || component.destroyed || component.owner !== owner) return;
+    const slotId = this.host.renderSlots().recordedSlot(owner);
+    if (slotId === undefined) return;
+    this.host.renderEmitter().emitMeshAssignment(owner, slotId);
+    this.host.overlay().refreshComponent(owner, component);
+  }
+
+  /**
    * Remove Component took a component off `owner`: what the actor draws is sent again without it, and a Scene Layer
    * lays out again. Its body follows from the World's component change (physics sync).
    */
