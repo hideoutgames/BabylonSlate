@@ -91,6 +91,8 @@ Turning **Root Motion** on picks the first bone of the Skeleton that travels in 
 
 Every Model on a [Skeleton](skeleton.md) plays every Animation on it, whichever file the clip came from. Characters that share a rig and a separate animation file all join one Skeleton when you import them, so their clips need no retargeting.
 
+Blend shapes play the same way: a mesh follows the blend shapes of the same name on the clip's mesh of the same name. A mesh that the clip's file does not have follows them on any of its meshes.
+
 ## Retarget
 
 To play a clip on a character with another Skeleton, select Animation assets in the **Content Browser**, choose **Retarget…** and pick the target Skeleton. Haptic adds a retargeted copy of each clip to the current folder, with the same Duration. Clips with no matching bones on the target are reported in **Retarget Failed**.

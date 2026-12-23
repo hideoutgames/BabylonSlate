@@ -723,7 +723,7 @@ export function beginSlotModelAnimLoad(
             if (sourceGroup) {
               // Another Model's clip on the same Skeleton binds as it is; a clip from another rig is retargeted.
               const retargeted = row.bindByName
-                ? bindAnimationGroupByName(sourceGroup, prepared.staging, targetLookup ??= buildAnimationTargetLookup(prepared.staging))
+                ? bindAnimationGroupByName(sourceGroup, prepared.staging, sourceContainer.meshes, targetLookup ??= buildAnimationTargetLookup(prepared.staging))
                 : (retargetTarget ??= createRetargetTarget(prepared.staging)).retarget(sourceGroup);
               if (retargeted) {
                 prepared.bundle.ownRenderUser(retargeted);
