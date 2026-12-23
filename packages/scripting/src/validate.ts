@@ -918,11 +918,14 @@ function validateMemberBindings(
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   const members = ctx.members ?? [];
+  // The members are the whole project's: a declaration is reported only in the Class that makes it.
+  const isOwn = (member: ClassMemberSymbol) => !ctx.classId || member.classId === ctx.classId;
   const classVars = members.filter(
-    (member) => member.kind === "variable" && !member.functionId,
+    (member) => member.kind === "variable" && !member.functionId &&
+      (isOwn(member) || ctx.hierarchy?.isSubclassOf(ctx.classId!, member.classId) === true),
   );
   const locals = members.filter(
-    (member) => member.kind === "variable" && member.functionId,
+    (member) => member.kind === "variable" && member.functionId && isOwn(member),
   );
   // A function's locals compile to one `let` each, so two names with the same identifier collide.
   const seenLocal = new Map<string, string>();
@@ -950,6 +953,7 @@ function validateMemberBindings(
     for (const member of members) {
       if (
         member.typeClassId &&
+        isOwn(member) &&
         isClassConstraintTypeId(member.typeId ?? "object") &&
         !ctx.knownClassIds.has(member.typeClassId)
       ) {
