@@ -163,6 +163,7 @@ import {
 import { setupDefaultViewport } from "./viewport";
 import { createWorldLayerCamera } from "./world-layer-camera";
 import { RenderScheduler } from "./render-scheduler";
+import { RepeatedFrames, type RepeatedFramesEngine } from "./repeated-frames";
 import { frameClockMs, frameEpochMs } from "./frame-clock";
 import type { LayerCameraState } from "@haptic/core";
 import { createCameraMotionProbe, observeViewInput } from "./view-activity";
@@ -757,7 +758,7 @@ function initializeEngine(
   let frameCopyReady = false;
   let frameWasLoading = false;
   const presentationStats = {
-    attempted: 0, drawn: 0, copied: 0, held: 0,
+    attempted: 0, drawn: 0, repeated: 0, copied: 0, held: 0,
     preparationMs: 0, copyMs: 0,
     contextLosses: 0, contextRestorations: 0,
   };
@@ -905,6 +906,16 @@ function initializeEngine(
     if (worldLoading || pendingPresentations.size > 0 || hasPendingOwners() || performanceFeed.active || frameReportFeed.active ||
       presentedImageRequests.length > 0) scheduler.noteActivity();
   };
+  /** Play's frames that repeat the last one, which submit nothing (`repeated-frames.ts`); null without WebGL2. */
+  const playContext = options.playMode && !presentRtt && "webGLVersion" in engine && engine.webGLVersion === 2
+    ? (engine as unknown as { _gl?: object })._gl ?? null : null;
+  const repeatedFrames = playContext ? new RepeatedFrames(playContext, engine as unknown as RepeatedFramesEngine) : null;
+  onRollback(() => repeatedFrames?.release());
+  // A resize empties the drawing buffer, also one to the size it has, so the next frame must reach it.
+  const repeatedFramesResize = repeatedFrames ? engine.onResizeObservable.add(() => repeatedFrames.release()) : null;
+  onRollback(() => engine.onResizeObservable.remove(repeatedFramesResize));
+  /** Whether the current view step's frame repeated the last one: its canvas already shows it. */
+  let stepRepeated = false;
   /** Debug (`renderreset idle`): until then the view renders nothing, so the GPU idles with no resource changed. */
   let idleUntil = 0;
   const shouldRenderFrame = (now: number, loadingFrame?: boolean) => {
@@ -966,10 +977,10 @@ function initializeEngine(
       if (performanceFeed.active) admissionPreparationMs = performance.now() - preparationStart;
       return admitted;
     }, {
-      begin: () => { frameCopyReady = false; attemptedAtStep = presentationStats.attempted; },
+      begin: () => { frameCopyReady = false; stepRepeated = false; attemptedAtStep = presentationStats.attempted; },
       canCopy: () => frameCopyReady && !disposed && !contextLost,
       // renderLoop counts an attempt once it passes shouldRenderFrame, before it touches the framebuffer.
-      dirty: () => presentationStats.attempted !== attemptedAtStep,
+      dirty: () => presentationStats.attempted !== attemptedAtStep && !stepRepeated,
       // A session created with `presentViewsDirectly` presents directly (the editor's project Engine, the exported
       // player's and Preview Build's); an Engine this view created for itself keeps copying into its view canvas.
       allowDirect: () => directViewPresentationAllowed(engine),
@@ -2507,7 +2518,7 @@ function initializeEngine(
       cpuMeanMs: renderCpuMean.mean(),
       backbuffer: { width: engine.getRenderWidth(true), height: engine.getRenderHeight(true) }, firstDraws: firstDraws?.stats() ?? null, programs: programInventory(engine), settings: breakdownSettings(),
       drawPasses: { ...drawPasses.last }, drawPassMs: { ...drawPasses.lastMs }, layerBatches: copyOverlayBatchStats(layerBatches.last), layerFrame: copyLayerFrameStats(layerFrame),
-      gpuBusy: existingGpuBusyProbe(engine)?.stats() ?? null, gpuProbe: existingGpuProbe(engine)?.snapshot() ?? null, frameBackpressure: engineFrameBackpressure(engine).stats(), presentation: { ...presentationStats, heldReasons: heldFrames.snapshot(), direct: registeredView ? viewPresentedDirectly(engine, registeredView) : false }, rendererWork: worldRenderer.diagnostics(),
+      gpuBusy: existingGpuBusyProbe(engine)?.stats() ?? null, gpuProbe: existingGpuProbe(engine)?.snapshot() ?? null, frameBackpressure: engineFrameBackpressure(engine).stats(), repeatedFrames: repeatedFrames?.stats() ?? null, presentation: { ...presentationStats, heldReasons: heldFrames.snapshot(), direct: registeredView ? viewPresentedDirectly(engine, registeredView) : false }, rendererWork: worldRenderer.diagnostics(),
       layerWork: sceneLayerCompositor?.diagnostics() ?? [],
       frameAdmission: { ...scheduler.gateState(), worldLoading,
         pendingPresentations: pendingPresentations.size,
@@ -2978,6 +2989,10 @@ function initializeEngine(
     const engineClock = engine as unknown as { _deltaTime: number };
     const engineDelta = engineClock._deltaTime;
     engineClock._deltaTime = scheduler.takeFrameDelta(engineDelta);
+    // Loads, first presentations, captures, recordings, read-backs and GPU probes need the frame on the GPU.
+    repeatedFrames?.begin(frameStart, !loadingFrame && !worldLoading && !pendingPresentations.size && !frameScope && !profileReceipt &&
+      !presentedImageRequests.length && !existingGpuProbe(engine)?.active && !webGlCallsTimed(engine) && !webGlDrawsStubbed(engine));
+    let repeated = false;
     try {
       let presentingLayers = NO_PRESENTING_LAYERS;
       if (pendingPresentations.size) {
@@ -3178,6 +3193,7 @@ function initializeEngine(
       cancelPresentation(error instanceof Error ? error : new Error(String(error)));
       return;
     } finally {
+      repeated = repeatedFrames?.end() === true;
       engineClock._deltaTime = engineDelta;
       endDrawPassFrame(drawPasses);
       frameScope?.dispose();
@@ -3186,8 +3202,14 @@ function initializeEngine(
     }
     pendingFrameReportReceipt = frameReportReceipt;
     if (sampled) lastRenderedSnapshotFrame = sampled.frameId;
-    frameCopyReady = true;
     presentationStats.drawn += 1;
+    if (repeated) {
+      // Nothing was submitted: the canvas already shows this frame, so there is nothing to copy or to wait for.
+      presentationStats.repeated += 1;
+      stepRepeated = true;
+      frameBackpressure.withdraw();
+      framePresented = true;
+    } else frameCopyReady = true;
     lastDrawCalls = readEngineDrawCalls(engine);
     publishDrawPassFrame(drawPasses);
     existingGpuProbe(engine)?.frameDrawn();
@@ -3294,6 +3316,8 @@ function initializeEngine(
     const hidden = document.visibilityState === "hidden";
     // Shown again: the first game frame carries no elapsed time (the game did not run while hidden).
     if (!hidden && !scheduler.gateState().documentVisible) gameFrames?.resetClock();
+    // The system may drop a hidden page's canvas: the first frame shown again is submitted whatever it repeats.
+    repeatedFrames?.release();
     scheduler.setDocumentVisible(!hidden);
   };
   if (typeof document !== "undefined") {
@@ -3303,6 +3327,7 @@ function initializeEngine(
   }
 
   const contextLostObserver = engine.onContextLostObservable.add(() => {
+    repeatedFrames?.release();
     if (disposed) return;
     contextLost = true;
     stubWebGlDraws(engine, false);
@@ -3452,7 +3477,9 @@ function initializeEngine(
       runtimeTransformTools?.dispose();
       runtimeTransformTools = null;
       disposed = true;
-      // A measurement this view left running must not outlive it on the shared Engine.
+      // A measurement this view left running, or the frames it follows, must not outlive it on the shared Engine.
+      repeatedFrames?.release();
+      engine.onResizeObservable.remove(repeatedFramesResize);
       stubWebGlDraws(engine, false);
       timeWebGlCalls(engine, false);
       finalAuthoringDrain?.abort(new Error("The game view stopped during final scene capture."));

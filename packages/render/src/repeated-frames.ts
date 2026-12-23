@@ -1,0 +1,464 @@
+/**
+ * Frames that repeat the last one, kept from the GPU.
+ *
+ * A game at rest (a menu, a card or word game waiting for a tap) draws the same picture at the display's rate, and the
+ * GPU and the browser's compositor work through every one of those frames. Play's view runs each frame in full as
+ * always, so nothing it shows is ever late, but while its frames repeat, their WebGL calls are compared with the last
+ * submitted frame's instead of made. A frame whose every call and upload is the same submits nothing, and the canvas
+ * keeps its picture. At the first call that differs, the calls held back so far, which are the recorded ones, are made,
+ * and the rest of the frame goes to the GPU as it comes: the GPU gets the frame it would have had.
+ *
+ * Phases: `off` (the context is untouched), `record` (one frame's calls are made and kept), `verify` (made and
+ * compared; the first difference ends the attempt, so a game in motion pays for one recorded frame every few seconds)
+ * and `hold` (compared, not made). Calls between two frames (the frame end's, an upload that finished) are always made;
+ * one that differs ends the hold.
+ *
+ * Equal calls give an equal picture unless a frame reads what the last one drew. Such a frame is never held: one that
+ * steps GPU particles, blends into a target it did not clear, or samples a target before it draws it.
+ */
+
+type Method = (...args: unknown[]) => unknown;
+type Context = Record<string, unknown>;
+
+/** What the feedback check reads of the Engine (Babylon 9.40 internals). */
+export interface RepeatedFramesEngine {
+  _boundTexturesCache?: Record<string, { _hardwareTexture?: { underlyingResource?: object | null } | null } | null | undefined>;
+  _currentTextureChannel?: number;
+  _currentEffect?: {
+    _samplerList: readonly string[];
+    _samplers: Record<string, number>;
+    _pipelineContext?: { program?: object | null } | null;
+  } | null;
+  _currentProgram?: object | null;
+}
+
+export interface RepeatedFrameStats {
+  /** Frames that repeated the last one, so nothing was submitted for them. */
+  repeated: number;
+  /** Frames recorded to look for a repeat. */
+  recorded: number;
+  /** Whether frames are held back now. */
+  holding: boolean;
+  /** Why frames were last followed no further: the call that differed, or what kept a frame from being held. */
+  ended: string | null;
+}
+
+type Phase = "off" | "record" | "verify" | "hold";
+
+/** Frames in a row that must repeat before one is held back: reads across frames the check cannot see settle within it. */
+const EQUAL_FRAMES = 30;
+/** The wait before the next attempt: after a hold, and doubled after each attempt in a row that found the game moving. */
+const RETRY_MIN_MS = 250;
+const RETRY_MAX_MS = 4000;
+/** Bytes one recorded frame may upload: past it a copy costs more than an attempt is worth. */
+const MAX_RECORDED_BYTES = 8 * 1024 * 1024;
+
+/** Calls that change nothing on the context and whose answer no held call changes. */
+const NEUTRAL = new Set(["isContextLost", "getExtension", "getSupportedExtensions", "getContextAttributes", "getAttribLocation", "getUniformLocation"]);
+/** Calls that answer from the context's state, which the calls before them decide: a held one gives the recorded answer. */
+const ASKS = /^(isEnabled|checkFramebufferStatus|getError|getParameter|getIndexedParameter|get(Tex|Buffer|Sampler|Renderbuffer|FramebufferAttachment)Parameter|getVertexAttrib)$/;
+/** The other calls that answer, the GPU's progress among them: a frame that makes one cannot be held back. */
+const ANSWERS = /^(get|is|check)[A-Z]|^(fenceSync|deleteSync|clientWaitSync|waitSync|flush|finish|createQuery|deleteQuery|beginQuery|endQuery|readPixels)$/;
+/** Calls that make, free or fill GPU objects. */
+const BUILDS = /^(create|delete)[A-Z]|^(linkProgram|compileShader|shaderSource|attachShader|detachShader|texStorage[23]D|renderbufferStorage|renderbufferStorageMultisample|beginTransformFeedback)$/;
+const DRAWS = /^draw(Arrays|Elements|RangeElements)/;
+
+const TEXTURE0 = 0x84c0;
+const BLEND = 0x0be2;
+const SCISSOR_TEST = 0x0c11;
+const FRAMEBUFFER = 0x8d40;
+const READ_FRAMEBUFFER = 0x8ca8;
+const DRAW_FRAMEBUFFER = 0x8ca9;
+const DRAW_FRAMEBUFFER_BINDING = 0x8ca6;
+const READ_FRAMEBUFFER_BINDING = 0x8caa;
+const COLOR_BUFFER_BIT = 0x4000;
+const COLOR = 0x1800;
+const ATTACHMENT_OBJECT_TYPE = 0x8cd0;
+const ATTACHMENT_OBJECT_NAME = 0x8cd1;
+/** Colour attachments 0 to 7 and depth: what a target of this engine draws into. */
+const ATTACHMENTS = [...Array.from({ length: 8 }, (_, index) => 0x8ce0 + index), 0x8d00];
+
+interface Call { name: string; args: unknown[]; answer?: unknown }
+
+const copied = (value: unknown): unknown =>
+  ArrayBuffer.isView(value) && !(value instanceof DataView) ? (value as unknown as { slice(): unknown }).slice() : Array.isArray(value) ? value.slice() : value;
+
+function sameBytes(a: ArrayBufferView, b: ArrayBufferView): boolean {
+  if (a.byteLength !== b.byteLength || a.constructor !== b.constructor) return false;
+  const length = a.byteLength, words = (a.byteOffset & 3) === 0 && (b.byteOffset & 3) === 0 ? length >> 2 : 0;
+  if (words) {
+    const x = new Int32Array(a.buffer, a.byteOffset, words), y = new Int32Array(b.buffer, b.byteOffset, words);
+    for (let i = 0; i < words; i++) if (x[i] !== y[i]) return false;
+  }
+  const rest = length - words * 4;
+  if (!rest) return true;
+  const x = new Uint8Array(a.buffer, a.byteOffset + words * 4, rest), y = new Uint8Array(b.buffer, b.byteOffset + words * 4, rest);
+  for (let i = 0; i < rest; i++) if (x[i] !== y[i]) return false;
+  return true;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (ArrayBuffer.isView(a)) return ArrayBuffer.isView(b) && sameBytes(a, b);
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+    return true;
+  }
+  return Object.is(a, b);
+}
+
+/**
+ * Whether a frame reads what the frame before drew, followed over one frame's calls: a target blended into without a
+ * clear, or sampled before it is drawn.
+ */
+class FeedbackCheck {
+  /** What was found, or an empty string. */
+  found = "";
+  private readonly context: Context;
+  private readonly engine: RepeatedFramesEngine;
+  private readonly units: (object | null)[] = [];
+  private unit: number;
+  private blend: boolean;
+  private scissor: boolean;
+  private drawn: object | null;
+  private read: object | null;
+  private readonly attachments = new Map<object, object[]>();
+  /** The default framebuffer, as something its writes and clears can be kept under. */
+  private readonly canvas = {};
+  private readonly cleared = new Set<object>();
+  private readonly written = new Set<object>();
+  private readonly readFirst = new Set<object>();
+
+  constructor(context: Context, engine: RepeatedFramesEngine) {
+    this.context = context;
+    this.engine = engine;
+    const bound = engine._boundTexturesCache;
+    if (bound) for (const unit in bound) this.units[Number(unit)] = bound[unit]?._hardwareTexture?.underlyingResource ?? null;
+    this.unit = Math.max(0, engine._currentTextureChannel ?? 0);
+    this.blend = this.ask("isEnabled", BLEND) === true;
+    this.scissor = this.ask("isEnabled", SCISSOR_TEST) === true;
+    this.drawn = this.ask("getParameter", DRAW_FRAMEBUFFER_BINDING) as object | null;
+    this.read = this.ask("getParameter", READ_FRAMEBUFFER_BINDING) as object | null;
+  }
+
+  call(name: string, args: readonly unknown[]): void {
+    if (this.found) return;
+    if (name === "activeTexture") this.unit = (args[0] as number) - TEXTURE0;
+    else if (name === "bindTexture") this.units[this.unit] = (args[1] as object | null) ?? null;
+    else if (name === "enable" || name === "disable") {
+      if (args[0] === BLEND) this.blend = name === "enable";
+      else if (args[0] === SCISSOR_TEST) this.scissor = name === "enable";
+    } else if (name === "bindFramebuffer") {
+      const framebuffer = (args[1] as object | null) ?? null;
+      if (args[0] !== READ_FRAMEBUFFER) this.drawn = framebuffer;
+      if (args[0] !== DRAW_FRAMEBUFFER) this.read = framebuffer;
+    } else if (name.startsWith("framebufferTexture") || name === "framebufferRenderbuffer") {
+      // Another texture on the target: read again at its next use.
+      const target = args[0] === READ_FRAMEBUFFER ? this.read : this.drawn;
+      if (target) this.attachments.delete(target);
+    } else if (name === "clear") {
+      if (!this.scissor && ((args[0] as number) & COLOR_BUFFER_BIT)) this.cleared.add(this.drawn ?? this.canvas);
+      this.write();
+    } else if (name.startsWith("clearBuffer")) {
+      if (!this.scissor && args[0] === COLOR) this.cleared.add(this.drawn ?? this.canvas);
+      this.write();
+    } else if (name === "blitFramebuffer") {
+      for (const source of this.attached(this.read)) this.reads(source);
+      if (!this.scissor) this.cleared.add(this.drawn ?? this.canvas);
+      this.write();
+    } else if (DRAWS.test(name)) {
+      for (const texture of this.sampled()) this.reads(texture);
+      if (this.blend && !this.cleared.has(this.drawn ?? this.canvas)) this.found = "blends into a target it did not clear";
+      this.write();
+    }
+  }
+
+  private ask(name: string, value: number): unknown {
+    return (this.context[name] as Method | undefined)?.call(this.context, value) ?? null;
+  }
+
+  private reads(texture: object | null): void {
+    if (texture && !this.written.has(texture)) this.readFirst.add(texture);
+  }
+
+  private write(): void {
+    for (const target of this.attached(this.drawn)) {
+      if (this.readFirst.has(target)) this.found = "samples a target before it draws it";
+      this.written.add(target);
+    }
+  }
+
+  private attached(framebuffer: object | null): readonly object[] {
+    if (!framebuffer) return [];
+    let known = this.attachments.get(framebuffer);
+    if (known) return known;
+    known = [];
+    const point = framebuffer === this.drawn ? DRAW_FRAMEBUFFER : READ_FRAMEBUFFER;
+    const query = this.context.getFramebufferAttachmentParameter as Method;
+    for (const attachment of ATTACHMENTS) {
+      if (!query.call(this.context, point, attachment, ATTACHMENT_OBJECT_TYPE)) continue;
+      const object = query.call(this.context, point, attachment, ATTACHMENT_OBJECT_NAME) as object | null;
+      if (object) known.push(object);
+    }
+    this.attachments.set(framebuffer, known);
+    return known;
+  }
+
+  /** The textures the drawing program samples; every one bound where the Engine did not bind the program itself. */
+  private sampled(): (object | null)[] {
+    const effect = this.engine._currentEffect, program = effect?._pipelineContext?.program;
+    if (!effect || !program || program !== this.engine._currentProgram) return this.units;
+    return effect._samplerList.map((name) => this.units[effect._samplers[name] ?? -1] ?? null);
+  }
+}
+
+export class RepeatedFrames {
+  private readonly context: Context;
+  private readonly engine: RepeatedFramesEngine;
+  /** The context's own prototype, and the one that stands before it while frames are followed. */
+  private readonly native: Context;
+  private readonly follower: Context;
+  private phase: Phase = "off";
+  private inFrame = false;
+  /** The recorded frame's calls, and those between it and the next. */
+  private readonly frame: Call[] = [];
+  private readonly between: Call[] = [];
+  private betweenRecorded = false;
+  private cursor = 0;
+  private bytes = 0;
+  private equal = 0;
+  private feedback: FeedbackCheck | null = null;
+  private retryAt = 0;
+  private retryMs = RETRY_MIN_MS;
+  private now = 0;
+  private repeated = 0;
+  private recorded = 0;
+  private ended: string | null = null;
+
+  constructor(context: object, engine: RepeatedFramesEngine) {
+    this.context = context as Context;
+    this.engine = engine;
+    this.native = Object.getPrototypeOf(context) as Context;
+    // The context's prototype is swapped, not its methods: every holder of the context is followed, and a context no
+    // longer followed is as it was, with nothing in front of its calls.
+    this.follower = Object.create(this.native) as Context;
+    const names = new Set<string>();
+    for (let level: object | null = this.native; level && level !== Object.prototype; level = Object.getPrototypeOf(level) as object | null)
+      for (const name of Object.getOwnPropertyNames(level)) {
+        if (name === "constructor") continue;
+        const descriptor = Object.getOwnPropertyDescriptor(level, name);
+        if (typeof descriptor?.value === "function") names.add(name);
+      }
+    for (const name of names) this.follower[name] = this.followed(name);
+  }
+
+  /**
+   * A frame begins at `now`. `eligible` false: it must reach the GPU as it is (a load, a capture, a measurement), so
+   * nothing is followed.
+   */
+  begin(now: number, eligible: boolean): void {
+    this.now = now;
+    if (!eligible) {
+      if (this.phase !== "off") this.stop(false, "a frame the GPU must have");
+      this.retryAt = Math.max(this.retryAt, now + RETRY_MIN_MS);
+      return;
+    }
+    if (this.phase === "off") {
+      if (now < this.retryAt) return;
+      Object.setPrototypeOf(this.context, this.follower);
+      this.phase = "record";
+      this.recorded += 1;
+    } else if (!this.betweenRecorded) this.betweenRecorded = true;
+    else if (this.cursor !== this.between.length) {
+      this.stop(false, "fewer calls between frames");
+      return;
+    }
+    this.cursor = 0;
+    this.inFrame = true;
+    // The second frame that repeats is read for feedback; a game in motion never gets there.
+    this.feedback = this.phase === "verify" && this.equal === 1 ? new FeedbackCheck(this.nativeCalls(), this.engine) : null;
+  }
+
+  /** The frame's calls have ended. True when it repeated the last submitted frame and nothing of it was submitted. */
+  end(): boolean {
+    if (!this.inFrame) return false;
+    this.inFrame = false;
+    if (this.phase === "off") return false;
+    const cursor = this.cursor;
+    this.cursor = 0;
+    if (this.phase === "record") {
+      this.phase = "verify";
+      return false;
+    }
+    if (cursor !== this.frame.length) {
+      // It ended before the recorded one did: what it held back is all of it.
+      if (this.phase === "hold") this.replay(cursor);
+      this.stop(this.phase !== "hold", "fewer calls");
+      return false;
+    }
+    if (this.phase === "hold") {
+      this.repeated += 1;
+      return true;
+    }
+    if (this.feedback?.found) {
+      this.stop(true, `reads the last frame: ${this.feedback.found}`);
+      return false;
+    }
+    if (++this.equal >= EQUAL_FRAMES) {
+      this.phase = "hold";
+      this.retryMs = RETRY_MIN_MS;
+    }
+    return false;
+  }
+
+  /** Stops following the context (a lost context, the view's disposal); a held frame is made first. */
+  release(): void {
+    if (this.phase === "hold" && this.inFrame) this.replay(this.cursor);
+    if (this.phase !== "off") this.stop(false, "released");
+    this.inFrame = false;
+  }
+
+  stats(): RepeatedFrameStats {
+    return { repeated: this.repeated, recorded: this.recorded, holding: this.phase === "hold", ended: this.ended };
+  }
+
+  /** The context's own calls, for the feedback check's questions, whatever stands before them. */
+  private nativeCalls(): Context {
+    const { native, context } = this;
+    return new Proxy({}, { get: (_target, name: string) => (...args: unknown[]) => (native[name] as Method).apply(context, args) }) as Context;
+  }
+
+  private stop(moving: boolean, reason: string): void {
+    this.phase = "off";
+    this.ended = reason;
+    Object.setPrototypeOf(this.context, this.native);
+    this.frame.length = this.between.length = 0;
+    this.betweenRecorded = false;
+    this.bytes = this.equal = this.cursor = 0;
+    this.feedback = null;
+    this.retryAt = this.now + (moving ? this.retryMs : RETRY_MIN_MS);
+    if (moving) this.retryMs = Math.min(RETRY_MAX_MS, this.retryMs * 2);
+  }
+
+  /** Makes the first `count` calls of the recorded frame: the ones held back, which were the same. */
+  private replay(count: number): void {
+    const { native, context, frame } = this;
+    for (let index = 0; index < count; index++) {
+      const { name, args } = frame[index]!;
+      (native[name] as Method).apply(context, args);
+    }
+  }
+
+  private followed(name: string): Method {
+    const answers = !NEUTRAL.has(name) && ANSWERS.test(name), builds = BUILDS.test(name), neutral = NEUTRAL.has(name);
+    const follow = (args: unknown[]): boolean => this.follow(name, args, answers, builds);
+    const { native, context } = this;
+    // Looked up at each call: a measurement may replace the context's calls meanwhile.
+    if (ASKS.test(name)) return (...args) => this.ask(name, args);
+    return neutral
+      ? (...args) => (native[name] as Method).apply(context, args)
+      : (...args) => (follow(args) ? undefined : (native[name] as Method).apply(context, args));
+  }
+
+  /** A question about the context's state: a held frame answers it as the recorded one was answered at the same place. */
+  private ask(name: string, args: unknown[]): unknown {
+    const asked = () => (this.native[name] as Method).apply(this.context, args);
+    if (this.phase === "off" || !this.inFrame) return asked();
+    if (this.phase === "record") {
+      const answer = asked();
+      this.keep(this.frame, name, args);
+      const call = this.frame.at(-1);
+      if (call) call.answer = copied(answer);
+      return answer;
+    }
+    const expected = this.frame[this.cursor];
+    if (!expected || !this.same(expected, name, args)) {
+      this.differ(name);
+      return asked();
+    }
+    if (this.phase === "hold") {
+      this.cursor += 1;
+      return copied(expected.answer);
+    }
+    const answer = asked();
+    if (sameValue(expected.answer, answer)) this.cursor += 1;
+    else this.differ(name);
+    return answer;
+  }
+
+  /** Follows one call; true when it is held back. */
+  private follow(name: string, args: unknown[], answers: boolean, builds: boolean): boolean {
+    if (this.phase === "off") return false;
+    if (!this.inFrame) {
+      // A fence or a query between frames says nothing about the picture.
+      if (!answers) this.followBetween(name, args, builds);
+      return false;
+    }
+    if (answers || builds) {
+      this.differ(name);
+      return false;
+    }
+    if (this.phase === "record") {
+      this.keep(this.frame, name, args);
+      return false;
+    }
+    const expected = this.frame[this.cursor];
+    if (!expected || !this.same(expected, name, args)) {
+      this.differ(name);
+      return false;
+    }
+    this.cursor += 1;
+    this.feedback?.call(name, args);
+    return this.phase === "hold";
+  }
+
+  /** The frame turned out not to repeat: what it held back is made, and the rest goes straight to the context. */
+  private differ(name: string): void {
+    const held = this.phase === "hold";
+    if (held) this.replay(this.cursor);
+    this.stop(!held, `${name} in ${held ? "a held" : "a followed"} frame`);
+    this.inFrame = false;
+  }
+
+  private followBetween(name: string, args: unknown[], builds: boolean): void {
+    if (builds) {
+      this.stop(false, `${name} between frames`);
+      return;
+    }
+    if (!this.betweenRecorded) {
+      this.keep(this.between, name, args);
+      return;
+    }
+    const expected = this.between[this.cursor];
+    if (!expected || !this.same(expected, name, args)) this.stop(false, `${name} between frames`);
+    else this.cursor += 1;
+  }
+
+  private same(expected: Call, name: string, args: readonly unknown[]): boolean {
+    if (expected.name !== name || expected.args.length !== args.length) return false;
+    for (let i = 0; i < args.length; i++) if (!sameValue(expected.args[i], args[i])) return false;
+    return true;
+  }
+
+  private keep(calls: Call[], name: string, args: readonly unknown[]): void {
+    const kept: unknown[] = [];
+    for (const value of args) {
+      if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
+        this.bytes += value.byteLength;
+        kept.push(copied(value));
+      } else if (Array.isArray(value)) kept.push(copied(value));
+      // An image, a canvas or a video: its pixels may change with the object the same. A buffer without a view likewise.
+      else if (value instanceof ArrayBuffer || value instanceof DataView || /Image|Canvas|Video|Bitmap|Frame$/.test((value as object | null)?.constructor?.name ?? "")) {
+        this.stop(true, `${name} from an image`);
+        this.inFrame = false;
+        return;
+      } else kept.push(value);
+    }
+    if (this.bytes > MAX_RECORDED_BYTES) {
+      this.stop(true, "too much uploaded");
+      this.inFrame = false;
+      return;
+    }
+    calls.push({ name, args: kept });
+  }
+}

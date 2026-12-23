@@ -92,6 +92,9 @@ export class FrameBackpressure {
     return true;
   }
 
+  /** The admitted frame submitted nothing (`repeated-frames.ts`), so its end submits no marker for it. */
+  withdraw(): void { this.admitted = false; }
+
   /** At the Engine's frame end: a frame that rendered submits its marker. */
   frameEnd(): void {
     // The Engine frame's one poll: `admit` spent it when the queue was at its limit, else it is spent below.
