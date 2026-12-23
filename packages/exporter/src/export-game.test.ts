@@ -201,7 +201,7 @@ describe("exportGame", () => {
     expect(restored.render).toEqual(render);
     const effective = resolveRenderingQuality(restored.render);
     expect(QUALITY_GROUPS.map((group) => qualityGroupLabel(effective, group))).toEqual(QUALITY_GROUPS.map(() => "low"));
-    // A manifest without Scalability (hand-edited) starts at the default, High.
+    // A manifest without Scalability (hand-edited) starts at the default, Medium.
     const bare = JSON.parse(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE)));
     delete bare.render.quality;
     delete bare.render.shadows;
