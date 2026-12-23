@@ -90,6 +90,25 @@ describe("ProjectService plugin roots", () => {
     expect(service.plugins[0]!.settings.engineVersion).toBe(ENGINE_VERSION);
   });
 
+  it("rewrites and rescans the plugin's settings for its first changed asset only, until the stamp is out of date again", async () => {
+    const { storage, service } = await scaffolded();
+    const settings = createDefaultPluginSettings({ pluginGuid: "pack", displayName: "Pack" });
+    settings.engineVersion = "older";
+    await writeProjectPlugin(storage, "pack", settings);
+    const scene = createDefaultScene();
+    const paths = [1, 2, 3].map((index) => `plugins/pack/assets/Scene${index}.scene.hasset`);
+    for (const [index, path] of paths.entries()) {
+      await storage.writeBinary(path, await encodeAssetDocument({ type: "Scene", name: "Scene", guid: `scene-${index}`, version: SCENE_SCHEMA_VERSION, payload: scene as unknown as Record<string, unknown> }));
+    }
+    await service.remountRegistry();
+    const writes = vi.spyOn(storage, "writeBinary");
+    const rescans = vi.spyOn(service, "syncPlugins");
+    for (const path of paths) await service.saveDocument("scene", path, { ...scene, name: "Changed Scene" });
+    expect(service.plugins[0]!.settings.engineVersion).toBe(ENGINE_VERSION);
+    expect(writes.mock.calls.filter(([path]) => path === "plugins/pack/pack.plugin.hasset")).toHaveLength(1);
+    expect(rescans).toHaveBeenCalledTimes(1);
+  });
+
   it("stamps plugin content saves without replacing a concurrent settings save", async () => {
     const { storage, service } = await scaffolded();
     const settings = createDefaultPluginSettings({ pluginGuid: "pack", displayName: "Pack" });
