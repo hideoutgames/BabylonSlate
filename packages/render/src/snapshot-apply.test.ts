@@ -1116,6 +1116,16 @@ describe("createPlayMesh", () => {
     // The whole assignment as it is now asks for nothing; one that changes the body builds with the lights as they are.
     applyAssignMesh(scene, binding, lamp(3, 7));
     expect(binding.meshes.get(0)).toBe(visual);
+    // A light's Cast Shadows is its component's too: once written, hiding the body still keeps the visual.
+    const shadowed = lamp(3, 7);
+    applyLightCommand(binding, { type: "setLight", slotId: 0, componentId: "lamp", light: { ...light(3), castShadows: true } });
+    Object.assign(shadowed.parts![1]!, { castShadows: true, light: { ...light(3), castShadows: true } });
+    shadowed.light = { ...light(3), castShadows: true };
+    shadowed.parts![0]!.hidden = true;
+    applyAssignMesh(scene, binding, shadowed);
+    expect(binding.meshes.get(0)).toBe(visual);
+    applyAssignMesh(scene, binding, lamp(3, 7));
+    expect(binding.meshes.get(0)).toBe(visual);
     const rebuilt = lamp(3, 7);
     rebuilt.parts![0]!.meshKind = "sphere";
     applyAssignMesh(scene, binding, rebuilt);

@@ -194,6 +194,19 @@ describe("SceneLayer layout rendering", () => {
     expect(renderer.scrollAt("hud", 0, 0)?.actorId).toBe("outer");
   });
 
+  it("gives a scroll two boxes take as well to the first in layout order, though its actor came later", () => {
+    const renderer = new OverlayLayoutRenderer(() => undefined);
+    cleanup.push(() => renderer.dispose());
+    const rect = { x: 0, y: 0, width: 4, height: 4 };
+    const scroll = { x: 0, y: 0, maxX: 0, maxY: 10, axis: "vertical" as const, viewport: rect, scaleX: 1, scaleY: 1 };
+    const box = (actorId: string, slotId: number, scrollOrder: readonly [number, number]) => ({ actorId, slotId, rect, clip: null, scrollAncestors: [], scroll, scrollOrder });
+    renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [box("list", 1, [2, 0])] });
+    renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [box("popup", 2, [1, 3])] });
+    expect(renderer.scrollAt("hud", 0, 0)?.actorId).toBe("popup");
+    renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [box("menu", 3, [1, 1])] });
+    expect(renderer.scrollAt("hud", 0, 0)?.actorId).toBe("menu");
+  });
+
   const part = (id: string, classId: string, parentId: string | null, properties: Record<string, unknown> = {}, at: [number, number] = [0, 0]): SerializedComponent =>
     ({ id, classId, parentId, properties, transform: { ...identitySerializedTransform(), position: [...at, 0] } });
   /** A Menu actor of `components` (and child actors) as Play runs and draws it. Its events Move and Resize run `scripts`. */

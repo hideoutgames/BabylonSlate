@@ -1651,7 +1651,12 @@ export type CommandMessage =
   | {
       type: "sceneLayerLayout";
       layerId: string;
-      entries: Array<import("@haptic/core").OverlayLayoutEntry & { slotId: number; transform?: import("@haptic/core").SerializedTransform }>;
+      entries: Array<import("@haptic/core").OverlayLayoutEntry & {
+        slotId: number;
+        transform?: import("@haptic/core").SerializedTransform;
+        /** A scrolling box's place in the layer's layout order, whatever came in between: its top-level actor's, then its own under it. */
+        scrollOrder?: readonly [tree: number, place: number];
+      }>;
       removed?: string[];
     }
   /**

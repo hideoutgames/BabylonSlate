@@ -378,9 +378,9 @@ export class SceneLayerOverlay {
   private sendLayout(layerId: string): void {
     const { laid, removed } = this.layout.takeChanges(layerId);
     const entries: Extract<CommandMessage, { type: "sceneLayerLayout" }>["entries"] = [];
-    for (const { entry, transform } of laid.values()) {
+    for (const { entry, transform, scrollOrder } of laid.values()) {
       const slotId = this.host.guidSlot(entry.actorId);
-      if (slotId !== undefined) entries.push({ ...entry, slotId, transform });
+      if (slotId !== undefined) entries.push({ ...entry, slotId, transform, ...(scrollOrder ? { scrollOrder } : {}) });
     }
     this.host.emit({ type: "sceneLayerLayout", layerId, entries, ...(removed.length > 0 ? { removed } : {}) });
   }

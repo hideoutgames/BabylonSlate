@@ -120,8 +120,8 @@ describe("Scene Layer layout by trees", () => {
     ];
     for (let index = 0; index < 12; index++) spawn();
     /** The entries as a listener that was told every change has them. */
-    const told = new Map<string, OverlayLayoutEntry>();
-    let partial = 0;
+    const told = new Map<string, OverlayLayoutEntry>(), orders = new Map<string, readonly [number, number]>();
+    let partial = 0, scrolls = 0;
     for (let step = 0; step < 160; step++) {
       for (let count = step === 0 ? 0 : 1 + number(1); count > 0; count--) if (f.document.length > 0) pick(edits)(); else spawn();
       f.layout.update(LAYER, sceneLayerActors(f.world, LAYER), textures, safeArea, undefined, canvas);
@@ -130,8 +130,16 @@ describe("Scene Layer layout by trees", () => {
       const { laid, removed } = f.layout.takeChanges(LAYER);
       if (laid.size > 0 && laid.size < whole.entries.size) partial++;
       for (const key of removed) expect(told.delete(key)).toBe(true);
-      for (const [key, { entry }] of laid) told.set(key, entry);
+      for (const [key, { entry, scrollOrder }] of laid) {
+        told.set(key, entry);
+        expect(!!scrollOrder).toBe(!!entry.scroll);
+        if (scrollOrder) orders.set(key, scrollOrder);
+      }
       expect(Object.fromEntries(told), `reported at step ${step}`).toEqual(Object.fromEntries(whole.entries));
+      // The scrolling boxes in the order the whole layout has them, which decides between two that take a scroll as well.
+      const boxes = [...whole.entries].filter(([, { scroll }]) => scroll).map(([key]) => key);
+      expect([...boxes].sort((a, b) => orders.get(a)![0] - orders.get(b)![0] || orders.get(a)![1] - orders.get(b)![1]), `scroll order at step ${step}`).toEqual(boxes);
+      scrolls = Math.max(scrolls, boxes.length);
       for (const actor of whole.actors) {
         const target = f.actor(actor.id);
         const placed = (element: Actor | ActorComponent, { position, rotation, scale }: SerializedTransform) =>
@@ -142,6 +150,7 @@ describe("Scene Layer layout by trees", () => {
     }
     // Most changes left some of the layer alone.
     expect(partial).toBeGreaterThan(50);
+    expect(scrolls).toBeGreaterThan(1);
   });
 
   it("lays every tree out again when an element switches something on for the whole layer", () => {

@@ -45,7 +45,12 @@ interface LayoutTree {
 }
 
 /** An entry to send, and the pose the layout gave its component. */
-export interface SceneLayerLaidEntry { entry: OverlayLayoutEntry; transform: SerializedTransform | undefined }
+export interface SceneLayerLaidEntry {
+  entry: OverlayLayoutEntry;
+  transform: SerializedTransform | undefined;
+  /** A scrolling box's place in layout order: its top-level actor's in the World, then its own under it. */
+  scrollOrder?: readonly [tree: number, place: number];
+}
 
 /** One layer as last laid out. */
 interface LayerState {
@@ -92,6 +97,7 @@ export class SceneLayerLayout {
   private readonly resized = new Set<Actor>();
   /** Root visuals the last layout sized themselves, and not their actor. */
   private readonly sizedVisuals = new WeakSet<ActorComponent>();
+  private readonly scrollOrders = new WeakMap<OverlayLayoutEntry, readonly [tree: number, place: number]>();
   private readonly layers = new Map<string, LayerState>();
   private readonly writes: SceneLayerWrites | undefined;
   /** The last `update` found nothing the layout reads changed since its layer was laid out. */
@@ -368,11 +374,16 @@ export class SceneLayerLayout {
       tree.keys = [...result.entries.keys()];
       tree.textWraps = result.textWraps;
       const transforms = new Map(result.actors.flatMap(actor => actor.components.map(c => [overlayLayoutKey(actor.id, c.id), c.transform] as const)));
+      // The actors of a World are in the order they spawned in, and so are the trees they are at the top of.
+      const order = state.records.get(tree.members[0]!.root)?.actor.spawnOrder ?? 0;
+      let place = 0;
       for (const [key, entry] of result.entries) {
         gone.delete(key);
         state.removed.delete(key);
         state.entries.set(key, entry);
-        state.laid.set(key, { entry, transform: transforms.get(key) });
+        if (entry.scroll) this.scrollOrders.set(entry, [order, place]);
+        place++;
+        state.laid.set(key, this.laidEntry(entry, transforms.get(key)));
       }
       for (const record of tree.members) record.take(inputs);
     }
@@ -478,11 +489,15 @@ export class SceneLayerLayout {
     const record = state?.records.get(actor.guid);
     if (!state || record?.actor !== actor || !record.laid) return;
     const own = state.entries.get(actor.guid);
-    if (own) state.laid.set(actor.guid, { entry: own, transform: undefined });
+    if (own) state.laid.set(actor.guid, this.laidEntry(own, undefined));
     for (const { id, transform } of record.laid.components) {
       const key = overlayLayoutKey(actor.guid, id), entry = state.entries.get(key);
-      if (entry) state.laid.set(key, { entry, transform });
+      if (entry) state.laid.set(key, this.laidEntry(entry, transform));
     }
+  }
+  private laidEntry(entry: OverlayLayoutEntry, transform: SerializedTransform | undefined): SceneLayerLaidEntry {
+    const scrollOrder = this.scrollOrders.get(entry);
+    return scrollOrder ? { entry, transform, scrollOrder } : { entry, transform };
   }
   remove(layerId: string): void {
     this.layers.delete(layerId);

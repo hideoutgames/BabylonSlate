@@ -271,6 +271,9 @@ interface LayoutBinding {
 const meshOf = (binding: LayoutBinding, entry: LayoutEntry): AbstractMesh | undefined =>
   binding.meshesByName.get(`actor-${entry.slotId}${entry.componentId ? `|${entry.componentId}` : ""}`);
 
+/** Layout order: entries are kept in the order they first came, which is another once a tree gains an element. */
+const compareScrollOrder = ({ scrollOrder: a }: LayoutEntry, { scrollOrder: b }: LayoutEntry): number => a && b ? a[0] - b[0] || a[1] - b[1] : 0;
+
 /** Whether two entries' clips cut the same: both none, or equal rectangles. */
 const sameClip = (a: OverlayLayoutRect | null | undefined, b: OverlayLayoutRect | null): boolean => a === b || !!a && !!b && sameRect(a, b);
 
@@ -378,11 +381,11 @@ export class OverlayLayoutRenderer {
     mesh.rotationQuaternion.copyFromFloats(...entry.transform.rotation);
     mesh.scaling.copyFromFloats(...entry.transform.scale);
   }
-  /** The scrolling box at a layer point that takes a scroll best (`fit`, the higher the better), the innermost of equals. */
+  /** The scrolling box at a layer point that takes a scroll best (`fit`, the higher the better), the innermost of equals, then the first in layout order. */
   scrollAt(layerId: string, x: number, y: number, fit: (scroll: OverlayScroll) => number = () => 0): OverlayLayoutEntry | undefined {
     const entries = this.layers.get(layerId)?.values() ?? [];
     return [...entries].filter(e => e.interactive !== false && e.scroll && overlayRectContains(e.rect, x, y) && (!e.clip || overlayRectContains(e.clip, x, y)))
-      .sort((a, b) => fit(b.scroll!) - fit(a.scroll!) || b.scrollAncestors.length - a.scrollAncestors.length)[0];
+      .sort((a, b) => fit(b.scroll!) - fit(a.scroll!) || b.scrollAncestors.length - a.scrollAncestors.length || compareScrollOrder(a, b))[0];
   }
   remove(layerId: string): void {
     this.layers.delete(layerId);
