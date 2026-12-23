@@ -2,7 +2,7 @@ import type { SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { parseConstraintProperties } from "@haptic/physics";
 import type { ComponentPropertyContext } from "./component-property-rows";
-import { rotationField } from "./rotation-angles";
+import { READ_ROTATION, rotationField } from "./rotation-angles";
 import { WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 
 /** Scene and Class authoring share the same serialized constraint properties. */
@@ -99,7 +99,7 @@ export function physicsConstraintPropertyRows(
   if (parsed.kind === "fixed") {
     for (const key of ["frameA", "frameB"] as const) {
       const frame = parsed[key];
-      const rotation = rotationField(context.rotation ? `${context.rotation.field}-${key}` : id(key));
+      const rotation = context.rotation === null ? READ_ROTATION : rotationField(context.rotation ? `${context.rotation.field}-${key}` : id(key));
       const angles = rotation.angles([frame.x, frame.y, frame.z, frame.w], context.rotation?.item);
       rows.push({
         kind: "vector3", id: id(key),

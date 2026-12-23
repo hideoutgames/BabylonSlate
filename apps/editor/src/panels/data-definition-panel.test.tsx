@@ -130,6 +130,10 @@ it("asks before removing a field a graph or Data Tree uses, and removes one noth
   fireEvent.click(screen.getByTestId("definition-field-damage-remove"));
   fireEvent.click(screen.getByTestId("delete-references-confirm"));
   expect(removedIds()).toEqual(["range", "unused"]);
+  fireEvent.click(screen.getByTestId("definition-field-unused-remove"));
+  expect(screen.queryByTestId("delete-references-list")).toBeNull();
+  expect(state.apply).toHaveBeenCalledTimes(2);
+  expect(removedIds()).not.toContain("unused");
 });
 
 it.each([

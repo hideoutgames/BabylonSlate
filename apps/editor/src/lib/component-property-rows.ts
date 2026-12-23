@@ -343,10 +343,10 @@ function templatedPropertySections(
   context: ComponentPropertyContext,
   template: SerializedComponent,
 ): ComponentPropertySections {
-  // The component's rows with other properties, by id. No rotation field (the angles typed there are this component's)
-  // and no element Size to Content (the placed actor's), so their handlers reach nothing but `write`.
+  // The component's rows with other properties, by id. Their rotations remember no angles (those typed are this
+  // component's, or another's of the selection), and no element Size to Content (the placed actor's), so their handlers reach nothing but `write`.
   const rowsWith = (properties: Record<string, unknown>, write: ComponentPropertyUpdate = () => {}): Map<string, ReadRow> => {
-    const { layout, own } = componentPropertySections(actorId, { ...component, properties }, write, { ...context, rotation: undefined, elementSizeToContent: undefined });
+    const { layout, own } = componentPropertySections(actorId, { ...component, properties }, write, { ...context, rotation: null, elementSizeToContent: undefined });
     return new Map([...layout, ...own].map((row) => [row.id, row as ReadRow]));
   };
   // By property: what the Class's row of the row being edited stores for the value it shows.

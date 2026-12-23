@@ -1,7 +1,7 @@
 import { emptySkyboxFaces, ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId, parseLandscapeProperties, serializeLandscapeProperties } from "@haptic/core";
 import { describe, expect, it, vi } from "vitest";
 import type { SerializedComponent } from "@haptic/core";
-import type { PropertyRow } from "@haptic/editor-kit";
+import { mergePropertyRows, type PropertyRow } from "@haptic/editor-kit";
 import { defaultPropertiesFor } from "../panels/add-component-catalog";
 import { MODEL_MATERIALS_PICKER_VALUE, patchInspectorComponentField, patchInspectorComponentProperty } from "./mesh-material-properties";
 import { jsonEqual, overriddenComponentFields } from "./component-overrides";
@@ -2143,6 +2143,28 @@ it("turns a Physics Constraint's frame only on the edited axis, past 90 degrees"
     component = { ...component, properties: { ...component.properties, [property]: value } };
   }
   expect(frame().row.value.map((angle) => Math.round(angle))).toEqual([120, 0, 0]);
+});
+
+it("turns the frames of several placed Physics Constraints alike, past 90 degrees", () => {
+  const template: SerializedComponent = { id: "prefab", classId: "PhysicsConstraintComponent", properties: { kind: "fixed" }, parentId: null };
+  const placed = ["one", "two"].map((id): SerializedComponent => ({ id, classId: "PhysicsConstraintComponent", properties: { kind: "fixed" } }));
+  const frame = () => {
+    const rows = placed.map((component, index) => {
+      const { rows, update } = rowsFor(component, { rotation: { field: "one,two", item: component.id } }, template);
+      update.mockImplementation((property: string, value: unknown) => { placed[index] = { ...component, properties: { ...component.properties, [property]: value } }; });
+      return rows;
+    });
+    const row = mergePropertyRows(rows, { key: (entry) => entry.label, batch: (apply) => apply() }).find((entry) => entry.label === "Local Frame Rotation");
+    if (row?.kind !== "vector3") throw new Error("Missing Local Frame Rotation row");
+    return row;
+  };
+  for (const x of [80, 100, 120]) {
+    const row = frame();
+    row.onChange([x, row.value[1], row.value[2]]);
+    expect(frame().mixed, `X ${x}`).toBe(false);
+    expect(frame().value.map((angle) => Math.round(angle)), `X ${x}`).toEqual([x, 0, 0]);
+  }
+  expect(placed[0]!.properties.frameA).toEqual(placed[1]!.properties.frameA);
 });
 
 it("edits a Landscape's size, cells, collisions and landscape Material without exposing its heights or paint weights", async () => {

@@ -92,8 +92,8 @@ export type ComponentPropertyContext = {
   viewportMode?: import("@haptic/core").ViewportMode;
   /** The project's pixel-matched camera framing (`projectPixelMatchedLens`): Orthographic Size says what it resolves to. */
   pixelMatchedCamera?: import("./pixel-matched-camera-status").PixelMatchedCameraLens | null;
-  /** Several components edited together: the selection a rotation row edits and this one of it (`rotationField`). */
-  rotation?: { field: string; item: string };
+  /** Several components edited together: the selection a rotation row edits and this one of it (`rotationField`). Null for rows only read (`READ_ROTATION`). */
+  rotation?: { field: string; item: string } | null;
 };
 
 export function rowId(actorId: string, componentId: string, key: string): string {

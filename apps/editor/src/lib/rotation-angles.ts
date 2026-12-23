@@ -28,6 +28,12 @@ export function rotationField(field: string) {
   };
 }
 
+/** For a rotation row that nobody types in, such as a Class's read for a placed copy's: `rotationField` without the memory. */
+export const READ_ROTATION: ReturnType<typeof rotationField> = {
+  angles: (rotation) => quaternionToEulerDegrees(rotation),
+  rotation: (angles) => eulerDegreesToQuaternion(angles),
+};
+
 /** The angles a rotation row entered as this very value; null for a rotation from elsewhere, such as a gizmo's. */
 export function enteredAngles(rotation: Readonly<QuaternionTuple>): EulerDegrees | null {
   for (const item of entered.items.values()) if (item.rotation === rotation) return [...item.angles];
