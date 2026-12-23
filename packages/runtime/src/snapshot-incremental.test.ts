@@ -30,7 +30,6 @@ class Session {
   readonly slots: RenderSlots;
   publisher: SnapshotPublisher;
   readonly despawns: string[] = [];
-  cameraGuid: string | null = null;
   private frame = 0;
   private components = 0;
 
@@ -49,9 +48,6 @@ class Session {
       lastScriptMs: () => 0,
       lastPhysicsMs: () => 0,
       canPublish: () => true,
-      cameraActor: () => (this.cameraGuid ? this.world.findActor(this.cameraGuid) ?? null : null),
-      // Without a camera actor the origin follows this centre, so every frame decides its own origin cell.
-      layerCameraCentre: () => ({ x: -1500, y: 0 }),
       applyOverlayLayouts: () => {},
       retireDetachedStreams: () => {},
       removedActors: () => {},
@@ -84,7 +80,6 @@ class Session {
     const end = SNAPSHOT_HEADER_FLOATS + header.actorCount * SNAPSHOT_ACTOR_STRIDE;
     return {
       actorCount: header.actorCount,
-      origin: header.origin,
       rows: Array.from(new Uint32Array(buf.buffer, SNAPSHOT_HEADER_FLOATS * 4, end - SNAPSHOT_HEADER_FLOATS)),
       slots: Array.from(this.slots.entries(), ([slotId, owner]) => `${slotId}:${owner.guid}`),
     };
@@ -106,7 +101,6 @@ type Op =
   | { kind: "layer"; actor: number; layer: boolean }
   | { kind: "allocate"; actor: number }
   | { kind: "release"; actor: number }
-  | { kind: "camera"; actor: number | null }
   | { kind: "restart" }
   | { kind: "publish" };
 
@@ -202,9 +196,6 @@ function apply(session: Session, actors: Map<string, Actor[]>, op: Op): void {
       if (slotId !== undefined) session.slots.release(slotId);
       return;
     }
-    case "camera":
-      session.cameraGuid = op.actor === null ? null : guidOf(op.actor);
-      return;
     case "restart":
       session.publisher.dispose();
       session.publisher = session.createPublisher(session.publisher.capacity);
@@ -232,7 +223,6 @@ const op: fc.Arbitrary<Op> = fc.oneof(
   { arbitrary: fc.record({ kind: fc.constant("layer" as const), actor: actorIndex, layer: fc.boolean() }), weight: 2 },
   { arbitrary: fc.record({ kind: fc.constant("allocate" as const), actor: actorIndex }), weight: 2 },
   { arbitrary: fc.record({ kind: fc.constant("release" as const), actor: actorIndex }), weight: 2 },
-  { arbitrary: fc.record({ kind: fc.constant("camera" as const), actor: fc.option(actorIndex) }), weight: 1 },
   { arbitrary: fc.constant({ kind: "restart" as const }), weight: 1 },
   { arbitrary: fc.constant({ kind: "publish" as const }), weight: 18 },
 );
@@ -293,9 +283,9 @@ describe("incremental snapshot publishing", () => {
       // A cancelled queued spawn, and one that commits.
       spawn(7, null, true), { kind: "publish" }, { kind: "cancel", actor: 7 }, { kind: "publish" },
       spawn(8, 3, true), { kind: "publish" }, { kind: "flush" }, { kind: "publish" },
-      // An actor gains a helper, then a visual again; a camera far away moves the origin.
+      // An actor gains a helper, then a visual again; another moves far away.
       { kind: "attach", actor: 2, helper: true }, { kind: "publish" }, { kind: "attach", actor: 2, helper: false },
-      { kind: "camera", actor: 6 }, { kind: "move", actor: 6, x: 5000 }, { kind: "publish" },
+      { kind: "move", actor: 6, x: 5000 }, { kind: "publish" },
       // Publishing restarts on the same World (Play stop and start).
       { kind: "restart" }, { kind: "destroy", actor: 3, flush: true }, { kind: "publish" },
     ]);

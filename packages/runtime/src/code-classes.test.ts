@@ -209,6 +209,33 @@ describe("another object's Code members, through the engine object's reference",
     host.dispose();
   });
 
+  it("keeps an object's instance while a load only adds or removes other classes, and makes a new one after a reload", async () => {
+    const { host } = harness();
+    // A private count the instance keeps itself: a new instance starts it again.
+    const counter = loaderScript("Loader", "Actor", "load() { this._count = (this._count ?? 0) + 1; return this._count; }");
+    const edited = (script: CompiledScript): CompiledScript => ({ ...script, source: `${script.source}\n// edited` });
+    const loader = new Actor({ classId: "Loader" });
+    const count = () => (host.createContext(loader, 0, 0).invokeFunction(loader, "Load", {}) as Record<string, unknown>)["Return Value"];
+    await host.replaceScripts([counter]);
+    expect(count()).toBe(1);
+    // Added (a Class loaded on demand), sent again unchanged, removed (a released source), back as it was.
+    await host.replaceScripts([counter, CALLER]);
+    expect(count()).toBe(2);
+    await host.replaceScripts([{ ...counter }, { ...CALLER }]);
+    expect(count()).toBe(3);
+    await host.replaceScripts([counter]);
+    expect(count()).toBe(4);
+    await host.replaceScripts([counter, CALLER]);
+    expect(count()).toBe(5);
+    // A removed class that comes back changed is a reload, as a changed loaded class is.
+    await host.replaceScripts([counter]);
+    await host.replaceScripts([counter, edited(CALLER)]);
+    expect(count()).toBe(1);
+    await host.replaceScripts([edited(counter), edited(CALLER)]);
+    expect(count()).toBe(1);
+    host.dispose();
+  });
+
   it("reaches the reloaded class's members on the next access", async () => {
     const { host, poke, poker } = await poking(
       pawnScript("hurt() { return 'old'; }", [], { hurt: "Hurt" }),

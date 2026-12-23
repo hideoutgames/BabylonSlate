@@ -46,7 +46,7 @@ Each returns a **Handle** for [Stop Camera Shake](../scripting/class/stop-camera
 
 - Several shakes on one view add together.
 - A shake moves only what the player sees. The camera actor stays where it is, so scripts, physics and audio keep the steady position.
-- Shakes follow time dilation and hold while the game is paused. A Scene change ends them.
+- Shakes follow time dilation and hold while the game is paused. A Scene change ends them, also on a Scene Layer that stays.
 - The free camera never shakes.
 
 ## Related

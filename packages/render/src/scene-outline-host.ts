@@ -11,6 +11,7 @@ import { sceneRenderingSettings } from "./render-settings";
 import { SELECTION_COLOR } from "./selection-style";
 import { SharedOutlineOwner, type SharedOutlineContribution, type SharedOutlineTarget, type SharedOutlineView } from "./shared-outline";
 import type { SceneRenderCoordinator } from "./scene-render-coordinator";
+import { isWaterSurfaceMesh } from "./water-mesh-surface";
 
 type ActorOutline = { meshes: AbstractMesh[]; bindings: readonly OutlineBinding[] };
 
@@ -23,6 +24,15 @@ function outlinesActor(actor: ActorOutline): boolean {
 function hasOutlineBinding(actors: ReadonlyMap<string, ActorOutline>): boolean {
   for (const actor of actors.values()) if (outlinesActor(actor)) return true;
   return false;
+}
+
+/**
+ * The meshes of an actor that CEL outlines: all but water, which only hides what lies behind it. Bodies of water meet in
+ * the open (a river in its lake, a sea in the ocean around it), where an outline of their own crossed the water as a
+ * black line; the shore and what stands in the water draw theirs against it.
+ */
+function celOutlined(actor: ActorOutline): AbstractMesh[] {
+  return actor.meshes.some(isWaterSurfaceMesh) ? actor.meshes.filter((mesh) => !isWaterSurfaceMesh(mesh)) : actor.meshes;
 }
 
 /** Outline authoring changes no geometry, illumination or authored effects. */
@@ -161,7 +171,7 @@ export class SceneOutlineHost {
     if (!actor.meshes.length || this.view.owner.identityForKey(actorId) !== 0 || this.pending?.identify.has(actorId)) return false;
     if (outlinesActor(actor) || this.selectedActors.includes(actorId)) return true;
     const { mode, cel } = sceneRenderingSettings(this.scene);
-    return mode === "cel" && cel.outlinesEnabled;
+    return mode === "cel" && cel.outlinesEnabled && celOutlined(actor).length > 0;
   }
 
   private pendingActors(): PendingActors {
@@ -273,8 +283,10 @@ export class SceneOutlineHost {
     const targets: SharedOutlineTarget[] = [...actors].filter(([, actor]) => actor.meshes.length > 0)
       .map(([key, actor]) => ({ key, meshes: actor.meshes }));
     const contributions = new Map<string, SharedOutlineContribution>();
-    if (mode === "cel" && cel.outlinesEnabled && targets.length) {
-      contributions.set("global", { kind: "global", targets, color: cel.outlineColor, width: cel.outlineWidth, throughMeshes: false,
+    const inked = mode === "cel" && cel.outlinesEnabled
+      ? [...actors].map(([key, actor]) => ({ key, meshes: celOutlined(actor) })).filter(({ meshes }) => meshes.length > 0) : [];
+    if (inked.length) {
+      contributions.set("global", { kind: "global", targets: inked, color: cel.outlineColor, width: cel.outlineWidth, throughMeshes: false,
         distanceFade: cel.outlineDistanceFadeEnabled ? { start: cel.outlineFadeStart, end: cel.outlineFadeEnd } : undefined });
     }
     for (const [actorId, actor] of actors) for (const binding of actor.bindings) {

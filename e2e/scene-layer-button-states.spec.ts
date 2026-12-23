@@ -122,6 +122,13 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
   const fillGuid = "00000000-0000-4000-8000-0000000000b6";
   files.set("assets/Box Fill.material.hasset", await encodeAssetDocument({ guid: fillGuid, type: "Material", name: "Box Fill",
     version: versions.currentVersion("Material"), payload: boxFill as unknown as Record<string, unknown> }));
+  // A white User Interface Material under a Tint: the element shows the Tint as picked.
+  const white = createDefaultMaterialDocument("White Fill", "ui");
+  white.nodes[0]!.properties.value = [1, 1, 1];
+  const whiteGuid = "00000000-0000-4000-8000-0000000000b7";
+  files.set("assets/White Fill.material.hasset", await encodeAssetDocument({ guid: whiteGuid, type: "Material", name: "White Fill",
+    version: versions.currentVersion("Material"), payload: white as unknown as Record<string, unknown> }));
+  const TINT = [204, 102, 51] as const;
   layer.actors = [
     // A free button at (-600, 0), its label centred in it: a 100 px square at scale 1, so scale 6 × 3 is 600 × 300 px.
     createActor("button", "State Button", { classId: "main", components: placedInstanceRows(components),
@@ -133,11 +140,15 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
       { id: "box", classId: "2DSizeBoxComponent", properties: { widthOverride: 600, heightOverride: 300, maxAspectRatio: 1 } },
       { id: "fill", classId: "2DMaterialComponent", parentId: "box", properties: { materialGuid: fillGuid, layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" } } },
     ] }),
+    // A free 300 × 300 px element below the box.
+    createActor("tinted", "Tinted", { classId: "SceneLayerActor", transform: { position: [800, -500, 0], rotation: [0, 0, 0, 1], scale: [3, 3, 1] }, components: [
+      { id: "tinted-fill", classId: "2DMaterialComponent", properties: { materialGuid: whiteGuid, tint: [TINT[0] / 255, TINT[1] / 255, TINT[2] / 255, 1] } },
+    ] }),
   ];
   const layerGuid = "00000000-0000-4000-8000-0000000000a1";
   files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud",
     version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> },
-  { dependencies: [classGuid, fillGuid, ...Object.values(STATES).map((entry) => entry.guid)] }));
+  { dependencies: [classGuid, fillGuid, whiteGuid, ...Object.values(STATES).map((entry) => entry.guid)] }));
   const scene = createDefaultScene();
   scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
   scene.settings.environmentColor = [0, 0, 0];
@@ -189,6 +200,10 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
   const [r, g, b] = await sample(page, square.u, square.v);
   expect(r).toBeGreaterThan(180); expect(g).toBeGreaterThan(180); expect(b).toBeLessThan(80);
   expect(Math.max(...await sample(page, side.u, side.v))).toBeLessThan(40);
+  // The Tint is a display color: over the white Material it shows as picked, not brightened by a second encoding.
+  const tinted = fraction(800, -500);
+  const shown = await sample(page, tinted.u, tinted.v);
+  for (const [channel, picked] of TINT.entries()) expect(Math.abs(shown[channel]! - picked)).toBeLessThanOrEqual(3);
 
   // Keyboard focus.
   await canvas.focus();

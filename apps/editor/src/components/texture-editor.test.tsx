@@ -1,8 +1,9 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import type { IDockviewPanelProps } from "dockview-react";
-import { AssetRegistry, projectContentRoot, type AreaEmissionProgress } from "@haptic/assets";
+import { AssetRegistry, EncodeQueue, projectContentRoot, type EncodeJob, type AreaEmissionProgress } from "@haptic/assets";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { TextureDetails, TextureDetailsPanel, TexturePreview } from "./texture-editor";
@@ -20,7 +21,7 @@ const ENVIRONMENT = vi.hoisted(() => ({ usage: "skybox", dimension: "cube", cont
 
 /** The Textures whose encode runs now, which only the editor's memory knows. */
 const running = vi.hoisted(() => ({ guids: new Set<string>() }));
-const retryTextureEncoding = vi.hoisted(() => vi.fn(async () => true));
+const retryTextureEncoding = vi.hoisted(() => vi.fn<(guid: string, options?: object) => Promise<boolean>>(async () => true));
 const textureAlignmentStale = vi.hoisted(() => vi.fn<(guid: string, usage?: string) => Promise<boolean>>(async () => false));
 const textureUsageBlockedReason = vi.hoisted(() => vi.fn<(guid: string) => string | null>(() => null));
 const prepareAreaEmission = vi.hoisted(() => vi.fn(async (_guid: string, options: { signal: AbortSignal; onProgress: (value: AreaEmissionProgress) => void }) => {
@@ -79,7 +80,8 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 afterEach(() => {
   cleanup();
   running.guids.clear();
-  retryTextureEncoding.mockClear();
+  retryTextureEncoding.mockReset();
+  retryTextureEncoding.mockResolvedValue(true);
   textureAlignmentStale.mockReset();
   textureAlignmentStale.mockResolvedValue(false);
   textureUsageBlockedReason.mockReset();
@@ -97,7 +99,7 @@ describe("Texture editor", () => {
       </DocumentWorkspaceProvider>,
     );
     fireEvent.click(screen.getByTestId("texture-retry-encode"));
-    expect(retryTextureEncoding).toHaveBeenCalledWith("tex-active", { force: true, usage: "albedo" });
+    expect(retryTextureEncoding).toHaveBeenCalledWith("tex-active", { force: true, payload: expect.objectContaining({ usage: "albedo" }) });
   });
 
   it("shows cancellable emission preparation progress without editing the authored Texture", async () => {
@@ -175,7 +177,7 @@ describe("Texture editor", () => {
     );
     expect(screen.getByTestId("texture-encode-error").textContent).toContain("BasisEncoder.encode returned 0");
     fireEvent.click(screen.getByTestId("texture-retry-encode"));
-    expect(retryTextureEncoding).toHaveBeenCalledWith("tex-albedo", { force: true, usage: "albedo" });
+    expect(retryTextureEncoding).toHaveBeenCalledWith("tex-albedo", { force: true, payload: expect.objectContaining({ usage: "albedo" }) });
   });
 
   it("shows Encoding, not the last failure or Retry Encoding, while the Texture's encode runs", () => {
@@ -202,7 +204,7 @@ describe("Texture editor", () => {
       return;
     }
     fireEvent.click(await screen.findByTestId("texture-retry-encode"));
-    expect(retryTextureEncoding).toHaveBeenCalledWith("tex-odd", { force: true, usage: "normal" });
+    expect(retryTextureEncoding).toHaveBeenCalledWith("tex-odd", { force: true, payload: expect.objectContaining({ usage: "normal" }) });
   });
 
   it("explains a re-encode that could not start", async () => {
@@ -262,7 +264,49 @@ describe("Texture editor", () => {
     fireEvent.click(particle);
     expect(onChange).toHaveBeenCalledWith({ usage: "particle", compressionState: "compressed" });
     // The saved header still has the old Usage until the document saves.
-    expect(retryTextureEncoding).toHaveBeenCalledWith("tex-spark", { force: true, usage: "particle" });
+    expect(retryTextureEncoding).toHaveBeenCalledWith("tex-spark", { force: true, payload: { usage: "particle", compressionState: "compressed" } });
+  });
+
+  it("queues the encode an unsaved Downsample, Compression Quality or Usage edit asks for", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("unsaved-encode.hproject");
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const saved = { usage: "albedo", compressionState: "compressed", width: 4096, height: 4096, compressionQuality: 2 };
+    await registry.createAsset("project", "tex.hasset", {
+      guid: "tex", type: "Texture", name: "tex", version: 1, dependencies: [], payload: saved,
+      chunks: [{ id: "pixels", kind: "pixels", mime: "image/png", data: new Uint8Array([1, 2, 3]) }],
+    });
+    const jobs: EncodeJob[] = [];
+    const queue = new EncodeQueue({ onComplete: async () => undefined });
+    vi.spyOn(queue, "enqueue").mockImplementation((job) => { jobs.push(job); return "queued"; });
+    registry.setEncodePipeline(queue);
+    retryTextureEncoding.mockImplementation((guid, options) => registry.retryTextureEncoding(guid, options));
+    function Tab() {
+      const [payload, setPayload] = useState<Record<string, unknown>>(saved);
+      return <TextureDetails guid="tex" dependencies={[]} payload={payload} onChange={setPayload} />;
+    }
+    const pick = (row: string, name: string) => {
+      fireEvent.click(screen.getByRole("combobox", { name: row }));
+      const option = screen.getByRole("option", { name });
+      fireEvent.pointerDown(option);
+      fireEvent.click(option);
+    };
+    const queued = () => jobs.map(({ usage, settings }) => [usage, settings.maxDimension, settings.quality]);
+    render(<Tab />);
+    pick("Downsample", "1/8");
+    await waitFor(() => expect(queued()).toEqual([["albedo", 512, 2]]));
+    const quality = screen.getByLabelText("Compression Quality");
+    fireEvent.focus(quality);
+    fireEvent.change(quality, { target: { value: "4" } });
+    fireEvent.blur(quality);
+    await waitFor(() => expect(queued().at(-1)).toEqual(["albedo", 512, 4]));
+    pick("Usage", "Particle");
+    await waitFor(() => expect(queued().at(-1)).toEqual(["particle", 512, 4]));
+    // The default the edit returns to is not the saved value either.
+    pick("Downsample", "Full");
+    await waitFor(() => expect(queued().at(-1)).toEqual(["particle", 2048, 4]));
+    expect(registry.getByGuid("tex")!.header.payload).toMatchObject({ usage: "albedo", compressionQuality: 2 });
   });
 
   it("keeps Pixel Art Textures free of compression quality", () => {

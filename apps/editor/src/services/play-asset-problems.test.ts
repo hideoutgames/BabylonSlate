@@ -13,7 +13,7 @@ describe("playBlockedWording", () => {
     expect(playBlockedWording([compile, warning], [warning]).title).toBe("Compile Errors");
     expect(playBlockedWording([content, warning], [content, warning])).toMatchObject({
       title: "Content Errors",
-      description: "Fix these problems in the game's Scenes, Timeline Clips or values before Play, or play anyway. Choose a row to go to it.",
+      description: "Fix these problems in the game's Scenes, Timeline Clips, Behaviour Trees or values before Play, or play anyway. Choose a row to go to it.",
       simulationLog: "Simulation could not start because the project has content errors.",
     });
     expect(playBlockedWording([compile, content], [content]).title).toBe("Compile and Content Errors");

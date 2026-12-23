@@ -884,8 +884,8 @@ describe("codeHeaderMeta", () => {
   _private() {}
 }`, "Actor"));
     expect(meta.variables).toEqual([
-      { id: "code:speed", name: "Speed", typeId: "float" },
-      { id: "code:pos", name: "Pos", typeId: "vec3" },
+      { id: "code:speed", name: "Speed", typeId: "float", defaultValue: 3 },
+      { id: "code:pos", name: "Pos", typeId: "vec3", defaultValue: { x: 0, y: 1, z: 2 } },
     ]);
     expect(meta.functions).toEqual([
       { id: "code:openBy", name: "Open By", overridable: true, pins: [
@@ -1233,6 +1233,23 @@ describe("an open Code tab's members", () => {
         ["interface", "Usable", undefined, undefined],
       ]);
     expect(openGraph.members?.find((member) => member.name === "Use")).toMatchObject({ implementsInterface: { assetGuid: "usable-guid", methodId: "Use" } });
+  });
+});
+
+describe("a Code asset whose compiled module does not parse", () => {
+  it("is an error at its line and compiles to nothing, so it does not stop the other scripts from loading", async () => {
+    // Each names what the module itself binds: the Parent it is defined with, and what it calls the engine through.
+    const { bundles, diagnostics } = await compile([
+      { name: "Shadow", parent: "Actor", source: "const Kind = 1;\nconst Actor = 1;\nexport default class Shadow extends Actor {}" },
+      { name: "Scope", parent: "Actor", source: "export default class Scope extends Actor {\n  override beginPlay() { while (false); }\n}\nlet x = 1, __hapticScope = 2;" },
+      { name: "Fine", parent: "Actor", source: "export default class Fine extends Actor {}" },
+    ]);
+    expect(diagnostics.map(({ severity, code, assetGuid, bodyLine, bodyColumn }) => [severity, code, assetGuid, bodyLine, bodyColumn])).toEqual([
+      ["error", "code.syntax", "assets/Shadow.code.hasset", 2, 7],
+      ["error", "code.syntax", "assets/Scope.code.hasset", 4, 12],
+    ]);
+    expect(diagnostics[0]!.message).toBe("Line 2: The compiled class does not parse: Identifier 'Actor' has already been declared.");
+    expect(bundles.map((bundle) => bundle.classId)).toEqual(["Fine"]);
   });
 });
 

@@ -266,6 +266,67 @@ describe("Execute Script", () => {
     });
   });
 
+  describe("guards the loops of a body in editor Play", () => {
+    const registry = createDefaultNodeRegistry();
+    // The module a debug compile writes for the body, as editor Play loads it with the loop guard on.
+    const beginPlay = (body: string) => {
+      const graph: LogicGraph = {
+        id: "g",
+        kind: "event",
+        nodes: [
+          node(registry, "begin", "flow.event.beginPlay"),
+          node(registry, "js", "debug.executeScript", { inputs: [], outputs: [{ name: "total", type: { kind: "float" } }], body }),
+          node(registry, "log", "debug.log"),
+        ],
+        edges: [
+          edge("e1", "begin", "execOut", "js", "execIn"),
+          edge("e2", "js", "execOut", "log", "execIn"),
+          edge("e3", "js", "out_total", "log", "message"),
+        ],
+      };
+      const compiled = compileGraph(graph, { assetGuid: "a", registry, instrumentInfiniteLoops: true });
+      const source = compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
+      return new Function(`"use strict";\n${source}\nreturn onBeginPlay;`)() as (ctx: unknown) => void;
+    };
+    const play = (body: string, max: number) => {
+      const logged: string[] = [];
+      const loopGuard = { n: 0, max };
+      beginPlay(body)({
+        loopGuard,
+        checkInfiniteLoop: () => { throw new Error("Infinite loop detected"); },
+        formatValue: String,
+        log: (_severity: string, _category: string, message: string) => logged.push(message),
+      });
+      return { logged, checks: loopGuard.n };
+    };
+
+    it.each([
+      ["for", "for (let i = 1; i <= 3; i++) total += i;", "6"],
+      ["for of", "for (const n of [1, 2, 3]) total += n;", "6"],
+      ["for in", "for (const key in { a: 1, b: 2, c: 3 }) total += key.length;", "3"],
+      ["while", "let i = 0;\nwhile (i < 3) total += ++i;", "6"],
+      ["do while", "let i = 0;\ndo total += ++i; while (i < 3);", "6"],
+      ["labelled", "outer: for (let i = 0; i < 3; i++) for (;;) { total += 1; continue outer; }", "3"],
+      ["if without braces", "if (total === 0) for (let i = 1; i <= 3; i++) total += i; else total = -1;", "6"],
+      ["nested", "for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) total += 1;", "6"],
+      ["braced", "for (let i = 1; i <= 3; i++) { total += i; }", "6"],
+    ])("runs a %s loop written without braces", (_form, body, total) => {
+      const { logged, checks } = play(body, 100);
+      expect(logged).toEqual([total]);
+      // Every iteration was counted.
+      expect(checks).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each([
+      ["while", "while (true) total += 1;"],
+      ["for", "for (;;) total += 1;"],
+      ["do while", "do total += 1; while (true);"],
+      ["empty", "while (true);"],
+    ])("stops an endless %s loop written without braces", (_form, body) => {
+      expect(() => play(body, 50)).toThrow("Infinite loop detected");
+    });
+  });
+
   describe("reports the nodes whose code the module carries, for Workspace Trust", () => {
     const registry = createDefaultNodeRegistry();
     const graphWith = (body: unknown, wired: boolean): LogicGraph => ({

@@ -1352,6 +1352,38 @@ describe("Graph panel automatic conversions", () => {
     expect(openContent<SerializedGraph>(MAIN_CLASS_ID).edges).toEqual([]);
   });
 
+  it("keeps every other field of the Class document when a wire is connected in the Event Graph", async () => {
+    const actions = await mount("Kept", { nodes: [], edges: [] });
+    // Required: a field added to SerializedGraph later must be given a value here, so this test covers it too.
+    const authored: Required<SerializedGraph> = {
+      nodes: [
+        { id: "text", type: "literal.makeString", position: { x: 0, y: 0 }, data: {} },
+        { id: "log", type: "debug.log", position: { x: 600, y: 0 }, data: {} },
+      ],
+      edges: [],
+      members: [{ id: "helper", kind: "function", name: "Helper" }],
+      components: [createText3DComponent("label")],
+      functionGraphs: {
+        helper: { nodes: [{ id: "inner", type: "debug.log", position: { x: 0, y: 0 }, data: {} }], edges: [] },
+      },
+      actorDefaults: { tickInterval: 0.5, rootScale: [2, 2, 2] },
+      classDefaults: { inherited: 7 },
+      gameInstanceDefaults: { tickOnPause: true },
+      overlayDesign: { sizeMode: "custom", customSizePx: { width: 320, height: 200 }, rootAnchor: "topLeft" },
+    };
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, authored));
+    const before = openContent<SerializedGraph>(MAIN_CLASS_ID);
+    // The provider stored every field, so none of the comparisons below is of two missing values.
+    expect(Object.keys(authored).filter((key) => before[key as keyof SerializedGraph] === undefined)).toEqual([]);
+
+    await tap("text", "out", "right");
+    await tap("log", "message", "left");
+
+    await waitFor(() => expect(openContent<SerializedGraph>(MAIN_CLASS_ID).edges).toHaveLength(1));
+    // Everything but the canvas's own nodes and wires is as it was.
+    expect({ ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes: before.nodes, edges: before.edges }).toEqual(before);
+  });
+
   it("inserts Vector2 to Vector3 when the wire starts from the Vector3 input", async () => {
     await mount("Lift", {
       nodes: [

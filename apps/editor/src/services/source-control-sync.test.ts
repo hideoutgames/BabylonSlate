@@ -78,6 +78,46 @@ afterEach(() => {
 });
 
 describe("SourceControlSyncService", () => {
+  describe("a Code asset whose source alone changed", () => {
+    const ASSET = "assets/Mover.code.hasset";
+    const SOURCE = "assets/Mover.ts";
+    async function moverEdited() {
+      const t = await setup({ files: { ...SEED, [ASSET]: "A", [SOURCE]: "export class Mover {}" } });
+      await t.service.configure(t.input("integrated"));
+      const commit = async (source: string) => {
+        await t.storage.writeText(SOURCE, source);
+        await t.service.refreshStatus();
+        await t.service.commit({ rowIds: new Set(t.service.getSnapshot().rows.map((row) => row.id)), message: "Edit Mover", push: false });
+      };
+      await commit("export class Mover { speed = 2 }");
+      return t;
+    }
+
+    it("is not pushed while someone else has the asset locked", async () => {
+      const { service, locks, spied } = await moverEdited();
+      locks.theirs.mockImplementation(async (paths) => (paths.includes(ASSET) ? [lock(ASSET, "Sam", false)] : []));
+      await service.push();
+      expect(service.getSnapshot().problem?.title).toBe("Could Not Push");
+      expect(spied.push).not.toHaveBeenCalled();
+    });
+
+    it("has its lock released by the push, unless its source changed again", async () => {
+      const { service, storage, locks } = await moverEdited();
+      await storage.writeText(SOURCE, "export class Mover { speed = 3 }");
+      await service.refreshStatus();
+      await service.push();
+      expect(locks.releaseOwn.mock.calls.flatMap(([paths]) => paths)).not.toContain(ASSET);
+
+      await service.commit({ rowIds: new Set(service.getSnapshot().rows.map((row) => row.id)), message: "Again", push: true });
+      expect(locks.releaseOwn.mock.lastCall![0]).toContain(ASSET);
+    });
+
+    it("has the commit in its history", async () => {
+      const { service } = await moverEdited();
+      expect((await service.history({ limit: 5, path: ASSET })).commits.map((commit) => commit.message)).toEqual(["Edit Mover", "Seed"]);
+    });
+  });
+
   it.each(["off", "manual"] as const)("opens no Git client in %s mode", async (mode) => {
     const { service, factory, input } = await setup();
     const listener = vi.fn();

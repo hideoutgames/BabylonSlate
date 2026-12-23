@@ -116,24 +116,24 @@ export function createHavokConstraint(
     );
 
     for (const limit of limits) {
-      if ((limit.minLimit ?? -1) === 0 && (limit.maxLimit ?? -1) === 0) {
+      if (limit.axis === Axis.LINEAR_DISTANCE) {
+        // Havok 1.3.14 takes only `LIMITED` on `LINEAR_DISTANCE` (a distance of 0 included: `LOCKED` is refused) and
+        // applies it while returning `RESULT_INVALIDARGS`; verify the applied mode.
+        havok.HP_Constraint_SetAxisMode(jointId, limit.axis, Mode.LIMITED);
+        if (havok.HP_Constraint_GetAxisMode(jointId, limit.axis)[1] !== Mode.LIMITED) {
+          throw new Error("Havok constraint distance limit mode failed");
+        }
+      } else if ((limit.minLimit ?? -1) === 0 && (limit.maxLimit ?? -1) === 0) {
         checked(havok, havok.HP_Constraint_SetAxisMode(jointId, limit.axis, Mode.LOCKED), "constraint axis lock");
+        continue;
       } else {
-        if (limit.axis === Axis.LINEAR_DISTANCE) {
-          // Havok 1.3.14 applies `LIMITED` to `LINEAR_DISTANCE` but returns `RESULT_INVALIDARGS`; verify the applied mode.
-          havok.HP_Constraint_SetAxisMode(jointId, limit.axis, Mode.LIMITED);
-          if (havok.HP_Constraint_GetAxisMode(jointId, limit.axis)[1] !== Mode.LIMITED) {
-            throw new Error("Havok constraint distance limit mode failed");
-          }
-        } else {
-          checked(havok, havok.HP_Constraint_SetAxisMode(jointId, limit.axis, Mode.LIMITED), "constraint axis limit mode");
-        }
-        if (limit.minLimit !== undefined) {
-          checked(havok, havok.HP_Constraint_SetAxisMinLimit(jointId, limit.axis, limit.minLimit), "constraint axis min limit");
-        }
-        if (limit.maxLimit !== undefined) {
-          checked(havok, havok.HP_Constraint_SetAxisMaxLimit(jointId, limit.axis, limit.maxLimit), "constraint axis max limit");
-        }
+        checked(havok, havok.HP_Constraint_SetAxisMode(jointId, limit.axis, Mode.LIMITED), "constraint axis limit mode");
+      }
+      if (limit.minLimit !== undefined) {
+        checked(havok, havok.HP_Constraint_SetAxisMinLimit(jointId, limit.axis, limit.minLimit), "constraint axis min limit");
+      }
+      if (limit.maxLimit !== undefined) {
+        checked(havok, havok.HP_Constraint_SetAxisMaxLimit(jointId, limit.axis, limit.maxLimit), "constraint axis max limit");
       }
     }
 

@@ -40,7 +40,8 @@ const state = vi.hoisted(() => ({
   saveAll: vi.fn(async (): Promise<SaveAllOutcome> => "saved"),
   setAutoSavePaused: vi.fn(),
   play: {} as Record<string, unknown>,
-  closeDocument: vi.fn((id: string) => {
+  closeDocument: vi.fn((id: string, options?: { onUnsaved?: () => void }) => {
+    void options;
     state.documents = state.documents.filter((doc) => doc.id !== id);
   }),
   pendingExclusiveScene: null as DocumentRef | null,
@@ -383,6 +384,27 @@ describe("document tab close requests", () => {
     expect(state.setAutoSavePaused).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByTestId(button));
     expect(state.setAutoSavePaused).toHaveBeenLastCalledWith(false);
+  });
+
+  it("asks about a tab that became unsaved while closing instead of leaving it open without a word", async () => {
+    state.documents.forEach((doc) => { doc.dirty = false; });
+    // The Scene's Simulation stops for the close and keeps its changes: the tab stays, unsaved.
+    state.closeDocument.mockImplementation((id: string, options?: { onUnsaved?: () => void }) => {
+      const doc = state.documents.find((entry) => entry.id === id)!;
+      if (id === "scene" && !doc.dirty) {
+        doc.dirty = true;
+        options?.onUnsaved?.();
+        return;
+      }
+      state.documents = state.documents.filter((entry) => entry.id !== id);
+    });
+    const { rerender } = render(<EditorRoute />);
+    requestBulkClose();
+    rerender(<EditorRoute />);
+    expect(state.documents.map((doc) => doc.id)).toEqual([CONTENT_BROWSER_ID, "scene"]);
+    expect(within(await screen.findByTestId("dirty-close-dialog")).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main"]);
+    fireEvent.click(screen.getByTestId("dirty-discard"));
+    expect(state.documents.map((doc) => doc.id)).toEqual([CONTENT_BROWSER_ID]);
   });
 
   it("lists only what is still unsaved when a save lands under the prompt", () => {

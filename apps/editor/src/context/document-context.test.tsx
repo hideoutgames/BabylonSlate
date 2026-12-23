@@ -494,6 +494,36 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().assetRegistry?.getByGuid(asset.header.guid)?.path).toBe("assets/Champion.class.hasset");
   });
 
+  it("renames a Class in an open Code tab's unsaved source without Undo bringing the old name back, and refuses a rename that source cannot follow", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const hero = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
+    const code = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Code", name: "Spawner", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    const ref = { kind: "code" as const, path: code.path, label: "Spawner" };
+    const id = documentId(ref);
+    await act(() => actions.openDocument(ref));
+    const content = () => actions.getOpenDocuments().find((doc) => doc.id === id)!.content as { source: string };
+    const spawner = (name: string, field = "") => `export default class Spawner extends Actor {\n  kind = ${name}; // Hero\n${field}}\n`;
+    // Typed, never saved: the file still holds the template, which names no Class.
+    await act(() => actions.applyAssetDocumentChange(id, { ...content(), source: spawner("Hero") }));
+
+    await act(() => actions.renameAsset(hero.header.guid, "Champion"));
+    expect(content().source).toBe(spawner("Champion"));
+    expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([id]);
+    act(() => actions.setActiveDocument(id));
+    act(() => actions.undoActiveDocument());
+    expect(content().source).toBe(spawner("Champion"));
+
+    const taken = spawner("Champion", "  next: Legend | null = null;\n");
+    await act(() => actions.applyAssetDocumentChange(id, { ...content(), source: taken }));
+    await act(async () => {
+      await expect(actions.renameAsset(hero.header.guid, "Legend")).rejects.toThrow(`${code.path} names Champion in its code, which cannot become Legend`);
+    });
+    expect(content().source).toBe(taken);
+    expect(documents().assetRegistry?.getByGuid(hero.header.guid)?.path).toBe("assets/Champion.class.hasset");
+  });
+
   it("offers no recovery after renaming a Class a saved, open Scene uses, and keeps it for one with unsaved edits", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;
@@ -1257,6 +1287,115 @@ describe("DocumentProvider actions and route", () => {
     } finally {
       load.mockRestore();
       exists.mockRestore();
+    }
+  });
+
+  /** An open Scene and an open Data Definition, both saved; `changeOutside` is another app rewriting a file. */
+  async function openSceneAndStats() {
+    const actions = await openProject();
+    const stats = await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "DataDefinition", name: "Stats" }));
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    const statsId = documentId({ kind: "data-definition", path: stats.path });
+    await act(() => actions.openDocument({ kind: "data-definition", path: stats.path, label: "Stats" }));
+    await act(() => actions.saveAll());
+    const hp = (defaultValue: number) => ({ kind: "dataDefinition", fields: [{ id: "hp", name: "HP", typeId: "number", defaultValue }] });
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    const outside = new ProjectService(storage);
+    await outside.loadCurrentProject();
+    /** A later file time than the editor's own write, without a timer (some callers fake them). */
+    const nextFileTime = async () => {
+      const from = Date.now();
+      while (Date.now() - from < 5) await new Promise((resolve) => setImmediate(resolve));
+    };
+    const sceneOutside = async (dx: number) => {
+      await nextFileTime();
+      const moved = movedScene(await outside.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene, dx);
+      await outside.saveDocument("scene", MAIN_SCENE_FILE, moved);
+      return moved;
+    };
+    const statsOutside = async () => {
+      await nextFileTime();
+      await storage.writeBinary(stats.path, await storage.readBinary(stats.path));
+    };
+    const rescan = async () => {
+      act(() => { for (const listener of folderWatch) listener(); });
+      for (let i = 0; i < 500 && !documents().externalChangePrompt; i++) {
+        await act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
+      }
+    };
+    return { actions, stats, statsId, hp, outside, sceneOutside, statsOutside, rescan };
+  }
+
+  it.each(["Reload From Disk", "Keep Edits"])("asks about the changed documents without unsaved edits after %s answers for the unsaved ones", async (answer) => {
+    const { actions, stats, statsId, hp, sceneOutside, statsOutside, rescan } = await openSceneAndStats();
+    await act(() => actions.applyAssetDocumentChange(statsId, hp(10)));
+    const moved = await sceneOutside(5);
+    await statsOutside();
+    await rescan();
+    expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [stats.path], cleanChangedPaths: [MAIN_SCENE_FILE] });
+
+    if (answer === "Keep Edits") act(() => actions.dismissExternalChange());
+    else await act(() => actions.confirmExternalChangeReloadDocs([stats.path]));
+    expect(actions.getOpenDocuments().find((doc) => doc.id === statsId)!.dirty).toBe(answer === "Keep Edits");
+    // The Scene still shows its old content, so it is asked about instead of being forgotten.
+    expect(documents().externalChangePrompt).toEqual({ kind: "reload-clean", changedPaths: [MAIN_SCENE_FILE], dirtyChangedPaths: [], cleanChangedPaths: [MAIN_SCENE_FILE] });
+    await act(() => actions.confirmExternalChangeReloadDocs([MAIN_SCENE_FILE]));
+    expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(moved.actors[0]!.transform.position);
+    expect(documents().externalChangePrompt).toBeNull();
+  });
+
+  it("keeps documents with unsaved edits on Reload Project, and asks about the one whose file changed", async () => {
+    const { actions, statsId, hp, outside, sceneOutside, rescan } = await openSceneAndStats();
+    await act(() => actions.applyAssetDocumentChange(statsId, hp(10)));
+    await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 2)));
+    const edited = openScene(MAIN_SCENE_ID);
+    await sceneOutside(5);
+    const { document, layouts } = await outside.loadCurrentProject();
+    await outside.saveProject({ ...document, metadata: { ...document.metadata, version: "9.9" } }, layouts);
+    await rescan();
+    expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-project", dirtyChangedPaths: [MAIN_SCENE_FILE] });
+
+    await act(() => actions.confirmExternalChangeReloadProject());
+    expect(documents().projectDocument?.metadata.version).toBe("9.9");
+    // Stats did not change on disk: its edit stays, with its history.
+    expect(actions.getOpenDocuments().find((doc) => doc.id === statsId)).toMatchObject({ content: hp(10), dirty: true });
+    // The Scene did: the edit stays until File Changed on Disk is answered.
+    expect(openScene(MAIN_SCENE_ID)).toBe(edited);
+    expect(documents().canUndoActiveDocument).toBe(true);
+    expect(documents().externalChangePrompt).toEqual({ kind: "dirty-disk", changedPaths: [MAIN_SCENE_FILE], dirtyChangedPaths: [MAIN_SCENE_FILE], cleanChangedPaths: [] });
+  });
+
+  it("holds Auto-Save while File Changed on Disk is open, so Reload From Disk still finds the other app's file", async () => {
+    const { actions, outside, sceneOutside, rescan } = await openSceneAndStats();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 2)));
+      const moved = await sceneOutside(5);
+      await rescan();
+      expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [MAIN_SCENE_FILE] });
+      await act(() => vi.advanceTimersByTimeAsync(300_000));
+      expect(documents().autoSaveStatus).toBeNull();
+      expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([MAIN_SCENE_ID]);
+      expect(((await outside.loadDocument("scene", MAIN_SCENE_FILE)) as SerializedScene).actors[0]!.transform.position)
+        .toEqual(moved.actors[0]!.transform.position);
+
+      // Keep Edits: the edit saves a fresh interval later.
+      act(() => actions.dismissExternalChange());
+      await act(() => vi.advanceTimersByTimeAsync(119_000));
+      expect(documents().autoSaveStatus).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      for (let i = 0; i < 1_000 && documents().autoSaveStatus?.state !== "saved"; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+          await new Promise((resolve) => setImmediate(resolve));
+        });
+      }
+      expect(documents().autoSaveStatus).toEqual({ state: "saved" });
+      expect(documents().dirtyDocuments).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
     }
   });
 
@@ -2186,7 +2325,7 @@ describe("DocumentProvider actions and route", () => {
   });
 
   /** A session whose stop applies its final Scene to Main, as Simulation's Keep Changes does. */
-  function keepChangesOnStop(actions: DocumentActions, kind: "close-project" | "replace-document") {
+  function keepChangesOnStop(actions: DocumentActions, kind: "close-project" | "replace-document" | "close-document") {
     let kept: SerializedScene | null = null;
     const unregister = actions.registerBeforeTransition(async (transition) => {
       if (transition.kind !== kind || kept) return true;
@@ -2228,6 +2367,25 @@ describe("DocumentProvider actions and route", () => {
         .toEqual([second.path]);
       const saved = await actions.loadAssetDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
       expect(saved.actors[0]!.transform.position).toEqual(session.kept()!.actors[0]!.transform.position);
+    } finally {
+      session.unregister();
+    }
+  });
+
+  it("keeps a tab open, and says so, when the session its close stops leaves changes in it", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    const session = keepChangesOnStop(actions, "close-document");
+    const onUnsaved = vi.fn();
+    try {
+      await act(async () => { actions.closeDocument(MAIN_SCENE_ID, { onUnsaved }); });
+      expect(onUnsaved).toHaveBeenCalledOnce();
+      expect(openScene(MAIN_SCENE_ID)).toEqual(session.kept());
+      expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([MAIN_SCENE_ID]);
+      // Discard, once asked: the tab closes with its unsaved changes.
+      await act(async () => { actions.closeDocument(MAIN_SCENE_ID, { onUnsaved }); });
+      expect(onUnsaved).toHaveBeenCalledOnce();
+      expect(documents().openDocuments.some((doc) => doc.id === MAIN_SCENE_ID)).toBe(false);
     } finally {
       session.unregister();
     }

@@ -103,6 +103,15 @@ export function customEventRows(graph?: SerializedGraph): CustomEventRow[] {
   return [...byName.values()];
 }
 
+/** `graph` with a member for each custom event node placed without one, so its header lists every event it declares. */
+export function withPlacedCustomEventMembers<T extends SerializedGraph>(graph: T): T {
+  const memberIds = new Set(graph.members?.map((member) => member.id));
+  const placed = customEventRows(graph).filter((event) => !memberIds.has(event.id));
+  return placed.length > 0
+    ? { ...graph, members: [...(graph.members ?? []), ...placed.map((event) => ({ ...event, kind: "event" as const }))] }
+    : graph;
+}
+
 export function classHierarchyFromParentOf(
   parentOf: (id: string) => string | null | undefined,
 ): ClassHierarchy {

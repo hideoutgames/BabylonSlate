@@ -70,6 +70,8 @@ interface RuntimeConsoleHost {
   tick(): void;
   /** Whether the user pause reason is held, or will be once the running tick ends. */
   userPaused(): boolean;
+  /** Scripts a breakpoint or a released pause let go on stop at this pause. */
+  holdScripts(): void;
   timeDilation(): number;
   setTimeDilation(rate: number): void;
   objectLifetime(): Pick<RuntimeObjectLifetime, "request" | "lastPass" | "collector">;
@@ -265,6 +267,7 @@ export class RuntimeConsole {
       },
       // `sessionPaused` tells of the user's pause alone: the host holds a hidden page's pause itself.
       pause: () => {
+        host.holdScripts();
         host.pause();
         host.emit({ type: "sessionPaused", paused: host.userPaused() });
       },

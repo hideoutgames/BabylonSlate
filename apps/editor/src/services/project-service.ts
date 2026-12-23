@@ -98,6 +98,7 @@ import {
   isAssetDocumentPath,
   isTracePath,
   createDefaultMigrationRegistry,
+  DEFAULT_MODEL_IMPORT_SCALE,
   projectContentRoot,
   readAssetDocumentHeader,
   readTraceDocument,
@@ -256,6 +257,10 @@ export class ProjectService {
   private readonly assetGuids = new Map<string, string>();
   /** The `.ts` revision each Code document was read at or last saved with (null: missing), by asset guid. */
   private readonly codeSourceRevisions = new Map<string, string | null>();
+  /** The `.ts` text at that revision, so a file the editor itself moved (rename, move, folder move) is known again. */
+  private readonly codeSourceTexts = new Map<string, string | null>();
+  /** Ends once the revisions of the Code sources moved so far are carried over to their new files. */
+  private codeSourcesCarried: Promise<void> = Promise.resolve();
   /** Guids a scaffold embedded in other documents before writing these paths. */
   private readonly reservedAssetGuids = new Map<string, string>();
   /**
@@ -643,8 +648,35 @@ export class ProjectService {
   }
 
   private readonly reportOwnAssetSetChange = (change: OwnAssetSetChange): void => {
+    this.carryCodeSourceRevisions(Object.keys(change.added));
     for (const listener of this.ownSetChangeListeners) listener(change);
   };
+
+  /**
+   * After the editor moved Code assets to `paths` (rename, move, folder move): a moved `.ts` is a new file with a new
+   * revision, so a document that knew the old one takes the new file's, or every later save would refuse it as an
+   * outside edit. Only while the file holds the text the document knew: an outside edit made before the move stays
+   * one. Saves wait for this (`codeSourcesCarried`).
+   */
+  private carryCodeSourceRevisions(paths: readonly string[]): void {
+    const moved = paths.filter(isCodeAssetPath);
+    if (moved.length === 0 || this.codeSourceRevisions.size === 0) return;
+    // The registry reports a move before its index names the new path, so the guids are read once it has.
+    this.codeSourcesCarried = this.codeSourcesCarried.then(async () => {
+      for (const path of moved) {
+        const key = this.codeSourceKey(path);
+        const known = this.codeSourceTexts.get(key);
+        if (known === undefined || known === null) continue;
+        const read = await readCodeSource(this.storageForPath(path), path).catch(() => undefined);
+        if (read && read.source === known) this.codeSourceRevisions.set(key, read.revision);
+      }
+    });
+  }
+
+  private rememberCodeSource(key: string, revision: string | null, source: string | null): void {
+    this.codeSourceRevisions.set(key, revision);
+    this.codeSourceTexts.set(key, source);
+  }
 
   /** The indexed mtimes of each mounted plugin and extension root in the project folder. */
   private contentRootMtimes(): Map<string, AssetMtimeMap> {
@@ -689,7 +721,7 @@ export class ProjectService {
 
   async retryTextureEncoding(
     guid: string,
-    options?: { maxDimension?: number; force?: boolean; usage?: string },
+    options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown> },
   ): Promise<boolean> {
     return this.textures.retryTextureEncoding(guid, options);
   }
@@ -714,12 +746,12 @@ export class ProjectService {
   }
 
   /**
-   * `usageFor(guid)` is the Usage an open Texture tab shows, saved or not,
+   * `payloadFor(guid)` is the payload an open Texture tab shows, saved or not,
    * so the alignment pass checks and re-encodes as a Details edit did
-   * instead of undoing it with the saved Usage.
+   * instead of undoing it with the saved settings.
    */
-  setOpenTextureUsage(usageFor: ((guid: string) => string | undefined) | null): void {
-    this.textures.setOpenTextureUsage(usageFor);
+  setOpenTexturePayload(payloadFor: ((guid: string) => Record<string, unknown> | undefined) | null): void {
+    this.textures.setOpenTexturePayload(payloadFor);
   }
 
   /**
@@ -1645,7 +1677,7 @@ export class ProjectService {
       progress?.advance();
       // Feature Test pins the import scale so the workload ignores Engine Settings, and lays its own floors.
       await scaffoldKenneyMannequinEmpty(this.starterHost(), document,
-        kind === "feature-test" ? { modelImportScale: 1, floor: false } : { floor: true });
+        kind === "feature-test" ? { modelImportScale: DEFAULT_MODEL_IMPORT_SCALE, floor: false } : { floor: true });
       progress?.advance();
     }
     if (kind === "2d") {
@@ -1709,7 +1741,7 @@ export class ProjectService {
    */
   private async withCodeSource(path: string, content: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
     const read = await readCodeSource(this.storageForPath(path), path, { signal });
-    this.codeSourceRevisions.set(this.codeSourceKey(path), read?.revision ?? null);
+    this.rememberCodeSource(this.codeSourceKey(path), read?.revision ?? null, read?.source ?? null);
     return { ...normalizeCodeAsset({ ...content, source: read?.source ?? "", ...(read ? {} : { sourceMissing: true }) }) };
   }
 
@@ -1727,7 +1759,7 @@ export class ProjectService {
       const key = this.codeSourceKey(path);
       if (!this.codeSourceRevisions.has(key)) continue;
       const read = await readCodeSource(this.storageForPath(path), path).catch(() => undefined);
-      if (read !== undefined) this.codeSourceRevisions.set(key, read?.revision ?? null);
+      if (read !== undefined) this.rememberCodeSource(key, read?.revision ?? null, read?.source ?? null);
     }
   }
 
@@ -2020,7 +2052,8 @@ export class ProjectService {
       if (isStorageWriteConflict(error)) throw new CodeSourceChangedError(path);
       throw error;
     }
-    this.codeSourceRevisions.set(key, writeSource ? sourceRevision : current?.revision ?? null);
+    if (writeSource) this.rememberCodeSource(key, sourceRevision, code.source);
+    else this.rememberCodeSource(key, current?.revision ?? null, current?.source ?? null);
     // The asset's mtime covers its `.ts`: the index takes this write's, so the change snapshot does not see it as external.
     if (writeSource) await this.assetRegistry?.reindexPath(path);
   }
@@ -2030,6 +2063,7 @@ export class ProjectService {
    * outside change, and the revision the write must find (the document's, else the one just read).
    */
   private async codeSourceWrite(path: string, storage: ProjectStorage, code: CodeAssetPayload) {
+    await this.codeSourcesCarried;
     const current = await readCodeSource(storage, path);
     // A document read while the file was missing writes none until its source is created.
     const writeSource = !code.sourceMissing && (current === null || current.source !== code.source);
@@ -2044,6 +2078,7 @@ export class ProjectService {
    */
   async codeSourcesAtKnownRevision(paths: readonly string[]): Promise<string[]> {
     const own: string[] = [];
+    await this.codeSourcesCarried;
     for (const path of paths) {
       if (!isCodeAssetPath(path)) continue;
       const known = this.codeSourceRevisions.get(this.codeSourceKey(path));
@@ -2065,7 +2100,7 @@ export class ProjectService {
         .catch((error: unknown) => {
           throw isStorageWriteConflict(error) ? new Error(`${codeSourceFileName(currentPath)} exists already.`) : error;
         });
-      this.codeSourceRevisions.set(this.codeSourceKey(currentPath), sourceRevision);
+      this.rememberCodeSource(this.codeSourceKey(currentPath), sourceRevision, source);
       await this.assetRegistry?.reindexPath(currentPath);
     });
     this.emitRegistryChange();
@@ -2194,9 +2229,11 @@ export class ProjectService {
     if (codeSave) parentClass = codeSave.parentClass;
     const dependencyMetadata = assetHeaderDependencyMetadata(
       type,
-      code ? { ...codeAssetSettings(code) } : payloadToSave,
+      // A Code asset's come from its source: the interfaces it implements and the project classes it names.
+      code ? { ...code } : payloadToSave,
       this.assetRegistry?.list(),
       parentClass,
+      { omitCodeAssetReferences: true },
     );
     // An extension asset's references are its asset fields' guids and its graph's; the type declares where they are.
     const extensionType = isExtensionDocumentKind(kind)
@@ -2236,9 +2273,9 @@ export class ProjectService {
             ? classHeaderContextForSave(classIdForAssetPath(path), content as SerializedGraph, parentClass, this.assetRegistry?.list())
             : undefined),
         dependencyMetadata: {
-          // A Code asset's stored dependencies leave out its source's references: the registry indexes those from
-          // its `.ts` (`codeHeaderWithSourceReferences`), so a reference dropped outside the editor never takes the
-          // parent's dependency with it.
+          // A Code asset's stored dependencies leave out its source's literal references: the registry indexes those
+          // from its `.ts` (`codeHeaderWithSourceReferences`), so a reference dropped outside the editor never takes
+          // the parent's dependency with it.
           ...dependencyMetadata,
           // A Code Debug Command registers its console command as a graph one does, from its header.
           ...(codeSave?.consoleCommand ? { consoleCommand: codeSave.consoleCommand } : {}),

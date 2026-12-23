@@ -4,6 +4,7 @@ import type { Material } from "@babylonjs/core/Materials/material";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { AssetContainer, InstantiatedEntries } from "@babylonjs/core/assetContainer";
 import type { Node } from "@babylonjs/core/node";
+import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -543,6 +544,8 @@ type PreparedModelInstance = {
   bundle: VisualBundle;
   staging: Mesh;
   wrapper: TransformNode;
+  /** The loaded file, leased while the instance lives: its nodes stand as the file has them, no clip poses them. */
+  container: AssetContainer;
   instance: InstantiatedEntries;
   clips: Array<PoseClip & { dispose?(): void }>;
 };
@@ -565,11 +568,27 @@ function prepareModelInstance(
     const instance = bundle.ownRenderUser(container.instantiateModelsToScene(keepSourceName, false, { doNotInstantiate: true }));
     for (const node of instance.rootNodes) node.parent = wrapper;
     for (const child of staging.getChildMeshes()) child.renderingGroupId = placeholder.renderingGroupId;
-    return { bundle, staging, wrapper, instance, clips: [] };
+    return { bundle, staging, wrapper, container, instance, clips: [] };
   } catch (error) {
     bundle.dispose();
     throw error;
   }
+}
+
+/**
+ * Where a node of an installed Model stands at rest within the visual the Model hangs under: its file's own transforms,
+ * the file's units and the Model's Import Scale included. Null for a node outside a Model.
+ */
+export function modelRestMatrix(node: Node): Matrix | null {
+  for (let above = node.parent; above; above = above.parent) {
+    const instance = (above.metadata as ModelPlaceholderMeta | null)?.[MODEL_INSTANCE_KEY];
+    if (!instance) continue;
+    const { container, wrapper } = instance;
+    // An instance's nodes keep their file's names.
+    const source = [...container.transformNodes, ...container.meshes].find((entry) => entry.name === node.name);
+    return source ? source.computeWorldMatrix(true).multiply(Matrix.Scaling(wrapper.scaling.x, wrapper.scaling.y, wrapper.scaling.z)) : null;
+  }
+  return null;
 }
 
 /** The identity a model load installs under: source, import scale, LOD and animations. */

@@ -47,7 +47,7 @@ import type { PhysicsInterpolation } from "./physics-interpolation";
 import type { SpriteClipPlayback, SpriteContent, TileContent } from "./physics-sprite-tile-colliders";
 
 /** What a physics world tells display interpolation. */
-export type PhysicsPoseTracker = Pick<PhysicsInterpolation, "track">;
+export type PhysicsPoseTracker = Pick<PhysicsInterpolation, "track" | "copyTruePose">;
 
 export { actorLocalPhysicsTransform } from "./physics-readback";
 
@@ -514,8 +514,7 @@ export class PhysicsWorldSync {
   }
 
   setActorSpriteClip(actor: Actor, clip: SpriteClipPlayback | null): void {
-    this.colliders.tiles.setActorSpriteClip(actor, clip);
-    this.dirtyProperties.add(actor);
+    if (this.colliders.tiles.setActorSpriteClip(actor, clip)) this.dirtyProperties.add(actor);
   }
 
   /** Mark actors dirty for the next sync pass (e.g. after async asset content installation). */
@@ -1216,11 +1215,23 @@ export class PhysicsWorldSync {
    * Current world poses of `actor` and its own ancestor chain only, with the
    * pre-step pass's lookup, cycle and shear rules. Call-time writes and
    * queries use this: the pre-step composition predates this tick's script
-   * writes, physics readback and navigation moves.
+   * writes, physics readback and navigation moves. An actor shown at a display
+   * blend composes from its true pose, so a script's write of its rotation or
+   * scale leaves its body where the latest step put it.
    */
   private liveTransforms(actor: Actor): Map<string, Transform> {
-    return physicsChainTransforms([actor], this.findLiveActor, this.backend.kind);
+    return physicsChainTransforms([actor], this.findLiveActor, this.backend.kind, this.interpolation && this.trueLocalTransform);
   }
+
+  private readonly truePose: Transform = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
+
+  /** The actor's local transform at its latest step's pose while display interpolation shows it at a blend. */
+  private readonly trueLocalTransform = (actor: Actor): Transform | undefined => {
+    const pose = this.truePose;
+    if (!this.interpolation!.copyTruePose(actor, pose)) return undefined;
+    pose.scale = actor.transform.scale;
+    return pose;
+  };
 
   /** An actor's pose in the last pre-step composition. */
   private readonly passWorldTransform = (actor: Actor): Transform =>

@@ -48,6 +48,23 @@ describe("clearDeletedAssetRefs", () => {
     });
   });
 
+  it("empties a deleted asset's entry of an Array variable in its place, so later entries keep their index", () => {
+    const entries = ["keep", "tex-1", "also"];
+    const emptied = ["keep", null, "also"];
+    const document = (values: unknown[]) => ({
+      members: [
+        { id: "icons", kind: "variable", typeId: "asset", container: "array", defaultValue: values },
+        { id: "sets", kind: "variable", typeId: "struct", container: "array", defaultValue: [{ Icons: values }] },
+      ],
+      classDefaults: { inherited: values },
+      actors: [{ id: "hero", variables: { icons: values }, components: [{ id: "badge", variables: { icons: values } }] }],
+    });
+    expect(clearDeletedAssetRefs({ ...document(entries), dependencies: entries }, deleted)).toEqual({
+      value: { ...document(emptied), dependencies: ["keep", "also"] },
+      changed: true,
+    });
+  });
+
   it("clears nested scene-like guid fields and reports changed", () => {
     const payload = {
       actors: [

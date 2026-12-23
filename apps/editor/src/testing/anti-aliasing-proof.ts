@@ -14,7 +14,7 @@ import {
 } from "@haptic/core";
 import {
   builtInWaterMaterial, compileMaterialPlan, configureEditorRenderingGroups, createWaterMesh,
-  setSceneRenderSettings, setSceneWaterTime,
+  setSceneRenderSettings, setSceneWaterTime, updateSceneWater,
 } from "@haptic/render";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
@@ -243,6 +243,9 @@ export async function runAntiAliasingHaloProof() {
         await graph.prepare(camera);
         for (let drawn = 0; drawn < 3;) {
           if (performance.now() > deadline) throw new Error("Halo presentation timed out");
+          // The waterline around the pier and the crate is built at once, as in a load: a frame's own update leaves it to a
+          // worker, whose result may come after the first capture.
+          updateSceneWater(scene, false, true);
           engine.beginFrame();
           try {
             if (graph.render(camera, false).rendered !== false) drawn++;

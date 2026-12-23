@@ -284,6 +284,9 @@ export function applyAuthoredActorMaterialInstances(
 ): void {
   const parts = isEditorActorOrigin(root) ? visualMeshesOfActorRoot(root) : [root];
   for (const component of visualComponentsOf(actor)) {
+    // A decal's visual is the editor's guide around its box; the decal pass draws its Material, its own values included.
+    // Drawn with that Material, the guide would sample the scene depth attached to the pass drawing it.
+    if (component.classId === "DecalComponent") continue;
     const visual = isEditorActorOrigin(root)
       ? parts.find((mesh) => mesh.name === editorComponentMeshName(actor.id, component.id)) : root;
     if (!visual) continue;

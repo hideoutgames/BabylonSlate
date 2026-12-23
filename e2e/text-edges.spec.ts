@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import type { runInkWeightProof, runOutlineGapProof, runPixelGlyphProof, runTextEdgeProof } from "../apps/editor/src/testing/text-edge-proof";
+import type { runInkWeightProof, runItalicInkProof, runOutlineGapProof, runPixelGlyphProof, runTextEdgeProof } from "../apps/editor/src/testing/text-edge-proof";
 import { encodeRgbaPng } from "../packages/render/src/png-encode";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -127,6 +127,16 @@ test("Bitmap Text has the weight of its Font's outline on every platform, and a 
     // The default is the nearer of the canvas's two weights, or as near, but for the rounding, where a platform draws both alike.
     if (notDefault !== undefined) expect(Math.abs(ratio - 1), `${name}, not its default: ${notDefault.toFixed(3)}`).toBeLessThan(Math.abs(notDefault - 1) + 0.005);
   }
+});
+
+test("an italic Bitmap Text letter keeps the ink that leans out of its advance", async ({ page }) => {
+  await page.goto("/?test=1&textEdgeProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __italicInkProof?: unknown }).__italicInkProof === "function");
+  const letters = await page.evaluate(() => (window as unknown as { __italicInkProof: typeof runItalicInkProof }).__italicInkProof());
+  expect(letters).toHaveLength(80);
+  // The letters drew, and a rasteriser may spread an edge over one column more where the pen falls between two.
+  expect(letters.filter(({ ink, size }) => ink < size / 8)).toEqual([]);
+  expect(letters.filter(({ lost }) => lost > 1)).toEqual([]);
 });
 
 test("a wide outline leaves no gap around a letter's dot", async ({ page }) => {

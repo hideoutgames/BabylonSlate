@@ -26,8 +26,34 @@ function cloneMemory(
   return out;
 }
 
+function isPlainData(value: object): boolean {
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * A key is unset when it holds nothing, false, or an engine object that was
+ * destroyed: scripts read such a reference as None, and nothing clears it from
+ * the Blackboard. Plain data (a Structure, a vector) is a value whatever its
+ * fields say.
+ */
 function isSet(value: unknown): boolean {
-  return value !== undefined && value !== null && value !== false;
+  if (value === undefined || value === null || value === false) return false;
+  if (typeof value !== "object") return true;
+  return (value as { destroyed?: unknown }).destroyed !== true || isPlainData(value);
+}
+
+/**
+ * The value a Set Blackboard writes: arrays and plain objects are copied, so
+ * a script that edits the stored value in place changes neither the tree
+ * document nor another agent's Blackboard.
+ */
+function copyAuthoredValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(copyAuthoredValue);
+  if (!value || typeof value !== "object" || !isPlainData(value)) return value;
+  const copy: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) copy[key] = copyAuthoredValue(entry);
+  return copy;
 }
 
 /**
@@ -159,7 +185,7 @@ function tickTask(
       return "failure";
     case "bt.task.setBlackboard": {
       const key = typeof node.properties.key === "string" ? node.properties.key : "";
-      if (key) blackboard[key] = node.properties.value;
+      if (key) blackboard[key] = copyAuthoredValue(node.properties.value);
       return "success";
     }
     case "bt.task.wait": {
@@ -705,14 +731,18 @@ function consumeLoop(
   return finite ? "restart" : "infinite";
 }
 
+/**
+ * What survives a memory reset: cooldowns always. A node restarted by its own
+ * Loop (`looping`) stays active, so its loop counts and service timers carry on.
+ */
 function cooldownOnlyMemory(
   memory: Record<string, unknown> | undefined,
-  keepLoop = false,
+  looping = false,
 ): Record<string, unknown> | null {
   if (!memory) return null;
   let keep: Record<string, unknown> | null = null;
   for (const key in memory) {
-    if (key.startsWith("__cd:") || (keepLoop && key.startsWith("__loop:"))) {
+    if (key.startsWith("__cd:") || (looping && (key.startsWith("__loop:") || key.startsWith("__svc:")))) {
       keep ??= {};
       keep[key] = memory[key];
     }
@@ -862,9 +892,14 @@ function applyAborts(
   const observers = tree.observers;
   if (observers.length === 0) return;
   const active = new Set<string>();
+  // An infinite Loop that yielded for the tick waits on the stack as an
+  // unopened frame. Its node runs nothing a Self abort could stop, but its
+  // selector is still committed to that branch, so a Lower Priority abort sees it.
+  let pending: string[] | null = null;
   for (let i = 0; i < stack.length; i++) {
     const frame = stack[i]!;
     if (frame.opened) active.add(frame.nodeId);
+    else (pending ??= []).push(frame.nodeId);
   }
   for (const id in lastResults) {
     if (lastResults[id] === "running") active.add(id);
@@ -882,6 +917,9 @@ function applyAborts(
           runningLower = true;
           break;
         }
+      }
+      for (let p = 0; !runningLower && pending && p < pending.length; p++) {
+        runningLower = (obs.under.get(pending[p]!) ?? -1) > obs.selectorChildIndex;
       }
     }
     // Pure built-in decorators have no side effects: skip evaluation when neither self nor a lower branch is active.
@@ -928,7 +966,8 @@ function applyAborts(
         const frame = stack.pop()!;
         setResult(lastResults, frame.nodeId, "failure", breakpoints);
         const popped = nodes.get(frame.nodeId);
-        notifyTaskAbort(popped, blackboard, nodeMemory, host);
+        // A Loop waiting to restart has no task run to abort.
+        if (frame.opened) notifyTaskAbort(popped, blackboard, nodeMemory, host);
         if (popped) startCooldowns(popped.id, cooldownsByNode, nodeMemory);
       }
       const selectorChildren = obs.selector.children;
@@ -994,7 +1033,7 @@ function fireService(
 ): void {
   if (entry.isSetBlackboard) {
     const key = typeof entry.service.properties.key === "string" ? entry.service.properties.key : "";
-    if (key) blackboard[key] = entry.service.properties.value;
+    if (key) blackboard[key] = copyAuthoredValue(entry.service.properties.value);
     return;
   }
   host?.tick(entry.service, node, blackboard, dtSeconds, memory);

@@ -1,19 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene } from "@babylonjs/core/scene";
 import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/textureBlock";
-import { createActor, createDefaultScene, createMeshComponent, type MaterialParameterValue, type SerializedScene } from "@haptic/core";
+import {
+  createActor, createDefaultScene, createMeshComponent, identitySerializedTransform, parseDecalProperties, type MaterialParameterValue, type SerializedScene,
+} from "@haptic/core";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { encodeTriangleGlb } from "./glb-test-fixtures";
 import { instanceParameterOf } from "./instance-parameters";
 import { setSceneInstancing } from "./instance-pool";
 import { MaterialLibrary } from "./material-library";
-import { applySceneToBabylonScene, editorMeshName } from "./scene-loader";
+import { applySceneToBabylonScene, editorComponentMeshName, editorMeshName } from "./scene-loader";
 import { authoredMaterialInstancePreparation } from "./authored-material-instance";
 import type { MeshAssetContext } from "./mesh-assets";
 import { isUnlitMaterial } from "./unlit-material";
@@ -85,6 +88,21 @@ describe("saved component material instances", () => {
     expect(f.scene.materials).toContain(shared);
   });
 
+  it("leaves a decal's guide its own material when the decal has values of its own, which the decal pass draws", () => {
+    const f = fixture();
+    const decal = createActor("decal", "Decal", { components: [{ id: "projector", classId: "DecalComponent", parentId: null, transform: identitySerializedTransform(),
+      properties: { ...parseDecalProperties({ materialGuid: "material" }) } }] });
+    const guide = (parameters?: Record<string, MaterialParameterValue>) => {
+      const actor = structuredClone(decal);
+      if (parameters) actor.components[0]!.materialInstance = { materialGuid: "material", parameters };
+      f.sync.apply({ ...createDefaultScene(), actors: [actor] });
+      return f.scene.getMeshByName(editorComponentMeshName("decal", "projector")) as Mesh;
+    };
+    const drawn = guide().material!.name;
+    const own = guide({ Roughness: { kind: "float", value: 0.2 } });
+    expect(authoredMaterialInstancePreparation(own)).toBeUndefined();
+    expect(own.material!.name).toBe(drawn);
+  });
   it("keeps the private material without announcing a change when the scene is applied again, moved or extended", async () => {
     const f = fixture();
     const authored = sceneDocument({ Roughness: { kind: "float", value: 0.2 } });

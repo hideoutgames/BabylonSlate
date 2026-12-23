@@ -24,6 +24,8 @@ import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
 import { allowSceneScreenShadows, updateSceneRenderingSettings } from "./render-settings";
 import { prewarmSceneMaterials } from "./scene-perf";
+import { SharedOutlineOwner } from "./shared-outline";
+import { setOutlineContribution } from "./test-support/shared-outline-contributions";
 import { applyComponentSorting, applyWorldVisualGroup, configureEditorRenderingGroups } from "./sorting";
 import { createEditorGrid, GRID_MESH_NAME } from "./editor-grid";
 import { createWaterMesh, isBuiltInWaterMesh, setSceneWaterDebug, updateSceneWater } from "./water-mesh";
@@ -233,6 +235,31 @@ it("copies a multisampled world view's resolved scene, depth included, and draws
   expect(work).toEqual({ frames: 2, visibleFrames: 2, copies: 2 });
   expect(clears).toEqual(["Forward objects", "Forward objects"]);
   graph.dispose();
+});
+
+it("resolves a multisampled view's depth again after the water, for the outlines that read it after both passes", async () => {
+  const { engine, scene, camera } = host();
+  engine.getCaps().maxMSAASamples = 4;
+  allowSceneScreenShadows(scene, () => false);
+  lake(scene);
+  const outlined = box(scene, "outlined");
+  const view = SharedOutlineOwner.forScene(scene).createView("test");
+  setOutlineContribution(view, "outlined", { kind: "component", color: [1, 0, 0], width: 2, targets: [{ key: "outlined", meshes: [outlined] }] });
+  // A game's view, whose outlines start from the scene's depth: without the water in it they draw over the water.
+  const graph = new ForwardSceneFrameGraph(scene, { seedsFromSceneDepth: true });
+  graph.attachSharedOutline(view, () => {});
+  const resolved = new Map<string, boolean>();
+  const record = FrameGraphObjectRendererTask.prototype.record;
+  vi.spyOn(FrameGraphObjectRendererTask.prototype, "record").mockImplementation(function (this: FrameGraphObjectRendererTask, ...args) {
+    if (this.name.startsWith("Forward")) resolved.set(this.name, this.resolveMSAADepth);
+    return record.apply(this, args);
+  });
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(Object.fromEntries(resolved)).toEqual({ "Forward objects": true, "Forward transparent": true });
+  const names = graph.taskNames();
+  expect(names.indexOf("Shared outlines")).toBeGreaterThan(names.indexOf("Forward transparent"));
+  graph.dispose();
+  view.dispose();
 });
 
 it("swaps the backbuffer view onto an own pair only on frames with visible copy-sampling water", async () => {

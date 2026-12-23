@@ -90,7 +90,7 @@ describe("Generated extension assets", () => {
     const meta = classHeader.payload as Record<string, unknown>;
     expect(meta.variables).toEqual([
       { id: "ext-Talker-property-script", name: "Script", typeId: "asset", typeClassId: "extension.talk-guid.line", exposeOnSpawn: true, required: true },
-      { id: "ext-Talker-property-mood", name: "Current Mood", typeId: "enum", typeClassId: MOOD },
+      { id: "ext-Talker-property-mood", name: "Current Mood", typeId: "enum", typeClassId: MOOD, defaultValue: "Angry" },
     ]);
     expect(meta.dispatchers).toEqual([{ id: "ext-Talker-event-onSaid", name: "On Said", external: true, pins: [
       { name: "Text", typeId: "string", direction: "in" },

@@ -1,3 +1,4 @@
+import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration";
@@ -403,7 +404,11 @@ describe("EditorDebugOverlay", () => {
     overlay.sync({ sceneData: sceneWith([cameraActor()]), selectedActorIds: ["cam"] });
     const rtt = overlay.previewTexture!;
     const stages = () => ((rtt as unknown as { _postProcesses?: ImageProcessingPostProcess[] })._postProcesses ?? []);
+    scene.clearColor = new Color4(0.5, 0.25, 0, 1);
     overlay.tick(1000);
+    // The stage encodes the background too, so the RTT is cleared with its linear colour (0.5 ^ 2.2, 0.25 ^ 2.2).
+    expect(rtt.clearColor.r).toBeCloseTo(0.2176, 3);
+    expect(rtt.clearColor.g).toBeCloseTo(0.0474, 3);
     // Linear HDR scene colour, converted once with the project's tone curve, as the view's own stage does.
     expect(stages()).toHaveLength(1);
     const neutral = stages()[0]!;
@@ -422,6 +427,7 @@ describe("EditorDebugOverlay", () => {
     updateSceneRenderingSettings(scene, { mode: "pbr", effects: DEFAULT_RENDER_EFFECTS });
     overlay.tick(3000);
     expect(stages()).toHaveLength(0);
+    expect(rtt.clearColor.asArray()).toEqual([0.5, 0.25, 0, 1]);
     linear("neutral");
     overlay.tick(4000);
     const last = stages()[0]!;

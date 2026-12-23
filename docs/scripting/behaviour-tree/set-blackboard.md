@@ -11,7 +11,7 @@ Writes a value to a Blackboard key and succeeds.
 | Setting | Default | Description |
 | --- | --- | --- |
 | Key |  | The Blackboard key to write. The list shows the keys of the Blackboard linked to the tree. |
-| Value | true | The value to store. It appears once you pick a key, and its editor matches the key's type. |
+| Value | true | The value to store. It appears once you pick a key, and its editor matches the key's type. A type without an editor, such as Object, shows no **Value**. |
 
 ## Notes
 

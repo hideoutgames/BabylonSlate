@@ -407,9 +407,9 @@ export function TextureDetails({
   const [requeueError, setRequeueError] = useState("");
   // A re-encode can be refused (authoring writes locked, a lock not granted);
   // say so instead of leaving the rejection unhandled.
-  const requeueEncoding = (textureGuid: string, options: { force: true; usage: string }) => {
+  const requeueEncoding = (textureGuid: string, next: Record<string, unknown>) => {
     setRequeueError("");
-    retryTextureEncoding(textureGuid, options).catch((error: unknown) => {
+    retryTextureEncoding(textureGuid, { force: true, payload: next }).catch((error: unknown) => {
       setRequeueError(error instanceof Error ? error.message : String(error));
     });
   };
@@ -520,7 +520,7 @@ export function TextureDetails({
       onChange: (value) => {
         const { payload: next, shouldRequeue } = applyTextureUsageChange(payload, value);
         onChange(next);
-        if (guid && shouldRequeue && !encodeBlocked) requeueEncoding(guid, { force: true, usage: value });
+        if (guid && shouldRequeue && !encodeBlocked) requeueEncoding(guid, next);
       },
     },
     {
@@ -532,7 +532,7 @@ export function TextureDetails({
       onChange: (value) => {
         const { payload: next, shouldRequeue } = applyTextureDownsampleChange(payload, value);
         onChange(next);
-        if (guid && shouldRequeue && !encodeBlocked) requeueEncoding(guid, { force: true, usage });
+        if (guid && shouldRequeue && !encodeBlocked) requeueEncoding(guid, next);
       },
     },
   ];
@@ -545,7 +545,7 @@ export function TextureDetails({
       onChange: (value) => {
         const { payload: next, shouldRequeue } = applyTextureCompressionQualityChange(payload, value);
         onChange(next, "texture:compressionQuality");
-        if (guid && shouldRequeue && !encodeBlocked) requeueEncoding(guid, { force: true, usage });
+        if (guid && shouldRequeue && !encodeBlocked) requeueEncoding(guid, next);
       },
     });
   }
@@ -592,7 +592,7 @@ export function TextureDetails({
             className="w-fit"
             data-testid="texture-retry-encode"
             disabled={encodeBlocked}
-            onClick={() => requeueEncoding(guid, { force: true, usage })}
+            onClick={() => requeueEncoding(guid, payload)}
           >
             Retry Encoding
           </Button>

@@ -436,12 +436,15 @@ export class ScriptHost {
     if (generation !== this.sourceGeneration) throw new Error("Script preparation was superseded or disposed.");
     this.byClassId.clear();
     for (const [classId, entries] of prepared) this.byClassId.set(classId, entries);
-    this.code.replace([...prepared.values()].flat());
+    const reloaded = this.code.replace([...prepared.values()].flat());
     setCodeMemberNames(this.memberResolver, this.objectMemberNames());
-    // A reload drops Code bindings: their handlers belong to the classes it replaced.
-    for (const key of this.codeGlobalEventBindings) this.globalEvents.forget(key);
-    this.codeGlobalEventBindings.clear();
-    this.dropCodeInputBindings();
+    // A reload drops Code bindings: their handlers belong to the classes it replaced. A union that only adds or
+    // removes classes (a Class loaded on demand) leaves running Code as it is.
+    if (reloaded) {
+      for (const key of this.codeGlobalEventBindings) this.globalEvents.forget(key);
+      this.codeGlobalEventBindings.clear();
+      this.dropCodeInputBindings();
+    }
     this.clearLineageCaches();
     const retained = new Set(scripts.map((script) => script.assetGuid));
     for (const key of this.orphanFlowStates.keys()) if (!retained.has(key.split("\0", 1)[0]!)) this.orphanFlowStates.delete(key);

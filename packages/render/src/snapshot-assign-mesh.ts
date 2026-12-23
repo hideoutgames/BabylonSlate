@@ -8,6 +8,7 @@ import {
   parseText2DProperties,
   parseText3DProperties,
   parseOverlayVisualStyle,
+  parseSpringArmProperties,
   type OverlayVisualStyle,
   type SpriteLook,
 } from "@haptic/core";
@@ -33,7 +34,7 @@ import { joystick2DMesh } from "./joystick2d-mesh";
 import { uiControl2DMesh } from "./ui-controls2d-mesh";
 import { BitmapAllocationLimitError } from "./text2d-bitmap";
 import { text2DBitmapBytes, text2DRedraw, type Text2DRedraw } from "./text2d-mesh";
-import { SPRING_ARM_MESH_KIND } from "./spring-arm";
+import { setSpringArmProperties, SPRING_ARM_MESH_KIND, springArmRigsOf } from "./spring-arm";
 import { sceneShadowController } from "./shadow-controller";
 import {
   partsNeedOrigin,
@@ -68,6 +69,7 @@ import {
   updateComponentIllumination,
 } from "./snapshot-illumination";
 import {
+  applyComponentTransformsCommand,
   cancelPendingVisualReplacement,
   componentAssignmentsOf,
   hasPendingVisualReplacement,
@@ -132,8 +134,11 @@ interface AssignMeshContext {
  * a command asking for the visual the slot already shows, or is preparing, in `scene` keeps it (`standingAssignment`): a
  * rebuild would replace a drawn mesh with one that has not drawn, which a world view hides until its variants are known
  * ready, and would restart a staged visual's preparation before it ever adopts. A command that changes only what a 2D
- * Text says redraws the text with that visual (`redrawTextInPlace`), and one that only hides or shows components does
- * so in it (`showComponentsInPlace`).
+ * Text says redraws the text with that visual (`redrawTextInPlace`), one that only hides or shows components does
+ * so in it (`showComponentsInPlace`), and one that only sorts a Sprite or Tilemap or changes a Spring Arm's properties
+ * updates it (`updateDrawSettingsInPlace`). The command also carries where the actor's components are now, which the
+ * visual takes as it would a `setComponentTransforms` (`moveComponentsInPlace`) before any of this is decided, so a
+ * write on an actor whose components move is still the write alone.
  */
 export function applyAssignMesh(
   scene: Scene,
@@ -141,10 +146,51 @@ export function applyAssignMesh(
   command: AssignMeshCommand,
 ): void {
   const standing = standingAssignment(scene, binding, command.slotId);
+  if (standing) moveComponentsInPlace(binding, standing, command);
   if (standing && sameJson(standing, command)) return;
   if (redrawTextInPlace(scene, binding, command)) return;
   if (showComponentsInPlace(scene, binding, command)) return;
+  if (updateDrawSettingsInPlace(scene, binding, command)) return;
   assignVisual(scene, binding, command);
+}
+
+/**
+ * Poses the components `command` has moved since the slot's assignment `current` was sent, in the visuals the slot
+ * shows and prepares, and writes those poses into `current`, so that what else the command changes is compared
+ * without them. A script moves a component and writes one of its actor's properties in the same tick (a Spring Arm
+ * turned and a Field of View tweened, a lamp carried and dimmed): the write's command is sent first, with the new
+ * poses, and the tick's `setComponentTransforms` after it. Nothing is done when the command names other components,
+ * parents one to another or changes how many nonvisual parents one has, which is for a rebuild, or when either
+ * assignment draws without an actor origin, which the poses alone could change.
+ */
+function moveComponentsInPlace(binding: SnapshotSceneBinding, current: AssignMeshCommand, command: AssignMeshCommand): void {
+  const before = current.parts, after = command.parts;
+  if (!before || !after || before.length !== after.length || !partsNeedOrigin(before) || !partsNeedOrigin(after)) return;
+  const moved: AssignMeshPart[] = [];
+  for (let index = 0; index < after.length; index++) {
+    const was = before[index]!, now = after[index]!;
+    if (was.componentId !== now.componentId || !sameJson(was.parentId, now.parentId) || !sameJson(was.parentIds, now.parentIds) ||
+      was.parentTransforms?.length !== now.parentTransforms?.length) return;
+    if (!sameJson(was.position, now.position) || !sameJson(was.rotation, now.rotation) || !sameJson(was.scale, now.scale) ||
+      !sameJson(was.parentTransforms, now.parentTransforms)) moved.push(now);
+  }
+  if (!moved.length) return;
+  const parts = new Map(before.map((part) => [part.componentId, part]));
+  for (const now of moved) {
+    const was = parts.get(now.componentId)!;
+    was.position = now.position; was.rotation = now.rotation; was.scale = now.scale;
+    if (now.parentTransforms) was.parentTransforms = now.parentTransforms;
+  }
+  applyComponentTransformsCommand(binding, { type: "setComponentTransforms", slotId: command.slotId, parts: moved.map((part) => ({
+    componentId: part.componentId, parentId: part.parentId,
+    transform: {
+      position: { x: part.position[0], y: part.position[1], z: part.position[2] },
+      rotation: { x: part.rotation[0], y: part.rotation[1], z: part.rotation[2], w: part.rotation[3] },
+      scale: { x: part.scale[0], y: part.scale[1], z: part.scale[2] },
+    },
+    ...(part.parentTransforms ? { parentTransforms: part.parentTransforms } : {}),
+    ...(part.parentIds ? { parentIds: part.parentIds } : {}),
+  })) });
 }
 
 /** The slots and clips each install of the clip maps (`modelClipAnimationGuids`) rebuilt a visual for. */
@@ -261,6 +307,51 @@ function showComponentsInPlace(scene: Scene, binding: SnapshotSceneBinding, comm
   const loadsInto = !prepared && materialPreparationRestarts(binding).has(slotId);
   if (prepared || loadsInto) hideWaitingComponents(binding, current);
   if (!loadsInto) applyComponentVisibility(binding, prepared ?? binding.meshes.get(slotId)!, current);
+  return true;
+}
+
+const sortingFields = ["sortingLayer", "orderInLayer"] as const;
+const drawSettingCarriers: ReadonlySet<string> = new Set([...sortingFields, "parts"]);
+const partDrawSettings: ReadonlySet<string> = new Set([...sortingFields, "springArm"]);
+type DrawSettings = Pick<AssignMeshPart, (typeof sortingFields)[number] | "springArm">;
+
+/** The draw settings `next` changes of `previous`; none when it gives or drops one, which the slot's assignment has no place for. */
+function changedDrawSettings(previous: DrawSettings, next: DrawSettings): Array<keyof DrawSettings> | null {
+  const changed = ([...sortingFields, "springArm"] as const).filter((field) => !sameJson(previous[field], next[field]));
+  return changed.some((field) => previous[field] === undefined || next[field] === undefined) ? null : changed;
+}
+
+/**
+ * A command that only sorts a Sprite or Tilemap (Sorting Layer, Order in Layer: a top-down game writes the order from
+ * Y every tick) or changes a Spring Arm's properties (Arm Length, its lag) does so in the visual the slot shows and
+ * the one it prepares, whose preparation goes on: no mesh, material or texture is built and no shadow sync runs.
+ * False, with nothing changed, when it asks for more.
+ */
+function updateDrawSettingsInPlace(scene: Scene, binding: SnapshotSceneBinding, command: AssignMeshCommand): boolean {
+  const { slotId } = command;
+  const current = standingAssignment(scene, binding, slotId);
+  if (!current || !sameJsonObject(current, command, drawSettingCarriers)) return false;
+  const before = current.parts ?? [], after = command.parts ?? [];
+  if (!current.parts !== !command.parts || before.length !== after.length ||
+    !before.every((part, index) => sameJsonObject(part, after[index]!, partDrawSettings))) return false;
+  // Each of the actor's own settings and of its parts', with what the command changes of it.
+  const updates: Array<[DrawSettings, DrawSettings, Array<keyof DrawSettings>]> = [];
+  for (const [was, now] of [[current, command] as const, ...before.map((part, index) => [part, after[index]!] as const)]) {
+    const changed = changedDrawSettings(was, now);
+    if (!changed) return false;
+    updates.push([was, now, changed]);
+  }
+  // Written into the slot's own assignment: a restarted preparation builds from that object.
+  for (const [was, now, changed] of updates) for (const field of changed) Object.assign(was, { [field]: now[field] });
+  const sorting = binding.meshSorting.get(slotId);
+  if (sorting) Object.assign(sorting, { sortingLayer: current.sortingLayer, orderInLayer: current.orderInLayer });
+  const sorts = updates.some(([, , changed]) => changed.some((field) => field !== "springArm"));
+  const arms = new Map<string, AssignMeshPart["springArm"]>(before.flatMap((part, index) => updates[index + 1]![2].includes("springArm") ? [[`${slotId}|${part.componentId}`, part.springArm] as const] : []));
+  for (const root of new Set([binding.meshes.get(slotId), pendingVisualReplacement(binding, slotId)])) {
+    if (!root || root.isDisposed()) continue;
+    if (sorts) applyPlayVisualSorting(root, slotId, binding);
+    for (const rig of arms.size ? springArmRigsOf(root) : []) if (arms.has(rig.key)) setSpringArmProperties(rig, parseSpringArmProperties(arms.get(rig.key)));
+  }
   return true;
 }
 

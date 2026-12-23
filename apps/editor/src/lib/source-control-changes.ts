@@ -1,4 +1,4 @@
-import { codeAssetPathForSource, PROJECT_FILE } from "@haptic/core";
+import { codeAssetPathForSource, codeSourcePathFor, isCodeAssetPath, PROJECT_FILE } from "@haptic/core";
 import { contentRootBlobFolder, FOLDER_MARKER_NAME, type AssetRegistry } from "@haptic/assets";
 import { readHassetHeader } from "@haptic/assets/hasset";
 import { lfsObjectId, type ChangeKind, type FileChange, type PullChoice, type PullChoices, type PullConflict } from "@haptic/source-control";
@@ -20,6 +20,12 @@ export type ChangeLookup = (path: string) => ChangedAssetInfo | null;
 /** An asset's `.hasset`, as opposed to Project Settings, folder markers and other plain files. */
 export function isAssetPath(path: string): boolean {
   return path.endsWith(".hasset");
+}
+
+/** `path`, then the other file of its Code asset: the `.ts` source of a `.code.hasset`, or the `.code.hasset` a `.ts` belongs to. */
+export function withCodeCompanion(path: string): string[] {
+  const other = isCodeAssetPath(path) ? codeSourcePathFor(path) : codeAssetPathForSource(path);
+  return other ? [path, other] : [path];
 }
 
 /**
@@ -246,7 +252,8 @@ export function groupConflicts(conflicts: readonly PullConflict[], lookup: Chang
   const grouped = groupChanges(conflicts.map((conflict) => ({ path: conflict.path, kind: conflict.mine })), lookup);
   const byPath = new Map(conflicts.map((conflict) => [conflict.path, conflict]));
   const rows = grouped.rows.map((row): ConflictRow => {
-    const conflict = byPath.get(row.id)!;
+    // A row's first path is the conflicting file it stands for: its own, or the `.ts` of a Code asset whose source alone conflicts.
+    const conflict = byPath.get(row.paths[0]!)!;
     return { id: row.id, name: row.name, folder: row.folder, type: row.type, mine: conflict.mine, theirs: conflict.theirs, paths: row.paths };
   });
   // A conflicting blob no conflicting asset claims still needs a choice: list it on its own.

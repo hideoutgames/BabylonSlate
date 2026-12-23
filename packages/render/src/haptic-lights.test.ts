@@ -36,7 +36,7 @@ import { CLUSTER_COUNT, CLUSTER_HEADER_FLOATS } from "./light-clusters";
 const VIEW = HAPTIC_SHADOW_VIEW_VEC4S * 4;
 import { isForwardLightExcluded } from "./light-policy";
 import { PlanarMirrorCamera } from "./planar-mirror";
-import { updateSceneRenderingSettings } from "./render-settings";
+import { sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
 import { compileMaterialPlan } from "./material-compiler";
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { sceneLightingLimits, syncSceneLighting } from "./scene-lighting";
@@ -430,6 +430,43 @@ describe("HapticLightingBlock and the HapticLights block", () => {
     expect(valid.has(created[1]!)).toBe(true);
   });
 
+  it("binds environment and Material record buffers made after a restore, never those of the lost context", async () => {
+    const { engine, scene } = host();
+    const { mesh, material } = await litBox(scene);
+    const twin = (await litBox(scene)).material;
+    await drawnDefines(scene, mesh, material);
+    const made = new Set<unknown>();
+    const create = engine.createUniformBuffer.bind(engine);
+    vi.spyOn(engine, "createUniformBuffer").mockImplementation((...args) => { const buffer = create(...args); made.add(buffer); return buffer; });
+    const effect = mesh.subMeshes[0]!.effect!;
+    const bound = new Map<string, unknown>();
+    vi.spyOn(effect, "bindUniformBuffer").mockImplementation((buffer, name) => { bound.set(name, buffer); });
+    const bind = (drawn: NodeMaterial) => {
+      bound.clear();
+      // Babylon skips the binds of a Material it has just bound.
+      scene.resetCachedMaterial();
+      drawn.bindForSubMesh(mesh.computeWorldMatrix(true), mesh, mesh.subMeshes[0]!);
+      return { environment: bound.get("HapticEnvironment"), record: bound.get("HapticMaterial") };
+    };
+    const before = bind(material);
+    expect(before.environment).toBeDefined();
+    expect(before.record).toBeDefined();
+    // Materials of one graph and values bind one record buffer.
+    expect(bind(twin).record).toBe(before.record);
+
+    // Babylon's restore rebuilds its own UniformBuffer wrappers, then tells its observers.
+    made.clear();
+    engine.onContextRestoredObservable.notifyObservers(engine);
+    const after = bind(material);
+    expect(after.environment).not.toBe(before.environment);
+    expect(after.record).not.toBe(before.record);
+    expect(made.has(after.environment)).toBe(true);
+    expect(made.has(after.record)).toBe(true);
+    // They share the new buffer.
+    expect(bind(twin).record).toBe(after.record);
+    expect(bind(material).environment).toBe(after.environment);
+  });
+
   it("writes the Scene's lights as records, the first hemispheric light as the fill and rect lights by their half extents", async () => {
     const { scene } = host();
     const fill = new HemisphericLight("fill", Vector3.Up(), scene);
@@ -715,6 +752,28 @@ describe("HapticLightingBlock and the HapticLights block", () => {
     scene.activeCamera = main;
     expect(sunRecord()).toEqual(drawn);
     expect(spotView()).toEqual(lampView);
+  });
+
+  it("keeps every Material's defines while a planar reflection draws, under a sun with Contact Hardening", () => {
+    const { engine, scene } = host();
+    engine._features.supportCSM = true;
+    engine._features.supportShadowSamplers = true;
+    const main = scene.activeCamera!;
+    const reflection = new PlanarMirrorCamera("mirror", new Vector3(0, 2, 10), scene, false);
+    const sun = new DirectionalLight("sun", new Vector3(0.2, -1, 0.3), scene);
+    const cascades = createAtlasCascadedShadowGenerator(sun, EDGE / 4, 2, EDGE)!;
+    const changed = vi.fn();
+    sceneRenderingSettings(scene).listeners.add(changed);
+    cascades.useContactHardeningShadow = true;
+    syncSceneLighting(scene);
+    // The settings listeners mark every Material dirty: once for the sun's filter, never for the camera that draws.
+    expect(changed).toHaveBeenCalledTimes(1);
+    for (const camera of [reflection, main, reflection, main]) { scene.activeCamera = camera; syncSceneLighting(scene); }
+    expect(changed).toHaveBeenCalledTimes(1);
+    cascades.useContactHardeningShadow = false;
+    cascades.usePercentageCloserFiltering = true;
+    syncSceneLighting(scene);
+    expect(changed).toHaveBeenCalledTimes(2);
   });
 
   it("makes the atlas again after a failed shadow allocation released it with the first tile", () => {

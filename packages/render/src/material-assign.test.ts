@@ -10,6 +10,7 @@ import {
   createSnapshotSceneBinding,
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
+import type { AssignMeshPart } from "./snapshot-binding";
 import { isUnlitMaterial } from "./unlit-material";
 
 const disposers: Array<() => void> = [];
@@ -201,6 +202,31 @@ describe("runtime material assignment", () => {
     const body = parts.find((mesh) => mesh.name.endsWith("|body"));
     expect(hat?.material).toBe(material);
     expect(body?.material).not.toBe(material);
+  });
+
+  it("assigns the components of a spawned actor, whose ids hold the actor's guid and a colon", () => {
+    const { scene, binding, material } = host();
+    const part = (id: string): AssignMeshPart => ({
+      componentId: `spawned-guid:${id}`, meshKind: "box", meshAssetGuid: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
+    });
+    applyAssignMesh(scene, binding, {
+      type: "assignMesh",
+      slotId: 2,
+      meshKind: "box",
+      meshAssetGuid: null,
+      parts: [part("body"), { ...part("hat"), parentId: "spawned-guid:body" }],
+    });
+    spawn(scene, binding, [2]);
+    const [body, hat] = ["body", "hat"].map((id) => scene.getMeshByName(`actor-2|spawned-guid:${id}`)!);
+    const assign = (componentId: string, materialAssetGuid: string | null) =>
+      applyAssignMaterial(scene, binding, { type: "assignMaterial", slotId: 2, componentId, materialAssetGuid });
+    assign("spawned-guid:hat", "mat-1");
+    expect(hat!.material).toBe(material);
+    expect(body!.material).not.toBe(material);
+    assign("spawned-guid:body", "mat-1");
+    assign("spawned-guid:hat", null);
+    expect(body!.material).toBe(material);
+    expect(hat!.material).not.toBe(material);
   });
 
   it("leaves the mesh alone when the material cannot be resolved", () => {

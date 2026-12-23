@@ -9,7 +9,7 @@ import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import type { MaterialPlumbing } from "./material-block-registry";
 import "@babylonjs/core/Shaders/ShadersInclude/shadowMapVertexExtraDeclaration";
-import "@babylonjs/core/Shaders/ShadersInclude/shadowMapVertexNormalBias";
+import "./shadow-bias";
 import "@babylonjs/core/Shaders/ShadersInclude/shadowMapVertexMetric";
 import "@babylonjs/core/Shaders/ShadersInclude/shadowMapFragmentExtraDeclaration";
 import "@babylonjs/core/Shaders/ShadersInclude/shadowMapFragmentSoftTransparentShadow";

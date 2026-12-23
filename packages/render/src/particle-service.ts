@@ -1529,10 +1529,10 @@ export class ParticleService {
         // A load waits for it; a world view's steady frame does not: its systems draw nothing until they are ready.
         const readiness = toleratedInSteadyFrames({ isReady: () => isSceneStreamSlotPending(host, entry.command.slotId) });
         host.addIsReadyCheck(readiness);
-        markSceneReadinessDirty(host, "particlePreparation");
+        markSceneReadinessDirty(host, "particlePreparation", []);
         entry.preparationCheck = () => {
           host.removeIsReadyCheck(readiness);
-          markSceneReadinessDirty(host, "particlePrepared");
+          markSceneReadinessDirty(host, "particlePrepared", []);
         };
         entry.stopBound = boundParticlePreparation(host.getEngine(), () => {
           const waiting = entry.systems.filter((record) => record.pending).length;

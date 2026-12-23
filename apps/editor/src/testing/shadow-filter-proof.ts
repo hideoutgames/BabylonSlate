@@ -11,6 +11,8 @@ import type { CascadedShadowGenerator } from "@babylonjs/core/Lights/Shadows/cas
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { normalizeRenderingQuality, normalizeShadowSettings, type ShadowSettings } from "@haptic/core";
@@ -45,10 +47,10 @@ export async function runShadowFilterProof() {
     camera.maxZ = 3000;
     scene.activeCamera = camera;
     setSceneBindsPreviousEffects(scene);
-    const shadows = (filterQuality: ShadowSettings["filterQuality"]) => setSceneRenderSettings(scene, {
+    const shadows = (filterQuality: ShadowSettings["filterQuality"], normalBias?: number) => setSceneRenderSettings(scene, {
       quality: normalizeRenderingQuality({}),
       // One cascade over a long distance at the smallest map: texels of about 0.3 m, wider than the view's pixels.
-      shadows: normalizeShadowSettings({ cascades: 1, mapSize: 256, distance: 6000, filter: "pcf", filterQuality, screenShadows: "off" }),
+      shadows: normalizeShadowSettings({ cascades: 1, mapSize: 256, distance: 6000, filter: "pcf", filterQuality, screenShadows: "off", ...(normalBias === undefined ? {} : { normalBias }) }),
     });
     shadows("high");
     const doc = createDefaultMaterialDocument("matte");
@@ -101,20 +103,21 @@ export async function runShadowFilterProof() {
     sunShadows(false);
     const open = await settle();
     sunShadows(true);
+    // In linear light: the readback is sRGB, whose first steps above black are wide.
+    const litShares = (drawn: number[]) => Array.from({ length: WIDTH * HEIGHT }, (_, pixel) => {
+      let full = 0, seen = 0;
+      for (let channel = 0; channel < 3; channel++) {
+        full += linear(open[pixel * 4 + channel]!);
+        seen += linear(drawn[pixel * 4 + channel]!);
+      }
+      return full > 0.3 ? seen / full : -1;
+    });
     const generator = () => sun.getShadowGenerator() as CascadedShadowGenerator;
     const captures: { quality: ShadowSettings["filterQuality"]; lit: number[]; pixelsPerTexel: number }[] = [];
     for (const quality of ["low", "medium", "high"] as const) {
       shadows(quality);
       const drawn = await settle();
-      // In linear light: the readback is sRGB, whose first steps above black are wide.
-      const lit = Array.from({ length: WIDTH * HEIGHT }, (_, pixel) => {
-        let full = 0, seen = 0;
-        for (let channel = 0; channel < 3; channel++) {
-          full += linear(open[pixel * 4 + channel]!);
-          seen += linear(drawn[pixel * 4 + channel]!);
-        }
-        return full > 0.3 ? seen / full : -1;
-      });
+      const lit = litShares(drawn);
       // The cascade's world width over its tile, against the view's world width over its pixels.
       const shadow = generator();
       const width = shadow.getCascadeMaxExtents(0)!.x - shadow.getCascadeMinExtents(0)!.x;
@@ -122,12 +125,28 @@ export async function runShadowFilterProof() {
       const viewWidth = 2 * camera.position.y * Math.tan(camera.fov / 2) * (WIDTH / HEIGHT);
       captures.push({ quality, lit, pixelsPerTexel: texel / (viewWidth / WIDTH) });
     }
+    // A valley above the camera, open to the sun: two slopes meeting in a hard crease, each with vertices of its own there,
+    // under a Normal Bias of about a texel. The lit shares within 1.1 m of the middle of its shadow, across the crease.
+    slab.dispose();
+    const valley = new Mesh("valley", scene);
+    const slopes = new VertexData();
+    slopes.positions = [-160, 120, -160, -160, 120, 160, 0, 0, 160, 0, 0, -160, 0, 0, -160, 0, 0, 160, 160, 120, 160, 160, 120, -160];
+    slopes.normals = [-1, -1, -1, -1, 1, 1, 1, 1].flatMap((side) => [-0.6 * side, 0.8, 0]);
+    slopes.indices = [0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6];
+    slopes.applyToMesh(valley);
+    valley.position.set(0, 900, 0);
+    valley.rotation.y = 0.3;
+    valley.material = compiled.material;
+    shadows("low", 20);
+    const cornered = litShares(await settle());
+    const reach = 110 / ((2 * camera.position.y * Math.tan(camera.fov / 2)) / HEIGHT);
+    const hardEdged = cornered.filter((_, pixel) => Math.hypot(pixel % WIDTH - WIDTH / 2, Math.floor(pixel / WIDTH) - HEIGHT / 2) < reach);
     // The atlas's depth texture is its framebuffer's only depth: no depth renderbuffer of its size beside it (WebGL).
     const atlasTarget = shadowAtlasTexture(scene).renderTarget as unknown as { _depthStencilBuffer?: unknown } | null;
     const atlasDepthRenderbuffer = !!atlasTarget?._depthStencilBuffer;
     graph.dispose();
     await graph.whenReleased();
-    return { width: WIDTH, height: HEIGHT, captures, atlasDepthRenderbuffer };
+    return { width: WIDTH, height: HEIGHT, captures, hardEdged, atlasDepthRenderbuffer };
   } finally {
     scene.dispose();
     engine.dispose();

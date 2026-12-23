@@ -283,8 +283,9 @@ export class SceneShadowController {
     scene.onBeforeRenderObservable.add(() => {
       this.counters.drawCalls = 0;
       this.counters.triangles = 0;
-      // Admission only: the caster walk runs from ManagedShadowsTask, before any map renders.
-      this.sync("admission");
+      // Admission only: the caster walk runs from ManagedShadowsTask, before any map renders. None where it would change
+      // nothing (a Scene Layer without lights): its walk over every visual feeds no map.
+      if (!this.admitsNothing()) this.sync("admission");
     });
     // A hidden mesh casts into no map; revealed, it joins the caster lists of the maps it can reach, which draw again
     // with it: a local light's only when the mesh is within its range, a sun's always.

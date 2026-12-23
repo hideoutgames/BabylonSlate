@@ -76,6 +76,30 @@ export function restDataRange(s: Surface, b: RestBuffers, world: Matrix, inverse
   }
 }
 
+/**
+ * What a recentred Ocean's moved vertices change of `restDataRange`'s output, uploaded on the GPU path: the bank
+ * distance and gradient, and the spacing. Its normals, current and depth are the same everywhere.
+ */
+export function placeOceanRestData(s: Surface, inverse: Matrix): void {
+  inverse.transposeToRef(normalMatrix);
+  const halfX = s.body.width / 2, halfZ = s.body.length / 2, base = s.base;
+  Vector3.TransformNormalFromFloatsToRef(1, 0, 0, normalMatrix, edge);
+  const lengthX = edge.length(), xx = -edge.x / lengthX, xz = -edge.z / lengthX;
+  Vector3.TransformNormalFromFloatsToRef(0, 0, 1, normalMatrix, edge);
+  const lengthZ = edge.length(), zx = -edge.x / lengthZ, zz = -edge.z / lengthZ;
+  for (let n = 0; n < s.spacing.length; n++) {
+    const x = base[n * 3]!, z = base[n * 3 + 2]!, edgeX = halfX - Math.abs(x), edgeZ = halfZ - Math.abs(z);
+    const nearX = edgeX < edgeZ, side = Math.sign(nearX ? x : z);
+    s.data[n * 4 + 1] = Math.min(NO_BANK, Math.max(0, (nearX ? edgeX : edgeZ) / (side === 0 ? 1 : nearX ? lengthX : lengthZ)));
+    s.bankGradient[n * 2] = side * (nearX ? xx : zx); s.bankGradient[n * 2 + 1] = side * (nearX ? xz : zz);
+    if (s.gpu) s.data[n * 4] = s.spacing[n]!;
+  }
+  if (!s.gpu) return;
+  writeRestPositions(s, 0, s.spacing.length);
+  s.mesh.updateVerticesData(VertexBuffer.PositionKind, s.positions, false);
+  s.mesh.updateVerticesData("hapticWaterData", s.data);
+}
+
 /** Uploads the whole grid's rest inputs after `placeRestData` or a landed blend refresh wrote them. */
 export function uploadRestData(s: Surface, blended: boolean): void {
   s.mesh.updateVerticesData("hapticWaterFlow", s.flow);

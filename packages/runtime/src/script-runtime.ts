@@ -1,5 +1,5 @@
 import type { UserCommandDef } from "@haptic/debugger";
-import { resolveGameInstanceDefaults } from "@haptic/core";
+import { CODE_COMPONENT_CLASS_ID, resolveGameInstanceDefaults } from "@haptic/core";
 import {
   GAME_SUBSYSTEM_CLASS_ID,
   SCENE_SUBSYSTEM_CLASS_ID,
@@ -137,7 +137,7 @@ export class ScriptRuntime {
         .flatMap((owner) => world.classRegistry.ancestry(owner.classId)));
       for (const [key, script] of this.scriptSources)
         if ((!replace || retained.has(key) || liveClasses.has(script.classId)) && !requested.has(key)) requested.set(key, script);
-      const ordered = parentFirstScriptOrder([...requested.values()], (classId) => world.classRegistry.has(classId));
+      const ordered = parentFirstScriptOrder([...requested.values()]);
       await this.host.scriptHost().replaceScripts(ordered);
       if (this.host.stopped()) throw new Error("The runtime stopped during script preparation.");
       this.unregisterScriptClasses();
@@ -184,8 +184,9 @@ export class ScriptRuntime {
 
   /**
    * Owned objects alive now that can hold user references, in a fixed order: the collector's roots.
-   * Locked engine components other than `AnimationGraphComponent` hold only engine scalar/data
-   * properties and never user object references, so skipping them cuts GC root counts by ~4x.
+   * Locked engine components other than `AnimationGraphComponent` and a Code Component (whose Code
+   * class keeps its fields in the component's variables) hold only engine scalar/data properties
+   * and never user object references, so skipping them cuts GC root counts by ~4x.
    * The list is reused by the next call, so a caller reads it at once and keeps nothing.
    */
   liveObjects(): readonly EngineObject[] {
@@ -210,7 +211,8 @@ export class ScriptRuntime {
         if (
           skipLockedEngineComponents &&
           isLockedEngineClassId(component.classId) &&
-          component.classId !== "AnimationGraphComponent"
+          component.classId !== "AnimationGraphComponent" &&
+          component.classId !== CODE_COMPONENT_CLASS_ID
         ) {
           continue;
         }
@@ -687,13 +689,11 @@ export class ScriptRuntime {
 
 /**
  * Order scripts so a user parent class registers before its children; the
- * incoming order is kept otherwise. A parent that is missing, or reached again
+ * incoming order is kept otherwise. A parent registered by an earlier load counts
+ * too: every script class is registered again. A parent that is missing, or reached again
  * through a parent cycle, falls back to `Actor` like any unknown parent.
  */
-function parentFirstScriptOrder(
-  scripts: readonly CompiledScript[],
-  isRegistered: (classId: string) => boolean,
-): CompiledScript[] {
+function parentFirstScriptOrder(scripts: readonly CompiledScript[]): CompiledScript[] {
   const indicesByClassId = new Map<string, number[]>();
   scripts.forEach((script, index) => {
     const indices = indicesByClassId.get(script.classId) ?? [];
@@ -707,7 +707,7 @@ function parentFirstScriptOrder(
     visited.add(index);
     const script = scripts[index]!;
     const parentClassId = script.parentClassId?.trim();
-    if (parentClassId && parentClassId !== script.classId && !isRegistered(parentClassId)) {
+    if (parentClassId && parentClassId !== script.classId) {
       for (const parentIndex of indicesByClassId.get(parentClassId) ?? []) visit(parentIndex);
     }
     ordered.push(script);

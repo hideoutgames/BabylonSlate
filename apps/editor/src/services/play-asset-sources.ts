@@ -179,9 +179,9 @@ export interface PlayAssetSourceHost {
     Promise<{ bundles: ScriptBundleEntry[]; diagnostics: readonly Diagnostic[] }>;
   /**
    * The content checks of the closure's documents as Play hands them to the game (`contentDiagnostics`: Timeline
-   * Clips and tracks, placed actors' values, stored Enum and Structure values), with Play's translation context. Run at
-   * every acquisition, outside the compile's cache, which a Scene edit outside its script keeps; its errors stop Play as
-   * compile errors do. Omitted, nothing is checked.
+   * Clips and tracks, placed actors' values, stored Enum and Structure values) and its Behaviour Trees' checks, with
+   * Play's translation context. Run at every acquisition, outside the compile's cache, which a tree edit and a Scene
+   * edit outside its script keep; its errors stop Play as compile errors do. Omitted, nothing is checked.
    */
   checkContent?: (documents: readonly PlayContentDocument[], values: RuntimeValueContext) => Promise<readonly Diagnostic[]>;
   /**
@@ -837,7 +837,6 @@ async function acquirePlayAssetSourcesAttempt(
     const emissions = new Set(areaEmissionTextureGuids([...documents.values()].map((value) => value.document.payload)));
     const complexCollisionGuids = complexCollisionModelGuids([...documents.values()].map((value) => value.document.payload));
     let completed = 0;
-    let sourceBytes = 0;
     let documentBytes = 0;
     const revisions: Array<[string, string]> = [];
     // Complex Collision cooking and rectangular-light emission decoding run beside the reads, a few at a time
@@ -895,7 +894,6 @@ async function acquirePlayAssetSourcesAttempt(
       if (asset.locator?.revision !== preparedDocument.revision) throw new SourceRevisionChangedError(`${describePlayAssetForMessage(host.registry, guid)} changed after its document loaded; retry`);
       const chunks = await readChunks(order, index);
       const value = { ...preparedDocument, chunks };
-      sourceBytes += [...value.chunks.values()].reduce((total, bytes) => total + bytes.byteLength, 0);
       documentBytes += documentByteEstimate(host, guid, document.payload);
       revisions.push([guid, preparedDocument.revision]);
       const type = document.type;
@@ -983,7 +981,9 @@ async function acquirePlayAssetSourcesAttempt(
     const cpuBytes = documentBytes * 8;
     const cachedContent = root ? await scope.acquire(root, {
       key: `play-content:metadata-v2:${JSON.stringify([revisions.sort(([a], [b]) => a.localeCompare(b)), workingInputs, playPrefabTemplateInputs(host, documents), [...fontModes].sort(([a], [b]) => a.localeCompare(b)).map(([guid, modes]) => [guid, [...modes].sort()]), project.settings.fonts, project.settings.twoD, project.settings.audio.audioMixerGuid, runtimeValueContextKey(runtimeValues)])}`,
-      estimate: { sourceBytes: 0, decodedBytes: cpuBytes, temporaryBytes: sourceBytes },
+      // Packing reads the documents decoded above and no source chunk, so the closure's source bytes are not its
+      // working memory: charged here, every closure over the temporary budget would be refused whatever its files.
+      estimate: { sourceBytes: 0, decodedBytes: cpuBytes, temporaryBytes: 0 },
       load: async (_asset, signal) => {
         signal.throwIfAborted();
         // Baked bytes and collision arrays already belong to separate cache

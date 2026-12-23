@@ -200,6 +200,108 @@ describe("RuntimeNavigation", () => {
     }
   });
 
+  describe("a Move to repeated every tick toward a moving target", () => {
+    /** Two floors with a crack at x = 0, narrow enough that a target strolls over it but no route does. */
+    let cracked: Uint8Array;
+    beforeAll(async () => {
+      const floor = (minX: number, maxX: number) => ({
+        positions: [minX, 0, -5, maxX, 0, -5, maxX, 0, 5, minX, 0, 5].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1],
+      });
+      cracked = await generateNavMesh({
+        ...mergeNavBakeMeshes([floor(-10, -0.2), floor(0.2, 10)]),
+        settings: { cellSize: 0.1 * M, cellHeight: 0.1 * M, walkableRadius: 0 },
+      });
+    });
+
+    async function follow(starts: Array<[number, number, number]>, bytes: Uint8Array) {
+      const runtime = await play(starts.map((start, index) => agent(`a${index}`, start)), bytes);
+      runtime.tick();
+      const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+      const { nav } = navigation as unknown as { nav: import("@haptic/navigation").NavigationBackend };
+      const findPath = vi.spyOn(nav, "findPath");
+      const warned = vi.spyOn((navigation as unknown as { host: { warnActor(actor: unknown, code: string): void } }).host, "warnActor");
+      let tick = 0, last = 0;
+      const results = new Map<number, string>();
+      const to = (x: number, z = 0) => {
+        starts.forEach((_, index) => {
+          const handle = navigation.beginMove(`a${index}`, { x: x * M, y: 0, z: z * M }, true);
+          last = handle;
+          void Promise.resolve(navigation.waitMove(handle)).then((result) => results.set(handle, result));
+        });
+      };
+      const step = async () => { runtime.tick(); tick += 1; await Promise.resolve(); await Promise.resolve(); };
+      return { runtime, findPath, warned, to, step, tick: () => tick, lastResult: () => results.get(last) };
+    }
+
+    it("asks for each agent's route about twice a second, never for all of them in one tick", async () => {
+      const f = await follow(Array.from({ length: 10 }, (_, index) => [-8 * M, 0, (index - 5) * M]), await generateNavMesh(ground));
+      try {
+        const perTick: number[] = [];
+        for (let tick = 0; tick <= 120; tick++) {
+          const before = f.findPath.mock.calls.length;
+          f.to(5 + 2 * Math.cos(tick / 60), 2 * Math.sin(tick / 60));
+          await f.step();
+          perTick.push(f.findPath.mock.calls.length - before);
+        }
+        // The first Move to asks at once; the 120 after it ask every 30 ticks.
+        expect(perTick[0]).toBe(10);
+        expect(perTick.slice(1).reduce((sum, count) => sum + count, 0)).toBe(40);
+        expect(Math.max(...perTick.slice(1))).toBe(1);
+        // A leap is a new destination, not a step of the same target.
+        f.to(-5, 5);
+        expect(f.findPath.mock.calls.length).toBe(60);
+      } finally { f.runtime.stop(); }
+    });
+
+    it("warns within half a second of the target leaving for ground no route reaches, and ends Failed at the end of the way", async () => {
+      const f = await follow([[-6 * M, 0, 0]], cracked);
+      try {
+        let crossed = -1, warnedAt = -1;
+        for (let x = -2; x < 3; x += 0.05) {
+          f.to(x);
+          if (x > 0 && crossed < 0) crossed = f.tick();
+          await f.step();
+          if (warnedAt < 0 && f.warned.mock.calls.length > 0) warnedAt = f.tick();
+        }
+        expect(f.warned.mock.calls.map(([, code]) => code)).toEqual(["nav.unreachable"]);
+        expect(warnedAt - crossed).toBeGreaterThanOrEqual(0);
+        expect(warnedAt - crossed).toBeLessThanOrEqual(31);
+        // The target stands still from here on; the agent walks on to the crack.
+        while (f.lastResult() === undefined && f.tick() < 1000) await f.step();
+        expect(f.lastResult()).toBe("Failed");
+        const x = f.runtime.getWorld().findActor("a0")!.transform.position.x;
+        expect(x).toBeGreaterThan(-1 * M);
+        expect(x).toBeLessThan(0);
+      } finally { f.runtime.stop(); }
+    });
+
+    it("ends Failed as soon when the target crosses over in its last step, before the next route check", async () => {
+      const f = await follow([[-3 * M, 0, 0]], cracked);
+      try {
+        for (const x of [-0.3, 0.3, 0.9]) { f.to(x); await f.step(); }
+        expect(f.findPath).toHaveBeenCalledTimes(1);
+        expect(f.warned).not.toHaveBeenCalled();
+        while (f.lastResult() === undefined && f.tick() < 1000) await f.step();
+        expect(f.lastResult()).toBe("Failed");
+        expect(f.warned.mock.calls.map(([, code]) => code)).toEqual(["nav.unreachable"]);
+        // Asked once, as it stopped.
+        expect(f.findPath).toHaveBeenCalledTimes(2);
+      } finally { f.runtime.stop(); }
+    });
+
+    it("succeeds at a target that came back, though it stopped before the next route check", async () => {
+      const f = await follow([[-6 * M, 0, 0]], cracked);
+      try {
+        for (let x = 2; x > -1; x -= 0.05) { f.to(x); await f.step(); }
+        expect(f.warned.mock.calls.map(([, code]) => code)).toEqual(["nav.unreachable"]);
+        while (f.lastResult() === undefined && f.tick() < 1000) await f.step();
+        expect(f.lastResult()).toBe("Success");
+        const x = f.runtime.getWorld().findActor("a0")!.transform.position.x;
+        expect(Math.abs(x + M)).toBeLessThan(0.8 * M);
+      } finally { f.runtime.stop(); }
+    });
+  });
+
   it("keeps an idle agent's facing and turns a moving 2D agent toward its velocity", async () => {
     const quad = recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M });
     const [x, y, z, w] = eulerDegreesToQuaternion([0, 0, 30]);

@@ -239,6 +239,36 @@ export function onAbort(ctx) { ctx.log("log", "Probe", "abort " + ctx.deltaSecon
     } finally { runtime.stop(); }
   });
 
+  it("Blackboard Is Set reads a destroyed actor as unset, so a branch that needs its target aborts", () => {
+    const commands: CommandMessage[] = [];
+    const scene = guardScene();
+    scene.actors.push(createActor("target", "Target"));
+    const attack = task("attack", "bt.task.wait", { durationMs: 60_000 });
+    attack.decorators.push({ id: "has-target", classId: "bt.decorator.blackboardIsSet", abortMode: "self", observedKeys: ["target"], properties: { key: "target" } });
+    const runtime = createInProcessRuntime({
+      seed: 1, maxActors: 4, dt: 0.1, playScene: scene,
+      behaviourTrees: { "tree-1": { name: "Attack", rootId: "root", blackboardGuid: "board-1", nodes: [sequence(["attack"]), attack] } },
+      blackboards: { "board-1": { name: "Targets", keys: [{ name: "target", type: { kind: "objectRef", classId: "Actor" } }] } },
+      onCommand: (command) => commands.push(command),
+    });
+    try {
+      runtime.start();
+      runtime.realizePlayWorld();
+      followBehaviourTree(runtime, commands, "tree-1");
+      const world = runtime.getWorld();
+      const component = world.findActor("guard")!.components.find((entry) => entry.classId === "BehaviourTreeComponent")!;
+      (runtime as unknown as { behaviourTrees: { setBlackboardValue(component: unknown, key: string, value: unknown): void } })
+        .behaviourTrees.setBlackboardValue(component, "target", world.findActor("target")!);
+      runtime.tick();
+      expect(btStates(commands).at(-1)).toMatchObject({ btNodeId: "attack" });
+
+      world.destroyActor("target");
+      runtime.tick();
+      runtime.tick();
+      expect(btStates(commands).at(-1)).toMatchObject({ btNodeId: null, status: "failure" });
+    } finally { runtime.stop(); }
+  });
+
   it("Rotate to Face turns a dynamic physics body so the next step keeps the new heading", async () => {
     const scene = guardScene();
     scene.actors[0]!.components.push(

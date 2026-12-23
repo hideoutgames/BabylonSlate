@@ -13,6 +13,7 @@ import {
   createTimelineClip,
   createDefaultSceneLayer,
   createDefaultTimelineClipAsset,
+  defaultScalabilitySettings,
   parseFoliageProperties,
   serializeFoliageProperties,
   type SerializedGraph,
@@ -43,6 +44,7 @@ import {
 import { decodeHasset, encodeHasset } from "@haptic/assets/hasset";
 import { collectExportReachability, collectHeaderReachability, requiredGameAssets, type GameManifest } from "@haptic/exporter";
 import { assetsFromIndexed } from "./export-game";
+import { exportProjectGameArtifact } from "./export-game-artifact";
 import { buildFloatDdsCubeFixture, buildRadianceHdrFixture } from "@haptic/test-kit/environment-fixtures";
 import {
   AREA_EMISSION_CHUNK_KIND,
@@ -258,6 +260,51 @@ describe("project documents as .hasset", () => {
     expect(renamedClosure.ok && renamedClosure.value.guids).toEqual([gate.header.guid, "opened", "rock", "scene"].sort());
   });
 
+  it("ships the interfaces a Code asset implements and the classes it names: what its save recorded, and what its .ts gained since", async () => {
+    const { service, storage, loaded } = await scaffolded();
+    // This computer trusts the project, so an export may hold its Code.
+    await service.extensions.refresh(undefined, true);
+    const add = async (type: "Code" | "Class" | "ScriptInterface", name: string) =>
+      (await createProjectAsset({ registry: service.registry!, pending: false, rootId: "project", folderRelative: "", type, name, ...(type !== "ScriptInterface" ? { parentClass: "Actor" } : {}) })).header.guid;
+    const interactable = await add("ScriptInterface", "Interactable");
+    const minion = await add("Code", "Minion");
+    const flower = await add("Class", "Flower");
+    const spawner = await add("Code", "Spawner");
+    const source = (body: string) => `export default class Spawner extends Actor implements Interactable {\n  override async beginPlay() { ${body} }\n}\n`;
+    const path = "assets/Spawner.code.hasset";
+    await service.saveDocument("code", path, {
+      source: source(`Engine.Assets.loadAsset<Texture>("assets/Rock.texture.hasset#rock"); await Engine.Actor.spawnActor(Minion); await Engine.Actor.spawnActor(Flower);`),
+    });
+    // Show References and the Delete dialog list it for each class and interface it names.
+    for (const named of [minion, flower, interactable]) expect(service.registry!.showReferences(named).inbound).toContain(spawner);
+    // The file lists what the class names; its literal references are the .ts's, indexed beside them.
+    const stored = readAssetDocumentHeader(await storage.readBinary(path));
+    expect([...stored.dependencies].sort()).toEqual([interactable, minion, flower].sort());
+    expect([...stored.requiredDependencies].sort()).toEqual([minion, flower].sort());
+    expect([...service.registry!.getByPath(path)!.header.dependencies].sort()).toEqual([interactable, minion, flower, "rock"].sort());
+
+    const scene = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
+    await service.saveDocument("scene", MAIN_SCENE_FILE, { ...scene, actors: [...scene.actors, createActor("spawner", "Spawner", { classId: "Spawner" })] });
+    await service.saveDocument("code", path, { source: source("await Engine.Actor.spawnActor(Minion);") });
+    const shipped = async () => {
+      const exported = await exportProjectGameArtifact(service, loaded.document, {
+        platform: "web", scalability: defaultScalabilitySettings(), startupSceneGuid: service.guidForPath(MAIN_SCENE_FILE),
+        playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+      });
+      if (!exported.ok) throw new Error(exported.error);
+      return exported.value.manifest.assets;
+    };
+    expect((await shipped()).map((entry) => entry.guid)).toEqual(expect.arrayContaining([spawner, minion]));
+
+    // A class made after the save, which the .ts names since an edit outside the editor: Spawn Actor needs it loaded.
+    const scout = await add("Code", "Scout");
+    await storage.writeText("assets/Spawner.ts", source("await Engine.Actor.spawnActor(Scout);"));
+    await service.registry!.reindexPath(path);
+    const later = await shipped();
+    expect(later.map((entry) => entry.guid)).toContain(scout);
+    expect(later.find((entry) => entry.guid === spawner)!.requiredDependencies).toContain(scout);
+  }, 120_000);
+
   it("keeps the revision its own save wrote, so an IDE's save just after it is never overwritten by the next save", async () => {
     const { service, storage } = await scaffolded();
     const path = "assets/Door.code.hasset";
@@ -280,6 +327,31 @@ describe("project documents as .hasset", () => {
       .rejects.toBeInstanceOf(CodeSourceChangedError);
     expect(await storage.readText("assets/Door.ts")).toBe("export default class Door extends Actor {} // theirs\n");
     expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: "export default class Door extends Actor {} // mine again\n" })).toBe(false);
+  });
+
+  it.each(["rename", "move", "folder move"])("saves an open Code document after a %s of its asset, and still refuses over an outside edit", async (operation) => {
+    const { service, storage } = await scaffolded();
+    const source = (n: number) => `export default class Door extends Actor {\n  knock(): number { return ${n}; }\n}\n`;
+    await service.registry!.createFolder("project", "Doors");
+    const created = await createProjectAsset({ registry: service.registry!, rootId: "project", folderRelative: "Doors", type: "Code", name: "Door", parentClass: "Actor" });
+    await service.loadDocument("code", created.path);
+    expect(await service.saveDocumentUnlessSourceChanged("code", created.path, { source: source(1) })).toBe(true);
+    const guid = created.header.guid;
+    if (operation === "rename") await service.renameAsset(guid, "Gate");
+    else if (operation === "move") await service.registry!.moveAsset(guid, "project", "Gate.code.hasset");
+    else await service.registry!.moveFolder("project", "Doors", "", "Gates");
+    const path = service.registry!.getByGuid(guid)!.path;
+    expect(path).not.toBe(created.path);
+    // The tab's next save: the moved `.ts` is the editor's own, not an outside edit.
+    expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: source(2) })).toBe(true);
+    expect(await storage.readText(path.replace(/\.code\.hasset$/, ".ts"))).toBe(source(2));
+
+    // An outside edit the tab never read, then a move: the moved file still holds it, and the save still refuses.
+    await storage.writeText(path.replace(/\.code\.hasset$/, ".ts"), source(7));
+    await service.registry!.moveAsset(guid, "project", "Hatch.code.hasset");
+    const renamed = service.registry!.getByGuid(guid)!.path;
+    expect(await service.saveDocumentUnlessSourceChanged("code", renamed, { source: source(3) })).toBe(false);
+    expect(await storage.readText(renamed.replace(/\.code\.hasset$/, ".ts"))).toBe(source(7));
   });
 
   it.each([
@@ -1302,9 +1374,9 @@ describe("project documents as .hasset", () => {
     await service.loadCurrentProject();
     const [texture] = await service.registry!.importFile("project", "", "odd.png", pngHeader(1, 1));
     const guid = texture!.header.guid;
-    // The editor's guard: an open Texture tab's Usage, once Details changes it.
-    const tabUsages = new Map<string, string>();
-    service.setOpenTextureUsage((id) => tabUsages.get(id));
+    // The editor's guard: an open Texture tab's payload, once Details changes it.
+    const tabPayloads = new Map<string, Record<string, unknown>>();
+    service.setOpenTexturePayload((id) => tabPayloads.get(id));
     const payload = () => service.registry!.getByGuid(guid)!.header.payload;
     const encoded = () => [payload().compressionState, payload().ktx2Width, payload().ktx2Height, payload().ktx2BlockAlign];
     await service.saveDocument("tileset", "assets/Ground.tileset.hasset", { ...createDefaultTilesetPayload(), textureGuid: guid });
@@ -1312,8 +1384,8 @@ describe("project documents as .hasset", () => {
     const opened = (await service.loadDocument("texture", texture!.path)) as Record<string, unknown>;
 
     // Details sets Usage to Particle without saving: Particle pads even an atlas.
-    tabUsages.set(guid, "particle");
-    await service.retryTextureEncoding(guid, { force: true, usage: "particle" });
+    tabPayloads.set(guid, { usage: "particle" });
+    await service.retryTextureEncoding(guid, { force: true, payload: { usage: "particle" } });
     await vi.waitFor(() => expect(encoded()).toEqual(["compressed", 4, 4, 4]));
     const particleChunkId = payload().ktx2ChunkId;
 
@@ -1376,7 +1448,7 @@ describe("project documents as .hasset", () => {
     expect(await service.textureAlignmentStale("waiting")).toBe(true);
 
     // Retry Encoding, and every Details change that re-encodes, makes this call.
-    expect(await service.retryTextureEncoding("retried", { force: true, usage: "albedo" })).toBe(true);
+    expect(await service.retryTextureEncoding("retried", { force: true, payload: { usage: "albedo" } })).toBe(true);
     await vi.waitFor(() => expect(payload("retried")).toMatchObject({ compressionState: "compressed", ktx2Width: 4, ktx2Height: 4 }));
     expect(payload("waiting")).toMatchObject({ compressionState: "compressed", ktx2ChunkId: KTX2_KEY_MAX_1 });
     expect(payload("waiting")).not.toHaveProperty("ktx2Width");
@@ -1515,8 +1587,8 @@ describe("project documents as .hasset", () => {
     await installMinimalProject(storage);
     const service = new ProjectService(storage, { encode: standInEncode });
     await service.loadCurrentProject();
-    const tabUsages = new Map<string, string>();
-    service.setOpenTextureUsage((id) => tabUsages.get(id));
+    const tabPayloads = new Map<string, Record<string, unknown>>();
+    service.setOpenTexturePayload((id) => tabPayloads.get(id));
     const registry = service.registry!;
     const [texture] = await registry.importFile("project", "", "odd.png", pngHeader(1, 1));
     const guid = texture!.header.guid;
@@ -1528,8 +1600,8 @@ describe("project documents as .hasset", () => {
 
     // Texture Details sets Usage to Normal without saving; its encode is queued padded.
     const resumeEncodes = pauseTextureEncodes(service);
-    tabUsages.set(guid, "normal");
-    await service.retryTextureEncoding(guid, { force: true, usage: "normal" });
+    tabPayloads.set(guid, { usage: "normal" });
+    await service.retryTextureEncoding(guid, { force: true, payload: { usage: "normal" } });
     // A Tileset picks the texture while that encode waits: the pass leaves a pending encode alone.
     const runs = service.textureAlignmentState.runs;
     await service.saveDocument("tileset", "assets/Ground.tileset.hasset", { ...createDefaultTilesetPayload(), textureGuid: guid });

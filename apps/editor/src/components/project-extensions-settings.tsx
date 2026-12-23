@@ -128,7 +128,7 @@ export function ProjectExtensionsSettings() {
       <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => { if (deleteTarget) { const entry = deleteTarget; setDeleteTarget(null); void run("Deleting Extension", () => remove(entry)); } }}>Delete</AlertDialogAction></AlertDialogFooter>
     </AlertDialogContent></AlertDialog>
     <AlertDialog open={Boolean(conflict)} onOpenChange={(open) => { if (!open) setConflict(null); }}><AlertDialogContent>
-      <AlertDialogHeader><AlertDialogTitle>Extension Already Installed</AlertDialogTitle><AlertDialogDescription>{conflict?.name} is already installed. Replace its code and settings? The imported extension stays disabled until enabled again.</AlertDialogDescription></AlertDialogHeader>
+      <AlertDialogHeader><AlertDialogTitle>Extension Already Installed</AlertDialogTitle><AlertDialogDescription>{conflict?.name} is already installed. Importing replaces its code and settings. Assets you added to its content folder stay; those with the same name take the imported version. The imported extension stays disabled until enabled again.</AlertDialogDescription></AlertDialogHeader>
       <AlertDialogFooter><AlertDialogCancel>Keep</AlertDialogCancel><AlertDialogAction onClick={() => { if (conflict) { const bytes = conflict.bytes; setConflict(null); void run("Replacing Extension", () => importArchive(bytes, true)); } }}>Replace</AlertDialogAction></AlertDialogFooter>
     </AlertDialogContent></AlertDialog>
   </FieldGroup>;

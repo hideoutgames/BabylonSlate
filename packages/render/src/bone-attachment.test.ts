@@ -10,7 +10,9 @@ import { isPlayEngineCommandType, readSnapshotHeader, snapshotFloatCount, SNAPSH
 import { readActorSlot } from "@haptic/bridge/read-actor-slot";
 import { createInProcessRuntime } from "@haptic/runtime";
 import { identityTransform } from "@haptic/core";
-import { normalizeModelPayload } from "@haptic/assets";
+import { encodeGlbJsonBin, installAssetBytes, normalizeModelPayload, splitGlbJsonBin } from "@haptic/assets";
+import { beginSlotModelAnimLoad } from "./glb-anim";
+import { encodeTriangleGlb } from "./glb-test-fixtures";
 import { createTestEngine } from "./test-support/test-engine";
 import * as snapshot from "./snapshot-apply";
 import * as attachments from "./bone-attachment";
@@ -255,6 +257,50 @@ describe("render bone attachment", () => {
     attach("Hand");
     apply();
     expect(child.getAbsolutePosition().x).toBeCloseTo(11);
+  });
+
+  it("keeps an attached actor's size and centimetre offsets whatever units its target's Model is in", async () => {
+    // The break: a Model's Import Scale (100 by default) and its file's node scales reached the attached actor, so a prop
+    // in a hand drew a hundred times its size, far from the hand once offset.
+    const { scene, binding, target, child, targetSlot, childSlot, attach, apply } = fixture();
+    const split = splitGlbJsonBin(encodeTriangleGlb())!;
+    split.json.nodes = [{ name: "Rig", scale: [0.5, 0.5, 0.5], children: [1] }, { name: "Hand", mesh: 0, translation: [0, 2, 0], scale: [4, 1, 1] }];
+    split.json.scenes = [{ nodes: [0] }];
+    binding.meshAssetGuids.set(2, "hero");
+    binding.modelPayloads = new Map([["hero", {
+      ...normalizeModelPayload({}),
+      sockets: [{ name: "Grip", bone: "Hand", position: [0, 0.1, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] }],
+    }]]);
+    await beginSlotModelAnimLoad(scene, binding, 2, "hero", installAssetBytes(encodeGlbJsonBin(split.json, split.bin)), target);
+    const round = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
+    /** Its size on each axis, negative where it is mirrored, and its place. */
+    const world = () => {
+      const scale = new Vector3();
+      const matrix = child.getWorldMatrix();
+      matrix.decompose(scale);
+      return { scale: scale.asArray().map((value) => round(Math.abs(value) * Math.sign(matrix.determinant()))), at: child.getAbsolutePosition().asArray().map(round) };
+    };
+    targetSlot.scale = { x: 2, y: 2, z: 2 };
+    // Snapshots compose the target's transform: half its size, 3 cm above the hand.
+    childSlot.scale = { x: 1, y: 1, z: 1 };
+    childSlot.position = { x: 0, y: 6, z: 0 };
+    attach("Hand");
+    apply();
+    // The hand stands 2 m up in a file whose rig is at half scale, on an actor at twice its size: 2 * 0.5 * 100 * 2 cm.
+    expect(world()).toEqual({ scale: [1, 1, 1], at: [0, 206, 0] });
+    // glTF is right-handed: the actor stands with the bone's up and forward, not mirrored into it.
+    expect(child.getWorldMatrix().asArray().slice(0, 11).map(round)).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    // A socket is placed in the bone's space, and its own scale applies.
+    attach("Grip");
+    apply();
+    expect(world()).toEqual({ scale: [2, 2, 2], at: [0, 222, 0] });
+    // A clip that scales the bone scales what it carries.
+    const hand = target.getChildTransformNodes(false).find((node) => node.name === "Hand")!;
+    hand.scaling.scaleInPlace(3);
+    childSlot.position = { x: 0, y: 0, z: 0 };
+    attach("Hand");
+    apply();
+    expect(world()).toEqual({ scale: [3, 3, 3], at: [0, 200, 0] });
   });
 
   it("waits for model loading, survives replacement, and clears stale bindings on detach and target retirement", () => {

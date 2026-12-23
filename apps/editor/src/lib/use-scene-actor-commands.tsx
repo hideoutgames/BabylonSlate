@@ -17,14 +17,17 @@ import { useKeybindCommand } from "../context/keybind-context";
 import { useSceneEditing } from "../context/scene-editing-context";
 import { getAppSettingsSnapshot } from "../context/app-settings-context";
 import { addNewSceneActors } from "./new-actor-z-order";
-import { duplicateSceneActors } from "./place-actors";
-import { copySceneActors, pasteSceneActors } from "./scene-actor-clipboard";
+import { duplicateSceneActors, withoutSceneActors } from "./place-actors";
+import { copySceneActors, copySceneAttachments, pasteSceneActors } from "./scene-actor-clipboard";
 
 export interface SceneActorCommands {
   copyActors: (ids: readonly string[]) => void;
   pasteActors: () => Promise<void>;
   canPaste: boolean;
-  /** Duplicates the actors as one group (references between them point at the copies) and selects the copies. */
+  /**
+   * Duplicates the actors and their attached children as one group (references between them point at the copies) and
+   * selects the copies of `ids`.
+   */
   duplicateActors: (ids: readonly string[]) => void;
   /** Deletes the actors and their attached children as one change. */
   removeActors: (ids: readonly string[]) => void;
@@ -69,14 +72,15 @@ export function useSceneActorCommands({
   const copyActors = useCallback((ids: readonly string[]) => {
     const currentScene = sceneRef.current;
     if (!currentScene || ids.length === 0) return;
-    sessionState.copyActors(copySceneActors(currentScene, ids), overlay);
+    const copied = copySceneActors(currentScene, ids);
+    sessionState.copyActors(copied, overlay, documentId, copySceneAttachments(currentScene, copied));
     setClipboardRevision((revision) => revision + 1);
-  }, [sessionState, overlay]);
+  }, [sessionState, overlay, documentId]);
 
   const pasteActors = useCallback(async () => {
     const currentScene = sceneRef.current;
     if (!currentScene) return;
-    const copies = pasteSceneActors(currentScene, sessionState.readCopiedActors(overlay));
+    const copies = pasteSceneActors(currentScene, sessionState.readCopiedActors(overlay), sessionState.readCopiedAttachments(documentId));
     if (copies.length === 0) return;
     const stack = getAppSettingsSnapshot().settings.viewportStackNewActors2D;
     const applied = await applySceneChange(documentId, addNewSceneActors(currentScene, copies, { copies: true, stack }));
@@ -86,11 +90,14 @@ export function useSceneActorCommands({
   const duplicateActors = useCallback((ids: readonly string[]) => {
     const currentScene = sceneRef.current;
     if (!currentScene || ids.length === 0) return;
-    const copies = duplicateSceneActors(currentScene, ids);
+    const group = new Set(ids.flatMap((id) => actorSubtree(currentScene, id).map((actor) => actor.id)));
+    // In Scene order, which is the order a layout container places its children in.
+    const sourceIds = currentScene.actors.flatMap((actor) => group.has(actor.id) ? [actor.id] : []);
+    const copies = duplicateSceneActors(currentScene, sourceIds);
     if (copies.length === 0) return;
     const stack = getAppSettingsSnapshot().settings.viewportStackNewActors2D;
     void applySceneChange(documentId, addNewSceneActors(currentScene, copies, { copies: true, stack }));
-    setSelectedActorIds(copies.map((copy) => copy.id));
+    setSelectedActorIds(ids.flatMap((id) => copies[sourceIds.indexOf(id)]?.id ?? []));
   }, [applySceneChange, documentId, setSelectedActorIds]);
 
   // The selection drops the deleted actors when the document changes (SceneEditingProvider).
@@ -99,10 +106,7 @@ export function useSceneActorCommands({
     setDeleteChoice(null);
     if (!currentScene) return;
     const doomed = new Set(ids.flatMap((id) => actorSubtree(currentScene, id).map((actor) => actor.id)));
-    void applySceneChange(documentId, {
-      ...currentScene,
-      actors: currentScene.actors.filter((actor) => !doomed.has(actor.id)),
-    });
+    void applySceneChange(documentId, withoutSceneActors(currentScene, doomed));
   }, [applySceneChange, documentId]);
 
   const deleteActor = useCallback((actorId: string) => {

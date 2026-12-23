@@ -104,6 +104,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly stopped: boolean;
   readonly bootLoading: boolean;
   readonly paused: boolean;
+  readonly scriptsPaused: boolean;
   readonly pauseReasons: Set<SessionPauseReason>;
   readonly pendingPauseChanges: Map<SessionPauseReason, boolean>;
   readonly loadingDeadlines: LoadingDeadlines;
@@ -166,6 +167,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly pausedErrorSources: Set<string>;
   readonly breakpoints: ScriptBreakpoints;
   breakpointReported: boolean;
+  breakpointStop: CommandMessage | null;
   readonly anchors: Map<string, readonly AnchorEntry[]>;
   readonly loopGuard: InfiniteLoopGuard;
 
@@ -232,6 +234,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   actorSlot(actor: Actor): number | undefined;
   guidSlot(guid: string): number | undefined;
   setActorSpriteClip(actor: Actor, clip: SpriteClipState | null): void;
+  nextTask(): void;
   setPauseReason(reason: SessionPauseReason, paused: boolean): void;
   resetInputState(): void;
   settlePauseChanges(): void;

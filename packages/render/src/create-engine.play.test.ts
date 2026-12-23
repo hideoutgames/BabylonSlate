@@ -118,6 +118,7 @@ import * as presentation from "./presented-frame";
 import { hasFogVolumes, selectFogVolumes } from "./fog-volumes";
 import { DEFAULT_CAMERA_PREVIEW_FRAME_RATE } from "./editor-debug-overlay";
 import { findSceneReflectionProbes } from "./reflection-probes";
+import { scene2DLighting } from "./lights-2d";
 import { isSceneStaticMesh } from "./scene-static-meshes";
 import { sceneMultisampleCount, sceneRenderingSettings, setSceneEffectsEnabled, updateSceneRenderingSettings } from "./render-settings";
 import { setNearestTextures } from "./nearest-textures";
@@ -6741,6 +6742,21 @@ describe("Play createEngine view", () => {
       show(true);
       expect(shown()).toBe(true);
     });
+  });
+
+  it("keeps Shading Mode 2D surfaces lit when the hosts apply the Scene's environment after a load that may spawn a 2D Light", () => {
+    const lit = (spawnableLights: Map<string, { kind: string; properties: object }>) => {
+      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true, spawnableLights });
+      handles.push(handle);
+      // No placed 2D Light: only a Class the game may spawn carries one. Hosts load, then apply the environment.
+      const document = createDefaultScene("2d");
+      handle.loadScene(document);
+      const atLoad = scene2DLighting(handle.scene);
+      handle.applySceneEnvironment(document);
+      return [atLoad, scene2DLighting(handle.scene)];
+    };
+    expect(lit(new Map([["Torch|flame", { kind: "2d", properties: {} }]]))).toEqual([true, true]);
+    expect(lit(new Map([["Lamp|bulb", { kind: "point", properties: {} }]]))).toEqual([false, false]);
   });
 
   it("answers which meshes belong to actors that never move, with or without a Reflection Probe in the Scene", () => {

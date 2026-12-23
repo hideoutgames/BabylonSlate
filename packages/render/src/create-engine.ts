@@ -1,6 +1,6 @@
 import "./babylon-registrations";
 import { isEngineContextLost, isRenderingContextLostError, RenderingContextLostError } from "./context-lost-error";
-import { setSceneInstancing } from "./instance-pool";
+import { existingSceneInstancePool, setSceneInstancing } from "./instance-pool";
 import { findWorldSpriteBatcher, setSceneWorldSpriteBatching } from "./world-sprite-batcher";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { ejectPooledLeaf } from "./pooled-visuals";
@@ -114,7 +114,7 @@ import { setSceneRenderSettings } from "./scene-render-mode";
 import { liveMeshCount } from "./model-lod";
 import { spatialEffectsUnsupported } from "./spatial-effects";
 import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, pinFullRenderQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
-import { cookComplexCollisionMesh, environmentTextureContainer, gltfGeometryDecodersReady } from "@haptic/assets";
+import { cookComplexCollisionMesh, environmentTextureContainer, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
 import {
   isPublishedSnapshot,
   readSnapshotHeader,
@@ -2018,6 +2018,11 @@ function initializeEngine(
   });
   /** The light parts the owned sources' Classes may spawn: with any, Play's load draws its starting state. */
   let spawnableLights: ReadonlyMap<string, SpawnableLight> = new Map(options.spawnableLights ?? []);
+  /**
+   * How every environment application reads the Scene: Play lights Shading Mode 2D surfaces when a Class may spawn a
+   * 2D Light. The hosts apply the environment again after each load, which must not undo what the load decided.
+   */
+  const environmentOptions = () => ({ assets: binding, spawnsLights2D: options.playMode === true && !options.editor && spawnsLights2D(spawnableLights.values()) });
   let nextSourceOwner = 0;
   let sourceFontGuids = new Set(options.fontFaceEntries?.map((font) => font.guid));
   /**
@@ -2184,6 +2189,7 @@ function initializeEngine(
       appliedSnapshotIdentity = null;
       lastRenderedSnapshotFrame = null;
       retirePlayWorldSlots(binding);
+      existingSceneInstancePool(scene)?.expireRetained();
       clearDecals(scene);
       commandSources.releaseSlots(worldPlaySlots);
       worldPlaySlots.clear();
@@ -2193,7 +2199,7 @@ function initializeEngine(
       playViz?.setNavBlockers(navDebugBlockersFromActors(sceneData.actors, "static"));
       // Play visuals come from assignMesh. Document illumination would plant a
       // second set of lights (`authoredLight:<actorId>`) on changescene.
-      applySerializedSceneEnvironment(scene, sceneData, { assets: binding, spawnsLights2D: !options.editor && spawnsLights2D(spawnableLights.values()) });
+      applySerializedSceneEnvironment(scene, sceneData, environmentOptions());
       rebuildPostProcessStack();
       scheduler.invalidate("asset");
       return;
@@ -2658,6 +2664,7 @@ function initializeEngine(
       firstDraws?.resume();
       // Presented: what it draws holds its own Effects, so the closed view's that nothing uses can go.
       releaseBridgedEffects(engine);
+      existingSceneInstancePool(scene)?.releaseExpired();
       // Likewise its textures: the handed-over ones it did not lease are flushed.
       endTextureHandover();
     }
@@ -3736,6 +3743,7 @@ function initializeEngine(
         playCursor?.setVisible(command.visible);
       }
       if (command.type === "setInputMode") setInputMode(command.mode);
+      if (command.type === "sceneLayerFocusTargets") uiControls.focusTargets = command.available;
       if (command.type === "setGamepadRumble") applyGamepadRumble(command);
       if (command.type === "vibrateDevice") applyDeviceVibration(command);
       if (command.type === "copyToClipboard") applyClipboardWrite(command);
@@ -4461,7 +4469,7 @@ function initializeEngine(
           if (textures.length) check();
           await prepareTogether(preparation.signal, textures.map(({ guid, bytes, isCube, sampling }) => (signal) => {
             const size = prepared.assets?.texturePixelSizes?.get(guid);
-            const sourceSize = bytes instanceof Blob ? bytes.size : bytes.byteLength;
+            const sourceSize = textureSourceBytes(bytes)?.byteLength ?? (bytes as Blob).size;
             if (ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, sampling)) {
               check();
               const lease = resourceCache.acquireTexture(guid, engine, bytes, sampling);
@@ -4549,7 +4557,7 @@ function initializeEngine(
       }
       applySceneDocumentRenderSettings(sceneData);
       outlineHost.refreshSettings();
-      applySerializedSceneEnvironment(scene, sceneData, { assets: binding });
+      applySerializedSceneEnvironment(scene, sceneData, environmentOptions());
       scheduler.invalidate("asset");
     },
     setPixelMatchedCameras: (lens) => {

@@ -304,9 +304,11 @@ export function createSnapshotSceneBinding(): SnapshotSceneBinding {
 export type SceneNode = import("@babylonjs/core/node").Node;
 
 /**
- * Imported glTF child names are arbitrary; their component is on an ancestor.
- * A walk over one slot's meshes passes a shared `nearest` memo, so each node's
- * name is parsed once rather than once per descendant.
+ * The component a mesh of a slot's visual belongs to. A component's mesh is named `actor-<slot>|<componentId>`, and what
+ * is built under it `<that name>:<suffix>`. A spawned component's id holds a colon of its own (`<actor guid>:<component
+ * id>`), so a name alone does not say where the id ends: it is a sub-part only when an ancestor's id is what its name
+ * continues. Imported glTF child names are arbitrary; their component is on an ancestor. A walk over one slot's meshes
+ * passes a shared `nearest` memo, so each node is resolved once rather than once per descendant.
  */
 export function componentIdForPlayMesh(
   mesh: AbstractMesh,
@@ -314,17 +316,17 @@ export function componentIdForPlayMesh(
   binding: SnapshotSceneBinding,
   nearest?: Map<SceneNode, string | null>,
 ): string | null {
-  let id: string | null = null;
-  const climbed: SceneNode[] = [];
-  for (let node: SceneNode | null = mesh; node; node = node.parent) {
-    climbed.push(node);
-    const known = nearest?.get(node);
-    if (known !== undefined) { id = known; break; }
-    id = componentIdOfPlayMesh(node.name, slotId) || null;
-    if (id) break;
-  }
-  if (nearest) for (const node of climbed) nearest.set(node, id);
-  return id ?? binding.primaryComponentIds.get(slotId) ?? null;
+  return nearestComponentId(mesh, `actor-${slotId}|`, nearest) ?? binding.primaryComponentIds.get(slotId) ?? null;
+}
+
+function nearestComponentId(node: SceneNode, prefix: string, nearest?: Map<SceneNode, string | null>): string | null {
+  const known = nearest?.get(node);
+  if (known !== undefined) return known;
+  const above = node.parent ? nearestComponentId(node.parent, prefix, nearest) : null;
+  const own = node.name.startsWith(prefix) ? node.name.slice(prefix.length) : "";
+  const id = !own || (above !== null && own.startsWith(`${above}:`)) ? above : own;
+  nearest?.set(node, id);
+  return id;
 }
 
 export function isMesh(value: AbstractMesh): value is Mesh {
@@ -332,16 +334,6 @@ export function isMesh(value: AbstractMesh): value is Mesh {
 }
 
 /** `actor-<slot>|<componentId>` identifies one visual component's mesh. */
-function componentIdOfPlayMesh(
-  meshName: string,
-  slotId: number,
-): string | null {
-  const prefix = `actor-${slotId}|`;
-  if (!meshName.startsWith(prefix)) return null;
-  const rest = meshName.slice(prefix.length);
-  return rest.includes(":") ? rest.slice(0, rest.indexOf(":")) : rest;
-}
-
 export function playComponentMeshName(
   slotId: number,
   componentId: string,

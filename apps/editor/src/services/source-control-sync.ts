@@ -21,7 +21,7 @@ import { editorQuiet, subscribeEditorQuiet } from "../lib/editor-quiet";
 import { folderBoundStorage } from "../lib/folder-bound-storage";
 import { TransferBytes } from "../lib/transfer-bytes";
 import { CommitHistory } from "./source-control-history";
-import { commitPaths, groupChanges, sameChangeRows, withWorkingHeaders, type ChangeLookup, type ChangeRow } from "../lib/source-control-changes";
+import { commitPaths, groupChanges, sameChangeRows, withCodeCompanion, withWorkingHeaders, type ChangeLookup, type ChangeRow } from "../lib/source-control-changes";
 import { asksAdoption, branchSettingsRefusal, integratedBlocker, type IntegratedBlocker } from "../lib/source-control-mode";
 
 /** One status after a burst of editor saves. Status is stat based and cheap; this only coalesces the burst. */
@@ -545,7 +545,8 @@ export class SourceControlSyncService {
   private async pushFor(revision: number): Promise<void> {
     let pushed: string[] | null = null;
     await this.run("push", "Could Not Push", async ({ port, input, signal }) => {
-      const outgoing = await port.outgoing({ signal });
+      // A Code asset is locked by its `.code.hasset`, also when only its `.ts` goes out.
+      const outgoing = [...new Set((await port.outgoing({ signal })).flatMap(withCodeCompanion))];
       // The port's branch, not the snapshot's: a switch or new branch moves it before the snapshot reads it again.
       const holders = await input.locks.theirs(outgoing, port.branch);
       if (holders.length > 0) throw new LockedByOthersError(holders);
@@ -563,7 +564,7 @@ export class SourceControlSyncService {
     if (rows) {
       await this.run(null, "Could Not Release Locks", async ({ input }) => {
         if (!input.settings.releaseLocksAfterPush) return;
-        const changed = new Set(rows.flatMap((row) => row.paths));
+        const changed = new Set(rows.flatMap((row) => row.paths).flatMap(withCodeCompanion));
         await input.locks.releaseOwn(outgoing.filter((path) => !changed.has(path)));
       }, revision);
     }
@@ -592,7 +593,7 @@ export class SourceControlSyncService {
   }
 
   /**
-   * A page of the branch's commits (of `path` only, when given), newest
+   * A page of the branch's commits (of `path` only, when given, with a Code asset's source), newest
    * first, for History. A plain read is not queued, as `readFileAt`.
    * `deepen` (Load Older History) downloads older history when this shallow
    * copy's ends, which writes `.git` and moves the remote-tracking branch: it
@@ -600,7 +601,8 @@ export class SourceControlSyncService {
    * the counts are read again from local refs after it. Rejects with what
    * failed, or when the project closed.
    */
-  async history(options: LogOptions): Promise<LogPage> {
+  async history({ path, ...rest }: Omit<LogOptions, "paths"> & { path?: string }): Promise<LogPage> {
+    const options: LogOptions = path ? { ...rest, paths: withCodeCompanion(path) } : rest;
     if (!options.deepen) return this.openPort().log(options);
     const revision = this.revision;
     let page: LogPage | null = null;

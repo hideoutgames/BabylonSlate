@@ -25,6 +25,7 @@ import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "./scene-layer-hud-fixture";
 import { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "./sprite-quad";
+import { setSpriteTint } from "./sprite-tint";
 import { compileMaterialPlan } from "./material-compiler";
 import { setOverlayHardCutouts } from "./overlay-paint-order";
 import { RENDERING_GROUP } from "./sorting";
@@ -263,6 +264,34 @@ describe("Scene Layer draw batching", () => {
     moving.position.y = 1;
     applyOverlayVisualStyle(moving, { tint: [0, 1, 0, 0.8] });
     expect(written().sort()).toEqual(["style", "world"]);
+  });
+
+  it("carries a Sprite's Tint over its overlay tint, and a later Tint write, to its vertices", async () => {
+    const { engine, compositor, scene } = host({ webgl2: true });
+    const texture = layerImage(scene, 64);
+    const sprites = [-2, 0, 2].map((x, index) => sprite(scene, `sprite${index}`, x, texture));
+    applyOverlayVisualStyle(sprites[1]!, { tint: [1, 0.5, 1, 1] });
+    setSpriteTint(sprites[1]!, [0.5, 0.5, 0.25, 1]);
+    await compositor.prepare("hud", () => {});
+    const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
+    expect(drawn).toHaveLength(1);
+    const batch = drawn[0]!;
+    const tints = () => {
+      const at = (kind: string, vertex: number) => Array.from(batch.getVerticesData(kind)!.slice(vertex * 4, vertex * 4 + 4));
+      const byPlace = new Map<number, number[]>();
+      for (let vertex = 0; vertex < 12; vertex += 1) byPlace.set(at("batchWorld0", vertex)[3]!, at("batchTint", vertex));
+      return Object.fromEntries(byPlace);
+    };
+    // The overlay tint times the Sprite Tint, as the sprite's own draw binds it.
+    expect(tints()).toEqual({ "-2": [1, 1, 1, 1], "0": [0.5, 0.25, 0.25, 1], "2": [1, 1, 1, 1] });
+    // A script or Timeline writes the Tint with nothing else changing: the batch still draws the three, restyled.
+    setSpriteTint(sprites[2]!, [0.25, 1, 1, 1]);
+    setSpriteTint(sprites[1]!, [1, 1, 1, 1]);
+    expect(drawnMeshes(() => layerDraws(engine, compositor, 1))).toEqual([batch]);
+    expect(tints()).toEqual({ "-2": [1, 1, 1, 1], "0": [1, 0.5, 1, 1], "2": [0.25, 1, 1, 1] });
+    // A Tint that fades the sprite blends it, which a cutout batch does not: it leaves the batch and draws as itself.
+    setSpriteTint(sprites[2]!, [1, 1, 1, 0.5]);
+    expect(drawnMeshes(() => layerDraws(engine, compositor, 1))).toContain(sprites[2]);
   });
 
   it("batches clipped draws per clip, each batch under its clip's scissor", async () => {

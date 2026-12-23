@@ -58,7 +58,8 @@ export interface AudioPlaybackBackend {
    */
   resumeFromGesture(): void;
   decode(assetGuid: string, bytes: Uint8Array): Promise<{ pcmBytes: number }>;
-  estimateDecodedBytes?(bytes: Uint8Array): number;
+  /** The PCM bytes `decode` will make of an encoded clip, for budget admission before it decodes. */
+  estimateDecodedBytes(bytes: Uint8Array): number;
   /**
    * Create and start a voice. Resolves once the voice exists and has started, or is held: paused, or waiting for an
    * audio context that is not running, which starts it when the context runs again. Rejects when the voice cannot be

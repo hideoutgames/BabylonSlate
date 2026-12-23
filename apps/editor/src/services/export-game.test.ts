@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
+import { createDefaultBehaviourTree, createDefaultBlackboard } from "@haptic/behaviour-tree";
 import {
   createActor,
   createDefaultScene,
@@ -17,7 +18,7 @@ import {
 } from "@haptic/core";
 import { createImportedMaterialDocument } from "@haptic/shader-graph";
 import { AUDIO_REVERB_CHUNK_ID, collectAssetDependencyMetadata, createDefaultPluginSettings, ENGINE_BUILT_IN_FONTS, ENGINE_CONTENT_PLUGIN_GUID, createExtensionSettings, normalizeExtensionContributions, type IndexedAsset } from "@haptic/assets";
-import { GAME_MANIFEST_FILE, MISSING_STARTUP_SCENE_MESSAGE, parseGameManifest } from "@haptic/exporter";
+import { GAME_MANIFEST_FILE, MISSING_STARTUP_SCENE_MESSAGE, parseGameManifest, requiredGameAssets } from "@haptic/exporter";
 import { readRepoFile } from "@haptic/assets/test-support/engine-content-node";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { assetsFromIndexed, collectAndExportGame, resolveExportPluginGraph } from "./export-game";
@@ -110,6 +111,28 @@ describe("collectAndExportGame", () => {
     expect(exportedSkeleton.path).toBeUndefined();
     expect(exportedSkeleton.byteLength).toBe(0);
     expect([...result.value.files.values()].some(bytes => new TextDecoder().decode(bytes).includes(JSON.stringify(skeleton.bones)))).toBe(false);
+  });
+
+  it("starts the game with the Blackboard a Behaviour Tree component overrides its tree's with", async () => {
+    const documents: Array<{ guid: string; type: string; payload: Record<string, unknown> }> = [
+      { guid: "scene", type: "Scene", payload: { ...createDefaultScene(), actors: [createActor("npc", "Npc", { components: [
+        { id: "bt", classId: "BehaviourTreeComponent", properties: { treeGuid: "tree", blackboardGuid: "board" } }] })] } },
+      { guid: "tree", type: "BehaviourTree", payload: { ...createDefaultBehaviourTree("tree"), blackboardGuid: null } },
+      { guid: "board", type: "Blackboard", payload: { ...createDefaultBlackboard("board") } },
+    ];
+    const indexed: IndexedAsset[] = documents.map(({ guid, type, payload }) => ({ rootId: "project", path: `assets/${guid}.hasset`, header: {
+      guid, type, name: guid, engineVersion: "0.0.0", version: type === "Scene" ? SCENE_SCHEMA_VERSION : 1, mode: "thin",
+      payload, ...collectAssetDependencyMetadata(type, payload), chunks: [],
+    } }));
+    const loaded = await loadFixtureExportDocuments({
+      assets: indexed, loadDocument: async (_kind, path) => indexed.find(entry => entry.path === path)?.header.payload ?? null, readAssetChunk: async () => null,
+    });
+    const result = await collectAndExportGame({
+      platform: "web", startupSceneGuid: "scene", assets: assetsFromIndexed(indexed), plugins: [], projectPluginOverrides: {}, parentOf: () => null, ...loaded,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
+    });
+    if (!isOk(result)) throw new Error(result.error);
+    expect([...requiredGameAssets(result.value.manifest, ["scene"])].sort()).toEqual(["board", "scene", "tree"]);
   });
 
   it("fails once the game reaches an asset stored in an unsupported format", async () => {
@@ -644,7 +667,7 @@ describe("collectAndExportGame", () => {
     expect(Object.keys(paths(first.value)).sort()).toEqual(["boot-only", "scene-a", "scene-start", "scene-z", "shared"]);
     expect(new Set(Object.values(paths(first.value))).size).toBe(5);
     for (const entry of first.value.manifest.assets) {
-      expect(entry.path).toMatch(/^assets\/data-\d+\.bin$/);
+      expect(entry.path).toMatch(/^assets\/data-\d+-[0-9a-f]{12}\.bin$/);
       expect(new TextDecoder().decode(first.value.files.get(entry.path!))).toBe(entry.guid);
     }
     for (const sceneGuid of ["scene-a", "scene-z"]) {
@@ -725,7 +748,7 @@ describe("collectAndExportGame", () => {
     expect(result.value.manifest.startupSceneGuid).toBe("scene-1");
     expect(result.value.manifest.bundleDebugger).toBe(false);
     const startupAsset = result.value.manifest.assets.find(entry => entry.guid === "scene-1")!;
-    expect(startupAsset.path).toMatch(/^assets\/data-\d+\.bin$/);
+    expect(startupAsset.path).toMatch(/^assets\/data-\d+-[0-9a-f]{12}\.bin$/);
     // The Scene ships without its outliner folders and viewport settings; everything else is as authored.
     const expected = JSON.parse(JSON.stringify(scene)) as { folders?: unknown; settings: Record<string, unknown>; actors: Array<Record<string, unknown>> };
     delete expected.folders;

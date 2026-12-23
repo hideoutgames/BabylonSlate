@@ -213,6 +213,8 @@ export interface CodeCall {
   /** Offset of the call's opening and closing parentheses. */
   open: number;
   close: number;
+  /** A comma follows the last argument (`call(\n  a,\n)`). */
+  trailingComma?: boolean;
 }
 
 /**
@@ -275,9 +277,13 @@ export function findCodeCalls(source: string, callee: string): CodeCall[] {
       if (depth === 0 && token.type === "punct" && token.value === ",") { finish(); continue; }
       argTokens.push(token);
     }
+    const trailingComma = args.length > 0 && argTokens.length === 0;
     finish();
     if (close < 0) continue;
-    calls.push({ line: first.line, column: first.column, ...(typeArgument !== undefined ? { typeArgument } : {}), arguments: args, open: open.start, close });
+    calls.push({
+      line: first.line, column: first.column, ...(typeArgument !== undefined ? { typeArgument } : {}), arguments: args, open: open.start, close,
+      ...(trailingComma ? { trailingComma } : {}),
+    });
   }
   return calls;
 }
@@ -304,6 +310,84 @@ export function findCodeNames(source: string): Set<string> {
 
 /** The words TypeScript and JavaScript allow before a class member's name. */
 const MEMBER_MODIFIERS = new Set(["public", "protected", "private", "readonly", "declare", "abstract", "override", "static", "async", "get", "set", "accessor"]);
+
+/** The words that declare the value named after them. */
+const VALUE_DECLARING_WORDS = new Set(["class", "const", "let", "var", "function", "enum", "namespace", "import"]);
+
+/**
+ * Where `tokens` write `name` as a name of its own, in types too: never a member (`x.Flower`, `{ Flower: 1 }`, an enum's
+ * member, `#Flower`), a label, a string, a comment or a template's text. `shorthand`: the name is also a key
+ * (`{ Flower }`). `declared`: the source declares a value of that name, or imports or exports it, so the name is its own.
+ */
+function findOwnNames(tokens: readonly Token[], name: string): { uses: Array<{ token: Token; shorthand: boolean }>; declared: boolean } {
+  const isPunct = (index: number, values: string) => tokens[index]?.type === "punct" && values.includes(tokens[index]!.value);
+  const isWord = (index: number, words: ReadonlySet<string> | string) => {
+    const token = tokens[index];
+    return token?.type === "name" && (typeof words === "string" ? token.value === words : words.has(token.value));
+  };
+  const uses: Array<{ token: Token; shorthand: boolean }> = [];
+  let declared = false;
+  // Each open bracket; a brace that lists an import's or export's names or an enum's members says so.
+  const brackets: string[] = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]!;
+    if (isPunct(index, "([")) brackets.push(token.value);
+    else if (isPunct(index, "{")) {
+      const names = isWord(index - 1, "import") || isWord(index - 1, "export") || (isWord(index - 1, "type") && isWord(index - 2, "import"));
+      brackets.push(names ? "names" : isWord(index - 2, "enum") ? "enum" : "{");
+    } else if (isPunct(index, ")]}")) brackets.pop();
+    if (token.type !== "name" || token.value !== name) continue;
+    // A member (`x.Flower`, `#Flower`), not a spread (`...Flower`).
+    if ((isPunct(index - 1, ".") && !isPunct(index - 2, ".")) || isPunct(index - 1, "#")) continue;
+    const inside = brackets.at(-1);
+    if (inside === "names" || isWord(index - 1, VALUE_DECLARING_WORDS) || (isWord(index - 1, "as") && isPunct(index - 2, "*"))) {
+      declared = true;
+      continue;
+    }
+    if (inside === "enum" && isPunct(index - 1, "{,")) continue;
+    // A label where a statement jumps to it (`break Flower`) and where one starts (`Flower: for (…)`).
+    if ((isWord(index - 1, "break") || isWord(index - 1, "continue")) && tokens[index - 1]!.line === token.line) continue;
+    if (inside === undefined && (index === 0 || isPunct(index - 1, "};")) && isPunct(index + 1, ":")) continue;
+    const inBraces = inside === "{";
+    const startsMember = inBraces && (isPunct(index - 1, "{};,") || isWord(index - 1, MEMBER_MODIFIERS) ||
+      (tokens[index - 1]!.line < token.line && endsValue(tokens, index - 1)));
+    if (startsMember && (isPunct(index + 1, ":=(") || (isPunct(index + 1, "?!") && isPunct(index + 2, ":")))) continue;
+    uses.push({ token, shorthand: inBraces && isPunct(index - 1, "{,") && isPunct(index + 1, ",}") });
+  }
+  return { uses, declared };
+}
+
+/**
+ * Whether `source` writes `name` as a name of its own that it does not declare: what names a graph Class of that class
+ * id (`renameCodeClassName`). A parameter or a destructured variable of that name still counts.
+ */
+export function namesCodeClass(source: string, name: string): boolean {
+  if (!source.includes(name) || !isCodeIdentifier(name)) return false;
+  const { uses, declared } = findOwnNames(tokenize(source), name);
+  return uses.length > 0 && !declared;
+}
+
+/**
+ * `source` with the class name `from` written as `to` wherever it is a name of its own, in types too
+ * (`findOwnNames`); `{ Flower }` keeps its key. Unchanged when the source declares, imports or exports `from`, which is
+ * then its own, and when it already writes `to` as a name of its own, which the renamed name would mean instead:
+ * `namesCodeClass(result, from)` then still holds, for the caller to report.
+ */
+export function renameCodeClassName(source: string, from: string, to: string): string {
+  if (!source.includes(from) || !isCodeIdentifier(from) || !isCodeIdentifier(to)) return source;
+  const tokens = tokenize(source);
+  const { uses, declared } = findOwnNames(tokens, from);
+  if (declared || uses.length === 0) return source;
+  const taken = findOwnNames(tokens, to);
+  if (taken.declared || taken.uses.length > 0) return source;
+  let result = "";
+  let copied = 0;
+  for (const { token, shorthand } of uses) {
+    result += `${source.slice(copied, token.start)}${shorthand ? `${from}: ` : ""}${to}`;
+    copied = token.end;
+  }
+  return result + source.slice(copied);
+}
 
 /** A class member's name as the caller found it: its 1-based line, and a 1-based column it is written at or after. */
 export interface CodeMemberName {

@@ -821,6 +821,86 @@ describe("WorldSpriteBatcher", () => {
     expect([texelBuf[4], texelBuf[5], texelBuf[6], texelBuf[7]]).toEqual([-32, -32, 16, 0]);
   });
 
+  it("writes a sprite's texel row again when it switches to a texture that is not on the page", async () => {
+    Object.defineProperty(engine, "webGLVersion", { get: () => 2, configurable: true });
+    assignSprite(scene, binding, 0, "sprite-a");
+    applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }]));
+    const handle = batchedSpriteOf(binding.meshes.get(0)!)!;
+    const size = (edge: number) => {
+      const internal = handle.primary.texture!.getInternalTexture()!;
+      internal.width = internal.baseWidth = internal.height = internal.baseHeight = edge;
+      internal.type = Constants.TEXTURETYPE_UNSIGNED_BYTE;
+      internal.format = Constants.TEXTUREFORMAT_RGBA;
+      internal.useMipMaps = internal.generateMipMaps = internal._useSRGBBuffer = false;
+      internal.isReady = true;
+    };
+    size(16);
+    const batcher = findWorldSpriteBatcher(scene)!;
+    batcher.flush();
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    const texels = () => {
+      const [batch] = drawingBatches(scene);
+      const data = batch!._userThinInstanceBuffersStorage!.data[SPRITE_BATCH_TEXEL_KIND] as Float32Array;
+      return { texture: unlitBinding(batch!).texture, row: Array.from(data.slice(0, 4)) };
+    };
+    // On the page: its cell's size and origin.
+    expect(texels().row).toEqual([-16, -16, 0, 0]);
+    expect(texels().texture?.name).toBe("layer-image-atlas:alpha");
+
+    // Another image, too large for the page: the batch samples that texture itself.
+    handle.updateFrame("primary", { textureGuid: "tex-b", assets: binding, width: 1, height: 1, pivotX: 0.5, pivotY: 0.5 });
+    await handle.primary.preparation;
+    expect(handle.primary.textureGuid).toBe("tex-b");
+    size(512);
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    expect(texels().texture).toBe(handle.primary.texture);
+    // The whole of the texture, not the cell the old image had on the page.
+    expect(texels().row).toEqual([-1, -1, -1, -1]);
+  });
+
+  it("uploads every batch's whole buffers again after a restored context, a pooled batch's when it next draws", () => {
+    assignSprite(scene, binding, 0, "sprite-a");
+    assignSprite(scene, binding, 1, "sprite-a");
+    assignSprite(scene, binding, 2, "sprite-a");
+    assignSprite(scene, binding, 3, "sprite-b");
+    applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }, { slotId: 1, x: 1 }, { slotId: 2, x: 2 }, { slotId: 3, x: 3 }]));
+    const batcher = findWorldSpriteBatcher(scene)!;
+    batcher.flush();
+    const batch = batchedSpriteOf(binding.meshes.get(0)!)!.primary.batch!.mesh;
+    const other = batchedSpriteOf(binding.meshes.get(3)!)!.primary.batch!.mesh;
+    expect(other).not.toBe(batch);
+    // One sprite moves: Babylon keeps only that row as the matrix buffer's data, which is what its restore rebuilds from.
+    applySnapshotToScene(scene, binding, makeSnapshot(2, [{ slotId: 0 }, { slotId: 1, x: 1.5 }, { slotId: 2, x: 2 }, { slotId: 3, x: 3 }]));
+    batcher.flush();
+    // The second batch's sprite goes: its batch waits in the pool.
+    retirePlaySlot(binding, 3);
+    batcher.flush();
+    expect(drawingBatches(scene)).toEqual([batch]);
+
+    const uploads = recordUploads(batch);
+    const pooled = recordUploads(other);
+    engine.onContextRestoredObservable.notifyObservers(engine);
+    batcher.flush();
+    // Nothing moved, and every buffer is uploaded whole: all 16 rows of its capacity, the still sprites' included.
+    expect(uploads.map((upload) => [upload.kind, upload.instances])).toEqual([
+      ["matrix", 16], [SPRITE_BATCH_SIZE_PIVOT_KIND, 16], [SPRITE_BATCH_UV_RECT_KIND, 16], [SPRITE_BATCH_FINISH_KIND, 16], [SPRITE_BATCH_TEXEL_KIND, 16],
+    ]);
+    expect(instanceXs(batch)).toEqual([0, 1.5, 2]);
+    expect(pooled).toEqual([]);
+    uploads.length = 0;
+    batcher.flush();
+    expect(uploads).toEqual([]);
+
+    // The pooled batch draws again: whole buffers too, not a row written into a buffer of the lost context.
+    assignSprite(scene, binding, 4, "sprite-b");
+    applySnapshotToScene(scene, binding, makeSnapshot(3, [{ slotId: 0 }, { slotId: 1, x: 1.5 }, { slotId: 2, x: 2 }, { slotId: 4, x: 4 }]));
+    batcher.flush();
+    expect(batchedSpriteOf(binding.meshes.get(4)!)!.primary.batch!.mesh).toBe(other);
+    expect(pooled.map((upload) => [upload.kind, upload.instances])).toEqual([
+      ["matrix", 16], [SPRITE_BATCH_SIZE_PIVOT_KIND, 16], [SPRITE_BATCH_UV_RECT_KIND, 16], [SPRITE_BATCH_FINISH_KIND, 16], [SPRITE_BATCH_TEXEL_KIND, 16],
+    ]);
+  });
+
   describe("a Sprite component's Tint, Flip X and Flip Y", () => {
     /** One instance's row of a batch buffer. */
     const row = (mesh: Mesh, kind: string, slot: number) =>

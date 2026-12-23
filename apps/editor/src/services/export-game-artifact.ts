@@ -1,5 +1,6 @@
 import { resolvePixelsPerUnit } from "@haptic/core";
 import {
+  CODE_ASSET_TYPE,
   DEFAULT_PLAY_FRAME_CAP,
   DEFAULT_RENDER_PROJECT_SETTINGS,
   defaultExportPreset,
@@ -17,7 +18,7 @@ import {
   type SerializedScene,
 } from "@haptic/core";
 import { createDefaultMigrationRegistry, playerFilesHaveKtx2Transcoder, type IndexedAsset } from "@haptic/assets";
-import { collectExportReachability, type AppIconImages, type ExportArtifact, type ExportReachability } from "@haptic/exporter";
+import { collectExportReachability, type AppIconImages, type ExportArtifact, type ExportIndexedAsset, type ExportReachability } from "@haptic/exporter";
 import { isLockedEngineClassId } from "@haptic/object-model";
 import { readAppIconSource, renderAppIconImages } from "../lib/app-icon";
 import { collectAudioReverbFlushScenes, flushAudioReverbForSave } from "../lib/audio-reverb-bake";
@@ -97,7 +98,16 @@ export async function exportProjectGameArtifact(
   }
   const pluginEnabledGuids = new Set(pluginGraph.order.map((plugin) => plugin.pluginGuid));
   const list = await projectService.listExportAssets(pluginEnabledGuids);
-  const indexedAssets = assetsFromIndexed(list);
+  let indexedAssets = assetsFromIndexed(list);
+  /** `asset` with what `payload`, its document as the game takes it, depends on beside what its header lists. */
+  const withDocumentDependencies = (asset: ExportIndexedAsset, payload: unknown): ExportIndexedAsset => {
+    const metadata = assetHeaderDependencyMetadata(asset.type, payload as Record<string, unknown>, list, asset.parentClass);
+    return {
+      ...asset,
+      dependencies: [...new Set([...asset.dependencies, ...metadata.dependencies])],
+      ...(asset.requiredDependencies ? { requiredDependencies: [...new Set([...asset.requiredDependencies, ...metadata.requiredDependencies])] } : {}),
+    };
+  };
   const parentOf = classParentLookup(list);
   const startupSceneGuid =
     typeof options?.startupSceneGuid === "string" &&
@@ -190,6 +200,10 @@ export async function exportProjectGameArtifact(
       break;
     }
     await loadJsonBatch(pendingJson);
+    // A Code class names other classes and interfaces by name, so its header misses those its `.ts` gained outside the
+    // editor and those made after its last save: its source says what the game compiles it against.
+    const readCode = new Set(pendingJson.flatMap((asset) => asset.header.type === CODE_ASSET_TYPE && preloadedJson.has(asset.header.guid) ? [asset.header.guid] : []));
+    if (readCode.size > 0) indexedAssets = indexedAssets.map((asset) => readCode.has(asset.guid) ? withDocumentDependencies(asset, preloadedJson.get(asset.guid)) : asset);
   }
   const reachableGuids = new Set(reachability.guids);
 
@@ -250,7 +264,12 @@ export async function exportProjectGameArtifact(
   } catch (error) {
     return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
   }
-  const playerFiles = options?.playerFiles ?? (await loadPlayerDistFiles());
+  let playerFiles: Map<string, Uint8Array>;
+  try {
+    playerFiles = options.playerFiles ?? await loadPlayerDistFiles();
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
+  }
   // Phase 2: Load only reachable assets (plus data catalog types), reusing
   // non-chunked JSON documents already read in Phase 1.
   const assetsToLoad = list.filter(
@@ -280,15 +299,8 @@ export async function exportProjectGameArtifact(
   });
   // A synced instance can name assets its saved document did not (a Prefab's new component), which its
   // document then requires when the game loads it.
-  const exportedAssets = loaded.instancesSyncedGuids.size === 0 ? indexedAssets : indexedAssets.map((asset) => {
-    if (!loaded.instancesSyncedGuids.has(asset.guid)) return asset;
-    const metadata = assetHeaderDependencyMetadata(asset.type, loaded.payloadByGuid(asset.guid) as Record<string, unknown>, list);
-    return {
-      ...asset,
-      dependencies: [...new Set([...asset.dependencies, ...metadata.dependencies])],
-      ...(asset.requiredDependencies ? { requiredDependencies: [...new Set([...asset.requiredDependencies, ...metadata.requiredDependencies])] } : {}),
-    };
-  });
+  const exportedAssets = loaded.instancesSyncedGuids.size === 0 ? indexedAssets : indexedAssets.map((asset) =>
+    loaded.instancesSyncedGuids.has(asset.guid) ? withDocumentDependencies(asset, loaded.payloadByGuid(asset.guid)) : asset);
   // Play's content checks (`contentDiagnostics`) on every document the game includes, as saved: an error fails the
   // export as a compile error does, and a warning (a dangling Enum value, a Timeline track that cannot animate) is
   // reported with the export's warnings.

@@ -286,10 +286,15 @@ describe("Engine.Input.bindAction and bindAxis", () => {
         "started First", "started Second", "started Third",
         "started Third",
       ]);
-      // A reload drops every Code binding: the third actor hears nothing more.
+      // Loading the same scripts again is no reload: the third actor's binding stays.
       await run.runtime.loadScripts(bundles.map((script) => ({ ...script, assetGuid: script.assetGuid.replace(/\W/g, "-") })));
       run.step(key("Space", "down"));
-      expect(run.logs()).toHaveLength(7);
+      run.step(key("Space", "up"));
+      expect(run.logs().slice(7)).toEqual(["started Third"]);
+      // A reload (a changed module) drops every Code binding: the third actor hears nothing more.
+      await run.runtime.loadScripts(bundles.map((script) => ({ ...script, assetGuid: script.assetGuid.replace(/\W/g, "-"), source: `${script.source}\n// edited` })));
+      run.step(key("Space", "down"));
+      expect(run.logs()).toHaveLength(8);
       expect(third.destroyed).toBe(false);
       expect(run.errors()).toEqual([]);
     } finally {
@@ -478,6 +483,31 @@ describe("reading input in Code", () => {
 });
 
 describe("the input rules in Code", () => {
+  it("run in calls written over several lines with a trailing comma", async () => {
+    const run = await session(await codeBundles([{ name: "Reader", source: `export default class Reader extends Actor {
+  override beginPlay() {
+    Engine.Input.bindAction(
+      "${JUMP}",
+      { started: () => this.log("jump") }, // once
+    );
+  }
+  override tick(deltaSeconds: number) {
+    const jump = Engine.Input.getActionValue(
+      "${JUMP}",
+    );
+    this.log(jump.held);
+  }
+}
+` }]));
+    try {
+      run.runtime.spawnScriptedActor({ classId: "Reader" });
+      run.step(key("Space", "down"));
+      expect(run.logs()).toEqual(["jump", "true"]);
+    } finally {
+      run.runtime.stop();
+    }
+  });
+
   it("getActionValue and getAxisValue follow the modifier rule, the 2D length clamp and a stick's dead zone; isKeyDown reads the key", async () => {
     const bundles = await codeBundles([{ name: "RuleReader", source: `export default class RuleReader extends Actor {
   override tick(deltaSeconds: number) {

@@ -7,13 +7,13 @@ import { ViewportPanel } from "./viewport-panel";
 import { KeybindProvider } from "../context/keybind-context";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
-import { SceneToolsProvider } from "../context/scene-tools-context";
+import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-context";
 import { syncEditorPlayState } from "@haptic/render";
-import { createActor, createDefaultScene, createEmptyProject, engineCommandBus, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, createEmptyProject, createMeshComponent, createTimelineClip, engineCommandBus, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedComponent, type SerializedScene } from "@haptic/core";
 import { createAppSettingsStore } from "@haptic/vfs";
 import { useState } from "react";
 import { SettingsModal } from "../components/settings-modal";
-import { areaEmissionChunkId, encodeAssetDocument, readAssetDocumentHeader, type AssetRegistry, type AreaEmissionPixels } from "@haptic/assets";
+import { areaEmissionChunkId, encodeAssetDocument, readAssetDocumentHeader, textureSpriteId, type AssetRegistry, type AreaEmissionPixels } from "@haptic/assets";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { playAudioLibraryFromAssets } from "../lib/play-audio";
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
@@ -953,6 +953,80 @@ describe("ViewportPanel engine", () => {
     }
   });
 
+  describe("a clip previewed in Timeline mode", () => {
+    const key = (id: string, Value: unknown) => ({ id, Time: 0, Value, Interpolation: "linear" as const, ArriveTangent: 0, LeaveTangent: 0 });
+    const half = Math.SQRT1_2;
+    // The clip shows "a" at x 500 turned 90 degrees; its authored pose is the origin. "b" is not animated.
+    const shown = { rotation: [0, half, 0, half] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] };
+    const animated = (): SerializedScene => ({
+      ...createDefaultScene(),
+      actors: [createActor("a", "Animated"), createActor("b", "Still")],
+      timelineClips: [{ ...createTimelineClip("clip", "Intro"), objects: [{ id: "o", actorId: "a", tracks: [
+        { id: "loc", target: { kind: "transform", property: "location" }, valueType: "vec3", keys: [key("l0", { x: 500, y: 1000, z: 0 })] },
+        { id: "rot", target: { kind: "transform", property: "rotation" }, valueType: "rotator", keys: [key("r0", { pitch: 0, yaw: 90, roll: 0 })] },
+      ] }] }],
+    });
+    let tools: ReturnType<typeof useSceneTools>;
+    const Tools = () => { tools = useSceneTools(); return null; };
+
+    async function previewClip(scene: SerializedScene, autoKey: boolean) {
+      documents.openDocuments = [{ id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" }, content: scene, layout: { sceneMode: "timeline" } }];
+      selection.actorIds = ["a", "b"];
+      render(<><Tools /><DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider></>, { wrapper: SceneToolsProvider });
+      act(() => { tools.setTimelineClipId("clip"); tools.setTimelineAutoKey(autoKey); });
+      await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+      await waitFor(() => expect((screen.getByRole("button", { name: "Drop" }) as HTMLButtonElement).disabled).toBe(false));
+    }
+
+    /** Drops both actors: the engine answers with the poses it draws. */
+    function drop() {
+      const stop = engineCommandBus.subscribe((command) => {
+        if (command.type !== "editor.drop") return;
+        engineCommandBus.dispatch({ type: "editor.drop.result", viewportId: command.viewportId, requestId: command.requestId, transforms: [
+          { actorId: "a", ...shown, position: [500, 2, 0] },
+          { actorId: "b", position: [0, -3, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        ] });
+      });
+      try { fireEvent.click(screen.getByRole("button", { name: "Drop" })); } finally { stop(); }
+    }
+
+    /** Ends a Game Camera pilot gesture that moved "a" along X only. */
+    function pilot() {
+      const options = createEngineMock.mock.calls.at(-1)![1] as import("@haptic/render").CreateEngineOptions;
+      act(() => options.onPilotedActorMoveEnd?.({ actorId: "a", ...shown, position: [600, 1000, 0] }));
+    }
+
+    it.each([
+      ["Drop", drop, { x: 500, y: 2, z: 0 }, [0, -3, 0]],
+      ["a piloted camera move", pilot, { x: 600, y: 1000, z: 0 }, [0, 0, 0]],
+    ] as const)("keys what %s changes with Auto Key and never stores the previewed pose", async (_name, move, value, still) => {
+      const scene = animated();
+      await previewClip(scene, true);
+      move();
+      expect(documents.applySceneChange).toHaveBeenCalledOnce();
+      const next = documents.applySceneChange.mock.calls[0]![1];
+      expect(next.actors[0]!.transform).toEqual(scene.actors[0]!.transform);
+      expect(next.actors[1]!.transform.position).toEqual(still);
+      const [location, rotation] = next.timelineClips![0]!.objects[0]!.tracks;
+      expect(location!.keys.map((entry) => [entry.Time, entry.Value])).toEqual([[0, value]]);
+      expect(rotation).toEqual(scene.timelineClips![0]!.objects[0]!.tracks[1]);
+    });
+
+    it.each([
+      ["Drop", drop, { x: 500, y: 2, z: 0 }],
+      ["a piloted camera move", pilot, { x: 600, y: 1000, z: 0 }],
+    ] as const)("only previews what %s changes on an animated channel without Auto Key", async (_name, move, value) => {
+      const scene = animated();
+      await previewClip(scene, false);
+      move();
+      for (const [, next] of documents.applySceneChange.mock.calls) {
+        expect(next.actors[0]!.transform).toEqual(scene.actors[0]!.transform);
+        expect(next.timelineClips).toEqual(scene.timelineClips);
+      }
+      expect([...tools.timelineUnkeyed]).toEqual([["loc", value]]);
+    });
+  });
+
   it("does not dirty the scene when Drop has no surface or editing is unavailable", async () => {
     const actor = createActor("a", "Box");
     documents.openDocuments = [{
@@ -1622,6 +1696,134 @@ describe("ViewportPanel engine", () => {
     reindex(asset.header.chunks.map((chunk) => chunk.id === "pixels" ? { ...chunk, sha256: "c".repeat(64) } : chunk));
     refresh();
     await waitFor(() => expect(documents.collectPlayAreaEmissions).toHaveBeenCalledTimes(collects + 2));
+  });
+
+  describe("assets an edit adds to the open document", () => {
+    const asset = (type: string, guid: string, payload: Record<string, unknown>) => ({
+      rootId: "project", path: `assets/${guid}.hasset`,
+      header: { guid, type, name: guid, version: 1, payload, chunks: [], requiredDependencies: [], optionalDependencies: [], dependencies: [] },
+    });
+    const useAssets = (assets: Array<ReturnType<typeof asset>>) => {
+      const list = assets as unknown as ReturnType<AssetRegistry["list"]>;
+      documents.assetRegistry = { list: () => list, getByGuid: (guid) => list.find((entry) => entry.header.guid === guid) };
+    };
+    // One settings object for every edit, as an edit of a component keeps the Scene's: only then can an edit skip the scan.
+    const unedited = createDefaultScene();
+    const open = (components: SerializedScene["actors"][number]["components"], kind = "scene") => {
+      documents.openDocuments = [{
+        id: "scene:S", ref: { kind, path: "assets/S.scene.hasset", label: "S" },
+        content: { ...unedited, actors: [createActor("actor", "Actor", { components })] },
+      }];
+    };
+    /** Opens the panel, and gives back a render after an edit. */
+    const renderReady = async () => {
+      const { rerender } = renderViewport();
+      await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+      return () => rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
+    };
+
+    it.each(["scene", "scene-layer"])("registers the Default Font for a 2D Text without a Font added to an open %s, and the next one chosen", async (kind) => {
+      useAssets(["default-font", "next-font"].map((guid) => asset("Font", guid, { family: guid, fallbackGuids: [] })));
+      const project = createEmptyProject("Fonts");
+      project.settings.fonts.defaultFontGuid = "default-font";
+      documents.projectDocument = project;
+      const collect = documents.collectPlayFontFaceEntries as unknown as ReturnType<typeof vi.fn<(guids: ReadonlySet<string>) => Promise<unknown[]>>>;
+      collect.mockImplementation(async (guids) => [...guids].map((guid) => ({ guid, family: guid, bytes: new ArrayBuffer(4), weight: "400", style: "normal" })));
+      onTestFinished(() => { collect.mockReset().mockResolvedValue([]); });
+      open([], kind);
+      const refresh = await renderReady();
+      expect(handle.registerFonts).toHaveBeenLastCalledWith([]);
+
+      open([{ id: "text", classId: "2DTextComponent", properties: { text: "Hello", fontAssetGuid: null } }], kind);
+      refresh();
+      await waitFor(() => expect(handle.registerFonts).toHaveBeenLastCalledWith([expect.objectContaining({ guid: "default-font" })]));
+
+      documents.projectDocument = { ...project, settings: { ...project.settings, fonts: { ...project.settings.fonts, defaultFontGuid: "next-font" } } };
+      refresh();
+      await waitFor(() => expect(handle.registerFonts).toHaveBeenLastCalledWith([expect.objectContaining({ guid: "next-font" })]));
+    });
+
+    it.each([
+      ["a Render Target chosen for a capture", "RenderTarget", "RenderTargetCaptureComponent", "renderTargetGuid", "renderTargets"],
+      ["a Water asset chosen for an ocean", "Water", "WaterOceanComponent", "assetGuid", "waters"],
+    ] as const)("loads %s", async (_label, type, classId, key, installed) => {
+      useAssets([asset(type, "chosen", {})]);
+      const chosen = (required?: ReadonlySet<string>) => new Map(required?.has("chosen") ? [["chosen", {}]] : []);
+      const waters = documents.collectPlayWaterContent as unknown as ReturnType<typeof vi.fn>;
+      const targets = documents.collectPlayRenderTargets as unknown as ReturnType<typeof vi.fn>;
+      waters.mockImplementation(async (required: ReadonlySet<string>) => chosen(type === "Water" ? required : undefined));
+      targets.mockImplementation(async (required: ReadonlySet<string>) => ({ renderTargets: chosen(type === "RenderTarget" ? required : undefined), renderTargetTextures: new Map() }));
+      onTestFinished(() => {
+        waters.mockReset().mockResolvedValue(new Map());
+        targets.mockReset().mockResolvedValue({ renderTargets: new Map(), renderTargetTextures: new Map() });
+      });
+      open([{ id: "component", classId, properties: { [key]: null } }]);
+      const refresh = await renderReady();
+      open([{ id: "component", classId, properties: { [key]: "chosen" } }]);
+      refresh();
+      await waitFor(() => expect(handle.setMeshAssets).toHaveBeenCalled());
+      expect([...handle.setMeshAssets.mock.calls.at(-1)![0][installed].keys()]).toEqual(["chosen"]);
+    });
+
+    it("reads a scene no more for a scrubbed component value than for a scrubbed transform", async () => {
+      let reads = 0;
+      const counted = <T extends { components: unknown }>(actor: T): T => {
+        const { components } = actor;
+        return Object.defineProperty({ ...actor }, "components", { enumerable: true, get: () => { reads += 1; return components; } });
+      };
+      const mesh = createMeshComponent("mesh");
+      const actor = createActor("actor-0", "Actor 0", { components: [mesh] });
+      const others = Array.from({ length: 49 }, (_, index) => counted(createActor(`actor-${index + 1}`, "Other", { components: [createMeshComponent("mesh")] })));
+      const settings = createDefaultScene();
+      const show = (first: typeof actor) => {
+        documents.openDocuments = [{
+          id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+          content: { ...settings, actors: [counted(first), ...others] },
+        }];
+      };
+      show(actor);
+      const refresh = await renderReady();
+      const walks = async (sample: (value: number) => typeof actor) => {
+        show(sample(1));
+        await act(async () => refresh());
+        show(sample(2));
+        reads = 0;
+        await act(async () => refresh());
+        return reads / (others.length + 1);
+      };
+      const transformWalks = await walks((x) => ({ ...actor, transform: { ...actor.transform, position: [x, 0, 0] } }));
+      const componentWalks = await walks((value) => ({ ...actor, components: [{ ...mesh, properties: { ...mesh.properties, scrubbed: value, vector: [value, 0, 0] } }] }));
+      expect(componentWalks).toBeLessThan(transformWalks + 1);
+    });
+
+    it.each<[string, string, Partial<SerializedComponent>, Partial<SerializedComponent>]>([
+      ["a Model", "MeshComponent", { properties: { assetGuid: null } }, { properties: { assetGuid: "model" } }],
+      ["a material instance Texture", "MeshComponent",
+        { properties: { materialGuid: "m" }, materialInstance: { materialGuid: "m", parameters: { Mask: { kind: "texture", textureAssetGuid: "a" } } } },
+        { properties: { materialGuid: "m" }, materialInstance: { materialGuid: "m", parameters: { Mask: { kind: "texture", textureAssetGuid: "b" } } } }],
+      ["a foliage batch's Material", "FoliageComponent",
+        { properties: { batches: [{ modelGuid: "tree", materialGuid: null, cullDistance: 1 }] } },
+        { properties: { batches: [{ modelGuid: "tree", materialGuid: "bark", cullDistance: 1 }] } }],
+      ["a skybox face", "SkyboxComponent", { properties: { faces: { px: "a" } } }, { properties: { faces: { px: "b" } } }],
+      ["a Sprite made from a Texture", "SpriteComponent", { properties: { assetGuid: "sprite" } }, { properties: { assetGuid: textureSpriteId("sprite") } }],
+      ["an image in a Rich Text", "2DRichTextComponent", { properties: { text: "[img=11111111-1111-4111-8111-111111111111]" } }, { properties: { text: "[img=22222222-2222-4222-8222-222222222222]" } }],
+      // A number that appears where there was no value is not a scrub: the emission reader takes the first value present.
+      ["a number that takes the place of an emission Texture", "AreaRectLightComponent",
+        { propertyKey: "textureGuid", value: "emission" } as Partial<SerializedComponent>,
+        { propertyKey: "textureGuid", "default:value": 1, value: "emission" } as Partial<SerializedComponent>],
+    ])("collects again for %s chosen after a scrub", async (_label, classId, before, after) => {
+      const component = (values: Partial<SerializedComponent>, size: number): SerializedComponent =>
+        ({ id: "component", classId, ...values, properties: { ...values.properties, size } });
+      open([component(before, 0)]);
+      const refresh = await renderReady();
+      const collections = documents.collectPlayMaterialLibrary.mock.calls.length;
+      open([component(before, 1)]);
+      await act(async () => refresh());
+      expect(documents.collectPlayMaterialLibrary).toHaveBeenCalledTimes(collections);
+      open([component(after, 1)]);
+      refresh();
+      await waitFor(() => expect(documents.collectPlayMaterialLibrary).toHaveBeenCalledTimes(collections + 1));
+    });
   });
 
   describe("with a value still being typed in the Inspector", () => {

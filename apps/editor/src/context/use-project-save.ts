@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type {
   ProjectDocument,
@@ -71,7 +71,13 @@ export interface ProjectSaveDeps {
    * for `resumeAfterRecovery`.
    */
   recoveryPendingRef: RefObject<boolean>;
-  /** A save left Code documents unsaved because their `.ts` changed on disk: show the external-change prompt. */
+  /**
+   * True while the external-change prompt is open: Auto-Save waits for the answer, since a save would write the
+   * editor's content over the files the prompt asks about (`project.json` too, for Reload Project). The answer
+   * starts a fresh interval for what is still unsaved. Save All still saves: it is the user's own call.
+   */
+  externalChangePending: boolean;
+  /** A save left Code documents unsaved because their `.ts` changed on disk: the external-change prompt asks about them. */
   onCodeSourceConflict?: (paths: readonly string[]) => void;
   /**
    * The project folder, reachable or missing. While it is missing Auto-Save waits (no attempt, no message: the
@@ -105,6 +111,7 @@ export function useProjectSave({
   sourceControlRef,
   bump,
   recoveryPendingRef,
+  externalChangePending,
   onCodeSourceConflict,
   folderPresence,
 }: ProjectSaveDeps) {
@@ -122,6 +129,7 @@ export function useProjectSave({
     saveDebounceRef.current = null;
   }, []);
   const autoSavePausedRef = useRef(false);
+  const externalChangePendingRef = useRef(false);
   /** An auto-save came due while a game covered the editor. */
   const autoSaveDeferredRef = useRef(false);
   /** An auto-save came due while the recovery choice was open. */
@@ -347,7 +355,9 @@ export function useProjectSave({
             })),
           });
         }
-        const outcome: SaveAllOutcome = failedAssets.length > 0 ? "assets-failed" : blocked.length > 0 ? "locked" : "saved";
+        // A Code document left unsaved over its changed `.ts` is not saved either: File Changed on Disk asks about it.
+        const outcome: SaveAllOutcome = failedAssets.length > 0 ? "assets-failed" : blocked.length > 0 ? "locked"
+          : codeConflicts.length > 0 ? "source-changed" : "saved";
         flushSync(() => {
           bump();
         });
@@ -434,7 +444,8 @@ export function useProjectSave({
         if (projectService.guid !== guid) return;
         // Documents someone else has locked stay unsaved without a word: Save All names them.
         // New assets that could not be written stay unsaved; the next auto-save tries them again.
-        setAutoSaveStatus(outcome === "saved" || outcome === "locked"
+        // A Code document whose `.ts` changed on disk stays unsaved too: its prompt is open and says so.
+        setAutoSaveStatus(outcome === "source-changed" ? null : outcome === "saved" || outcome === "locked"
           ? { state: "saved" }
           : outcome === "assets-failed"
             ? { state: "error", message: "Auto-Save could not write every new asset. Use Save All to see which." }
@@ -463,7 +474,7 @@ export function useProjectSave({
       cancelDebouncedSave();
       return;
     }
-    if (autoSavePausedRef.current || folderPresence.missing) return;
+    if (autoSavePausedRef.current || externalChangePendingRef.current || folderPresence.missing) return;
     // Later edits keep the running interval; a changed Auto-Save Interval
     // (which lands here too) starts a new one.
     if (saveDebounceRef.current) {
@@ -502,7 +513,7 @@ export function useProjectSave({
    * off, which leaves it to Save All), and the interval starts afresh after it.
    */
   const resumeAfterFolderBack = useCallback(() => {
-    if (!projectService.guid || autoSaveIntervalRef.current === null || autoSavePausedRef.current || !hasUnsavedWork()) return;
+    if (!projectService.guid || autoSaveIntervalRef.current === null || autoSavePausedRef.current || externalChangePendingRef.current || !hasUnsavedWork()) return;
     cancelDebouncedSave();
     if (editorQuiet() || recoveryPendingRef.current || savesInFlightRef.current > 0) {
       scheduleDebouncedSave();
@@ -543,6 +554,17 @@ export function useProjectSave({
       scheduleDebouncedSave();
     }
   }, [cancelDebouncedSave, hasUnsavedWork, projectService, scheduleDebouncedSave]);
+
+  // The external-change prompt opened or was answered: the waiting auto-save is dropped, or a fresh interval starts.
+  useLayoutEffect(() => {
+    if (externalChangePendingRef.current === externalChangePending) return;
+    externalChangePendingRef.current = externalChangePending;
+    if (externalChangePending) {
+      cancelDebouncedSave();
+    } else if (projectService.guid && hasUnsavedWork()) {
+      scheduleDebouncedSave();
+    }
+  }, [cancelDebouncedSave, externalChangePending, hasUnsavedWork, projectService, scheduleDebouncedSave]);
 
   useEffect(() => subscribeEditorQuiet(() => {
     if (editorQuiet() || !autoSaveDeferredRef.current) return;

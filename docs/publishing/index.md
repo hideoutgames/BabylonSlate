@@ -19,7 +19,7 @@
 
 The web ZIP has `index.html` at its root. Upload it to itch.io as an HTML game, or unzip it and serve the folder from any static web host over HTTPS; [Hosting web games](web-hosting.md) covers the headers and settings a host needs. The page's title is the project name. For desktop ZIPs, see [Desktop games](#desktop-games).
 
-If packaging fails, the reason appears in the **Packaging** window.
+If packaging fails, the reason appears in the **Packaging** window. A part of the player that does not download fails the packaging and is named there, so check your connection and package again.
 
 Packaging finishes and saves even when the export has warnings, such as a Model whose complex collision can't be built or a file count above **File Count Warn**. The **Packaging** window then lists them under **N Packaging Warnings**, and each one also goes to the **Output Log**.
 
@@ -238,7 +238,7 @@ The report is plain text. It holds:
 - the full error message and its stack trace, with any underlying causes, and the last error the game code reported;
 - the browser or system the game ran on, whether it was cross-origin isolated, the graphics card name when the game got as far as creating its graphics, and the time.
 
-When a file of the game is missing or damaged, for example a data file left out of an upload, the error names the asset by type, name and project path where the export knows them, such as `Scene "Second" (Levels/Second.hasset) has no data file assets/data-1.bin in this export.`, and ends with the asset's id.
+When a file of the game is missing or damaged, for example a data file left out of an upload, the error names the asset by type, name and project path where the export knows them, such as `Scene "Second" (Levels/Second.hasset) has no data file assets/data-1-4f0c2a9be317.bin in this export.`, and ends with the asset's id.
 
 It never includes your project's files. Each part is cut off after 4000 characters. The stack trace names places in the packaged game's code, which is minified, so it points at the failing step rather than at your source.
 

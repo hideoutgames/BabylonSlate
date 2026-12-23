@@ -28,6 +28,12 @@ export function documentClassParentOf(classId: string): "Scene" | "SceneLayer" |
 /** Engine-declared Timeline Clip dispatchers; Custom Event Tracks cannot take these names. */
 export const TIMELINE_CLIP_BUILT_IN_DISPATCHERS = ["On Finished", "On Looped"] as const;
 
+/** Puts one property back; `binding` is the proxy binding it was captured for (none for a scene clip's actor). */
+export interface TimelineRestore {
+  binding?: TimelineProxyBinding;
+  apply: () => void;
+}
+
 /**
  * One Timeline Clip of one loaded Scene or Scene Layer copy (`Get <Name>
  * Timeline Clip`). The runtime owns it: it is created with its owner, ends with
@@ -41,7 +47,7 @@ export class TimelineClipObject extends EngineObject {
   /** Auto Play has run (or the clip was played) since the owner loaded. */
   started = false;
   /** Values the animated properties had when Play started, for When Finished: Restore State. */
-  restore: Map<string, () => void> | null = null;
+  restore: Map<string, TimelineRestore> | null = null;
   /** Counts playback changes, so a key's listener that moves the clip ends that step's firing. */
   generation = 0;
 

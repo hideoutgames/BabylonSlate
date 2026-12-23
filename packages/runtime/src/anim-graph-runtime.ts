@@ -887,9 +887,16 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       }
       const deferredDt = this.deferredDtByComponent.get(evalKey) ?? 0;
       if (deferredDt > 0) this.deferredDtByComponent.delete(evalKey);
-      const effectiveDt = dtSeconds + deferredDt;
       this.seedVariables(component, document);
       const jumpTo = this.pendingJumpByComponent.get(evalKey);
+      let effectiveDt = dtSeconds + deferredDt;
+      if (deferredDt > 0 && (jumpTo || this.slotRequestsByComponent.has(evalKey))) {
+        // What was playing gets the unseen time first: a slot play or a jump asked for now starts at its start.
+        // Only a graph with no events or root motion is skipped unseen, so this evaluation has nothing to report.
+        const { decideTransition, poseData } = this.evaluationCallbacks(component, actor, guid, registered);
+        this.evalByComponent.set(evalKey, evaluateAnimGraph(document, previous, deferredDt, { decideTransition, poseData }));
+        effectiveDt = dtSeconds;
+      }
       if (jumpTo) {
         this.pendingJumpByComponent.delete(evalKey);
         const jumped = animEvalWithJump(document, this.evalByComponent.get(evalKey) ?? null, jumpTo);

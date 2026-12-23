@@ -14,6 +14,7 @@ import { setSceneRenderSettings } from "./scene-render-mode";
 import { GRID_MESH_NAME } from "./editor-grid";
 import { encodeTriangleGlb } from "./glb-test-fixtures";
 import { SHARED_OUTLINE_ATTRIBUTE, STRICT_SPLIT_CHECK_INTERVAL, verifySharedOutlineCulls } from "./shared-outline";
+import { markWaterSurfaceMesh } from "./water-mesh-surface";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const dispose of cleanups.splice(0)) dispose(); });
@@ -327,6 +328,25 @@ describe("authored scene outline host", () => {
     expect(["a", "conflict", "b"].map((key) => host.view.owner.identityForKey(key))).toEqual([1, 0, 2]);
   });
 
+  it("gives water no CEL outline, only what stands in it, but keeps the one an Outline component or the selection asks for", () => {
+    const { scene, host } = setup();
+    const box = MeshBuilder.CreateBox("box", {}, scene), lake = MeshBuilder.CreateGround("lake", {}, scene), sea = MeshBuilder.CreateGround("sea", {}, scene);
+    markWaterSurfaceMesh(lake); markWaterSurfaceMesh(sea);
+    setSceneRenderSettings(scene, { mode: "cel" });
+    host.replaceActors([{ id: "box", meshes: [box], bindings: [] }, { id: "lake", meshes: [lake], bindings: [] }, { id: "sea", meshes: [sea], bindings: authored("sea") }]);
+    host.setSelection(["lake"]);
+    host.refreshSettings();
+    const keys = (contribution: string) => host.view.contributions.get(contribution)?.targets.map((target) => target.key);
+    expect(keys("global")).toEqual(["box"]);
+    expect(keys("component:sea:ink")).toEqual(["sea"]);
+    expect(keys("selection")).toEqual(["lake"]);
+    // It still hides the outlines behind it.
+    expect(host.view.meshesForGroup("strict")).toEqual(expect.arrayContaining([box, lake, sea]));
+    // Nothing but water: no CEL outline at all.
+    host.setSelection([]);
+    host.replaceActors([{ id: "lake", meshes: [lake], bindings: [] }]);
+    expect(host.view.contributions.has("global")).toBe(false);
+  });
   it("keeps editor guides out of gameplay masks and removes only global CEL on a mode change", () => {
     const { scene, host } = setup();
     const mesh = MeshBuilder.CreateBox("receiver", {}, scene);

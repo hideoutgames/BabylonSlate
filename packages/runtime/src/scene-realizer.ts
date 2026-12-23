@@ -1,9 +1,10 @@
 import type { CommandMessage } from "@haptic/bridge";
 import { assertUniqueSceneActorIds, type SerializedActor, type SerializedScene } from "@haptic/core";
 import { initNavigation } from "@haptic/navigation";
-import { hydrateScenePropertyReferences, type Actor, type LifecycleHooks, type Scene, type SceneLayer, type World } from "@haptic/object-model";
+import { Actor, ActorComponent, hydrateScenePropertyReferences, type EngineObject, type LifecycleHooks, type Scene, type SceneLayer, type World } from "@haptic/object-model";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import type { OwnerAdmission } from "./owner-admission";
+import { callerSceneLayerId } from "./runtime-host-physics";
 import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
@@ -18,6 +19,8 @@ interface SceneDeparture {
   actors: Actor[];
   layers: SceneLayer[];
   sources?: RuntimeSceneSource[];
+  /** Its objects are listed and being removed: nothing they spawn now would be. */
+  retiring?: boolean;
 }
 
 interface SceneRealization {
@@ -47,6 +50,8 @@ interface SceneRealizerHost {
   /** The Play scene library's Scene documents, by key. */
   sceneLibrary(): ReadonlyMap<string, SerializedScene>;
   sceneGuid(key: string): string;
+  /** The session has a Scene under this guid or display name. */
+  knowsScene(key: string): boolean;
   acquireScene(): AcquireRuntimeScene | undefined;
   cooperativeLoading(): CooperativeSceneLoadingOptions | null;
   /** Play boot loading holds a realized Scene's completion until it finishes. */
@@ -102,7 +107,8 @@ interface SceneRealizerHost {
  */
 export class SceneRealizer implements RuntimeSubsystem {
   private activeSceneSource?: RuntimeSceneSource;
-  private pendingSceneSource?: AbortController;
+  /** The Scene source a Change Scene is waiting for: its Scene asset guid, its cancellation and the change it settles. */
+  private pendingSceneSource?: { guid: string; controller: AbortController; change: Promise<void> };
   private playWorldRealized = false;
   private sceneLoadingProgress = 1;
   private sceneLoadId = 0;
@@ -139,10 +145,18 @@ export class SceneRealizer implements RuntimeSubsystem {
   /** The current realization finished its steps. */
   get realizationFinished(): boolean { return this.realization?.finished === true; }
 
+  /** `owner` leaves with the Scene being retired: what it spawns as it dies would end up in the next one. */
+  departing(owner: EngineObject | null | undefined): boolean {
+    const departure = this.realization?.departure;
+    if (!departure?.retiring) return false;
+    const layerId = callerSceneLayerId(owner);
+    return layerId ? departure.layers.some((layer) => layer.guid === layerId) : owner instanceof Actor || owner instanceof ActorComponent;
+  }
+
   /** Stop begins: later scene changes are stale and a pending Scene source acquisition is aborted. */
   cancelSceneChange(): void {
     this.sceneChangeId++;
-    this.pendingSceneSource?.abort(sceneRealizationCancelled());
+    this.pendingSceneSource?.controller.abort(sceneRealizationCancelled());
     this.pendingSceneSource = undefined;
   }
 
@@ -360,6 +374,7 @@ export class SceneRealizer implements RuntimeSubsystem {
     departure.layers = [...new Set([...departure.layers, ...world.getSceneLayers().filter((layer) => layer.ownerSceneGuid === departure.guid)])];
     const departingLayers = new Set(departure.layers.map((layer) => layer.guid));
     departure.actors = [...new Set([...departure.actors, ...world.getActors().filter((actor) => !actor.sceneLayerId || departingLayers.has(actor.sceneLayerId))])];
+    departure.retiring = true;
     for (const actor of departure.actors) {
       checkpoint();
       this.host.removeActor(actor);
@@ -484,6 +499,14 @@ export class SceneRealizer implements RuntimeSubsystem {
   /** Change Scene (scripts and console): false when no loaded scene matches, so the console can report it. */
   change(sceneKey: string): boolean {
     if (this.host.acquireScene()) {
+      const key = String(sceneKey ?? "").trim();
+      // A name the session has no Scene for is refused now: fetching it could only fail later.
+      if (key && !this.host.knowsScene(key)) {
+        this.warnUnknownScene(key);
+        return false;
+      }
+      // The Scene is already on its way: the request that started it reports its failure.
+      if (this.pendingSceneSource?.guid === this.host.sceneGuid(key)) return true;
       // Prepared transitions resolve asynchronously and report their own failures.
       void this.changeAsync(sceneKey).catch((error: unknown) => {
         if (!this.host.stopped() && (error as { name?: string })?.name !== "AbortError") this.host.reportError(error);
@@ -503,14 +526,24 @@ export class SceneRealizer implements RuntimeSubsystem {
       await this.waitForSceneRealization();
       return;
     }
-    this.pendingSceneSource?.abort(sceneRealizationCancelled());
+    const guid = this.host.sceneGuid(key);
+    // A request for the Scene already being fetched joins it. Restarting the fetch would never
+    // finish for a caller that asks again before it is ready, such as a script on Tick.
+    if (this.pendingSceneSource?.guid === guid) return this.pendingSceneSource.change;
+    this.pendingSceneSource?.controller.abort(sceneRealizationCancelled());
     const controller = new AbortController();
-    this.pendingSceneSource = controller;
+    const change = this.changeToAcquiredScene(key, guid, controller);
+    this.pendingSceneSource = { guid, controller, change };
+    return change;
+  }
+
+  /** Fetches the target Scene's source, then commits the change unless another request replaced this one. */
+  private async changeToAcquiredScene(key: string, guid: string, controller: AbortController): Promise<void> {
     let acquired: RuntimeSceneSource | undefined;
-    const acquisition = Promise.resolve().then(() => this.host.acquireScene()!(this.host.sceneGuid(key), {
+    const acquisition = Promise.resolve().then(() => this.host.acquireScene()!(guid, {
       consumer: `Scene transition from ${this.host.playSceneGuid()}`, signal: controller.signal,
     })).then((source) => {
-      if (this.host.stopped() || controller.signal.aborted || this.pendingSceneSource !== controller) {
+      if (this.host.stopped() || controller.signal.aborted || this.pendingSceneSource?.controller !== controller) {
         source.release();
         throw sceneRealizationCancelled();
       }
@@ -526,21 +559,25 @@ export class SceneRealizer implements RuntimeSubsystem {
       await this.waitForSceneRealization();
     } finally {
       acquired?.release();
-      if (this.pendingSceneSource === controller) this.pendingSceneSource = undefined;
+      if (this.pendingSceneSource?.controller === controller) this.pendingSceneSource = undefined;
     }
+  }
+
+  private warnUnknownScene(key: string): void {
+    this.host.emit({
+      type: "log",
+      severity: "warning",
+      category: "scene",
+      message: `changeScene: no scene asset loaded for ${key}`,
+      frameId: this.host.frameId(),
+    });
   }
 
   private commitSceneChange(sceneKey: string, prepared?: SerializedScene, source?: RuntimeSceneSource): boolean {
     const key = String(sceneKey ?? "").trim();
     const next = prepared ?? this.host.sceneLibrary().get(key);
     if (!next) {
-      this.host.emit({
-        type: "log",
-        severity: "warning",
-        category: "scene",
-        message: `changeScene: no scene asset loaded for ${key}`,
-        frameId: this.host.frameId(),
-      });
+      this.warnUnknownScene(key);
       return false;
     }
     if (this.host.stopped()) { source?.release(); return true; }

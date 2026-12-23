@@ -120,6 +120,28 @@ describe("Engine.Assets.loadAsset", () => {
     }
   });
 
+  it("runs in a call written over several lines with a trailing comma, as do Global Event calls", async () => {
+    const { bundles, diagnostics } = await compile(`export default class Loader extends Actor {
+  override beginPlay() {
+    Engine.GlobalEvents.bind(
+      "assets/Scored.globalevent.hasset#scored",
+      (fields) => this.log("scored", fields.Points),
+    );
+    Engine.GlobalEvents.call(
+      "assets/Scored.globalevent.hasset#scored",
+      { Points: 2 },
+    );
+    this.log(Engine.Assets.loadAsset<Texture>(
+      "assets/Textures/Rock.texture.hasset#rock", // the rock
+    ));
+  }
+}`, { globalEvents: [{ guid: "scored", name: "Scored", fields: [{ id: "points", name: "Points", typeId: "int" }] }] });
+    expect(diagnostics).toEqual([]);
+    const { logs, errors } = await play(bundles, "Loader", 1);
+    expect(errors).toEqual([]);
+    expect(logs).toEqual(["scored 2", "rock"]);
+  });
+
   it("resolves by guid when the path in the reference is stale, as after a rename or move", async () => {
     const { bundles, diagnostics } = await compile(`export default class Loader extends Actor {
   override beginPlay() { this.log(Engine.Assets.loadAsset("assets/Old Name.texture.hasset#rock", "Texture")); }
