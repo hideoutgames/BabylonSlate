@@ -138,6 +138,16 @@ export function parentActorMatrix(node: BoneNode, out: Matrix): void {
   chain.length = 0;
 }
 
+/** Makes each axis of `matrix` unit length, keeping its direction (a mirrored one too) and the origin: its scale removed. */
+export function removeScale(matrix: Matrix): Matrix {
+  const { m } = matrix;
+  for (let row = 0; row < 12; row += 4) {
+    const length = Math.hypot(m[row]!, m[row + 1]!, m[row + 2]!) || 1;
+    matrix.setRowFromFloats(row / 4, m[row]! / length, m[row + 1]! / length, m[row + 2]! / length, 0);
+  }
+  return matrix;
+}
+
 function loadTrs(values: Float64Array): void {
   position.set(values[TRANSLATION]!, values[TRANSLATION + 1]!, values[TRANSLATION + 2]!);
   rotation.set(values[ROTATION]!, values[ROTATION + 1]!, values[ROTATION + 2]!, values[ROTATION + 3]!);
