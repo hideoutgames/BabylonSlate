@@ -98,6 +98,19 @@ describe("DebugStepToolbarControls", () => {
     expect(screen.queryByTestId("simulation-breakpoint-stop")).toBeNull();
   });
 
+  it("shows the text of the error the session stopped on and opens its source from it", () => {
+    const onOpenStop = vi.fn();
+    renderDebug({ stop: { error: "Health is not a number", assetName: "Hero" }, onOpenStop });
+    const button = screen.getByTestId("simulation-error-stop");
+    expect(button.textContent).toBe("Health is not a number");
+    expect(button.getAttribute("aria-label")).toBe("Stopped on an error in Hero: Health is not a number");
+    fireEvent.click(button);
+    expect(onOpenStop).toHaveBeenCalledOnce();
+    cleanup();
+    renderDebug({ stop: { error: "Physics did not load" } });
+    expect(screen.getByTestId("simulation-error-stop").getAttribute("aria-label")).toBe("Stopped on an error: Physics did not load");
+  });
+
   it("runs one frame from Next Frame, and not while a step is still running", () => {
     const paused = controls({ paused: true });
     renderDebug({ controls: paused });

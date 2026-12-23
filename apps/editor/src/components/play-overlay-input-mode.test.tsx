@@ -423,6 +423,17 @@ it("stops editor Play at a breakpoint behind the editor, and Resume returns to t
   expect(await play.shown()).toEqual(["hidden+break", "shown"]);
 });
 
+it("tells the toolbar the error Play stopped on, until it resumes", async () => {
+  const play = await startStoppablePlay();
+  const { options, controls } = play;
+  const cause = { code: "runtime.uncaught", message: "Front Door could not be loaded", assetGuid: "assets/Door.class.hasset" };
+  await act(async () => { options.onSessionPaused?.(true, cause); });
+  expect(controls.current).toMatchObject({ mode: "play", paused: true, stoppedAt: cause });
+  await act(async () => { controls.current!.togglePause(); });
+  await play.tick();
+  expect(controls.current).toBeNull();
+});
+
 it("moves a Play stop to the breakpoint the tick after Resume hits, never showing the game in between", async () => {
   const play = await startStoppablePlay();
   const { options, overlay, controls, onPausedAt, setPauseReason, focusCanvas } = play;

@@ -418,13 +418,13 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     if (this.seeds && !this.seed.isReady()) ready = false;
     for (const record of this.masks) {
       if (!this.view.groupActive(record.group)) { record.probed = undefined; continue; }
-      const list = record.objects.objectList, meshes = list.meshes ?? undefined;
+      const list = record.objects.objectList, meshes = list.meshes!;
       if (onlyNew && record.probed === meshes) continue;
-      if (onlyNew && record.probed && meshes) {
+      if (onlyNew && record.probed) {
         const probed = new Set(record.probed);
         list.meshes = meshes.filter((mesh) => !probed.has(mesh));
       }
-      const groupReady = list.meshes?.length === 0 || record.objects.isReady();
+      const groupReady = list.meshes!.length === 0 || record.objects.isReady();
       list.meshes = meshes;
       if (groupReady) record.probed = meshes;
       else { ready = false; if (!onlyNew) record.probed = undefined; }

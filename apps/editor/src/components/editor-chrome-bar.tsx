@@ -1,4 +1,5 @@
-import { useBreakpointStop } from "../lib/breakpoint-stop";
+import { BREAKPOINT_PAUSE_CODE } from "@haptic/bridge";
+import { useBreakpointStop, useErrorStop } from "../lib/breakpoint-stop";
 import type { GraphDebugStepPosition } from "../services/graph-debug-store";
 import { SceneModeSelect } from "./scene-mode-select";
 import { SourceControlDiffPickers } from "./source-control-diff-pickers";
@@ -406,14 +407,15 @@ export function EditorChromeBar({
   // Editor Play stopped at a breakpoint or an error shows the editor with Resume and Stop.
   const playBreakControls = sessionState.mode === "play" && simulationControls?.mode === "play" ? simulationControls : null;
   const breakpointStop = useBreakpointStop(simulationControls?.stoppedAt);
+  const errorStop = useErrorStop(simulationControls?.stoppedAt);
   const graphDebug = useGraphDebugStore();
   // A paused Simulation, or stopped Play, steps in its own island left of the session controls.
   const debugStepControls = simulationRunning && simulationControls?.paused
     ? simulationControls
     : playBreakControls?.paused ? playBreakControls : null;
-  const openBreakpointStop = () => {
+  const openStop = () => {
     const cause = simulationControls?.stoppedAt;
-    if (cause) void openSessionSource({ severity: "info", ...cause });
+    if (cause) void openSessionSource({ severity: cause.code === BREAKPOINT_PAUSE_CODE ? "info" : "error", ...cause });
   };
   const focusStep = useCallback((position: GraphDebugStepPosition) => {
     void openSessionSource({
@@ -1085,8 +1087,8 @@ export function EditorChromeBar({
               <DebugStepToolbarControls
                 controls={debugStepControls}
                 stopping={sessionState.lifecycle === "stopping"}
-                stop={breakpointStop}
-                onOpenStop={openBreakpointStop}
+                stop={breakpointStop ?? errorStop}
+                onOpenStop={openStop}
                 graphDebug={graphDebug}
                 onFocusStep={focusStep}
               />

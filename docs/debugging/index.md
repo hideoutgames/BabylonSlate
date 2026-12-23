@@ -73,6 +73,7 @@ While the Simulation is paused, a separate group of debugging controls sits to t
 | Control | Does |
 | --- | --- |
 | Asset name | Appears after a breakpoint stopped the Simulation, naming the Class, Behaviour Tree or Animation Graph it stopped in. A long name is cut short with an ellipsis; its tooltip names the event or function, the node and the object. Choose it to open the node again. |
+| Error text | Appears in the same place after an error stopped the Simulation. Its tooltip names the asset and shows the whole text. Choose it to open the node or asset again. |
 | **Step Back** / **Step Forward** | Walk through the nodes the watched object ran, one at a time ([Step through a run](#step-through-a-run)). |
 | **Next Frame** | Advances the Simulation by one tick and pauses again. The view shows the new tick. |
 
@@ -89,7 +90,9 @@ While a Simulation runs, the simulated scene's **Inspector** shows the runtime o
 
 ### Pause on errors
 
-When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
+When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)). The toolbar shows the error's text until you resume.
+
+When a Class cannot be loaded at all, no script runs. The error names that Class, and the editor opens it.
 
 Each node pauses the game only the first time: later errors from the same node add to its count in the **Preview Session Report** without pausing again. In a Code asset, each place that throws counts on its own (its line and column), so a different error in the same Code asset pauses again and gets its own entry; the same error thrown again only adds to its count. Turn this off with **Pause on Errors** in **Engine Settings > Debugger**.
 
@@ -133,7 +136,7 @@ When Play reaches a breakpoint or an error, the game pauses (its time, physics a
 | **Resume** | Returns to the game and carries on. The game runs one tick before it shows again, so if that tick stops at another breakpoint or error, the editor simply moves to the new stop without the game appearing in between. |
 | **Stop** | Ends Play. |
 
-To their left sits the same group of debugging controls as in a paused Simulation: the name of the asset a breakpoint stopped in, **Step Back**, **Step Forward** and **Next Frame** ([Simulate controls](#simulate-controls)). The frame Play stopped in lights up on the graph, even though nothing was watched while the game ran.
+To their left sits the same group of debugging controls as in a paused Simulation: the name of the asset a breakpoint stopped in or the text of the error, **Step Back**, **Step Forward** and **Next Frame** ([Simulate controls](#simulate-controls)). The frame Play stopped in lights up on the graph, even though nothing was watched while the game ran.
 
 The **Debug** menu stays available. Documents are read-only until you choose **Resume** or **Stop**, and the **Content Browser** renames, moves and deletes nothing until then. **Project Settings** can't be changed either. You can still import assets, and add, remove and disable breakpoints. The Scene view does not redraw until Play ends.
 
