@@ -157,6 +157,28 @@ describe("countMemberReferences for Class members", () => {
       .map((entry) => [entry.assetName, entry.count])).toEqual([["Cutscene", 1], ["Level", 2]]);
   });
 
+  it("counts the Spawn Actor and Create Object nodes that set or wire a variable of the Class or a subclass picked on them", () => {
+    const spawner: MemberReferenceDocument = { assetGuid: "spawner", assetName: "Spawner", isThisAsset: false, selfClassId: "Spawner", content: {
+      nodes: [
+        node("set", "actor.spawn", { "default:classId": "Hero", "default:var-health": 5 }),
+        node("wired", "actor.deferredSpawn", { "default:classId": "Boss" }),
+        node("created", "object.create", { "default:class": "Hero", "default:var-health": 5 }),
+        // Another variable, an unrelated Class with a value left from Hero, a Class that is wired, and an input left alone.
+        node("mana", "actor.spawn", { "default:classId": "Hero", "default:var-mana": 5 }),
+        node("enemy", "actor.spawn", { "default:classId": "Enemy", "default:var-health": 5 }),
+        node("any", "actor.spawn", { "default:classId": "Hero", "default:var-health": 5 }),
+        node("plain", "actor.spawn", { "default:classId": "Hero" }),
+      ],
+      edges: [
+        { id: "e1", source: "get", sourceHandle: "out", target: "wired", targetHandle: "var-health" },
+        { id: "e2", source: "pick", sourceHandle: "out", target: "any", targetHandle: "classId" },
+      ],
+    } };
+    expect(countMemberReferences([{ kind: "variable", classId: "Hero", variableId: "var-health" }], [spawner], { parentOf }).total).toBe(3);
+    // A function's Local Variable is never an input of a spawn node.
+    expect(countMemberReferences([{ kind: "variable", classId: "Hero", variableId: "var-health", functionId: "fn-jump" }], [spawner], { parentOf }).total).toBe(0);
+  });
+
   it("returns nothing for a member no node names", () => {
     expect(countMemberReferences([{ kind: "variable", classId: "Hero", variableId: "var-unused" }], documents, { parentOf }))
       .toEqual({ total: 0, byAsset: [], unchecked: 0 });

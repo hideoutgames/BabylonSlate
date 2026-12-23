@@ -40,7 +40,7 @@ These values stay with the variable when you rename it, as do a [Scene Layer Act
 - Or open the variable's context menu and choose **Get** or **Set**. The node appears in the middle of the graph view, in the nearest free spot, as **Add Node** places one.
 - **Add Node** lists a Get and Set entry for each variable of this class and its parents.
 
-Deleting a variable removes its Get and Set nodes from this class. If any node uses it, here or in another asset, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).
+Deleting a variable removes its Get and Set nodes from this class. If any node uses it, here or in another asset, including a [Spawn Actor](class/spawn-actor.md) or [Create Object](class/create-object.md) node that sets it, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).
 
 | Node | What it does |
 | --- | --- |

@@ -11,8 +11,8 @@
  */
 import { walkAncestry } from "@haptic/editor-kit";
 import { isTimelineClipClassId } from "@haptic/object-model";
-import { enumSwitchCasePinId, globalEventFieldPinId, memberArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
-import { DOCUMENT_FIELD_KEYS, STRUCT_FIELD_NODE_IDS, structFieldKey, type PinType } from "@haptic/scripting";
+import { enumSwitchCasePinId, globalEventFieldPinId, memberArgPinId, selectOptionPinId, SPAWN_VARIABLE_CLASS_PINS, spawnVariablePinId } from "@haptic/scripting-nodes";
+import { DOCUMENT_FIELD_KEYS, pinDefaultPropertyKey, STRUCT_FIELD_NODE_IDS, structFieldKey, type PinType } from "@haptic/scripting";
 import { mapDocumentTypedValues, type StoredValueWalkContext } from "./runtime-document-values";
 
 export type MemberReferenceTarget =
@@ -240,6 +240,9 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
   const { doc } = ctx;
   switch (target.kind) {
     case "variable":
+      if (!target.functionId && setsSpawnVariable(node, target.variableId, ctx.slice)) {
+        return ctx.inHierarchy(text(node.data[pinDefaultPropertyKey(SPAWN_VARIABLE_CLASS_PINS.get(node.type)!)]), target.classId);
+      }
       if (!VARIABLE_ACCESS_TYPES.has(node.type) || text(node.data.componentId)) return false;
       if (node.data.variableId !== target.variableId) return false;
       return Boolean(target.functionId) || ctx.inHierarchy(nodeClassId(node, doc), target.classId);
@@ -327,6 +330,17 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
       return isTimelineClipClassId(classId) && classId.endsWith(`:${target.clipId}`);
     }
   }
+}
+
+/**
+ * Whether a spawn or create node wires or sets the input of the Expose on Spawn variable `variableId` on the Class
+ * picked on it. With its Class wired it has no such inputs, whatever values it still holds.
+ */
+function setsSpawnVariable(node: GraphNode, variableId: string, slice: GraphSlice): boolean {
+  const classPin = SPAWN_VARIABLE_CLASS_PINS.get(node.type);
+  if (!classPin || edgeTouches(slice, node.id, classPin, "target")) return false;
+  const pinId = spawnVariablePinId(variableId);
+  return edgeTouches(slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
 }
 
 /** The class a lookup node asks Self for, when it looks a component up by a class literal on Self. */
