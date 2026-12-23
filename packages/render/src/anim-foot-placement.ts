@@ -36,9 +36,9 @@ import { isSkyboxMesh } from "./skybox";
  * Foot Placement on posed nodes, after the clips blend. Cosmetic like the other skeletal controls: render traces each
  * foot down against the scene's drawn meshes (not the actor's own), drops the pelvis by the lowest foot's drop, puts
  * each foot at the height of its ground by Two Bone IK (keeping its rotation relative to the actor), and turns it to
- * the ground's slope. Heights are measured from the Model's own ground (its origin, where its component places it: an
- * actor's origin can be at its middle, as Movement's capsule has it), so a foot the animation lifts stays lifted by as
- * much above uneven ground.
+ * the ground's slope. Heights are measured from the ground the animation stands on: the actor's origin, or the Model's
+ * own origin where its component places it lower (an actor's origin can be at its middle, as Movement's capsule has
+ * it), so a foot the animation lifts stays lifted by as much above uneven ground.
  */
 
 /** Writes a bone's solved local transform (blended with `base` by the change's alpha) on `channels`. */
@@ -303,18 +303,22 @@ function actorPosition(node: BoneNode, out: Vector3): Vector3 {
   return actorMatrix.getTranslationToRef(out);
 }
 
-/** The height, in the actor's axes, of the origin of the Model `node` poses in; the actor's own for a rig outside one. */
-function modelGroundHeight(node: BoneNode): number {
+/**
+ * The height, in the actor's axes, of the ground the animation of `node` stands on: the actor's origin, or the origin
+ * of the Model it poses in where that is lower. A Model whose origin is at its feet is lowered under an actor with its
+ * origin at its middle; one whose origin is at its hips is raised over an actor with its origin at its feet.
+ */
+function standingGroundHeight(node: BoneNode): number {
   for (let above = parentOf(node); above; above = parentOf(above)) {
     if (above.name !== MODEL_IMPORT_SCALE_NODE_NAME) continue;
     parentActorMatrix(above, parentMatrix);
-    return parentMatrix.m[13]!;
+    return Math.min(0, parentMatrix.m[13]!);
   }
   return 0;
 }
 
 interface FootTrace {
-  /** The ground's height above the Model's own ground along the actor's up axis, and its normal there; null where the trace hit nothing. */
+  /** The ground's height above the ground the animation stands on, along the actor's up axis, and its normal there; null where the trace hit nothing. */
   height: number | null;
   normal: Vector3;
   /** The foot's animated place, relative to the actor's root. */
@@ -386,7 +390,7 @@ function traceFeet(scene: Scene, footCount: number, change: AnimFootPlacementCha
       }
       count = gatherGround(scene, root, traceMin, traceMax);
     }
-    const modelGround = modelGroundHeight(footBones[0]!);
+    const standingGround = standingGroundHeight(footBones[0]!);
     for (let i = 0; i < footCount; i++) {
       const trace = footTraces[i]!;
       const hit = count > 0 ? nearestHit(footRays[i]!, count) : null;
@@ -399,7 +403,7 @@ function traceFeet(scene: Scene, footCount: number, change: AnimFootPlacementCha
       const normal = hit.getNormal(true, true) ?? fpUp;
       Vector3.TransformNormalToRef(normal, worldToActor, fpNormal);
       fpNormal.normalize();
-      trace.height = fpPoint.y - modelGround;
+      trace.height = fpPoint.y - standingGround;
       // A surface facing away is the underside of something: stand on its plane all the same, upright.
       if (fpNormal.y > 0.2) trace.normal.copyFrom(fpNormal);
       else trace.normal.set(0, 1, 0);

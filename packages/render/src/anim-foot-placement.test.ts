@@ -120,6 +120,25 @@ describe("Foot Placement", () => {
     expect(at("foot.r").y).toBeCloseTo(0.1, 4);
   });
 
+  it("keeps the actor's origin as the ground for a Model raised over it, such as one whose origin is at its hips", () => {
+    // The actor's origin is at the feet; the Model's is at its hips, so its Mesh component raises it by their height.
+    const component = new TransformNode("actor-1|mesh", scene);
+    component.parent = nodes.actor!;
+    component.position.y = 1;
+    const importScale = new TransformNode("__importScale", scene);
+    importScale.parent = component;
+    const armature = new TransformNode("armature", scene);
+    armature.parent = importScale;
+    armature.position.y = -1;
+    nodes.hips!.parent = armature;
+    ground("floor", -1, 0, 0);
+    ground("step", 0, 1, 0.3);
+    place({});
+    expect(at("hips").y).toBeCloseTo(1, 4);
+    expect(at("foot.l").y).toBeCloseTo(0.4, 4);
+    expect(at("foot.r").y).toBeCloseTo(0.1, 4);
+  });
+
   it("turns a foot to a slope, and leaves it upright without Align to Ground", () => {
     ground("slope", -1, 1, 0, 20);
     place({ traceUp: 1, traceDown: 1 });
