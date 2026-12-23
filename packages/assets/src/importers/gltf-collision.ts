@@ -209,16 +209,30 @@ const PART_MAX_POINTS = 256;
 
 /**
  * A hull for each separate part of a mesh. Parts may touch, and one hull around them would fill what is between them. A
- * flat part keeps its triangles, but a strip without a width is only what a tool left along the thin side of a solid.
+ * flat part keeps its triangles, as physics refuses a hull without a volume, but a strip without a width is only what a
+ * tool left along the thin side of a solid.
  */
 function partHulls(triangles: GltfTriangles): Fit[] {
   return separateSolids(triangles).flatMap(({ points, indices }): Fit[] => {
-    const corners = convexHull3d(points, PART_MAX_POINTS);
+    const places = points.map(({ x, y, z }): Vec3 => [x, y, z]);
+    const corners = thickness(places, indices) < MIN_EXTENT ? [] : convexHull3d(points, PART_MAX_POINTS);
     if (corners.length >= 4) return [{ kind: "generated", points: corners }];
-    const flat = points.map(({ x, y, z }): Vec3 => [x, y, z]);
-    if (fitCapsule(flat, [principalAxis(flat)]).radius! < MIN_EXTENT) return [];
-    return triangleMesh({ positions: flat.flat(), indices });
+    if (fitCapsule(places, [principalAxis(places)]).radius! < MIN_EXTENT) return [];
+    return triangleMesh({ positions: places.flat(), indices });
   });
+}
+
+/** How far points reach from the plane of their largest triangle. */
+function thickness(points: readonly Vec3[], indices: readonly number[]): number {
+  let largest: Vec3 = [0, 0, 0];
+  let from = largest;
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const [a, b, c] = [points[indices[i]!]!, points[indices[i + 1]!]!, points[indices[i + 2]!]!];
+    const normal = cross(subtract(b, a), subtract(c, a));
+    if (length(normal) > length(largest)) [largest, from] = [normal, a];
+  }
+  const up = normalized(largest);
+  return points.reduce((far, point) => Math.max(far, Math.abs(dot(subtract(point, from), up))), 0);
 }
 
 /** The triangles with equal vertices joined and those without area left out, which physics refuses. */
@@ -242,9 +256,9 @@ function triangleMesh({ positions, indices }: GltfTriangles): Fit[] {
   for (let i = 0; i + 2 < indices.length; i += 3) {
     const triangle = [indices[i]!, indices[i + 1]!, indices[i + 2]!];
     if (triangle.some((index) => index >= vertexCount)) continue;
-    // Rounded first, which can flatten a thin one.
     const places = triangle.map(rounded) as Frame;
-    const [a, b, c] = places;
+    // As physics holds them, which can flatten a thin one.
+    const [a, b, c] = places.map((place) => place.map(Math.fround)) as Frame;
     const u = subtract(b, a), v = subtract(c, a);
     if (length(cross(u, v)) <= 1e-6 * length(u) * length(v)) continue;
     corners.push(...places.map(vertex));

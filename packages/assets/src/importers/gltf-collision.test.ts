@@ -200,6 +200,9 @@ describe("collision meshes marked in the file", () => {
     const plate = bothSides([5, 0, 0, 6, 0, 0, 6, 1, 0]);
     const strip = bothSides([-1, 1, 1, 0, 1, 1.0001, 1, 1, 1]);
     expect(colliders([marked("convex", plate)], 1).map(summary)).toEqual(["Walls: mesh, -6 0 0 to -5 1 0, 3"]);
+    // Not quite flat, but physics refuses a hull this thin.
+    const [bent] = colliders([marked("convex", boxMesh([100, 100, 1e-10]))], 1);
+    expect(bent).toMatchObject({ kind: "mesh" });
     expect(colliders([marked("convex", boxMesh([1, 1, 1]), strip, plate)], 1).map(summary)).toEqual([
       "Walls Part 1: generated, -1 -1 -1 to 1 1 1, 8", "Walls Part 2: mesh, -6 0 0 to -5 1 0, 3",
     ]);
