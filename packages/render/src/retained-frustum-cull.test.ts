@@ -549,6 +549,24 @@ describe("the render change journal it reads", () => {
     active.dispose();
   });
 
+  it("never makes a reader that drains once a frame start over because another never drains", () => {
+    const engine = nullEngine();
+    const scene = new Scene(engine);
+    disposers.push(() => { scene.dispose(); engine.dispose(); });
+    const meshes = Array.from({ length: 5 }, (_, index) => MeshBuilder.CreateBox(`box ${index}`, {}, scene));
+    const idle = openRenderChangeReader(scene, RenderChange.Visibility), view = openRenderChangeReader(scene, RenderChange.Visibility);
+    // Five changes a frame, so the log fills up in the middle of a frame, where the view has changes to read too.
+    for (let frame = 0; frame < 40_000; frame++) {
+      for (const mesh of meshes) mesh.visibility = frame % 2 ? 0.5 : 0.25;
+      const seen: string[] = [];
+      expect(view.drain((node) => seen.push(node.name))).toBe(true);
+      expect(seen).toHaveLength(5);
+    }
+    expect(idle.drain(() => {})).toBe(false);
+    idle.dispose();
+    view.dispose();
+  });
+
   it("holds at most the entries a reader may fall behind by while one never drains, and that reader then starts over", () => {
     const engine = nullEngine();
     const scene = new Scene(engine);

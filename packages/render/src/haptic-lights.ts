@@ -520,8 +520,11 @@ function writeShadowViews(scene: Scene, state: SceneLights, forceUpload = false)
     if (end > maxView) maxView = end;
   }
   const shadow = state.sunWritten = state.sun && sunShadowMap(scene, state.sun);
+  // The sun's own map, as `sceneUsesContactHardeningShadows` reads it, not the one this camera samples: a change marks
+  // every Material, and a mirror's reflection, which samples none, draws each frame.
+  const sunMap = state.sun?.getShadowGenerator();
+  if (sunMap instanceof AtlasCascadedShadowGenerator && sunMap.useContactHardeningShadow) anyContactHardening = true;
   if (shadow) {
-    if (shadow.useContactHardeningShadow) anyContactHardening = true;
     writeViews(scene, state, shadow, 0, edge);
     if (shadow.tiles.length > maxView) maxView = shadow.tiles.length;
     const plane = shadow.cascadeDepth;
