@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createActor, createDocumentRef, createEmptyProject, documentId, normalizeSceneLayer, SCENE_SCHEMA_VERSION, type TrustGatedNode } from "@haptic/core";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { createInProcessRuntime } from "@haptic/runtime";
-import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
+import type { CommandMessage, ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
 import type { Diagnostic } from "@haptic/scripting";
 import {
   AssetFormatVersionError,
@@ -1201,6 +1201,42 @@ describe("Play source ownership", () => {
     expect(content?.type === "loadSceneContent" ? content.audioAssetGuids : null).toEqual(["audio"]);
     expect(systems.game.manifest.assets.map((entry) => entry.guid)).toEqual(["system"]);
     systems.release(); scene.release(); loading.dispose();
+  });
+
+  it("gives the game the Global Parameter Collections of every merged acquisition, not only the first", async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.pickProjectFolder();
+    await storage.mkdir("assets");
+    const write = async (guid: string, type: string, payload: Record<string, unknown>, required: string[] = []) =>
+      storage.writeBinary(`assets/${guid}.hasset`, await encodeHasset({
+        header: { guid, name: guid, type, version: currentFormat(type), engineVersion: "0.0.0", mode: "thin", payload,
+          dependencies: required, requiredDependencies: required, dependencyMetadataVersion: 1, requiredVariableNames: [] },
+        chunks: [],
+      }));
+    for (const guid of ["wind", "tide"]) await write(guid, "GlobalParameterCollection",
+      { parameters: [{ id: "strength", name: "Strength", type: "float", defaultValue: [2] }] });
+    await write("first", "Scene", { actors: [] }, ["wind"]);
+    await write("second", "Scene", { actors: [] }, ["tide"]);
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const loading = createRegistryAssetLoadingService(registry, { projectId: "play" });
+    const host = { registry, project: createEmptyProject("Play"), createScope: (owner: string) => loading.createScope(owner),
+      compile: async () => ({ bundles: [], diagnostics: [] }) };
+    const acquire = (guid: string) => acquirePlayAssetSources(host, [guid], { consumer: guid, signal: new AbortController().signal });
+    const collections = (controls: readonly ControlMessage[]) => controls.flatMap((control) =>
+      control.type === "loadSceneContent" ? Object.keys(control.globalParameterCatalog ?? {}) : []);
+    const live = [await acquire("first")];
+    const controls = createMergedPlaySourceControls(() => live);
+    expect(collections(controls())).toEqual(["wind"]);
+    // The Scene the game changes to joins the live sets, then the first one leaves them.
+    live.push(await acquire("second"));
+    expect(collections(controls())).toEqual(["wind", "tide"]);
+    expect(collections(mergePreparedPlaySources(live)!.controls)).toEqual(["wind", "tide"]);
+    expect(Object.keys(live[0]!.content.globalParameterCatalog)).toEqual(["wind"]);
+    live.shift()!.release();
+    expect(collections(controls())).toEqual(["tide"]);
+    live[0]!.release();
+    loading.dispose();
   });
 
   it("merges overlapping acquisitions once per GUID and rebuilds controls only when the live sets change", async () => {

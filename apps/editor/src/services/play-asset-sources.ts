@@ -1259,6 +1259,8 @@ export function mergePreparedPlaySources(entries: Iterable<PreparedPlaySources>)
   mergeContainers(content, rest.map((next) => next.content));
   mergeContainers(content.audioLibrary, rest.map((next) => next.content.audioLibrary));
   mergeContainers(content.particleLibrary, rest.map((next) => next.content.particleLibrary));
+  // A record by guid, which the container unions leave alone.
+  content.globalParameterCatalog = Object.assign({}, ...prepared.map((next) => next.content.globalParameterCatalog));
   const controls = packedSourceControls(game, content);
   return { game, content, controls };
 }
@@ -1303,6 +1305,11 @@ export function createMergedPlaySourceControls(entries: () => Iterable<PreparedP
         if (mergeContainersDetectingChange(state.content, next.content)) changed = true;
         if (mergeContainersDetectingChange(state.content.audioLibrary, next.content.audioLibrary)) changed = true;
         if (mergeContainersDetectingChange(state.content.particleLibrary, next.content.particleLibrary)) changed = true;
+        const collections = { ...state.content.globalParameterCatalog, ...next.content.globalParameterCatalog };
+        if (!sameMergedValue(state.content.globalParameterCatalog, collections)) {
+          state.content.globalParameterCatalog = collections;
+          changed = true;
+        }
       }
       members = current;
       if (changed) state.controls = packedSourceControls(state.game, state.content);
