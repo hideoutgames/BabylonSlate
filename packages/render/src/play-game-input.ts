@@ -146,7 +146,10 @@ export function createPlayGameInput({
     if (!acceptsGameInput()) return;
     activeGamePointers.add(event.pointerId);
     event.preventDefault();
-    canvas.focus({ preventScroll: true });
+    // Focusing the canvas ends a text edit. A press inside the field being edited only moves its caret, so with an edit
+    // open the canvas waits until the controls know where the press landed.
+    const editing = layersTakeInput && uiControls.ownsElement(canvas.ownerDocument.activeElement);
+    if (!editing) canvas.focus({ preventScroll: true });
     try { canvas.setPointerCapture?.(event.pointerId); } catch { /* The pointer may already be up (InvalidPointerId). */ }
     const rect = canvas.getBoundingClientRect();
     const x = event.clientX - rect.left;
@@ -155,6 +158,7 @@ export function createPlayGameInput({
     if (!layersTakeInput) return;
     // Game views keep no world selection; a ray pick here changed nothing.
     dispatchOverlayPointer("down", x, y, event.pointerId);
+    if (editing && !(uiControls.owns(event.pointerId) && uiControls.ownsElement(canvas.ownerDocument.activeElement))) canvas.focus({ preventScroll: true });
     if (joysticks.owns(event.pointerId)) return;
     const controlOwns = uiControls.owns(event.pointerId);
     if (controlOwns && !uiControls.allowsScroll(event.pointerId)) return;

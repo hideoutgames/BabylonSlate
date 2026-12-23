@@ -1196,6 +1196,8 @@ export type CommandMessage =
    * every session starts in Scene & Layers.
    */
   | { type: "setInputMode"; mode: import("@haptic/core").InputMode; frameId: number }
+  /** Whether a Scene Layer shows anything focus can move to, so the host knows whose Tab is. Sent on a change only; false until then. */
+  | { type: "sceneLayerFocusTargets"; available: boolean }
   /** The worker finished its `stop` phase (End Play, On Game End and their save writes). */
   | { type: "runtimeStopped" }
   /** The runtime stopped itself (console `quit`); the host ends the session as its Stop control does. */

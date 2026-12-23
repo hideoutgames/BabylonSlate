@@ -953,6 +953,20 @@ describe("a Play 2D text a command rewrites", () => {
     expect(reads(root)).toBe("LAP 3");
   });
 
+  it("keeps a text on the one line layout says it never breaks, cut at its box, when it is built and when it is redrawn", () => {
+    const { scene, binding } = play();
+    // What layout sends for a text with Auto Wrap Text off in a slot narrower than its line.
+    const cut = (text: string) => ({ ...says(text), wrapWidth: 120, overflowPolicy: "ellipsis" as const, layoutLineWrap: 0 });
+    applyAssignMesh(scene, binding, label(cut("Continue the adventure")));
+    const root = binding.meshes.get(4)!;
+    expect(text2DMeshLayout(root)!.lines).toHaveLength(1);
+    expect(reads(root)).toMatch(/^Con.*\u2026$/);
+    applyAssignMesh(scene, binding, label(cut("Start a new adventure")));
+    expect(binding.meshes.get(4)).toBe(root);
+    expect(text2DMeshLayout(root)!.lines).toHaveLength(1);
+    expect(reads(root)).toMatch(/^Sta.*\u2026$/);
+  });
+
   it("keeps a hidden text hidden through a redraw", () => {
     const { scene, binding } = play();
     applyAssignMesh(scene, binding, label(says("HI")));

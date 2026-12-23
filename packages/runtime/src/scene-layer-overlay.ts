@@ -121,6 +121,8 @@ export class SceneLayerOverlay {
   private readonly opacity: SceneLayerOpacity;
   private actorGuids: ActorGuidIndex | null = null;
   private readonly focus: SceneLayerFocusNavigation;
+  /** What the host last heard of `focus.hasTargets` (`sceneLayerFocusTargets`). */
+  private sentFocusTargets = false;
   /** The 2D Buttons' Hovered and Pressed, and the state Material they draw. */
   private readonly buttons: SceneLayerButtonStates;
   private readonly buttonHelpers: SceneLayerButtonHelpers;
@@ -544,6 +546,10 @@ export class SceneLayerOverlay {
   tickFocus(events: readonly RawInputEvent[], device: InputResolver, dt: number): void {
     // Scene Only: the focused control loses focus (and a held activation ends without a Click), and nothing navigates.
     this.focus.tick(events, device, dt, this.deps.layersTakeInput());
+    if (this.focus.hasTargets !== this.sentFocusTargets) {
+      this.sentFocusTargets = this.focus.hasTargets;
+      this.host.emit({ type: "sceneLayerFocusTargets", available: this.sentFocusTargets });
+    }
     // A button that stopped taking input (Is Enabled, Visibility) ends its press; changed states send their Material.
     this.buttons.tick();
   }
