@@ -331,6 +331,34 @@ describe("Play createEngine view", () => {
     expect(isDisposedGpuTexture(cube)).toBe(true);
   });
 
+  it("accounts the geometry of primitives, once where actors share it, and lets it go when they despawn", async () => {
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true });
+    handles.push(handle);
+    const spawn = (slotId: number, meshKind: "box" | "sphere", meshAssetGuid: string | null = null) => {
+      handle.applyCommand({ type: "spawn", slotId, actorGuid: `a${slotId}`, classId: "Actor" });
+      handle.applyCommand({ type: "assignMesh", slotId, actorGuid: `a${slotId}`, meshKind, meshAssetGuid });
+    };
+    const empty = handle.accountedGeometryBytes();
+    spawn(1, "box");
+    // 24 vertices of 32 bytes and 36 indices of 4.
+    expect(handle.accountedGeometryBytes() - empty).toBe(24 * 32 + 36 * 4);
+    spawn(2, "sphere");
+    expect(handle.accountedGeometryBytes() - empty).toBeGreaterThan(24 * 32 + 36 * 4);
+    handle.applyCommand({ type: "despawn", slotId: 1, actorGuid: "a1" });
+    handle.applyCommand({ type: "despawn", slotId: 2, actorGuid: "a2" });
+    expect(handle.accountedGeometryBytes()).toBe(empty);
+
+    // The two actors draw the container's own geometry.
+    const release = await handle.acquireSceneSources({ assets: { modelBytes: new Map([["model", encodeTriangleGlb()]]) } }, { prepare: true });
+    const prepared = handle.accountedGeometryBytes();
+    expect(prepared).toBeGreaterThan(empty);
+    for (const slotId of [3, 4]) spawn(slotId, "box", "model");
+    await handle.whenEditorModelsReady();
+    for (const slotId of [3, 4]) expect(visualMeshes(handle.scene.getMeshByName(`actor-${slotId}`)!)).not.toEqual([]);
+    expect(handle.accountedGeometryBytes()).toBe(prepared);
+    release();
+  });
+
   it("installs nothing when a released source scope's keys stay held, and only the keys a released winner held", async () => {
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true });
     handles.push(handle);
