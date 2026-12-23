@@ -58,7 +58,7 @@ Collider shapes are **box**, **sphere**, **capsule** and **cylinder** in 3D, and
 
 These sources create a static body on their own, so they need no Rigid Body:
 
-- A **Mesh** with **Collision** set to **Use Simple Collision** (the Model's simple shapes) or **Use Complex Collision** (its visible triangles, in the rest pose). 3D only. New Mesh components, including shapes from **Place Actors**, start at **No Collision**.
+- A **Mesh** with **Collision** set to **Use Simple Collision** (the Model's simple shapes) or **Use Complex Collision** (its visible triangles, in the rest pose). 3D only. New Mesh components, including shapes from **Place Actors**, start at **No Collision**; a placed Model whose file has [collision meshes](../assets/model.md#collision-meshes) starts at **Use Simple Collision**.
 - A **Blocking Volume** from **Place Actors > Gameplay > Blocking Volume**: an invisible box the size of the actor's scale.
 - A Tilemap with collision layers, enabled Landscape collisions and a Dynamic Runtime Mesh with **Enable Collision**.
 

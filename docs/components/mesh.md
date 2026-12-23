@@ -17,7 +17,7 @@ Select an actor, then choose **Add Component > Rendering > Mesh**. You can also 
 | Mesh Kind | Box, Sphere, Cylinder, Plane or Ground. Shown only while no Asset is set. Default Box. |
 | Asset | A [Model](../assets/model.md). It replaces the built-in shape. |
 | Material | A Material or Material Instance. With a Model, the default is the Model's own materials. |
-| Collision | **Use Simple Collision**, **Use Complex Collision** or **No Collision**. Default No Collision. 3D physics only. |
+| Collision | **Use Simple Collision**, **Use Complex Collision** or **No Collision**. Default No Collision, or Use Simple Collision when you place a Model whose file has [collision meshes](../assets/model.md#collision-meshes). 3D physics only. |
 | Layer | The collision layer this mesh is on. Shown when Collision is on. |
 | Collision Preset | A project Collision Preset (default **Default**) or **Custom**; Layer and Collision Responses are read only unless Custom. Shown when Collision is on. |
 | Collision Responses | Ignore, Overlap or Block for every layer. Shown when Collision is on. |

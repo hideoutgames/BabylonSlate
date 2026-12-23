@@ -40,7 +40,7 @@ Haptic also reads the colliders of the glTF extension `KHR_physics_rigid_bodies`
 To see the shapes, open the Model and turn on **Show Collision**. To change them, edit them under **Colliders**, or change the file and import it again, which makes a new Model.
 
 ::: tip
-A placed Model collides only when its Mesh's **Collision** is on. Choose **Use Simple Collision** to use these shapes.
+A Model with collision from its file collides as soon as you place it: its [Mesh](../components/mesh.md) starts at **Use Simple Collision**. To switch that off for one actor, set the Mesh's **Collision** to **No Collision**. Other Models start at No Collision, and so does every Model in a scene with 2D physics.
 :::
 
 ::: warning
@@ -65,7 +65,7 @@ Double-tap the asset to open it. The window has **Preview**, **Colliders** and a
 
 ## Use it
 
-Drag a Model from **Place Actors > Project**, or set **Asset** on a [Mesh](../components/mesh.md) component. A Mesh set to **Use Simple Collision** uses the Model's colliders. A Model starts with the [collision meshes](#collision-meshes) of its file. Without any, it starts with one **Generated Collision** shape, or with none when it has a skeleton, so add a shape under **Colliders** or set the Mesh to **Use Complex Collision**.
+Drag a Model from **Place Actors > Project**, or set **Asset** on a [Mesh](../components/mesh.md) component. A Mesh set to **Use Simple Collision** uses the Model's colliders; a Mesh you give a Model through **Asset** keeps the **Collision** it had. A Model starts with the [collision meshes](#collision-meshes) of its file. Without any, it starts with one **Generated Collision** shape, or with none when it has a skeleton, so add a shape under **Colliders** or set the Mesh to **Use Complex Collision**.
 
 ## Related
 

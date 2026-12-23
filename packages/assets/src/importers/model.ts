@@ -314,6 +314,7 @@ function importFromBrowse(
         skeletonGuid,
         importScale,
         simpleColliders,
+        fileCollision: fileColliders.length > 0,
         occluder,
       }),
     } as Record<string, unknown>,
