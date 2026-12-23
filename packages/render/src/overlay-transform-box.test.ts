@@ -214,6 +214,21 @@ describe("applyOverlayBoxDrag resize", () => {
     expect(next.scale[0]).toBeCloseTo(1.5);
   });
 
+  it.each([
+    { edge: "e", from: { x: 0.5, y: 0.3 }, to: { x: 0.9, y: 0.35 }, before: { position: [0, 0.3, 5], scale: [1, 1.1, 1] }, position: [0.25, 0.3], scale: [1.5, 1.1] },
+    { edge: "s", from: { x: 0.2, y: -0.5 }, to: { x: 0.25, y: -0.9 }, before: { position: [0.2, 0, 5], scale: [1.1, 1, 1] }, position: [0.2, -0.25], scale: [1.1, 1.5] },
+  ] as const)("snaps only the axis the $edge edge moves, leaving the other's size and place", ({ edge, from, to, before, position, scale }) => {
+    const next = applyOverlayBoxDrag(
+      start(edge, from, { position: [...before.position], scale: [...before.scale] }),
+      to,
+      { enabled: true, translate: 1, rotateDeg: 15, scale: 0.5 },
+    );
+    for (const axis of [0, 1] as const) {
+      expect(next.scale[axis]).toBeCloseTo(scale[axis]);
+      expect(next.position[axis]).toBeCloseTo(position[axis]);
+    }
+  });
+
   it("keeps the opposite local edge fixed when the box is already rotated", () => {
     const next = applyOverlayBoxDrag(
       start("e", { x: 0, y: 0.5 }, { rotationZ: Math.PI / 2 }),

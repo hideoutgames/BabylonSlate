@@ -370,7 +370,8 @@ describe("attachViewportGestures", () => {
     const look = controller.camera.getDirection(Vector3.Forward()).clone();
     const right = controller.camera.getDirection(Vector3.Right()).clone();
     const up = controller.camera.getDirection(Vector3.Up()).clone();
-    const panScale = 0.01;
+    // A centimetre (one unit) per pixel, as the free camera in Play.
+    const panScale = 1;
     const flyExpected = targetBefore
       .add(look.scale(-dy * panScale))
       .add(right.scale(-dx * panScale));

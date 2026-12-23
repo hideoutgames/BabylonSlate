@@ -195,8 +195,8 @@ function applyOverlayBoxResize(
     nextSx = Math.max(OVERLAY_BOX_MIN_SCALE, nextSx);
     nextSy = Math.max(OVERLAY_BOX_MIN_SCALE, nextSy);
   } else if (snap?.enabled) {
-    nextSx = Math.max(OVERLAY_BOX_MIN_SCALE, snapValue(nextSx, snap.scale));
-    nextSy = Math.max(OVERLAY_BOX_MIN_SCALE, snapValue(nextSy, snap.scale));
+    if (moveE || moveW) nextSx = Math.max(OVERLAY_BOX_MIN_SCALE, snapValue(nextSx, snap.scale));
+    if (moveN || moveS) nextSy = Math.max(OVERLAY_BOX_MIN_SCALE, snapValue(nextSy, snap.scale));
   }
 
   // Only the west/south edges feed the new position; the east/north edges

@@ -77,6 +77,17 @@ describe("collider visual", () => {
     expect(dashCenters(mesh).length).toBeGreaterThan(8);
   });
 
+  it.each([
+    { kind: "sphere", radius: 5, rings: 3 },
+    { kind: "circle", radius: 0.5, rings: 1 },
+  ] as const)("draws the whole outline of a $kind whose edges are shorter than a dash is thick", ({ kind, radius, rings }) => {
+    const { scene } = createHandle();
+    const centers = dashCenters(createColliderVisualMesh(scene, "small", { kind, radius }));
+    // 24 edges a ring, a dash on each.
+    expect(centers).toHaveLength(rings * 24);
+    for (const center of centers) expect(center.length()).toBeCloseTo(radius, 1);
+  });
+
   it("draws both capsule hemispheres in the front and side planes", () => {
     const { scene } = createHandle();
     const mesh = createColliderVisualMesh(scene, "capsule", {

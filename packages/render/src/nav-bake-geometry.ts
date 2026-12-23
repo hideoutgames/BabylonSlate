@@ -1,4 +1,5 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { Material } from "@babylonjs/core/Materials/material";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -348,13 +349,22 @@ function meshPart(
   const world = mesh.getWorldMatrix();
   return {
     positions,
-    indices: reversedTriangles(indices),
+    indices: windsForRecast(mesh) ? indices : reversedTriangles(indices),
     transform: (x, y, z) => {
       scratch.set(x, y, z);
       Vector3.TransformCoordinatesToRef(scratch, world, scratch);
       return { x: scratch.x, y: scratch.y, z: scratch.z };
     },
   };
+}
+
+/**
+ * Whether a mesh's outward triangles already wind as Recast wants once placed: its `sideOrientation` (glTF parts wind
+ * the other way, under the loader's mirrored root), turned over by each mirroring (negative scale) above it.
+ */
+function windsForRecast(mesh: Mesh | InstancedMesh): boolean {
+  const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
+  return (source.sideOrientation === Material.ClockWiseSideOrientation) !== (mesh.getWorldMatrix().determinant() < 0);
 }
 
 /** Babylon is left-handed; Recast wants CCW triangles with +Y normals. */

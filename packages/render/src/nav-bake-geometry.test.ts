@@ -1,4 +1,8 @@
 import { createDefaultSpritePayload } from "@haptic/assets";
+import { Material } from "@babylonjs/core/Materials/material";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createActor,
@@ -265,6 +269,60 @@ describe("collectNavBakeGeometry", () => {
       Number(raw![1]),
     ]);
     sync.dispose();
+  });
+
+  /** The way each baked triangle faces, up or down (Recast walks counter-clockwise triangles that face up). */
+  const facings = ({ positions, indices }: { positions: ArrayLike<number>; indices: ArrayLike<number> }) => {
+    const point = (index: number) => Vector3.FromArray(positions, index * 3);
+    return Array.from({ length: indices.length / 3 }, (_, triangle) => {
+      const [a, b, c] = [0, 1, 2].map((corner) => point(indices[triangle * 3 + corner]!)) as [Vector3, Vector3, Vector3];
+      return Math.sign(Vector3.Cross(b.subtract(a), c.subtract(a)).y);
+    });
+  };
+
+  it.each<[string, [number, number, number], [number, number, number]]>([
+    ["plain", [1, 1, 1], [1, 1, 1]],
+    ["mirrored by its actor", [-1, 1, 1], [1, 1, 1]],
+    ["mirrored by its component", [1, 1, 1], [1, 1, -2]],
+    ["mirrored twice", [-1, 1, 1], [1, 1, -1]],
+  ])("bakes a walkable floor from a Ground mesh that is %s", async (_name, actorScale, componentScale) => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const sync = new EditorSceneSync(handle.scene);
+    const ground = createMeshComponent("mesh", "ground");
+    ground.transform = { ...identitySerializedTransform(), scale: componentScale };
+    const actor = createActor("ground", "Ground", { components: [ground] });
+    actor.transform = { ...actor.transform, scale: actorScale };
+    const sceneData: SerializedScene = { ...createDefaultScene(), actors: [actor] };
+    sync.apply(sceneData);
+    const geometry = collectNavBakeGeometry(sync, sceneData, "xz");
+    expect(new Set(facings(geometry))).toEqual(new Set([1]));
+    expect((await generateNavMesh(geometry)).byteLength).toBeGreaterThan(32);
+    sync.dispose();
+  });
+
+  it.each([1, -1])("keeps a glTF Model's faces up under the loader's mirrored root, at an actor scale of %i", async (scale) => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    // The loader's shape: a `__root__` that mirrors, and right-handed triangles wound counter-clockwise.
+    const root = new Mesh("model", handle.scene);
+    root.scaling.x = scale;
+    const gltfRoot = new Mesh("__root__", handle.scene);
+    gltfRoot.parent = root;
+    gltfRoot.scaling.z = -1;
+    const floor = new Mesh("floor", handle.scene);
+    floor.parent = gltfRoot;
+    floor.sideOrientation = Material.ClockWiseSideOrientation;
+    const data = new VertexData();
+    data.positions = [-200, 0, -200, 200, 0, -200, 200, 0, 200, -200, 0, 200];
+    data.indices = [0, 2, 1, 0, 3, 2];
+    data.applyToMesh(floor);
+    const sceneData: SerializedScene = {
+      ...createDefaultScene(),
+      actors: [createActor("model", "Model", { components: [createMeshComponent("mesh", "ground")] })],
+    };
+    const geometry = collectNavBakeGeometry({ meshForActor: () => root }, sceneData, "xz");
+    expect(facings(geometry)).toEqual([1, 1]);
   });
 
   it("collects origin-root MeshComponent children instead of the pick sphere", () => {

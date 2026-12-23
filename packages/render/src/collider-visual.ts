@@ -77,14 +77,18 @@ const UNIT_BOX_INDICES = [
 
 const COLLIDER_DASH_PERIOD = COLLIDER_DASH_SIZE + COLLIDER_GAP_SIZE;
 
+/**
+ * The length of the dash at `offset` along an edge, 0 past its last one. An edge always gets its first dash, so the
+ * short edges of a small ring draw it whole; a later one shorter than it is thick is left out.
+ */
+function dashLengthAt(offset: number, length: number): number {
+  const dashLen = Math.min(COLLIDER_DASH_SIZE, length - offset);
+  return dashLen < (offset === 0 ? 1e-5 : COLLIDER_DASH_THICKNESS) ? 0 : dashLen;
+}
+
 function countEdgeDashes(length: number): number {
-  if (length < 1e-5) return 0;
   let count = 0;
-  for (let offset = 0; offset < length - 1e-5; offset += COLLIDER_DASH_PERIOD) {
-    const dashLen = Math.min(COLLIDER_DASH_SIZE, length - offset);
-    if (dashLen < COLLIDER_DASH_THICKNESS) break;
-    count += 1;
-  }
+  for (let offset = 0; dashLengthAt(offset, length) > 0; offset += COLLIDER_DASH_PERIOD) count += 1;
   return count;
 }
 
@@ -158,9 +162,7 @@ function buildDashedEdgesVertexData(edges: Array<[Vector3, Vector3]>): VertexDat
     const tzy = zy * COLLIDER_DASH_THICKNESS;
     const tzz = zz * COLLIDER_DASH_THICKNESS;
 
-    for (let offset = 0; offset < length - 1e-5; offset += COLLIDER_DASH_PERIOD) {
-      const dashLen = Math.min(COLLIDER_DASH_SIZE, length - offset);
-      if (dashLen < COLLIDER_DASH_THICKNESS) break;
+    for (let offset = 0, dashLen = dashLengthAt(0, length); dashLen > 0; offset += COLLIDER_DASH_PERIOD, dashLen = dashLengthAt(offset, length)) {
       const dist = offset + dashLen * 0.5;
       const mx = from.x + xx * dist;
       const my = from.y + xy * dist;
