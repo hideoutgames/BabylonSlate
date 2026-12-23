@@ -34,8 +34,12 @@ function noteTurn(node: NodeInternals): void {
   for (let index = 0; index < TURN.length; index++) turn[index] = view[TURN[index]!]!;
 }
 
+/** A camera is being asked for its turn: one parented under a billboard asks that billboard in return. */
+let asking = false;
+
 /** Babylon's `_isSynchronized` for a billboard, whose world matrix also follows the camera's turn. */
 function billboardSynchronized(node: NodeInternals): boolean {
+  if (asking) return false;
   const cache = node._cache;
   if (cache.billboardMode !== node._billboardMode || cache.pivotMatrixUpdated || node._infiniteDistance || node._transformToBoneReferal)
     return false;
@@ -44,7 +48,9 @@ function billboardSynchronized(node: NodeInternals): boolean {
   const camera = cache.worldMatrixCamera, turn = turns.get(node);
   // A child asks its billboard parent whatever camera the parent last faced.
   if (!turn || !camera || camera !== node.getScene().activeCamera) return false;
-  const view: Matrix["m"] = camera.getViewMatrix().m;
+  let view: Matrix["m"];
+  asking = true;
+  try { view = camera.getViewMatrix().m; } finally { asking = false; }
   for (let index = 0; index < TURN.length; index++) if (turn[index] !== view[TURN[index]!]) return false;
   return true;
 }

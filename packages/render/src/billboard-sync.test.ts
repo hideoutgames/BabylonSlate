@@ -89,3 +89,14 @@ it("recomputes a billboard that faces the camera's position when the camera slid
   scene.render();
   expect([...mesh.getWorldMatrix().asArray()]).not.toEqual(before);
 });
+
+it("answers for a billboard that carries the camera it faces", () => {
+  const scene = open();
+  const { camera, parent, mesh } = icon(scene);
+  camera.parent = mesh;
+  for (let frame = 0; frame < 3; frame++) {
+    parent.position.x += 1;
+    scene.render();
+    expect(mesh.getAbsolutePosition().x).toBeCloseTo(1 + parent.position.x);
+  }
+});
