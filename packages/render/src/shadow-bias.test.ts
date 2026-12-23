@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
+import "@babylonjs/core/Shaders/shadowMap.vertex";
 import {
   resolveDirectionalShadowBias,
   type DirectionalShadowBiasInput,
@@ -16,6 +18,15 @@ const projection: DirectionalShadowBiasInput = {
   authoredDepthBias: 0.0001,
   authoredNormalBias: 0.005,
 };
+
+it("sets a caster's vertices back from the light along its ray, never along a normal, which opens hard creases", () => {
+  // The one include Babylon's depth program, an authored graph's and the retained casters' all take the bias from.
+  const bias = ShaderStore.IncludesShadersStore.shadowMapVertexNormalBias!;
+  expect(ShaderStore.ShadersStore.shadowMapVertexShader).toContain("#include<shadowMapVertexNormalBias>");
+  expect(bias).toContain("worldPos.xyz-=worldLightDirSM*(normalBiasSM*");
+  expect(bias).not.toContain("vNormalW*normalBiasSM");
+  expect(bias).not.toContain("SM_NORMALBIAS_TWOSIDED");
+});
 
 describe("directional automatic shadow bias", () => {
   it.each([

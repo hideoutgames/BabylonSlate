@@ -2,7 +2,7 @@
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import "@babylonjs/core/Shaders/ShadersInclude/pbrBRDFFunctions";
 import "@babylonjs/core/Shaders/ShadersInclude/screenSpaceRayTrace";
-import { occlusionDepthGlsl, type OcclusionDepth } from "./ambient-occlusion-shader";
+import { OCCLUSION_VISIBLE, occlusionDepthGlsl, type OcclusionDepth } from "./ambient-occlusion-shader";
 
 /** What one scene effects compose applies: the effects of the plan composed onto the scene colour. */
 export interface SpatialComposeTerms {
@@ -52,6 +52,8 @@ export function occlusionUpsampleGlsl(from: OcclusionDepth, depthSampler = "dept
 uniform sampler2D aoSampler;
 uniform vec2 aoTexelSize;
 ${OCCLUDED_GLSL}${occlusionDepthGlsl(from, depthSampler)}float occlusionVisibility(vec2 uv) {
+  // The filtered read covers the four texels the upsample taps.
+  if (textureLod(aoSampler, uv, 0.0).r > ${OCCLUSION_VISIBLE}) return 1.0;
   float depth = aoDistance(uv);
   if (depth < 0.000001 || depth > 1e8) return 1.0;
   vec2 grid = uv / aoTexelSize - vec2(0.5);
@@ -59,7 +61,7 @@ ${OCCLUDED_GLSL}${occlusionDepthGlsl(from, depthSampler)}float occlusionVisibili
   vec2 start = (floor(grid) + vec2(0.5)) * aoTexelSize;
   float visibility = 0.0;
   float total = 0.0;
-${upsampleTaps("aoTexelSize", (at) => `texture2D(aoSampler, ${at}).r`, (at) => `float tapDepth = aoDistance(${at});`, "visibility += $value * weight;")}
+${upsampleTaps("aoTexelSize", (at) => `textureLod(aoSampler, ${at}, 0.0).r`, (at) => `float tapDepth = aoDistance(${at});`, "visibility += $value * weight;")}
   return visibility / max(total, 0.000001);
 }
 `;
@@ -115,14 +117,15 @@ bool reflects = max(reflectivity.r, max(reflectivity.g, reflectivity.b)) > refle
   const shared = !!terms.sharedUpsample && ao && fog;
   if (shared) body.push("float sharedDepth = abs(texture2D(depthSampler, vUV).r);\nfloat sharedTapDepth0 = 0.0;\nfloat sharedTapDepth1 = 0.0;\nfloat sharedTapDepth2 = 0.0;\nfloat sharedTapDepth3 = 0.0;");
   if (ao)
-    body.push(`{
-float depth = ${shared ? "sharedDepth" : "abs(texture2D(depthSampler, vUV).r)"};
+    body.push(`// The filtered read covers the four texels the upsample taps.
+if (textureLod(aoSampler, vUV, 0.0).r <= ${OCCLUSION_VISIBLE}${shared ? " || fogActive > 0.5" : ""}) {
+float depth = ${shared ? "sharedDepth" : "abs(textureLod(depthSampler, vUV, 0.0).r)"};
 vec2 grid = vUV / aoTexelSize - vec2(0.5);
 vec2 fraction = fract(grid);
 vec2 start = (floor(grid) + vec2(0.5)) * aoTexelSize;
 float visibility = 0.0;
 float total = 0.0;
-${upsampleTaps("aoTexelSize", (at) => `texture2D(aoSampler, ${at}).r`, (at, index) => `float tapDepth = abs(texture2D(depthSampler, ${at}).r);${shared ? ` sharedTapDepth${index} = tapDepth;` : ""}`, "visibility += $value * weight;")}
+${upsampleTaps("aoTexelSize", (at) => `textureLod(aoSampler, ${at}, 0.0).r`, (at, index) => `float tapDepth = abs(textureLod(depthSampler, ${at}, 0.0).r);${shared ? ` sharedTapDepth${index} = tapDepth;` : ""}`, "visibility += $value * weight;")}
 visibility = visibility / max(total, 0.000001);
 if (depth < 0.000001) { visibility = 1.0; }
 color = occluded(color, visibility);
@@ -145,14 +148,14 @@ color = color * (1.0 - reflectionMultiplier) + SSR * reflectionMultiplier;
 }`);
   if (fog)
     body.push(`if (fogActive > 0.5) {
-float depth = min(${shared ? "sharedDepth" : "abs(texture2D(depthSampler, vUV).r)"}, 65000.0);
+float depth = min(${shared ? "sharedDepth" : "abs(textureLod(depthSampler, vUV, 0.0).r)"}, 65000.0);
 if (depth < 0.000001) { depth = cameraFar; }
 vec2 grid = vUV / fogTexelSize - vec2(0.5);
 vec2 fraction = fract(grid);
 vec2 start = (floor(grid) + vec2(0.5)) * fogTexelSize;
 vec4 fog = vec4(0.0);
 float total = 0.0;
-${upsampleTaps("fogTexelSize", (at) => `texture2D(fogSampler, ${at})`, (at, index) => `float tapDepth = min(${shared ? `sharedTapDepth${index}` : `abs(texture2D(depthSampler, ${at}).r)`}, 65000.0);
+${upsampleTaps("fogTexelSize", (at) => `textureLod(fogSampler, ${at}, 0.0)`, (at, index) => `float tapDepth = min(${shared ? `sharedTapDepth${index}` : `abs(textureLod(depthSampler, ${at}, 0.0).r)`}, 65000.0);
   if (tapDepth < 0.000001) { tapDepth = cameraFar; }`, "fog += $value * weight;")}
 fog /= max(total, 0.000001);
 color = color * fog.a + fog.rgb;

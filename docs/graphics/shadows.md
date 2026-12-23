@@ -36,7 +36,7 @@ Shadow settings live in two places:
 | **Contact Hardening Size** | 0.05 | PCSS light size. Larger values widen the penumbra. |
 | **Automatic Shadow Bias** | On | Scales directional bias per cascade, with Depth Bias as the minimum. Landscapes also get a normal offset scaled to the shadow resolution, so sculpted terrain does not shadow itself along its edges. |
 | **Shadow Depth Bias** | 0.0001 | Depth offset. High values detach shadows from surfaces. |
-| **Shadow Normal Bias** | 0.5 | Normal offset, in world units (centimetres). |
+| **Shadow Normal Bias** | 0.5 | Sets surfaces back from the light by this much, in world units (centimetres), more the steeper the light meets them. |
 | **Shadow Distance Fade** | 0.1 | Fades the far edge over this fraction of the distance. 0 turns fading off. |
 
 ### Device shadow settings

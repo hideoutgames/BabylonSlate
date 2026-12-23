@@ -11,6 +11,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
@@ -23,6 +24,8 @@ import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene, ScenePerformancePriority } from "@babylonjs/core/scene";
+import type { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
+import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -44,6 +47,7 @@ import {
   normalizeShadowSettings,
   qualityPresetPatch,
   type AntiAliasingMode,
+  parseSkyboxProperties,
 } from "@haptic/core";
 import { upsertFogVolumes } from "./fog-volumes";
 import { noteVariantSwap, probeVariantSwaps } from "./variant-swaps";
@@ -52,7 +56,7 @@ import { verifyScopedReadinessProbes } from "./readiness-scope";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { setSceneOutputScale } from "./scene-output-scale";
 import { ParticleService } from "./particle-service";
-import { createParticleReadinessTexture } from "./particle-system-factory";
+import { createBabylonParticleSystem, createParticleReadinessTexture } from "./particle-system-factory";
 import {
   allowSceneScreenShadows,
   excludeSceneSpatialEffects,
@@ -71,7 +75,8 @@ import { HAPTIC_SHADOW_ATLAS } from "./haptic-lighting-shader";
 import { screenShadowsForPass } from "./screen-shadows";
 import { hapticLightBuffer, hapticShadowedSun } from "./haptic-lights";
 import { VOLUME_SHADOW_CODE } from "./volumetric-lights";
-import { configureCutoutSorting } from "./sorting";
+import { configureCutoutSorting, RENDERING_GROUP } from "./sorting";
+import { createSkyboxMeshFor } from "./skybox";
 
 const engines: NullEngine[] = [];
 afterEach(() => {
@@ -702,6 +707,35 @@ it("multisamples a scaled view's own targets at its scale and resolves them thro
   graph.dispose();
 });
 
+it("draws the Atmosphere's sky after the view's opaque visuals and before its blended ones", async () => {
+  const { scene, camera } = host();
+  new DirectionalLight("sun", new Vector3(0, -1, 1).normalize(), scene);
+  createSkyboxMeshFor(scene, "sky", parseSkyboxProperties({ clouds: 0 }));
+  // NullEngine uploads no texture.
+  for (const texture of scene.textures) vi.spyOn(texture, "isReady").mockReturnValue(true);
+  const glass = MeshBuilder.CreateBox("glass", {}, scene);
+  const solid = MeshBuilder.CreateBox("solid", {}, scene);
+  for (const mesh of [glass, solid]) {
+    mesh.material = new StandardMaterial(mesh.name, scene);
+    mesh.renderingGroupId = RENDERING_GROUP.world;
+  }
+  glass.material!.alpha = 0.5;
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  const drawn: string[] = [];
+  const render = SubMesh.prototype.render;
+  vi.spyOn(SubMesh.prototype, "render").mockImplementation(function (this: SubMesh, ...args) {
+    drawn.push(this.getMesh().name);
+    return render.apply(this, args);
+  });
+  for (let frame = 0; frame < 2; frame += 1) {
+    drawn.length = 0;
+    expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+    expect(drawn).toEqual(["solid", "sky", "glass"]);
+  }
+  graph.dispose();
+});
+
 it("draws Play particle systems on graph frames", async () => {
   const { scene, camera } = host();
   scene.performancePriority = ScenePerformancePriority.Intermediate;
@@ -1015,6 +1049,40 @@ it("re-probes strict readiness exactly once after each invalidating change", asy
   graph.dispose();
 });
 
+it("asks no mesh for a GPU particle system that joins, plays and leaves, whose tables only its own programs read", async () => {
+  const { engine, scene, camera } = host();
+  vi.spyOn(engine, "getCaps").mockReturnValue({ ...engine.getCaps(), supportTransformFeedbacks: true });
+  const kept = MeshBuilder.CreateBox("kept", {}, scene);
+  kept.material = new StandardMaterial("kept", scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  const asked = vi.spyOn(kept.material, "isReadyForSubMesh");
+  const steady = async () => {
+    // Past the task on which Babylon announces what was added.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    asked.mockClear();
+    expect(probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera))).toBe(true);
+    expect(asked).not.toHaveBeenCalled();
+  };
+  const textures = scene.textures.length;
+  const system = createBabylonParticleSystem("burst", scene, 16, true) as GPUParticleSystem;
+  system.addColorGradient(0, new Color4(1, 1, 1, 1));
+  system.addColorGradient(1, new Color4(1, 1, 1, 0));
+  system.addSizeGradient(0, 1);
+  system.addSizeGradient(1, 0);
+  await steady();
+  // Its gradient tables are baked as it first plays.
+  const made = scene.textures.length;
+  system._recreateUpdateEffect();
+  expect(scene.textures.length).toBe(made + 2);
+  await steady();
+  system.dispose();
+  expect(scene.textures.length).toBe(textures);
+  await steady();
+  graph.dispose();
+});
+
 it("probes nothing for what leaves the Scene, nor for a particle system's readiness placeholder", async () => {
   const { scene, camera } = host();
   MeshBuilder.CreateBox("kept", {}, scene);
@@ -1048,6 +1116,55 @@ it("probes nothing for what leaves the Scene, nor for a particle system's readin
   RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene);
   graph.render(camera);
   expect(graph.strictReadinessChecks).toBe(before + 1);
+  graph.dispose();
+});
+
+it("asks nothing for a new mesh that draws nothing, until it draws", async () => {
+  const { scene, camera } = host();
+  MeshBuilder.CreateBox("kept", {}, scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  const steady = () => probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera));
+  const before = graph.strictReadinessChecks;
+  // One a frame draws before Babylon announces it (the Scene's mesh count gives it away), and one announced first.
+  const early = new Mesh("early", scene);
+  expect(steady()).toBe(true);
+  const late = new Mesh("late", scene);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(steady()).toBe(true);
+  expect(graph.strictReadinessChecks).toBe(before);
+  // Each is asked before it draws, in the frame it has geometry.
+  for (const [index, mesh] of [early, late].entries()) {
+    MeshBuilder.CreateBox("shape", {}, scene).geometry!.applyToMesh(mesh);
+    const asked = vi.spyOn(scene.defaultMaterial, "isReadyForSubMesh");
+    expect(steady(), `mesh ${index}`).toBe(true);
+    expect(asked.mock.calls.some(([, subMesh]) => subMesh === mesh.subMeshes[0]), `mesh ${index}`).toBe(true);
+    asked.mockRestore();
+  }
+  graph.dispose();
+});
+
+it("asks nothing for a particle system a steady frame spawns, which draws once it is ready, and waits for one elsewhere", async () => {
+  const { scene, camera } = host();
+  MeshBuilder.CreateBox("kept", {}, scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  const system = (name: string) => {
+    const spawned = new ParticleSystem(name, 4, scene);
+    spawned.emitter = new Mesh(`${name} place`, scene);
+    vi.spyOn(spawned, "isReady").mockReturnValue(false);
+    return spawned;
+  };
+  const before = graph.strictReadinessChecks;
+  system("spawned");
+  expect(probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera))).toBe(true);
+  expect(graph.strictReadinessChecks).toBe(before);
+  // A load or a presentation still waits for the systems it adds.
+  const loaded = system("loaded");
+  expect(graph.sceneStrictlyReady(camera)).toBe(false);
+  expect(loaded.isReady).toHaveBeenCalled();
   graph.dispose();
 });
 
@@ -1131,6 +1248,21 @@ it("asks only the meshes a change named in a steady frame, and every mesh otherw
     expect(askedSpawned).not.toHaveBeenCalled();
     expect(scoped()).toBe(settled + 1);
 
+    // Another Material on one mesh asks that mesh alone, before it draws with it.
+    const swapped = new StandardMaterial("swapped", scene);
+    expect(steadyProbe()).toBe(true);
+    const askedSwapped = vi.spyOn(swapped, "isReadyForSubMesh");
+    const beforeSwap = scoped();
+    askedKept.mockClear();
+    spawned.material = swapped;
+    expect(probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera))).toBe(true);
+    expect(askedSwapped).toHaveBeenCalled();
+    expect(askedKept).not.toHaveBeenCalled();
+    expect(scoped()).toBe(beforeSwap + 1);
+    spawned.material = spawnedMaterial;
+    expect(steadyProbe()).toBe(true);
+    const named = scoped();
+
     // A change that can touch any mesh asks them all, also when one that named its meshes came first.
     graph.markReadinessDirty("meshAdded", [spawned]);
     graph.markReadinessDirty("renderSettings");
@@ -1142,7 +1274,7 @@ it("asks only the meshes a change named in a steady frame, and every mesh otherw
     askedKept.mockClear();
     expect(graph.sceneStrictlyReady(camera)).toBe(true);
     expect(askedKept).toHaveBeenCalled();
-    expect(scoped()).toBe(settled + 1);
+    expect(scoped()).toBe(named);
   } finally {
     graph.dispose();
   }
