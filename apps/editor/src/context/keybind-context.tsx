@@ -123,14 +123,17 @@ export function KeybindProvider({
       clearPending();
       // A step that continues no shortcut is handled as a fresh press.
       const candidates = prefix ? [`${prefix} ${pressed}`, pressed] : [pressed];
-      // Nothing to save, a modal, or Play must not fall through to the browser.
+      const typing = keepsNativeEditing(event.target);
+      // Nothing to save or to undo, a modal, or Play must not fall through to the browser. Its own Undo and Redo stay
+      // with the text field being typed in; anywhere else they would change a field that lost focus.
       for (const [commandId, chords] of state.current.bindings) {
-        if (candidates.some((chord) => chords.includes(chord)) && editorCommand(commandId)?.blocksBrowserDefault) event.preventDefault();
+        if (!candidates.some((chord) => chords.includes(chord))) continue;
+        const command = editorCommand(commandId);
+        if (command?.blocksBrowserDefault || (command?.blocksBrowserTextHistory && !typing)) event.preventDefault();
       }
       if (state.current.suspended) return;
       // A three-finger viewport pan must not fire keyboard history.
       if (pointers.size >= 3) return;
-      const typing = keepsNativeEditing(event.target);
       const allowed = (command: EditorCommandDefinition, chord: KeyChord) => {
         if (event.repeat && !command.repeat) return false;
         if (typing) return Boolean(command.allowInTextInput) && chordHasCommandModifier(chord);

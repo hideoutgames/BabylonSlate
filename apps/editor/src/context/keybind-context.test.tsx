@@ -219,6 +219,41 @@ describe("KeybindProvider", () => {
     expect(undo).not.toHaveBeenCalled();
   });
 
+  it("keeps the browser's own text Undo and Redo off their chords outside a text field, also when nothing can be undone", async () => {
+    const undo = vi.fn();
+    const redo = vi.fn();
+    const { rerender } = render(
+      <KeybindProvider>
+        <Command id="editor.undo" run={undo} enabled={false} />
+        <Command id="editor.redo" run={redo} enabled={false} />
+        <input aria-label="Name" />
+      </KeybindProvider>,
+    );
+    expect(fireEvent.keyDown(document.body, ctrl("Z"))).toBe(false);
+    expect(fireEvent.keyDown(document.body, { ...ctrl("Z"), shiftKey: true })).toBe(false);
+    expect(fireEvent.keyDown(document.body, ctrl("Y"))).toBe(false);
+    // The field being typed in keeps the browser's history for its own text.
+    const field = screen.getByRole("textbox", { name: "Name" });
+    expect(fireEvent.keyDown(field, ctrl("Z"))).toBe(true);
+    expect(fireEvent.keyDown(field, ctrl("Y"))).toBe(true);
+    rerender(
+      <KeybindProvider>
+        <Command id="editor.undo" run={undo} />
+        <ModalDialog />
+      </KeybindProvider>,
+    );
+    await screen.findByRole("dialog");
+    expect(fireEvent.keyDown(document.body, ctrl("Z"))).toBe(false);
+    rerender(
+      <KeybindProvider suspended>
+        <Command id="editor.undo" run={undo} />
+      </KeybindProvider>,
+    );
+    expect(fireEvent.keyDown(document.body, ctrl("Z"))).toBe(false);
+    expect(undo).not.toHaveBeenCalled();
+    expect(redo).not.toHaveBeenCalled();
+  });
+
   it("keeps the browser's Save Page action off Save All's chord when nothing saves", async () => {
     const save = vi.fn();
     const { rerender } = render(
