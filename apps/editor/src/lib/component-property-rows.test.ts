@@ -1716,6 +1716,13 @@ describe("Reset of a component that follows a Class's", () => {
     expect(kept).toEqual([]);
   });
 
+  it("brings a Collider Shape's extents and a Custom preset's layers back with the Class's choice", () => {
+    const box = { kind: "box", halfExtents: { x: 1, y: 2, z: 3 } };
+    expect(reset("ColliderComponent", "shape-kind", { shape: { kind: "sphere", radius: 50 } }, { shape: box })).toMatchObject({ own: [], properties: { shape: box } });
+    const custom = { collisionPreset: "custom", layer: 2, mask: 3, overlapMask: 4 };
+    expect(reset("ColliderComponent", "collisionPreset", { collisionPreset: "default", layer: 1, mask: 0xffffffff, overlapMask: 0 }, custom)).toMatchObject({ own: [], properties: custom });
+  });
+
   it("stores the value typed, not the Class's, where the component's own limits make the Class's read differently", () => {
     // The Class's untouched Inner Angle (360) reads as its Outer Angle, 90; the copy's Outer Angle is 180.
     const light = defaultPropertiesFor("Light2DComponent");

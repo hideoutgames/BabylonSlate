@@ -359,9 +359,14 @@ function templatedPropertySections(
     return (typeof value === "number" || typeof value === "boolean") &&
       jsonEqual(rowsWith({ ...template.properties, [property]: value }).get(edited.id)?.value, edited.value);
   };
-  /** What every row of this component reads after a write. */
-  const reads = (property: string, value: unknown, alsoSet?: Readonly<Record<string, unknown>>) =>
-    [...rowsWith(patchInspectorComponentField(component, property, value, alsoSet).properties)].map(([id, row]) => [id, row.value]);
+  /**
+   * What this component reads after a write: every row after a plain value, which may limit another; only the edited one
+   * after a choice that sets others with it (a Collider's Shape its extents), since those are the Class's then.
+   */
+  const reads = (property: string, value: unknown, alsoSet: Readonly<Record<string, unknown>> | undefined, choice: boolean) => {
+    const rows = rowsWith(patchInspectorComponentField(component, property, value, alsoSet).properties);
+    return choice ? rows.get(edited!.id)?.value : [...rows].map(([id, row]) => [id, row.value]);
+  };
   const own = componentPropertySections(actorId, component, (property, value, alsoSet) => {
     // Coupled properties go back together or not at all; a sky's single face is written as it is.
     const coupled = Object.entries(alsoSet ?? {});
@@ -369,7 +374,8 @@ function templatedPropertySections(
       const shares = storedByClass(template, property);
       const alsoShares = alsoSet && Object.fromEntries(coupled.map(([key]) => [key, storedByClass(template, key)]));
       // A property of this component's own can limit what the Class stores (an Inner Angle by its Outer Angle).
-      if (jsonEqual(reads(property, shares, alsoShares), reads(property, value, alsoSet))) return update(property, shares, alsoShares);
+      const choice = alsoSet !== undefined || (typeof value === "object" && value !== null);
+      if (jsonEqual(reads(property, shares, alsoShares, choice), reads(property, value, alsoSet, choice))) return update(property, shares, alsoShares);
     }
     update(property, value, alsoSet);
   }, context);
