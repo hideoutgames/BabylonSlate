@@ -455,6 +455,24 @@ describe("project documents as .hasset", () => {
     expect(service.registry!.getByGuid(sourceGuid)?.path).toBe(sourcePath);
   });
 
+  it("puts a Code asset's source back with it when a dependent scene write fails during a rename", async () => {
+    const { service, storage } = await scaffolded();
+    const source = "export default class Door extends Actor {}\n";
+    await service.saveDocument("code", "assets/Door.code.hasset", { source });
+    await service.saveDocument("scene", MAIN_SCENE_FILE, { ...createDefaultScene(), actors: [createActor("door", "Door", { classId: "Door" })] });
+    const guid = service.guidForPath("assets/Door.code.hasset")!;
+    const write = storage.writeBinary.bind(storage);
+    let fail = true;
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (path, bytes) => {
+      if (path === MAIN_SCENE_FILE && fail) { fail = false; throw new Error("Disk full"); }
+      return write(path, bytes);
+    });
+    await expect(service.renameAsset(guid, "Gate")).rejects.toThrow("Disk full");
+    expect((await storage.readdir("assets")).map((entry) => entry.name).filter((name) => /Door|Gate/.test(name)).sort()).toEqual(["Door.code.hasset", "Door.ts"]);
+    expect(await storage.readText("assets/Door.ts")).toBe(source);
+    expect((await service.loadDocument("code", "assets/Door.code.hasset") as { source: string }).source).toBe(source);
+  });
+
   it.each(["read", "decode"])("rejects a Class %s failure instead of opening an empty graph", async (failure) => {
     const { service, storage } = await scaffolded();
     const path = "assets/Unreadable.class.hasset";

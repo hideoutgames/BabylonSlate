@@ -1,4 +1,4 @@
-import { CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
+import { CODE_ASSET_TYPE, codeSourcePathFor, isClassAssetType, isCodeAssetPath, isStorageNotFound } from "@haptic/core";
 import {
   documentKindForAssetType,
   PROJECT_FILE,
@@ -227,6 +227,14 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
   const plans = await planClassReferenceReplacements(host, replacements, new Set());
   const backups = await backupFiles(host, plans);
   const original = await host.storageFor(before.path).readBinary(before.path);
+  // A Code asset's `.ts` moves with it, so it goes back with it too (a broken asset has none).
+  const sourcePath = isCodeAssetPath(before.path) ? codeSourcePathFor(before.path) : null;
+  const originalSource = sourcePath
+    ? await host.storageFor(before.path).readBinary(sourcePath).catch((error: unknown) => {
+      if (isStorageNotFound(error)) return null;
+      throw error;
+    })
+    : null;
   const projectText = await host.storage.readText(PROJECT_FILE);
   const project = JSON.parse(projectText) as ProjectDocument;
   const settings = replaceClassAssetReferences(project.settings, replacements);
@@ -252,6 +260,7 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
     const moveBack = (from: string, to: string, bytes: Uint8Array) =>
       restore(to, () => (from === to ? storage.writeBinary(to, bytes) : moveStorageFile(storage, from, to, bytes)));
     await moveBack(renamed.path, before.path, original);
+    if (sourcePath && originalSource) await moveBack(codeSourcePathFor(renamed.path), sourcePath, originalSource);
     for (const backup of backups) {
       if (backup.path !== before.path) await restore(backup.path, () => backup.storage.writeBinary(backup.path, backup.bytes));
     }
