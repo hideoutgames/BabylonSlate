@@ -1419,26 +1419,45 @@ function SelectedEdgeSync({ selectedEdgeId }: { selectedEdgeId?: string }) {
   return null;
 }
 
-/** Pans what is selected back into view when the graph gets smaller, as when Compiler Results opens under it. */
+/**
+ * Pans what is selected back into view when the graph gets smaller, as when Compiler Results opens under it, and
+ * back again when the graph has its size back and nobody moved the view in between.
+ */
 function SelectionInViewSync() {
   const { setViewport } = useReactFlow();
   const storeApi = useStoreApi();
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
   const shown = useRef({ width: 0, height: 0 });
+  /** The pan made for smaller views, the size before them and where it left the view. */
+  const moved = useRef<{ pan: { x: number; y: number }; size: { width: number; height: number }; at: { x: number; y: number; zoom: number } } | null>(null);
 
   useLayoutEffect(() => {
     // Hidden behind another tab: it compares with the size it last showed at.
     if (width <= 0 || height <= 0) return;
     const before = shown.current;
     shown.current = { width, height };
-    if (width >= before.width && height >= before.height) return;
     const { nodeLookup, transform: [x, y, zoom] } = storeApi.getState();
+    const last = moved.current;
+    const untouched = last !== null && Math.abs(last.at.x - x) < 0.5 && Math.abs(last.at.y - y) < 0.5 && last.at.zoom === zoom;
+    if (!untouched) moved.current = null;
+    if (width >= before.width && height >= before.height) {
+      if (untouched && width >= last.size.width && height >= last.size.height) {
+        moved.current = null;
+        void setViewport({ x: x + last.pan.x, y: y + last.pan.y, zoom });
+      }
+      return;
+    }
     const boxes = [...nodeLookup.values()]
       .filter((node) => node.selected && node.measured.width && node.measured.height)
       .map((node) => ({ ...node.internals.positionAbsolute, width: node.measured.width!, height: node.measured.height! }));
     const pan = panForSmallerView(boxes, { x, y, zoom }, before, { width, height });
-    if (pan.x !== 0 || pan.y !== 0) void setViewport({ x: x - pan.x, y: y - pan.y, zoom });
+    if (pan.x === 0 && pan.y === 0) return;
+    const at = { x: x - pan.x, y: y - pan.y, zoom };
+    moved.current = untouched
+      ? { pan: { x: last.pan.x + pan.x, y: last.pan.y + pan.y }, size: last.size, at }
+      : { pan, size: before, at };
+    void setViewport(at);
   }, [height, setViewport, storeApi, width]);
 
   return null;

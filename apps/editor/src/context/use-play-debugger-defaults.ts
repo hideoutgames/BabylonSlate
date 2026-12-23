@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { EngineSettings } from "@haptic/vfs";
 import { PLAY_PANEL_HEIGHT, playTools } from "../lib/play-tools";
 
@@ -30,9 +30,16 @@ export function usePlayDebuggerDefaults({
   useEffect(() => setPauseOnPlayState(savedPauseOnPlay), [savedPauseOnPlay]);
   // The debug tools open as they were left.
   const { toolsFullScreen = true, toolsHeight = PLAY_PANEL_HEIGHT.half, statsExpanded = false } = savedDefaults;
-  useEffect(() => playTools.restore({ fullScreen: toolsFullScreen, height: toolsHeight, statsExpanded }), [toolsFullScreen, toolsHeight, statsExpanded]);
+  // While a newer arrangement is still being saved, an older one coming back must not replace it.
+  const savingTools = useRef(0);
+  useEffect(() => {
+    if (savingTools.current === 0) playTools.restore({ fullScreen: toolsFullScreen, height: toolsHeight, statsExpanded });
+  }, [toolsFullScreen, toolsHeight, statsExpanded]);
   useEffect(() => playTools.onArranged((layout) => {
-    void updateDebuggerDefaults({ toolsFullScreen: layout.fullScreen, toolsHeight: layout.height, statsExpanded: layout.statsExpanded });
+    savingTools.current += 1;
+    void updateDebuggerDefaults({ toolsFullScreen: layout.fullScreen, toolsHeight: layout.height, statsExpanded: layout.statsExpanded })
+      .catch(() => {})
+      .finally(() => { savingTools.current -= 1; });
   }), [updateDebuggerDefaults]);
   const savedPostProcessing = typeof appSettings.postProcessingEnabled === "boolean"
     ? appSettings.renderingOverridesEnabled !== true || appSettings.postProcessingEnabled

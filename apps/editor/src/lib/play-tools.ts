@@ -43,6 +43,8 @@ let session: PlayToolsSession | null = null;
 let last: PlayTool = "console";
 const listeners = new Set<() => void>();
 const arranged = new Set<(layout: PlayToolsLayout) => void>();
+/** A height is being dragged: what was kept earlier must not take its place. */
+let dragging = false;
 
 function update(patch: Partial<PlayToolsSnapshot>): void {
   state = { ...state, ...patch };
@@ -103,6 +105,7 @@ export const playTools = {
   },
   /** A dragged height, or the whole screen past the largest. Dragging ends with `arrange`. */
   setHeight(share: number): void {
+    dragging = true;
     if (share > PLAY_PANEL_HEIGHT.max) update({ fullScreen: true });
     else update({ fullScreen: false, height: Math.max(PLAY_PANEL_HEIGHT.min, share) });
   },
@@ -116,6 +119,7 @@ export const playTools = {
   },
   /** Hands the way the tools stand now to whoever keeps it. */
   arrange(): void {
+    dragging = false;
     const { fullScreen, height, statsExpanded } = state;
     for (const listener of arranged) listener({ fullScreen, height, statsExpanded });
   },
@@ -127,6 +131,7 @@ export const playTools = {
   },
   /** The way the tools stood when they were last arranged. */
   restore(layout: Partial<PlayToolsLayout>): void {
+    if (dragging) return;
     const { fullScreen, height, statsExpanded } = { ...state, ...layout };
     if (fullScreen !== state.fullScreen || height !== state.height || statsExpanded !== state.statsExpanded) update({ fullScreen, height, statsExpanded });
   },
@@ -134,6 +139,7 @@ export const playTools = {
   reset(): void {
     session = null;
     last = "console";
+    dragging = false;
     update(INITIAL);
   },
 };

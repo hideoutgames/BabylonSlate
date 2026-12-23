@@ -20,4 +20,4 @@ What to use instead, first match wins:
 - Several values in one sentence: commas, `40 operations, 2 texture samples`.
 - A path through parts: `Hero › Event Tick`.
 
-A dot stays where it is a character of its own: maths (`N·V`, `kg·cm/s²`), a search alias for the dot product, a font's characters. `scripts/dot-separators.test.mjs` fails on any other dot in the text of the apps and packages.
+A dot stays where it is a character of its own: maths (`N·V`, `kg·cm/s²`), a search alias for the dot product, a font's characters. `scripts/dot-separators.test.mjs` fails on any other dot in the text of the apps, the packages and `docs/`, written as a character or as an entity.

@@ -5,11 +5,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import ts from "typescript";
 
-const ROOTS = ["apps", "packages", "engine-extensions", "engine-plugins"];
+const ROOTS = ["apps", "packages", "engine-extensions", "engine-plugins", "docs"];
 const SKIPPED = new Set(["node_modules", "dist", "public", "coverage", ".cache", "cache"]);
-const DOT = /[·•]|&middot;|&bull;|\\00b7|\\2022/iu;
-/** Their dots are characters to search for or to draw. */
+const DOT = /[·•]|&middot;|&bull;|&#0*(?:183|8226);|&#x0*(?:b7|2022);|\\0*b7\b|\\0*2022\b/iu;
+/** Their dots are characters to search for or to draw, or maths. */
 const CHARACTERS = new Set([
+  "docs/scenes/scene-layers.md",
+  "docs/start/units.md",
   "packages/core/src/text2d-layout.ts",
   "packages/scripting-nodes/src/arithmetic-search-aliases.ts",
   "packages/scripting-nodes/src/vector.ts",
@@ -39,7 +41,7 @@ function markupLines(source) {
 
 function dotLines(path, source) {
   if (!DOT.test(source)) return [];
-  return /\.(?:css|html|vue)$/u.test(path) ? markupLines(source) : scriptLines(path, source);
+  return /\.(?:css|html|vue|md)$/u.test(path) ? markupLines(source) : scriptLines(path, source);
 }
 
 async function* sources(directory) {
@@ -47,7 +49,7 @@ async function* sources(directory) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
       if (!SKIPPED.has(entry.name)) yield* sources(path);
-    } else if (/\.(?:tsx?|css|html|vue)$/u.test(entry.name) && !/\.test\.tsx?$/u.test(entry.name)) yield path;
+    } else if (/\.(?:tsx?|css|html|vue|md)$/u.test(entry.name) && !/\.test\.tsx?$/u.test(entry.name)) yield path;
   }
 }
 
@@ -71,5 +73,7 @@ test("a dot counts in shown text and not in comments", () => {
     "const row = <p>{a} · {b}</p>;",
     "const plain = <p>Don't stop</p>; // a · b",
   ].join("\n")), [2, 3, 4]);
+  assert.deepEqual(dotLines("a.tsx", "const row = <p>One &#183; Two &#xB7; Three</p>;"), [1]);
+  assert.deepEqual(dotLines("a.md", "One, two\n\nThree · four\n<!-- five · six -->\nSeven &#8226; eight"), [3, 5]);
   assert.deepEqual(dotLines("a.css", "/* a · b */\n.meta::before { content: \"·\"; }\n.other::before { content: \"\\00b7\"; }"), [2, 3]);
 });
