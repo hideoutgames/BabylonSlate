@@ -1,10 +1,12 @@
 import { CascadedShadowGenerator } from "@babylonjs/core/Lights/Shadows/cascadedShadowGenerator";
+import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine, NullEngineOptions } from "@babylonjs/core/Engines/nullEngine";
+import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
 import { SpotLight } from "@babylonjs/core/Lights/spotLight";
@@ -121,6 +123,21 @@ it("keeps Fast on the lightweight capture pass: no forward view and no water sce
   expect(isMainWaterPass(scene, capturePass)).toBe(false);
   expect(output.getInternalTexture()).toBe(scene.textures.find((texture) => texture.name === "renderTarget:target")!.getInternalTexture());
   view.dispose();
+});
+
+it.each([["sceneLinear", 0.2176], ["displaySpace", 0.5]] as const)("clears a Fast capture with the scene's background once encoded for display (%s)", async (mode, cleared) => {
+  const { engine, scene, view, captures } = host("fast");
+  updateSceneRenderingSettings(scene, { mode: "pbr", effects: { ...DEFAULT_RENDER_EFFECTS, colorPipeline: { mode } } });
+  scene.clearColor = new Color4(0.5, 0.5, 0.5, 1);
+  const colours: number[] = [];
+  const clear = engine.clear.bind(engine);
+  vi.spyOn(engine, "clear").mockImplementation((color, ...rest) => {
+    const into = scene.textures.find((texture) => (texture as RenderTargetTexture).renderTarget === engine._currentRenderTarget);
+    if (color && into?.name.startsWith("renderTarget:target")) colours.push(color.r);
+    clear(color, ...rest);
+  });
+  await untilPublished(scene, view, captures);
+  expect(colours[0]).toBeCloseTo(cleared, 3);
 });
 
 it("renders Full Quality through the forward pipeline with its own scene copy, without disturbing the scene view", async () => {

@@ -309,6 +309,8 @@ class SceneMirrors {
   private stillCandidatesAt = -1;
   private readonly corners = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
   private readonly relativeView = new Matrix();
+  /** The Scene's clear colour in linear space, decoded for each Scene Linear draw. */
+  private readonly linearClear = new Color4();
   private readonly planes = Frustum.GetPlanes(Matrix.Identity());
   private readonly reflectionPlanes = Frustum.GetPlanes(Matrix.Identity());
   private readonly nextViewProjection = new Matrix();
@@ -710,8 +712,10 @@ class SceneMirrors {
     const target = this.ensureTarget(surface, camera, width, height, type);
     if (!target) return false;
     if (!this.mirrorAndCull(surface, camera, target, listed && surface.culledInto === target)) return false;
-    // A view without its own clear colour clears like the scene view does.
-    target.texture.clearColor = this.mode(surface) === "movingActors" ? OPEN : this.scene.clearColor ?? new Color4(0, 0, 0, 1);
+    // Cleared like the scene view: a linear pass with the linear colour, which the view encodes with what it reflects.
+    const clear = this.scene.clearColor ?? new Color4(0, 0, 0, 1);
+    if (linear) clear.toLinearSpaceToRef(this.linearClear, engine.useExactSrgbConversions);
+    target.texture.clearColor = this.mode(surface) === "movingActors" ? OPEN : linear ? this.linearClear : clear;
     // From here render hooks run (its sun maps, its pass): no list culled before stands for a later surface.
     this.listEpoch++;
     // Its own sun maps first: the shadow passes the content follows from on are then those after them.

@@ -872,7 +872,8 @@ export function compileMaterialPlan(
       } else styled.output.connectTo(fragment.rgba);
       outputNodes.push(fragment);
     } else if (plan.domain === "ui") {
-      // (Color, Opacity) times the component's tint and opacity (`OverlayStyleBlock`, white by default).
+      // (Color, Opacity) times the component's tint and opacity (`OverlayStyleBlock`, white by default): the colour is
+      // linear until the output encodes it, so the tint, a display colour, is decoded first.
       const fragment = new UserInterfaceFragmentOutputBlock(`${MATERIAL_BLOCK_PREFIX}_fragment`);
       const style = new OverlayStyleBlock(`${MATERIAL_BLOCK_PREFIX}_overlayStyle`);
       created.push(fragment, style);
@@ -884,7 +885,7 @@ export function compileMaterialPlan(
         tint.connectTo(multiply.right);
         return multiply.output;
       };
-      const color = styled(outputPoint("color", `${MATERIAL_BLOCK_PREFIX}_color`, true), style.rgb, "overlayColor");
+      const color = styled(outputPoint("color", `${MATERIAL_BLOCK_PREFIX}_color`, true), style.linearRgb, "overlayColor");
       const alpha = styled(outputPoint("opacity", `${MATERIAL_BLOCK_PREFIX}_opacity`, false), style.alpha, "overlayAlpha");
       if (plan.blendMode === "multiply") {
         // The linear factor; the output encodes its colour for display once, as any User Interface colour.
@@ -2065,9 +2066,9 @@ function attachSurfaceShading(
       created.push(style, layer);
       if (color) {
         const tint = new MultiplyBlock(`${MATERIAL_BLOCK_PREFIX}_overlayColor`);
-        color.connectTo(tint.left); style.rgb.connectTo(tint.right); tint.output.connectTo(layer.color);
+        color.connectTo(tint.left); style.linearRgb.connectTo(tint.right); tint.output.connectTo(layer.color);
         created.push(tint);
-      } else style.rgb.connectTo(layer.color);
+      } else style.linearRgb.connectTo(layer.color);
       if (opacity) {
         const alpha = new MultiplyBlock(`${MATERIAL_BLOCK_PREFIX}_overlayAlpha`);
         opacity.connectTo(alpha.left); style.alpha.connectTo(alpha.right); alpha.output.connectTo(layer.alpha);
@@ -2079,7 +2080,7 @@ function attachSurfaceShading(
       created.push(style);
       if (color) {
         const tint = new MultiplyBlock(`${MATERIAL_BLOCK_PREFIX}_overlayColor`);
-        color.connectTo(tint.left); style.rgb.connectTo(tint.right); tint.output.connectTo(fragment.rgb);
+        color.connectTo(tint.left); style.linearRgb.connectTo(tint.right); tint.output.connectTo(fragment.rgb);
         created.push(tint);
       }
       if (opacity) {

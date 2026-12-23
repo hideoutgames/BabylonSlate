@@ -14,7 +14,6 @@ import type { FrameGraphRenderContext } from "@babylonjs/core/FrameGraph/frameGr
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
 import type { FrameGraphClearTextureTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/clearTextureTask";
-import { Color4 } from "@babylonjs/core/Maths/math.color";
 import type { Nullable } from "@babylonjs/core/types";
 import type { FrameGraphShadowGeneratorTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/shadowGeneratorTask";
 import { findSceneShadowController } from "./shadow-controller";
@@ -48,7 +47,7 @@ const SHADOW_DRAW: BorrowedDrawPolicy = {
 
 /** What a pass clears as it starts (`ManagedShadowObjectRendererTask.startClear`): a clear task's settings. */
 export type PassStartClear = Pick<FrameGraphClearTextureTask,
-  "color" | "clearColor" | "convertColorToLinearSpace" | "clearDepth" | "clearStencil" | "stencilValue">;
+  "color" | "clearColor" | "clearDepth" | "clearStencil" | "stencilValue">;
 
 /** Official object renderer with the pinned, protected shadow-binding hook exposed. */
 export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTask {
@@ -97,7 +96,6 @@ export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTas
   startClear: PassStartClear | undefined;
   /** The attachments the start clear clears, built as the pass records (as `FrameGraphClearTextureTask` builds them). */
   private startClearLayout: number[] | undefined;
-  private readonly startClearColor = new Color4();
 
   constructor(...args: ConstructorParameters<typeof FrameGraphObjectRendererTask>) {
     super(...args);
@@ -164,11 +162,9 @@ export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTas
   protected override _prepareRendering(context: FrameGraphRenderContext, depthEnabled: boolean): Nullable<number[]> {
     const clear = this.startClear;
     if (clear && this.startClearLayout && (clear.clearColor || clear.clearDepth || clear.clearStencil)) {
-      const color = this.startClearColor.copyFrom(clear.color);
-      if (clear.convertColorToLinearSpace) color.toLinearSpaceToRef(color);
       // A clear honours the depth write mask, which the passes before this one may leave off.
       if (clear.clearDepth) this._frameGraph.engine.setDepthWrite(true);
-      context.clearAttachments(color, this.startClearLayout, !!clear.clearColor, !!clear.clearDepth, !!clear.clearStencil, clear.stencilValue);
+      context.clearAttachments(clear.color, this.startClearLayout, !!clear.clearColor, !!clear.clearDepth, !!clear.clearStencil, clear.stencilValue);
     }
     return super._prepareRendering(context, depthEnabled);
   }

@@ -52,7 +52,7 @@ import {
   type MaterialNodePreviewTarget,
   type MaterialPreviewState,
 } from "@haptic/shader-graph";
-import type { MaterialParameterValue } from "@haptic/core";
+import { DEFAULT_RENDER_EFFECTS, type MaterialParameterValue } from "@haptic/core";
 import {
   useDocumentActions,
   useProjectState,
@@ -210,14 +210,6 @@ export function MaterialEditingProvider({
   const redraw = useCallback(() => {
     if (!frozenRef.current) presenterRef.current?.present({ force: true });
   }, []);
-  useEffect(() => {
-    const host = hostRef.current;
-    if (host) {
-      setSceneRenderSettings(host.scene, renderSettings ?? {});
-      if (!frozen) presenterRef.current?.present({ force: true });
-    }
-  }, [renderSettings, previewSceneEpoch, frozen]);
-
   const finishManualRender = useCallback(() => {
     if (!manualRenderPendingRef.current) return;
     manualRenderPendingRef.current = false;
@@ -346,6 +338,15 @@ export function MaterialEditingProvider({
     if (previewNode && !previewedDocument && functionsReady) setPreviewNode(null);
   }, [functionsReady, previewNode, previewedDocument]);
   const document = previewedDocument ?? sourceDocument;
+  const drawsOnLayer = document?.domain === "ui";
+  useEffect(() => {
+    const host = hostRef.current;
+    if (host) {
+      // A Scene Layer draws over the finished frame, so the project's scene effects never reach its elements.
+      setSceneRenderSettings(host.scene, drawsOnLayer ? { ...renderSettings, effects: DEFAULT_RENDER_EFFECTS } : renderSettings ?? {});
+      if (!frozen) presenterRef.current?.present({ force: true });
+    }
+  }, [renderSettings, drawsOnLayer, previewSceneEpoch, frozen]);
 
   useEffect(() => {
     setSharedEngine(hasContent ? play?.ensureSharedEngine() ?? null : null);

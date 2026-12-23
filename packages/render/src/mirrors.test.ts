@@ -604,6 +604,22 @@ it("draws everything into a Mirror that reflects everything, cleared as the view
   expect(passes.at(-1)![0]).toMatchObject({ meshes: ["wall", "mover", "sky"], clear: [0.2, 0.3, 0.4, 1], blend: null });
 });
 
+it("clears a Scene Linear Mirror with the linear background color, which the view encodes for display once", () => {
+  const { engine, scene, passes, frame } = reflectedPair("everything");
+  Object.defineProperty(engine, "useExactSrgbConversions", { value: true });
+  engine.getCaps().textureHalfFloatRender = true;
+  scene.imageProcessingConfiguration.applyByPostProcess = true;
+  scene.clearColor.set(0.25, 0.5, 0.75, 1);
+  expect(frame()).toEqual(["mirror:mirror"]);
+  // By hand: ((c + 0.055) / 1.055) ^ 2.4.
+  expect(passes.at(-1)![0]!.clear.map((channel) => Math.round(channel * 1e4) / 1e4)).toEqual([0.0509, 0.214, 0.5225, 1]);
+  // The Scene keeps its own, and a view that is not Scene Linear shows it as it is.
+  expect(scene.clearColor.asArray()).toEqual([0.25, 0.5, 0.75, 1]);
+  scene.imageProcessingConfiguration.applyByPostProcess = false;
+  expect(frame()).toEqual(["mirror:mirror"]);
+  expect(passes.at(-1)![0]!.clear).toEqual([0.25, 0.5, 0.75, 1]);
+});
+
 it("draws only the actors that move into a Moving Actors Mirror, over a clear its alpha marks as open", () => {
   const { engine, scene, surface, passes, frame } = reflectedPair("movingActors");
   scene.clearColor.set(0.2, 0.3, 0.4, 1);

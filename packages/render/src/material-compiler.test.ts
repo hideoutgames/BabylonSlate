@@ -891,6 +891,8 @@ describe("material compiler", () => {
     expect(vertex).toMatch(/#ifdef HAPTIC_BATCH mat4 \w+ = mat4\(vec4\(batchWorld0\.x, batchWorld1\.x, batchWorld2\.x, 0\.0\)/);
     expect(fragment).toMatch(/#ifdef HAPTIC_BATCH vec4 (\w+) = v_batchTint; #else vec4 \1 = overlayVisualTint\w*; #endif/);
     expect(vertex).toContain("#ifdef HAPTIC_BATCH flat varying vec4 v_batchTint; #endif");
+    // The surface's colour is linear until the output encodes it, so the tint, a display colour, is decoded first.
+    expect(fragment).toMatch(/vec4 (\w+) = overlayVisualTint\w*; #endif .*vec3 \w+ = toLinearSpace\(\1\.rgb\);/);
     // A world surface binds its own fog and takes no overlay style: it is not a batch's to draw.
     expect(isDrawBatchMaterial(await compiled("world", () => {}, false))).toBe(false);
     // A World Position Offset moves vertices off the mesh's own bounds, which order a batch's draws.
@@ -3449,14 +3451,15 @@ describe("User Interface Materials", () => {
       const blocks = material.attachedBlocks;
       expect(blocks.some((block) => block instanceof HapticLightingBlock || block instanceof SceneFogBlock || block instanceof ImageProcessingBlock)).toBe(false);
       expect(material.compiledShaders).not.toContain("CalcFogFactor(");
-      // Colour and Opacity each times the style's, on the fragment output.
+      // Colour and Opacity each times the style's, on the fragment output; the colour is linear there, so the tint is too.
       const style = blocks.find((block): block is OverlayStyleBlock => block instanceof OverlayStyleBlock)!;
       const output = blocks.find((block): block is FragmentOutputBlock => block instanceof FragmentOutputBlock)!;
       const styledBy = (point: NodeMaterialConnectionPoint) => {
         const multiply = point.connectedPoint?.ownerBlock;
         return multiply instanceof MultiplyBlock ? multiply.right.connectedPoint : null;
       };
-      expect([styledBy(output.rgb), styledBy(output.a)]).toEqual([style.rgb, style.alpha]);
+      expect([styledBy(output.rgb), styledBy(output.a)]).toEqual([style.linearRgb, style.alpha]);
+      expect(material.compiledShaders).toMatch(/ = toLinearSpace\(\w*(?:overlayVisualTint|[tT]int)\w*\.rgb\);/);
     },
   );
 
