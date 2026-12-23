@@ -19,6 +19,7 @@ async function recoverAfterReload(page: Page) {
   await expect(page.getByTestId("homepage")).toBeVisible();
   await page.getByTestId("open-listed-project-TestProject").click();
   await expect(page.getByTestId("recovery-prompt")).toBeVisible();
+  await expect(page.getByTestId("recovery-prompt")).toContainText("Assets created but never saved are not restored");
   await page.getByTestId("recover-journal").click();
   await expect(page.getByTestId("recovery-prompt")).toHaveCount(0);
 }

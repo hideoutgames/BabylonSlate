@@ -16,6 +16,8 @@ import {
   type StrictCandidates, type StrokeArea,
 } from "./shared-outline-occluders";
 
+/** Identities of departed actors are kept up to this many, and up to as many as live actors have. */
+const MIN_COMPACTED_IDENTITIES = 32;
 export const SHARED_OUTLINE_ATTRIBUTE = "hapticOutlineIdentity";
 const SHARED_OUTLINE_MAX_ID = 65_535;
 export const SHARED_OUTLINE_MAX_WIDTH = 8;
@@ -69,6 +71,8 @@ export class SharedOutlineOwner {
   readonly scene: Scene;
   private readonly views = new Set<SharedOutlineView>();
   private readonly identities = new Map<string, number>();
+  /** The keys the views' contributions named at the last `reconcile`; the other identities are of departed actors. */
+  private liveKeys: ReadonlySet<string> = new Set();
   private readonly meshIdentity = new Map<AbstractMesh, number>();
   private readonly sources = new Map<Mesh, SourceRecord>();
   /** Sources admitted by a mask draw rather than a requested target. */
@@ -122,7 +126,7 @@ export class SharedOutlineOwner {
     const fresh: string[] = [];
     for (const key of keys) if (!this.identities.has(key)) fresh.push(key);
     if (fresh.length > this.identityRoom)
-      throw new Error("Shared outline identity capacity (65,535 actor keys over the Scene lifetime) exceeded.");
+      throw new Error("Shared outline identity capacity (65,535 actor keys) exceeded.");
     for (const key of fresh) this.identities.set(key, this.identities.size + 1);
     return fresh;
   }
@@ -134,6 +138,25 @@ export class SharedOutlineOwner {
     }
   }
 
+  /**
+   * Numbers the live keys anew, in their order (the lower identity wins an outline tie), once departed ones hold most
+   * identities, so the style tables follow the actors alive. A mask is read only by the execution of its own task that
+   * drew it, so only a task about to draw its masks calls this: no mask holding an old number is ever read again, and
+   * every other view writes its table again before its own next masks.
+   */
+  releaseDepartedIdentities(): void {
+    if (this.identities.size <= 2 * Math.max(MIN_COMPACTED_IDENTITIES, this.liveKeys.size)) return;
+    const renumbered = new Map<number, number>();
+    const live = [...this.identities].filter(([key]) => this.liveKeys.has(key));
+    this.identities.clear();
+    for (const [key, id] of live) {
+      this.identities.set(key, this.identities.size + 1);
+      renumbered.set(id, this.identities.size);
+    }
+    for (const [mesh, id] of this.meshIdentity) this.meshIdentity.set(mesh, renumbered.get(id)!);
+    this.publishIdentities(this.sources.keys());
+    for (const view of this.views) view.rewriteStyles();
+  }
   /** Validate the complete replacement before mutating live source registrations. */
   reconcile(): void {
     const requested = new Map<AbstractMesh, string>();
@@ -151,7 +174,7 @@ export class SharedOutlineOwner {
       }
     const newKeys = [...keys].filter((key) => !this.identities.has(key));
     if (newKeys.length > this.identityRoom)
-      throw new Error("Shared outline identity capacity (65,535 actor keys over the Scene lifetime) exceeded.");
+      throw new Error("Shared outline identity capacity (65,535 actor keys) exceeded.");
     const next = new Map<AbstractMesh, number>();
     const requiredSources = new Set<Mesh>();
     for (const mesh of requested.keys()) {
@@ -185,8 +208,12 @@ export class SharedOutlineOwner {
     }
     this.meshIdentity.clear();
     for (const [mesh, id] of next) this.meshIdentity.set(mesh, id);
+    this.liveKeys = keys;
+    this.publishIdentities(kept);
+  }
+  private publishIdentities(sources: Iterable<Mesh>): void {
     this.identityRevision++;
-    for (const source of kept) {
+    for (const source of sources) {
       source.instancedBuffers[SHARED_OUTLINE_ATTRIBUTE] = this.identityFor(source);
       for (const instance of source.instances)
         instance.instancedBuffers[SHARED_OUTLINE_ATTRIBUTE] = this.identityFor(instance);
@@ -438,6 +465,8 @@ export class SharedOutlineView {
     }
     return true;
   }
+  /** The next `prepare` writes the tables again: the identities they are indexed by changed. */
+  rewriteStyles(): void { this.preparedRevision = -1; }
   /** Style data changes are independent of graph/material topology. */
   prepare(): void {
     // Only an active prepare records its revision; every activity change bumps it.

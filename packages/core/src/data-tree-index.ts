@@ -17,6 +17,31 @@ export interface DataTreeIndex {
   readonly orderedEntries: readonly DataTreeEntry[];
 }
 
+/**
+ * The Definition an entry without its own takes: that of the nearest ancestor that has one, then the tree's default.
+ * None on an ancestor leaves only that ancestor without values, so the walk passes it. Every resolver of the rule
+ * calls this; `own` may also give an ancestor's effective Definition, which resolves the same.
+ */
+export function inheritedDataDefinition<T>(
+  parent: T | undefined, own: (entry: T) => unknown, parentOf: (entry: T) => T | undefined, treeDefault: string | null,
+): string | null {
+  let entry = parent;
+  for (let depth = 0; entry !== undefined && depth < 256; depth++) {
+    const guid = own(entry);
+    if (typeof guid === "string") return guid;
+    entry = parentOf(entry);
+  }
+  return treeDefault;
+}
+
+/** What a new or inheriting child of `parentId` (null: the tree root) takes. */
+export function inheritedDataTreeDefinition(tree: DataTreeAsset, index: DataTreeIndex, parentId: string | null): string | null {
+  return inheritedDataDefinition(
+    parentId === null ? undefined : index.byId.get(parentId), (entry) => entry.definitionGuid,
+    (entry) => entry.parentId === null ? undefined : index.byId.get(entry.parentId), tree.defaultDefinitionGuid,
+  );
+}
+
 /** Exact name paths and schema inheritance; never mutates or repairs authored data. */
 export function buildDataTreeIndex(tree: DataTreeAsset): { index: DataTreeIndex | null; issues: DataTreeHierarchyIssue[] } {
   const issues: DataTreeHierarchyIssue[] = [];
@@ -84,7 +109,8 @@ export function buildDataTreeIndex(tree: DataTreeAsset): { index: DataTreeIndex 
     if (depth > 128) { addIssue("tree-depth", "Data Trees cannot exceed 128 entry levels.", entry.id); continue; }
     const parentPath = entry.parentId === null ? "" : pathById.get(entry.parentId)!;
     const path = parentPath ? `${parentPath}/${entry.name}` : entry.name;
-    const inherited = entry.parentId === null ? tree.defaultDefinitionGuid : effectiveDefinitionById.get(entry.parentId)!;
+    const parentOf = (child: DataTreeEntry) => child.parentId === null ? undefined : byId.get(child.parentId);
+    const inherited = inheritedDataDefinition(parentOf(entry), (ancestor) => ancestor.definitionGuid, parentOf, tree.defaultDefinitionGuid);
     pathById.set(entry.id, path);
     idByPath.set(path, entry.id);
     effectiveDefinitionById.set(entry.id, entry.definitionGuid === undefined ? inherited : entry.definitionGuid);

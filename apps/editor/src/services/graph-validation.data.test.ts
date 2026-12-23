@@ -169,10 +169,17 @@ describe("Data graph integration", () => {
     })], edges: [] };
     const catalog: DataGraphAssetEntry[] = [{ guid: "tree", name: "Items", type: "DataTree", defaultDefinitionGuid: "weapon", entries: [
       { id: "armor", path: "Armor", parentPath: "", effectiveDefinitionGuid: "armor" },
+      { id: "group", path: "Group", parentPath: "", effectiveDefinitionGuid: null },
+      { id: "plate", path: "Armor/Plate", parentPath: "Armor", effectiveDefinitionGuid: null },
     ] }];
     const current = { ...options, classId: "EditorUtilityObject", dataAssets: catalog };
     const dataErrors = () => validateSerializedGraph(graph, current).filter((entry) => entry.code.startsWith("data."));
     expect(dataErrors()).toEqual([]);
+    // A None parent is passed: its children take the tree default, or the nearest ancestor's Definition.
+    graph.nodes[0]!.data["default:parentPath"] = "Group";
+    expect(dataErrors()).toEqual([]);
+    graph.nodes[0]!.data["default:parentPath"] = "Armor/Plate";
+    expect(dataErrors()).toEqual([expect.objectContaining({ code: "data.definition_mismatch", pinId: "parentPath" })]);
     graph.nodes[0]!.data["default:parentPath"] = "Armor";
     expect(dataErrors()).toEqual([expect.objectContaining({ code: "data.definition_mismatch", pinId: "parentPath" })]);
     graph.nodes[0]!.data["default:parentPath"] = "";

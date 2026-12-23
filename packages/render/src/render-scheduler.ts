@@ -20,6 +20,8 @@ function nowMs(): number {
  * frames back.
  */
 const HELD_THREAD_MS = 500;
+/** The most time a drawn frame is given for the ones before it that were not drawn: `Scene.MaxDeltaTime`, Babylon's own limit. */
+const MAX_FRAME_DELTA_MS = 1000;
 /** The most a held frame leaves the main thread free for, so a suspension read as a held frame costs one short pause. */
 const HELD_THREAD_YIELD_MAX_MS = 1000;
 
@@ -90,6 +92,12 @@ export class RenderScheduler {
   private heldFrames = 0;
   /** Until when frames hold back after a frame held the main thread (`HELD_THREAD_MS`). */
   private heldYieldUntil = 0;
+  /** Engine time since this view's last drawn frame that it sat out (`noteUndrawnFrame`). */
+  private undrawnMs = 0;
+  /** The page was just shown again: the next Engine frame's delta is the time it was hidden. */
+  private resumedPage = false;
+  /** The last gate check was for ready owners, which draw under a loading blocker (`shouldRenderReadyOwners`). */
+  private loadingOwners = false;
   /** Half Rate When Idle; only editor viewports turn it on (`viewport-render-gate.ts`). */
   private idleHalfRate = false;
   /** Activity since the last gate check, which timestamps it on the caller's clock. */
@@ -150,6 +158,7 @@ export class RenderScheduler {
     if (value !== this.paused) {
       this.lastRenderAt = null;
       this.nextRenderAt = null;
+      this.undrawnMs = 0;
       this.forgetHeldThread();
       this.activityPending = true;
     }
@@ -158,6 +167,7 @@ export class RenderScheduler {
 
   setVisible(value: boolean): void {
     if (value !== this.visible) {
+      this.undrawnMs = 0;
       this.forgetHeldThread();
       this.activityPending = true;
     }
@@ -172,6 +182,8 @@ export class RenderScheduler {
       // A hidden page gets no animation frames: the gap is no refresh interval.
       this.lastDisplayFrameAt = null;
       this.display.reset();
+      this.undrawnMs = 0;
+      this.resumedPage = value;
     }
     this.documentVisible = value;
   }
@@ -283,6 +295,7 @@ export class RenderScheduler {
 
   shouldRender(now: number = nowMs(), loadingOwners = false): boolean {
     this.readHeldThread(now);
+    this.loadingOwners = loadingOwners;
     if (this.activityPending) {
       this.activityPending = false;
       this.lastActivityAt = now;
@@ -343,6 +356,31 @@ export class RenderScheduler {
     if (refresh > 0 && Number.isFinite(this.frameCap)) return minDelta <= refresh ? now : now + minDelta;
     const tolerance = this.slotTolerance(minDelta);
     return next !== null && now - next < minDelta - tolerance ? next + minDelta : now + minDelta;
+  }
+
+  /**
+   * An Engine frame of `deltaMs` ended without this view drawing. While the view runs (a frame cap, GPU backpressure or
+   * a load skipped it), its next drawn frame is given that time (`takeFrameDelta`); a view that is paused, not shown,
+   * obstructed, idle or `held` by its owner stands still, so nothing is kept for it.
+   */
+  noteUndrawnFrame(deltaMs: number, held = false): void {
+    const obstructed = (this.obstructed || this.obstructionLeases > 0) && !this.loadingOwners;
+    const runs = !held && !this.paused && this.isShown() && !obstructed &&
+      (this.alwaysRender || this.continuous > 0 || this.dirty);
+    this.undrawnMs = runs ? this.undrawnMs + this.shownDelta(deltaMs) : 0;
+    this.resumedPage = false;
+  }
+
+  /** The time since this view's last drawn frame, for the frame it draws in an Engine frame of `deltaMs`. */
+  takeFrameDelta(deltaMs: number): number {
+    const delta = Math.min(MAX_FRAME_DELTA_MS, this.undrawnMs + this.shownDelta(deltaMs));
+    this.undrawnMs = 0;
+    this.resumedPage = false;
+    return delta;
+  }
+
+  private shownDelta(deltaMs: number): number {
+    return this.resumedPage ? 0 : deltaMs;
   }
 
   /** Whether the view is drawing at half its frame cap: Half Rate When Idle is on and it has been idle long enough. */

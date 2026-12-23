@@ -58,7 +58,8 @@ export type CodegenContext = {
   /**
    * A latent node with an output that waits while its other outputs go on (Move to's On Finished): starts output
    * `pinId`'s chain here as its own wait, which runs it once `expression` (it may `yield`) is true, and returns its name
-   * for `joinOutput`. The entry must be latent (`requestAsync`).
+   * for `joinOutput`. The entry must be latent (`requestAsync`). It ends the block of the node's subject inputs: without
+   * them the chain ends at once and the outputs the node runs after it still run.
    */
   forkOutputIf?(expression: string, pinId: string): string;
   /**

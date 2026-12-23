@@ -552,6 +552,8 @@ export type GraphPasteResult = { nodes: CanvasNode[]; edges?: Edge[]; notice?: s
 const NOTICE_MS = 4000;
 /** A stable default, so the menu and key handlers do not rebuild every render. */
 const NO_HIDDEN_TOOLBAR_ACTIONS: NonNullable<GraphEditorProps["hiddenToolbarActions"]> = [];
+/** One object: XYFlow renders every wire when this changes. */
+const DEFAULT_EDGE_OPTIONS: DefaultEdgeOptions = { type: "default" };
 const REPLACED_WIRE_NOTICE = "Replaced the existing wire. Use a Sequence to run several.";
 /**
  * A pin to connect and the empty canvas (the pane element itself, which also holds the nodes) handle their own
@@ -1542,7 +1544,7 @@ function GraphEditorCanvas({
   onPinSelect,
   nodeTypes: nodeTypesProp,
   edgeTypes,
-  defaultEdgeOptions = { type: "default" },
+  defaultEdgeOptions = DEFAULT_EDGE_OPTIONS,
   nodesDraggable: nodesDraggableProp,
   toolbarExtra,
   selectedAttachmentId = null,
@@ -1965,6 +1967,8 @@ function GraphEditorCanvas({
     proximityInsertionRef.current = null;
     setProximityReplaced(NO_PROXIMITY.replaced);
     lastEmittedRef.current = initialGraph;
+    // Nodes and wires the document leaves alone keep their objects, so only real changes render.
+    const localItems = new Set<unknown>([...graphStateRef.current.nodes, ...graphStateRef.current.edges]);
     setNodes(
       next.nodes.map((node) => {
         const data = {
@@ -1975,31 +1979,27 @@ function GraphEditorCanvas({
         }
         const typeId =
           typeof data.__nodeType === "string" ? data.__nodeType : (node.type ?? "");
+        const type = resolveNodeType(typeId, data, knownTypes);
         return withDragHandle(
-          {
-            id: node.id,
-            type: resolveNodeType(typeId, data, knownTypes),
-            position: node.position,
-            data,
-            selected: node.selected,
-            measured: node.measured,
-            width: node.width,
-            height: node.height,
-          },
+          localItems.has(node) && node.type === type
+            ? revealed(node as CanvasNode)
+            : {
+                id: node.id,
+                type,
+                position: node.position,
+                data,
+                selected: node.selected,
+                measured: node.measured,
+                width: node.width,
+                height: node.height,
+              },
           nodeDragHandle,
         );
       }),
     );
     setEdges(
-      toFlowEdges(
-        next.edges.map((edge) => ({
-          id: edge.id,
-          source: edge.source,
-          target: edge.target,
-          ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
-          ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
-          ...(edge.type ? { type: edge.type } : {}),
-        })),
+      next.edges.map((edge) =>
+        localItems.has(edge) ? revealed(edge as Edge) : toFlowEdges([edge as GraphDocument["edges"][number]])[0]!,
       ),
     );
   }, [initialGraph, knownTypes, nodeDragHandle, signatureOf]);

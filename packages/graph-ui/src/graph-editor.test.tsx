@@ -1,5 +1,5 @@
 import { act, fireEvent, render, cleanup, screen, waitFor } from "@testing-library/react";
-import { useReactFlow, useStore, useStoreApi } from "@xyflow/react";
+import { BezierEdge, useReactFlow, useStore, useStoreApi, type EdgeProps } from "@xyflow/react";
 import { StrictMode, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ColorPaletteProvider, DRAG_ARM_MS, EditorReadOnlyContext, TagProvider, setGestureTiming } from "@haptic/editor-kit";
@@ -2050,6 +2050,30 @@ describe("GraphEditor", () => {
       act(() => dragHandle(source, { x: 522, y: 22 }, { x: 555, y: 22 }));
       expect(second.queryByTestId("node-palette-body")).toBeNull();
       expect(onChange.mock.calls.at(-1)?.[0].edges).toEqual([]);
+    } finally {
+      restoreLayout();
+    }
+  });
+
+  it("renders no wire when its host renders it again unchanged", async () => {
+    const restoreLayout = stubMeasuredGraphLayout();
+    try {
+      let wires = 0;
+      // Not memoized, so it renders whenever the canvas renders its wire.
+      const edgeTypes = {
+        default: (props: EdgeProps) => {
+          wires += 1;
+          return <BezierEdge {...props} />;
+        },
+      };
+      const initialGraph = graphWithWiredPins();
+      const editor = () => <GraphEditor initialGraph={initialGraph} edgeTypes={edgeTypes} />;
+      const view = render(editor());
+      await waitFor(() => expect(wires).toBeGreaterThan(0));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+      wires = 0;
+      await act(async () => view.rerender(editor()));
+      expect(wires).toBe(0);
     } finally {
       restoreLayout();
     }

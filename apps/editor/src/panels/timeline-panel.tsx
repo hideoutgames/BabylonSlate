@@ -92,6 +92,7 @@ import {
   timelineTrackProblemText,
   type TimelinePropertyContext,
 } from "../lib/timeline-property-catalog";
+import { usePreviewLoopActive } from "../lib/preview-loop";
 import { useTimelinePlayheadTime } from "../lib/timeline-playhead";
 import { laneSelection, timelineRowStructure, timelineRowValues, trackKeyRefs, type TimelineRowModel } from "../lib/timeline-rows";
 import {
@@ -165,6 +166,9 @@ function TransportButton({ label, shortcut, onClick, disabled, children, testId 
 export function TimelinePanel(_props: IDockviewPanelProps) {
   void _props;
   const { scene, clips, clip, commitClip, tools, proxies } = useTimelineClip();
+  // Not the window's own visibility: the Viewport previews the clip while another window covers the Timeline, and a
+  // phone shows one window at a time.
+  const shown = usePreviewLoopActive();
   if (!scene || !clip) {
     return <PanelFrame>
       <Empty className="h-full gap-3 p-4" data-testid="scene-timeline-panel">
@@ -176,16 +180,18 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
       </Empty>
     </PanelFrame>;
   }
-  return <ClipTimeline key={clip.id} scene={scene} clip={clip} commitClip={commitClip} tools={tools} proxies={proxies} />;
+  return <ClipTimeline key={clip.id} scene={scene} clip={clip} commitClip={commitClip} tools={tools} proxies={proxies} shown={shown} />;
 }
 
-function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
+function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }: {
   scene: SerializedScene;
   clip: SerializedTimelineClip;
   commitClip: (clip: SerializedTimelineClip) => void;
   tools: ReturnType<typeof useSceneTools>;
   /** A clip asset's: every row is a proxy, kept while the proxy exists. */
   proxies?: boolean;
+  /** The document is in front and no game covers the editor: playback runs only then. */
+  shown: boolean;
 }) {
   const session = useEditorSessionState();
   const keybinds = useKeybindings();
@@ -237,8 +243,10 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Everything but the playhead's values: a playhead move only fills those in.
-  const rowStructure = useMemo(() => timelineRowStructure({
+  // Everything but the playhead's values: a playhead move only fills those in, and an edit
+  // (each move of a dragged key is one) replaces only the rows it changes.
+  const previousStructure = useRef<readonly TimelineRowModel[]>([]);
+  const rowStructure = useMemo(() => previousStructure.current = timelineRowStructure({
     scene,
     clip,
     collapsed,
@@ -246,20 +254,19 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
     actorName,
     context: { graphs: property.graphs, parentOf: property.parentOf },
     assetName,
-  }), [scene, clip, collapsed, filter, actorName, property, assetName]);
+  }, previousStructure.current), [scene, clip, collapsed, filter, actorName, property, assetName]);
   const rowById = useMemo(() => new Map(rowStructure.map((row) => [row.id, row])), [rowStructure]);
   // Rows whose value at the playhead is unchanged keep their identity.
-  const valuedRows = useRef<{ structure: readonly TimelineRowModel[]; rows: readonly TimelineRowModel[] } | null>(null);
-  const rows = useMemo(() => {
-    const previous = valuedRows.current?.structure === rowStructure ? valuedRows.current.rows : undefined;
-    const next = timelineRowValues(rowStructure, time, assetName, previous);
-    valuedRows.current = { structure: rowStructure, rows: next };
-    return next;
-  }, [assetName, rowStructure, time]);
+  const previousRows = useRef<readonly TimelineRowModel[]>([]);
+  const rows = useMemo(
+    () => previousRows.current = timelineRowValues(rowStructure, time, assetName, previousRows.current),
+    [assetName, rowStructure, time],
+  );
 
-  // Playback previews the clip at its Play Rate; it stops at the end unless Loop is on.
+  // Playback previews the clip at its Play Rate; it stops at the end unless Loop is on. Behind
+  // another document or a game it only waits, and goes on from the same time once shown.
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || !shown) return;
     let frame = 0;
     let last = performance.now();
     if (playhead.get() >= clipRef.current.length) playhead.set(0);
@@ -279,7 +286,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [looping, playhead, playing]);
+  }, [looping, playhead, playing, shown]);
 
   const selectedTrackRefs = useCallback((): TrackKeyRef[] =>
     [...selection].map((id) => keyRefFromId(id)).map((ref) => ({ trackId: ref.rowId, keyId: ref.keyId })), [selection]);
@@ -663,7 +670,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
   }, []);
 
   const parentOf = property.parentOf;
-  const laneRowCache = useRef(new Map<string, { row: TimelineRowModel; keyed: boolean; pending: boolean; touch: boolean; lane: KeyframeTimelineTrackRow }>());
+  const laneRowCache = useRef(new Map<string, { row: TimelineRowModel; keyed: boolean; pending: boolean; touch: boolean; parentOf: typeof parentOf; lane: KeyframeTimelineTrackRow }>());
   const laneRows = useMemo(() => {
     const laneRow = (row: TimelineRowModel, keyed: boolean, pending: boolean): KeyframeTimelineTrackRow => {
       if (row.id === TIMELINE_EVENTS_ROW_ID) {
@@ -726,16 +733,16 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
       };
     };
     const cache = laneRowCache.current;
-    const next = new Map<string, { row: TimelineRowModel; keyed: boolean; pending: boolean; touch: boolean; lane: KeyframeTimelineTrackRow }>();
+    const next: typeof cache = new Map();
     const lanes = rows.map((row) => {
       const keyed = row.eventTrack
         ? Boolean(timelineEventKeyAt(row.eventTrack, time, clip.frameRate))
         : row.track ? Boolean(timelineKeyAt(row.track, time, clip.frameRate)) : false;
       const pending = row.kind === "track" && !row.eventTrack && unkeyed.has(row.id);
       const cached = cache.get(row.id);
-      const entry = cached && cached.row === row && cached.keyed === keyed && cached.pending === pending && cached.touch === touch
+      const entry = cached && cached.row === row && cached.keyed === keyed && cached.pending === pending && cached.touch === touch && cached.parentOf === parentOf
         ? cached
-        : { row, keyed, pending, touch, lane: laneRow(row, keyed, pending) };
+        : { row, keyed, pending, touch, parentOf, lane: laneRow(row, keyed, pending) };
       next.set(row.id, entry);
       return entry.lane;
     });

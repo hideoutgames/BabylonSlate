@@ -87,7 +87,7 @@ While a Simulation runs, or while Play is stopped at a breakpoint or error ([Sto
 Haptic records your edits as you work. If the app closes before you save, you can get them back:
 
 - In the Project Browser, **Recover Previous Session?** offers **Recover** and **Dismiss**.
-- In the editor, **Recover Unsaved Edits?** opens before you can edit and offers **Recover Edits** and **Discard**. Until you choose, nothing is saved, auto-save included; saving resumes as soon as you do.
+- In the editor, **Recover Unsaved Edits?** opens before you can edit and offers **Recover Edits** and **Discard**. It says what comes back: edits to saved assets are restored, and assets created but never saved are not. Until you choose, nothing is saved, auto-save included; saving resumes as soon as you do.
 
 Recovered edits are replayed onto your saved files. If a document changed after the project opened (for example, you edited it before choosing), **Replace Changes Since Opening?** lists it: **Recover Edits** replaces those changes with the recovered edits, and **Cancel** goes back to the choice. A document saved since the project opened can't be recovered, and its edits from the last session are discarded. Edits to a document whose file was deleted since, for example by a pull or another app, can't be recovered either: **Recover Edits** discards them, and you are not asked about them again.
 

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { buildDataTreeIndex, createDataTreeEntry, isDataTreeAsset, structFieldKey, type DataTreeAsset, type DataTreeEntry, type DataTreeIndex } from "@haptic/core";
+import { buildDataTreeIndex, createDataTreeEntry, inheritedDataTreeDefinition, isDataTreeAsset, structFieldKey, type DataTreeAsset, type DataTreeEntry, type DataTreeIndex } from "@haptic/core";
 import {
   createDataEntryForDefinition, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, reconcileDataEntry,
   validateDataDefinition, validateDataEntry, type DataValidationIssue,
@@ -143,7 +143,7 @@ function useDataTreeState() {
     let id = "";
     const updatedIndex = await changeTree((current, currentIndex) => {
       if (parentId && !currentIndex.byId.has(parentId)) throw new Error("The parent entry is no longer available.");
-      const guid = parentId ? currentIndex.effectiveDefinitionById.get(parentId) ?? null : current.defaultDefinitionGuid;
+      const guid = inheritedDataTreeDefinition(current, currentIndex, parentId);
       const definition = guid ? definitions.get(guid) : undefined;
       if (guid && !definition) throw new Error("Restore or change the inherited Data Definition before adding an entry.");
       const name = uniqueName(currentIndex, parentId, "New Entry");

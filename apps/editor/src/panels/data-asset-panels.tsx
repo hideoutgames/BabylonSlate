@@ -465,10 +465,11 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
 }
 
 function definitionSource(state: TreeState, entry: DataTreeEntry): string {
-  if (entry.definitionGuid !== undefined) return entry.definitionGuid === null ? "No Definition (Branch Override)" : "Entry Override";
+  if (entry.definitionGuid !== undefined) return entry.definitionGuid === null ? "No Definition (This Entry Only)" : "Entry Override";
+  // None on an ancestor is passed, as `inheritedDataDefinition` resolves it.
   let ancestor = entry.parentId ? state.index?.byId.get(entry.parentId) : undefined;
   while (ancestor) {
-    if (ancestor.definitionGuid !== undefined) return `Inherited From ${state.index?.pathById.get(ancestor.id)}`;
+    if (typeof ancestor.definitionGuid === "string") return `Inherited From ${state.index?.pathById.get(ancestor.id)}`;
     ancestor = ancestor.parentId ? state.index?.byId.get(ancestor.parentId) : undefined;
   }
   return "Inherited From Tree Default";
@@ -520,7 +521,7 @@ export function DataTreeValuesPanel(_props: IDockviewPanelProps) {
       <div className="flex flex-col gap-1 px-2 py-1.5">
         <div className="flex items-center gap-1">
           <DefinitionButton label="Entry Definition" assigned={Boolean(definition)} name={definition?.name ?? (effective ? "Missing Definition" : "None")} disabled={readOnly || actions.busy} onClick={() => setDefinitionPicker(true)} />
-          {entry.definitionGuid !== undefined ? <Button variant="ghost" size="sm" className={TOUCH_ACTION} disabled={readOnly || actions.busy} onClick={() => void actions.run(() => state.setEntryDefinition(entry.id, undefined))}>Use Parent Definition</Button> : null}
+          {entry.definitionGuid !== undefined ? <Button variant="ghost" size="sm" className={TOUCH_ACTION} disabled={readOnly || actions.busy} onClick={() => void actions.run(() => state.setEntryDefinition(entry.id, undefined))}>Use Inherited Definition</Button> : null}
         </div>
         <p className="text-xs text-muted-foreground">{definitionSource(state, entry)}</p>
       </div>

@@ -146,7 +146,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       shaderLanguage: ShaderLanguage.GLSL,
       onError: this.compileFailure.for(`${name} Tiles`),
     });
-    this.onBeforeTaskExecute.add(() => this.sync(true));
+    this.onBeforeTaskExecute.add(() => { this.view.owner.releaseDepartedIdentities(); this.sync(true); });
   }
   /** Whether every group the view has active has its targets here; when not, the graph must be built again. */
   coversActiveGroups(): boolean {

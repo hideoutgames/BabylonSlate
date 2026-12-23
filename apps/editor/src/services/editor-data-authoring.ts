@@ -1,5 +1,6 @@
 import {
   buildDataTreeIndex,
+  inheritedDataTreeDefinition,
   createDataTreeAsset,
   createDataTreeEntry,
   type DataTreeIndex,
@@ -277,7 +278,7 @@ export function createEditorDataAuthoringApi(
       validatedValues(args.values);
       return edit(host, registry, indexed(registry, args.reference), check, (current, index) => {
         const parent = parentId(index, args.parentPath);
-        const effective = args.definition === undefined ? parent === null ? current.defaultDefinitionGuid : index.effectiveDefinitionById.get(parent)! : args.definition;
+        const effective = args.definition === undefined ? inheritedDataTreeDefinition(current, index, parent) : args.definition;
         const schemas = schemasFor(host);
         let entry: DataTreeEntry;
         if (effective === null) {

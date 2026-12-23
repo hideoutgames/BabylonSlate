@@ -67,6 +67,38 @@ describe("SceneScript and SceneLayerScript", () => {
     runtime.stop();
   });
 
+  it("applies a Scene's Script Set Gravity on Self to the world, as on a Scene reference", async () => {
+    const registry = createDefaultNodeRegistry();
+    const make = (id: string, typeId: string, properties: Record<string, unknown> = {}): GraphNode =>
+      ({ id, typeId, position: { x: 0, y: 0 }, properties, pins: registry.get(typeId)!.pins(properties) });
+    const classId = sceneAssetClassId("level-1");
+    const compiled = compileGraph({
+      id: "event-graph", kind: "event",
+      nodes: [
+        make("begin", "flow.event.beginPlay"),
+        make("set", "variables.set", {
+          variableName: "Gravity", typeId: "vec3", implicitSelf: true, classId: "Scene", propertyKey: "gravity",
+          "default:value": { x: 0, y: 12, z: 0 },
+        }),
+      ],
+      edges: [{ id: "x", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "set", targetPinId: "execIn" }],
+    }, { assetGuid: classId, registry });
+    const level = scene("Level1");
+    level.actors = [createActor("ball", "Ball", { components: [
+      { id: "rb-ball", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1, gravityScale: 1 } },
+      { id: "col-ball", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } },
+    ] })];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, gravity: [0, -4, 0], playScene: level, playSceneGuid: "level-1" });
+    await runtime.loadScripts([{ classId, parentClassId: "Scene", assetGuid: "level-1", source: compiled.source, anchors: compiled.anchors, entryPoints: compiled.entryPoints }]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    for (let index = 0; index < 45; index += 1) runtime.tick();
+    expect(runtime.getWorld().currentScene!.getVariable("gravity")).toEqual({ x: 0, y: 12, z: 0 });
+    // The world's gravity follows: the body rises.
+    expect(runtime.getWorld().findActor("ball")!.transform.position.y).toBeGreaterThan(0);
+    runtime.stop();
+  });
+
   it("delivers touches and the cursor to a Scene's script", async () => {
     const classId = sceneAssetClassId("level-1");
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene("Level1"), playSceneGuid: "level-1" });

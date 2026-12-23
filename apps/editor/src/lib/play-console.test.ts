@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { playConsoleCommands, playConsoleCompletionContext } from "./play-console";
 
 describe("playConsoleCommands", () => {
@@ -40,5 +40,23 @@ describe("playConsoleCommands", () => {
     expect(context.actors).toEqual(["Hero", "hero-guid"]);
     expect(context.commands).toContain("changescene");
     expect(context.commands).toContain("pause");
+  });
+
+  it("lists a repeated name once whatever its letter case, comparing each name a fixed number of times", () => {
+    const list = (count: number) => {
+      const lower = vi.spyOn(String.prototype, "toLowerCase");
+      const { actors } = playConsoleCompletionContext({
+        commands: [],
+        inspectNodes: [
+          ...Array.from({ length: count }, (_, i) => ({ kind: "actor", label: `Enemy ${i}`, id: `guid-${i}` })),
+          { kind: "actor", label: " enemy 0 ", id: "GUID-0" },
+        ],
+      });
+      const calls = lower.mock.calls.length;
+      lower.mockRestore();
+      return { actors, calls };
+    };
+    expect(list(2).actors).toEqual(["Enemy 0", "guid-0", "Enemy 1", "guid-1"]);
+    expect(list(400).calls).toBeLessThan(5 * list(100).calls);
   });
 });

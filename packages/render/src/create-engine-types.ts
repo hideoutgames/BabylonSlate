@@ -215,7 +215,7 @@ export interface EngineHandle {
   /** Existing gizmos/selection overlay adapted to exact runtime identities. */
   attachRuntimeTransformTools: (options: RuntimeTransformToolsOptions) => RuntimeTransformTools;
   scalabilityStatus: () => ScalabilityAcknowledgement | undefined;
-  /** Accounted GPU vertex+index bytes for this Scene's GLB cache. */
+  /** Accounted GPU vertex+index bytes of this Scene's geometries and GLB cache; walks them all. */
   accountedGeometryBytes: () => number;
   /** Editor camera, gizmos, grid, outline and scene sync; null in Play views. */
   editor: EditorTools | null;

@@ -653,8 +653,8 @@ export function variableAccessPaletteNodes(
           propertyKey: variable.propertyKey,
           ...(api.forwardComponentClassId ? { forwardComponentClassId: api.forwardComponentClassId } : {}),
         },
-        // A Class extending a default actor reads and writes its wrappers on Self.
-        implicitSelf: api.forwardComponentClassId !== undefined && callImplicitSelf(api.classId, options),
+        // A Class reads and writes the engine variables it inherits on Self, a default actor's wrappers included.
+        implicitSelf: callImplicitSelf(api.classId, options),
         getOnly: variable.getOnly === true,
       });
     }

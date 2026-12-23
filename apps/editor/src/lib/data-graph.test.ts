@@ -22,7 +22,8 @@ describe("Data Tree graph catalog and Inspector", () => {
     const changed = collectDataGraphAssets(assets, [{ ref: { path: assets[0]!.path }, content: {
       defaultDefinitionGuid: "weapon", entries: entries.map((entry) => entry.id === "weapons" ? { ...entry, name: "Equipment", definitionGuid: null } : entry),
     } }]);
-    expect(changed[0]?.entries[1]).toMatchObject({ id: "sword", path: "Equipment/Sword", effectiveDefinitionGuid: null });
+    expect(changed[0]?.entries[1]).toMatchObject({ id: "sword", path: "Equipment/Sword", effectiveDefinitionGuid: "weapon" });
+    expect(changed[0]?.entries[0]).toMatchObject({ id: "weapons", effectiveDefinitionGuid: null });
     expect(collectDataGraphAssets(assets, [{ ref: { path: assets[0]!.path }, content: { defaultDefinitionGuid: null, entries: [{ ...entries[0], parentId: "sword" }, entries[1]] } }])[0]?.invalid).toBe(true);
   });
 

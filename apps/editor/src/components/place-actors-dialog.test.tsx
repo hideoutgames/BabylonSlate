@@ -5,6 +5,7 @@ import { resolveActorTypeVisual, setTouchUi } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
+import * as placeActors from "../lib/place-actors";
 import type { PlaceActorItem } from "../lib/place-actors";
 import { PlaceActorsDialog } from "./place-actors-dialog";
 
@@ -64,6 +65,22 @@ afterEach(() => {
 });
 
 describe("PlaceActorsDialog in a Scene", () => {
+  it("renders no row on a hover, and only the rows a new choice changes", () => {
+    // Called once per row render.
+    const renders = vi.spyOn(placeActors, "visualForPlaceActor");
+    onTestFinished(() => renders.mockRestore());
+    render(<Harness />);
+    type("light");
+    const description = () => screen.getByTestId("place-actors-description").textContent;
+    const before = description();
+    renders.mockClear();
+    fireEvent.pointerEnter(screen.getByTestId("place-actors-item-light-spot"), { pointerType: "mouse" });
+    expect(description()).not.toBe(before);
+    expect(renders).not.toHaveBeenCalled();
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    expect(renders.mock.calls.map(([item]) => item.id)).toEqual(["light-point", "light-directional"]);
+  });
+
   it("shows every built-in actor at once and places the one pressed", () => {
     const onPlace = vi.fn();
     render(<Harness onPlace={onPlace} />);

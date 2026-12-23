@@ -1,9 +1,11 @@
-import { installAssetBytes } from "@haptic/assets";
+import { installAssetBytes, normalizeModelPayload } from "@haptic/assets";
+import { AnimatorAvatar } from "@babylonjs/core/Animations/animatorAvatar";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import type { MorphTargetManager } from "@babylonjs/core/Morph/morphTargetManager";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { encodeGlbJsonBin, splitGlbJsonBin } from "@haptic/assets";
@@ -27,7 +29,9 @@ import {
 import { SCENE_SHADER_WARM_TIMEOUT_MS, SCENE_THREAD_HELD_BUDGET_MS } from "./stall-deadline";
 import { installTimerClock } from "./virtual-clock-test-fixtures";
 import {
+  encodeMorphTriangleGlb,
   encodeParentedAnimatedTriangleGlb,
+  encodeSkinnedRigGlb,
   encodeTranslatedTetrahedronGlb,
   encodeTriangleGlb,
   encodeUvSphereGlb,
@@ -488,6 +492,139 @@ describe("beginSlotModelAnimLoad", () => {
     expect(warn).toHaveBeenCalled();
     expect(String(warn.mock.calls[0]?.join(" "))).toMatch(/model-bad/i);
     warn.mockRestore();
+  });
+});
+
+describe("Animations retargeted from another Model", () => {
+  const handles: Array<ReturnType<typeof createTestEngine>> = [];
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const { scene, engine } of handles.splice(0)) { scene.dispose(); engine.dispose(); }
+  });
+
+  const CLIPS = ["clip0", "clip1"];
+
+  function host(target = encodeSkinnedRigGlb([], 0.1), source = encodeSkinnedRigGlb(CLIPS, 0.13), clipNames = CLIPS) {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const { scene } = handle;
+    const retarget = vi.spyOn(AnimatorAvatar.prototype, "retargetAnimationGroup");
+    const binding = createSnapshotSceneBinding();
+    binding.modelSources = new Map([["source", installAssetBytes(source)], ["model", installAssetBytes(target)]]);
+    binding.retargetAnimationLoads = new Map([["model", clipNames.map((clipName) => ({
+      animationGuid: `animation-${clipName}`, clipName, sourceModelGuid: "source",
+    }))]]);
+    return {
+      scene, binding, retarget,
+      setImportScale: (importScale: number) => { binding.modelPayloads = new Map([["model", normalizeModelPayload({ importScale })]]); },
+      spawn: async (slot: number) => {
+        const root = createModelActorRoot(scene, `actor-${slot}`);
+        await beginSlotModelAnimLoad(scene, binding, slot, "model", binding.modelSources!.get("model")!, root);
+        return root;
+      },
+      despawn: (slot: number, root: Mesh) => { invalidateSlotAnimLoad(binding, slot); root.dispose(); },
+      /** Every channel of the slot's clips: clip, node, property and keys. */
+      channels: (slot: number) => binding.slotPoseClips!.get(slot)!.flatMap((clip) => clip.channels.map((channel) => ({
+        clip: clip.clipAssetGuid, range: [clip.from, clip.to], node: (channel.binding.target as TransformNode).name,
+        path: channel.path.join("."), values: [...channel.track.values], rest: [...channel.rest],
+      }))),
+    };
+  }
+
+  const bone = (root: Mesh, name: string) => root.getChildTransformNodes(false).find((node) => node.name === name)!;
+
+  it("retargets each clip once per Model, and binds it to every instance's own bones", async () => {
+    const { scene, binding, retarget, spawn, despawn, channels } = host();
+    const first = await spawn(1);
+    expect(retarget).toHaveBeenCalledTimes(CLIPS.length);
+    const second = await spawn(2);
+    expect(retarget).toHaveBeenCalledTimes(CLIPS.length);
+
+    expect(channels(1)).toHaveLength(CLIPS.length * 4);
+    expect(channels(2)).toEqual(channels(1));
+    // Only the live instances' groups are the Scene's.
+    expect(scene.animationGroups).toHaveLength(CLIPS.length * 2);
+    for (const [slot, root] of [[1, first], [2, second]] as const) {
+      for (const clip of binding.slotPoseClips!.get(slot)!)
+        for (const channel of clip.channels) expect((channel.binding.target as TransformNode).isDescendantOf(root)).toBe(true);
+    }
+
+    const rest = bone(first, "bone2").rotationQuaternion!.clone();
+    const clips = binding.slotPoseClips!.get(2)!;
+    applyPoseClip(poseRigFor(clips), clips[0]!, clips[0]!.to);
+    expect(bone(first, "bone2").rotationQuaternion!.equalsWithEpsilon(rest, 1e-6)).toBe(true);
+    expect(bone(second, "bone2").rotationQuaternion!.equalsWithEpsilon(rest, 0.1)).toBe(false);
+
+    // The instance that was retargeted onto goes first; the later ones keep the clips it left.
+    const expected = channels(1);
+    despawn(1, first);
+    expect(scene.animationGroups).toHaveLength(CLIPS.length);
+    await spawn(3);
+    expect(retarget).toHaveBeenCalledTimes(CLIPS.length);
+    expect(channels(3)).toEqual(expected);
+    despawn(2, second);
+    for (const clip of binding.slotPoseClips!.get(3)!) expect(clip.channels.length).toBeGreaterThan(0);
+  });
+
+  it("retargets onto an instance whose nodes are not the ones the kept clips were made for", async () => {
+    const { scene, binding, retarget, spawn, channels } = host();
+    await spawn(1);
+    const lease = acquireGlbContainer(scene, "model", binding.modelSources!.get("model")!);
+    // Every later instance lists one node more, ahead of the others.
+    (await lease.load).transformNodes.unshift(new TransformNode("extra", scene));
+    lease.release();
+    await spawn(2);
+    expect(retarget).toHaveBeenCalledTimes(CLIPS.length * 2);
+    expect(channels(2)).toEqual(channels(1));
+    await spawn(3);
+    expect(retarget).toHaveBeenCalledTimes(CLIPS.length * 2);
+    expect(channels(3)).toEqual(channels(1));
+  });
+
+  it("retargets again for another Import Scale, which positions are relative to", async () => {
+    const shared = host();
+    await shared.spawn(1);
+    shared.setImportScale(2);
+    await shared.spawn(2);
+    const alone = host();
+    alone.setImportScale(2);
+    await alone.spawn(1);
+    expect(shared.channels(2)).toEqual(alone.channels(1));
+    expect(shared.channels(2)).not.toEqual(shared.channels(1));
+  });
+
+  it.each<[string, string, () => Uint8Array]>([
+    ["source", "source", () => encodeSkinnedRigGlb(CLIPS, 0.13, 70)],
+    ["target", "model", () => encodeSkinnedRigGlb([], 0.3)],
+  ])("retargets again once the %s Model's file is replaced", async (_name, guid, replacement) => {
+    const shared = host();
+    await shared.spawn(1);
+    const before = shared.channels(1);
+    shared.binding.modelSources = new Map([...shared.binding.modelSources!, [guid, installAssetBytes(replacement())]]);
+    await shared.spawn(2);
+    const alone = guid === "source" ? host(undefined, replacement()) : host(replacement());
+    await alone.spawn(1);
+    expect(shared.channels(2)).toEqual(alone.channels(1));
+    expect(shared.channels(2)).not.toEqual(before);
+    // The live instance of the replaced file keeps what it plays.
+    expect(shared.channels(1)).toEqual(before);
+  });
+
+  it("remembers a clip that binds nothing", async () => {
+    const { binding, retarget, spawn } = host(encodeTriangleGlb());
+    await spawn(1);
+    await spawn(2);
+    expect(retarget).toHaveBeenCalledTimes(CLIPS.length);
+    expect(binding.slotPoseClips!.get(2)).toEqual([]);
+  });
+
+  it("sizes a later instance's morph shader as the first one's, so both draw with one variant", async () => {
+    const split = splitGlbJsonBin(encodeMorphTriangleGlb())!;
+    (split.json.nodes as Array<{ name?: string }>)[0]!.name = "part";
+    const { spawn } = host(encodeGlbJsonBin(split.json, split.bin), encodeParentedAnimatedTriangleGlb("Idle"), ["Idle"]);
+    const morphs = (root: Mesh): MorphTargetManager => visualMeshes(root).find((mesh) => mesh.morphTargetManager)!.morphTargetManager!;
+    expect(morphs(await spawn(1)).numMaxInfluencers).toBe(2);
+    expect(morphs(await spawn(2)).numMaxInfluencers).toBe(2);
   });
 });
 

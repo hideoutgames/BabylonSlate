@@ -42,6 +42,7 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
     registryEpoch: 1,
     encodingTextures: new Set<string>(),
     refreshAssetRegistry: vi.fn(),
+    saveAll: vi.fn(async () => "saved"),
     noteAssetsCreated: vi.fn(),
     renameAsset: (guid: string, name: string): Promise<IndexedAsset> =>
       (docs.assetRegistry as { renameAsset: (guid: string, name: string) => Promise<IndexedAsset> }).renameAsset(guid, name),
@@ -253,6 +254,7 @@ afterEach(async () => {
   docs.repathProjectFolder.mockClear();
   docs.closeDocumentsForPaths.mockClear();
   docs.refreshAssetRegistry.mockReset();
+  docs.saveAll.mockReset().mockResolvedValue("saved");
   docs.noteAssetsCreated.mockReset();
   docs.registryEpoch = 1;
   docs.sourceControl.enabled = false;
@@ -650,6 +652,52 @@ describe("ContentBrowserWorkspace grid window", () => {
     await act(async () => { failDuplicate(new Error("Asset already exists: assets/tex-0_1.hasset")); });
     expect(await screen.findByText("Asset already exists: assets/tex-0_1.hasset")).toBeTruthy();
     expect(screen.getByTestId("content-browser-import").hasAttribute("disabled")).toBe(false);
+  });
+  it("asks to save an asset's unsaved edits before Duplicate, and copies only once they are saved", async () => {
+    installRegistry([texture(0), texture(1)]);
+    const calls: string[] = [];
+    docs.assetRegistry = { ...(docs.assetRegistry as object), duplicateAsset: async (guid: string) => { calls.push(guid); return texture(10); } };
+    const edited = { id: "texture:assets/tex-0.hasset", ref: { kind: "texture", path: "assets/tex-0.hasset", label: "tex-0" }, content: {}, dirty: true };
+    docs.openDocuments = [edited];
+    docs.saveAll.mockImplementation(async () => { calls.push("save"); edited.dirty = false; return "saved"; });
+    render(<ContentBrowserWorkspace />);
+    const duplicate = (index: number) => {
+      fireEvent.contextMenu(screen.getByTestId(`content-item-assets/tex-${index}.hasset`));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    };
+    const idle = () => waitFor(() => expect(screen.getByTestId("content-browser-import").hasAttribute("disabled")).toBe(false));
+
+    // Another asset's unsaved edits are no reason to ask.
+    duplicate(1);
+    await waitFor(() => expect(calls).toEqual(["tex-1"]));
+    await idle();
+
+    duplicate(0);
+    const prompt = await screen.findByTestId("content-browser-copy-unsaved");
+    expect(within(prompt).getByText("tex-0")).toBeTruthy();
+    fireEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    await idle();
+    expect(calls).toEqual(["tex-1"]);
+
+    duplicate(0);
+    fireEvent.click(await screen.findByTestId("content-browser-copy-save"));
+    await waitFor(() => expect(calls).toEqual(["tex-1", "save", "tex-0"]));
+    await idle();
+  });
+  it("copies no folder whose unsaved asset Save All could not write, and says so", async () => {
+    installRegistry([{ ...texture(0), path: "assets/Props/tex-0.hasset" }], ["Props", "Characters"]);
+    const copyFolder = vi.fn(async () => "Characters/Props");
+    docs.assetRegistry = { ...(docs.assetRegistry as object), copyFolder };
+    docs.openDocuments = [{ id: "texture:assets/Props/tex-0.hasset", ref: { kind: "texture", path: "assets/Props/tex-0.hasset", label: "tex-0" }, content: {}, dirty: true }];
+    docs.saveAll.mockResolvedValue("locked");
+    render(<ContentBrowserWorkspace />);
+    fireEvent.contextMenu(screen.getByTestId("content-folder-assets/Props"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy to Folder…" }));
+    tapTreeRow(within(screen.getByTestId("content-browser-move-dialog")).getByTestId("tree-row-assets/Characters"));
+    fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
+    fireEvent.click(await screen.findByTestId("content-browser-copy-save"));
+    expect(await screen.findByText("Nothing was copied: tex-0 could not be saved.")).toBeTruthy();
+    expect(copyFolder).not.toHaveBeenCalled();
   });
   it("retries only the remaining items after a partially completed copy", async () => {
     installRegistry([texture(0), texture(1)], ["Characters"]);

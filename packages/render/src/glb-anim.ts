@@ -1,7 +1,11 @@
 import "./gltf-loader";
+import type { Animation } from "@babylonjs/core/Animations/animation";
+import { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { Geometry } from "@babylonjs/core/Meshes/geometry";
 import type { AssetContainer, InstantiatedEntries } from "@babylonjs/core/assetContainer";
 import type { Node } from "@babylonjs/core/node";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
@@ -10,7 +14,7 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { loadModelContainer, parentContainerRoots } from "./model-container";
+import { instantiateModelContainer, loadModelContainer, parentContainerRoots } from "./model-container";
 import { hasEngineGlbBlueprint, materializeEngineGlbBlueprint, rememberEngineGlbBlueprint } from "./glb-geometry-handover";
 import { Scene } from "@babylonjs/core/scene";
 import { installedAssetIdentity, normalizeModelImportScale } from "@haptic/assets";
@@ -86,7 +90,6 @@ type CachedGlb = {
 
 type SceneGlbCache = {
   loadCount: number;
-  accountedBytes: number;
   entries: Map<string, CachedGlb>;
   requested: Map<string, string>;
   current: Map<string, CachedGlb>;
@@ -94,6 +97,21 @@ type SceneGlbCache = {
 };
 
 const glbCaches = new WeakMap<Scene, SceneGlbCache>();
+/**
+ * A retargeted clip as every instance of its Model binds it: keys, and each target's index and name in
+ * `retargetTargets`, which held `count` targets.
+ */
+type RetargetedClip = {
+  from: number;
+  to: number;
+  count: number;
+  channels: ReadonlyArray<{ animation: Animation; target: number; name: string }>;
+};
+/**
+ * Per target file, then source file: its retargeted clips by Import Scale and name, null for one that binds nothing.
+ * They hold no node, instance or AnimationGroup, and go with either file's container.
+ */
+const retargetedClips = new WeakMap<AssetContainer, WeakMap<AssetContainer, Map<string, RetargetedClip | null>>>();
 const pendingModelLoads = new WeakMap<AbstractMesh, {
   key: string;
   promise: Promise<void>;
@@ -106,7 +124,7 @@ const bundleOwnedClips = new WeakSet<PoseClip>();
 function cacheFor(scene: Scene): SceneGlbCache {
   let cache = glbCaches.get(scene);
   if (!cache) {
-    cache = { loadCount: 0, accountedBytes: 0, entries: new Map(), requested: new Map(), current: new Map(), disposed: false };
+    cache = { loadCount: 0, entries: new Map(), requested: new Map(), current: new Map(), disposed: false };
     glbCaches.set(scene, cache);
     scene.onDisposeObservable.addOnce(() => {
       cache!.disposed = true;
@@ -114,7 +132,6 @@ function cacheFor(scene: Scene): SceneGlbCache {
       cache!.entries.clear();
       cache!.requested.clear();
       cache!.current.clear();
-      cache!.accountedBytes = 0;
     });
   }
   return cache;
@@ -129,9 +146,29 @@ function accountedAssetContainerGeometry(container: AssetContainer): number {
   return total;
 }
 
-/** Accounted GPU vertex+index bytes for GLB containers cached on this Scene. */
+/**
+ * Accounted GPU vertex+index bytes of the Scene's geometries and its cached GLB containers. Geometries that share
+ * GPU buffers (a LOD level or foliage copy and its source) count each buffer once. Walks every geometry: for
+ * readouts taken a few times a second, not per frame.
+ */
 export function accountedGeometryBytesForScene(scene: Scene): number {
-  return glbCaches.get(scene)?.accountedBytes ?? 0;
+  const counted = new Set<string | number>();
+  let total = 0;
+  const add = (geometry: Geometry): void => {
+    const positions = geometry.getVertexBuffer(VertexBuffer.PositionKind);
+    const vertices = positions?.getBuffer(), indices = geometry.getIndexBuffer();
+    // Meshes of one file may lie apart in one buffer.
+    const vertexKey = vertices && `${vertices.uniqueId}:${positions!.byteOffset}`;
+    total += accountedGeometryBytes(
+      vertexKey && counted.has(vertexKey) ? 0 : geometry.getTotalVertices(),
+      indices && counted.has(indices.uniqueId) ? 0 : geometry.getTotalIndices(),
+    );
+    if (vertexKey) counted.add(vertexKey);
+    if (indices) counted.add(indices.uniqueId);
+  };
+  for (const entry of glbCaches.get(scene)?.entries.values() ?? []) entry.container?.geometries.forEach(add);
+  scene.geometries.forEach(add);
+  return total;
 }
 
 /** Count of `LoadAssetContainerAsync` calls for this Scene (cache misses). Test seam: production code does not call it. */
@@ -250,10 +287,9 @@ function retireSource(cache: SceneGlbCache, entry: CachedGlb): void {
   if (cache.entries.get(entry.key) === entry) cache.entries.delete(entry.key);
   if (cache.current.get(entry.guid) === entry) cache.current.delete(entry.guid);
   if (cache.requested.get(entry.guid) === entry.key) cache.requested.delete(entry.guid);
-  cache.accountedBytes = Math.max(0, cache.accountedBytes - entry.accounted);
-  entry.accounted = 0;
   entry.lodSet?.dispose();
   entry.lodSet = undefined;
+  if (entry.container) retargetedClips.delete(entry.container);
   entry.container?.dispose();
   entry.container = undefined;
 }
@@ -292,7 +328,6 @@ function modelLods(cache: SceneGlbCache, entry: CachedGlb): Promise<ModelLodSet 
     }
     entry.lodSet = lods;
     entry.accounted += lods.indexBytes;
-    cache.accountedBytes += lods.indexBytes;
     return lods;
   }).catch((error: unknown) => {
     if (!cache.disposed && !entry.retired)
@@ -329,7 +364,6 @@ export function acquireGlbContainer(
     const finishContainer = (container: AssetContainer): AssetContainer => {
       created.container = container;
       created.accounted = accountedAssetContainerGeometry(container);
-      cache.accountedBytes += created.accounted;
       if (cache.requested.get(guid) === key) {
         const previous = cache.current.get(guid);
         cache.current.set(guid, created);
@@ -565,7 +599,7 @@ function prepareModelInstance(
     const wrapper = applyModelImportScale(staging, importScale);
     bundle.ownRenderUser({ dispose: () => { if (!wrapper.isDisposed()) wrapper.dispose(true); } });
     // The load skips the file's materials; the instance's slots assign its Materials.
-    const instance = bundle.ownRenderUser(container.instantiateModelsToScene(keepSourceName, false, { doNotInstantiate: true }));
+    const instance = bundle.ownRenderUser(instantiateModelContainer(container, keepSourceName));
     for (const node of instance.rootNodes) node.parent = wrapper;
     for (const child of staging.getChildMeshes()) child.renderingGroupId = placeholder.renderingGroupId;
     return { bundle, staging, wrapper, container, instance, clips: [] };
@@ -573,6 +607,62 @@ function prepareModelInstance(
     bundle.dispose();
     throw error;
   }
+}
+
+/** What a retargeted channel can drive, in an order every fresh instance of one file shares. */
+function retargetTargets({ wrapper, instance }: PreparedModelInstance): Array<{ name: string }> {
+  return [...wrapper.getChildTransformNodes(false), ...instance.skeletons.flatMap((skeleton) => skeleton.bones)];
+}
+
+/**
+ * Retargets clips onto a fresh, unposed instance, or binds what an earlier instance of the same file retargeted. The
+ * keys depend on both files at rest and on the Import Scale. Dispose it once every clip is bound.
+ */
+function createInstanceRetargeter(prepared: PreparedModelInstance, importScale: number) {
+  const { staging, wrapper, container } = prepared;
+  let targets: Array<{ name: string }> | undefined;
+  let retargetTarget: RetargetTarget | undefined;
+  const bySource = retargetedClips.get(container) ?? new WeakMap<AssetContainer, Map<string, RetargetedClip | null>>();
+  retargetedClips.set(container, bySource);
+  return {
+    retarget(sourceContainer: AssetContainer, source: AnimationGroup): AnimationGroup | null {
+      const clips = bySource.get(sourceContainer) ?? new Map<string, RetargetedClip | null>();
+      bySource.set(sourceContainer, clips);
+      const key = `${importScale}:${source.name}`;
+      const known = clips.get(key);
+      if (known === null) return null;
+      const bound = targets ??= retargetTargets(prepared);
+      // An instance whose targets are not the ones recorded (another count or order) is retargeted itself.
+      if (known && known.count === bound.length && known.channels.every(({ target, name }) => bound[target]!.name === name)) {
+        const group = new AnimationGroup(source.name, staging.getScene());
+        for (const { animation, target } of known.channels) group.addTargetedAnimation(animation, bound[target]);
+        group.from = known.from;
+        group.to = known.to;
+        return group;
+      }
+      const group = (retargetTarget ??= createRetargetTarget(staging)).retarget(source);
+      if (!group) {
+        clips.set(key, null);
+        return null;
+      }
+      const indices = new Map<unknown, number>(bound.map((target, index) => [target, index]));
+      const channels = group.targetedAnimations.map(({ animation, target }) => {
+        const index = indices.get(target) ?? -1;
+        return { animation, target: index, name: bound[index]?.name ?? "" };
+      });
+      // A channel that drives something outside the instance is not another instance's to share.
+      if (channels.every(({ target }) => target >= 0)) clips.set(key, { from: group.from, to: group.to, count: bound.length, channels });
+      return group;
+    },
+    dispose(): void {
+      retargetTarget?.dispose();
+      // Retargeting sizes the morph shader for every target: an instance that only bound clips draws with that variant too.
+      for (const mesh of wrapper.getChildMeshes(false)) {
+        const morphs = mesh.morphTargetManager;
+        if (morphs) morphs.numMaxInfluencers = morphs.numTargets;
+      }
+    },
+  };
 }
 
 /**
@@ -712,7 +802,7 @@ export function beginSlotModelAnimLoad(
         const sourceContainers = await wait(Promise.all(retargetLoads.map((item) => item.load)));
         if (!request.isCurrent()) return;
         let targetLookup: AnimationTargetLookup | undefined;
-        let retargetTarget: RetargetTarget | undefined;
+        let retargeter: ReturnType<typeof createInstanceRetargeter> | undefined;
         try {
           for (let index = 0; index < retargetLoads.length; index += 1) {
             const { row } = retargetLoads[index]!;
@@ -724,7 +814,7 @@ export function beginSlotModelAnimLoad(
               // Another Model's clip on the same Skeleton binds as it is; a clip from another rig is retargeted.
               const retargeted = row.bindByName
                 ? bindAnimationGroupByName(sourceGroup, prepared.staging, sourceContainer.meshes, targetLookup ??= buildAnimationTargetLookup(prepared.staging))
-                : (retargetTarget ??= createRetargetTarget(prepared.staging)).retarget(sourceGroup);
+                : (retargeter ??= createInstanceRetargeter(prepared, importScale)).retarget(sourceContainer, sourceGroup);
               if (retargeted) {
                 prepared.bundle.ownRenderUser(retargeted);
                 wrapped.push(bindGameplayAnimationGroup(retargeted, row.animationGuid));
@@ -732,7 +822,7 @@ export function beginSlotModelAnimLoad(
             }
           }
         } finally {
-          retargetTarget?.dispose();
+          retargeter?.dispose();
         }
       }
       await wait(Promise.resolve(prepareInstance?.(prepared.staging)));
@@ -899,11 +989,7 @@ export async function animationRetargetMatchingClips(
   try {
     sourceContainer = await loadModelContainer(scene, sourceBytes, "retarget-src.glb");
     targetContainer = await loadModelContainer(scene, targetBytes, "retarget-dst.glb");
-    instance = targetContainer.instantiateModelsToScene(
-      keepSourceName,
-      false,
-      { doNotInstantiate: true },
-    );
+    instance = instantiateModelContainer(targetContainer, keepSourceName);
     const root =
       (instance.rootNodes[0] as TransformNode | undefined) ??
       targetContainer.transformNodes[0] ??

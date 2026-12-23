@@ -144,6 +144,8 @@ Haptic keeps every file an asset uses, every file that is part of a commit (data
 3. **Pulling** covers the editor until the pull is done. Documents are read-only meanwhile, and Play, Simulate and Preview Build wait: the Output Log says why they didn't start.
 4. If an asset changed both on your device and on the branch, **Pull Conflicts** lists each one. Choose **Keep Mine** or **Take Theirs** for every asset; **Apply and Finish Pull** stays unavailable until each has a choice. **Cancel Pull** changes nothing. **Compare** shows that asset's diff in the Source Control tab, from the branch's version to yours: Pull Conflicts waits in the corner meanwhile, with your choices kept, until you choose **Back to Pull Conflicts**.
 
+macOS, Windows and iOS keep two names that differ only by letter case, such as `Enemy` and `enemy`, as one file. If a pull brings a file whose name differs that way from a file of yours that the pull doesn't replace, Haptic pulls nothing and names both, because writing it would overwrite yours. Rename or remove your file, then pull again. A branch switch is refused the same way.
+
 If a pull fails or you cancel it partway, Haptic puts back the files it had replaced and leaves your branch where it was; pull again when the problem is solved. If the app closes partway, the files the pull had already written show as changes, and the next pull finishes the job.
 
 Open documents whose files the pull changed reload before you can edit again, as after any change on disk (the whole project reloads when project settings or many assets changed; if anything is still unsaved, Haptic asks first instead of replacing it). An asset you kept stays as an uncommitted change, ready to commit and push.

@@ -301,10 +301,11 @@ public class BabylonSlateScopedStoragePlugin extends Plugin {
 
     private RangeRead readAppStorageRange(File target, Double offset, Double length, String expectedRevision) throws Exception {
         try (FileInputStream input = new FileInputStream(target)) {
-            String identity = target.getPath() + ":" + target.lastModified();
+            // Percent-encoded: the revision travels in a response header, which carries only ASCII intact.
+            String identity = Uri.encode(target.getPath()) + ":" + target.lastModified();
             RangeRead result = readRange(input.getFD(), identity, offset, length, expectedRevision);
             try (FileInputStream current = new FileInputStream(target)) {
-                String revision = target.getPath() + ":" + target.lastModified() + ":" + descriptorRevision(Os.fstat(current.getFD()));
+                String revision = Uri.encode(target.getPath()) + ":" + target.lastModified() + ":" + descriptorRevision(Os.fstat(current.getFD()));
                 if (!revision.equals(result.revision)) throw new PluginFailure("Source revision changed during read", "REVISION_CHANGED");
             } catch (Exception error) { throw rangeFailure(error, result.bytes.length); }
             return result;

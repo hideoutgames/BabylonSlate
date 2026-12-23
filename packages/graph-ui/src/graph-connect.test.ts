@@ -998,6 +998,24 @@ describe("filterPaletteForPin", () => {
     });
   });
 
+  it("wires a row dragged from an Any input by the value it gives, never past it to a status Bool", () => {
+    const dataPin = (id: string, direction: "in" | "out", type: SerializedPin["type"]): SerializedPin =>
+      ({ id, name: id, kind: "data", direction, type });
+    const getItem: PaletteNode = {
+      id: "array.get", title: "Get Array Item", category: "array",
+      pins: [dataPin("array", "in", { kind: "array", element: { kind: "resolvingWildcard" } }),
+        dataPin("out", "out", { kind: "resolvingWildcard" }), dataPin("success", "out", { kind: "bool" })],
+    };
+    const assignable: PinCompatibilityRule = (outgoing, incoming) => isAssignable(outgoing.type as PinType, incoming.type as PinType);
+    const pick = (pins: SerializedPin[], type: SerializedPin["type"]) =>
+      paletteConnectPin({ ...getItem, pins }, dataPin("value", "in", type), assignable)?.id;
+    expect(pick(getItem.pins!, { kind: "boxedWildcard" })).toBe("out");
+    expect(pick(getItem.pins!, { kind: "float" })).toBe("out");
+    expect(pick(getItem.pins!, { kind: "bool" })).toBe("out");
+    // A value that fits as it is stays first.
+    expect(pick([dataPin("index", "out", { kind: "int" }), ...getItem.pins!], { kind: "boxedWildcard" })).toBe("index");
+  });
+
   describe("rows naming the pins a drag connects to", () => {
     const dataPin = (id: string, direction: "in" | "out", type: SerializedPin["type"]): SerializedPin =>
       ({ id, name: id, kind: "data", direction, type });

@@ -8,7 +8,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { managedRenderReservations } from "./managed-render-resources";
-import { SHARED_OUTLINE_MAX_WIDTH, SharedOutlineOwner } from "./shared-outline";
+import { SHARED_OUTLINE_ATTRIBUTE, SHARED_OUTLINE_MAX_WIDTH, SharedOutlineOwner } from "./shared-outline";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import { SHARED_OUTLINE_COMPOSE_SHADER } from "./shared-outline-shaders";
 import { SHARED_OUTLINE_TILE, strokeTileReach } from "./shared-outline-stroke";
@@ -80,6 +80,39 @@ it("draws every strict occluder in a frame without view culling, and only those 
   scene.skipFrustumClipping = true;
   task.onBeforeTaskExecute.notifyObservers(task);
   expect(narrowed).toHaveBeenCalledTimes(1);
+});
+
+it("numbers the outlined actors anew as its masks are drawn, once departed ones hold most identities", async () => {
+  const { scene, view, task } = await outlineGraph();
+  const owner = view.owner;
+  const other = owner.createView("other");
+  const [low, high] = ["low", "high"].map((name) => MeshBuilder.CreateBox(name, {}, scene));
+  const source = MeshBuilder.CreateBox("source", {}, scene), instance = source.createInstance("instance");
+  setOutlineContribution(view, "low", { kind: "component", color: [0, 1, 0], width: 3, targets: [{ key: "z-low", meshes: [low!] }] });
+  for (let i = 0; i < 1000; i++) setOutlineContribution(view, "passing", { kind: "component", color: [0, 0, 1], width: 2, targets: [{ key: `gone-${i}`, meshes: [] }] });
+  removeOutlineContribution(view, "passing");
+  setOutlineContribution(view, "high", { kind: "component", color: [0, 0, 1], width: 4, targets: [{ key: "a-high", meshes: [high!, instance] }] });
+  setOutlineContribution(other, "high", { kind: "component", color: [1, 1, 0], width: 5, targets: [{ key: "a-high", meshes: [high!, instance] }] });
+  other.prepare();
+  // Publishing and preparing number nothing anew: only a task about to draw its masks does.
+  expect(owner.identityForKey("a-high")).toBe(1003);
+
+  task.onBeforeTaskExecute.notifyObservers(task);
+  // In the order they had, which decides outline ties.
+  expect(["member", "z-low", "a-high", "gone-0"].map((key) => owner.identityForKey(key))).toEqual([1, 2, 3, 0]);
+  expect([owner.identityFor(low!), owner.identityFor(high!), owner.identityFor(instance)]).toEqual([2, 3, 3]);
+  expect(instance.instancedBuffers[SHARED_OUTLINE_ATTRIBUTE]).toBe(3);
+  const style = (of: typeof view, id: number) => [...(of.styleTexture("strict")._texture!._bufferView as Float32Array).slice(id * 4, id * 4 + 4)];
+  expect([1, 2, 3].map((id) => style(view, id))).toEqual([[1, 0, 0, 2], [0, 1, 0, 3], [0, 0, 1, 4]]);
+  // Another view writes its own table again before its next masks.
+  expect(style(other, 3)).toEqual([1, 1, 0, 5]);
+  expect(view.tableWidth * view.tableHeight).toBe(2 * 16);
+
+  // Few departed identities stay, so an outline switched off and on keeps its place.
+  removeOutlineContribution(view, "low");
+  task.onBeforeTaskExecute.notifyObservers(task);
+  expect(owner.identityForKey("z-low")).toBe(2);
+  other.dispose();
 });
 
 it("creates targets and passes only for the groups active as it is built, and reports a group activated later", async () => {

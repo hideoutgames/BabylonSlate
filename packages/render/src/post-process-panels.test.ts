@@ -45,14 +45,17 @@ function layer() {
   const views: ViewLog[] = [];
   const draws: number[] = [];
   let drawsSucceed = true;
+  /** Frames each new view takes before it can draw, as its programs compile. */
+  let warmup = 0;
   const panels = new ScenePostProcessPanels(scene, {
     slotRoot: (slotId) => roots.get(slotId),
     createView: (viewCamera, objects, stack) => {
       const slotId = Number(viewCamera.name.split(":")[1]);
       const log: ViewLog = { slotId, camera: viewCamera, objects, stack, parameters: [] };
       views.push(log);
+      let waits = warmup;
       return {
-        render: () => { draws.push(slotId); return drawsSucceed; },
+        render: () => { draws.push(slotId); return drawsSucceed && waits-- <= 0; },
         setParameter: (name, value) => { log.parameters.push([name, value]); },
         retire: () => Promise.resolve(),
       };
@@ -73,7 +76,7 @@ function layer() {
     panels.beforeRender(camera, 200, 100, enabled);
     drawSceneAuxiliaryViews(scene);
   };
-  return { engine, scene, camera, panels, actor, views, draws, frame, failDraws: () => { drawsSucceed = false; } };
+  return { engine, scene, camera, panels, actor, views, draws, frame, failDraws: () => { drawsSucceed = false; }, warmViewsFor: (frames: number) => { warmup = frames; } };
 }
 
 function panel(slotId: number, contentSlotIds: number[], parentSlotId: number | null = null, parameters: Record<string, MaterialParameterValue> = {}): SceneLayerPostProcessPanelPayload {
@@ -137,9 +140,107 @@ describe("ScenePostProcessPanels", () => {
     expect(visual.layerMask).toBe(POST_PROCESS_PANEL_HIDDEN_MASK);
     root.position.x = 0;
     frame();
-    // Back on screen at another size: a new target of that size.
+    frame();
+    // Back on screen at another size: a new target of that size, once it has drawn.
     expect(views).toHaveLength(2);
     expect(panels.views().map((view) => [view.width, view.height])).toEqual([[40, 20]]);
+  });
+
+  it("keeps one view for a panel that only moves, and covers every pixel the panel does", () => {
+    const { panels, actor, views, frame } = layer();
+    // 4.33 × 2.17 units: 43.3 × 21.7 output pixels, never a whole number of them.
+    const { root, visual } = actor(1, [0, 0], [4.33, 2.17]);
+    panels.set([panel(1, [1])]);
+    frame();
+    for (let step = 0; step < 120; step++) {
+      root.position.x += 3.7;
+      root.position.y -= 1.3;
+      frame();
+      const { x, y, width, height } = panels.views()[0]!.rect!;
+      expect([width, height]).toEqual([44, 22]);
+      // A pixel shows the panel when its centre is inside it: the centres just outside the rectangle are not.
+      const centreX = 100 + root.position.x / 10, centreY = 50 + root.position.y / 10;
+      expect(x - 0.5).toBeLessThan(centreX - 21.65);
+      expect(x + width + 0.5).toBeGreaterThanOrEqual(centreX + 21.65);
+      expect(y - 0.5).toBeLessThan(centreY - 10.85);
+      expect(y + height + 0.5).toBeGreaterThanOrEqual(centreY + 10.85);
+      expect(visual.layerMask).toBe(POST_PROCESS_PANEL_CONTENT_MASK);
+    }
+    expect(views).toHaveLength(1);
+  });
+
+  it("keeps showing a scaling panel's last view until its replacement has drawn, holding at most the two", async () => {
+    const { scene, panels, actor, views, frame, warmViewsFor } = layer();
+    const { root, visual } = actor(1, [0, 0], [4, 2]);
+    const held = () => [scene.cameras, scene.meshes, scene.textures]
+      .map((list) => list.filter((entry) => entry.name.startsWith("postProcessPanel")).length);
+    const shown = () => scene.meshes.filter((mesh) => mesh.name === "postProcessPanelResult:1" && mesh.isEnabled());
+    warmViewsFor(3);
+    panels.set([panel(1, [1])]);
+    // It scales from its first frame on: its first view still gets to draw.
+    for (let step = 0; step < 6; step++) { root.scaling.x += 0.1; frame(); }
+    for (let step = 0; step < 60; step++) {
+      root.scaling.x += 0.1;
+      frame();
+      // A replaced view goes once its renderer has retired.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(visual.layerMask).toBe(POST_PROCESS_PANEL_CONTENT_MASK);
+      // Whichever view shows, its result covers the panel's rectangle of this frame.
+      const rect = panels.views()[0]!.rect!;
+      expect(shown().map((mesh) => Number(mesh.scaling.x.toFixed(3)))).toEqual([rect.width * 10]);
+      expect(Math.max(...held())).toBeLessThanOrEqual(2);
+    }
+    // Four frames a view, not one: a size change does not restart the replacement that is getting ready.
+    expect(views.length).toBeLessThanOrEqual(18);
+    for (let step = 0; step < 10; step++) frame();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(panels.views().map((view) => view.width)).toEqual([panels.views()[0]!.rect!.width]);
+    expect(held()).toEqual([1, 1, 1]);
+  });
+
+  it("releases a panel's view and its unfinished replacement together", async () => {
+    const { scene, panels, actor, frame, warmViewsFor } = layer();
+    const { root } = actor(1, [0, 0], [4, 2]);
+    const held = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return [scene.cameras, scene.meshes, scene.textures].map((list) => list.filter((entry) => entry.name.startsWith("postProcessPanel")).length);
+    };
+    const replacing = () => {
+      root.position.x = 0;
+      root.scaling.x = 4;
+      warmViewsFor(0);
+      panels.set([panel(1, [1])]);
+      frame();
+      frame();
+      frame();
+      warmViewsFor(5);
+      root.scaling.x = 6;
+      frame();
+    };
+    replacing();
+    expect(await held()).toEqual([2, 2, 2]);
+    // Its Material goes, post-processing goes off, the graphics context comes back.
+    panels.set([{ ...panel(1, [1]), materialGuid: "glow" }]);
+    expect(await held()).toEqual([0, 0, 0]);
+    replacing();
+    expect(await held()).toEqual([2, 2, 2]);
+    frame(false);
+    expect(await held()).toEqual([0, 0, 0]);
+    replacing();
+    panels.invalidate();
+    expect(await held()).toEqual([0, 0, 0]);
+    // Off screen, only the view it showed waits for its return; a size it had before needs no replacement.
+    replacing();
+    root.position.x = 30 * STEP;
+    frame();
+    expect(await held()).toEqual([1, 1, 1]);
+    root.position.x = 0;
+    frame();
+    root.scaling.x = 4;
+    frame();
+    expect(await held()).toEqual([1, 1, 1]);
+    panels.set([]);
+    expect(await held()).toEqual([0, 0, 0]);
   });
 
   it("draws nested panels inner first and puts the inner result in the outer panel's content", () => {
@@ -185,6 +286,9 @@ describe("ScenePostProcessPanels", () => {
     frame();
     expect(views).toHaveLength(2);
     expect(views[1]!.stack[0]!.parameters).toEqual({ Strength: { kind: "float", value: 3 } });
+    // Both the view that shows and the one replacing it take a write.
+    expect(panels.setParameter(1, "panel-1", "blur", "Strength", { kind: "float", value: 4 })).toBe(true);
+    expect(views.map((view) => view.parameters.at(-1))).toEqual(Array(2).fill(["Strength", { kind: "float", value: 4 }]));
   });
 
   it("gives every mask back and builds nothing more once its panels are gone", () => {

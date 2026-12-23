@@ -92,6 +92,7 @@ import { useOptionalSourceControlActions } from "./source-control-actions";
 import { ForceUnlockDialog } from "./source-control-force-unlock-dialog";
 import { ContentBrowserMoveDialog } from "./content-browser-move-dialog";
 import { ContentBrowserCopyProgressDialog } from "./content-browser-copy-progress-dialog";
+import { UnsavedDocumentsDialog } from "./source-control-unsaved-dialog";
 import { ImportProgressDialog } from "./import-progress-dialog";
 import { useMsdfAtlasGeneration } from "./use-msdf-atlas-generation";
 import { ExecuteScriptImportDialog } from "./execute-script-import-dialog";
@@ -118,6 +119,7 @@ const ALL_DOCUMENT_KINDS: readonly DocumentKind[] = ["content-browser", ...ASSET
 const NO_CHANGE_ROWS: readonly ChangeRow[] = [];
 const NO_DOCUMENT_KINDS: readonly DocumentKind[] = [];
 const NO_OPEN_DOCUMENTS: OpenDocument[] = [];
+const NO_NAMES: string[] = [];
 
 type ContentBrowserWorkspaceBodyProps = {
   hidden: boolean;
@@ -182,6 +184,7 @@ function ContentBrowserWorkspaceBody({
     readAssetChunk,
     ensureAssetDocument,
     applyAssetDocumentChange,
+    saveAll,
   } = actions;
   const play = useOptionalPlay();
   const { pendingTarget, clearPendingTarget } = useProjectSearch();
@@ -582,6 +585,7 @@ function ContentBrowserWorkspaceBody({
     openMoveForSnapshot,
     handleTreeReparent,
     copyProgressDialogProps,
+    unsavedCopy,
     dialogKey: moveDialogKey,
     dialogProps: moveDialogProps,
   } = useContentBrowserMoveFlow({
@@ -611,10 +615,12 @@ function ContentBrowserWorkspaceBody({
     setOperationError,
     refuseTheirsAssetPaths,
     getAuthoringLock,
+    getOpenDocuments,
     repairDocumentPath,
     transferFolderLocks,
     repathProjectFolder,
     refreshAssetRegistry,
+    saveAll,
     sourceControl,
   });
 
@@ -1182,6 +1188,16 @@ function ContentBrowserWorkspaceBody({
       <ContentBrowserCopyProgressDialog {...copyProgressDialogProps} />
 
       <ContentBrowserMoveDialog key={moveDialogKey} {...moveDialogProps} />
+
+      <UnsavedDocumentsDialog
+        open={unsavedCopy !== null}
+        names={unsavedCopy?.names ?? NO_NAMES}
+        description="Save your changes first, so the copy has them."
+        busy={false}
+        testId="content-browser-copy"
+        onCancel={() => unsavedCopy?.answer(false)}
+        onSave={() => unsavedCopy?.answer(true)}
+      />
 
       {referenceGuid ? (
         <AssetReferenceDialog

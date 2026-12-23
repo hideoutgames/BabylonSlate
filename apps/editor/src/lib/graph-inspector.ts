@@ -875,7 +875,7 @@ export function dataNodePropertyRows(
     id: "definitionGuid",
     label: inherited ? "Expected Data Definition" : "Data Definition",
     disabled: adding && data.definitionMode === "none",
-    description: inherited ? "Select the parent's effective Definition to author typed values, or leave empty to copy its defaults."
+    description: inherited ? "Select the inherited Definition to author typed values, or leave empty to copy its defaults."
       : typeId === "editorData.createTree" ? "The default Definition inherited by new entries."
         : required ? "The Data Definition used by this node's entry values." : "An empty selection accepts every Data Definition.",
     value: typeof data.definitionGuid === "string" ? data.definitionGuid : "",

@@ -12,7 +12,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getSelf`](class/get-self.md)`()` | `Actor` | Returns a reference to the actor that is running this graph. |
+| [`getSelf`](class/get-self.md)`()` | `Actor` | Returns a reference to the object that is running this graph. |
 | [`destroyActor`](class/destroy-actor.md)`(target?: Actor)` | `void` | Removes an actor, and all of its components, from the game. Also `this.destroyActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`getActorName`](class/get-actor-name.md)`(target?: Actor)` | `String` | Returns the name of an actor as text. Also `this.getActorName()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`isValid`](class/is-valid.md)`(object: Object)` | `Bool` | Returns true when an object reference points to an object that still exists. It returns false when the reference is empty or the object has been destroyed. |

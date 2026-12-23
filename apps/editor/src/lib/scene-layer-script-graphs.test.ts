@@ -9,6 +9,7 @@ import { headerMetaForSave } from "../services/project-document-meta";
 import {
   classHierarchyFromParentOf,
   classMemberSymbolsFromGraphs,
+  hydrateSerializedGraphForEditor,
   knownClassIdSet,
   scriptPaletteNodes,
   scriptPinCompatibility,
@@ -184,5 +185,86 @@ describe("Scene Layer Script members in Add Node", () => {
     expect(player.source).toContain('ctx.invokeFunction(');
     expect(player.source).toContain('"Show_Message"');
     expect(player.source).toContain('ctx.getVariableFrom(');
+  });
+});
+
+describe("Self in a class's own graph", () => {
+  const parents: Record<string, string> = { Item: "SceneLayerActor", "SceneLayer:hud": "SceneLayer", "Scene:main": "Scene",
+    Spin: "ActorComponent", Rules: "GameInstance", Save: "Object", Patrol: "BTTask" };
+  const ownParentOf = (id: string) => parents[id] ?? parentOf(id);
+  const paletteOf = (classId: string, members: GraphClassMember[] = []) =>
+    scriptPaletteNodes(registry, { classId, parentClass: parents[classId], parentOf: ownParentOf, graph: script(members) });
+  const targetsOf = (classId: string, id: string) =>
+    paletteOf(classId, [SCORE]).find((node) => node.id === id)!.pins!.filter((pin) => pin.id === "target").length;
+
+  it("reads and writes an engine variable the class inherits without a Target, as its own", () => {
+    expect(targetsOf("Item", "variables.get:Item:Score")).toBe(0);
+    expect(targetsOf("Item", "variables.get:SceneLayerActor:Item Index")).toBe(0);
+    expect(targetsOf("Scene:main", "variables.set:Scene:Gravity")).toBe(0);
+    // Another object's still needs one, also when it is of the class's own parent.
+    expect(targetsOf("Item", "variables.get:target:SceneLayerActor:Item Index")).toBe(1);
+    expect(targetsOf("Item", "variables.get:LayerCamera:Camera Zoom")).toBe(1);
+  });
+
+  it("places Set Gravity in a Scene's Script as a node that validates and writes the Scene itself", () => {
+    const row = paletteOf("Scene:main").find((node) => node.id === "variables.set:Scene:Gravity")!;
+    const graph: SerializedGraph = {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "set", type: row.nodeType!, position: { x: 0, y: 0 }, data: { ...row.defaultData } },
+      ],
+      edges: [{ id: "x", source: "begin", sourceHandle: "execOut", target: "set", targetHandle: "execIn" }],
+    };
+    expect(validateSerializedGraph(graph, {
+      assetGuid: "main", graphId: "main", classId: "Scene:main", parentOf: ownParentOf, hierarchy: classHierarchyFromParentOf(ownParentOf),
+      members: classMemberSymbolsFromGraphs({ "Scene:main": graph }, { parentOf: ownParentOf }),
+      knownClassIds: knownClassIdSet(ownParentOf, ["Scene:main"]),
+    }).filter((entry) => entry.severity === "error")).toEqual([]);
+    const [bundle] = compileGraphDocuments([
+      { path: "assets/Main.scene.hasset", classId: "Scene:main", className: "Main", parentClassId: "Scene", content: graph },
+    ]);
+    expect(bundle!.source).toContain('ctx.setVariableOn(ctx.self, "gravity", ');
+  });
+
+  const selfClassIn = (classId: string) => {
+    const type = paletteOf(classId).find((node) => node.id === "actor.getSelf")!.pins![0]!.type;
+    return type.kind === "objectRef" ? type.classId : type.kind;
+  };
+
+  it("types Get Self as the graph's own class, or as the actor a Behaviour Tree node or Animation Graph runs on", () => {
+    for (const classId of ["Item", "SceneLayer:hud", "Scene:main", "Spin", "Rules", "Save"]) expect(selfClassIn(classId), classId).toBe(classId);
+    for (const classId of ["Patrol", "Walk"]) expect(selfClassIn(classId), classId).toBe("Actor");
+  });
+
+  it("lets a Scene Layer's Script close itself with Get Self, and refuses it where an Actor goes", () => {
+    const pinOf = (id: string, pinId: string) => paletteOf("SceneLayer:hud").find((node) => node.id === id)!.pins!.find((pin) => pin.id === pinId)!;
+    const own = scriptPinCompatibility(classHierarchyFromParentOf(ownParentOf));
+    expect(own(pinOf("actor.getSelf", "out"), pinOf("scene-layer.remove", "layer"))).toBe(true);
+    expect(own(pinOf("actor.getSelf", "out"), pinOf("actor.destroy", "target"))).toBe(false);
+
+    const wired = (type: string, pinId: string, data: Record<string, unknown> = {}): SerializedGraph => ({
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        // Saved with an Actor output: the pin follows the graph's class, not what it was saved with.
+        { id: "self", type: "actor.getSelf", position: { x: 0, y: 0 }, data: { __pins: registry.get("actor.getSelf")!.pins({}) } },
+        { id: "act", type, position: { x: 0, y: 0 }, data },
+      ],
+      edges: [
+        { id: "x", source: "begin", sourceHandle: "execOut", target: "act", targetHandle: "execIn" },
+        { id: "d", source: "self", sourceHandle: "out", target: "act", targetHandle: pinId },
+      ],
+    });
+    const errors = (classId: string, graph: SerializedGraph) => validateSerializedGraph(graph, {
+      assetGuid: "hud", graphId: "main", classId, parentOf: ownParentOf, hierarchy: classHierarchyFromParentOf(ownParentOf),
+    }).filter((entry) => entry.severity === "error").map((entry) => entry.code);
+    expect(errors("SceneLayer:hud", wired("scene-layer.remove", "layer"))).toEqual([]);
+    expect(errors("SceneLayer:hud", wired("actor.destroy", "target"))).toEqual(["type.mismatch"]);
+    expect(errors("Item", wired("actor.destroy", "target"))).toEqual([]);
+    expect(errors("Patrol", wired("transform.setLocation", "target"))).toEqual([]);
+
+    // The canvas keeps a wire into a variable of the class itself, which it drops for a type that does not fit.
+    const store = wired("variables.set", "value", { variableName: "Owner", typeId: "object", typeClassId: "SceneLayer", implicitSelf: true });
+    const hydrated = hydrateSerializedGraphForEditor(store, registry, { classId: "SceneLayer:hud", parentOf: ownParentOf });
+    expect(hydrated.edges.map((edge) => edge.id)).toEqual(["x", "d"]);
   });
 });

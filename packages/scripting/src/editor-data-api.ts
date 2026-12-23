@@ -16,7 +16,7 @@ export interface EditorDataApi {
   getParent(tree: string, entryPath: string): Promise<EditorDataResult<string>>;
   /** Creates a persisted empty tree under the project content root. */
   createTree(name: string, defaultDefinitionGuid?: string | null, folder?: string): Promise<EditorDataResult<string>>;
-  /** Undefined Definition inherits; null creates an untyped group; GUID overrides. Defaults are copied once. */
+  /** Undefined Definition inherits (past None ancestors); null creates an untyped group; GUID overrides. Defaults are copied once. */
   addEntry(tree: string, parentPath: string, name: string, definitionGuid?: string | null, values?: Record<string, unknown>): Promise<EditorDataResult<string>>;
   /** Scalar nested fields merge; supplied arrays/maps replace. The tree owns Undo/Save history. */
   updateEntry(tree: string, entryPath: string, definitionGuid: string, values: Record<string, unknown>): Promise<EditorDataResult<string>>;
