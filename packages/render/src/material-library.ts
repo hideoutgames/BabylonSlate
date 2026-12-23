@@ -26,7 +26,7 @@ import { setDrawnMaterial } from "./pooled-visuals";
 import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./user-interface-material";
 import { rebindWaterMeshMaterial } from "./water-mesh";
 import { markSceneReadinessDirty, onSceneReceiversChanged } from "./scene-readiness-signal";
-import { shaderLinkLog } from "./material-glsl-diagnostics";
+import { shaderErrorRows } from "./material-glsl-diagnostics";
 import {
   compileMaterialPlan,
   MaterialCompileStalled,
@@ -376,7 +376,7 @@ export class MaterialLibrary {
     // with builds of the same name (`shareNamedProgram`).
     const programGuid = doc.instanceOf ?? assetGuid;
     const materialName = unlit ? `material:${assetGuid}:unlit` : `material:${assetGuid}`;
-    let retireUnlinkable: (diagnostic: MaterialDiagnostic) => void = () => {};
+    let retireUnlinkable: (diagnostics: readonly MaterialDiagnostic[]) => void = () => {};
     try { compiled = compileMaterialPlan(lowered.plan, {
       scene,
       name: unlit ? `material:${programGuid}:unlit` : `material:${programGuid}`,
@@ -385,7 +385,7 @@ export class MaterialLibrary {
       logicalSceneBuffers: options?.logicalSceneBuffers,
       resolveTexture: this.options.acquireTexture ? textures.resolve : this.options.resolveTexture,
       onTextureError: this.options.onTextureError,
-      onLinkError: (diagnostic) => retireUnlinkable(diagnostic),
+      onLinkError: (diagnostics) => retireUnlinkable(diagnostics),
       globalParameters: this.options.globalParameters,
     }); } catch (error) {
       textures.dispose();
@@ -457,9 +457,9 @@ export class MaterialLibrary {
         return retired || scene.isDisposed ? [cancelledDiagnostic()] : [];
       } catch (error) {
         // Babylon rejects a failed compile with the shader log itself, a string.
-        const log = error instanceof Error ? error.message : typeof error === "string" ? shaderLinkLog(error) : "";
+        const rows = error instanceof Error ? [error.message] : typeof error === "string" ? shaderErrorRows(error) : [""];
         const code = error instanceof MaterialCompileStalled ? "material.compile.stalled" : "material.compile.failed";
-        return [{ code, message: log || "The Material's shader failed to compile. Reopen the Material.", severity: "error" as const }];
+        return rows.map((message) => ({ code, message: message || "The Material's shader failed to compile. Reopen the Material.", severity: "error" as const }));
       }
     });
     let retired = false;
@@ -609,21 +609,21 @@ export class MaterialLibrary {
     // The disposed entry stays in its map: holders still own its reference count, which the next acquisition of the
     // key inherits (and replaces), so a holder's later `release` never lands on a newer generation.
     let unlinkable = false;
-    retireUnlinkable = (diagnostic) => queueMicrotask(() => {
+    retireUnlinkable = (diagnostics) => queueMicrotask(() => {
       // An adopted instance moved to its component's key (`adoptPreparedInstance` rewrites `instanceKey`).
       const heldKey = cacheKey(assetGuid, unlit, candidate.instanceKey, options?.logicalSceneBuffers);
       const current = entries.get(heldKey) === candidate || pending.get(heldKey) === candidate;
       if (!current || unlinkable || scene.isDisposed) return;
       unlinkable = true;
-      failures.set(failureKey, { hash, diagnostics: [diagnostic] });
+      failures.set(failureKey, { hash, diagnostics });
       if (existing && pending.get(heldKey) === candidate && !isDisposedNodeMaterial(existing.material, scene)) {
         existing.refCount = candidate.refCount;
         rebindMaterial(scene, candidate.material, existing.material);
       }
       candidate.dispose();
       markSceneReadinessDirty(scene, "materialLibrary");
-      if (this.options.onTextureError) this.options.onTextureError(diagnostic);
-      else console.warn(`[render] Material "${assetGuid}" could not be linked: ${diagnostic.message}`);
+      if (this.options.onTextureError) for (const diagnostic of diagnostics) this.options.onTextureError(diagnostic);
+      else console.warn(`[render] Material "${assetGuid}" could not be linked: ${diagnostics.map((diagnostic) => diagnostic.message).join("\n")}`);
     });
     {
       supersede(candidate);
