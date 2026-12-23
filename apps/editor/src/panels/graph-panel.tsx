@@ -152,6 +152,7 @@ export function GraphPanel(
   const panelApi = props.api as IDockviewPanelProps["api"] | undefined;
   const { documentId } = useDocumentWorkspace();
   const documentActions = useDocumentActions();
+  const { activateDockPanel } = documentActions;
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { activeDocumentId, sceneMode } = useActiveDocumentState();
   const { clearFocusedNode } = usePlay();
@@ -481,14 +482,14 @@ export function GraphPanel(
     const owner = graphOwningNode(content, nodeId);
     if (!owner || !claimFocusRouting(focusDiagnostic)) return;
     if (owner.kind === "event") {
-      if (functionId !== null) containerApi.getPanel(EVENT_GRAPH_PANEL_ID)?.api.setActive();
+      if (functionId !== null) activateDockPanel(EVENT_GRAPH_PANEL_ID);
       // The Event Graph itself, behind another tab (Prefab).
       else if (panelApi && !panelApi.isVisible) panelApi.setActive();
     } else if (owner.functionId !== functionId) {
       const name = content?.members?.find((member) => member.id === owner.functionId)?.name;
       openFunctionGraphPanel(containerApi, owner.functionId, name ?? owner.functionId);
     }
-  }, [activeDocumentId, containerApi, documentId, focusDiagnostic, functionId, panelApi]);
+  }, [activateDockPanel, activeDocumentId, containerApi, documentId, focusDiagnostic, functionId, panelApi]);
 
   const [canvasApi, setCanvasApi] = useState<GraphCanvasDropApi | null>(null);
   // A node the Class panel would drop, hydrated as this canvas hydrates its own (its pins, title and Scene names).

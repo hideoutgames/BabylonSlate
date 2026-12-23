@@ -327,8 +327,8 @@ const MARGIN_ROW_PROPERTY_KEYS: Record<string, readonly string[]> = {
  * Class's component shows, which holds for a row that edits a nested or converted property too; else, for a row the
  * Class does not show (another shape or mode), the property the Class stores under it.
  *
- * A property the Class does not store reads its default, so Reset leaves it out again where the row stores what it
- * shows: storing the default would keep it on this component when the Class changes it later.
+ * A write that puts a property as the Class has it stores what the Class stores there, or nothing: storing the shown
+ * default would keep it on this component when the Class changes it later.
  */
 function templatedPropertySections(
   actorId: string,
@@ -337,36 +337,69 @@ function templatedPropertySections(
   context: ComponentPropertyContext,
   template: SerializedComponent,
 ): ComponentPropertySections {
-  // The Class's row of the row being edited.
-  let edited: { value?: unknown } | null = null;
+  // The rows of the Class's component. No rotation field (the angles typed there are this component's) and no element
+  // Size to Content (the placed actor's), so their handlers reach nothing but `write`.
+  const classRows = (properties: Record<string, unknown>, write: ComponentPropertyUpdate): ComponentPropertySections =>
+    componentPropertySections(actorId, { ...component, properties }, write, { ...context, rotation: undefined, elementSizeToContent: undefined });
+  const byId = ({ layout, own }: ComponentPropertySections) => new Map([...layout, ...own].map((row) => [row.id, row as ClassRow]));
+  // By property: what the Class's row of the row being edited stores for the value it shows.
+  let stored = new Map<string, unknown>();
+  let edited: ClassRow | null = null;
+  const shared = byId(classRows(template.properties, (property, value, alsoSet) => {
+    for (const [key, entry] of [[property, value] as const, ...Object.entries(alsoSet ?? {})]) stored.set(key, entry);
+  }));
+  /** Whether `property` with `value` is as the Class has it. */
+  const follows = (property: string, value: unknown): boolean => {
+    if (!edited) return false;
+    if (stored.has(property)) return jsonEqual(value, stored.get(property));
+    // A row over several properties (Lock Position) stores only what changes.
+    if (template.properties[property] !== undefined) return jsonEqual(value, template.properties[property]);
+    // One the Class does not store: its row reads the same with it. Only numbers and switches show all that they hold.
+    return (typeof value === "number" || typeof value === "boolean") &&
+      jsonEqual(byId(classRows({ ...template.properties, [property]: value }, () => {})).get(edited.id)?.value, edited.value);
+  };
   const own = componentPropertySections(actorId, component, (property, value, alsoSet) => {
-    const unstored = template.properties[property.split(".", 1)[0]!] === undefined;
-    const follows = edited !== null && !alsoSet && unstored && jsonEqual(value, edited.value);
-    update(property, follows ? undefined : value, alsoSet);
+    // Coupled properties go back together or not at all; a sky's single face is written as it is.
+    const coupled = Object.entries(alsoSet ?? {});
+    const asClass = !property.includes(".") && follows(property, value) && coupled.every(([key, entry]) => follows(key, entry));
+    if (!asClass) update(property, value, alsoSet);
+    else update(property, storedByClass(template, property), alsoSet && Object.fromEntries(coupled.map(([key]) => [key, storedByClass(template, key)])));
   }, context);
-  // Read for their values only. The rotation field holds the angles typed on this component, and the element Size to
-  // Content is the placed actor's: neither is the Class's.
-  const shared = componentPropertySections(actorId, { ...component, properties: template.properties }, () => {},
-    { ...context, rotation: undefined, elementSizeToContent: undefined });
-  const templated = (section: keyof ComponentPropertySections): PropertyRow[] => {
-    const sharedRows = new Map(shared[section].map((row) => [row.id, row]));
-    return withPropertyDefaults(own[section], template.classId, template.properties, false).map((row) => {
-      const same = sharedRows.get(row.id) as { kind: string; value?: unknown } | undefined;
-      const { onChange, defaultValue } = row as { onChange?: (value: unknown) => void; defaultValue?: unknown };
-      if (!onChange || same?.kind !== row.kind || same.value === undefined) return row;
-      // A Save Game's variable rows are choices of this component, with no default.
-      if (component.classId === "SaveGameComponent" && defaultValue === undefined) return row;
+  const templated = (section: keyof ComponentPropertySections): PropertyRow[] =>
+    withPropertyDefaults(own[section], template.classId, template.properties, false).map((row) => {
+      const same = shared.get(row.id);
+      const { onChange } = row as { onChange?: (value: unknown) => void };
+      if (!onChange || same?.kind !== row.kind || same.value === undefined || !resetsToClass(component, row)) return row;
       return {
         ...row,
         defaultValue: same.value,
         onChange: (value: unknown) => {
+          stored = new Map();
+          same.onChange?.(same.value);
           edited = same;
           try { onChange(value); } finally { edited = null; }
         },
       } as PropertyRow;
     });
-  };
   return { layout: templated("layout"), own: templated("own") };
+}
+
+type ClassRow = { id: string; kind: string; value?: unknown; onChange?: (value: unknown) => void };
+
+/**
+ * Whether a row can take the Class's value back: not a Save Game's variables, which are choices of this component, nor a
+ * path's point count, which makes up or drops positions.
+ */
+function resetsToClass(component: SerializedComponent, row: PropertyRow): boolean {
+  if ((row as { defaultValue?: unknown }).defaultValue !== undefined) return true;
+  return component.classId !== "SaveGameComponent" && !row.id.endsWith("-pointCount");
+}
+
+/** What the Class stores under `property`; a Mesh's empty Material is nothing stored unless it is marked as None. */
+function storedByClass(template: SerializedComponent, property: string): unknown {
+  const value = template.properties[property];
+  return template.classId === "MeshComponent" && property === "materialGuid" && !value && template.properties.materialSource !== "override"
+    ? undefined : value;
 }
 
 /**

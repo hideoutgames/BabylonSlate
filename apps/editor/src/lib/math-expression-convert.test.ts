@@ -177,6 +177,20 @@ describe("Convert to Math Expression", () => {
     expect(canConvertToMathExpression(hydrated, ["sin", "mul"], registry)).toBe(true);
   });
 
+  it("is refused across a Set that does not run everywhere, which passes its value straight through, and for a math node that does not", () => {
+    const graph = (state: string, on: string): SerializedGraph => ({
+      nodes: [node("entry", "flow.entry"), get("a"), get("k"), node("sum", "math.add"), node("scaled", "math.mul"), set("Y"), set("Z")]
+        .map((entry) => entry.id === on ? { ...entry, data: { ...entry.data, enabledState: state } } : entry),
+      edges: [
+        wire("entry.execOut", "set_Y.execIn"), wire("set_Y.execOut", "set_Z.execIn"), wire("get_a.value", "sum.a"), wire("get_k.value", "sum.b"),
+        wire("sum.out", "set_Y.value"), wire("set_Y.out", "scaled.a"), wire("get_k.value", "scaled.b"), wire("scaled.out", "set_Z.value"),
+      ],
+    });
+    const offered = (state: string, on: string, ids: string[]) => canConvertToMathExpression(hydrateSerializedGraphForEditor(graph(state, on), registry), ids, registry);
+    expect(["enabled", "disabled", "developmentOnly"].map((state) => offered(state, "set_Y", ["sum", "scaled"]))).toEqual([true, false, false]);
+    expect(["enabled", "disabled", "developmentOnly"].map((state) => offered(state, "sum", ["sum"]))).toEqual([true, false, false]);
+  });
+
   it("reads a selected node through a Set, which runs between them, with identical results", () => {
     const nodes = [node("entry", "flow.entry"), get("a"), get("k"), get("t"), node("sum", "math.add"), node("scaled", "math.mul"), set("X"), set("Y"), set("Z")];
     const edges = [

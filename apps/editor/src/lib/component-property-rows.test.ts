@@ -1,4 +1,4 @@
-import { emptySkyboxFaces, ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId } from "@haptic/core";
+import { emptySkyboxFaces, ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId, parseLandscapeProperties, serializeLandscapeProperties } from "@haptic/core";
 import { describe, expect, it, vi } from "vitest";
 import type { SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
@@ -1645,8 +1645,9 @@ describe("Reset of a component that follows a Class's", () => {
 
   /** The component after Reset on the row `id`, as the Inspector stores it, and the fields it still keeps as its own. */
   const reset = (classId: string, id: string, properties: Record<string, unknown>, shared: Record<string, unknown>, context: Partial<ComponentPropertyContext> = {}) => {
-    const shape = template(classId, shared);
-    let component: SerializedComponent = { id: "c", classId, properties: { ...shared, ...properties } };
+    const parentId = context.actorComponents?.("actor-1").find((entry) => entry.id === "c")?.parentId ?? null;
+    const shape = { ...template(classId, shared), parentId };
+    let component: SerializedComponent = { id: "c", classId, properties: { ...shared, ...properties }, parentId };
     const { rows, update } = rowsFor(component, context, shape);
     update.mockImplementation((property: string, value: unknown, alsoSet?: Record<string, unknown>) => {
       component = patchInspectorComponentField(component, property, value, alsoSet);
@@ -1661,7 +1662,67 @@ describe("Reset of a component that follows a Class's", () => {
     expect(reset("MeshComponent", "castShadows", { castShadows: false }, {}).own).toEqual([]);
     expect(reset("MeshComponent", "castShadows", { castShadows: false }, { castShadows: true }).own).toEqual([]);
     expect(reset("ColliderComponent", "shape-radius", { shape: { kind: "sphere", radius: 200 } }, { shape: { kind: "sphere", radius: 100 } }).own).toEqual([]);
-    expect(reset("RigidBodyComponent", "lockPosition", { lockPositionX: true }, { lockPositionX: false, lockPositionY: true }).properties).toMatchObject({ lockPositionX: false, lockPositionY: true });
+    // A row over several properties writes each of them.
+    expect(reset("RigidBodyComponent", "lockPosition", { lockPositionX: true, lockPositionZ: true }, {}).own).toEqual([]);
+    expect(reset("RigidBodyComponent", "lockPosition", { lockPositionX: true, lockPositionY: false }, { lockPositionY: true }).own).toEqual([]);
+    expect(reset("2DPanelComponent", "nineSliceMargin", { marginLeft: 0.1, marginTop: 0.5 }, { marginTop: 0.25 }).own).toEqual([]);
+  });
+
+  it.each([["on its own", false], ["in a Vertical Box's slot", true]])("goes back to following the Class on every row of every engine component %s", (_label, slotted) => {
+    type EditRow = { id: string; kind: string; value?: unknown; defaultValue?: unknown; disabled?: boolean; min?: number; max?: number; options?: ReadonlyArray<{ value: string }>; onChange?: (value: unknown) => void };
+    const other = (row: EditRow): unknown => {
+      if (row.kind === "boolean") return !row.value;
+      if (row.kind === "number") return [Number(row.value) + 1, Number(row.value) - 1, ((row.min ?? 0) + (row.max ?? 1)) / 2].find((value) => value !== row.value && value >= (row.min ?? -Infinity) && value <= (row.max ?? Infinity));
+      if (row.kind === "enum" || row.kind === "alignment") return row.options?.find((option) => option.value !== row.value)?.value;
+      if (row.kind === "flags") return Number(row.value) ^ 1;
+      if (row.kind === "text") return `${String(row.value)}x`;
+      if (row.kind === "asset") return "other";
+      if (row.kind === "margin" || row.kind === "vector3" || row.kind === "color") {
+        const [first, ...rest] = row.value as number[];
+        return [first! > 0.5 ? first! / 2 : first! + 0.25, ...rest];
+      }
+      return undefined;
+    };
+    const kept: string[] = [];
+    let checked = 0;
+    for (const classId of ENGINE_COMPONENT_CLASS_IDS) {
+      if (slotted && !classId.startsWith("2D")) continue;
+      const parentId = slotted ? "box" : null;
+      const shape = { ...template(classId, defaultPropertiesFor(classId)), parentId };
+      let component: SerializedComponent;
+      const rowsNow = () => {
+        const { rows, update } = rowsFor(component, slotted ? { actorComponents: () => [{ id: "box", classId: "2DVerticalBoxComponent", properties: {} }, component] } : {}, shape);
+        update.mockImplementation((property: string, value: unknown, alsoSet?: Record<string, unknown>) => {
+          component = patchInspectorComponentField(component, property, value, alsoSet);
+        });
+        return rows as unknown as EditRow[];
+      };
+      component = { id: "c", classId, properties: { ...shape.properties }, parentId };
+      for (const { id } of rowsNow()) {
+        component = { id: "c", classId, properties: { ...shape.properties }, parentId };
+        const row = rowsNow().find((entry) => entry.id === id)!;
+        const value = other(row);
+        if (value === undefined || row.disabled || row.defaultValue === undefined) continue;
+        row.onChange!(value);
+        const edited = rowsNow().find((entry) => entry.id === id);
+        if (!edited || jsonEqual(edited.value, edited.defaultValue)) continue;
+        edited.onChange!(edited.defaultValue);
+        checked += 1;
+        const own = [...overriddenComponentFields(component, shape)];
+        if (own.length > 0) kept.push(`${classId} ${id.slice("actor-1-c-".length)}: ${own.join(", ")}`);
+      }
+    }
+    expect(checked).toBeGreaterThan(300);
+    expect(kept).toEqual([]);
+  });
+
+  it("keeps a Landscape's sculpted heights when its Cells are Reset", () => {
+    const sculpted = parseLandscapeProperties({ subdivisions: 16 });
+    sculpted.heights.fill(50);
+    const { properties, own } = reset("LandscapeComponent", "subdivisions", { ...serializeLandscapeProperties(sculpted) }, {});
+    const after = parseLandscapeProperties(properties);
+    expect([after.subdivisions, Math.round(after.heights[0]!)]).toEqual([parseLandscapeProperties({}).subdivisions, 50]);
+    expect(own).toEqual(expect.arrayContaining(["subdivisions", "data"]));
   });
 
   it("gives a Mesh its Model's Materials or the Class's Material back on Reset", () => {
@@ -1669,6 +1730,8 @@ describe("Reset of a component that follows a Class's", () => {
     expect(reset("MeshComponent", "materialGuid", { materialGuid: "wood" }, model).own).toEqual([]);
     expect(reset("MeshComponent", "materialGuid", { materialGuid: "wood" }, { assetGuid: null, meshKind: "box" }).own).toEqual([]);
     expect(reset("MeshComponent", "materialGuid", { materialGuid: "wood" }, { ...model, materialGuid: null }).own).toEqual([]);
+    // As a new Actor Class's Box stores it.
+    expect(reset("MeshComponent", "materialGuid", { materialGuid: "wood" }, { assetGuid: null, meshKind: "box", materialGuid: null }).own).toEqual([]);
     expect(reset("MeshComponent", "materialGuid", { materialGuid: "wood", materialSource: undefined }, { ...model, materialGuid: null, materialSource: "override" }).own).toEqual([]);
     expect(reset("MeshComponent", "materialGuid", { materialGuid: null, materialSource: "override" }, { ...model, materialGuid: "stone" }).own).toEqual([]);
   });
@@ -1680,16 +1743,21 @@ describe("Reset of a component that follows a Class's", () => {
     expect(reset("SkyboxComponent", "faces.px", { faces: faces("mine", "ground") }, { ...sky, faces: faces("shared", null) }).properties.faces).toEqual(faces("shared", "ground"));
   });
 
-  it("Resets a slot row to the Class's value without touching the slot's other settings", () => {
+  it("Resets a slot row to the Class's value, keeping only the slot settings the component still has of its own", () => {
     const slotted: Partial<ComponentPropertyContext> = { actorComponents: () => [{ id: "box", classId: "2DVerticalBoxComponent", properties: {} }, { id: "c", classId: "2DPanelComponent", properties: {}, parentId: "box" }] };
-    const rows = rowsFor({ id: "c", classId: "2DPanelComponent", parentId: "box", properties: {} }, slotted, template("2DPanelComponent", { marginTop: 0.25, layoutSlot: { paddingLeft: 4 } })).rows;
+    const alignment = (layoutSlot: Record<string, unknown>, shared: Record<string, unknown>) => reset("2DPanelComponent", "slot-horizontalAlignment", { layoutSlot }, shared, slotted);
+    expect(alignment({ horizontalAlignment: "center" }, {}).own).toEqual([]);
+    expect(alignment({ horizontalAlignment: "center", paddingLeft: 4 }, { layoutSlot: { paddingLeft: 4 } })).toMatchObject({ own: [], properties: { layoutSlot: { paddingLeft: 4 } } });
+    expect(alignment({ horizontalAlignment: "center", paddingLeft: 9 }, { layoutSlot: { paddingLeft: 4 } }).properties.layoutSlot).toMatchObject({ paddingLeft: 9 });
     // The slot's Padding, never the nine-slice borders, whose row ids end alike.
-    expect(rows.find((row) => row.id === "actor-1-c-slot-padding")).toMatchObject({ defaultValue: [4, 0, 0, 0] });
+    expect(reset("2DPanelComponent", "slot-padding", { layoutSlot: { paddingLeft: 9 } }, { marginTop: 0.25, layoutSlot: { paddingLeft: 4 } }, slotted).own).toEqual([]);
   });
 
   it("offers the Class's value on rows without a default of their own, but never on Save Game variables", () => {
     const points = (count: number) => ({ points: Array.from({ length: count }, (_, index) => [0, 0, index * 100]) });
-    expect(resets("SplineComponent", points(2), points(4)).pointCount).toBe(4);
+    expect(resets("SplineComponent", points(2), points(4))["point-1"]).toEqual([0, 0, 100]);
+    // Adding and removing points makes up or drops positions, so the count cannot give the Class's path back.
+    expect(resets("SplineComponent", points(2), points(4)).pointCount).toBeUndefined();
     const collider = defaultPropertiesFor("ColliderComponent");
     expect(resets("ColliderComponent", collider, { ...collider, collisionPreset: "custom", mask: 5, overlapMask: 2 }).responses).toEqual({ mask: 5, overlapMask: 2 });
   });
@@ -1716,6 +1784,20 @@ describe("Reset of a component that follows a Class's", () => {
     const [rate] = particleParameterOverrideRows("actor-1", { id: "c", classId: "ParticleComponent", properties: { parameterOverrides: { Rate: [9] } } },
       [{ name: "Rate", type: "float", defaultValue: [1], overridden: false, slots: [0] }], vi.fn(), shared("ParticleComponent", { parameterOverrides: { Rate: [5] } }));
     expect(rate).toMatchObject({ value: 9, defaultValue: 5 });
+  });
+
+  it.each([
+    ["the System's default when the Class overrides nothing", {}, undefined],
+    ["the System's default when the Class overrides another", { parameterOverrides: { Size: [3] } }, { Size: [3] }],
+    ["the Class's value", { parameterOverrides: { Rate: [5] } }, { Rate: [5] }],
+  ])("stores what the Class does when a Particle Parameter is Reset to %s", (_label, shared, stored) => {
+    const update = vi.fn();
+    const own = { ...(shared as { parameterOverrides?: Record<string, number[]> }).parameterOverrides, Rate: [9] };
+    const [rate] = particleParameterOverrideRows("actor-1", { id: "c", classId: "ParticleComponent", properties: { parameterOverrides: own } },
+      [{ name: "Rate", type: "float", defaultValue: [1], overridden: false, slots: [0] }], update, template("ParticleComponent", shared));
+    if (rate?.kind !== "number") throw new Error("Missing Rate row");
+    rate.onChange(rate.defaultValue!);
+    expect(update).toHaveBeenLastCalledWith("parameterOverrides", stored);
   });
 
   it("edits 2D Panel nine-slice borders as one clamped Nine Slice Margin row whose Reset targets the prefab's four sides", () => {

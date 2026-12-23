@@ -2,6 +2,7 @@ import { normalizeParticleParameterValues, type ParticleSystemParameter } from "
 import type { SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { Checkbox } from "@haptic/ui/components/checkbox";
+import { jsonEqual } from "./component-overrides";
 import { rowId, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 import { particleParameterValueRow } from "./particle-parameter-rows";
 
@@ -20,7 +21,9 @@ export function particleParameterOverrideRows(
 ): PropertyRow[] {
   const overrides = normalizeParticleParameterValues(component.properties.parameterOverrides);
   const shared = normalizeParticleParameterValues(template?.properties.parameterOverrides);
-  const write = (next: Record<string, number[]>) => update("parameterOverrides", next);
+  // Overrides as the Class has them are stored as the Class stores them, so later Class changes still reach them.
+  const write = (next: Record<string, number[]>) =>
+    update("parameterOverrides", template && jsonEqual(next, shared) ? template.properties.parameterOverrides : next);
   return parameters.map((parameter) => {
     const overridden = parameter.name in overrides;
     const row = particleParameterValueRow({
@@ -29,7 +32,12 @@ export function particleParameterOverrideRows(
       type: parameter.type,
       value: overrides[parameter.name] ?? parameter.defaultValue,
       defaultValue: shared[parameter.name] ?? parameter.defaultValue,
-      onChange: (value) => write({ ...overrides, [parameter.name]: value }),
+      onChange: (value) => {
+        const next = { ...overrides, [parameter.name]: value };
+        // Back at the default the Class leaves in place, it is no override.
+        if (template && !(parameter.name in shared) && jsonEqual(value, parameter.defaultValue)) delete next[parameter.name];
+        write(next);
+      },
     });
     const toggle = (
       <Checkbox
