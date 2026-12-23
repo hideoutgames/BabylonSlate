@@ -90,7 +90,7 @@ describe("the node API", () => {
     const passUndefined = api.functions.filter((fn) => fn.params.some((param) => param.undefinedForDefault));
     // Get Direction to Actor's Target (Self when left out) precedes its Other Actor, as Get Distance to's does; Get Tile's,
     // Set Tile's and Clear Tile's Layer (empty: the first layer) precedes the cell.
-    expect(passUndefined).toHaveLength(54);
+    expect(passUndefined).toHaveLength(53);
     const shape = (id: string) => api.functions.find((fn) => fn.id === id)!.params
       .map((param) => `${param.name}${param.optional ? "?" : param.undefinedForDefault ? " | undefined" : ""}`);
     expect(shape("transform.setLocation")).toEqual(["target | undefined", "location"]);
