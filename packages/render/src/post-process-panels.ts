@@ -52,6 +52,8 @@ type PanelState = {
   /** Parameter values: the payload's, then live writes; a new view starts from them. */
   values: Map<string, MaterialParameterValue>;
   view: PanelGpuView | null;
+  /** The view of the size the panel needs now, until it has drawn once and takes `view`'s place. */
+  replacement: PanelGpuView | null;
   /** This frame's rectangle; null while it is off screen. */
   rect: PostProcessPanelRect | null;
   /** What its view draws this frame. */
@@ -80,6 +82,11 @@ type PanelGpuView = {
   /** Its camera's projection holds a panel effect's inverse (frozen until the next frame frames it). */
   skewed: boolean;
 };
+
+/** The views a panel holds: the one it shows, then its replacement. */
+function panelViews(panel: PanelState): PanelGpuView[] {
+  return [panel.view, panel.replacement].filter((view) => view !== null);
+}
 
 /** The corners of a panel's rectangle in its actor's space: the centred `OVERLAY_SURFACE_SIZE` square. */
 const HALF = OVERLAY_SURFACE_SIZE / 2;
@@ -131,8 +138,9 @@ function pixelBounds(world: DeepImmutable<Matrix>, toPixels: Matrix,points: read
 
 /**
  * Where a panel (its actor's centred `OVERLAY_SURFACE_SIZE` square, sized by the actor's scale as a 2D Panel is) lands in the layer's
- * output: the pixels its laid-out projected corners cover, rounded outward and clamped to the output. Null when
- * nothing of it is on screen.
+ * output, clamped to the output: per axis, its laid-out extent rounded up, from the first pixel whose centre it covers.
+ * So it holds every pixel the panel covers, and its size does not depend on where the panel lies: one that only moves
+ * keeps its target. Null when nothing of it is on screen.
  *
  * With `effect`, the world-space affine of the render transforms the panel and its content draw with (drawn =
  * laid-out · `effect`), the rectangle is still the laid-out one (its result quad is drawn with `effect`), but what
@@ -166,8 +174,12 @@ export function postProcessPanelRect(root: AbstractMesh, camera: Camera, width: 
     clamp = pixelBounds(Matrix.IdentityReadOnly, scratchPreimage, [[0, 0], [width, 0], [width, height], [0, height]]);
   }
   // A hair of float error at an exact pixel edge must not grow the target by a pixel.
-  const x0 = Math.max(Math.floor(clamp.minX), Math.floor(laidOut.minX + 1e-4)), y0 = Math.max(Math.floor(clamp.minY), Math.floor(laidOut.minY + 1e-4));
-  const x1 = Math.min(Math.ceil(clamp.maxX), Math.ceil(laidOut.maxX - 1e-4)), y1 = Math.min(Math.ceil(clamp.maxY), Math.ceil(laidOut.maxY - 1e-4));
+  const first = (min: number) => Math.ceil(min - 0.5 - 1e-4);
+  const size = (min: number, max: number) => Math.max(1, Math.ceil(max - min - 1e-4));
+  const left = first(laidOut.minX), bottom = first(laidOut.minY);
+  const x0 = Math.max(Math.floor(clamp.minX), left), y0 = Math.max(Math.floor(clamp.minY), bottom);
+  const x1 = Math.min(Math.ceil(clamp.maxX), left + size(laidOut.minX, laidOut.maxX));
+  const y1 = Math.min(Math.ceil(clamp.maxY), bottom + size(laidOut.minY, laidOut.maxY));
   return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
 }
 
@@ -195,7 +207,8 @@ export function postProcessPanelTargetSize(rect: PostProcessPanelRect, outputWid
  * as a quad covering the same pixels at the panel's depth, so it takes the panel's place in the layer's draw order.
  * The content then draws nowhere else (its layer mask hides it from the layer camera), and is cut to the rectangle.
  * Inner panels draw first: an outer panel's content draws an inner panel's quad. Until a panel's view has drawn once,
- * and while it cannot, its content draws as under a plain parent.
+ * and while it cannot, its content draws as under a plain parent. A panel whose target needs another size keeps showing
+ * its view, over the current rectangle, until the replacement has drawn once.
  *
  * With no panel (none sent, or post-processing off) nothing here exists: no camera, target, view, quad or Scene hook.
  */
@@ -219,11 +232,10 @@ export class ScenePostProcessPanels {
     return this.panels.size > 0;
   }
 
-  /** Targets the panels hold now, for diagnostics and tests. */
+  /** Targets the panels hold now, for diagnostics and tests: a panel's view, then its unfinished replacement. */
   views(): Array<{ slotId: number; width: number; height: number; presented: boolean; rect: PostProcessPanelRect | null }> {
-    return this.order.flatMap((panel) => panel.view
-      ? [{ slotId: panel.spec.slotId, width: panel.view.width, height: panel.view.height, presented: panel.view.presented, rect: panel.rect }]
-      : []);
+    return this.order.flatMap((panel) => panelViews(panel)
+      .map((view) => ({ slotId: panel.spec.slotId, width: view.width, height: view.height, presented: view.presented, rect: panel.rect })));
   }
 
   /**
@@ -242,15 +254,15 @@ export class ScenePostProcessPanels {
         previous.spec = spec;
         previous.values = values;
         // A value going back to its default needs the pass rebuilt from the defaults.
-        if (removed) this.dropView(previous);
-        else for (const [name, value] of values) previous.view?.renderer.setParameter(name, value);
+        if (removed) this.dropViews(previous);
+        else for (const view of panelViews(previous)) for (const [name, value] of values) view.renderer.setParameter(name, value);
         next.set(spec.slotId, previous);
         continue;
       }
-      if (previous) this.dropView(previous);
-      next.set(spec.slotId, { spec, values, view: null, rect: null, objects: [], effect: null, effectStorage: new Matrix() });
+      if (previous) this.dropViews(previous);
+      next.set(spec.slotId, { spec, values, view: null, replacement: null, rect: null, objects: [], effect: null, effectStorage: new Matrix() });
     }
-    for (const [slotId, panel] of this.panels) if (!next.has(slotId)) this.dropView(panel);
+    for (const [slotId, panel] of this.panels) if (!next.has(slotId)) this.dropViews(panel);
     this.panels.clear();
     for (const [slotId, panel] of next) this.panels.set(slotId, panel);
     this.order = panels.flatMap((spec) => this.panels.get(spec.slotId)?.spec === spec ? [this.panels.get(spec.slotId)!] : []);
@@ -268,12 +280,12 @@ export class ScenePostProcessPanels {
     const panel = this.panels.get(slotId);
     if (!panel || !this.holds(slotId, componentId, materialGuid)) return false;
     panel.values.set(name, value);
-    panel.view?.renderer.setParameter(name, value);
+    for (const view of panelViews(panel)) view.renderer.setParameter(name, value);
     return true;
   }
 
   /**
-   * Before the layer draws: frames each panel with the layer camera, (re)builds the views whose size changed, and
+   * Before the layer draws: frames each panel with the layer camera, builds the views it needs, and
    * decides what draws where this frame. `enabled` false (post-processing off) releases everything: the content
    * draws as under plain parents.
    */
@@ -290,13 +302,23 @@ export class ScenePostProcessPanels {
       panel.objects = [];
       if (!panel.rect || !root) {
         // Off screen: its view keeps its target for when it returns.
+        this.dropReplacement(panel);
         if (panel.view) panel.view.quad.setEnabled(false);
         continue;
       }
       const target = postProcessPanelTargetSize(panel.rect, outputWidth, outputHeight, this.scene.getEngine().getCaps().maxTextureSize);
-      if (panel.view && !panel.view.failed && (panel.view.width !== target.width || panel.view.height !== target.height)) this.dropView(panel);
-      if (!panel.view) panel.view = this.createView(panel, target);
-      if (!panel.view.failed) this.frame(panel.view, panel.rect, root, layerCamera, outputWidth, outputHeight, panel.effect);
+      const { replacement } = panel;
+      if (replacement && (replacement.presented || replacement.failed)) {
+        if (panel.view) this.dropView(panel.view);
+        panel.view = replacement;
+        panel.replacement = null;
+      }
+      panel.view ??= this.createView(panel, target);
+      if (panel.view.width === target.width && panel.view.height === target.height) this.dropReplacement(panel);
+      // One at a time: a panel that changes size every frame would otherwise never finish one. A view that has not
+      // drawn yet finishes at its own size first.
+      else if (panel.view.presented && !panel.view.failed) panel.replacement ??= this.createView(panel, target);
+      for (const view of panelViews(panel)) if (!view.failed) this.frame(view, panel.rect, root, layerCamera, outputWidth, outputHeight, panel.effect);
     }
     const presented = (panel: PanelState) => !!panel.rect && !!panel.view?.presented && !panel.view.failed;
     /** The panel whose result draws `panel`'s quad: the nearest presented panel holding it. */
@@ -337,9 +359,7 @@ export class ScenePostProcessPanels {
     }
     this.applyMasks(masks);
     for (const panel of this.order) {
-      if (panel.view) {
-        panel.view.objectList.meshes = panel.objects;
-      }
+      for (const view of panelViews(panel)) view.objectList.meshes = panel.objects;
     }
     this.releaseDrawer ??= registerSceneAuxiliaryViews(this.scene, () => this.draw());
   }
@@ -353,15 +373,17 @@ export class ScenePostProcessPanels {
     scene.autoClearDepthAndStencil = true;
     try {
       for (const panel of this.order) {
-        const view = panel.view;
-        if (!view || view.failed || !panel.rect) continue;
-        try {
-          if (view.renderer.render()) view.presented = true;
-        } catch (error) {
-          view.failed = true;
-          view.presented = false;
-          view.quad.setEnabled(false);
-          console.warn(`[render] Post-Processing Panel ${panel.spec.slotId} draws its content plainly: ${String(error)}`);
+        if (!panel.rect) continue;
+        for (const view of panelViews(panel)) {
+          if (view.failed) continue;
+          try {
+            if (view.renderer.render()) view.presented = true;
+          } catch (error) {
+            view.failed = true;
+            view.presented = false;
+            view.quad.setEnabled(false);
+            console.warn(`[render] Post-Processing Panel ${panel.spec.slotId} draws its content plainly: ${String(error)}`);
+          }
         }
       }
     } finally {
@@ -508,10 +530,18 @@ export class ScenePostProcessPanels {
     if (!quad.getPivotMatrix().equalsWithEpsilon(scratchQuadPivot, 1e-9)) quad.setPivotMatrix(scratchQuadPivot, false);
   }
 
-  private dropView(panel: PanelState): void {
-    const view = panel.view;
-    if (!view) return;
+  private dropViews(panel: PanelState): void {
+    this.dropReplacement(panel);
+    if (panel.view) this.dropView(panel.view);
     panel.view = null;
+  }
+
+  private dropReplacement(panel: PanelState): void {
+    if (panel.replacement) this.dropView(panel.replacement);
+    panel.replacement = null;
+  }
+
+  private dropView(view: PanelGpuView): void {
     resultQuads.delete(view.quad);
     this.masked.delete(view.quad);
     view.quad.dispose();
@@ -525,7 +555,7 @@ export class ScenePostProcessPanels {
 
   private releaseViews(): void {
     for (const panel of this.panels.values()) {
-      this.dropView(panel);
+      this.dropViews(panel);
       panel.rect = null;
       panel.objects = [];
     }
