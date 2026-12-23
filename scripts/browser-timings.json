@@ -322,7 +322,7 @@
     "[desktop-chrome] > scene-layer-render-transform.spec.ts > a Clip panel cuts its overflowing title in the editor and Play beside an Allow Overflow twin, and an Inherit button clips its label": 23900,
     "[desktop-chrome] > scene-layer-render-transform.spec.ts > a layout box component's render transform turns and scales what it holds in the editor and Play, about the box": 19700,
     "[desktop-chrome] > scene-layer-render-transform.spec.ts > a render-transformed button draws moved in the editor and Play while its hit area stays laid out": 21000,
-    "[desktop-chrome] > scene-layer-render-transform.spec.ts > the editor's box moves and resizes a render-transformed actor in its laid-out frame, and a slotted child follows without drift": 20000,
+    "[desktop-chrome] > scene-layer-render-transform.spec.ts > the editor's box moves and resizes a render-transformed actor in its laid-out frame, a slotted child follows without drift, and a slider takes a resize in its Width": 20000,
     "[desktop-chrome] > scene-layer-rendering.spec.ts > SceneLayer compiled Tweens fade, tint and move rendered components after one trigger": 59400,
     "[desktop-chrome] > scene-layer-spawn.spec.ts > Spawn Actor in a Scene Layer > a Scene Layer script spawns a SceneLayerActor with its Expose on Spawn value, and a world script adds a scriptless layer": 12300,
     "[desktop-chrome] > scene-layer-spawn.spec.ts > Spawn Actor in a Scene Layer > places Spawn Actor in a Scene Layer script, picks a SceneLayerActor Class and shows its exposed input": 18400,
