@@ -545,7 +545,7 @@ export class ParticleService {
     statsScope?: "global" | "local";
     /** Whether a system's programs have drawn on the Engine; defaults to the Engine's tracked draws. */
     programsDrawn?: (system: IParticleSystem) => boolean;
-    /** A Noise node's Texture, read back once; without it (or for a missing Texture) Noise uses the built-in noise. */
+    /** A Noise node's Texture, read back once, so uploaded `readable`; without it (or for a missing Texture) Noise uses the built-in noise. */
     acquireTexture?: (guid: string) => ResourceLease<BaseTexture> | null;
     /** A Mesh Shape Model's triangles in model space (null: unavailable). */
     acquireModelGeometry?: (guid: string) => Promise<ParticleMeshGeometry | null> | null;

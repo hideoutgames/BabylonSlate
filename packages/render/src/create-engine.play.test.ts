@@ -1,4 +1,4 @@
-import { mockCubeTextureIO } from "./texture-test-fixtures";
+import { ktx2HeaderBytes, mockCubeTextureIO } from "./texture-test-fixtures";
 import { overlayHardCutouts } from "./overlay-paint-order";
 import { bitmapGlyphRasterScale } from "./text2d-bitmap";
 import { isBatchedSpriteRoot } from "./sprite-batch-handle";
@@ -1618,6 +1618,39 @@ describe("Play createEngine view", () => {
       vi.spyOn(engine, "getRenderingCanvas").mockReturnValue(new FakeCanvas() as unknown as HTMLCanvasElement);
     return engine._renderViews();
   }
+
+  it("uploads the Texture a Noise node reads back uncompressed, whatever the one Materials sample is", async () => {
+    const engine = sharedEngine();
+    const upload = vi.spyOn(engine, "createTexture");
+    const graph = createDefaultParticleGraphDocument();
+    graph.materialGuid = "smoke";
+    graph.nodes.push({ id: "noise", type: "update.noise", position: { x: 0, y: 0 }, properties: { textureGuid: "clouds" } });
+    graph.edges = graph.edges.filter((edge) => edge.id !== "e-velocity-color");
+    graph.edges.push(
+      { id: "e-velocity-noise", sourceNodeId: "velocity", sourcePinId: "out", targetNodeId: "noise", targetPinId: "particle" },
+      { id: "e-noise-color", sourceNodeId: "noise", sourcePinId: "out", targetNodeId: "updateColor", targetPinId: "particle" },
+    );
+    const clouds = ktx2HeaderBytes(4, 4);
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
+      sharedEngine: engine, playMode: true, textureBytes: new Map([["clouds", clouds]]),
+      materialDocuments: new Map([["smoke", createDefaultMaterialDocument("Smoke", "particle")]]),
+      particleLibrary: {
+        emitters: new Map<string, ParticleLibraryEmitter>([["fire", { kind: "graph", document: graph }]]),
+        systems: new Map([["system", { ...createDefaultParticleSystemPayload(), emitterGuids: ["fire"] }]]),
+      },
+    });
+    handles.push(handle);
+    /** The loader options of each KTX2 upload since the last look: the decoder's per-texture choices. */
+    const uploads = () => upload.mock.calls.splice(0).filter((args) => args.includes("image/ktx2"))
+      .map((args) => args.find((arg) => typeof arg === "object" && arg !== null && "forceRGBA" in arg) ?? null);
+    handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "fire", classId: "Actor" });
+    handle.applyCommand({ type: "assignParticle", slotId: 1, actorGuid: "fire", componentId: "particle", particleSystemGuid: "system" });
+    expect(uploads()).toEqual([{ forceRGBA: true }]);
+    // Whoever samples the same Texture gets an upload of its own, in the device's block format.
+    const lease = acquireMaterialTexture(handle.resourceCache, "clouds", engine, clouds);
+    expect(uploads()).toEqual([null]);
+    lease!.release();
+  });
 
   it("runs a spawned effect's Pre Warm where its actor is and at its scale, once the actor's first pose is in", async () => {
     const engine = sharedEngine();

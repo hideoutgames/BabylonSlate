@@ -1295,7 +1295,7 @@ function initializeEngine(
         slotPosed: (slotId) => binding.liveSlots.has(slotId),
         acquireTexture: (guid) => {
           const bytes = binding.textureBytes?.get(guid);
-          return bytes ? acquireMaterialTexture(resourceCache, guid, engine, bytes) : null;
+          return bytes ? acquireMaterialTexture(resourceCache, guid, engine, bytes, { readable: true }) : null;
         },
         acquireModelGeometry: (guid) => {
           const source = binding.modelSources?.get(guid);
