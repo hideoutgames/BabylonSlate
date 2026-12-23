@@ -136,16 +136,15 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       if (dest.kind !== "content-browser") {
         const id = documentId({ kind: dest.kind, path: dest.path });
         const alreadyOpen = getOpenDocuments().some((doc) => doc.id === id);
-        if (nodeId) {
-          setFocusDiagnostic({
-            severity: "info",
-            code: "search",
-            message: "Search result",
-            assetGuid: dest.path,
-            graphId: id,
-            nodeId,
-          }, id);
-        }
+        // Without a node, an earlier result's focus ends: a Scene's script would open at that node, not at this result.
+        setFocusDiagnostic(nodeId ? {
+          severity: "info",
+          code: "search",
+          message: "Search result",
+          assetGuid: dest.path,
+          graphId: id,
+          nodeId,
+        } : null, id);
         if (alreadyOpen) {
           setActiveDocument(id);
         } else {

@@ -175,7 +175,7 @@ describe("project documents as .hasset", () => {
     if (indexed) await service.saveDocument("float-curve", path, { keys: [{ time: 0, value: 1 }] });
     else await storage.writeBinary(path, new Uint8Array([1, 2, 3]));
     const before = await storage.readBinary(path);
-    const refuse = (name: "readBinary" | "readBinaryRange") => vi.spyOn(storage, name).mockImplementation((file) => Promise.reject(new StorageNotFoundError(file)));
+    const refuse = (name: "readBinary" | "readBinaryRange") => vi.spyOn(storage, name).mockImplementation((file: string) => Promise.reject(new StorageNotFoundError(file)));
     const refusals = [refuse("readBinary"), refuse("readBinaryRange")];
     await expect(service.saveDocument("float-curve", path, { keys: [{ time: 0, value: 2 }] })).rejects.toThrow("could not be read, so it was not overwritten");
     for (const refusal of refusals) refusal.mockRestore();

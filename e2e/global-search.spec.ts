@@ -100,12 +100,21 @@ test.describe("Global project search", () => {
     await expect(selectedNode("Scene-input")).toBeVisible({ timeout: 10_000 });
     await search("Scene message", "graph-node");
     await expect(selectedNode("Scene-log")).toBeVisible({ timeout: 10_000 });
-    // An actor of it shows in Design, as Script mode has none.
-    await openGlobalSearch(page);
-    await page.getByTestId("global-search-query").fill("main.scene");
-    await page.getByTestId("global-search-item-actor:00000000-0000-4000-8000-000000000001:actor-1").click();
-    await expect(page.getByTestId("scene-mode-select")).toContainText("Design", { timeout: 10_000 });
-    await expect(page.getByTestId("tree-row-actor:actor-1")).toHaveAttribute("aria-selected", "true", { timeout: 10_000 });
+    // An actor of it shows in Design, as Script mode has none, and a variable after it in Script mode again, not the node
+    // opened before.
+    const openActor = async () => {
+      await openGlobalSearch(page);
+      await page.getByTestId("global-search-query").fill("main.scene");
+      await page.getByTestId("global-search-item-actor:00000000-0000-4000-8000-000000000001:actor-1").click();
+      await expect(page.getByTestId("scene-mode-select")).toContainText("Design", { timeout: 10_000 });
+      await expect(page.getByTestId("tree-row-actor:actor-1")).toHaveAttribute("aria-selected", "true", { timeout: 10_000 });
+    };
+    await openActor();
+    await search("Scene Speed", "variable");
+    await expect(page.getByTestId("scene-mode-select")).toContainText("Script", { timeout: 10_000 });
+    await expect(selectedNode("Scene-log")).toHaveCount(0);
+    await expect(member("Scene-variable")).toHaveAttribute("aria-selected", "true", { timeout: 10_000 });
+    await openActor();
 
     // With unsaved changes the open Scene asks first: Cancel stays there and forgets the result, and the other Scene
     // still opens in Script mode at the variable.
