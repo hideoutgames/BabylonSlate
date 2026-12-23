@@ -89,7 +89,7 @@ export function useContentBrowserMountedTiles(deps: ContentBrowserMountedTilesDe
   // that still shows an older map must not put it back.
   const thumbnailUrlsRef = useRef(thumbnailUrls);
 
-  const { scrollerRef, slice, spacerHeight } = useContentBrowserGridWindow(
+  const { scrollerRef, attachScroller, slice, spacerHeight } = useContentBrowserGridWindow(
     gridItems.length,
     hidden,
   );
@@ -201,5 +201,5 @@ export function useContentBrowserMountedTiles(deps: ContentBrowserMountedTilesDe
     };
   }, []);
 
-  return { scrollerRef, slice, spacerHeight, thumbnailUrls, tileLocks };
+  return { scrollerRef, attachScroller, slice, spacerHeight, thumbnailUrls, tileLocks };
 }

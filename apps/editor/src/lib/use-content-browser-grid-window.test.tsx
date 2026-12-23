@@ -65,17 +65,20 @@ afterEach(() => {
 function GridHarness({
   count,
   hidden = false,
+  layout = "docked",
 }: {
   count: number;
   hidden?: boolean;
+  /** Keys the scroller, as the Content Browser keys its panes by layout. */
+  layout?: "docked" | "phone";
 }) {
-  const { scrollerRef, slice } = useContentBrowserGridWindow(count, hidden);
+  const { attachScroller, slice } = useContentBrowserGridWindow(count, hidden);
   const [mounted, setMounted] = useState(0);
   useLayoutEffect(() => {
     setMounted(slice.lastIndex - slice.firstIndex);
   }, [slice.firstIndex, slice.lastIndex]);
   return (
-    <div ref={scrollerRef} data-testid="content-browser-asset-grid">
+    <div key={layout} ref={attachScroller} data-testid="content-browser-asset-grid">
       <span data-testid="mounted-count">{mounted}</span>
       {Array.from({ length: slice.lastIndex - slice.firstIndex }, (_, offset) => {
         const index = slice.firstIndex + offset;
@@ -168,6 +171,45 @@ describe("useContentBrowserGridWindow", () => {
 
     scrollGridTo(0);
     expect(mountedRange()).toEqual([0, 27]);
+  });
+
+  it("windows the new scroller after a layout switch replaces it", () => {
+    const observed = new Map<Element, () => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly elements = new Set<Element>();
+        private readonly callback: () => void;
+        constructor(callback: () => void) {
+          this.callback = callback;
+        }
+        observe(element: Element) {
+          this.elements.add(element);
+          observed.set(element, this.callback);
+        }
+        disconnect() {
+          for (const element of this.elements) observed.delete(element);
+        }
+      },
+    );
+    try {
+      stubGridSize(FOUR_COLUMNS_WIDE, TWO_ROWS_HIGH);
+      const view = render(<GridHarness count={300} />);
+      const docked = screen.getByTestId("content-browser-asset-grid");
+      view.rerender(<GridHarness count={300} layout="phone" />);
+      const phone = screen.getByTestId("content-browser-asset-grid");
+      expect(phone).not.toBe(docked);
+
+      // A browser reports the element that left the page once more, at 0 x 0.
+      Object.defineProperties(docked, { clientWidth: { value: 0 }, clientHeight: { value: 0 } });
+      act(() => { for (const notify of [...observed.values()]) notify(); });
+      expect(mountedRange()).toEqual([0, 27]);
+      scrollGridTo(rows(5.4));
+      expect(mountedRange()).toEqual([4, 47]);
+      expect([...observed.keys()]).toEqual([phone]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("re-windows as soon as a resize changes the column count", () => {

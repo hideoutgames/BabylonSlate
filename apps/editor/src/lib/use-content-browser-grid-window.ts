@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type RefCallback, type RefObject } from "react";
 import {
   clampGridSlice,
   contentBrowserGridHeight,
@@ -25,10 +25,18 @@ export function useContentBrowserGridWindow(
   hidden: boolean,
 ): {
   scrollerRef: RefObject<HTMLDivElement | null>;
+  /** The scroller's `ref`; fills `scrollerRef`. */
+  attachScroller: RefCallback<HTMLDivElement>;
   slice: WindowedGridSlice;
   spacerHeight: number;
 } {
-  const scrollerRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  // Also state: a layout switch replaces the scroller, and the new one must be measured and observed in its place.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const attachScroller = useCallback((element: HTMLDivElement | null) => {
+    scrollerRef.current = element;
+    setScroller(element);
+  }, []);
   const [gridWindow, setGridWindow] = useState<WindowedGridSlice>(UNMEASURED_WINDOW);
 
   useLayoutEffect(() => {
@@ -58,7 +66,7 @@ export function useContentBrowserGridWindow(
       element.removeEventListener("scroll", publish);
       observer?.disconnect();
     };
-  }, [hidden, itemCount]);
+  }, [hidden, itemCount, scroller]);
 
   const slice = hidden
     ? { firstIndex: 0, lastIndex: 0, columnCount: gridWindow.columnCount }
@@ -66,6 +74,7 @@ export function useContentBrowserGridWindow(
 
   return {
     scrollerRef,
+    attachScroller,
     slice,
     spacerHeight: contentBrowserGridHeight(itemCount, slice.columnCount),
   };
