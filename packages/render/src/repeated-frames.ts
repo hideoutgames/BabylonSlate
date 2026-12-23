@@ -253,6 +253,8 @@ export class RepeatedFrames {
   private repeated = 0;
   private recorded = 0;
   private ended: string | null = null;
+  /** Debug (`holdframes off`): no frame is followed, and nothing stands before the context's calls. */
+  private enabled = true;
   /** While a call is made on the context: what stands before it only passes on what that call makes. */
   private making = false;
 
@@ -279,6 +281,7 @@ export class RepeatedFrames {
    */
   begin(now: number, eligible: boolean): void {
     this.now = now;
+    if (!this.enabled) return;
     if (!eligible) {
       if (this.phase !== "off") this.stop(false, "a frame the GPU must have");
       this.retryAt = Math.max(this.retryAt, now + RETRY_MIN_MS);
@@ -335,6 +338,15 @@ export class RepeatedFrames {
     // A canvas that two views of different sizes share is resized at every frame: looked for ever more rarely.
     if (this.phase !== "off") this.stop(this.phase !== "hold", "released");
     this.inFrame = false;
+  }
+
+  /** Debug (`holdframes`): off lets the context go at once, a held frame made first, and keeps it so until on again. */
+  setEnabled(on: boolean): void {
+    if (on === this.enabled) return;
+    this.enabled = on;
+    if (on) return;
+    this.release();
+    this.ended = "turned off";
   }
 
   stats(): RepeatedFrameStats {

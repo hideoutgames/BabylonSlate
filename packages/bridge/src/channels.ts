@@ -1578,6 +1578,8 @@ export type CommandMessage =
   | { type: "setShadowDebug"; part: ShadowDebugPart; enabled: boolean }
   /** Debug: discard multisampled samples after a frame's last resolve of them, or keep them (the `discardsamples` console command). */
   | { type: "setDiscardSamplesDebug"; enabled: boolean }
+  /** Debug: keep the Play view's frames that repeat the last one from the GPU, or submit every one (the `holdframes` console command). */
+  | { type: "setHoldFramesDebug"; enabled: boolean }
   /** Debug: composite Play's Scene Layers, or hide them all so the backbuffer is the world's size (the `scenelayers` console command). */
   | { type: "setSceneLayersDebug"; enabled: boolean }
   /**

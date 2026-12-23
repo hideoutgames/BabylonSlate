@@ -185,6 +185,18 @@ describe("createCommandRegistry", () => {
     expect(host.calls).toEqual(["discard:true", "discard:false"]);
   });
 
+  it("submits every frame and holds repeated ones again, in debug registries only", () => {
+    const host = recordingHost();
+    host.setHoldFrames = (enabled) => host.calls.push(`hold:${enabled}`);
+    const debug = createCommandRegistry({ includeDebug: true });
+    const release = createCommandRegistry({ includeDebug: false });
+    expect(debug.execute("holdframes off", host)).toEqual({ success: true, output: "holdframes off" });
+    expect(debug.execute("holdframes on", host)).toEqual({ success: true, output: "holdframes on" });
+    expect(debug.execute("holdframes maybe", host).success).toBe(false);
+    expect(release.execute("holdframes off", host).success).toBe(false);
+    expect(host.calls).toEqual(["hold:false", "hold:true"]);
+  });
+
   it("ends Play's upscale at the output or at the view's size, in debug registries only", () => {
     const host = recordingHost();
     host.setFsrOutput = (output) => host.calls.push(`fsr:${output}`);

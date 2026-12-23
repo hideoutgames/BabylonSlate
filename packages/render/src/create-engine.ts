@@ -4171,6 +4171,7 @@ function initializeEngine(
       if (command.type === "setPreserveDrawingBufferDebug") setPreserveDrawingBufferSetting(command.enabled);
       if (command.type === "setFramesInFlightDebug") engineFrameBackpressure(engine).setMode(command.mode);
       if (command.type === "setDiscardSamplesDebug" && setDiscardSamples(engine, command.enabled)) scheduler.invalidate("asset");
+      if (command.type === "setHoldFramesDebug") repeatedFrames?.setEnabled(command.enabled);
       if (command.type === "resetRenderingDebug") {
         if (command.what === "graph") worldRenderer.rebuildGraph();
         else if (command.what === "shadows") findSceneShadowController(scene)?.resetAllocations();

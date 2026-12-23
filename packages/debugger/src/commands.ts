@@ -47,6 +47,7 @@ export const DEBUG_COMMAND_NAMES = [
   "worlddebug",
   "shadowdebug",
   "discardsamples",
+  "holdframes",
   "scenelayers",
   "fsrdebug",
   "layerdebug",
@@ -285,6 +286,8 @@ export function builtinCommands(): RegisteredCommand[] {
     },
     flagCommand("discardsamples", (host, enabled) => host.setDiscardSamples?.(enabled),
       "Discard multisampled colour and depth samples after a frame's last resolve of them (on), or keep them (off), to measure what storing them costs"),
+    flagCommand("holdframes", (host, enabled) => host.setHoldFrames?.(enabled),
+      "Keep a frame that repeats the last one from the GPU (on), or submit every frame (off), to tell whether a picture that looks stale comes from it"),
     flagCommand("scenelayers", (host, enabled) => host.setSceneLayers?.(enabled),
       "Composite Play's Scene Layers (on) or hide them all (off), so the frame is drawn at the world's resolution alone, to measure what the layers and the device-resolution output cost"),
     {

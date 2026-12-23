@@ -50,4 +50,14 @@ test("a game at rest runs every frame and submits none that repeats the last, wi
   expect((await canvas.screenshot()).equals(held)).toBe(true);
   await runConsoleCommand(page, "gpuprobe off");
   await waitForHold(page);
+
+  // Turned off for the session: every frame is submitted, for longer than an attempt waits, until it is on again.
+  await runConsoleCommand(page, "holdframes off");
+  await expect.poll(async () => await read(page)).toMatchObject({ holding: false, ended: "turned off" });
+  const off = await read(page);
+  expect(await submitted(page, 5000)).toBeGreaterThan(0);
+  expect((await read(page)).repeated).toBe(off.repeated);
+  expect((await canvas.screenshot()).equals(held)).toBe(true);
+  await runConsoleCommand(page, "holdframes on");
+  await waitForHold(page);
 });

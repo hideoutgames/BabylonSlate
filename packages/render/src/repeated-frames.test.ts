@@ -264,6 +264,32 @@ describe("frames that repeat the last one", () => {
     expect(frames.stats().holding).toBe(false);
   });
 
+  it("lets the context go at once when turned off, follows no frame until turned on again, and then holds again", () => {
+    const { frames, gl, frame, rest, wait } = harness();
+    rest(picture());
+    gl.calls.length = 0;
+    // Off in the middle of a held frame: what was held back is made, and the rest goes straight through.
+    frames.begin(1e6, true);
+    gl.bindFramebuffer(FRAMEBUFFER, null);
+    expect(gl.calls).toEqual([]);
+    frames.setEnabled(false);
+    expect(gl.calls).toEqual(["bind null"]);
+    expect(Object.getPrototypeOf(gl)).toBe(FakeContext.prototype);
+    gl.clear(COLOR_BUFFER_BIT);
+    expect(frames.end()).toBe(false);
+    const { recorded } = frames.stats();
+    for (let index = 0; index < 1200; index++) {
+      frames.begin(1e6 + index * 1000, true);
+      expect(Object.getPrototypeOf(gl)).toBe(FakeContext.prototype);
+      expect(frames.end()).toBe(false);
+      expect(frame(picture())).toEqual({ made: made(picture()), repeated: false });
+    }
+    expect(frames.stats()).toMatchObject({ holding: false, recorded, ended: "turned off" });
+    frames.setEnabled(true);
+    wait(1e7);
+    expect(rest(picture())).toEqual({ made: [], repeated: true });
+  });
+
   it("makes a held frame's calls when the context is let go in its middle", () => {
     const { frames, gl, rest } = harness();
     rest(picture());
