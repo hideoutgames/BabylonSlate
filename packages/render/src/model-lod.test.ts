@@ -14,6 +14,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { normalizeRenderingQuality } from "@haptic/core";
 import { createTestEngine } from "./test-support/test-engine";
 import { encodeTriangleGlb, encodeUvSphereGlb } from "./glb-test-fixtures";
+import { accountedGeometryBytesForScene } from "./glb-anim";
 import { loadModelContainer } from "./model-container";
 import { setSceneInstancing } from "./instance-pool";
 import { poolModelLeaves } from "./pooled-model-leaves";
@@ -91,6 +92,14 @@ describe("automatic model LOD", () => {
       expect(participatesInShadows(lod)).toBe(false);
     }
     expect(visualMeshes(root)).toEqual([master]);
+  });
+
+  it("accounts the vertex buffers its levels share once, and each level's own indices", async () => {
+    const { scene, instantiate } = await sphereModel();
+    const { master, levels } = instantiate();
+    expect(levels.length).toBeGreaterThanOrEqual(2);
+    const indices = [master, ...levels].reduce((sum, mesh) => sum + mesh.getTotalIndices(), 0);
+    expect(accountedGeometryBytesForScene(scene)).toBe(master.getTotalVertices() * 32 + indices * 4);
   });
 
   it("selects levels by screen coverage with hysteresis, the quality scale and the Auto LOD switch", async () => {

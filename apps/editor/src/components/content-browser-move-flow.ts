@@ -69,7 +69,7 @@ export function remapFolderSelection(
 /** What Move…, Copy to Folder…, the copy runner and folder tree drops read and act through. */
 export interface ContentBrowserMoveFlowDeps extends Pick<
   ReturnType<typeof useDocumentActions>,
-  "getAuthoringLock" | "repathProjectFolder" | "refreshAssetRegistry"
+  "getAuthoringLock" | "getOpenDocuments" | "repathProjectFolder" | "refreshAssetRegistry" | "saveAll"
 > {
   /** Owned by the workspace, which also reads it to tell which operation dialog is open. */
   moveTarget: MoveTarget | null;
@@ -135,24 +135,42 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
     setOperationError,
     refuseTheirsAssetPaths,
     getAuthoringLock,
+    getOpenDocuments,
     repairDocumentPath,
     transferFolderLocks,
     repathProjectFolder,
     refreshAssetRegistry,
+    saveAll,
     sourceControl,
   } = deps;
   const [copyProgress, setCopyProgress] = useState<ContentBrowserCopyProgress | null>(null);
   const copyAbortRef = useRef<AbortController | null>(null);
+  /** The open documents a copy would take without their unsaved edits, while it asks to save them. */
+  const [unsavedCopy, setUnsavedCopy] = useState<{ names: string[]; answer: (save: boolean) => void } | null>(null);
 
   /**
    * Runs Copy to Folder or Duplicate behind the cancelable progress dialog.
    * Cancel aborts the copy in progress and deletes the copies already made, so
    * a canceled operation leaves the content as it was. Returns false then.
+   * A copy is made from the saved files, so sources with unsaved edits in an
+   * open tab are saved first, once the user agrees.
    */
   const runCopySteps = useCallback(async (
     operation: ContentBrowserCopyProgress["operation"],
     steps: readonly CopyStep[],
   ): Promise<boolean> => {
+    const unsavedNames = () => getOpenDocuments()
+      .filter(({ dirty, ref }) => dirty && steps.some(({ path }) => ref.path === path || ref.path.startsWith(`${path}/`)))
+      .map(({ ref }) => ref.label);
+    const names = unsavedNames();
+    if (names.length > 0) {
+      const save = await new Promise<boolean>((answer) => setUnsavedCopy({ names, answer }));
+      setUnsavedCopy(null);
+      if (!save) return false;
+      await saveAll();
+      const left = unsavedNames();
+      if (left.length > 0) throw new Error(`Nothing was copied: ${left.join(", ")} could not be saved.`);
+    }
     const controller = new AbortController();
     copyAbortRef.current = controller;
     const total = steps.reduce((sum, step) => sum + step.units, 0);
@@ -181,7 +199,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
       copyAbortRef.current = null;
       setCopyProgress(null);
     }
-  }, []);
+  }, [getOpenDocuments, saveAll]);
 
   const cancelCopy = useCallback(() => {
     copyAbortRef.current?.abort();
@@ -433,6 +451,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
             const from = contentBrowserFolderOps(move.sourcePath, browserRoots);
             return [{
               name: move.sourcePath.slice(move.sourcePath.lastIndexOf("/") + 1),
+              path: move.sourcePath,
               units: folderAssetCount(move.sourcePath),
               run: async (options) => {
                 const copy = await assetRegistry.copyFolder(from.rootId, from.relative, dest.relative, options);
@@ -445,6 +464,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
           if (!guid) return [];
           return [{
             name: assetRegistry.getByGuid(guid)?.header.name ?? guid,
+            path: move.id,
             units: 1,
             run: async (options) => {
               const copy = await assetRegistry.copyAsset(guid, dest.rootId, dest.relative, options);
@@ -634,6 +654,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
     openMoveForSnapshot,
     handleTreeReparent,
     copyProgressDialogProps,
+    unsavedCopy,
     dialogKey,
     dialogProps,
   };

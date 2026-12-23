@@ -2,8 +2,10 @@ import "./gltf-loader";
 import type { Animation } from "@babylonjs/core/Animations/animation";
 import { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { Geometry } from "@babylonjs/core/Meshes/geometry";
 import type { AssetContainer, InstantiatedEntries } from "@babylonjs/core/assetContainer";
 import type { Node } from "@babylonjs/core/node";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
@@ -88,7 +90,6 @@ type CachedGlb = {
 
 type SceneGlbCache = {
   loadCount: number;
-  accountedBytes: number;
   entries: Map<string, CachedGlb>;
   requested: Map<string, string>;
   current: Map<string, CachedGlb>;
@@ -123,7 +124,7 @@ const bundleOwnedClips = new WeakSet<PoseClip>();
 function cacheFor(scene: Scene): SceneGlbCache {
   let cache = glbCaches.get(scene);
   if (!cache) {
-    cache = { loadCount: 0, accountedBytes: 0, entries: new Map(), requested: new Map(), current: new Map(), disposed: false };
+    cache = { loadCount: 0, entries: new Map(), requested: new Map(), current: new Map(), disposed: false };
     glbCaches.set(scene, cache);
     scene.onDisposeObservable.addOnce(() => {
       cache!.disposed = true;
@@ -131,7 +132,6 @@ function cacheFor(scene: Scene): SceneGlbCache {
       cache!.entries.clear();
       cache!.requested.clear();
       cache!.current.clear();
-      cache!.accountedBytes = 0;
     });
   }
   return cache;
@@ -146,9 +146,29 @@ function accountedAssetContainerGeometry(container: AssetContainer): number {
   return total;
 }
 
-/** Accounted GPU vertex+index bytes for GLB containers cached on this Scene. */
+/**
+ * Accounted GPU vertex+index bytes of the Scene's geometries and its cached GLB containers. Geometries that share
+ * GPU buffers (a LOD level or foliage copy and its source) count each buffer once. Walks every geometry: for
+ * readouts taken a few times a second, not per frame.
+ */
 export function accountedGeometryBytesForScene(scene: Scene): number {
-  return glbCaches.get(scene)?.accountedBytes ?? 0;
+  const counted = new Set<string | number>();
+  let total = 0;
+  const add = (geometry: Geometry): void => {
+    const positions = geometry.getVertexBuffer(VertexBuffer.PositionKind);
+    const vertices = positions?.getBuffer(), indices = geometry.getIndexBuffer();
+    // Meshes of one file may lie apart in one buffer.
+    const vertexKey = vertices && `${vertices.uniqueId}:${positions!.byteOffset}`;
+    total += accountedGeometryBytes(
+      vertexKey && counted.has(vertexKey) ? 0 : geometry.getTotalVertices(),
+      indices && counted.has(indices.uniqueId) ? 0 : geometry.getTotalIndices(),
+    );
+    if (vertexKey) counted.add(vertexKey);
+    if (indices) counted.add(indices.uniqueId);
+  };
+  for (const entry of glbCaches.get(scene)?.entries.values() ?? []) entry.container?.geometries.forEach(add);
+  scene.geometries.forEach(add);
+  return total;
 }
 
 /** Count of `LoadAssetContainerAsync` calls for this Scene (cache misses). Test seam: production code does not call it. */
@@ -267,8 +287,6 @@ function retireSource(cache: SceneGlbCache, entry: CachedGlb): void {
   if (cache.entries.get(entry.key) === entry) cache.entries.delete(entry.key);
   if (cache.current.get(entry.guid) === entry) cache.current.delete(entry.guid);
   if (cache.requested.get(entry.guid) === entry.key) cache.requested.delete(entry.guid);
-  cache.accountedBytes = Math.max(0, cache.accountedBytes - entry.accounted);
-  entry.accounted = 0;
   entry.lodSet?.dispose();
   entry.lodSet = undefined;
   if (entry.container) retargetedClips.delete(entry.container);
@@ -310,7 +328,6 @@ function modelLods(cache: SceneGlbCache, entry: CachedGlb): Promise<ModelLodSet 
     }
     entry.lodSet = lods;
     entry.accounted += lods.indexBytes;
-    cache.accountedBytes += lods.indexBytes;
     return lods;
   }).catch((error: unknown) => {
     if (!cache.disposed && !entry.retired)
@@ -347,7 +364,6 @@ export function acquireGlbContainer(
     const finishContainer = (container: AssetContainer): AssetContainer => {
       created.container = container;
       created.accounted = accountedAssetContainerGeometry(container);
-      cache.accountedBytes += created.accounted;
       if (cache.requested.get(guid) === key) {
         const previous = cache.current.get(guid);
         cache.current.set(guid, created);
