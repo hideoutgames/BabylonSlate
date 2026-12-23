@@ -378,6 +378,8 @@ export function TreeView({
       !activeNode
     )
       return;
+    // As a press does: a selection still waiting for its folder is not scrolled to later.
+    pendingRevealId.current = null;
     const select = (index: number) => {
       const node = nodes[index];
       if (!node) return;
@@ -848,6 +850,8 @@ export function TreeView({
       }}
       onPointerDownCapture={(event) => {
         event.currentTarget.dataset.pointer = event.pointerType;
+        // A press takes the tree over: a folder opened by hand later scrolls nowhere.
+        pendingRevealId.current = null;
       }}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

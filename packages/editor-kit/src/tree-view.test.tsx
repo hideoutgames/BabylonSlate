@@ -182,6 +182,25 @@ describe("TreeView", () => {
     } finally { height.mockRestore(); }
   });
 
+  it.each([
+    ["a press", () => act(() => dispatchPointerEvent(screen.getByTestId("tree-row-folder"), "pointerdown", { pointerType: "mouse", clientX: 10, clientY: 10 }))],
+    ["a key", (tree: HTMLElement) => { fireEvent.keyDown(tree, { key: "ArrowDown" }); }],
+  ])("leaves the tree where it is when a hidden selection's folder is opened after %s in the tree", (_name, takeOver) => {
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(56);
+    try {
+      const folder = (expanded: boolean): TreeViewNode[] => [
+        { id: "folder", label: "Folder", depth: 0, hasChildren: true, expanded },
+        ...(expanded ? Array.from({ length: 50 }, (_, index) => ({ id: `item-${index}`, label: `Item ${index}`, depth: 1, hasChildren: false, expanded: false })) : []),
+      ];
+      const view = render(<TreeView nodes={folder(false)} selectedId={null} aria-label="Entries" />);
+      const tree = screen.getByRole("tree", { name: "Entries" });
+      view.rerender(<TreeView nodes={folder(false)} selectedId="item-30" aria-label="Entries" />);
+      takeOver(tree);
+      view.rerender(<TreeView nodes={folder(true)} selectedId="item-30" aria-label="Entries" />);
+      expect(tree.scrollTop).toBe(0);
+    } finally { height.mockRestore(); }
+  });
+
   it.each(["touch", "pen", "mouse"] as const)("ends a value being typed before a %s tap selects a row", (pointerType) => {
     const log: string[] = [];
     render(<>
