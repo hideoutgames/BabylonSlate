@@ -105,7 +105,7 @@ type SceneLights2D = {
  */
 export type Occluder2DRecord = {
   /** Flat XY outlines in the body's frame (`Occluder2DShape`), sizes already scaled. */
-  shapes: readonly { closed: boolean; points: readonly number[] }[];
+  shapes: readonly { closed: boolean; points: readonly number[]; tiles?: "solid" | "hole" }[];
   /** Body position and rotation about Z. */
   x: number; y: number; angle: number;
   /** The pose or outlines changed since `world` was built. Set through `markOccluderDirty`, never directly. */
@@ -375,6 +375,7 @@ function refreshOccluder(state: SceneLights2D, record: Occluder2DRecord): void {
       minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
     }
     occluder.closed = shape.closed;
+    occluder.tiles = shape.tiles;
     occluder.minX = minX; occluder.minY = minY; occluder.maxX = maxX; occluder.maxY = maxY;
   }
   pushBounds(state, record);

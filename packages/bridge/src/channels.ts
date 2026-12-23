@@ -798,7 +798,7 @@ export type CommandMessage =
   | {
       type: "setOccluders2D";
       slotId: number;
-      shapes: Array<{ closed: boolean; points: number[] }>;
+      shapes: Array<{ closed: boolean; points: number[]; tiles?: "solid" | "hole" }>;
       /** Casters already in the body's frame and scale (Movement's capsule, a Blocking Volume): posed, never scaled. */
       bodyShapes?: Array<{ closed: boolean; points: number[] }>;
     }

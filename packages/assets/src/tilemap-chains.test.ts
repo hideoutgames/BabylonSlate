@@ -268,6 +268,16 @@ describe("tile shapes per Blocks", () => {
     expect(light.every((outline) => outline.closed)).toBe(true);
   });
 
+  it("tells the loop round solid cells from the ones round their holes, wherever the loops start and touch", () => {
+    // Two rooms that meet at a corner of the block between them, and a cell alone in the second.
+    const rows = ["########", "#..#...#", "#..#.#.#", "####...#", "########"];
+    const map = setTiles(normalizeTilemapPayload({ width: 8, height: 5, chunkSize: 4, tilesets: [{ guid: "t", firstGid: 1, tileCount: 6 }], layers: [{ id: "l" }] }), "l",
+      rows.flatMap((row, y) => [...row].map((cell, x) => ({ x, y, id: cell === "#" ? 1 : 0 }))));
+    const bounds = tilemapLightOutlines(map, new Map([["t", fullTileset()]]), 1, 1).map((outline) => [outline.tiles, ...outlineBounds(outline.points)]);
+    expect(bounds).toHaveLength(4);
+    expect(bounds).toEqual(expect.arrayContaining([["solid", 0, 8, 0, 5], ["hole", 1, 3, 1, 3], ["hole", 4, 7, 1, 4], ["solid", 5, 6, 2, 3]]));
+  });
+
   it("merges a Light Only cell with a Physics and Light neighbour for light only", () => {
     const options = row([1, 5]);
     expect(tilemapLayerLightOutlines(options).map((outline) => outlineBounds(outline.points))).toEqual([[0, 2, 0, 1]]);
