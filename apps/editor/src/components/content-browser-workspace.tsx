@@ -287,6 +287,7 @@ function ContentBrowserWorkspaceBody({
     folderRoot,
     isReadOnlyFolder,
     folderTrees,
+    sortedFolderTrees,
     allAssets,
     treeAssets,
     referenceAssets,
@@ -453,7 +454,7 @@ function ContentBrowserWorkspaceBody({
     toggleFolderExpanded,
     revealFolder,
   } = useContentBrowserTreeState({
-    folderTrees,
+    folderTrees: sortedFolderTrees,
     treeAssets,
     assetsByGuid,
     selectedFolderPath,

@@ -1694,6 +1694,27 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(await screen.findByTestId("tree-row-assets/Characters/Rock.mat.hasset")).toBeTruthy();
   });
 
+  it("lists the tree's folders and assets in the grid's order, and follows Sort", async () => {
+    docs.thumbnailsEnabled = false;
+    // Guids run against the names, so an unsorted tree shows in either direction.
+    const named = (guid: string, name: string, type: string): IndexedAsset => {
+      const asset = { ...texture(0), path: `assets/${name}.hasset` };
+      asset.header = { ...asset.header, guid, name, type };
+      return asset;
+    };
+    installRegistry([named("guid-1", "Walnut", "Material"), named("guid-2", "birch", "Texture"), named("guid-3", "Aspen", "Texture")], ["Characters", "Props"]);
+    render(<ContentBrowserWorkspace />);
+    const tree = () => screen.getAllByTestId(/^tree-row-assets\//).map((row) => row.dataset.testid!.slice("tree-row-assets/".length));
+    const grid = () => Array.from(document.querySelectorAll("[data-asset-guid]"), (tile) => tile.getAttribute("data-asset-guid"));
+    expect(grid()).toEqual(["guid-3", "guid-2", "guid-1"]);
+    expect(tree()).toEqual(["Characters", "Props", "Aspen.hasset", "birch.hasset", "Walnut.hasset"]);
+
+    fireEvent.click(screen.getByTestId("content-browser-sort"));
+    fireEvent.click(await screen.findByTestId("content-browser-sort-name-desc"));
+    await waitFor(() => expect(grid()).toEqual(["guid-1", "guid-2", "guid-3"]));
+    expect(tree()).toEqual(["Props", "Characters", "Walnut.hasset", "birch.hasset", "Aspen.hasset"]);
+  });
+
   it("names asset types in words in the Filter menu, sorted by that name, and finds an asset by its type's name", async () => {
     const layer = texture(2);
     layer.path = "assets/Hud.scenelayer.hasset";

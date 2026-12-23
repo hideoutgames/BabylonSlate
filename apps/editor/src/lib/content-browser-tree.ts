@@ -246,15 +246,16 @@ export function withAutoCollapsedNestedFolders(
   return next;
 }
 
+/** Folder and asset rows: each folder's sub-folders in tree order, then its assets in the order `assets` lists them. */
 export function flattenContentBrowserTree(
   node: FolderTreeLike,
   assets: ReadonlyArray<IndexedAsset>,
   collapsed: ReadonlySet<string> = new Set(),
   depth = 0,
-  byGuid?: ReadonlyMap<string, IndexedAsset>,
+  byGuid?: ReadonlyMap<string, { asset: IndexedAsset; order: number }>,
 ): ContentBrowserTreeRow[] {
   const map =
-    byGuid ?? new Map(assets.map((asset) => [asset.header.guid, asset]));
+    byGuid ?? new Map(assets.map((asset, order) => [asset.header.guid, { asset, order }]));
   // Only the assets passed in count, so a folder whose assets are all filtered out shows no expander.
   const hasChildren = node.children.length > 0 || node.assets.some((guid) => map.has(guid));
   const expanded = !collapsed.has(node.path);
@@ -275,9 +276,8 @@ export function flattenContentBrowserTree(
       ...flattenContentBrowserTree(child, assets, collapsed, depth + 1, map),
     );
   }
-  for (const guid of node.assets) {
-    const asset = map.get(guid);
-    if (!asset) continue;
+  const listed = node.assets.flatMap((guid) => map.get(guid) ?? []).sort((a, b) => a.order - b.order);
+  for (const { asset } of listed) {
     rows.push({
       id: asset.path,
       kind: "asset",
