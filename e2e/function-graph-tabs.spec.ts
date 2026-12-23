@@ -97,6 +97,28 @@ test.describe("Class function graphs", () => {
       .toBe(true);
   });
 
+  test("keep room for a Structure input's name beside its long type", async ({ page }) => {
+    await openTestProject(page);
+    await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
+    await expect(page.getByTestId("my-class-panel")).toBeVisible({ timeout: 15_000 });
+    await addFunction(page, "Hit");
+    await page.getByTestId("class-fn-in-add").click();
+    await page.getByTestId("class-fn-in-add-menu").getByTestId("search-item-struct").click();
+    const name = page.locator('[data-testid^="class-fn-in-p_"][data-testid$="-name"]');
+    const boxOf = async (suffix: string) =>
+      (await page.locator(`[data-testid^="class-fn-in-p_"][data-testid$="-${suffix}"]`).boundingBox())!;
+    // The new row's name is open for typing.
+    await expect(name).toBeFocused();
+    expect((await boxOf("name")).width).toBeGreaterThan(80);
+    await page.keyboard.type("Damage");
+    await page.keyboard.press("Enter");
+    await expect(name).toHaveText("Damage");
+    const [label, type, up] = [await boxOf("name"), await boxOf("type"), await boxOf("move-up")];
+    expect(label.width).toBeGreaterThan(50);
+    expect(label.x + label.width).toBeLessThanOrEqual(type.x);
+    expect(type.x + type.width).toBeLessThanOrEqual(up.x);
+  });
+
   test("add a pin of a wire's type where it is dropped on the Output node's body", async ({ page }) => {
     await openTestProject(page);
     await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");

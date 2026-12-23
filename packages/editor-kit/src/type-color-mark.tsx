@@ -21,7 +21,7 @@ export function TypeColorMark({
 }) {
   return (
     <span
-      className={cn("inline-flex items-center gap-1.5", className)}
+      className={cn("inline-flex min-w-0 items-center gap-1.5", className)}
       data-testid={testId}
     >
       <span
@@ -34,7 +34,7 @@ export function TypeColorMark({
         data-type-color-swatch={shape}
         aria-hidden
       />
-      {label ? <span>{label}</span> : null}
+      {label ? <span className="min-w-0 truncate">{label}</span> : null}
     </span>
   );
 }

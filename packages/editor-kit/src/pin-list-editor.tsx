@@ -378,10 +378,12 @@ export function PinListEditor({
                 onEditingChange={(editing) => setRenamingId(editing ? row.id : null)}
                 validate={validateName ? (name) => validateName(name, rows.filter((entry) => entry.id !== row.id)) : undefined}
                 onRename={(name) => { if (name !== pinRowLabel(row)) onChange(patchRow(rows, row.id, { name })); }}
-                className={selected ? "font-medium" : undefined}
+                className={cn(renamingId === row.id && "min-w-24", selected && "font-medium")}
               />
               <PinTypePicker
                 compact
+                // A long type is cut short, so the name keeps its room, and gives way further while the name is typed.
+                className={cn("max-w-[45%]", renamingId === row.id && "min-w-0 shrink")}
                 disabled={readOnly}
                 labels={{ struct: structLabel }}
                 value={row.type === "struct" && row.typeClassId === "engine:TagContainer" ? "tagContainer" : row.type}
