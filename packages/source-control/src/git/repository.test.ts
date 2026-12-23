@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProjectStorage } from "@haptic/core";
+import { caseInsensitiveStorage } from "@haptic/vfs/test-support/case-insensitive-storage";
 import * as git from "isomorphic-git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lfsPointerText } from "../lfs-pointer";
@@ -276,6 +277,76 @@ describe("GitRepository", { timeout: 60_000 }, () => {
       expect(server.git(dir, "show", "HEAD:assets/a.hasset")).toBe("A");
       expect(server.git(dir, "show", "HEAD:assets/e.hasset")).toBe("E");
       expect(text(await storage.readBinary("assets/a.hasset"))).toBe("A-staged");
+    });
+  });
+
+  describe("a disk that ignores letter case (macOS, Windows, iOS)", () => {
+    const foldingClone = async () => {
+      const storage = caseInsensitiveStorage(await server.storage());
+      return { storage, repository: await clone(storage) };
+    };
+
+    it("refuses a pull that adds a file whose name differs only by case from a file only this copy has", async () => {
+      server.seed({ "assets/a.hasset": "A" });
+      const { storage, repository } = await foldingClone();
+      await storage.writeBinary("assets/enemy.hasset", encode("my work"));
+      const teammate = server.teammate();
+      teammate.write({ "assets/Enemy.hasset": "theirs", "assets/a.hasset": "A2" });
+      teammate.commitAndPush("Add Enemy");
+      const head = (await repository.status()).head;
+
+      const error = await rejection(repository.pull({ author: AUTHOR }));
+      expect(error).toMatchObject({ kind: "conflict", code: "case-collision", paths: ["assets/Enemy.hasset"] });
+      expect(error.message).toContain("assets/enemy.hasset");
+      expect(text(await storage.readBinary("assets/enemy.hasset"))).toBe("my work");
+      expect(text(await storage.readBinary("assets/a.hasset"))).toBe("A");
+      expect((await repository.status()).head).toBe(head);
+
+      // Out of the way under another name, the same pull goes through and both files are there.
+      await storage.writeBinary("assets/enemy_mine.hasset", encode("my work"));
+      await storage.remove("assets/enemy.hasset");
+      expect(await repository.pull({ author: AUTHOR })).toMatchObject({ kind: "fast-forward" });
+      expect(text(await storage.readBinary("assets/Enemy.hasset"))).toBe("theirs");
+      expect(text(await storage.readBinary("assets/enemy_mine.hasset"))).toBe("my work");
+    });
+
+    it("keeps an edited file a teammate renamed by case only when it is kept as mine, and takes the rename as theirs", async () => {
+      server.seed({ "assets/Rock.hasset": "rock" });
+      const { storage, repository } = await foldingClone();
+      await storage.writeBinary("assets/Rock.hasset", encode("my edit"));
+      const teammate = server.teammate();
+      teammate.remove("assets/Rock.hasset");
+      teammate.write({ "assets/rock.hasset": "rock" });
+      const remote = teammate.commitAndPush("Rename Rock to rock");
+
+      expect(await repository.pull({ author: AUTHOR })).toEqual({
+        kind: "conflicts",
+        conflicts: [{ path: "assets/Rock.hasset", mine: "modified", theirs: "deleted" }],
+      });
+      const error = await rejection(repository.pull({ author: AUTHOR, choices: { "assets/Rock.hasset": "mine" } }));
+      expect(error).toMatchObject({ kind: "conflict", code: "case-collision", paths: ["assets/rock.hasset"] });
+      expect(text(await storage.readBinary("assets/Rock.hasset"))).toBe("my edit");
+      expect((await storage.readdir("assets")).map((entry) => entry.name)).toEqual(["Rock.hasset"]);
+
+      expect(await repository.pull({ author: AUTHOR, choices: { "assets/Rock.hasset": "theirs" } })).toMatchObject({ kind: "fast-forward", head: remote });
+      expect((await storage.readdir("assets")).map((entry) => entry.name)).toEqual(["rock.hasset"]);
+      expect(text(await storage.readBinary("assets/rock.hasset"))).toBe("rock");
+      expect((await repository.status()).changes).toEqual([]);
+    });
+
+    it("refuses a switch to a branch that holds a file under another case than a file only this copy has", async () => {
+      server.seed({ "assets/a.hasset": "A" });
+      const teammate = server.teammate();
+      teammate.checkout("art");
+      teammate.write({ "assets/Enemy.hasset": "theirs" });
+      teammate.commitAndPush("Add Enemy", "art");
+      const { storage, repository } = await foldingClone();
+      await storage.writeBinary("assets/enemy.hasset", encode("my work"));
+
+      const error = await rejection(repository.switchBranch("art"));
+      expect(error).toMatchObject({ kind: "conflict", code: "case-collision", paths: ["assets/Enemy.hasset"] });
+      expect(text(await storage.readBinary("assets/enemy.hasset"))).toBe("my work");
+      expect((await repository.status()).branch).toBe("main");
     });
   });
 
