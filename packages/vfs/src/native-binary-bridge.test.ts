@@ -30,6 +30,8 @@ function createNativeHost(config: Omit<NativeBinaryBridgeConfig, "token"> = { ba
   const answer = (status: number, body: BodyInit | null, headers: Record<string, string> = {}) => new Response(body, { status, headers });
   const decode = (base64: string) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
   const requests: Array<{ url: string; method: string }> = [];
+  /** A header value as fetch exposes it: one character per UTF-8 byte the native side sent. */
+  const headerValue = (text: string) => String.fromCharCode(...new TextEncoder().encode(text));
 
   const fetch = vi.fn(async (input: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -54,7 +56,7 @@ function createNativeHost(config: Omit<NativeBinaryBridgeConfig, "token"> = { ba
       return answer(409, "Source revision changed", { "X-Haptic-Error": "REVISION_CHANGED", "X-Haptic-Actual-Bytes": "0" });
     }
     return answer(200, file.bytes.slice(offset, offset + length), {
-      "X-Haptic-Revision": file.revision,
+      "X-Haptic-Revision": headerValue(file.revision),
       "X-Haptic-Total-Bytes": String(file.bytes.byteLength),
       "X-Haptic-Actual-Bytes": String(length),
     });
@@ -147,6 +149,19 @@ describe("binary storage transport", () => {
     expect(isStorageNotFound(missing)).toBe(true);
     const missingRange = await storage.readBinaryRange("gone.bin", 0, 1).catch((error: unknown) => error);
     expect(isStorageNotFound(missingRange)).toBe(true);
+  });
+
+  it("sends back a revision with non-ASCII characters as the native side wrote it", async () => {
+    const { storage } = documents(host);
+    await storage.openDocumentsProject("Café");
+    await storage.writeBinary("asset.hasset", new Uint8Array([1, 2, 3, 4, 5]));
+    const revision = "/files/Projects/Café 日本/asset.hasset:1700000000000:64:7";
+    host.files.get("DOCUMENTS|Projects/Café/asset.hasset")!.revision = revision;
+
+    const first = await storage.readBinaryRange("asset.hasset", 0, 2);
+    expect(first.revision).toBe(revision);
+    const next = await storage.readBinaryRange("asset.hasset", 2, 3, first.revision);
+    expect(next).toMatchObject({ bytes: new Uint8Array([3, 4, 5]), revision });
   });
 
   it("refuses a range answer without a revision or with the wrong length", async () => {

@@ -19,6 +19,8 @@ import { encodeBase64, type BabylonSlateScopedStoragePlugin } from "./capacitor-
  *   preflight; a write is a `POST` with a raw body and no `Content-Type`, simple for the same reason.
  * - Answers carry the revision, total size and bytes read in headers; a failure has a status, the
  *   plugin's error code in `X-Haptic-Error` and its message as the body.
+ * - A header value is UTF-8 on the wire. `fetch` exposes each byte as one character, so the client
+ *   decodes the revision before it sends it back; Android keeps its revisions ASCII besides.
  */
 export const BINARY_BRIDGE_REVISION_HEADER = "X-Haptic-Revision";
 export const BINARY_BRIDGE_TOTAL_BYTES_HEADER = "X-Haptic-Total-Bytes";
@@ -82,6 +84,16 @@ function headerNumber(response: Response, name: string): number | null {
   return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
 
+/** A header value as the native side wrote it: `fetch` hands over its UTF-8 bytes as one character each. */
+function headerText(value: string): string {
+  if (!/[\u0080-\u00ff]/.test(value) || /[\u0100-\uffff]/.test(value)) return value;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(value, (char) => char.charCodeAt(0)));
+  } catch {
+    return value;
+  }
+}
+
 async function failure(response: Response): Promise<NativeBinaryBridgeError> {
   const code = response.headers.get(BINARY_BRIDGE_ERROR_HEADER) ?? undefined;
   let message = "";
@@ -132,7 +144,7 @@ export class NativeBinaryBridge {
     return {
       bytes,
       totalSize: headerNumber(response, BINARY_BRIDGE_TOTAL_BYTES_HEADER) ?? -1,
-      revision: response.headers.get(BINARY_BRIDGE_REVISION_HEADER) ?? "",
+      revision: headerText(response.headers.get(BINARY_BRIDGE_REVISION_HEADER) ?? ""),
       actualBytesRead: headerNumber(response, BINARY_BRIDGE_ACTUAL_BYTES_HEADER) ?? bytes.byteLength,
     };
   }
