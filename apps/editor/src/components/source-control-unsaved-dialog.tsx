@@ -14,12 +14,14 @@ import { Button } from "@haptic/ui/components/button";
  * The unsaved-documents step before an operation that rewrites files (Pull,
  * Revert Asset) or copies them (Duplicate, Copy to Folder): the documents
  * listed, **Cancel**, **Discard** (reload them from disk; only with
- * `onDiscard`) and **Save All**. `testId` prefixes the step's test ids.
+ * `onDiscard`) and **Save All**, with why the last of them failed (`error`).
+ * `testId` prefixes the step's test ids.
  */
 export function UnsavedDocumentsDialog({
   open,
   names,
   description,
+  error = null,
   busy,
   testId,
   onCancel,
@@ -29,6 +31,7 @@ export function UnsavedDocumentsDialog({
   open: boolean;
   names: readonly string[];
   description: string;
+  error?: string | null;
   busy: boolean;
   testId: string;
   onCancel: () => void;
@@ -47,6 +50,7 @@ export function UnsavedDocumentsDialog({
             <li key={name} className="min-w-0 truncate px-3 py-1.5" title={name}>{name}</li>
           ))}
         </ul>
+        {error ? <p role="alert" className="text-sm text-destructive" data-testid={`${testId}-unsaved-error`}>{error}</p> : null}
         <AlertDialogFooter>
           <AlertDialogCancel data-testid={`${testId}-unsaved-cancel`} disabled={busy}>Cancel</AlertDialogCancel>
           {onDiscard ? (

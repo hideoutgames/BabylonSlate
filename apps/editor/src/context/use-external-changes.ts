@@ -33,6 +33,9 @@ const PULLED_MTIME = -1;
 /** Why documents are read-only and saves refused while a pull's, switch's or revert's files are not loaded; Play and Save name it. */
 export const RELOAD_FAILED_REASON = "Read-only until the changed files are reloaded";
 
+/** Why a reload changed nothing: documents are read-only, or became so meanwhile. */
+const DOCUMENTS_READ_ONLY = "Documents are read-only right now.";
+
 /** Why an error happened, in its own words. */
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -403,19 +406,20 @@ export function useExternalChanges({
    * Reload Project: `project.json` and every open document without unsaved edits are read again. A document with
    * unsaved edits is never replaced here: it keeps them, and one whose file changed is asked about next, as is one
    * that could not be read (the snapshot moves on, so no later rescan reports either). A project that cannot be read
-   * (a broken `project.json`) changes nothing: the prompt stays and says why.
+   * (a broken `project.json`) changes nothing: the prompt stays and says why, and so does the result.
    */
-  const confirmExternalChangeReloadProject = useCallback(async () => {
+  const confirmExternalChangeReloadProject = useCallback(async (): Promise<string | null> => {
     const authoring = documentService.getAuthoringLock();
-    if (authoring.readOnly) return;
+    if (authoring.readOnly) return DOCUMENTS_READ_ONLY;
     let document: ProjectDocument;
     try {
       ({ document } = await projectService.loadCurrentProject());
     } catch (error) {
-      setExternalChangePrompt((current) => current && { ...current, error: `The project could not be read: ${errorText(error)}` });
-      return;
+      const reason = `The project could not be read: ${errorText(error)}`;
+      setExternalChangePrompt((current) => current && { ...current, error: reason });
+      return reason;
     }
-    if (documentService.getAuthoringLock() !== authoring) return;
+    if (documentService.getAuthoringLock() !== authoring) return DOCUMENTS_READ_ONLY;
     projectSaveState.current.reset(document);
     setProjectDocument(document);
     const open = documentService.getOpenDocumentsOrdered().filter((doc) => isAssetDocumentKind(doc.ref.kind));
@@ -427,6 +431,7 @@ export function useExternalChanges({
       current.dirtyChangedPaths.filter((path) => unsaved.includes(path)),
       failed,
     ));
+    return null;
   }, [
     captureMtimeSnapshot,
     documentService,
@@ -449,15 +454,17 @@ export function useExternalChanges({
   }, [askAbout, documentService]);
 
   const confirmExternalChangeReloadDocs = useCallback(
-    async (paths: string[]) => {
-      if (documentService.getAuthoringLock().readOnly) return;
-      const failed = await reloadDocumentsFromDisk(paths) ?? [];
+    async (paths: string[]): Promise<string[]> => {
+      if (documentService.getAuthoringLock().readOnly) return paths;
+      const reloaded = await reloadDocumentsFromDisk(paths);
+      const failed = reloaded ?? [];
       // The next rescan will not report these files again, so the prompt keeps offering the ones that could not be
       // read, and the changed documents it has not asked about yet (the ones without unsaved edits, after the others).
       const left = (list: string[]) => list.filter((path) => failed.includes(path) || !paths.includes(path));
       setExternalChangePrompt((current) => current && promptForRemaining(
         current, left(current.dirtyChangedPaths), left(current.cleanChangedPaths),
       ));
+      return reloaded ?? paths;
     },
     [documentService, reloadDocumentsFromDisk],
   );

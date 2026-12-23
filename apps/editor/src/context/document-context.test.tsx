@@ -1436,7 +1436,9 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-project" });
     const before = documents().projectDocument;
 
-    await act(() => actions.confirmExternalChangeReloadProject());
+    await act(async () => {
+      expect(await actions.confirmExternalChangeReloadProject()).toMatch(/^The project could not be read: .*JSON/);
+    });
     expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-project", error: expect.stringMatching(/^The project could not be read: .*JSON/) });
     expect(documents().projectDocument).toBe(before);
     expect(actions.getOpenDocuments().find((doc) => doc.id === statsId)).toMatchObject({ content: hp(10), dirty: true });
@@ -1517,14 +1519,17 @@ describe("DocumentProvider actions and route", () => {
       return original.call(this, kind, path);
     });
     try {
-      let pending!: Promise<void>;
+      let pending!: Promise<string[]>;
       act(() => { pending = actions.confirmExternalChangeReloadDocs([MAIN_SCENE_FILE]); });
       await waitFor(() => expect(finishRead).toBeTypeOf("function"));
       act(() => {
         const release = actions.lockAuthoring("Read-only during a session.");
         release();
       });
-      await act(async () => { finishRead(stored); await pending; });
+      await act(async () => {
+        finishRead(stored);
+        expect(await pending).toEqual([MAIN_SCENE_FILE]);
+      });
       expect(openScene(MAIN_SCENE_ID)).toBe(authored);
       expect(documents().canUndoActiveDocument).toBe(true);
       act(() => actions.undoActiveDocument());

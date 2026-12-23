@@ -51,6 +51,8 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
     return unsaved ? { kind: "unsaved" } : { kind: "confirm" };
   });
   const [busy, setBusy] = useState(false);
+  /** Why the unsaved step's last Save All or Discard left work unsaved. */
+  const [unsavedError, setUnsavedError] = useState<string | null>(null);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
   const held = useRef<AuthoringHold | null>(null);
@@ -130,6 +132,7 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
 
   const saveFirst = async () => {
     setBusy(true);
+    setUnsavedError(null);
     try {
       // Documents someone else has locked stay unsaved and listed here, under Save Failed: its
       // Discard Changes moves the flow on, Ignore leaves Discard or Cancel here. Migrations
@@ -137,19 +140,33 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
       const outcome = await saveAll();
       if (outcome === "saved") setStep({ kind: "confirm" });
       else if (outcome !== "locked" && outcome !== "assets-failed") done();
+    } catch (error) {
+      setUnsavedError(`Your changes could not be saved: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setBusy(false);
     }
   };
 
   const discardFirst = async () => {
+    // Read-only documents keep their edits: the flow says why instead.
+    if (!allowed()) return;
     setBusy(true);
+    setUnsavedError(null);
     try {
       if (newAssets.length > 0) discardUnsavedAssets();
       // The project reload keeps documents with unsaved edits, so those are discarded by reloading them.
-      if (project) await confirmExternalChangeReloadProject();
-      if (dirty.length > 0) await confirmExternalChangeReloadDocs(dirty.map((doc) => doc.ref.path));
+      const refusal = project ? await confirmExternalChangeReloadProject() : null;
+      if (!allowed()) return;
+      if (refusal) throw new Error(refusal);
+      const kept = dirty.length > 0 ? await confirmExternalChangeReloadDocs(dirty.map((doc) => doc.ref.path)) : [];
+      if (!allowed()) return;
+      if (kept.length > 0) {
+        const names = dirty.filter((doc) => kept.includes(doc.ref.path)).map((doc) => doc.ref.label);
+        throw new Error(`${names.join(", ")} could not be read from disk.`);
+      }
       setStep({ kind: "confirm" });
+    } catch (error) {
+      setUnsavedError(`Your changes could not be discarded: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setBusy(false);
     }
@@ -159,6 +176,7 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
   const unsavedDialog = {
     open: step.kind === "unsaved",
     names: unsavedWorkLabels({ dirtyDocuments: dirty, unsavedAssets: newAssets, projectDirty: project }),
+    error: unsavedError,
     busy,
     onCancel: done,
     onDiscard: () => void discardFirst(),
