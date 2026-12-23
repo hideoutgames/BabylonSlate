@@ -13,7 +13,7 @@ import {
 } from "@haptic/core";
 import type { AssetDiff } from "./asset-diff";
 import { formatDiffValue, groupStatus, valueRow, type DiffStatus, type PropertyDiffGroup, type PropertyDiffRow } from "./asset-diff-values";
-import { resolveExtensionFieldValue, type ExtensionField, type ExtensionSettingsContribution } from "./extension-fields";
+import { EXTENSION_LIST_ITEM_ID, resolveExtensionFieldValue, type ExtensionField, type ExtensionSettingsContribution } from "./extension-fields";
 import { readProjectManifest } from "./project-manifest";
 
 /**
@@ -342,10 +342,37 @@ function formatExtensionField(field: ExtensionField | undefined, shown: unknown,
   if (field?.type === "color" && Array.isArray(shown)) {
     return shown.map((channel) => typeof channel === "number" ? formatSettingNumber(channel) : formatDiffValue(channel)).join(", ");
   }
-  if (field?.type === "list" && Array.isArray(shown)) return shown.length === 1 ? "1 Item" : `${shown.length} Items`;
   if (field?.type === "custom") return shown === undefined || shown === null ? "None" : JSON.stringify(shown);
   if (typeof shown === "number") return field?.type === "number" && field.unit ? `${formatSettingNumber(shown)} ${field.unit}` : formatSettingNumber(shown);
   return formatDiffValue(shown);
+}
+
+/**
+ * An extension field's rows: one, or for a list with items one per item and field (`<list> › <item> › <field>`), since
+ * an edited item changes no count. Objects match by their stable id and single values by position; then the order row.
+ */
+function extensionFieldRows(id: string, label: string, field: ExtensionField | undefined, base: unknown, compare: unknown, lookup: ProjectDiffLookup): PropertyDiffRow[] {
+  const before = Array.isArray(base) ? base : undefined;
+  const after = Array.isArray(compare) ? compare : undefined;
+  const longest = Math.max(before?.length ?? 0, after?.length ?? 0);
+  if (field?.type !== "list" || longest === 0) return [valueRow(id, label, base, compare, (shown) => formatExtensionField(field, shown, lookup))];
+  const { of } = field;
+  if (of.kind === "value") {
+    return Array.from({ length: longest }, (_, index) =>
+      extensionFieldRows(`${id}:${index}`, `${label} › Item ${index + 1}`, of.field, before?.[index], after?.[index], lookup)).flat();
+  }
+  type Item = Record<string, unknown>;
+  const itemId = (item: Item) => String(item[EXTENSION_LIST_ITEM_ID]);
+  const labelField = of.fields.find((entry) => entry.id === of.labelField);
+  const itemName = (item: Item) => (labelField && item[labelField.id] ? formatExtensionField(labelField, item[labelField.id], lookup)
+    : `Item ${(after?.includes(item) ? after : before ?? []).indexOf(item) + 1}`);
+  const find = (items: Item[] | undefined, wanted: string) => items?.find((item) => itemId(item) === wanted);
+  const rows = entryIds<Item>(before, after, itemId).flatMap((wanted) => {
+    const from = find(before, wanted), to = find(after, wanted);
+    const name = itemName((to ?? from)!);
+    return of.fields.flatMap((entry) => extensionFieldRows(`${id}:${wanted}:${entry.id}`, `${label} › ${name} › ${entry.label}`, entry, from?.[entry.id], to?.[entry.id], lookup));
+  });
+  return [...rows, ...orderRow<Item>(id, `${label} Order`, before, after, itemId, itemName)];
 }
 
 const EFFECTS = "render.effects";
@@ -629,14 +656,14 @@ function extensionSettingsGroups(base: ProjectDocument | null, compare: ProjectD
       ...Object.keys(stored(compare) ?? {}),
       ...Object.keys(stored(base) ?? {}),
     ])];
-    const rows = keys.map((key) => {
+    const rows = keys.flatMap((key) => {
       const field = fields.find((entry) => entry.id === key);
       const read = (document: ProjectDocument | null): unknown => {
         if (!document) return undefined;
         const values = stored(document) ?? {};
         return field ? resolveExtensionFieldValue(field, values[key]) : values[key];
       };
-      return valueRow(`extensionSettings:${guid}:${key}`, field?.label ?? humanizePropertyLabel(key), read(base), read(compare), (shown) => formatExtensionField(field, shown, lookup));
+      return extensionFieldRows(`extensionSettings:${guid}:${key}`, field?.label ?? humanizePropertyLabel(key), field, read(base), read(compare), lookup);
     });
     return {
       id: `extension:${guid}`,
