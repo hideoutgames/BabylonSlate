@@ -196,6 +196,30 @@ describe("importPluginZip", () => {
     expect((await storage.readdir(".")).map((entry) => entry.name)).toEqual(["plugins"]);
   });
 
+  it.each([
+    { entry: "a folder", path: ".git/config", outcome: "replaced" },
+    { entry: "a submodule's pointer file", path: ".git", outcome: "replaced" },
+    { entry: "a folder in another case", path: ".GIT/config", outcome: "replaced" },
+    { entry: "a folder", path: ".git/config", outcome: "restored after a failure" },
+  ])("keeps the installed plugin's own Git repository ($entry $path) when it is $outcome", async ({ path, outcome }) => {
+    const { storage, incoming, plan } = await replacementFixture();
+    await storage.mkdir(dirname(`plugins/pack/${path}`), true);
+    await storage.writeText(`plugins/pack/${path}`, "repository");
+    const write = storage.writeBinary.bind(storage);
+    const failing = outcome !== "replaced";
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (target, data) => {
+      if (failing && target === "plugins/pack/assets/new.txt") throw new Error("Disk full");
+      return write(target, data);
+    });
+    const applied = applyPluginImport(storage, incoming, plan);
+    if (failing) await expect(applied).rejects.toThrow("Disk full");
+    else expect((await applied).settings.version).toBe("2");
+    expect((await readProjectTree(storage, "plugins/pack")).map((file) => file.path.slice("plugins/pack/".length)).sort())
+      .toEqual([path, failing ? "assets/original.txt" : "assets/new.txt", "pack.plugin.hasset"].sort());
+    expect(await storage.readText(`plugins/pack/${path}`)).toBe("repository");
+    expect(vi.mocked(storage.writeBinary).mock.calls.map(([target]) => target).filter((target) => /\/\.git(\/|$)/i.test(target))).toEqual([]);
+  });
+
   it("refuses a picked file that is not an archive by name, as an iOS picker offers any file", async () => {
     await expect(inspectHplugin(new TextEncoder().encode("not a plugin"))).rejects.toThrow("Not a .hplugin: the file is not a plugin archive.");
   });
@@ -214,11 +238,15 @@ describe("importPluginZip", () => {
     expect(await storage.readText(`${recovery}/original/assets/original.txt`)).toBe("keep original");
   });
 
-  it("fails an update when removal is denied instead of mixing old and new files", async () => {
+  it.each([
+    { folder: "folder", denied: "plugins/pack" },
+    { folder: "folder with its own Git repository", denied: "plugins/pack/assets" },
+  ])("fails an update when removal in its $folder is denied instead of mixing old and new files", async ({ denied }) => {
     const { storage, incoming, plan } = await replacementFixture();
+    if (denied !== "plugins/pack") await storage.writeText("plugins/pack/.git", "gitdir: elsewhere");
     const remove = storage.remove.bind(storage);
     vi.spyOn(storage, "remove").mockImplementation(async (path) => {
-      if (path === "plugins/pack") throw new Error("Removal denied");
+      if (path === denied) throw new Error("Removal denied");
       return remove(path);
     });
     await expect(applyPluginImport(storage, incoming, plan)).rejects.toThrow("Plugin import failed");

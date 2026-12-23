@@ -129,7 +129,7 @@ export function decodeProjectZip(bytes: Uint8Array): ProjectTreeFile[] {
  * pointer), in any case, as a disk that ignores case reads them. Never part of a project's files; `.gitignore` and
  * `.gitattributes` are.
  */
-function isGitRepositoryEntry(name: string): boolean {
+export function isGitRepositoryEntry(name: string): boolean {
   return name.toLowerCase() === ".git";
 }
 

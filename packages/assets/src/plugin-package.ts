@@ -5,6 +5,7 @@ import {
   ASSETS_DIR,
   decodeProjectZip,
   encodeProjectZip,
+  isGitRepositoryEntry,
   PLUGINS_DIR,
   PLUGIN_MANIFEST_FILE,
   readPackageTree,
@@ -419,6 +420,15 @@ async function cleanupImport(storage: ProjectStorage, folderPath: string): Promi
   }
 }
 
+/** Removes an installed plugin's folder, or all in it but a Git repository of its own: an import has none to replace it. */
+async function clearPluginFolder(storage: ProjectStorage, folderPath: string): Promise<void> {
+  if (!(await storage.exists(folderPath))) return;
+  const entries = await storage.readdir(folderPath);
+  const own = entries.filter((entry) => !isGitRepositoryEntry(entry.name));
+  if (own.length === entries.length) return storage.remove(folderPath);
+  for (const entry of own) await storage.remove(`${folderPath}/${entry.name}`);
+}
+
 export async function applyPluginImport(
   storage: ProjectStorage,
   incoming: InspectedHplugin,
@@ -460,13 +470,13 @@ export async function applyPluginImport(
   try {
     await storage.mkdir(`${staged}/${ASSETS_DIR}`, true);
     await writeProjectTree(storage, out);
-    if (hadOriginal) await copyStorageTree(storage, folderPath, backup);
+    if (hadOriginal) await copyStorageTree(storage, folderPath, backup, storage, isGitRepositoryEntry);
   } catch (error) {
     await cleanupImport(storage, transaction);
     throw error;
   }
   try {
-    if (hadOriginal) await storage.remove(folderPath);
+    if (hadOriginal) await clearPluginFolder(storage, folderPath);
     await copyStorageTree(storage, staged, folderPath);
     const discovered = await discoverProjectPlugins(storage);
     const imported = discovered.find((plugin) => plugin.folderName === folderName);
@@ -476,8 +486,10 @@ export async function applyPluginImport(
   } catch (error) {
     const failures: unknown[] = [error];
     try {
-      if (await storage.exists(folderPath)) await storage.remove(folderPath);
-      if (hadOriginal) await copyStorageTree(storage, backup, folderPath);
+      if (hadOriginal) {
+        await clearPluginFolder(storage, folderPath);
+        await copyStorageTree(storage, backup, folderPath);
+      } else if (await storage.exists(folderPath)) await storage.remove(folderPath);
     } catch (restoreError) {
       failures.push(restoreError);
     }
