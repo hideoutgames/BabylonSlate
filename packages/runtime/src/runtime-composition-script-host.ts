@@ -144,6 +144,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       continueSimulation,
       slot,
       emit,
+      componentAdded: (owner, component) => rt.propertyWrites.componentAdded(owner, component),
       componentRemoved: (owner, component) => {
         rt.textAppear.remove(component);
         rt.propertyWrites.componentRemoved(owner);
