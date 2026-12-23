@@ -3,6 +3,8 @@ import type { CascadeArea } from "./shadow-atlas";
 
 /** Texels a tile's part to redraw reaches past what its casters cover: the ones they touch, and rounding. */
 const MARGIN_TEXELS = 2;
+/** Boxes a tile's part is bounded from: past it so many casters moved that measuring more costs more than drawing it whole. */
+const MAX_BOXES = 256;
 /** Every tile's bit. */
 const ALL = -1;
 
@@ -16,6 +18,7 @@ export class ShadowTileChanges {
   private whole = 0;
   private readonly views: ArrayLike<number>[] = [];
   private readonly margins: number[] = [];
+  private readonly boxes: number[] = [];
   private readonly parts: CascadeArea[] = [];
   private readonly rect = new Float64Array(4);
 
@@ -28,6 +31,7 @@ export class ShadowTileChanges {
     const index = this.count++;
     this.views[index] = view;
     this.margins[index] = 2 * MARGIN_TEXELS / size;
+    this.boxes[index] = 0;
     const part = (this.parts[index] ??= { minX: 0, minY: 0, maxX: 0, maxY: 0 });
     part.minX = part.minY = Infinity;
     part.maxX = part.maxY = -Infinity;
@@ -46,6 +50,10 @@ export class ShadowTileChanges {
       if (!(tiles & bit) || this.whole & bit) continue;
       const view = this.views[tile]!, margin = this.margins[tile]!, part = this.parts[tile]!;
       if (boxMissesView(view, box, 0)) continue;
+      if (++this.boxes[tile]! > MAX_BOXES) {
+        this.whole |= bit;
+        continue;
+      }
       projectBox(view, box, 0, rect);
       part.minX = Math.min(part.minX, rect[0]! - margin);
       part.minY = Math.min(part.minY, rect[1]! - margin);

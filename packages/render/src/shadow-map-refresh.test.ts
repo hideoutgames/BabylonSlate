@@ -1812,8 +1812,9 @@ describe("a sun's cascades where casters changed", () => {
     expect(frame().texels).toBeLessThan(TILE / 8);
   });
 
-  it("redraws whole where a skinned caster stands when the view stops: the pose the last moving frame drew is not known", async () => {
-    const { scene, material, controller, camera, frame } = await farCasters();
+  it("redraws every cascade whole when the view stops with a skinned caster: the pose the last moving frame drew, and the cascades it reached, are not known", async () => {
+    const sun = await farCasters();
+    const { scene, material, controller, camera, frame } = sun;
     const { skeleton, arm } = skinnedRig(scene);
     const strip = skinnedStrip(scene, skeleton, "strip", [0, 0, 0, 0.3, 0, 0, 0, 0.4, 0, 0.3, 0.4, 0]);
     strip.position.set(-2, 1, 28);
@@ -1821,18 +1822,47 @@ describe("a sun's cascades where casters changed", () => {
     controller.setParticipation(strip, { castShadows: true });
     controller.sync();
     expect(followPose(strip)).toBe(true);
-    const pose = (x: number) => {
-      arm.position = new Vector3(x, 2, 0);
+    const pose = (x: number, z = 0) => {
+      arm.position = new Vector3(x, 2, z);
       updatePoseBounds(scene);
       return frame();
     };
     for (let index = 0; index < 4; index++) pose(0);
     expect(pose(0.1).texels).toBeLessThan(TILE / 8);
     camera.position.x += 0.5;
-    pose(-1);
-    // Still again, and the arm is elsewhere: what the frame before drew of it must go too.
-    expect(pose(0.1)).toMatchObject({ tiles: 1, texels: TILE });
+    // Into the near cascade as well, which no still frame has seen it in.
+    pose(-1, -28);
+    expect(sun.listed(strip)).toEqual([true, true]);
+    // Still again, and the arm is elsewhere: what the frame before drew of it must go too, in both.
+    expect(pose(0.1)).toMatchObject({ tiles: 2, texels: 2 * TILE });
+    expect(sun.listed(strip)).toEqual([false, true]);
     expect(pose(0.15).texels).toBeLessThan(TILE / 8);
+  });
+
+  it("redraws whole each cascade of a reflection's own map where casters changed: it draws before the frame's walk, so where one that just moved was drawn is not known", async () => {
+    const { scene, sun, camera, far, controller, frame } = await farCasters();
+    const mirror = new UniversalCamera("mirror", camera.position.clone(), scene);
+    mirror.setTarget(Vector3.Zero());
+    mirror.maxZ = camera.maxZ;
+    void controller.attachView(mirror);
+    const own = sun.getShadowGenerator(mirror) as AtlasCascadedShadowGenerator;
+    await own.forceCompilationAsync();
+    const counts = shadowAtlasDrawCounts(scene);
+    /** A frame of Play: the reflection's maps, then the view, whose shadows task walks the casters. */
+    const reflect = () => {
+      const { tiles, texels } = counts;
+      const due = controller.viewMapsDue(mirror);
+      controller.drawViewMaps(mirror);
+      const drawn = { due, tiles: counts.tiles - tiles, texels: counts.texels - texels };
+      frame();
+      return drawn;
+    };
+    for (let index = 0; index < 6; index++) reflect();
+    expect(reflect()).toEqual({ due: false, tiles: 0, texels: 0 });
+    far.position.y += 0.1;
+    reflect();
+    expect(reflect()).toEqual({ due: true, tiles: 1, texels: own.tiles[1]!.size ** 2 });
+    expect(reflect()).toEqual({ due: false, tiles: 0, texels: 0 });
   });
 
   it("redraws every cascade whole for a caster that left in the frame the view stopped: where it stood is not known", async () => {

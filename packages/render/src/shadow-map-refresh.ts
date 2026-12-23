@@ -1205,7 +1205,11 @@ export class ShadowMapRefresh {
     return gate;
   }
 
-  apply(generator: ShadowGenerator): void {
+  /**
+   * `walked` false for a map drawn before the frame's caster walk (a reflection's): a caster that moved or appeared this
+   * frame is then drawn where no walk has seen it, so each cascade that changed is redrawn whole.
+   */
+  apply(generator: ShadowGenerator, walked = true): void {
     const map = generator.getShadowMap();
     if (!map) return;
     const light = generator.getLight();
@@ -1307,7 +1311,7 @@ export class ShadowMapRefresh {
     // An atlas sun map redraws only the cascades this refresh found changed (`trackCascades`); the others keep their
     // tiles. Any other reset of its counter redraws every cascade.
     if (cascadedSun instanceof AtlasCascadedShadowGenerator) {
-      const cascades = continuous || state.changed ? this.changedCascades(cascadedSun) : 0;
+      const cascades = continuous || state.changed ? this.changedCascades(cascadedSun, walked) : 0;
       if (!cascades) this.keepMap(region, pending);
       cascadedSun.refreshCascades(cascades, this.refreshMap, this.tileAreas);
     } else if (localMap && generator instanceof AtlasShadowGenerator) {
@@ -1346,11 +1350,13 @@ export class ShadowMapRefresh {
    * The cascades of `cascadeChanges` its changed casters reach, with the part of each to redraw in `tileAreas`: all of
    * it where a tile-based GPU would load the tile's page to draw a part (`redrawsPart`), so that a page whose every tile
    * is redrawn is cleared whole instead. A cascade where casters only change in place (`cascadesInPlace`) keeps to them always.
+   * Before the frame's walk (`walked` false, `apply`), every one of `cascadeChanges`, whole.
    */
-  private changedCascades(generator: AtlasCascadedShadowGenerator): number {
+  private changedCascades(generator: AtlasCascadedShadowGenerator, walked: boolean): number {
     const tiles = this.tileChanges, areas = this.tileAreas;
     areas.fill(null);
     if (this.cascadesEverywhere) return ALL_CASCADES;
+    if (!walked) return this.cascadeChanges;
     const count = generator.numCascades;
     let cascades = this.cascadeChanges;
     for (let cascade = 0; cascade < count; cascade++) if (!tiles.changed(cascade)) cascades &= ~(1 << cascade);
@@ -1455,7 +1461,7 @@ export class ShadowMapRefresh {
     }
     this.cascadeQuiet = quiet;
     // What changed before the casters (the camera, a setting, the light, the fit) redraws every cascade.
-    const everywhere = state.changed;
+    let everywhere = state.changed;
     const count = generator.numCascades;
     const all = (1 << count) - 1;
     const cascades = this.cascadeSnapshots(map, count);
@@ -1463,6 +1469,9 @@ export class ShadowMapRefresh {
     // The cascades reached by a caster that changes on its own, and those where one can change anywhere in them.
     let live = 0;
     let liveAnywhere = matrices.length ? 0 : all;
+    // Whether bounds that follow a pose unheard (`deformsWithinBounds`) moved while frames were skipped, maybe: what the
+    // last one drew of it may stand in a cascade that this pose does not reach, so every cascade is redrawn, once.
+    let poseLost = false;
     for (let cascade = 0; cascade < matrices.length; cascade++) this.tileChanges.addTile(matrices[cascade]!, sizes[cascade]!);
     let continuous = false;
     const eye = camera?.globalPosition;
@@ -1474,6 +1483,7 @@ export class ShadowMapRefresh {
       const mesh = record.mesh;
       const level = this.lodLevels.get(mesh);
       const existingSeen = seen.get(mesh);
+      if (quiet && record.unsafe && deformsWithinBounds(mesh)) poseLost = true;
       let reach: number;
       if (
         canReuseReach &&
@@ -1531,6 +1541,11 @@ export class ShadowMapRefresh {
         snapshot.value(record.revision);
         if (level !== undefined) snapshot.value(level);
       }
+    }
+    if (poseLost) {
+      this.cascadeQuiet = false;
+      state.changed = everywhere = true;
+      region.addAll();
     }
     let changes = live;
     let inPlace = all & ~liveAnywhere;
@@ -1794,7 +1809,7 @@ export class ShadowMapRefresh {
     // Without a region, what the map saw is only noted (a quiet frame after skipped ones, `trackCascades`).
     if (region && (!entry || record.unsafe || entry.revision !== record.revision || entry.level !== level)) {
       if (entry) this.addSeen(entry, region);
-      // Its pose may have changed since the skipped frame that drew it, which counts as no change: where it was is gone.
+      // It may have changed since the skipped frame that drew it, which counts as no change: where it was is gone.
       else if (this.cascadeQuiet && record.unsafe && !(bounded && cutsShadowInPlace(mesh.material ?? mesh.getScene().defaultMaterial, mesh)))
         this.addChange(region, box, false, false, reach);
       this.addChange(region, box, bounded, exact, reach);

@@ -441,7 +441,7 @@ export class SceneShadowController {
     this.views.forEachMapOf(camera, ({ generator }) => {
       const map = generator.getShadowMap();
       if (!map) return;
-      this.refresh.apply(generator);
+      this.refresh.apply(generator, false);
       if (awaitsFirstDraw(generator) || refreshDue(map) || !shadowMapChanges(map).region.empty) due = true;
     });
     return due;
@@ -466,7 +466,7 @@ export class SceneShadowController {
       const map = generator.getShadowMap();
       const light = generator.getLight();
       if (!map || !light.isEnabled() || !light.shadowEnabled) return;
-      this.refresh.apply(generator);
+      this.refresh.apply(generator, false);
       if (awaitsFirstDraw(generator) && !withSceneReadinessState(scene, () => map.isReadyForRendering())) return;
       if (!map._shouldRender()) return;
       drawBorrowedTarget(scene, map, () => withSceneReadinessState(scene, () => {
