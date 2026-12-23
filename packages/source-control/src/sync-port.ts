@@ -286,7 +286,7 @@ export function isValidBranchName(name: string): boolean {
 
 /**
  * `auth`: no or refused credential. `network`: the host could not be reached.
- * `conflict`: the remote moved (push) or histories cannot be joined.
+ * `conflict`: the remote moved or refused (push), or histories cannot be joined.
  * `not-found`: repository, branch or object missing. `lfs`: an LFS transfer or
  * rule failed. `cancelled`: the operation's signal aborted.
  */
@@ -295,6 +295,8 @@ export type SyncErrorKind = "auth" | "network" | "conflict" | "not-found" | "lfs
 /** What exactly failed, where the kind alone does not say. */
 export type SyncErrorCode =
   | "push-rejected"
+  /** The server refused the push for a reason of its own (a protected branch, a hook, a size limit), which the message gives. */
+  | "push-refused"
   | "unrelated-histories"
   | "missing-lfs-rule"
   | "lfs-object-missing"

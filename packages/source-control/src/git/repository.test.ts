@@ -115,6 +115,28 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect((await repository.status()).changes).toEqual([]);
   });
 
+  it("fetches, pulls and pushes over HTTPS in a copy whose origin is an SSH address", async () => {
+    server.seed({ "assets/a.hasset": "A" });
+    const storage = await server.storage();
+    await clone(storage);
+    const dir = folder(storage);
+    const ssh = "git@git.test:team/game.git";
+    // As `git clone git@host:team/game.git` leaves it.
+    server.git(dir, "remote", "set-url", "origin", ssh);
+    const repository = await openRepository({ storage, http: server.http, credential: server.credential(), repositoryUrl: ssh, now: () => NOW });
+    const remote = server.seed({ "assets/b.hasset": "B" }, "Teammate");
+
+    expect(await repository.fetch()).toMatchObject({ behind: 1, remote });
+    expect(await repository.pull({ author: AUTHOR })).toMatchObject({ kind: "fast-forward", head: remote });
+    await storage.writeBinary("assets/a.hasset", encode("A2"));
+    const { commit } = await repository.commit({ paths: ["assets/a.hasset"], message: "Mine", author: AUTHOR });
+    await repository.push();
+    expect(server.git(server.bare, "rev-parse", "main").trim()).toBe(commit);
+    // The remote-tracking branch stays origin's, and the folder's own address is as its user set it.
+    expect(server.git(dir, "rev-parse", "refs/remotes/origin/main").trim()).toBe(commit);
+    expect(server.git(dir, "config", "--get", "remote.origin.url").trim()).toBe(ssh);
+  });
+
   it("refuses a push when the remote moved, as a conflict", async () => {
     server.seed({ "assets/a.hasset": "A" });
     const storage = await server.storage();
@@ -124,6 +146,53 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     await repository.commit({ paths: ["assets/a.hasset"], message: "Mine", author: AUTHOR });
     const error = await rejection(repository.push());
     expect([error.kind, error.code]).toEqual(["conflict", "push-rejected"]);
+  });
+
+  it("reports a push the server refuses with the server's reason, never as a remote that moved", async () => {
+    server.seed({ "assets/a.hasset": "A" });
+    const storage = await server.storage();
+    const repository = await clone(storage);
+    // As a protected branch or a server rule declines: blank lines around the text, and one line per broken rule.
+    const lines = ["", "GitLab: You are not allowed to push code to protected branches.", "", ...Array.from({ length: 20 }, (_, index) => `rule ${index + 1}`)];
+    mkdirSync(join(server.bare, "hooks"), { recursive: true });
+    writeFileSync(join(server.bare, "hooks", "pre-receive"), `#!/bin/sh\ncat >&2 <<'END'\n${lines.join("\n")}\nEND\nexit 1\n`, { mode: 0o755 });
+    await storage.writeBinary("assets/a.hasset", encode("A2"));
+    await repository.commit({ paths: ["assets/a.hasset"], message: "Mine", author: AUTHOR });
+
+    const error = await rejection(repository.push());
+    expect([error.kind, error.code]).toEqual(["conflict", "push-refused"]);
+    expect(error.message).toBe(
+      `The server refused the push (pre-receive hook declined): GitLab: You are not allowed to push code to protected branches. ${lines.slice(3).join(" ")}`,
+    );
+    // Nothing to pull: the commit is still only here.
+    expect(await repository.pull({ author: AUTHOR })).toMatchObject({ kind: "up-to-date" });
+    expect(await repository.remoteState()).toMatchObject({ ahead: 1, behind: 0 });
+  });
+
+  it("asks to pull first when a teammate's push lands while this one is on its way", async () => {
+    server.seed({ "assets/a.hasset": "A" });
+    const storage = await server.storage();
+    let racing = false;
+    const repository = await cloneRepository({
+      storage,
+      http: async (request) => {
+        if (racing && request.method === "POST" && request.url.endsWith("/git-receive-pack")) {
+          racing = false;
+          server.seed({ "assets/b.hasset": "B" }, "Teammate");
+        }
+        return server.http(request);
+      },
+      credential: server.credential(),
+      repositoryUrl: REPOSITORY_URL,
+      branch: "main",
+      now: () => NOW,
+    });
+    await storage.writeBinary("assets/a.hasset", encode("A2"));
+    await repository.commit({ paths: ["assets/a.hasset"], message: "Mine", author: AUTHOR });
+    racing = true;
+    const error = await rejection(repository.push());
+    expect(racing).toBe(false);
+    expect([error.kind, error.code, error.message]).toEqual(["conflict", "push-rejected", "The remote branch has commits this copy lacks. Pull first."]);
   });
 
   it("fetches and counts the commits on each side", async () => {
