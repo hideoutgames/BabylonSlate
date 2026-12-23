@@ -436,8 +436,6 @@ export function createSnapshots(rt: RuntimeComposition, options: RuntimeDriverOp
     lastScriptMs: () => rt.ticks.lastScriptMs,
     lastPhysicsMs: () => rt.ticks.lastPhysicsMs,
     canPublish: () => rt.admission.canTickScene() || rt.admission.hasReadyLayers(),
-    cameraActor: () => rt.camera.cameraActor(),
-    layerCameraCentre: () => rt.world.currentScene?.camera.state ?? null,
     applyOverlayLayouts: () => rt.overlay.applyLayouts(),
     retireDetachedStreams: () => rt.streams.retireDetached(),
     removedActors: () => rt.behaviourTrees.emitSnapshot(true),

@@ -264,6 +264,49 @@ describe("component script API", () => {
       expect(lights().at(-1)?.lights[0]?.properties.intensity).toBe(3);
     } finally { runtime.stop(); }
   });
+  it("resends the lights, fog, decals, probes and captures a moved component carries, and only those", async () => {
+    const commands: CommandMessage[] = [];
+    const at = (x: number) => ({ position: [x, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+      playScene: sceneOf([createActor("rig", "Rig", { classId: "Hero", components: [
+        createMeshComponent("mesh"),
+        { id: "glow", classId: "Light2DComponent", properties: {}, transform: at(1) },
+        { id: "panel", classId: "AreaRectLightComponent", properties: {}, transform: at(2) },
+        { id: "arm", classId: "ActorComponent", properties: {}, transform: at(3) },
+        { id: "fog", classId: "FogVolumeComponent", parentId: "arm", properties: {} },
+        { id: "decal", classId: "DecalComponent", parentId: "arm", properties: {} },
+        { id: "lens", classId: "RenderTargetCaptureComponent", parentId: "arm", properties: {} },
+        { id: "probe", classId: "ReflectionProbeComponent", properties: {} },
+      ] })]), onCommand: (command) => commands.push(command),
+    });
+    try {
+      await runtime.loadScripts([script(`
+        const move = (ctx, id, x) => ctx.setComponentTransform(ctx.getComponentById(ctx.self, id), "position", { x, y: 0, z: 0 }, "relative");
+        export function MoveLights(ctx) { move(ctx, "glow", 50); move(ctx, "panel", 60); }
+        export function MoveArm(ctx) { move(ctx, "arm", 70); }
+        export function MoveMesh(ctx) { move(ctx, "mesh", 80); }`,
+      { entryPoints: ["MoveLights", "MoveArm", "MoveMesh"].map((name) => ({ name, event: name, isAsync: false })) })]);
+      runtime.realizePlayWorld();
+      const rig = runtime.getWorld().findActor("rig")!;
+      const sent = (event: string) => {
+        commands.length = 0;
+        runtime.invokeScriptEvent("Hero", event, rig);
+        return Object.fromEntries(commands.map((command) => [command.type, command]));
+      };
+      const lights = sent("MoveLights");
+      expect(Object.keys(lights).sort()).toEqual(["setAreaLights", "setComponentTransforms", "setLights2D"]);
+      expect(lights.setLights2D).toMatchObject({ lights: [{ id: "glow", transforms: [{ position: [50, 0, 0] }] }] });
+      expect(lights.setAreaLights).toMatchObject({ lights: [{ id: "panel", transforms: [{ position: [60, 0, 0] }] }] });
+      // A parent carries its children: the fog volume, decal and capture lens under the arm follow it.
+      const arm = sent("MoveArm");
+      expect(Object.keys(arm).sort()).toEqual(["configureRenderTargetCapture", "setComponentTransforms", "setDecals", "setFogVolumes"]);
+      expect(arm.setFogVolumes).toMatchObject({ volumes: [{ id: "fog", transforms: [{ position: [0, 0, 0] }, { position: [70, 0, 0] }] }] });
+      expect(arm.setDecals).toMatchObject({ decals: [{ id: "decal", transforms: [{ position: [0, 0, 0] }, { position: [70, 0, 0] }] }] });
+      expect(arm.configureRenderTargetCapture).toMatchObject({ transform: { position: { x: 70, y: 0, z: 0 } } });
+      // A component that carries none of them resends none: a probe would capture again for a mesh that only spins.
+      expect(Object.keys(sent("MoveMesh"))).toEqual(["setComponentTransforms"]);
+    } finally { runtime.stop(); }
+  });
   it("sends a 2D body's solid collider outlines as its 2D shadow casters, and none for a trigger", () => {
     const commands: CommandMessage[] = [];
     const scene = sceneOf([

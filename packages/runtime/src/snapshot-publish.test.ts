@@ -509,8 +509,6 @@ describe("snapshot removal pass", () => {
       lastScriptMs: () => 0,
       lastPhysicsMs: () => 0,
       canPublish: () => true,
-      cameraActor: () => null,
-      layerCameraCentre: () => null,
       applyOverlayLayouts: () => {},
       retireDetachedStreams: () => {},
       removedActors: () => {},
@@ -605,10 +603,9 @@ describe("snapshot removal pass", () => {
     expect(despawns).toEqual(["queued"]);
   });
 
-  it("propagates incremental transform, descendant, visibility, and floating-origin updates across both seq-lock buffers", () => {
+  it("propagates incremental transform, descendant and visibility updates across both seq-lock buffers, and keeps still rows bit-identical while the camera travels", () => {
     countPublishWork();
     const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
-    let cam: Actor | null = null;
     const slots = new RenderSlots({ releaseSlot: () => {} } as unknown as RuntimeSubsystems, {
       ensureCapacity: (required) => snapshots.ensureCapacity(required),
       findActor: (guid) => world.findActor(guid),
@@ -620,8 +617,6 @@ describe("snapshot removal pass", () => {
       lastScriptMs: () => 0,
       lastPhysicsMs: () => 0,
       canPublish: () => true,
-      cameraActor: () => cam,
-      layerCameraCentre: () => null,
       applyOverlayLayouts: () => {},
       retireDetachedStreams: () => {},
       removedActors: () => {},
@@ -653,9 +648,9 @@ describe("snapshot removal pass", () => {
     };
 
     const s1 = spawn("static", 5);
+    const s2 = spawn("still", 0.01);
     const parent = spawn("parent", 1);
     const child = spawn("child", 2, "parent");
-    cam = s1.actor;
 
     // Seed both double buffers.
     snapshots.publish();
@@ -677,16 +672,19 @@ describe("snapshot removal pass", () => {
     }
     expect(staticReads()).toBe(0);
 
-    // Floating-origin shift rewrites all rows relative to the new origin across both buffers
-    // so readActorSlot reconstructs exact world coordinates (not offset by +2048).
-    s1.actor.transform.position.x = 2050;
-    for (let frame = 0; frame < 2; frame++) {
-      snapshots.publish();
-      const snap = readAll();
-      expect(snap.header.origin?.x).toBe(2048);
-      expect(slotPose(snap, s1.slotId)?.position.x).toBeCloseTo(2050, 4);
-      expect(slotPose(snap, parent.slotId)?.position.x).toBeCloseTo(10, 4);
-      expect(slotPose(snap, child.slotId)?.position.x).toBeCloseTo(12, 4);
+    // The camera's actor travels, here and back: the actors that stay put read back the very same positions, to the
+    // last bit, in both buffers. A renderer compares a row with what it holds bit for bit, so a position rounded anew
+    // (against an origin that followed the camera) would pose every static actor again and redraw its shadow maps.
+    const still = () => { const snap = readAll(); return [s2, parent, child].map((entry) => slotPose(snap, entry.slotId)!.position.x); };
+    const before = still();
+    expect(before[0]).toBeCloseTo(0.01, 12);
+    for (const x of [2050, 12_345.67, -5, 5, -1_000_000.25]) {
+      s1.actor.transform.position.x = x;
+      for (let frame = 0; frame < 2; frame++) {
+        snapshots.publish();
+        expect(slotPose(readAll(), s1.slotId)?.position.x).toBeCloseTo(x, 6);
+        expect(still()).toEqual(before);
+      }
     }
     snapshots.dispose();
   });

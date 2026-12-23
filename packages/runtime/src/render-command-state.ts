@@ -27,6 +27,8 @@ export class RenderCommandState implements RuntimeSubsystem {
   readonly dirtyDeformerActors = new Set<Actor>();
   /** Actors whose component transforms changed mid-tick; flushed after the tick. */
   readonly dirtyComponentTransformActors = new Set<Actor>();
+  /** The posed binding classes (lights, fog, decals, probes, captures) a moved component carries, sent with the actor's transforms. */
+  readonly dirtyPosedBindings = new Map<Actor, Set<string>>();
   /** Cells Set Tile wrote mid-tick, in order, by Tilemap component and map; flushed after the tick. */
   readonly tilemapCellWrites = new Map<ActorComponent, Map<string, TilemapCellWrite[]>>();
   /** Slots with a configured render target capture. */
@@ -52,6 +54,7 @@ export class RenderCommandState implements RuntimeSubsystem {
     if (owner) {
       this.dirtyDeformerActors.delete(owner);
       this.dirtyComponentTransformActors.delete(owner);
+      this.dirtyPosedBindings.delete(owner);
     }
     this.captureSlots.delete(slotId);
     this.fogVolumeSlots.delete(slotId);

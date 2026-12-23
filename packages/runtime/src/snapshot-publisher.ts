@@ -40,10 +40,6 @@ interface SnapshotPublisherHost {
   lastPhysicsMs(): number;
   /** The main Scene may tick or a SceneLayer is ready: a tick reaches its publish point. */
   canPublish(): boolean;
-  /** The actor the Play camera follows; its position moves the floating origin. */
-  cameraActor(): Actor | null;
-  /** The main Scene's Layer Camera centre, which the floating origin follows while no camera actor is in view. */
-  layerCameraCentre(): { x: number; y: number } | null;
   applyOverlayLayouts(): void;
   retireDetachedStreams(): void;
   /** The removal pass despawned at least one actor. */
@@ -58,7 +54,10 @@ interface SnapshotPublisherHost {
 
 /**
  * The Actor pose snapshot: seq-locked double buffer, capacity growth
- * (`snapshotLayout`), the floating origin, and publishing. A publish lays out
+ * (`snapshotLayout`), and publishing. Rows hold world positions against a zero
+ * origin: a row's two floats carry about 48 bits, and an origin that followed
+ * the camera would round every position anew at each move, which renderers
+ * read as every static actor having moved. A publish lays out
  * overlays and runs the removal pass, then composes changed world poses and
  * writes updated actor slots across the 2-buffer pair, once per frame.
  * Spawns, destroys, reparents, component and Scene Layer changes
@@ -80,14 +79,11 @@ export class SnapshotPublisher {
     scale: { x: 1, y: 1, z: 1 },
     flags: 0,
   };
-  private origin = { x: 0, y: 0, z: 0 };
-  private originGeneration = 0;
   /** Incremental snapshot state across the 2-buffer `SeqLockSnapshotPair`. */
   private fullRewriteRemaining = 2;
   private needsFullCompose = true;
   private lastStructureRevision = -1;
   private lastSlotsRevision = -1;
-  private lastOriginGeneration = -1;
   private lastCapacity = -1;
   /** The actor each written row holds, in row order: ascending `spawnOrder`, the World's actor order. */
   private readonly rowActors: Actor[] = [];
@@ -434,20 +430,6 @@ export class SnapshotPublisher {
       worldTransforms = this.composeDirtyPoses(inWorldOrder) ?? this.composeAll(actors);
     }
 
-    const cameraActor = this.host.cameraActor();
-    const layerCentre = cameraActor ? null : this.host.layerCameraCentre();
-    const cameraPosition = cameraActor ? worldTransforms.get(cameraActor.guid)?.position
-      : layerCentre ? { x: layerCentre.x, y: layerCentre.y, z: 0 } : undefined;
-    if (cameraPosition) {
-      const next = { x: Math.floor(cameraPosition.x / 1024) * 1024, y: Math.floor(cameraPosition.y / 1024) * 1024, z: Math.floor(cameraPosition.z / 1024) * 1024 };
-      if (next.x !== this.origin.x || next.y !== this.origin.y || next.z !== this.origin.z) { this.origin = next; this.originGeneration++; }
-    }
-    if (this.originGeneration !== this.lastOriginGeneration) {
-      this.lastOriginGeneration = this.originGeneration;
-      this.fullRewriteRemaining = 2;
-      this.dirtySlotFrames.clear();
-    }
-
     for (const actor of this.poseJumps.keys()) {
       if (actor.destroyed) this.poseJumps.delete(actor);
       else if (!this.dirtySlotFrames.has(actor)) this.dirtySlotFrames.set(actor, 1);
@@ -525,8 +507,6 @@ export class SnapshotPublisher {
       scriptMs,
       physicsMs,
       layoutGeneration: this._generation,
-      origin: this.origin,
-      originGeneration: this.originGeneration,
       poseTimeMs: this.poseTimeMs,
     });
     if (this.verifying) this.verifyFrame(buf, actors);
@@ -690,7 +670,7 @@ export class SnapshotPublisher {
 
   /**
    * Compare the frame about to be published with what a whole-World pass writes: poses composed afresh in World
-   * order, every row, the origin cell and, after a removal pass, the slot table. Reads only; publishes nothing.
+   * order, every row and, after a removal pass, the slot table. Reads only; publishes nothing.
    */
   private verifyFrame(buf: Float32Array, actors: readonly Actor[]): void {
     const differences: string[] = [];
@@ -698,14 +678,6 @@ export class SnapshotPublisher {
       if (differences.length < SNAPSHOT_VERIFICATION_SAMPLES) differences.push(difference);
     };
     const poses = composeActorWorldTransforms(this.findActor, actors);
-    const cameraActor = this.host.cameraActor();
-    const layerCentre = cameraActor ? null : this.host.layerCameraCentre();
-    const camera = cameraActor ? poses.get(cameraActor.guid)?.position
-      : layerCentre ? { x: layerCentre.x, y: layerCentre.y, z: 0 } : undefined;
-    if (camera && (Math.floor(camera.x / 1024) * 1024 !== this.origin.x ||
-      Math.floor(camera.y / 1024) * 1024 !== this.origin.y || Math.floor(camera.z / 1024) * 1024 !== this.origin.z)) {
-      differ("origin cell");
-    }
     const expected = new Float32Array(SNAPSHOT_HEADER_FLOATS + SNAPSHOT_ACTOR_STRIDE);
     const expectedBits = new Uint32Array(expected.buffer);
     const publishedBits = new Uint32Array(buf.buffer, buf.byteOffset, buf.length);
@@ -750,7 +722,7 @@ export class SnapshotPublisher {
       (actor.getVariable("visible") === false ? 0 : SNAPSHOT_FLAG_VISIBLE) |
       (actor.sceneLayerId ? SNAPSHOT_FLAG_OVERLAY : 0) |
       (this.poseJumps.has(actor) ? SNAPSHOT_FLAG_POSE_JUMP : 0);
-    writeActorSlot(buf, row, slot, this.origin);
+    writeActorSlot(buf, row, slot);
   }
 }
 
