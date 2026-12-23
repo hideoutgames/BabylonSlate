@@ -487,11 +487,12 @@ function validatePinTyping(
       const catalogPin = catalogPinOf(pin.id);
       const connected = incoming(node.id, pin.id) !== undefined;
       const stored = readPinDefaultForPin(node.properties, pin);
-      // A cleared Class or Asset pick is unset, as one never chosen: both compile to "". A pin that must be set
-      // also counts empty text as unset, as the variable it fills reads it.
+      // A cleared Class or Asset pick is unset, as one never chosen: both compile to "". So is the null that deleting
+      // the picked asset leaves (`clearDeletedAssetRefs`). A pin that must be set also counts empty text as unset, as
+      // the variable it fills reads it.
       const mustBeSet = (catalogPin ?? pin).mustBeSet === true;
       const picker = pin.type.kind === "classRef" || pin.type.kind === "assetRef";
-      const unset = (value: unknown) => value === undefined || ((mustBeSet || picker) && value === "");
+      const unset = (value: unknown) => value === undefined || (picker && value === null) || ((mustBeSet || picker) && value === "");
       const hasStored = !unset(stored);
       const requiresReference = pin.reference === "required" ||
         catalogPin?.reference === "required";
@@ -917,11 +918,14 @@ function validateMemberBindings(
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   const members = ctx.members ?? [];
+  // The members are the whole project's: a declaration is reported only in the Class that makes it.
+  const isOwn = (member: ClassMemberSymbol) => !ctx.classId || member.classId === ctx.classId;
   const classVars = members.filter(
-    (member) => member.kind === "variable" && !member.functionId,
+    (member) => member.kind === "variable" && !member.functionId &&
+      (isOwn(member) || ctx.hierarchy?.isSubclassOf(ctx.classId!, member.classId) === true),
   );
   const locals = members.filter(
-    (member) => member.kind === "variable" && member.functionId,
+    (member) => member.kind === "variable" && member.functionId && isOwn(member),
   );
   // A function's locals compile to one `let` each, so two names with the same identifier collide.
   const seenLocal = new Map<string, string>();
@@ -949,6 +953,7 @@ function validateMemberBindings(
     for (const member of members) {
       if (
         member.typeClassId &&
+        isOwn(member) &&
         isClassConstraintTypeId(member.typeId ?? "object") &&
         !ctx.knownClassIds.has(member.typeClassId)
       ) {

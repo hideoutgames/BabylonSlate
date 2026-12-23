@@ -11,6 +11,13 @@ import {
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
 
+/**
+ * The Intensity field's limit for Point and Spot lights; the slider still ends at 16, the Directional limit. A lamp
+ * lights a surface `d` metres away with Intensity x (1 - (d / Range)^4)^2 / d^2, so matching Intensity 1 at one metre
+ * at nine tenths of a 100 m Range (10000 units) takes 90^2 / 0.118, about 68500; the limit is the next power of ten.
+ */
+const MAX_LAMP_INTENSITY = 100_000;
+
 function asRgb(value: unknown): [number, number, number] | null {
   if (!Array.isArray(value) || value.length < 3) return null;
   const [r, g, b] = value;
@@ -47,16 +54,10 @@ export function lightPropertyRows(
       value: color,
       onChange: (next) => update("color", next),
     },
-    sliderRow(
-      actorId,
-      component.id,
-      "intensity",
-      "Intensity",
-      asNumber(component.properties.intensity, 1),
-      0,
-      16,
-      update,
-    ),
+    {
+      ...sliderRow(actorId, component.id, "intensity", "Intensity", asNumber(component.properties.intensity, 1), 0, 16, update),
+      ...(lightKind === "directional" ? {} : { fieldMax: MAX_LAMP_INTENSITY }),
+    },
     {
       kind: "enum",
       id: rowId(actorId, component.id, "lightKind"),

@@ -50,14 +50,14 @@ Drag the gizmo handles, or type values in the **Inspector**. When several actors
 
 | Action | How |
 | --- | --- |
-| Attach to a parent | Drag a row onto the middle of another row. The child then moves with its parent. |
+| Attach to a parent | Drag a row onto the middle of another row. The actor stays where it is and then moves with its parent. |
 | Reorder | Drag a row to the top or bottom edge of another row. |
-| Detach | Drag the row onto empty space in the tree. |
+| Detach | Drag the row onto empty space in the tree. The actor stays where it is. |
 | Group | Tap **New Folder** (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>), then drag rows into it. Folders only organise the list; the game ignores them. |
 | Hide or lock | Select the actor, or point at its row, and use the eye and lock buttons on the row. They stay on the row of a hidden or locked actor. |
 | Rename | Double-tap the name, press <kbd>F2</kbd>, or use **Rename** in the row menu. You edit only the name; the type after it stays. |
-| Copy and paste | <kbd>Mod</kbd>+<kbd>C</kbd> and <kbd>Mod</kbd>+<kbd>V</kbd>, also between scenes in the same project. |
-| Duplicate | <kbd>Mod</kbd>+<kbd>D</kbd>, or **Duplicate** in the row menu. Both duplicate every selected actor; from the menu of a row that isn't selected, only that actor. The copies become the selection. |
+| Copy and paste | <kbd>Mod</kbd>+<kbd>C</kbd> and <kbd>Mod</kbd>+<kbd>V</kbd>, also between scenes in the same project. Attached children are copied too. Pasted into the same scene, a copy stays attached to the original's parent while that parent exists. |
+| Duplicate | <kbd>Mod</kbd>+<kbd>D</kbd>, or **Duplicate** in the row menu. Both duplicate every selected actor; from the menu of a row that isn't selected, only that actor. Attached children are duplicated too, and each copy stays attached to the original's parent. The copies become the selection. |
 | Delete | <kbd>Delete</kbd> or <kbd>Backspace</kbd>. Attached children are deleted too. |
 
 The keys act on the selected actors while the **Outliner** or the viewport has keyboard focus: click a row, or pick an actor in the viewport, first. In an empty scene, click the Outliner or the viewport. They leave a text field you are typing in alone, and do nothing while you drag in the viewport.

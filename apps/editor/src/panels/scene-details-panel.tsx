@@ -122,7 +122,8 @@ import {
 } from "../lib/play-fonts";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
-import { useDataCatalog } from "../lib/use-data-catalog";
+import { useValueRowEditors } from "../lib/use-value-row-editors";
+import { ValueRowPickers } from "../components/value-row-pickers";
 import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import { layerComponentRowContext } from "../lib/layer-component-property-rows";
 import {
@@ -482,8 +483,9 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   );
   const particleParameters = useParticleSystemParameters(selectedParticleGuids);
   const classSaveGraphs = useClassGraphs();
-  // Stored Class variable values name their Enum, and a Class by its asset's name.
-  const { schemas: typeSchemas } = useDataCatalog();
+  // Class variable values are edited with the project's types, assets and Classes, and name a Class by its asset's name.
+  const { editors: valueRowEditors, picks: valuePicks } = useValueRowEditors();
+  const pickEachValue = valuePicks.pickEach;
   const { classLabel } = useTimelinePropertyContext();
   const layerRows = useMemo(() => {
     void registryEpoch;
@@ -728,7 +730,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           idPrefix: `${owner.id}-${component.id}`,
           ownerLabel: owner.name,
           className: classLabel(component.classId) ?? component.classId,
-          schemas: typeSchemas,
+          editors: valueRowEditors,
           variables: classVariables,
           stored: component.variables,
           showAll: classVariables.length > 0,
@@ -768,13 +770,20 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     };
     const mergeTargetRows = (targets: readonly ComponentTarget[], sets: readonly PropertyRow[][]) => {
       const card = `${targets[0]!.owner.id}-${targets[0]!.component.id}-`;
-      return mergePropertyRows(
-        sets.map((rows, index) => {
-          const own = `${targets[index]!.owner.id}-${targets[index]!.component.id}-`;
-          return own === card ? rows : rows.map((row) => row.id.startsWith(own) ? { ...row, id: card + row.id.slice(own.length) } : row);
-        }),
-        { batch: batchSceneChange },
-      );
+      const items = sets.map((rows, index) => {
+        const own = `${targets[index]!.owner.id}-${targets[index]!.component.id}-`;
+        return own === card ? rows : rows.map((row) => row.id.startsWith(own) ? { ...row, id: card + row.id.slice(own.length) } : row);
+      });
+      const merged = mergePropertyRows(items, { batch: batchSceneChange });
+      if (items.length < 2) return merged;
+      // A Class variable's Asset or Class pick goes to every actor; a component's own asset rows pick by property.
+      return merged.map((row): PropertyRow => row.kind !== "asset" ? row : {
+        ...row,
+        onPick: () => pickEachValue(items.flatMap((rows) => {
+          const entry = rows.find((candidate) => candidate.id === row.id);
+          return entry?.kind === "asset" ? [entry.onPick] : [];
+        }), batchSceneChange),
+      });
     };
     return cardComponents
       .map((component) => {
@@ -843,7 +852,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       );
   }, [
     classLabel,
-    typeSchemas,
+    valueRowEditors,
+    pickEachValue,
     selectedComponentOwners,
     hasScene,
     overlay,
@@ -1091,7 +1101,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       idPrefix: `actor-${actor.id}`,
       ownerLabel: actor.name,
       className: classLabel(actor.classId) ?? actor.classId,
-      schemas: typeSchemas,
+      editors: valueRowEditors,
       variables: lineageVariables(actor.classId, classSaveGraphs, parentOf),
       stored: actor.variables,
       showAll: true,
@@ -1286,6 +1296,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         }}
         data-testid="details-asset-picker"
       />
+      <ValueRowPickers editors={valueRowEditors} picks={valuePicks} />
       <SearchDialog
         open={constraintPickerOpen}
         onOpenChange={(open) => { if (!open) setConstraintTargetPick(null); }}

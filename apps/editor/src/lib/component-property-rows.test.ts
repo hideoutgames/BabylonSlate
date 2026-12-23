@@ -1155,6 +1155,16 @@ describe("componentPropertyRows", () => {
       min: 0,
       max: 16,
     });
+    // A point or spot lamp falls off with the square of the distance, so its field goes far past the track; the
+    // sun does not fall off and keeps the track's end as its limit.
+    const intensityOf = (lightKind: string) => rowsFor({
+      id: "light", classId: "LightComponent", properties: { lightKind, intensity: 1 },
+    }).rows.find((row) => row.id.endsWith("-intensity"));
+    for (const lightKind of ["point", "spot"]) {
+      expect(intensityOf(lightKind)).toMatchObject({ kind: "slider", max: 16, fieldMax: 100000 });
+    }
+    expect(intensityOf("directional")).toMatchObject({ kind: "slider", max: 16 });
+    expect(intensityOf("directional")).not.toHaveProperty("fieldMax", expect.anything());
     // An unset Range reads the engine default, 10 m.
     expect(light.rows.find((row) => row.id.endsWith("-range"))).toMatchObject({
       kind: "number",

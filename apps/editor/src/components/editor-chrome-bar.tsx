@@ -57,6 +57,7 @@ import {
   ToolbarOverflowTrack,
   TypeVisualIcon,
   ariaKeyShortcuts,
+  flushTextDrafts,
   useTouchUi,
   type NestedMenuItem,
 } from "@haptic/editor-kit";
@@ -920,8 +921,14 @@ export function EditorChromeBar({
               data-testid="save-all-project"
               className="chrome-icon-button"
               disabled={!projectName || !unsaved}
+              // The key also runs with nothing unsaved: text still being typed (a Code tab's last words, a field
+              // that commits on blur) becomes an edit only now. With none of it there is nothing to save or to show.
+              commandEnabled={Boolean(projectName)}
               // Only a complete save shows success; Save Failed or the migration prompt explains the rest.
-              onAction={async () => (await (onSaveProject ?? saveAll)()) === "saved"}
+              onAction={async () => {
+                if (!unsaved && !flushTextDrafts()) return false;
+                return (await (onSaveProject ?? saveAll)()) === "saved";
+              }}
             />
             {unsaved ? (
               <span

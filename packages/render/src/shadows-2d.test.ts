@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createDefaultTilemapPayload, normalizeTilesetPayload, setTiles, tilemapLightOutlines } from "@haptic/assets";
 import { occluderContains, polarShadow2D, shadow2DBinAngle, SHADOW_2D_BINS, type WorldOccluder2D } from "./shadows-2d";
 
 const outline = (closed: boolean, points: number[]): WorldOccluder2D => {
@@ -140,6 +141,46 @@ function seeded(seed: number): () => number {
 
 /** The reference tests every segment for every direction, which is slow under coverage instrumentation. */
 const REFERENCE_TIMEOUT_MS = 30_000;
+
+describe("polarShadow2D with a tile layer", () => {
+  const tileset = normalizeTilesetPayload({ tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }] });
+  /** The layer's casters, one unit per tile: "#" is solid, the first row on top, the last at y = 0. */
+  function tiles(...rows: string[]): WorldOccluder2D[] {
+    const base = { ...createDefaultTilemapPayload(), chunkSize: 4, tilesets: [{ guid: "t", firstGid: 1, tileCount: 1 }] };
+    const writes = rows.flatMap((row, at) => [...row].flatMap((cell, x) => cell === "#" ? [{ x, y: rows.length - 1 - at, id: 1 }] : []));
+    return tilemapLightOutlines(setTiles(base, "layer-1", writes), new Map([["t", tileset]]), 1, 1)
+      .map(({ closed, points, tiles }) => ({ ...outline(closed, points), tiles }));
+  }
+  /** Whether each target is in the light of a 20 unit light at `from`. */
+  const lit = (casters: WorldOccluder2D[], from: [number, number], ...targets: [number, number][]) => targets.map(([x, y]) =>
+    Math.hypot(x - from[0], y - from[1]) <= along(casters, Math.atan2(y - from[1], x - from[0]), 20, from) * 20);
+
+  const room = tiles("#####", "#...#", "#...#", "#...#", "#####");
+
+  it("keeps a closed room's light in and other light out", () => {
+    // Its own walls stay lit, what lies past them does not.
+    expect(lit(room, [2.5, 2.4], [4.5, 2.4], [1.2, 3.7], [7, 2.4], [-3, 2.6], [2.6, 8])).toEqual([true, true, false, false, false]);
+    expect(lit(room, [-3, 2.4], [0.5, 2.4], [2.5, 2.4], [7, 2.4])).toEqual([true, false, false]);
+  });
+
+  it("lets light through a gap only", () => {
+    const open = tiles("#####", "#...#", "#....", "#...#", "#####");
+    expect(lit(open, [2.5, 2.4], [7, 2.4], [-3, 2.4])).toEqual([true, false]);
+    // Cells that meet at a corner close the way between them.
+    const corner = tiles("####.", "#...#", "#...#", "#...#", "#####");
+    expect(lit(corner, [2.5, 2.5], [7, 6.9], [7, 2.4])).toEqual([false, false]);
+  });
+
+  it("shadows behind other casters and further tiles inside a room", () => {
+    expect(lit([...room, box(3, 2.2, 3.4, 2.6)], [1.5, 2.4], [3.2, 2.4], [3.8, 2.4], [3.8, 3.8])).toEqual([true, false, true]);
+    const pillar = tiles("#######", "#.....#", "#.....#", "#..#..#", "#.....#", "#.....#", "#######");
+    expect(lit(pillar, [1.5, 3.4], [3.5, 3.4], [5.5, 3.4], [5.5, 1.2], [9, 1])).toEqual([true, false, true, false]);
+  });
+
+  it("lights both sides of the tile a light sits in, up to the next tiles", () => {
+    expect(lit(room, [0.5, 2.4], [2.5, 2.4], [4.5, 2.4], [7, 2.4], [-5, 2.4])).toEqual([true, true, false, true]);
+  });
+});
 
 describe("polarShadow2D against testing every segment for every direction", () => {
   const expectSameRing = (label: string, x: number, y: number, radius: number, occluders: WorldOccluder2D[]) => {

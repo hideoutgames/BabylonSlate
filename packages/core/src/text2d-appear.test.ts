@@ -130,6 +130,20 @@ describe("appear timeline", () => {
   });
 });
 
+describe("characters a text draws", () => {
+  it("gives none to code points Unicode leaves undrawn, and keeps a variation selector with its symbol", () => {
+    const drawn = (text: string) => text2DFormattedText(text, undefined, { rich: true }).units.map((unit) => unit.kind === "glyph" ? unit.ch : unit.kind);
+    // An emoji heart beside a count, then a zero-width space, a soft hyphen, a joiner and a byte order mark in a name.
+    expect(drawn("\u2764\ufe0f 3")).toEqual(["\u2764\ufe0f", " ", "3"]);
+    expect(drawn("\ufeffA\u200bb\u00ad[b]\u200dc[/b]")).toEqual(["A", "b", "c"]);
+    // A selector with no symbol before it selects nothing.
+    expect(drawn("\ufe0fA \ufe0f\n\ufe0f")).toEqual(["A", " ", "lineBreak"]);
+    // Undrawn code points take no reveal time either: the pause and the next letter follow the last one drawn.
+    const timeline = text2DRevealTimeline({ text: "A\u200b[pause=1]\u200bB", rich: true, appearModes: ["fade"], appearInterval: 0.1, appearDuration: 0.3 });
+    expect([timeline.count, ...rounded(timeline.starts)]).toEqual([2, 0, 1.1]);
+  });
+});
+
 describe("reveal pauses", () => {
   const timing = { rich: true, appearModes: ["fade"] as const, appearTransition: "linear" as const, appearInterval: 0.1, appearDuration: 0.3 };
   const timeline = (text: string, overrides: Timing = {}) => text2DRevealTimeline({ ...timing, appearModes: [...timing.appearModes], ...overrides, text });

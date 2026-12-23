@@ -13,8 +13,12 @@ export interface CodeApiScope {
   ctx(): ScriptContext;
   /** Before an `await` in Code: the call the code runs in, or null. */
   save(): CodeApiCall | null;
-  /** Last thing before an `await` suspends (after its operand): the code lets go of its call. Returns `value`. */
-  leave<T>(value: T): T;
+  /**
+   * Last thing before an `await` suspends (after its operand): the code lets go of its call. `waits` counts the
+   * `await`s this run of the function reached before: at the first (0) the code that called the function goes on next,
+   * in the same call, so it keeps it. Returns `value`.
+   */
+  leave<T>(value: T, waits: number): T;
   /** First thing after an `await` resumes: the code runs in `saved` again until it returns or waits. */
   resume<T>(saved: CodeApiCall | null, value: T): T;
   /** A latent node function's wait as a Promise, so code can `await` it or chain on it. */
@@ -101,10 +105,9 @@ export const CODE_API_OUTSIDE_CALL =
 /**
  * The scope of one `CodeClassTable`. A synchronous call is the innermost one on the table's stack,
  * as for `this.ctx`. An `async` method has none once it awaits, and its object is unknown to a
- * function called as `Engine.Actor.…`, so the compiler rewrites each `await x` in a Code module that
- * uses the API into `resume(save(), await leave(x))`: the call the code ran in before it waited is the
- * one it continues in, for as long as that call is still running (its context is kept until it
- * settles). The restored call ends at the code's next `await` (`leave`) or, after its last one, at the
+ * function called as `Engine.Actor.…`, so the compiler rewrites each `await x` in a Code module into
+ * `resume(save(), await leave(x, waits))`: the call the code ran in before it waited is the one it continues in, for as long as that call is still running (its context is kept until it
+ * settles), also past the calls it makes to functions that wait. The restored call ends at the code's next `await` (`leave`) or, after its last one, at the
  * end of the microtask it resumed in, so a promise callback has none and calling the API from it throws,
  * as `this.ctx` does; only a callback the engine runs right after a method's last part, in that same
  * microtask turn, still sees that call.
@@ -132,8 +135,8 @@ export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
       return call.ctx;
     },
     save: current,
-    leave(value) {
-      resumed = null;
+    leave(value, waits) {
+      if (waits > 0) resumed = null;
       return value;
     },
     resume(saved, value) {

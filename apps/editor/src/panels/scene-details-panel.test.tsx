@@ -35,6 +35,7 @@ import { RENDERING_SETTINGS_SECTIONS } from "../components/rendering-settings-se
 import { AppSettingsProvider, receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
 import { persistableDocumentContent } from "../lib/scene-layer-document";
+import { headerMetaForSave } from "../services/project-document-meta";
 import { diffSceneCommands, EditSession } from "@haptic/edit";
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
 
@@ -64,6 +65,8 @@ const harness = vi.hoisted(() => ({
   prefabComponents: [] as SerializedComponent[],
   /** Assets a test creates after mount; the registry mock lists them. */
   createdAssets: [] as Array<{ header: Record<string, unknown>; path: string }>,
+  /** Further open documents, as tabs with unsaved content. */
+  openTabs: [] as Array<{ kind: string; path: string; content: unknown }>,
   documentKind: "scene" as "scene" | "scene-layer",
   /** The layout inputs the viewport publishes (null: its fonts are not registered yet). */
   overlayLayoutOptions: null as import("@haptic/core").OverlayLayoutOptions | null,
@@ -115,6 +118,9 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
       layout: null,
       dirty: false,
     },
+    ...harness.openTabs.map(({ kind, path, content }) => ({
+      id: `${kind}:${path}`, ref: { kind: kind as "graph", path, label: path }, content, layout: null, dirty: true,
+    })),
   ],
   applySceneChange: harness.applySceneChange,
   updateProjectSettings: harness.updateProjectSettings,
@@ -229,6 +235,7 @@ beforeEach(() => {
   harness.scene = createDefaultScene();
   harness.prefabComponents = [];
   harness.createdAssets = [];
+  harness.openTabs = [];
   harness.applySceneChange.mockClear();
 });
 
@@ -282,6 +289,100 @@ describe("scene shape editing", () => {
     expect(screen.getByTestId("component-card-curve")).toBeTruthy();
     expect(screen.queryByTestId("component-shape-edit-curve")).toBeNull();
     expect(harness.setShapeEditTarget).not.toHaveBeenCalled();
+  });
+});
+
+describe("Class variable values", () => {
+  const variables = [
+    { id: "v-mood", name: "Mood", typeId: "enum", typeClassId: "mood" },
+    { id: "v-stats", name: "Stats", typeId: "struct", typeClassId: "stats" },
+    { id: "v-weapon", name: "Weapon", typeId: "class", typeClassId: "Item" },
+    { id: "v-skin", name: "Skin", typeId: "asset", typeClassId: "Texture" },
+  ];
+  const lastScene = () => harness.applySceneChange.mock.calls.at(-1)![1];
+  const panel = () => <SceneDetailsPanel {...({} as IDockviewPanelProps)} />;
+  beforeEach(() => {
+    harness.createdAssets = [
+      { path: "assets/Mood.enum.hasset", header: { guid: "mood", name: "Mood", type: "Enum", payload: { members: [{ id: "calm", name: "Calm", value: 0 }, { id: "angry", name: "Angry", value: 1 }] } } },
+      { path: "assets/Stats.structure.hasset", header: { guid: "stats", name: "Stats", type: "Structure", payload: { fields: [{ id: "f-speed", name: "Speed", typeId: "float", defaultValue: 4 }] } } },
+      { path: "assets/Item.class.hasset", header: { guid: "item", name: "Item", type: "Class", parentClass: "Actor", payload: {} } },
+      { path: "assets/Sword.class.hasset", header: { guid: "sword", name: "Sword", type: "Class", parentClass: "Item", payload: {} } },
+      { path: "assets/Hero.class.hasset", header: { guid: "hero", name: "Hero", type: "Class", parentClass: "Actor", payload: { variables } } },
+      { path: "assets/Kit.class.hasset", header: { guid: "kit", name: "Kit", type: "Class", parentClass: "ActorComponent", payload: { variables } } },
+    ];
+  });
+
+  it("edits a placed actor's Enum, Structure, Class and Asset values", async () => {
+    scene().actors = [createActor("hero-1", "Hero 1", { classId: "Hero" })];
+    harness.selectedActorIds = ["hero-1"];
+    render(panel());
+    fireEvent.click(screen.getByTestId("property-actor-hero-1-var-v-mood"));
+    const angry = await screen.findByRole("option", { name: "Angry" });
+    fireEvent.pointerDown(angry);
+    fireEvent.click(angry);
+    expect(lastScene().actors[0]!.variables).toEqual({ "v-mood": "angry" });
+
+    const speed = screen.getByTestId("property-actor-hero-1-var-v-stats");
+    fireEvent.change(speed, { target: { value: "8" } });
+    fireEvent.blur(speed);
+    expect(lastScene().actors[0]!.variables).toEqual({ "v-stats": { "f-speed": 8 } });
+
+    fireEvent.click(screen.getByTestId("property-actor-hero-1-var-v-weapon"));
+    // Only Classes of the variable's Class Type.
+    expect(await screen.findByTestId("search-item-Item")).toBeTruthy();
+    expect(screen.queryByTestId("search-item-Hero")).toBeNull();
+    fireEvent.click(screen.getByTestId("search-item-Sword"));
+    expect(lastScene().actors[0]!.variables).toEqual({ "v-weapon": "Sword" });
+
+    fireEvent.click(screen.getByTestId("property-actor-hero-1-var-v-skin"));
+    fireEvent.click(await screen.findByTestId("search-item-tex-1"));
+    expect(lastScene().actors[0]!.variables).toEqual({ "v-skin": "tex-1" });
+  });
+
+  const moodEnum = { kind: "enum", guid: "mood", name: "Mood", members: [{ id: "calm", name: "Calm", value: 0 }, { id: "angry", name: "Angry", value: 1 }] };
+  const badgeClass = { nodes: [], edges: [], members: [{ id: "v-mood", kind: "variable" as const, name: "Mood", typeId: "enum", typeClassId: "mood" }] };
+  const typeAssets = (enumPayload: unknown, classPayload: unknown) => [
+    { path: "assets/Mood.enum.hasset", header: { guid: "mood", name: "Mood", type: "Enum", payload: enumPayload } },
+    { path: "assets/Badge.class.hasset", header: { guid: "badge", name: "Badge", type: "Class", parentClass: "SceneLayerActor", payload: classPayload } },
+  ];
+  it.each([
+    ["a freshly loaded project, from the saved headers", () => {
+      harness.createdAssets = typeAssets(headerMetaForSave("Enum", moodEnum), headerMetaForSave("Class", badgeClass));
+    }],
+    ["open tabs that are not saved yet", () => {
+      harness.createdAssets = typeAssets({ members: [] }, {});
+      harness.openTabs = [
+        { kind: "enum", path: "assets/Mood.enum.hasset", content: moodEnum },
+        { kind: "graph", path: "assets/Badge.class.hasset", content: badgeClass },
+      ];
+    }],
+  ])("sets a Scene Layer actor's Enum value with %s", async (_label, load) => {
+    load();
+    harness.documentKind = "scene-layer";
+    scene().actors = [createActor("badge-1", "Badge 1", { classId: "Badge", variables: { "v-mood": "angry" } })];
+    harness.selectedActorIds = ["badge-1"];
+    render(panel());
+    const mood = screen.getByTestId("property-actor-badge-1-var-v-mood");
+    expect(mood.textContent).toContain("Angry");
+    expect(screen.queryByText(/no longer/i)).toBeNull();
+    fireEvent.click(mood);
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Calm", "Angry"]);
+    const calm = screen.getByRole("option", { name: "Calm" });
+    fireEvent.pointerDown(calm);
+    fireEvent.click(calm);
+    // Calm is what an unset value reads as, so the actor keeps no value of its own.
+    expect(lastScene().actors[0]!.variables).toBeUndefined();
+  });
+
+  it("gives one pick to every selected actor's component in one scene edit", async () => {
+    const kit = (id: string): SerializedComponent => ({ id, classId: "Kit", properties: {} });
+    scene().actors = [createActor("a", "A", { components: [kit("kit-a")] }), createActor("b", "B", { components: [kit("kit-b")] })];
+    harness.selectedActorIds = ["a", "b"];
+    render(panel());
+    fireEvent.click(screen.getByTestId("property-a-kit-a-var-v-weapon"));
+    fireEvent.click(await screen.findByTestId("search-item-Sword"));
+    expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
+    expect(lastScene().actors.map((actor) => actor.components[0]!.variables)).toEqual([{ "v-weapon": "Sword" }, { "v-weapon": "Sword" }]);
   });
 });
 

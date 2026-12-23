@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createActor, createDefaultScene, createMeshComponent, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, createMeshComponent, type RuntimeAssetCatalogEntry, type SerializedScene } from "@haptic/core";
 import { readSnapshotHeader, snapshotFloatCount, type CommandMessage } from "@haptic/bridge";
 import { readActorSlot } from "@haptic/bridge/read-actor-slot";
 import { sceneAssetClassId, type Actor } from "@haptic/object-model";
@@ -9,11 +9,12 @@ import type { CompiledScript } from "./script-host";
 import type { AcquireRuntimeScene } from "./scene-source";
 import { variablesAtRelease } from "./testing/released-variables";
 
-function marker(id: string, x = 0, target = "child") {
+type StreamTransform = { position: [number, number, number]; rotation: [number, number, number, number]; scale: [number, number, number] };
+
+function marker(id: string, x = 0, target = "child", stream: StreamTransform = { position: [3, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }) {
   return createActor(id, id, { classId: "SceneStreamingActor",
     transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] },
-    components: [{ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: target, sceneName: "Child" },
-      transform: { position: [3, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } },
+    components: [{ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: target, sceneName: "Child" }, transform: stream },
     { id: "label", classId: "Text3DComponent", properties: { editorOnly: true, text: "Child" } }] });
 }
 
@@ -24,9 +25,9 @@ function logic(classId: string, parentClassId = "Actor", begin = ""): CompiledSc
     entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }, { name: "tick", event: "onTick", isAsync: false }] };
 }
 
-async function setup(options: { child?: SerializedScene; deferred?: boolean; scripts?: CompiledScript[]; scenes?: Record<string, SerializedScene>; acquireScene?: AcquireRuntimeScene; yieldControl?: (signal: AbortSignal) => Promise<void> } = {}) {
+async function setup(options: { child?: SerializedScene; deferred?: boolean; scripts?: CompiledScript[]; scenes?: Record<string, SerializedScene>; assetCatalog?: RuntimeAssetCatalogEntry[]; streamTransform?: StreamTransform; acquireScene?: AcquireRuntimeScene; yieldControl?: (signal: AbortSignal) => Promise<void> } = {}) {
   const commands: CommandMessage[] = [];
-  const scene = { ...createDefaultScene(), actors: [marker("left", 10), marker("right", 100),
+  const scene = { ...createDefaultScene(), actors: [marker("left", 10, "child", options.streamTransform), marker("right", 100),
     createActor("authored", "Parent", { classId: "Parent", components: [createMeshComponent("parent-mesh", "box")] })] };
   const child = options.child ?? { ...createDefaultScene(), name: "Child", actors: [
     createActor("authored", "Child Actor", { classId: "ChildActor",
@@ -34,7 +35,7 @@ async function setup(options: { child?: SerializedScene; deferred?: boolean; scr
       components: [createMeshComponent("mesh", "box"),
         { id: "body", classId: "RigidBodyComponent", properties: { motionType: "static" } },
         { id: "collider", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } } ] })] };
-  const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+  const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, assetCatalog: options.assetCatalog,
     playScene: scene, playSceneGuid: "parent", sceneLibrary: options.acquireScene ? undefined : { child, ...options.scenes },
     acquireScene: options.acquireScene, deferSceneModelsReady: options.deferred ?? true,
     ...(options.yieldControl ? { cooperativeSceneLoading: { yieldControl: options.yieldControl, stepsPerYield: 32 } } : {}),
@@ -375,18 +376,77 @@ describe("additive scene streaming", () => {
     expect(await unloadSteps(400)).toBe(await unloadSteps(2));
   });
 
-  it("places later spawns at the instance's load-time origin after its component moves", async () => {
+  it("spawns in the space a streamed actor's location is read in, applying the stream component's Transform once", async () => {
     const { runtime, world, left } = await setup({ deferred: false, scripts: [logic("Crate")] });
     try {
       await runtime.loadSceneStream(left);
       const member = world.getActors().find((actor) => actor.classId === "ChildActor")!;
-      const component = left.components.find((entry) => entry.classId === "SceneStreamingComponent")!;
-      component.transform = { position: { x: 40, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
-      const crate = spawns(runtime).spawnScriptedActor({ classId: "Crate", streamOwner: member,
-        transform: { position: { x: 1, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })!;
-      // The member was placed at the authored offset (3, 0, 0); a later spawn joins it there.
+      // Authored at (1, 0, 0) under the stream component's offset (3, 0, 0), relative to the streaming actor.
       expect(member.transform.position.x).toBe(4);
+      const crate = spawns(runtime).spawnScriptedActor({ classId: "Crate", streamOwner: member, transform: member.transform })!;
+      expect(crate.getVariable("parentId")).toBe(left.guid);
       expect(crate.transform.position.x).toBe(4);
+    } finally { runtime.stop(); }
+  });
+
+  it("spawns on a streamed actor at its own location under a turned and scaled stream component, also after the component moves", async () => {
+    // A quarter turn about Y takes +X to -Z; the component also doubles sizes.
+    const { runtime, world, left } = await setup({ deferred: false, scripts: [logic("Crate")],
+      streamTransform: { position: [3, 0, 0], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2], scale: [2, 2, 2] } });
+    try {
+      await runtime.loadSceneStream(left);
+      runtime.tick();
+      const member = world.getActors().find((actor) => actor.classId === "ChildActor")!;
+      // Authored at (1, 0, 0): (3, 0, 0) plus the turned and doubled (1, 0, 0), relative to the streaming actor.
+      expect(member.transform.position.x).toBeCloseTo(3, 6);
+      expect(member.transform.position.z).toBeCloseTo(-2, 6);
+      left.components.find((entry) => entry.classId === "SceneStreamingComponent")!.transform = {
+        position: { x: 40, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
+      const crate = spawns(runtime).prepareScriptedActor({ classId: "Crate", streamOwner: member, transform: member.transform })!;
+      crate.attachComponent(world.createComponent({ classId: "RigidBodyComponent", variables: { motionType: "static" } }));
+      crate.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: {
+        shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } }));
+      expect(spawns(runtime).finishScriptedActor(crate)).toBe(crate);
+      runtime.tick();
+      expect(crate.transform).toEqual(member.transform);
+      // In the world: the streaming actor at x = 10 doubles (3, 0, -2).
+      const backend = runtime.getPhysicsSync()!.getBackend();
+      for (const actor of [member, crate]) {
+        const body = backend.getBodyTransform(`body:${actor.guid}`)!;
+        expect(body.position.x).toBeCloseTo(16, 5);
+        expect(body.position.y).toBeCloseTo(0, 5);
+        expect(body.position.z).toBeCloseTo(-4, 5);
+        expect(Math.abs(body.rotation.y)).toBeCloseTo(Math.SQRT1_2, 5);
+      }
+    } finally { runtime.stop(); }
+  });
+
+  it("plays Spawn Particles effects where a streamed script asks, with the stream component's Transform applied once", async () => {
+    const child = { ...createDefaultScene(), name: "Child", actors: [createActor("emitter", "Emitter", { classId: "Emitter",
+      transform: { position: [1, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } })] };
+    const { runtime, world, left } = await setup({ child, deferred: false,
+      assetCatalog: [{ guid: "sparks", name: "Sparks", type: "ParticleSystem", path: "assets/Sparks.particles.hasset", dependencies: [], requiredDependencies: [] }],
+      scripts: [{ classId: "Emitter", parentClassId: "Actor", assetGuid: "emitter-script", anchors: [], entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
+        source: `export function begin(ctx) {
+  ctx.setVariable("here", ctx.spawnParticlesAtLocation("sparks", ctx.self.transform.position).guid);
+  ctx.setVariable("held", ctx.spawnParticlesAttached("sparks", ctx.self, "", { x: 0, y: 2, z: 0 }).guid);
+}` }] });
+    try {
+      await runtime.loadSceneStream(left);
+      runtime.tick();
+      const emitter = world.getActors().find((actor) => actor.classId === "Emitter")!;
+      expect(emitter.transform.position).toEqual({ x: 4, y: 0, z: 0 });
+      // Relative to the streaming actor, as the emitter's own location is: the effect plays on the emitter.
+      const here = world.findActor(String(emitter.getVariable("here")))!;
+      expect(here.getVariable("parentId")).toBe(left.guid);
+      expect(here.transform.position).toEqual({ x: 4, y: 0, z: 0 });
+      // An attached effect keeps only its offset from the actor it follows.
+      const held = world.findActor(String(emitter.getVariable("held")))!;
+      expect(held.getVariable("parentId")).toBe(emitter.guid);
+      expect(held.transform.position).toEqual({ x: 0, y: 2, z: 0 });
+      await runtime.unloadSceneStream(left);
+      expect(here.destroyed).toBe(true);
+      expect(held.destroyed).toBe(true);
     } finally { runtime.stop(); }
   });
 
@@ -398,14 +458,15 @@ describe("additive scene streaming", () => {
       const member = world.getActors().find((actor) => actor.classId === "ChildActor")!;
       const sync = runtime.getPhysicsSync()!;
       const fullSyncs = vi.spyOn(sync as unknown as { runFullSync(): void }, "runFullSync");
-      const crate = spawns(runtime).prepareScriptedActor({ classId: "Crate", streamOwner: member })!;
+      const crate = spawns(runtime).prepareScriptedActor({ classId: "Crate", streamOwner: member,
+        transform: { position: { x: 3, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })!;
       crate.attachComponent(world.createComponent({ classId: "RigidBodyComponent", variables: { motionType: "static" } }));
       crate.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: {
         shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } }));
       expect(spawns(runtime).finishScriptedActor(crate)).toBe(crate);
       runtime.tick();
       expect(fullSyncs).not.toHaveBeenCalled();
-      // Under the streaming actor at x = 10 (scale 2), at the stream component's offset (3, 0, 0).
+      // Under the streaming actor at x = 10 (scale 2), at the spawn's own offset (3, 0, 0).
       expect(sync.getBackend().getBodyTransform(`body:${crate.guid}`)?.position).toEqual({ x: 16, y: 0, z: 0 });
     } finally { runtime.stop(); }
   });

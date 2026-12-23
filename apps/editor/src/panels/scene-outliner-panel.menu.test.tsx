@@ -651,9 +651,54 @@ describe("SceneOutlinerPanel menus", () => {
     expect((await screen.findByRole("textbox", { name: "Rename North Wall (Mesh)" }) as HTMLInputElement).value).toBe("North Wall");
   });
 
+  it.each(["right-click", "touch hold"])("opens a row's menu with a %s, and keeps the selection", async (gesture) => {
+    const scene = createDefaultScene();
+    scene.folders = [{ id: "props", name: "Props", parentFolderId: null }];
+    scene.actors = [createActor("actor-1", "Cube"), createActor("actor-2", "Ball")];
+    harness.scene = scene;
+    render(
+      <SceneEditingProvider>
+        <SceneOutlinerPanel {...({} as IDockviewPanelProps)} />
+      </SceneEditingProvider>,
+    );
+    fireEvent.click(screen.getByTestId("outliner-menu-actor-1"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Select" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    const openMenu = (row: HTMLElement) => {
+      if (gesture === "right-click") {
+        fireEvent.contextMenu(row, { clientX: 20, clientY: 30 });
+        return;
+      }
+      vi.useFakeTimers();
+      try {
+        fireEvent.pointerDown(row, { pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 20, clientY: 30 });
+        act(() => { vi.advanceTimersByTime(600); });
+        fireEvent.pointerUp(row, { pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 20, clientY: 30 });
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    openMenu(screen.getByTestId("tree-row-folder:props"));
+    expect(screen.getByTestId("outliner-rename-folder-props")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    openMenu(screen.getByTestId("tree-row-actor:actor-2"));
+    expect(screen.getByRole("menuitem", { name: "Select" })).toBeTruthy();
+    expect(screen.getByTestId("tree-row-actor:actor-1").getAttribute("aria-selected")).toBe("true");
+    fireEvent.pointerDown(screen.getByTestId("outliner-duplicate-actor-2"), { pointerType: "mouse" });
+    fireEvent.click(screen.getByTestId("outliner-duplicate-actor-2"));
+    expect(applySceneChange.mock.calls[0]![1].actors.map((actor) => actor.name)).toEqual(["Cube", "Ball", "Ball Copy"]);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
   it("opens Duplicate/Delete from the row menu button", async () => {
     const scene = createDefaultScene();
-    scene.actors = [createActor("actor-1", "Cube")];
+    scene.actors = [
+      createActor("actor-1", "Cube"),
+      // A reference Keep Simulation Changes stored: deleting its actor empties it.
+      { ...createActor("watcher", "Watcher"), variables: { target: { $sceneValue: "reference", actorId: "actor-1" } } },
+    ];
     harness.scene = scene;
     render(
       <SceneEditingProvider>
@@ -663,12 +708,12 @@ describe("SceneOutlinerPanel menus", () => {
     fireEvent.click(screen.getByTestId("outliner-menu-actor-1"));
     fireEvent.click(screen.getByTestId("outliner-duplicate-actor-1"));
     const duplicated = applySceneChange.mock.calls[0]?.[1] as SerializedScene;
-    expect(duplicated.actors.map((actor) => actor.name)).toEqual(["Cube", "Cube Copy"]);
+    expect(duplicated.actors.map((actor) => actor.name)).toEqual(["Cube", "Watcher", "Cube Copy"]);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     fireEvent.click(screen.getByTestId("outliner-menu-actor-1"));
     fireEvent.click(screen.getByTestId("outliner-delete-actor-1"));
     const next = applySceneChange.mock.calls.at(-1)?.[1] as SerializedScene;
-    expect(next.actors.find((actor) => actor.id === "actor-1")).toBeUndefined();
+    expect(next.actors).toEqual([expect.objectContaining({ id: "watcher", variables: { target: null } })]);
   });
 
   it.each([
@@ -707,6 +752,44 @@ describe("SceneOutlinerPanel menus", () => {
     view.rerender(panel());
     await waitFor(() => expect(screen.getAllByRole("treeitem").filter((row) => row.getAttribute("aria-selected") === "true")
       .map((row) => row.getAttribute("data-testid"))).toEqual(copies.map((actor) => `tree-row-actor:${actor.id}`)));
+  });
+
+  it.each(["Duplicate", "Paste"])("%s copies an actor with its attached children, beside the original under its parent", async (action) => {
+    const scene = createDefaultScene();
+    const at = (x: number) => ({ position: [x, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+    scene.actors = [
+      createActor("room", "Room", { transform: at(100) }),
+      createActor("table", "Table", { parentId: "room", transform: at(5) }),
+      createActor("lamp", "Lamp", { parentId: "table", transform: at(1) }),
+    ];
+    harness.scene = scene;
+    const panel = () => <KeybindProvider><EditorSessionStateProvider><SceneEditingProvider>
+      <SceneOutlinerPanel {...({} as IDockviewPanelProps)} />
+    </SceneEditingProvider></EditorSessionStateProvider></KeybindProvider>;
+    const view = render(panel());
+    fireEvent.click(screen.getByTestId("outliner-menu-table"));
+    fireEvent.click(screen.getByRole("menuitem", { name: action === "Paste" ? "Copy" : "Duplicate" }));
+    if (action === "Paste") {
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      const tree = screen.getByRole("tree");
+      tree.focus();
+      fireEvent.keyDown(tree, { key: "v", code: "KeyV", ctrlKey: true });
+    }
+    await waitFor(() => expect(applySceneChange).toHaveBeenCalledOnce());
+    const [table, lamp, ...rest] = applySceneChange.mock.calls[0]![1].actors.slice(3);
+    expect(rest).toEqual([]);
+    expect(table).toMatchObject({ name: "Table Copy", parentId: "room", transform: at(5) });
+    expect(lamp).toMatchObject({ name: "Lamp Copy", parentId: table!.id, transform: at(1) });
+    if (action === "Paste") {
+      // With the parent gone, a second paste lands where the original stood in the world.
+      harness.scene = { ...scene, actors: [] };
+      view.rerender(panel());
+      const tree = screen.getByRole("tree");
+      tree.focus();
+      fireEvent.keyDown(tree, { key: "v", code: "KeyV", ctrlKey: true });
+      await waitFor(() => expect(applySceneChange).toHaveBeenCalledTimes(2));
+      expect(applySceneChange.mock.calls[1]![1].actors[0]).toMatchObject({ parentId: null, transform: at(105) });
+    }
   });
 
   it.each([

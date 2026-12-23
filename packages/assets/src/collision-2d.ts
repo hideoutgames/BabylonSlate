@@ -212,7 +212,12 @@ export type Collision2DGeometry =
   | { kind: "chain"; points: Collision2DPoint[]; loop: boolean };
 
 /** A light outline in a Y-up local space: flat XY pairs, `closed` for a solid shape. */
-export type Collision2DOutline = { closed: boolean; points: number[] };
+export type Collision2DOutline = {
+  closed: boolean;
+  points: number[];
+  /** A loop merged from a tile layer's full cells: round solid ones, or round a hole in them, which is not solid. */
+  tiles?: "solid" | "hole";
+};
 
 const place = (frame: Collision2DFrame, p: Collision2DPoint): Collision2DPoint =>
   ({ x: frame.x + p.x * frame.width, y: frame.y - p.y * frame.height });

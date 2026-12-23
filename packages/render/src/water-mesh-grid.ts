@@ -25,13 +25,22 @@ const axisCells = (min: number, max: number, spacing: number, budget: number) =>
 const uniformFits = (min: number, max: number, spacing: number, budget: number) =>
   (max - min) <= axisCells(min, max, spacing, budget) * spacing;
 
-/** Fixed endpoints, dense world-sized cells near the camera, smoothly graded outer cells. */
-function axis(min: number, max: number, spacing: number, camera: number, budget: number): number[] {
+/**
+ * Where an `axis`'s dense cells centre for a camera at `camera`: on a whole cell, never past an end. An axis its budget
+ * covers uniformly is the same wherever the camera is, so its centre stays put.
+ */
+function denseCentre(min: number, max: number, spacing: number, camera: number, budget: number): number {
+  if (uniformFits(min, max, spacing, budget)) return 0;
+  const half = denseCells(axisCells(min, max, spacing, budget)) * spacing / 2;
+  return Math.max(min + half, Math.min(max - half, Math.round(camera / spacing) * spacing));
+}
+
+/** Fixed endpoints, dense world-sized cells around `center` (`denseCentre`), smoothly graded outer cells. */
+function axis(min: number, max: number, spacing: number, center: number, budget: number): number[] {
   const count = axisCells(min, max, spacing, budget);
   if (uniformFits(min, max, spacing, budget)) return Array.from({ length: count + 1 }, (_, i) => min + (max - min) * i / count);
   const outer = Math.floor(count / 4), inner = denseCells(count);
   const half = inner * spacing / 2;
-  const center = Math.max(min + half, Math.min(max - half, Math.round(camera / spacing) * spacing));
   const left = center - half, right = center + half;
   return Array.from({ length: count + 1 }, (_, i) => {
     if (i < outer) return left - (left - min) * Math.pow((outer - i) / outer, 3);
@@ -50,7 +59,7 @@ export const WATER_GLOBAL_CELL_BUDGET = 192;
  * Water its grid is graded around the camera (dense middle half, cubic outer cells reaching its fixed edges).
  */
 export const WATER_OCEAN_CELL_BUDGET = 256;
-/** A spectrum Ocean rebuilds its graded grid when the camera moves this share of the dense region's width. */
+/** A spectrum Ocean regrades its grid when the camera moves this share of the dense region's width. */
 const OCEAN_RECENTRE_SHARE = 0.125;
 /** River vertices stay this far (0.1 mm) inside the swept bank. */
 const BANK_INSET = 1e-4 * UNITS_PER_METRE;
@@ -148,8 +157,9 @@ export type LayoutChange = typeof UNCHANGED | typeof RECENTRED | typeof REBUILT;
  * Keeps the rest grid current. When Global Water's centre only moves by whole cells, the grid is the same one
  * translated (its lines are fixed offsets from the snapped centre, and every other rest input is uniform over open
  * water), so only its rest positions move: `RECENTRED`, with no per-vertex rest data, allocation or new buffers (on the
- * GPU path the shader moves the uploaded grid by `gridOffset`: no upload either). Any other input change builds a new
- * grid: `REBUILT`.
+ * GPU path the shader moves the uploaded grid by `gridOffset`: no upload either). An Ocean's grid keeps its cells and
+ * edges as its dense ones follow the camera, so a recentre moves its lines (`placeOceanGrid`) in the buffers it has.
+ * Any other input change builds a new grid: `REBUILT`.
  */
 export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): LayoutChange {
   const { body, water, mesh } = s;
@@ -170,11 +180,11 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
     const point = camera ? cameraWorld(camera, camera instanceof ArcRotateCamera ? camera.target : camera.position, eye) : eye.setAll(0);
     const local = Vector3.TransformCoordinatesToRef(point, inverse, eye);
     const snap = denseCells(budget) * step * OCEAN_RECENTRE_SHARE;
-    // An axis the budget covers uniformly is the same wherever the camera is: following it would only rebuild it.
+    // Past an edge the centre stays at the last dense cells the Ocean holds, so the grid does too.
     const extension = s.blend?.reach ?? 0;
     const halfX = body.width / 2 + extension / sx, halfZ = body.length / 2 + extension / sz;
-    cx = uniformFits(-halfX, halfX, step / sx, budget) ? 0 : Math.round(local.x * sx / snap) * snap / sx;
-    cz = uniformFits(-halfZ, halfZ, step / sz, budget) ? 0 : Math.round(local.z * sz / snap) * snap / sz;
+    cx = denseCentre(-halfX, halfX, step / sx, Math.round(local.x * sx / snap) * snap / sx, budget);
+    cz = denseCentre(-halfZ, halfZ, step / sz, Math.round(local.z * sz / snap) * snap / sz, budget);
   } else if (body.kind === "global") {
     const camera = mesh.getScene().activeCamera;
     const local = Vector3.TransformCoordinatesToRef(camera ? cameraWorld(camera, camera.position, eye) : eye.setAll(0), inverse, eye);
@@ -205,6 +215,15 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
     placeGlobalGrid(s, cx, cz);
     return RECENTRED;
   }
+  // World-sized dense cells around the camera, graded out to the Ocean's fixed edges.
+  const oceanLines = () => [
+    axis(-body.width / 2 - ex, body.width / 2 + ex, step / sx, cx, budget),
+    axis(-body.length / 2 - ez, body.length / 2 + ez, step / sz, cz, budget),
+  ] as const;
+  if (shape && graded && s.base.length) {
+    placeOceanGrid(s, ...oceanLines(), world);
+    return RECENTRED;
+  }
   let xs: ArrayLike<number>, zs: ArrayLike<number>, strip: RiverRow[] | null = null;
   if (body.kind === "global") {
     // Grid lines around a centre of zero, so a recentre only adds the new centre to them.
@@ -218,9 +237,7 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
     xs = Array.from({ length: columns + 1 }, (_, i) => i / columns * 2 - 1);
     zs = strip.map((_, i) => i);
   } else if (graded) {
-    // World-sized dense cells around the camera, graded out to the Ocean's fixed edges.
-    xs = axis(-body.width / 2 - ex, body.width / 2 + ex, step / sx, cx, budget);
-    zs = axis(-body.length / 2 - ez, body.length / 2 + ez, step / sz, cz, budget);
+    [xs, zs] = oceanLines();
   } else {
     xs = uniformAxis(-body.width / 2 - ex, body.width / 2 + ex, (body.width + 2 * ex) * sx, step);
     zs = uniformAxis(-body.length / 2 - ez, body.length / 2 + ez, (body.length + 2 * ez) * sz, step);
@@ -404,6 +421,22 @@ function rewriteIndices(mesh: Mesh, indices: number[]): void {
   if (lines._linesIndexBuffer) {
     engine._releaseBuffer(lines._linesIndexBuffer);
     lines._linesIndexBuffer = null;
+  }
+}
+
+/** Moves an Ocean's grid lines to `xs` and `zs`: flat rest positions and the mesh spacing their gaps give. */
+function placeOceanGrid(s: Surface, xs: readonly number[], zs: readonly number[], world: Matrix): void {
+  const m = world.m, columns = xs.length - 1, base = s.base;
+  // World X/Z length of the wider gap beside each line: the farthest neighbour is always along one axis.
+  const gaps = (lines: readonly number[], scale: number) => Float64Array.from(lines, (line, i) =>
+    scale * Math.max(i > 0 ? line - lines[i - 1]! : 0, i < lines.length - 1 ? lines[i + 1]! - line : 0));
+  const across = gaps(xs, Math.hypot(m[0]!, m[2]!)), along = gaps(zs, Math.hypot(m[8]!, m[10]!));
+  for (let row = 0, n = 0; row < zs.length; row++) {
+    const z = zs[row]!, gap = along[row]!;
+    for (let col = 0; col <= columns; col++, n++) {
+      base[n * 3] = xs[col]!; base[n * 3 + 1] = 0; base[n * 3 + 2] = z;
+      s.spacing[n] = Math.max(across[col]!, gap);
+    }
   }
 }
 

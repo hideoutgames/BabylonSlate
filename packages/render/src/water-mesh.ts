@@ -27,7 +27,7 @@ import { materialHasWaterWaves } from "./water-waves-block";
 import { advanceBlendRebuild, markBlendDirty, syncSceneBlend } from "./water-mesh-blend";
 import { blendNormals, globalReachRows, liveBlendInputs, placeBlend, placeGlobalBlend, sceneBlends } from "./water-mesh-blend-data";
 import { REBUILT, RECENTRED, syncGlobalIndices, syncQuality, updateLayout } from "./water-mesh-grid";
-import { centredGrid, restDataRange, uploadRestData } from "./water-mesh-rest-data";
+import { centredGrid, placeOceanRestData, restDataRange, uploadRestData } from "./water-mesh-rest-data";
 import { isWaterSurfaceMesh, L_CX, L_CZ, LAYOUT_STATE, markWaterSurfaceMesh, NO_PARTNERS, type Surface } from "./water-mesh-surface";
 import { advanceSceneWaterClock, deleteSceneWaterClock, sceneWaterTime } from "./water-scene-clock";
 export { WATER_BLEND_REFRESH_MS } from "./water-mesh-blend";
@@ -180,7 +180,8 @@ function updateBounds(s: Surface, world: Matrix, inverse: Matrix, recentred: boo
  * the grid and padded bounds current. Per-vertex rest data (base normals, current, bank distance, depth, spacing) depend
  * only on the grid and the volume's rotation and scale, so only a rebuilt grid or a rotated or scaled volume recomputes
  * and uploads them. On the GPU path a translated volume uploads nothing (the shader reads world positions) and a Global
- * recentre uploads nothing (it moves `gridOffset`; a blending grid rewrites only the rows near a neighbour); the CPU path re-derives its world rest points for its next animation step.
+ * recentre uploads nothing (it moves `gridOffset`; a blending grid rewrites only the rows near a neighbour), an Ocean's
+ * only its positions, spacing and bank distances; the CPU path re-derives its world rest points for its next animation step.
  * A blending body's refresh for moved neighbours is not placed here at once: `advanceBlendRebuild` spreads it over
  * frames and swaps it in when it is complete.
  */
@@ -222,7 +223,7 @@ function placeSurface(s: Surface, time: number, now: number): void {
   const subMeshes = s.mesh.subMeshes ?? [];
   // A translation alone needs no new bounds: Babylon moves the local bounds with the world matrix.
   if (rebuilt || layout === RECENTRED || s.boundsDirty || subMeshes.length !== s.boundedSubMeshes || (subMeshes[0] ?? null) !== s.boundedFirst) {
-    updateBounds(s, world, inverse, !rebuilt && !s.boundsDirty && layout === RECENTRED);
+    updateBounds(s, world, inverse, !rebuilt && !s.boundsDirty && layout === RECENTRED && s.body.kind === "global");
   }
   if (globalRows) return;
   if (rebuilt || (layout === RECENTRED && s.blend)) {
@@ -230,6 +231,7 @@ function placeSurface(s: Surface, time: number, now: number): void {
     return;
   }
   if (landed) return;
+  if (layout === RECENTRED && s.body.kind === "ocean") placeOceanRestData(s, inverse);
   if ((layout === RECENTRED || translated) && !s.gpu) {
     for (let i = 0; i < s.base.length; i += 3) {
       Vector3.TransformCoordinatesFromFloatsToRef(s.base[i]!, s.base[i + 1]!, s.base[i + 2]!, world, point).toArray(s.worldBase, i);

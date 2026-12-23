@@ -27,7 +27,7 @@ import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
 import { storedValueTypes, typeMemberValueRewriter, typedValueHolderGuids } from "../services/member-reference-scan";
-import { classParentsAfter, withoutParentComponents } from "../services/project-reference-repair";
+import { classParentsAfter, refuseUnfollowedCodeClassName, withoutParentComponents } from "../services/project-reference-repair";
 import type { DocumentActions, TypeMemberValuesRewrite } from "./document-context-types";
 
 /** Thrown from `beforeWrite` when the Enum or Structure is the only asset a member rewrite would write. */
@@ -258,6 +258,7 @@ export function useAssetFileOperations({
       if (!isAssetDocumentKind(doc.ref.kind) || doc.ref.kind === "trace" || !doc.content) return [];
       const asset = registry?.getByPath(doc.ref.path);
       if (asset && deletingGuids.has(asset.header.guid)) return [];
+      refuseUnfollowedCodeClassName(doc.ref.path, doc.content, replacements, typesOf(doc.ref.path));
       const walked = replaceClassAssetReferences(doc.content, replacements, typesOf(doc.ref.path));
       if (!walked.changed) return [];
       if ((asset && registry?.getRoot(asset.rootId)?.readOnly) || isPluginDocumentReadOnly(projectService.plugins, doc.ref.path)) {
@@ -388,6 +389,8 @@ export function useAssetFileOperations({
       const typesOf = storedValueTypes(registry, documentService.getOpenDocumentsOrdered());
       const openChanges = documentService.getOpenDocumentsOrdered().flatMap((doc) => {
         if (!doc.content || !isAssetDocumentKind(doc.ref.kind) || doc.ref.kind === "trace") return [];
+        // An unsaved draft too: the tab follows the rename from what it holds now.
+        refuseUnfollowedCodeClassName(doc.ref.path, doc.content, replacements, typesOf(doc.ref.path));
         const walked = replaceClassAssetReferences(doc.content, replacements, typesOf(doc.ref.path));
         if (!walked.changed) return [];
         const asset = registry.getByPath(doc.ref.path);

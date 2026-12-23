@@ -1,4 +1,5 @@
 import type { SerializedActor } from "./scene";
+import { remapScenePropertyReferences } from "./scene-property-references";
 
 export const SceneStreamingState = {
   Unloaded: "Unloaded",
@@ -48,6 +49,7 @@ export function remapSceneStreamingReferences(
   }
   if (!value || typeof value !== "object") return value;
   const source = value as Record<string, unknown>;
+  if (source.$sceneValue === "reference" && typeof source.actorId === "string" && idMap.get(source.actorId) === null) return null;
   const typedReference = typeof source.classId === "string"
     || source.kind === "objectRef";
   const referenceId = (id: string, component: boolean): string | null => {
@@ -123,8 +125,13 @@ export function* cloneSceneStreamingActorsSteps(
   for (const actor of source) {
     const copy = structuredClone(actor);
     const componentIds = componentIdMaps.get(actor.id)!;
+    // Typed references resolve through the actor they name, the others through this one.
+    const remap = (values: Record<string, unknown>) =>
+      remapSceneStreamingReferences(remapScenePropertyReferences(values, idMap, componentIdMaps), idMap, componentIds) as Record<string, unknown>;
     actors.push({
       ...copy,
+      ...(copy.properties ? { properties: remap(copy.properties) } : {}),
+      ...(copy.variables ? { variables: remap(copy.variables) } : {}),
       id: idMap.get(actor.id)!,
       parentId: actor.parentId && actorIds.has(actor.parentId)
         ? idMap.get(actor.parentId)!
@@ -137,7 +144,8 @@ export function* cloneSceneStreamingActorsSteps(
         parentId: component.parentId && componentIds.has(component.parentId)
           ? componentIds.get(component.parentId)!
           : null,
-        properties: remapSceneStreamingReferences(component.properties, idMap, componentIds) as Record<string, unknown>,
+        properties: remap(component.properties),
+        ...(component.variables ? { variables: remap(component.variables) } : {}),
       })),
     });
     yield;

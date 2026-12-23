@@ -146,6 +146,7 @@ describe("tilemap chain colliders", () => {
     const outlines = runtime.getPhysicsSync()!.lightOutlines(ground);
     expect(outlines.map((outline) => [Math.min(...outline.points.filter((_, i) => i % 2 === 0)), Math.max(...outline.points.filter((_, i) => i % 2 === 0))]))
       .toEqual([[2, 3]]);
+    expect(outlines.map((outline) => outline.tiles)).toEqual(["solid"]);
     runtime.stop();
   });
 

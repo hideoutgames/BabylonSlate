@@ -7,14 +7,16 @@
 import { createElement } from "react";
 import { walkAncestry, type PropertyRow } from "@haptic/editor-kit";
 import type { GraphClassMember, SerializedGraph } from "@haptic/core";
-import { pinTypeDisplayName, pinTypeForVariable, type TypeSchemas } from "@haptic/scripting";
+import { defaultJsValue, hydrateStructInstance, pinTypeDisplayName, pinTypeForVariable, slotValueForDocument, type TypeSchemas } from "@haptic/scripting";
 import { Button } from "@haptic/ui/components/button";
-import { variableDefaultPropertyRows } from "./graph-inspector";
+import { typedValueRows, type ValueRowEditors } from "./typed-value-rows";
 
 /** A variable a Class has, its own or inherited, nearest Class last. */
 export type LineageVariable = Pick<GraphClassMember, "id" | "name" | "typeId" | "typeClassId" | "container" | "defaultValue"> & {
   /** The Class that declares it. */
   classId: string;
+  /** The default is a Code field's literal, which names Enum members and Structure fields where documents store ids. */
+  codeDefault?: true;
 };
 
 /**
@@ -33,11 +35,12 @@ export function lineageVariables(
     const graph = graphs[id];
     for (const member of graph?.members ?? []) {
       if (member.kind !== "variable" || member.functionId || member.propertyKey) continue;
-      out.set(member.id, { id: member.id, name: member.name, typeId: member.typeId, typeClassId: member.typeClassId, container: member.container, defaultValue: member.defaultValue, classId: id });
+      out.set(member.id, { id: member.id, name: member.name, typeId: member.typeId, typeClassId: member.typeClassId, container: member.container, defaultValue: member.defaultValue, classId: id,
+        ...(member.id.startsWith("code:") ? { codeDefault: true as const } : {}) });
     }
     for (const [memberId, value] of Object.entries(graph?.classDefaults ?? {})) {
       const inherited = out.get(memberId);
-      if (inherited) out.set(memberId, { ...inherited, defaultValue: value });
+      if (inherited) out.set(memberId, { ...inherited, defaultValue: value, codeDefault: undefined });
     }
   }
   return [...out.values()];
@@ -45,6 +48,18 @@ export function lineageVariables(
 
 function sameValue(a: unknown, b: unknown): boolean {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * The default as an edit writes it: a Structure with every field, and what an unset value reads as (an Enum's first
+ * member, which its row shows; else the type's own default).
+ */
+function writtenDefault(variable: LineageVariable, shown: unknown, schemas: TypeSchemas): unknown {
+  const type = pinTypeForVariable({ typeId: variable.typeId ?? "float", typeClassId: variable.typeClassId, container: variable.container });
+  const structure = type.kind === "structRef" ? schemas.structs[type.guid] : undefined;
+  if (structure) return hydrateStructInstance(structure.fields, variable.defaultValue, schemas);
+  if (type.kind === "enumRef") return shown;
+  return variable.defaultValue ?? defaultJsValue(type);
 }
 
 /** Whether a stored value can be the value of a variable of `typeId` (single values only; containers are not checked). */
@@ -107,7 +122,8 @@ function storedValueText(value: unknown): string {
 /**
  * Rows for `stored` values of `variables`: every variable when `showAll`, else only those with a stored value, then
  * one row per stored value whose id names none of them. `update(memberId, value)` writes a value; `undefined` removes
- * it, so the Class's value applies, and is what a value equal to the variable's default writes (Reset included).
+ * it, so the Class's value applies, and is what a value equal to the variable's default writes (Reset included). A
+ * Structure is one row per field, each with its field's own default.
  */
 export function classVariableValueRows(input: {
   idPrefix: string;
@@ -117,29 +133,36 @@ export function classVariableValueRows(input: {
   stored: Readonly<Record<string, unknown>> | undefined;
   showAll: boolean;
   update: (memberId: string, value: unknown) => void;
-  /** Project Enums and Structures, so a mismatch names its Enum or Structure. */
-  schemas?: TypeNameSchemas;
+  editors: ValueRowEditors;
 }): PropertyRow[] {
   const stored = input.stored ?? {};
   const rows: PropertyRow[] = [];
-  for (const variable of input.variables) {
+  for (const declared of input.variables) {
+    const variable = declared.codeDefault
+      ? { ...declared, defaultValue: slotValueForDocument(declared, declared.defaultValue, input.editors.schemas) }
+      : declared;
     const has = Object.hasOwn(stored, variable.id);
     if (!has && !input.showAll) continue;
     const fits = !has || valueFitsVariable(variable, stored[variable.id]);
     const value = has && fits ? stored[variable.id] : variable.defaultValue;
-    // A value equal to what the object would get anyway is not stored, so it keeps following the Class.
-    const write = (next: unknown) => input.update(variable.id, sameValue(next, variable.defaultValue) ? undefined : next);
-    const built = variableDefaultPropertyRows(variable.typeId ?? "float", value, write, {
+    const rowsOf = (shown: unknown, onChange: (next: unknown) => void) => typedValueRows(variable.typeId ?? "float", shown, onChange, input.editors, {
       label: variable.name, pinId: variable.id,
       ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}),
       ...(variable.container ? { container: variable.container } : {}),
     });
+    // What each row shows, and an edit back to it writes, while the default applies.
+    const defaults = new Map(rowsOf(variable.defaultValue, () => undefined).map((row) => [row.id, row.value]));
+    const unset = writtenDefault(variable, defaults.get(variable.id), input.editors.schemas);
+    // A value equal to what the object would get anyway is not stored, so it keeps following the Class.
+    const write = (next: unknown) =>
+      input.update(variable.id, sameValue(next, variable.defaultValue) || sameValue(next, unset) ? undefined : next);
+    const built = rowsOf(value, write);
     built.forEach((row, index) => rows.push({
       ...row,
       id: `${input.idPrefix}-var-${variable.id}${index ? `-${index}` : ""}`,
       testId: `class-variable-value-${variable.name}${index ? `-${index}` : ""}`,
-      ...("value" in row ? { defaultValue: variable.defaultValue } : {}),
-      ...(fits ? {} : { error: valueTypeMismatchMessage(input.ownerLabel, variable, stored[variable.id], input.schemas) }),
+      ...("value" in row ? { defaultValue: defaults.get(row.id) } : {}),
+      ...(fits ? {} : { error: valueTypeMismatchMessage(input.ownerLabel, variable, stored[variable.id], input.editors.schemas) }),
     } as PropertyRow));
   }
   rows.push(...danglingVariableValueRows({ ...input, stored }));

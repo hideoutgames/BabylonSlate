@@ -55,7 +55,7 @@ describe("selectEditorUtilityGraphs", () => {
           },
         },
         parentOf,
-        registeredClassIds: ["Tools"],
+        classIds: new Set(["Tools"]),
       },
     );
     expect(selected.map((graph) => graph.path)).toEqual([
@@ -79,7 +79,7 @@ describe("selectEditorUtilityGraphs", () => {
           },
         },
         parentOf,
-        registeredClassIds: ["Hero"],
+        classIds: new Set(["Hero"]),
       },
     );
     expect(selected).toEqual([]);
@@ -92,7 +92,7 @@ describe("selectEditorUtilityGraphs", () => {
     };
     const selected = selectEditorUtilityGraphs(
       [{ path: "assets/Level Tools.class.hasset", content: emptyGraph }],
-      { headers, parentOf, registeredClassIds: ["Level_Tools"] },
+      { headers, parentOf, classIds: new Set(["Level_Tools"]) },
     );
     expect(selected.map((graph) => graph.path)).toEqual(["assets/Level Tools.class.hasset"]);
   });
@@ -124,7 +124,7 @@ describe("selectEditorUtilityGraphs", () => {
           },
         },
         parentOf,
-        registeredClassIds: registered,
+        classIds: new Set(registered),
       },
     );
     expect(selected.map((graph) => graph.path)).toEqual([

@@ -307,9 +307,10 @@ describe("rasterizeBitmapGlyph", () => {
           forgetRasterizedGlyphs();
           const style = { ...STYLE, size: 44, bold, italic };
           const cell = rasterizeBitmapGlyph(ch, style);
-          // The face's cell (its 0.28 em advance and line box), with the bar's pixels: not the 5x7 face's 27 × 37 cell.
+          // The face's cell (its 0.28 em advance and line box, a quarter of the size wider on each side for an italic), with
+          // the bar's pixels: not the 5x7 face's 27 × 37 cell.
           const raw = { width: 28, ascent: 50, descent: 12.5 };
-          expect([cell.width, cell.height], `${ch} bold ${bold} italic ${italic}`).toEqual([Math.ceil(raw.width * 0.44 + 4), Math.ceil((raw.ascent + raw.descent) * 0.44 + 4)]);
+          expect([cell.width, cell.height], `${ch} bold ${bold} italic ${italic}`).toEqual([Math.ceil(raw.width * 0.44 + 4) + (italic ? 22 : 0), Math.ceil((raw.ascent + raw.descent) * 0.44 + 4)]);
           expect(opaqueCount(cell.pixels)).toBe(opaqueCount(bar(columns, rows)(cell.width, cell.height)));
         }, () => 28 * 32 / 100);
       }

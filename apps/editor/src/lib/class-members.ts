@@ -86,6 +86,7 @@ export {
   canDropClassMember,
   completeClassMemberDrop,
   droppedRowsNotice,
+  declaredMember,
   dropVariableBinding,
   joinNames,
   resolveClassMemberDrop,

@@ -26,6 +26,7 @@ export * from "./gltf-mesh-decoder-files";
 export * from "./guid";
 export * from "./font-payload";
 export * from "./font-stack";
+export * from "./audio-decoded-size";
 export * from "./audio-payload";
 export * from "./audio-waveform";
 export * from "./particle-payload";

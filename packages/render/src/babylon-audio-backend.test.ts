@@ -14,7 +14,7 @@ const audio = vi.hoisted(() => {
   }
   const context = new Context();
   const spatialProperty = () => ({
-    position: { set: vi.fn() }, rotationQuaternion: { set: vi.fn() }, update: vi.fn(),
+    position: { set: vi.fn() }, rotationQuaternion: { set: vi.fn() }, orientation: { set: vi.fn() }, update: vi.fn(),
   });
   const engine = { _audioContext: context, mainOut: { _inNode: { connect: vi.fn() } },
     unlockAsync: vi.fn(async () => {}), dispose: vi.fn(), listener: spatialProperty(),
@@ -40,8 +40,11 @@ vi.mock("@babylonjs/core/AudioV2", () => ({
   CreateStreamingSoundAsync: audio.createStreamingSound,
   SoundState: { Stopped: 1, Starting: 2, Started: 3, FailedToStart: 4, Paused: 5 },
 }));
-import { BUILT_IN_FALLOFF_CURVES } from "@haptic/assets";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { BUILT_IN_FALLOFF_CURVES, createDefaultAudioPayload } from "@haptic/assets";
+import { AudioService } from "./audio-service";
 import { BabylonAudioPlaybackBackend } from "./babylon-audio-backend";
+import { NativePreparationScheduler } from "./native-preparation";
 
 const request = { voiceId: "voice", assetGuid: "audio", source: new Uint8Array([1]), gain: 1, loop: false, reverbSend: false };
 
@@ -93,6 +96,34 @@ describe("Babylon audio backend lifecycle", () => {
     const late = await audio.createSound.mock.results[2]!.value as ReturnType<typeof audio.sound>;
     expect(late.pause).toHaveBeenCalledTimes(1);
     backend.dispose();
+  });
+
+  it("plays a decoded WAV just below the size that imports as Streamed, within the default budgets", async () => {
+    const wav = new Uint8Array(5 * 1024 * 1024 - 1);
+    const view = new DataView(wav.buffer);
+    wav.set(new TextEncoder().encode("RIFF....WAVEfmt "));
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 2, true);
+    view.setUint32(24, 44_100, true);
+    view.setUint32(28, 176_400, true);
+    view.setUint16(32, 4, true);
+    view.setUint16(34, 16, true);
+    wav.set(new TextEncoder().encode("data"), 36);
+    view.setUint32(40, wav.byteLength - 44, true);
+    const diagnostics: string[] = [];
+    const service = new AudioService({ backend: new BabylonAudioPlaybackBackend(), preparation: new NativePreparationScheduler(),
+      onDiagnostic: ({ message }) => diagnostics.push(message) });
+    service.setLibrary({ mixerGuid: null, mixers: new Map(), channels: new Map(), attenuations: new Map(),
+      audio: new Map([["ambience", createDefaultAudioPayload()]]) });
+    service.setSourceBytes("ambience", wav);
+    try {
+      await service.unlockAsync();
+      service.handleCommand({ type: "playSound", assetGuid: "ambience", volume: 1, frameId: 1 });
+      await service.flush();
+      expect(diagnostics).toEqual([]);
+      expect(audio.createSound).toHaveBeenCalledOnce();
+    } finally { service.dispose(); }
   });
 
   it("uses each selected clip's bytes rather than reusing the first preview buffer", async () => {
@@ -150,16 +181,26 @@ describe("Babylon audio backend lifecycle", () => {
     backend.dispose();
   });
 
-  it("places a spatial voice at its start pose before it plays", async () => {
+  it.each([
+    // An actor faces its +Z, so a yaw of 90 degrees faces +X and a pitch of 90 degrees faces down.
+    // Web Audio's space is mirrored in Z: straight ahead is -Z there.
+    ["no rotation", {}, [0, 0, -1]],
+    ["yaw 90", { qx: 0, qy: Math.SQRT1_2, qz: 0, qw: Math.SQRT1_2 }, [1, 0, 0]],
+    ["pitch 90", { qx: Math.SQRT1_2, qy: 0, qz: 0, qw: Math.SQRT1_2 }, [0, -1, 0]],
+    ["roll 90", { qx: 0, qy: 0, qz: Math.SQRT1_2, qw: Math.SQRT1_2 }, [0, 0, -1]],
+  ])("starts a spatial voice at its pose, its cone aimed along the actor's forward: %s", async (_name, rotation, facing) => {
     const backend = new BabylonAudioPlaybackBackend();
     const spatial = {
       enabled: true, innerRadius: 2, maxRadius: 20, curve: BUILT_IN_FALLOFF_CURVES.natural,
       spatialisation: "equalPower" as const, cone: null,
     };
-    await backend.play({ ...request, spatial, pose: { x: 4, y: 5, z: 6, qx: 0, qy: 1, qz: 0, qw: 0 } });
-    const options = audio.createSound.mock.calls[0]![2] as { spatialPosition: { x: number; y: number; z: number }; spatialRotationQuaternion: { x: number; y: number; z: number; w: number } };
-    expect([options.spatialPosition.x, options.spatialPosition.y, options.spatialPosition.z]).toEqual([4, 5, 6]);
-    expect([options.spatialRotationQuaternion.x, options.spatialRotationQuaternion.y, options.spatialRotationQuaternion.z, options.spatialRotationQuaternion.w]).toEqual([0, 1, 0, 0]);
+    await backend.play({ ...request, spatial, pose: { x: 4, y: 5, z: 6, ...rotation } });
+    const options = audio.createSound.mock.calls[0]![2] as Record<"spatialPosition" | "spatialOrientation", { x: number; y: number; z: number }>;
+    expect([options.spatialPosition.x, options.spatialPosition.y, options.spatialPosition.z]).toEqual([4, 5, -6]);
+    const { x, y, z } = options.spatialOrientation;
+    [x, y, z].forEach((value, axis) => expect(value).toBeCloseTo(facing[axis]!));
+    // AudioV2 would aim a rotation along its +X instead.
+    expect(options).not.toHaveProperty("spatialRotationQuaternion");
     backend.dispose();
   });
 
@@ -199,18 +240,42 @@ describe("Babylon audio backend lifecycle", () => {
 
     const [emitter, music] = await Promise.all(audio.createSound.mock.results.map((result) => result.value)) as ReturnType<typeof audio.sound>[];
     expect(backend.setVoicePose("emitter", { x: 1, y: 2, z: 3, qx: 0, qy: 1, qz: 0, qw: 0 })).toBe(true);
-    expect(emitter!.spatial.position.set).toHaveBeenCalledWith(1, 2, 3);
-    expect(emitter!.spatial.rotationQuaternion.set).toHaveBeenCalledWith(0, 1, 0, 0);
+    expect(emitter!.spatial.position.set).toHaveBeenCalledWith(1, 2, -3);
+    // Turned half round, the actor's forward and its cone point along the engine's -Z.
+    expect(emitter!.spatial.orientation.set).toHaveBeenCalledWith(0, 0, 1);
+    expect(emitter!.spatial.rotationQuaternion.set).not.toHaveBeenCalled();
     expect(emitter!.spatial.update).toHaveBeenCalledOnce();
     expect(emitter!.spatial.update.mock.invocationCallOrder[0]).toBeGreaterThan(
-      emitter!.spatial.rotationQuaternion.set.mock.invocationCallOrder[0]!,
+      emitter!.spatial.orientation.set.mock.invocationCallOrder[0]!,
     );
     expect(backend.setVoicePose("music", { x: 1, y: 2, z: 3 })).toBe(false);
     expect(music!.spatial.position.set).not.toHaveBeenCalled();
 
     expect(backend.setListenerPose({ x: 4, y: 5, z: 6 })).toBe(true);
-    expect(audio.engine.listener.position.set).toHaveBeenCalledWith(4, 5, 6);
+    expect(audio.engine.listener.position.set).toHaveBeenCalledWith(4, 5, -6);
     expect(audio.engine.listener.update).toHaveBeenCalledOnce();
+    backend.dispose();
+  });
+
+  it("keeps what is ahead of the listener ahead of it in Web Audio's right-handed space", async () => {
+    const backend = new BabylonAudioPlaybackBackend();
+    const spatial = {
+      enabled: true, innerRadius: 2, maxRadius: 20, curve: BUILT_IN_FALLOFF_CURVES.natural,
+      spatialisation: "hrtf" as const, cone: null,
+    };
+    // The camera is turned to face +X and rolled a little; the speaker stands 10 units ahead of it.
+    const camera = new Quaternion(0, Math.SQRT1_2, 0, Math.SQRT1_2).multiply(new Quaternion(0, 0, Math.sin(0.1), Math.cos(0.1)));
+    await backend.play({ ...request, voiceId: "speaker", spatial, pose: { x: 17, y: 2, z: 3 } });
+    backend.setListenerPose({ x: 7, y: 2, z: 3, qx: camera.x, qy: camera.y, qz: camera.z, qw: camera.w });
+    const { spatialPosition } = audio.createSound.mock.calls[0]![2] as { spatialPosition: Vector3 };
+    const position = new Vector3(...audio.engine.listener.position.set.mock.calls[0]! as [number, number, number]);
+    const rotation = new Quaternion(...audio.engine.listener.rotationQuaternion.set.mock.calls[0]! as [number, number, number, number]);
+    // As AudioV2's listener derives them: Web Audio's forward is -Z and its right is forward × up.
+    const forward = new Vector3(0, 0, -1).applyRotationQuaternion(rotation);
+    const right = new Vector3(1, 0, 0).applyRotationQuaternion(rotation);
+    const toSpeaker = spatialPosition.subtract(position);
+    expect(Vector3.Dot(toSpeaker, forward)).toBeCloseTo(10);
+    expect(Vector3.Dot(toSpeaker, right)).toBeCloseTo(0);
     backend.dispose();
   });
 
@@ -391,6 +456,36 @@ describe("Babylon audio backend lifecycle", () => {
     await vi.waitFor(() => expect(hit.play).toHaveBeenCalledOnce());
     backend.setPaused(true);
     expect(hit.pause).toHaveBeenCalledOnce();
+    backend.dispose();
+  });
+
+  it("resumes a paused voice only once an interrupted context runs, and never one paused again first", async () => {
+    audio.context.state = "running";
+    const backend = new BabylonAudioPlaybackBackend();
+    const resumedIn: string[][] = [];
+    for (const voiceId of ["hit", "menu", "music", "stopped"]) {
+      await backend.play({ ...request, voiceId });
+      const sound = await audio.createSound.mock.results.at(-1)!.value as ReturnType<typeof audio.sound>;
+      sound.resume.mockImplementation(() => { resumedIn.push([voiceId, audio.context.state]); });
+    }
+    backend.setPaused(true);
+    // The OS interrupts the context, and the app returns before it can run again.
+    audio.context.state = "interrupted";
+    audio.context.resume.mockImplementation(async () => {});
+    backend.setPaused(false);
+    backend.setVoicePaused("menu", true);
+    backend.setVoicePaused("menu", false);
+    backend.setVoicePaused("music", true);
+    backend.stop("stopped");
+    // AudioV2 loses a resume here: a decoded one-shot never plays or ends, a streamed one ends at once.
+    expect(resumedIn).toEqual([]);
+    audio.context.setState("running");
+    expect(resumedIn).toEqual([["hit", "running"], ["menu", "running"]]);
+    // A later state change resumes nothing twice.
+    audio.context.setState("suspended");
+    audio.context.setState("running");
+    expect(resumedIn).toHaveLength(2);
+    audio.context.resume.mockImplementation(async () => { audio.context.setState("running"); });
     backend.dispose();
   });
 

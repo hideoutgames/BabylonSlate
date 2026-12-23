@@ -7,12 +7,14 @@ import {
   isOverlayGridClass,
   overlayActorRootBox,
   overlaySlotInNextGridCell,
+  overlaySlotParent,
   wouldCreateCycle,
   wouldCreateFolderCycle,
   type OverlayLayoutSlot,
   type SerializedActor,
   type SerializedScene,
 } from "@haptic/core";
+import { authoredActorTransformUnder } from "@haptic/render";
 import { moveIdsRelativeTo } from "./move-ids-relative-to";
 
 const FOLDER_ROW_PREFIX = "folder:";
@@ -281,6 +283,22 @@ export function outlinerTreeDropMoves(options: {
   return moves;
 }
 
+/**
+ * The transform that keeps `actor` where it stands once `parentId` holds it. Its own transform stays when a Scene
+ * Layer container places it or an actor above it, before or after the move: the layout sets the place there.
+ */
+function transformUnderNewParent(scene: SerializedScene, actor: SerializedActor, parentId: string | null): SerializedActor["transform"] {
+  const byId = new Map(scene.actors.map((entry) => [entry.id, entry]));
+  for (const start of [actor, { ...actor, parentId }]) {
+    const seen = new Set<string>();
+    for (let entry: SerializedActor | undefined = start; entry && !seen.has(entry.id); entry = entry.parentId ? byId.get(entry.parentId) : undefined) {
+      if (overlaySlotParent(entry, (id) => byId.get(id))) return actor.transform;
+      seen.add(entry.id);
+    }
+  }
+  return authoredActorTransformUnder(scene.actors, actor, parentId) ?? actor.transform;
+}
+
 export function applyOutlinerDropMoves(
   scene: SerializedScene,
   moves: readonly OutlinerDropMove[],
@@ -300,6 +318,7 @@ export function applyOutlinerDropMoves(
     const move = actorMove.get(actor.id);
     if (!move) return actor;
     const moved = { ...actor, parentId: move.parentId, folderId: move.folderId };
+    if (move.parentId !== actor.parentId) moved.transform = transformUnderNewParent(scene, actor, move.parentId);
     // A Named Slot choice belongs to the old parent: a new parent places the actor where Default does.
     if (move.parentId !== actor.parentId && actor.layoutSlot?.slotName !== undefined) {
       const { slotName: _slotName, ...slot } = actor.layoutSlot;
