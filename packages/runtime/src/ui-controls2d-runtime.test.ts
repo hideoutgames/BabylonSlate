@@ -158,11 +158,56 @@ describe("SceneLayer control runtime integration", () => {
       expect(focused()).toEqual(["input"]);
       runtime.applySceneLayerFocusNavigate(false);
       expect(focused()).toEqual(["input"]);
-      const acknowledgements = commands.filter((command) => command.type === "setUIControl2D" && command.beginEditing);
+      const acknowledgements = commands.filter((command) => command.type === "setUIControl2D" && command.editing === "select");
       expect(acknowledgements).toHaveLength(2);
       expect(acknowledgements.at(-1)).toMatchObject({ componentId: "input", focused: true });
       runtime.applySceneLayerFocusNavigate(true);
       expect(focused()).toEqual(["button"]);
+    } finally { runtime.stop(); }
+  });
+
+  it("starts and confirms the edit of a 2D Text Input from a script, and refuses fields a tap would not edit", async () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("form", "Form", { classId: "TypingRound", components: [
+      { id: "answer", classId: "2DTextInputComponent", properties: {} },
+      { id: "locked", classId: "2DTextInputComponent", properties: { readOnly: true } },
+      { id: "off", classId: "2DTextInputComponent", properties: { enabled: false } },
+      { id: "slider", classId: "2DSliderComponent", properties: {} },
+    ] })];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+      playScene: createDefaultScene(), sceneLayerLibrary: { form: layer }, onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.loadScripts([{
+        assetGuid: "typing-round", classId: "TypingRound", parentClassId: "SceneLayerActor", anchors: [],
+        source: [
+          "export function begin(ctx) { ctx.self.setVariable('began', ['answer', 'locked', 'off', 'slider'].map((id) =>",
+          "  ctx.callComponentFunction(ctx.getComponentById(ctx.self, id), 'beginTextEditing', {}).success).join()); }",
+          "export function end(ctx) { for (const id of ['locked', 'answer']) ctx.callComponentFunction(ctx.getComponentById(ctx.self, id), 'endTextEditing', {}); }",
+          "export function onUITextSubmitted(ctx) { ctx.self.setVariable('submitted', ctx.args.text); }",
+        ].join("\n"),
+        entryPoints: [{ name: "begin", event: "Begin", isAsync: false }, { name: "end", event: "End", isAsync: false },
+          { name: "onUITextSubmitted", event: "onUITextSubmitted", componentId: "answer", isAsync: false }],
+      }]);
+      runtime.realizePlayWorld();
+      const live = runtime.createSceneLayer("form")!;
+      runtime.start(); runtime.tick();
+      const form = runtime.getWorld().findActor(`${live.guid}:form`)!;
+      const answer = form.components.find((component) => (component.sourceId ?? component.guid) === "answer")!;
+      const editing = () => commands.flatMap((command) => command.type === "setUIControl2D" && command.editing ? [[command.componentId, command.editing, command.focused]] : []);
+      runtime.invokeScriptEvent("TypingRound", "End", form);
+      expect(editing()).toEqual([]); // Nothing is being edited yet.
+      runtime.invokeScriptEvent("TypingRound", "Begin", form);
+      expect(form.getVariable("began")).toBe("true,false,false,false");
+      expect(answer.getVariable("focused")).toBe(true);
+      expect(editing()).toEqual([[answer.guid, "caret", true]]);
+      // The host's editor reports what the player types, then the commit End Editing asked it for.
+      const control = { type: "sceneLayerControl" as const, layerId: live.guid, actorGuid: form.guid, componentId: answer.guid };
+      runtime.applySceneLayerControl({ ...control, action: "change", value: "cat" });
+      runtime.invokeScriptEvent("TypingRound", "End", form);
+      expect(editing()).toEqual([[answer.guid, "caret", true], [answer.guid, "end", true]]);
+      runtime.applySceneLayerControl({ ...control, action: "commit", value: "cat" });
+      expect([answer.getVariable("text"), form.getVariable("submitted"), answer.getVariable("focused")]).toEqual(["cat", "cat", true]);
     } finally { runtime.stop(); }
   });
 

@@ -25,9 +25,9 @@ import {
 import type { InputResolver, RawInputEvent } from "@haptic/input";
 import {
   Actor,
+  ActorComponent,
   attachSerializedComponents,
   hydrateClassVariableValue,
-  type ActorComponent,
   type SceneActorHooks,
   type SceneLayer,
   type World,
@@ -498,7 +498,7 @@ export class SceneLayerOverlay {
     // can reopen a text editor after Tab without inventing another focus order.
     if (focused && isUIControl2DClass(focused.classId) && slotId !== undefined) {
       this.host.emit({ type: "setUIControl2D", slotId, componentId: focused.guid,
-        uiControl: { classId: focused.classId, properties: this.deps.uiControls.payload(focused) }, focused: true, beginEditing: true });
+        uiControl: { classId: focused.classId, properties: this.deps.uiControls.payload(focused) }, focused: true, editing: "select" });
     }
   }
 
@@ -613,6 +613,25 @@ export class SceneLayerOverlay {
 
   clearFocus(target: unknown): void {
     this.focus.clearFocus(target);
+  }
+
+  /** Begin Editing: a 2D Text Input takes the focus and the host opens its editor, as for a tap. A read-only field has no editor. */
+  beginEditing(target: unknown): boolean {
+    if (!(target instanceof ActorComponent) || target.classId !== "2DTextInputComponent") return false;
+    if (this.deps.uiControls.payload(target).readOnly || !this.setFocus(target)) return false;
+    this.emitEditing(target, "caret");
+    return true;
+  }
+
+  /** End Editing: the host confirms the edit as Enter does, so the text arrives as a commit and the field keeps the focus. */
+  endEditing(target: unknown): void {
+    if (target instanceof ActorComponent && target.classId === "2DTextInputComponent" && this.focus.getFocused() === target) this.emitEditing(target, "end");
+  }
+
+  private emitEditing(component: ActorComponent, editing: "caret" | "end"): void {
+    const slotId = component.owner ? this.host.slot(component.owner) : undefined;
+    if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
+      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, focused: true, editing });
   }
 
   /** Drop a removed layer's layout, virtualization and focus state. */
@@ -741,7 +760,7 @@ interface SceneLayerOverlayHostDeps {
 
 /** Script focus targets, layout reads and Scene Layer Actor Switcher calls. */
 export function createSceneLayerOverlayHostBindings(deps: SceneLayerOverlayHostDeps): Pick<ScriptHostServices,
-  "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget" | "requestSceneLayerLayout" | "sceneLayerLayoutRect" | "sceneLayerScrollOffset"> {
+  "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget" | "beginTextEditing" | "endTextEditing" | "requestSceneLayerLayout" | "sceneLayerLayoutRect" | "sceneLayerScrollOffset"> {
   const { overlay } = deps;
   return {
     requestSceneLayerLayout: () => { overlay.requestLayouts(); },
@@ -751,5 +770,7 @@ export function createSceneLayerOverlayHostBindings(deps: SceneLayerOverlayHostD
     getCurrentSceneLayerActor: (target) => overlay.currentActor(target),
     setFocusTarget: (target) => overlay.setFocus(target),
     clearFocusTarget: (target) => { overlay.clearFocus(target); },
+    beginTextEditing: (target) => overlay.beginEditing(target),
+    endTextEditing: (target) => { overlay.endEditing(target); },
   };
 }
