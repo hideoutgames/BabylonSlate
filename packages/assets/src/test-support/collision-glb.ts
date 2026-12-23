@@ -106,7 +106,18 @@ export function sceneGlb(nodes: readonly FixtureNode[], extra: Record<string, un
     length += data.byteLength;
     return bufferViews.length - 1;
   };
-  const jsonNodes = nodes.map(({ mesh, meshName, material, swing: _swing, ...node }) => {
+  const samplers: unknown[] = [];
+  const channels: unknown[] = [];
+  const jsonNodes = nodes.map(({ mesh, meshName, material, swing, ...node }, index) => {
+    if (swing) {
+      const rest = node.translation ?? [0, 0, 0];
+      accessors.push(
+        { bufferView: view(Float32Array.of(0, 1)), componentType: 5126, count: 2, type: "SCALAR", min: [0], max: [1] },
+        { bufferView: view(Float32Array.from([...rest, ...rest.map((from, i) => from + swing[i]!)])), componentType: 5126, count: 2, type: "VEC3" },
+      );
+      channels.push({ sampler: samplers.length, target: { node: index, path: "translation" } });
+      samplers.push({ input: accessors.length - 2, output: accessors.length - 1 });
+    }
     if (!mesh) return node;
     const axis = (i: number) => mesh.positions.filter((_, at) => at % 3 === i);
     accessors.push({
@@ -118,17 +129,6 @@ export function sceneGlb(nodes: readonly FixtureNode[], extra: Record<string, un
       primitives: [{ attributes: { POSITION: accessors.length - 2 }, indices: accessors.length - 1, ...(material === undefined ? {} : { material }) }],
     });
     return { ...node, mesh: meshes.length - 1 };
-  });
-  const samplers: unknown[] = [];
-  const channels: unknown[] = [];
-  nodes.forEach(({ swing, translation = [0, 0, 0] }, node) => {
-    if (!swing) return;
-    accessors.push(
-      { bufferView: view(Float32Array.of(0, 1)), componentType: 5126, count: 2, type: "SCALAR", min: [0], max: [1] },
-      { bufferView: view(Float32Array.from([...translation, ...translation.map((from, i) => from + swing[i]!)])), componentType: 5126, count: 2, type: "VEC3" },
-    );
-    channels.push({ sampler: samplers.length, target: { node, path: "translation" } });
-    samplers.push({ input: accessors.length - 2, output: accessors.length - 1 });
   });
   const bin = new Uint8Array(length);
   let at = 0;
