@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyPrefabPropertyDefaults, componentPropertyRows } from "./component-property-rows";
+import { componentPropertyRows, componentPropertySections } from "./component-property-rows";
 import { saveGameVariables } from "./save-game-property-rows";
 
 const BASE_CONTEXT = { sortingLayers: [], collisionLayers: [], assetLabel: () => undefined, physicsWorld: "3d", onPickAsset: () => undefined } as const;
@@ -64,12 +64,11 @@ describe("Save Game component selection", () => {
 
   it("gives no prefab default to a variable row named like a Save Game property", () => {
     const properties = { saveTransform: true, persistDestruction: true, actorVariables: [], componentVariables: {} };
-    const rows = componentPropertyRows("hero", { id: "save", classId: "SaveGameComponent", sourceId: "tpl", properties }, vi.fn(), {
+    const { own } = componentPropertySections("hero", { id: "save", classId: "SaveGameComponent", sourceId: "tpl", properties }, vi.fn(), {
       ...BASE_CONTEXT,
       actorSaveVariables: () => ({ className: "Hero", variables: [{ id: "saveTransform", name: "saveTransform" }] }),
-    });
-    const withDefaults = applyPrefabPropertyDefaults(rows, { id: "tpl", classId: "SaveGameComponent", properties });
-    const row = withDefaults.find((entry) => entry.id === "hero-save-actor-variable-saveTransform");
+    }, { id: "tpl", classId: "SaveGameComponent", properties });
+    const row = own.find((entry) => entry.id === "hero-save-actor-variable-saveTransform");
     expect(row).toBeDefined();
     expect(row?.defaultValue).toBeUndefined();
   });

@@ -30,6 +30,7 @@ function dispatchPointerEvent(
   target.dispatchEvent(event);
 }
 
+const activateDockPanel = vi.hoisted(() => vi.fn());
 const applyGraphChange = vi.hoisted(() => vi.fn<(id: string, graph: SerializedGraph) => Promise<boolean>>(async () => true));
 const device = vi.hoisted(() => ({ phone: false }));
 vi.mock("../shell/use-platform-layout", () => ({
@@ -67,6 +68,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     },
   ],
   applyGraphChange,
+  activateDockPanel,
   assetRegistry: { list: () => [] },
 })));
 
@@ -77,6 +79,7 @@ vi.mock("../context/validation-context", () => ({
 afterEach(() => {
   cleanup();
   applyGraphChange.mockClear();
+  activateDockPanel.mockClear();
   device.phone = false;
 });
 
@@ -135,6 +138,8 @@ describe("MyClassPanel name prompt", () => {
         ]),
       }),
     );
+    // The new event shows in the Event Graph, whose window opens when it is closed.
+    expect(activateDockPanel).toHaveBeenCalledExactlyOnceWith("graph");
     prompt.mockRestore();
   });
 

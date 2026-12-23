@@ -89,7 +89,6 @@ import {
 import { SceneComponentCard } from "./scene-details-component-card";
 import { SceneDetailsSettings } from "./scene-details-settings";
 import {
-  applyPrefabPropertyDefaults,
   componentPropertySections,
   gameInstanceClassEntries,
   subclassClassEntries,
@@ -698,13 +697,15 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       customEasingCurves,
       onPickActor: (componentId) => setConstraintTargetPick({ actorId: owner.id, componentId }),
     });
+    /** The Class's or Prefab's component a placed one follows. */
+    const componentTemplate = (owner: ComponentOwner, component: SerializedComponent) => component.sourceId
+      ? templateOf(owner)?.find((entry) => entry.id === component.sourceId)
+      : undefined;
     const targetKey = ({ owner, component }: ComponentTarget) => `${owner.id}-${component.id}`;
     /** `card` names every component the card edits together: what its rotation rows edit (`rotationField`). */
     const componentRowSets = ({ owner, component }: ComponentTarget, card: string) => {
       const rotation = { field: card, item: targetKey({ owner, component }) };
-      const template = component.sourceId
-        ? templateOf(owner)?.find((entry) => entry.id === component.sourceId)
-        : undefined;
+      const template = componentTemplate(owner, component);
       const updateComponent: ComponentPropertyUpdate = (property, value, alsoSet) => {
         if (component.classId === "SceneStreamingComponent" && property === "sceneGuid") {
           const guid = typeof value === "string" ? value : null;
@@ -720,12 +721,12 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           ),
         }));
       };
-      const sections = componentPropertySections(owner.id, component, updateComponent, { ...componentContext(owner), rotation });
-      const layoutRows = applyPrefabPropertyDefaults(sections.layout, template);
+      const sections = componentPropertySections(owner.id, component, updateComponent, { ...componentContext(owner), rotation }, template);
+      const layoutRows = sections.layout;
       // A project Class component's values of its Class's variables, by member id (`var:<id>` fields).
       const classVariables = classSaveGraphs[component.classId] ? lineageVariables(component.classId, classSaveGraphs, parentOf) : [];
       const rows = [
-        ...applyPrefabPropertyDefaults(sections.own, template),
+        ...sections.own,
         ...classVariableValueRows({
           idPrefix: `${owner.id}-${component.id}`,
           ownerLabel: owner.name,
@@ -763,10 +764,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           : [];
       const parameterRows = component.classId === "ParticleComponent"
         ? particleParameterOverrideRows(owner.id, component,
-          particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], updateComponent)
+          particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], updateComponent, template)
         : [];
       // Render Transform: the card's own grid (drawn only, never laid out or hit).
-      const renderTransformRows = componentRenderTransformPropertyRows(owner.id, component, updateComponent);
+      const renderTransformRows = componentRenderTransformPropertyRows(owner.id, component, updateComponent, { template });
       return { template, layoutRows, rows, colliderRows, parameterRows, renderTransformRows };
     };
     const mergeTargetRows = (targets: readonly ComponentTarget[], sets: readonly PropertyRow[][]) => {
@@ -824,6 +825,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           component,
           template: sets[0]!.template,
           index,
+          canMoveUp: index > 0 && [component, primaryOwner.components[index - 1]!].every((entry) => !componentTemplate(primaryOwner, entry)),
           title,
           nameParts,
           editComponent: (update: (candidate: SerializedComponent) => SerializedComponent) => editTargets(targets, update),

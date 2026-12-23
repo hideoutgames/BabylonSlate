@@ -19,7 +19,7 @@ import {
   type SerializedComponent,
 } from "@haptic/core";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
-import { MODEL_MATERIALS_PICKER_VALUE } from "./mesh-material-properties";
+import { MODEL_MATERIALS_PICKER_VALUE, patchInspectorComponentField } from "./mesh-material-properties";
 import {
   ENGINE_BASE_CLASS_IDS,
   ENGINE_COMPONENT_CLASS_IDS,
@@ -56,6 +56,7 @@ import { areaRectLightPropertyRows, hemisphericFillLightPropertyRows, light2DPro
 import { cableComponentPropertyRows, dynamicRuntimeMeshPropertyRows, meshPropertyRows } from "./mesh-property-rows";
 import { navAgentPropertyRows, navMeshBlockerPropertyRows, navMeshPropertyRows } from "./navigation-property-rows";
 import { backgroundBlurPropertyRows, joystick2DPropertyRows, panel2DPropertyRows, postProcessingPanelPropertyRows, visual2DPropertyRows } from "./overlay-element-property-rows";
+import { jsonEqual } from "./component-overrides";
 import { splinePropertyRows } from "./path-property-rows";
 import { foliagePropertyRows, landscapePropertyRows } from "./landscape-property-rows";
 import { colliderPropertyRows, ragdollPropertyRows, rigidBodyPropertyRows } from "./physics-body-property-rows";
@@ -196,19 +197,24 @@ export interface ComponentPropertySections {
   own: PropertyRow[];
 }
 
-/** Typed Details rows for a serialized component, by Inspector section (`ComponentPropertySections`). */
+/**
+ * Typed Details rows for a serialized component, by Inspector section (`ComponentPropertySections`). `template` is the
+ * Class's component a placed or inherited one follows: each row then Resets to what the Class has there.
+ */
 export function componentPropertySections(
   actorId: string,
   component: SerializedComponent,
   update: ComponentPropertyUpdate,
   context: ComponentPropertyContext,
+  template?: SerializedComponent,
 ): ComponentPropertySections {
+  if (template) return templatedPropertySections(actorId, component, update, context, template);
   const siblings = context.actorComponents?.(actorId) ?? [component];
   const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
   const container = componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component), context.elementSizeToContent?.(actorId, component), family);
   const boxContainer = !overlaySlotParentClassUsesPadding(component.classId);
-  // Every row Resets to its engine default (`defaultComponentAuthoringProperties`) unless its builder set one; an
-  // instance of a Class then Resets to the Class's value instead (`applyPrefabPropertyDefaults`).
+  // Every row Resets to its engine default (`defaultComponentAuthoringProperties`) unless its builder set one; a
+  // component of a Class then Resets to the Class's value instead (`template`).
   const engineDefaults = defaultComponentAuthoringProperties(component.classId, context.physicsWorld, context.viewportMode);
   const withDefaults = (rows: PropertyRow[]) => withPropertyDefaults(rows, component.classId, engineDefaults, true);
   return {
@@ -322,12 +328,98 @@ const MARGIN_ROW_PROPERTY_KEYS: Record<string, readonly string[]> = {
   slotPadding: ["slotPaddingLeft", "slotPaddingTop", "slotPaddingRight", "slotPaddingBottom"],
 };
 
-/** Point Details Reset at the Class prefab value for a sourced instance row. */
-export function applyPrefabPropertyDefaults(
-  rows: PropertyRow[],
-  prefab: SerializedComponent | undefined,
-): PropertyRow[] {
-  return prefab ? withPropertyDefaults(rows, prefab.classId, prefab.properties, false) : rows;
+/**
+ * The rows of a component that follows `template`, each with its Reset at the Class's value: what the same row of the
+ * Class's component shows, which holds for a row that edits a nested or converted property too; else, for a row the
+ * Class does not show (another shape or mode), the property the Class stores under it.
+ *
+ * A write that puts a property as the Class has it stores what the Class stores there, or nothing: storing the shown
+ * default would keep it on this component when the Class changes it later.
+ */
+function templatedPropertySections(
+  actorId: string,
+  component: SerializedComponent,
+  update: ComponentPropertyUpdate,
+  context: ComponentPropertyContext,
+  template: SerializedComponent,
+): ComponentPropertySections {
+  // The component's rows with other properties, by id. No rotation field (the angles typed there are this component's)
+  // and no element Size to Content (the placed actor's), so their handlers reach nothing but `write`.
+  const rowsWith = (properties: Record<string, unknown>, write: ComponentPropertyUpdate = () => {}): Map<string, ReadRow> => {
+    const { layout, own } = componentPropertySections(actorId, { ...component, properties }, write, { ...context, rotation: undefined, elementSizeToContent: undefined });
+    return new Map([...layout, ...own].map((row) => [row.id, row as ReadRow]));
+  };
+  // By property: what the Class's row of the row being edited stores for the value it shows.
+  let stored = new Map<string, unknown>();
+  let edited: ReadRow | null = null;
+  const shared = rowsWith(template.properties, (property, value, alsoSet) => {
+    for (const [key, entry] of [[property, value] as const, ...Object.entries(alsoSet ?? {})]) stored.set(key, entry);
+  });
+  /** Whether `property` with `value` is as the Class has it. */
+  const follows = (property: string, value: unknown): boolean => {
+    if (!edited) return false;
+    if (stored.has(property)) return jsonEqual(value, stored.get(property));
+    // A row over several properties (Lock Position) stores only what changes.
+    if (template.properties[property] !== undefined) return jsonEqual(value, template.properties[property]);
+    // One the Class does not store: its row reads the same with it. Only numbers and switches show all that they hold.
+    return (typeof value === "number" || typeof value === "boolean") &&
+      jsonEqual(rowsWith({ ...template.properties, [property]: value }).get(edited.id)?.value, edited.value);
+  };
+  /**
+   * What this component reads after a write: every row after a plain value, which may limit another; only the edited one
+   * after a choice that sets others with it (a Collider's Shape its extents), since those are the Class's then.
+   */
+  const reads = (property: string, value: unknown, alsoSet: Readonly<Record<string, unknown>> | undefined, choice: boolean) => {
+    const rows = rowsWith(patchInspectorComponentField(component, property, value, alsoSet).properties);
+    return choice ? rows.get(edited!.id)?.value : [...rows].map(([id, row]) => [id, row.value]);
+  };
+  const own = componentPropertySections(actorId, component, (property, value, alsoSet) => {
+    // Coupled properties go back together or not at all; a sky's single face is written as it is.
+    const coupled = Object.entries(alsoSet ?? {});
+    if (!property.includes(".") && follows(property, value) && coupled.every(([key, entry]) => follows(key, entry))) {
+      const shares = storedByClass(template, property);
+      const alsoShares = alsoSet && Object.fromEntries(coupled.map(([key]) => [key, storedByClass(template, key)]));
+      // A property of this component's own can limit what the Class stores (an Inner Angle by its Outer Angle).
+      const choice = alsoSet !== undefined || (typeof value === "object" && value !== null);
+      if (jsonEqual(reads(property, shares, alsoShares, choice), reads(property, value, alsoSet, choice))) return update(property, shares, alsoShares);
+    }
+    update(property, value, alsoSet);
+  }, context);
+  const templated = (section: keyof ComponentPropertySections): PropertyRow[] =>
+    withPropertyDefaults(own[section], template.classId, template.properties, false).map((row) => {
+      const same = shared.get(row.id);
+      const { onChange } = row as { onChange?: (value: unknown) => void };
+      if (!onChange || same?.kind !== row.kind || same.value === undefined || !resetsToClass(component, row)) return row;
+      return {
+        ...row,
+        defaultValue: same.value,
+        onChange: (value: unknown) => {
+          stored = new Map();
+          same.onChange?.(same.value);
+          edited = same;
+          try { onChange(value); } finally { edited = null; }
+        },
+      } as PropertyRow;
+    });
+  return { layout: templated("layout"), own: templated("own") };
+}
+
+type ReadRow = { id: string; kind: string; value?: unknown; onChange?: (value: unknown) => void };
+
+/**
+ * Whether a row can take the Class's value back: not a Save Game's variables, which are choices of this component, nor a
+ * path's point count, which makes up or drops positions.
+ */
+function resetsToClass(component: SerializedComponent, row: PropertyRow): boolean {
+  if ((row as { defaultValue?: unknown }).defaultValue !== undefined) return true;
+  return component.classId !== "SaveGameComponent" && !row.id.endsWith("-pointCount");
+}
+
+/** What the Class stores under `property`; a Mesh's empty Material is nothing stored unless it is marked as None. */
+function storedByClass(template: SerializedComponent, property: string): unknown {
+  const value = template.properties[property];
+  return template.classId === "MeshComponent" && property === "materialGuid" && !value && template.properties.materialSource !== "override"
+    ? undefined : value;
 }
 
 /**

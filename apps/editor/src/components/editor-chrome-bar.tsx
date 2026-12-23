@@ -225,6 +225,7 @@ function SortableDocumentTab({
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -248,6 +249,8 @@ function SortableDocumentTab({
       ref={(node) => {
         tabRef.current = node;
         setNodeRef(node);
+        // Enter and Space move the tab only on the tab itself; on its label and close button they press the button.
+        setActivatorNodeRef(node);
       }}
       style={style}
       data-testid="document-tab"
@@ -359,6 +362,7 @@ export function EditorChromeBar({
     toggleLayoutFocus,
     collectPlayPreviewScripts,
     activateDockPanel,
+    isDockWindowOpen,
     getOpenDocuments,
     listRecentTraces,
     openTraceDocument,
@@ -648,7 +652,8 @@ export function EditorChromeBar({
     </DropdownMenu>
   );
   const compileFocusedGraph = async () => {
-    activateDockPanel("compiler-results");
+    // A closed Compiler Results stays closed: the error indicator opens it.
+    if (isDockWindowOpen("compiler-results")) activateDockPanel("compiler-results");
     // The project compiles, but Compiler Results shows only this class, as live
     // validation does. Play validates the classes it needs when it starts.
     const focused = getOpenDocuments().find(

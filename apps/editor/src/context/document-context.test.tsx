@@ -583,6 +583,21 @@ describe("DocumentProvider actions and route", () => {
     expect(resolveJournalLines(await readJournalLines(derived, guid)).map((line) => line.docId)).toContain(MAIN_SCENE_ID);
   });
 
+  it("counts an asset edit that changes nothing as held, and leaves the tab clean", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    for (const type of ["Material", "Tilemap"] as const) {
+      const asset = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type, name: `Same ${type}` }));
+      const ref = { kind: type === "Material" ? "material" : "tilemap", path: asset.path, label: type } as const;
+      await act(() => actions.openDocument(ref));
+      const open = () => documents().openDocuments.find((doc) => doc.id === documentId(ref))!;
+      expect(await act(() => actions.applyAssetDocumentChange(documentId(ref), { ...open().content as Record<string, unknown> })), type).toBe(true);
+      expect(open().dirty, type).toBe(false);
+    }
+    // A closed tab holds nothing.
+    expect(await act(() => actions.applyAssetDocumentChange("material:assets/Gone.material.hasset", {}))).toBe(false);
+  });
+
   it("queues thumbnails for a saved Tileset and the Tilemaps that draw it, keyed by their saved revisions", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;
@@ -1199,6 +1214,33 @@ describe("DocumentProvider actions and route", () => {
       platform: "electron", testMode: true, hosts, fake,
     }));
     expect(documents().tabOrder).not.toContain(SOURCE_CONTROL_ID);
+  });
+
+  it("refuses a Parent Class change of a Class someone else has locked, also after Edit Anyway", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    const ref = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const id = documentId(ref);
+    await act(() => actions.openDocument(ref));
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    const bytes = await storage.readBinary(MAIN_CLASS_FILE);
+    const fake = new FakeLockProvider();
+    fake.addTheirs(MAIN_CLASS_FILE, "Teammate");
+    const hosts = await signedInHosts();
+    await act(() => documents().sourceControl.configure({
+      settings: MANUAL_SOURCE_CONTROL, projectKey: documents().projectGuid, platform: "electron", testMode: true, hosts, fake,
+    }));
+    await act(() => documents().sourceControl.refresh());
+    act(() => documents().sourceControl.setEditAnyway(MAIN_CLASS_FILE));
+    // The tab itself can be edited now; the file cannot be written.
+    const graph = actions.getOpenDocuments().find((doc) => doc.id === id)!.content as SerializedGraph;
+    expect(await act(() => actions.applyGraphChange(id, { ...graph, members: [{ id: "speed", kind: "variable", name: "Speed", typeId: "float" }] }))).toBe(true);
+    expect(await act(() => actions.reparentClassDocument(id, "Hero"))).toBe("Locked by Teammate. You can't save it until they release the lock.");
+    expect(await storage.readBinary(MAIN_CLASS_FILE)).toEqual(bytes);
+    expect(documents().assetRegistry!.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Actor");
   });
 
   it("refuses to rewrite a Scene someone else has locked when a Class or Material it uses is deleted", async () => {

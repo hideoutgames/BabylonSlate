@@ -11,7 +11,7 @@ Blends the tint color of a 2D component from A to B over Duration seconds.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target | ActorComponent Reference | 2D component with a tint, such as 2D Texture, 2D Panel, 2D Text or a 2D control. |
+| Target | ActorComponent Reference | 2D component with a tint, such as 2D Texture, 2D Panel, 2D Text or a 2D control, or the [default actor](../../scenes/actors.md#default-actors) that holds one. |
 | A | Color |  |
 | B | Color |  |
 | Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |

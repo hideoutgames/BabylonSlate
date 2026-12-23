@@ -83,6 +83,16 @@ function useDataDefinitionState() {
     commit(fields);
   };
 
+  /** Removes the field from the Definition as it is now, which can have changed while its references were checked. */
+  const removeField = (field: DataDefinitionField) => {
+    const current = documents.getOpenDocuments().find(entry => entry.id === documentId)?.content;
+    if (readOnly || !current) return;
+    setError(null);
+    const next = normalizeDataDefinitionAsset(current);
+    void documents.applyAssetDocumentChange(documentId, { ...next, fields: next.fields.filter(entry => entry.id !== field.id) })
+      .catch(reason => setError(reason instanceof Error ? reason.message : String(reason)));
+  };
+
   /** A duplicated field copies the whole original, default and settings included. */
   const duplicateField = (sourceId: string, rows: PinListRow[]) => {
     if (readOnly) return;
@@ -106,7 +116,7 @@ function useDataDefinitionState() {
       return { ...next, type: next.typeId, defaultValue: undefined };
     }));
   };
-  return { catalog, definition, readOnly, selected, setSelectedId, error, issues, recursive, projectedSelected, selectedDefault, typeAssets, commit, patchSelected, setSelectedLoading, changeFields, duplicateField, changeSelectedType };
+  return { catalog, doc, guid: asset?.header.guid, definition, readOnly, selected, setSelectedId, error, issues, recursive, projectedSelected, selectedDefault, typeAssets, commit, patchSelected, setSelectedLoading, changeFields, removeField, duplicateField, changeSelectedType };
 }
 
 const DataDefinitionEditingContext = createContext<ReturnType<typeof useDataDefinitionState> | null>(null);

@@ -119,7 +119,7 @@ Every built-in actor with a component that **Place Actors** makes, and every act
 
 - Drag from the reference and pick **Set Text**, **Get Text** or any other member of its component under **Class Functions** and **Class Variables**. There is no need for **Get Component** first.
 - Its component's events, such as a 2D Button's **On Click** or a 2D Slider's **On Value Changed**, are Event Dispatchers on the actor: **Bind Event to On Click** or **Assign On Click** runs your event whenever the component raises it.
-- Nodes made for one component, such as **Set Light Intensity**, **Set Field of View** or **Tween Scroll Offset**, also take the default actor that holds that component.
+- Nodes made for one component, such as **Set Light Intensity** or **Set Field of View**, also take the default actor that holds that component. So do the Tween nodes of 2D component properties, such as **Tween 2D Opacity**, **Tween Text Color** or **Tween Scroll Offset**, for each default actor whose component has the property.
 
 The member acts on the actor's first component of that kind. If you removed that component in the **Inspector**, the member does nothing, reads its type's default value and logs an error naming the missing component, as a member called on an empty reference does.
 

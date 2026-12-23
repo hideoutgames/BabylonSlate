@@ -11,7 +11,7 @@ Fades the opacity of a 2D component from A to B over Duration seconds. Everythin
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target | ActorComponent Reference | 2D component with opacity, such as 2D Texture, 2D Panel, 2D Text, a 2D control, a layout box, 2D Button or Post-Processing Panel. |
+| Target | ActorComponent Reference | 2D component with opacity, such as 2D Texture, 2D Panel, 2D Text, a 2D control, a layout box, 2D Button or Post-Processing Panel, or the [default actor](../../scenes/actors.md#default-actors) that holds one. |
 | A | Float |  |
 | B | Float |  |
 | Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |

@@ -74,14 +74,18 @@ function editorClassRegistryFromAssets(
       parentClassId: asset.header.parentClass ?? "Actor",
     }))
     .filter((entry) => !registry.has(entry.id));
-  let guard = pending.length + 1;
   const remaining = [...pending];
-  while (remaining.length > 0 && guard > 0) {
-    guard -= 1;
+  while (remaining.length > 0) {
     const index = remaining.findIndex(
       (entry) => !entry.parentClassId || registry.has(entry.parentClassId),
     );
-    if (index < 0) break;
+    if (index < 0) {
+      // A parent no asset declares is a root of unknown kind, so the Classes under it can still take another parent.
+      const orphan = remaining.find((entry) => !remaining.some((other) => other.id === entry.parentClassId));
+      if (!orphan) break;
+      registry.register({ id: orphan.parentClassId, parentClassId: null, kind: "other", variables: [], implementedInterfaces: [] });
+      continue;
+    }
     const entry = remaining.splice(index, 1)[0]!;
     registry.register({
       id: entry.id,

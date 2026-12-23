@@ -376,7 +376,7 @@ export interface BlendSpaceNodeSample {
   y: number;
   rateScale: number;
   /** Its Animation's (or Sprite Animation's) events; absent when it has none. */
-  events?: AnimClipEvent[];
+  events?: readonly AnimClipEvent[];
   /** Its Animation's additive base, when the Animation is additive (`resolvedClipAdditive`). */
   additive?: ResolvedClipAdditive;
   /** Its Animation's root motion, when it has any. */

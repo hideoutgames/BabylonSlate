@@ -495,6 +495,7 @@ export interface DocumentContextValue {
     next: SerializedScene,
     options?: { mergeKey?: string },
   ) => Promise<boolean>;
+  /** Whether the document holds `next`, also when it already did; false when the edit was refused (closed, read-only or locked). */
   applyAssetDocumentChange: (
     id: string,
     next: Record<string, unknown>,
@@ -614,6 +615,7 @@ export interface DocumentContextValue {
   captureLayoutForId: (id: string) => void;
   sceneMode: SceneMode;
   setSceneMode: (id: string, mode: SceneMode) => void;
+  /** Brings a window of the active document to the front, opening it when it is closed. */
   activateDockPanel: (panelId: string) => void;
   toggleDockWindow: (panelId: string) => void;
   /** Lays the active document's dock (its Scene mode's, for a Scene) out as a new document's, ending Focus. */

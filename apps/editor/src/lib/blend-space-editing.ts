@@ -1,14 +1,19 @@
-import type { BlendSpaceLayout, BlendSpaceNodeData } from "@haptic/anim-graph";
+import {
+  resolvedBlendSpace,
+  type AnimClipCatalogEntry,
+  type AnimGraphDimension,
+  type BlendSpaceLayout,
+  type BlendSpaceNodeData,
+} from "@haptic/anim-graph";
 import {
   defaultBlendSpaceAxis,
-  normalizeAnimationPayload,
-  parseSpriteAnimationPayload,
-  spriteAnimationDurationMs,
   type BlendSpaceAxisPayload,
   type BlendSpaceLayoutPayload,
+  type BlendSpacePayload,
   type BlendSpaceSamplePayload,
   type SpriteBlendSpacePayload,
 } from "@haptic/assets";
+import { animClipCatalogFromAssets } from "./anim-clip-catalog";
 
 /** Either Blend Space kind, by what both share: its axes and samples. */
 type Layout = BlendSpaceLayoutPayload;
@@ -119,54 +124,16 @@ export function blendSpacePreviewPoint(payload: Layout, point: BlendSpacePositio
 }
 
 /**
- * The Blend Space as a Blend Space Player plays it, each sample with its Animation's clip and Duration (as
- * `resolveAnimGraphClips` fills it in a game); samples whose Animation is missing are left out.
+ * The (Sprite) Blend Space as its player plays it in a game (`resolvedBlendSpace`): each sample with its clip, length,
+ * Animation Events, additive base and root motion, which is only its bone here, so the Preview holds it in place.
+ * Samples whose Animation `clips` lacks are left out.
  */
 export function blendSpaceNodeDataOf(
-  payload: Layout,
-  animation: (guid: string) => { payload?: unknown } | undefined,
+  payload: Layout & Partial<Pick<BlendSpacePayload, "eventMode"> & Pick<SpriteBlendSpacePayload, "hysteresis" | "keepTime">>,
+  dimension: AnimGraphDimension,
+  clips: ReadonlyMap<string, AnimClipCatalogEntry>,
 ): BlendSpaceNodeData {
-  return {
-    axes: payload.axes.map((axis) => ({ min: axis.min, max: axis.max, wrap: axis.wrap, smoothingSeconds: axis.smoothingSeconds })),
-    samples: payload.samples.flatMap((sample) => {
-      const asset = animation(sample.animationGuid);
-      if (!asset) return [];
-      const clip = normalizeAnimationPayload(asset.payload ?? {});
-      return [{
-        animationGuid: sample.animationGuid,
-        clipName: clip.clipName,
-        durationMs: clip.durationMs ?? 1000,
-        x: sample.x,
-        y: sample.y,
-        rateScale: sample.rateScale,
-      }];
-    }),
-  };
-}
-
-/**
- * A Sprite Blend Space as a Sprite Blend Space Player plays it: each sample with its Sprite Animation's length, and
- * the hysteresis and Keep Time; samples whose Sprite Animation is missing are left out.
- */
-export function spriteBlendSpaceNodeDataOf(
-  payload: SpriteBlendSpacePayload,
-  spriteAnimation: (guid: string) => { payload?: unknown } | undefined,
-): BlendSpaceNodeData {
-  return {
-    axes: payload.axes.map((axis) => ({ min: axis.min, max: axis.max, wrap: axis.wrap, smoothingSeconds: axis.smoothingSeconds })),
-    samples: payload.samples.flatMap((sample) => {
-      const asset = spriteAnimation(sample.animationGuid);
-      if (!asset) return [];
-      return [{
-        animationGuid: sample.animationGuid,
-        clipName: "",
-        durationMs: Math.max(1, spriteAnimationDurationMs(parseSpriteAnimationPayload(asset.payload ?? {}))),
-        x: sample.x,
-        y: sample.y,
-        rateScale: sample.rateScale,
-      }];
-    }),
-    hysteresis: payload.hysteresis,
-    keepTime: payload.keepTime,
-  };
+  const type = dimension === "2d" ? "SpriteBlendSpace" : "BlendSpace";
+  const [entry] = animClipCatalogFromAssets([{ header: { guid: "", type, name: "", payload } }]);
+  return resolvedBlendSpace(entry!, clips) ?? { axes: [], samples: [] };
 }

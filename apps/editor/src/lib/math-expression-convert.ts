@@ -16,6 +16,7 @@ import {
   mathExpressionNodeState,
   mathExpressionOutputPinId,
   mathTypeOfPinType,
+  nodeEnabledState,
   pinDefaultPropertyKey,
   type GraphPin,
   type MathType,
@@ -38,22 +39,58 @@ function pinsOf(node: Node, registry: NodeRegistry): GraphPin[] {
   return registry.get(catalogTypeId(node))?.pins(properties) ?? [];
 }
 
+/** Whether no compile skips `node`: a Disabled one never runs and a Development Only one is left out of an exported game. */
+const runsEverywhere = (node: Node): boolean => nodeEnabledState({ typeId: catalogTypeId(node), properties: node.data }) === "enabled";
+
 /** Whether `node` is an ordinary math node a formula expresses exactly: in the table, Float and vector pins only, enabled. */
 export function isFormulaExpressibleNode(node: Node, registry: NodeRegistry): boolean {
-  if (node.data.__disabled === true) return false;
+  if (node.data.__disabled === true || !runsEverywhere(node)) return false;
   if (!ENTRY_BY_TYPE.has(catalogTypeId(node))) return false;
   const pins = pinsOf(node, registry);
   return pins.length > 0 && pins.every((pin) => pin.kind === "data" && isMathType(pin.type.kind));
 }
 
-/** Convert to Math Expression applies to the selection: every node is an expressible math node. */
+/**
+ * Convert to Math Expression applies to the selection: every node is an expressible math node, and none reads another
+ * through nodes left out that do not run in between, which the one node replacing them would then both feed and read (a loop).
+ */
 export function canConvertToMathExpression(graph: SerializedGraph, nodeIds: readonly string[], registry: NodeRegistry): boolean {
   if (nodeIds.length === 0) return false;
   const byId = new Map(graph.nodes.map((node) => [node.id, node] as const));
   return nodeIds.every((id) => {
     const node = byId.get(id);
     return node !== undefined && isFormulaExpressibleNode(node, registry);
-  });
+  }) && !leavesAndReturns(graph, new Set(nodeIds), registry);
+}
+
+/**
+ * Whether a path of wires leaves `selected` and comes back into it. A node that runs (a Set) ends the path: it stores
+ * its value before what reads it. One a compile skips passes its input straight through, as a pure node does, so only
+ * wires that carry values count.
+ */
+function leavesAndReturns(graph: SerializedGraph, selected: ReadonlySet<string>, registry: NodeRegistry): boolean {
+  const byId = new Map(graph.nodes.map((node) => [node.id, node] as const));
+  const targets = new Map<string, string[]>();
+  for (const { source, sourceHandle, target } of graph.edges) {
+    const node = byId.get(source);
+    if (!node || pinsOf(node, registry).find((pin) => pin.id === sourceHandle)?.kind === "exec") continue;
+    targets.set(source, [...(targets.get(source) ?? []), target]);
+  }
+  const reached = new Set<string>();
+  const queue = [...selected];
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+    for (const id of targets.get(next) ?? []) {
+      if (selected.has(id)) {
+        if (!selected.has(next)) return true;
+        continue;
+      }
+      const node = byId.get(id);
+      if (reached.has(id) || !node || (runsEverywhere(node) && pinsOf(node, registry).some((pin) => pin.kind === "exec"))) continue;
+      reached.add(id);
+      queue.push(id);
+    }
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -163,6 +163,54 @@ describe("Convert to Math Expression", () => {
     const disabled = { ...hydrated, nodes: hydrated.nodes.map((entry) => entry.id === "sub" ? { ...entry, data: { ...entry.data, __disabled: true } } : entry) };
     expect(canConvertToMathExpression(disabled, ["sub"], registry)).toBe(false);
   });
+
+  it("is refused when a selected node reads another through one left out, which would make a loop", () => {
+    const { graph } = scalarGraph();
+    const hydrated = hydrateSerializedGraphForEditor(graph, registry);
+    // Subtract feeds Add only through Multiply.
+    expect(canConvertToMathExpression(hydrated, ["sub", "add"], registry)).toBe(false);
+    expect(convertToMathExpression(hydrated, ["sub", "add"], registry, "mx")).toBeNull();
+    // Clamp reads Subtract through two nodes left out.
+    expect(canConvertToMathExpression(hydrated, ["sub", "clamp"], registry)).toBe(false);
+    expect(canConvertToMathExpression(hydrated, ["sub", "mul", "add"], registry)).toBe(true);
+    // Unrelated branches make none.
+    expect(canConvertToMathExpression(hydrated, ["sin", "mul"], registry)).toBe(true);
+  });
+
+  it("is refused across a Set that does not run everywhere, which passes its value straight through, and for a math node that does not", () => {
+    const graph = (state: string, on: string): SerializedGraph => ({
+      nodes: [node("entry", "flow.entry"), get("a"), get("k"), node("sum", "math.add"), node("scaled", "math.mul"), set("Y"), set("Z")]
+        .map((entry) => entry.id === on ? { ...entry, data: { ...entry.data, enabledState: state } } : entry),
+      edges: [
+        wire("entry.execOut", "set_Y.execIn"), wire("set_Y.execOut", "set_Z.execIn"), wire("get_a.value", "sum.a"), wire("get_k.value", "sum.b"),
+        wire("sum.out", "set_Y.value"), wire("set_Y.out", "scaled.a"), wire("get_k.value", "scaled.b"), wire("scaled.out", "set_Z.value"),
+      ],
+    });
+    const offered = (state: string, on: string, ids: string[]) => canConvertToMathExpression(hydrateSerializedGraphForEditor(graph(state, on), registry), ids, registry);
+    expect(["enabled", "disabled", "developmentOnly"].map((state) => offered(state, "set_Y", ["sum", "scaled"]))).toEqual([true, false, false]);
+    expect(["enabled", "disabled", "developmentOnly"].map((state) => offered(state, "sum", ["sum"]))).toEqual([true, false, false]);
+    // Two of them joined by execution alone pass no value on.
+    const apart = graph("disabled", "set_Y");
+    apart.nodes.push({ ...set("X"), data: { ...set("X").data, enabledState: "disabled" } });
+    apart.edges = [...apart.edges.filter((edge) => edge.target !== "set_Y"), wire("entry.execOut", "set_X.execIn"), wire("set_X.execOut", "set_Y.execIn"), wire("sum.out", "set_X.value")];
+    expect(canConvertToMathExpression(hydrateSerializedGraphForEditor(apart, registry), ["sum", "scaled"], registry)).toBe(true);
+  });
+
+  it("reads a selected node through a Set, which runs between them, with identical results", () => {
+    const nodes = [node("entry", "flow.entry"), get("a"), get("k"), get("t"), node("sum", "math.add"), node("scaled", "math.mul"), set("X"), set("Y"), set("Z")];
+    const edges = [
+      wire("entry.execOut", "set_X.execIn"), wire("set_X.execOut", "set_Y.execIn"), wire("set_Y.execOut", "set_Z.execIn"),
+      wire("get_a.value", "sum.a"), wire("get_k.value", "sum.b"), wire("sum.out", "set_X.value"),
+      wire("set_Y.out", "scaled.a"), wire("get_k.value", "scaled.b"), wire("scaled.out", "set_Z.value"),
+    ];
+    // Set Y stores another value, or the sum itself.
+    for (const source of ["get_t.value", "sum.out"]) {
+      const hydrated = hydrateSerializedGraphForEditor({ nodes, edges: [...edges, wire(source, "set_Y.value")] }, registry);
+      const converted = convertToMathExpression(hydrated, ["sum", "scaled"], registry, "mx")!;
+      const inputs = { a: "float", k: "float", t: "float" } as const;
+      expectSameResults(run(hydrated, inputs, ["X", "Y", "Z"]), run(converted, inputs, ["X", "Y", "Z"]));
+    }
+  });
 });
 
 describe("Convert to Math Nodes", () => {

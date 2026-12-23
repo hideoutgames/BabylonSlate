@@ -9,11 +9,10 @@ import { EVENT_GRAPH_PANEL_ID } from "../shell/function-graph-panels";
  * The graph itself starts the rename directly (`GraphPanel`).
  */
 export function useCustomEventRename(): (nodeId: string) => void {
-  const { activateDockPanel, isDockWindowOpen, toggleDockWindow } = useDocumentActions();
+  const { activateDockPanel } = useDocumentActions();
   const { requestEventRename } = useGraphEditing();
   return useCallback((nodeId: string) => {
     requestEventRename(nodeId);
-    if (isDockWindowOpen(EVENT_GRAPH_PANEL_ID)) activateDockPanel(EVENT_GRAPH_PANEL_ID);
-    else toggleDockWindow(EVENT_GRAPH_PANEL_ID);
-  }, [activateDockPanel, isDockWindowOpen, requestEventRename, toggleDockWindow]);
+    activateDockPanel(EVENT_GRAPH_PANEL_ID);
+  }, [activateDockPanel, requestEventRename]);
 }

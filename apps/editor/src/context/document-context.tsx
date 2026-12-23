@@ -68,7 +68,7 @@ import { classParentLookup } from "../lib/class-asset-lookup";
 import { prefabAncestors, rehomeOrphanedOverrides } from "../lib/prefab-component-views";
 import { mergePrefabComponents } from "../lib/prefab-preview";
 import { ProjectSaveState } from "../lib/project-save-state";
-import { refusingLockedScenes } from "../lib/locked-writes";
+import { lockedWriteRefusal, refusingLockedScenes } from "../lib/locked-writes";
 import {
   AssetFormatVersionError,
 } from "@haptic/assets";
@@ -912,6 +912,9 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       if (!doc || doc.ref.kind !== "graph" || !doc.content) {
         return "Class document is not open.";
       }
+      // The change goes to the file at once, which Edit Anyway never allows.
+      const locked = lockedWriteRefusal(sourceControlRef.current, doc.ref.path);
+      if (locked) return locked;
       if (editing.isApplyBlocked(doc.ref.path)) {
         return documentService.getAuthoringLock().reason ?? "This Class is locked.";
       }
@@ -954,7 +957,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       await editing.syncPrefabsForSources([doc.ref]);
       return null;
     }),
-    [bump, documentService, dropHistoryHolding, editing, enqueueProjectWrite, projectService, retireRewrittenHistory],
+    [bump, documentService, dropHistoryHolding, editing, enqueueProjectWrite, projectService, retireRewrittenHistory, sourceControlRef],
   );
 
   const beginSimulationDocument = useCallback<DocumentContextValue["beginSimulationDocument"]>(

@@ -43,7 +43,10 @@ describe("wrapSceneActors", () => {
       properties: expect.objectContaining({ widthMode: "content", heightMode: "content" }) })]);
     expect(byId(next, "title").layoutSlot).toBeUndefined();
     expect(byId(next, "body").layoutSlot).toBeUndefined();
-    expect(byId(next, "body").transform.position).toEqual([0, 0, -1]);
+    // The container has title's Z-Order, and a child's counts from its parent's: each keeps the one it drew at.
+    expect(container.transform.position).toEqual([3, 4, -2]);
+    expect(byId(next, "title").transform.position).toEqual([0, 0, 0]);
+    expect(byId(next, "body").transform.position).toEqual([0, 0, 1]);
   });
 
   it("gives a free top-level actor's position and folder to its container", () => {
@@ -167,6 +170,15 @@ describe("Class component trees", () => {
     expect(next[1]!.properties).toEqual(expect.objectContaining({ layoutSlot: { size: "fill" }, widthMode: "content", heightMode: "content" }));
     expect(next[2]!.properties.layoutSlot).toBeUndefined();
     expect(next[3]!.transform?.position).toEqual([0, 0, -1]);
+  });
+
+  it("keeps the Z-Order each wrapped component drew at under a container that takes the first one's", () => {
+    const raised = rows().map((row) => row.id === "icon" ? { ...row, transform: at(2, 3, -4) } : row);
+    raised.splice(3, 0, component("plain", "2DTextComponent", { parentId: "frame" }));
+    const next = wrapComponents(raised, ["icon", "label", "plain"], "2DOverlayBoxComponent", "prefab-component-5")!;
+    expect(next.slice(1, 5).map((row) => [row.id, row.transform?.position])).toEqual([
+      ["prefab-component-5", [2, 3, -4]], ["icon", [0, 0, 0]], ["label", [0, 0, 3]], ["plain", [0, 0, 4]],
+    ]);
   });
 
   it.each([

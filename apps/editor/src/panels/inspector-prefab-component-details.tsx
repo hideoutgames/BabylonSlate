@@ -51,7 +51,6 @@ import { usePrefabOverlayLaidOut, type OverlayLaidOut } from "../lib/overlay-lai
 import { componentRenderTransformPropertyRows, hasComponentRenderTransform } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
-  applyPrefabPropertyDefaults,
   componentPropertySections,
   type AssetPickRequest,
   type ComponentPropertyContext,
@@ -297,12 +296,10 @@ export function PrefabComponentDetails({
   const particleParameters = useParticleSystemParameters(particleSystemGuidsOf({ components: [component] }));
   const parameterRows = component.classId === "ParticleComponent"
     ? particleParameterOverrideRows(PREFAB_ROOT_ID, component,
-      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], onUpdate)
+      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], onUpdate, inherited)
     : [];
-  const renderTransformRows = componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, onUpdate);
-  const sections = componentPropertySections(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick });
-  sections.layout = applyPrefabPropertyDefaults(sections.layout, inherited);
-  sections.own = applyPrefabPropertyDefaults(sections.own, inherited);
+  const renderTransformRows = componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, onUpdate, { template: inherited });
+  const sections = componentPropertySections(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick }, inherited);
   // A project Class component's values of its Class's variables, by member id (`var:<id>` fields).
   const classGraphs = useClassGraphs();
   const { editors: valueRowEditors, picks: valuePicks } = useValueRowEditors();
@@ -504,19 +501,19 @@ export function PrefabComponentsDetails({
           rotation: { field: selectionKey, item: component.id } },
       ), component, shared.components, laidOut, (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform), update), { layer }));
-  const sectionRows = (section: "layout" | "own") => merge((component, update) => applyPrefabPropertyDefaults(
-    componentPropertySections(PREFAB_ROOT_ID, component, update,
-      { ...context, onPickAsset: setAssetPick, rotation: { field: selectionKey, item: component.id } })[section],
-    shared.inheritedComponents?.get(component.id)));
+  const sectionRows = (section: "layout" | "own") => merge((component, update) => componentPropertySections(PREFAB_ROOT_ID, component, update,
+    { ...context, onPickAsset: setAssetPick, rotation: { field: selectionKey, item: component.id } },
+    shared.inheritedComponents?.get(component.id))[section]);
   const layoutRows = sectionRows("layout");
   const rows = sectionRows("own");
   const sameClass = selected.every((component) => component.classId === selected[0]!.classId);
   const renderTransformRows = selected.every((component) => hasComponentRenderTransform(component.classId))
-    ? merge((component, update) => componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, update))
+    ? merge((component, update) => componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, update,
+      { template: shared.inheritedComponents?.get(component.id) }))
     : [];
   const parameterRows = selected.every((component) => component.classId === "ParticleComponent")
     ? merge((component, update) => particleParameterOverrideRows(PREFAB_ROOT_ID, component,
-      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], update))
+      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], update, shared.inheritedComponents?.get(component.id)))
     : [];
   // Components of one class share its page, as several actors' cards of that class do.
   const classId = selected[0]?.classId;

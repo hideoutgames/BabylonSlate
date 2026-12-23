@@ -132,15 +132,36 @@ describe("Tween compilation", () => {
   });
 });
 
-describe("Tween Scroll Offset", () => {
-  it.each(["2DScrollBoxComponent", "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DVirtualizedListActor"])("takes a %s", (classId) => {
+describe("component property tween Targets", () => {
+  const targetErrors = (typeId: string, classId: string) => {
     const registry = createDefaultNodeRegistry();
     registry.register({ id: "test.box", title: "Box", category: "test", pure: true,
       pins: () => [pin("out", "Out", "out", objectRef(classId))], codegen: () => ({ out: "null" }) });
     const graph: LogicGraph = { id: "g", kind: "event",
-      nodes: [node(registry, "entry", "flow.entry"), node(registry, "box", "test.box"), node(registry, "tween", "tween.scrollOffset")],
+      nodes: [node(registry, "entry", "flow.entry"), node(registry, "box", "test.box"), node(registry, "tween", typeId)],
       edges: [edge("entry", "execOut", "tween", "execIn"), edge("box", "out", "tween", "target")] };
-    expect(validateGraphs([graph], { assetGuid: "a" }, { registry }).filter((entry) => entry.severity === "error")).toEqual([]);
+    return validateGraphs([graph], { assetGuid: "a" }, { registry }).filter((entry) => entry.severity === "error");
+  };
+
+  it.each([
+    ["tween.scrollOffset", ["2DScrollBoxComponent", "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DVirtualizedListActor"]],
+    ["tween.opacity", ["2DTextActor", "2DPanelActor", "2DVerticalBoxActor", "2DButtonActor", "2DSliderActor", "2DPostProcessingPanelActor"]],
+    ["tween.tint", ["2DTextActor", "2DTextureActor", "2DSliderActor"]],
+    ["tween.layoutSize", ["2DScrollBoxActor", "2DVerticalBoxActor"]],
+    ["tween.textFontSize", ["2DTextActor", "2DRichTextActor"]],
+    ["tween.textColor", ["2DTextActor", "2DRichTextActor"]],
+    ["tween.textOutline", ["2DTextActor"]],
+    ["tween.textOutlineColor", ["2DTextActor"]],
+    ["tween.textWrapSize", ["2DTextActor"]],
+  ])("%s takes %s", (typeId, classIds) => {
+    expect(classIds.filter((classId) => targetErrors(typeId, classId).length > 0)).toEqual([]);
+  });
+
+  it.each([
+    ["tween.opacity", "2DSpacerActor"], ["tween.opacity", "MeshActor"], ["tween.tint", "2DVerticalBoxActor"], ["tween.textColor", "2DPanelActor"],
+    ["tween.layoutSize", "2DTextActor"], ["tween.componentPosition", "2DTextActor"],
+  ])("%s refuses a %s, whose component it cannot change", (typeId, classId) => {
+    expect(targetErrors(typeId, classId)).not.toEqual([]);
   });
 });
 

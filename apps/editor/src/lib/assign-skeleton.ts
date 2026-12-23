@@ -20,6 +20,17 @@ export interface AssignSkeletonEdit {
   changes: Record<string, unknown>;
 }
 
+/** The assets as they are being edited: an open document's content, saved or not, in place of the stored payload. */
+export function withOpenDocumentPayloads<T extends AssignSkeletonAsset>(
+  assets: readonly T[],
+  documents: readonly { ref: { path: string }; content: unknown }[],
+): T[] {
+  const contents = new Map(documents.filter((doc) => doc.content).map((doc) => [doc.ref.path, doc.content]));
+  return assets.map((asset) => contents.has(asset.path)
+    ? { ...asset, header: { ...asset.header, payload: contents.get(asset.path) } }
+    : asset);
+}
+
 /** The Skeletons a Model can move onto: every other Skeleton whose bones match its own Skeleton's. */
 export function assignableSkeletons<T extends AssignSkeletonAsset>(assets: readonly T[], modelGuid: string): T[] {
   const current = currentSkeleton(assets, modelGuid);

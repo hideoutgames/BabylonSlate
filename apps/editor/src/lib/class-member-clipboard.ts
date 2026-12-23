@@ -24,7 +24,7 @@ import {
 } from "@haptic/object-model";
 import { pinDefaultPropertyKey, singletonEventKey, variableTypeFromPinType } from "@haptic/scripting";
 import { isRerouteNode, wiredSource } from "./reroute-wires";
-import { CALL_PIN_IDS, createDefaultNodeRegistry, memberRowPinId } from "@haptic/scripting-nodes";
+import { CALL_PIN_IDS, CREATE_EVENT_NODE_TYPE_ID, createDefaultNodeRegistry, memberRowPinId } from "@haptic/scripting-nodes";
 import { renamedComponentName } from "../panels/add-component-catalog";
 import {
   canRenameCustomEvent,
@@ -528,9 +528,32 @@ function remapReferences(
       const found = refs.dispatchers.find((entry) => entry.member.name === data.name && signatureKey(entry.member.pins) === signature);
       return found ? withClassId(withMemberRows(node, (found.member.pins ?? []).filter((pin) => pin.typeId !== "exec"), refs), found.classId, found.member.id) : node;
     }
+    case CREATE_EVENT_NODE_TYPE_ID: {
+      // Names a function or custom event as a Call does; its rows are that member's parameters, as inputs.
+      if (!isSelf || !memberId) return node;
+      const isFunction = data.memberKind === "function";
+      const copies: ReadonlyMap<string, { id: string; name: string }> = isFunction ? refs.pastedFunctionsById : refs.pastedEventsById;
+      const pasted = isOwn ? copies.get(memberId) : undefined;
+      if (pasted) return withClassId({ ...node, data: { ...data, memberId: pasted.id, memberName: pasted.name } }, refs.classId);
+      const targets = isFunction
+        ? refs.functions.map(({ member, classId }) => ({ id: member.id, name: member.name, pins: member.pins ?? [], classId }))
+        : refs.events;
+      const declared = targets.find((entry) => entry.id === memberId);
+      if (declared) return withClassId(node, declared.classId);
+      const name = isFunction ? data.memberName : formatEventMemberName(String(data.memberName ?? ""));
+      const signature = signatureKey(data.pins);
+      const found = targets.find((entry) => entry.name === name && signatureKey(delegateRows(entry.pins, isFunction)) === signature);
+      if (!found) return node;
+      return withClassId({ ...node, data: { ...data, pins: delegateRows(found.pins, isFunction) } }, found.classId, found.id);
+    }
     default:
       return node;
   }
+}
+
+/** The rows Create Event stores for a function's or custom event's parameters. A function's outputs stay: one that returns values cannot be bound. */
+function delegateRows(pins: readonly GraphClassMemberPin[], isFunction: boolean): GraphClassMemberPin[] {
+  return structuredClone(pins.filter((pin) => pin.typeId !== "exec")).map((pin) => (isFunction ? pin : { ...pin, direction: "in" as const }));
 }
 
 /**
@@ -726,7 +749,8 @@ function referenceTargets({ graph, classId, ancestors }: Pick<ClassMemberPasteOp
 
 /**
  * Canvas nodes copied in another graph, naming this Class's members as those of a pasted function do; a local variable
- * can only be one of `functionId`, and `events` are the custom events pasted with them, by the name their Calls use.
+ * can only be one of `functionId`, and `events` are the custom events pasted with them, by the name their Calls and
+ * Create Events use.
  * They keep the pins the canvas draws, on the ids their member's rows give them (`renamedPins`, for `onRenamedPins`).
  */
 export function remapPastedNodes(
@@ -738,7 +762,8 @@ export function remapPastedNodes(
 ): { nodes: GraphNode[]; renamedPins: ReferenceTargets["renamedPins"] } {
   const refs = referenceTargets(target);
   for (const { type, data } of nodes) {
-    const event = type === "flow.event.call" ? events.get(formatEventMemberName(String(data.name ?? ""))) : undefined;
+    const eventName = type === "flow.event.call" ? data.name : type === CREATE_EVENT_NODE_TYPE_ID && data.memberKind !== "function" ? data.memberName : undefined;
+    const event = eventName === undefined ? undefined : events.get(formatEventMemberName(String(eventName)));
     if (event) refs.pastedEventsById.set(String(data.memberId ?? ""), { ...event, classId: target.classId });
   }
   const own = functionId

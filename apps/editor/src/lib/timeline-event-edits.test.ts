@@ -72,6 +72,17 @@ describe("Custom Event Track edits", () => {
     expect(deleteTimelineEventKeys(clip, b.added).eventTracks[0]!.keys.map((key) => key.time)).toEqual([0.5]);
   });
 
+  it("never moves keys before the start because one is past the end of a shortened clip", () => {
+    const start = clipWithTracks();
+    const trackId = start.eventTracks[0]!.id;
+    const a = setTimelineEventKeys(start, [trackId], 0, newId);
+    const b = setTimelineEventKeys(a.clip, [trackId], 1.5, newId);
+    const clip = { ...b.clip, length: 1 };
+    const snapshot = snapshotTimelineEventKeys(clip, [...a.added, ...b.added]);
+    const moved = (delta: number) => shiftTimelineEventKeys(clip, snapshot, delta).eventTracks[0]!.keys.map((key) => key.time);
+    expect([moved(0), moved(1), moved(-1)]).toEqual([[0, 1.5], [0, 1.5], [0, 1.5]]);
+  });
+
   it("carries a rename and new inputs to the script's Bind nodes and their bound events", () => {
     const clipClass = "TimelineClip:level:intro";
     const scene = {
