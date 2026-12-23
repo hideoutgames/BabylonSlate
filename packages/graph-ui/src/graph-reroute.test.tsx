@@ -939,13 +939,15 @@ describe("rename after Add Node", () => {
     vi.useFakeTimers();
     const field = (open: boolean) => <>
       <button type="button">Add Node</button>
-      {open ? <div role="dialog"><input aria-label="Search" /></div> : null}
+      {/* A window that is not modal, such as Play's tools, never holds the focus back. */}
+      <div role="dialog" aria-label="Play Tools" />
+      {open ? <div role="dialog" aria-modal="true" aria-label="Add Node"><input aria-label="Search" /></div> : null}
       <NodeRenameField title="NewEvent" onDone={vi.fn()} />
     </>;
     const { rerender, getByRole, getByTestId } = render(field(true));
     getByRole("textbox", { name: "Search" }).focus();
     // The second press of a double-click on the palette's row.
-    pointer(getByRole("dialog"), "pointerdown", 0, 0);
+    pointer(getByRole("dialog", { name: "Add Node" }), "pointerdown", 0, 0);
     // Placing the node held the page for seconds; then the dialog closes and hands focus back to its button.
     vi.advanceTimersByTime(4_000);
     rerender(field(false));
