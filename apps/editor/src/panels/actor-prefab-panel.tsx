@@ -174,8 +174,8 @@ function ComponentRowMenu({
  */
 const WORLD_KINDS = ["scene", "scene-layer"] as const;
 
-export function ActorPrefabPanel(props: IDockviewPanelProps) {
-  const dockApi = props.containerApi as IDockviewPanelProps["containerApi"] | undefined;
+export function ActorPrefabPanel(_props: IDockviewPanelProps) {
+  void _props;
   const {
     components,
     selectedId,

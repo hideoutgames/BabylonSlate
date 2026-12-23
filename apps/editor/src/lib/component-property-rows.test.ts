@@ -1714,7 +1714,7 @@ describe("Reset of a component that follows a Class's", () => {
       ["translation", [0, 0, 0]], ["rotation", 30], ["scale", [2, 2, 0]], ["shear", [0, 0, 0]], ["pivot", [0.5, 0.5, 0]],
     ]);
     const [rate] = particleParameterOverrideRows("actor-1", { id: "c", classId: "ParticleComponent", properties: { parameterOverrides: { Rate: [9] } } },
-      [{ name: "Rate", type: "float", defaultValue: [1] }], vi.fn(), shared("ParticleComponent", { parameterOverrides: { Rate: [5] } }));
+      [{ name: "Rate", type: "float", defaultValue: [1], overridden: false, slots: [0] }], vi.fn(), shared("ParticleComponent", { parameterOverrides: { Rate: [5] } }));
     expect(rate).toMatchObject({ value: 9, defaultValue: 5 });
   });
 
