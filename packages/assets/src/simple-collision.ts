@@ -1,4 +1,4 @@
-import { packCollisionTriangleMesh, UNITS_PER_METRE, type CollisionTriangleMesh } from "@haptic/core";
+import { collisionIndexArray, UNITS_PER_METRE, type CollisionTriangleMesh } from "@haptic/core";
 import { newAssetGuid } from "./guid";
 import { convexHull3d, type HullVec3 } from "./convex-hull";
 import { readGltfPositionBounds, readGltfTriangles, type GltfBounds, type GltfTriangles } from "./glb-geometry";
@@ -11,6 +11,7 @@ export type ModelSimpleColliderKind =
   | "cylinder"
   | "cone"
   | "generated"
+  /** The triangles of a collision mesh in the imported file; the Model editor adds none. */
   | "mesh";
 
 export type ModelSimpleCollider = {
@@ -24,9 +25,9 @@ export type ModelSimpleCollider = {
   radius?: number;
   halfHeight?: number;
   height?: number;
-  /** The corners of a `generated` hull or a `mesh`. */
   points?: HullVec3[];
-  /** A `mesh`'s triangles, three `points` each. Only an import makes one, from a collision node with dents. */
+  /** A `mesh`'s vertices as xyz triples, and its triangles' corners. */
+  positions?: number[];
   indices?: number[];
 };
 
@@ -95,17 +96,8 @@ function parsePoints(value: unknown): HullVec3[] {
   });
 }
 
-/** Whole triangles of `count` points; one that names a point there is not is left out. */
-function parseTriangles(value: unknown, count: number): number[] {
-  const indices: unknown[] = Array.isArray(value) ? value : [];
-  const isPoint = (index: unknown): index is number =>
-    typeof index === "number" && Number.isInteger(index) && index >= 0 && index < count;
-  const triangles: number[] = [];
-  for (let i = 0; i + 2 < indices.length; i += 3) {
-    const a = indices[i], b = indices[i + 1], c = indices[i + 2];
-    if (isPoint(a) && isPoint(b) && isPoint(c)) triangles.push(a, b, c);
-  }
-  return triangles;
+function parseNumbers(value: unknown): number[] {
+  return Array.isArray(value) ? value.map((entry) => numberOr(entry, 0)) : [];
 }
 
 function parseKind(value: unknown): ModelSimpleColliderKind {
@@ -181,7 +173,7 @@ export function createDefaultSimpleCollider(
     case "generated":
       return { ...base, kind, points: [] };
     case "mesh":
-      return { ...base, kind, points: [], indices: [] };
+      return { ...base, kind, positions: [], indices: [] };
     case "box":
     default:
       return { ...base, kind: "box", halfExtents: { x: 0.5 * m, y: 0.5 * m, z: 0.5 * m } };
@@ -229,10 +221,8 @@ function normalizeModelSimpleCollider(value: unknown): ModelSimpleCollider {
       };
     case "generated":
       return { ...base, kind, points: parsePoints(record.points) };
-    case "mesh": {
-      const points = parsePoints(record.points);
-      return { ...base, kind, points, indices: parseTriangles(record.indices, points.length) };
-    }
+    case "mesh":
+      return { ...base, kind, positions: parseNumbers(record.positions), indices: parseNumbers(record.indices) };
     case "box":
     default: {
       const extents = asRecord(record.halfExtents);
@@ -389,8 +379,10 @@ export function simpleColliderToPhysicsShape(
       };
     case "generated":
       return { kind: "convex", points: collider.points ?? [] };
-    case "mesh":
-      return { kind: "mesh", ...packCollisionTriangleMesh(collider.points ?? [], collider.indices ?? []) };
+    case "mesh": {
+      const positions = Float32Array.from(collider.positions ?? []);
+      return { kind: "mesh", positions, indices: collisionIndexArray(collider.indices ?? [], positions.length / 3) };
+    }
     case "box":
     default:
       return {

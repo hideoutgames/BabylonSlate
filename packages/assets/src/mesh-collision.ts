@@ -200,15 +200,6 @@ export type ResolvedMeshCollision = {
   scale: [number, number, number];
 };
 
-/** Each Model's colliders as text, made once: every sync asks for each Mesh, and a triangle shape can be long. */
-const colliderTexts = new WeakMap<readonly ModelSimpleCollider[], string>();
-
-function colliderText(colliders: readonly ModelSimpleCollider[]): string {
-  let text = colliderTexts.get(colliders);
-  if (text === undefined) colliderTexts.set(colliders, (text = JSON.stringify(colliders)));
-  return text;
-}
-
 /** Stable key so editor meshes rebuild when Mesh collision or Model hulls change. */
 export function meshCollisionFingerprint(
   properties: Record<string, unknown>,
@@ -222,7 +213,7 @@ export function meshCollisionFingerprint(
     return `complex:${assetGuid || (typeof properties.meshKind === "string" ? properties.meshKind : "box")}`;
   }
   if (assetGuid) {
-    return `simple:${assetGuid}:${colliderText(modelPayload?.simpleColliders ?? [])}`;
+    return `simple:${assetGuid}:${JSON.stringify(modelPayload?.simpleColliders ?? [])}`;
   }
   return `simple:${typeof properties.meshKind === "string" ? properties.meshKind : "box"}`;
 }

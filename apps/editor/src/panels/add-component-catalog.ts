@@ -1,3 +1,4 @@
+import { modelStartsWithCollision } from "@haptic/assets";
 import { movementColliderCandidates, CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType } from "@haptic/core";
 import type { PhysicsWorldKind, SerializedComponent, SerializedScene, ViewportMode } from "@haptic/core";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
@@ -218,10 +219,15 @@ export function addableComponentsForHost(options: {
  */
 export function addableProjectItemsForHost(
   items: readonly AddComponentItem[],
-  options: { overlay: boolean },
+  options: { overlay: boolean; physicsWorld?: PhysicsWorldKind },
 ): AddComponentItem[] {
-  if (!options.overlay) return [...items];
-  return items.filter((item) => [item.classId, ...(item.ancestry ?? [])].every(isSceneLayerAllowedComponent));
+  if (!options.overlay && options.physicsWorld !== "2d") return [...items];
+  // Mesh collision is 3D only, so a Model whose file carried collision starts without it here.
+  const flat = items.map((item) => item.classId === "MeshComponent" && item.properties?.collisionMode
+    ? { ...item, properties: { ...item.properties, collisionMode: "none" } }
+    : item);
+  if (!options.overlay) return flat;
+  return flat.filter((item) => [item.classId, ...(item.ancestry ?? [])].every(isSceneLayerAllowedComponent));
 }
 
 const PROJECT_ASSET_BINDINGS: Record<
@@ -266,6 +272,7 @@ export type ProjectAddComponentAsset = {
     name: string;
     type: string;
     parentClass?: string | null;
+    payload?: Record<string, unknown>;
   };
 };
 
@@ -284,7 +291,10 @@ export function projectAddComponentItems(
         label: asset.header.name,
         description: type,
         category: "Project",
-        properties: { [binding.property]: asset.header.guid },
+        properties: {
+          [binding.property]: asset.header.guid,
+          ...(type === "Model" && modelStartsWithCollision(asset.header.payload) ? { collisionMode: "simple" } : {}),
+        },
       });
       continue;
     }

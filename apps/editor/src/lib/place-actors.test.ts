@@ -1,3 +1,6 @@
+import { AssetRegistry, projectContentRoot } from "@haptic/assets";
+import { boxMesh, sceneGlb } from "@haptic/assets/test-support/collision-glb";
+import { MemoryStorageAdapter } from "@haptic/vfs";
 import { describe, expect, it } from "vitest";
 import {
   createActor,
@@ -1119,4 +1122,21 @@ describe("Scene Layer place items", () => {
     expect(ui.find((item) => item.id === "2d-panel")?.category).toBe("Common");
     expect(ui.find((item) => item.id === "scene-layer-switcher")?.category).toBe("Helpers");
   });
+});
+// The Place Actors dialog and a drop from the Content Browser or the Assets panel both place these items.
+it("places an imported Model at Use Simple Collision when its file carried collision, in a 3D physics world only", async () => {
+  const storage = new MemoryStorageAdapter("documents");
+  await storage.openDocumentsProject("Placing.hproject");
+  const registry = new AssetRegistry(storage);
+  await registry.mountRoot(projectContentRoot());
+  const rock = { name: "Rock", mesh: boxMesh([1, 1, 1]) };
+  await registry.importFile("project", "", "Rock.glb", sceneGlb([rock, { name: "UBX_Rock", mesh: boxMesh([1, 1, 1]) }]));
+  await registry.importFile("project", "", "Crate.glb", sceneGlb([rock]));
+  const items = projectPlaceActors(registry.list());
+  const collision = (title: string, scene: Parameters<typeof spawnPlacedActor>[0], overlay = false) =>
+    spawnPlacedActor(scene, items.find((item) => item.title === title)!, "actor", ORIGIN, { overlay }).components[0]!.properties.collisionMode;
+  expect(collision("Rock", createDefaultScene("3d"))).toBe("simple");
+  expect(collision("Crate", createDefaultScene("3d"))).toBe("none");
+  expect(collision("Rock", createDefaultScene("2d"))).toBe("none");
+  expect(collision("Rock", createDefaultScene("3d"), true)).toBe("none");
 });

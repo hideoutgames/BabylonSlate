@@ -1161,9 +1161,8 @@ describe("FeatureTest starter", () => {
       "FT_AudioMixProbe read the mixer and set FT_AudioCues to 0.5",
       // Materials: a chained Material Instance's own and inherited parameters, set and reset.
       "FT_MatParameterProbe read, set and reset FT_MatSurfaceInstanceMetal's Roughness",
-      // Physics: Line Trace Distance onto a static box, Box Overlap Actors counting the untouched stack, and the Doorway's
-      // imported collisions: its opening is free and a post is solid.
-      "FT_PhysQueryProbe traced the Ramp Bumper, overlapped 15 stack boxes and looked through the Doorway",
+      // Physics: Line Trace Distance onto a static box, Box Overlap Actors counting the untouched stack.
+      "FT_PhysQueryProbe traced the Ramp Bumper and overlapped 15 stack boxes",
       // Movement drives a weightless body up in its first second; the overlay pit holds all its boxes once settled.
       "FT_PhysFlyer rose by its Movement input in its first second", "FT_UIPitCounter counted 8 boxes in the pit",
       // The overlay camera rig sets and reads back its layer's Z-Order.

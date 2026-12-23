@@ -143,7 +143,9 @@ describe("OcclusionBuffer", () => {
     }
     // The test is not vacuous: a fair share of boxes is culled.
     expect(occluded / tested).toBeGreaterThan(0.05);
-  });
+    // Hundreds of scenes with a ray march for each tested box: a second and a half under coverage on a quiet machine, over
+    // five on a busy runner.
+  }, 30_000);
 
   const wall = boxTriangles([-5, -5, 5], [5, 5, 5.2]);
   const lookForward = () => viewProjection([0, 0, 0], [0, 0, 1], FOV, ASPECT, NEAR, FAR);

@@ -1,16 +1,17 @@
 import {
   createSkyboxFaceTextureResult,
+  encodeGlbJsonBin,
   newAssetGuid,
   normalizeAnimationPayload,
   normalizeFontPayload,
   normalizeModelPayload,
+  splitGlbJsonBin,
 } from "@haptic/assets";
 import { SKYBOX_FACE_KEYS, UNITS_PER_METRE } from "@haptic/core";
 import { bundledAsciiTypeFace } from "@haptic/render/default-typeface";
 import { encodeRgbaPng } from "@haptic/render/png-encode";
 import { MANNEQUIN_ACTOR_ID, MANNEQUIN_ASSET_FOLDER, MANNEQUIN_CLASS_FILE, MANNEQUIN_CLASS_ID } from "../scaffold-empty-3d";
 import type { FeatureTestContext } from "./context";
-import { addDoorwayCollisions } from "./doorway-collisions";
 import {
   ARK_PIXEL_FONTS,
   FEATURE_TEST_HOLIDAY_MODELS,
@@ -76,7 +77,7 @@ const UI_ICON_STEMS = ["camera", "audio", "particles", "point_light", "spot_ligh
  * Import every source file FeatureTest needs: Textures (albedo + KTX2 encode,
  * pixel art, Kenney platformer tiles and robot frames, UI, skybox faces,
  * Skybox Creator net, optional LUT), Holiday Pack
- * Models (the door brings rigid node Animations, the doorway its own collisions), and Fonts
+ * Models (the door brings rigid node Animations), and Fonts
  * (bundled ASCII facetype + Onest). Also records the Basic 3D Mannequin.
  */
 export async function importFeatureTestContent(ctx: FeatureTestContext): Promise<void> {
@@ -142,8 +143,7 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
   // Holiday Pack GLBs reference Textures/colormap.png; embed it so materials keep their albedo.
   const sidecars = { "Textures/colormap.png": colormap, "colormap.png": colormap };
   for (const stem of FEATURE_TEST_HOLIDAY_MODELS) {
-    const source = await host.loadBytes(holidayModelPath(stem));
-    const created = await ctx.importFile(MODELS, `${stem}.glb`, stem === "cabin-doorway" ? addDoorwayCollisions(source) : source, {
+    const created = await ctx.importFile(MODELS, `${stem}.glb`, await host.loadBytes(holidayModelPath(stem)), {
       modelImportScale: host.modelImportScale,
       sidecars,
     });
@@ -155,6 +155,12 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
       }
     }
   }
+
+  const present = withBoxCollision(await host.loadBytes(holidayModelPath("present-a-cube")));
+  assets.collisionPresent = single(await ctx.importFile(MODELS, "FT_CollisionPresent.glb", present, {
+    modelImportScale: host.modelImportScale,
+    sidecars,
+  }), "Model").header.guid;
 
   await importKayKit(ctx);
   await importVelociraptor(ctx);
@@ -183,6 +189,22 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
     pixelSize: ark.pixelSize,
   });
   assets.fonts.arkPixel = arkFont.header.guid;
+}
+
+/**
+ * A GLB whose every mesh node gets a second one with the same mesh, named `UBX_` as an artist names a box collision
+ * mesh: the import makes a box Collider of each and draws only the first. No geometry is made.
+ */
+function withBoxCollision(glb: Uint8Array): Uint8Array {
+  const split = splitGlbJsonBin(glb);
+  if (!split) throw new Error("FeatureTest collision source is not a GLB.");
+  const nodes = split.json.nodes as Array<{ name?: string; mesh?: number; children?: number[] }>;
+  for (const node of [...nodes]) {
+    if (node.mesh === undefined) continue;
+    node.children = [...(node.children ?? []), nodes.length];
+    nodes.push({ name: `UBX_${node.name}`, mesh: node.mesh });
+  }
+  return encodeGlbJsonBin(split.json, split.bin);
 }
 
 /**

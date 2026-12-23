@@ -1008,7 +1008,7 @@ describe("shared shadow lifecycle", () => {
     engine.getCaps().maxTextureSize = 256;
     // The Low tier with one 1024 cascade over 80 m.
     updateSceneRenderingSettings(scene, {
-      shadows: normalizeShadowSettings({ ...qualityPresetPatch("low").shadows, preset: "custom", distance: 80, mapSize: 1024, cascades: 1 }),
+      shadows: normalizeShadowSettings({ ...qualityPresetPatch("low").shadows, preset: "custom", distance: 100, mapSize: 1024, cascades: 1 }),
     });
     const authored = structuredClone(sceneRenderingSettings(scene).shadows);
     const light = new DirectionalLight("sun", new Vector3(0, -1, 1), scene);
@@ -1056,7 +1056,7 @@ describe("shared shadow lifecycle", () => {
   it("reads the replacement camera projection before deriving directional bias", () => {
     const { scene, controller } = fixture();
     updateSceneRenderingSettings(scene, {
-      shadows: normalizeShadowSettings({ cascades: 1, distance: 10, mapSize: 512 }),
+      shadows: normalizeShadowSettings({ cascades: 1, distance: 100, mapSize: 512 }),
     });
     const light = new DirectionalLight("sun", new Vector3(0.2, -1, 0.3), scene);
     controller.register(light, true);
@@ -1085,7 +1085,7 @@ describe("shared shadow lifecycle", () => {
     const { scene, controller } = fixture();
     updateSceneRenderingSettings(scene, {
       shadows: normalizeShadowSettings({
-        cascades: 2, distance: 40, mapSize: 1024, filterQuality: "low",
+        cascades: 2, distance: 100, mapSize: 1024, filterQuality: "low",
         depthBias: 0, normalBias: 0.001,
       }),
     });
@@ -2337,7 +2337,7 @@ describe("view sun shadow maps", () => {
   it("mirrors each admitted sun map for an attached view, fitted to that view's camera, and shares local maps", async () => {
     const { scene, controller } = fixture();
     updateSceneRenderingSettings(scene, {
-      shadows: normalizeShadowSettings({ cascades: 2, distance: 40, mapSize: 512, localMapSize: 256, maxLocalLights: 1 }),
+      shadows: normalizeShadowSettings({ cascades: 2, distance: 100, mapSize: 512, localMapSize: 256, maxLocalLights: 1 }),
     });
     const caster = MeshBuilder.CreateBox("caster", { size: 2 }, scene);
     const sun = new DirectionalLight("sun", new Vector3(0.4, -1, 0.6), scene);
@@ -2387,7 +2387,7 @@ describe("view sun shadow maps", () => {
     const { scene, controller } = fixture();
     const engine = scene.getEngine();
     updateSceneRenderingSettings(scene, {
-      shadows: normalizeShadowSettings({ cascades: 2, distance: 40, mapSize: 512 }),
+      shadows: normalizeShadowSettings({ cascades: 2, distance: 100, mapSize: 512 }),
     });
     const sun = new DirectionalLight("sun", new Vector3(0.4, -1, 0.6), scene);
     controller.register(sun, true);
@@ -2397,7 +2397,7 @@ describe("view sun shadow maps", () => {
     const first = controller.viewBoundGenerator(sun, capture)!;
     // A shadow settings change replaces the scene map, and the view's follows it.
     updateSceneRenderingSettings(scene, {
-      shadows: normalizeShadowSettings({ cascades: 1, distance: 40, mapSize: 256 }),
+      shadows: normalizeShadowSettings({ cascades: 1, distance: 100, mapSize: 256 }),
     });
     controller.sync();
     const second = controller.viewBoundGenerator(sun, capture)!;

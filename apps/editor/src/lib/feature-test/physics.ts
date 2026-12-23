@@ -27,7 +27,7 @@ import { m, metrePoint, stressPoint, zonePoint, type FeatureTestZoneId } from ".
 
 /**
  * Physics area: rigid bodies (dynamic, kinematic, static, damping, negative
- * gravity), every 3D collider shape, a Model with collisions from its file, collision layers, a trigger, constraints
+ * gravity), every 3D collider shape, collision layers, a trigger, constraints
  * of every kind, ragdolls, a blocking volume and scripted Movement walkers in
  * the Physics and Constraints and Movement zones, plus the `FT_Stress` body
  * pile. Classes: `FT_PhysWalker`, `FT_PhysBodyWalker`, `FT_PhysFlyer`, `FT_PhysLaunchPad`,
@@ -843,33 +843,28 @@ async function saveTickMeter(ctx: FeatureTestContext, palette: Palette): Promise
   return { ref, components };
 }
 
-/** The Doorway (zone-local metres), a Model whose file is a metre wide and stands half a metre behind its origin. */
-const DOORWAY = { x: 10, z: 7.5, scale: 2.5 } as const;
-
 /**
  * Where `FT_PhysQueryProbe` looks (zone-local metres): straight down onto the Ramp Bumper (a static box whose top is
- * 0.6 m up), around the Dynamic Stack, whose 15 boxes have not moved yet when Begin Play runs, and from the front of the
- * Doorway: up through its opening, between the posts and then under the lintel, and at its left post.
+ * 0.6 m up) and onto the Collision Mesh Present (the box of its lid's `UBX_` mesh), and around the Dynamic Stack, whose 15 boxes have not moved yet when Begin Play runs.
  */
 const QUERY = {
   bumper: { x: -2.4, z: -7.5, top: 0.6, from: 3, to: -1 },
+  // `present-a-cube`'s lid reaches 0.5707 m, drawn three times as large; half a metre aside is clear of the crate on it.
+  present: { x: 3.5, z: -4, scale: 3, lid: 0.5707, aside: 0.5, from: 3, to: 1 },
   stack: { center: [-8, 1.9, 0] as Vec3, halfSize: [2.2, 1.9, 0.4] as Vec3, boxes: 15 },
-  opening: { from: [DOORWAY.x, 1, DOORWAY.z + 1.1] as Vec3, to: [DOORWAY.x, 1.9, DOORWAY.z - 1.1] as Vec3 },
-  post: { from: [DOORWAY.x - 0.94, 1, DOORWAY.z + 1.1] as Vec3, to: [DOORWAY.x - 0.94, 1, DOORWAY.z - 1.1] as Vec3 },
 } as const;
 
 /**
  * Physics queries in Play, checked on Begin Play: Line Trace down onto the static Ramp Bumper (Static channel) hits it
- * at its top, Distance 2.4 m; Box Overlap Actors around the Dynamic Stack (Dynamic channel) counts its 15 boxes; the
- * Doorway's imported collisions leave its opening free and hold at a post. It prints a line the scene check requires.
- * Logic only: it draws nothing.
+ * at its top, Distance 2.4 m, and onto the Collision Mesh Present, whose collision came from its file; Box Overlap Actors around the Dynamic Stack (Dynamic channel) counts its 15 boxes. It
+ * prints a line the scene check requires. Logic only: it draws nothing.
  */
 async function saveQueryProbe(ctx: FeatureTestContext): Promise<PlacedClass> {
   const point = (x: number, y: number, z: number) => {
     const [px, py, pz] = zonePoint("physics", [x, y, z]);
     return { x: px, y: py, z: pz };
   };
-  const { bumper, stack, opening, post } = QUERY;
+  const { bumper, present, stack } = QUERY;
   const graph = classGraph({
     actorDefaults: { eventTick: "disabled" },
     nodes: [
@@ -887,6 +882,18 @@ async function saveQueryProbe(ctx: FeatureTestContext): Promise<PlacedClass> {
       gNode("assert-distance", "debug.assertEqual", 760, 0, {
         "default:expected": Math.round((bumper.from - bumper.top) * 100), "default:message": "Line Trace hit the Ramp Bumper at the wrong Distance",
       }),
+      gNode("present-trace", "physics.lineTrace", 240, 600, {
+        "default:start": point(present.x + present.aside, present.from, present.z),
+        "default:end": point(present.x + present.aside, present.to, present.z),
+        "default:channel": "Static",
+        "default:drawDebug": false,
+      }),
+      gNode("present-cm", "math.mul", 500, 900, { "default:b": 100 / m(1) }),
+      gNode("present-rounded", "math.round", 740, 900),
+      gNode("assert-present", "debug.assertEqual", 760, 600, {
+        "default:expected": Math.round((present.from - present.lid * present.scale) * 100),
+        "default:message": "Line Trace did not hit the Collision Mesh Present on the box its file gives its lid",
+      }),
       gNode("overlap", "physics.boxOverlap", 1020, 0, {
         "default:center": point(...stack.center),
         "default:halfSize": { x: m(stack.halfSize[0]), y: m(stack.halfSize[1]), z: m(stack.halfSize[2]) },
@@ -895,36 +902,25 @@ async function saveQueryProbe(ctx: FeatureTestContext): Promise<PlacedClass> {
       gNode("assert-overlap", "debug.assertEqual", 1280, 0, {
         "default:expected": stack.boxes, "default:message": "Box Overlap Actors did not count the Dynamic Stack's boxes",
       }),
-      gNode("opening", "physics.lineTrace", 1540, 0, {
-        "default:start": point(...opening.from), "default:end": point(...opening.to), "default:channel": "Static", "default:drawDebug": false,
-      }),
-      gNode("opening-free", "boolean.not", 1540, 400),
-      gNode("assert-opening", "debug.assert", 1800, 0, { "default:message": "The Doorway's collisions close its opening" }),
-      gNode("post", "physics.lineTrace", 2060, 0, {
-        "default:start": point(...post.from), "default:end": point(...post.to), "default:channel": "Static", "default:drawDebug": false,
-      }),
-      gNode("assert-post", "debug.assert", 2320, 0, { "default:message": "Line Trace missed the Doorway's post" }),
-      printString("heard", 2580, 0, `FT_PhysQueryProbe traced the Ramp Bumper, overlapped ${stack.boxes} stack boxes and looked through the Doorway`),
+      printString("heard", 1540, 0, `FT_PhysQueryProbe traced the Ramp Bumper and overlapped ${stack.boxes} stack boxes`),
     ],
     edges: [
       gExec("begin", "trace"),
       gExec("trace", "assert-hit"),
       gExec("assert-hit", "assert-distance"),
-      gExec("assert-distance", "overlap"),
+      gExec("assert-distance", "present-trace"),
+      gExec("present-trace", "assert-present"),
+      gExec("assert-present", "overlap"),
       gExec("overlap", "assert-overlap"),
-      gExec("assert-overlap", "opening"),
-      gExec("opening", "assert-opening"),
-      gExec("assert-opening", "post"),
-      gExec("post", "assert-post"),
-      gExec("assert-post", "heard"),
+      gExec("assert-overlap", "heard"),
       gWire("trace", "hit", "assert-hit", "condition"),
       gWire("trace", "distance", "distance-cm", "a"),
       gWire("distance-cm", "out", "distance-rounded", "in"),
       gWire("distance-rounded", "out", "assert-distance", "actual"),
+      gWire("present-trace", "distance", "present-cm", "a"),
+      gWire("present-cm", "out", "present-rounded", "in"),
+      gWire("present-rounded", "out", "assert-present", "actual"),
       gWire("overlap", "count", "assert-overlap", "actual"),
-      gWire("opening", "hit", "opening-free", "in"),
-      gWire("opening-free", "out", "assert-opening", "condition"),
-      gWire("post", "hit", "assert-post", "condition"),
     ],
   });
   const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysQueryProbe", parentClass: "Actor", graph });
@@ -991,6 +987,19 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
     shape: { kind: "box", halfExtents: v3(0.4, 0.4, 0.4) },
     visuals: [visual("ft-phys-axis-lock-mesh", "box", { scale: fit(0.8), materialGuid: palette.emissive })],
     body: { lockPositionY: true, lockRotationX: true, lockRotationZ: true },
+    collider: { layer: LAYER.dynamic },
+  }));
+
+  // Collision from the file: the present's meshes named UBX_ are its box Colliders; a dynamic crate lands on the lid.
+  const { present } = QUERY;
+  label("collision-mesh", present.x, present.z, "Collision Meshes");
+  add(actor("ft-phys-present", "Collision Mesh Present", tf(at(present.x, 0, present.z), { scale: [present.scale, present.scale, present.scale] }), [
+    meshComp("ft-phys-present-mesh", "box", { collision: "simple", assetGuid: requireRef(ctx.assets.collisionPresent, "the collision present Model") }),
+  ]));
+  add(rigidActor("ft-phys-present-crate", "Present Crate", tf(at(present.x, 2.4, present.z)), {
+    motion: "dynamic",
+    shape: { kind: "box", halfExtents: v3(0.2, 0.2, 0.2) },
+    visuals: [visual("ft-phys-present-crate-mesh", "box", { scale: fit(0.4), materialGuid: palette.instance })],
     collider: { layer: LAYER.dynamic },
   }));
 
@@ -1140,18 +1149,6 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
         body: { mass: 0.5 },
       }));
   }
-
-  // A Model whose file brings its own collisions (`addDoorwayCollisions`): one ball rolls down a ramp and through the
-  // doorway to a stop, which a hull around the whole Model would not let it, and one lies on the lintel.
-  const { x, z, scale } = DOORWAY;
-  label("doorway", x, z, "Imported Collision");
-  add(actor("ft-phys-doorway", "Doorway", tf(at(x, 0, z - 0.5 * scale), { scale: [scale, scale, scale] }), [
-    meshComp("ft-phys-doorway-mesh", "box", { collision: "simple", assetGuid: requireRef(ctx.assets.models["cabin-doorway"], "the doorway Model") }),
-  ]));
-  add(staticBlock("ft-phys-doorway-ramp", "Doorway Ramp", at(x, 0.43, z + 2.4), [1.2, 0.1, 2.4], { rotationDeg: [-20, 0, 0], materialGuid: palette.surface }));
-  add(ball("ft-phys-doorway-ball", "Doorway Ball", at(x, 1.1, z + 3), 0.35, { materialGuid: palette.emissive }));
-  add(staticBlock("ft-phys-doorway-stop", "Doorway Stop", at(x, 0.15, z - 2.6), [1.6, 0.3, 0.2]));
-  add(ball("ft-phys-doorway-lintel-ball", "Lintel Ball", at(x, 3.2, z), 0.3, { materialGuid: palette.instance }));
 }
 
 // ---------------------------------------------------------------------------

@@ -45,6 +45,10 @@ describe("shadow settings", () => {
     });
     expect(result.limits).toEqual([]);
   });
+  it("keeps the shadow distance between a metre and a thousand kilometres of world units", () => {
+    expect([-5, 1, 99, 100, 350, 100_000_000, 1e12].map((distance) => normalizeShadowOverrides({ distance }).distance))
+      .toEqual([100, 100, 100, 100, 350, 100_000_000, 100_000_000]);
+  });
   it("snaps map sizes up to a power of two, the sun's to at most 8192 and a local light's to at most 4096", () => {
     expect([
       normalizeShadowOverrides({ mapSize: 8192, localMapSize: 8192 }),
