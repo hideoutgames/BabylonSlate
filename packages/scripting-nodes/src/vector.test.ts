@@ -236,6 +236,41 @@ describe("vector nodes", () => {
     expect(samples).toBe(3);
   });
 
+  it.each([["length", "text"], ["text", "length"]])("a random Vector3 read as components by one node and whole by another is one value (%s first)", (first, second) => {
+    const registry = createDefaultNodeRegistry();
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "random", "math.random"),
+        node(registry, "make", "vector.make3"),
+        node(registry, "length", "vector.length3"),
+        node(registry, "text", "literal.toStringVec3"),
+        node(registry, "concat", "string.concat"),
+        node(registry, "log", "debug.log"),
+      ],
+      edges: [
+        edge("e1", "begin", "execOut", "log", "execIn"),
+        edge("e2", "random", "out", "make", "x"),
+        edge("e3", "make", "out", "length", "v"),
+        edge("e4", "make", "out", "text", "in"),
+        edge("e5", first, "out", "concat", "a"),
+        edge("e6", second, "out", "concat", "b"),
+        edge("e7", "concat", "out", "log", "message"),
+      ],
+    };
+    let samples = 0;
+    const seen: unknown[] = [];
+    (loadModule(compileGraph(graph, { assetGuid: "a", registry }).source).onBeginPlay as (ctx: unknown) => void)({
+      random: { float: () => (samples += 1) },
+      formatValue: (value: unknown) => { seen.push(value); return ""; },
+      log: () => {},
+    });
+    expect(samples).toBe(1);
+    expect(seen).toContainEqual({ x: 1, y: 0, z: 0 });
+  });
+
   it("Break Vector3 reads its input once per statement for all of its outputs", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
