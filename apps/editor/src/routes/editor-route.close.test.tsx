@@ -50,6 +50,7 @@ const state = vi.hoisted(() => ({
   }),
   openDocument: vi.fn<(ref: DocumentRef) => Promise<void>>(async () => {}),
   confirmExclusiveSceneOpen: vi.fn<(mode: "save" | "discard") => Promise<void>>(async () => {}),
+  dropSearchResult: vi.fn(),
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
@@ -117,6 +118,7 @@ vi.mock("../context/material-render-control-context", () => ({
 }));
 vi.mock("../context/project-search-context", () => ({
   ProjectSearchProvider: ({ children }: { children: ReactNode }) => children,
+  useProjectSearch: () => ({ dropSearchResult: state.dropSearchResult }),
 }));
 vi.mock("../components/component-gallery", () => ({
   ComponentGallery: () => null,
@@ -185,6 +187,7 @@ beforeEach(() => {
   state.setAutoSavePaused.mockClear();
   state.pendingExclusiveScene = null;
   state.cancelExclusiveSceneOpen.mockClear();
+  state.dropSearchResult.mockClear();
   state.openDocument.mockClear();
   state.confirmExclusiveSceneOpen.mockClear();
 });
@@ -560,6 +563,17 @@ describe("exclusive Scene open", () => {
     rerender(<EditorRoute />);
     await waitFor(() => expect(screen.queryByTestId("dirty-close-dialog")).toBeNull());
     expect(state.setAutoSavePaused).toHaveBeenLastCalledWith(false);
+  });
+
+  it("forgets the search result the Scene was opened for when it is cancelled, not when it goes ahead", () => {
+    state.pendingExclusiveScene = createDocumentRef("scene", "assets/Level.scene.hasset");
+    render(<EditorRoute />);
+    fireEvent.click(screen.getByTestId("dirty-discard"));
+    expect(state.confirmExclusiveSceneOpen).toHaveBeenCalledExactlyOnceWith("discard");
+    expect(state.dropSearchResult).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("dirty-cancel"));
+    expect(state.dropSearchResult).toHaveBeenCalledOnce();
+    expect(state.cancelExclusiveSceneOpen).toHaveBeenCalledOnce();
   });
 });
 

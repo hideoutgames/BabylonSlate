@@ -22,6 +22,10 @@ const state = vi.hoisted(() => ({
   mounted: null as Set<string> | null,
   passthrough: ({ children }: { children: ReactNode }) => children,
   selectComponent: vi.fn(),
+  selectMember: vi.fn(),
+  setSceneMode: vi.fn(),
+  searchTarget: null as import("@haptic/assets").SearchOpenTarget | null,
+  clearSearchTarget: vi.fn(() => { state.searchTarget = null; }),
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => {
@@ -35,6 +39,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     sourceControl: { enabled: false, lockPrompt: [] },
     registerDockviewApi: () => {},
     captureLayoutForId: () => {},
+    setSceneMode: state.setSceneMode,
     unregisterDockviewApi: () => {},
   };
 }));
@@ -58,9 +63,10 @@ vi.mock("../context/prefab-editing-context", () => ({
 }));
 vi.mock("../context/graph-editing-context", () => ({
   GraphEditingProvider: state.passthrough,
+  useGraphEditing: () => ({ setSelectedMemberId: state.selectMember }),
 }));
 vi.mock("../context/project-search-context", () => ({
-  useProjectSearch: () => ({ pendingTarget: null, clearPendingTarget: () => {} }),
+  useProjectSearch: () => ({ pendingTarget: state.searchTarget, clearPendingTarget: state.clearSearchTarget }),
 }));
 vi.mock("../shell/dockview-shell", () => ({
   DockviewShell: () => <ViewProbe />,
@@ -152,10 +158,43 @@ const heroId = documentId({ kind: "graph", path: HERO });
 beforeEach(() => {
   state.service = new DocumentService();
   state.mounted = null;
+  state.searchTarget = null;
+  vi.clearAllMocks();
 });
 
 afterEach(() => {
   cleanup();
+});
+
+describe("a search result in a script", () => {
+  const LEVEL = "assets/Level.scene.hasset", levelId = documentId({ kind: "scene", path: LEVEL });
+
+  it("waits for its Scene to open, which then shows it in Script mode", async () => {
+    await open("graph", HERO);
+    state.searchTarget = { kind: "member", graphPath: LEVEL, graphType: "Scene", memberId: "lives" };
+    const { rerender } = render(editor());
+    expect(state.clearSearchTarget).not.toHaveBeenCalled();
+
+    await open("scene", LEVEL);
+    rerender(editor());
+    expect(state.setSceneMode).toHaveBeenCalledExactlyOnceWith(levelId, "script");
+    expect(state.selectMember).toHaveBeenCalledExactlyOnceWith("lives");
+    expect(state.clearSearchTarget).toHaveBeenCalledOnce();
+  });
+
+  it("selects no member for a node, and changes no mode for a Class", async () => {
+    await open("scene", LEVEL);
+    state.searchTarget = { kind: "graph-node", graphPath: LEVEL, graphType: "Scene", nodeId: "set" };
+    const { rerender } = render(editor());
+    expect(state.setSceneMode).toHaveBeenCalledExactlyOnceWith(levelId, "script");
+    expect(state.selectMember).not.toHaveBeenCalled();
+
+    await open("graph", HERO);
+    state.searchTarget = { kind: "member", graphPath: HERO, graphType: "Class", memberId: "lives" };
+    rerender(editor());
+    expect(state.selectMember).toHaveBeenCalledExactlyOnceWith("lives");
+    expect(state.setSceneMode).toHaveBeenCalledOnce();
+  });
 });
 
 describe("document view state across workspace remounts", () => {

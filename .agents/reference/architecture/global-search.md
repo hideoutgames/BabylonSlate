@@ -30,7 +30,7 @@ The asset registry is header-only and must never open payloads to scan a project
 | `graph-node` | The script's Event Graph `nodes[]` and every `functionGraphs[*].nodes[]`: the title its canvas shows (`displayNodeTitle`), then type, id, catalog title, short string properties; the description names the function that holds it | The script + focus node (the Graph panel opens the function tab that owns it, `graphOwningNode`) |
 | `class` | Class headers + catalog engine class ids | Class graph tab; catalog-only ids are informational |
 
-A script target's `graphType` picks the tab: `Class` its own, `Scene` and `SceneLayer` theirs in Script mode (`opensScriptMode`).
+A script target's `graphType` picks the tab: `Class` its own, `Scene` and `SceneLayer` theirs in Script mode (`opensScriptMode`). The opened document sets the mode and selects the member (`PendingScriptSearchFocus`), so a Scene that opens only after the unsaved-changes prompt does both; Cancel there forgets the result (`dropSearchResult`). A Class an extension declares (`isExtensionGeneratedRootId`) is listed by name alone: it has no tab.
 
 Navigation reuses existing APIs (`openDocument` / `setActiveDocument`, `selectActor`, `setSelectedMemberId`, `setFocusDiagnostic`, `setSceneMode`, Content Browser folder + tile selection); do not add parallel open paths.
 

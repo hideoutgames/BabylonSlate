@@ -34,6 +34,8 @@ interface ProjectSearchContextValue {
   cancelSearchRebuild: () => void;
   pendingTarget: SearchOpenTarget | null;
   clearPendingTarget: () => void;
+  /** Forgets a result whose Scene the user did not open after all (Cancel at the unsaved Scene's prompt). */
+  dropSearchResult: () => void;
   openSearchResult: (entry: SearchEntry) => Promise<void>;
   /** Shows the Content Browser with the asset selected in its folder, even one that opens as a document. */
   revealAsset: (guid: string, path: string) => void;
@@ -44,7 +46,7 @@ const ProjectSearchContext = createContext<ProjectSearchContextValue | null>(
 );
 
 export function ProjectSearchProvider({ children }: { children: ReactNode }) {
-  const { openDocument, setActiveDocument, setSceneMode, getOpenDocuments } = useDocumentActions();
+  const { openDocument, setActiveDocument, getOpenDocuments } = useDocumentActions();
   const { searchIndex, assetRegistry } = useRegistryState();
   const { setFocusDiagnostic } = useValidation();
   const [pendingTarget, setPendingTarget] = useState<SearchOpenTarget | null>(
@@ -55,7 +57,7 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
   const generationRef = useRef(0);
   // Rebuilds start from events; read the index and registry as of the last
   // commit and the open documents live, so edits need not re-render this.
-  const latest = { searchIndex, assetRegistry, getOpenDocuments };
+  const latest = { searchIndex, assetRegistry, getOpenDocuments, pendingTarget };
   const latestRef = useRef(latest);
   useLayoutEffect(() => {
     latestRef.current = latest;
@@ -114,14 +116,19 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
     setPendingTarget(null);
   }, []);
 
+  const dropSearchResult = useCallback(() => {
+    if (!latestRef.current.pendingTarget) return;
+    setPendingTarget(null);
+    setFocusDiagnostic(null);
+  }, [setFocusDiagnostic]);
+
   const openSearchResult = useCallback(
     async (entry: SearchEntry) => {
       const dest = documentOpenForTarget(entry.target);
-      const actorId = sceneFocusActorId(entry.target);
-      const reveal = revealAssetFromTarget(entry.target);
-      if (actorId || reveal || scriptFocusMemberId(entry.target)) {
-        setPendingTarget(entry.target);
-      }
+      // The opened document takes what it selects or shows; a Scene may open only once an unsaved one is dealt with.
+      const pending = sceneFocusActorId(entry.target) || revealAssetFromTarget(entry.target) ||
+        scriptFocusMemberId(entry.target) || opensScriptMode(entry.target);
+      setPendingTarget(pending ? entry.target : null);
 
       if (dest.kind !== "content-browser") {
         const id = documentId({ kind: dest.kind, path: dest.path });
@@ -146,13 +153,12 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
             label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
           });
         }
-        if (opensScriptMode(entry.target)) setSceneMode(id, "script");
         return;
       }
 
       setActiveDocument(CONTENT_BROWSER_ID);
     },
-    [getOpenDocuments, openDocument, setActiveDocument, setFocusDiagnostic, setSceneMode],
+    [getOpenDocuments, openDocument, setActiveDocument, setFocusDiagnostic],
   );
 
   const revealAsset = useCallback((guid: string, path: string) => {
@@ -169,6 +175,7 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       cancelSearchRebuild,
       pendingTarget,
       clearPendingTarget,
+      dropSearchResult,
       openSearchResult,
       revealAsset,
     }),
@@ -176,6 +183,7 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       beginSearchRebuild,
       cancelSearchRebuild,
       clearPendingTarget,
+      dropSearchResult,
       openSearchResult,
       revealAsset,
       pendingTarget,

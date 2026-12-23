@@ -47,7 +47,7 @@ import { AnimationEditingProvider } from "../context/animation-editing-context";
 import { SkeletonEditingProvider } from "../context/skeleton-editing-context";
 import { TracePlaybackProvider } from "../context/trace-playback-context";
 import { ModelColliderSessionProvider } from "../context/model-collider-session";
-import { sceneFocusActorId } from "../lib/search-navigation";
+import { opensScriptMode, sceneFocusActorId, scriptFocusMemberId } from "../lib/search-navigation";
 import { useDocumentFocusRequest } from "../lib/document-focus-request";
 import {
   useDocumentWorkingSet,
@@ -106,15 +106,18 @@ function PendingSceneSearchFocus({ scenePath }: { scenePath: string }) {
   return null;
 }
 
-/** Selects the function, variable or Event Dispatcher a search result named in this document's script. */
-function PendingMemberSearchFocus({ path }: { path: string }) {
+/** Shows what a search result named in this document's script: a Scene's in Script mode, a member without a node selected. */
+function PendingScriptSearchFocus({ documentId, path }: { documentId: string; path: string }) {
   const { pendingTarget, clearPendingTarget } = useProjectSearch();
+  const { setSceneMode } = useDocumentActions();
   const { setSelectedMemberId } = useGraphEditing();
   useEffect(() => {
-    if (pendingTarget?.kind !== "member" || pendingTarget.graphPath !== path) return;
-    setSelectedMemberId(pendingTarget.memberId);
+    if ((pendingTarget?.kind !== "member" && pendingTarget?.kind !== "graph-node") || pendingTarget.graphPath !== path) return;
+    if (opensScriptMode(pendingTarget)) setSceneMode(documentId, "script");
+    const memberId = scriptFocusMemberId(pendingTarget);
+    if (memberId) setSelectedMemberId(memberId);
     clearPendingTarget();
-  }, [clearPendingTarget, path, pendingTarget, setSelectedMemberId]);
+  }, [clearPendingTarget, documentId, path, pendingTarget, setSceneMode, setSelectedMemberId]);
   return null;
 }
 
@@ -903,7 +906,7 @@ export function DocumentWorkspace() {
               {doc.ref.kind === "scene" || doc.ref.kind === "scene-layer" ? (
                 <PendingSceneSearchFocus scenePath={doc.ref.path} />
               ) : null}
-              <PendingMemberSearchFocus path={doc.ref.path} />
+              <PendingScriptSearchFocus documentId={id} path={doc.ref.path} />
               <DiagnosticSelection documentId={id} kind={doc.ref.kind} />
               <DocumentShell
                 id={id}

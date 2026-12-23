@@ -1,6 +1,7 @@
 import { assetTypeLabel, displayNodeTitle, type ProjectStorage } from "@haptic/core";
 import { readStoredAssetDocument, type AssetDocument } from "./asset-document";
 import type { BlobStore } from "./blob-store";
+import { isExtensionGeneratedRootId } from "./content-root";
 import type { AssetRegistry, IndexedAsset } from "./registry";
 
 export const DEFAULT_SEARCH_LIMIT = 80;
@@ -438,9 +439,9 @@ export class ProjectSearchIndex {
   }
 }
 
-/** Header-only assets (placeholders, unresolved, non-document types) have no chunk to read. */
+/** Header-only assets (placeholders, unresolved, non-document types) have no chunk to read, and an extension's generated Classes no graph to open. */
 function readsDocument(asset: IndexedAsset): boolean {
-  if (asset.placeholder || asset.header.type === "Unresolved") return false;
+  if (asset.placeholder || asset.header.type === "Unresolved" || isExtensionGeneratedRootId(asset.rootId)) return false;
   return DOCUMENT_TYPES.has(asset.header.type);
 }
 

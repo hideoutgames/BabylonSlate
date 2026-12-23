@@ -43,7 +43,7 @@ import { useEditorCameraLayoutWrites } from "../lib/use-editor-camera-layout-wri
 import { PlayProvider, usePlay } from "../context/play-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { DocumentationProvider } from "../context/documentation-provider";
-import { ProjectSearchProvider } from "../context/project-search-context";
+import { ProjectSearchProvider, useProjectSearch } from "../context/project-search-context";
 import { ValidationProvider } from "../context/validation-context";
 import { MaterialRenderControlProvider } from "../context/material-render-control-context";
 import { EditorUtilityRuntime } from "../components/editor-utility-runtime";
@@ -270,6 +270,7 @@ function RecoveryDialog() {
 function EditorChromeAndPrompts() {
   const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
   const { pendingExclusiveScene, externalChangePrompt } = useEditorShellState();
+  const { dropSearchResult } = useProjectSearch();
   const {
     setAutoSavePaused,
     closeProject,
@@ -494,6 +495,7 @@ function EditorChromeAndPrompts() {
           if (projectClosePrompt) answerOtherTab("kept");
           setProjectClosePrompt(false);
           setPendingTabClose(null);
+          if (pendingExclusiveScene) dropSearchResult();
           cancelExclusiveSceneOpen();
         }}
         onDiscard={() => {

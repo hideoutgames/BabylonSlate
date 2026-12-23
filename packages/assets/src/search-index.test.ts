@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { encodeAssetDocument } from "./asset-document";
 import { encodeHasset } from "./hasset";
-import { projectContentRoot } from "./content-root";
+import { extensionGeneratedContentRootId, projectContentRoot } from "./content-root";
 import { AssetRegistry, type IndexedAsset } from "./registry";
 import { ProjectSearchIndex } from "./search-index";
 
@@ -536,6 +536,26 @@ describe("ProjectSearchIndex", () => {
     await index.rebuild(registry);
     const hits = index.query("StarterActor");
     expect(hits.some((hit) => hit.label === "StarterActor")).toBe(true);
+  });
+
+  it("lists a Class an extension declares by name, without the graph and members it has no tab for", async () => {
+    const storage = await createStorage(), extension = await createStorage();
+    await writeDocument(extension, "assets/DialoguePlayer.class.hasset", {
+      guid: "generated-1",
+      type: "Class",
+      name: "DialoguePlayer",
+      payload: {
+        nodes: [{ id: "start", type: "extension.start", data: { title: "Start Dialogue Node" } }],
+        edges: [],
+        members: [{ id: "fn", kind: "function", name: "StartDialogue" }],
+      },
+    });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    await registry.mountRoot({ id: extensionGeneratedContentRootId("guid-1"), kind: "plugin", pathPrefix: "assets", readOnly: true, storage: extension });
+    const index = new ProjectSearchIndex(storage);
+    await index.rebuild(registry);
+    expect(index.query("dialogue").map((hit) => [hit.kind, hit.label])).toEqual([["asset", "DialoguePlayer"], ["class", "DialoguePlayer"]]);
   });
 
   it("reads a Scene's header and document chunk, never its bakes", async () => {
