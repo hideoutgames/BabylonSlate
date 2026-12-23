@@ -1175,40 +1175,43 @@ function dispatcherRowPaletteNodes(
         ...(forwardedElsewhere ? { outOfContext: true } : {}),
       });
     }
-    if (!inEventGraph) continue;
-    const eventName = freeDispatcherEventName(graph, row.name);
-    const eventData = dispatcherEventNodeData(member, eventName);
-    const eventNode: PaletteNode = {
-      id: "flow.event.custom",
-      title: String(eventData.title),
-      category: eventDef.category,
-      pins: eventDef.pins(eventData),
-      pure: eventDef.pure,
-      defaultData: eventData,
-    };
-    const bindData = dispatcherNodeData(member, "bind", spawn);
-    nodes.push({
-      id: `${DISPATCHER_NODE_TYPE_IDS.bind}:assign:${row.classId}:${row.name}`,
-      nodeType: DISPATCHER_NODE_TYPE_IDS.bind,
-      title: `Assign ${row.name}`,
-      description: `Adds Bind Event to ${row.name} and a custom event with its inputs, wired together.`,
-      category: bindDef.category,
-      pins: bindDef.pins(bindData),
-      defaultData: bindData,
-      memberOfClassId: row.classId,
-      ...(forwardedElsewhere ? { outOfContext: true } : {}),
-      bundle: {
-        nodes: [{ key: "event", node: eventNode, offset: { x: -40, y: 200 } }],
-        edges: [{ source: "event", sourceHandle: OUTPUT_DELEGATE_PIN_ID, target: "main", targetHandle: "event" }],
-      },
-    });
+    // A custom event, so Assign too, belongs to the event graph; a function binds with Create Event.
+    let eventNode: PaletteNode | null = null;
+    if (inEventGraph) {
+      const eventName = freeDispatcherEventName(graph, row.name);
+      const eventData = dispatcherEventNodeData(member, eventName);
+      eventNode = {
+        id: "flow.event.custom",
+        title: String(eventData.title),
+        category: eventDef.category,
+        pins: eventDef.pins(eventData),
+        pure: eventDef.pure,
+        defaultData: eventData,
+      };
+      const bindData = dispatcherNodeData(member, "bind", spawn);
+      nodes.push({
+        id: `${DISPATCHER_NODE_TYPE_IDS.bind}:assign:${row.classId}:${row.name}`,
+        nodeType: DISPATCHER_NODE_TYPE_IDS.bind,
+        title: `Assign ${row.name}`,
+        description: `Adds Bind Event to ${row.name} and a custom event with its inputs, wired together.`,
+        category: bindDef.category,
+        pins: bindDef.pins(bindData),
+        defaultData: bindData,
+        memberOfClassId: row.classId,
+        ...(forwardedElsewhere ? { outOfContext: true } : {}),
+        bundle: {
+          nodes: [{ key: "event", node: eventNode, offset: { x: -40, y: 200 } }],
+          edges: [{ source: "event", sourceHandle: OUTPUT_DELEGATE_PIN_ID, target: "main", targetHandle: "event" }],
+        },
+      });
+    }
     // From a dragged delegate pin only: a matching custom event, or Create Event for one.
     // The row names the action; the event it adds is named after the dispatcher. A default actor's forwarded event
     // gets none on another actor, nor on Self when it passes nothing: these rows (one per default actor class and
     // event) would fill every delegate drag of a matching signature, and a custom event without outputs fits every
     // delegate input; Assign and the plain custom event cover them.
     if (forwardedElsewhere || (row.forwarded && row.pins.length === 0)) continue;
-    nodes.push({
+    if (eventNode) nodes.push({
       ...eventNode,
       id: `flow.event.custom:for:${row.classId}:${row.name}`,
       nodeType: "flow.event.custom",

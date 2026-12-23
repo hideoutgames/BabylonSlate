@@ -224,9 +224,14 @@ describe("Event Dispatcher Add Node rows", () => {
     expect(addEvent(taken)).toMatchObject({ nodeTitle: "Event On Damaged_2", defaultData: { name: "On Damaged_2" } });
   });
 
-  it("leave out rows that add a custom event inside a function", () => {
-    const titles = palette({ classId: "Enemy", graph: enemy(), activeFunctionId: "fn" }).map((row) => row.title);
-    expect(titles).toEqual(["Call On Damaged", "Bind Event to On Damaged", "Unbind Event From On Damaged", "Unbind All Events From On Damaged"]);
+  it("leave out rows that add a custom event inside a function, which binds with Create Event from a dragged Event pin", () => {
+    const rows = palette({ classId: "Enemy", graph: enemy(), activeFunctionId: "fn" });
+    expect(rows.filter((row) => !row.outOfContext).map((row) => row.title))
+      .toEqual(["Call On Damaged", "Bind Event to On Damaged", "Unbind Event From On Damaged", "Unbind All Events From On Damaged"]);
+    expect(rows.filter((row) => row.outOfContext)).toEqual([expect.objectContaining({
+      title: "Create Event for On Damaged", nodeType: "flow.delegate.create", dragConnectPinIds: ["event"],
+      defaultData: expect.objectContaining({ implicitSelf: true }),
+    })]);
   });
 });
 
