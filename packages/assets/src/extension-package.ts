@@ -4,6 +4,7 @@ import { encodeProjectZip, isGitRepositoryEntry, readPackageTree, readProjectTre
 import { discoverEngineExtensions, discoverProjectExtensions, type ExtensionDescriptor } from "./extension-host";
 import { decodeExtensionSettings, encodeExtensionSettings, EXTENSIONS_DIR, EXTENSION_MANIFEST_FILE, EXTENSION_MANIFEST_MAX_BYTES, isExtensionCodePath, isExtensionPackagePath, type ExtensionSettings } from "./extension-settings";
 import { readHassetHeader } from "./hasset";
+import { importPackageFolder } from "./package-folder-import";
 import { isZipArchive } from "./importers/zip-import";
 
 const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
@@ -244,18 +245,18 @@ function assetGuidOf(file: ProjectTreeFile): string | null {
  * path. Every other asset stays, as nothing records which ones a former version of the package brought and which the
  * user added: their paths in the content folder are returned.
  */
-async function clearReplacedFiles(storage: ProjectStorage, folderPath: string, installed: ProjectTreeFile[], incoming: ProjectTreeFile[]): Promise<string[]> {
+async function clearReplacedFiles(storage: ProjectStorage, folderPath: string, incoming: ProjectTreeFile[]): Promise<string[]> {
   for (const entry of await storage.readdir(folderPath)) {
     if (entry.name !== "assets" && !isGitRepositoryEntry(entry.name)) await storage.remove(`${folderPath}/${entry.name}`);
   }
   const content = `${folderPath}/assets/`;
+  const installed = (await storage.exists(`${folderPath}/assets`)) ? await readProjectTree(storage, `${folderPath}/assets`) : [];
   const paths = new Map(incoming.map((file) => [`${folderPath}/${file.path}`.toLowerCase(), `${folderPath}/${file.path}`]));
   const guids = new Set(incoming.flatMap((file) => assetGuidOf(file) ?? []));
   const present = new Set(installed.map((file) => file.path));
   const kept: string[] = [];
   for (const file of installed) {
     const { path } = file;
-    if (!path.startsWith(content)) continue;
     const incomingPath = paths.get(path.toLowerCase());
     if (incomingPath === path) continue;
     const guid = assetGuidOf(file);
@@ -283,9 +284,7 @@ export async function applyExtensionImport(
   if (plan.kind === "conflict" && !plan.replace) throw new Error("Extension import conflict was not replaced.");
   const folderPath = `${EXTENSIONS_DIR}/${plan.folderName}`;
   const replace = plan.kind === "update" || plan.kind === "conflict";
-  const exists = await storage.exists(folderPath);
-  if (exists && !replace) throw new Error("The Extension folder already exists.");
-  const backup = exists ? await readProjectTree(storage, folderPath) : [];
+  if (!replace && (await storage.exists(folderPath))) throw new Error("The Extension folder already exists.");
   const settings = plan.kind === "remap-extension" ? {
     ...checked.settings,
     extensionGuid: plan.nextGuid,
@@ -298,16 +297,17 @@ export async function applyExtensionImport(
     ? { ...file, data: encodeExtensionSettings(settings) }
     : file);
   let keptAssets: string[] = [];
-  try {
-    if (exists) keptAssets = await clearReplacedFiles(storage, folderPath, backup, files);
-    await writeExtensionFiles(storage, folderPath, files);
-  } catch (error) {
-    if (await storage.exists(folderPath)) await storage.remove(folderPath);
-    if (exists) await writeProjectTree(storage, backup);
-    throw error;
-  }
-  const descriptor = (await discoverProjectExtensions(storage)).find((extension) => extension.folderName === plan.folderName);
-  if (!descriptor) throw new Error("Extension import did not produce a descriptor.");
+  const descriptor = await importPackageFolder(storage, {
+    kind: "extension",
+    folderPath,
+    files,
+    clearReplaced: async () => { keptAssets = await clearReplacedFiles(storage, folderPath, files); },
+    confirm: async () => {
+      const imported = (await discoverProjectExtensions(storage)).find((extension) => extension.folderName === plan.folderName);
+      if (!imported) throw new Error("Extension import did not produce a descriptor.");
+      return imported;
+    },
+  });
   return { descriptor, keptAssets };
 }
 
