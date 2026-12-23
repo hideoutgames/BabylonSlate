@@ -126,6 +126,11 @@ export type SizeLink = Pick<Extract<PropertyRow, { kind: "vector3" }>, "linked" 
 /** One short tooltip sentence: the unit and what an edit writes, by what the selection is sized through. */
 const SIZE_DESCRIPTION = "Drawn size in pixels; editing it sets Scale (Wrap Width and Wrap Height on a 2D Text).";
 const OWN_SIZE_DESCRIPTION = "Drawn size in pixels; editing it sets this element's Width and Height.";
+/**
+ * The Size tooltip of an element with Size to Content on that holds nothing yet: it still has its own size, which its
+ * first child replaces (and with it the Offsets its anchors derive from that size).
+ */
+export const EMPTY_SIZE_TO_CONTENT_DESCRIPTION = "Size to Content replaces this size once the element holds something; turn it off to keep it.";
 const ownSized = (item: OverlaySizeItem) => item.own?.width !== undefined && item.own.height !== undefined;
 const SIZE_AXES = ["W", "H"];
 
@@ -138,6 +143,8 @@ const SIZE_AXES = ["W", "H"];
 export function overlaySizeRow(id: string, items: readonly OverlaySizeItem[], options: {
   status?: { width?: string; height?: string };
   link?: SizeLink;
+  /** A tooltip sentence in place of the row's own, for something about this selection the user needs (`EMPTY_SIZE_TO_CONTENT_DESCRIPTION`). */
+  description?: string;
   write: (edits: ReadonlyArray<OverlaySizeEdit | null>) => void;
 }): PropertyRow {
   const status = options.status ?? {};
@@ -157,7 +164,7 @@ export function overlaySizeRow(id: string, items: readonly OverlaySizeItem[], op
     ? `${status.width}; ${status.height}` : status.width ?? status.height;
   const all = disabledAxes[0] && disabledAxes[1];
   return {
-    kind: "vector3", id, label: "Size", unit: "px", axes: SIZE_AXES, description: items.every(ownSized) ? OWN_SIZE_DESCRIPTION : SIZE_DESCRIPTION,
+    kind: "vector3", id, label: "Size", unit: "px", axes: SIZE_AXES, description: options.description ?? (items.every(ownSized) ? OWN_SIZE_DESCRIPTION : SIZE_DESCRIPTION),
     value: first, mixed: mixedAxes.some(Boolean), mixedAxes,
     // Reset gives every element its natural size, each its own.
     ...(all ? { disabled: true } : { defaultValue }),

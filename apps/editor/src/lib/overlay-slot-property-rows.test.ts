@@ -219,6 +219,24 @@ describe("transform groups", () => {
     }
   });
 
+  it("say on an empty Size to Content element's Size that its content will replace it, and not once it holds content or the setting is off", () => {
+    const note = "Size to Content replaces this size once the element holds something; turn it off to keep it.";
+    const fit = createActor("fit", "fit", { classId: "SceneLayerActor", components: [{ id: "panel", classId: "2DPanelComponent", properties: { layoutContainer: { sizeToContent: true } } }] });
+    const fixed = surface("fixed", null);
+    const child = createActor("child", "child", { classId: "SceneLayerActor", parentId: "fit", components: [{ id: "box", classId: "2DVerticalBoxComponent", properties: {} }] });
+    const size = (actor: SerializedActor, all: SerializedActor[]) =>
+      row(overlayTransformGroups(transform(actor), [actor], (id) => all.find((entry) => entry.id === id), overlayLaidOut(all, {})).transform, "actor-size");
+    // Empty, it keeps its own editable Size, with the note as its tooltip.
+    expect(size(fit, [fit])).toMatchObject({ kind: "vector3", value: [100, 100, 0], description: note });
+    expect(size(fit, [fit])).not.toHaveProperty("disabled");
+    // Size to Content off: the ordinary Size tooltip.
+    expect(size(fixed, [fixed]).description).toBe("Drawn size in pixels; editing it sets Scale (Wrap Width and Wrap Height on a 2D Text).");
+    // Holding a 400 x 400 box, its content sets the size: the row is disabled and says what sets it instead.
+    const held = size(fit, [fit, child]);
+    expect(held).toMatchObject({ disabled: true, status: "Size to Content sets the size", value: [400, 400, 0] });
+    expect(held.description).not.toBe(note);
+  });
+
   it("keep slotted actors' stored X and Y when a mixed selection's Position is edited", () => {
     const doc = document();
     const moved = (actor: SerializedActor) => ({ ...actor, transform: { ...actor.transform, position: [5, 6, 2] as [number, number, number] } });

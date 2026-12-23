@@ -39,7 +39,7 @@ import {
 import { humanizePropertyLabel, type AlignmentOption, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { OverlayLaidOut } from "./overlay-laid-out";
 import {
-  overlayComponentSizeCandidate, overlaySizeCandidate, overlaySizeDrivable, overlaySizeItem, overlaySizeRow, overlaySizeOwner, pendingOverlaySizeRow,
+  EMPTY_SIZE_TO_CONTENT_DESCRIPTION, overlayComponentSizeCandidate, overlaySizeCandidate, overlaySizeDrivable, overlaySizeItem, overlaySizeRow, overlaySizeOwner, pendingOverlaySizeRow,
   withOverlaySizeEdit, type OverlaySizeEdit, type OverlaySizeItem, type SizeLink,
 } from "./overlay-size-rows";
 import { LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
@@ -395,14 +395,14 @@ const sizeReason = (status: { width?: string; height?: string }) =>
  * when an editable axis cannot drive an actor's scale (it keeps Scale).
  */
 function actorSizeRow(actors: readonly SerializedActor[], laidOut: OverlayLaidOut | null | undefined, status: { width?: string; height?: string },
-  link: SizeLink | undefined, update: UpdateActors | undefined): PropertyRow | null {
+  link: SizeLink | undefined, update: UpdateActors | undefined, description?: string): PropertyRow | null {
   if (!laidOut) return pendingOverlaySizeRow("actor-size", sizeReason(status));
   const items = actors.map((actor) => overlaySizeItem(laidOut, actor.transform.scale, { actorId: actor.id }, overlaySizeOwner(actor)));
   if (items.some((item) => !item)) return pendingOverlaySizeRow("actor-size", sizeReason(status));
   if (!(status.width && status.height) && !items.every((item) => overlaySizeDrivable(item!))) return null;
   const index = new Map(actors.map((actor, position) => [actor.id, position]));
   return overlaySizeRow("actor-size", items as OverlaySizeItem[], {
-    status, link,
+    status, link, ...(description ? { description } : {}),
     write: (edits) => update?.((actor) => withOverlaySizeEdit(actor, edits[index.get(actor.id) ?? -1])),
   });
 }
@@ -427,7 +427,9 @@ export function overlayTransformGroups(rows: readonly PropertyRow[], actors: rea
   }
   if (!allOverlaySlotted(actors, lookup)) {
     const sized = scale && !slotted && actors.length > 0 && actors.every(overlaySizeCandidate);
-    return { transform: withSize(sized ? actorSizeRow(actors, laidOut, {}, link, update) : null), size: [], zOrder: [] };
+    // Size to Content is on but an actor holds nothing yet: its typed Size lasts only until it does, so the row says so.
+    const emptySized = !!laidOut && actors.some((actor) => asksSizeToContent(actor) && !laidOut.contentSized(actor.id));
+    return { transform: withSize(sized ? actorSizeRow(actors, laidOut, {}, link, update, emptySized ? EMPTY_SIZE_TO_CONTENT_DESCRIPTION : undefined) : null), size: [], zOrder: [] };
   }
   const layoutIds = new Set(["actor-position", "actor-rotation", "actor-scale", "actor-z-order"]);
   const visuals = actors.every((actor) => actor.components.some((component) => isOverlayScaleSizedClass(component.classId)) && overlaySlotParentUsesPadding(actor));
@@ -536,12 +538,15 @@ export function slottedComponentTransformRows(rows: readonly PropertyRow[], comp
   const sized = componentAsksSizeToContent(component) && (laidOut ? laidOut.contentSized(component.id) : true);
   const scale = rows.find((row) => row.id.endsWith("-scale"));
   const id = `${scale?.id.slice(0, -"-scale".length) ?? component.id}-size`;
+  // Size to Content is on but the component holds nothing yet: its typed Size lasts only until it does, so the row says so.
+  const emptySized = !parent && !!laidOut && !sized && componentAsksSizeToContent(component);
   const sizeRow = (status: { width?: string; height?: string }, owner?: SerializedComponent): PropertyRow | null => {
     if (scale?.kind !== "vector3") return null;
     const item = laidOut ? overlaySizeItem(laidOut, component.transform?.scale ?? [1, 1, 1], { actorId: component.id }, owner) : undefined;
     if (!laidOut || !item) return pendingOverlaySizeRow(id, sizeReason(status));
     if (!(status.width && status.height) && !overlaySizeDrivable(item)) return null;
-    return overlaySizeRow(id, [item], { status, link: scaleLinkOf(scale), write: ([edit]) => { if (edit) write?.(edit); } });
+    return overlaySizeRow(id, [item], { status, link: scaleLinkOf(scale), ...(emptySized ? { description: EMPTY_SIZE_TO_CONTENT_DESCRIPTION } : {}),
+      write: ([edit]) => { if (edit) write?.(edit); } });
   };
   if (!parent) {
     if (!overlayComponentSizeCandidate(component, options.layer)) return [...rows];
