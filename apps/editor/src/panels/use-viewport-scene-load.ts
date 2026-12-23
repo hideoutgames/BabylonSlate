@@ -240,14 +240,16 @@ export function useViewportSceneLoad({
   // Unsaved edits of the assets this Scene reads, at any depth (a Material Instance's parent Material, a Tilemap's
   // Tileset), reach it as they are made: the collectors read open tabs over saved files.
   const workingDocuments = useOpenDocumentsOfKinds(VIEWPORT_WORKING_DOCUMENT_KINDS);
+  const defaultFontGuid = projectDocument?.settings.fonts.defaultFontGuid;
+  const assetRoots = useMemo(() => sceneViewportRootGuids(assetScanScene, defaultFontGuid), [assetScanScene, defaultFontGuid]);
   const workingDocumentKey = useMemo(() => {
     void registryEpoch;
-    return viewportWorkingDocumentKey(sceneViewportRootGuids(assetScanScene), assetRegistry?.list() ?? [], workingDocuments);
-  }, [assetRegistry, assetScanScene, registryEpoch, workingDocuments]);
+    return viewportWorkingDocumentKey(assetRoots, assetRegistry?.list() ?? [], workingDocuments);
+  }, [assetRegistry, assetRoots, registryEpoch, workingDocuments]);
   const viewportAssetsKey = useMemo(() => {
     void registryEpoch;
     return JSON.stringify([
-      sceneViewportAssetKey(assetScanScene, assetRegistry?.list() ?? []),
+      sceneViewportAssetKey(assetRoots, assetRegistry?.list() ?? []),
       workingDocumentKey,
       textureLodKey,
       effectsAssetGuidsKey,
@@ -257,7 +259,7 @@ export function useViewportSceneLoad({
     ]);
   }, [
     assetRegistry,
-    assetScanScene,
+    assetRoots,
     discardedTilemaps,
     registryEpoch,
     textureLodKey,

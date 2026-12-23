@@ -135,16 +135,17 @@ export function overlayTextureGuidsFromScene(
   return found;
 }
 
-/** Font guids on 3D Text and overlay 2D Text / 2D Rich Text. */
+/** Font guids on 3D Text and overlay 2D Text / 2D Rich Text, where an empty Font is `defaultFontGuid`. */
 export function playFontGuidsFromScenes(
   scenes: readonly (SerializedScene | null | undefined)[],
+  defaultFontGuid?: string | null,
 ): string[] {
   const found: string[] = [];
   const seen = new Set<string>();
   for (const scene of scenes) {
     for (const guid of [
       ...text3DFontGuidsFromScene(scene),
-      ...text2dFontGuidsFromScene(scene),
+      ...text2dFontGuidsFromScene(scene, defaultFontGuid),
     ]) {
       if (seen.has(guid)) continue;
       seen.add(guid);

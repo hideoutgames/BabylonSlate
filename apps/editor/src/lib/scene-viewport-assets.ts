@@ -26,19 +26,19 @@ export function sceneViewportRequiredAssets(scene: SerializedScene, assets: read
   return result;
 }
 
-/** Match the viewport collectors. Transforms and scene autosaves do not alter
+/** Match the viewport collectors, for the assets `sceneViewportRootGuids` gave. Transforms and scene autosaves do not alter
  * their inputs. Include saved resource revisions for transitive model slots,
  * material functions, fonts and late texture/emission publication. */
-export function sceneViewportAssetKey(scene: SerializedScene | null, assets: readonly IndexedAsset[]): string {
-  return `${JSON.stringify([...sceneViewportRootGuids(scene)].sort())}\n${resourceRevisionKey(assets)}`;
+export function sceneViewportAssetKey(roots: Iterable<string>, assets: readonly IndexedAsset[]): string {
+  return `${JSON.stringify([...roots].sort())}\n${resourceRevisionKey(assets)}`;
 }
 
-/** The assets a viewport showing `scene` reads directly; what they use in turn is their dependency closure. */
-export function sceneViewportRootGuids(scene: SerializedScene | null): Set<string> {
+/** The assets a viewport showing `scene` reads directly; what they use in turn is their dependency closure. A 2D Text without a Font reads `defaultFontGuid`. */
+export function sceneViewportRootGuids(scene: SerializedScene | null, defaultFontGuid?: string | null): Set<string> {
   return new Set([
     ...spriteAssetGuidsFromScene(scene), ...tilemapAssetGuidsFromScene(scene),
     ...modelAssetGuidsFromScene(scene), ...materialGuidsFromScenes([scene]),
-    ...playFontGuidsFromScenes([scene]), ...environmentTextureGuidsFromScenes([scene]),
+    ...playFontGuidsFromScenes([scene], defaultFontGuid), ...environmentTextureGuidsFromScenes([scene]),
     ...postProcessTextureGuidsFromScenes([scene]), ...materialInstanceTextureGuidsFromScenes([scene]), ...skyboxFaceGuidsFromScene(scene),
     ...overlayTextureGuidsFromScene(scene), ...areaEmissionTextureGuids(scene),
   ]);

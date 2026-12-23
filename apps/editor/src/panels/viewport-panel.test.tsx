@@ -1624,6 +1624,50 @@ describe("ViewportPanel engine", () => {
     await waitFor(() => expect(documents.collectPlayAreaEmissions).toHaveBeenCalledTimes(collects + 2));
   });
 
+  describe("assets an edit adds to the open document", () => {
+    const asset = (type: string, guid: string, payload: Record<string, unknown>) => ({
+      rootId: "project", path: `assets/${guid}.hasset`,
+      header: { guid, type, name: guid, version: 1, payload, chunks: [], requiredDependencies: [], optionalDependencies: [], dependencies: [] },
+    });
+    const useAssets = (assets: Array<ReturnType<typeof asset>>) => {
+      const list = assets as unknown as ReturnType<AssetRegistry["list"]>;
+      documents.assetRegistry = { list: () => list, getByGuid: (guid) => list.find((entry) => entry.header.guid === guid) };
+    };
+    const open = (components: SerializedScene["actors"][number]["components"], kind = "scene") => {
+      documents.openDocuments = [{
+        id: "scene:S", ref: { kind, path: "assets/S.scene.hasset", label: "S" },
+        content: { ...createDefaultScene(), actors: [createActor("actor", "Actor", { components })] },
+      }];
+    };
+    /** Opens the panel, and gives back a render after an edit. */
+    const renderReady = async () => {
+      const { rerender } = renderViewport();
+      await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+      return () => rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
+    };
+
+    it.each(["scene", "scene-layer"])("registers the Default Font for a 2D Text without a Font added to an open %s, and the next one chosen", async (kind) => {
+      useAssets(["default-font", "next-font"].map((guid) => asset("Font", guid, { family: guid, fallbackGuids: [] })));
+      const project = createEmptyProject("Fonts");
+      project.settings.fonts.defaultFontGuid = "default-font";
+      documents.projectDocument = project;
+      const collect = documents.collectPlayFontFaceEntries as unknown as ReturnType<typeof vi.fn<(guids: ReadonlySet<string>) => Promise<unknown[]>>>;
+      collect.mockImplementation(async (guids) => [...guids].map((guid) => ({ guid, family: guid, bytes: new ArrayBuffer(4), weight: "400", style: "normal" })));
+      onTestFinished(() => { collect.mockReset().mockResolvedValue([]); });
+      open([], kind);
+      const refresh = await renderReady();
+      expect(handle.registerFonts).toHaveBeenLastCalledWith([]);
+
+      open([{ id: "text", classId: "2DTextComponent", properties: { text: "Hello", fontAssetGuid: null } }], kind);
+      refresh();
+      await waitFor(() => expect(handle.registerFonts).toHaveBeenLastCalledWith([expect.objectContaining({ guid: "default-font" })]));
+
+      documents.projectDocument = { ...project, settings: { ...project.settings, fonts: { ...project.settings.fonts, defaultFontGuid: "next-font" } } };
+      refresh();
+      await waitFor(() => expect(handle.registerFonts).toHaveBeenLastCalledWith([expect.objectContaining({ guid: "next-font" })]));
+    });
+  });
+
   describe("with a value still being typed in the Inspector", () => {
     const pathCount = "property-path-curve-pointCount";
     const live = () => documents.openDocuments[0]!.content as SerializedScene;
