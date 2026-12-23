@@ -10,6 +10,7 @@ export { OwnedRectAreaLight } from "../area-rect-light";
 export { checkedShader } from "../checked-shader";
 export { cullSceneByWhatShows } from "../cull-accuracy";
 export { createDepthTextureTarget } from "../depth-texture-target";
+export { setTileBasedGpu } from "../device-profile";
 export { readEngineDrawCalls } from "../draw-calls";
 export { pendingDriverEffects } from "../driver-compile";
 export { retainFilteredEnvironment } from "../environment-prefilter";

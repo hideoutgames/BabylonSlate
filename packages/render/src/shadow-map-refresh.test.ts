@@ -39,9 +39,11 @@ import { hasMeshLatticeDeformer, setLatticeBinding } from "./lattice-deformer-bi
 import { refreshMeshLatticeDeformer, setMeshLatticeDeformer, type LatticeDeformerConfig } from "./lattice-deformer";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { InternalTexture, InternalTextureSource } from "@babylonjs/core/Materials/Textures/internalTexture";
+import { setTileBasedGpu } from "./device-profile";
 import { followPose, updatePoseBounds } from "./pose-bounds";
 import { skinnedRig, skinnedStrip } from "./skinned-test-fixtures";
 import { ReflectedContent } from "./reflected-content";
+import { writeSceneShadowDebug } from "./shadow-debug";
 import { shadowAtlasDrawCounts, type AtlasCascadedShadowGenerator, type AtlasShadowGenerator } from "./shadow-atlas";
 import { HAPTIC_SHADOW_VIEW_VEC4S, hapticLightBuffer, hapticShadowViews, writeHapticLights } from "./haptic-lights";
 import type { AtlasShadow } from "./shadow-atlas";
@@ -913,13 +915,19 @@ describe("a local light's map where casters changed", () => {
     expect(moved.texels).toBeGreaterThan(2 * FACE);
   });
 
-  it("draws a page that holds its tiles alone whole, whichever face changed: it is cleared, not loaded", async () => {
-    const { beside, spot, controller, frame, generator } = await sharedPage();
+  it("draws a page that holds its tiles alone whole on a tile-based GPU, whichever face changed: it is cleared, not loaded", async () => {
+    const { scene, beside, spot, controller, frame, generator } = await sharedPage();
     spot.dispose();
     controller.sync();
     frame();
     beside.position.y += 0.3;
+    expect(frame()).toMatchObject({ tiles: 1 });
+    setTileBasedGpu(scene.getEngine(), true);
+    beside.position.y += 0.3;
     expect(frame()).toMatchObject({ tiles: generator.tiles.length, texels: generator.tiles.length * FACE });
+    writeSceneShadowDebug(scene, "wholepages", false);
+    beside.position.y += 0.3;
+    expect(frame()).toMatchObject({ tiles: 1 });
   });
 });
 
@@ -1752,8 +1760,9 @@ describe("a sun's cascades where casters changed", () => {
     expect([sun.listed(far), sun.listed(aside)]).toEqual([[false, true], [false, true]]);
     return { ...sun, far, aside, frame };
   }
-  it("redraws a far cascade only where a caster moved while the near one is kept, whose depth the page is loaded for", async () => {
-    const { far, frame } = await farCasters();
+  it.each([true, false])("redraws a far cascade only where a caster moved while the near one is kept, whose depth the page is loaded for (tile-based GPU: %s)", async (tiled) => {
+    const { scene, far, frame } = await farCasters();
+    setTileBasedGpu(scene.getEngine(), tiled);
     far.position.y += 0.3;
     const moved = frame();
     expect(moved).toMatchObject({ tiles: 1, passes: [[far.name]] });
@@ -1762,11 +1771,21 @@ describe("a sun's cascades where casters changed", () => {
     expect(frame()).toEqual({ tiles: 0, texels: 0, passes: [] });
   });
 
-  it("redraws every cascade whole when casters changed in all of them: the page is cleared, not loaded", async () => {
-    const { far, near, frame } = await farCasters();
-    far.position.y += 0.3;
-    near.position.y += 0.3;
-    expect(frame()).toMatchObject({ tiles: 2, texels: 2 * TILE });
+  it("redraws every cascade whole on a tile-based GPU when casters changed in all of them: the page is cleared, not loaded", async () => {
+    const { scene, far, near, frame } = await farCasters();
+    const move = () => {
+      far.position.y += 0.1;
+      near.position.y += 0.1;
+      return frame();
+    };
+    // Another GPU loads nothing: each cascade redraws what moved in it.
+    const parts = move();
+    expect(parts.tiles).toBe(2);
+    expect(parts.texels).toBeLessThan(TILE / 2);
+    setTileBasedGpu(scene.getEngine(), true);
+    expect(move()).toMatchObject({ tiles: 2, texels: 2 * TILE });
+    writeSceneShadowDebug(scene, "wholepages", false);
+    expect(move().texels).toBeLessThan(TILE / 2);
   });
 
   it("redraws every cascade whole for a caster that left in the frame the view stopped: where it stood is not known", async () => {
@@ -2012,9 +2031,10 @@ describe("cutout casters", () => {
     expect([animated.tiles(), animated.tiles(), animated.tiles()]).toEqual([2, 2, 2]);
   });
 
-  it("redraws a cutout cut by Time in the part of each cascade it covers, with the casters there, and every cascade whole once the view or a caster moves", async () => {
+  it("redraws a cutout cut by Time in the part of each cascade it covers, with the casters there, and every cascade whole once the view moves, or on a tile-based GPU a caster", async () => {
     const sun = await cutoutSun(byTime());
     const { scene, camera, map, near, material, controller } = sun;
+    setTileBasedGpu(scene.getEngine(), true);
     const counts = shadowAtlasDrawCounts(scene);
     // Beside the near caster: in both cascades, clear of what it covers in them.
     const aside = MeshBuilder.CreateBox("aside", {}, scene);

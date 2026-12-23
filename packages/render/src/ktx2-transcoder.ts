@@ -90,7 +90,7 @@ const workerDefaults = new WeakMap<Ktx2DecoderRuntimeContainer, number>();
 const SOFTWARE_GL_RENDERER =
   /swiftshader|llvmpipe|softpipe|microsoft basic render|\bsoftware\b/i;
 
-function isSoftwareGlRenderer(renderer: string): boolean {
+export function isSoftwareGlRenderer(renderer: string): boolean {
   return SOFTWARE_GL_RENDERER.test(renderer);
 }
 

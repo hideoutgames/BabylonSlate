@@ -12,8 +12,8 @@
  * loads its colour target instead of starting from a clear (`fullTargetClear`), and an instanced batch uploads its rows
  * and per-instance values at every draw (no `Scene._instanceUploads`). `chain` adds bloom, volumetric lighting, FXAA in
  * place of multisampling and an FSR upscale, and draws the world at half the backbuffer's size, so the chain ends at the view's size and an output copy
- * fills the backbuffer. Both draw instances of one box with a per-instance colour, a translucent caster (which draws no
- * shadow depth) and a lattice-caged box (whose cage the maps track). The spec compares
+ * fills the backbuffer, and redraws shadow maps as on a tile-based GPU (`isTileBasedGpu`). Both draw instances of one box with a
+ * per-instance colour, a translucent caster (which draws no shadow depth) and a lattice-caged box (whose cage the maps track). The spec compares
  * the two runs' frames, capture images and shadow atlas pages (every texel's depth bits) byte for byte, after a still
  * stretch and after casters move and the cage bends and turns, and each run's GL calls and pass structure in one still frame
  * (`GlSignatureRecorder`).
@@ -70,6 +70,7 @@ import { readShadowAtlasPages, type ShadowAtlasPageDigest } from "./shadow-atlas
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { createDefaultTilemapPayload, normalizeTilesetPayload, setTile } from "@haptic/assets";
 import { AtlasCascadedShadowGenerator, AtlasShadowGenerator } from "@haptic/render/editor-proofs";
+import { setTileBasedGpu } from "@haptic/render/editor-proofs";
 import { followPose, skinnedRig, skinnedStrip } from "@haptic/render/editor-proofs";
 import { ShadowMapRefresh } from "@haptic/render/editor-proofs";
 import { hasOwnerNotifiedGeometry } from "@haptic/render/editor-proofs";
@@ -329,6 +330,8 @@ export async function runMainPassExactnessProof(options: {
   document.getElementById("root")!.append(canvas);
   const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, ...largeWorldEngineOptions(options.largeWorld === true) });
   engine.setSize(SIZE, SIZE);
+  // The two ways a shadow map redraws where casters changed: a page whole, as a tile-based GPU does, or only the parts.
+  setTileBasedGpu(engine, options.chain === true);
   const scene = new Scene(engine);
   try {
     scene.clearColor = new Color4(0.05, 0.06, 0.09, 1);

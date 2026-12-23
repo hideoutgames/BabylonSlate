@@ -15,7 +15,7 @@ import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { SHADOW_CAPACITY_PROFILES, UNITS_PER_METRE, type ShadowProfile } from "@haptic/core";
-import { deviceProfile } from "./device-profile";
+import { deviceProfile, isTileBasedGpu } from "./device-profile";
 import { ShadowAtlasAllocator, type ShadowAtlasTile } from "./shadow-atlas-allocator";
 import { recordShadowMapPass, type ShadowTileView } from "./shadow-change-journal";
 import { shadowDebugOff } from "./shadow-debug";
@@ -782,6 +782,14 @@ function drawIntoTiles(
 type Placement = { atlas: Atlas; tiles: ShadowAtlasTile[]; own: ReadonlySet<ShadowAtlasTile> };
 
 /**
+ * Whether a page that can be drawn whole, from a clear, is, though only parts of it changed: a tile-based GPU would load
+ * all of it to draw the parts. Another GPU draws the parts, as `shadowdebug wholepages off` has every one do.
+ */
+function drawsPagesWhole(scene: Scene): boolean {
+  return isTileBasedGpu(scene.getEngine()) && !shadowDebugOff(scene, "wholepages");
+}
+
+/**
  * `mask` with every tile of a page that holds only `placement`'s tiles once one of them is in it, whose `areas` are then
  * all of it: such a page is cleared whole as it is drawn, so a tile-based GPU loads none of it.
  */
@@ -1032,11 +1040,11 @@ export class AtlasShadowGenerator extends ShadowGenerator implements AtlasShadow
   /**
    * Marks the faces of `mask` (a bit each) to be drawn at the map's next render and runs `refresh`, which asks for one,
    * without marking the others: `ShadowMapRefresh` knows where its casters changed. `areas` gives a face the only part of
-   * its tile that can have changed (null: anywhere). A page that holds this map's tiles alone is drawn whole or not at
-   * all: its first pass then clears it, where a part of it would have to be loaded (`drawIntoTiles`).
+   * its tile that can have changed (null: anywhere). On a tile-based GPU a page that holds this map's tiles alone is
+   * drawn whole or not at all: its first pass then clears it, where a part of it would have to be loaded (`drawIntoTiles`).
    */
   refreshFaces(mask: number, refresh: () => void, areas: (CascadeArea | null)[]): void {
-    this.redraws.refresh(wholeOwnPages(this.placement, mask, areas), refresh, areas);
+    this.redraws.refresh(drawsPagesWhole(this._scene) ? wholeOwnPages(this.placement, mask, areas) : mask, refresh, areas);
   }
 
   /** Whether a render leaves `face`'s tile as it is, holding the depth a redraw would draw (`refreshFaces`). */
@@ -1232,10 +1240,12 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
   }
 
   /**
-   * Whether a render that draws the cascades of `mask` (a bit each) whole loads the page of `cascade`'s tile rather than
-   * clears it: the page also holds another map's tile, or one of this map's that the render leaves as it is.
+   * Whether a redraw of `cascade` keeps to the part of its tile that changed. A tile-based GPU draws the tile whole
+   * (`drawsPagesWhole`) where the render draws all of its page, the cascades of `mask` (a bit each), and so clears it;
+   * not where it loads the page either way: it also holds another map's tile, or one of this map's the render leaves.
    */
-  loadsPage(cascade: number, mask: number): boolean {
+  redrawsPart(cascade: number, mask: number): boolean {
+    if (!drawsPagesWhole(this._scene)) return true;
     const { tiles, atlas } = this.placement;
     const page = tiles[cascade]!.layer;
     for (let index = 0; index < tiles.length; index++) if (tiles[index]!.layer === page && !(mask & (1 << index))) return true;

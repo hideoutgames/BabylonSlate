@@ -1338,10 +1338,9 @@ export class ShadowMapRefresh {
   }
 
   /**
-   * The cascades of `cascadeChanges` its changed casters reach, with the part of each to redraw in `tileAreas`. A redraw
-   * keeps to the part its casters cover where the tile's page is loaded either way: it holds another map's tile, or one
-   * of this map's that this refresh leaves. A page whose every tile is redrawn is cleared whole instead, and so are its
-   * tiles. A cascade where casters only change in place (`cascadesInPlace`) keeps to them always.
+   * The cascades of `cascadeChanges` its changed casters reach, with the part of each to redraw in `tileAreas`: all of
+   * it where a tile-based GPU would load the tile's page to draw a part (`redrawsPart`), so that a page whose every tile
+   * is redrawn is cleared whole instead. A cascade where casters only change in place (`cascadesInPlace`) keeps to them always.
    */
   private changedCascades(generator: AtlasCascadedShadowGenerator): number {
     const tiles = this.tileChanges, areas = this.tileAreas;
@@ -1353,7 +1352,7 @@ export class ShadowMapRefresh {
     const whole = cascades & ~this.cascadesInPlace;
     for (let cascade = 0; cascade < count; cascade++) {
       const bit = 1 << cascade;
-      areas[cascade] = cascades & bit && (this.cascadesInPlace & bit || generator.loadsPage(cascade, whole)) ? tiles.part(cascade) : null;
+      areas[cascade] = cascades & bit && (this.cascadesInPlace & bit || generator.redrawsPart(cascade, whole)) ? tiles.part(cascade) : null;
     }
     return cascades;
   }

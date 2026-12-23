@@ -109,9 +109,8 @@ test("the main pass's and the captures' GPU savings change no pixel", async ({ p
   expect(current.rewrittenTiles).toBeLessThan(reference.rewrittenTiles);
   console.log(`a box walking round a point light, per frame, current vs reference: ${JSON.stringify(current.walk)} vs ${JSON.stringify(reference.walk)}`);
   expect(current.walk.tilesPerFrame).toBeGreaterThan(0);
-  // Most of the point light's faces stand on pages of their own, which are drawn whole or kept.
   expect(current.walk.tilesPerFrame).toBeLessThan(reference.walk.tilesPerFrame);
-  expect(current.walk.texelsPerFrame).toBeLessThan(0.75 * reference.walk.texelsPerFrame);
+  expect(current.walk.texelsPerFrame).toBeLessThan(0.6 * reference.walk.texelsPerFrame);
   expect(current.cutTexelsPerFrame).toBeGreaterThan(0);
   expect(current.cutTexelsPerFrame).toBeLessThan(reference.cutTexelsPerFrame);
   // The reference redraws the High Quality capture's own sun map in every still frame; the savings draw none, the
@@ -166,6 +165,9 @@ test("the post chain's full-screen clears and the output copy's change no pixel"
   }
   console.log(`chain still frame passes, reference:\n${reference.glFrame.passes.join("\n")}\ncurrent:\n${current.glFrame.passes.join("\n")}`);
   expectSameImages(current, reference);
+  // A tile-based GPU's maps: most of the point light's faces stand on pages of their own, which are drawn whole or kept.
+  expect(current.walk.tilesPerFrame).toBeLessThan(reference.walk.tilesPerFrame);
+  expect(current.walk.texelsPerFrame).toBeLessThan(0.75 * reference.walk.texelsPerFrame);
   expectFullScreenClears(current, reference);
   // The chain ends at the view's half size: an output copy fills the backbuffer, starting from its clear.
   expect(current.glFrame.passes.filter((pass) => /^D v(0,0,128x128) c@\1 x1$/.test(pass)), current.glFrame.passes.join("\n")).toHaveLength(1);
