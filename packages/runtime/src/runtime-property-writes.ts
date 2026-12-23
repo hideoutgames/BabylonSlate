@@ -208,15 +208,17 @@ export class RuntimePropertyWrites {
       return;
     }
     if (slotId !== undefined) {
-      if (component.classId === "RenderTargetCaptureComponent") renderEmitter.emitRenderTargetCapture(owner, slotId);
+      // A moved component takes what it carries with it, whatever its class: the lights, fog volumes, decals, probes
+      // and capture lenses in its subtree follow with the actor's component transforms.
+      if (propertyName === "transform") {
+        if (this.host.ticks().processing) renderEmitter.queueComponentTransforms(owner, component);
+        else renderEmitter.emitComponentTransforms(owner, slotId, component);
+      }
+      else if (component.classId === "RenderTargetCaptureComponent") renderEmitter.emitRenderTargetCapture(owner, slotId);
       else if (component.classId === "OutlineComponent") renderEmitter.emitActorOutlines(owner, slotId);
       else if (component.classId === "FogVolumeComponent") renderEmitter.emitActorFogVolumes(owner, slotId);
       else if (component.classId === "DecalComponent") renderEmitter.emitActorDecals(owner, slotId);
       else if (component.classId === "ReflectionProbeComponent") renderEmitter.emitActorReflectionProbes(owner, slotId);
-      else if (propertyName === "transform") {
-        if (this.host.ticks().processing) renderEmitter.queueComponentTransforms(owner);
-        else renderEmitter.emitComponentTransforms(owner, slotId);
-      }
       else if (component.classId !== "PhysicsConstraintComponent" && component.classId !== "RagdollComponent" && component.classId !== "MovementComponent") renderEmitter.emitMeshAssignment(owner, slotId);
     }
     // An effect plays where its actor is: assigned again for a move of its component, it would only start anew.
