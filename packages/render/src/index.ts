@@ -1,4 +1,4 @@
-export { authoredActorWorldTransform } from "./authored-transform-matrices";
+export { authoredActorTransformUnder, authoredActorWorldTransform } from "./authored-transform-matrices";
 export * from "./editor-clear-color";
 export * from "./create-engine";
 export { createEngine } from "./editor-engine";

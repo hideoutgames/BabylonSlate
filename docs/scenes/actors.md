@@ -50,9 +50,9 @@ Drag the gizmo handles, or type values in the **Inspector**. When several actors
 
 | Action | How |
 | --- | --- |
-| Attach to a parent | Drag a row onto the middle of another row. The child then moves with its parent. |
+| Attach to a parent | Drag a row onto the middle of another row. The actor stays where it is and then moves with its parent. |
 | Reorder | Drag a row to the top or bottom edge of another row. |
-| Detach | Drag the row onto empty space in the tree. |
+| Detach | Drag the row onto empty space in the tree. The actor stays where it is. |
 | Group | Tap **New Folder** (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>), then drag rows into it. Folders only organise the list; the game ignores them. |
 | Hide or lock | Select the actor, or point at its row, and use the eye and lock buttons on the row. They stay on the row of a hidden or locked actor. |
 | Rename | Double-tap the name, press <kbd>F2</kbd>, or use **Rename** in the row menu. You edit only the name; the type after it stays. |
