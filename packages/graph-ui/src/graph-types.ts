@@ -32,7 +32,7 @@ export type SerializedPin = {
   soft?: boolean;
   /** An unwired reference input reads the actor running the graph and shows Self. */
   selfWhenUnwired?: boolean;
-  /** The name is the user's own text (an extension graph's Choice option), shown exactly as written, not Title Cased. */
+  /** The name is the user's own text (a Switch case, an extension graph's Choice option), shown exactly as written, not Title Cased. */
   literalLabel?: boolean;
   colorHint?: boolean;
   /**

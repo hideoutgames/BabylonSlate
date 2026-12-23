@@ -2,6 +2,7 @@ import {
   jsIdent,
   pin,
   type NodeDefinition,
+  type GraphPin,
   type PinType,
   EXEC,
   BOOL,
@@ -763,7 +764,7 @@ export const flowNodes: NodeDefinition[] = [
       pin("execIn", "exec", "in", EXEC),
       pin("value", "value", "in", INT),
       ...intSwitchCasesOf(properties).map((value) =>
-        pin(flowSwitchCasePinId(String(value)), String(value), "out", EXEC),
+        switchCasePin(String(value)),
       ),
       pin("default", "Default", "out", EXEC),
     ],
@@ -784,7 +785,7 @@ export const flowNodes: NodeDefinition[] = [
       pin("execIn", "exec", "in", EXEC),
       pin("value", "value", "in", STRING),
       ...stringSwitchCasesOf(properties).map((value) =>
-        pin(flowSwitchCasePinId(value), value, "out", EXEC),
+        switchCasePin(value),
       ),
       pin("default", "Default", "out", EXEC),
     ],
@@ -1026,6 +1027,11 @@ export const flowNodes: NodeDefinition[] = [
     },
   },
 ];
+
+/** A case's output, named by its value as written: Title Case would make -1 `1` and maxHP `Max Hp`. */
+function switchCasePin(value: string): GraphPin {
+  return { ...pin(flowSwitchCasePinId(value), value, "out", EXEC), literalLabel: true };
+}
 
 function functionEndpointPins(
   properties: Record<string, unknown>,
