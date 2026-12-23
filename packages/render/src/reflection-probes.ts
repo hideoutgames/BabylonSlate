@@ -353,7 +353,12 @@ export class ReflectionProbes {
       // While the static set itself keeps changing, each probe follows it once per wait.
       if (!settled && probe.captured && now - probe.askedAt < REFLECTION_PROBE_MESH_WAIT_MS) { pending = true; continue; }
       signature ??= this.staticSignature();
-      if (probe.captured === signature) { probe.askedAt = now; continue; }
+      if (probe.captured === signature) {
+        // Asked while meshes still change: one of the last ones may only now get its geometry, so ask again once they settle.
+        probe.askedAt = now;
+        pending ||= !settled;
+        continue;
+      }
       if (this.capture(probe, signature)) return;
       // The ledger refused a published probe's new capture cube: let the next probe take this frame's capture.
       refused = true;

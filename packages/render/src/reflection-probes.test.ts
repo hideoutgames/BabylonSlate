@@ -10,6 +10,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { RenderTargetWrapper } from "@babylonjs/core/Engines/renderTargetWrapper";
 import { REFLECTION_PROBE_CLASS_ID, createActor, createDefaultScene, reflectionProbeBindings } from "@haptic/core";
 import { availableManagedRenderBytes, beginManagedRenderAllocation, managedRenderReservations } from "./managed-render-resources";
@@ -201,6 +202,38 @@ it("captures while the game keeps spawning meshes that no probe records, and onc
   expect(await shoot(10)).toBe(0);
   MeshBuilder.CreateBox("wall", { size: 100 }, scene);
   expect(await shoot(10)).toBe(1);
+});
+
+it("records a mesh whose geometry arrives after a set that kept changing was asked for", async () => {
+  const { scene, root, inside, probes } = fixture();
+  probes.setStaticPredicate((mesh) => mesh === inside || mesh.name === "wall");
+  probes.upsert("actor", root, reflectionProbeBindings([{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [800, 400, 800], resolution: 64 } }]));
+  let now = performance.now();
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const captures = () => vi.mocked(drawOutsideSceneView).mock.calls.length;
+  const frame = async () => {
+    now += 100;
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    await Promise.resolve();
+  };
+  for (let index = 0; index < 20; index++) await frame();
+  await vi.waitFor(() => expect(probes.diagnostics()[0]?.published).toBe(true));
+  // Nothing is left to ask for, so a new wait starts with the shots.
+  for (let index = 0; index < 10; index++) await frame();
+  const before = captures();
+  // Shots for longer than the wait, and among the last ones a wall that has no vertices until after it was asked for.
+  let shot: Mesh | undefined, wall: Mesh | undefined;
+  // The first of them removed starts it: Babylon reports an added mesh only in a later task.
+  for (let index = 0; index < 31; index++) {
+    shot?.dispose();
+    shot = MeshBuilder.CreateBox("projectile", { size: 5 }, scene);
+    if (index === 28) wall = new Mesh("wall", scene);
+    await frame();
+  }
+  expect(captures()).toBe(before);
+  VertexData.CreateBox({ size: 100 }).applyToMesh(wall!);
+  for (let index = 0; index < 20; index++) await frame();
+  expect(captures()).toBe(before + 1);
 });
 
 it("captures again at once from a restored graphics context, also when the loss failed the capture under way", async () => {

@@ -31,7 +31,16 @@ export function createGlobalParameterBlock(
   const read = () => globalParameterComponents(source, collectionGuid, parameterId, valueType);
   const initial = read();
   const block = createConstantBlock(name, BLOCK_TYPES[valueType], initial, valueType === "color", true);
-  reads.set(block, () => source.value(collectionGuid, parameterId));
+  // A reflection asks for every mesh each frame: the source is read once per change.
+  let drawn = source.value(collectionGuid, parameterId);
+  let drawnRevision = source.revision;
+  reads.set(block, () => {
+    if (source.revision !== drawnRevision) {
+      drawnRevision = source.revision;
+      drawn = source.value(collectionGuid, parameterId);
+    }
+    return drawn;
+  });
   let revision = source.revision;
   let scalar = initial[0] ?? 0;
   // Babylon transmits a Color uniform from `block.value` even with a callback, so vectors and
