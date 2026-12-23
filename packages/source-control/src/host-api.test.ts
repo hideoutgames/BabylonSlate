@@ -155,34 +155,6 @@ describe("host APIs", () => {
       });
     });
 
-    it.each([["GitHub", GITHUB], ["GitLab", GITLAB]] as const)("on %s refuses the empty repository a Public attempt created when Private is asked for", async (_host, credential) => {
-      const host = new FakeGitHost();
-      const api = hostApiFor(credential, host.http)!;
-      await api.createRepository({ owner, name: "forest-run", private: false });
-      const taken = await api.createRepository({ owner, name: "forest-run", private: true });
-      expect(isErr(taken) && taken.error).toEqual({
-        kind: "http",
-        message: "test-user/forest-run already exists and is public, so nothing was published. Choose another repository name, or make that repository private on the host first.",
-      });
-      // Asked for as Public again, it is still the interrupted attempt's to take.
-      const again = await api.createRepository({ owner, name: "forest-run", private: false });
-      expect(isOk(again) && again.value).toMatchObject({ name: "test-user/forest-run", private: false });
-    });
-
-    it("refuses an empty repository a whole instance or enterprise can read when Private is asked for", async () => {
-      for (const [credential, entry] of [
-        [GITLAB, { path_with_namespace: "test-user/forest-run", visibility: "internal" }],
-        // GitHub calls an internal repository private.
-        [GITHUB, { full_name: "test-user/forest-run", private: true, visibility: "internal" }],
-      ] as const) {
-        const taken = await hostApiFor(credential, async (request) => {
-          if (request.method === "POST") return { status: credential === GITHUB ? 422 : 400, bodyText: JSON.stringify({ message: "taken" }) };
-          return { status: 200, bodyText: JSON.stringify(request.url.includes("/branches") ? [] : entry) };
-        })!.createRepository({ owner, name: "forest-run", private: true });
-        expect(isErr(taken) && taken.error.message).toContain("test-user/forest-run already exists and is internal");
-      }
-    });
-
     it("keeps the host's reason when the name is refused for another reason, and asks nothing more after a refused token", async () => {
       const host = new FakeGitHost();
       const missing = await hostApiFor(GITHUB, async (request) => {

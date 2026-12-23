@@ -25,12 +25,6 @@ const MAX_OVERTAKEN_VERIFY_ATTEMPTS = 3;
 /** Why a lock change waits in Integrated mode before the checked-out branch is known. */
 const LOCK_BRANCH_UNKNOWN = "Locks wait until the repository opens: each lock names the checked-out branch.";
 
-/** Why the host did not release a lock, with its HTTP status when it answered. */
-interface ReleaseFailure {
-  message: string;
-  status?: number | undefined;
-}
-
 /**
  * The device's credentials and native HTTP. The editor loads them only when
  * a project's mode is not Off; tests pass their own.
@@ -981,9 +975,9 @@ export class SourceControlService {
     const revision = this.providerRevision;
     this.lastOperationError = null;
     this.emit();
-    const failure = await this.releaseLock(id);
+    const error = await this.releaseLock(id);
     if (revision !== this.providerRevision) return;
-    this.lastOperationError = failure?.message ?? null;
+    this.lastOperationError = error;
     this.emit();
   }
 
@@ -996,9 +990,9 @@ export class SourceControlService {
     const revision = this.providerRevision;
     this.lastOperationError = null;
     this.emit();
-    const failure = await this.releaseLock(id, true);
+    const error = await this.releaseLock(id, true);
     if (revision !== this.providerRevision) return;
-    this.lastOperationError = failure?.message ?? null;
+    this.lastOperationError = error;
     this.emit();
   }
 
@@ -1066,21 +1060,11 @@ export class SourceControlService {
     return result.value.theirs.filter((lock) => wanted.has(lock.path));
   }
 
-  /**
-   * Release Locks After Push: this device's locks on `paths`, except
-   * documents with unsaved edits. Rejects naming the locks still held; one
-   * the host no longer has (404) is not.
-   */
+  /** Release Locks After Push: this device's locks on `paths`, except documents with unsaved edits. */
   async releaseOwnLocks(paths: readonly string[]): Promise<void> {
     const wanted = new Set(paths);
     const locks = this.locks.filter((lock) => lock.ours && wanted.has(lock.path) && !this.isPathDirty(lock.path));
-    if (locks.length === 0) return;
-    if (this.waitForLockBranch()) throw new Error(LOCK_BRANCH_UNKNOWN);
-    const held = (await this.releaseEach(locks)).filter((failure) => failure.status !== 404);
-    if (held.length === 0) return;
-    const named = held.slice(0, 3).map((failure) => failure.path).join(", ") + (held.length > 3 ? ` and ${held.length - 3} more` : "");
-    const reasons = [...new Set(held.map((failure) => failure.message.replace(/\.$/, "")))].join("; ");
-    throw new Error(`You still hold the locks on ${named}: ${reasons}. Release them in the Locks window.`);
+    if (locks.length > 0) await this.releaseEach(locks);
   }
 
   /** Whether the open document at `path` has unsaved edits; Release Pushed Locks leaves its lock. */
@@ -1095,37 +1079,35 @@ export class SourceControlService {
     await this.releaseEach(this.locks.filter((lock) => lock.ours && pushed.has(lock.path) && !this.isPathDirty(lock.path)));
   }
 
-  /** Releases `locks` one by one and returns the ones that failed; none once the provider changed. */
-  private async releaseEach(locks: FileLock[]): Promise<(ReleaseFailure & { path: string })[]> {
-    if (!this.provider || this.waitForLockBranch()) return [];
+  private async releaseEach(locks: FileLock[]): Promise<void> {
+    if (!this.provider || this.waitForLockBranch()) return;
     const revision = this.providerRevision;
     this.lastOperationError = null;
     this.emit();
-    const failures: (ReleaseFailure & { path: string })[] = [];
+    const errors: string[] = [];
     for (const lock of locks) {
-      if (revision !== this.providerRevision) return [];
-      const failure = await this.releaseLock(lock.id);
-      if (failure) failures.push({ ...failure, path: lock.path });
+      if (revision !== this.providerRevision) return;
+      const error = await this.releaseLock(lock.id);
+      if (error) errors.push(`${lock.path}: ${error}`);
     }
-    if (revision !== this.providerRevision) return [];
-    this.lastOperationError = failures.length ? failures.map((failure) => `${failure.path}: ${failure.message}`).join("; ") : null;
+    if (revision !== this.providerRevision) return;
+    this.lastOperationError = errors.length ? errors.join("; ") : null;
     this.emit();
-    return failures;
   }
 
-  private async releaseLock(id: string, force = false): Promise<ReleaseFailure | null> {
+  private async releaseLock(id: string, force = false): Promise<string | null> {
     const provider = this.provider;
     const revision = this.providerRevision;
-    if (!provider) return { message: "Source control is unavailable." };
+    if (!provider) return "Source control is unavailable.";
     // A lock of a branch moved off is released on its own branch.
     const branch = this.locks.find((lock) => lock.id === id)?.branch;
     try {
       const result = await provider.unlock(id, { ...(force ? { force: true } : {}), ...(branch ? { branch } : {}) });
-      if (!isOk(result)) return { message: result.error.message || "Could not release the lock. Try again.", status: result.error.status };
+      if (!isOk(result)) return result.error.message || "Could not release the lock. Try again.";
       if (revision === this.providerRevision) this.removeLockId(id);
       return null;
     } catch (error) {
-      return { message: message(error) };
+      return message(error);
     }
   }
 

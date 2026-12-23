@@ -65,8 +65,7 @@ export interface HostApi {
    * branch). A name the host refuses because a repository with no branches
    * has it (one an interrupted Publish created before its push) gives that
    * repository, so Publish can be retried under the same name; a repository
-   * that has branches is refused, so Publish never pushes into one, and so is
-   * one that is not private when `private` was asked for.
+   * that has branches is refused, so Publish never pushes into one.
    */
   createRepository(input: CreateRepositoryInput): Promise<HostApiResult<HostRepository>>;
   branches(repositoryPath: string): Promise<HostApiResult<string[]>>;
@@ -139,44 +138,27 @@ function repositoryFrom(result: HostApiResult<unknown>, parse: (entry: Json) => 
   return repository ? ok(repository) : err({ kind: "http", message: "Invalid host response" });
 }
 
-/** Who can read a repository: `public`, `private` or `internal` (everyone on a GitLab instance or in a GitHub enterprise). */
-function visibilityOf(entry: Json): string {
-  return str(entry, "visibility") || (entry.private === true ? "private" : "public");
-}
-
 /**
  * `create`, or, when the host refuses it (`http`: GitHub's 422, GitLab's 400
- * for a taken name) and `path` exists with no branches, that repository,
- * unless `isPrivate` asked for a private one and others can read it. A
+ * for a taken name) and `path` exists with no branches, that repository. A
  * refusal for any other reason, or an unreadable listing, keeps the host's
  * own reason; auth and network failures stand as they are.
  */
 async function createOrTakeEmpty(
   path: string,
-  isPrivate: boolean,
-  parse: (entry: Json) => HostRepository | null,
-  create: () => Promise<HostApiResult<unknown>>,
+  create: () => Promise<HostApiResult<HostRepository>>,
   branches: () => Promise<HostApiResult<string[]>>,
-  read: () => Promise<HostApiResult<unknown>>,
+  read: () => Promise<HostApiResult<HostRepository>>,
 ): Promise<HostApiResult<HostRepository>> {
-  const created = repositoryFrom(await create(), parse);
+  const created = await create();
   if (isOk(created) || created.error.kind !== "http") return created;
   const listed = await branches();
   if (!isOk(listed)) return created;
   if (listed.value.length > 0) {
     return err({ kind: "http", message: `${path} already exists and is not empty. Choose another repository name.` });
   }
-  const entry = objectOf(await read());
-  const existing = repositoryFrom(entry, parse);
-  if (!isOk(entry) || !isOk(existing)) return created;
-  const visibility = visibilityOf(entry.value);
-  if (isPrivate && visibility !== "private") {
-    return err({
-      kind: "http",
-      message: `${path} already exists and is ${visibility}, so nothing was published. Choose another repository name, or make that repository private on the host first.`,
-    });
-  }
-  return existing;
+  const existing = await read();
+  return isOk(existing) ? existing : created;
 }
 
 /** Reads `page=1..` until a short page, `done` says enough, or the page cap. */
@@ -267,11 +249,9 @@ function gitHubApi(source: CredentialSource, http: HttpClient): HostApi {
       const path = `${owner.name}/${name}`;
       return createOrTakeEmpty(
         path,
-        isPrivate,
-        gitHubRepository,
-        () => get(url, { name, private: isPrivate, auto_init: false }),
+        async () => repositoryFrom(await get(url, { name, private: isPrivate, auto_init: false }), gitHubRepository),
         () => branches(path),
-        () => get(repo(path)),
+        async () => repositoryFrom(await get(repo(path)), gitHubRepository),
       );
     },
     branches,
@@ -335,16 +315,14 @@ function gitLabApi(credential: HostCredential, source: CredentialSource, http: H
       const path = `${owner.name}/${name}`;
       return createOrTakeEmpty(
         path,
-        isPrivate,
-        repository,
-        () => get(`${base}/projects`, {
+        async () => repositoryFrom(await get(`${base}/projects`, {
           name,
           path: name,
           visibility: isPrivate ? "private" : "public",
           ...(owner.kind === "organization" ? { namespace_id: owner.id } : {}),
-        }),
+        }), repository),
         () => branches(path),
-        () => get(project(path)),
+        async () => repositoryFrom(await get(project(path)), repository),
       );
     },
     branches,

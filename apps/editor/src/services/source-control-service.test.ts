@@ -1277,32 +1277,6 @@ describe("SourceControlService around an Integrated push", () => {
       service.dispose();
     }
   });
-
-  it("rejects naming the pushed assets whose locks the host did not release, but not a lock already gone", async () => {
-    const service = new SourceControlService();
-    const fake = new FakeLockProvider();
-    try {
-      await service.configure({ settings: integrated, projectKey: "proj", platform: "electron", testMode: true, hosts: await signedIn(), fake });
-      await vi.waitFor(() => expect(service.enabled).toBe(true));
-      service.setCheckedOutBranch("main");
-      const paths = ["assets/a.hasset", "assets/b.hasset", "assets/c.hasset"];
-      for (const path of paths) await service.onEdit(path);
-      const idOf = (path: string) => fake.snapshot().find((lock) => lock.path === path)!.id;
-      // A teammate forced c's lock open since the last check.
-      await fake.unlock(idOf("assets/c.hasset"), { force: true });
-      const unlock = fake.unlock.bind(fake);
-      const refused = idOf("assets/b.hasset");
-      vi.spyOn(fake, "unlock").mockImplementation(async (id, options) =>
-        id === refused ? err({ kind: "http", message: "Bad Gateway", status: 502 }) : unlock(id, options));
-
-      await expect(service.releaseOwnLocks(paths)).rejects.toThrow(
-        "You still hold the locks on assets/b.hasset: Bad Gateway. Release them in the Locks window.",
-      );
-      expect(fake.snapshot().map((lock) => lock.path)).toEqual(["assets/b.hasset"]);
-    } finally {
-      service.dispose();
-    }
-  });
 });
 
 describe("SourceControlService Lock on Edit", () => {

@@ -91,7 +91,7 @@ The dialog sums up what Publish does: the repository it creates, the Git LFS set
 
 On iPad, iPhone and Android, only a project in Haptic's own storage can be published. On desktop, any project folder can.
 
-If only the first push fails, the project is already in Integrated mode with the commit waiting: choose **Push** in the status bar's branch menu once the host is back. If Publish stops earlier (the app closes, or the host can't be reached), the project stays Off. On iPad, iPhone and Android you can publish it again under the same name: if the first attempt already created the repository and nothing was pushed to it yet, Haptic publishes into it. Haptic never publishes into a repository that already has commits; choose another name for that. Nor does it publish a project you set to **Private** into a repository others can read, such as the one a first attempt created as **Public**: choose another name, or make that repository private on the host first. On desktop the folder now has Git, so choose **Integrated** under **Mode** and push instead.
+If only the first push fails, the project is already in Integrated mode with the commit waiting: choose **Push** in the status bar's branch menu once the host is back. If Publish stops earlier (the app closes, or the host can't be reached), the project stays Off. On iPad, iPhone and Android you can publish it again under the same name: if the first attempt already created the repository and nothing was pushed to it yet, Haptic publishes into it. Haptic never publishes into a repository that already has commits; choose another name for that. On desktop the folder now has Git, so choose **Integrated** under **Mode** and push instead.
 
 ## Integrated mode
 
@@ -119,9 +119,9 @@ In the iPad, iPhone, Android and desktop apps, large asset data travels straight
 
 A commit takes each asset with the large data it uses. If a save or Texture encode is still running when you commit, Haptic waits for it first. Saving while the commit reads your changes waits until it is done, then saves; a Texture that starts encoding then waits too and encodes right after. Large data that no asset in the commit uses, such as what an edit you reverted had added, stays on your device and out of the commit until you remove it ([Remove unused files](#remove-unused-files)).
 
-**Push** sends your commits. Before it does, Haptic checks the locks on what it sends, on the branch it pushes, and refuses if someone else has locked one of those assets, naming who. With **Release Locks After Push** on, a push then releases your locks on the assets it sent, except any you have changed again or have unsaved edits in. If the host doesn't release one, **Could Not Release Locks** names its asset: release it in **Locks**. Haptic then checks the host for new commits; if that check fails (**Could Not Check for Changes**), the push still went through.
+**Push** sends your commits. Before it does, Haptic checks the locks on what it sends, on the branch it pushes, and refuses if someone else has locked one of those assets, naming who. With **Release Locks After Push** on, a push then releases your locks on the assets it sent, except any you have changed again or have unsaved edits in. Haptic then checks the host for new commits; if that check fails (**Could Not Check for Changes**), the push still went through.
 
-If the host has moved on since your last pull, the push is refused: pull first. If the host refuses it for another reason, such as a protected branch, **Could Not Push** gives the host's own message.
+If the host has moved on since your last pull, the push is refused: pull first.
 
 A commit holds only the assets you chose, as they are in the project folder. If another Git app staged changes in this folder, they show in **Changes** too, and Haptic unstages any you didn't choose before it commits, leaving their files as they are. If that app staged a version of a file that is neither the last commit's nor the file on disk, Haptic refuses the commit and names the file, since unstaging it would lose that version: commit or unstage it in that app first, or choose it, which commits the file on disk.
 
