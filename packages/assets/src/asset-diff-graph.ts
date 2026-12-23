@@ -202,6 +202,7 @@ function fieldRows(key: string, before: unknown, after: unknown): PropertyDiffRo
 function runOrderRow(base: ComparedNode | undefined, compare: ComparedNode | undefined): PropertyDiffRow | null {
   const before = base?.children ?? [];
   const after = compare?.children ?? [];
+  if (sameValue(before.map((child) => child.id), after.map((child) => child.id))) return null;
   const place = new Map(before.map((child, index) => [child.id, index]));
   const kept = after.flatMap((child) => place.get(child.id) ?? []);
   if (kept.every((index, at) => at === 0 || index > kept[at - 1]!)) return null;

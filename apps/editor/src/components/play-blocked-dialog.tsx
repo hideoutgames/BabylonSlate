@@ -81,7 +81,8 @@ export function PlayBlockedDialog({
                 severity="error"
                 message={d.message}
                 code={d.code}
-                location={d.assetGuid ? sessionReportLocationLabel(labels, d) : undefined}
+                // A Code asset's message already names its line.
+                location={d.assetGuid ? sessionReportLocationLabel(labels, { assetGuid: d.assetGuid, nodeId: d.nodeId }) : undefined}
                 nodeId={d.nodeId}
                 wrapMessage
                 testId="play-blocked-row"

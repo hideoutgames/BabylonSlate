@@ -1,10 +1,10 @@
 import { CONTEXT_MENU_MOVE_TOLERANCE_PX } from "@haptic/editor-kit";
 
-/** How far a mouse or pen press on a node moves, in screen pixels, before it drags the node. A shorter move is a click. */
+/** How far a mouse press on a node moves, in screen pixels, before it drags the node. A shorter move is a click. */
 export const NODE_DRAG_THRESHOLD_PX = 4;
 
 /**
- * A finger rolls further than a mouse slips: its moves on a node reach React Flow only once it left the tolerance a
+ * A finger (or a pen, which touches too) rolls further than a mouse slips: its moves on a node reach React Flow only once it left the tolerance a
  * hold has, so a tap neither moves the node nor connects it to a pin nearby. React Flow cancels every touch move it
  * sees, which can take the tap's click too, so these are kept from it rather than counted by its threshold. A pin's
  * wire and a node's own controls start at once. Returns the detach.

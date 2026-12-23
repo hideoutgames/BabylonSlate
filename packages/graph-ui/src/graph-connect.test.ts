@@ -207,7 +207,7 @@ describe("pinRefusalReason", () => {
     // As the Class graph's rule: a reference input takes a writable variable of its type.
     const rule = (outgoing: SerializedPin, incoming: SerializedPin) =>
       outgoing.reference === "writable" && pinTypeDisplayName(outgoing.type) === pinTypeDisplayName(incoming.type);
-    expect(pinRefusalReason(scores, target, rule)).toBe("Target Array changes a variable, so wire a variable's Get");
+    expect(pinRefusalReason(scores, target, rule)).toBe("Target Array changes a variable, so wire the Get of one you can set");
     expect(pinRefusalReason({ ...scores, type: { kind: "float" } }, target, rule)).toBe("Float does not connect to Float Array");
     expect(pinRefusalReason({ ...scores, reference: "writable" }, target, rule)).toBeNull();
   });

@@ -1062,7 +1062,7 @@ function validateMemberBindings(
         out.push(
           diagnostic({
             code: "member.missing_variable",
-            message: `${classLabel(ctx.classId)} does not have the variable ${found.name} of ${classLabel(found.classId)}. Choose another variable or delete the node`,
+            message: `${classLabel(ctx.classId)} does not have the variable ${found.name} of ${classLabel(stringProp(node.properties, "classId") ?? found.classId)}. Choose another variable or delete the node`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,

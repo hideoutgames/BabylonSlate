@@ -304,7 +304,12 @@ export class ExecutionTraceSink implements ScriptDebugTrace, StepLog {
 
   close(): void {
     this.closed = true;
+    // An object keeps its last sink until its next run, so the sink lets go of what it recorded.
     this.recorders.clear();
+    this.steps = [];
+    this.latest.clear();
+    this.pendingVia.clear();
+    this.stepTexts.clear();
   }
 }
 
