@@ -168,6 +168,19 @@ describe("saved layout titles", () => {
     expect(panels["scene-details"]!.title).toBe("Inspector");
     expect(panels["function-graph:fn-jump"]!.title).toBe("Jump");
   });
+
+  it("keeps every window's saved size in the desktop layout a phone saves", () => {
+    // jsdom lays nothing out: every element measures as the document area would.
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1200);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(document.body);
+    const saved = sceneLayoutSavedAsDetails();
+    device.phone = true;
+    let dock: DockviewApi | undefined;
+    render(<DockviewShell documentKind="scene" initialLayout={saved} onReady={(api) => { dock = api; }} />);
+    // The gaps a restore adds belong to that restore only: saved again, they would be added twice.
+    expect(captureAdaptiveDockviewLayout(dock!).grid).toEqual(saved.grid);
+  });
 });
 
 describe("phone window navigation", () => {
