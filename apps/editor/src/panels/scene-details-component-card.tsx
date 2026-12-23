@@ -75,6 +75,11 @@ export interface SceneComponentDetail {
   component: SerializedComponent;
   template: SerializedComponent | undefined;
   index: number;
+  /**
+   * Whether Move Up applies: not on the first component, and only between components the actor has of its own. Those of
+   * its Class or Prefab keep its order, before the actor's own (`syncActorComponentsFromPrefab`).
+   */
+  canMoveUp: boolean;
   title: string;
   nameParts: ReturnType<typeof prefabComponentLabelParts>;
   /** A 2D component's **Layout** rows (how its parent places it); empty for other classes. */
@@ -131,6 +136,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
     component,
     template,
     index,
+    canMoveUp,
     title,
     nameParts,
     layoutRows,
@@ -260,7 +266,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             <IconActionButton
               variant="ghost"
               label={`Move ${title} Up`}
-              disabled={index === 0}
+              disabled={!canMoveUp}
               onClick={() =>
                 updateActor((entry) => {
                   const components = [...entry.components];

@@ -697,13 +697,15 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       customEasingCurves,
       onPickActor: (componentId) => setConstraintTargetPick({ actorId: owner.id, componentId }),
     });
+    /** The Class's or Prefab's component a placed one follows. */
+    const componentTemplate = (owner: SerializedActor, component: SerializedComponent) => component.sourceId
+      ? templateOf(owner)?.find((entry) => entry.id === component.sourceId)
+      : undefined;
     const targetKey = ({ owner, component }: ComponentTarget) => `${owner.id}-${component.id}`;
     /** `card` names every component the card edits together: what its rotation rows edit (`rotationField`). */
     const componentRowSets = ({ owner, component }: ComponentTarget, card: string) => {
       const rotation = { field: card, item: targetKey({ owner, component }) };
-      const template = component.sourceId
-        ? templateOf(owner)?.find((entry) => entry.id === component.sourceId)
-        : undefined;
+      const template = componentTemplate(owner, component);
       const updateComponent: ComponentPropertyUpdate = (property, value, alsoSet) => {
         if (component.classId === "SceneStreamingComponent" && property === "sceneGuid") {
           const guid = typeof value === "string" ? value : null;
@@ -822,6 +824,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           component,
           template: sets[0]!.template,
           index,
+          canMoveUp: index > 0 && [component, primaryOwner.components[index - 1]!].every((entry) => !componentTemplate(primaryOwner, entry)),
           title,
           nameParts,
           editComponent: (update: (candidate: SerializedComponent) => SerializedComponent) => editTargets(targets, update),

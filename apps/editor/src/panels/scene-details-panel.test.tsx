@@ -2217,6 +2217,23 @@ describe("SceneDetailsPanel authoring", () => {
     );
   });
 
+  it("moves up only the components an actor has of its own, since those of its Class keep the Class's order", () => {
+    const own = (id: string) => createMeshComponent(id, "box");
+    harness.prefabComponents = [own("tpl-a"), own("tpl-b")];
+    scene().actors = [createActor("hud", "Rich", {
+      classId: "RichLabel",
+      components: [
+        { ...own("a"), sourceId: "tpl-a" }, { ...own("b"), sourceId: "tpl-b" }, own("mine-1"), own("mine-2"),
+      ],
+    })];
+    harness.selectedActorIds = ["hud"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    const up = (id: string) => screen.getByTestId(`component-up-${id}`) as HTMLButtonElement;
+    expect(["a", "b", "mine-1", "mine-2"].map((id) => up(id).disabled)).toEqual([true, true, true, false]);
+    fireEvent.click(up("mine-2"));
+    expect(harness.applySceneChange.mock.calls.at(-1)![1].actors[0]!.components.map((component) => component.id)).toEqual(["a", "b", "mine-2", "mine-1"]);
+  });
+
   it("resets a rich-text mode override to its prefab's modes", () => {
     const prefab = createRichText2DComponent("prefab-rich");
     prefab.properties.appearModes = ["fade"];
