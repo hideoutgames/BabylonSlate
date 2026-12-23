@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AssetVersionCache, diffAssetVersions, type AssetDiff, type AssetVersionSource, type SceneDiff, type GraphDiff, type TextureDiff } from "./asset-diff";
+import { AssetVersionCache, diffAssetVersions, type AssetDiff, type AssetVersionSource, type PropertiesDiff, type SceneDiff, type GraphDiff, type TextureDiff } from "./asset-diff";
 import { AssetDiffClient, type AssetDiffWorkerHandle } from "./asset-diff-client";
 import { createAssetDiffHandler, type AssetDiffReplyMessage, type AssetDiffRequestMessage } from "./asset-diff-protocol";
 import { encodeHasset, type ChunkInput } from "./hasset";
@@ -525,6 +525,49 @@ describe("asset diffs", () => {
       ],
     });
     expect(result.chunks).toEqual([expect.objectContaining({ id: "document", status: "added", base: null })]);
+  });
+
+  it("names the entries of a list that differ, with a row for each changed field, instead of the same count on both sides", async () => {
+    const entries = (list: unknown[]) => asset("Enum", { document: { entries: list } });
+    const rows = async (base: unknown[], compare: unknown[]) => {
+      const { view } = await diff(await entries(base), await entries(compare));
+      return (view as PropertiesDiff).groups.flatMap((group) => group.rows.filter((row) => row.changed).map((row) => [row.label, row.base, row.compare]));
+    };
+    const red = { id: "a", name: "Red", value: 0 };
+    const green = { id: "b", name: "Green", value: 1 };
+    const blue = { id: "c", name: "Blue", value: 2 };
+    expect(await rows([red, green, blue], [red, { ...green, name: "Lime", value: 7 }, blue])).toEqual([
+      ["Entries › Lime › Name", "Green", "Lime"],
+      ["Entries › Lime › Value", "1", "7"],
+    ]);
+    // One added and one removed: three items on both sides.
+    expect(await rows([red, green], [green, blue])).toEqual([["Entries › Blue", null, "Blue"], ["Entries › Red", "Red", null]]);
+    expect(await rows([red, green, blue], [red, blue, green])).toEqual([["Entries › Order", "Green, Blue", "Blue, Green"]]);
+    // Without ids or names, by place; a list inside an entry the same way.
+    expect(await rows([{ time: 0 }, { time: 1, points: [{ x: 1, on: true }] }], [{ time: 0 }, { time: 1, points: [{ x: 1, on: false }] }, { time: 2, on: true }])).toEqual([
+      ["Entries › Item 2 › Points › Item 1 › On", "On", "Off"],
+      ["Entries › Item 3", null, '{"time":2,"on":true}'],
+    ]);
+    // A color in an entry keeps its swatch.
+    const tinted = (color: number[]) => entries([{ id: "a", name: "Red", color }]);
+    const { view } = await diff(await tinted([1, 0, 0]), await tinted([0, 0, 1]));
+    expect((view as PropertiesDiff).groups[0]!.rows).toEqual([
+      { id: "entries:a:color", label: "Entries › Red › Color", base: "#FF0000", compare: "#0000FF", baseColor: "#FF0000", compareColor: "#0000FF", changed: true },
+    ]);
+  });
+
+  it("shows a long list's first changes and counts the rest, and the part of a long object that differs", async () => {
+    const list = (offset: number) => Array.from({ length: 1000 }, (_, index) => ({ id: `r${index}`, name: `Row ${index}`, value: index + offset }));
+    const settings = (last: number) => ({ "a long setting name": "with a long value beside it", "another long setting name": "with its own value", last });
+    const { view } = await diff(
+      await asset("DataTable", { document: { rows: list(0), columns: { layout: settings(1) } } }),
+      await asset("DataTable", { document: { rows: list(1), columns: { layout: settings(2) } } }),
+    );
+    const [rows, columns] = (view as PropertiesDiff).groups;
+    expect(rows!.rows).toHaveLength(200);
+    expect(rows!.rows[0]).toMatchObject({ label: "Rows › Row 0 › Value", base: "0", compare: "1" });
+    expect(rows!.rows.at(-1)).toMatchObject({ label: "Rows › More", base: null, compare: "801 More Changes", changed: true });
+    expect(columns!.rows).toEqual([{ id: "columns.layout:last", label: "Layout › Last", base: "1", compare: "2", changed: true }]);
   });
 
   it("rejects a version that is not an asset, and a blob neither copy nor server has", async () => {
