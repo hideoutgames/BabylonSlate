@@ -40,3 +40,11 @@ it("looks only at the neighbours along X of many bodies", () => {
   expect(found).toEqual([499, 500, 501]);
   expect(looked).toBeLessThan(10);
 });
+
+it("finds bodies by their distance, not by the box around it", () => {
+  const at = (x: number, z: number, record: string) => ({ record, position: { x, y: 0, z }, reach: 50 });
+  const found: string[] = [];
+  new PlacedBodies([at(100, 0, "touching"), at(80, 80, "past the corner")], 1)
+    .forEachNear({ x: 0, y: 0, z: 0 }, 50, (record) => found.push(record));
+  expect(found).toEqual(["touching"]);
+});

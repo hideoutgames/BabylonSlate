@@ -47,6 +47,6 @@ export class PlacedBodies<T> {
 }
 
 function mayMeet({ position, reach }: Placed<unknown>, at: Vec3, other: number): boolean {
-  const near = reach + other;
-  return Math.abs(position.x - at.x) <= near && Math.abs(position.y - at.y) <= near && Math.abs(position.z - at.z) <= near;
+  const near = reach + other, dx = position.x - at.x, dy = position.y - at.y, dz = position.z - at.z;
+  return dx * dx + dy * dy + dz * dz <= near * near;
 }
