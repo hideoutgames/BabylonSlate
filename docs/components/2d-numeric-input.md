@@ -34,6 +34,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 - Tap the number to type a value. <kbd>Enter</kbd> confirms and <kbd>Escape</kbd> puts back the previous value. Text that is not a number is ignored.
 - Tap the + button at the upper right to add one Step, and the - button below it to subtract one.
 - With focus, the arrow keys change the value by one Step. <kbd>Home</kbd> and <kbd>End</kbd> jump to Min and Max.
+- On a gamepad, left and right change the value by one Step, and up and down move the focus. A **Focus Left** or **Focus Right** neighbor is only used while the control is Read Only.
 - Read and write the value from a graph with **Set Value** and **Increment**.
 - [Event On Value Changed](../scripting/class/event-on-value-changed.md) runs each time the value changes.
 - Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Width** and **Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.

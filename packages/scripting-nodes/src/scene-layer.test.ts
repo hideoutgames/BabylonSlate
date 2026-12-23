@@ -295,6 +295,26 @@ describe("scene-layer nodes", () => {
   });
 });
 
+it("leaves the size limits and Fill Weight a node is not given at what an element without them has", () => {
+  const registry = createDefaultNodeRegistry();
+  const chain = [
+    node(registry, "begin", "flow.event.beginPlay"),
+    node(registry, "limits", "scene-layer.setSizeLimits", { "default:maxWidth": 300 }),
+    node(registry, "typed", "scene-layer.setSizeLimits", { "default:minWidth": 0, "default:maxWidth": 0, "default:minHeight": 0, "default:maxHeight": 0 }),
+    node(registry, "size", "scene-layer.setSlotSize", { "default:size": "fill" }),
+  ];
+  const { source } = compileGraph({ id: "g", kind: "event", nodes: chain, edges: chain.slice(1).map((entry, index) => ({
+    id: `x${index}`, sourceNodeId: chain[index]!.id, sourcePinId: "execOut", targetNodeId: entry.id, targetPinId: "execIn",
+  })) }, { assetGuid: "a", registry });
+  const written = [...source.matchAll(/setLayoutBlock\([^{]*(\{[^}]*\})/g)].map(([, fields]) => fields);
+  // As Get Size Limits and Get Layout Slot read an element nothing was set on: no limit (-1) and a weight of 1.
+  expect(written).toEqual([
+    "{ minWidth: -1, maxWidth: 300, minHeight: -1, maxHeight: -1 }",
+    "{ minWidth: 0, maxWidth: 0, minHeight: 0, maxHeight: 0 }",
+    '{ size: "fill", fillWeight: 1 }',
+  ]);
+});
+
 describe("scene-layer option inputs", () => {
   beforeEach(() => clearValidationRules());
   afterEach(() => clearValidationRules());

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { documentMayUseDefaultFont, documentTextFonts, graphMayAddTextComponents } from "./text-fonts";
+import { UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d";
 
 const text2d = (properties: Record<string, unknown>) => ({ id: "t", classId: "2DTextComponent", properties: { text: "Hi", ...properties } });
 
@@ -14,6 +15,16 @@ describe("documentTextFonts", () => {
     };
     expect(documentTextFonts(document)).toEqual([["body", "bitmap"], [null, "msdf"], ["rich", "bitmap"], ["glyphs", "facetype"]]);
   });
+
+  it("counts the labels of UI controls as Bitmap texts without a Font, and no control that draws none", () => {
+    const controls = (...classIds: string[]) => ({ actors: [{ components: classIds.map((classId) => ({ id: classId, classId, properties: {} })) }] });
+    const labelled = ["2DTextInputComponent", "2DNumericInputComponent", "2DDropdownComponent"];
+    for (const classId of labelled) {
+      expect(documentTextFonts(controls(classId))).toEqual([[null, "bitmap"]]);
+      expect(documentMayUseDefaultFont(controls(classId))).toBe(true);
+    }
+    expect(documentMayUseDefaultFont(controls(...UI_CONTROL_2D_CLASS_IDS.filter((classId) => !labelled.includes(classId)), "2DButtonComponent"))).toBe(false);
+  });
 });
 
 describe("graphMayAddTextComponents", () => {
@@ -22,6 +33,7 @@ describe("graphMayAddTextComponents", () => {
   it.each([
     ["a 2D Text literal", { nodes: [add({ "default:classId": "2DTextComponent" })], edges: [] }, true],
     ["a 2D Rich Text literal in a function graph", { nodes: [], edges: [], functionGraphs: { f: { nodes: [add({ "default:classId": "2DRichTextComponent" })], edges: [] } } }, true],
+    ["a UI control with a label", { nodes: [add({ "default:classId": "2DDropdownComponent" })], edges: [] }, true],
     ["a wired Class", { nodes: [add({ "default:classId": "MeshComponent" })], edges: [{ source: "pick", target: "add", targetHandle: "classId" }] }, true],
     ["a component Class of its own, which may derive from a text one", { nodes: [add({ "default:classId": "BadgeLabel" })], edges: [] }, true],
     ["an engine component that is not text", { nodes: [add({ "default:classId": "MeshComponent" })], edges: [] }, false],

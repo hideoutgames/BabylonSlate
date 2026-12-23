@@ -512,6 +512,8 @@ export type ControlMessage =
       value?: number | boolean | string;
       /** Range slider's upper value; value carries its lower value. */
       secondaryValue?: number;
+      /** A text's number, answered by `setUIControl2D.answers`. */
+      serial?: number;
     }
   | { type: "sceneLayerScroll"; layerId: string; actorId: string; componentId: string; deltaX: number; deltaY: number }
   /** A Desired Scene Layer's view after the compositor measured its content (`sceneLayerView`). */
@@ -756,7 +758,7 @@ export type CommandMessage =
   | ({ type: "runtimeInspectorResult" } & import("./runtime-inspector").RuntimeInspectorResult)
   | ({ type: "sessionBoundaryResult" } & SessionBoundaryResult)
   | { type: "saveStorageRequest"; request: import("@haptic/core").SaveStorageRequest }
-  | { type: "setUIControl2D"; slotId: number; componentId: string; uiControl: { classId: string; properties: import("@haptic/core").UIControl2DProperties }; focused?: boolean; beginEditing?: boolean }
+  | { type: "setUIControl2D"; slotId: number; componentId: string; uiControl: { classId: string; properties: import("@haptic/core").UIControl2DProperties }; focused?: boolean; beginEditing?: boolean; /** The `sceneLayerControl` serial this is the outcome of. */ answers?: number }
   | { type: "setPainter2D"; slotId: number; componentId: string; painter: import("@haptic/core").Painter2DProperties }
   | { type: "dynamicMeshUpdate"; meshId: number; update: import("@haptic/core").DynamicMeshUpdate }
   /** Cable records: ID, count, start/end actor slots, two actor-local anchors, world xyz particles. */
@@ -821,7 +823,8 @@ export type CommandMessage =
       sceneStreamActorGuid?: string;
       streamLoadId?: number;
     }
-  | { type: "despawn"; slotId: number; actorGuid: string }
+  /** `serial`: the publish serial (`SeqLockSnapshotPair`) of the last snapshot written, which still lists the slot as this actor's. */
+  | { type: "despawn"; slotId: number; actorGuid: string; serial?: number }
   /**
    * Inside Frustum: from now on, report (`insideFrustum`) whether this component's visual meets the frustum of the
    * camera Play draws the world through. Sent on a script's first read only, so nothing is measured for components no

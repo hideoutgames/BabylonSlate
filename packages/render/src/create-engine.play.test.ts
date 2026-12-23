@@ -3960,6 +3960,52 @@ describe("Play createEngine view", () => {
       expect(ball.position.x).toBe(3);
     });
 
+    it.each(["2dtexture", "box"])("keeps a %s when a snapshot written before its slot was freed is received after that", (meshKind) => {
+      const { handle, frame } = play();
+      const inLayer = meshKind === "2dtexture";
+      if (inLayer) handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+      const drawn = () => (inLayer ? handle.sceneLayerScenes()[0]!.scene : handle.scene).getMeshByName("actor-3");
+      const spawn = (actorGuid: string) => {
+        handle.applyCommand({ type: "spawn", slotId: 3, actorGuid, classId: "SceneLayerActor", ...(inLayer ? { sceneLayerId: "hud" } : {}) });
+        handle.applyCommand({ type: "assignMesh", slotId: 3, meshAssetGuid: null, meshKind, actorGuid });
+      };
+      // As the game worker does it: ticks write poses, and a post copies the last one written, however old.
+      const written = SeqLockSnapshotPair.create(256);
+      const write = (slots: number[]) => {
+        written.beginWrite().set(posing(written.publishedSerial() + 1, slots, SNAPSHOT_FLAG_VISIBLE | (inLayer ? SNAPSHOT_FLAG_OVERLAY : 0)));
+        writeSnapshotDirtyMeta(written.writerDirtyView()!, written.publishedSerial() + 1, SNAPSHOT_DIRTY_FLAG_TRACKED | SNAPSHOT_DIRTY_FLAG_FULL, slots.length, true);
+        written.publish();
+      };
+      const post = () => {
+        const copy = new Float32Array(written.floatCount);
+        written.tryRead(copy);
+        return copy;
+      };
+      write([3]);
+      spawn("a");
+      handle.pushSnapshot(post());
+      frame();
+      expect(drawn()!.isVisible).toBe(true);
+      // A tap removes the actor between two ticks, and a post held back until now follows it.
+      handle.applyCommand({ type: "despawn", slotId: 3, actorGuid: "a", serial: 1 });
+      handle.pushSnapshot(post());
+      frame();
+      expect(drawn()).toBeNull();
+      // The next tick's pose is without it. Another tap adds one that takes the slot before that pose is posted.
+      write([]);
+      spawn("b");
+      const visual = drawn()!;
+      handle.pushSnapshot(post());
+      frame();
+      expect(drawn()).toBe(visual);
+      expect(visual.isVisible).toBe(false);
+      write([3]);
+      handle.pushSnapshot(post());
+      frame();
+      expect(drawn()).toBe(visual);
+      expect(visual.isVisible).toBe(true);
+    });
+
     it("does not take a buffer the sampler ignores for the despawn tick's snapshot", () => {
       const { handle, frame } = play();
       handle.applyCommand({ type: "spawn", slotId: 4, actorGuid: "crate", classId: "Actor" });
@@ -7878,6 +7924,26 @@ describe("Play createEngine view", () => {
     expect(scrolls).toHaveLength(1);
     if (classId === "2DDropdownComponent") expect(visual.expanded).toBe(true);
     else expect(controls.filter(event => event.action === "change")).toHaveLength(1);
+  });
+
+  it.each(["2DTextInputComponent", "2DNumericInputComponent"])("focuses a tapped %s without a text editor on a canvas outside a document", classId => {
+    const engine = sharedEngine();
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(256);
+    const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
+    const canvas = new FakeCanvas();
+    const actions: string[] = [];
+    const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true, onSceneLayerControl: event => actions.push(event.action) });
+    handles.push(handle);
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(900, 900));
+    handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "btn", sceneLayerId: "hud", meshKind: "2dcontrol", meshAssetGuid: null, hitTest: "block",
+      parts: [{ componentId: "control", meshKind: "2dcontrol", meshAssetGuid: null, parentId: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
+        uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 400, height: 200 }) } }] });
+    runRenderLoop.mock.calls[0]?.[0]?.();
+    canvas.emit("pointerdown", pointerAt(128, 128));
+    canvas.emit("pointerup", pointerAt(128, 128));
+    expect(actions).toEqual(["focus"]);
+    expect(handle.ownsGamePointer(1)).toBe(false);
   });
 
   it("reports a SceneLayer joystick's finger as owned until it lifts, and leaves other fingers to the game", () => {

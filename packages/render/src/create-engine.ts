@@ -2388,7 +2388,7 @@ function initializeEngine(
   const sharedFrameLimit = () => gameFrames?.gatesSharedPoses ? releasedSnapshotFrame : Number.POSITIVE_INFINITY;
   const syncSharedSnapshot = (): boolean => {
     if (!snapshots.pollShared(sharedFrameLimit())) return false;
-    notePlaySnapshotReceived(binding);
+    notePlaySnapshotReceived(binding, snapshots.serial);
     appliedSnapshotIdentity = null;
     const tick = snapshots.latestTickIndex();
     if (tick !== null) {
@@ -3621,7 +3621,7 @@ function initializeEngine(
     pushSnapshot: (buffer: Float32Array) => {
       // Deliveries already queued when the view stopped must not repose it.
       if (disposed) return;
-      if (snapshots.push(buffer)) notePlaySnapshotReceived(binding);
+      if (snapshots.push(buffer)) notePlaySnapshotReceived(binding, snapshots.serial);
       appliedSnapshotIdentity = null;
       // The header's frame id alone: the frame that draws it samples the rows, so a snapshot superseded before then is never decoded.
       const frameId = snapshots.latestFrameId();
@@ -3663,7 +3663,8 @@ function initializeEngine(
       streamAdmission?.receive(command);
       if (command.type === "snapshotLayout") {
         refreshPositions();
-        snapshots.installLayout(command.capacity, command.generation, command.shared);
+        // A new layout holds no snapshot yet, and counts them from 1 again.
+        if (snapshots.installLayout(command.capacity, command.generation, command.shared)) binding.despawnedSlots.clear();
         appliedSnapshotIdentity = null;
         scheduler.invalidate("snapshot");
         return;
@@ -3689,9 +3690,10 @@ function initializeEngine(
         const part = pending?.parts?.find(entry => entry.componentId === command.componentId);
         if (part) part.uiControl = command.uiControl;
         applyUIControl2DCommand(binding, command);
-        if (command.focused !== undefined) {
-          const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
-          if (mesh && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.beginEditing);
+        const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
+        if (mesh) {
+          uiControls.syncText(mesh, command.answers);
+          if (command.focused !== undefined && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.beginEditing);
         }
         scheduler.invalidate("asset");
       }
@@ -3823,7 +3825,7 @@ function initializeEngine(
         insideFrustum?.releaseSlot(command.slotId);
         const previousCamera = scene.activeCamera;
         snapshots.forgetSlot(command.slotId);
-        despawnPlaySlot(binding, command.slotId);
+        despawnPlaySlot(binding, command.slotId, command.serial);
         refreshPlayActiveCamera(scene, binding);
         rebuildIfActiveCameraChanged(previousCamera);
       }

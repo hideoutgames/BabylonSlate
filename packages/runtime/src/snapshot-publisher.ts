@@ -269,6 +269,8 @@ export class SnapshotPublisher {
     return mean;
   }
   get writes(): number { return this._writes; }
+  /** The last written snapshot's publish serial, counted anew in each layout generation; 0 before its first. */
+  get serial(): number { return this.snapshots.publishedSerial(); }
   /** Whole-World checks of this publisher's frames; null unless verification is on. */
   get verification(): Readonly<SnapshotPublishVerification> | null { return this.verifying ? this._verification : null; }
 
@@ -374,7 +376,7 @@ export class SnapshotPublisher {
       const slotId = retiring[index]!;
       const owner = this.slots.owner(slotId);
       if (!owner) continue;
-      this.host.emit({ type: "despawn", slotId, actorGuid: owner.guid });
+      this.host.emit({ type: "despawn", slotId, actorGuid: owner.guid, serial: this.serial });
       this.slots.release(slotId);
     }
     this.host.removedActors();
@@ -436,7 +438,8 @@ export class SnapshotPublisher {
     }
     const rows = this.rowActors;
     const dirtyView = this.snapshots.writerDirtyView();
-    const nextSerial = (this._writes + 1) >>> 0;
+    // The serial `publish` gives this write, which a shared reader and a despawn's `serial` go by: a posted copy carries the same one.
+    const nextSerial = (this.snapshots.publishedSerial() + 1) >>> 0 || 1;
     let layoutChanged: boolean;
     if (this.fullRewriteRemaining > 0) {
       // Any pending candidate may have changed the layout since the frame the other buffer holds.

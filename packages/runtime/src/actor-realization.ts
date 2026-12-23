@@ -47,6 +47,8 @@ interface ActorRealizationHost {
   /** The main Scene's physics world kind; Scene Layer actors always validate as 2D. */
   physicsKind(): PhysicsWorldKind;
   renderSlots(): RenderSlots;
+  /** `SnapshotPublisher.serial`. */
+  snapshotSerial(): number;
   renderEmitter(): Pick<RenderCommandEmitter, "emitMeshAssignment">;
   audioParticles(): Pick<AudioParticleEmitter, "emitAudio" | "emitParticles" | "stopAudio" | "stopParticles">;
   overlay(): Pick<SceneLayerOverlay, "retireSwitcher" | "initializeSpawned">;
@@ -409,7 +411,7 @@ export class ActorRealization {
     try {
       if (ownsSlot()) this.host.audioParticles().stopAudio(actor);
       if (ownsSlot()) this.host.audioParticles().stopParticles(actor);
-      if (ownsSlot()) this.host.emit({ type: "despawn", slotId: slotId!, actorGuid: actor.guid });
+      if (ownsSlot()) this.host.emit({ type: "despawn", slotId: slotId!, actorGuid: actor.guid, serial: this.host.snapshotSerial() });
     } finally {
       if (ownsSlot()) slots.release(slotId!);
       this.host.world().destroyActorInstance(actor);
