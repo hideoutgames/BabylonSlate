@@ -327,8 +327,8 @@ const MARGIN_ROW_PROPERTY_KEYS: Record<string, readonly string[]> = {
  * Class's component shows, which holds for a row that edits a nested or converted property too; else, for a row the
  * Class does not show (another shape or mode), the property the Class stores under it.
  *
- * A property the Class does not store reads its default, so a row put back to the Class's value leaves it out again:
- * storing the default would keep it on this component when the Class changes it later.
+ * A property the Class does not store reads its default, so Reset leaves it out again where the row stores what it
+ * shows: storing the default would keep it on this component when the Class changes it later.
  */
 function templatedPropertySections(
   actorId: string,
@@ -337,29 +337,33 @@ function templatedPropertySections(
   context: ComponentPropertyContext,
   template: SerializedComponent,
 ): ComponentPropertySections {
-  // By property: what a Class row's own `onChange` stores, and, while a row is edited, what its Class row stores.
-  let stored = new Map<string, unknown>();
-  let classStores: ReadonlyMap<string, unknown> | null = null;
+  // The Class's row of the row being edited.
+  let edited: { value?: unknown } | null = null;
   const own = componentPropertySections(actorId, component, (property, value, alsoSet) => {
-    const follows = classStores?.has(property) && !Object.hasOwn(template.properties, property) && jsonEqual(value, classStores.get(property));
+    const unstored = template.properties[property.split(".", 1)[0]!] === undefined;
+    const follows = edited !== null && !alsoSet && unstored && jsonEqual(value, edited.value);
     update(property, follows ? undefined : value, alsoSet);
   }, context);
-  // No rotation field: the angles typed there are this component's.
-  const shared = componentPropertySections(actorId, { ...component, properties: template.properties },
-    (property, value) => { stored.set(property, value); }, { ...context, rotation: undefined });
+  // Read for their values only. The rotation field holds the angles typed on this component, and the element Size to
+  // Content is the placed actor's: neither is the Class's.
+  const shared = componentPropertySections(actorId, { ...component, properties: template.properties }, () => {},
+    { ...context, rotation: undefined, elementSizeToContent: undefined });
   const templated = (section: keyof ComponentPropertySections): PropertyRow[] => {
     const sharedRows = new Map(shared[section].map((row) => [row.id, row]));
     return withPropertyDefaults(own[section], template.classId, template.properties, false).map((row) => {
-      const same = sharedRows.get(row.id) as { kind: string; value?: unknown; onChange?: (value: unknown) => void } | undefined;
-      if (same?.kind !== row.kind || same.value === undefined || (row as { defaultValue?: unknown }).defaultValue === undefined) return row;
-      const following = (handler: ((value: unknown) => void) | undefined) => handler && ((value: unknown) => {
-        stored = new Map();
-        same.onChange?.(same.value);
-        classStores = stored;
-        try { handler(value); } finally { classStores = null; }
-      });
-      const { onChange, onCommit } = row as { onChange?: (value: unknown) => void; onCommit?: (value: unknown) => void };
-      return { ...row, defaultValue: same.value, onChange: following(onChange), ...(onCommit ? { onCommit: following(onCommit) } : {}) } as PropertyRow;
+      const same = sharedRows.get(row.id) as { kind: string; value?: unknown } | undefined;
+      const { onChange, defaultValue } = row as { onChange?: (value: unknown) => void; defaultValue?: unknown };
+      if (!onChange || same?.kind !== row.kind || same.value === undefined) return row;
+      // A Save Game's variable rows are choices of this component, with no default.
+      if (component.classId === "SaveGameComponent" && defaultValue === undefined) return row;
+      return {
+        ...row,
+        defaultValue: same.value,
+        onChange: (value: unknown) => {
+          edited = same;
+          try { onChange(value); } finally { edited = null; }
+        },
+      } as PropertyRow;
     });
   };
   return { layout: templated("layout"), own: templated("own") };

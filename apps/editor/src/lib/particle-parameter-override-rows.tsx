@@ -16,8 +16,10 @@ export function particleParameterOverrideRows(
   component: SerializedComponent,
   parameters: readonly ParticleSystemParameter[],
   update: ComponentPropertyUpdate,
+  template?: SerializedComponent,
 ): PropertyRow[] {
   const overrides = normalizeParticleParameterValues(component.properties.parameterOverrides);
+  const shared = normalizeParticleParameterValues(template?.properties.parameterOverrides);
   const write = (next: Record<string, number[]>) => update("parameterOverrides", next);
   return parameters.map((parameter) => {
     const overridden = parameter.name in overrides;
@@ -26,7 +28,7 @@ export function particleParameterOverrideRows(
       label: parameter.name,
       type: parameter.type,
       value: overrides[parameter.name] ?? parameter.defaultValue,
-      defaultValue: parameter.defaultValue,
+      defaultValue: shared[parameter.name] ?? parameter.defaultValue,
       onChange: (value) => write({ ...overrides, [parameter.name]: value }),
     });
     const toggle = (

@@ -294,9 +294,9 @@ export function PrefabComponentDetails({
   const particleParameters = useParticleSystemParameters(particleSystemGuidsOf({ components: [component] }));
   const parameterRows = component.classId === "ParticleComponent"
     ? particleParameterOverrideRows(PREFAB_ROOT_ID, component,
-      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], onUpdate)
+      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], onUpdate, inherited)
     : [];
-  const renderTransformRows = componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, onUpdate);
+  const renderTransformRows = componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, onUpdate, { template: inherited });
   const sections = componentPropertySections(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick }, inherited);
   // A project Class component's values of its Class's variables, by member id (`var:<id>` fields).
   const classGraphs = useClassGraphs();
@@ -505,11 +505,12 @@ export function PrefabComponentsDetails({
   const rows = sectionRows("own");
   const sameClass = selected.every((component) => component.classId === selected[0]!.classId);
   const renderTransformRows = selected.every((component) => hasComponentRenderTransform(component.classId))
-    ? merge((component, update) => componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, update))
+    ? merge((component, update) => componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, update,
+      { template: shared.inheritedComponents?.get(component.id) }))
     : [];
   const parameterRows = selected.every((component) => component.classId === "ParticleComponent")
     ? merge((component, update) => particleParameterOverrideRows(PREFAB_ROOT_ID, component,
-      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], update))
+      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], update, shared.inheritedComponents?.get(component.id)))
     : [];
   // Components of one class share its page, as several actors' cards of that class do.
   const classId = selected[0]?.classId;

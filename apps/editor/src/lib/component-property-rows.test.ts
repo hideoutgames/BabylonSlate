@@ -1,9 +1,12 @@
-import { ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId } from "@haptic/core";
+import { emptySkyboxFaces, ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId } from "@haptic/core";
 import { describe, expect, it, vi } from "vitest";
 import type { SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { defaultPropertiesFor } from "../panels/add-component-catalog";
-import { MODEL_MATERIALS_PICKER_VALUE, patchInspectorComponentProperty } from "./mesh-material-properties";
+import { MODEL_MATERIALS_PICKER_VALUE, patchInspectorComponentField, patchInspectorComponentProperty } from "./mesh-material-properties";
+import { jsonEqual, overriddenComponentFields } from "./component-overrides";
+import { particleParameterOverrideRows } from "./particle-parameter-override-rows";
+import { componentRenderTransformPropertyRows } from "./render-transform-property-rows";
 import { componentMaterialDomain } from "./material-asset-filters";
 import {
   componentPropertyRows,
@@ -1640,20 +1643,79 @@ describe("Reset of a component that follows a Class's", () => {
     expect([red, green, blue].map((channel) => Math.round(channel! * 255))).toEqual([0x33, 0x66, 0x99]);
   });
 
-  it("leaves out a property the Class does not store when Reset, so later Class changes reach it", () => {
-    const placed = (properties: Record<string, unknown>, shared: Record<string, unknown>) =>
-      rowsFor({ id: "c", classId: "MeshComponent", properties }, {}, template("MeshComponent", shared));
-    const edit = (editor: ReturnType<typeof placed>, key: string, value: unknown) => {
-      const row = editor.rows.find((entry) => entry.id.endsWith(`-${key}`));
-      if (row?.kind !== "boolean") throw new Error(`Missing ${key} row`);
-      row.onChange(value as boolean);
-      return editor.update.mock.lastCall;
-    };
-    // Cast Shadows is on until a Class stores it: Reset (on) drops this mesh's own value, and off is kept.
-    expect(edit(placed({ castShadows: false }, {}), "castShadows", true)).toEqual(["castShadows", undefined, undefined]);
-    expect(edit(placed({}, {}), "castShadows", false)).toEqual(["castShadows", false, undefined]);
-    // A Class that stores it is matched by value.
-    expect(edit(placed({ castShadows: false }, { castShadows: true }), "castShadows", true)).toEqual(["castShadows", true, undefined]);
+  /** The component after Reset on the row `id`, as the Inspector stores it, and the fields it still keeps as its own. */
+  const reset = (classId: string, id: string, properties: Record<string, unknown>, shared: Record<string, unknown>, context: Partial<ComponentPropertyContext> = {}) => {
+    const shape = template(classId, shared);
+    let component: SerializedComponent = { id: "c", classId, properties: { ...shared, ...properties } };
+    const { rows, update } = rowsFor(component, context, shape);
+    update.mockImplementation((property: string, value: unknown, alsoSet?: Record<string, unknown>) => {
+      component = patchInspectorComponentField(component, property, value, alsoSet);
+    });
+    const row = rows.find((entry) => entry.id === `actor-1-c-${id}`) as { value: unknown; defaultValue?: unknown; onChange: (value: unknown) => void } | undefined;
+    if (!row || row.defaultValue === undefined || jsonEqual(row.value, row.defaultValue)) throw new Error(`${id} offers no Reset`);
+    row.onChange(row.defaultValue);
+    return { properties: component.properties, own: [...overriddenComponentFields(component, shape)] };
+  };
+
+  it("goes back to following the Class on Reset, also where the Class stores nothing", () => {
+    expect(reset("MeshComponent", "castShadows", { castShadows: false }, {}).own).toEqual([]);
+    expect(reset("MeshComponent", "castShadows", { castShadows: false }, { castShadows: true }).own).toEqual([]);
+    expect(reset("ColliderComponent", "shape-radius", { shape: { kind: "sphere", radius: 200 } }, { shape: { kind: "sphere", radius: 100 } }).own).toEqual([]);
+    expect(reset("RigidBodyComponent", "lockPosition", { lockPositionX: true }, { lockPositionX: false, lockPositionY: true }).properties).toMatchObject({ lockPositionX: false, lockPositionY: true });
+  });
+
+  it("gives a Mesh its Model's Materials or the Class's Material back on Reset", () => {
+    const model = { assetGuid: "mesh-1" };
+    expect(reset("MeshComponent", "materialGuid", { materialGuid: "wood" }, model).own).toEqual([]);
+    expect(reset("MeshComponent", "materialGuid", { materialGuid: "wood" }, { assetGuid: null, meshKind: "box" }).own).toEqual([]);
+    expect(reset("MeshComponent", "materialGuid", { materialGuid: "wood" }, { ...model, materialGuid: null }).own).toEqual([]);
+    expect(reset("MeshComponent", "materialGuid", { materialGuid: "wood", materialSource: undefined }, { ...model, materialGuid: null, materialSource: "override" }).own).toEqual([]);
+    expect(reset("MeshComponent", "materialGuid", { materialGuid: null, materialSource: "override" }, { ...model, materialGuid: "stone" }).own).toEqual([]);
+  });
+
+  it("gives a Cubemap sky's face the Class's Texture back on Reset, leaving the other faces", () => {
+    const faces = (px: string | null, ny: string | null) => ({ ...emptySkyboxFaces(), px, ny });
+    const sky = { ...defaultPropertiesFor("SkyboxComponent"), sky: "cubemap" };
+    expect(reset("SkyboxComponent", "faces.px", { faces: faces("mine", null) }, { ...sky, faces: faces("shared", null) }).own).toEqual([]);
+    expect(reset("SkyboxComponent", "faces.px", { faces: faces("mine", "ground") }, { ...sky, faces: faces("shared", null) }).properties.faces).toEqual(faces("shared", "ground"));
+  });
+
+  it("Resets a slot row to the Class's value without touching the slot's other settings", () => {
+    const slotted: Partial<ComponentPropertyContext> = { actorComponents: () => [{ id: "box", classId: "2DVerticalBoxComponent", properties: {} }, { id: "c", classId: "2DPanelComponent", properties: {}, parentId: "box" }] };
+    const rows = rowsFor({ id: "c", classId: "2DPanelComponent", parentId: "box", properties: {} }, slotted, template("2DPanelComponent", { marginTop: 0.25, layoutSlot: { paddingLeft: 4 } })).rows;
+    // The slot's Padding, never the nine-slice borders, whose row ids end alike.
+    expect(rows.find((row) => row.id === "actor-1-c-slot-padding")).toMatchObject({ defaultValue: [4, 0, 0, 0] });
+  });
+
+  it("offers the Class's value on rows without a default of their own, but never on Save Game variables", () => {
+    const points = (count: number) => ({ points: Array.from({ length: count }, (_, index) => [0, 0, index * 100]) });
+    expect(resets("SplineComponent", points(2), points(4)).pointCount).toBe(4);
+    const collider = defaultPropertiesFor("ColliderComponent");
+    expect(resets("ColliderComponent", collider, { ...collider, collisionPreset: "custom", mask: 5, overlapMask: 2 }).responses).toEqual({ mask: 5, overlapMask: 2 });
+  });
+
+  it("Resets a placed 2D root's Size to Content to the Class's, reading the scene but never writing it for that", () => {
+    const write = vi.fn();
+    const panel = (sizeToContent: boolean) => ({ layoutContainer: { sizeToContent } });
+    const { rows } = rowsFor({ id: "c", classId: "2DPanelComponent", properties: panel(true) },
+      { elementSizeToContent: () => ({ value: true, write }) }, template("2DPanelComponent", {}));
+    const row = rows.find((entry) => entry.id === "actor-1-c-size-to-content");
+    expect(row).toMatchObject({ kind: "boolean", value: true, defaultValue: false });
+    if (row?.kind !== "boolean") throw new Error("Missing Size to Content row");
+    row.onChange(false);
+    expect(write.mock.calls).toEqual([[false]]);
+  });
+
+  it("Resets the Render Transform and Particle Parameters to the Class's", () => {
+    const shared = (classId: string, properties: Record<string, unknown>) => template(classId, properties);
+    const transform = componentRenderTransformPropertyRows("actor-1", { id: "c", classId: "2DPanelComponent", properties: {} }, vi.fn(),
+      { template: shared("2DPanelComponent", { renderTransform: { translation: [0, 0], rotation: 30, scale: [2, 2], shear: [0, 0], pivot: [0.5, 0.5] } }) });
+    expect(transform.map((row) => [row.id.slice("actor-1-c-render-".length), (row as { defaultValue?: unknown }).defaultValue])).toMatchObject([
+      ["translation", [0, 0, 0]], ["rotation", 30], ["scale", [2, 2, 0]], ["shear", [0, 0, 0]], ["pivot", [0.5, 0.5, 0]],
+    ]);
+    const [rate] = particleParameterOverrideRows("actor-1", { id: "c", classId: "ParticleComponent", properties: { parameterOverrides: { Rate: [9] } } },
+      [{ name: "Rate", type: "float", defaultValue: [1] }], vi.fn(), shared("ParticleComponent", { parameterOverrides: { Rate: [5] } }));
+    expect(rate).toMatchObject({ value: 9, defaultValue: 5 });
   });
 
   it("edits 2D Panel nine-slice borders as one clamped Nine Slice Margin row whose Reset targets the prefab's four sides", () => {

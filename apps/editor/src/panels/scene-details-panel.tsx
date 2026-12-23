@@ -763,10 +763,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           : [];
       const parameterRows = component.classId === "ParticleComponent"
         ? particleParameterOverrideRows(owner.id, component,
-          particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], updateComponent)
+          particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], updateComponent, template)
         : [];
       // Render Transform: the card's own grid (drawn only, never laid out or hit).
-      const renderTransformRows = componentRenderTransformPropertyRows(owner.id, component, updateComponent);
+      const renderTransformRows = componentRenderTransformPropertyRows(owner.id, component, updateComponent, { template });
       return { template, layoutRows, rows, colliderRows, parameterRows, renderTransformRows };
     };
     const mergeTargetRows = (targets: readonly ComponentTarget[], sets: readonly PropertyRow[][]) => {

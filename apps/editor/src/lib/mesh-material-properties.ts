@@ -10,6 +10,7 @@ export const MODEL_MATERIALS_PICKER_ENTRY = {
   type: "Material",
 };
 
+/** The properties with one Details field written; `undefined` leaves a Mesh's Material to its Model or its Class. */
 export function patchInspectorComponentProperty(
   component: SerializedComponent,
   property: string,
@@ -21,6 +22,10 @@ export function patchInspectorComponentProperty(
     return retargetCableProperties(component.properties, property, value);
   }
   if (component.classId === "MeshComponent" && property === "materialGuid") {
+    if (value === undefined) {
+      const { materialGuid: _guid, materialSource: _source, ...properties } = component.properties;
+      return properties;
+    }
     const inherit = value === MODEL_MATERIALS_PICKER_VALUE;
     const properties: Record<string, unknown> = {
       ...component.properties,

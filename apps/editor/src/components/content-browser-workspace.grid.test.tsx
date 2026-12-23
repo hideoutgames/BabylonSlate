@@ -58,7 +58,7 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
     setActiveDocument: vi.fn(),
     tabOrder: [] as string[],
     ensureAssetDocument: vi.fn(async (ref: { path: string }) => ref.path),
-    applyAssetDocumentChange: vi.fn(async (_id: string, _next: Record<string, unknown>) => true),
+    applyAssetDocumentChange: vi.fn<(id: string, next: Record<string, unknown>) => Promise<boolean>>().mockResolvedValue(true),
     loadAssetThumbnail,
     thumbnailsEnabled: true,
     // Set below: hoisted code runs before the imports it would need.
