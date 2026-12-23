@@ -98,6 +98,15 @@ describe("Slots", () => {
     expect(after.slotEvents).toEqual(["0:1:interrupted"]);
   });
 
+  it("put a replay of the same clip before the play it replaces, so the restart shows at once", () => {
+    const doc = slotted();
+    const first = run(doc, [play(1, { blendInSeconds: 0 })], 5);
+    const { state } = run(doc, [play(2)], 1, first.state);
+    // Render plays layers that share a clip once, at the first one's time.
+    expect(state.layers.filter((layer) => layer.clipAssetGuid === "swing").map((layer) => [layer.normalisedTime, Number(layer.weight.toFixed(6))]))
+      .toEqual([[expect.closeTo(0.1, 6), 0.5], [expect.closeTo(0.6, 6), 0.5]]);
+  });
+
   it("loop until stopped with Loop Count 0, and play on a named slot only", () => {
     const { slotEvents, state } = run(slotted("UpperBody"), [play(1, { loopCount: 0, slot: "UpperBody" })], 30);
     expect(slotEvents).toEqual([]);

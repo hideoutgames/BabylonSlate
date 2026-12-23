@@ -567,6 +567,38 @@ describe("AnimGraphRuntime slots", () => {
     expect(bsPlain.emitted).toHaveLength(1);
   });
 
+  it("starts a slot play or a jumped-to state at its start after off-screen time, which only what already played gets", () => {
+    const offScreen = (document: AnimGraphDocument) => {
+      const made = setup(document);
+      made.actors[0]!.components[0]!.setVariable("tickMode", "whenVisible");
+      made.runtime.tick(0.1);
+      made.runtime.setVisibility(new Uint32Array([0]), 0);
+      for (let i = 0; i < 5; i++) made.runtime.tick(0.1);
+      return made;
+    };
+    const slot = offScreen(slottedGraph());
+    slot.runtime.replaceAnimClipCatalog(catalog);
+    const control = slot.runtime.control(slot.actors[0]!.components[0]!)!;
+    const handle = control.playSlotAnimation(request);
+    const order: string[] = [];
+    settle(slot.runtime.waitSlot(handle, "blendOut"), (value) => order.push(`blendOut:${value}`));
+    slot.runtime.tick(0.1);
+    // 0.1 s into the 0.3 s clip, not 0.6 s and over.
+    expect(order).toEqual([]);
+    expect(control.isSlotActive("DefaultSlot")).toBe(true);
+    const state = slot.emitted.at(-1) as Extract<CommandMessage, { type: "animState" }>;
+    expect(state.layers?.map((layer) => [layer.clipAssetGuid, layer.normalisedTime])).toEqual([["swing", expect.closeTo(1 / 3, 5)]]);
+    // The state under it got the time it missed: 0.1 s seen, 0.5 s unseen and this tick.
+    expect((slot.runtime.traceStates()[0]?.state as { timeMs?: number }).timeMs).toBeCloseTo(700);
+
+    const withRun = createDefaultAnimGraph();
+    withRun.stateMachine.states.push({ ...withRun.stateMachine.states[0]!, id: "run", name: "Run" });
+    const jump = offScreen(withRun);
+    jump.runtime.control(jump.actors[0]!.components[0]!)!.jumpToState("Run");
+    jump.runtime.tick(0.1);
+    expect(jump.runtime.traceStates()[0]?.state).toMatchObject({ stateId: "run", timeMs: expect.closeTo(100) });
+  });
+
   it("transitions animClocks compaction cleanly across loops, finishes, state changes, modifiers, and playAnimationOwns handovers", () => {
     const document = createDefaultAnimGraph();
     const idle = document.stateMachine.states[0]!;
