@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { memo } from "react";
 import { RegistryStateContext, useRegistryState } from "../context/document-context-hooks";
 import type { RegistryState } from "../context/document-context-types";
-import { DocumentTab } from "./document-tab";
+import { TabRegistryState } from "./tab-registry-state";
 
 vi.mock("../context/document-context", () => import("../context/document-context-hooks"));
 
@@ -13,7 +13,7 @@ const registry = {} as RegistryState["assetRegistry"];
 const state = (registryEpoch: number, assetRegistry = registry) =>
   ({ assetRegistry, registryEpoch, projectGuid: "project" }) as RegistryState;
 
-describe("DocumentTab", () => {
+describe("TabRegistryState", () => {
   const renders = { front: 0, behind: 0 };
   const Window = memo(function Window({ name }: { name: "front" | "behind" }) {
     renders[name] += 1;
@@ -22,7 +22,7 @@ describe("DocumentTab", () => {
   const windows = { front: <Window name="front" />, behind: <Window name="behind" /> };
   const tabs = (value: RegistryState, live: "front" | "behind" = "front") => (
     <RegistryStateContext.Provider value={value}>
-      {(["front", "behind"] as const).map((name) => <DocumentTab key={name} id={name} live={live === name}>{windows[name]}</DocumentTab>)}
+      {(["front", "behind"] as const).map((name) => <TabRegistryState key={name} live={live === name}>{windows[name]}</TabRegistryState>)}
     </RegistryStateContext.Provider>
   );
   const shown = () => [screen.getByTestId("front").textContent, screen.getByTestId("behind").textContent];
