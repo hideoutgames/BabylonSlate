@@ -305,6 +305,44 @@ export function findCodeNames(source: string): Set<string> {
 /** The words TypeScript and JavaScript allow before a class member's name. */
 const MEMBER_MODIFIERS = new Set(["public", "protected", "private", "readonly", "declare", "abstract", "override", "static", "async", "get", "set", "accessor"]);
 
+/** The words a declaration writes before its name. */
+const DECLARING_WORDS = new Set(["class", "const", "let", "var", "function", "interface", "type", "enum", "namespace", "import"]);
+
+/**
+ * `source` with the class name `from` written as `to` wherever it is a name of its own, in types too: never a member
+ * (`x.Flower`, `{ Flower: 1 }`), a string, a comment or a template's text. Unchanged when the source declares a class
+ * `from`, which is then its own, or anything named `to`, which the renamed name would mean instead.
+ */
+export function renameCodeClassName(source: string, from: string, to: string): string {
+  if (!source.includes(from) || !isCodeIdentifier(from) || !isCodeIdentifier(to)) return source;
+  const tokens = tokenize(source);
+  const isPunct = (index: number, values: string) => tokens[index]?.type === "punct" && values.includes(tokens[index]!.value);
+  const follows = (index: number, words: ReadonlySet<string>) => tokens[index - 1]?.type === "name" && words.has(tokens[index - 1]!.value);
+  if (tokens.some((token, index) => token.type === "name" && (token.value === from
+    ? tokens[index - 1]?.type === "name" && tokens[index - 1]!.value === "class"
+    : token.value === to && follows(index, DECLARING_WORDS)))) return source;
+  const brackets: string[] = [];
+  let result = "";
+  let copied = 0;
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]!;
+    if (isPunct(index, "([{")) brackets.push(token.value);
+    else if (isPunct(index, ")]}")) brackets.pop();
+    if (token.type !== "name" || token.value !== from) continue;
+    // A member (`x.Flower`), not a spread (`...Flower`).
+    if (isPunct(index - 1, ".") && !isPunct(index - 2, ".")) continue;
+    const inBraces = brackets.at(-1) === "{";
+    const startsMember = inBraces && (isPunct(index - 1, "{};,") || follows(index, MEMBER_MODIFIERS) ||
+      (tokens[index - 1]!.line < token.line && endsValue(tokens, index - 1)));
+    if (startsMember && (isPunct(index + 1, ":=(") || (isPunct(index + 1, "?!") && isPunct(index + 2, ":")))) continue;
+    // `{ Flower }` keeps its key.
+    const shorthand = inBraces && isPunct(index - 1, "{,") && isPunct(index + 1, ",}");
+    result += `${source.slice(copied, token.start)}${shorthand ? `${from}: ` : ""}${to}`;
+    copied = token.end;
+  }
+  return copied === 0 ? source : result + source.slice(copied);
+}
+
 /** A class member's name as the caller found it: its 1-based line, and a 1-based column it is written at or after. */
 export interface CodeMemberName {
   name: string;

@@ -1,4 +1,5 @@
 import { holdsBlackboardValue } from "@haptic/behaviour-tree/catalog";
+import { renameCodeClassName } from "@haptic/core";
 import {
   isDataAssetPayload, isDataGraphNodePayload, mapClassRefText, mapDataAssetReferences, mapDataGraphLiteralReferences,
   mapDataGraphReferences, mapFieldValue, type DataDefinitionFieldsResolver, type ReferenceMapper,
@@ -27,6 +28,11 @@ export interface StoredValueTypes {
   graphPins?: (type: string, properties: Row) => ReadonlyArray<{ id: string; type?: unknown }> | undefined;
   /** A Blackboard's keys, by guid: a Behaviour Tree's nodes hold values of them. */
   blackboardKeys?: (guid: string) => ReadonlyArray<{ name: string; type?: unknown }> | undefined;
+  /**
+   * For a Code asset, whether code names the Class of a guid by its class id, as it names a graph Class; a Code class
+   * is named as its own source declares it, which a rename of its asset leaves alone.
+   */
+  codeNamesClass?: (guid: string) => boolean;
 }
 
 /** Fields that hold a Class id in every document, whatever holds them. */
@@ -45,16 +51,26 @@ function isRow(value: unknown): value is Row {
 }
 
 /**
- * Rewrites Class identifiers once: in the fields that hold one and in values typed as one, without matching display
- * names, source text or other strings, and preserves unrelated values and serialized instances.
+ * Rewrites Class identifiers once: in the fields that hold one, in values typed as one and in a Code asset's source
+ * (`renameCodeClassName`), without matching display names or other strings, and preserves unrelated values and
+ * serialized instances.
  */
 export function replaceClassAssetReferences<T>(
   value: T,
   replacements: readonly ClassAssetReplacement[],
   types: StoredValueTypes = {},
 ): { value: T; changed: boolean } {
-  const next = transform(value, replacements, types);
+  const next = withCodeClassNames(transform(value, replacements, types), replacements, types);
   return { value: next, changed: next !== value };
+}
+
+/** A Code asset's content with the graph Classes its source names under their new class ids. */
+function withCodeClassNames<T>(value: T, replacements: readonly ClassAssetReplacement[], types: StoredValueTypes): T {
+  const { codeNamesClass } = types;
+  if (!codeNamesClass || !isRow(value) || typeof value.source !== "string") return value;
+  const source = replacements.reduce((text, { guid, classId, replacement }) =>
+    replacement && codeNamesClass(guid) && codeNamesClass(replacement.guid) ? renameCodeClassName(text, classId, replacement.classId) : text, value.source);
+  return source === value.source ? value : { ...value, source };
 }
 
 /** A pin type as the row a variable of that type has. */

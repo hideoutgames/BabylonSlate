@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProjectDocument, SerializedGraph, SerializedScene } from "@haptic/core";
+import { createActor, type ProjectDocument, type SerializedGraph, type SerializedScene } from "@haptic/core";
 import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { runProjectScene } from "../testing/run-project-scene";
@@ -106,5 +106,37 @@ describe("Asset Registry queries in Play", () => {
     expect(run.logs.filter((line) => line.includes("Always Package Folders"))).toEqual([
       expect.stringContaining('"assets/Loot"'),
     ]);
+  });
+});
+
+describe("a graph Class that Code names", () => {
+  it("keeps being the class Code spawns after a rename, which rewrites its name in the source", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("Garden");
+    const service = new ProjectService(storage);
+    open = service;
+    const { document } = await service.loadCurrentProject();
+    await service.extensions.refresh({}, true);
+    await service.saveDocument("graph", "assets/Flower.class.hasset", {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: { __nodeType: "flow.event.beginPlay" } },
+        { id: "log", type: "debug.log", position: { x: 0, y: 0 }, data: { __nodeType: "debug.log", "default:message": "bloom" } },
+      ],
+      edges: [{ id: "exec", source: "begin", sourceHandle: "execOut", target: "log", targetHandle: "execIn" }],
+      members: [],
+    }, { parentClass: "Actor" });
+    const source = (name: string) =>
+      `export default class Spawner extends Actor {\n  // Flower\n  override async beginPlay(): Promise<void> {\n    await Engine.Actor.spawnActor(${name});\n  }\n}\n`;
+    await service.saveDocument("code", "assets/Spawner.code.hasset", { source: source("Flower") }, { parentClass: "Actor" });
+    const scenePath = document.scenes[0]!;
+    const scene = (await service.loadDocument("scene", scenePath)) as SerializedScene;
+    await service.saveDocument("scene", scenePath, { ...scene, actors: [...scene.actors, createActor("spawner", "Spawner", { classId: "Spawner" })] });
+
+    await service.renameAsset(service.registry!.getByPath("assets/Flower.class.hasset")!.header.guid, "Rose");
+
+    expect(await service.loadDocument("code", "assets/Spawner.code.hasset")).toMatchObject({ source: source("Rose") });
+    const run = await runProjectScene({ project: service, document, scenePath, ticks: 3, extensions: true });
+    expect(run.problems).toEqual([]);
+    expect(run.logs).toContain("bloom");
   });
 });
