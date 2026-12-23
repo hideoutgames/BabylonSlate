@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { DownloadIcon, TriangleAlertIcon } from "lucide-react";
-import { defaultExportPreset, overallQualityLabel, resolveRenderingQuality, startingRenderSettings } from "@haptic/core";
+import { defaultExportPreset, overallQualityLabel, resolveRenderingQuality } from "@haptic/core";
 import { resolvedAppIdentity } from "@haptic/core";
 import { desktopGameNames, macGameNames } from "@haptic/exporter/native-desktop";
 import { androidGameFileName, type AndroidPackageFormat } from "@haptic/exporter/native-android";
@@ -106,8 +106,8 @@ export function PackagingDialog({
   const settings = projectDocument?.settings;
   const projectName = projectDocument?.metadata.name ?? "";
   const { macSigning, scalability } = useAppSettings().settings;
-  // As the game starts: a phone or tablet takes no group above its own default level.
-  const quality = overallQualityLabel(resolveRenderingQuality(startingRenderSettings(scalability, target.id === "android" || target.id === "ios")));
+  // What the game starts with on every device.
+  const quality = overallQualityLabel(resolveRenderingQuality(scalability));
   const appIdentity = settings ? resolvedAppIdentity(settings.appIdentity, projectName) : null;
   const placeholderAppId = !settings?.appIdentity.appId;
   const startupGuid = settings?.startupSceneGuid ?? null;
