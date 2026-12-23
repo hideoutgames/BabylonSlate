@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { loadPlayerDistFiles } from "../apps/editor/src/services/load-player-files";
-import { normalizeRenderSettings } from "../packages/core/src/index";
+import {
+  applyScalabilityPatch, normalizeRenderSettings, qualityGroupLabel, qualityPresetPatch, qualitySettingPatch, resolveRenderingQuality,
+  QUALITY_GROUPS, type QualityGroup, type QualityLevel, type RenderSettings,
+} from "../packages/core/src/index";
 import { exportGame, GAME_MANIFEST_FILE } from "../packages/exporter/src/index";
 import type { PlayerTestHandle } from "../apps/player/src/boot";
 import { previewPlacementScene } from "./preview-scene-fixture";
@@ -236,6 +239,49 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
         evidence: renderingEvidence("e2e/render-settings-export.spec.ts", SOFTWARE_GL ? SOFTWARE_GL_ARGS : undefined),
       }), contentType: "application/json",
     });
+    await server.close();
+  }
+});
+
+const PACKAGED: Record<Exclude<QualityGroup, "resolution">, QualityLevel> = {
+  shadows: "ultra", textures: "high", geometry: "medium", water: "low", postprocessing: "high", lighting: "ultra",
+};
+const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+for (const [device, userAgent, touchPoints] of [
+  ["phone", "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1", 5],
+  ["tablet, which reports a Mac with touch", MAC, 5],
+  ["desktop", MAC, 0],
+] as const) test(`a game opens at every quality level as it was packaged on a ${device}`, async ({ browser, baseURL }) => {
+  // One game with a group at each level, Low to Ultra, and one Custom.
+  let render: RenderSettings = normalizeRenderSettings({ customResolution: true, width: 320, height: 180 });
+  for (const [group, level] of Object.entries(PACKAGED)) render = applyScalabilityPatch(render, qualityPresetPatch(level, group as QualityGroup));
+  render = applyScalabilityPatch(render, qualitySettingPatch("resolution", { scale: 0.6 }));
+  const scene = previewPlacementScene();
+  // The levels are what is read here, not their shadow maps.
+  for (const actor of scene.actors) for (const component of actor.components)
+    if (component.classId === "LightComponent") component.properties.castShadows = false;
+  const exported = await exportGame({
+    platform: "web", bundleDebugger: true, startupSceneGuid: "scene", renderSettings: render, scripts: [],
+    assets: [{ guid: "scene", type: "Scene", sceneGuid: "scene", bytes: new TextEncoder().encode(JSON.stringify(scene)) }],
+    playerFiles: await loadPlayerDistFiles(new URL("/player/", baseURL).href),
+  });
+  if (!exported.ok) throw new Error(exported.error);
+  const server = await serveExportFiles(exported.value.files, { honorRange: false });
+  const context = await browser.newContext({ userAgent });
+  try {
+    const page = await context.newPage();
+    await page.addInitScript((count) => Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => count }), touchPoints);
+    await page.goto(server.url);
+    await expect(page.getByTestId("player-root")).toHaveAttribute("data-booted", "true", { timeout: 30_000 });
+    await expect.poll(async () => Boolean((await read(page)).scalability?.effective), { timeout: 30_000 }).toBe(true);
+    const opened = (await read(page)).scalability!.effective!.render;
+    const effective = resolveRenderingQuality(normalizeRenderSettings(opened));
+    expect(Object.fromEntries(QUALITY_GROUPS.map((group) => [group, qualityGroupLabel(effective, group)])))
+      .toEqual({ ...PACKAGED, resolution: "custom" });
+    expect(opened.quality).toEqual(render.quality);
+    expect(opened.shadows).toEqual(render.shadows);
+  } finally {
+    await context.close();
     await server.close();
   }
 });

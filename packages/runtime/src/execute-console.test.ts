@@ -67,8 +67,8 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
           expect(runtime.executeConsoleCommand(line).success).toBe(true);
       expect(commands.filter((command) => command.type === "setScalability")).toHaveLength(4);
       expect(commands.at(-1)).toMatchObject({ type: "setScalability", transaction: { overrides: {} } });
-      // Back to the Scalability the session started with: here the default, High.
-      expect(runtime.executeConsoleCommand("quality resolution").output).toBe('quality resolution high {"profile":"high","preset":"high","scale":1}');
+      // Back to the Scalability the session started with: here the default, Medium.
+      expect(runtime.executeConsoleCommand("quality resolution").output).toBe('quality resolution medium {"profile":"medium","preset":"medium","scale":0.85}');
     } finally { runtime.stop(); }
   });
   it.each([0, -1])("follows the display by default and for framecap %s", (cap) => {
