@@ -26,9 +26,22 @@ export async function expectPlayRefusedUntilTrusted(page: Page, assetNames: read
   await expect(page.getByTestId("project-trust-banner")).toContainText(`Execute Script (${assetNames.join(", ")})`);
 }
 
+/** How much of the banner's text its buttons cover, in CSS pixels squared. */
+const coveredText = (page: Page) => page.getByTestId("project-trust-banner").evaluate((banner) => {
+  const text = document.createRange();
+  text.selectNodeContents(banner.querySelector('[data-slot="alert-description"]')!);
+  const lines = [...text.getClientRects()];
+  const buttons = [...banner.querySelectorAll("button")].map((button) => button.getBoundingClientRect());
+  const overlap = (a: DOMRect, b: DOMRect) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
+    Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  return lines.reduce((sum, line) => sum + buttons.reduce((covered, button) => covered + overlap(line, button), 0), 0);
+});
+
 /** Trust the open project through its banner, as a person would, and wait for the banner to go. */
 export async function trustProject(page: Page): Promise<void> {
   const banner = page.getByTestId("project-trust-banner");
+  // A security message: all of it is readable.
+  expect(await coveredText(page)).toBe(0);
   await banner.getByTestId("project-trust-accept").click();
   await expect(banner).toBeHidden();
 }
