@@ -46,6 +46,11 @@ function nextTask(): Promise<void> | null {
   });
 }
 
+/** One task turn (`nextTask`), or a zero timer where no message port exists. */
+export function sceneTaskTurn(): Promise<void> {
+  return nextTask() ?? new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
+
 function yieldSceneWork(signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
