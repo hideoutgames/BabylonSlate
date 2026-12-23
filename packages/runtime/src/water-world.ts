@@ -10,7 +10,7 @@ import {
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { PhysicsBackend } from "@haptic/physics";
 import { actorParentGuid, actorWorldTransforms, composeActorWorldTransformsInto, composeParentChildTransform } from "./actor-world-transform";
-import { componentActorTransform } from "./component-actor-transform";
+import { componentActorTransform, componentChain } from "./component-actor-transform";
 import { worldComponentIndex, type WorldComponentIndex } from "./world-component-index";
 
 /**
@@ -413,12 +413,7 @@ export class WaterWorld {
    * up in the guid index `composeSources` filled), so `query` can confirm cheaply that none of them changed.
    */
   private recordChain(inputs: RefreshInputs, component: ActorComponent, actor: Actor): void {
-    inputs.record(component);
-    for (let parentId = component.parentId; parentId;) {
-      const parent = actor.components.find((c) => c.guid === parentId);
-      if (!parent || inputs.has(parent)) break;
-      inputs.record(parent); parentId = parent.parentId;
-    }
+    for (const link of componentChain(component)) if (!inputs.has(link)) inputs.record(link);
     for (let owner: Actor | undefined = actor; owner && !inputs.has(owner);) {
       inputs.record(owner);
       const parentId = actorParentGuid(owner);
