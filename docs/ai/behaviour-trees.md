@@ -13,6 +13,7 @@ The tree editor has four windows: **Graph**, **Blackboard**, the **Inspector** f
 ## Build the tree
 
 - Select a composite, then use **Add Node** in the Graph toolbar. The new node becomes its last child.
+- Drag from the pin above a node to an empty place to add a composite over it. The new node takes that node's place under its parent.
 - Children run from left to right. Drag a node sideways to change its place; the number on each node shows its order.
 - Long-press a node for **Add Decorator**, **Wrap in Sequence**, **Duplicate**, **Delete** and **Refresh Node**, which draws the node again from the tree. The root cannot be duplicated or deleted.
 - **Duplicate** on a node that is part of a selection copies every selected node with its children, each next to its original. A selected node under another selected node goes along with that copy.
