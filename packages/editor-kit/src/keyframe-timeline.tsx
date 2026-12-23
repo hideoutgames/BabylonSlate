@@ -253,7 +253,8 @@ export function KeyframeTimeline({
   const press = useRef<Press | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ distance: number; view: KeyframeTimelineView; centre: number } | null>(null);
-  const ruler = useRef<{ pointerId: number; mode: "scrub" | "length"; length: number } | null>(null);
+  /** The held ruler. The clip's end keeps `grab`, the px from it to the press at `x`, and moves once `moving`. */
+  const ruler = useRef<{ pointerId: number; mode: "scrub" | "length"; length: number; x: number; grab: number; moving: boolean } | null>(null);
   const scrollDrag = useRef<ScrollDrag | null>(null);
   const lanesId = useId();
 
@@ -631,29 +632,34 @@ export function KeyframeTimeline({
     const seconds = xToTime(view, rulerX(event));
     return snap && !event.altKey ? snapToFrame(seconds, frameRate, length) : Math.min(length, Math.max(0, seconds));
   };
-  const rulerLength = (event: { clientX: number; altKey?: boolean }) => {
-    const seconds = Math.max(0, xToTime(view, rulerX(event)));
+  const rulerLength = (event: { clientX: number; altKey?: boolean }, grab: number) => {
+    const seconds = Math.max(0, xToTime(view, rulerX(event) - grab));
     return snap && !event.altKey ? snapToFrame(seconds, frameRate, Number.POSITIVE_INFINITY) : seconds;
   };
   const onRulerPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    const onEnd = onLengthChange && Math.abs(rulerX(event) - timeToX(view, length)) <= keyReach(event.pointerType !== "mouse" || coarse);
+    const grab = rulerX(event) - timeToX(view, length);
+    const press = { pointerId: event.pointerId, length, x: event.clientX, grab, moving: false };
+    const onEnd = onLengthChange && Math.abs(grab) <= keyReach(event.pointerType !== "mouse" || coarse);
     if (onEnd) {
       // The lanes keep their scale while the end moves, so the edge follows the pointer.
       setZoomed(view);
-      ruler.current = { pointerId: event.pointerId, mode: "length", length };
+      ruler.current = { ...press, mode: "length" };
       onLengthChange(length, "start");
       return;
     }
-    ruler.current = { pointerId: event.pointerId, mode: "scrub", length };
+    ruler.current = { ...press, mode: "scrub" };
     onTimeChange(rulerTime(event), "start");
   };
   const onRulerPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const held = ruler.current;
     if (held?.pointerId !== event.pointerId) return;
     if (held.mode === "length") {
-      held.length = rulerLength(event);
+      // A tap that jitters keeps the length.
+      if (!held.moving && Math.abs(event.clientX - held.x) <= (event.pointerType === "mouse" ? DRAG_PX : LONG_PRESS_SLOP_PX)) return;
+      held.moving = true;
+      held.length = rulerLength(event, held.grab);
       onLengthChange?.(held.length, "move");
     } else onTimeChange(rulerTime(event), "move");
   };

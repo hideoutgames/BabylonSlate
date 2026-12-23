@@ -43,7 +43,7 @@ import {
   documentKindsRevision,
   type DocumentContent,
   type DocumentIdentityListener,
-  type EditorCameraActivity,
+  type LayoutActivity,
 } from "../services/document-service";
 import { DocumentEditingService } from "../services/document-editing-service";
 import { createPlayContentService, GRAPH_SIGNATURE_KINDS } from "../services/play-content-service";
@@ -573,9 +573,9 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     (id: string, read: () => EditorCameraSessionState | null) => documentService.registerEditorCameraSource(id, read),
     [documentService],
   );
-  const noteEditorCameraMoved = useCallback(() => documentService.noteEditorCameraActivity("moved"), [documentService]);
-  const subscribeEditorCameraActivity = useCallback(
-    (listener: (activity: EditorCameraActivity) => void) => documentService.onEditorCameraActivity(listener),
+  const noteEditorCameraMoved = useCallback(() => documentService.noteLayoutActivity("changed"), [documentService]);
+  const subscribeLayoutActivity = useCallback(
+    (listener: (activity: LayoutActivity) => void) => documentService.onLayoutActivity(listener),
     [documentService],
   );
 
@@ -1067,7 +1067,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       rememberEditorCamera,
       registerEditorCameraSource,
       noteEditorCameraMoved,
-      subscribeEditorCameraActivity,
+      subscribeLayoutActivity,
       collectPlayAreaEmissions,
       getOpenDocuments,
       applyGraphChange,
@@ -1142,7 +1142,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       rememberEditorCamera,
       registerEditorCameraSource,
       noteEditorCameraMoved,
-      subscribeEditorCameraActivity,
+      subscribeLayoutActivity,
       collectPlayAreaEmissions,
       getOpenDocuments,
       applyGraphChange,

@@ -330,6 +330,26 @@ describe("KeyframeTimeline", () => {
     expect(onTime).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { pointerType: "touch", jitter: 6 },
+    { pointerType: "mouse", jitter: 3 },
+  ] as const)("keeps the clip's length when a $pointerType tap on its end jitters, and drags the end from where it was held", ({ pointerType, jitter }) => {
+    const onLength = vi.fn();
+    render(<Harness onLength={onLength} />);
+    const ruler = screen.getByRole("slider", { name: "Playhead" });
+    const at = (type: "pointerdown" | "pointermove" | "pointerup", clientX: number) => act(() => dispatchPointerEvent(ruler, type, { pointerType, clientX }));
+    const lengths = () => [...new Set(onLength.mock.calls.map(([length]) => Number(length.toFixed(4))))];
+    at("pointerdown", x(4) + 2);
+    at("pointermove", x(4) + 2 - jitter);
+    at("pointerup", x(4) + 2 - jitter);
+    expect(lengths()).toEqual([4]);
+    onLength.mockClear();
+    at("pointerdown", x(4) + 2);
+    at("pointermove", x(3) + 2);
+    at("pointerup", x(3) + 2);
+    expect(lengths()).toEqual([4, 3]);
+  });
+
   it("selects an unselected key on a finger's tap or drag, not on a hold", () => {
     const onMove = vi.fn();
     render(<Harness onKeyMenu={() => {}} onMove={onMove} />);

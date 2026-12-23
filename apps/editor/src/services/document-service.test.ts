@@ -1472,20 +1472,20 @@ describe("DocumentService remembered editor cameras", () => {
   it("reports a released camera and tracks whether layout.json holds the current poses, whatever their order", () => {
     const service = new DocumentService();
     const activity = vi.fn();
-    service.onEditorCameraActivity(activity);
-    expect(service.editorCamerasUnwritten()).toBe(false);
+    service.onLayoutActivity(activity);
+    expect(service.layoutUnwritten()).toBe(false);
 
     service.rememberEditorCamera("a", pose);
     service.rememberEditorCamera("b", pose);
     expect(activity.mock.calls).toEqual([["released"], ["released"]]);
-    expect(service.editorCamerasUnwritten()).toBe(true);
-    service.markEditorCamerasWritten(service.buildLayouts());
-    expect(service.editorCamerasUnwritten()).toBe(false);
+    expect(service.layoutUnwritten()).toBe(true);
+    service.markLayoutWritten(service.buildLayouts());
+    expect(service.layoutUnwritten()).toBe(false);
 
     // Rewriting the same pose moves it in write order but leaves nothing to write.
     service.rememberEditorCamera("a", pose);
-    expect(service.editorCamerasUnwritten()).toBe(false);
+    expect(service.layoutUnwritten()).toBe(false);
     service.rememberEditorCamera("a", { ...pose, pose3d: { ...pose.pose3d, radius: 30 } });
-    expect(service.editorCamerasUnwritten()).toBe(true);
+    expect(service.layoutUnwritten()).toBe(true);
   });
 });

@@ -51,6 +51,23 @@ describe("CurveEditor", () => {
     expect(keysOf(onChange.mock.lastCall![0])[1]).toMatchObject({ Time: 0.4, Value: 8 });
   });
 
+  it.each([
+    { pointerType: "touch", jitter: 5 },
+    { pointerType: "mouse", jitter: 2 },
+  ] as const)("keeps an Auto key's tangents when a $pointerType tap on a handle jitters", ({ pointerType, jitter }) => {
+    const onChange = vi.fn();
+    render(<Stateful initial={curve(key(0, 0, "auto"), key(1, 10, "auto"))} constraints={FIXED} onChange={onChange} />);
+    act(() => {
+      dispatchPointerEvent(screen.getByTestId("curve-key-0"), "pointerdown", { clientX: 0, clientY: 100 });
+      dispatchPointerEvent(screen.getByTestId("curve-key-0"), "pointerup", { clientX: 0, clientY: 100 });
+    });
+    const leave = screen.getByTestId("curve-tangent-leave");
+    dispatchPointerEvent(leave, "pointerdown", { pointerType, clientX: 10, clientY: 90 });
+    dispatchPointerEvent(leave, "pointermove", { pointerType, clientX: 10, clientY: 90 - jitter });
+    dispatchPointerEvent(leave, "pointerup", { pointerType, clientX: 10, clientY: 90 - jitter });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("drags a Custom key's tangent handle into one change that sets both tangents", () => {
     const onChange = vi.fn();
     render(<Stateful initial={curve(key(0, 0, "custom"), key(1, 10, "custom"))} constraints={FIXED} onChange={onChange} />);
@@ -224,6 +241,30 @@ describe("CurveEditor", () => {
     type("-2");
     expect(keysOf(onChange.mock.lastCall![0])[0]!.Time).toBe(0);
     expect(onChange.mock.lastCall![0]).toMatchObject({ Before: "constant", After: "constant" });
+  });
+
+  it("moves a key one step with the arrows when the time step is wider than a nudge", () => {
+    const onChange = vi.fn();
+    render(<Stateful initial={curve(key(1, 0), key(3, 5))} onChange={onChange} constraints={{ timeRange: [0, 4], timeSnap: 0.5 }} />);
+    const time = () => keysOf(onChange.mock.lastCall![0])[0]!.Time;
+    fireEvent.keyDown(screen.getByTestId("curve-key-0"), { key: "ArrowRight" });
+    expect(time()).toBe(1.5);
+    fireEvent.keyDown(screen.getByTestId("curve-key-0"), { key: "ArrowLeft" });
+    expect(time()).toBe(1);
+  });
+
+  it("moves a key along the time step with the arrows, a line a press and ten with Shift, landing a key between lines on one", () => {
+    const onChange = vi.fn();
+    render(<Stateful initial={curve(key(1.01, 0), key(3, 5))} onChange={onChange} constraints={{ timeRange: [0, 4], timeSnap: 1 / 30 }} />);
+    const press = (arrow: string, shiftKey = false) => {
+      fireEvent.keyDown(screen.getByTestId("curve-key-0"), { key: arrow, shiftKey });
+      return keysOf(onChange.mock.lastCall![0])[0]!.Time;
+    };
+    expect(press("ArrowRight")).toBeCloseTo(31 / 30, 3);
+    // Stored times are rounded, and a line still counts as one.
+    expect(press("ArrowRight")).toBeCloseTo(32 / 30, 3);
+    expect(press("ArrowLeft")).toBeCloseTo(31 / 30, 3);
+    expect(press("ArrowRight", true)).toBeCloseTo(41 / 30, 3);
   });
 
   it("drags one channel of a Vector key and leaves the others", () => {

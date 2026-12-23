@@ -381,6 +381,39 @@ describe("DocumentProvider actions and route", () => {
     expect(seen.actions!.rememberedEditorCamera(MAIN_SCENE_ID)).toEqual(pose);
   });
 
+  it("remembers a closed tab without a Save All, so the project reopens without it", async () => {
+    const actions = await openProject();
+    const classRef = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.openDocument(classRef));
+    await act(() => actions.saveAll());
+    const activity = vi.fn();
+    const writes = vi.spyOn(ProjectService.prototype, "saveLayouts");
+    const unsubscribe = actions.subscribeLayoutActivity(activity);
+    try {
+      // Going to another tab changes nothing a reopened project restores.
+      act(() => actions.setActiveDocument(MAIN_SCENE_ID));
+      await act(() => actions.writeLayout());
+      expect(writes).not.toHaveBeenCalled();
+      expect(activity).not.toHaveBeenCalled();
+      act(() => actions.closeDocument(documentId(classRef)));
+      expect(activity).toHaveBeenCalledExactlyOnceWith("changed");
+      await act(() => actions.writeLayout());
+      expect(writes).toHaveBeenCalledOnce();
+      await act(() => actions.writeLayout());
+      expect(writes).toHaveBeenCalledOnce();
+    } finally {
+      unsubscribe();
+      writes.mockRestore();
+    }
+    // A forced close writes no layout, as a reload does not.
+    const listed = documents().listedProjects.find((project) => project.label === "Stable")!;
+    await act(() => actions.forceCloseProject());
+    await act(() => actions.openListedProject(listed));
+    expect(documents().openDocuments.map((doc) => doc.id)).toContain(MAIN_SCENE_ID);
+    expect(documents().openDocuments.map((doc) => doc.id)).not.toContain(documentId(classRef));
+  });
+
   it("writes a camera-only change to layout.json without a Save All, only when it changed and only while writes are allowed", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
@@ -394,23 +427,23 @@ describe("DocumentProvider actions and route", () => {
     const storedCameras = async () =>
       (JSON.parse(await storage.readText("layout.json")) as { editorCameras?: Record<string, unknown> }).editorCameras;
     try {
-      await act(() => actions.writeEditorCameras());
+      await act(() => actions.writeLayout());
       expect(await storedCameras()).toEqual({ [guid]: pose });
       expect(documents().dirtyDocuments).toEqual([]);
       expect(documents().projectDirty).toBe(false);
       // Unchanged: nothing to write.
-      await act(() => actions.writeEditorCameras());
+      await act(() => actions.writeLayout());
       expect(writes).toHaveBeenCalledOnce();
       // Requests made while one waits in the queue share it.
       pose = { ...pose, pose3d: { ...pose.pose3d, radius: 30 } };
-      await act(() => Promise.all([actions.writeEditorCameras(), actions.writeEditorCameras()]));
+      await act(() => Promise.all([actions.writeLayout(), actions.writeLayout()]));
       expect(writes).toHaveBeenCalledTimes(2);
       expect(await storedCameras()).toEqual({ [guid]: pose });
       // Blocked project writes (as in a Simulation) write nothing.
       const release = actions.lockAuthoring("Read-only for this test");
       pose = { ...pose, pose3d: { ...pose.pose3d, radius: 40 } };
       try {
-        await act(() => actions.writeEditorCameras());
+        await act(() => actions.writeLayout());
       } finally { release(); }
       expect(writes).toHaveBeenCalledTimes(2);
     } finally {

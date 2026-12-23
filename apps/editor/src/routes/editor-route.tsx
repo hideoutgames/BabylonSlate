@@ -40,7 +40,7 @@ import { GraphPinDefaultsProvider } from "../context/graph-pin-defaults-provider
 import { BreakpointsProvider } from "../context/breakpoints-context";
 import { WatchesProvider } from "../context/watches-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
-import { useEditorCameraLayoutWrites } from "../lib/use-editor-camera-layout-writes";
+import { useLayoutWrites } from "../lib/use-layout-writes";
 import { PlayProvider, usePlay } from "../context/play-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { DocumentationProvider } from "../context/documentation-provider";
@@ -602,7 +602,7 @@ function EditorLayout() {
 
 /** Keeps `layout.json`'s remembered editor cameras current between saves. */
 function EditorCameraLayoutWriter() {
-  useEditorCameraLayoutWrites();
+  useLayoutWrites();
   return null;
 }
 
