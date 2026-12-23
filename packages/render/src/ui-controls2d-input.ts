@@ -337,7 +337,8 @@ export class UIControls2DInput {
 
   private openEditor(target: Target): void {
     if (!this.canvas || this.editor || target.visual.properties.readOnly) return;
-    const doc = this.canvas.ownerDocument;
+    const doc = this.canvas.ownerDocument as Document | null | undefined;
+    if (!doc) return; // An offscreen or stub canvas has no page to edit in.
     const input = doc.createElement("input");
     const inputType = target.visual.classId === "2DTextInputComponent" ? target.visual.properties.inputType : "text";
     // A password field keeps the platform's secure entry; every other type stays a text field so selection can be read.

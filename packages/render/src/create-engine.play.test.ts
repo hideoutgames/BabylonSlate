@@ -7791,6 +7791,26 @@ describe("Play createEngine view", () => {
     else expect(controls.filter(event => event.action === "change")).toHaveLength(1);
   });
 
+  it.each(["2DTextInputComponent", "2DNumericInputComponent"])("focuses a tapped %s without a text editor on a canvas outside a document", classId => {
+    const engine = sharedEngine();
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(256);
+    const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
+    const canvas = new FakeCanvas();
+    const actions: string[] = [];
+    const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true, onSceneLayerControl: event => actions.push(event.action) });
+    handles.push(handle);
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(900, 900));
+    handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "btn", sceneLayerId: "hud", meshKind: "2dcontrol", meshAssetGuid: null, hitTest: "block",
+      parts: [{ componentId: "control", meshKind: "2dcontrol", meshAssetGuid: null, parentId: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
+        uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 400, height: 200 }) } }] });
+    runRenderLoop.mock.calls[0]?.[0]?.();
+    canvas.emit("pointerdown", pointerAt(128, 128));
+    canvas.emit("pointerup", pointerAt(128, 128));
+    expect(actions).toEqual(["focus"]);
+    expect(handle.ownsGamePointer(1)).toBe(false);
+  });
+
   it("reports a SceneLayer joystick's finger as owned until it lifts, and leaves other fingers to the game", () => {
     const engine = sharedEngine();
     vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
