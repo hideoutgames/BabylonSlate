@@ -247,7 +247,7 @@ import { AnimVisibilityGate } from "./anim-visibility";
 import { InsideFrustumWatches } from "./inside-frustum";
 import { shareFootPlacementBounds } from "./anim-foot-placement";
 import { applyBoneAttachmentAudioPoses } from "./bone-attachment";
-import { pickAtCanvas } from "./picking";
+import { isWorldSurface, pickAtCanvas } from "./picking";
 import { mapCanvasPointer } from "./pick-coords";
 import { refreshJoystick2DMaterials } from "./joystick2d-mesh";
 import { Joystick2DInput } from "./joystick2d-input";
@@ -4319,7 +4319,9 @@ function initializeEngine(
         },
         pick: (x, y) => {
           const mapped = mapCanvasPointer(scene, x, y, pointerCanvas());
-          const picked = pickAtCanvas(scene, mapped.x, mapped.y);
+          // Play creates its meshes unpickable (`performancePriority`), so a tap tests what is drawn instead. A Text2D's
+          // pick plane is undrawn and says itself that it is pickable.
+          const picked = pickAtCanvas(scene, mapped.x, mapped.y, (mesh) => mesh.isPickable || isWorldSurface(mesh));
           const actorGuid = picked?.slotId != null ? captureActorSlots.get(picked.slotId) : undefined;
           return actorGuid && picked?.slotId != null ? { actorGuid, slotId: picked.slotId } : null;
         },
