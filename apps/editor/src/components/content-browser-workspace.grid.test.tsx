@@ -441,18 +441,25 @@ describe("ContentBrowserWorkspace referenced Class deletion", () => {
     await waitFor(() => expect(deleteAsset).toHaveBeenCalledWith(scene.header.guid));
   });
 
-  it("lists Project Settings when deleting the App Icon Texture", () => {
-    const icon = texture(0);
+  // Every setting the deletion clears, wherever it is kept: the dialog must say so first.
+  it.each([
+    ["the App Icon", { appIdentity: { iconTextureGuid: "tex-0" } }],
+    ["the Save Game definition", { saveGame: { definitionGuid: "tex-0" } }],
+    ["a Scene Layer post-process pass", { sceneLayerPostProcessStack: [{ materialGuid: "tex-0" }] }],
+    ["a Color Grading lookup", { render: { effects: { colorGrading: { lutTextureGuid: "tex-0" } } } }],
+    ["an extension's setting", { extensionSettings: { extension: { backdrop: "tex-0" } } }],
+  ])("lists Project Settings when deleting %s", (_name, extra) => {
+    const asset = texture(0);
     const settings = docs.projectDocument.settings as Record<string, unknown>;
-    settings.appIdentity = { iconTextureGuid: icon.header.guid };
+    Object.assign(settings, extra);
     try {
-      installRegistry([icon]);
+      installRegistry([asset, texture(1)]);
       render(<ContentBrowserWorkspace />);
-      fireEvent.click(screen.getByTestId(`content-item-${icon.path}`));
+      fireEvent.click(screen.getByTestId(`content-item-${asset.path}`));
       fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
-      expect(screen.getByTestId("content-browser-delete-dialog").textContent).toContain("Project Settings");
+      expect(within(screen.getByRole("region", { name: "Referenced by" })).getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Project Settingsproject.json"]);
     } finally {
-      delete settings.appIdentity;
+      for (const key of Object.keys(extra)) delete settings[key];
     }
   });
 });

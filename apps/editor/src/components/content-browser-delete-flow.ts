@@ -10,7 +10,7 @@ import {
   type SetStateAction,
 } from "react";
 import { FolderIcon } from "lucide-react";
-import type { AssetRegistry, FolderNode, IndexedAsset } from "@haptic/assets";
+import { clearDeletedRefsFromProjectSettings, type AssetRegistry, type FolderNode, type IndexedAsset } from "@haptic/assets";
 import { resolveTypeVisual } from "@haptic/editor-kit";
 import type { useDocumentActions, useProjectState, useSourceControl } from "../context/document-context";
 import type { OpenDocument } from "../services/document-service";
@@ -200,20 +200,14 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
         type: asset?.header.type, targets: targets.map(resolveAssetName), targetGuids: targets,
         blocksClassDelete: targets.some((target) => deletingClassGuids.has(target)) };
     });
-    const projectClasses = new Set([
-      projectDocument?.settings.gameInstanceClass,
-      ...(projectDocument?.settings.editorUtilityObjects ?? []),
-    ]);
-    const projectAssetGuids = new Set([
-      projectDocument?.settings.startupSceneGuid,
-      projectDocument?.settings.audio?.audioMixerGuid,
-      projectDocument?.settings.fonts?.defaultFontGuid,
-      projectDocument?.settings.appIdentity?.iconTextureGuid,
-    ]);
-    const projectTargets = referenceAssets.filter((asset) =>
-      deletingGuids.has(asset.header.guid) && (projectAssetGuids.has(asset.header.guid) ||
-        (deletingClassGuids.has(asset.header.guid) && projectClasses.has(classIdFromClassAsset(asset)))),
-    );
+    // What the deletion then clears from the settings, wherever they keep it (`repairAfterAssetDelete`).
+    const deletingAssets = referenceAssets.filter((asset) => deletingGuids.has(asset.header.guid));
+    const settingsName = (assets: readonly IndexedAsset[]) => projectDocument !== null && clearDeletedRefsFromProjectSettings(
+      projectDocument.settings,
+      new Set(assets.map((asset) => asset.header.guid)),
+      new Set(assets.filter((asset) => deletingClassGuids.has(asset.header.guid)).map(classIdFromClassAsset)),
+    ).changed;
+    const projectTargets = settingsName(deletingAssets) ? deletingAssets.filter((asset) => settingsName([asset])) : [];
     if (projectTargets.length > 0) rows.push({
       guid: "project-settings", name: "Project Settings", path: "project.json", type: undefined,
       targets: projectTargets.map((asset) => resolveAssetName(asset.header.guid)),
