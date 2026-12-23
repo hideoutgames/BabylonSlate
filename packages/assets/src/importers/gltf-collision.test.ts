@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeModelPayload } from "../model-payload";
+import { modelStartsWithCollision, normalizeModelPayload } from "../model-payload";
 import type { ModelSimpleCollider } from "../simple-collision";
 import { boxMesh, capsuleMesh, sceneGlb, turnedMesh, type FixtureNode } from "../test-support/collision-glb";
 import { ONE_BY_ONE_PNG } from "../test-support/glb-fixtures";
@@ -264,6 +264,26 @@ describe("a Model imported from a file with collision meshes", () => {
     ], textured)));
     expect(payload.materialSlots.map(({ name }) => name)).toEqual(["Debug", "Moss"]);
     expect(source.nodes).toEqual([{ name: "UCX_Rock", children: [1], translation: [0, 1, 0] }, { name: "Rock", mesh: 0 }]);
+  });
+
+  it("takes the collision out of a .gltf as out of a GLB, whether its buffer is embedded or a .bin beside it", async () => {
+    const { json, bin } = splitGlbJsonBin(sceneGlb([ROCK, { name: "UCX_Rock", mesh: boxMesh([2, 1, 1]), material: 0 }], { materials: [{ name: "Debug" }] }))!;
+    const gltf = (uri: string) => new TextEncoder().encode(JSON.stringify({ ...json, buffers: [{ byteLength: bin.byteLength, uri }] }));
+    const files = [
+      { bytes: gltf(`data:application/octet-stream;base64,${btoa(String.fromCharCode(...bin))}`), sidecars: undefined },
+      { bytes: gltf("rock.bin"), sidecars: { "rock.bin": bin } },
+    ];
+    for (const { bytes, sidecars } of files) {
+      const results = await importModel(bytes, { fileName: "rock.gltf", existingGuids: new Set(), sidecars });
+      const { payload, source } = modelOf(results);
+      expect(payload.simpleColliders).toMatchObject([{ kind: "generated", name: "UCX_Rock" }]);
+      const xs = payload.simpleColliders[0]!.points!.map(({ x }) => x);
+      expect([Math.min(...xs), Math.max(...xs)]).toEqual([-200, 200]);
+      expect(modelStartsWithCollision(payload)).toBe(true);
+      expect((source.nodes as Json[]).filter((node) => node.mesh !== undefined).map(({ name }) => name)).toEqual(["Rock"]);
+      expect(source.meshes).toHaveLength(1);
+      expect(payload.materialSlots.map(({ name }) => name)).not.toContain("Debug");
+    }
   });
 
   it("still draws a -col mesh, with its triangles as collision", async () => {
