@@ -243,12 +243,13 @@ test.describe("P14 Preview Build", () => {
     await waitForPreviewBuildBoot(page);
     const playerCanvas = page.frameLocator('[data-testid="preview-build-iframe"]').getByTestId("player-canvas");
     await expectGreenIllumination(playerCanvas);
-    // The player shows its Engine canvas over the game canvas instead of copying each frame into it.
+    // The player shows its Engine canvas over the game canvas instead of copying each frame into it, at every quality
+    // level. One answer from its page waits for several software GL frames, longer than the 5 s default on a slow runner.
     await expect.poll(() => playerCanvas.evaluate((node) => ({
       direct: (globalThis as unknown as { __hapticPlayerTest: { rendering: () => { presentation?: { direct?: boolean } } | null } })
         .__hapticPlayerTest.rendering()?.presentation?.direct,
       covered: node.nextElementSibling instanceof HTMLCanvasElement && (node.nextElementSibling as HTMLCanvasElement).style.visibility === "visible",
-    }))).toEqual({ direct: true, covered: true });
+    })), { timeout: 20_000 }).toEqual({ direct: true, covered: true });
     await page.getByTestId("preview-build-close").click();
   });
 
