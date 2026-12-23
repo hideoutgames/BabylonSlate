@@ -16,6 +16,7 @@ import { SettingsModal } from "../components/settings-modal";
 import { areaEmissionChunkId, encodeAssetDocument, readAssetDocumentHeader, textureSpriteId, type AssetRegistry, type AreaEmissionPixels } from "@haptic/assets";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { playAudioLibraryFromAssets } from "../lib/play-audio";
+import { materialGuidsFromScenes } from "../lib/play-content";
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
 import type { SimulationViewport } from "../services/simulation-viewport";
 
@@ -1763,6 +1764,29 @@ describe("ViewportPanel engine", () => {
       refresh();
       await waitFor(() => expect(handle.setMeshAssets).toHaveBeenCalled());
       expect([...handle.setMeshAssets.mock.calls.at(-1)![0][installed].keys()]).toEqual(["chosen"]);
+    });
+
+    it("loads a Material that only a Timeline Clip's key sets on a Mesh", async () => {
+      useAssets([asset("Material", "keyed", {})]);
+      const collect = documents.collectPlayMaterialLibrary as unknown as ReturnType<typeof vi.fn<(scene: SerializedScene) => Promise<unknown>>>;
+      collect.mockImplementation(async (scene) => ({
+        documents: new Map(materialGuidsFromScenes([scene]).map((guid) => [guid, {}])), functions: new Map(), textureGuids: [],
+      }));
+      const actors = [createActor("actor", "Actor", { components: [createMeshComponent("mesh", "box")] })];
+      const edit = (keys: string[]) => {
+        documents.openDocuments = [{
+          id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+          content: { ...unedited, actors, timelineClips: [{ ...createTimelineClip("clip", "Intro"), objects: [{ id: "o", actorId: "actor", tracks: [{
+            id: "look", target: { kind: "component", componentId: "mesh", property: "materialGuid" }, valueType: "asset",
+            keys: keys.map((Value, Time) => ({ id: Value, Time, Value, Interpolation: "constant", ArriveTangent: 0, LeaveTangent: 0 })),
+          }] }] }] },
+        }];
+      };
+      edit([]);
+      const refresh = await renderReady();
+      edit(["keyed"]);
+      refresh();
+      await waitFor(() => expect([...handle.setMaterialDocuments.mock.calls.at(-1)?.[0]?.keys() ?? []]).toEqual(["keyed"]));
     });
 
     it("reads a scene no more for a scrubbed component value than for a scrubbed transform", async () => {

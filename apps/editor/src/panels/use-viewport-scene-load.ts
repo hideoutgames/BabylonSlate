@@ -86,8 +86,8 @@ export interface ViewportSceneLoadDeps {
   /** Receives the layout inputs of each installed asset set, for the Inspector's laid-out sizes. */
   setOverlayLayoutOptions: (options: OverlayLayoutOptions) => void;
   /**
-   * `scene` with the actors only the viewport shows (a Scene Layer's nested preview content), whose assets it collects
-   * too; `scene` when there are none.
+   * `scene` with the actors only the viewport shows (a Scene Layer's nested preview content) and stand-ins for the
+   * assets its Timeline Clips key, whose assets it collects too; `scene` when there are none.
    */
   contentScene?: SerializedScene | null;
   /** `scene` as the viewport realizes it, with Scene Streaming labels. */
