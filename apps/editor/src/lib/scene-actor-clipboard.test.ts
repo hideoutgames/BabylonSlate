@@ -129,6 +129,12 @@ describe("actor clipboard", () => {
       expect(actors[1]).toBe(before.actors[2]);
     });
 
+    it("to an actor outside a Duplicate keep pointing at that actor", () => {
+      const [hero] = duplicateSceneActors(scene(), ["hero"]);
+      expect(hero!.variables).toEqual({ target: friend, hand: { ...friend, componentId: "body" } });
+      expect(hero!.components[0]!.variables).toEqual({ target: friend });
+    });
+
     it("to a component the actor no longer has are left as they are by Duplicate", () => {
       const stale = { ...friend, componentId: "gone" };
       const source = scene();
