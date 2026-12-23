@@ -759,6 +759,7 @@ function handleFrame(msg: Extract<BridgeHostMessage, { channel: "frame" }>): voi
 }
 
 function handleHostMessage(msg: BridgeHostMessage): void {
+  runtime?.nextTask();
   if (msg.channel === "control") {
     handleControl(msg.payload);
     return;

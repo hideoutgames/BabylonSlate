@@ -18,7 +18,7 @@ export function createAdmission(rt: RuntimeComposition): OwnerAdmission {
   return new OwnerAdmission({
     world: () => rt.world,
     stopped: () => rt.stopped,
-    paused: () => rt.paused,
+    paused: () => rt.scriptsPaused,
     saveBoundaryActive: () => rt.boundaries.saveBoundaryActive,
     sceneLoading: () => rt.sceneRealizer.blocked || rt.bootLoading,
     streams: () => rt.streams,
@@ -200,6 +200,7 @@ export function createWaits(rt: RuntimeComposition): SimulationWaits {
     streams: () => rt.streams,
     blocks: () => rt.blocks,
     boundaries: () => rt.boundaries,
+    nextTask: () => rt.nextTask(),
   });
 }
 
