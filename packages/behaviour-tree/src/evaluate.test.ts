@@ -1175,6 +1175,133 @@ describe("evaluateBehaviourTree", () => {
     });
   });
 
+  it("lets a Lower Priority abort interrupt an infinite Loop of an instant task, without aborting the idle task", () => {
+    const high = node("high", "task", "bt.task.wait");
+    high.properties = { durationMs: 10_000 };
+    high.decorators.push({
+      id: "alert",
+      classId: "bt.decorator.blackboardIsSet",
+      abortMode: "lowerPriority",
+      observedKeys: ["alert"],
+      properties: { key: "alert" },
+    });
+    const low = node("low", "task", "bt.task.custom");
+    low.decorators.push({
+      id: "loop",
+      classId: "bt.decorator.loop",
+      abortMode: "none",
+      observedKeys: [],
+      properties: { numLoops: 0 },
+    });
+    const doc = tree([node("root", "selector", "bt.composite.selector", ["high", "low"]), high, low], "root");
+    let aborts = 0;
+    const host = {
+      tick: () => "success" as const,
+      abort: () => {
+        aborts += 1;
+      },
+    };
+    let state = evaluateBehaviourTree(doc, null, 1 / 60, { host, blackboard: {} });
+    for (let i = 0; i < 3; i += 1) state = evaluateBehaviourTree(doc, state, 1 / 60, { host, blackboard: {} });
+    expect(state.status).toBe("running");
+    expect(state.stack.map((frame) => frame.nodeId)).toEqual(["root", "low"]);
+
+    state = evaluateBehaviourTree(doc, state, 1 / 60, { host, blackboard: { alert: true } });
+    expect(state.btNodeId).toBe("high");
+    expect(state.stack.map((frame) => frame.nodeId)).toEqual(["root", "high"]);
+    // The looped task had finished its iteration: nothing of it was running to abort.
+    expect(aborts).toBe(0);
+  });
+
+  it("keeps a looped node's service timer across restarts, so a service slower than one iteration still fires", () => {
+    const root = node("root", "sequence", "bt.composite.sequence", ["wait"]);
+    root.decorators.push({
+      id: "loop",
+      classId: "bt.decorator.loop",
+      abortMode: "none",
+      observedKeys: [],
+      properties: { numLoops: 0 },
+    });
+    root.services.push({
+      id: "find",
+      classId: "bt.service.setBlackboard",
+      intervalMs: 500,
+      randomDeviationMs: 0,
+      properties: { key: "target", value: 1 },
+    });
+    const wait = node("wait", "task", "bt.task.wait");
+    wait.properties = { durationMs: 200 };
+    const doc = tree([root, wait], "root");
+    const state = initialBehaviourTreeState();
+    // 450 ms: more than two iterations, less than one interval.
+    for (let i = 0; i < 9; i += 1) stepBehaviourTree(doc, state, 0.05);
+    expect(state.blackboard.target).toBeUndefined();
+    stepBehaviourTree(doc, state, 0.05);
+    expect(state.blackboard.target).toBe(1);
+    expect(state.status).toBe("running");
+  });
+
+  it("reads a destroyed object as unset in Blackboard Is Set, and plain data with such a field as set", () => {
+    class Target {
+      destroyed = false;
+    }
+    const attack = node("attack", "task", "bt.task.wait");
+    attack.properties = { durationMs: 10_000 };
+    attack.decorators.push({
+      id: "has-target",
+      classId: "bt.decorator.blackboardIsSet",
+      abortMode: "self",
+      observedKeys: ["target"],
+      properties: { key: "target" },
+    });
+    const doc = tree([node("root", "sequence", "bt.composite.sequence", ["attack"]), attack], "root");
+
+    const target = new Target();
+    const state = initialBehaviourTreeState({ target });
+    stepBehaviourTree(doc, state, 1 / 60);
+    expect(state.btNodeId).toBe("attack");
+    target.destroyed = true;
+    stepBehaviourTree(doc, state, 1 / 60);
+    expect(state.status).toBe("failure");
+    // A destroyed target does not start the branch either.
+    stepBehaviourTree(doc, state, 1 / 60);
+    expect(state.status).toBe("failure");
+
+    const data = initialBehaviourTreeState({ target: { destroyed: true } });
+    stepBehaviourTree(doc, data, 1 / 60);
+    stepBehaviourTree(doc, data, 1 / 60);
+    expect(data.btNodeId).toBe("attack");
+  });
+
+  it("gives each evaluation its own copy of a Set Blackboard array or object, from a task and from a service", () => {
+    const set = node("set", "task", "bt.task.setBlackboard");
+    set.properties = { key: "visited", value: ["start", { x: 1 }] };
+    const wait = node("wait", "task", "bt.task.wait");
+    wait.properties = { durationMs: 10_000 };
+    const root = node("root", "sequence", "bt.composite.sequence", ["set", "wait"]);
+    root.services.push({
+      id: "reset",
+      classId: "bt.service.setBlackboard",
+      intervalMs: 10,
+      randomDeviationMs: 0,
+      properties: { key: "offset", value: { x: 0, y: 0 } },
+    });
+    const doc = tree([root, set, wait], "root");
+    const run = () => {
+      const state = initialBehaviourTreeState();
+      stepBehaviourTree(doc, state, 0.02);
+      stepBehaviourTree(doc, state, 0.02);
+      return state.blackboard as { visited: [string, { x: number }, ...string[]]; offset: { x: number; y: number } };
+    };
+    const first = run();
+    first.visited.push("door");
+    first.visited[1].x = 9;
+    first.offset.x = 5;
+    const second = run();
+    expect(second.visited).toEqual(["start", { x: 1 }]);
+    expect(second.offset).toEqual({ x: 0, y: 0 });
+  });
+
   it("runs each iteration of a looped Wait on its own tick", () => {
     const wait = node("wait", "task", "bt.task.wait");
     wait.properties = { durationMs: 10 };

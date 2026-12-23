@@ -440,9 +440,12 @@ export class GitRepository implements SyncPort {
         const [tree, stage] = commit ? entries : [null, entries[0]];
         const treeType = tree ? await tree.type() : null;
         const stageType = stage ? await stage.type() : null;
-        if (treeType === "tree" && stageType === "tree") return undefined;
-        // A file on one side and a folder on the other: no single entry to put back, so it counts as staged work to keep.
-        if (treeType === "tree" || stageType === "tree") return { path, mixed: true };
+        if (treeType === "tree" || stageType === "tree") {
+          // A folder on both sides, or on one with nothing on the other: its files are judged one by one.
+          if ((treeType ?? "tree") === (stageType ?? "tree")) return undefined;
+          // A file on one side and a folder on the other: no single entry to put back, so it counts as staged work to keep.
+          return { path, mixed: true };
+        }
         const treeOid = tree ? ((await tree.oid()) ?? null) : null;
         const stageOid = stage ? ((await stage.oid()) ?? null) : null;
         return treeOid === stageOid ? null : { path, mixed: false };

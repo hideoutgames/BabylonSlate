@@ -211,9 +211,9 @@ describe("GitRepository", { timeout: 60_000 }, () => {
   });
 
   describe("files another Git app staged", () => {
-    /** A clone with a, b and c committed, then staged by the system `git` as `stage` says, b changed and saved in the working tree. */
+    /** A clone with a, b, c and old/o committed, then staged by the system `git` as `stage` says, b changed and saved in the working tree. */
     async function staged(stage: (dir: string) => void) {
-      server.seed({ "assets/a.hasset": "A", "assets/b.hasset": "B", "assets/c.hasset": "C" });
+      server.seed({ "assets/a.hasset": "A", "assets/b.hasset": "B", "assets/c.hasset": "C", "assets/old/o.hasset": "O" });
       const storage = await server.storage();
       const repository = await clone(storage);
       const dir = folder(storage);
@@ -226,6 +226,9 @@ describe("GitRepository", { timeout: 60_000 }, () => {
       ["added", (dir: string) => { writeFileSync(join(dir, "assets/n.hasset"), "N"); server.git(dir, "add", "assets/n.hasset"); }, { path: "assets/n.hasset", kind: "added" }],
       ["modified", (dir: string) => { writeFileSync(join(dir, "assets/a.hasset"), "A-staged"); server.git(dir, "add", "assets/a.hasset"); }, { path: "assets/a.hasset", kind: "modified" }],
       ["deleted", (dir: string) => { server.git(dir, "rm", "--quiet", "assets/c.hasset"); }, { path: "assets/c.hasset", kind: "deleted" }],
+      // A folder in the index alone, or in the last commit alone, is judged by the files in it.
+      ["added in a new folder", (dir: string) => { mkdirSync(join(dir, "assets/new")); writeFileSync(join(dir, "assets/new/n.hasset"), "N"); server.git(dir, "add", "assets/new"); }, { path: "assets/new/n.hasset", kind: "added" }],
+      ["deleted with its folder", (dir: string) => { server.git(dir, "rm", "-r", "--quiet", "assets/old"); }, { path: "assets/old/o.hasset", kind: "deleted" }],
     ] as const)("shows a file %s and staged elsewhere, and never commits it unless chosen, keeping its working file", async (_name, stage, change) => {
       const { storage, repository, dir } = await staged(stage);
       expect((await repository.status()).changes).toContainEqual(change);
@@ -259,6 +262,57 @@ describe("GitRepository", { timeout: 60_000 }, () => {
       // Chosen, it commits the working file.
       await repository.commit({ paths: ["assets/a.hasset", "assets/b.hasset"], message: "Both", author: AUTHOR });
       expect(server.git(dir, "show", "HEAD:assets/a.hasset")).toBe("A-working");
+    });
+
+    it("commits a staged new folder's files when they are chosen", async () => {
+      const { repository, dir } = await staged((folderPath) => {
+        mkdirSync(join(folderPath, "assets/new"));
+        writeFileSync(join(folderPath, "assets/new/n.hasset"), "N");
+        server.git(folderPath, "add", "assets/new");
+      });
+      await repository.commit({ paths: ["assets/b.hasset", "assets/new/n.hasset"], message: "Both", author: AUTHOR });
+      expect(server.git(dir, "show", "HEAD:assets/new/n.hasset")).toBe("N");
+      expect((await repository.status()).changes).toEqual([]);
+    });
+
+    it("still refuses a commit while a file is staged where the last commit has a folder", async () => {
+      const { repository, dir } = await staged((folderPath) => {
+        server.git(folderPath, "rm", "-r", "--quiet", "assets/old");
+        writeFileSync(join(folderPath, "assets/old"), "A file now");
+        server.git(folderPath, "add", "assets/old");
+      });
+      const error = await rejection(repository.commit({ paths: ["assets/b.hasset"], message: "Only b", author: AUTHOR }));
+      expect([error.code, error.paths]).toEqual(["staged-elsewhere", ["assets/old"]]);
+      expect(server.git(dir, "show", ":assets/old")).toBe("A file now");
+    });
+
+    it("makes the first commit over an index that already holds files in folders", async () => {
+      const storage = await server.storage();
+      await storage.writeBinary("project.json", encode("{}"));
+      await storage.writeBinary("assets/levels/a.hasset", encode("A"));
+      const repository = await initRepository({ storage, http: server.http, credential: server.credential(), repositoryUrl: REPOSITORY_URL, branch: "main", now: () => NOW });
+      const dir = folder(storage);
+      // An earlier attempt saved the index and then failed before the commit was written.
+      server.git(dir, "add", "project.json", "assets");
+      await repository.commit({ paths: ["project.json"], message: "Publish project", author: AUTHOR });
+      // The file not chosen is left out and still listed.
+      expect(server.git(dir, "show", "--name-only", "--format=", "HEAD").trim()).toBe("project.json");
+      expect((await repository.status()).changes).toEqual([{ path: "assets/levels/a.hasset", kind: "added" }]);
+    });
+
+    it("merges a pull while a new folder is staged, leaving it out of the merge commit", async () => {
+      const { storage, repository, dir } = await staged((folderPath) => {
+        mkdirSync(join(folderPath, "assets/new"));
+        writeFileSync(join(folderPath, "assets/new/n.hasset"), "N");
+      });
+      await repository.commit({ paths: ["assets/b.hasset"], message: "Mine", author: AUTHOR });
+      server.git(dir, "add", "assets/new");
+      const teammate = server.teammate();
+      teammate.write({ "assets/e.hasset": "E" });
+      teammate.commitAndPush("Teammate");
+      expect(await repository.pull({ author: AUTHOR })).toMatchObject({ kind: "merged" });
+      expect(server.git(dir, "ls-tree", "-r", "--name-only", "HEAD")).not.toContain("assets/new/n.hasset");
+      expect(text(await storage.readBinary("assets/new/n.hasset"))).toBe("N");
     });
 
     it("leaves what another app staged out of a merge commit", async () => {
