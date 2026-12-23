@@ -856,6 +856,57 @@ describe("pasteClassMembers functions", () => {
       expect(pasted.edges.at(-1)).toMatchObject({ source: pasted.nodes[5]!.id, sourceHandle: "t-left", target: pasted.nodes[7]!.id, targetHandle: "t-amount" });
     });
 
+    describe("of Create Event", () => {
+      const INPUT: GraphClassMemberPin[] = [{ name: "Amount", typeId: "float", direction: "in" }];
+      const createEvent = (id: string, memberKind: string, memberId: string, memberName: string, extra: Record<string, unknown> = {}) =>
+        node(id, "flow.delegate.create", { memberKind, memberId, memberName, classId: "Hero", implicitSelf: true, pins: INPUT, ...extra });
+      /** Hero, whose Heal also makes delegates of Helper, of the event On Healed and of another object's Helper. */
+      const source = () => {
+        const hero = heroGraph();
+        hero.functionGraphs!["fn-heal"]!.nodes.push(
+          createEvent("to-helper", "function", "fn-helper", "Helper"),
+          createEvent("to-event", "event", "evt-healed", "On Healed"),
+          createEvent("to-other", "function", "fn-helper", "Helper", { implicitSelf: false }),
+        );
+        return hero;
+      };
+      const delegatesOf = (result: ReturnType<typeof paste>) => Object.values(result.graph.functionGraphs ?? {})
+        .flatMap((slice) => slice.nodes).filter((entry) => entry.type === "flow.delegate.create").slice(-3).map((entry) => entry.data);
+
+      it("follow the function and event pasted with them", () => {
+        const hero = source();
+        const clip = copy([row(hero, "function", "Heal"), row(hero, "function", "Helper"), { id: "evt-healed", kind: "event", name: "On Healed" }], hero);
+        const result = paste(clip, hero, { classId: "Hero" });
+        const idOf = (name: string) => result.pasted.find((entry) => entry.name === name)!.id;
+        expect(delegatesOf(result)).toEqual([
+          expect.objectContaining({ memberId: idOf("Helper_1"), memberName: "Helper_1", classId: "Hero" }),
+          expect.objectContaining({ memberId: idOf("On Healed_1"), memberName: "On Healed_1", classId: "Hero" }),
+          expect.objectContaining({ memberId: "fn-helper", memberName: "Helper", implicitSelf: false }),
+        ]);
+      });
+
+      it("else name the target's own of the same name and parameters, with its rows", () => {
+        const hero = source();
+        const target = emptyTarget([
+          { id: "t-helper", kind: "function", name: "Helper", pins: FUNCTION_PINS.map((pin) => ({ ...pin, id: `t-${pin.name}` })) },
+          { id: "t-healed", kind: "event", name: "On Healed", pins: EVENT_PINS },
+        ], [node("t-healed", "flow.event.custom", { name: "On Healed", pins: EVENT_PINS })]);
+        expect(delegatesOf(paste(copy([row(hero, "function", "Heal")], hero), target))).toEqual([
+          expect.objectContaining({ memberId: "t-helper", classId: "Enemy", pins: [{ ...INPUT[0], id: "t-Amount" }] }),
+          expect.objectContaining({ memberId: "t-healed", classId: "Enemy", pins: INPUT }),
+          expect.objectContaining({ memberId: "fn-helper", classId: "Hero" }),
+        ]);
+      });
+
+      it("stay broken when the target's function returns a value, which cannot be bound", () => {
+        const hero = source();
+        const target = emptyTarget([
+          { id: "t-helper", kind: "function", name: "Helper", pins: [...FUNCTION_PINS, { name: "Left", typeId: "float", direction: "out" }] },
+        ]);
+        expect(delegatesOf(paste(copy([row(hero, "function", "Heal")], hero), target))[0]).toMatchObject({ memberId: "fn-helper", classId: "Hero" });
+      });
+    });
+
     it("resolve to a member the target inherits, under the parent that declares it", () => {
       const hero = heroGraph();
       const clip = copy([row(hero, "function", "Heal")], hero);

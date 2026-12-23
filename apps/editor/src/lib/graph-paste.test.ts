@@ -311,6 +311,12 @@ describe("prepareClassGraphPaste nodes copied in another graph", () => {
     expect(result.nodes.map(({ data }) => [data.name, data.memberId, data.classId])).toEqual([["Open_1", undefined, undefined], ["Open_1", "open-copy", "Door"]]);
   });
 
+  it("points a Create Event at the custom event pasted with it, by its free name", () => {
+    const createEvent = canvasNode("create-copy", "flow.delegate.create", { memberId: "lamp-open", memberKind: "event", memberName: "Open", classId: "Lamp", implicitSelf: true, pins: [] });
+    const result = pasteInto({ parentClass: "Actor" }, [customEvent("open-copy", "Open"), createEvent], [customEvent("door-open", "Open")]);
+    expect(result.nodes[1]!.data).toMatchObject({ memberName: "Open_1", memberId: "open-copy", classId: "Door" });
+  });
+
   it("keeps the values and wires of Calls on the pins of this Class's members, whose inputs and outputs have ids of their own", () => {
     const row = (id: string, name: string, direction: "in" | "out") => ({ id, name, typeId: "float", direction });
     const graph: SerializedGraph = {
