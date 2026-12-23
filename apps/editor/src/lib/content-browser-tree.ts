@@ -122,6 +122,16 @@ function folderLabel(node: FolderTreeLike): string {
   );
 }
 
+/**
+ * A folder's path as the editor shows it: the project's own content folder reads **Content**, as in the folder tree
+ * (`assets/Levels` is `Content/Levels`). Another root keeps its path.
+ */
+export function folderPathLabel(path: string): string {
+  return path === ASSETS_ROOT || path.startsWith(`${ASSETS_ROOT}/`)
+    ? `${ASSETS_ROOT_LABEL}${path.slice(ASSETS_ROOT.length)}`
+    : path;
+}
+
 function findFolderNode(
   node: FolderTreeLike,
   folderPath: string,
@@ -299,13 +309,10 @@ export function flattenFolderTree(
 ): FlattenedFolderRow[] {
   const hasChildren = node.children.length > 0;
   const expanded = !collapsed.has(node.path);
-  const label =
-    node.name ??
-    (node.path.includes("/") ? node.path.slice(node.path.lastIndexOf("/") + 1) : node.path);
   const rows = [
     {
       id: node.path,
-      label,
+      label: folderLabel(node),
       depth,
       hasChildren,
       expanded,

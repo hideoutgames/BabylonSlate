@@ -23,6 +23,14 @@ test("H17: referenced Class deletion confirms twice and clears open scene usages
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(/^main$/i)).toBeVisible();
   await expect(dialog.getByText("No inbound references.")).toHaveCount(0);
+  // The row to replace the Class shows its name and usages whole, beside the picker.
+  const replace = dialog.getByRole("region", { name: "Replace Class" });
+  const boxes = await Promise.all([replace.getByText("Mannequin", { exact: true }), replace.getByText("1 Usage"),
+    replace.getByRole("button", { name: "Replace Mannequin" })].map((part) => part.boundingBox()));
+  const [name, usages, picker] = boxes.map((box) => box!);
+  expect(name!.width).toBeGreaterThan(30);
+  expect(name!.x + name!.width).toBeLessThanOrEqual(usages!.x);
+  expect(usages!.x + usages!.width).toBeLessThanOrEqual(picker!.x);
   await expect(page.getByTestId("content-browser-delete-confirm")).toBeEnabled();
   await page.getByTestId("content-browser-delete-confirm").click();
   const confirmation = page.getByTestId("content-browser-delete-references-confirmation");

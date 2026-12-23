@@ -1,10 +1,25 @@
 import { useState } from "react";
 import { normalizeFocusNavigationSettings, type FocusNavigationSettings } from "@haptic/core";
-import { AssetPicker, PropertyGrid, type PropertyRow } from "@haptic/editor-kit";
-import { FieldGroup } from "@haptic/ui/components/field";
+import { AssetPicker, AssetPickerControl, LabelHint, NumberField, assetRowIdentity, selectedPickerIdentity } from "@haptic/editor-kit";
+import { Button } from "@haptic/ui/components/button";
+import { FieldDescription, FieldGroup, FieldLabel } from "@haptic/ui/components/field";
+import { Switch } from "@haptic/ui/components/switch";
+import { settingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 
 const DEFAULTS = normalizeFocusNavigationSettings(undefined);
+const ENABLED_HINT = "Keyboard and gamepad focus for SceneLayer elements.";
+const INPUTS = [
+  { key: "navigationInputGuid", label: "Navigation Input", type: "InputAxis",
+    hint: "2D Input Axis; None uses arrows, WASD, D-Pad and left stick. Positive Y moves up." },
+  { key: "activateInputGuid", label: "Activate Input", type: "InputAction",
+    hint: "Input Action; None uses Enter, Space and the bottom gamepad face button. Bindings can be rebound in game." },
+] as const;
+const REPEATS = [
+  { key: "repeatDelay", id: "settings-focus-repeat-delay", label: "Repeat Delay", min: 0, step: 0.05 },
+  { key: "repeatInterval", id: "settings-focus-repeat-interval", label: "Repeat Interval", min: 0.02, step: 0.01 },
+] as const;
 
 export function FocusNavigationFields({ value, onChange, assets }: {
   value: FocusNavigationSettings | undefined;
@@ -14,32 +29,48 @@ export function FocusNavigationFields({ value, onChange, assets }: {
   const settings = normalizeFocusNavigationSettings(value);
   const [picker, setPicker] = useState<"navigationInputGuid" | "activateInputGuid" | null>(null);
   const patch = (next: Partial<FocusNavigationSettings>) => onChange({ ...settings, ...next });
-  const inputRows: PropertyRow[] = [
-    { kind: "boolean", id: "settings-focus-enabled", label: "Focus Navigation", value: settings.enabled, defaultValue: DEFAULTS.enabled,
-      onChange: (enabled) => patch({ enabled }), description: "Keyboard and gamepad focus for SceneLayer elements." },
-    ...([ ["navigationInputGuid", "Navigation Input", "InputAxis"], ["activateInputGuid", "Activate Input", "InputAction"] ] as const).map(([key, label, type]): PropertyRow => ({
-      kind: "asset", id: `settings-focus-${key}`, label, value: settings[key], defaultValue: DEFAULTS[key], disabled: !settings.enabled,
-      displayLabel: assets.find((asset) => asset.guid === settings[key])?.name, displayType: type,
-      placeholder: "Built-In Controls", onPick: () => setPicker(key), onChange: (guid) => patch({ [key]: guid }),
-      description: key === "navigationInputGuid" ? "2D Input Axis; None uses arrows, WASD, D-Pad and left stick. Positive Y moves up."
-        : "Input Action; None uses Enter, Space and the bottom gamepad face button. Bindings can be rebound in game.",
-    })),
-  ];
-  const repeatRows: PropertyRow[] = [
-    { kind: "number", id: "settings-focus-repeat-delay", label: "Repeat Delay", value: settings.repeatDelay, defaultValue: DEFAULTS.repeatDelay, min: 0, max: 10, sensitivity: 0.05, unit: "s", disabled: !settings.enabled,
-      onChange: (repeatDelay) => patch({ repeatDelay }) },
-    { kind: "number", id: "settings-focus-repeat-interval", label: "Repeat Interval", value: settings.repeatInterval, defaultValue: DEFAULTS.repeatInterval, min: 0.02, max: 10, sensitivity: 0.01, unit: "s", disabled: !settings.enabled,
-      onChange: (repeatInterval) => patch({ repeatInterval }) },
-    { kind: "boolean", id: "settings-focus-wrap", label: "Wrap Navigation", value: settings.wrap, defaultValue: DEFAULTS.wrap, disabled: !settings.enabled,
-      onChange: (wrap) => patch({ wrap }) },
-  ];
+  const disabled = !settings.enabled;
   return <>
     <FieldGroup>
       <SettingsSection id="input" title="Input">
-        <div className="settings-row"><PropertyGrid rows={inputRows} /></div>
+        <SettingsField name="Focus Navigation" orientation="horizontal"
+          reset={settingReset(settings.enabled, DEFAULTS.enabled, (enabled) => patch({ enabled }))}>
+          <LabelHint hint={ENABLED_HINT}><FieldLabel htmlFor="settings-focus-enabled">Focus Navigation</FieldLabel></LabelHint>
+          <Switch id="settings-focus-enabled" aria-describedby="settings-focus-enabled-description" checked={settings.enabled}
+            onCheckedChange={(checked) => patch({ enabled: checked === true })} data-testid="settings-focus-enabled" />
+          <FieldDescription id="settings-focus-enabled-description" className="sr-only">{ENABLED_HINT}</FieldDescription>
+        </SettingsField>
+        {INPUTS.map(({ key, label, hint }) => {
+          const id = `settings-focus-${key}`;
+          const asset = assets.find((entry) => entry.guid === settings[key]);
+          return <SettingsField key={key} name={label} dependent disabled={disabled}
+            reset={settingReset(settings[key], DEFAULTS[key], (guid) => patch({ [key]: guid }))}>
+            <LabelHint hint={hint}><FieldLabel htmlFor={id}>{label}</FieldLabel></LabelHint>
+            <AssetPickerControl value={settings[key]}>
+              <Button type="button" variant="outline" className="min-h-[var(--chrome-row,28px)] h-auto w-full justify-start"
+                disabled={disabled} aria-describedby={`${id}-description`} onClick={() => setPicker(key)} data-testid={id} id={id}>
+                {selectedPickerIdentity(assetRowIdentity(asset), settings[key] ? "Missing Asset" : "Built-In Controls")}
+              </Button>
+            </AssetPickerControl>
+            <FieldDescription id={`${id}-description`} className="sr-only">{hint}</FieldDescription>
+          </SettingsField>;
+        })}
       </SettingsSection>
       <SettingsSection id="repeat" title="Repeat and Wrap">
-        <div className="settings-row"><PropertyGrid rows={repeatRows} /></div>
+        {REPEATS.map(({ key, id, label, min, step }) => (
+          <SettingsField key={key} name={label} disabled={disabled}
+            reset={settingReset(settings[key], DEFAULTS[key], (seconds) => patch({ [key]: seconds }))}>
+            <FieldLabel htmlFor={id}>{label}</FieldLabel>
+            <NumberField id={id} min={min} max={10} step={step} unit="s" disabled={disabled} className="min-h-[var(--chrome-row,28px)]"
+              value={settings[key]} onChange={(seconds) => patch({ [key]: seconds })} data-testid={id} />
+          </SettingsField>
+        ))}
+        <SettingsField name="Wrap Navigation" orientation="horizontal" disabled={disabled}
+          reset={settingReset(settings.wrap, DEFAULTS.wrap, (wrap) => patch({ wrap }))}>
+          <FieldLabel htmlFor="settings-focus-wrap">Wrap Navigation</FieldLabel>
+          <Switch id="settings-focus-wrap" disabled={disabled} checked={settings.wrap}
+            onCheckedChange={(checked) => patch({ wrap: checked === true })} data-testid="settings-focus-wrap" />
+        </SettingsField>
       </SettingsSection>
     </FieldGroup>
     <AssetPicker open={picker !== null} onOpenChange={(open) => { if (!open) setPicker(null); }}

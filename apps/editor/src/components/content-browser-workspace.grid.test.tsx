@@ -847,7 +847,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     tapTreeRow(destination);
     fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
     expect(await screen.findByText("Destination is locked")).toBeTruthy();
-    expect(screen.getByTestId("content-browser-move-destination").textContent).toContain("assets/Characters");
+    expect(screen.getByTestId("content-browser-move-destination").textContent).toContain("Content/Characters");
     fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
     await waitFor(() => expect(screen.queryByTestId("content-browser-move-dialog")).toBeNull());
     expect(asset.path).toBe("assets/Characters/tex-0.hasset");

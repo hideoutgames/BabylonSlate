@@ -11,8 +11,8 @@ const alertDialogContentVariants = cva(
     variants: {
       variant: {
         default: "ring-border data-[size=default]:sm:max-w-sm",
-        destructive: "ring-destructive/30 sm:max-w-md",
-        warning: "ring-(color:--warning)/40 sm:max-w-md",
+        destructive: "ring-destructive/30 data-[size=default]:sm:max-w-md",
+        warning: "ring-(color:--warning)/40 data-[size=default]:sm:max-w-md",
       },
     },
     defaultVariants: {

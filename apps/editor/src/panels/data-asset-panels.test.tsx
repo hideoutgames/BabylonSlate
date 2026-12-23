@@ -4,7 +4,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import type { IndexedAsset } from "@haptic/assets";
 import { documentId, isDataTreeAsset, type DataDefinitionField, type DocumentRef } from "@haptic/core";
 import { createDataEntryForDefinition } from "@haptic/scripting";
-import { TagProvider } from "@haptic/editor-kit";
+import { ColorPaletteProvider, TagProvider } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import type { OpenDocument } from "../services/document-service";
 import { DataAssetEditingProvider, useDataAssetEditing } from "../context/data-asset-editing-context";
@@ -607,6 +607,29 @@ it("shows range fields as Min – Max in the grid and edits them with a range fi
   fireEvent.change(max, { target: { value: "8" } });
   fireEvent.blur(max);
   await waitFor(() => expect(tree().entries[0]?.values).toEqual({ spawn: { Min: 2, Max: 8 } }));
+});
+
+it("shows what cells hold by name and number, never as stored ids or raw data", () => {
+  state.assets.push(indexed("rarity", "Rarity", "Enum", { kind: "enum", members: [{ id: "m1", name: "Rare" }] }));
+  state.locked = true;
+  configureEntries([
+    { id: "tint", name: "Tint", typeId: "color" }, { id: "rarity", name: "Rarity", typeId: "enum", typeClassId: "rarity" },
+    { id: "offset", name: "Offset", typeId: "vec3" }, { id: "accent", name: "Accent", typeId: "paletteColor" },
+  ], [
+    { id: "sword", name: "Sword", values: { tint: { x: 1, y: 0.5, z: 0, w: 1 }, rarity: "m1", offset: { x: 1, y: -2.5, z: 0 }, accent: { paletteId: "warm", swatchId: "red" } } },
+    { id: "axe", name: "Axe", values: { tint: { x: 0, y: 0, z: 0, w: 0.5 }, rarity: "gone", offset: { x: 0, y: 0, z: 0 }, accent: { paletteId: "warm", swatchId: "gone" } } },
+  ]);
+  const palettes = [{ id: "warm", name: "Warm", swatches: [{ id: "red", name: "Red", color: [1, 0, 0, 1] as [number, number, number, number] }] }];
+  render(<ColorPaletteProvider value={{ palettes, activePaletteId: null, setActivePaletteId: () => undefined }}><TreeViewFixture /></ColorPaletteProvider>);
+  const cells = (id: string) => within(screen.getByTestId(`data-tree-entry-${id}`)).getAllByRole("gridcell").slice(1, 5).map((cell) => cell.textContent);
+  expect(cells("sword")).toEqual(["#FF8000", "Rare", "1.00, −2.50, 0.00", "Warm › Red"]);
+  expect(cells("axe")).toEqual(["#00000080", "Missing Member", "0.00, 0.00, 0.00", "Missing Color"]);
+});
+
+it("counts one error and one warning in the singular", () => {
+  configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: "invalid" } }]);
+  render(<TreeViewFixture />);
+  expect(within(screen.getByTestId("data-tree-validation-panel")).getByText("1 Error, 0 Warnings")).toBeTruthy();
 });
 
 it("previews curve fields in the grid", () => {

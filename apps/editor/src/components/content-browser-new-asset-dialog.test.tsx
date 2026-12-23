@@ -119,15 +119,15 @@ describe("ContentBrowserNewAssetDialog", () => {
       folderTrees,
       isFolderDisabled: (path) => path === "assets/Props",
     });
-    expect(screen.getByTestId("new-asset-location-path").textContent).toBe("assets/Levels");
+    expect(screen.getByTestId("new-asset-location-path").textContent).toBe("Content/Levels");
     expect(screen.queryByText("File")).toBeNull();
     expect(screen.queryByText("Then")).toBeNull();
 
     fireEvent.click(screen.getByTestId("new-asset-location"));
     // Opens on the current location, so Choose is ready at once.
-    expect(screen.getByTestId("new-asset-location-picker-selection").textContent).toBe("Folder: assets/Levels");
+    expect(screen.getByTestId("new-asset-location-picker-selection").textContent).toBe("Folder: Content/Levels");
     tap("assets/Props");
-    expect(screen.getByTestId("new-asset-location-picker-selection").textContent).toBe("Folder: assets/Levels");
+    expect(screen.getByTestId("new-asset-location-picker-selection").textContent).toBe("Folder: Content/Levels");
     tap("assets");
     fireEvent.click(screen.getByTestId("new-asset-location-picker-confirm"));
     expect(onDestinationFolderChange).toHaveBeenCalledWith("assets");

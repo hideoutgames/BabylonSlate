@@ -33,6 +33,7 @@ import { cn } from "@haptic/ui/lib/utils";
 import {
   CREATABLE_ASSET_TYPE_GROUPS,
   creatableAssetTypeDescription,
+  folderPathLabel,
   type CreatableAssetType,
 } from "../lib/content-browser-helpers";
 import { CONTENT_BROWSER_FOLDER_COLOR } from "./content-browser-folder-tile";
@@ -119,7 +120,7 @@ function NewAssetLocation({
   const path = (
     <>
       <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="min-w-0 flex-1 truncate text-left" title={folder} data-testid="new-asset-location-path">{folder}</span>
+      <span className="min-w-0 flex-1 truncate text-left" title={folder} data-testid="new-asset-location-path">{folderPathLabel(folder)}</span>
     </>
   );
   return (
@@ -133,7 +134,7 @@ function NewAssetLocation({
             variant="outline"
             size="sm"
             className="w-full justify-start gap-1.5 font-normal"
-            aria-label={`Location: ${folder}. Choose Location`}
+            aria-label={`Location: ${folderPathLabel(folder)}. Choose Location`}
             disabled={busy}
             onClick={() => setPicking(true)}
             data-testid="new-asset-location"
