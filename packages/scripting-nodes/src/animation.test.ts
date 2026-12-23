@@ -86,6 +86,20 @@ describe("animation nodes", () => {
     expect(evaluate({})).toEqual({ enter: true, exit: true });
   });
 
+  it("compiles an Enter State and Exit State value as authored", () => {
+    const registry = createDefaultNodeRegistry();
+    const compiled = compileTransitionRuleGraph({
+      id: "rule",
+      kind: "event",
+      nodes: [
+        node(registry, "enter-state", "anim.rule.enterState", { "default:value": false }),
+        node(registry, "exit-state", "anim.rule.exitState", { "default:value": true }),
+      ],
+      edges: [],
+    }, { assetGuid: "anim-1", registry });
+    expect(loadEvaluate(compiled.source)({})).toEqual({ enter: false, exit: true });
+  });
+
   it("compiles a disabled Exit State as true even when wired", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {

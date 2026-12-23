@@ -3,6 +3,7 @@ import { prefersReducedMotion } from "@haptic/editor-kit";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
 import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { AnimEvalState } from "@haptic/anim-graph";
 import type { ModelMaterialSlot, SkeletonKind } from "@haptic/assets";
 import {
@@ -294,7 +295,7 @@ export function AnimGraphPreviewCanvas({
         for (const [modelGuid, bytes] of entries) externalBytes.set(modelGuid, bytes);
       }
       if (cancelled) return;
-      const sources = new Map<string, { scene: MaterialPreviewScene; loaded: { dispose(): void; animationGroups: AnimationGroup[] } }>();
+      const sources = new Map<string, { scene: MaterialPreviewScene; loaded: { dispose(): void; animationGroups: AnimationGroup[]; meshes: AbstractMesh[] } }>();
       try {
         for (const clip of clipsRef.current) {
           let group: AnimationGroup | null = null;
@@ -318,7 +319,7 @@ export function AnimGraphPreviewCanvas({
             const sourceGroup = source.loaded.animationGroups.find((entry) => entry.name === clip.clipName);
             if (sourceGroup) {
               group = clip.source.kind === "bind"
-                ? bindAnimationGroupByName(sourceGroup, rig)
+                ? bindAnimationGroupByName(sourceGroup, rig, source.loaded.meshes)
                 : retargetAnimationGroupWithMeshProxy(sourceGroup, rig);
             }
           }

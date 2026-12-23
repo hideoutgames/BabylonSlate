@@ -1,3 +1,4 @@
+import type { Animation } from "@babylonjs/core/Animations/animation";
 import { AnimatorAvatar } from "@babylonjs/core/Animations/animatorAvatar";
 import { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import { Bone } from "@babylonjs/core/Bones/bone";
@@ -177,7 +178,20 @@ export function withTransformNodeAnimationTargets(group: AnimationGroup): {
 /** Name-match retarget that first proxies Mesh clip targets for AnimatorAvatar. */
 export interface AnimationTargetLookup {
   readonly nodes: ReadonlyMap<string, TransformNode>;
-  readonly morphTargets: ReadonlyMap<string, MorphTarget>;
+  readonly morphTargets: readonly OwnedMorphTarget[];
+}
+
+interface OwnedMorphTarget {
+  readonly target: MorphTarget;
+  /** The glTF node of the mesh: a node with several Materials loads as one `<node>_primitive<n>` mesh for each. */
+  readonly node: string;
+}
+
+function morphTargetsOf(meshes: readonly AbstractMesh[]): OwnedMorphTarget[] {
+  return meshes.flatMap(({ name, morphTargetManager: manager }) =>
+    Array.from({ length: manager?.numTargets ?? 0 }, (_, index) => ({
+      target: manager!.getTarget(index), node: name.replace(/_primitive\d+$/, ""),
+    })));
 }
 
 /** Pre-indexes `targetRoot`'s transform nodes and morph targets once when binding multiple clips by name. */
@@ -187,33 +201,45 @@ export function buildAnimationTargetLookup(targetRoot: TransformNode): Animation
   for (const node of targetRoot.getChildTransformNodes(false)) {
     if (!nodes.has(node.name)) nodes.set(node.name, node);
   }
-  const morphTargets = new Map<string, MorphTarget>();
-  for (const mesh of targetRoot.getChildMeshes(false)) {
-    const manager = mesh.morphTargetManager;
-    for (let index = 0; manager && index < manager.numTargets; index++) {
-      const target = manager.getTarget(index);
-      if (!morphTargets.has(target.name)) morphTargets.set(target.name, target);
-    }
-  }
-  return { nodes, morphTargets };
+  return { nodes, morphTargets: morphTargetsOf(targetRoot.getChildMeshes(false)) };
 }
 
 /**
- * Binds another file's clip to a Model on the same Skeleton: each channel drives the node (or morph target) of
- * the same name under `targetRoot`, with its keys unchanged. Channels with no such node are dropped; null when none bind.
+ * Binds another file's clip to a Model on the same Skeleton: each channel drives the node of the same name under
+ * `targetRoot`, with its keys unchanged. A morph target follows the channel of the same name on its own mesh, else on
+ * any mesh, unless its mesh is also in the clip's file (`sourceMeshes`), where the clip leaves it alone. Channels with
+ * nothing to drive are dropped; null when none bind.
  */
 export function bindAnimationGroupByName(
   source: AnimationGroup,
   targetRoot: TransformNode,
+  sourceMeshes: readonly AbstractMesh[],
   lookup?: AnimationTargetLookup,
 ): AnimationGroup | null {
   const { nodes, morphTargets } = lookup ?? buildAnimationTargetLookup(targetRoot);
   const group = new AnimationGroup(source.name, targetRoot.getScene());
+  const morphChannels = new Map<unknown, Animation>();
   for (const { animation, target } of source.targetedAnimations) {
-    const name = (target as { name?: unknown } | null)?.name;
-    if (typeof name !== "string") continue;
-    const bound = target instanceof MorphTarget ? morphTargets.get(name) : nodes.get(name);
+    if (target instanceof MorphTarget) {
+      morphChannels.set(target, animation);
+      continue;
+    }
+    const bound = nodes.get((target as TransformNode | null)?.name as string);
     if (bound) group.addTargetedAnimation(animation, bound);
+  }
+  if (morphChannels.size > 0) {
+    const sources = new Map<string, OwnedMorphTarget[]>();
+    for (const entry of morphTargetsOf(sourceMeshes)) {
+      const named = sources.get(entry.target.name);
+      if (named) named.push(entry);
+      else sources.set(entry.target.name, [entry]);
+    }
+    for (const { target, node } of morphTargets) {
+      const named = sources.get(target.name) ?? [];
+      const from = named.find((other) => other.node === node) ?? named.find((other) => morphChannels.has(other.target));
+      const animation = morphChannels.get(from?.target);
+      if (animation) group.addTargetedAnimation(animation, target);
+    }
   }
   if (group.targetedAnimations.length === 0) {
     group.dispose();

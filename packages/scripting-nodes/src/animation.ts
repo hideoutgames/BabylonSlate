@@ -136,7 +136,7 @@ export const animationNodes: NodeDefinition[] = [
     title: "Enter State",
     category: "animation",
     pure: true,
-    pins: () => [pin("value", "value", "in", BOOL, "data", true)],
+    pins: () => [pin("value", "value", "in", BOOL, "data", true, true)],
     codegen: () => {
       /* sink compiled by compileTransitionRuleGraph */
     },
@@ -146,7 +146,7 @@ export const animationNodes: NodeDefinition[] = [
     title: "Exit State",
     category: "animation",
     pure: true,
-    pins: () => [pin("value", "value", "in", BOOL, "data", true)],
+    pins: () => [pin("value", "value", "in", BOOL, "data", true, true)],
     codegen: () => {
       /* sink compiled by compileTransitionRuleGraph */
     },

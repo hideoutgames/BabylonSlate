@@ -1244,7 +1244,7 @@ function resolvePoseGraphClips(
  * time (over that Animation's Duration). A base Animation the catalog lacks falls back to the rest pose. Undefined for
  * an Animation that is not additive.
  */
-function resolvedClipAdditive(entry: AnimClipCatalogEntry, byGuid: ReadonlyMap<string, AnimClipCatalogEntry>): ResolvedClipAdditive | undefined {
+export function resolvedClipAdditive(entry: AnimClipCatalogEntry, byGuid: ReadonlyMap<string, AnimClipCatalogEntry>): ResolvedClipAdditive | undefined {
   const additive = entry.additive;
   if (!additive) return undefined;
   if (additive.base === "firstFrame") {

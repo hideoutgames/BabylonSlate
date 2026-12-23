@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { convexHullMesh, type HullVec3 } from "./convex-hull";
 import { buildBoxGlbFixture } from "./glb-geometry";
+import { encodeGlbJsonBin, splitGlbJsonBin } from "./importers/glb-parse";
 import { importModel } from "./importers/model";
 import { normalizeModelPayload } from "./model-payload";
 import { bakeGltfOccluder, bakeModelOccluderBox } from "./occluder-bake";
@@ -125,6 +126,32 @@ describe("the Model import's occluder", () => {
       expect(occluder.min[axis]).toBeGreaterThan(-1);
       expect(occluder.max[axis]).toBeLessThan(1);
     }
+  });
+
+  it.each([
+    ["no animation", null, true],
+    ["a clip that moves the mesh's node", { node: 1, path: "translation" }, false],
+    ["a clip that turns a node above the mesh", { node: 0, path: "rotation" }, false],
+    ["a clip that changes the mesh's blend shapes", { node: 1, path: "weights" }, false],
+    ["a clip that moves a node without a mesh", { node: 2, path: "translation" }, true],
+    ["a clip that animates a material", { path: "pointer", extensions: { KHR_animation_pointer: { pointer: "/materials/0/emissiveFactor" } } }, true],
+  ])("is baked only for meshes that hold still: %s", async (_, target, baked) => {
+    // pivot → door (the 1 m box), and a marker beside them.
+    const { json, bin } = splitGlbJsonBin(buildBoxGlbFixture(1))!;
+    const { mesh } = (json.nodes as Array<{ mesh?: number }>).find((node) => node.mesh !== undefined)!;
+    const bytes = encodeGlbJsonBin({
+      ...json,
+      scenes: [{ nodes: [0, 2] }],
+      nodes: [{ name: "pivot", children: [1] }, { name: "door", mesh }, { name: "marker" }],
+      ...(target ? { animations: [{ name: "Open", channels: [{ sampler: 0, target }], samplers: [{ input: 0, output: 0 }] }] } : {}),
+    }, bin!);
+    const results = await importModel(bytes, { fileName: "door.glb", existingGuids: new Set() });
+    expect(results.filter((result) => result.type === "Skeleton")).toEqual([]);
+    expect(results.filter((result) => result.type === "Animation")).toHaveLength(target ? 1 : 0);
+    const model = normalizeModelPayload(results.find((result) => result.type === "Model")!.payload);
+    expect(model.occluder !== null).toBe(baked);
+    // The door still collides where it rests.
+    expect(model.simpleColliders).toHaveLength(1);
   });
 
   it("is stored in the imported Model's payload, and a payload without one, or a malformed one, reads as none", async () => {

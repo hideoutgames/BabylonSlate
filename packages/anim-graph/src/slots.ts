@@ -1,4 +1,5 @@
 import type { AnimClipEvent } from "./events";
+import type { ResolvedClipAdditive } from "./pose-graph";
 import type { AnimClipRootMotion } from "./root-motion";
 
 /**
@@ -17,6 +18,8 @@ export interface AnimSlotClip {
   clipKind: "animation" | "sprite";
   durationMs: number;
   events?: AnimClipEvent[];
+  /** An additive Animation's base pose, for a Slot under Apply Additive. */
+  additive?: ResolvedClipAdditive;
   /** An Animation's root motion, which moves the actor while it plays. */
   rootMotion?: AnimClipRootMotion;
 }
@@ -79,6 +82,8 @@ export interface AnimSlotSweep {
   next: { normalised: number; loopCount: number };
   /** The play began this tick: an event at its start counts. */
   fresh: boolean;
+  /** The play ended this tick, cut at full weight with no blend out. */
+  ended: boolean;
 }
 
 function seconds(value: number, fallback: number): number {
@@ -95,8 +100,12 @@ export function slotClock(playback: AnimSlotPlayback): { normalised: number; loo
   return { normalised: (playback.playedMs - loopCount * duration) / duration, loopCount };
 }
 
+function blendInOf(playback: AnimSlotPlayback): number {
+  return playback.blendInMs > 0 ? Math.min(1, playback.elapsedMs / playback.blendInMs) : 1;
+}
+
 function weightOf(playback: AnimSlotPlayback): number {
-  const blendIn = playback.blendInMs > 0 ? Math.min(1, playback.elapsedMs / playback.blendInMs) : 1;
+  const blendIn = blendInOf(playback);
   const out = playback.blendOut;
   if (!out) return blendIn;
   const fade = out.durationMs > 0 ? Math.max(0, 1 - out.elapsedMs / out.durationMs) : 0;
@@ -117,9 +126,9 @@ function interrupt(playback: AnimSlotPlayback, events: AnimSlotEvent[]): void {
 
 /**
  * Advances one play by `dtMs`: it begins blending out by itself `blendOutMs` before its last pass ends, and ends once
- * its blend out has run. Null when it ended this tick.
+ * its blend out has run. A play that ends by itself with no blend out keeps its weight, so its last tick counts.
  */
-function advance(playback: AnimSlotPlayback, dtMs: number, events: AnimSlotEvent[]): AnimSlotPlayback | null {
+function advance(playback: AnimSlotPlayback, dtMs: number, events: AnimSlotEvent[]): { next: AnimSlotPlayback; ended: boolean } {
   let next: AnimSlotPlayback = {
     ...playback,
     elapsedMs: playback.elapsedMs + dtMs,
@@ -131,11 +140,10 @@ function advance(playback: AnimSlotPlayback, dtMs: number, events: AnimSlotEvent
   const rate = Math.max(1e-6, next.playRate);
   if (!next.blendOut && (total - next.playedMs) / rate <= next.blendOutMs) next = beginBlendOut(next, next.blendOutMs, false, events);
   const out = next.blendOut;
-  if (out && out.elapsedMs >= out.durationMs && (out.stopped || next.playedMs >= total)) {
-    events.push({ id: next.id, phase: out.stopped ? "interrupted" : "completed" });
-    return null;
-  }
-  return { ...next, weight: weightOf(next) };
+  const ended = !!out && out.elapsedMs >= out.durationMs && (out.stopped || next.playedMs >= total);
+  if (ended) events.push({ id: next.id, phase: out.stopped ? "interrupted" : "completed" });
+  const cut = ended && !out.stopped && out.durationMs === 0;
+  return { next: { ...next, weight: cut ? blendInOf(next) : weightOf(next) }, ended };
 }
 
 const NO_SLOT_TICK = Object.freeze({
@@ -204,9 +212,11 @@ export function advanceAnimSlots(
     const step = (playback: AnimSlotPlayback | undefined) => {
       if (!playback) return undefined;
       const before = slotClock(playback);
-      const next = advance(playback, dtMs, events);
-      if (next) sweeps.push({ slot: name, playback: next, previous: before, next: slotClock(next), fresh: fresh.has(next.id) });
-      return next ?? undefined;
+      const { next, ended } = advance(playback, dtMs, events);
+      if (!ended || next.weight > 0) {
+        sweeps.push({ slot: name, playback: next, previous: before, next: slotClock(next), fresh: fresh.has(next.id), ended });
+      }
+      return ended ? undefined : next;
     };
     const active = step(state.active);
     const outgoing = step(state.outgoing);
