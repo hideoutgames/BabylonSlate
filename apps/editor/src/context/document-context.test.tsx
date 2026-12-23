@@ -1317,7 +1317,7 @@ describe("DocumentProvider actions and route", () => {
   });
 
   it("keeps documents with unsaved edits on Reload Project, and asks about the one whose file changed", async () => {
-    const { actions, stats, statsId, hp, outside, sceneOutside, rescan } = await openSceneAndStats();
+    const { actions, statsId, hp, outside, sceneOutside, rescan } = await openSceneAndStats();
     await act(() => actions.applyAssetDocumentChange(statsId, hp(10)));
     await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 2)));
     const edited = openScene(MAIN_SCENE_ID);

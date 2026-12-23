@@ -40,7 +40,8 @@ const state = vi.hoisted(() => ({
   saveAll: vi.fn(async (): Promise<SaveAllOutcome> => "saved"),
   setAutoSavePaused: vi.fn(),
   play: {} as Record<string, unknown>,
-  closeDocument: vi.fn((id: string, _options?: { onUnsaved?: () => void }) => {
+  closeDocument: vi.fn((id: string, options?: { onUnsaved?: () => void }) => {
+    void options;
     state.documents = state.documents.filter((doc) => doc.id !== id);
   }),
   pendingExclusiveScene: null as DocumentRef | null,
