@@ -429,7 +429,8 @@ describe("calling and binding Event Dispatchers from Code beside graphs", () => 
       run.runtime.spawnScriptedActor({ classId: "GraphListener", variables: { Target: enemy } });
       run.runtime.spawnScriptedActor({ classId: "CodeListener", variables: { Target: enemy } });
       await run.tick();
-      await run.runtime.loadScripts(scripts.map((bundle) => ({ ...bundle, assetGuid: `${bundle.classId}-guid` })));
+      // A reload is a load that changes a module; loading unchanged scripts again leaves running Code alone.
+      await run.runtime.loadScripts(scripts.map((bundle) => ({ ...bundle, assetGuid: `${bundle.classId}-guid`, source: `${bundle.source}\n// edited` })));
       run.act(enemy, "Kill", { By: enemy });
       await run.tick();
       expect(run.errors()).toEqual([]);

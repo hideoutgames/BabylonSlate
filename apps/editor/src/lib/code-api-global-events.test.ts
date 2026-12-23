@@ -279,7 +279,8 @@ describe("Global Events from Code", () => {
     const first = await session(scripts);
     try {
       first.runtime.spawnScriptedActor({ classId: "CodeFan" });
-      await first.runtime.loadScripts(scripts.map((script) => ({ ...script, assetGuid: script.assetGuid.replace(/\W/g, "-") })));
+      // A reload is a load that changes a module; loading unchanged scripts again leaves running Code alone.
+      await first.runtime.loadScripts(scripts.map((script) => ({ ...script, assetGuid: script.assetGuid.replace(/\W/g, "-"), source: `${script.source}\n// edited` })));
       first.runtime.spawnScriptedActor({ classId: "CodeCaller" });
       expect(first.logs()).toEqual([]);
     } finally {
