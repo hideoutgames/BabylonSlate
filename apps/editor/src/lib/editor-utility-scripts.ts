@@ -21,23 +21,21 @@ export function emitEditorUtilityLifecycle(event: string): void {
   );
 }
 
+/** The editor-only graphs of `classIds`, each with its header parent, which it compiles and registers under. */
 export function selectEditorUtilityGraphs(
   graphs: ReadonlyArray<{ path: string; content: SerializedGraph }>,
   options: {
     headers: Record<string, { type: string; parentClass?: string | null }>;
     parentOf: (id: string) => string | null | undefined;
-    registeredClassIds: readonly string[];
+    classIds: ReadonlySet<string>;
   },
-): Array<{ path: string; content: SerializedGraph }> {
-  const registered = new Set(
-    options.registeredClassIds.map((id) => id.trim()).filter(Boolean),
-  );
-  return graphs.filter((graph) => {
+): Array<{ path: string; content: SerializedGraph; parentClassId: string | null }> {
+  return graphs.flatMap((graph) => {
     const header = options.headers[graph.path];
-    if (!header) return false;
-    if (!isEditorOnlyAsset(header, options.parentOf)) return false;
+    if (!header || !isEditorOnlyAsset(header, options.parentOf)) return [];
     // Class pickers register path class ids, so a display name never matches.
-    return registered.has(classIdForGraphPath(graph.path));
+    if (!options.classIds.has(classIdForGraphPath(graph.path))) return [];
+    return [{ ...graph, parentClassId: header.parentClass ?? null }];
   });
 }
 

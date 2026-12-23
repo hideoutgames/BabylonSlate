@@ -183,7 +183,7 @@ const COMPONENT_ASSET_FIELDS: Readonly<Record<string, readonly string[]>> = {
   AudioComponent: ["audioAssetGuid", "audioChannelGuid", "soundAttenuationGuid"],
   ParticleComponent: ["assetGuid", "particleSystemGuid"],
   AnimationGraphComponent: ["assetGuid", "graphGuid"],
-  BehaviourTreeComponent: ["assetGuid", "treeGuid"],
+  BehaviourTreeComponent: ["assetGuid", "treeGuid", "blackboardGuid"],
   CodeComponent: ["codeGuid"],
   SaveGameComponent: ["definitionGuid"],
   GlobalWaterVolumeComponent: ["waterGuid", "assetGuid"],
