@@ -2018,6 +2018,11 @@ function initializeEngine(
   });
   /** The light parts the owned sources' Classes may spawn: with any, Play's load draws its starting state. */
   let spawnableLights: ReadonlyMap<string, SpawnableLight> = new Map(options.spawnableLights ?? []);
+  /**
+   * How every environment application reads the Scene: Play lights Shading Mode 2D surfaces when a Class may spawn a
+   * 2D Light. The hosts apply the environment again after each load, which must not undo what the load decided.
+   */
+  const environmentOptions = () => ({ assets: binding, spawnsLights2D: options.playMode === true && !options.editor && spawnsLights2D(spawnableLights.values()) });
   let nextSourceOwner = 0;
   let sourceFontGuids = new Set(options.fontFaceEntries?.map((font) => font.guid));
   /**
@@ -2193,7 +2198,7 @@ function initializeEngine(
       playViz?.setNavBlockers(navDebugBlockersFromActors(sceneData.actors, "static"));
       // Play visuals come from assignMesh. Document illumination would plant a
       // second set of lights (`authoredLight:<actorId>`) on changescene.
-      applySerializedSceneEnvironment(scene, sceneData, { assets: binding, spawnsLights2D: !options.editor && spawnsLights2D(spawnableLights.values()) });
+      applySerializedSceneEnvironment(scene, sceneData, environmentOptions());
       rebuildPostProcessStack();
       scheduler.invalidate("asset");
       return;
@@ -4549,7 +4554,7 @@ function initializeEngine(
       }
       applySceneDocumentRenderSettings(sceneData);
       outlineHost.refreshSettings();
-      applySerializedSceneEnvironment(scene, sceneData, { assets: binding });
+      applySerializedSceneEnvironment(scene, sceneData, environmentOptions());
       scheduler.invalidate("asset");
     },
     setPixelMatchedCameras: (lens) => {
