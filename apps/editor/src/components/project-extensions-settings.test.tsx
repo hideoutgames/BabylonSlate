@@ -335,7 +335,10 @@ describe("ProjectExtensionsSettings", () => {
     render(<ProjectExtensionsSettings />);
 
     fireEvent.click(screen.getByRole("button", { name: "Import Extension" }));
-    expect(await screen.findByRole("alertdialog", { name: "Extension Already Installed" })).toBeTruthy();
+    const dialog = await screen.findByRole("alertdialog", { name: "Extension Already Installed" });
+    expect(dialog.textContent).toMatch(/replaces its code and settings/i);
+    expect(dialog.textContent).toMatch(/assets you added to its content folder stay/i);
+    expect(dialog.textContent).toMatch(/same name take the imported version/i);
     expect(await storage.readText("extensions/tools/index.ts")).toBe(source);
     fireEvent.click(screen.getByRole("button", { name: "Replace" }));
     await waitFor(() => expect(harness.overrides.tools).toEqual({ enabled: false }));

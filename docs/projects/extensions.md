@@ -851,7 +851,7 @@ Errors stop the graph from compiling. Haptic compiles every graph when you play,
 ## Share extensions
 
 - **Export** offers **Export to File** (a `.hextension` file, saved as in [Saving exported files](index.md#saving-exported-files)) and **Export to Engine Extensions**. Both include every code file and the content folder.
-- **Import Extension** adds a `.hextension` file. Imported extensions stay disabled until you enable them, and run only in a [trusted project](#trust-project-extensions). Replacing an installed extension asks first; its open assets then show the imported version. Deleting an extension closes them.
+- **Import Extension** adds a `.hextension` file. Imported extensions stay disabled until you enable them, and run only in a [trusted project](#trust-project-extensions). Replacing an installed extension asks first. It replaces the code and settings and keeps the assets you added to the content folder; assets with the same name take the imported version, also when they are open. Deleting an extension closes them.
 - Packages are limited to 64 MiB compressed, 256 MiB expanded and 4,096 files, and each code file to 1 MiB.
 
 Extensions are saved in the project folder, so project backups include them. Assets an extension creates are ordinary project assets.
