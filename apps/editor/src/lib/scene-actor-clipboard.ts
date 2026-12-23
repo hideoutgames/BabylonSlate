@@ -1,4 +1,4 @@
-import { actorSubtree, isFocusTargetClass, remapSceneStreamingReferences, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { actorSubtree, isFocusTargetClass, remapScenePropertyReferences, remapSceneStreamingReferences, type SerializedActor, type SerializedScene } from "@haptic/core";
 import { sceneObjectReferenceKeys } from "./component-clipboard";
 import { duplicateSceneActors } from "./place-actors";
 import { authoredActorWorldTransform } from "@haptic/render";
@@ -93,23 +93,26 @@ export function pasteSceneActors(
   return copies.map((copy, index) => {
     const source = actors[index]!;
     const ownComponents = componentIds.get(source.id)!;
+    // Typed references resolve through the actor they name, the others through `components`.
+    const remap = (values: Record<string, unknown>, components = ownComponents) =>
+      remapSceneStreamingReferences(remapScenePropertyReferences(values, actorIds, componentIds), liveReferences, components) as Record<string, unknown>;
     return {
       ...copy,
-      ...(source.properties ? { properties: remapSceneStreamingReferences(source.properties, liveReferences, ownComponents) as Record<string, unknown> } : {}),
-      ...(source.variables ? { variables: remapSceneStreamingReferences(source.variables, liveReferences, ownComponents) as Record<string, unknown> } : {}),
+      ...(source.properties ? { properties: remap(source.properties) } : {}),
+      ...(source.variables ? { variables: remap(source.variables) } : {}),
       components: copy.components.map((component, componentIndex) => {
         const original = source.components[componentIndex]!;
         const target = original.properties.targetActorId;
         const references = component.classId === "CableComponent" && typeof target === "string"
           ? componentIds.get(target) ?? ownComponents : ownComponents;
-        const properties = remapSceneStreamingReferences(original.properties, liveReferences, references) as Record<string, unknown>;
+        const properties = remap(original.properties, references);
         // Focus neighbors use raw ids rather than typed reference objects.
         if (isFocusTargetClass(component.classId)) {
           for (const key of sceneObjectReferenceKeys(component.classId)) {
             if (key in component.properties) properties[key] = component.properties[key];
           }
         }
-        return { ...component, properties };
+        return { ...component, properties, ...(original.variables ? { variables: remap(original.variables) } : {}) };
       }),
     };
   });

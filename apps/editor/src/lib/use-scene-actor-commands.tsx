@@ -17,7 +17,7 @@ import { useKeybindCommand } from "../context/keybind-context";
 import { useSceneEditing } from "../context/scene-editing-context";
 import { getAppSettingsSnapshot } from "../context/app-settings-context";
 import { addNewSceneActors } from "./new-actor-z-order";
-import { duplicateSceneActors } from "./place-actors";
+import { duplicateSceneActors, withoutSceneActors } from "./place-actors";
 import { copySceneActors, copySceneAttachments, pasteSceneActors } from "./scene-actor-clipboard";
 
 export interface SceneActorCommands {
@@ -106,10 +106,7 @@ export function useSceneActorCommands({
     setDeleteChoice(null);
     if (!currentScene) return;
     const doomed = new Set(ids.flatMap((id) => actorSubtree(currentScene, id).map((actor) => actor.id)));
-    void applySceneChange(documentId, {
-      ...currentScene,
-      actors: currentScene.actors.filter((actor) => !doomed.has(actor.id)),
-    });
+    void applySceneChange(documentId, withoutSceneActors(currentScene, doomed));
   }, [applySceneChange, documentId]);
 
   const deleteActor = useCallback((actorId: string) => {

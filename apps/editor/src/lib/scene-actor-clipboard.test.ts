@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createActor, createDefaultScene, eulerDegreesToQuaternion, identitySerializedTransform } from "@haptic/core";
 import { copySceneActors, pasteSceneActors } from "./scene-actor-clipboard";
+import { duplicateSceneActors, withoutSceneActors } from "./place-actors";
 import { EditorSessionState } from "./editor-session-state";
 
 describe("actor clipboard", () => {
@@ -95,5 +96,44 @@ describe("actor clipboard", () => {
     const repeated = pasteSceneActors({ ...destination, actors: [...destination.actors, ...copies] }, store.readCopiedActors(false));
     expect(repeated[0]!.name).toBe("Parent Copy 2");
     expect(repeated[1]!.parentId).toBe(repeated[0]!.id);
+  });
+
+  describe("references that Keep Simulation Changes stored", () => {
+    const friend = { $sceneValue: "reference", actorId: "friend" };
+    const scene = () => ({ ...createDefaultScene(), actors: [
+      { ...createActor("hero", "Hero", { components: [{ id: "body", classId: "MeshComponent", properties: {}, variables: { target: friend } }] }),
+        variables: { target: friend, hand: { ...friend, componentId: "body" } } },
+      createActor("friend", "Friend", { components: [{ id: "body", classId: "MeshComponent", properties: {} }] }),
+    ] });
+
+    it.each([
+      ["Duplicate", () => duplicateSceneActors(scene(), ["hero", "friend"])],
+      ["Paste", () => pasteSceneActors(scene(), copySceneActors(scene(), ["hero", "friend"]))],
+    ])("follow the copies of a %s", (_name, copy) => {
+      const [hero, other] = copy();
+      const target = { $sceneValue: "reference", actorId: other!.id };
+      expect(hero!.variables).toEqual({ target, hand: { ...target, componentId: other!.components[0]!.id } });
+      expect(hero!.components[0]!.variables).toEqual({ target });
+    });
+
+    it("are emptied when their actor is not copied or is deleted, as Play refuses a missing target", () => {
+      const [pasted] = pasteSceneActors(scene(), copySceneActors(scene(), ["hero"]));
+      const before = { ...scene(), actors: [...scene().actors, createActor("other", "Other")] };
+      const { actors } = withoutSceneActors(before, new Set(["friend"]));
+      expect(actors.map((actor) => actor.id)).toEqual(["hero", "other"]);
+      for (const hero of [pasted!, actors[0]!]) {
+        expect(hero.variables).toEqual({ target: null, hand: null });
+        expect(hero.components[0]!.variables).toEqual({ target: null });
+      }
+      // Actors that held no such reference are untouched, so the viewport keeps them.
+      expect(actors[1]).toBe(before.actors[2]);
+    });
+
+    it("to a component the actor no longer has are left as they are by Duplicate", () => {
+      const stale = { ...friend, componentId: "gone" };
+      const source = scene();
+      source.actors[0]!.variables = { hand: stale } as never;
+      expect(duplicateSceneActors(source, ["hero", "friend"])[0]!.variables).toEqual({ hand: stale });
+    });
   });
 });

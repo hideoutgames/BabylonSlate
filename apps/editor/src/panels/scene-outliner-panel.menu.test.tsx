@@ -694,7 +694,11 @@ describe("SceneOutlinerPanel menus", () => {
 
   it("opens Duplicate/Delete from the row menu button", async () => {
     const scene = createDefaultScene();
-    scene.actors = [createActor("actor-1", "Cube")];
+    scene.actors = [
+      createActor("actor-1", "Cube"),
+      // A reference Keep Simulation Changes stored: deleting its actor empties it.
+      { ...createActor("watcher", "Watcher"), variables: { target: { $sceneValue: "reference", actorId: "actor-1" } } },
+    ];
     harness.scene = scene;
     render(
       <SceneEditingProvider>
@@ -704,12 +708,12 @@ describe("SceneOutlinerPanel menus", () => {
     fireEvent.click(screen.getByTestId("outliner-menu-actor-1"));
     fireEvent.click(screen.getByTestId("outliner-duplicate-actor-1"));
     const duplicated = applySceneChange.mock.calls[0]?.[1] as SerializedScene;
-    expect(duplicated.actors.map((actor) => actor.name)).toEqual(["Cube", "Cube Copy"]);
+    expect(duplicated.actors.map((actor) => actor.name)).toEqual(["Cube", "Watcher", "Cube Copy"]);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     fireEvent.click(screen.getByTestId("outliner-menu-actor-1"));
     fireEvent.click(screen.getByTestId("outliner-delete-actor-1"));
     const next = applySceneChange.mock.calls.at(-1)?.[1] as SerializedScene;
-    expect(next.actors.find((actor) => actor.id === "actor-1")).toBeUndefined();
+    expect(next.actors).toEqual([expect.objectContaining({ id: "watcher", variables: { target: null } })]);
   });
 
   it.each([

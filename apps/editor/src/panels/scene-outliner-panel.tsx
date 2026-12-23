@@ -103,6 +103,7 @@ import {
   duplicateSceneActor,
   placementMergeKey,
   type PlaceActorItem,
+  withoutSceneActors,
 } from "../lib/place-actors";
 import {
   classIdFromClassAsset,
@@ -720,8 +721,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
               ? { ...entry, parentFolderId: promoteTo }
               : entry,
           ),
-        actors: currentScene.actors
-          .filter((actor) => !doomedActors.has(actor.id))
+        actors: withoutSceneActors(currentScene, doomedActors).actors
           .map((actor) =>
             actor.folderId === folderId
               ? { ...actor, folderId: promoteTo }
