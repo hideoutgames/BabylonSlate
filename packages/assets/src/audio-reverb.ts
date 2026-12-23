@@ -650,6 +650,7 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
   const halfX = grid.voxelX / 2;
   const halfY = grid.voxelY / 2;
   const halfZ = grid.voxelZ / 2;
+  const lows = [grid.originX, grid.originY, grid.originZ], sizes = [grid.voxelX, grid.voxelY, grid.voxelZ];
   // Mark the voxels of the triangle's bounds that the triangle itself touches:
   // a slanted wall marks a band of voxels, not the box around it.
   const markTriangle = (triangle: AudioReverbTriangle) => {
@@ -676,7 +677,6 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
       Math.floor((z1 - grid.originZ) / grid.voxelZ),
     );
     const square = squareAxis(triangle);
-    const lows = [grid.originX, grid.originY, grid.originZ], sizes = [grid.voxelX, grid.voxelY, grid.voxelZ];
     for (let iz = iz0; iz <= iz1; iz += 1) {
       for (let iy = iy0; iy <= iy1; iy += 1) {
         for (let ix = ix0; ix <= ix1; ix += 1) {
@@ -722,9 +722,17 @@ function crossSectionCover(
   t: AudioReverbTriangle, axis: number, lows: readonly number[], sizes: readonly number[], cell: readonly number[],
 ): number {
   const u = (axis + 1) % 3, v = (axis + 2) % 3;
-  // In the cell's own units, cut to its unit square.
-  let ring = [[t.ax, t.ay, t.az], [t.bx, t.by, t.bz], [t.cx, t.cy, t.cz]].map((point) =>
-    [u, v].map((on) => (point[on]! - lows[on]!) / sizes[on]! - cell[on]!) as [number, number]);
+  // In the cell's own units.
+  const along = (x: number, y: number, z: number, on: number) =>
+    ((on === 0 ? x : on === 1 ? y : z) - lows[on]!) / sizes[on]! - cell[on]!;
+  const au = along(t.ax, t.ay, t.az, u), av = along(t.ax, t.ay, t.az, v);
+  const bu = along(t.bx, t.by, t.bz, u), bv = along(t.bx, t.by, t.bz, v);
+  const cu = along(t.cx, t.cy, t.cz, u), cv = along(t.cx, t.cy, t.cz, v);
+  // A triangle within the cell needs no cutting: a dense mesh has many, and the bake has a time limit.
+  if (Math.min(au, av, bu, bv, cu, cv) >= 0 && Math.max(au, av, bu, bv, cu, cv) <= 1)
+    return Math.abs(cu * av - au * cv + au * bv - bu * av + bu * cv - cu * bv) / 2;
+  // Cut to the cell's unit square.
+  let ring: Array<[number, number]> = [[au, av], [bu, bv], [cu, cv]];
   for (const [on, edge, sign] of [[0, 0, 1], [0, 1, -1], [1, 0, 1], [1, 1, -1]] as const) {
     ring = ring.flatMap((point, index) => {
       const before = ring[(index || ring.length) - 1]!;

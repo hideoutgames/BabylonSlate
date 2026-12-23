@@ -139,6 +139,22 @@ describe("audio reverb chunk", () => {
       ),
     ).toBe(0);
   });
+
+  it("reads a chunk whose grid ends after its bits as one without occupancy, with its probes", () => {
+    const probe = { x: 1, y: 2, z: 3, volume: 8, openness: 0.2, decay: 0.4, damping: 0.5, wet: 0.3 };
+    const packed = encodeAudioReverbChunk({
+      dryFallback: false,
+      geometryHash: "occ",
+      probes: [probe],
+      occupancy: {
+        originX: 0, originY: 0, originZ: 0, voxelX: 2, voxelY: 2, voxelZ: 2, sizeX: 4, sizeY: 1, sizeZ: 1,
+        bits: new Uint8Array([0b0110]), faces: new Uint8Array(12),
+      },
+    });
+    const decoded = decodeAudioReverbChunk(packed.subarray(0, packed.byteLength - 12));
+    expect(decoded?.probes).toEqual([probe]);
+    expect(decoded?.occupancy).toBeUndefined();
+  });
 });
 
 describe("audio reverb bake", () => {
@@ -270,6 +286,18 @@ describe("audio reverb bake", () => {
       const far = boxActor("far", [-1200, 300, 0], { scale: [0.1, 4, 20] });
       const occupancy = decodeAudioReverbChunk(bakeAudioReverb(await collectStaticAudioGeometry({ actors: [...tiles, far] })))!.occupancy!;
       expect(occlusionFactor({ x: -700, y: 60, z: 30 }, { x: 700, y: 60, z: 30 }, occupancy)).toBe(0);
+    });
+
+    it("counts a floor meshed finer than the cells like one large face", () => {
+      const triangles = [];
+      for (let x = -400; x < 400; x += 50) for (let z = -400; z < 400; z += 50) triangles.push(
+        { ax: x, ay: 0, az: z, bx: x + 50, by: 0, bz: z, cx: x, cy: 0, cz: z + 50 },
+        { ax: x + 50, ay: 0, az: z, bx: x + 50, by: 0, bz: z + 50, cx: x, cy: 0, cz: z + 50 });
+      // A wall to give the grid height.
+      triangles.push({ ax: -400, ay: -400, az: -400, bx: -400, by: 400, bz: -400, cx: -400, cy: -400, cz: 400 });
+      const occupancy = decodeAudioReverbChunk(bakeAudioReverb({ triangles }))!.occupancy!;
+      expect(occlusionFactor({ x: 30, y: -300, z: 30 }, { x: 130, y: 300, z: 30 }, occupancy)).toBe(0.5);
+      expect(occlusionFactor({ x: -300, y: 60, z: 30 }, { x: 300, y: 60, z: 30 }, occupancy)).toBe(0);
     });
 
     it("counts a floor between two storeys and the walls of a level from outside it", async () => {
