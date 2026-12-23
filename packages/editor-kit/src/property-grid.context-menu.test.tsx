@@ -133,6 +133,36 @@ describe("PropertyGrid Copy and Paste", () => {
     expect(screen.queryByTestId("property-context-menu")).toBeNull();
   });
 
+  it("leaves a tapped field to its typing when the tap's text selection sends a contextmenu, inside another menu's surface too", () => {
+    function ListRow() {
+      const { menu, bind } = useContextMenu({ items: [{ id: "row-delete", label: "Delete", onSelect: () => {} }] });
+      return (
+        <div {...bind}>
+          <PropertyGrid rows={[numberRow("Speed", 4)]} />
+          {menu ? <div data-testid="list-row-menu" /> : null}
+        </div>
+      );
+    }
+    render(<ListRow />);
+    const input = screen.getByTestId("property-Speed");
+    /** Chromium's order for a tap: the press and its release, the focus, then a touch contextmenu. */
+    const contextMenu = (pointerType: string) =>
+      act(() => void input.dispatchEvent(Object.assign(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }), { pointerType })));
+    act(() => dispatchPointerEvent(input, "pointerdown", { pointerType: "touch" }));
+    act(() => dispatchPointerEvent(input, "pointerup", { pointerType: "touch" }));
+    act(() => input.focus());
+    contextMenu("touch");
+    expect(screen.queryByTestId("property-context-menu")).toBeNull();
+    expect(screen.queryByTestId("list-row-menu")).toBeNull();
+    expect(document.activeElement).toBe(input);
+
+    // The system's own long press sends it while the finger is down.
+    act(() => input.blur());
+    act(() => dispatchPointerEvent(input, "pointerdown", { pointerType: "touch" }));
+    contextMenu("touch");
+    expect(screen.getByTestId("property-context-menu")).toBeTruthy();
+  });
+
   it("opens only the row's menu inside another menu's surface, by right-click or long press", () => {
     function ListRow() {
       const { menu, closeMenu, bind } = useContextMenu({ items: [{ id: "row-delete", label: "Delete", onSelect: () => {} }] });

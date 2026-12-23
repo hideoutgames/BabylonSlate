@@ -5,9 +5,12 @@ import {
   ASSETS_DIR,
   decodeProjectZip,
   encodeProjectZip,
+  isGitRepositoryEntry,
   PLUGINS_DIR,
   PLUGIN_MANIFEST_FILE,
+  readPackageTree,
   readProjectTree,
+  withoutGitRepositoryData,
   writeProjectTree,
   type HprojectManifest,
   type ProjectTreeFile,
@@ -173,7 +176,7 @@ async function findPluginSettingsFile(
 export async function inspectHplugin(bytes: Uint8Array): Promise<InspectedHplugin> {
   // iOS pickers show every file; name a wrong pick rather than fail to unzip it.
   if (!isZipArchive(bytes)) throw new Error("Not a .hplugin: the file is not a plugin archive.");
-  const zipFiles = pluginFiles(decodeProjectZip(bytes));
+  const zipFiles = pluginFiles(withoutGitRepositoryData(decodeProjectZip(bytes)));
   const settingsFile = await findPluginSettingsFile(zipFiles);
   if (!settingsFile) {
     throw new Error("Not a .hplugin: missing PluginSettings");
@@ -214,7 +217,7 @@ export async function exportPluginZip(
   storage: ProjectStorage,
   descriptor: PluginDescriptor,
 ): Promise<Uint8Array> {
-  const tree = await readProjectTree(storage, descriptor.folderPath);
+  const tree = await readPackageTree(storage, descriptor.folderPath);
   const files: ProjectTreeFile[] = tree
     .map((file) => ({
       path: stripPrefix(file.path, descriptor.folderPath),
@@ -258,25 +261,28 @@ export function planPluginImport(options: {
   const existing = BUILT_IN_PLUGIN_GUIDS.has(guid) ? undefined : options.existingPlugins.find(
     (plugin) => plugin.pluginGuid === guid,
   );
+  const newFolderName = () => uniquePluginFolderName(
+    options.incoming.settings.displayName,
+    options.existingFolderNames,
+  );
   if (existing) {
+    // An engine plugin's folder is not the project's: the copy that hides it gets a folder of its own.
+    const folderName = existing.source === "project" ? existing.folderName : newFolderName();
     if (existing.settings.version === options.incoming.settings.version) {
       return {
         kind: "conflict",
-        folderName: existing.folderName,
+        folderName,
         existingGuid: guid,
         version: existing.settings.version,
       };
     }
     return {
       kind: "update",
-      folderName: existing.folderName,
+      folderName,
       existingGuid: guid,
     };
   }
-  const folderName = uniquePluginFolderName(
-    options.incoming.settings.displayName,
-    options.existingFolderNames,
-  );
+  const folderName = newFolderName();
   const occupiedGuids = new Set([...BUILT_IN_PLUGIN_GUIDS, ...options.existingPlugins.map((plugin) => plugin.pluginGuid)]);
   for (const asset of options.indexedAssets) {
     if (!asset.placeholder) occupiedGuids.add(asset.header.guid);
@@ -414,6 +420,15 @@ async function cleanupImport(storage: ProjectStorage, folderPath: string): Promi
   }
 }
 
+/** Removes an installed plugin's folder, or all in it but a Git repository of its own: an import has none to replace it. */
+async function clearPluginFolder(storage: ProjectStorage, folderPath: string): Promise<void> {
+  if (!(await storage.exists(folderPath))) return;
+  const entries = await storage.readdir(folderPath);
+  const own = entries.filter((entry) => !isGitRepositoryEntry(entry.name));
+  if (own.length === entries.length) return storage.remove(folderPath);
+  for (const entry of own) await storage.remove(`${folderPath}/${entry.name}`);
+}
+
 export async function applyPluginImport(
   storage: ProjectStorage,
   incoming: InspectedHplugin,
@@ -455,14 +470,14 @@ export async function applyPluginImport(
   try {
     await storage.mkdir(`${staged}/${ASSETS_DIR}`, true);
     await writeProjectTree(storage, out);
-    if (hadOriginal) await copyStorageTree(storage, folderPath, backup);
+    if (hadOriginal) await copyStorageTree(storage, folderPath, backup, storage, isGitRepositoryEntry);
   } catch (error) {
     await cleanupImport(storage, transaction);
     throw error;
   }
   try {
-    if (hadOriginal) await storage.remove(folderPath);
-    await copyStorageTree(storage, staged, folderPath);
+    if (hadOriginal) await clearPluginFolder(storage, folderPath);
+    await copyStorageTree(storage, staged, folderPath, storage, isGitRepositoryEntry);
     const discovered = await discoverProjectPlugins(storage);
     const imported = discovered.find((plugin) => plugin.folderName === folderName);
     if (!imported) throw new Error(`Failed to import plugin into ${folderPath}`);
@@ -471,8 +486,11 @@ export async function applyPluginImport(
   } catch (error) {
     const failures: unknown[] = [error];
     try {
-      if (await storage.exists(folderPath)) await storage.remove(folderPath);
-      if (hadOriginal) await copyStorageTree(storage, backup, folderPath);
+      if (hadOriginal) {
+        // A removal that stops partway still gets every original file back; the error then names the recovery copy.
+        await clearPluginFolder(storage, folderPath).catch((clearError: unknown) => failures.push(clearError));
+        await copyStorageTree(storage, backup, folderPath);
+      } else if (await storage.exists(folderPath)) await storage.remove(folderPath);
     } catch (restoreError) {
       failures.push(restoreError);
     }

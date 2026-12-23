@@ -444,6 +444,34 @@ describe("ProjectService plugin roots", () => {
     ).toBe(true);
   });
 
+  it.each(["the same", "another"])("imports %s version of an engine plugin beside the project folders that have its folder's name", async (version) => {
+    const { storage, service } = await scaffolded();
+    service.setEnginePluginStorage(await engineStarterStorage());
+    await writeProjectPlugin(storage, "starter-content", createDefaultPluginSettings({ pluginGuid: "mine", displayName: "Mine" }));
+    // Not a plugin the editor can read, and still the user's.
+    await storage.mkdir("plugins/starter-content-1", true);
+    await storage.writeText("plugins/starter-content-1/notes.txt", "keep");
+    await service.remountRegistry();
+    const settings = createDefaultPluginSettings({ pluginGuid: STARTER_CONTENT_PLUGIN_GUID, displayName: "Starter Content" });
+    settings.enabledByDefault = true;
+    if (version === "another") settings.version = "99.0.0";
+    const files = (await buildStarterContentFiles()).filter((file) => file.path.startsWith("assets/"));
+    files.push({ path: "starter-content.plugin.hasset", data: await encodePluginSettingsDocument(settings) });
+
+    const result = await service.importPlugin(encodeProjectZip(files), "replace");
+
+    expect(result).toMatchObject({ status: "imported", descriptor: { pluginGuid: STARTER_CONTENT_PLUGIN_GUID, source: "project", folderName: "starter-content-2" } });
+    expect(service.plugins.map((plugin) => plugin.pluginGuid)).toEqual(expect.arrayContaining(["mine", STARTER_CONTENT_PLUGIN_GUID]));
+    expect(await storage.readText("plugins/starter-content-1/notes.txt")).toBe("keep");
+    // The copy keeps the engine plugin's asset ids, so references to them stay.
+    expect(service.registry!.getByGuid(STARTER_ACTOR_GUID)?.path).toBe("plugins/starter-content-2/assets/StarterActor.class.hasset");
+
+    // Importing it again finds the project copy: it asks, then replaces that folder, and adds no other.
+    expect(await service.importPlugin(encodeProjectZip(files))).toMatchObject({ status: "conflict", plan: { folderName: "starter-content-2" } });
+    expect(await service.importPlugin(encodeProjectZip(files), "replace")).toMatchObject({ status: "imported", descriptor: { folderName: "starter-content-2" } });
+    expect((await storage.readdir("plugins")).map((entry) => entry.name).sort()).toEqual(["starter-content", "starter-content-1", "starter-content-2"]);
+  });
+
   it("returns a Keep/Replace conflict for the same guid and version", async () => {
     const { storage, service } = await scaffolded();
     const settings = createDefaultPluginSettings({

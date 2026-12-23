@@ -33,9 +33,10 @@ async function removeBackup(storage: ProjectStorage, path: string): Promise<void
 
 /**
  * Copy before removing the source, including empty directories and unindexed
- * files. `target` receives the copy when it is another storage.
+ * files. `target` receives the copy when it is another storage. `skip` leaves
+ * out an entry by its path in `from`, a folder with everything in it.
  */
-export async function copyStorageTree(storage: ProjectStorage, from: string, to: string, target: ProjectStorage = storage): Promise<string[]> {
+export async function copyStorageTree(storage: ProjectStorage, from: string, to: string, target: ProjectStorage = storage, skip?: (relative: string) => boolean): Promise<string[]> {
   const folders: string[] = [];
   async function walk(relative: string): Promise<void> {
     const source = relative ? `${from}/${relative}` : from;
@@ -45,6 +46,7 @@ export async function copyStorageTree(storage: ProjectStorage, from: string, to:
     folders.push(relative);
     for (const entry of entries) {
       const child = relative ? `${relative}/${entry.name}` : entry.name;
+      if (skip?.(child)) continue;
       if (entry.isDir) await walk(child);
       else await target.writeBinary(`${to}/${child}`, await storage.readBinary(`${from}/${child}`));
     }
