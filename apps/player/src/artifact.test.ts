@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  applyScalabilityPatch,
   createActor,
   createDefaultScene,
   createDefaultSceneLayer,
@@ -7,6 +8,11 @@ import {
   normalizeScene,
   normalizeSceneLayer,
   normalizeRenderSettings,
+  overallQualityLabel,
+  QUALITY_LEVELS,
+  qualityPresetPatch,
+  qualitySettingPatch,
+  resolveRenderingQuality,
 } from "@haptic/core";
 import { exportGame, packedContentFromGame, GAME_MANIFEST_FILE, AREA_EMISSION_EXPORT_TYPE, areaEmissionExportGuid, FONT_FACETYPE_EXPORT_TYPE, FONT_MSDF_EXPORT_TYPE, FONT_MSDF_ATLAS_EXPORT_TYPE, fontFacetypeExportGuid, fontMsdfExportGuid, fontMsdfAtlasExportGuid } from "@haptic/exporter";
 import { AREA_EMISSION_EDGE, encodeAreaEmission, installedAssetIdentity } from "@haptic/assets";
@@ -51,6 +57,30 @@ describe("loadGameFromFiles", () => {
       expect(game.scenes.has("scene")).toBe(true);
       expect(requested).toEqual([GAME_MANIFEST_FILE, exported.value.manifest.assets.find(asset => asset.guid === "scene")!.path]);
       game.dispose!();
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it.each([
+    ["phone", "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", 5],
+    ["tablet", "Mozilla/5.0 (Linux; Android 15; SM-X910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", 5],
+    ["desktop", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", 0],
+  ])("loads a game at the quality it was packaged at on a %s, at each level and Custom", async (_device, userAgent, maxTouchPoints) => {
+    vi.stubGlobal("navigator", { userAgent, maxTouchPoints });
+    try {
+      const start = normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS);
+      const packaged = [
+        ...QUALITY_LEVELS.map((level) => applyScalabilityPatch(start, qualityPresetPatch(level))),
+        applyScalabilityPatch(start, qualitySettingPatch("resolution", { scale: 0.6 })),
+      ];
+      for (const renderSettings of packaged) {
+        const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings, scripts: [], assets: [
+          { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: encoder.encode(JSON.stringify(createDefaultScene())) },
+        ] });
+        if (!exported.ok) throw new Error(exported.error);
+        const game = await loadGameFromHttp("https://game.example/", async (input) =>
+          new Response(body(exported.value.files.get(new URL(String(input)).pathname.slice(1)))));
+        expect(game.manifest.render, overallQualityLabel(resolveRenderingQuality(renderSettings))).toEqual(renderSettings);
+        game.dispose!();
+      }
     } finally { vi.unstubAllGlobals(); }
   });
   it("keeps deferred compiled Class code unread and releases it after its final source owner", async () => {
