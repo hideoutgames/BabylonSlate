@@ -1014,6 +1014,37 @@ describe("after an await", () => {
       runtime.stop();
     }
   });
+  it("lets go of the call where the code waits again, so a promise callback in that turn has none", async () => {
+    const bundles = await compileClasses({
+      Waiter: { source: `export default class Waiter extends Actor {
+  outcome: string = "";
+  async pause(seconds: number) { await Engine.Timers.delay(seconds); }
+  async follow(first: Promise<void>) {
+    await first;
+    this.outcome += "resumed " + Engine.Transform.getActorLocation().x;
+    await this.pause(0.02);
+  }
+  override async beginPlay() {
+    const first = this.pause(0.01);
+    void this.follow(first);
+    // Runs right after follow's part above, in the same turn.
+    void first.then(() => {
+      try { this.outcome += ", callback " + Engine.Transform.getActorLocation().x; } catch { this.outcome += ", callback has none"; }
+    });
+    await this.pause(0.02);
+  }
+}` },
+    });
+    const { runtime, commands } = await session(bundles);
+    try {
+      const waiter = runtime.spawnScriptedActor({ classId: "Waiter" })!;
+      await ticks(runtime, 8);
+      expect(problems(commands)).toEqual([]);
+      expect(waiter.getVariable("Outcome")).toBe("resumed 0, callback has none");
+    } finally {
+      runtime.stop();
+    }
+  });
 });
 
 describe("for await in Code", () => {

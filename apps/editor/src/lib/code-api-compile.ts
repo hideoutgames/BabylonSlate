@@ -207,8 +207,9 @@ function awaitEdits(awaits: CodeApiReferences["awaits"]): CodeSourceEdit[] {
     return [
       { at: start, text: `${CODE_API_SCOPE}.resume(${CODE_API_SCOPE}.save(), ` },
       { at: argumentStart, text: `${CODE_API_SCOPE}.leave((` },
-      { at: argumentEnd, text: `), ${waits})`, close: true },
+      // The outer closer first: at one offset (`await x` ends where `x` does) a later closer goes left of it.
       { at: end, text: ")", close: true },
+      { at: argumentEnd, text: `), ${waits})`, close: true },
     ];
   });
   return [...[...counted].map((fn) => ({ at: fn.body!, text: `let ${CODE_API_WAITS} = 0;` })), ...edits];
