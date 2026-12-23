@@ -45,6 +45,15 @@ afterEach(() => {
 });
 
 describe("GlobalSearchDialog", () => {
+  it("says why a chosen result's asset could not be opened", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    searchState.openSearchResult.mockRejectedValueOnce(new Error("The file cannot be read."));
+    const { getByTestId, findByTestId } = render(<GlobalSearchDialog open onOpenChange={() => {}} />);
+    fireEvent.change(getByTestId("global-search-query"), { target: { value: "hit" } });
+    fireEvent.keyDown(getByTestId("global-search-query"), { key: "Enter" });
+    expect((await findByTestId("global-search-open-error")).textContent).toContain("The file cannot be read.");
+  });
+
   it("navigates results from the query and opens the active result with Enter", () => {
     const close = vi.fn();
     const { getByTestId, getAllByRole } = render(

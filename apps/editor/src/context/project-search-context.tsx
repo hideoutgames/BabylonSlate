@@ -148,11 +148,18 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
         if (alreadyOpen) {
           setActiveDocument(id);
         } else {
-          await openDocument({
-            kind: dest.kind,
-            path: dest.path,
-            label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
-          });
+          try {
+            await openDocument({
+              kind: dest.kind,
+              path: dest.path,
+              label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
+            });
+          } catch (error) {
+            // Nothing opened for it, so it must not take over the document when that opens later.
+            if (latestRef.current.pendingTarget === entry.target) setPendingTarget(null);
+            if (nodeId) setFocusDiagnostic(null);
+            throw error;
+          }
         }
         return;
       }

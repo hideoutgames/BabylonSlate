@@ -28,6 +28,7 @@ import {
 import { SearchInput, TypeVisualIcon, stopPlainKeyPropagation, useTouchUi } from "@haptic/editor-kit";
 import { Separator } from "@haptic/ui/components/separator";
 import { useProjectSearch } from "../context/project-search-context";
+import { DocumentOpenErrorDialog } from "./document-open-error-dialog";
 import {
   groupSearchEntries,
   visualForSearchEntry,
@@ -49,6 +50,8 @@ export function GlobalSearchDialog({
   } = useProjectSearch();
   const [needle, setNeedle] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
+  /** Why the chosen result's asset could not be opened. */
+  const [openError, setOpenError] = useState<string | null>(null);
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const activeResultRef = useRef<HTMLButtonElement>(null);
@@ -82,6 +85,14 @@ export function GlobalSearchDialog({
       ? undefined
       : (list.find((entry) => entry.id === activeId) ?? list[0]);
   const activeEntry = activeIn(entries, shownNeedle);
+  const openResult = (entry: SearchEntry) => {
+    // A Scene that fails to load says so in its own dialog; any other asset's failure is said here.
+    openSearchResult(entry).catch((error: unknown) => {
+      console.error("[editor] failed to open a search result", error);
+      setOpenError(error instanceof Error ? error.message : String(error));
+    });
+    onOpenChange(false);
+  };
   const optionId = (id: string) => `${listId}-${encodeURIComponent(id)}`;
 
   useEffect(() => {
@@ -89,6 +100,7 @@ export function GlobalSearchDialog({
   }, [activeEntry?.id]);
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         initialFocus={inputRef}
@@ -151,8 +163,7 @@ export function GlobalSearchDialog({
                 );
                 setActiveId(current[next]!.id);
               } else {
-                void openSearchResult(active);
-                onOpenChange(false);
+                openResult(active);
               }
             }}
             data-testid="global-search-query"
@@ -235,8 +246,7 @@ export function GlobalSearchDialog({
                       variant="ghost"
                       className="global-search-result min-h-[var(--touch-control)] w-full justify-between gap-2 text-left"
                       onClick={() => {
-                        void openSearchResult(entry);
-                        onOpenChange(false);
+                        openResult(entry);
                       }}
                       data-testid={`global-search-item-${entry.id}`}
                     >
@@ -283,5 +293,12 @@ export function GlobalSearchDialog({
         </div>
       </DialogContent>
     </Dialog>
+    <DocumentOpenErrorDialog
+      error={openError}
+      onClose={() => setOpenError(null)}
+      testId="global-search-open-error"
+      dismissTestId="global-search-open-error-dismiss"
+    />
+    </>
   );
 }
