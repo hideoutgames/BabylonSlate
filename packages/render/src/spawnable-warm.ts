@@ -4,6 +4,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { Scene } from "@babylonjs/core/scene";
+import { instantiateModelContainer } from "./model-container";
 import { joinPooledPrimitiveGroup } from "./pooled-primitive-visual";
 import { prewarmMeshMaterials } from "./scene-perf";
 
@@ -60,7 +61,7 @@ export async function warmSpawnables(
       disposals.push(() => proxy.dispose(false, false));
     }
     for (const container of sources.containers) {
-      const instance = container.instantiateModelsToScene((name) => `spawnable-warm:${name}`, false, { doNotInstantiate: true });
+      const instance = instantiateModelContainer(container, (name) => `spawnable-warm:${name}`);
       for (const root of instance.rootNodes)
         for (const mesh of root.getChildMeshes(false)) if (mesh instanceof Mesh) stage(mesh);
       disposals.push(() => instance.dispose());

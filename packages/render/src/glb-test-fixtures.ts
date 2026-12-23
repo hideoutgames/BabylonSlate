@@ -77,6 +77,25 @@ export function encodeTriangleGlb(): Uint8Array {
   );
 }
 
+/** One triangle with two morph targets (blend shapes). */
+export function encodeMorphTriangleGlb(): Uint8Array {
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  const accessor = (bufferView: number, max: number[]) => ({ bufferView, componentType: FLOAT, count: 3, type: "VEC3", min: [0, 0, 0], max });
+  return encodeGlbJsonBin(
+    {
+      asset: { version: "2.0" },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 1 }, { POSITION: 2 }] }], weights: [0, 0] }],
+      accessors: [accessor(0, [1, 1, 0]), accessor(1, [0, 0, 1]), accessor(2, [0, 1, 0])],
+      bufferViews: [0, 1, 2].map((view) => ({ buffer: 0, byteOffset: view * 36, byteLength: 36 })),
+      buffers: [{ byteLength: 108 }],
+    },
+    new Uint8Array(positions.buffer),
+  );
+}
+
 /**
  * Two nodes drawing one triangle mesh; the glTF loader makes the second an
  * InstancedMesh of the first, as models that reuse a part (a mannequin's
@@ -259,6 +278,72 @@ export function encodeAnimatedLimbGlb(clipName = "Wave"): Uint8Array {
         channels: [{ sampler: 0, target: { node: 1, path: "translation" } }],
         samplers: [{ input: 1, output: 2, interpolation: "LINEAR" }],
       }],
+    },
+    bin,
+  );
+}
+
+/**
+ * A skinned triangle on a chain of `bones` joints ("bone0" down), `boneLength` apart, each turned to `degrees` about Z
+ * in every clip, which also moves "bone1" along X by its own length.
+ */
+export function encodeSkinnedRigGlb(clips: readonly string[], boneLength: number, degrees = 40, bones = 3): Uint8Array {
+  const half = (degrees * Math.PI) / 360;
+  const views = [
+    new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    new Uint8Array(12),
+    new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+    new Float32Array([0, 1]),
+    new Float32Array([0, 0, 0, 1, 0, 0, Math.sin(half), Math.cos(half)]),
+    new Float32Array([0, boneLength, 0, boneLength, boneLength, 0]),
+  ];
+  const bin = new Uint8Array(views.reduce((total, view) => total + view.byteLength, 0));
+  let offset = 0;
+  const bufferViews = views.map((view) => {
+    bin.set(new Uint8Array(view.buffer), offset);
+    offset += view.byteLength;
+    return { buffer: 0, byteOffset: offset - view.byteLength, byteLength: view.byteLength };
+  });
+  const joints = Array.from({ length: bones }, (_, index) => index + 1);
+  return encodeGlbJsonBin(
+    {
+      asset: { version: "2.0" },
+      scene: 0,
+      scenes: [{ nodes: [0, 1] }],
+      nodes: [
+        { name: "body", mesh: 0, skin: 0 },
+        ...joints.map((node, index) => ({
+          name: `bone${index}`,
+          // Turned at rest, so retargeting onto a rig of another turn changes the keys.
+          rotation: [0, 0, Math.sin(boneLength), Math.cos(boneLength)],
+          ...(index > 0 ? { translation: [0, boneLength, 0] } : {}),
+          ...(node < bones ? { children: [node + 1] } : {}),
+        })),
+      ],
+      skins: [{ joints }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 } }] }],
+      accessors: [
+        { bufferView: 0, componentType: FLOAT, count: 3, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] },
+        { bufferView: 1, componentType: 5121, count: 3, type: "VEC4" },
+        { bufferView: 2, componentType: FLOAT, count: 3, type: "VEC4" },
+        { bufferView: 3, componentType: FLOAT, count: 2, type: "SCALAR", min: [0], max: [1] },
+        { bufferView: 4, componentType: FLOAT, count: 2, type: "VEC4" },
+        { bufferView: 5, componentType: FLOAT, count: 2, type: "VEC3" },
+      ],
+      bufferViews,
+      buffers: [{ byteLength: bin.byteLength }],
+      ...(clips.length > 0
+        ? {
+            animations: clips.map((name) => ({
+              name,
+              channels: [
+                ...joints.map((node) => ({ sampler: 0, target: { node, path: "rotation" } })),
+                { sampler: 1, target: { node: 2, path: "translation" } },
+              ],
+              samplers: [{ input: 3, output: 4, interpolation: "LINEAR" }, { input: 3, output: 5, interpolation: "LINEAR" }],
+            })),
+          }
+        : {}),
     },
     bin,
   );
