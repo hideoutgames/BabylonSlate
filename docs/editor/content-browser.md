@@ -182,7 +182,7 @@ When a move changes how a plugin behaves, **Move…** shows **Plugin Content Cha
 
 Deleting asks for confirmation and cannot be undone.
 
-- If other assets or settings use what you are deleting, the dialog lists them under **Referenced by**. **Delete** clears those references.
+- If other assets or settings use what you are deleting, the dialog lists them under **Referenced by**. **Delete** clears those references. An entry of an Array variable becomes **None** and the entries after it keep their index.
 - Deleting a Model also removes the foliage painted with it. Other Models painted in the same strokes stay.
 - When you delete a Class that is used elsewhere, choose a replacement under **Replace Class**, or leave **None**. **Delete** then asks once more: review the replacements and confirm with **Delete and Update References**. With **None**, settings that held the Class are empty, and a child of the deleted Class takes the deleted Class's own parent, so a child of an Actor Class stays an Actor. If you delete that parent too, the child takes the next one up that is left. A child written in [Code](../scripting/code.md) keeps naming the deleted Class until you change it.
 
