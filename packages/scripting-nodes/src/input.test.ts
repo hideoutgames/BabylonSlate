@@ -322,7 +322,7 @@ describe("asset input event compilation", () => {
     // The phase orders are module constants: the entry, which runs every tick, builds no array.
     const entry = compiled.source.slice(compiled.source.indexOf("export function onInput"));
     expect(entry).not.toContain('["');
-    expect(compiled.source).toContain('const __inputHeldPhases = ["released", "started", "held"]');
+    expect(compiled.source).toContain('var __inputHeldPhases = ["released", "started", "held"]');
   });
 });
 

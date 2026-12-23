@@ -119,7 +119,7 @@ function contentHash(text: string): string {
 function hoistedParameterNames(ctx: CodegenContext, names: readonly string[]): string {
   const literal = JSON.stringify(names);
   const ident = `__delegateParams_${contentHash(literal)}`;
-  ctx.hoist(`const ${ident} = Object.freeze(${literal});`);
+  ctx.hoist(`var ${ident} = Object.freeze(${literal});`);
   return ident;
 }
 
