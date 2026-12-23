@@ -302,7 +302,9 @@ export class PhysicsChainComposer implements CompositionSlots {
  * `lookup` answers a parent guid with its live actor (as both
  * `World.findActor` and the per-tick index do), a destroyed parent ends the
  * chain, a parent cycle throws, and every parented link is checked against the
- * shear-free, nonzero-scale TRS boundary.
+ * shear-free, nonzero-scale TRS boundary. `localTransform` answers an actor's
+ * local transform where it is not the one it shows (`actor.transform`); the
+ * answer is read before the next call.
  */
 function physicsTransformResolver(
   lookup: (guid: string) => Actor | undefined,
@@ -310,6 +312,7 @@ function physicsTransformResolver(
   resolved: Map<string, Transform>,
   bodyPoses?: ReadonlyMap<string, PhysicsTransform>,
   scratch?: CompositionSlots,
+  localTransform?: (actor: Actor) => Transform | undefined,
 ): (actor: Actor) => Transform {
   const resolving = scratch?.resolving ?? [];
   const resolve = (actor: Actor): Transform => {
@@ -320,24 +323,26 @@ function physicsTransformResolver(
     resolving.push(actor);
     const parentId = actorParentGuid(actor);
     const parent = parentId ? lookup(parentId) : undefined;
+    // After the ancestors: the answer may be one shared scratch.
+    const ancestor = parent && !parent.destroyed ? resolve(parent) : undefined;
+    const local = localTransform?.(actor) ?? actor.transform;
     let transform: Transform;
-    if (parent && !parent.destroyed) {
-      const ancestor = resolve(parent);
+    if (ancestor) {
       // Validate the supported shear-free TRS boundary, but retain the shared
       // authored actor composition used by snapshots and rendering.
       assertColliderLocalPose(
         kind === "2d" ? "box2d" : "box",
-        actor.transform,
+        local,
         ancestor.scale,
       );
       // A cycle threw above, so the pose is distinct from the ancestor's.
       transform = scratch
-        ? composeParentChildTransformInto(ancestor, actor.transform, scratch.pose(actor.guid))
-        : composeParentChildTransform(ancestor, actor.transform);
+        ? composeParentChildTransformInto(ancestor, local, scratch.pose(actor.guid))
+        : composeParentChildTransform(ancestor, local);
     } else {
       transform = scratch
-        ? copyTransformInto(actor.transform, scratch.pose(actor.guid))
-        : copyTransform(actor.transform);
+        ? copyTransformInto(local, scratch.pose(actor.guid))
+        : copyTransform(local);
     }
     const bodyPose = bodyPoses?.get(actor.guid);
     // `transform` belongs to this pass alone, so the body pose overwrites it.
@@ -368,9 +373,10 @@ export function physicsChainTransforms(
   actors: Iterable<Actor>,
   lookup: (guid: string) => Actor | undefined,
   kind: "2d" | "3d",
+  localTransform?: (actor: Actor) => Transform | undefined,
 ): Map<string, Transform> {
   const resolved = new Map<string, Transform>();
-  const resolve = physicsTransformResolver(lookup, kind, resolved);
+  const resolve = physicsTransformResolver(lookup, kind, resolved, undefined, undefined, localTransform);
   for (const actor of actors) resolve(actor);
   return resolved;
 }
