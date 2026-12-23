@@ -16,11 +16,14 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  ContextMenuOverlay,
   NamePromptDialog,
   NestedMenu,
   PanelFrame,
   TreeView,
   primeSoftKeyboard,
+  useContextMenu,
+  type ContextMenuState,
   type NestedMenuItem,
   type TreeDropPlacement,
   type TreeSelectOptions,
@@ -100,6 +103,7 @@ import {
   duplicateSceneActor,
   placementMergeKey,
   type PlaceActorItem,
+  withoutSceneActors,
 } from "../lib/place-actors";
 import {
   classIdFromClassAsset,
@@ -273,6 +277,23 @@ const FolderRowActions = memo(function FolderRowActions({
     />
   );
 });
+
+/** The same menu at the pointer, from a right-click or a hold on the row. */
+function RowContextMenu({ rowId, menu, onClose, actions }: {
+  rowId: string;
+  menu: ContextMenuState | null;
+  onClose: () => void;
+  actions: OutlinerRowActions;
+}) {
+  const items = useRowMenuItems(menu !== null, actions, () => rowMenuItems(actions, rowId));
+  return <ContextMenuOverlay menu={menu && { ...menu, items }} onClose={onClose} />;
+}
+
+function rowMenuItems(actions: OutlinerRowHandlers, rowId: string): NestedMenuItem[] {
+  const target = outlinerRowTarget(rowId);
+  if (!target) return [];
+  return target.kind === "folder" ? actions.folderMenuItems(target.id) : actions.actorMenuItems(target.id);
+}
 
 const MemoPlaceActorsDialog = memo(PlaceActorsDialog);
 
@@ -700,8 +721,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
               ? { ...entry, parentFolderId: promoteTo }
               : entry,
           ),
-        actors: currentScene.actors
-          .filter((actor) => !doomedActors.has(actor.id))
+        actors: withoutSceneActors(currentScene, doomedActors).actors
           .map((actor) =>
             actor.folderId === folderId
               ? { ...actor, folderId: promoteTo }
@@ -1047,6 +1067,12 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     }),
     [],
   );
+  const { menu: rowMenu, closeMenu: closeRowMenu, openMenuAt } = useContextMenu({ items: [] });
+  const [menuRowId, setMenuRowId] = useState("");
+  const openRowMenu = useCallback((rowId: string, clientX: number, clientY: number) => {
+    setMenuRowId(rowId);
+    openMenuAt(clientX, clientY, rowMenuItems(rowActions, rowId));
+  }, [openMenuAt, rowActions]);
   const treeNodes = useMemo(
     () =>
       nodes.map((node): TreeViewNode => {
@@ -1127,6 +1153,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
           })
         }
         onReparent={reparentRow}
+        onContextMenu={openRowMenu}
         onExternalDrop={dropActorRow}
         onExternalDragMove={moveActorDropHint}
         onExternalDragEnd={() => setDropHint(null)}
@@ -1145,6 +1172,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       finishRowRename,
       frameActor,
       moveActorDropHint,
+      openRowMenu,
       touchSizing,
       renamingRowId,
       reparentRow,
@@ -1159,6 +1187,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
 
   return (
     <PanelFrame data-testid="scene-outliner-panel">
+      <RowContextMenu rowId={menuRowId} menu={rowMenu} onClose={closeRowMenu} actions={rowActions} />
       <div ref={outlinerRef} className="flex h-full min-h-0 flex-col">
         <div className="flex shrink-0 items-center gap-1 px-2 pt-0.5 pb-1.5">
           <PanelHeaderSearch

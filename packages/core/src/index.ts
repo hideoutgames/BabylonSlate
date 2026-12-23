@@ -180,7 +180,7 @@ export * from "./save-game-service";
 export * from "./session-save-storage";
 export * from "./actor-property-references";
 
-export { remapScenePropertyReferences } from "./scene-property-references";
+export { clearScenePropertyReferences, remapScenePropertyReferences } from "./scene-property-references";
 export * from "./console-command";
 export * from "./extension-library";
 export * from "./platform-directives";

@@ -1,4 +1,4 @@
-import { actorSubtree, isFocusTargetClass, remapSceneStreamingReferences, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { actorSubtree, isFocusTargetClass, remapScenePropertyReferences, remapSceneStreamingReferences, type SerializedActor, type SerializedScene } from "@haptic/core";
 import { sceneObjectReferenceKeys } from "./component-clipboard";
 import { duplicateSceneActors } from "./place-actors";
 import { authoredActorWorldTransform } from "@haptic/render";
@@ -18,6 +18,17 @@ function sceneReferenceMap(
   }
   for (const id of repeated) unique.delete(id);
   return new Map([...unique, ...actors]);
+}
+
+/** A copied actor's parent outside the copy, and its own transform there. */
+export type CopiedAttachment = Pick<SerializedActor, "id" | "parentId" | "transform">;
+
+/** The attachments `copySceneActors` drops from the copy, for a paste back into the same document. */
+export function copySceneAttachments(scene: SerializedScene, copied: readonly SerializedActor[]): CopiedAttachment[] {
+  const detached = new Set(copied.filter((actor) => !actor.parentId).map((actor) => actor.id));
+  return scene.actors
+    .filter((actor) => actor.parentId && detached.has(actor.id))
+    .map(({ id, parentId, transform }) => ({ id, parentId, transform }));
 }
 
 /** Snapshot actor subtrees without references to objects outside the copy. */
@@ -60,8 +71,19 @@ export function copySceneActors(scene: SerializedScene, selectedIds: readonly st
   return actors;
 }
 
-/** Allocate identities against the destination while retaining copied connections. */
-export function pasteSceneActors(scene: SerializedScene, actors: readonly SerializedActor[]): SerializedActor[] {
+/**
+ * Allocate identities against the destination while retaining copied connections. An actor in `attachments` goes back
+ * under its parent, where it was, while the destination still has that parent.
+ */
+export function pasteSceneActors(
+  scene: SerializedScene,
+  copied: readonly SerializedActor[],
+  attachments: readonly CopiedAttachment[] = [],
+): SerializedActor[] {
+  const actors = copied.map((actor) => {
+    const attachment = attachments.find((entry) => entry.id === actor.id && scene.actors.some((parent) => parent.id === entry.parentId));
+    return attachment ? { ...actor, ...attachment } : actor;
+  });
   const copies = duplicateSceneActors(scene, actors.map((actor) => actor.id), actors);
   const actorIds = new Map(actors.map((actor, index) => [actor.id, copies[index]!.id]));
   const componentIds = new Map(actors.map((actor, index) => [actor.id,
@@ -71,23 +93,26 @@ export function pasteSceneActors(scene: SerializedScene, actors: readonly Serial
   return copies.map((copy, index) => {
     const source = actors[index]!;
     const ownComponents = componentIds.get(source.id)!;
+    // Typed references resolve through the actor they name, the others through `components`.
+    const remap = (values: Record<string, unknown>, components = ownComponents) =>
+      remapSceneStreamingReferences(remapScenePropertyReferences(values, actorIds, componentIds), liveReferences, components) as Record<string, unknown>;
     return {
       ...copy,
-      ...(source.properties ? { properties: remapSceneStreamingReferences(source.properties, liveReferences, ownComponents) as Record<string, unknown> } : {}),
-      ...(source.variables ? { variables: remapSceneStreamingReferences(source.variables, liveReferences, ownComponents) as Record<string, unknown> } : {}),
+      ...(source.properties ? { properties: remap(source.properties) } : {}),
+      ...(source.variables ? { variables: remap(source.variables) } : {}),
       components: copy.components.map((component, componentIndex) => {
         const original = source.components[componentIndex]!;
         const target = original.properties.targetActorId;
         const references = component.classId === "CableComponent" && typeof target === "string"
           ? componentIds.get(target) ?? ownComponents : ownComponents;
-        const properties = remapSceneStreamingReferences(original.properties, liveReferences, references) as Record<string, unknown>;
+        const properties = remap(original.properties, references);
         // Focus neighbors use raw ids rather than typed reference objects.
         if (isFocusTargetClass(component.classId)) {
           for (const key of sceneObjectReferenceKeys(component.classId)) {
             if (key in component.properties) properties[key] = component.properties[key];
           }
         }
-        return { ...component, properties };
+        return { ...component, properties, ...(original.variables ? { variables: remap(original.variables) } : {}) };
       }),
     };
   });

@@ -11,6 +11,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@h
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { CopyPlusIcon, MountainIcon, PlusIcon, ScanIcon, Trash2Icon, TreesIcon } from "lucide-react";
 import { IconActionButton } from "../components/icon-action-button";
+import { withoutSceneActors } from "../lib/place-actors";
 import { foliageBrushRows, foliagePlacementRows, landscapeBrushRows } from "../lib/scene-brush-rows";
 import { LANDSCAPE_TOOL_LABELS, FOLIAGE_TOOL_LABELS } from "../lib/scene-brush-tools";
 import {
@@ -94,7 +95,10 @@ function EnvironmentOutliner({ classId }: { classId: string }) {
   };
   const deleteSelection = () => {
     if (!scene || !selection) return;
-    void commit({ ...scene, actors: scene.actors.flatMap((actor) => actor.id !== selection.actor.id ? [actor] : actor.components.length === 1 && !scene.actors.some((child) => child.parentId === actor.id) ? [] : [{ ...actor, components: actor.components.filter((c) => c.id !== selection.component.id) }]) });
+    const { actor: owner, component } = selection;
+    void commit(owner.components.length === 1 && !scene.actors.some((child) => child.parentId === owner.id)
+      ? withoutSceneActors(scene, new Set([owner.id]))
+      : { ...scene, actors: scene.actors.map((actor) => actor.id !== owner.id ? actor : { ...actor, components: actor.components.filter((c) => c.id !== component.id) }) });
   };
   return <PanelFrame className="scene-environment-panel">
     <div className="flex h-full min-h-0 flex-col">
