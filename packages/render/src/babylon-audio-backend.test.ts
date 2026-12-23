@@ -14,7 +14,7 @@ const audio = vi.hoisted(() => {
   }
   const context = new Context();
   const spatialProperty = () => ({
-    position: { set: vi.fn() }, rotationQuaternion: { set: vi.fn() }, update: vi.fn(),
+    position: { set: vi.fn() }, rotationQuaternion: { set: vi.fn() }, orientation: { set: vi.fn() }, update: vi.fn(),
   });
   const engine = { _audioContext: context, mainOut: { _inNode: { connect: vi.fn() } },
     unlockAsync: vi.fn(async () => {}), dispose: vi.fn(), listener: spatialProperty(),
@@ -180,16 +180,25 @@ describe("Babylon audio backend lifecycle", () => {
     backend.dispose();
   });
 
-  it("places a spatial voice at its start pose before it plays", async () => {
+  it.each([
+    // An actor faces its +Z, so a yaw of 90 degrees faces +X and a pitch of 90 degrees faces down.
+    ["no rotation", {}, [0, 0, 1]],
+    ["yaw 90", { qx: 0, qy: Math.SQRT1_2, qz: 0, qw: Math.SQRT1_2 }, [1, 0, 0]],
+    ["pitch 90", { qx: Math.SQRT1_2, qy: 0, qz: 0, qw: Math.SQRT1_2 }, [0, -1, 0]],
+    ["roll 90", { qx: 0, qy: 0, qz: Math.SQRT1_2, qw: Math.SQRT1_2 }, [0, 0, 1]],
+  ])("starts a spatial voice at its pose, its cone aimed along the actor's forward: %s", async (_name, rotation, facing) => {
     const backend = new BabylonAudioPlaybackBackend();
     const spatial = {
       enabled: true, innerRadius: 2, maxRadius: 20, curve: BUILT_IN_FALLOFF_CURVES.natural,
       spatialisation: "equalPower" as const, cone: null,
     };
-    await backend.play({ ...request, spatial, pose: { x: 4, y: 5, z: 6, qx: 0, qy: 1, qz: 0, qw: 0 } });
-    const options = audio.createSound.mock.calls[0]![2] as { spatialPosition: { x: number; y: number; z: number }; spatialRotationQuaternion: { x: number; y: number; z: number; w: number } };
+    await backend.play({ ...request, spatial, pose: { x: 4, y: 5, z: 6, ...rotation } });
+    const options = audio.createSound.mock.calls[0]![2] as Record<"spatialPosition" | "spatialOrientation", { x: number; y: number; z: number }>;
     expect([options.spatialPosition.x, options.spatialPosition.y, options.spatialPosition.z]).toEqual([4, 5, 6]);
-    expect([options.spatialRotationQuaternion.x, options.spatialRotationQuaternion.y, options.spatialRotationQuaternion.z, options.spatialRotationQuaternion.w]).toEqual([0, 1, 0, 0]);
+    const { x, y, z } = options.spatialOrientation;
+    [x, y, z].forEach((value, axis) => expect(value).toBeCloseTo(facing[axis]!));
+    // AudioV2 would aim a rotation along its +X instead.
+    expect(options).not.toHaveProperty("spatialRotationQuaternion");
     backend.dispose();
   });
 
@@ -230,10 +239,12 @@ describe("Babylon audio backend lifecycle", () => {
     const [emitter, music] = await Promise.all(audio.createSound.mock.results.map((result) => result.value)) as ReturnType<typeof audio.sound>[];
     expect(backend.setVoicePose("emitter", { x: 1, y: 2, z: 3, qx: 0, qy: 1, qz: 0, qw: 0 })).toBe(true);
     expect(emitter!.spatial.position.set).toHaveBeenCalledWith(1, 2, 3);
-    expect(emitter!.spatial.rotationQuaternion.set).toHaveBeenCalledWith(0, 1, 0, 0);
+    // Turned half round, the actor's forward and its cone point along -Z.
+    expect(emitter!.spatial.orientation.set).toHaveBeenCalledWith(0, 0, -1);
+    expect(emitter!.spatial.rotationQuaternion.set).not.toHaveBeenCalled();
     expect(emitter!.spatial.update).toHaveBeenCalledOnce();
     expect(emitter!.spatial.update.mock.invocationCallOrder[0]).toBeGreaterThan(
-      emitter!.spatial.rotationQuaternion.set.mock.invocationCallOrder[0]!,
+      emitter!.spatial.orientation.set.mock.invocationCallOrder[0]!,
     );
     expect(backend.setVoicePose("music", { x: 1, y: 2, z: 3 })).toBe(false);
     expect(music!.spatial.position.set).not.toHaveBeenCalled();
