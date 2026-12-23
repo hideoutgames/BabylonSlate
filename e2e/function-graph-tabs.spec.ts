@@ -29,6 +29,17 @@ test.describe("Class function graphs", () => {
     await expect(dockTab(page, "Event Graph")).toHaveCount(1);
     await expect(dockTab(page, "Jump")).toHaveCount(1);
 
+    // Focus fills the space with the tab in use, and its graphs stay reachable.
+    const activeTab = page.locator(".dv-active-tab").filter({ hasText: /^Jump$/ });
+    await expect(activeTab).toHaveCount(1);
+    await page.getByTestId("focus-layout").click();
+    await expect(page.getByTestId("my-class-panel")).toHaveCount(0);
+    await expect(activeTab).toHaveCount(1);
+    await expect(dockTab(page, "Event Graph")).toHaveCount(1);
+    await expect(dockTab(page, "Prefab")).toHaveCount(0);
+    await page.getByTestId("focus-layout").click();
+    await expect(page.getByTestId("my-class-panel")).toBeVisible();
+
     // Event Graph stays open; selecting the function again reuses its tab.
     await dockTab(page, "Event Graph").click();
     await expect(

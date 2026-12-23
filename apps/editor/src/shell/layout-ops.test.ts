@@ -198,6 +198,27 @@ describe("applyFocusLayout", () => {
     expect(api.getPanel("output-log")!.api.close).toHaveBeenCalled();
   });
 
+  it("keeps the tab in front of the document's main window, and the open graph tabs beside a kept graph", () => {
+    const centre = { activePanel: { id: "prefab-viewport" } };
+    const open = fakeApi(["graph", "function-graph:sing", "prefab-viewport", "inspector", "my-class"]);
+    const api = {
+      ...open,
+      getPanel: (id: string) => {
+        const panel = open.getPanel(id);
+        return panel && ["graph", "function-graph:sing", "prefab-viewport"].includes(id) ? { ...panel, group: centre } : panel;
+      },
+    };
+    const closed = () => api.panels.filter((panel) => panel.api.close.mock.calls.length > 0).map((panel) => panel.id);
+    applyFocusLayout("graph", api, ["graph"]);
+    expect(closed()).toEqual(["inspector", "my-class"]);
+
+    // A Prefab tab behind the function's is not in use.
+    for (const panel of api.panels) panel.api.close.mockClear();
+    centre.activePanel = { id: "function-graph:sing" };
+    applyFocusLayout("graph", api, ["graph"]);
+    expect(closed()).toEqual(["prefab-viewport", "inspector", "my-class"]);
+  });
+
   it("never empties the dock when no keep-listed panel is open", () => {
     // The keep-listed Inspector is closed.
     const withPrimary = fakeApi(["prefab-viewport", "actor-prefab"]);
