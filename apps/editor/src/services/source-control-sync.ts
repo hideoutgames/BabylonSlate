@@ -75,7 +75,7 @@ export interface SyncLocks {
    * push sends; empty where the host has no locking. Rejects when the check fails.
    */
   theirs(paths: readonly string[], branch: string): Promise<FileLock[]>;
-  /** Releases this device's locks on `paths`, except documents with unsaved edits. */
+  /** Releases this device's locks on `paths`, except documents with unsaved edits. Rejects naming the ones still held. */
   releaseOwn(paths: readonly string[]): Promise<void>;
 }
 
