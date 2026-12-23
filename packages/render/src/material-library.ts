@@ -269,7 +269,7 @@ export class MaterialLibrary {
     this.entriesFor(scene);
     const fallbacks = this.fallbacks.get(scene)!;
     const unlit = options?.unlit === true;
-    const key = `${cacheKey(assetGuid, unlit)}:${domain}`;
+    const key = JSON.stringify([assetGuid, unlit, domain]);
     const known = fallbacks.get(key);
     if (known && !isDisposedNodeMaterial(known.material, scene)) return known.material;
     const created = createMaterialFallback(scene, domain, { unlit, particlePreview: this.options.particlePreview });
@@ -279,7 +279,7 @@ export class MaterialLibrary {
 
   /** The checkerboards `assetGuid` drew with in `scene`, whatever its Domain was. */
   private fallbacksOf(scene: Scene, assetGuid: string, unlit: boolean): Material[] {
-    const prefix = `${cacheKey(assetGuid, unlit)}:`;
+    const prefix = JSON.stringify([assetGuid, unlit]).replace(/]$/, ",");
     return [...this.fallbacks.get(scene) ?? []].flatMap(([key, { material }]) => key.startsWith(prefix) ? [material] : []);
   }
 
@@ -809,7 +809,7 @@ export class MaterialLibrary {
         if (material) this.release(scene, assetGuid, options);
         material = this.materialFor(scene, assetGuid, options) ?? acquired.material;
       } else if (materialDoesNotCompile(acquired.diagnostics)) {
-        return this.fallbackFor(scene, assetGuid, doc.domain, options);
+        return this.fallbackFor(scene, assetGuid, doc.domain, options) ?? material;
       }
     }
     if (!material) return null;

@@ -81,6 +81,7 @@ test("a Material that does not compile draws a checkerboard in the Viewport, Pla
   await page.getByTestId("play-overlay-close").click();
   // Three boxes draw it; the report has the one shader error, naming the Material and its node.
   const report = page.getByTestId("preview-session-report");
+  await expect(report).toBeVisible();
   for (const toggle of await report.getByTestId("session-report-group-toggle").all()) await toggle.click();
   await expect(report.getByTestId("session-report-row")).toHaveCount(1);
   await expect(report.getByTestId("session-report-row")).toContainText('Material "Rock", node "Custom GLSL": ');

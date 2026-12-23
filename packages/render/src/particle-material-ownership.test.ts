@@ -106,7 +106,8 @@ describe("scene and emitter material ownership", () => {
     service.setLibrary({ emitters: new Map([["emitter", emitter]]), systems: new Map([["system", system("emitter")]]) });
     service.handleCommand({ type: "assignParticle", actorGuid: "actor", componentId: "particle", slotId: 1, particleSystemGuid: "system" });
     await vi.waitFor(() => expect(service.playbackState("actor", "particle")).toBe("playing"));
-    expect(host.scene.materials.filter((material) => material instanceof NodeMaterial).every(isMaterialFallback)).toBe(true);
+    const drawn = host.scene.materials.filter((material) => material.metadata?.materialDomain === "particle");
+    expect(drawn.map(isMaterialFallback)).toEqual([true]);
     expect(released).toHaveBeenCalledTimes(found === "at once" ? 0 : 1);
   });
 

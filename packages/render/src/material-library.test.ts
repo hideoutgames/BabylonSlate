@@ -673,12 +673,17 @@ describe("material library", () => {
     const replacement = library.acquire(scene, "material", invalid);
     if (replacement.ok) expect((await replacement.ready).length).toBeGreaterThan(0);
     expect(isMaterialFallback(shown.material)).toBe(true);
+    // Its unlit variant, on a Scene Layer, fails apart and waits for its own fix.
+    const layered = MeshBuilder.CreatePlane("layered", {}, scene);
+    layered.material = library.resolve(scene, "material", invalid, { unlit: true });
+    expect(isMaterialFallback(layered.material)).toBe(true);
     expect(scene.materials).not.toContain(first.material);
     const fixed = library.acquire(scene, "material", tinted(0.4));
     if (!fixed.ok) throw new Error("Expected the fixed material");
     vi.spyOn(fixed.material, "forceCompilationAsync").mockResolvedValue();
     expect(await fixed.ready).toEqual([]);
     expect(shown.material).toBe(fixed.material);
+    expect(isMaterialFallback(layered.material)).toBe(true);
   });
 
   it.each(["surface", "landscape", "decal", "ui", "text", "particle"] as const)("draws a checkerboard for a %s Material whose graph has an error", async (domain) => {

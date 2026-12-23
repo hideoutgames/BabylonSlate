@@ -111,6 +111,7 @@ const harness = vi.hoisted(() => ({
     functions?: () => unknown;
     onTextureError?: (diagnostic: { code: string; message: string; severity: "error" }) => void;
   } | null,
+  checkerboard: { name: "checkerboard" },
   acquireCalls: 0,
   /** The documents the preview compiled, in order. */
   acquiredDocuments: [] as MaterialDocument[],
@@ -210,6 +211,7 @@ vi.mock("@haptic/render", async (importOriginal) => {
       }
       dispose() {}
       materialFor() { return null; }
+      fallbackFor() { return harness.checkerboard; }
       release() {}
       markDirty() {}
       cancelPending() {}
@@ -707,6 +709,8 @@ describe("MaterialEditingProvider preview isolation", () => {
       harness.libraryOptions!.onTextureError!({ code: "material.compile.failed", message, severity: "error" });
     });
     expect(screen.getByTestId("diagnostics").textContent).toBe(`${message}::${message}`);
+    // The preview shows what the game draws instead.
+    expect(harness.host.applyMaterial).toHaveBeenLastCalledWith(harness.checkerboard);
   });
 
   it("finishes one manual Render after a cold Texture arrives for an expensive preview", async () => {
