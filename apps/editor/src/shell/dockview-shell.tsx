@@ -239,6 +239,7 @@ export function DockviewShell({
     if (!api || appliedSceneModeRef.current === sceneMode) return;
     onReleaseRef.current?.(api);
     const phone = phoneLayoutRef.current;
+    const { width, height } = api;
     if (phone) {
       phone.restore({ allowDetached: !platformOptions.disableFloatingGroups });
       phoneLayoutRef.current = null;
@@ -247,6 +248,8 @@ export function DockviewShell({
     if (phone) {
       phoneLayoutRef.current = enterPhoneDockLayout(api, initialDesktopLayoutRef.current);
       initialDesktopLayoutRef.current = undefined;
+      // The restore above laid the dock out at its desktop size.
+      api.layout(width, height);
     }
     onReadyRef.current?.(api);
   }, [api, sceneMode, restoreLayout, platformOptions.disableFloatingGroups]);

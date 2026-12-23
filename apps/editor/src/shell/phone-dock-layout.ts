@@ -185,6 +185,10 @@ export function enterPhoneDockLayout(
       dispose();
       api.exitMaximizedGroup();
       const layout = withLiveFunctionGraphs(desktop, api);
+      // Dockview still has the phone's size here: its observer reports the new
+      // one a frame later, and restoring at a phone's width would clamp every
+      // window to its minimum for good. The observer then scales the layout.
+      api.layout(layout.grid.width, layout.grid.height);
       api.fromJSON(
         // Before a detached window joins the grid, whose sizes then no longer add up to it.
         allowDetached ? withDockGaps(layout) : inlineDetachedDockviewLayout(withDockGaps(layout)),
