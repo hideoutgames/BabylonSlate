@@ -1,6 +1,6 @@
 import "./babylon-registrations";
 import { isEngineContextLost, isRenderingContextLostError, RenderingContextLostError } from "./context-lost-error";
-import { setSceneInstancing } from "./instance-pool";
+import { existingSceneInstancePool, setSceneInstancing } from "./instance-pool";
 import { findWorldSpriteBatcher, setSceneWorldSpriteBatching } from "./world-sprite-batcher";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { ejectPooledLeaf } from "./pooled-visuals";
@@ -2189,6 +2189,7 @@ function initializeEngine(
       appliedSnapshotIdentity = null;
       lastRenderedSnapshotFrame = null;
       retirePlayWorldSlots(binding);
+      existingSceneInstancePool(scene)?.expireRetained();
       clearDecals(scene);
       commandSources.releaseSlots(worldPlaySlots);
       worldPlaySlots.clear();
@@ -2663,6 +2664,7 @@ function initializeEngine(
       firstDraws?.resume();
       // Presented: what it draws holds its own Effects, so the closed view's that nothing uses can go.
       releaseBridgedEffects(engine);
+      existingSceneInstancePool(scene)?.releaseExpired();
       // Likewise its textures: the handed-over ones it did not lease are flushed.
       endTextureHandover();
     }

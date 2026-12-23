@@ -1386,6 +1386,50 @@ describe("pooled primitives", () => {
       .toEqual({ joined: 1, shared: true });
   });
 
+  /** Change Scene as the worker sends it: the Scene leaves, the next one's `actors` enter in the slots it freed, and it presents. */
+  const changeScene = async (world: PlayWorld, sceneAssetGuid: string, sceneLoadId: number, actors: Actor[], load = () => {}) => {
+    world.handle.applyCommand({ type: "sceneLoading", sceneAssetGuid, sceneLoadId });
+    for (const { slotId } of [...world.world]) world.remove(slotId);
+    world.handle.applyCommand({ type: "activeScene", sceneAssetGuid, sceneLoadId });
+    world.handle.loadScene(createDefaultScene(), { sceneAssetGuid });
+    // The loading frames in which the old Scene's Effects would go.
+    for (let index = 0; index < 3; index++) await world.frame();
+    load();
+    world.place(...actors);
+    world.handle.applyCommand({ type: "possessCamera", slotId: 4 });
+    await withClock(world.handle.whenEditorModelsReady());
+    await settle(world);
+  };
+
+  it.each(POOLED_MODELS)("a level restart compiles nothing, and the next level lets the groups it does not draw go: %s", async (model) => {
+    const statue: Actor = { slotId: 21, guid: "statue", position: [-2, 1, 1], assign: { meshAssetGuid: "statue", meshKind: null } };
+    const world = playWorld(model, [point(10, [-1.5, 2.5, -1])], [], "actor-2", classesLoad([]), { instancing: true });
+    world.handle.setMeshAssets({ modelBytes: new Map([["statue", encodeTriangleGlb()]]) });
+    world.place(statue);
+    await settle(world);
+    const pool = sceneInstancePool(world.handle.scene);
+    const source = (name: string) => world.handle.scene.getMeshByName(name)!.getChildMeshes(false)
+      .find((mesh): mesh is InstancedMesh => mesh instanceof InstancedMesh)!.sourceMesh;
+    const [boxes, statues] = [source("actor-2"), source("actor-21")];
+    const level = [...world.world];
+    const groups = pool.diagnostics().groups;
+    expect({ groups, retained: pool.diagnostics().retained }).toEqual({ groups: 2, retained: 0 });
+
+    world.driver.arm();
+    world.driver.release();
+    await changeScene(world, "scene", 2, level);
+    expect({ boxes: source("actor-2") === boxes, statues: source("actor-21") === statues, compiled: world.driver.created.length, ...pool.diagnostics() })
+      .toMatchObject({ boxes: true, statues: true, compiled: 0, groups: 2, retained: 0 });
+
+    await changeScene(world, "next", 3, level.filter((actor) => actor !== statue), () => world.handle.setMeshAssets({ modelBytes: new Map() }));
+    expect({ boxes: source("actor-2") === boxes, statues: statues.isDisposed(), compiled: world.driver.created.length, ...pool.diagnostics() })
+      .toMatchObject({ boxes: true, statues: true, compiled: 0, groups: 1, retained: 0 });
+    // What empties in play is still kept for a respawn.
+    world.remove(1);
+    world.remove(2);
+    expect(pool.diagnostics()).toMatchObject({ groups: 0, retained: 1 });
+  });
+
   it.each(POOLED_MODELS)("a second instance of a node-animated model spawned after the first drew compiles nothing, its clip moving its members: %s", async (model) => {
     // A rig of rigid meshes (a mannequin's): each mesh draws as a member, the instance's own clip channels moving it.
     const rig = (slotId: number, position: Vec3): Actor =>
