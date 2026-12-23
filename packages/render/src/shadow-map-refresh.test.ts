@@ -798,9 +798,11 @@ async function cascadedSun() {
   const scene = new Scene(engine);
   const camera = new UniversalCamera("camera", new Vector3(0, 3, -12), scene);
   camera.setTarget(Vector3.Zero());
+  // The view ends at 40, and with it the cascades: the scene is shorter than the least Shadow Distance.
+  camera.maxZ = 40;
   scene.activeCamera = camera;
   updateSceneRenderingSettings(scene, {
-    shadows: normalizeShadowSettings({ cascades: 2, distance: 40, mapSize: 512, maxLocalLights: 1 }),
+    shadows: normalizeShadowSettings({ cascades: 2, mapSize: 512, maxLocalLights: 1 }),
   });
   const added = new Promise<void>((resolve) => scene.onNewMeshAddedObservable.addOnce(() => resolve()));
   const material = new StandardMaterial("opaque", scene);

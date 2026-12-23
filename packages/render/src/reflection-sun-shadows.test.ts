@@ -32,10 +32,11 @@ function fixture() {
   const view = new UniversalCamera("view", new Vector3(0, 2, -4), scene);
   view.setTarget(new Vector3(0, 2, 10));
   view.minZ = 0.1;
-  view.maxZ = 1000;
+  // The view ends at 60, and with it the cascades: the scene is shorter than the least Shadow Distance.
+  view.maxZ = 60;
   scene.activeCamera = view;
   updateSceneRenderingSettings(scene, {
-    shadows: normalizeShadowSettings({ profile: "high", cascades: 2, distance: 60, mapSize: 512, localMapSize: 256, maxLocalLights: 1, reflections: true }),
+    shadows: normalizeShadowSettings({ profile: "high", cascades: 2, mapSize: 512, localMapSize: 256, maxLocalLights: 1, reflections: true }),
   });
   const controller = sceneShadowController(scene);
   const sun = new DirectionalLight("sun", new Vector3(0.3, -1, 0.2), scene);

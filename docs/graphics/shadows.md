@@ -46,7 +46,7 @@ The defaults below are the High level, which desktops and laptops start with. Ph
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Shadows Enabled** | On | Lets eligible lights cast real-time shadows. |
-| **Shadow Distance** | 25,000 | Directional shadow coverage around the camera, in world units (250 m). A shorter distance gives every shadow in it more detail. |
+| **Shadow Distance** | 25,000 | Directional shadow coverage around the camera, in world units (250 m), 100 (1 m) or more. A shorter distance gives every shadow in it more detail. |
 | **Directional Map Size** | 2048 | Resolution per cascade, 256 to 8192. 8192 needs a 1 GiB shadow map; see [8192 directional maps](#8192-directional-maps). |
 | **First Cascade Detail** | Map Size | **Map Size** or **Twice Map Size**: the resolution of the cascade nearest the camera. See [First cascade detail](#first-cascade-detail). |
 | **Shadow Cascades** | 4 | Splits directional coverage, 1 to 4, to keep detail near the camera. |

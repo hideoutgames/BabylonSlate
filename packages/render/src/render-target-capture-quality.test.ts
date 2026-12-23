@@ -361,7 +361,7 @@ function shadowedHost(maxTextureSize = 1024, target = { width: 640, height: 16 }
   camera.setTarget(Vector3.Zero());
   scene.activeCamera = camera;
   updateSceneRenderingSettings(scene, {
-    shadows: normalizeShadowSettings({ cascades, distance: 40, mapSize: 256, localMapSize: 256, maxLocalLights: 1 }),
+    shadows: normalizeShadowSettings({ cascades, distance: 100, mapSize: 256, localMapSize: 256, maxLocalLights: 1 }),
   });
   const material = new StandardMaterial("opaque", scene);
   const box = MeshBuilder.CreateBox("caster", {}, scene);
@@ -590,7 +590,7 @@ it.each(["fast", "fullQuality"] as const)(
     expect(await capture()).toMatchObject({ drew: true, published: true, withMaps: true });
     expect(shadowAtlasBytes(scene)).toBe(4096 ** 2 * SHADOW_ATLAS_BYTES_PER_TEXEL);
     const during = await capture(() => updateSceneRenderingSettings(scene, {
-      shadows: normalizeShadowSettings({ profile: "high", cascades: 2, distance: 40, mapSize: 256, localMapSize: 256, maxLocalLights: 1 }),
+      shadows: normalizeShadowSettings({ profile: "high", cascades: 2, distance: 100, mapSize: 256, localMapSize: 256, maxLocalLights: 1 }),
     }));
     expect({ during, atlas: shadowAtlasBytes(scene) }).toEqual({
       during: { reasons: ["shadow atlas resizing", "shadow atlas resizing"], drew: true, published: true, withMaps: true },

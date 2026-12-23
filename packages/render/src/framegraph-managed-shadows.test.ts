@@ -298,8 +298,8 @@ it("binds current directional projection bias before the managed caster draw wit
     await fixture("sun");
   expect(generator).toBeInstanceOf(CascadedShadowGenerator);
   const sun = generator as CascadedShadowGenerator;
-  // A short shadow distance keeps the cascade's texels fine enough for a bias below the guard's ceiling.
-  updateSceneRenderingSettings(scene, { shadows: { ...sceneRenderingSettings(scene).shadows, distance: 10 } });
+  // A short view keeps the cascade's texels fine enough for a bias below the guard's ceiling.
+  camera.maxZ = 10;
   const authored = structuredClone(sceneRenderingSettings(scene).shadows);
   const uniforms: Array<[number, number]> = [];
   const setFloat3 = Effect.prototype.setFloat3;

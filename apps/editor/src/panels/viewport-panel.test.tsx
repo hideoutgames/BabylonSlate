@@ -738,7 +738,7 @@ describe("ViewportPanel engine", () => {
     let present!: () => void;
     handle.presentFirstFrame.mockReturnValueOnce(new Promise<void>((resolve) => { present = resolve; }));
     documents.openDocuments = [{ ...document, content: {
-      ...scene, settings: { ...scene.settings, shadowOverrides: { distance: 80 } },
+      ...scene, settings: { ...scene.settings, shadowOverrides: { distance: 8000 } },
     } }];
     view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
     expect(handle.loadSceneAsync).toHaveBeenCalledTimes(1);
@@ -747,7 +747,7 @@ describe("ViewportPanel engine", () => {
     expect(handle.dispose).not.toHaveBeenCalled();
     expect(handle.editor.camera.importSessionState).toHaveBeenCalledOnce();
     expect(handle.editor.camera.exportSessionState).not.toHaveBeenCalled();
-    expect(handle.setRenderSettings).toHaveBeenCalledWith(expect.objectContaining({ shadows: expect.objectContaining({ distance: 80 }) }));
+    expect(handle.setRenderSettings).toHaveBeenCalledWith(expect.objectContaining({ shadows: expect.objectContaining({ distance: 8000 }) }));
     expect(screen.getByRole("dialog").textContent).toContain("Updating Rendering");
     expect(screen.getByRole("dialog").textContent).toContain("Presenting First Frame");
     expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("false");
