@@ -10,7 +10,7 @@ Built-in Play/export console command catalog, its principles, host wiring and us
 | [`packages/debugger/src/autocomplete.ts`](../../../packages/debugger/src/autocomplete.ts) | `suggestConsoleCompletions` / `applyConsoleCompletion` |
 | [`packages/debugger/src/validation.ts`](../../../packages/debugger/src/validation.ts) | `console.reserved_name`, debug-tier literal warnings |
 | [`packages/runtime/src/runtime-console.ts`](../../../packages/runtime/src/runtime-console.ts) | `RuntimeConsole` implements `ConsoleCommandHost` |
-| `RuntimeDriver.executeConsoleCommand` | Single entry for console, Preview, `ExecuteConsoleCommand` and worker `{ type: "console" }`. After Stop it refuses every command ("The runtime session has ended") |
+| `RuntimeDriver.executeConsoleCommand` | Single entry for console, Preview, `ExecuteConsoleCommand` and worker `{ type: "console" }`. After Stop it refuses every command ("The runtime session has ended"), and a graph waiting on **Execute Console Command** ends with the session, running neither output |
 | [`apps/editor/src/lib/play-console.ts`](../../../apps/editor/src/lib/play-console.ts) | `playConsoleCommands`: builtins + compiled `script.command` for completion |
 | [`apps/editor/src/services/script-compiler.ts`](../../../apps/editor/src/services/script-compiler.ts) | `consoleCommandFromGraph` (user command metadata) |
 
