@@ -3,7 +3,7 @@ import type { EnumMemberChoices } from "../lib/graph-inspector";
 import type { IDockviewPanelProps } from "dockview-react";
 import { buildDataTreeIndex, type DataTreeEntry } from "@haptic/core";
 import { createDataEntryForDefinition, customEasingCurveEnumLabel, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, curveKindForStruct, rangeKindForStruct, reconcileDataEntry, structFieldKey, type StructField } from "@haptic/scripting";
-import { normalizeTag, type TagContainer } from "@haptic/core";
+import { normalizeTag, type TagContainer, type TagDefinition } from "@haptic/core";
 import { AssetPicker, CommitTextInput, ContextMenuOverlay, CurvePreview, NestedMenu, NumberField, PanelFrame, PropertySectionTitle, SearchInput, SearchDropdown, TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, resolveTypeVisual, tagDisplayName, primeSoftKeyboard, useContextMenu, useTags, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode, useListRowHeight } from "@haptic/editor-kit";
 import { ArrowUpIcon, BetweenHorizontalStartIcon, ChevronDownIcon, DatabaseIcon, ListPlusIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
@@ -50,6 +50,10 @@ function migrationBlocked(migration: Migration): boolean {
 }
 function requiresApply(migration: Migration): boolean {
   return Boolean(migration && dataEntryNeedsDefinitionApply(migration));
+}
+/** The values an entry's cells show: with its Definition's added fields filled in, unless a conflict blocks that. */
+function shownValues(entry: DataTreeEntry, migration: Migration): Record<string, unknown> {
+  return migrationBlocked(migration) ? entry.values : migration?.entry.values ?? entry.values;
 }
 function pickerEntries(index: TreeState["index"]) {
   return index?.orderedEntries.map((entry) => ({ id: entry.id, path: index.pathById.get(entry.id)!, effectiveDefinitionGuid: index.effectiveDefinitionById.get(entry.id) ?? null })) ?? [];
@@ -118,6 +122,41 @@ function tsvCell(value: unknown): string {
   const text = value === undefined || value === null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
   return /[\t\r\n"]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
+function tagContainerValue(value: unknown): TagContainer {
+  return value && typeof value === "object" && Array.isArray((value as TagContainer).Tags) ? value as TagContainer : { Tags: [] };
+}
+function enumCellLabel(field: StructField, value: unknown, enums: EnumMemberChoices): string | undefined {
+  const member = (enums[field.typeClassId ?? ""] ?? []).find((entry) => entry.id === value);
+  return member && dataEnumLabel(field, member.name);
+}
+const CELL_COLLATOR = new Intl.Collator(undefined, { numeric: true });
+type CellSortKey = readonly (number | string)[];
+/** What a column sorts a cell by: its number, a range's ends, else the text it shows, never a stored id. */
+function cellSortKey(field: StructField, value: unknown, enums: EnumMemberChoices, tags: readonly TagDefinition[], assetName: (guid: string) => string | undefined): CellSortKey {
+  if (value === undefined || value === null) return [""];
+  if (field.container !== "array" && field.container !== "map") {
+    if (field.typeId === "enum") return [enumCellLabel(field, value, enums) ?? ""];
+    if (field.typeId === "tag") return [tagDisplayName(tags, normalizeTag(Number(value)))];
+    if (field.typeId === "struct") {
+      if (field.typeClassId === "engine:TagContainer") return [tagContainerValue(value).Tags.map((tag) => tagDisplayName(tags, tag)).join(", ")];
+      if (curveKindForStruct(field.typeClassId)) return [""];
+      const rangeKind = rangeKindForStruct(field.typeClassId);
+      if (rangeKind) {
+        const { Min, Max } = normalizeRangeFieldValue(rangeKind, value as RangeFieldValue);
+        return typeof Min === "number" && typeof Max === "number" ? [Min, Max] : [formatRangeSummary(rangeKind, value as RangeFieldValue)];
+      }
+    }
+  }
+  return [typeof value === "number" ? value : previewValue(value, assetName)];
+}
+function compareCellSortKeys(left: CellSortKey, right: CellSortKey): number {
+  for (const [position, a] of left.entries()) {
+    const b = right[position] ?? "";
+    const order = typeof a === "number" && typeof b === "number" ? a - b : CELL_COLLATOR.compare(String(a), String(b));
+    if (order) return order;
+  }
+  return 0;
+}
 function DataEntryCell({ field, value, label, editable, enums, onChange, preview }: {
   field: StructField; value: unknown; label: string; editable: boolean;
   enums: EnumMemberChoices; onChange: (value: unknown) => void; preview: string;
@@ -125,7 +164,7 @@ function DataEntryCell({ field, value, label, editable, enums, onChange, preview
   const { entries: tags } = useTags();
   const collection = field.container === "array" || field.container === "map";
   const tagContainer = field.typeId === "struct" && field.typeClassId === "engine:TagContainer";
-  const tagValue: TagContainer = value && typeof value === "object" && Array.isArray((value as TagContainer).Tags) ? value as TagContainer : { Tags: [] };
+  const tagValue = tagContainerValue(value);
   if (!collection && field.typeId === "tag") {
     const tag = normalizeTag(Number(value ?? 0));
     if (!editable) return <span title={tagDisplayName(tags, tag)} className="block truncate px-1">{tagDisplayName(tags, tag)}</span>;
@@ -154,9 +193,9 @@ function DataEntryCell({ field, value, label, editable, enums, onChange, preview
   if (field.typeId === "string") return <CommitTextInput aria-label={label} className={GRID_CONTROL} value={typeof value === "string" ? value : ""} onCommit={onChange} />;
   if (field.typeId === "enum") {
     const members = enums[field.typeClassId ?? ""] ?? [];
-    const member = members.find((entry) => entry.id === value);
+    const member = enumCellLabel(field, value, enums);
     // A value naming a member the Enum no longer has stays until another is chosen.
-    const shown = member ? dataEnumLabel(field, member.name) : value === undefined || value === null || value === "" ? "Choose" : "Missing Member";
+    const shown = member ?? (value === undefined || value === null || value === "" ? "Choose" : "Missing Member");
     return <SearchDropdown title={label} items={members.map((entry) => ({ id: entry.id, label: dataEnumLabel(field, entry.name) }))} onSelect={onChange}>
       <Button size="xs" variant="ghost" aria-label={label} className="w-full justify-start gap-1 px-1 font-normal pointer-coarse:h-[var(--touch-control)]"><span className={cn("min-w-0 flex-1 truncate text-left", !member && shown === "Missing Member" ? "text-destructive" : undefined)}>{shown}</span><ChevronDownIcon className="size-3 text-muted-foreground" /></Button>
     </SearchDropdown>;
@@ -316,6 +355,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
   const state = useDataAssetEditing();
   const { tree, index, catalog, readOnly, selectedEntryId, browseBranchId, focusRequest } = state;
   const actions = useTreeActions(state);
+  const { entries: tags } = useTags();
   const gridId = useId();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -357,13 +397,14 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
       if (text === undefined) { text = JSON.stringify(entry.values).toLocaleLowerCase(); searchCache.set(entry, text); }
       return text.includes(search);
     });
-    if (sort) result.sort((a, b) => {
-      const left = sort.field === "$name" ? descendants ? index?.pathById.get(a.id) : a.name : a.values[sort.field];
-      const right = sort.field === "$name" ? descendants ? index?.pathById.get(b.id) : b.name : b.values[sort.field];
-      return sort.direction * (typeof left === "number" && typeof right === "number" ? left - right : String(left ?? "").localeCompare(String(right ?? ""), undefined, { numeric: true }));
-    });
-    return result;
-  }, [entries, definitionFilter, index, guid, filter, state.entryInfo, query, sort, descendants, searchCache]);
+    const field = definition?.fields.find((candidate) => structFieldKey(candidate) === sort?.field);
+    if (!sort || (sort.field !== "$name" && !field)) return result;
+    const sortKey = (entry: DataTreeEntry): CellSortKey => field
+      ? cellSortKey(field, shownValues(entry, state.entryInfo.get(entry.id)?.migration)[sort.field], catalog.enumMembers, tags, (assetGuid) => catalog.byGuid.get(assetGuid)?.header.name)
+      : [descendants ? index?.pathById.get(entry.id) ?? "" : entry.name];
+    return result.map((entry) => ({ entry, key: sortKey(entry) }))
+      .sort((a, b) => sort.direction * compareCellSortKeys(a.key, b.key)).map(({ entry }) => entry);
+  }, [entries, definitionFilter, index, guid, filter, state.entryInfo, query, sort, descendants, searchCache, definition, catalog.enumMembers, catalog.byGuid, tags]);
   const { rows: filtered, rowsProps } = useHeldRows(matching, index?.byId);
   const selected = selectedEntryId ? index?.byId.get(selectedEntryId) : undefined;
   const selectedIndex = filtered.findIndex((entry) => entry.id === selectedEntryId);
@@ -412,8 +453,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
           { id: "copy-entry", label: "Copy Entry Values", disabled: !selected || !visibleFields.length || index?.effectiveDefinitionById.get(selected.id) !== definition?.guid, onSelect: () => void actions.run(async () => {
             if (!selected) return;
             if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is not available in this browser.");
-            const migration = state.entryInfo.get(selected.id)?.migration;
-            const values = migrationBlocked(migration) ? selected.values : migration?.entry.values ?? selected.values;
+            const values = shownValues(selected, state.entryInfo.get(selected.id)?.migration);
             await navigator.clipboard.writeText(visibleFields.map((field) => tsvCell(values[structFieldKey(field)])).join("\t"));
           }) },
         ]} />
@@ -447,7 +487,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
         const warnings = issues.length - errors;
         const needsApply = requiresApply(migration);
         const status = needsApply ? "Definition Changed" : errors ? `${errors} Error${errors === 1 ? "" : "s"}` : warnings ? `${warnings} Warning${warnings === 1 ? "" : "s"}` : "";
-        const values = migrationBlocked(migration) ? entry.values : migration?.entry.values ?? entry.values;
+        const values = shownValues(entry, migration);
         const effective = index.effectiveDefinitionById.get(entry.id);
         return <div key={entry.id} id={`${gridId}-${entry.id}`} role="row" aria-rowindex={entryIndex + 2} aria-selected={selectedEntryId === entry.id} data-testid={`data-tree-entry-${entry.id}`} className={cn("grid h-full cursor-default items-center border-b border-border/40 text-xs", selectedEntryId === entry.id ? "bg-accent" : cn(entryIndex % 2 === 1 && "bg-list-stripe", "hover:bg-accent/40"))} style={{ gridTemplateColumns: gridColumns }} onClick={() => state.selectEntry(entry.id, false)} onDoubleClick={() => state.browse(entry.id)}>
           <span role="gridcell" className="truncate px-2 font-medium" title={index.pathById.get(entry.id)}>{descendants ? index.pathById.get(entry.id) : entry.name}</span>
@@ -532,7 +572,7 @@ export function DataTreeValuesPanel(_props: IDockviewPanelProps) {
         {recursive ? <Alert variant="destructive"><AlertTitle>Recursive Definition</AlertTitle><AlertDescription>Remove the circular record reference before editing these values.</AlertDescription></Alert> : null}
       </div> : null}
       <PropertySectionTitle aside={issues.length ? <span className="font-normal text-destructive">{issues.length} {issues.length === 1 ? "Issue" : "Issues"}</span> : fieldCount ? <span className="font-normal tabular-nums text-muted-foreground">{fieldCount}</span> : null}>Values</PropertySectionTitle>
-      {!definition ? <DataEmpty title={effective ? "Definition Missing" : "Untyped Entry"}>{effective ? "Restore or choose a Data Definition to edit these values. Stored values are preserved." : "Choose a Definition to edit typed values. This entry can still contain children; stored values are preserved."}</DataEmpty> : (recursive ? [] : definition.fields).map((field) => <DataValueEditor key={`${entry.id}:${field.id ?? field.name}`} field={field} value={(migrationBlocked(migration) ? entry.values : migration?.entry.values ?? entry.values)[structFieldKey(field)]} defaultValue={defaults[structFieldKey(field)]} onChange={(value) => void actions.run(() => state.updateValues([{ entryId: entry.id, values: { [structFieldKey(field)]: value }, expectedDefinitionGuid: definition.guid }], { mergeKey: `data:${entry.id}:${field.id ?? field.name}` }))} label={humanizePropertyLabel(field.name)} path={field.name} disabled={!editable} catalog={catalog} issues={issues} />)}
+      {!definition ? <DataEmpty title={effective ? "Definition Missing" : "Untyped Entry"}>{effective ? "Restore or choose a Data Definition to edit these values. Stored values are preserved." : "Choose a Definition to edit typed values. This entry can still contain children; stored values are preserved."}</DataEmpty> : (recursive ? [] : definition.fields).map((field) => <DataValueEditor key={`${entry.id}:${field.id ?? field.name}`} field={field} value={shownValues(entry, migration)[structFieldKey(field)]} defaultValue={defaults[structFieldKey(field)]} onChange={(value) => void actions.run(() => state.updateValues([{ entryId: entry.id, values: { [structFieldKey(field)]: value }, expectedDefinitionGuid: definition.guid }], { mergeKey: `data:${entry.id}:${field.id ?? field.name}` }))} label={humanizePropertyLabel(field.name)} path={field.name} disabled={!editable} catalog={catalog} issues={issues} />)}
     </div>
     <AssetPicker open={definitionPicker} onOpenChange={setDefinitionPicker} title="Override Entry Definition" allowedTypes={["DataDefinition"]} assets={catalog.types.dataDefinitions.map((item) => ({ ...item, type: "DataDefinition" }))} allowNone onPick={(guid) => { setDefinitionPicker(false); void actions.run(() => state.setEntryDefinition(entry.id, guid)); }} />
     <AlertDialog open={review} onOpenChange={setReview}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Update Entry Fields</AlertDialogTitle><AlertDialogDescription>Apply the current Data Definition to this entry. Removed fields remain stored for recovery. Values belong to this entry; changing them does not change its children. Undo restores the previous values.</AlertDialogDescription></AlertDialogHeader>
