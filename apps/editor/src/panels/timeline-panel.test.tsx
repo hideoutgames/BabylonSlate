@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -25,6 +25,7 @@ const harness = vi.hoisted(() => ({
   scene: null as unknown as SerializedScene,
   // One list for every scene edit: such an edit changes no Class document, which a new list would stand for.
   documents: [{ id: "scene:main", ref: { kind: "scene", path: "Main.scene.hasset" }, get content() { return harness.scene; } }],
+  activeDocumentId: "scene:main",
   selectedActorIds: [] as string[],
   selectActor: vi.fn<(id: string) => void>(),
   applySceneChange: vi.fn<(id: string, scene: SerializedScene) => Promise<boolean>>(async (_id, scene) => {
@@ -39,7 +40,7 @@ vi.mock("../context/document-workspace-context", () => ({
 }));
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   openDocuments: harness.documents,
-  activeDocumentId: "scene:main",
+  activeDocumentId: harness.activeDocumentId,
   applySceneChange: harness.applySceneChange,
 })));
 vi.mock("../context/scene-editing-context", () => ({
@@ -179,7 +180,7 @@ describe("Timeline window", () => {
     expect(keyButtonRenders.labels).toEqual(["Remove Key on Location"]);
   });
 
-  it("waits while hidden or covered by a game, then plays on from the same time", () => {
+  it("waits behind another document or a game, then plays on from the same time, and plays while only its window is hidden", () => {
     const frames = new Map<number, FrameRequestCallback>();
     let now = 0;
     let nextId = 1;
@@ -197,7 +198,7 @@ describe("Timeline window", () => {
       for (const callback of due) callback(now);
     });
     const listeners = new Set<(event: { isVisible: boolean }) => void>();
-    const show = (isVisible: boolean) => act(() => listeners.forEach((listener) => listener({ isVisible })));
+    const showWindow = (isVisible: boolean) => act(() => listeners.forEach((listener) => listener({ isVisible })));
     const api = {
       isVisible: true,
       onDidVisibilityChange: (listener: (event: { isVisible: boolean }) => void) => {
@@ -206,7 +207,12 @@ describe("Timeline window", () => {
       },
     };
     harness.scene = sceneWith(animated());
-    renderPanel("intro", { api } as unknown as IDockviewPanelProps);
+    onTestFinished(() => { harness.activeDocumentId = "scene:main"; });
+    const view = renderPanel("intro", { api } as unknown as IDockviewPanelProps);
+    const show = (inFront: boolean) => {
+      harness.activeDocumentId = inFront ? "scene:main" : "class:other";
+      act(() => view.refresh());
+    };
     const time = () => parseFloat((screen.getByLabelText("Playhead Time") as HTMLInputElement).value);
     fireEvent.click(screen.getByTestId("timeline-loop"));
     fireEvent.click(screen.getByTestId("timeline-play"));
@@ -229,6 +235,11 @@ describe("Timeline window", () => {
     act(() => setEditorQuiet(false));
     second();
     expect(time()).toBe(3);
+
+    // The Viewport previews the clip while another window covers the Timeline's: the 4 s clip goes on, into its next loop.
+    showWindow(false);
+    second();
+    expect(time()).toBe(0);
   });
 
   it("keys the selected row's tracks with K at the playhead", () => {

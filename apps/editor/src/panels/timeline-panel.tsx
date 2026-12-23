@@ -163,9 +163,12 @@ function TransportButton({ label, shortcut, onClick, disabled, children, testId 
 }
 
 /** Timeline mode: the selected clip's keyframe timeline. */
-export function TimelinePanel({ api }: IDockviewPanelProps) {
+export function TimelinePanel(_props: IDockviewPanelProps) {
+  void _props;
   const { scene, clips, clip, commitClip, tools, proxies } = useTimelineClip();
-  const shown = usePreviewLoopActive(api);
+  // Not the window's own visibility: the Viewport previews the clip while another window covers the Timeline, and a
+  // phone shows one window at a time.
+  const shown = usePreviewLoopActive();
   if (!scene || !clip) {
     return <PanelFrame>
       <Empty className="h-full gap-3 p-4" data-testid="scene-timeline-panel">
@@ -187,7 +190,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   tools: ReturnType<typeof useSceneTools>;
   /** A clip asset's: every row is a proxy, kept while the proxy exists. */
   proxies?: boolean;
-  /** The window is on screen and no game covers it: playback runs only then. */
+  /** The document is in front and no game covers the editor: playback runs only then. */
   shown: boolean;
 }) {
   const session = useEditorSessionState();
@@ -260,8 +263,8 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
     [assetName, rowStructure, time],
   );
 
-  // Playback previews the clip at its Play Rate; it stops at the end unless Loop is on. While the
-  // window is hidden it only waits, and goes on from the same time once shown.
+  // Playback previews the clip at its Play Rate; it stops at the end unless Loop is on. Behind
+  // another document or a game it only waits, and goes on from the same time once shown.
   useEffect(() => {
     if (!playing || !shown) return;
     let frame = 0;
