@@ -428,6 +428,27 @@ export default class Progress extends GameInstance {
 - `Engine.SaveGame.getSaveData()` is the live record of every field, by name, as [Get Save Data](class/get-save-data.md) gives it. Writing to it skips the checks until **Save Game** fails with `invalid`, so write with `setSaveField`.
 - `saveMigration(fromVersion)` runs for each step registered with `Engine.SaveGame.registerSaveMigration`, as [Event On Save Migration](class/event-on-save-migration.md) does. Inside it, `getMigrationField` and `setMigrationField` read and change the staged save, by a field's name, or by its permanent ID for a field you removed. Throwing an error cancels the load and keeps the original save. Any class with an object can have it: Actors, components, the Game Instance, subsystems and Objects. [Override with auto-complete](#override-with-auto-complete) writes it.
 
+`Engine.SaveGame.loadGame()` also loads a save made in another Scene: the fields load, the saved actors are skipped, `actorsRestored` is `false`, and `savedScene` is the Scene the save was made in. To restore the actors too, change to that Scene and load again ([Games with several levels](save-games.md#games-with-several-levels)):
+
+```ts
+export default class Levels extends GameInstance {
+  resuming = false;
+
+  override async firstSceneLoaded(sceneName: string) {
+    const loaded = await Engine.SaveGame.loadGame();
+    if (loaded.errorCode !== "" || loaded.actorsRestored) return;
+    this.resuming = true;
+    Engine.Scene.changeScene(loaded.savedScene);
+  }
+
+  override async sceneFinishLoading(sceneName: string) {
+    if (!this.resuming) return;
+    this.resuming = false;
+    await Engine.SaveGame.loadGame();
+  }
+}
+```
+
 ### Math
 
 In code, `Math` is JavaScript's `Math`, unchanged, plus the engine's math: the functions of the **Math**, **Vector**, **Rotator** and **Quaternion** categories. `Math.floor`, `Math.max` and `Math.PI` work as in any JavaScript, and `Math.lerp(0, 10, 0.5)`, `Math.clamp`, `Math.normalizeVector3` and `Math.combineRotators` are the engine's. Where JavaScript already has a member of the same name (`abs`, `min`, `max`, `floor`, `ceil`, `round`, `sign`, `sqrt`, `exp`), `Math` keeps JavaScript's; the engine's version is under `Engine.Math`. They differ where the engine keeps math in numbers: `Math.sqrt(-4)` is `NaN`, and `Engine.Math.sqrt(-4)` is 0.
