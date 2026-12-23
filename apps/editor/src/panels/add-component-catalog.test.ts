@@ -1,4 +1,3 @@
-import type { SerializedComponent } from "@haptic/core";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CAMERA_FIELD_OF_VIEW,
