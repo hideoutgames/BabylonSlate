@@ -3521,6 +3521,7 @@ function initializeEngine(
       editor?.grid.dispose();
       editor?.selection.dispose();
       editor?.sync.dispose();
+      layerPreviews?.dispose();
       // Host-side timers and DOM stop now; the preview RTT and meshes wait
       // for native release with the Scene.
       debugOverlay?.stop();
