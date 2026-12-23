@@ -368,6 +368,22 @@ it("wraps a row's message instead of cutting off its cause, and copies its detai
     `error: runtime.uncaught\n${message}\nHero › Print String\nError: boom\n    at begin (hero.js:3:1)`));
 });
 
+it("says the line and column of an error in a Code asset, and the line of one in an Execute Script", async () => {
+  const tools: SessionReportAsset = { guid: "tools", path: "assets/WordTools.code.hasset", name: "WordTools", type: "Code" };
+  const writeText = vi.fn(async () => undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const base = sources();
+  renderReport([
+    entry({ assetGuid: tools.path, nodeId: undefined, message: "boom", bodyLine: 12, bodyColumn: 5 }),
+    entry({ assetGuid: HERO.path, nodeId: "print", message: "bang", bodyLine: 3 }),
+  ], { ...base, findAsset: (ref) => ref === tools.path ? tools : base.findAsset(ref) });
+  await screen.findByText("Hero");
+  expect(within(expand("WordTools")).getByTestId("session-report-row").textContent).toContain("WordTools › Line 12:5");
+  expect(within(expand("Hero")).getByTestId("session-report-row").textContent).toContain("Hero › Print String › Line 3");
+  fireEvent.click(screen.getByTestId("session-report-copy"));
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining("boom @ WordTools › Line 12:5"));
+});
+
 it("shows an empty report as such when the last session reported nothing", () => {
   renderReport([], sources());
   expect(screen.getByTestId("session-report-empty").textContent).toContain("No Entries");

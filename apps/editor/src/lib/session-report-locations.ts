@@ -68,14 +68,18 @@ export function sessionReportAssetLabel(
   return labels.assets.get(assetRef) ?? assetRef;
 }
 
-/** `Enemy AI › Move to Target`; a node whose title is unknown (its document is gone or unreadable) leaves the asset alone. */
+/**
+ * `Enemy AI › Move to Target`; a node whose title is unknown (its document is gone or unreadable) leaves the asset alone.
+ * An error in code adds where in it: `Word Tools › Line 12:5`, `Hero › Execute Script › Line 3`.
+ */
 export function sessionReportLocationLabel(
   labels: SessionReportLabels,
-  entry: Pick<SessionReportEntry, "assetGuid" | "btNodeId" | "nodeId">,
+  entry: Pick<SessionReportEntry, "assetGuid" | "btNodeId" | "nodeId" | "bodyLine" | "bodyColumn">,
 ): string {
   const nodeId = sessionReportNodeId(entry);
   const node = nodeId ? labels.nodes.get(sessionReportNodeKey(entry.assetGuid ?? "", nodeId)) : undefined;
-  return diagnosticLocation(sessionReportAssetLabel(labels, entry.assetGuid), node)!;
+  const line = entry.bodyLine ? `Line ${entry.bodyLine}${entry.bodyColumn ? `:${entry.bodyColumn}` : ""}` : undefined;
+  return diagnosticLocation(sessionReportAssetLabel(labels, entry.assetGuid), node, line)!;
 }
 
 export interface SessionReportGroup {
