@@ -1,9 +1,9 @@
 /**
  * Test-build-only oracle for Screen-Space Shadows: under a grazing sun with a deliberately coarse map, a floor holding a
- * resting box, a 1 cm plank, a sphere, a pole and a glass pane, and a 30° ramp facing the sun, drawn with the screen
- * shadows off and at High through the Forward FrameGraph, in PBR and CEL, with a ray-cast mask of the floor and ramp
- * pixels whose short view of the sun something blocks (contact shadows the march can find), and of the pixels seen
- * through the glass.
+ * resting box, a 1 cm plank, a sphere, a pole and a pane, and a 30° ramp facing the sun, drawn with the screen shadows
+ * off and at High through the Forward FrameGraph, in PBR, with the pane opaque and as glass, and in CEL, with a ray-cast
+ * mask of the floor and ramp pixels whose short view of the sun something blocks (contact shadows the march can find),
+ * of those only the pane blocks it from, and of the pixels seen through the pane.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Ray } from "@babylonjs/core/Culling/ray";
@@ -32,8 +32,13 @@ import { allowSceneScreenShadows, sceneRenderingSettings } from "@haptic/render/
 import { SCREEN_SHADOW_LEVELS } from "@haptic/render/editor-proofs";
 
 type Capture = { name: string; pixels: number[]; screenShadows: boolean };
-/** Per pixel: the surface hit (floor, ramp, other, glass-covered floor) and whether a caster blocks its sun within reach. */
-type Mask = { surface: ("floor" | "ramp" | "glass" | "other")[]; contact: boolean[]; open: boolean[]; distance: number[] };
+/**
+ * Per pixel: the surface hit (floor, ramp, other, pane-covered floor), whether a caster or the pane blocks its sun within
+ * reach (`contact`), the pane alone (`paneContact`), or nothing at all (`open`).
+ */
+type Mask = {
+  surface: ("floor" | "ramp" | "pane" | "other")[]; contact: boolean[]; paneContact: boolean[]; open: boolean[]; distance: number[];
+};
 
 
 /** One metre in world units (centimetres): the scene is laid out in metres. */
@@ -95,9 +100,9 @@ export async function runHapticScreenShadowsProof() {
     ramp.rotation.x = -Math.PI / 6;
     const casters: AbstractMesh[] = [box, plank, sphere, pole, ramp];
     for (const mesh of [floor, ...casters]) mesh.material = compiled.material;
-    // A glass pane in front of floor the box's contact shadow lies on: blended, drawn over that floor.
-    const glass = MeshBuilder.CreatePlane("glass", { width: 0.9 * M, height: 0.6 * M }, scene);
-    glass.position.set(-1.4 * M, 0.3 * M, -0.2 * M);
+    // A pane in front of floor the box's contact shadow lies on: opaque, it casts as any caster; glass, it blends over it.
+    const pane = MeshBuilder.CreatePlane("pane", { width: 0.9 * M, height: 0.6 * M }, scene);
+    pane.position.set(-1.4 * M, 0.3 * M, -0.2 * M);
     const glassDoc = createDefaultMaterialDocument("glass");
     glassDoc.blendMode = "translucent";
     glassDoc.nodes.find((node) => node.id === "baseColor")!.properties.value = [0.6, 0.8, 1];
@@ -108,7 +113,7 @@ export async function runHapticScreenShadowsProof() {
     if (!glassCompiled.ok) throw new Error("The glass did not compile");
     await glassCompiled.ready;
     const glassMaterial = glassCompiled.material;
-    glass.material = glassMaterial;
+    pane.material = compiled.material;
 
     // A grazing sun from behind the casters, toward the camera's left.
     const sun = new DirectionalLight("sun", new Vector3(0.45, -0.32, -0.83).normalize(), scene);
@@ -159,6 +164,13 @@ export async function runHapticScreenShadowsProof() {
     const lightCompiles = Object.keys((engine as unknown as { _compiledEffects: Record<string, unknown> })._compiledEffects).slice(before)
       .map((key) => key.replace(/\s+/g, " ").slice(0, 160));
     await capture("high again");
+    // The same pane as glass: it blends into no shadow map, so it must cast no contact shadow either.
+    pane.material = glassMaterial;
+    await settle(true);
+    await capture("glass high");
+    settings("pbr", "off");
+    await settle();
+    await capture("glass off");
     settings("cel", "off");
     await settle(false);
     await capture("cel off");
@@ -167,7 +179,7 @@ export async function runHapticScreenShadowsProof() {
     await capture("cel high");
 
     const reach = SCREEN_SHADOW_LEVELS.high.length;
-    const mask = surfaceMask(scene, camera, canvas, floor, ramp, glass, casters, sun.direction.normalizeToNew().scaleInPlace(-1), reach);
+    const mask = surfaceMask(scene, camera, canvas, floor, ramp, pane, casters, sun.direction.normalizeToNew().scaleInPlace(-1), reach);
     graph.dispose();
     return {
       width: canvas.width, height: canvas.height, captures, mask, lightCompiles, planned,
@@ -181,37 +193,39 @@ export async function runHapticScreenShadowsProof() {
 }
 
 /**
- * Per pixel, in readPixels' rows (bottom-up): the surface the view hits first (the glass's
- * pixels report the floor seen through it as "glass"), whether a caster or the glass blocks the sun within `reach` of
- * that point (`contact`) or at no distance at all (`open`), and its eye distance.
+ * Per pixel, in readPixels' rows (bottom-up): the surface the view hits first (the pane's pixels report the floor behind
+ * it as "pane"), whether a caster or the pane blocks the sun within `reach` of that point (`contact`), whether the pane
+ * alone does (`paneContact`) or neither at any distance (`open`), and its eye distance.
  */
 function surfaceMask(
   scene: Scene, camera: FreeCamera, canvas: HTMLCanvasElement, floor: AbstractMesh, ramp: AbstractMesh,
-  glass: AbstractMesh, casters: AbstractMesh[], toSun: Vector3, reach: number,
+  pane: AbstractMesh, casters: AbstractMesh[], toSun: Vector3, reach: number,
 ): Mask {
-  const mask: Mask = { surface: [], contact: [], open: [], distance: [] };
+  const mask: Mask = { surface: [], contact: [], paneContact: [], open: [], distance: [] };
   const solid = (mesh: AbstractMesh) => mesh === floor || casters.includes(mesh);
   for (let row = 0; row < canvas.height; row++) {
     const y = canvas.height - row - 0.5;
     for (let column = 0; column < canvas.width; column++) {
       const ray = scene.createPickingRay(column + 0.5, y, Matrix.Identity(), camera);
-      const throughGlass = scene.pickWithRay(ray, (mesh) => mesh === glass || solid(mesh));
+      const throughPane = scene.pickWithRay(ray, (mesh) => mesh === pane || solid(mesh));
       const hit = scene.pickWithRay(ray, solid);
       const point = hit?.pickedPoint;
       const surface = hit?.pickedMesh === floor ? "floor" : hit?.pickedMesh === ramp ? "ramp" : "other";
-      mask.surface.push(throughGlass?.pickedMesh === glass && surface === "floor" ? "glass" : surface);
+      mask.surface.push(throughPane?.pickedMesh === pane && surface === "floor" ? "pane" : surface);
       mask.distance.push(point ? Vector3.Distance(point, camera.globalPosition) : Infinity);
       if (!point || surface === "other") {
         mask.contact.push(false);
+        mask.paneContact.push(false);
         mask.open.push(false);
         continue;
       }
       const start = point.add(toSun.scale(0.002 * M));
-      // The glass is in the geometry pass's depth, so the march finds it as it finds any caster.
-      const blocker = (length: number) => scene.pickWithRay(new Ray(start, toSun, length),
-        (mesh) => (casters.includes(mesh) || mesh === glass) && mesh !== hit!.pickedMesh)?.hit === true;
-      mask.contact.push(blocker(reach));
-      mask.open.push(!blocker(100 * M));
+      const blocked = (length: number, by: (mesh: AbstractMesh) => boolean) => scene.pickWithRay(new Ray(start, toSun, length),
+        (mesh) => by(mesh) && mesh !== hit!.pickedMesh)?.hit === true;
+      const byCaster = (mesh: AbstractMesh) => casters.includes(mesh), byAny = (mesh: AbstractMesh) => byCaster(mesh) || mesh === pane;
+      mask.contact.push(blocked(reach, byAny));
+      mask.paneContact.push(blocked(reach, byAny) && !blocked(reach, byCaster));
+      mask.open.push(!blocked(100 * M, byAny));
     }
   }
   return mask;

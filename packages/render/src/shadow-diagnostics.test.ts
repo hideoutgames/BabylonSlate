@@ -48,7 +48,7 @@ describe("opt-in shadow evidence capture", () => {
       shadows: normalizeShadowSettings({
         mapSize: 1024,
         cascades: 1,
-        distance: 10,
+        distance: 100,
         autoBias: false,
         depthBias: 0.002,
         normalBias: 0.007,

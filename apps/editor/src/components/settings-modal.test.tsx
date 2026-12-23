@@ -712,9 +712,9 @@ describe("SettingsModal Engine Settings Scalability", () => {
     expect(updateProjectSettings).not.toHaveBeenCalled();
     // A Shadows edit saves with it, as Custom.
     const distance = screen.getByLabelText("Shadow Distance") as HTMLInputElement;
-    fireEvent.change(distance, { target: { value: "77" } });
+    fireEvent.change(distance, { target: { value: "7700" } });
     fireEvent.blur(distance);
-    await waitFor(async () => expect((await createAppSettingsStore().load()).scalability.shadows).toMatchObject({ distance: 77, preset: "custom" }));
+    await waitFor(async () => expect((await createAppSettingsStore().load()).scalability.shadows).toMatchObject({ distance: 7700, preset: "custom" }));
     expect(updateProjectSettings).not.toHaveBeenCalled();
   });
 });
