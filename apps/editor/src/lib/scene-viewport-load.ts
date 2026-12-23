@@ -14,8 +14,11 @@ import {
 } from "@haptic/core";
 import { holdEncodeQueuePause } from "../services/encode-queue-pause";
 
-/** Effect numbers a pass's program is built with: Occlusion Samples, Volumetric Steps, Volumetric Light Limit, Bloom Kernel. */
-const PROGRAM_NUMBERS: ReadonlySet<string> = new Set(["samples", "steps", "maxLights", "kernel"]);
+/**
+ * Effect numbers a pass's program is built with: Occlusion Samples, Volumetric Steps, Volumetric Light Limit, Bloom
+ * Kernel, and Bloom Scale, which scales that kernel.
+ */
+const PROGRAM_NUMBERS: ReadonlySet<string> = new Set(["samples", "steps", "maxLights", "kernel", "scale"]);
 
 /** Which effects run and how, without the numbers that only feed them: what must compile before the view shows again. */
 function effectsStructure(effects: RenderEffectsSettings): string {

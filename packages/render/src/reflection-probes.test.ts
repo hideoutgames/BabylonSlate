@@ -499,6 +499,21 @@ it("captures an edit made while the last capture was being filtered", async () =
   expect(vi.mocked(drawOutsideSceneView).mock.calls.length).toBe(draws + 1);
 });
 
+it("captures an edit made while the last capture's filtering fails", async () => {
+  const { probes, publish, frame } = fixture();
+  await publish([800, 400, 800]);
+  let fail!: (error: Error) => void;
+  vi.mocked(filterEnvironment).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+  probes.markDirty(true);
+  frame();
+  const draws = vi.mocked(drawOutsideSceneView).mock.calls.length;
+  probes.markDirty(true);
+  fail(new Error("The filter's program did not compile"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  frame();
+  expect(vi.mocked(drawOutsideSceneView).mock.calls.length).toBe(draws + 1);
+});
+
 it("keeps an editor probe's capture cube, which every settled document edit draws again", async () => {
   const { scene, inside, probes, frame } = fixture();
   inside.parent = new Mesh("editorActor:actor", scene);

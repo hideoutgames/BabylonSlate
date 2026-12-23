@@ -633,7 +633,8 @@ export class ReflectionProbes {
           markSceneReadinessDirty(this.scene, "reflectionProbes");
         }
       }, (error: unknown) => {
-        if (!current()) return;
+        // One an edit made meanwhile superseded captures again.
+        if (!current() || probe.captured !== signature) return;
         probe.failed = true;
         console.warn(`[render] Reflection probe ${probe.id} filtering failed: ${String(error)}`);
       })

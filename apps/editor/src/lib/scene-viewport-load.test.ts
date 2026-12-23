@@ -66,7 +66,7 @@ it("reloads for the effects a Scene's Post-Processing overrides turn on or off o
   for (const overrides of [
     { bloom: { enabled: false } }, { toneMapping: "aces" }, { colorGrading: { lutTextureGuid: "lut" } },
     // Numbers a program is built with compile a new one.
-    { bloom: { kernel: 32 } }, { ambientOcclusion: { samples: 8 } }, { volumetricLighting: { steps: 12 } }, { volumetricLighting: { maxLights: 2 } },
+    { bloom: { kernel: 32 } }, { bloom: { scale: 0.25 } }, { ambientOcclusion: { samples: 8 } }, { volumetricLighting: { steps: 12 } }, { volumetricLighting: { maxLights: 2 } },
   ] as const) {
     const overridden = key(project, {}, {}, {}, null, overrides);
     expect(overridden).not.toBe(initial);
