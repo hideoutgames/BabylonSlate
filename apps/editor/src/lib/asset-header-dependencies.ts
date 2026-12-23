@@ -7,6 +7,7 @@ import {
   collectAssetDependencyMetadata,
   lazyClassAliasIndex,
   resolveDependenciesWithClassAliases,
+  type AssetDependencyContext,
   type AssetDependencyMetadata,
   type IndexedAsset,
 } from "@haptic/assets";
@@ -48,12 +49,14 @@ export function assetHeaderDependencyMetadata(
   payload: Record<string, unknown>,
   classes: readonly ClassAssetRef[] = [],
   parentClass?: string | null,
+  options: Pick<AssetDependencyContext, "omitCodeAssetReferences"> = {},
 ): AssetDependencyMetadata {
   const definitions = new Map(classes.flatMap(asset => {
     const fields = asset.header.payload?.fields;
     return asset.header.guid && Array.isArray(fields) ? [[asset.header.guid, fields] as const] : [];
   }));
   return collectAssetDependencyMetadata(assetType, payload, {
+    ...options,
     parentClass,
     classes: classes.flatMap(asset => asset.header.guid && isClassAssetType(asset.header.type) ? [{
       guid: asset.header.guid,

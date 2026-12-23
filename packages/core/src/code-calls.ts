@@ -213,6 +213,8 @@ export interface CodeCall {
   /** Offset of the call's opening and closing parentheses. */
   open: number;
   close: number;
+  /** A comma follows the last argument (`call(\n  a,\n)`). */
+  trailingComma?: boolean;
 }
 
 /**
@@ -275,9 +277,13 @@ export function findCodeCalls(source: string, callee: string): CodeCall[] {
       if (depth === 0 && token.type === "punct" && token.value === ",") { finish(); continue; }
       argTokens.push(token);
     }
+    const trailingComma = args.length > 0 && argTokens.length === 0;
     finish();
     if (close < 0) continue;
-    calls.push({ line: first.line, column: first.column, ...(typeArgument !== undefined ? { typeArgument } : {}), arguments: args, open: open.start, close });
+    calls.push({
+      line: first.line, column: first.column, ...(typeArgument !== undefined ? { typeArgument } : {}), arguments: args, open: open.start, close,
+      ...(trailingComma ? { trailingComma } : {}),
+    });
   }
   return calls;
 }

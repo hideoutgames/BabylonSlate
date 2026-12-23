@@ -32,7 +32,7 @@ If the `.ts` file is missing, the asset shows **Compile Error** in the **Content
 
 You can edit the `.ts` in any code editor while Haptic is open ([Edit in an external editor](../scripting/code.md#edit-in-an-external-editor)).
 
-- The assets the code loads are always the ones the file names now: **Show References**, **Play** and packaging follow your editor's saves, also when you rename, move, duplicate or copy the asset, or move its folder, before Haptic has looked at the change.
+- The assets the code loads are always the ones the file names now: **Show References**, **Play** and packaging follow your editor's saves, also when you rename, move, duplicate or copy the asset, or move its folder, before Haptic has looked at the change. Packaging also takes the classes and Script Interfaces the code names from the file; after an edit in another editor, save the asset in Haptic for **Show References** and **Play** to follow those too.
 - Haptic never writes over a save from your editor. If your editor saves the file while Haptic is saving the asset, Haptic keeps your editor's file, the Code tab keeps your edits unsaved, and Haptic asks whether to **Reload From Disk** or **Keep Edits**. The other assets in the same **Save All** still save.
 
 ## Editor
