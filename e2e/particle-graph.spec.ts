@@ -5,11 +5,11 @@ import {
   createContentBrowserAsset,
   openAssetFromBrowser,
   openMainScene,
-  enableLowScalability,
   enableTapToConnect,
   openTestProject,
   openWindowsMenu,
   pickAsset,
+  setDeviceScalability,
 } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { saveAllIfEnabled } from "./save-all";
@@ -221,7 +221,7 @@ test.describe("Particle Graph", () => {
     });
     await enableTapToConnect(page);
     // At the default quality a software GPU can take seconds for an image of this project, longer than a particle lives.
-    await enableLowScalability(page);
+    await setDeviceScalability(page, "low");
     await openTestProject(page);
     const materialGuid = await createParticleMaterial(page, "EmberMat");
     await saveAllIfEnabled(page);
