@@ -43,11 +43,12 @@ export type TextEdgeProofOptions = {
 
 /**
  * Each character's advance at 100 px: from the MSDF atlas (`xadvance` scaled from its `info.size`) and as the Bitmap
- * path measures it (the canvas's width of the character in the same face at weight 400, `measureRawBitmapGlyph`).
+ * path measures it (the canvas's unhinted width of the character in the same face at weight 400, `measureRawBitmapGlyph`).
  */
 function advances(text: string, atlas: { info: { size: number }; chars: Array<{ id: number; xadvance: number }> }) {
   const ctx = document.createElement("canvas").getContext("2d")!;
   ctx.font = `100px "${FAMILY}"`;
+  ctx.textRendering = "geometricPrecision";
   return [...new Set(text)].map((ch) => ({
     ch,
     msdf: (atlas.chars.find((entry) => entry.id === ch.codePointAt(0))?.xadvance ?? NaN) * 100 / atlas.info.size,

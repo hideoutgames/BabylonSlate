@@ -72,7 +72,7 @@ function baselineOf(item: Text2DLayoutItem): number {
   return item.y + (cell.height / 2 - cell.baseline);
 }
 
-/** Where a glyph's pen stands, in layer units: a bitmap cell's left edge (its quad's, less an italic's overhang), an MSDF quad's left edge less its atlas offset. */
+/** A glyph quad's left edge, in layer units (a bitmap quad's less an italic's overhang: its cell's). */
 function penOf(item: Text2DLayoutItem): number {
   return item.x - item.width / 2 + (item.source === "bitmap" ? text2DItalicOverhang(item.style) : 0);
 }
@@ -111,11 +111,13 @@ describe("Bitmap and MSDF layout parity", () => {
         expect(Math.abs(other.lineHeight - item.lineHeight), label).toBeLessThan(EXACT);
         if (!item.ch?.trim()) return;
         expect(Math.abs(baselineOf(other) - baselineOf(item)), `${label} ${item.ch} baseline`).toBeLessThan(EXACT);
-        // The MSDF quad starts where its atlas puts the ink, from the pen Bitmap draws the glyph at (the cell's padding).
+        // The MSDF quad starts where its atlas puts the ink, from the pen Bitmap draws the glyph at (its cell's padding in).
         const glyph = ATLAS.chars.get(item.ch.codePointAt(0)!)!;
         const texel = Math.max(1, Math.round(item.style.size)) / ATLAS.size;
         const pad = Math.max(2, Math.ceil(item.style.outline) + 1);
         expect(Math.abs(penOf(other) - glyph.xoffset * texel - (penOf(item) + pad)), `${label} ${item.ch} pen`).toBeLessThan(EXACT);
+        expect(Math.abs(other.penX - item.penX), `${label} ${item.ch} pen position`).toBeLessThan(EXACT);
+        expect(Math.abs(penOf(item) + pad - item.penX), `${label} ${item.ch} cell`).toBeLessThan(EXACT);
       });
       // Underlines run under the same advances, so they match too.
       const underlines = (layout: Text2DLayout) => layout.items.filter((item) => item.kind === "underline").map((item) => [item.x, item.y, item.width, item.height]);
@@ -141,6 +143,54 @@ describe("Bitmap and MSDF layout parity", () => {
     const msdf = layOut("msdf", { text: "Ab", size: 32 }, atlas);
     expect(msdf.height).toBeCloseTo(bitmap.height, 6);
     expect(msdf.width).toBeCloseTo(bitmap.width, 6);
+  });
+});
+
+describe("glyph advances", () => {
+  /** "Ready" in the made-up face, in em: R 0.63, e 0.53, a 0.43, d 0.62, y 0.57. */
+  const READY_EM = 2.78;
+
+  it.each(["bitmap", "msdf"] as const)("advances %s text by the font's own advances, whatever its size or Outline", (renderer) => {
+    for (const size of [12, 44, 130]) for (const outline of [0, 6]) {
+      const layout = layOut(renderer, { text: "Ready", size, outline });
+      expect(layout.width, `${size} ${outline}`).toBeCloseTo(READY_EM * size, 6);
+      expect(glyphs(layout).map((item) => item.advanceEnd / size).at(1), `${size} ${outline}`).toBeCloseTo(1.16, 6);
+    }
+  });
+
+  it("advances a space by the font's own space, not a fixed width", () => {
+    // "a b": 0.43 + 0.25 + 0.57 em.
+    for (const renderer of ["bitmap", "msdf"] as const) expect(layOut(renderer, { text: "a b", size: 40 }).width).toBeCloseTo(1.25 * 40, 6);
+    // An atlas that lists the space advances by its own.
+    const parsed = JSON.parse(new TextDecoder().decode(atlasJson(42))) as { chars: unknown[] };
+    parsed.chars.push({ id: 32, x: 0, y: 0, width: 0, height: 0, xoffset: 0, yoffset: 0, xadvance: 0.5 * 42 });
+    const spaced = parseText2DMsdfAtlas(new TextEncoder().encode(JSON.stringify(parsed)))!;
+    expect(layOut("msdf", { text: "a b", size: 40 }, spaced).width).toBeCloseTo(1.5 * 40, 6);
+    // Without a font to measure, a space keeps 0.4 em.
+    const blind = layoutText2DComponent({ text: " ", size: 40 }, { rich: false });
+    expect(blind.width).toBeCloseTo(16, 6);
+  });
+
+  it("keeps a Bitmap glyph's padded cell as its quad, around the pen and the advance", () => {
+    for (const [outline, pad] of [[0, 2], [6, 7]] as const) {
+      const layout = layOut("bitmap", { text: "Re", size: 44, outline, alignment: "left" });
+      const [first, second] = glyphs(layout) as [Text2DLayoutItem, Text2DLayoutItem];
+      // Left aligned, the line starts at the block's left edge: the quad starts its padding before the pen.
+      expect(first.x - first.width / 2).toBeCloseTo(-layout.width / 2 - pad, 6);
+      expect(first.penX).toBeCloseTo(-layout.width / 2, 6);
+      expect(second.penX).toBeCloseTo(-layout.width / 2 + 0.63 * 44, 6);
+      // The cell holds the advance (0.63 em = 27.72 px) and the padding on both sides, in whole pixels.
+      expect(first.width).toBe(Math.ceil(27.72 + pad * 2));
+    }
+  });
+
+  it("underlines from the first pen to the last advance in both renderers", () => {
+    for (const renderer of ["bitmap", "msdf"] as const) {
+      const layout = layOut(renderer, { text: "Ready", size: 44, underline: true, outline: 6 });
+      const underline = layout.items.find((item) => item.kind === "underline")!;
+      expect(underline.width).toBeCloseTo(READY_EM * 44, 6);
+      expect(underline.x).toBeCloseTo(0, 6);
+    }
   });
 });
 

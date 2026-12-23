@@ -183,8 +183,8 @@ test("the generated Onest atlas advances each character as the Bitmap path measu
   const result = await drawn(browser, baseURL, 1, 1, "msdf");
   expect(result.advances.length).toBeGreaterThan(3);
   for (const { ch, msdf, bitmap } of result.advances) {
-    // At 100 px: the atlas keeps the font's own advance (to 0.0001 px at its 42 px size); the Bitmap path rounds the
-    // canvas's measure of the same face to a whole pixel, so the two differ by half a pixel at most.
+    // At 100 px: the atlas keeps the font's own advance (to 0.0001 px at its 42 px size); the Bitmap path
+    // measures the same face unhinted, so the two are the same advance but for rounding, well inside half a pixel.
     expect(Math.abs(msdf - bitmap), ch).toBeLessThanOrEqual(0.5);
   }
 });

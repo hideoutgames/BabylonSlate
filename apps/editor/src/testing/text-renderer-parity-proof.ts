@@ -98,10 +98,12 @@ function distanceTo(width: number, height: number, inside: (index: number) => bo
 async function onestAtlas(): Promise<{ json: Uint8Array; png: Uint8Array }> {
   const measure = document.createElement("canvas").getContext("2d")!;
   measure.font = `${ATLAS_EM}px "${FAMILY}"`;
-  // Measure line box and advances at Bitmap's reference size and scale to the atlas em: Linux canvas rounds
-  // measureText to whole pixels at the queried size, which at 48 px quantizes xadvance enough to shift cell widths.
+  // The line box and advances are measured as Bitmap measures them (`measureRawBitmapGlyph`), at its reference size and
+  // unhinted, and scaled to the atlas em: the font's own advances, which a generated atlas holds. A platform that hints
+  // text rounds the canvas's default measure to whole pixels.
   const reference = document.createElement("canvas").getContext("2d")!;
   reference.font = `normal 400 ${TEXT2D_REFERENCE_SIZE}px "${FAMILY}"`;
+  reference.textRendering = "geometricPrecision";
   const toAtlas = ATLAS_EM / TEXT2D_REFERENCE_SIZE;
   const line = reference.measureText("Hg");
   const base = line.fontBoundingBoxAscent * toAtlas;

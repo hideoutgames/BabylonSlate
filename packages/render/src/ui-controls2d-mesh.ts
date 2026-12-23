@@ -204,8 +204,9 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           const startIndex = text2DCharacters(editingText.slice(0, selectionStart)).length;
           const endIndex = text2DCharacters(editingText.slice(0, selectionEnd)).length;
           const point = (index: number) => {
+            // The pen before the glyph, or after the last one: a glyph's quad is its padded cell, wider than its advance.
             const item = items[index]; const last = items.at(-1);
-            return item ? item.x - item.width / 2 : last ? last.x + last.width / 2 : 0;
+            return item ? item.penX : last ? last.penX + last.advance : 0;
           };
           const start = point(startIndex) * textMesh.scaling.x + textMesh.position.x;
           const end = point(endIndex) * textMesh.scaling.x + textMesh.position.x;
@@ -263,7 +264,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         const items = entry && text2DMeshLayout(entry.mesh)?.items.filter(item => item.kind === "glyph");
         if (!entry || !items) return text.length;
         const local = (x - entry.mesh.position.x) / entry.mesh.scaling.x;
-        const index = items.findIndex(item => local < item.x);
+        const index = items.findIndex(item => local < item.penX + item.advance / 2);
         return text2DCharacters(text)[index]?.start ?? text.length;
       },
     };

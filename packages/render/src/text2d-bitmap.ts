@@ -315,8 +315,8 @@ export type BitmapInkWeight = "outline" | "platform";
 
 /**
  * Draws a glyph's ink with `draw` at `weight`. A bold the canvas makes itself draws at the platform's either way, which
- * is nearer the widened outline than the other setting is. The canvas's default is put back, since every measure of a
- * glyph is taken with it: the setting can change an advance.
+ * is nearer the widened outline than the other setting is. The canvas's default is put back, since a pixel font's
+ * measures are taken with it: the setting can change an advance.
  */
 function drawInk(ctx: CanvasRenderingContext2D, bold: boolean, stack: string, weight: BitmapInkWeight, draw: () => void): void {
   ctx.textRendering = weight === "platform" || (bold && canvasMakesBold(stack)) ? "auto" : "geometricPrecision";
@@ -406,7 +406,12 @@ function canvasGlyphSize(ch: string, style: RichTextStyle, stack: string, scratc
   return { ...cell, width: cell.width + overhang * 2, penX: overhang + cell.pad };
 }
 
-/** One bitmap glyph measured at the reference size in `stack`: its advance and its ink above and below the alphabetic top; null without a 2D canvas. */
+/**
+ * One bitmap glyph measured at the reference size in `stack`: its advance and its font's ascent and descent; null
+ * without a 2D canvas. The advance is the font's own, unrounded, as an MSDF atlas holds it: where a platform hints
+ * text, the canvas's default gives whole pixels, and other ones for an italic than for the upright face it leans, so
+ * lines of the two renderers drifted apart letter by letter.
+ */
 export function measureRawBitmapGlyph(ch: string, bold: boolean, italic: boolean, stack: string, scratch?: BitmapCanvasScratch): Text2DRawGlyph | null {
   return rememberedRaw(`raw|${ch}|${bold ? 1 : 0}${italic ? 1 : 0}|${stack}`, () => {
     const ctx = glyphCanvas(scratch)?.ctx;
@@ -414,7 +419,9 @@ export function measureRawBitmapGlyph(ch: string, bold: boolean, italic: boolean
     ctx.font = cssFontForText2D({ bold, italic, size: TEXT2D_REFERENCE_SIZE }, stack);
     ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
+    ctx.textRendering = "geometricPrecision";
     const measured = ctx.measureText(ch);
+    ctx.textRendering = "auto";
     // The face's line box, not the glyph's ink: every glyph of a face then shares one baseline and one height.
     return { width: measured.width, ascent: measured.fontBoundingBoxAscent, descent: measured.fontBoundingBoxDescent };
   });
