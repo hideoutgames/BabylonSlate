@@ -102,6 +102,7 @@ export function useSourceControlSync({
       platform: getHostPlatform(),
       testMode: isTestModeEnabled(),
       storage: projectService.storagePort,
+      openPaths: () => documentService.getOpenDocumentsOrdered().map((doc) => doc.ref.path),
       isPathDirty: (path) => documentService.getOpenDocumentsOrdered().some((doc) => doc.dirty && doc.ref.path === path),
     });
   }, [documentService, projectDocument, projectService, projectService.guid, settings, sourceControlRef]);

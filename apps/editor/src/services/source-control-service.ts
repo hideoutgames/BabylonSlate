@@ -38,6 +38,8 @@ interface ReleaseFailure {
 export interface SourceControlHosts {
   /** The origin's credential for requests: refreshed before it expires and renewed after a 401. */
   credentialSource(origin: string): CredentialSource;
+  /** The origin's credential as this device keeps it, never refreshed: known without the network. */
+  savedCredential(origin: string): Promise<HostCredential | null>;
   readonly http: HttpClient | null;
   /** Called after a credential is saved, removed, refused or found working again. */
   subscribe(listener: () => void): () => void;
@@ -85,6 +87,8 @@ export interface SourceControlConfigureInput {
   /** The project's files and unsaved state, for Release Pushed Locks. */
   storage?: ProjectStorage | null;
   isPathDirty?: (path: string) => boolean;
+  /** The open documents' files, for locks taken after they opened. */
+  openPaths?: () => readonly string[];
   /** Test seam: a provider the tests seed before configuring; the editor never passes one. */
   fake?: FakeLockProvider;
 }
@@ -168,6 +172,7 @@ export class SourceControlService {
   private detachHosts: (() => void) | null = null;
   private storage: ProjectStorage | null = null;
   private isPathDirty: (path: string) => boolean = () => false;
+  private openPaths: () => readonly string[] = () => NO_PATHS;
   private seededFake: FakeLockProvider | null = null;
   private provider: LockProvider | null = null;
   private fake: FakeLockProvider | null = null;
@@ -473,6 +478,7 @@ export class SourceControlService {
     this.testMode = input.testMode;
     this.storage = input.storage ?? null;
     this.isPathDirty = input.isPathDirty ?? (() => false);
+    this.openPaths = input.openPaths ?? (() => NO_PATHS);
     if (!this.active) {
       this.scheduler?.stop();
       this.refreshRevision += 1;
@@ -538,10 +544,11 @@ export class SourceControlService {
       this.emit();
       return;
     }
-    const source = hosts.credentialSource(location.origin);
     let credential: HostCredential | null;
     try {
-      credential = await source.current();
+      // Not the refreshed one: a refresh that cannot reach the host would leave no provider, and so no later check to
+      // try again. The provider's own requests refresh it, and a rejected refresh removes it, which connects again.
+      credential = await hosts.savedCredential(location.origin);
     } catch (error) {
       if (revision !== this.providerRevision) return;
       this.lockRefreshState = { ...this.lockRefreshState, status: "error", error: message(error) };
@@ -581,7 +588,7 @@ export class SourceControlService {
           repositoryUrl: this.settings.repositoryUrl,
           branch: () => this.lockBranch,
           http: hosts.http,
-          credential: source,
+          credential: hosts.credentialSource(location.origin),
         });
       } catch {
         this.provider = null;
@@ -1177,7 +1184,12 @@ export class SourceControlService {
     this.lockMutations += 1;
   }
 
-  /** Verified lock changes must not leave a former owner's edit restriction behind. */
+  /**
+   * Verified lock changes must not leave a former owner's edit restriction
+   * behind, and a lock someone else took since a document opened shows on it
+   * as if it opened now: read-only behind **Edit Anyway**, or, with unsaved
+   * edits, the banner alone.
+   */
   private reconcileDocumentLockState(): void {
     for (const [path, mode] of this.editMode) {
       const lock = this.locksByPath.get(path);
@@ -1188,8 +1200,18 @@ export class SourceControlService {
         }
         continue;
       }
-      if (mode === "readonly") this.editMode.delete(path);
+      // Edit Anyway answered that lock; the next one asks again.
+      if (mode !== "editable") this.editMode.delete(path);
       if (banner?.kind === "theirs") this.banners.delete(path);
+    }
+    // Another branch's list says nothing about these files.
+    if (this.listBranch !== this.lockBranch) return;
+    for (const path of this.openPaths()) {
+      const lock = this.locksByPath.get(path);
+      const mode = this.editMode.get(path);
+      if (!lock || lock.ours || mode === "readonly" || mode === "edit-anyway") continue;
+      this.editMode.set(path, this.isPathDirty(path) ? "edit-anyway" : "readonly");
+      this.banners.set(path, { kind: "theirs", lock });
     }
   }
 

@@ -145,7 +145,8 @@ export const syncPortFactory: SyncPortFactory = {
     const location = parseRepositoryUrl(repositoryUrl);
     if (!location) return commitAuthorFor(null);
     const accounts = await sourceControlAccounts(testMode);
-    return commitAuthorFor(await accounts.credentialSource(location.origin).current());
+    // The saved name and id: a commit needs no network, so it never waits for a token refresh.
+    return commitAuthorFor(await accounts.savedCredential(location.origin));
   },
   // The working copy's own Git config: no credential or network.
   async readAdoption(storage) {
