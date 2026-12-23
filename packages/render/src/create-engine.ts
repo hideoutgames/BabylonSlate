@@ -3661,7 +3661,7 @@ function initializeEngine(
         applyUIControl2DCommand(binding, command);
         if (command.focused !== undefined) {
           const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
-          if (mesh && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.beginEditing);
+          if (mesh && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.editing);
         }
         scheduler.invalidate("asset");
       }

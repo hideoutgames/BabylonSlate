@@ -42,6 +42,14 @@ const INCREMENT: EngineScriptFunction = {
   ...fn("Increment", "incrementUIControl", [["delta", "float"]]),
   description: "Add Delta steps to Value. Use 1 to increase by one step or -1 to decrease. A zero Step uses one unit.",
 };
+const BEGIN_EDITING: EngineScriptFunction = {
+  ...fn("Begin Editing", "beginTextEditing", []),
+  description: "Focus the field and start editing it with the caret at the end, as a tap does. Success is false when it cannot take focus or is Read Only.",
+};
+const END_EDITING: EngineScriptFunction = {
+  name: "End Editing", runtime: "endTextEditing", pins: [EXEC_IN, EXEC_OUT],
+  description: "Confirm the edit as Enter does: Event On Text Submitted runs and the field keeps focus. Does nothing when the field is not being edited.",
+};
 const SET_CHECKED = fn("Set Checked", "setUIControlChecked", [["checked", "bool"]]);
 const VALUE_CHANGED = event("On Value Changed", "ValueChanged", [["value", "float"]]);
 const CHECKED_CHANGED = event("On Checked Changed", "CheckedChanged", [["checked", "bool"]]);
@@ -65,7 +73,7 @@ export const UI_CONTROL_2D_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   control("2DToggleComponent", [CHECKED], [SET_CHECKED], [CHECKED_CHANGED]),
   control("2DTextInputComponent", [variable("Text", "text", "string"), variable("Placeholder", "placeholder", "string"),
     variable("Maximum Length", "maxLength", "int"), variable("Input Type", "inputType", "string"), READ_ONLY, ...TEXT_STYLE],
-    [fn("Set Text", "setUIControlText", [["text", "string"]])], [event("On Text Changed", "TextChanged", [["text", "string"]]), event("On Text Submitted", "TextSubmitted", [["text", "string"]])]),
+    [fn("Set Text", "setUIControlText", [["text", "string"]]), BEGIN_EDITING, END_EDITING], [event("On Text Changed", "TextChanged", [["text", "string"]]), event("On Text Submitted", "TextSubmitted", [["text", "string"]])]),
   control("2DNumericInputComponent", [...NUMERIC, VALUE, READ_ONLY, ...TEXT_STYLE], [SET_VALUE, INCREMENT], [VALUE_CHANGED]),
   control("2DDropdownComponent", [{ ...variable("Options", "options", "string"), container: "array" },
     variable("Selected Index", "selectedIndex", "int"), ...TEXT_STYLE],

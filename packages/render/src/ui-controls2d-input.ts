@@ -229,13 +229,13 @@ export class UIControls2DInput {
   }
 
   /** Graph/gamepad focus is authoritative and must not echo another focus event. */
-  syncFocus(mesh: Mesh, focused: boolean, beginEditing = false): void {
+  syncFocus(mesh: Mesh, focused: boolean, editing?: "select" | "caret" | "end"): void {
     if (this.synchronizingFocus) return;
     const visual = uiControl2DMesh(mesh);
     const layer = this.layers().find(entry => entry.scene === mesh.getScene());
     if (!visual || !layer) return;
     if (focused === (this.focused?.visual === visual)) {
-      if (focused && beginEditing && this.focused && ["2DTextInputComponent", "2DNumericInputComponent"].includes(visual.classId)) this.openEditor(this.focused);
+      if (focused) this.syncEditing(this.focused!, editing);
       return;
     }
     if (!focused && this.focused?.visual !== visual) return;
@@ -247,8 +247,21 @@ export class UIControls2DInput {
       }
       this.focused = focused ? { visual, layer, actorGuid: String(mesh.metadata?.overlayActorGuid ?? ""), componentId: String(mesh.metadata?.overlayControlComponentId ?? "") } : null;
       visual.setFocused(focused);
-      if (focused && beginEditing && this.focused && ["2DTextInputComponent", "2DNumericInputComponent"].includes(visual.classId)) this.openEditor(this.focused);
+      if (this.focused) this.syncEditing(this.focused, editing);
     } finally { this.synchronizingFocus = false; }
+  }
+
+  /** What the simulation asks of the focused field's editor: Tab opens it with the text selected, a script with the caret at the end, or confirms it. */
+  private syncEditing(target: Target, editing?: "select" | "caret" | "end"): void {
+    if (!editing || !["2DTextInputComponent", "2DNumericInputComponent"].includes(target.visual.classId)) return;
+    if (editing === "end") {
+      if (this.editor) { this.closeEditor(true); this.canvas?.focus({ preventScroll: true }); }
+      return;
+    }
+    if (this.editor || !this.usable(target)) return;
+    this.openEditor(target);
+    const editor = this.editor as HTMLInputElement | null;
+    if (editing === "caret" && editor) { editor.setSelectionRange(editor.value.length, editor.value.length); this.updateEditing(target); }
   }
 
   keyDown(event: Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault" | "stopPropagation">): boolean {

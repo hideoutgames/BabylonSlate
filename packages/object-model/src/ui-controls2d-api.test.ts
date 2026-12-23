@@ -29,3 +29,9 @@ it("offers input submission and selection events without making meters focusable
   expect(bindings["flow.event.focusActivate"]).not.toContain("2DProgressBarComponent");
   expect(engineScriptApiFor("2DDropdownComponent")?.variables).toContainEqual({ name: "Options", propertyKey: "options", typeId: "string", container: "array" });
 });
+
+it("offers Begin Editing and End Editing on a 2D Text Input only", () => {
+  const editing = (classId: string) => engineScriptApiFor(classId)!.functions?.filter((entry) => /Editing$/.test(entry.name)).map((entry) => [entry.name, entry.runtime, entry.pins.map((pin) => pin.name).join()]);
+  expect(editing("2DTextInputComponent")).toEqual([["Begin Editing", "beginTextEditing", "exec,then,success"], ["End Editing", "endTextEditing", "exec,then"]]);
+  expect(editing("2DNumericInputComponent")).toEqual([]);
+});

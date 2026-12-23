@@ -497,6 +497,10 @@ export interface ScriptHostServices {
   projectTouchToLayerComponent?(component: ActorComponent, finger: number): LayerComponentProjection;
   setFocusTarget?(target: unknown): boolean;
   clearFocusTarget?(target: unknown): void;
+  /** Focus a 2D Text Input and start editing it, as a tap on it does. False when it cannot take focus or is read-only. */
+  beginTextEditing?(target: unknown): boolean;
+  /** Confirm the edit of a 2D Text Input that is being edited, as Enter does. */
+  endTextEditing?(target: unknown): void;
   /** Register Scene Layer Post-Processing: a new pass after the shared Scene Layer stack's passes. */
   registerSceneLayerPostProcess?(materialGuid: string): RegisteredPostProcess<SceneLayerPostProcessing> | null;
   /** Unregister Scene Layer Post-Processing: removes the shared stack's first pass using the Material. */

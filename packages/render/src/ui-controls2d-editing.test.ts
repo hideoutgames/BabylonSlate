@@ -124,7 +124,7 @@ it("reopens a text editor only after authoritative Tab focus acknowledges an eli
   expect(requests).toEqual([false]);
   expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
   expect(visual.focused).toBe(false);
-  input.syncFocus(visual.mesh, true, true);
+  input.syncFocus(visual.mesh, true, "select");
   expect(document.querySelector<HTMLInputElement>("[data-testid=scene-layer-native-input]")?.value).toBe("ABCD");
   expect(visual.focused).toBe(true);
 });
@@ -241,4 +241,41 @@ it("steps a Numeric Input from the value typed so far", () => {
   expect(field.visual.properties.value).toBe(43);
   expect(field.renderedText()).toContain("43");
   expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
+});
+
+it("opens the editor for a script without a tap, with the caret at the end, so typed letters reach the field", () => {
+  const { native, visual, input, events, caret, canvas } = editing();
+  native.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  input.syncFocus(visual.mesh, false);
+  expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
+  events.length = 0;
+  // Begin Editing arrives as the simulation's focus with `caret`; no pointer or key is involved.
+  input.syncFocus(visual.mesh, true, "caret");
+  const opened = document.querySelector<HTMLInputElement>("[data-testid=scene-layer-native-input]")!;
+  expect(document.activeElement).toBe(opened);
+  expect([opened.value, opened.selectionStart, opened.selectionEnd]).toEqual(["ABCD", 4, 4]);
+  expect(caret.isEnabled()).toBe(true);
+  opened.value = "ABCDE"; opened.dispatchEvent(new Event("input"));
+  expect(events).toEqual([{ layerId: "controls", actorGuid: "actor", componentId: "field", action: "change", value: "ABCDE" }]);
+  // A second request keeps the same editor and its caret.
+  opened.setSelectionRange(1, 1);
+  input.syncFocus(visual.mesh, true, "caret");
+  expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBe(opened);
+  expect(opened.selectionStart).toBe(1);
+  // End Editing confirms as Enter does: one commit, the canvas takes the keys back and the field stays focused.
+  input.syncFocus(visual.mesh, true, "end");
+  expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
+  expect(events.slice(1)).toEqual([{ layerId: "controls", actorGuid: "actor", componentId: "field", action: "commit", value: "ABCDE" }]);
+  expect([document.activeElement, visual.focused]).toEqual([canvas, true]);
+  input.syncFocus(visual.mesh, true, "end");
+  expect(events).toHaveLength(2);
+});
+
+it("opens no editor for a script on a field that is read-only or disabled", () => {
+  for (const extra of [{ readOnly: true }, { enabled: false }]) {
+    const { visual, input } = editing("2DTextInputComponent", undefined, extra);
+    input.syncFocus(visual.mesh, true, "caret");
+    expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
+    document.body.replaceChildren();
+  }
 });
