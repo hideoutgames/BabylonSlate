@@ -267,6 +267,8 @@ export class RuntimeInspector {
       }
       if (!descriptor || !["live", "rebuild"].includes(descriptor.capability) || descriptor.key.startsWith("material:")) throw new Error("This property is read-only or requires a new session.");
       const decoded = this.decode(action.value, descriptor);
+      const before = descriptor.typeId === "color" ? this.shown(target, descriptor) : null;
+      if (isRecord(before) && before.w !== undefined && isRecord(decoded) && decoded.w === undefined) throw new Error("This color has an alpha: its W is required.");
       // Engine colors are stored as arrays, a script's vectors as records: a write keeps the property's own form.
       const value = isVector(descriptor) ? tweenStorageValue(target, descriptor.key, decoded) : decoded;
       validateProperty(target, descriptor.key, value);

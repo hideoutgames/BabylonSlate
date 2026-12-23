@@ -10,6 +10,7 @@ import {
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { PhysicsBackend } from "@haptic/physics";
 import { actorParentGuid, actorWorldTransforms, composeActorWorldTransformsInto, composeParentChildTransform } from "./actor-world-transform";
+import { componentChildFrame } from "./spring-arm-socket";
 import { worldComponentIndex, type WorldComponentIndex } from "./world-component-index";
 
 /**
@@ -179,19 +180,19 @@ function collectReactiveActors(actors: readonly Actor[]): Actor[] {
 function componentWorldTransform(component: ActorComponent, actor: Actor, world: Transform): Transform {
   // An unattached component composes its own transform alone; only a parent chain needs the walk.
   if (!component.parentId) return composeParentChildTransform(world, component.transform);
-  const chain = [component.transform];
+  const chain: ActorComponent[] = [];
   const seen = new Set([component.guid]);
   let parentId: string | null = component.parentId;
   while (parentId && !seen.has(parentId)) {
     seen.add(parentId);
     const parent = actor.components.find((c) => c.guid === parentId && !c.destroyed);
     if (!parent) break;
-    chain.push(parent.transform);
+    chain.push(parent);
     parentId = parent.parentId;
   }
-  let result = world;
-  for (let i = chain.length - 1; i >= 0; i--) result = composeParentChildTransform(result, chain[i]!);
-  return result;
+  let frame = world;
+  for (let i = chain.length - 1; i >= 0; i--) frame = componentChildFrame(frame, chain[i]!);
+  return composeParentChildTransform(frame, component.transform);
 }
 
 export class WaterWorld {

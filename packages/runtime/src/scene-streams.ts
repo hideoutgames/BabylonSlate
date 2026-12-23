@@ -1,6 +1,7 @@
 import type { CommandMessage } from "@haptic/bridge";
 import {
   cloneSceneStreamingActorsSteps,
+  identityTransform,
   type SceneStreamingState,
   type SerializedActor,
   type SerializedScene,
@@ -24,6 +25,7 @@ import { runSceneRealizationWork, sceneRealizationCancelled, waitForSceneWork, t
 import type { AcquireRuntimeScene, RuntimeSceneSource } from "./scene-source";
 import type { ScriptHost, ScriptHostServices } from "./script-host";
 import type { SimulationBlocks } from "./simulation-blocks";
+import { componentChildFrame } from "./spring-arm-socket";
 
 interface SceneStream {
   actor: Actor;
@@ -429,7 +431,7 @@ export class SceneStreams implements RuntimeSubsystem {
       visited.add(parentId);
       const parent = stream.actor.components.find((entry) => entry.guid === parentId);
       if (!parent) break;
-      origin = composeParentChildTransform(parent.transform, origin);
+      origin = composeParentChildTransform(componentChildFrame(identityTransform(), parent), origin);
       parentId = parent.parentId;
     }
     for (const serialized of cloned.actors) {

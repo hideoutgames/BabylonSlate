@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createMeshComponent, type RuntimeAssetCatalogEntry, type SerializedScene } from "@haptic/core";
 import { readSnapshotHeader, snapshotFloatCount, type CommandMessage } from "@haptic/bridge";
 import { readActorSlot } from "@haptic/bridge/read-actor-slot";
-import { sceneAssetClassId, type Actor } from "@haptic/object-model";
+import { ActorComponent, sceneAssetClassId, type Actor } from "@haptic/object-model";
 import type { ScriptedActorSpawn } from "./actor-realization";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
 import type { CompiledScript } from "./script-host";
@@ -142,6 +142,18 @@ describe("additive scene streaming", () => {
       expect(world.getActors().filter((actor) => actor.classId === "ChildActor")).toHaveLength(1);
       runtime.tick();
       expect(world.getActors().find((actor) => actor.classId === "ChildActor")!.getVariable("ticks")).toBe(1);
+    } finally { runtime.stop(); }
+  });
+
+  it("streams in at the socket of a Spring Arm that carries the stream component", async () => {
+    const { runtime, commands, world, left } = await setup();
+    try {
+      left.attachComponent(new ActorComponent({ guid: "arm", classId: "SpringArmComponent", variables: { armLength: 300 } }));
+      left.components.find((component) => component.classId === "SceneStreamingComponent")!.parentId = "arm";
+      const loading = runtime.loadSceneStream(left);
+      acknowledge(runtime, await realized(commands, "left"));
+      await loading;
+      expect(world.getActors().find((actor) => actor.classId === "ChildActor")!.transform.position).toEqual({ x: 4, y: 0, z: -300 });
     } finally { runtime.stop(); }
   });
 

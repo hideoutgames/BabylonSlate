@@ -181,6 +181,9 @@ describe("bounded runtime Inspector", () => {
       expect([stored("LightComponent", "color"), stored("SpriteComponent", "tint")]).toEqual([[0, 1, 0], [1, 0, 0, 1]]);
 
       expect((await write("Hero", "spawn", { x: 4, y: 2 })).success).toBe(false);
+      // A color with an alpha keeps one.
+      for (const [classId, key] of [["Hero", "glow"], ["SpriteComponent", "tint"]] as const) expect((await write(classId, key, { x: 0, y: 0, z: 0 })).success).toBe(false);
+      expect([hero.getVariable("glow"), stored("SpriteComponent", "tint")]).toEqual([{ x: 1, y: 0, z: 1, w: 0.5 }, [1, 0, 0, 1]]);
       // A list of vectors stays a list, paged on request.
       expect(await shown("Hero", "path")).toEqual({ $runtime: "array", length: 1 });
     } finally { runtime.stop(); }
