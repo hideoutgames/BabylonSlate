@@ -8,6 +8,7 @@
  */
 
 import type { HavokPhysicsWithBindings } from "@babylonjs/havok";
+import { useDirectHavokCalls } from "./havok-direct-calls";
 
 export type HavokModule = HavokPhysicsWithBindings;
 
@@ -30,16 +31,21 @@ export function loadHavokModule(havokWasmUrl?: string): Promise<HavokModule> {
             return {};
           },
         });
-        return await Promise.race([module, failure]);
+        return withDirectCalls(await Promise.race([module, failure]));
       }
       const wasmBinary = await resolveWasmBinary(havokWasmUrl);
-      return await HavokPhysics({ locateFile, wasmBinary });
+      return withDirectCalls(await HavokPhysics({ locateFile, wasmBinary }));
     })().catch((error) => {
       cached = null;
       throw error;
     });
   }
   return cached;
+}
+
+function withDirectCalls(havok: HavokModule): HavokModule {
+  useDirectHavokCalls(havok);
+  return havok;
 }
 
 /** Test helper: clear the module cache between suites. */
