@@ -16,6 +16,7 @@ import {
   type MaterialDocument,
   type MaterialFunctionDocument,
 } from "@haptic/shader-graph";
+import { isMaterialFallback } from "./material-fallback";
 import { MaterialLibrary } from "./material-library";
 import { acquireAuthoredMaterialVariant, MaterialCompileStalled, waterVariantBase } from "./material-compiler";
 import { createWaterMesh } from "./water-mesh";
@@ -313,8 +314,8 @@ describe("material library", () => {
     await Promise.resolve();
     expect(onTextureError).toHaveBeenCalledTimes(1);
     expect(onTextureError).toHaveBeenCalledWith({ code: "material.compile.failed", message: log, severity: "error" }, "material");
-    // The mesh falls back to the default Material instead of waiting forever on a program that cannot draw.
-    expect(mesh.material).toBeNull();
+    // The mesh draws the checkerboard instead of waiting forever on a program that cannot draw.
+    expect(isMaterialFallback(mesh.material)).toBe(true);
     expect(scene.materials).not.toContain(first.material);
     expect(library.materialFor(scene, "material")).toBeNull();
     const retry = library.acquire(scene, "material", tinted(2));
@@ -344,7 +345,7 @@ describe("material library", () => {
       const [diagnostic] = onTextureError.mock.calls[0] as [{ code: string; message: string }];
       expect(diagnostic.code).toBe("material.compile.failed");
       expect(diagnostic.message).toMatch(/^[A-Za-z ]+ program: FRAGMENT SHADER ERROR/);
-      expect(mesh.material).toBeNull();
+      expect(isMaterialFallback(mesh.material)).toBe(true);
       expect(library.materialFor(scene, "material")).toBeNull();
       await variant.release();
     },
@@ -371,7 +372,7 @@ describe("material library", () => {
     // The Engine would hand a second compile of the same program its failed Effect, with no error to report.
     const again = library.acquire(scene, "material", tinted(1));
     expect(again).toEqual({ ok: false, diagnostics: [{ code: "material.compile.failed", message: log, severity: "error" }] });
-    expect(library.resolve(scene, "material", tinted(1))).toBeNull();
+    expect(isMaterialFallback(library.resolve(scene, "material", tinted(1)))).toBe(true);
     // Per-component copies compile the same program, so they fail at once too.
     expect(library.acquire(scene, "material", tinted(1), { instanceKey: "actor" }).ok).toBe(false);
     expect(compiled()).toBe(0);
@@ -471,7 +472,7 @@ describe("material library", () => {
     staged.material.onError?.({ getCompilationError: () => log } as Effect, log);
     await Promise.resolve();
     expect(onTextureError).toHaveBeenCalledTimes(1);
-    expect(mesh.material).toBeNull();
+    expect(isMaterialFallback(mesh.material)).toBe(true);
     expect(library.materialFor(scene, "material", { instanceKey: "slot|component" })).toBeNull();
   });
 
@@ -489,7 +490,7 @@ describe("material library", () => {
     expect(library.acquire(scene, "material", tinted(1)).ok).toBe(true);
   });
 
-  it("fails a replacement that failed to build at once, keeping the published generation", async () => {
+  it("fails a replacement that failed to build at once, drawing the checkerboard instead", async () => {
     const scene = host();
     const library = new MaterialLibrary();
     disposers.push(() => library.dispose());
@@ -503,7 +504,7 @@ describe("material library", () => {
     expect(diagnostics.length).toBeGreaterThan(0);
     const compiled = compiles(scene);
     expect(library.acquire(scene, "material", invalid)).toEqual({ ok: false, diagnostics });
-    expect(library.resolve(scene, "material", invalid)).toBe(first.material);
+    expect(isMaterialFallback(library.resolve(scene, "material", invalid))).toBe(true);
     expect(compiled()).toBe(0);
   });
 
@@ -581,9 +582,10 @@ describe("material library", () => {
     root.material.onError?.(effect, log);
     scene.getEngine().onEffectErrorObservable.notifyObservers({ effect, errors: log });
     await Promise.resolve();
-    expect(rootMesh.material).toBeNull();
-    expect(instanceMesh.material).toBeNull();
-    expect(onTextureError).toHaveBeenCalledTimes(2);
+    expect(isMaterialFallback(rootMesh.material)).toBe(true);
+    expect(instanceMesh.material).toBe(rootMesh.material);
+    // One Material, one report, however many copies of it failed.
+    expect(onTextureError).toHaveBeenCalledTimes(1);
     expect(library.materialFor(scene, "material", { instanceKey: "actor" })).toBeNull();
   });
 
@@ -656,7 +658,7 @@ describe("material library", () => {
     library.release(scene, "material");
     expect(scene.materials).not.toContain(first.material);
   });
-  it("retains the last good material when a replacement fails asynchronously", async () => {
+  it("draws the checkerboard when an edit does not compile, and the Material again once it does", async () => {
     const scene = host();
     const library = new MaterialLibrary();
     disposers.push(() => library.dispose());
@@ -664,12 +666,46 @@ describe("material library", () => {
     expect(first.ok).toBe(true);
     if (!first.ok) return;
     expect(await first.ready).toEqual([]);
+    const shown = MeshBuilder.CreatePlane("shown", {}, scene);
+    shown.material = first.material;
     const invalid = tinted(0.2);
     failsToBuild(invalid);
     const replacement = library.acquire(scene, "material", invalid);
     if (replacement.ok) expect((await replacement.ready).length).toBeGreaterThan(0);
-    expect(library.materialFor(scene, "material")).toBe(first.material);
-    expect(scene.materials).toContain(first.material);
+    expect(isMaterialFallback(shown.material)).toBe(true);
+    expect(scene.materials).not.toContain(first.material);
+    const fixed = library.acquire(scene, "material", tinted(0.4));
+    if (!fixed.ok) throw new Error("Expected the fixed material");
+    vi.spyOn(fixed.material, "forceCompilationAsync").mockResolvedValue();
+    expect(await fixed.ready).toEqual([]);
+    expect(shown.material).toBe(fixed.material);
+  });
+
+  it.each(["surface", "landscape", "decal", "ui", "text", "particle"] as const)("draws a checkerboard for a %s Material whose graph has an error", async (domain) => {
+    const scene = host();
+    const onMaterialFailure = vi.fn();
+    const library = new MaterialLibrary({ onMaterialFailure });
+    disposers.push(() => library.dispose());
+    const broken = createDefaultMaterialDocument("Broken", domain);
+    broken.nodes = [...broken.nodes, { id: "bogus", type: "math.doesNotExist", position: { x: 0, y: 0 }, properties: {} }];
+    const drawn = library.resolve(scene, "broken", broken);
+    expect(isMaterialFallback(drawn)).toBe(true);
+    // Every object that asks draws the same one, and the Material is reported once.
+    expect(library.resolve(scene, "broken", broken, { instanceKey: "actor" })).toBe(drawn);
+    expect(onMaterialFailure).toHaveBeenCalledTimes(1);
+    expect(onMaterialFailure).toHaveBeenCalledWith("broken", [expect.objectContaining({ nodeId: "bogus" })]);
+    // It takes the place of a Material of its Domain: a 2D component, a 2D Text or a decal accepts it.
+    expect(drawn!.metadata.materialDomain).toBe(domain === "landscape" ? "surface" : domain);
+    await vi.waitFor(() => expect(drawn!.buildIsInProgress).toBe(false));
+  });
+
+  it("skips a Post-Process Material that does not compile rather than covering the game", () => {
+    const scene = host();
+    const library = new MaterialLibrary();
+    disposers.push(() => library.dispose());
+    const broken = createDefaultMaterialDocument("Broken", "postProcess");
+    broken.nodes = [...broken.nodes, { id: "bogus", type: "math.doesNotExist", position: { x: 0, y: 0 }, properties: {} }];
+    expect(library.resolve(scene, "broken", broken)).toBeNull();
   });
   it("compiles a material document for a scene", () => {
     const scene = host();
@@ -929,7 +965,7 @@ describe("material library", () => {
     const settled = library.resolve(scene, "mat-1", edited);
     expect(settled).toBe(replacement.material);
     expect(settled).not.toBe(pending);
-    expect(library.resolve(scene, "missing", { ...doc, nodes: [], edges: [] })).toBeNull();
+    expect(isMaterialFallback(library.resolve(scene, "missing", { ...doc, nodes: [], edges: [] }))).toBe(true);
   });
 
   it("compiles a Material Instance as its own material on its root Material's GPU program", async () => {

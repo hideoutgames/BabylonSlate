@@ -182,6 +182,17 @@ export type AuthoredOutlineVariant = AuthoredMaterialVariant;
 type AuthoredVariantKind = AuthoredSurfaceVariant | "water";
 const authoredVariantFactories = new WeakMap<Material, (kind: AuthoredSurfaceVariant) => AuthoredMaterialVariant | undefined>();
 /** Each water variant's base Material (`acquireWaterVariant`). */
+/** Materials whose owner retires them when their program cannot link (`CompileMaterialOptions.onLinkError`). */
+const linkFailureOwners = new WeakMap<Material, (errors: string) => void>();
+/**
+ * Tells `material`'s owner that its program does not compile, for a warm-up that finds a failure the Engine never
+ * reported to it. False when nobody owns it (built-in water, an engine Material): the caller must fail.
+ */
+export function retireUncompilableMaterial(material: Material, errors: string): boolean {
+  const retire = linkFailureOwners.get(material);
+  retire?.(errors);
+  return retire !== undefined;
+}
 const waterVariantBases = new WeakMap<Material, Material>();
 const waterVariantFactories = new WeakMap<Material, () => AuthoredMaterialVariant>();
 const authoredShadowFactories = new WeakMap<Material, { ensure(): void; acquire(): void; release(): void }>();
@@ -995,7 +1006,7 @@ export function compileMaterialPlan(
   let shaderProbe: Mesh | null = null;
   let failedShaderEffect: Effect | null = null;
   let linkReported = false;
-  const reportLinkFailure = (effect: Effect, errors: string) => {
+  const reportLinkFailure = (effect: Effect | null, errors: string) => {
     // While the build is pending, its own probe turns the failure into the result (`ready`).
     if (buildState !== "ready" || disposed || linkReported) return;
     linkReported = true;
@@ -1003,7 +1014,7 @@ export function compileMaterialPlan(
     forgetSharedProgram(material);
     const program = options.surfaceVariant ? `${SURFACE_VARIANT_LABELS[options.surfaceVariant]} program: ` : "";
     const report = options.onLinkError ?? ((rows: readonly MaterialDiagnostic[]) => rows.forEach((row) => options.onTextureError?.(row)));
-    report(materialGlslDiagnostics(errors || effect.getCompilationError(), plan.operations, effect).map(({ message, line, nodeId }) => ({
+    report(materialGlslDiagnostics(errors || (effect?.getCompilationError() ?? ""), plan.operations, effect).map(({ message, line, nodeId }) => ({
       code: "material.compile.failed",
       message: program + (message || "The Material's shader failed to link. Reopen the Material."),
       severity: "error",
@@ -1015,6 +1026,7 @@ export function compileMaterialPlan(
     failedShaderEffect = effect;
     reportLinkFailure(effect, errors);
   };
+  if (options.onLinkError) linkFailureOwners.set(material, (errors) => reportLinkFailure(null, errors));
   // The Engine returns a cached Effect to a second requester without calling its `onError`. Materials that share a
   // program (a root, its Material Instances and per-component copies adopt one build id) would otherwise stay bound
   // to an Effect that never links. Babylon raises this once per failed Effect, named by its first creator's build id.

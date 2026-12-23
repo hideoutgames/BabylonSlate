@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeParticleEmitterPayload } from "@haptic/assets";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { createTestEngine } from "./test-support/test-engine";
+import { isMaterialFallback } from "./material-fallback";
 import { MaterialLibrary } from "./material-library";
 import { acquireParticleMaterial } from "./particle-material";
 import { ParticleService, type ParticleMaterialOwner } from "./particle-service";
@@ -86,6 +87,27 @@ describe("scene and emitter material ownership", () => {
     expect(particleMaterials()).toEqual([material]);
     service.handleCommand({ type: "despawn", slotId: 3, actorGuid: "c" });
     expect(particleMaterials()).toEqual([]);
+  });
+
+  it.each(["at once", "while it prepares"] as const)("plays with the checkerboard when its Material turns out not to compile %s", async (found) => {
+    const host = createTestEngine();
+    const library = new MaterialLibrary();
+    const document = createDefaultMaterialDocument("Broken graph", "particle");
+    const broken = { ...document, nodes: [...document.nodes, { id: "bogus", type: "math.doesNotExist", position: { x: 0, y: 0 }, properties: {} }] };
+    const released = vi.fn();
+    const service = new ParticleService({ scene: host.scene, gpuSupported: false,
+      acquireMaterial: (guid, owner) => {
+        if (found === "at once") return acquireParticleMaterial(library, guid, broken, owner);
+        const lease = acquireParticleMaterial(library, guid, document, owner)!;
+        return { ...lease, ready: Promise.reject(new Error("Fragment GLSL, line 1: syntax error")),
+          fallback: () => acquireParticleMaterial(library, guid, broken, owner), release: () => { released(); lease.release(); } };
+      } });
+    cleanups.push(() => { service.dispose(); library.dispose(); host.scene.dispose(); host.engine.dispose(); });
+    service.setLibrary({ emitters: new Map([["emitter", emitter]]), systems: new Map([["system", system("emitter")]]) });
+    service.handleCommand({ type: "assignParticle", actorGuid: "actor", componentId: "particle", slotId: 1, particleSystemGuid: "system" });
+    await vi.waitFor(() => expect(service.playbackState("actor", "particle")).toBe("playing"));
+    expect(host.scene.materials.filter((material) => material instanceof NodeMaterial).every(isMaterialFallback)).toBe(true);
+    expect(released).toHaveBeenCalledTimes(found === "at once" ? 0 : 1);
   });
 
   it("Stop before material completion cancels publication and removes every readiness check", async () => {

@@ -22,6 +22,7 @@ import { MaterialLibrary, type MaterialResolveOptions } from "./material-library
 import {
   createMaterialPreviewScene, createPreviewRenderTarget, isDecalDomainMaterial, MATERIAL_PREVIEW_USER_INTERFACE_NAME, renderPreviewFrame,
 } from "./material-preview";
+import { isMaterialFallback } from "./material-fallback";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
 import type { MeshAssetContext } from "./mesh-assets";
 import { applyMaterialToVisualMeshes } from "./visual-meshes";
@@ -74,7 +75,7 @@ export function thumbnailMaterials(
     if (options?.instanceKey) {
       const document = sources.materials.get(guid);
       const material = document ? library.resolve(scene, guid, document, options) : null;
-      if (material?.mode === NodeMaterialModes.Material) return material;
+      if (material?.mode === NodeMaterialModes.Material && !isMaterialFallback(material)) return material;
       unavailable = true;
       return null;
     }

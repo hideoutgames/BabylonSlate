@@ -18,7 +18,7 @@ export function materialPackageWarnings(
     for (const unlit of [false, true]) {
       const lowered = lowerMaterialDocumentCached(document, functions, unlit);
       const failure = lowered.ok ? materialProgramFailure(lowered.plan) : lowered.diagnostics.filter((entry) => entry.severity === "error");
-      if (failure?.length) return [`${materialFailureMessage(`Material "${asset.name}"`, failure, document, functions)}. A Scene that uses this Material may not load.`];
+      if (failure?.length) return [`${materialFailureMessage(`Material "${asset.name}"`, failure, document, functions)}. Objects that use it draw a pink and black checkerboard in the game.`];
     }
     return [];
   });

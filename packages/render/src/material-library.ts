@@ -13,6 +13,7 @@ import {
   type MaterialBuildPlan,
   type MaterialDiagnostic,
   type MaterialDocument,
+  type MaterialDomain,
   type MaterialFunctionDocument,
   type MaterialLowerResult,
   type MaterialTextureFilter,
@@ -27,6 +28,7 @@ import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./us
 import { rebindWaterMeshMaterial } from "./water-mesh";
 import { markSceneReadinessDirty, onSceneReceiversChanged } from "./scene-readiness-signal";
 import { shaderErrorRows } from "./material-glsl-diagnostics";
+import { createMaterialFallback } from "./material-fallback";
 import { forgetMaterialProgramFailure, noteMaterialProgramFailure } from "./material-failures";
 import {
   compileMaterialPlan,
@@ -141,14 +143,20 @@ function rebindMaterial(scene: Scene, from: Material, to: Material): void {
   }
 }
 
+/** Whether nothing can draw `entry`'s material any more: its owner or the Scene disposed it. */
+function isRetired(entry: CacheEntry, scene: Scene): boolean {
+  return entry.retired === true || isDisposedNodeMaterial(entry.material, scene);
+}
+
 const NO_FUNCTIONS: Record<string, MaterialFunctionDocument> = Object.freeze({});
 
 /**
- * A failure that follows from the plan itself, so the same plan fails again: not a cancellation, not a texture that
+ * Whether `diagnostics` say the Material does not compile, so the checkerboard draws instead (`fallbackFor`): a failure
+ * that follows from the plan itself, so the same plan fails again. Not a cancellation, not a texture that
  * is not ready (its own preparation reports it, and the generation hash carries the texture's identity), and not a
  * stall (a compile that saw no shader finish for its bound says nothing about the program).
  */
-function failsPlan(diagnostics: readonly MaterialDiagnostic[]): boolean {
+export function materialDoesNotCompile(diagnostics: readonly MaterialDiagnostic[]): boolean {
   return diagnostics.some((diagnostic) => !NOT_THE_PLAN.has(diagnostic.code));
 }
 const NOT_THE_PLAN: ReadonlySet<string> = new Set(["material.compile.cancelled", "material.missingTexture", "material.compile.stalled"]);
@@ -164,7 +172,10 @@ interface MaterialLibraryOptions {
   /** The Material Functions by guid. Replace a function document to change it: lowering is memoized on the
    * identity of each function a document reaches, so in-place mutation is not observed. */
   functions?: () => Record<string, MaterialFunctionDocument>;
+  /** A Texture that is unavailable, and each diagnostic of a Material that does not compile without `onMaterialFailure`. */
   onTextureError?: (diagnostic: MaterialDiagnostic, assetGuid: string) => void;
+  /** A Material that does not compile, with every diagnostic at once: called once per plan that fails in a Scene. */
+  onMaterialFailure?: (assetGuid: string, diagnostics: readonly MaterialDiagnostic[]) => void;
   onMaterialReady?: (scene: Scene, assetGuid: string) => void;
   /**
    * Compile a first acquisition for the meshes already bound to it before `ready` settles, as a replacement
@@ -179,6 +190,8 @@ interface MaterialLibraryOptions {
 
 interface CacheEntry {
   assetGuid: string;
+  /** `dispose` ran. Its material can outlive that while the Engine still holds its programs (`CompiledMaterial.dispose`). */
+  retired?: boolean;
   material: NodeMaterial;
   hash: string;
   refCount: number;
@@ -211,6 +224,8 @@ export class MaterialLibrary {
    * release does not, because the next holder would adopt the same dead program.
    */
   private readonly failures = new WeakMap<Scene, Map<string, { hash: string; diagnostics: readonly MaterialDiagnostic[] }>>();
+  /** The checkerboards that draw instead of failed Materials, by asset and shading variant, kept until the Scene goes. */
+  private readonly fallbacks = new WeakMap<Scene, Map<string, { material: NodeMaterial; dispose: () => void }>>();
   private readonly tracked = new Set<Scene>();
   private readonly disposeObservers = new WeakMap<Scene, Observer<Scene>>();
   private readonly receiverSubscriptions = new WeakMap<Scene, () => void>();
@@ -234,6 +249,7 @@ export class MaterialLibrary {
     this.scenes.set(scene, created);
     this.pending.set(scene, new Map());
     this.failures.set(scene, new Map());
+    this.fallbacks.set(scene, new Map());
     this.tracked.add(scene);
     // SceneLayer scenes are disposed without releaseScene. Babylon notifies
     // before it disposes materials, so the library retires its own first.
@@ -242,6 +258,57 @@ export class MaterialLibrary {
     // A program can fail to link for the lights and shadow maps its receivers bind (a varying or uniform limit).
     this.receiverSubscriptions.set(scene, onSceneReceiversChanged(scene, () => this.forgetFailures(scene)));
     return created;
+  }
+
+  /**
+   * What draws instead of the Material `assetGuid` of `domain` while it does not compile (`createMaterialFallback`), or
+   * null for a Post-Process Material. One per asset, so the Material's next good generation finds its meshes again.
+   */
+  fallbackFor(scene: Scene, assetGuid: string, domain: MaterialDomain, options?: MaterialAcquireOptions): NodeMaterial | null {
+    if (scene.isDisposed) return null;
+    this.entriesFor(scene);
+    const fallbacks = this.fallbacks.get(scene)!;
+    const unlit = options?.unlit === true;
+    const key = `${cacheKey(assetGuid, unlit)}:${domain}`;
+    const known = fallbacks.get(key);
+    if (known && !isDisposedNodeMaterial(known.material, scene)) return known.material;
+    const created = createMaterialFallback(scene, domain, { unlit, particlePreview: this.options.particlePreview });
+    if (created) fallbacks.set(key, created);
+    return created?.material ?? null;
+  }
+
+  /** The checkerboards `assetGuid` drew with in `scene`, whatever its Domain was. */
+  private fallbacksOf(scene: Scene, assetGuid: string, unlit: boolean): Material[] {
+    const prefix = `${cacheKey(assetGuid, unlit)}:`;
+    return [...this.fallbacks.get(scene) ?? []].flatMap(([key, { material }]) => key.startsWith(prefix) ? [material] : []);
+  }
+
+  /**
+   * `assetGuid`'s plan does not compile: remembers and reports it, once, and gives every mesh the generations under
+   * `key` draw the checkerboard. Those stay in their maps, disposed: holders still own their reference counts, which the
+   * next acquisition of the key inherits, so a holder's later `release` never lands on a newer generation. False where
+   * no checkerboard draws (post-process passes, and particle systems, which lease theirs: `acquireParticleMaterial`).
+   */
+  private fail(scene: Scene, assetGuid: string, domain: MaterialDomain, key: string, failureKey: string, hash: string,
+    diagnostics: readonly MaterialDiagnostic[], options?: MaterialAcquireOptions): boolean {
+    const failures = this.failures.get(scene)!;
+    const reported = failures.get(failureKey)?.hash === hash;
+    failures.set(failureKey, { hash, diagnostics });
+    const fallback = domain === "particle" ? null : this.fallbackFor(scene, assetGuid, domain, options);
+    if (fallback) {
+      let drew = false;
+      for (const entry of [this.pending.get(scene)!.get(key), this.scenes.get(scene)!.get(key)]) {
+        if (!entry || isRetired(entry, scene)) continue;
+        rebindMaterial(scene, entry.material, fallback);
+        entry.dispose();
+        drew = true;
+      }
+      if (drew) markSceneReadinessDirty(scene, "materialLibrary");
+    }
+    if (reported) return fallback !== null;
+    if (this.options.onMaterialFailure) this.options.onMaterialFailure(assetGuid, diagnostics);
+    else for (const diagnostic of diagnostics) this.options.onTextureError?.(diagnostic, assetGuid);
+    return fallback !== null;
   }
 
   /** Resolve the same function-aware plan as acquire, without taking GPU ownership, through the realm's shared
@@ -277,7 +344,7 @@ export class MaterialLibrary {
     return (
       entry !== undefined &&
       entry.hash === this.generationHash(lowered.plan) &&
-      !isDisposedNodeMaterial(entry.material, scene)
+      !isRetired(entry, scene)
     );
   }
 
@@ -330,7 +397,14 @@ export class MaterialLibrary {
     options?: MaterialAcquireOptions,
   ): MaterialAcquireResult {
     const unlit = options?.unlit === true;
+    const failureKey = cacheKey(assetGuid, unlit, undefined, options?.logicalSceneBuffers);
     if (!lowered.ok) {
+      if (!scene.isDisposed && materialDoesNotCompile(lowered.diagnostics)) {
+        this.entriesFor(scene);
+        // The graph has no plan to hash; its diagnostics tell one failure from the next.
+        this.fail(scene, assetGuid, doc.domain, cacheKey(assetGuid, unlit, options?.instanceKey, options?.logicalSceneBuffers), failureKey,
+          JSON.stringify(lowered.diagnostics), lowered.diagnostics, options);
+      }
       return { ok: false, diagnostics: lowered.diagnostics };
     }
     const denied = options?.validatePlan?.(lowered.plan);
@@ -343,7 +417,7 @@ export class MaterialLibrary {
     const pending = this.pending.get(scene)!;
     const waiting = pending.get(key);
     const hash = this.generationHash(lowered.plan);
-    if (waiting?.hash === hash && !isDisposedNodeMaterial(waiting.material, scene)) {
+    if (waiting?.hash === hash && !isRetired(waiting, scene)) {
       waiting.refCount += 1;
       return { ok: true, material: waiting.material, hash: waiting.hash, plan: lowered.plan, ready: waiting.ready };
     }
@@ -359,16 +433,19 @@ export class MaterialLibrary {
     if (
       existing &&
       existing.hash === hash &&
-      !isDisposedNodeMaterial(existing.material, scene)
+      !isRetired(existing, scene)
     ) {
       existing.refCount = (waiting?.refCount ?? existing.refCount) + 1;
       supersede(existing);
       return { ok: true, material: existing.material, hash: existing.hash, plan: lowered.plan, ready: existing.ready };
     }
     const failures = this.failures.get(scene)!;
-    const failureKey = cacheKey(assetGuid, unlit, undefined, options?.logicalSceneBuffers);
     const failed = failures.get(failureKey);
-    if (failed?.hash === hash) return { ok: false, diagnostics: [...failed.diagnostics] };
+    if (failed?.hash === hash) {
+      // A key that drew an earlier plan (another component's copy) takes the checkerboard too.
+      if (materialDoesNotCompile(failed.diagnostics)) this.fail(scene, assetGuid, doc.domain, key, failureKey, hash, failed.diagnostics, options);
+      return { ok: false, diagnostics: [...failed.diagnostics] };
+    }
 
     const textures = materialTextureBindings(this.options.acquireTexture ? (guid, filter) => this.options.acquireTexture!(guid, scene, filter) : undefined, this.options.textureIdentity);
     let compiled: ReturnType<typeof compileMaterialPlan>;
@@ -399,9 +476,10 @@ export class MaterialLibrary {
       // that asks for the Material does not compile it again.
       const missing = this.options.textureIdentity !== undefined &&
         compiled.diagnostics.some((diagnostic) => diagnostic.code === "material.missingTexture");
-      const plan = failsPlan(compiled.diagnostics);
-      if (missing || plan) failures.set(failureKey, { hash, diagnostics: compiled.diagnostics });
-      if (plan) noteMaterialProgramFailure(lowered.plan, compiled.diagnostics);
+      if (materialDoesNotCompile(compiled.diagnostics)) {
+        noteMaterialProgramFailure(lowered.plan, compiled.diagnostics);
+        this.fail(scene, assetGuid, doc.domain, key, failureKey, hash, compiled.diagnostics, options);
+      } else if (missing) failures.set(failureKey, { hash, diagnostics: compiled.diagnostics });
       return { ok: false, diagnostics: compiled.diagnostics };
     }
     compiled.material.name = compiled.material.id = materialName;
@@ -435,7 +513,9 @@ export class MaterialLibrary {
       if (diagnostics.length) return diagnostics;
       const parameters = await prepareParameters();
       if (parameters.length) return parameters;
+      const replaced = this.fallbacksOf(scene, assetGuid, unlit);
       const uses = (material: Material | null): boolean => material === compiled.material ||
+        (material !== null && replaced.includes(material)) ||
         (existing !== undefined && material === existing.material) ||
         (material instanceof MultiMaterial && material.subMaterials.some(uses));
       try {
@@ -446,7 +526,7 @@ export class MaterialLibrary {
         // frame's readiness probe. Warming here ran before the Scene's lighting,
         // fog and transforms were final, and built variants nothing draws. A host
         // that captures right after acquiring asks for it (`warmFirstAcquisition`).
-        if (existing || this.options.warmFirstAcquisition) for (const mesh of scene.meshes) {
+        if (existing || replaced.length || this.options.warmFirstAcquisition) for (const mesh of scene.meshes) {
           if (!(mesh instanceof Mesh) || !mesh.getTotalVertices()) continue;
           // A water mesh draws its Material's water variant (`acquireWaterVariant`): it warms the next one's.
           const water = mesh.material !== null && waterVariantBase(mesh.material) !== mesh.material && uses(waterVariantBase(mesh.material));
@@ -575,6 +655,7 @@ export class MaterialLibrary {
       hash,
       refCount: (waiting?.refCount ?? existing?.refCount ?? 0) + 1,
       dispose: () => {
+        candidate.retired = true;
         cancelPreparation(); releaseWarmedWater(); for (const request of pendingParameters.values()) request.cancel(); pendingParameters.clear();
         compiled.dispose(); textures.dispose();
       },
@@ -601,16 +682,26 @@ export class MaterialLibrary {
         rebindMaterial(scene, existing.material, candidate.material);
         existing.dispose();
       }
+      // The Material compiles again: its meshes leave the checkerboard.
+      for (const fallback of this.fallbacksOf(scene, assetGuid, unlit)) rebindMaterial(scene, fallback, candidate.material);
       // Its water meshes hold the warmed water variant themselves now.
       releaseWarmedWater();
       entries.set(key, candidate);
     };
     // A first acquisition is not compiled here, so a program the Engine cannot link first surfaces when a readiness
     // probe or a draw creates its Effect, with the generation already bound. It never becomes ready, which would
-    // hold every frame of the Scene. Retire it as a failed warm-up did: report the compiler's log and let its
-    // meshes fall back to the default Material. Babylon reports from inside the Effect's link, so retire afterwards.
-    // The disposed entry stays in its map: holders still own its reference count, which the next acquisition of the
-    // key inherits (and replaces), so a holder's later `release` never lands on a newer generation.
+    // hold every frame of the Scene. Retire it as a failed build is (`fail`). Babylon reports from inside the Effect's
+    // link, so retire afterwards.
+    /** Draws the generation before this one again, where there is one, and disposes this one. */
+    const returnToExisting = (heldKey: string) => {
+      // A predecessor retired meanwhile (an unlinkable generation, a release) has no meshes to take back.
+      if (existing && entries.get(heldKey) !== candidate && !isRetired(existing, scene)) {
+        existing.refCount = candidate.refCount;
+        rebindMaterial(scene, candidate.material, existing.material);
+      }
+      candidate.dispose();
+      markSceneReadinessDirty(scene, "materialLibrary");
+    };
     let unlinkable = false;
     retireUnlinkable = (diagnostics) => queueMicrotask(() => {
       // An adopted instance moved to its component's key (`adoptPreparedInstance` rewrites `instanceKey`).
@@ -618,34 +709,27 @@ export class MaterialLibrary {
       const current = entries.get(heldKey) === candidate || pending.get(heldKey) === candidate;
       if (!current || unlinkable || scene.isDisposed) return;
       unlinkable = true;
-      failures.set(failureKey, { hash, diagnostics });
       noteMaterialProgramFailure(lowered.plan, diagnostics);
-      if (existing && pending.get(heldKey) === candidate && !isDisposedNodeMaterial(existing.material, scene)) {
-        existing.refCount = candidate.refCount;
-        rebindMaterial(scene, candidate.material, existing.material);
-      }
-      candidate.dispose();
-      markSceneReadinessDirty(scene, "materialLibrary");
-      if (this.options.onTextureError) for (const diagnostic of diagnostics) this.options.onTextureError(diagnostic, assetGuid);
-      else console.warn(`[render] Material "${assetGuid}" could not be linked: ${diagnostics.map((diagnostic) => diagnostic.message).join("\n")}`);
+      if (!this.fail(scene, assetGuid, doc.domain, heldKey, failureKey, hash, diagnostics, options)) returnToExisting(heldKey);
+      if (!this.options.onMaterialFailure && !this.options.onTextureError)
+        console.warn(`[render] Material "${assetGuid}" could not be linked: ${diagnostics.map((diagnostic) => diagnostic.message).join("\n")}`);
     });
     {
       supersede(candidate);
       pending.set(key, candidate);
       void ready.then((errors) => {
-        if (unlinkable || pending.get(key) !== candidate) return;
+        // Disposed in place: another failure already gave its meshes the checkerboard (`fail`).
+        if (unlinkable || pending.get(key) !== candidate || isRetired(candidate, scene)) return;
+        if (errors.length && materialDoesNotCompile(errors)) {
+          noteMaterialProgramFailure(lowered.plan, errors);
+          if (this.fail(scene, assetGuid, doc.domain, key, failureKey, hash, errors, options)) return;
+          pending.delete(key);
+          returnToExisting(key);
+          return;
+        }
         pending.delete(key);
         if (errors.length) {
-          // A predecessor retired meanwhile (an unlinkable generation, a release) has no meshes to take back.
-          if (existing && !isDisposedNodeMaterial(existing.material, scene)) {
-            existing.refCount = candidate.refCount;
-            rebindMaterial(scene, candidate.material, existing.material);
-          }
-          candidate.dispose();
-          if (failsPlan(errors)) {
-            failures.set(failureKey, { hash, diagnostics: errors });
-            noteMaterialProgramFailure(lowered.plan, errors);
-          }
+          returnToExisting(key);
           for (const error of errors) this.options.onTextureError?.(error, assetGuid);
           return;
         }
@@ -695,16 +779,22 @@ export class MaterialLibrary {
     this.receiverSubscriptions.get(scene)?.();
     this.receiverSubscriptions.delete(scene);
     for (const entry of entries.values()) entry.dispose();
+    for (const fallback of this.fallbacks.get(scene)!.values()) fallback.dispose();
     const pending = this.pending.get(scene);
     if (pending) { for (const entry of pending.values()) entry.dispose(); pending.clear(); }
     entries.clear();
     this.scenes.delete(scene);
     this.pending.delete(scene);
     this.failures.delete(scene);
+    this.fallbacks.delete(scene);
     this.tracked.delete(scene);
   }
 
-  /** Resolve without taking another reference on every mesh rebuild. */
+  /**
+   * What draws for `assetGuid`, without taking another reference on every mesh rebuild: its Material, or the
+   * checkerboard while it does not compile (`fallbackFor`). Null, or its last usable generation, when it is unavailable
+   * for another reason (a missing Texture).
+   */
   resolve(
     scene: Scene,
     assetGuid: string,
@@ -718,6 +808,8 @@ export class MaterialLibrary {
       if (materialAvailable(acquired)) {
         if (material) this.release(scene, assetGuid, options);
         material = this.materialFor(scene, assetGuid, options) ?? acquired.material;
+      } else if (materialDoesNotCompile(acquired.diagnostics)) {
+        return this.fallbackFor(scene, assetGuid, doc.domain, options);
       }
     }
     if (!material) return null;
@@ -804,20 +896,20 @@ export class MaterialLibrary {
   ): boolean {
     const key = cacheKey(assetGuid, options?.unlit, options?.instanceKey, options?.logicalSceneBuffers);
     const entry = this.pending.get(scene)?.get(key) ?? this.scenes.get(scene)?.get(key);
-    if (!entry || isDisposedNodeMaterial(entry.material, scene)) return false;
+    if (!entry || isRetired(entry, scene)) return false;
     return entry.setParameter(name, parameter);
   }
 
   getParameter(scene: Scene, assetGuid: string, name: string, options?: MaterialAcquireOptions): MaterialParameterValue | null {
     const key = cacheKey(assetGuid, options?.unlit, options?.instanceKey, options?.logicalSceneBuffers);
     const entry = this.pending.get(scene)?.get(key) ?? this.scenes.get(scene)?.get(key);
-    return entry && !isDisposedNodeMaterial(entry.material, scene) ? entry.getParameter(name) : null;
+    return entry && !isRetired(entry, scene) ? entry.getParameter(name) : null;
   }
 
   resetParameter(scene: Scene, assetGuid: string, name: string, options?: MaterialAcquireOptions): boolean {
     const key = cacheKey(assetGuid, options?.unlit, options?.instanceKey, options?.logicalSceneBuffers);
     const entry = this.pending.get(scene)?.get(key) ?? this.scenes.get(scene)?.get(key);
-    return !!entry && !isDisposedNodeMaterial(entry.material, scene) && entry.resetParameter(name);
+    return !!entry && !isRetired(entry, scene) && entry.resetParameter(name);
   }
 
   /**
@@ -873,7 +965,7 @@ export class MaterialLibrary {
     const key = cacheKey(assetGuid, options?.unlit, options?.instanceKey, options?.logicalSceneBuffers);
     const entry = this.scenes.get(scene)?.get(key) ?? this.pending.get(scene)?.get(key);
     if (!entry) return null;
-    if (isDisposedNodeMaterial(entry.material, scene)) return null;
+    if (isRetired(entry, scene)) return null;
     return entry.material;
   }
 
