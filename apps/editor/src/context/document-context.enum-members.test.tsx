@@ -149,19 +149,24 @@ describe("rewriteTypeMemberValues", () => {
     expect(variable(villain, "loadouts")).toEqual([{ tint: RED.id }, { tint: RED.id }]);
     expect(await stored(paths.colors)).toMatchObject({ members: [RED, GREEN] });
 
-    // Not undoable in the rewritten tab; the delete stays the Enum tab's own Undo step.
+    // Not undoable in the rewritten tab, nor in the Enum's: Undo would bring the member back without its values.
     act(() => actions.setActiveDocument(ids.hero));
     expect(documents().canUndoActiveDocument).toBe(false);
     act(() => actions.setActiveDocument(ids.colors));
-    expect(documents().canUndoActiveDocument).toBe(true);
+    expect(documents().canUndoActiveDocument).toBe(false);
     // The editor's own writes: coming back to the app finds nothing changed outside it.
     await foreground();
     expect(documents().externalChangePrompt).toBeNull();
-    // Its file lost the member at once, so the tab is saved with the delete and unsaved without it.
+    // Its file lost the member at once, so the tab is saved with the delete.
     expect(dirty(ids.colors)).toBe(false);
     act(() => actions.undoActiveDocument());
-    expect(content<{ members: unknown[] }>(ids.colors).members).toEqual([RED, BLUE, GREEN]);
-    expect(dirty(ids.colors)).toBe(true);
+    expect(content<{ members: unknown[] }>(ids.colors).members).toEqual([RED, GREEN]);
+    expect(dirty(ids.colors)).toBe(false);
+    // Edits after it are undone as usual, back to the delete.
+    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [GREEN, RED] }));
+    act(() => actions.undoActiveDocument());
+    expect(content<{ members: unknown[] }>(ids.colors).members).toEqual([RED, GREEN]);
+    expect(documents().canUndoActiveDocument).toBe(false);
   });
 
   it("resets the value a Behaviour Tree holds of a closed Blackboard's key", async () => {
@@ -203,6 +208,9 @@ describe("rewriteTypeMemberValues", () => {
       act(() => unlock());
     }
     expect(await stored(paths.colors)).toMatchObject({ members: [RED, BLUE, GREEN] });
+    // A refused rewrite changed nothing, so the Enum tab keeps its Undo history.
+    act(() => actions.setActiveDocument(ids.colors));
+    expect(documents().canUndoActiveDocument).toBe(true);
     expect(variable(await stored(paths.hero), "tint")).toBe(BLUE.id);
     expect(variable(await stored(paths.villain), "loadouts")).toEqual([{ tint: RED.id }, { tint: BLUE.id }]);
     expect(variable(content<SerializedGraph>(ids.hero), "tint")).toBe(BLUE.id);
@@ -231,9 +239,10 @@ describe("rewriteTypeMemberValues", () => {
       typeDocumentId: ids.colors, typeGuid: enumGuid, memberName: "Green", change: { kind: "removeEnumMember", memberId: GREEN.id, replacement: RED.id },
     }));
     expect(outcome).toEqual({ assets: 0, keptMapKeys: 0 });
-    // The delete is still only the Enum tab's unsaved, undoable edit.
+    // The delete is still only the Enum tab's unsaved edit, and cannot be undone, as the dialog that asked said.
     expect(await stored(paths.colors)).toMatchObject({ members: [RED, BLUE, GREEN] });
-    expect(documents().canUndoActiveDocument).toBe(true);
+    expect(dirty(ids.colors)).toBe(true);
+    expect(documents().canUndoActiveDocument).toBe(false);
     act(() => actions.setActiveDocument(ids.hero));
     expect(documents().canUndoActiveDocument).toBe(false);
   });
