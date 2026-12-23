@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeRenderProjectSettings } from "./project";
 import { QUALITY_GROUPS, qualityGroupLabel, qualityPresetPatch, resolveRenderingQuality, RENDER_QUALITY_PROFILES } from "./render-quality";
 import { SHADOW_PROFILES } from "./shadows";
@@ -27,20 +27,38 @@ describe("device Scalability settings", () => {
     expect(defaultScalabilitySettings()).toEqual(applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high")));
   });
 
-  it("starts a phone or tablet at Medium in every group", () => {
-    expect(labels(defaultScalabilitySettings(true))).toEqual(QUALITY_GROUPS.map(() => "medium"));
-    expect(labels(defaultScalabilitySettings(false))).toEqual(QUALITY_GROUPS.map(() => "high"));
+  it.each([["phone", "low"], ["tablet", "medium"], ["desktop", "high"]] as const)("starts a %s at %s in every group, Shadows included", (device, level) => {
+    const settings = defaultScalabilitySettings(device);
+    expect(labels(settings)).toEqual(QUALITY_GROUPS.map(() => level));
+    expect(settings.shadows).toMatchObject({ ...SHADOW_PROFILES[level], preset: level });
+    expect(settings.quality.postprocessing).toMatchObject(RENDER_QUALITY_PROFILES[level].postprocessing);
   });
 
-  it("opens a game packaged at High at Medium on a tablet, but keeps lower levels and Custom groups", () => {
-    const desktop = applyScalabilityPatch(defaultScalabilitySettings(false), qualityPresetPatch("low", "water"));
+  describe("on an iPhone", () => {
+    beforeEach(() => vi.stubGlobal("navigator", {
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", maxTouchPoints: 5,
+    }));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("starts at Low without stored Scalability, and keeps what a device stored", () => {
+      expect(labels(normalizeScalabilitySettings(undefined))).toEqual(QUALITY_GROUPS.map(() => "low"));
+      const stored = defaultScalabilitySettings("tablet");
+      expect(normalizeScalabilitySettings(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
+    });
+  });
+
+  it("opens a game packaged at High at Medium on a tablet and at Low on a phone, but keeps lower levels and Custom groups", () => {
+    const desktop = applyScalabilityPatch(defaultScalabilitySettings("desktop"), qualityPresetPatch("low", "water"));
     const packaged = { ...desktop, quality: { ...desktop.quality, resolution: { scale: 0.6, profile: "high" as const, preset: "custom" as const } } };
-    const tablet = startingRenderSettings(packaged, true);
+    const tablet = startingRenderSettings(packaged, "tablet");
     expect(Object.fromEntries(QUALITY_GROUPS.map((group, index) => [group, labels(tablet)[index]]))).toMatchObject({
       shadows: "medium", textures: "medium", postprocessing: "medium", water: "low", resolution: "custom",
     });
     expect(tablet.quality.resolution.scale).toBe(0.6);
-    expect(startingRenderSettings(packaged, false)).toBe(packaged);
+    const phone = startingRenderSettings(packaged, "phone");
+    expect(labels(phone)).toEqual(QUALITY_GROUPS.map((group) => (group === "resolution" ? "custom" : "low")));
+    expect(phone.quality.resolution.scale).toBe(0.6);
+    expect(startingRenderSettings(packaged, "desktop")).toBe(packaged);
   });
 
   it("hands out a fresh default each time, so an edit never reaches the next reader", () => {

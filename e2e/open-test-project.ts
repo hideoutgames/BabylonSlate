@@ -40,7 +40,7 @@ export async function enableTapToConnect(page: Page): Promise<void> {
  * quickly on a software GPU.
  */
 export async function enableLowScalability(page: Page): Promise<void> {
-  const low = applyScalabilityPatch(defaultScalabilitySettings(false), qualityPresetPatch("low"));
+  const low = applyScalabilityPatch(defaultScalabilitySettings("desktop"), qualityPresetPatch("low"));
   await page.addInitScript(({ key, scalability }) => {
     try {
       const stored = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;

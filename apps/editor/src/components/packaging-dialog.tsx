@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { DownloadIcon, TriangleAlertIcon } from "lucide-react";
-import { defaultExportPreset, overallQualityLabel, resolveRenderingQuality, startingRenderSettings } from "@haptic/core";
+import {
+  defaultExportPreset, overallQualityLabel, resolveRenderingQuality, startingRenderSettings, type DeviceClass, type ScalabilitySettings,
+} from "@haptic/core";
 import { resolvedAppIdentity } from "@haptic/core";
 import { desktopGameNames, macGameNames } from "@haptic/exporter/native-desktop";
 import { androidGameFileName, type AndroidPackageFormat } from "@haptic/exporter/native-android";
@@ -64,6 +66,17 @@ function useXcode(active: boolean): { version: string | null; problems: string[]
   return xcode;
 }
 
+/** The Overall Quality the game starts with. A phone or tablet takes no group above the level it starts at itself. */
+function startingQualityLabel(scalability: ScalabilitySettings, mobile: boolean): string {
+  const on = (device: DeviceClass) => {
+    const label = overallQualityLabel(resolveRenderingQuality(startingRenderSettings(scalability, device)));
+    return label[0]!.toUpperCase() + label.slice(1);
+  };
+  if (!mobile) return on("desktop");
+  const [phone, tablet] = [on("phone"), on("tablet")];
+  return phone === tablet ? phone : `${phone} on phones, ${tablet} on tablets`;
+}
+
 function folderCount(count: number): string {
   if (count === 0) return "None";
   return count === 1 ? "1 Folder" : `${count} Folders`;
@@ -106,8 +119,7 @@ export function PackagingDialog({
   const settings = projectDocument?.settings;
   const projectName = projectDocument?.metadata.name ?? "";
   const { macSigning, scalability } = useAppSettings().settings;
-  // As the game starts: a phone or tablet takes no group above its own default level.
-  const quality = overallQualityLabel(resolveRenderingQuality(startingRenderSettings(scalability, target.id === "android" || target.id === "ios")));
+  const quality = startingQualityLabel(scalability, target.id === "android" || target.id === "ios");
   const appIdentity = settings ? resolvedAppIdentity(settings.appIdentity, projectName) : null;
   const placeholderAppId = !settings?.appIdentity.appId;
   const startupGuid = settings?.startupSceneGuid ?? null;
@@ -331,7 +343,7 @@ export function PackagingDialog({
                   </div>
                   <div className="flex items-center justify-between gap-3 px-3 py-1.5">
                     <dt className="text-muted-foreground">Overall Quality</dt>
-                    <dd className="font-medium">{quality[0]!.toUpperCase() + quality.slice(1)}</dd>
+                    <dd className="font-medium">{quality}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-3 px-3 py-1.5">
                     <dt className="text-muted-foreground">Bundle Debugger</dt>

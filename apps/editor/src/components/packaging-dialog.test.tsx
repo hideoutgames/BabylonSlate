@@ -392,7 +392,7 @@ it("packages an Android game in the desktop app in the chosen format, with the A
   }
 });
 
-it("names the Overall Quality the game starts with, at most Medium in an Android package", async () => {
+it("names the Overall Quality the game starts with, at most Low on phones and Medium on tablets in an Android package", async () => {
   androidApp({ keystore: null, alias: "", problems: [] });
   const store = new MemoryAppSettingsStore();
   const settings = defaultEngineSettings();
@@ -404,11 +404,16 @@ it("names the Overall Quality the game starts with, at most Medium in an Android
     });
     expect(quality()).toBe("Ultra");
     await act(async () => { fireEvent.click(screen.getByTestId("packaging-target-android")); });
-    expect(quality()).toBe("Medium");
+    expect(quality()).toBe("Low on phones, Medium on tablets");
+
+    // No higher than phones start at: the same everywhere.
+    await act(async () => { await updateAppSettings((latest) => { latest.scalability = applyScalabilityPatch(latest.scalability, qualityPresetPatch("low")); }); });
+    expect(quality()).toBe("Low");
 
     // Groups at different levels.
+    await act(async () => { await updateAppSettings((latest) => { latest.scalability = applyScalabilityPatch(latest.scalability, qualityPresetPatch("ultra")); }); });
     await act(async () => { await updateAppSettings((latest) => { latest.scalability = applyScalabilityPatch(latest.scalability, qualityPresetPatch("low", "water")); }); });
-    expect(quality()).toBe("Custom");
+    expect(quality()).toBe("Low on phones, Custom on tablets");
   } finally {
     delete (globalThis as { haptic?: unknown }).haptic;
   }

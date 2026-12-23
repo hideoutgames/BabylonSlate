@@ -43,13 +43,26 @@ export function devicePlatformFromUserAgent(facts: UserAgentFacts): DevicePlatfo
   return "Other";
 }
 
+/** What kind of device this is, for what each kind starts with (`defaultQualityLevel`) and is capped at. */
+export type DeviceClass = "phone" | "tablet" | "desktop";
+
 /**
- * Whether this is a phone or tablet, in a browser, the iOS or Android app or an exported game: its GPU, memory and
- * default quality are a tier below a desktop's.
+ * The class of this device, in a browser, the iOS or Android app or an exported game. An iPhone (or iPod) names itself,
+ * in Safari and in a web view alike; an Android phone's user agent says Mobile, which a tablet's leaves out. Any other
+ * iOS or Android device is a tablet: an iPad, by its name or as a Mac with touch, and an iPhone whose Safari was asked
+ * for the desktop site, which reports the same Mac.
  */
-export function isMobileGpuDevice(nav: Partial<UserAgentFacts> | undefined = globalThis.navigator): boolean {
-  const platform = devicePlatformFromUserAgent({ userAgent: nav?.userAgent ?? "", maxTouchPoints: nav?.maxTouchPoints });
-  return platform === "iOS" || platform === "Android";
+export function deviceClass(nav: Partial<UserAgentFacts> | undefined = globalThis.navigator): DeviceClass {
+  const userAgent = nav?.userAgent ?? "";
+  const platform = devicePlatformFromUserAgent({ userAgent, maxTouchPoints: nav?.maxTouchPoints });
+  if (platform === "iOS") return /iPhone|iPod/.test(userAgent) ? "phone" : "tablet";
+  if (platform === "Android") return /\bMobile\b/.test(userAgent) ? "phone" : "tablet";
+  return "desktop";
+}
+
+/** Whether this is a phone or tablet (`deviceClass`): its GPU, memory and default quality are below a desktop's. */
+export function isMobileGpuDevice(nav?: Partial<UserAgentFacts>): boolean {
+  return deviceClass(nav) !== "desktop";
 }
 
 /** What a browser reports about its device: Get Platform from the user agent, Is Touch Device from touch points. */

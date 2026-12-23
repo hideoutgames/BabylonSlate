@@ -41,7 +41,7 @@ Shadow settings live in two places:
 
 ### Device shadow settings
 
-The defaults below are the High level, which desktops and laptops start with. Phones and tablets start at Medium.
+The defaults below are the High level, which desktops and laptops start with. Tablets start at Medium and phones at Low.
 
 | Setting | Default | Description |
 | --- | --- | --- |

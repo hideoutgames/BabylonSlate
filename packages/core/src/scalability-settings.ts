@@ -1,5 +1,5 @@
 import { normalizeRenderProjectSettings, type RenderProjectSettings } from "./project";
-import { isMobileGpuDevice } from "./game-environment";
+import { deviceClass, type DeviceClass } from "./game-environment";
 import {
   isQualityLevel,
   normalizeRenderingQuality,
@@ -51,16 +51,19 @@ export function applyScalabilityPatch<T extends { quality: RenderingQuality; sha
   return { ...settings, shadows: { ...settings.shadows, ...splitShadowOverrides(shadows).scalability }, quality };
 }
 
-/** The level every group starts at on a device: High on a desktop or laptop, Medium on a phone or tablet. */
-export function defaultQualityLevel(mobile = isMobileGpuDevice()): QualityLevel {
-  return mobile ? "medium" : "high";
+/** The level every group starts at on each class of device. */
+const STARTING_LEVELS = { phone: "low", tablet: "medium", desktop: "high" } as const satisfies Record<DeviceClass, QualityLevel>;
+
+/** The level every group starts at on a device: Low on a phone, Medium on a tablet, High on a desktop or laptop. */
+export function defaultQualityLevel(device: DeviceClass = deviceClass()): QualityLevel {
+  return STARTING_LEVELS[device];
 }
 
 const settingsByLevel = new Map<QualityLevel, ScalabilitySettings>();
 
 /** A device that has never chosen Scalability: `defaultQualityLevel` in every group, Shadows included. */
-export function defaultScalabilitySettings(mobile?: boolean): ScalabilitySettings {
-  const level = defaultQualityLevel(mobile);
+export function defaultScalabilitySettings(device?: DeviceClass): ScalabilitySettings {
+  const level = defaultQualityLevel(device);
   let settings = settingsByLevel.get(level);
   if (!settings) {
     settings = applyScalabilityPatch(
@@ -74,14 +77,14 @@ export function defaultScalabilitySettings(mobile?: boolean): ScalabilitySetting
 
 /**
  * What a packaged game starts with where it runs: the packaging device's Scalability, but no group above the level this
- * device would start at itself, so a game packaged on a desktop does not open at High on a tablet. A Custom group keeps
+ * device would start at itself, so a game packaged on a desktop does not open at High on a phone. A Custom group keeps
  * its values: someone chose them for the game.
  */
 export function startingRenderSettings<T extends { quality: RenderingQuality; shadows: ShadowScalabilitySettings }>(
   packaged: T,
-  mobile?: boolean,
+  device?: DeviceClass,
 ): T {
-  const most = defaultQualityLevel(mobile);
+  const most = defaultQualityLevel(device);
   if (most === "high") return packaged;
   let settings = packaged;
   for (const group of QUALITY_GROUPS) {
