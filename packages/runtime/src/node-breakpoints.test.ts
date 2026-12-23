@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { BehaviourTreeDocument } from "@haptic/behaviour-tree";
 import { BREAKPOINT_PAUSE_CODE, BT_DEBUG_GRAPH_ID, type CommandMessage } from "@haptic/bridge";
-import { createActor } from "@haptic/core";
+import { createActor, createDefaultSceneLayer } from "@haptic/core";
+import { sceneAssetClassId, sceneLayerAssetClassId } from "@haptic/object-model";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { compileClassScript, graphNode, startGraphScenario, wire } from "./testing/graph-scenario";
 
@@ -346,6 +347,95 @@ describe("Behaviour Tree breakpoints", () => {
         code: BREAKPOINT_PAUSE_CODE, message: "Breakpoint", assetGuid: "tree-1", graphId: BT_DEBUG_GRAPH_ID,
         nodeId: "blocked", instanceId: component.guid, instanceLabel: "Guard", breakpointEvent: "failed",
       }]);
+    } finally { scenario.stop(); }
+  });
+});
+
+/** A Scene Script or Scene Layer Script that logs "begin" on Begin Play and "tick" every tick. */
+function embeddedScript(classId: string, parentClassId: "Scene" | "SceneLayer") {
+  return compileClassScript({
+    registry,
+    classId,
+    parentClassId,
+    compile: { instrumentExecutionTrace: true },
+    graph: {
+      id: "event-graph",
+      kind: "event",
+      nodes: [
+        graphNode(registry, "begin", "flow.event.beginPlay"),
+        log("logBegin", "begin"),
+        graphNode(registry, "tick", "flow.event.tick"),
+        log("logTick", "tick"),
+      ],
+      edges: [wire("begin", "execOut", "logBegin", "execIn"), wire("tick", "execOut", "logTick", "execIn")],
+    },
+  });
+}
+
+describe("Scene Script and Scene Layer Script breakpoints", () => {
+  const rosters = (commands: readonly CommandMessage[]) =>
+    commands.flatMap((command) => command.type === "debugRoster" ? [command.added] : []);
+  const traces = (commands: readonly CommandMessage[]) => commands.filter((command) => command.type === "executionTrace");
+
+  it("stop in a Scene Script on the Scene, which the debugger lists and follows", async () => {
+    const classId = sceneAssetClassId("scenario-scene");
+    const script = embeddedScript(classId, "Scene");
+    const scenario = await startGraphScenario({
+      scripts: [script],
+      runtime: { breakpoints: [{ assetGuid: script.assetGuid, graphId: "event-graph", nodeId: "logTick" }] },
+    });
+    try {
+      await scenario.tick();
+      const scene = scenario.runtime.getWorld().currentScene!;
+      expect(pauses(scenario.commands)).toEqual([{
+        code: BREAKPOINT_PAUSE_CODE, message: "Breakpoint", assetGuid: script.assetGuid, graphId: "event-graph",
+        nodeId: "logTick", entryNodeId: "tick", instanceId: scene.guid, instanceLabel: scene.getVariable("sceneName"),
+      }]);
+      const target = { kind: "class" as const, classId };
+      scenario.runtime.applyDebugObserve(target, null);
+      expect(rosters(scenario.commands)).toEqual([[{ id: scene.guid, kind: "scene", label: scene.getVariable("sceneName") }]]);
+      // Following the stopped Scene shows the frame it stopped in.
+      scenario.runtime.applyDebugObserve(target, scene.guid);
+      expect(traces(scenario.commands)).toEqual([expect.objectContaining({
+        target, instanceId: scene.guid,
+        graphs: [expect.objectContaining({ assetGuid: script.assetGuid, graphId: "event-graph", nodes: ["tick", "logTick"] })],
+      })]);
+    } finally { scenario.stop(); }
+  });
+
+  it("stop in a Scene Layer Script on the first layer to reach the node, and list every instance of the layer", async () => {
+    const classId = sceneLayerAssetClassId("overlay");
+    const script = embeddedScript(classId, "SceneLayer");
+    const scenario = await startGraphScenario({
+      scripts: [script],
+      sceneLayers: ["overlay", "overlay"],
+      runtime: {
+        sceneLayerLibrary: { overlay: createDefaultSceneLayer() },
+        breakpoints: [{ assetGuid: script.assetGuid, graphId: "event-graph", nodeId: "logTick" }],
+      },
+    });
+    try {
+      await scenario.tick();
+      const layers = scenario.runtime.getWorld().getSceneLayers();
+      expect(layers).toHaveLength(2);
+      // Both layers finish the tick; only the first hit is reported.
+      expect(scenario.logs("Scenario")).toEqual(["begin", "begin", "tick", "tick"]);
+      expect(pauses(scenario.commands)).toEqual([expect.objectContaining({
+        assetGuid: script.assetGuid, nodeId: "logTick", instanceId: layers[0]!.guid, instanceLabel: "Scene Layer",
+      })]);
+      const target = { kind: "class" as const, classId };
+      scenario.runtime.applyDebugObserve(target, layers[1]!.guid);
+      expect(rosters(scenario.commands)).toEqual([
+        layers.map((layer) => ({ id: layer.guid, kind: "sceneLayer", label: "Scene Layer" })),
+      ]);
+      // A layer created while the debugger watches joins the list.
+      scenario.runtime.resume();
+      scenario.runtime.applyBreakpoints([]);
+      const added = scenario.runtime.getWorld().createSceneLayer({ classId, assetGuid: "overlay", zOrder: 5 });
+      await scenario.tick();
+      expect(rosters(scenario.commands).at(-1)).toEqual([{ id: added.guid, kind: "sceneLayer", label: "Scene Layer" }]);
+      // The followed layer's runs are traced like a Class instance's.
+      expect(traces(scenario.commands).at(-1)).toEqual(expect.objectContaining({ target, instanceId: layers[1]!.guid }));
     } finally { scenario.stop(); }
   });
 });

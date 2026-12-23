@@ -77,6 +77,8 @@ export type GraphScenarioOptions = {
   scripts: CompiledScript[];
   /** Placed in a default scene. */
   actors?: SerializedScene["actors"];
+  /** Scene Layer assets (of `runtime.sceneLayerLibrary`) the scene starts with, one instance each time one is named. */
+  sceneLayers?: string[];
   seed?: number;
   dt?: number;
   /** Anything else the session needs, such as `includeDebugCommands` or loop detection. */
@@ -95,6 +97,14 @@ export type GraphScenario = {
   stop(): void;
 };
 
+function playScene(options: GraphScenarioOptions): SerializedScene {
+  const scene = { ...createDefaultScene(), actors: options.actors ?? [] };
+  if (options.sceneLayers) {
+    scene.settings = { ...scene.settings, sceneLayers: options.sceneLayers.map((assetGuid, zOrder) => ({ assetGuid, zOrder, enabled: true })) };
+  }
+  return scene;
+}
+
 async function settle(): Promise<void> {
   for (let turn = 0; turn < SETTLE_TURNS; turn++) await Promise.resolve();
 }
@@ -111,7 +121,7 @@ export async function startGraphScenario(options: GraphScenarioOptions): Promise
     ...options.runtime,
     seed: options.seed ?? 1,
     ...(options.dt === undefined ? {} : { dt: options.dt }),
-    playScene: { ...createDefaultScene(), actors: options.actors ?? [] },
+    playScene: playScene(options),
     onCommand: (command) => commands.push(command),
   });
   await runtime.loadScripts(options.scripts);
