@@ -407,6 +407,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
    * as a full probe. A selection change thus costs the newly selected meshes.
    */
   isReadyAfterOutlineChange(): boolean { return this.probe(true); }
+  /** Each mask probes its meshes ahead of its scan again: after a readiness invalidation. */
+  forgetCompilesAhead(): void { for (const record of this.masks) record.renderer.forgetCompilesAhead(); }
   private probe(skipProbedGroups: boolean): boolean {
     if (this.disposed) return false;
     this.sync();
@@ -421,7 +423,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       if (skipProbedGroups && record.probed === meshes) continue;
       const groupReady = record.objects.isReady();
       record.probed = groupReady ? meshes : undefined;
-      if (!groupReady) ready = false;
+      if (groupReady) record.renderer.forgetCompilesAhead(); else ready = false;
     }
     return ready;
   }

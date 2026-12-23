@@ -13,6 +13,7 @@ import type { SmartArray } from "@babylonjs/core/Misc/smartArray";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { AddClipPlaneUniforms, BindClipPlane, PrepareStringDefinesForClipPlanes } from "@babylonjs/core/Materials/clipPlaneMaterialHelper";
 import { BindBonesParameters, BindMorphTargetParameters, PrepareDefinesAndAttributesForMorphTargets, PushAttributesForInstances } from "@babylonjs/core/Materials/materialHelper.functions";
+import { readinessScanMeshes, requestCompilesAhead } from "./driver-compile";
 import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 import { outsideReadinessProbeScope } from "./readiness-scope";
 import { SHARED_OUTLINE_ATTRIBUTE, type SharedOutlineGroup, type SharedOutlineView } from "./shared-outline";
@@ -65,6 +66,8 @@ export class SharedOutlineMaskRenderer {
    */
   overSceneDepth = false;
   private currentEffect: Effect | undefined;
+  /** Meshes probed ahead of the readiness scan since the mask was last ready (`requestCompilesAhead`). */
+  private readonly requestedAhead = new Set<AbstractMesh>();
   // One callback for every submission; _processRendering invokes it synchronously.
   private readonly setInstanceWorld = (_instance: boolean, world: Matrix) => this.currentEffect!.setMatrix("world", world);
   private readonly compileFailure: EffectCompileFailure | undefined;
@@ -76,7 +79,10 @@ export class SharedOutlineMaskRenderer {
       // The renderer performs LOD selection after this callback. Check both the
       // source here and the actual LOD again before submission. Readiness
       // probes (preWarm) always revalidate and never let a draw skip its check.
-      return (mesh.subMeshes ?? []).every((subMesh) => this.ready(subMesh, !preWarm));
+      const ready = this.meshReady(mesh, !preWarm);
+      // The scan stops here, so the meshes after this one start their programs now, not one per probe of the Scene.
+      if (!ready && preWarm) this.requestRest(mesh);
+      return ready;
     };
     renderer.customRenderFunction = (opaque, tested, transparent, depthOnly) => {
       const engine = view.scene.getEngine();
@@ -94,6 +100,28 @@ export class SharedOutlineMaskRenderer {
         engine.setDepthBuffer(depth); engine.setDepthWrite(write);
       }
     };
+  }
+  /** Forget the meshes probed ahead, so the next scan probes them ahead again: once ready, or after an invalidation. */
+  forgetCompilesAhead(): void { this.requestedAhead.clear(); }
+  private meshReady(mesh: AbstractMesh, render: boolean): boolean {
+    return (mesh.subMeshes ?? []).every((subMesh) => this.ready(subMesh, render));
+  }
+  /**
+   * What the scan leaves behind the unready `head`: every outline variant (`acquireAuthoredOutlineVariant`), which the
+   * CPU builds asynchronously whatever the driver, and as many links as a parallel-compile driver takes ahead.
+   */
+  private requestRest(head: AbstractMesh): void {
+    const scene = this.view.scene, meshes = readinessScanMeshes(this.renderer, scene);
+    for (let index = meshes.indexOf(head); index < meshes.length; index++) {
+      const mesh = meshes[index]!;
+      if (mesh.isDisposed() || !mesh.isEnabled() || mesh.isBlocked || !mesh.isVisible || outsideReadinessProbeScope(mesh)) continue;
+      for (const subMesh of mesh.subMeshes ?? []) {
+        const source = this.source(subMesh);
+        if (source) this.program(subMesh, source);
+      }
+    }
+    requestCompilesAhead(scene.getEngine(), meshes, head, this.requestedAhead,
+      (mesh) => outsideReadinessProbeScope(mesh) || this.meshReady(mesh, false));
   }
   /** Drop removed geometry without recompiling or rebuilding unchanged programs. */
   prune(): void {
@@ -128,14 +156,8 @@ export class SharedOutlineMaskRenderer {
       mesh.instancedBuffers?.[SHARED_OUTLINE_ATTRIBUTE] !== undefined);
     return batch;
   }
-  /** `render` marks render-time validation, which the same pass's draw may reuse. */
-  private ready(subMesh: SubMesh, render: boolean): boolean {
-    const source = this.source(subMesh);
-    if (!source) return true;
-    const mesh = subMesh.getRenderingMesh();
-    this.view.owner.prepareRenderSource(mesh);
-    this.instances(subMesh);
-    const hardware = this.hardware;
+  /** The program record of `subMesh` drawing with `source`; a first one starts building the Material's outline variant. */
+  private program(subMesh: SubMesh, source: Material): MaskProgram {
     let program = this.programs.get(subMesh);
     if (program && program.source !== source) {
       this.retire(subMesh, program); this.programs.delete(subMesh); program = undefined;
@@ -146,6 +168,17 @@ export class SharedOutlineMaskRenderer {
       if (!variant && !reproducesOutlineCoverage(source)) warnGeometryCoverage(source);
       program = { source, variant }; this.programs.set(subMesh, program);
     }
+    return program;
+  }
+  /** `render` marks render-time validation, which the same pass's draw may reuse. */
+  private ready(subMesh: SubMesh, render: boolean): boolean {
+    const source = this.source(subMesh);
+    if (!source) return true;
+    const mesh = subMesh.getRenderingMesh();
+    this.view.owner.prepareRenderSource(mesh);
+    this.instances(subMesh);
+    const hardware = this.hardware;
+    const program = this.program(subMesh, source);
     // Any other validation, including a probe, invalidates the draw shortcut.
     program.readyRenderId = undefined;
     if (program.variant) {
@@ -316,6 +349,7 @@ export class SharedOutlineMaskRenderer {
   }
   dispose(): void {
     if (this.disposed) return; this.disposed = true;
+    this.requestedAhead.clear();
     const variants: AuthoredOutlineVariant[] = [];
     for (const [subMesh, program] of this.programs) {
       this.retireWrapper(subMesh, program);
