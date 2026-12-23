@@ -21,6 +21,7 @@ const port = vi.hoisted(() => ({
   status: vi.fn(),
   plans: vi.fn(),
   purchase: vi.fn(),
+  restore: vi.fn(),
   logOut: vi.fn(),
 }));
 
@@ -187,6 +188,36 @@ describe("useSubscriptionBilling", () => {
     expect(await within(dialog).findByRole("group", { name: "Billing Period" })).toBeTruthy();
     expect(port.status).toHaveBeenCalledTimes(2);
     expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("says why a purchase or restore failed and keeps the buttons working", async () => {
+    port.purchase.mockRejectedValueOnce(new Error("Your card was declined.")).mockResolvedValue(true);
+    port.restore.mockRejectedValueOnce(new Error("The store could not be reached."));
+    const dialog = await openSubscription();
+    await within(dialog).findByRole("group", { name: "Billing Period" });
+    const button = (name: string) => within(dialog).getByRole("button", { name });
+    const works = (name: string) => waitFor(() => expect(button(name)).toHaveProperty("disabled", false));
+
+    fireEvent.click(button("Subscribe"));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("Your card was declined.");
+    await works("Subscribe");
+    await works("Restore Purchases");
+    fireEvent.click(button("Restore Purchases"));
+    await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toBe("The store could not be reached."));
+
+    // The next try clears the message.
+    await works("Subscribe");
+    port.status.mockResolvedValue(entitlement({ managementUrl: "https://billing.example.test/ada" }));
+    fireEvent.click(button("Subscribe"));
+    await waitFor(() => expect(proCard(dialog)).toContain("Current Plan"));
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+
+    // A subscriber keeps Manage Billing after a failed restore.
+    await works("Restore Purchases");
+    port.restore.mockRejectedValueOnce(new Error("The store could not be reached."));
+    fireEvent.click(button("Restore Purchases"));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("The store could not be reached.");
+    await works("Manage Billing");
   });
 
   it("logs RevenueCat out and forgets the entitlement when the account signs out", async () => {

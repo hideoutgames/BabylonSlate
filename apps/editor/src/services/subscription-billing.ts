@@ -101,7 +101,10 @@ export function useSubscriptionBilling(
   const [plans, setPlans] = useState<SubscriptionPlan[] | null>(null);
   const [chosen, setChosen] = useState<SubscriptionPackageId>(MONTHLY_PACKAGE);
   const [busy, setBusy] = useState(false);
+  /** Why the plan and prices could not be loaded; billing is unavailable meanwhile. */
   const [error, setError] = useState<string | null>(null);
+  /** Why the last purchase or restore failed. */
+  const [actionError, setActionError] = useState<string | null>(null);
   // A slower lookup for a previous account must not land after a newer one.
   const latestRequest = useRef(0);
   const loading = useRef(false);
@@ -132,21 +135,23 @@ export function useSubscriptionBilling(
 
   const load = useCallback(() => {
     setError(null);
-    refresh().catch((cause: unknown) => setError(message(cause, "Billing could not be loaded.")));
+    return refresh().catch((cause: unknown) => setError(message(cause, "Billing could not be loaded.")));
   }, [refresh]);
 
   useEffect(() => {
     setEntitlement(null);
     setPlans(null);
     setChosen(MONTHLY_PACKAGE);
-    load();
+    setActionError(null);
+    void load();
   }, [load]);
 
   // Stable, so showing the page retries once instead of on every render.
   const failed = useRef(false);
   failed.current = error !== null || plans === null;
   const onShow = useCallback(() => {
-    if (!loading.current && failed.current) load();
+    setActionError(null);
+    if (!loading.current && failed.current) void load();
   }, [load]);
 
   // Signing out leaves RevenueCat bound to the previous customer until it logs out.
@@ -163,10 +168,9 @@ export function useSubscriptionBilling(
   const purchases = createPurchases();
   const run = (action: () => Promise<unknown>) => {
     setBusy(true);
-    setError(null);
+    setActionError(null);
     void action()
-      .then(refresh)
-      .catch((cause: unknown) => setError(message(cause, "The purchase did not go through.")))
+      .then(load, (cause: unknown) => setActionError(message(cause, "The purchase did not go through.")))
       .finally(() => setBusy(false));
   };
   const restore = purchases.restore?.bind(purchases);
@@ -177,6 +181,7 @@ export function useSubscriptionBilling(
   return {
     // Subscribers do not see Subscribe, so an offering without plans is no error for them.
     unavailableReason: error ?? (!subscribed && plans?.length === 0 ? NO_PLANS : null),
+    actionError,
     plans: plans?.map((plan) => ({
       id: plan.packageId,
       period: PLAN_PERIODS[plan.packageId],
