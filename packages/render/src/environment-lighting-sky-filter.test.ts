@@ -149,7 +149,8 @@ async function atmosphereView() {
   for (const actor of document.actors) for (const component of actor.components ?? [])
     if (component.classId === "SkyboxComponent") component.properties = { ...component.properties, clouds: 0 };
   handle.loadScene(document);
-  let now = 10_000, drawn = 0;
+  // From the real clock: the load above stamped the sky's first cube with it, and a clock behind that would hold the next.
+  let now = performance.now(), drawn = 0;
   vi.spyOn(performance, "now").mockImplementation(() => now);
   handle.scene.onAfterRenderObservable.add(() => { drawn++; });
   /** One display frame; whether it drew. */
