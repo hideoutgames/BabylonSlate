@@ -533,9 +533,29 @@ export function defaultEngineSettings(): EngineSettings {
   return engineSettingsSchema.parse({});
 }
 
+/**
+ * What a device stores: only the settings someone set there, by top-level key. Every other setting follows the defaults
+ * of the build that runs, so a new default reaches a device that never touched the setting. An object setting
+ * (`scalability`, `debuggerDefaults`) is stored whole from its first edit.
+ */
+export type StoredEngineSettings = Partial<EngineSettings>;
+
+/** The validated settings of a stored object, without the keys it does not hold. Throws when it is unreadable. */
+export function parseStoredEngineSettings(value: unknown): StoredEngineSettings {
+  const settings = engineSettingsSchema.parse(value);
+  const stored = value as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(settings).filter(([key]) => stored[key] !== undefined)) as StoredEngineSettings;
+}
+
 export interface AppSettingsStore {
+  /** Every setting: the stored ones over this build's defaults. */
   load(): Promise<EngineSettings>;
-  save(settings: EngineSettings): Promise<void>;
+  /** Replaces what is stored. Every key of `settings` counts as set. */
+  save(settings: StoredEngineSettings): Promise<void>;
+  /**
+   * Stores the settings `mutate` assigns or edits in place, also at a value equal to the default. Assigning `undefined`
+   * removes a setting, which then follows the default again (Reset).
+   */
   update(mutate: AppSettingsMutation): Promise<EngineSettings>;
 }
 
@@ -543,15 +563,33 @@ let settingsUpdateQueue: Promise<void> = Promise.resolve();
 
 /** Serialize latest-read, mutation, validation, and persistence across stores. */
 export function runSerializedAppSettingsUpdate(
-  load: () => Promise<EngineSettings>,
-  save: (settings: EngineSettings) => Promise<void>,
+  loadStored: () => Promise<StoredEngineSettings>,
+  save: (settings: StoredEngineSettings) => Promise<void>,
   mutate: AppSettingsMutation,
 ): Promise<EngineSettings> {
   const operation = settingsUpdateQueue.then(async () => {
-    const next = engineSettingsSchema.parse(await load());
-    mutate(next);
-    const validated = engineSettingsSchema.parse(next);
-    await save(validated);
+    const stored = await loadStored();
+    const next = engineSettingsSchema.parse(stored);
+    const before = new Map(Object.entries(next).map(([key, value]) => [key, JSON.stringify(value)]));
+    const edited = new Set<string>();
+    mutate(new Proxy(next, {
+      set(target, key, value) {
+        edited.add(String(key));
+        return Reflect.set(target, key, value);
+      },
+    }));
+    for (const [key, value] of Object.entries(next))
+      if (JSON.stringify(value) !== before.get(key)) edited.add(key);
+    const kept = parseStoredEngineSettings({
+      ...stored,
+      ...Object.fromEntries([...edited].map((key) => [key, next[key as keyof EngineSettings]])),
+    });
+    await save(kept);
+    // Removed settings stay as keys, so a listener that merges the change drops the old value of an optional one.
+    const validated: EngineSettings = {
+      ...Object.fromEntries([...edited].map((key) => [key, undefined])),
+      ...engineSettingsSchema.parse(kept),
+    };
     if (
       typeof globalThis.dispatchEvent === "function" &&
       typeof globalThis.CustomEvent === "function"

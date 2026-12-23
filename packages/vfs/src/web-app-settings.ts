@@ -1,9 +1,10 @@
 import {
-  defaultEngineSettings,
   engineSettingsSchema,
+  parseStoredEngineSettings,
   type AppSettingsStore,
   type AppSettingsMutation,
   type EngineSettings,
+  type StoredEngineSettings,
   runSerializedAppSettingsUpdate,
 } from "./app-settings";
 
@@ -17,26 +18,30 @@ const KEY = ENGINE_SETTINGS_STORAGE_KEY;
  */
 export class WebAppSettingsStore implements AppSettingsStore {
   /** The last save localStorage refused; newer than anything it holds. */
-  private unsaved: EngineSettings | null = null;
+  private unsaved: StoredEngineSettings | null = null;
   /** The settings this store last wrote to or read from localStorage. */
-  private lastKnown: EngineSettings | null = null;
+  private lastKnown: StoredEngineSettings | null = null;
 
   async load(): Promise<EngineSettings> {
+    return engineSettingsSchema.parse(await this.loadStored());
+  }
+
+  private async loadStored(): Promise<StoredEngineSettings> {
     if (this.unsaved) return this.unsaved;
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
-        this.lastKnown = engineSettingsSchema.parse(JSON.parse(raw));
+        this.lastKnown = parseStoredEngineSettings(JSON.parse(raw));
         return this.lastKnown;
       }
     } catch {
       /* fall back below */
     }
-    return this.lastKnown ?? defaultEngineSettings();
+    return this.lastKnown ?? {};
   }
 
-  async save(settings: EngineSettings): Promise<void> {
-    const parsed = engineSettingsSchema.parse(settings);
+  async save(settings: StoredEngineSettings): Promise<void> {
+    const parsed = parseStoredEngineSettings(settings);
     try {
       localStorage.setItem(KEY, JSON.stringify(parsed));
       this.unsaved = null;
@@ -48,7 +53,7 @@ export class WebAppSettingsStore implements AppSettingsStore {
 
   update(mutate: AppSettingsMutation): Promise<EngineSettings> {
     return runSerializedAppSettingsUpdate(
-      () => this.load(),
+      () => this.loadStored(),
       (settings) => this.save(settings),
       mutate,
     );

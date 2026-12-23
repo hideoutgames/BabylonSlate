@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
-import { defaultEngineSettings, type EngineSettings } from "@haptic/vfs";
+import { defaultEngineSettings, engineSettingsSchema, type EngineSettings } from "@haptic/vfs";
 import { KeybindSettings } from "./keybind-settings";
 
 afterEach(cleanup);
@@ -11,7 +11,7 @@ function Harness({
   onKeybinds = () => {},
 }: {
   initial?: EngineSettings["keybinds"];
-  onKeybinds?: (keybinds: EngineSettings["keybinds"]) => void;
+  onKeybinds?: (keybinds: EngineSettings["keybinds"] | undefined) => void;
 }) {
   const [settings, setSettings] = useState<EngineSettings>(() => ({
     ...defaultEngineSettings(),
@@ -21,8 +21,9 @@ function Harness({
     <KeybindSettings
       settings={settings}
       onChange={(patch) => {
-        if (patch.keybinds) onKeybinds(patch.keybinds);
-        setSettings((current) => ({ ...current, ...patch }));
+        if ("keybinds" in patch) onKeybinds(patch.keybinds);
+        // As the store does: a removed setting comes back as its default.
+        setSettings((current) => engineSettingsSchema.parse({ ...current, ...patch }));
       }}
     />
   );
@@ -155,7 +156,7 @@ describe("KeybindSettings", () => {
     expect(onKeybinds).toHaveBeenLastCalledWith({ "edit.delete": [] });
 
     fireEvent.click(view.getByTestId("keybinds-reset-all"));
-    expect(onKeybinds).toHaveBeenLastCalledWith({});
+    expect(onKeybinds).toHaveBeenLastCalledWith(undefined);
     expect(view.getByTestId("keybinds-reset-all")).toHaveProperty("disabled", true);
   });
 });
