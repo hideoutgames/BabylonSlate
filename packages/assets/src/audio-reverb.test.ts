@@ -99,7 +99,7 @@ describe("audio reverb chunk", () => {
       sizeY: 1,
       sizeZ: 1,
       bits,
-      faces: new Uint8Array(12), spaces: new Uint8Array(4),
+      faces: new Uint8Array(12),
     };
     const packed = encodeAudioReverbChunk({
       dryFallback: false,
@@ -148,10 +148,10 @@ describe("audio reverb chunk", () => {
       probes: [probe],
       occupancy: {
         originX: 0, originY: 0, originZ: 0, voxelX: 2, voxelY: 2, voxelZ: 2, sizeX: 4, sizeY: 1, sizeZ: 1,
-        bits: new Uint8Array([0b0110]), faces: new Uint8Array(12), spaces: new Uint8Array(4),
+        bits: new Uint8Array([0b0110]), faces: new Uint8Array(12),
       },
     });
-    const decoded = decodeAudioReverbChunk(packed.subarray(0, packed.byteLength - 16));
+    const decoded = decodeAudioReverbChunk(packed.subarray(0, packed.byteLength - 12));
     expect(decoded?.probes).toEqual([probe]);
     expect(decoded?.occupancy).toBeUndefined();
   });
@@ -279,9 +279,34 @@ describe("audio reverb bake", () => {
     for (const [x, z] of [[-90, 600], [-350, -330], [1900, 710], [700, 1590]] as const) expect([x, z, at(x, 170, z).wet < 0.3]).toEqual([x, z, true]);
   });
 
+  it("hears the ground under a bridge, a tree or a roof on posts as open, and beside a house in a large level", () => {
+    const under = reverbAt({ triangles: [...ground(4000), ...moved(shell(200, 2000, 200), 100, 0, 100), ...moved(shell(2800, 40, 400), 600, 1200, 1400)] });
+    for (const y of [120, 170, 195]) expect([y, under(2000, y, 1600).wet < 0.3]).toEqual([y, true]);
+    expect(reverbAt({ triangles: [...ground(3000), ...moved(shell(3000, 20, 3000), 0, 280, 0)] })(1530, 170, 1410).wet).toBeLessThan(0.3);
+    const house = reverbAt({ triangles: [...ground(10_000), ...moved(shell(1000, 370, 1000), 4000, 0, 4000)] });
+    for (const x of [3950, 3850, 3750]) expect([x, house(x, 170, 4500).wet < 0.3]).toEqual([x, true]);
+    expect(house(4500, 170, 4500).wet).toBeCloseTo(0.5, 6);
+  });
+
+  it("bakes a room turned off the axes as closed", () => {
+    for (const degrees of [15, 30, 45]) {
+      const cos = Math.cos(degrees * Math.PI / 180), sin = Math.sin(degrees * Math.PI / 180);
+      const turn = (x: number, z: number) => [1500 + (x - 300) * cos + (z - 300) * sin, 1500 - (x - 300) * sin + (z - 300) * cos] as const;
+      const room = shell(600, 300, 600).triangles.map((t) => {
+        const [ax, az] = turn(t.ax, t.az), [bx, bz] = turn(t.bx, t.bz), [cx, cz] = turn(t.cx, t.cz);
+        return { ...t, ax, az, bx, bz, cx, cz };
+      });
+      const at = reverbAt({ triangles: [...ground(3000), ...room] });
+      for (const [x, z] of [[300, 300], [150, 330], [420, 210]] as const) expect([degrees, x, at(turn(x, z)[0], 170, turn(x, z)[1]).wet]).toEqual([degrees, x, 0.5]);
+    }
+  });
+
   it("hears a slope under the open sky as open, and rooms without a roof", () => {
-    const slope = [{ ax: 0, ay: 0, az: 0, bx: 2000, by: 700, bz: 0, cx: 0, cy: 0, cz: 2000 }, { ax: 2000, ay: 700, az: 0, bx: 2000, by: 700, bz: 2000, cx: 0, cy: 0, cz: 2000 }];
-    expect(reverbAt({ triangles: slope })(1000, 520, 1000).wet).toBeLessThan(0.3);
+    for (const rise of [0.35, 1]) {
+      const top = 2000 * rise;
+      const slope = reverbAt({ triangles: [{ ax: 0, ay: 0, az: 0, bx: 2000, by: top, bz: 0, cx: 0, cy: 0, cz: 2000 }, { ax: 2000, ay: top, az: 0, bx: 2000, by: top, bz: 2000, cx: 0, cy: 0, cz: 2000 }] });
+      for (const x of [420, 770, 1000, 1390]) expect([rise, x, slope(x, x * rise + 170, 1000).wet < 0.3]).toEqual([rise, x, true]);
+    }
     const walls = [0, 385].flatMap((at) => [...moved(shell(15, 300, 400), at, 0, 0), ...moved(shell(400, 300, 15), 0, 0, at)]);
     expect(reverbAt({ triangles: [...ground(1000), ...walls] })(200, 170, 200).wet).toBeLessThan(0.3);
   });
@@ -364,6 +389,11 @@ describe("audio reverb bake", () => {
       const factor = await level([]);
       expect(factor([100, -400, 0], [200, 250, 0])).toBe(0.5);
       expect(factor([-1600, 100, 0], [-800, 100, 0])).toBe(0.5);
+    });
+
+    it("counts a thick wall once in a low level, whose cells are shorter", async () => {
+      const occupancy = decodeAudioReverbChunk(bakeAudioReverb({ triangles: [...ground(2000), ...moved(shell(80, 270, 2000), 900, 0, 0)] }))!.occupancy;
+      for (let x = 480; x <= 680; x += 40) expect([x, occlusionFactor({ x, y: 120, z: 700 }, { x: x + 700, y: 150, z: 930 }, occupancy)]).toEqual([x, 0.5]);
     });
 
     it("counts them however far outside the level the sound or the listener is", async () => {

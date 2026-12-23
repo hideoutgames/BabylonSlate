@@ -8,15 +8,12 @@ import {
   parametricReverbTopology,
 } from "./parametric-reverb";
 
-type MockParam = { value: number; setTargetAtTime: (value: number, start: number, glide: number) => void };
-/** A parameter that arrives at once, checking that a change glides to it. */
+/** A parameter holding what it was last told to reach, and whether it glides there. */
+type MockParam = { value: number; glides: boolean; setValueAtTime: (value: number, at: number) => void; setTargetAtTime: (value: number, at: number, glide: number) => void };
 const mockParam = (): MockParam => ({
-  value: 0,
-  setTargetAtTime(value, start, glide) {
-    expect(start).toBe(12);
-    expect(glide).toBeGreaterThan(0);
-    this.value = value;
-  },
+  value: 0, glides: false,
+  setValueAtTime(value) { this.value = value; this.glides = false; },
+  setTargetAtTime(value, _at, glide) { this.value = value; this.glides = glide > 0; },
 });
 
 type MockNode = {
@@ -145,6 +142,18 @@ describe("parametric reverb topology", () => {
     expect(filters.every((node) => node.frequency.value < 3000)).toBe(true);
     connected.dispose();
     expect(input.connections).toEqual([output]);
+  });
+
+  it("glides between two profiles, but opens and closes at once, so a short sound has its reverb", () => {
+    const { context, input, output, nodes } = mockAudioGraph();
+    const reverb = connectParametricReverb(context, input, output);
+    const wet = (input as unknown as MockNode).connections[0]!;
+    const steps = [0.5, 0.2, 0, 0.5].map((gain) => {
+      reverb.setProfile({ wet: gain, decay: gain, damping: gain });
+      const params = [wet.gain, ...nodes.filter((node) => node.kind === "filter").map((node) => node.frequency)];
+      return [wet.gain.value, ...new Set(params.map((param) => param.glides))];
+    });
+    expect(steps).toEqual([[0.5, false], [0.2, true], [0, false], [0.5, false]]);
   });
 
   it("adds no dry path, as the host already routes the send bus to the main mix", () => {

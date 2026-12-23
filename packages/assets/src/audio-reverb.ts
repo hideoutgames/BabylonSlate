@@ -56,12 +56,7 @@ export type AudioReverbOccupancy = {
    * beside a floor or wall in the same cell does not meet it.
    */
   faces: Uint8Array;
-  /** Per cell, one of `SPACE_SURFACE`, `SPACE_OPEN` and `SPACE_ENCLOSED`: which space around the listener the reverb is of. */
-  spaces: Uint8Array;
 };
-
-/** A cell a surface touches; an empty one reached from outside the grid; an empty one that surfaces close off from it. */
-const SPACE_SURFACE = 0, SPACE_OPEN = 1, SPACE_ENCLOSED = 2;
 
 export type AudioReverbField = {
   dryFallback: boolean;
@@ -119,8 +114,8 @@ function encodeOccupancy(occupancy: AudioReverbOccupancy): Uint8Array {
   const expectedBits = occupancyBitCount(sizeX, sizeY, sizeZ);
   const bits = new Uint8Array(expectedBits);
   bits.set(occupancy.bits.subarray(0, Math.min(occupancy.bits.length, expectedBits)));
-  const cells = sizeX * sizeY * sizeZ, faceBytes = cells * 3;
-  const bytes = new Uint8Array(OCCUPANCY_HEADER_BYTES + expectedBits + faceBytes + cells);
+  const faceBytes = sizeX * sizeY * sizeZ * 3;
+  const bytes = new Uint8Array(OCCUPANCY_HEADER_BYTES + expectedBits + faceBytes);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   view.setFloat64(0, occupancy.originX, true);
   view.setFloat64(8, occupancy.originY, true);
@@ -133,7 +128,6 @@ function encodeOccupancy(occupancy: AudioReverbOccupancy): Uint8Array {
   view.setUint16(52, sizeZ, true);
   bytes.set(bits, OCCUPANCY_HEADER_BYTES);
   bytes.set(occupancy.faces.subarray(0, faceBytes), OCCUPANCY_HEADER_BYTES + expectedBits);
-  bytes.set(occupancy.spaces.subarray(0, cells), OCCUPANCY_HEADER_BYTES + expectedBits + faceBytes);
   return bytes;
 }
 
@@ -153,8 +147,8 @@ function decodeOccupancy(
   }
   const expectedBits = occupancyBitCount(sizeX, sizeY, sizeZ);
   const facesAt = offset + OCCUPANCY_HEADER_BYTES + expectedBits;
-  const cells = sizeX * sizeY * sizeZ, spacesAt = facesAt + cells * 3;
-  if (bytes.byteLength < spacesAt + cells) {
+  const end = facesAt + sizeX * sizeY * sizeZ * 3;
+  if (bytes.byteLength < end) {
     return undefined;
   }
   return {
@@ -168,8 +162,7 @@ function decodeOccupancy(
     sizeY,
     sizeZ,
     bits: bytes.slice(offset + OCCUPANCY_HEADER_BYTES, facesAt),
-    faces: bytes.slice(facesAt, spacesAt),
-    spaces: bytes.slice(spacesAt, spacesAt + cells),
+    faces: bytes.slice(facesAt, end),
   };
 }
 
@@ -248,8 +241,10 @@ export function occlusionFactor(
     next[axis] = (cell[axis]! + (along > 0 ? 1 : 0) - at) / along;
     spacing[axis] = Math.abs(1 / along);
   }
-  // Both faces of one wall, or a face on the border of two cells, are one wall: closer together than half a cell.
-  const wallGap = Math.min(occupancy.voxelX, occupancy.voxelY, occupancy.voxelZ) / 2 /
+  // Both faces of one wall, or a face on the border of two cells, are one wall: closer together than half a cell. The
+  // shorter cells a low level has along one axis make no wall thinner.
+  const voxels = [occupancy.voxelX, occupancy.voxelY, occupancy.voxelZ];
+  const wallGap = Math.max(Math.min(...voxels), Math.min(AUDIO_VOXEL_SIZE, Math.max(...voxels))) / 2 /
     Math.hypot(listener.x - emitter.x, listener.y - emitter.y, listener.z - emitter.z);
   let walls = 0;
   let lastWall = Number.NEGATIVE_INFINITY;
@@ -537,7 +532,7 @@ type InternalGrid = AudioReverbOccupancyGrid & {
   voxelZ: number;
 };
 
-function occupancyFromGrid(grid: InternalGrid, exterior: Uint8Array): AudioReverbOccupancy {
+function occupancyFromGrid(grid: InternalGrid): AudioReverbOccupancy {
   const sizeX = Math.max(1, Math.floor(grid.sizeX));
   const sizeY = Math.max(1, Math.floor(grid.sizeY));
   const sizeZ = Math.max(1, Math.floor(grid.sizeZ));
@@ -560,7 +555,6 @@ function occupancyFromGrid(grid: InternalGrid, exterior: Uint8Array): AudioRever
     sizeZ,
     bits,
     faces: grid.faces,
-    spaces: Uint8Array.from(grid.occupied, (occupied, index) => (occupied ? SPACE_SURFACE : exterior[index] ? SPACE_OPEN : SPACE_ENCLOSED)),
   };
 }
 
@@ -940,14 +934,14 @@ export function bakeAudioReverb(geometry: AudioReverbGeometry): Uint8Array {
   }
   const grid = buildOccupancy(geometry);
   const exterior = floodExterior(grid);
-  // Every enclosed cell sounds the same (`listenerIsEnclosed`), so only the open ones need probes.
+  // Every closed room sounds the same (`listenerIsEnclosed`), so only the open cells need probes.
   const open: number[] = [];
   for (let i = 0; i < exterior.length; i += 1) if (exterior[i]) open.push(i);
   return encodeAudioReverbChunk({
     dryFallback: false,
     geometryHash,
     probes: subsampleCells(open, grid, exterior),
-    occupancy: occupancyFromGrid(grid, exterior),
+    occupancy: occupancyFromGrid(grid),
   });
 }
 
@@ -972,52 +966,56 @@ function blendProbeField(
   return (first * weightFirst + second * weightSecond) / (weightFirst + weightSecond);
 }
 
-/** How many cells around the listener's are searched for an empty one: past a wall's own cell on any side. */
-const SPACE_REACH = 2;
-
 /**
- * Whether the listener is in a space surfaces close off, as the nearest empty cell no surface hides from them is. In a
- * space too tight for an empty cell (an ordinary storey is two cells high), whether a ceiling is above them.
+ * Where the listener looks for the open: straight up first, then eight ways around them and eight halfway up, turned off
+ * the axes and diagonals that walls and their corners lie along.
  */
+const LOOK_DIRECTIONS: readonly (readonly [number, number, number])[] = [
+  [0, 1, 0],
+  ...[0, Math.PI / 4].flatMap((up) => Array.from({ length: 8 }, (_, index) => {
+    const around = 0.2 + up / 2 + (index * Math.PI) / 4;
+    return [Math.cos(around) * Math.cos(up), Math.sin(up), Math.sin(around) * Math.cos(up)] as const;
+  })),
+];
+
+/** The share of the ways that may still reach the open from a closed room: coarse cells lose the ends of some walls. */
+const ENCLOSED_OPEN_SHARE = 0.3;
+
+/** Whether the listener is in a closed room: something is over them, and few ways around them lead out of the level. */
 function listenerIsEnclosed(listener: { x: number; y: number; z: number }, occupancy: AudioReverbOccupancy): boolean {
   const { sizeX, sizeY, sizeZ, voxelX, voxelY, voxelZ, originX, originY, originZ } = occupancy;
-  const x = Math.floor((listener.x - originX) / voxelX), y = Math.floor((listener.y - originY) / voxelY), z = Math.floor((listener.z - originZ) / voxelZ);
-  /** The cell's index, or -1 outside the grid, where all is open. */
-  const cellAt = (ix: number, iy: number, iz: number) =>
-    ix < 0 || iy < 0 || iz < 0 || ix >= sizeX || iy >= sizeY || iz >= sizeZ ? -1 : ix + sizeX * (iy + sizeY * iz);
-  // On a slope the listener's own cell blocks every line that ends in it; one that starts there skips it.
-  const own = cellAt(x, y, z), onSlope = own >= 0 && ((occupancy.bits[own >> 3]! >> (own & 7)) & 1) === 1;
-  const covered = isCovered(listener, occupancy, x, y, z);
-  let nearest = Infinity, enclosed = covered;
-  for (let iz = z - SPACE_REACH; iz <= z + SPACE_REACH; iz += 1) for (let iy = y - SPACE_REACH; iy <= y + SPACE_REACH; iy += 1) {
-    for (let ix = x - SPACE_REACH; ix <= x + SPACE_REACH; ix += 1) {
-      const cell = cellAt(ix, iy, iz), space = cell < 0 ? SPACE_OPEN : occupancy.spaces[cell];
-      // Under a ceiling no line leads up into the open, though a wall that ends low in its cell seems to let one by.
-      if (space === SPACE_SURFACE || (space === SPACE_OPEN && covered && iy > y)) continue;
-      const center = { x: originX + (ix + 0.5) * voxelX, y: originY + (iy + 0.5) * voxelY, z: originZ + (iz + 0.5) * voxelZ };
-      const distance = Math.hypot(center.x - listener.x, center.y - listener.y, center.z - listener.z);
-      if (!(distance < nearest) || (onSlope ? occlusionFactor(listener, center, occupancy) : occlusionFactor(center, listener, occupancy)) > 0) continue;
-      nearest = distance;
-      enclosed = space === SPACE_ENCLOSED;
-    }
+  const dx = listener.x - originX, dy = listener.y - originY, dz = listener.z - originZ;
+  const x = Math.floor(dx / voxelX), y = Math.floor(dy / voxelY), z = Math.floor(dz / voxelZ);
+  // A line skips the cell it starts in, so it starts in the open and still meets a wall beside the listener. In a cell
+  // with a slanted surface, which every line into it meets, it starts at the listener.
+  const own = x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ ? -1 : x + sizeX * (y + sizeY * z);
+  const slanted = own >= 0 && ((occupancy.bits[own >> 3]! >> (own & 7)) & 1) === 1;
+  // On a slope the cells around are full of it, up to a cell above the listener: only a level ceiling is a room's.
+  if (slanted && !hasCeiling(occupancy, own, y, listener.y)) return false;
+  const reach = sizeX * voxelX + sizeY * voxelY + sizeZ * voxelZ + Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
+  let open = 0;
+  for (const [lookX, lookY, lookZ] of LOOK_DIRECTIONS) {
+    const far = { x: listener.x + lookX * reach, y: listener.y + lookY * reach, z: listener.z + lookZ * reach };
+    if ((slanted ? occlusionFactor(listener, far, occupancy) : occlusionFactor(far, listener, occupancy)) > 0) continue;
+    if (lookY === 1 && !slanted) return false;
+    open += 1;
   }
-  return enclosed;
+  return open <= LOOK_DIRECTIONS.length * ENCLOSED_OPEN_SHARE;
 }
 
-/** Whether a surface square to Y lies above the listener, in the cells over theirs. */
-function isCovered(listener: { y: number }, occupancy: AudioReverbOccupancy, x: number, y: number, z: number): boolean {
-  const { sizeX, sizeY, sizeZ, faces, originY, voxelY } = occupancy;
-  if (x < 0 || z < 0 || x >= sizeX || z >= sizeZ) return false;
-  for (let iy = Math.max(0, y); iy < sizeY; iy += 1) {
-    const face = faces[(x + sizeX * (iy + sizeY * z)) * 3 + 1]!;
-    if (face && originY + (iy + face / 256) * voxelY > listener.y) return true;
+/** Whether a surface square to Y lies above `height` in cell `own` (in row `row`) or in one over it. */
+function hasCeiling(occupancy: AudioReverbOccupancy, own: number, row: number, height: number): boolean {
+  const { sizeX, sizeY, originY, voxelY, faces } = occupancy;
+  for (let iy = row; iy < sizeY; iy += 1) {
+    const face = faces[(own + (iy - row) * sizeX) * 3 + 1]!;
+    if (face && originY + (iy + face / 256) * voxelY > height) return true;
   }
   return false;
 }
 
 /**
- * The reverb around the listener: a closed room's in an enclosed space, whatever its size, otherwise the inverse-distance
- * blend of the at most two nearest probes, which lie in the open.
+ * The reverb around the listener: a closed room's in one, whatever its size, otherwise the inverse-distance blend of the
+ * at most two nearest probes, which lie in the open.
  */
 export function interpolateAudioReverb(
   listener: { x: number; y: number; z: number },
