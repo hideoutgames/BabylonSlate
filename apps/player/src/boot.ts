@@ -911,7 +911,6 @@ function initializePlayer(
   };
   const renderSources = (sources: GameSourceContent) => {
     const prepared = packedContentFromGame(sources);
-    const fonts = packedFontCssStacks(sources.fontFamilies, manifest.globalFallback, manifest.defaultFontGuid, fontFallbacks, fontPixelSizes);
     return {
       assets: {
         textureBytes: sources.textureBytes, areaEmissions: sources.areaEmissions,
@@ -922,8 +921,8 @@ function initializePlayer(
         renderTargets: prepared.renderTargets, renderTargetTextures: prepared.renderTargetTextures,
         texturePixelSizes: prepared.texturePixelSizes, pixelsPerUnit: prepared.pixelsPerUnit,
         fontFacetypeBytes: sources.fontFacetypeBytes, fontMsdfJson: sources.fontMsdfJson, fontMsdfPng: sources.fontMsdfPng,
-        fontDefaultGuid: fonts.fontDefaultGuid, fontCssStack: fonts.fontCssStack, fontCssStackByGuid: fonts.fontCssStackByGuid,
-        fontPixelSize: fonts.fontPixelSize, fontPixelSizeByGuid: fonts.fontPixelSizeByGuid,
+        // Every Font's, not only the loaded ones': the newest owner's default stack wins in the renderer's source union.
+        ...fontCss,
       },
       materialDocuments: prepared.materialDocuments, materialFunctions: prepared.materialFunctions,
       audioLibrary: prepared.audioLibrary, particleLibrary: prepared.particleLibrary,
