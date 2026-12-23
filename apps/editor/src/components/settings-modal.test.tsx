@@ -700,7 +700,7 @@ describe("SettingsModal Engine Settings Scalability", () => {
   it("saves a preset to this device's Engine Settings at once, never to the project", async () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="engine" initialCategoryId="scalability" />);
     const overall = await screen.findByLabelText("Overall Quality");
-    expect(overall.textContent).toContain("High");
+    expect(overall.textContent).toContain("Medium");
     fireEvent.click(overall);
     const option = await screen.findByRole("option", { name: "Low" });
     fireEvent.pointerDown(option);

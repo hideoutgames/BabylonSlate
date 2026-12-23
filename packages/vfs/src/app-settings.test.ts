@@ -388,13 +388,13 @@ describe("app settings", () => {
     expect(parsed.recents[0]?.createdAt).toBe("2026-03-15T12:00:00.000Z");
   });
 
-  it("starts this device's Scalability at High in every group and keeps a saved choice through save and load", async () => {
-    const high = normalizeScalabilitySettings(undefined);
-    expect(defaultEngineSettings().scalability).toEqual(high);
-    expect(engineSettingsSchema.parse({ scalability: "broken" }).scalability).toEqual(high);
-    expect(QUALITY_GROUPS.map((group) => qualityGroupLabel(resolveRenderingQuality(high), group)))
-      .toEqual(QUALITY_GROUPS.map(() => "high"));
-    const low = applyScalabilityPatch(high, qualityPresetPatch("low"));
+  it("starts this device's Scalability at Medium in every group and keeps a saved choice through save and load", async () => {
+    const medium = normalizeScalabilitySettings(undefined);
+    expect(defaultEngineSettings().scalability).toEqual(medium);
+    expect(engineSettingsSchema.parse({ scalability: "broken" }).scalability).toEqual(medium);
+    expect(QUALITY_GROUPS.map((group) => qualityGroupLabel(resolveRenderingQuality(medium), group)))
+      .toEqual(QUALITY_GROUPS.map(() => "medium"));
+    const low = applyScalabilityPatch(medium, qualityPresetPatch("low"));
     const store = new MemoryAppSettingsStore();
     await store.save(engineSettingsSchema.parse({ ...defaultEngineSettings(), scalability: low }));
     const loaded = await store.load();
@@ -561,14 +561,11 @@ describe("stored app settings", () => {
     preferences.clear();
     electronFile = null;
   });
-  afterEach(() => vi.unstubAllGlobals());
 
   describe.each(Object.entries(stores))("%s", (_name, { create, read, write }) => {
-    it("keeps the saved setting and gives the rest the defaults of the build and device that load them", async () => {
+    it("keeps the saved setting and gives the rest the defaults of the build that loads them", async () => {
       await create().update((settings) => { settings.debugMode = true; });
       expect(JSON.parse(read()!)).toEqual({ debugMode: true });
-      // A phone's default Scalability is Medium where this test's desktop starts at High.
-      vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", maxTouchPoints: 5 });
       const loaded = await create().load();
       expect(loaded.debugMode).toBe(true);
       expect(loaded.scalability.quality.geometry.preset).toBe("medium");
@@ -640,23 +637,22 @@ describe("stored app settings", () => {
       expect(JSON.parse(read()!)).toEqual({ scalability: {
         quality: {
           water: { profile: "low", preset: "low" },
-          textures: { profile: "high", preset: "custom", anisotropy: 2 },
+          textures: { profile: "medium", preset: "custom", anisotropy: 2 },
         },
-        shadows: { profile: "high", preset: "custom", cascades: 2 },
+        shadows: { profile: "medium", preset: "custom", cascades: 2 },
       } });
       expect((await create().load()).scalability).toEqual(next.scalability);
-      expect(next.scalability.quality.textures).toEqual({ ...RENDER_QUALITY_PROFILES.high.textures, profile: "high", preset: "custom", anisotropy: 2 });
+      expect(next.scalability.quality.textures).toEqual({ ...RENDER_QUALITY_PROFILES.medium.textures, profile: "medium", preset: "custom", anisotropy: 2 });
       // Reset forgets a group; the others stay.
       await create().update((settings) => {
         const { quality } = settings.scalability;
         Object.assign(settings.scalability, { quality: { ...quality, water: undefined, textures: undefined }, shadows: settings.scalability.shadows });
       });
-      expect(JSON.parse(read()!)).toEqual({ scalability: { shadows: { profile: "high", preset: "custom", cascades: 2 } } });
+      expect(JSON.parse(read()!)).toEqual({ scalability: { shadows: { profile: "medium", preset: "custom", cascades: 2 } } });
     });
 
-    it("gives an untouched Scalability group and a Custom group's other fields to the device and its level", async () => {
+    it("gives an untouched Scalability group the default and a Custom group's other fields its level", async () => {
       write(JSON.stringify({ scalability: { quality: { geometry: { profile: "ultra", preset: "custom", autoLod: false } } } }));
-      vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", maxTouchPoints: 5 });
       const { quality, shadows } = (await create().load()).scalability;
       expect(quality.geometry).toMatchObject({ autoLod: false, lodDistanceScale: RENDER_QUALITY_PROFILES.ultra.geometry.lodDistanceScale, preset: "custom" });
       expect([quality.water.preset, shadows.preset]).toEqual(["medium", "medium"]);

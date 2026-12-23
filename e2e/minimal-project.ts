@@ -21,8 +21,8 @@ export async function openMinimalTestProject(
   const response = await page.goto("/__test_identity");
   expect(response?.ok()).toBe(true);
   const settings = defaultEngineSettings();
-  // Tests keep a light render workload instead of the device's High default, at full resolution: the Medium tier's
-  // Resolution Scale would resize every view the tests measure.
+  // Tests keep the lightest render workload at full resolution: the default Medium level's Resolution Scale would
+  // resize every view the tests measure.
   settings.scalability = options.scalability ?? {
     quality: normalizeRenderingQuality({ ...normalizeRenderingQuality(undefined), resolution: { scale: 1 } }),
     shadows: normalizeShadowScalabilitySettings(undefined),

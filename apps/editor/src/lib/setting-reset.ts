@@ -46,7 +46,7 @@ export function withoutField<T extends object>(value: T, field: keyof T): T {
   return { ...value, [field]: undefined };
 }
 
-/** A device's Scalability with `groups` left to the level the device starts at. */
+/** A device's Scalability with `groups` left to the level every device starts at. */
 export function withoutQualityGroups(settings: ScalabilitySettings, groups: readonly QualityGroup[]): ScalabilitySettings {
   return groups.reduce((edited, group) => group === "shadows"
     ? withoutField(edited, group)

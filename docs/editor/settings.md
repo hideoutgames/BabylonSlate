@@ -33,7 +33,7 @@ A setting you have changed from its default shows a **Reset** button beside its 
 - In **Project Settings**, the default is the value a new project of the same kind starts with.
 - In **Engine Settings**, this device stores only the settings you change. The others follow the defaults of the Haptic version you run, and **Reset** makes a setting follow them again.
 - A [Scalability](#scalability) group set to a level follows that level as later Haptic versions tune it. A **Custom** group keeps the values you changed, and its other values follow its level.
-- In **Scalability**, a setting inside a quality group goes back to its group's level, and a group goes back to the level this device starts at (**High**, or **Medium** on a phone or tablet).
+- In **Scalability**, a setting inside a quality group goes back to its group's level, and a group goes back to **Medium**, the level every device starts at.
 - Lists you fill in yourself, such as collision layers, and values without a default, such as **Startup Scene** or the project's version, have no **Reset**.
 
 ## Engine Settings pages
@@ -130,9 +130,9 @@ Haptic is built with open-source software. To read the licences, open **Manage A
 
 Scalability belongs to the device, not to the project: a fast desktop and a phone can each draw the same project at the level they can afford. The project decides methods and values that depend on its content; the device decides quality and cost. Change Scalability in **Engine Settings > Scalability**. Like other Engine Settings, it saves at once. Previews redraw with it straight away; Scene viewports update when you close **Engine Settings**, behind **Updating Rendering**, so you can keep changing settings without waiting.
 
-- A phone or tablet starts at **Medium** in every group, any other device at **High**.
+- Every device starts at **Medium** in every group. What you change is kept on this device.
 - Editor viewports, asset previews, **Play** and **Preview Build** use this device's Scalability. A Play session that is running keeps the values it started with; the next Play uses your change.
-- When you package a game, it starts with the Scalability of the device that packages it. On a phone or tablet, a group packaged above **Medium** starts at Medium; a **Custom** group keeps its values. Players and scripts can still change it while the game runs: see [Change quality from scripts](../graphics/index.md#change-quality-from-scripts).
+- When you package a game, it takes the Scalability of the device that packages it, and players start with that quality on every device, phones included: Medium, unless you changed it here. A computer whose **Overall Quality** already shows High packages at High until you set it to Medium here. Players and scripts can still change the quality while the game runs: see [Change quality from scripts](../graphics/index.md#change-quality-from-scripts).
 - A Scene can override **Shadows** in the Scene Inspector. Its overrides apply on top of this device's values, and on top of the project's for the shadow settings the project owns. See [Shadows](../graphics/shadows.md).
 
 What the project decides and what the device decides:
