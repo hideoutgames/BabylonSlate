@@ -149,7 +149,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     position: { x: 0, y: 0, z: 0 },
     rotation: { x: 0, y: 0, z: 0, w: 1 },
   };
-  /** The pose last written to a native body (`setBodyPoseBeforeStep`): embind reads it during the call and keeps nothing. */
+  /** The pose last written to a native body (`setBodyPoseBeforeStep`): the call reads it and keeps nothing. */
   private readonly nativePose: [HavokVec3, HavokQuat] = [[0, 0, 0], [0, 0, 0, 1]];
   private readonly targetQTransform: [HavokVec3, HavokQuat] = [
     [0, 0, 0],

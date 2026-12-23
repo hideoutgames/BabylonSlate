@@ -1,4 +1,4 @@
-import { overlayLayoutKey, overlayLayoutTraits, resolveOverlayLayout, storedOverlayVisibility, TEXT2D_LINE_WRAP_KEY, UI_CONTROL_2D_CLASS_IDS, type OverlayVisibility, type OverlayLayoutText, type OverlayLayoutTraits, type OverlaySafeAreaInsets, type VirtualizedItem, type OverlayLayoutEntry, type OverlayLayoutResult, type OverlayLayoutCanvas, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
+import { overlayLayoutKey, overlayLayoutTraits, overlayTextMeasuresAlike, resolveOverlayLayout, storedOverlayVisibility, TEXT2D_LINE_WRAP_KEY, UI_CONTROL_2D_CLASS_IDS, type OverlayVisibility, type OverlayLayoutText, type OverlayLayoutTraits, type OverlaySafeAreaInsets, type VirtualizedItem, type OverlayLayoutEntry, type OverlayLayoutResult, type OverlayLayoutCanvas, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
 import { Actor, ActorComponent } from "@haptic/object-model";
 import { samePlainData } from "./plain-data";
 import { hasLayerVisibility } from "./scene-layer-visibility";
@@ -13,6 +13,7 @@ type CachedPose = { authored: SerializedTransform; applied: SerializedTransform;
  * break), a UI control's or Painter's width and height, a Joystick's radius.
  */
 const FILL_KEYS = ["wrapWidth", "wrapHeight", TEXT2D_LINE_WRAP_KEY, "width", "height", "radius"] as const;
+const TEXT_CLASSES: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichTextComponent"]);
 const FILL_CLASSES: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "2DJoystickComponent", ...UI_CONTROL_2D_CLASS_IDS]);
 
 /** How a layer's text lays out: the layout fonts the session measured, and what texts draw beyond their variables. */
@@ -39,6 +40,8 @@ interface LayoutTree {
   traits: OverlayLayoutTraits | null;
   /** The keys of its entries. */
   keys: string[];
+  /** The wraps its layout measured each text at. */
+  textWraps: OverlayLayoutResult["textWraps"];
 }
 
 /** An entry to send, and the pose the layout gave its component. */
@@ -309,7 +312,7 @@ export class SceneLayerLayout {
       const source = this.read(record.actor, inputs), item = actorVirtualItem(record.actor);
       // Equal to what was laid out, so what was read now stands in for it; a write that put back a pose or size layout
       // read (a script's restores the design pose first) gets the laid-out one again.
-      if (record.laid && record.sameComponents() && samePlainData(source, record.source) && samePlainData(item, record.item)) restored.push(record);
+      if (record.laid && record.sameComponents() && samePlainData(item, record.item) && this.laysOutAlike(state, record, source, text?.layout)) restored.push(record);
       else dirty.add(record.root);
       if (source.parentId !== record.source.parentId) regroup = true;
       record.source = source;
@@ -363,6 +366,7 @@ export class SceneLayerLayout {
       });
       for (const { actor, laid } of tree.members) this.settle(actor, laid!, result.entries);
       tree.keys = [...result.entries.keys()];
+      tree.textWraps = result.textWraps;
       const transforms = new Map(result.actors.flatMap(actor => actor.components.map(c => [overlayLayoutKey(actor.id, c.id), c.transform] as const)));
       for (const [key, entry] of result.entries) {
         gone.delete(key);
@@ -396,6 +400,31 @@ export class SceneLayerLayout {
     return laid.length > 0 || gone.size > 0 ? { entries: state.entries } : null;
   }
   /**
+   * Whether an actor read as `source` lays out as it did: nothing of it changed, or only the words of texts that measure
+   * as the old ones did (`overlayTextMeasuresAlike`). Its laid-out copy then says the new words.
+   */
+  private laysOutAlike(state: LayerState, record: SceneLayerActorRecord, source: SerializedActor, text: OverlayLayoutText | undefined): boolean {
+    const old = record.source, words = new Map<number, unknown>();
+    if (source.components.length !== old.components.length) return false;
+    source.components.forEach((component, index) => {
+      const before = old.components[index]!.properties.text;
+      if (TEXT_CLASSES.has(component.classId) && component.properties.text !== before) words.set(index, before);
+    });
+    if (words.size === 0) return samePlainData(source, old);
+    const reworded = (actor: SerializedActor, wordsOf: (index: number) => unknown): SerializedActor => ({
+      ...actor, components: actor.components.map((component, index) => words.has(index)
+        ? { ...component, properties: { ...component.properties, text: wordsOf(index) } } : component),
+    });
+    if (!samePlainData(reworded(source, (index) => words.get(index)), old)) return false;
+    const wraps = state.trees.get(record.root)?.textWraps;
+    for (const index of words.keys()) {
+      const { id, classId, properties } = source.components[index]!;
+      if (!wraps || !overlayTextMeasuresAlike(old.components[index]!.properties, properties, classId, wraps.get(overlayLayoutKey(source.id, id)), { text })) return false;
+    }
+    record.laid = reworded(record.laid!, (index) => source.components[index]!.properties.text);
+    return true;
+  }
+  /**
    * Finds each actor's top-level actor again and groups the layer into its trees, in layout order; an actor that moved
    * to another tree marks both in `dirty`. A parent cycle, which has no top, makes the layer one tree. Returns the trees as they were.
    */
@@ -422,7 +451,9 @@ export class SceneLayerLayout {
       if (record.root !== root || !record.laid) { dirty.add(record.root); dirty.add(root); }
       record.root = root;
       let tree = state.trees.get(root);
-      if (!tree) state.trees.set(root, tree = { members: [], traits: before.get(root)?.traits ?? null, keys: before.get(root)?.keys ?? [] });
+      if (!tree) state.trees.set(root, tree = {
+        members: [], traits: before.get(root)?.traits ?? null, keys: before.get(root)?.keys ?? [], textWraps: before.get(root)?.textWraps ?? new Map(),
+      });
       tree.members.push(record);
     }
     return before;

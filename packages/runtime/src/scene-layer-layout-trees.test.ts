@@ -102,6 +102,14 @@ describe("Scene Layer layout by trees", () => {
         Object.assign(target.properties, written);
         for (const [name, value] of Object.entries(written)) owner.setVariable(name, value);
       }),
+      ...Array.from({ length: 3 }, () => () => { // New words alone, often as wide as the old: a clock, a score.
+        for (const entry of f.document) for (const target of entry.components) {
+          if (target.classId !== "2DTextComponent" || rng.nextFloat() < 0.5) continue;
+          const text = pick([() => String(100 + number(899)), () => `${number(9)}${number(9)} ${number(9)}`, () => `${number(9)} ${number(9)}${number(9)}`])();
+          target.properties.text = text;
+          f.actor(entry.id).components.find(({ guid }) => guid === target.id)!.setVariable("text", text);
+        }
+      }),
       () => { const entry = pick(f.document), target = component(`${entry.id}-${++serial}`); entry.components.push(target); f.attach(f.actor(entry.id), target); },
       () => { // A write the layout does not read, which must change nothing.
         f.actor(pick(f.document).id).setVariable("score", number(100));
@@ -186,6 +194,38 @@ describe("Scene Layer layout by trees", () => {
     expect(f.layout.takeChanges(LAYER)).toEqual({ laid: new Map(), removed: ["damage", "damage/damage-part"] });
     expect(revisions()).toEqual(before);
     expect(reads.flatMap((read) => read.mock.calls)).toEqual([]);
+  });
+
+  it("leaves a tree as it was when new words measure as the old did, at every width it was measured at", () => {
+    const f = layerFixture();
+    const row = { size: "auto" as const };
+    f.spawn(createActor("row", "Row", { classId: "SceneLayerActor", components: [{ id: "row-box", classId: "2DHorizontalBoxComponent", properties: { widthMode: "content", heightMode: "content" } }] }));
+    for (const id of ["score", "unit"]) f.spawn(createActor(id, id, { classId: "SceneLayerActor", parentId: "row", layoutSlot: row,
+      components: [{ id: `${id}-text`, classId: "2DTextComponent", properties: { text: id === "score" ? "100" : "points" } }] }));
+    // A text in a narrow cell, whose lines wrap there.
+    f.spawn(createActor("note", "Note", { classId: "SceneLayerActor", components: [{ id: "note-box", classId: "2DVerticalBoxComponent", properties: { width: 60, height: 300 } }] }));
+    f.spawn(createActor("words", "Words", { classId: "SceneLayerActor", parentId: "note", layoutSlot: { horizontalAlignment: "fill" },
+      components: [{ id: "words-text", classId: "2DTextComponent", properties: { text: "11 1111 1", size: 24 } }] }));
+    const say = (id: string, text: string) => {
+      f.actor(id).components[0]!.setVariable("text", text);
+      f.document.find((entry) => entry.id === id)!.components[0]!.properties.text = text;
+      f.layout.update(LAYER, sceneLayerActors(f.world, LAYER));
+      expect(Object.fromEntries(f.layout.entries(LAYER))).toEqual(Object.fromEntries(resolveOverlayLayout(f.document, { includeUnmanagedBounds: true }).entries));
+      return [...f.layout.takeChanges(LAYER).laid.keys()].sort();
+    };
+    const score = ["row", "row/row-box", "score", "score/score-text", "unit", "unit/unit-text"], note = ["note", "note/note-box", "words", "words/words-text"];
+    say("score", "100");
+    // Digits are equally wide: a score counts without its row being laid out.
+    expect(say("score", "257")).toEqual([]);
+    expect(say("score", "999")).toEqual([]);
+    expect(say("score", "1000")).toEqual(score);
+    expect(say("score", "1001")).toEqual([]);
+    // As wide on one line, and as high in its cell.
+    expect(say("words", "22 2222 2")).toEqual([]);
+    // As wide on one line, but broken into other lines there.
+    expect(say("words", "2 22 2222")).toEqual(note);
+    // The words are kept too: saying the old ones again is a change like any other.
+    expect(say("words", "11 1111 1")).toEqual(note);
   });
 
   it("reports an actor again once it draws from another render slot", () => {
