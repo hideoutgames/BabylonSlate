@@ -38,7 +38,7 @@ const part = (id: string, classId: string, properties: Record<string, unknown> =
 /** A script as the compiler ships one: exports that read and write through `ctx`. */
 const script = (classId: string, source: string, events: string[], extra: Partial<CompiledScript> = {}): CompiledScript => ({
   assetGuid: `${classId}.class`, classId, parentClassId: "Actor", source, anchors: [],
-  entryPoints: events.map((event) => ({ name: event, event, isAsync: false })), ...extra,
+  entryPoints: events.map((event) => ({ name: event, event, isAsync: false, ...(event === "onTick" ? {} : { anyComponent: true }) })), ...extra,
 });
 const grid = (index: number, columns: number, spacing: number): [number, number] =>
   [(index % columns - columns / 2) * spacing, (Math.floor(index / columns) - columns / 2) * spacing];

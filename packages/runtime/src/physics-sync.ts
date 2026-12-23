@@ -3,10 +3,12 @@ import { componentColliderPhysicsId } from "./physics-collider-id";
 import { STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
   multiplyQuat,
+  normalizePhysicsPoseInto,
   parseRigidBodyProperties,
   rotateQuatVec,
   type CharacterMovementResult,
   type ColliderDesc,
+  type BodyPlacement,
   type Occluder2DShape,
   colliderShapeOutline2D,
   transformOutlines2D,
@@ -28,7 +30,7 @@ import {
   physicsWorldTransforms,
 } from "./physics-preparation";
 import { PhysicsConstraintSync, type UnjoinedConstraint } from "./physics-constraint-sync";
-import { copyTransformInto, type ActorTransformMap } from "./actor-world-transform";
+import { actorParentGuid, copyTransformInto, type ActorTransformMap } from "./actor-world-transform";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import {
   MOVEMENT_BODY_PROPERTIES,
@@ -50,6 +52,14 @@ import type { SpriteClipPlayback, SpriteContent, TileContent } from "./physics-s
 export type PhysicsPoseTracker = Pick<PhysicsInterpolation, "track" | "copyTruePose">;
 
 export { actorLocalPhysicsTransform } from "./physics-readback";
+
+/** A scripted move whose native body has yet to follow (`PhysicsWorldSync.deferPlacement`). */
+interface PendingPlacement extends BodyPlacement {
+  actorId: string;
+  options: TeleportOptions | undefined;
+  /** The actor's `transformRevision` as of the move: unchanged, its transform is still the pose. */
+  revision: number;
+}
 
 /**
  * Keeps `@haptic/physics` bodies in sync with World actors that carry
@@ -167,6 +177,19 @@ export class PhysicsWorldSync {
   /** The Water Buoyancy owner list `buoyantActors` last read, and its set. */
   private buoyantOwners: readonly Actor[] | null = null;
   private buoyantOwnerSet: ReadonlySet<Actor> = new Set();
+  /**
+   * Moves scripts made of kinematic and static bodies that no query or step has asked about yet, in write order: a body
+   * several nodes move in one tick, or one nothing looks at before the step, is placed natively once
+   * (`flushPlacements`). Everything that reads or writes the backend flushes them first.
+   */
+  private readonly placements = new Map<Actor, PendingPlacement>();
+  private readonly placementPool: PendingPlacement[] = [];
+  private readonly placementBatch: PendingPlacement[] = [];
+  /** Actors a flush placed since the last pass, by the transform revision placed: that pass has nothing left to do for them. */
+  private readonly placed = new Map<Actor, number>();
+  private readonly placementCheck: PhysicsTransform = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } };
+  /** The world scale each actor's colliders were last published at, by actor guid. */
+  private readonly publishedScales = new Map<string, Vec3>();
   // Built once in the constructor, after the options their hosts read.
   private readonly colliders: PhysicsColliderSets;
   private readonly classifier: PhysicsBodyClassifier;
@@ -199,6 +222,9 @@ export class PhysicsWorldSync {
         // A chain ancestor from another layer still releases its composed pose.
         !this.worldTransforms.has(actor.guid)
       ) return;
+      // Its body stands where its last move put it until the next pass retires it.
+      this.flushPlacements();
+      this.placed.delete(actor);
       // A restarted Scene's actors have the same guids, and their collision is on.
       if (this.collisionOff.delete(actor.guid)) this.invalidateChannels();
       this.destroyedActors.add(actor);
@@ -389,6 +415,7 @@ export class PhysicsWorldSync {
   }
 
   getBackend(): PhysicsBackend {
+    this.flushPlacements();
     return this.backend;
   }
 
@@ -399,6 +426,7 @@ export class PhysicsWorldSync {
 
   /** Capture native center-of-mass motion before replacing the actor's body. */
   getActorVelocity(actor: Actor) {
+    this.flushPlacements();
     if (this.bodyOwnerByActor.get(actor.guid) !== actor) return null;
     const bodyId = this.bodyByActor.get(actor.guid);
     return bodyId ? this.backend.getBodyVelocity(bodyId) : null;
@@ -477,6 +505,7 @@ export class PhysicsWorldSync {
 
   /** An articulated ragdoll replaces the actor's ordinary body and colliders. */
   suppressActorBody(actor: Actor, suppressed: boolean): void {
+    this.flushPlacements();
     this.invalidateChannels();
     this.dirtyStructure.add(actor);
     this.markDescendantsDirty(actor.guid, this.dirtyStructure);
@@ -534,6 +563,9 @@ export class PhysicsWorldSync {
   dispose(): void {
     this.unsubscribeWorld?.();
     this.unsubscribeWorld = null;
+    this.placements.clear();
+    this.placed.clear();
+    this.publishedScales.clear();
     this.constraints.dispose();
     this.backend.dispose();
     this.bodyByActor.clear();
@@ -583,6 +615,7 @@ export class PhysicsWorldSync {
 
   /** Ensure every physics-bearing actor has backend bodies (idempotent). */
   syncFromWorld(world: World): void {
+    this.flushPlacements();
     this.bindWorld(world);
     if (this.needsFullSync) {
       this.runFullSync();
@@ -590,6 +623,84 @@ export class PhysicsWorldSync {
     }
     this.syncDirty(world);
   }
+
+  /**
+   * Queue a script's move of `actor`'s kinematic or static body instead of placing it natively at once, or false where
+   * placing it may change more than its pose: an actor under a parent (its chain is composed as of the write), one whose
+   * colliders, scale or membership changed since they were published, a Movement or scripted character, a dynamic body.
+   * The pose is the one the write left, whatever moves the actor before the flush; an invalid one throws here, in the
+   * script that wrote it.
+   */
+  private deferPlacement(actor: Actor, options: TeleportOptions | undefined): boolean {
+    const actorId = actor.guid;
+    if (this.needsFullSync || this.bodyOwnerByActor.get(actorId) !== actor) return false;
+    const motion = this.appliedBodyProperties.get(actorId)?.value.motionType;
+    if (motion !== "kinematic" && motion !== "static") return false;
+    const { transform } = actor, { scale } = transform, published = this.publishedScales.get(actorId);
+    if (
+      !published || published.x !== scale.x || published.y !== scale.y || published.z !== scale.z ||
+      actorParentGuid(actor) !== null || this.dirtyStructure.has(actor) || this.dirtyProperties.has(actor) ||
+      this.hosting.isHosted(actorId) || this.suppressedActors.has(actor) ||
+      this.movementControllerDescriptors.has(actorId) || this.characterByActor.has(actorId) ||
+      // Display interpolation still shows it between two steps: its transform is not where physics has it.
+      this.interpolation?.copyTruePose(actor, this.truePose)
+    ) return false;
+    normalizePhysicsPoseInto(transform, this.placementCheck);
+    let placement = this.placements.get(actor);
+    // Bodies return to the world in the order of their last writes.
+    if (placement) this.placements.delete(actor);
+    else placement = this.placementPool.pop() ??
+      { actorId, bodyId: "", options, revision: 0, transform: { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } } };
+    placement.actorId = actorId;
+    placement.bodyId = this.bodyByActor.get(actorId)!;
+    placement.options = options;
+    placement.revision = actor.transformRevision;
+    physicsPoseInto(transform, placement.transform);
+    this.placements.set(actor, placement);
+    return true;
+  }
+
+  /** Place every queued move's native body (`placements`), leaving each as `teleportActor` followed by a pass would. */
+  private flushPlacements(): void {
+    if (this.placements.size === 0) return;
+    const batch = this.placementBatch;
+    batch.length = 0;
+    for (const [actor, placement] of this.placements) {
+      batch.push(placement);
+      const { actorId } = placement;
+      if (this.bodyByActor.get(actorId) !== placement.bodyId) { placement.bodyId = ""; continue; }
+      this.placed.set(actor, placement.revision);
+      if (!this.isStaticBody(actorId)) {
+        this.recordKinematicTargetWritten(actorId, placement.transform);
+        // At rest at its target: the pass has no second one to send.
+        this.kinematicTargets.get(actorId)!.settleTicks = 0;
+        continue;
+      }
+      // Rewriting a static body's unchanged pose would only refresh native membership and trigger pairs.
+      const descriptor = physicsPoseDescriptor(placement.transform);
+      if (sameDescriptor(this.staticPoses.get(actorId), descriptor)) placement.bodyId = "";
+      else this.staticPoses.set(actorId, descriptor);
+    }
+    this.placements.clear();
+    try {
+      if (this.backend.placeBodies) this.backend.placeBodies(batch);
+      else {
+        for (const { actorId, bodyId, transform, options } of batch) {
+          if (!bodyId) continue;
+          this.backend.teleportBody(bodyId, transform, options);
+          if (!this.isStaticBody(actorId)) this.backend.setBodyTargetTransform(bodyId, transform);
+        }
+      }
+    } finally {
+      for (const placement of batch) this.placementPool.push(placement);
+      batch.length = 0;
+    }
+  }
+
+  /** A pass has nothing to do for an actor its last flush placed where it still is, its colliders and membership untouched. */
+  private readonly standsPlaced = (actor: Actor): boolean =>
+    this.placed.get(actor) === actor.transformRevision && !this.dirtyStructure.has(actor) && !this.dirtyProperties.has(actor) &&
+    this.hosting.hostedChildren(actor.guid) === undefined;
 
   private runFullSync(): void {
     const candidates = this.candidateActors();
@@ -641,6 +752,7 @@ export class PhysicsWorldSync {
   }
 
   private clearDirty(): void {
+    this.placed.clear();
     this.dirtyStructure.clear();
     this.dirtyTransforms.clear();
     this.dirtyProperties.clear();
@@ -712,6 +824,7 @@ export class PhysicsWorldSync {
       }
       this.syncConstraints(this.passWorldScale);
       this.passStale = false;
+      if (this.placed.size > 0) this.placed.clear();
       return;
     }
 
@@ -726,7 +839,7 @@ export class PhysicsWorldSync {
 
     try {
       this.dirtyStructure.forEach(this.considerDirty);
-      this.dirtyTransforms.forEach(this.considerDirty);
+      this.dirtyTransforms.forEach(this.considerMoved);
       this.dirtyProperties.forEach(this.considerDirty);
 
       for (const destroyed of this.destroyedActors) {
@@ -883,6 +996,15 @@ export class PhysicsWorldSync {
     this.dirtyAffected.add(actor);
   };
 
+  private readonly considerMoved = (actor: Actor): void => {
+    if (this.placed.size > 0 && !actor.destroyed && this.standsPlaced(actor)) {
+      // Unparented, so its transform is its world pose.
+      this.storePassPose(actor.transform, actor.guid);
+      return;
+    }
+    this.considerDirty(actor);
+  };
+
   /** Whether `actor` owns, hosts or is hosted by a body here, or owns a live physics component of this world. */
   private participates(actor: Actor): boolean {
     return (
@@ -930,6 +1052,7 @@ export class PhysicsWorldSync {
    * including ones whose ragdolls changed meanwhile, wait for the next step.
    */
   syncActor(actor: Actor, world: World): void {
+    this.flushPlacements();
     this.bindWorld(world);
     if (world.findActor(actor.guid) !== actor) return;
     const source =
@@ -1396,6 +1519,7 @@ export class PhysicsWorldSync {
     this.bodyOwnerByActor.delete(actorId);
     this.contactReporting.delete(actorId);
     this.staticPoses.delete(actorId);
+    this.publishedScales.delete(actorId);
     this.appliedBodyProperties.delete(actorId);
     this.characterByActor.delete(actorId);
     this.movementControllerDescriptors.delete(actorId);
@@ -1415,6 +1539,7 @@ export class PhysicsWorldSync {
   step(dt: number, world: World, time = 0, gravity = STANDARD_GRAVITY, beforeStep?: () => unknown): void {
     this.syncFromWorld(world);
     const recompose = beforeStep !== undefined && beforeStep() !== false;
+    this.flushPlacements();
     if (this.backend.idle) {
       if (this.forcedReadback.size) this.forcedReadback.clear();
       return;
@@ -1464,10 +1589,12 @@ export class PhysicsWorldSync {
   }
 
   lineTrace(start: Vec3, end: Vec3, options?: LineTraceOptions & { channel?: string }) {
+    this.flushPlacements();
     return this.backend.lineTrace(start, end, this.channels.options(options));
   }
 
   sphereOverlap(center: Vec3, radius: number, options?: LineTraceOptions & { channel?: string }) {
+    this.flushPlacements();
     return this.backend.sphereOverlap(center, radius, this.channels.options(options));
   }
 
@@ -1477,10 +1604,12 @@ export class PhysicsWorldSync {
     end: PhysicsTransform,
     options?: LineTraceOptions & { channel?: string },
   ) {
+    this.flushPlacements();
     return this.backend.shapeSweep(shape, start, end, this.channels.options(options));
   }
 
   addImpulse(actorId: string, impulse: Vec3, strength?: number): void {
+    this.flushPlacements();
     const bodyId = this.bodyByActor.get(actorId);
     // Dropped like an impulse at a point, so a non-finite input cannot corrupt the body's velocity and pose.
     // A 2D impulse may omit z.
@@ -1494,6 +1623,7 @@ export class PhysicsWorldSync {
    * overlap nothing and no query finds them; its body keeps simulating. Republished at once.
    */
   setActorCollisionEnabled(actor: Actor, enabled: boolean): void {
+    this.flushPlacements();
     if (enabled ? !this.collisionOff.delete(actor.guid) : this.collisionOff.has(actor.guid)) return;
     if (!enabled) this.collisionOff.add(actor.guid);
     this.invalidateChannels();
@@ -1517,18 +1647,21 @@ export class PhysicsWorldSync {
 
   /** World-space velocity at the actor's body's center of mass (angular in radians/second); null without a body. */
   actorBodyVelocity(actorId: string) {
+    this.flushPlacements();
     const bodyId = this.bodyByActor.get(actorId);
     return bodyId ? this.backend.getBodyVelocity(bodyId) : null;
   }
 
   /** Replace a dynamic body's world angular velocity, in radians/second. */
   setActorAngularVelocity(actorId: string, velocity: Vec3): void {
+    this.flushPlacements();
     const bodyId = this.bodyByActor.get(actorId);
     if (bodyId && [velocity.x, velocity.y, velocity.z].every(Number.isFinite)) this.backend.setBodyAngularVelocity(bodyId, velocity);
   }
 
   /** A world impulse at a world point; dropped unless every component is finite. */
   addImpulseAtPoint(actorId: string, impulse: Vec3, point: Vec3): void {
+    this.flushPlacements();
     const bodyId = this.bodyByActor.get(actorId);
     if (!bodyId || ![impulse.x, impulse.y, impulse.z, point.x, point.y, point.z].every(Number.isFinite)) return;
     this.backend.addImpulseAtPoint(bodyId, impulse, point);
@@ -1536,12 +1669,14 @@ export class PhysicsWorldSync {
 
   /** Steering updates velocity through physics without replacing its pose. */
   setActorLinearVelocity(actorId: string, velocity: Partial<Vec3>): void {
+    this.flushPlacements();
     const bodyId = this.bodyByActor.get(actorId);
     if (bodyId) this.backend.setBodyLinearVelocity(bodyId, velocity);
   }
 
   /**
-   * Explicit authored pose writes are visible to the next synchronous query.
+   * Explicit authored pose writes are visible to the next synchronous query: at once, or for a body that only moves
+   * (`deferPlacement`) when something first asks the backend.
    * Scripts and inspector writes may run before the next fixed tick and can
    * also change a parent, so the pose is resolved now, from the actor's own
    * ancestor chain only. An actor that neither owns nor can create a body
@@ -1553,6 +1688,8 @@ export class PhysicsWorldSync {
     if (actor.destroyed || !this.actorFilter(actor)) return;
     this.bindWorld(world);
     if (world.findActor(actor.guid) !== actor) return;
+    if (this.deferPlacement(actor, options)) return;
+    this.flushPlacements();
     if (
       this.bodyOwnerByActor.has(actor.guid) &&
       this.bodyOwnerByActor.get(actor.guid) !== actor
@@ -1596,6 +1733,7 @@ export class PhysicsWorldSync {
 
   /** Apply mid-Play RigidBody / Collider inspector knobs to the live backend. */
   applyComponent(component: ActorComponent): void {
+    this.flushPlacements();
     const owner = component.owner;
     if (!owner || owner.destroyed || component.destroyed) return;
     if (!owner.components.includes(component) || !this.actorFilter(owner)) return;
@@ -1639,6 +1777,7 @@ export class PhysicsWorldSync {
     offset?: number,
   ): void {
     this.passStale = true;
+    this.flushPlacements();
     if (actor.destroyed || !this.actorFilter(actor)) return;
     const owner = this.bodyOwnerByActor.get(actor.guid);
     if (owner && owner !== actor) return;
@@ -1699,6 +1838,7 @@ export class PhysicsWorldSync {
     if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) || !Number.isFinite(dt) || dt <= 0) return null;
     const drive = this.classifier.movementDrive(actor);
     if (drive?.dynamic !== false) return null;
+    this.flushPlacements();
     const owner = this.bodyOwnerByActor.get(actor.guid);
     if (owner && owner !== actor) return null;
     // Motors run as `step`'s hook after its pre-step composition and reuse that
@@ -1758,6 +1898,7 @@ export class PhysicsWorldSync {
   movementBody(actor: Actor, props: MovementProperties, probeGround = true): { velocity: Vec3; ground: Vec3 | null } | null {
     if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) ||
       this.classifier.movementDrive(actor)?.dynamic !== true) return null;
+    this.flushPlacements();
     const bodyId = this.bodyByActor.get(actor.guid);
     if (!bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor) return { velocity: { x: 0, y: 0, z: 0 }, ground: null };
     if (this.backend.readBodyLinearVelocity) {
@@ -1908,6 +2049,9 @@ export class PhysicsWorldSync {
     // A hosted actor's own body keeps only its triggers.
     const triggersOnly = this.hosting.isHosted(actor.guid);
     this.colliders.publish(actor, bodyId, world, drive, hosted, triggersOnly);
+    const { scale } = world, published = this.publishedScales.get(actor.guid);
+    if (published) { published.x = scale.x; published.y = scale.y; published.z = scale.z; }
+    else this.publishedScales.set(actor.guid, { x: scale.x, y: scale.y, z: scale.z });
   }
 }
 

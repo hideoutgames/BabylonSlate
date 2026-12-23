@@ -17,6 +17,9 @@ export type PhysicsTransform = {
 /** Teleports preserve both velocities unless the caller explicitly resets them. */
 export type TeleportOptions = { velocity?: "preserve" | "reset" };
 
+/** Where `PhysicsBackend.placeBodies` puts one kinematic or static body. */
+export type BodyPlacement = { bodyId: string; transform: PhysicsTransform };
+
 /** Constraint anchors and frames are local to their respective rigid bodies. */
 export type ConstraintBase = {
   id: string;
