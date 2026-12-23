@@ -724,6 +724,15 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     };
   }, [sessionOwner]);
 
+  /** Play or Simulation ended because a Scene viewport did not release: nothing can run until a reload, so say why. */
+  const showViewportNotReleased = useCallback((mode: GameSessionTicket["mode"], error: unknown) => {
+    const title = mode === "simulate" ? "Simulation Failed" : "Play Failed";
+    const reason = `A Scene Viewport was not released. Reload the editor before starting another session. ${error instanceof Error ? error.message : String(error)}`;
+    appendLog(`${title}: ${reason}`);
+    setPrepareState(null);
+    setPlayFailure({ title, reason });
+  }, [appendLog]);
+
   /**
    * Preview Build always, and Play when it does not keep them (`keepEditorViewsForPlay`: Drop Editor World During
    * Simulation and Play, a lost context), release every open Scene viewport's authoring Scene, as such a Simulation
@@ -744,10 +753,14 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       await sessionOwner.awaitCurrent(ticket, release);
       return true;
     } catch (error) {
-      if (sessionOwner.isCurrent(ticket)) sessionOwner.fail(ticket, error, true);
+      if (sessionOwner.isCurrent(ticket)) {
+        sessionOwner.fail(ticket, error, true);
+        // Preview Build says so in its own dialog.
+        if (ticket.mode === "play") showViewportNotReleased(ticket.mode, error);
+      }
       return false;
     }
-  }, [sessionOwner]);
+  }, [sessionOwner, showViewportNotReleased]);
   /** The release a Play preparation started beside its content (`requestPlay`), which its launch then awaits. */
   const playViewportReleaseRef = useRef<{ ticket: GameSessionTicket; released: Promise<boolean> } | null>(null);
 
@@ -1115,7 +1128,11 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         markPlayBootPhase("contentPreparedMs");
         launchPlay({ injectFixtureThrow: inject, scripts: nextScripts });
       } catch (error) {
-        if (!sessionOwner.isCurrent(ticket)) return;
+        if (!sessionOwner.isCurrent(ticket)) {
+          // `suspendAuthoring` ended the Simulation itself, where Play's release has already said why.
+          if (simulating && sessionOwner.owns(ticket) && sessionOwner.getSnapshot().quarantined) showViewportNotReleased(ticket.mode, error);
+          return;
+        }
         const failure = `${simulating ? "Simulation" : "Play"} preparation failed`;
         const assets = playRequiredAssetErrorOf(error);
         if (assets) {
@@ -1153,6 +1170,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       appSettings.dropEditorWorldDuringPlay,
       releasePlaySources,
       releaseSceneViewports,
+      showViewportNotReleased,
       engineRef,
       setDiagnostics,
       loadSaveGameDefinition,

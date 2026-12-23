@@ -27,6 +27,7 @@ import {
   mergeDebugConsoleTranscript,
   type DebugConsoleTranscriptEntry,
 } from "../lib/debug-console-transcript";
+import { useFollowOutput } from "../lib/use-follow-output";
 import { IconActionButton } from "./icon-action-button";
 import { PlayToolPanel } from "./play-tool-panel";
 
@@ -122,9 +123,7 @@ export function DebugConsole({
 }: DebugConsoleProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const transcriptEndRef = useRef<HTMLDivElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
-  const followOutputRef = useRef(true);
   const commandIdRef = useRef(0);
   const executingRef = useRef(false);
   const busyNoticeRef = useRef(false);
@@ -181,12 +180,8 @@ export function DebugConsole({
   }, [transcript]);
   const shown = useMemo(() => transcript.filter((entry) => matchesFilter(entry, filter)), [filter, transcript]);
 
-  // Suggestions take room from the output, so the last lines stay in view above them.
   const suggesting = suggestions.length > 0;
-  useEffect(() => {
-    if (open && followOutputRef.current)
-      transcriptEndRef.current?.scrollIntoView?.({ block: "end" });
-  }, [shown, suggesting, open]);
+  const { endRef: transcriptEndRef, follow: followOutput } = useFollowOutput(shown);
   useEffect(() => {
     suggestionsRef.current
       ?.querySelector('[aria-selected="true"]')
@@ -205,7 +200,7 @@ export function DebugConsole({
     busyNoticeRef.current = false;
     setExecuting(true);
     const id = commandIdRef.current++;
-    followOutputRef.current = true;
+    followOutput();
     setEntries((previous) =>
       [
         ...previous,
@@ -382,15 +377,7 @@ export function DebugConsole({
         </IconActionButton>
       </>}
     >
-      <ScrollArea
-        className="min-h-0 flex-1 border-t border-border"
-        // The inner viewport scrolls and scroll does not bubble; capture it here.
-        onScrollCapture={(event) => {
-          const viewport = event.target as HTMLElement;
-          followOutputRef.current =
-            viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 48;
-        }}
-      >
+      <ScrollArea className="min-h-0 flex-1 border-t border-border">
         <div
           ref={bodyRef}
           tabIndex={-1}

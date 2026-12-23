@@ -277,7 +277,7 @@ Print, Assert and Draw Debug nodes are **Development Only** by default: release 
 
 ## After Play
 
-Errors and warnings from the session appear in the **Output Log** window. When Play, Simulate or Preview Build stops after errors or warnings, the **Preview Session Report** opens at the top right of the editor (centered on a phone). It lists the entries under the asset that reported each one; the groups start collapsed.
+Errors and warnings from the session appear in the **Output Log** window, which stays on its newest line until you scroll up; scroll back to the end to follow it again. When Play, Simulate or Preview Build stops after errors or warnings, the **Preview Session Report** opens at the top right of the editor (centered on a phone). It lists the entries under the asset that reported each one; the groups start collapsed.
 
 - Select an entry to open the asset that caused it. A Class opens at the node, including a node inside a function, and a behaviour tree opens at the node.
 - When something a script loads while the game runs cannot be prepared, such as a Scene Layer it creates or a Class it spawns, the entry names what was loaded and why, for example `Scene Layer "HUD" could not be created: Class "Widget" does not compile. Widget no longer has the function Appear.` It sits under the asset that does not compile and opens at the node with the error. Each further compile error in that load gets its own entry at its own node.

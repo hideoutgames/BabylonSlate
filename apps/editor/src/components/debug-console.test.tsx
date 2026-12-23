@@ -225,10 +225,10 @@ describe("DebugConsole", () => {
     ).toBe("quality resolution high");
   });
 
-  it("stops following new output after the user scrolls back", () => {
-    const scrollIntoView = vi.fn();
-    const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollIntoView;
+  it("opens on the newest line and follows new output until the user scrolls back, and again at the end", () => {
+    const height = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
+    let scrollHeight = 1000;
+    Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get: () => scrollHeight });
     try {
       const props = {
         open: true,
@@ -239,18 +239,23 @@ describe("DebugConsole", () => {
       const line = (id: number) => ({ id, timestamp: id, severity: "log", message: `Line ${id}` });
       const view = render(<DebugConsole {...props} logs={[line(1)]} />);
       const viewport = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
-      Object.defineProperties(viewport, {
-        scrollHeight: { configurable: true, value: 1000 },
-        clientHeight: { configurable: true, value: 200 },
-        scrollTop: { configurable: true, value: 0 },
-      });
+      Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 200 });
+      expect(viewport.scrollTop).toBe(1000);
+
+      viewport.scrollTop = 300;
       fireEvent.scroll(viewport);
-      scrollIntoView.mockClear();
+      scrollHeight = 1100;
       view.rerender(<DebugConsole {...props} logs={[line(1), line(2)]} />);
       expect(screen.getByTestId("debug-console-transcript").textContent).toContain("Line 2");
-      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(viewport.scrollTop).toBe(300);
+
+      viewport.scrollTop = 900;
+      fireEvent.scroll(viewport);
+      scrollHeight = 1200;
+      view.rerender(<DebugConsole {...props} logs={[line(1), line(2), line(3)]} />);
+      expect(viewport.scrollTop).toBe(1200);
     } finally {
-      Element.prototype.scrollIntoView = original;
+      Object.defineProperty(Element.prototype, "scrollHeight", height);
     }
   });
 
