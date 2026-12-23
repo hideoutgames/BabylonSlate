@@ -4581,6 +4581,21 @@ describe("Play createEngine view", () => {
     expect(handle.scene.clearColor.a).toBe(1);
   });
 
+  it("asks for a frame of a paused game once its graphics context is restored: the canvas came back empty", () => {
+    const engine = sharedEngine();
+    const { handle } = playHandle(engine);
+    const requested = () => handle.renderDiagnostics().frameAdmission!.pausedFrameRequested;
+    engine.onContextLostObservable.notifyObservers(engine);
+    engine.onContextRestoredObservable.notifyObservers(engine);
+    // A running game draws its next frame anyway.
+    expect(requested()).toBe(false);
+    handle.setGameTimePaused(true);
+    engine.onContextLostObservable.notifyObservers(engine);
+    expect(requested()).toBe(false);
+    engine.onContextRestoredObservable.notifyObservers(engine);
+    expect(requested()).toBe(true);
+  });
+
   it("keeps the scaling level across a WebGL context restore", () => {
     const engine = sharedEngine();
     const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;

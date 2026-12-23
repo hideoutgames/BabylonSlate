@@ -3368,7 +3368,9 @@ function initializeEngine(
     // Babylon rebuilds retained textures/material effects before notifying.
     // Releasing the shared cache here destroys those newly restored resources
     // and leaves other live clients holding disposed wrappers.
-    scheduler.invalidate("manual");
+    // The restored canvas is empty, and a paused game draws only what is asked for.
+    if (gameTimePaused) scheduler.requestPausedFrame();
+    else scheduler.invalidate("manual");
   });
   onRollback(() => engine.onContextRestoredObservable.remove(contextRestoredObserver));
 
