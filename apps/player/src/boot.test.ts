@@ -4,7 +4,7 @@ import { createActor, createText2DComponent, createDefaultWaterDefinition, creat
   normalizeRenderSettings,
 } from "@haptic/core";
 import { encodePackedAudioAsset } from "@haptic/assets";
-import { exportGame } from "@haptic/exporter";
+import { exportGame, packedSourceControls } from "@haptic/exporter";
 import * as rendering from "@haptic/render";
 import * as runtimes from "@haptic/runtime";
 import type { BridgeHostMessage, BridgeWorkerMessage, GameFrameSource } from "@haptic/bridge";
@@ -583,6 +583,26 @@ describe("player startup and Stop ownership", () => {
     expect(load?.assetCatalog).toEqual([
       { guid: "world", name: "World", type: "Scene", path: "assets/Levels/World.scene.hasset", dependencies: [], requiredDependencies: ["water"] },
     ]);
+  });
+
+  it("starts the game with every catalog a later source refresh sends, Timeline Clips to create included", async () => {
+    const { canvas } = await fixture();
+    const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+    const packed = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "world", scripts: [],
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), assets: [
+        { guid: "world", type: "Scene", sceneGuid: "world", name: "World", requiredDependencies: ["swing"], bytes: encode({ ...createDefaultScene(), actors: [] }) },
+        { guid: "swing", type: "TimelineClip3D", sceneGuid: "world", name: "Door Swing", requiredDependencies: [], bytes: encode({ timelineAsset: "story", length: 2, proxies: [], eventTracks: [] }) },
+      ] });
+    if (!packed.ok) throw new Error(packed.error);
+    const game = await loadGameFromFiles(packed.value.files);
+    sessions.push(startPlayer({ game, canvas }));
+    const load = TestWorker.instances[0]!.messages.flatMap((message) =>
+      message.channel === "control" && message.payload.type === "load" ? [message.payload] : [])[0]!;
+    // What Create Timeline Clip finds in Begin Play and On Init, before any other source loads.
+    expect(load.timelineClipAssets).toMatchObject([{ guid: "swing", type: "TimelineClip3D", name: "Door Swing", payload: { timelineAsset: "story", length: 2 } }]);
+    const refresh = packedSourceControls(game).find((control) => control.type === "loadSceneContent")!;
+    const catalogs = Object.keys(refresh).filter((key) => key !== "assetGuids");
+    expect(Object.keys(load)).toEqual(expect.arrayContaining(catalogs));
   });
 
   it("holds Scene Layers for the layout fonts it measures after the load, and answers the worker's glyph requests", async () => {
