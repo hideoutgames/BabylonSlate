@@ -13,7 +13,7 @@ The Project Browser status bar names the default location for your platform.
 | Mac, Windows and Linux | **Projects Folder** | A folder inside the app's data folder. |
 | Web | **Browser Storage** | Kept by this browser on this device. Clearing the browser's site data removes it. |
 
-Projects in default storage reopen from the Project Browser without asking for a folder. If a listed project's files were deleted outside Haptic, opening it says that its files are missing; Haptic does not make a new empty project in its place. If a project's `project.json` can't be read, opening it says why and leaves the project closed, so another tab or window can open it once it's fixed.
+Every project in default storage has a card in the Project Browser and reopens from it without asking for a folder. That includes one you haven't opened on this device yet, such as a project folder you copied into **Projects** in the Files app, and one whose first opening failed. If a listed project's files were deleted outside Haptic, opening it says that its files are missing; Haptic does not make a new empty project in its place. If a project's `project.json` can't be read, opening it says why and leaves the project closed, so another tab or window can open it once it's fixed.
 
 If you delete or move a project's folder while it's open, saving fails and names the missing folder; Haptic doesn't make the folder again. Put the folder back where it was, or close the project.
 
@@ -48,7 +48,7 @@ In the iPad, iPhone, Android and desktop apps you can keep a project anywhere yo
 - **New project:** in **New Project**, open **Options** and set **Location** to **Choose Folder**. You pick the folder when you choose **Create**. Pick an empty folder.
 - **Existing project:** in the Project Browser, choose **Open** and pick the project's folder (the one containing `project.json`).
 
-The project is edited in place; Haptic does not copy it. It stays in the Project Browser list, and Haptic remembers its access to the folder.
+The project is edited in place; Haptic does not copy it. It stays in the Project Browser list, and Haptic remembers its access to the folder. The list keeps the 20 projects in folders you chose that you opened most recently; to list an older one again, choose **Open** and pick its folder.
 
 On the web, **Open** offers **Import Folder** and **Import ZIP** instead. Both copy the project into browser storage; the original stays as it was.
 

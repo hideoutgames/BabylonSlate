@@ -74,10 +74,16 @@ export function useProjectList({
 
   const refreshProjectList = useCallback(async () => {
     const fromStorage = await projectService.listProjects();
-    const settings = await settingsStore.load();
-    setListedProjects(
-      await withRecentProjectCovers(await ensureDerived(), listedProjectsFromRecents(settings.recents, fromStorage)),
-    );
+    const { recents } = await settingsStore.load();
+    // App storage has no other way in, so every project there is listed, opened from here before or not.
+    const recentIds = new Set(recents.map((recent) => recent.id));
+    const unopened = await Promise.all(fromStorage
+      .filter((project) => project.tier !== "external" && !recentIds.has(project.id))
+      .map((project) => projectService.describeStoredProject(project)));
+    setListedProjects(await withRecentProjectCovers(await ensureDerived(), [
+      ...listedProjectsFromRecents(recents, fromStorage),
+      ...unopened.filter((project) => project !== null),
+    ]));
     setNeedsReconnect(await projectService.needsReconnect());
   }, [ensureDerived, projectService, settingsStore]);
 

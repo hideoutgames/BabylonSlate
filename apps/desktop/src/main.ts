@@ -467,6 +467,8 @@ async function registerIpc(): Promise<void> {
     return watchOpened(event, await storage.openAbsoluteFolder(target, folder.name, folder.tier));
   });
   handle("project:list", async event => projects(event).listProjects());
+  handle("project:readStoredManifest", async (event, handle) =>
+    projects(event).readStoredManifest(handle as ProjectFolderHandle));
   handle("project:delete", async (event, handle) =>
     deleteDesktopProject(projectStorage, event.sender.id, projects(event), handle as ProjectFolderHandle));
   handle("project:release", async event => {

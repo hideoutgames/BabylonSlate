@@ -102,6 +102,11 @@ export class ElectronStorageAdapter implements ProjectStorage {
     return callMain(() => bridge.listProjects());
   }
 
+  async readStoredManifest(handle: ProjectFolderHandle): Promise<string> {
+    const bridge = this.requireBridge();
+    return callMain(() => bridge.readStoredManifest(handle), PROJECT_FILE);
+  }
+
   /** Main's refusal (open in another window, a locked file) reaches the Homepage as its own message. */
   async deleteProject(handle: ProjectFolderHandle): Promise<void> {
     const bridge = this.requireBridge();
@@ -203,6 +208,7 @@ function libraryProjectBridge(folder: LibraryFolder, library: ElectronLibraryBri
     commitRelocation: projectOnly,
     openKnownFolder: projectOnly,
     listProjects: projectOnly,
+    readStoredManifest: projectOnly,
     deleteProject: projectOnly,
     openDocumentsProject: async (name) => {
       if (name !== folder) return projectOnly();

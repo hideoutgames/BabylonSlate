@@ -141,7 +141,7 @@ import {
   type CreateProjectOptions,
   type StepProgress,
 } from "../lib/create-project";
-import type { UpdateListedProjectOptions } from "../lib/listed-projects";
+import { listedProjectFromManifest, type ListedProject, type UpdateListedProjectOptions } from "../lib/listed-projects";
 import { throwIfCancelled } from "@haptic/source-control";
 import { sameRepository } from "../lib/source-control-mode";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry, requireClassGraphPayload } from "./graph-validation";
@@ -886,6 +886,22 @@ export class ProjectService {
 
   async listProjects(): Promise<ProjectFolderHandle[]> {
     return (await this.storage.listProjects()).filter((folder) => !isAppOwnedFolder(folder.name));
+  }
+
+  /**
+   * A project in the app's own storage as the Homepage lists it without a recent, read from its `project.json`; one
+   * that cannot be read is listed under its folder name, and opening it says why. Null for a folder that holds no
+   * `project.json`: it is no project, and its card would offer to delete it.
+   */
+  async describeStoredProject(handle: ProjectFolderHandle): Promise<ListedProject | null> {
+    if (!this.storage.readStoredManifest) return null;
+    try {
+      return listedProjectFromManifest(handle, await this.storage.readStoredManifest(handle));
+    } catch (error) {
+      if (isStorageNotFound(error)) return null;
+      console.warn(`[editor] Could not read the project "${handle.name}"`, error);
+      return { ...handle, label: handle.name };
+    }
   }
 
   /** Permanently deletes a project in the app's own storage; chosen folders are never deleted. */

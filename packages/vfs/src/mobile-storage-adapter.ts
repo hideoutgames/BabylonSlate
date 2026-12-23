@@ -75,6 +75,12 @@ export class MobileStorageAdapter implements ProjectStorage {
     return [...docs, ...ext];
   }
 
+  /** App storage projects only: a chosen folder is read once it is opened. */
+  async readStoredManifest(handle: ProjectFolderHandle): Promise<string> {
+    await this.init();
+    return this.documents.readStoredManifest(handle);
+  }
+
   /** Deletes a project in app storage; a chosen folder is never deleted. */
   async deleteProject(handle: ProjectFolderHandle): Promise<void> {
     await this.init();

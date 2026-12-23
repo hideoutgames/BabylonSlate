@@ -429,7 +429,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     "memory:stats": 0, "updates:status": 0, "updates:restart": 0, "settings:read": 0, "settings:write": 1, "secrets:get": 1, "secrets:set": 2, "secrets:delete": 1, "secrets:persistent": 0,
     "account-secrets:get": 1, "account-secrets:set": 2, "account-secrets:delete": 1,
     "lfs:fetch": 1, "files:transfer": 2, "files:cancel": 1, "auth:open-browser": 2, "project:pickFolder": 0, "project:pickRelocation": 0, "project:commitRelocation": 0, "project:openDocuments": 1, "project:openKnown": 1,
-    "project:list": 0, "project:delete": 1, "project:release": 0, "project:readBinary": 1, "project:readBinaryRange": 4,
+    "project:list": 0, "project:readStoredManifest": 1, "project:delete": 1, "project:release": 0, "project:readBinary": 1, "project:readBinaryRange": 4,
     "project:writeBinary": 3, "project:exists": 1, "project:readdir": 1, "project:listStagedWrites": 1, "project:mkdir": 2,
     "project:remove": 1, "project:stat": 1, "project:openPath": 1, "file:save": 2, "game-shell:runtime": 2, "game-shell:mac-identities": 0, "game-shell:package-mac": 1,
     "game-shell:android-settings": 1, "game-shell:package-android": 1, "game-shell:ios-toolchain": 0, "game-shell:package-ios": 1,
@@ -530,13 +530,13 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     requireValue(args[0].length > 0 && !/[\\/:<>"|?*]/.test(args[0]) && ![".", ".."].includes(args[0]));
     requireValue(![...args[0]].some(character => character.charCodeAt(0) < 32));
     requireValue(args[1] instanceof ArrayBuffer && args[1].byteLength <= MAX_IPC_BYTES);
-  } else if (channel === "project:openKnown" || channel === "project:delete") {
+  } else if (channel === "project:openKnown" || channel === "project:delete" || channel === "project:readStoredManifest") {
     requireValue(args[0] && typeof args[0] === "object");
     const handle = args[0] as Record<string, unknown>;
     text(handle.id, 4096);
     text(handle.name, 200);
     validateIpcArguments("project:openDocuments", [handle.name]);
-    // Only a Projects Folder project can be deleted; picked folders never are.
+    // Only a Projects Folder project can be deleted, or read without opening it; picked folders never are.
     requireValue(handle.tier === "documents" || (channel === "project:openKnown" && handle.tier === "external"));
   } else if (channel === "auth:open-browser") {
     text(args[0], 8192);

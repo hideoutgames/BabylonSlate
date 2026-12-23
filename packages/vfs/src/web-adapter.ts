@@ -1,6 +1,6 @@
 import { checkStorageRevision, checkWriteRevision, rethrowStorageReadFailure, StorageReadCounter, validateStorageRange } from "./storage-range";
 import { listenForProjectCloseRequests, notifyProjectTaken, ProjectTakenError, projectSessionLockName } from "./project-close-request";
-import { isStorageNotFound, ProjectOpenElsewhereError, SourceRevisionChangedError, StorageNotFoundError } from "@haptic/core";
+import { isStorageNotFound, PROJECT_FILE, ProjectOpenElsewhereError, SourceRevisionChangedError, StorageNotFoundError } from "@haptic/core";
 import type {
   DirEntry,
   FileStat,
@@ -300,6 +300,16 @@ export class OpfsStorageAdapter implements ProjectStorage {
       name: p.name,
       tier: "opfs" as const,
     }));
+  }
+
+  /** A read needs no session lock, so a project another tab has open is read as well. */
+  async readStoredManifest(handle: ProjectFolderHandle): Promise<string> {
+    if (handle.tier !== "opfs") throw new Error(`OPFS adapter cannot read tier ${handle.tier}`);
+    try {
+      return new TextDecoder().decode(await this.files.readBinary(await directoryName(handle.id), PROJECT_FILE));
+    } catch (error) {
+      throw error instanceof OpfsFailure ? storageError(error, handle) : error;
+    }
   }
 
   /** Only a project this adapter bound, and so holds the session lock of: a new tab starts with none. */

@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectFolderHandle } from "@haptic/core";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
-import type { ProjectService } from "../services/project-service";
+import { ProjectService } from "../services/project-service";
 import { useProjectList } from "./use-project-list";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { createEmptyProject, type ProjectStorage } from "@haptic/core";
@@ -39,6 +39,7 @@ describe("useProjectList removeListedProject", () => {
     const deleteListedProject = vi.fn(async () => {});
     const projectService = {
       listProjects: vi.fn(async () => PROJECTS.filter((project) => project.tier !== "external")),
+      describeStoredProject: vi.fn(async () => null),
       needsReconnect: vi.fn(async () => false),
       deleteListedProject,
     } as unknown as ProjectService;
@@ -49,6 +50,38 @@ describe("useProjectList removeListedProject", () => {
     expect(deleteListedProject).toHaveBeenCalledTimes(deletes);
     if (deletes) expect(deleteListedProject).toHaveBeenCalledWith(handle);
     expect((await settingsStore.load()).recents.map((recent) => recent.id)).toEqual(remaining);
+  });
+
+  it("lists every project in app storage, one never opened from here by its project.json, but no folder that is not a project", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    const never = await storage.openDocumentsProject("Cloned");
+    await storage.writeText("project.json", JSON.stringify({ metadata: { name: "My Clone" } }));
+    const damaged = await storage.openDocumentsProject("Damaged");
+    await storage.writeText("project.json", "{ not json");
+    await storage.openDocumentsProject("Backups");
+    await storage.writeText("notes.txt", "not a project");
+    const opened = await storage.openDocumentsProject("Opened");
+    await storage.writeText("project.json", "{}");
+    await storage.releaseFolder();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const settingsStore = new MemoryAppSettingsStore();
+    await settingsStore.update((settings) => {
+      settings.recents = [{ id: opened.id, name: "Opened Before", tier: "documents", lastOpenedAt: "2026-11-06T00:00:00.000Z", bookmark: null }];
+    });
+    const projectService = new ProjectService(storage);
+    const { result } = renderHook(() => useProjectList({ projectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+
+    await act(() => result.current.refreshProjectList());
+    expect(result.current.listedProjects.map((project) => [project.id, project.label])).toEqual([
+      [opened.id, "Opened Before"], [never.id, "My Clone"], [damaged.id, "Damaged"],
+    ]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+
+    // Its card deletes it, which frees its name.
+    await act(() => result.current.actions.removeListedProject(never));
+    expect(result.current.listedProjects.map((project) => project.id)).toEqual([opened.id, damaged.id]);
+    expect((await storage.listProjects()).map((project) => project.name)).not.toContain("Cloned");
   });
 
   it("keeps the recent when deleting fails, so the card stays for another try", async () => {
@@ -74,6 +107,7 @@ describe("useProjectList recent pictures", () => {
     const handle = PROJECTS[0]!;
     const projectService = {
       listProjects: vi.fn(async () => [handle]),
+      describeStoredProject: vi.fn(async () => null),
       needsReconnect: vi.fn(async () => false),
       deleteListedProject: vi.fn(async () => {}),
     } as unknown as ProjectService;
@@ -102,6 +136,7 @@ describe("useProjectList recent pictures", () => {
     const settingsStore = new MemoryAppSettingsStore();
     const projectService = {
       listProjects: vi.fn(async () => [handle]),
+      describeStoredProject: vi.fn(async () => null),
       needsReconnect: vi.fn(async () => false),
       deleteListedProject: vi.fn(async () => {}),
     } as unknown as ProjectService;
