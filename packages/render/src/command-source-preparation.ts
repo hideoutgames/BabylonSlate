@@ -223,7 +223,8 @@ export class CommandSourcePreparation {
       const request = this.queue[index]!;
       if (request.controller.signal.aborted) { this.queue.splice(index, 1); continue; }
       const load = this.shared.get(request.representationKey);
-      if (load) {
+      // A load its last requester cancelled only winds down: a new one replaces it.
+      if (load && !load.controller.signal.aborted) {
         // Its sources are loading or held already: join without a loader call of its own.
         this.queue.splice(index, 1);
         this.join(load, request);

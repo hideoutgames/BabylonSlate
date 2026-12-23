@@ -280,6 +280,66 @@ describe("cold command source preparation", () => {
     preparation.dispose();
   });
 
+  it("loads again for an asset requested while the load its last requester cancelled is still winding down", async () => {
+    // One loader per call: it settles only when told to, as a storage read that notices its abort late does.
+    const calls: Array<{ signal: AbortSignal; load: ReturnType<typeof deferred<() => void>> }> = [];
+    const errors: string[] = [];
+    const applied: number[] = [];
+    let released = 0;
+    const preparation = new CommandSourcePreparation({ onError: (error) => errors.push(error.message) });
+    preparation.setLoader((_guids, { signal }) => { const load = deferred<() => void>(); calls.push({ signal, load }); return load.promise; });
+    const apply = (command: CommandMessage) => { if (command.type === "assignMesh") applied.push(command.slotId); };
+    const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    preparation.receive(mesh("model"), apply);
+    preparation.receive({ type: "despawn", slotId: 7, actorGuid: "actor" }, apply);
+    preparation.receive({ ...mesh("model"), slotId: 8 }, apply);
+    expect(calls.map(({ signal }) => signal.aborted)).toEqual([true, false]);
+    calls[0]!.load.reject(new Error("aborted"));
+    await settled();
+    // The load that wound down leaves its replacement shared.
+    preparation.receive({ ...mesh("model"), slotId: 9 }, apply);
+    expect(calls).toHaveLength(2);
+    calls[1]!.load.resolve(() => { released++; });
+    await preparation.whenReady();
+    expect(applied).toEqual([8, 9]);
+    expect(errors).toEqual([]);
+
+    // Dropping every holder releases it once, and a cancelled load that still resolves releases its own.
+    for (const slotId of [8, 9]) preparation.receive({ type: "despawn", slotId, actorGuid: `actor-${slotId}` }, apply);
+    expect(released).toBe(1);
+    preparation.receive({ ...mesh("model"), slotId: 10 }, apply);
+    preparation.receive({ type: "despawn", slotId: 10, actorGuid: "actor-10" }, apply);
+    preparation.receive({ ...mesh("model"), slotId: 11 }, apply);
+    let late = 0;
+    calls[3]!.load.resolve(() => { released++; });
+    await preparation.whenReady([11]);
+    calls[2]!.load.resolve(() => { late++; });
+    await settled();
+    expect([applied.at(-1), late, released]).toEqual([11, 1, 1]);
+    preparation.dispose();
+    expect(released).toBe(2);
+  });
+
+  it("waits for a free loader before it replaces a cancelled load", async () => {
+    const calls: Array<ReturnType<typeof deferred<() => void>>> = [];
+    const applied: number[] = [];
+    const preparation = new CommandSourcePreparation({ concurrency: 1 });
+    preparation.setLoader(() => { const load = deferred<() => void>(); calls.push(load); return load.promise; });
+    const apply = (command: CommandMessage) => { if (command.type === "assignMesh") applied.push(command.slotId); };
+    preparation.receive(mesh("model"), apply);
+    preparation.receive({ type: "despawn", slotId: 7, actorGuid: "actor" }, apply);
+    preparation.receive({ ...mesh("model"), slotId: 8 }, apply);
+    expect(calls).toHaveLength(1);
+    calls[0]!.reject(new Error("aborted"));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(calls).toHaveLength(2);
+    calls[1]!.resolve(() => undefined);
+    await preparation.whenReady();
+    expect(applied).toEqual([8]);
+    preparation.dispose();
+  });
+
   it("applies a re-emitted assignment in place when the slot already holds its sources", async () => {
     const loads: string[][] = [];
     const released: string[] = [];
