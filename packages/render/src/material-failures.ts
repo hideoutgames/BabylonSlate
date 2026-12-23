@@ -5,8 +5,18 @@ type Functions = Readonly<Record<string, MaterialFunctionDocument>>;
 /** What failed to compile in this page by program, so packaging can warn without compiling anything itself. */
 const failedPrograms = new Map<string, readonly MaterialDiagnostic[]>();
 
+/** Each edit of a failing graph is another program: the oldest are dropped, since a fixed graph never asks for them again. */
+const FAILED_PROGRAM_ENTRIES = 256;
+
 export function noteMaterialProgramFailure(plan: Pick<MaterialBuildPlan, "programHash">, diagnostics: readonly MaterialDiagnostic[]): void {
+  failedPrograms.delete(plan.programHash);
+  if (failedPrograms.size >= FAILED_PROGRAM_ENTRIES) failedPrograms.delete(failedPrograms.keys().next().value!);
   failedPrograms.set(plan.programHash, diagnostics);
+}
+
+/** The program built after all (a failure that was the device's or the Scene's, not the graph's): it is no longer known to fail. */
+export function forgetMaterialProgramFailure(plan: Pick<MaterialBuildPlan, "programHash">): void {
+  failedPrograms.delete(plan.programHash);
 }
 
 export function materialProgramFailure(plan: Pick<MaterialBuildPlan, "programHash">): readonly MaterialDiagnostic[] | undefined {

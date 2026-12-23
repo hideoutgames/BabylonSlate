@@ -912,7 +912,8 @@ describe("Play createEngine view", () => {
         return presented;
       };
       try {
-        expect(await present()).toBe(`Material "Rock": ${log}. Scene presentation WebGL errors: 1282`);
+        // The presentation's own error leads: the Material is context, not a proven cause.
+        expect(await present()).toBe(`Scene presentation WebGL errors: 1282. Failed to compile earlier: Material "Rock": ${log}`);
         failing = false;
         expect(await present()).toBe("presented");
         failing = true;

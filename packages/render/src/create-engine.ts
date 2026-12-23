@@ -1218,18 +1218,22 @@ function initializeEngine(
   // The library memoizes lowered plans per functions record identity; every
   // accepted installMaterialDocuments replaces it.
   let materialFunctionRecord = Object.fromEntries(materialFunctions);
-  /** Materials that failed since the world last presented: the likely cause when a load or a presentation then fails. */
+  /** Materials that failed to compile since the world last presented: a possible cause when a load or a presentation then fails. */
   const failedMaterials = new Map<string, readonly MaterialDiagnostic[]>();
   const materialFailure = (guid: string, diagnostics: readonly MaterialDiagnostic[], document = materialDocuments.get(guid)) => {
     const name = options.assetName?.(guid);
     return materialFailureMessage(name === undefined ? `Material ${guid}` : `Material "${name}"`, diagnostics, document, materialFunctionRecord);
   };
-  /** A failed load's or presentation's error, led by the Materials that failed before it. */
+  /**
+   * A failed load's or presentation's error, followed by the Materials that failed to compile before it. The error
+   * itself leads: it may have another cause (a model, a lost context), which the Materials must not hide.
+   */
   const withMaterialFailures = (error: unknown): Error => {
     const failure = error instanceof Error ? error : new Error(String(error));
-    if (!failedMaterials.size) return failure;
-    const causes = [...failedMaterials].map(([guid, diagnostics]) => materialFailure(guid, diagnostics));
-    return new Error(`${causes.join(". ")}. ${failure.message}`, { cause: failure });
+    // An error that names the Material's failure already needs no second copy.
+    const causes = [...failedMaterials].map(([guid, diagnostics]) => materialFailure(guid, diagnostics)).filter((cause) => !failure.message.includes(cause));
+    if (!causes.length) return failure;
+    return new Error(`${failure.message.replace(/\.$/, "")}. Failed to compile earlier: ${causes.join(". ")}`, { cause: failure });
   };
   const editingMaterialGuids = new Set<string>();
   const freezeLibraryMaterials = (): void => {
@@ -1261,8 +1265,10 @@ function initializeEngine(
       return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(filter) });
     },
     onTextureError: (diagnostic, assetGuid) => {
+      // Only a compile failure is kept as a possible cause: a missing Texture or a cancelled build draws the fallback.
       const failed = failedMaterials.get(assetGuid) ?? [];
-      if (!failed.some((entry) => entry.message === diagnostic.message)) failedMaterials.set(assetGuid, [...failed, diagnostic]);
+      if (diagnostic.severity === "error" && diagnostic.code.startsWith("material.compile.") && diagnostic.code !== "material.compile.cancelled" &&
+        !failed.some((entry) => entry.message === diagnostic.message)) failedMaterials.set(assetGuid, [...failed, diagnostic]);
       const named = options.assetName?.(assetGuid) !== undefined;
       options.onMaterialDiagnostic?.(named ? { ...diagnostic, message: materialFailure(assetGuid, [diagnostic]) } : diagnostic);
     },

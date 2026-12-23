@@ -27,7 +27,7 @@ import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./us
 import { rebindWaterMeshMaterial } from "./water-mesh";
 import { markSceneReadinessDirty, onSceneReceiversChanged } from "./scene-readiness-signal";
 import { shaderErrorRows } from "./material-glsl-diagnostics";
-import { noteMaterialProgramFailure } from "./material-failures";
+import { forgetMaterialProgramFailure, noteMaterialProgramFailure } from "./material-failures";
 import {
   compileMaterialPlan,
   MaterialCompileStalled,
@@ -652,6 +652,7 @@ export class MaterialLibrary {
         preparingTextures = false;
         pruneTextures();
         publish();
+        forgetMaterialProgramFailure(lowered.plan);
         this.options.onMaterialReady?.(scene, assetGuid);
       });
     }
