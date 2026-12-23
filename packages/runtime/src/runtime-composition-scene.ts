@@ -172,6 +172,7 @@ export function createActorRealization(rt: RuntimeComposition): ActorRealization
     scripts: () => rt.scriptHost,
     scriptRuntime: () => rt.scriptRuntime,
     streams: () => rt.streams,
+    sceneRealizer: () => rt.sceneRealizer,
     boundaries: () => rt.boundaries,
     physicsKind: () => rt.physics.kind,
     renderSlots: () => rt.renderSlots,

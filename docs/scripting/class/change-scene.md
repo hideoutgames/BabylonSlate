@@ -22,5 +22,6 @@ Leaves the current Scene and loads another one.
 ## Notes
 
 - Actors in the current Scene are removed and the new Scene loads in their place.
+- What those actors spawn as they are removed, such as an explosion or loot from [**Event On Actor Destroyed**](event-on-actor-destroyed.md), is not created: **Spawn Actor** returns an empty reference there.
 - The Game Instance carries over.
 - Choosing the current Scene reloads it: you get a fresh copy as authored, and its Begin Play runs again.
