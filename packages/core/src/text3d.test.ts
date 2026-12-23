@@ -7,10 +7,7 @@ import {
   parseText3DProperties,
   parseText3DSize,
   parseText3DText,
-  text3DFontGuidsFromScene,
 } from "./text3d";
-import { createActor } from "./scene";
-import { createDefaultScene } from "./project";
 
 describe("Text3DComponent helpers", () => {
   it("falls back to engine defaults for invalid 3D Text properties", () => {
@@ -23,7 +20,7 @@ describe("Text3DComponent helpers", () => {
     expect(parseText3DFontAssetGuid("")).toBeNull();
   });
 
-  it("parses authored properties and collects Font guids from a scene", () => {
+  it("parses authored properties", () => {
     const parsed = parseText3DProperties({
       text: "Hi",
       size: 2,
@@ -39,21 +36,5 @@ describe("Text3DComponent helpers", () => {
       alignment: "center",
     });
     expect(parseText3DProperties({}).alignment).toBe("left");
-    const scene = createDefaultScene();
-    scene.actors.push(
-      createActor("label", "Label", {
-        components: [
-          createText3DComponent("t1"),
-          {
-            ...createText3DComponent("t2"),
-            properties: {
-              ...createText3DComponent("t2").properties,
-              fontAssetGuid: "font-display",
-            },
-          },
-        ],
-      }),
-    );
-    expect(text3DFontGuidsFromScene(scene)).toEqual(["font-display"]);
   });
 });

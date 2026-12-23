@@ -35,6 +35,7 @@ import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import {
   changedTextureEncodings,
   sceneViewportAssetKey,
+  sceneViewportFonts,
   sceneViewportRequiredAssets,
   sceneViewportTextureEncodings,
   stableViewportPayloadRevisions,
@@ -254,6 +255,7 @@ export function useViewportSceneLoad({
   const workingDocuments = useOpenDocumentsOfKinds(VIEWPORT_WORKING_DOCUMENT_KINDS);
   const defaultFontGuid = projectDocument?.settings.fonts.defaultFontGuid;
   const assetRoots = useMemo(() => sceneViewportRootGuids(assetScanScene, defaultFontGuid), [assetScanScene, defaultFontGuid]);
+  const fontsKey = useMemo(() => JSON.stringify(sceneViewportFonts(assetScanScene, defaultFontGuid)), [assetScanScene, defaultFontGuid]);
   const workingDocumentKey = useMemo(() => {
     void registryEpoch;
     return viewportWorkingDocumentKey(assetRoots, assetRegistry?.list() ?? [], workingDocuments);
@@ -262,6 +264,7 @@ export function useViewportSceneLoad({
     void registryEpoch;
     return JSON.stringify([
       sceneViewportAssetKey(assetRoots, assetRegistry?.list() ?? []),
+      fontsKey,
       workingDocumentKey,
       textureLodKey,
       effectsAssetGuidsKey,
@@ -272,6 +275,7 @@ export function useViewportSceneLoad({
   }, [
     assetRegistry,
     assetRoots,
+    fontsKey,
     discardedTilemaps,
     registryEpoch,
     textureLodKey,

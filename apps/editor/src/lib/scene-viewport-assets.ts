@@ -1,8 +1,8 @@
 import type { IndexedAsset } from "@haptic/assets";
-import { areaEmissionTextureGuids, type SerializedScene } from "@haptic/core";
+import { areaEmissionTextureGuids, componentTextFont, text2DEffectiveFontGuid, type SerializedScene, type TextFontMode } from "@haptic/core";
 import {
   environmentTextureGuidsFromScenes, materialGuidsFromScenes, modelAssetGuidsFromScene,
-  overlayTextureGuidsFromScene, playFontGuidsFromScenes, postProcessTextureGuidsFromScenes, materialInstanceTextureGuidsFromScenes,
+  overlayTextureGuidsFromScene, postProcessTextureGuidsFromScenes, materialInstanceTextureGuidsFromScenes,
   renderTargetAndWaterGuidsFromScene, skyboxFaceGuidsFromScene, spriteAssetGuidsFromScene, tilemapAssetGuidsFromScene,
 } from "./play-content";
 import { assetHeaderDependencyMetadata } from "./content-browser-helpers";
@@ -33,12 +33,26 @@ export function sceneViewportAssetKey(roots: Iterable<string>, assets: readonly 
   return `${JSON.stringify([...roots].sort())}\n${resourceRevisionKey(assets)}`;
 }
 
-/** The assets a viewport showing `scene` reads directly; what they use in turn is their dependency closure. A 2D Text without a Font reads `defaultFontGuid`. */
+/**
+ * The Fonts `scene`'s texts and labelled controls draw with, each with the representation it is read as, as
+ * `fontGuidsForSceneRepresentation` picks them: one Font can be read as several, so its guid alone does not say what to load.
+ */
+export function sceneViewportFonts(scene: SerializedScene | null, defaultFontGuid?: string | null): readonly (readonly [guid: string, representation: TextFontMode])[] {
+  const fonts = new Map<string, readonly [string, TextFontMode]>();
+  for (const actor of scene?.actors ?? []) for (const component of actor.components) {
+    const font = componentTextFont(component.classId, component.properties);
+    const guid = font && text2DEffectiveFontGuid(font[0], defaultFontGuid);
+    if (font && guid) fonts.set(`${guid} ${font[1]}`, [guid, font[1]]);
+  }
+  return [...fonts.values()];
+}
+
+/** The assets a viewport showing `scene` reads directly; what they use in turn is their dependency closure. A 2D Text without a Font and a labelled control read `defaultFontGuid`. */
 export function sceneViewportRootGuids(scene: SerializedScene | null, defaultFontGuid?: string | null): Set<string> {
   return new Set([
     ...spriteAssetGuidsFromScene(scene), ...tilemapAssetGuidsFromScene(scene),
     ...modelAssetGuidsFromScene(scene), ...materialGuidsFromScenes([scene]),
-    ...playFontGuidsFromScenes([scene], defaultFontGuid), ...environmentTextureGuidsFromScenes([scene]),
+    ...sceneViewportFonts(scene, defaultFontGuid).map(([guid]) => guid), ...environmentTextureGuidsFromScenes([scene]),
     ...postProcessTextureGuidsFromScenes([scene]), ...materialInstanceTextureGuidsFromScenes([scene]), ...skyboxFaceGuidsFromScene(scene),
     ...overlayTextureGuidsFromScene(scene), ...areaEmissionTextureGuids(scene),
     ...renderTargetAndWaterGuidsFromScene(scene),

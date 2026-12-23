@@ -1722,7 +1722,9 @@ describe("ViewportPanel engine", () => {
       return () => rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
     };
 
-    it.each(["scene", "scene-layer"])("registers the Default Font for a 2D Text without a Font added to an open %s, and the next one chosen", async (kind) => {
+    it.each([
+      ["2DTextComponent", "scene"], ["2DTextComponent", "scene-layer"], ["2DDropdownComponent", "scene-layer"],
+    ])("registers the Default Font for a %s without a Font added to an open %s, and the next one chosen", async (classId, kind) => {
       useAssets(["default-font", "next-font"].map((guid) => asset("Font", guid, { family: guid, fallbackGuids: [] })));
       const project = createEmptyProject("Fonts");
       project.settings.fonts.defaultFontGuid = "default-font";
@@ -1734,7 +1736,7 @@ describe("ViewportPanel engine", () => {
       const refresh = await renderReady();
       expect(handle.registerFonts).toHaveBeenLastCalledWith([]);
 
-      open([{ id: "text", classId: "2DTextComponent", properties: { text: "Hello", fontAssetGuid: null } }], kind);
+      open([{ id: "text", classId, properties: { text: "Hello", fontAssetGuid: null } }], kind);
       refresh();
       await waitFor(() => expect(handle.registerFonts).toHaveBeenLastCalledWith([expect.objectContaining({ guid: "default-font" })]));
 
@@ -1806,6 +1808,7 @@ describe("ViewportPanel engine", () => {
         { properties: { batches: [{ modelGuid: "tree", materialGuid: "bark", cullDistance: 1 }] } }],
       ["a skybox face", "SkyboxComponent", { properties: { faces: { px: "a" } } }, { properties: { faces: { px: "b" } } }],
       ["a Sprite made from a Texture", "SpriteComponent", { properties: { assetGuid: "sprite" } }, { properties: { assetGuid: textureSpriteId("sprite") } }],
+      ["a 2D Text's MSDF renderer", "2DTextComponent", { properties: { fontAssetGuid: "font", renderer: "bitmap" } }, { properties: { fontAssetGuid: "font", renderer: "msdf" } }],
       ["an image in a Rich Text", "2DRichTextComponent", { properties: { text: "[img=11111111-1111-4111-8111-111111111111]" } }, { properties: { text: "[img=22222222-2222-4222-8222-222222222222]" } }],
       // A number that appears where there was no value is not a scrub: the emission reader takes the first value present.
       ["a number that takes the place of an emission Texture", "AreaRectLightComponent",
