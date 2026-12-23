@@ -37,8 +37,11 @@ test.describe("Class function graphs", () => {
     await expect(activeTab).toHaveCount(1);
     await expect(dockTab(page, "Event Graph")).toHaveCount(1);
     await expect(dockTab(page, "Prefab")).toHaveCount(0);
+    const functionInput = page.getByTestId("graph-panel").locator('.react-flow__node[data-id$="-input"]');
+    await expect(functionInput).toBeVisible();
     await page.getByTestId("focus-layout").click();
     await expect(page.getByTestId("my-class-panel")).toBeVisible();
+    await expect(functionInput).toBeVisible();
 
     // Event Graph stays open; selecting the function again reuses its tab.
     await dockTab(page, "Event Graph").click();
@@ -117,22 +120,6 @@ test.describe("Class function graphs", () => {
     expect(label.width).toBeGreaterThan(50);
     expect(label.x + label.width).toBeLessThanOrEqual(type.x);
     expect(type.x + type.width).toBeLessThanOrEqual(up.x);
-  });
-
-  test("stay in front in Focus, with the Event Graph behind them, and after it", async ({ page }) => {
-    await openTestProject(page);
-    await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
-    await expect(page.getByTestId("my-class-panel")).toBeVisible({ timeout: 15_000 });
-    await addFunction(page, "Jump");
-    const functionInput = page.getByTestId("graph-panel").locator('.react-flow__node[data-id$="-input"]');
-    const focus = page.getByTestId("focus-layout");
-    await focus.click();
-    await expect(page.getByTestId("my-class-panel")).toHaveCount(0);
-    await expect(page.locator(".dv-tab")).toHaveText(["Event Graph", "Jump"]);
-    await expect(functionInput).toBeVisible();
-    await focus.click();
-    await expect(page.getByTestId("my-class-panel")).toBeVisible();
-    await expect(functionInput).toBeVisible();
   });
 
   test("add a pin of a wire's type where it is dropped on the Output node's body", async ({ page }) => {
