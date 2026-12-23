@@ -1,4 +1,5 @@
 import type { AnimClipEvent } from "./events";
+import type { ResolvedClipAdditive } from "./pose-graph";
 import type { AnimClipRootMotion } from "./root-motion";
 
 /**
@@ -17,6 +18,8 @@ export interface AnimSlotClip {
   clipKind: "animation" | "sprite";
   durationMs: number;
   events?: AnimClipEvent[];
+  /** An additive Animation's base pose, for a Slot under Apply Additive. */
+  additive?: ResolvedClipAdditive;
   /** An Animation's root motion, which moves the actor while it plays. */
   rootMotion?: AnimClipRootMotion;
 }

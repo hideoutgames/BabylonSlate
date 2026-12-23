@@ -67,6 +67,7 @@ import {
   isPosePlayerType,
   layeredBlendFilters,
   parseResolvedClipAdditive,
+  type ResolvedClipAdditive,
   poseClipData,
   poseGraphIndex,
   poseInputPins,
@@ -938,6 +939,13 @@ function rootMotionBoneOf(value: unknown): { rootMotionBone?: string } {
   return typeof bone === "string" && bone ? { rootMotionBone: bone } : {};
 }
 
+/** The base clip an additive clip's layer names; none for the rest pose. */
+function additiveBaseOf(additive: ResolvedClipAdditive | undefined): Pick<AnimClipLayer, "additiveBase"> {
+  if (additive?.base !== "clip") return {};
+  const { clipAssetGuid, clipName, normalisedTime } = additive;
+  return { additiveBase: { clipAssetGuid, clipName, normalisedTime } };
+}
+
 /** A Foot Placement's change at `alpha`. Null when it names no foot. */
 const footPlacementSettings = new WeakMap<GraphNode, ReturnType<typeof normalizeAnimFootPlacement>>();
 
@@ -1046,7 +1054,6 @@ function visitPoseGraph(
     const key = `${graphKey}#${node.id}`;
     const emit = (layer: Omit<AnimClipLayer, "weight" | "stateId">, additiveData: unknown = node.data.additive) => {
       if (weight <= 0) return;
-      const base = parseResolvedClipAdditive(additiveData);
       layers.push({
         ...layer,
         stateId,
@@ -1055,9 +1062,7 @@ function visitPoseGraph(
         ...(flipY ? { flipY: true } : {}),
         ...(masks ? { masks } : {}),
         ...(additive ? { additive: true } : {}),
-        ...(base?.base === "clip"
-          ? { additiveBase: { clipAssetGuid: base.clipAssetGuid, clipName: base.clipName, normalisedTime: base.normalisedTime } }
-          : {}),
+        ...additiveBaseOf(parseResolvedClipAdditive(additiveData)),
         ...(layer.rootMotionBone ? {} : rootMotionBoneOf(node.data.rootMotion)),
       });
     };
@@ -1150,7 +1155,6 @@ function visitPoseGraph(
         const sampleWeight = tick.weights[position] ?? 0;
         if (sampleWeight <= BLEND_SPACE_MIN_WEIGHT || weight <= 0) return;
         addRootMotion(motion, sample.rootMotion, sweep, weight * sampleWeight, masks, additive);
-        const base = sample.additive;
         const rootBone = rootMotionBoneOf(sample.rootMotion);
         layers.push({
           stateId,
@@ -1161,9 +1165,7 @@ function visitPoseGraph(
           weight: weight * sampleWeight,
           ...(masks ? { masks } : {}),
           ...(additive ? { additive: true } : {}),
-          ...(base?.base === "clip"
-            ? { additiveBase: { clipAssetGuid: base.clipAssetGuid, clipName: base.clipName, normalisedTime: base.normalisedTime } }
-            : {}),
+          ...additiveBaseOf(sample.additive),
           ...rootBone,
         });
       });
@@ -1214,7 +1216,7 @@ function visitPoseGraph(
           stateId,
           weight: weight * slotWeight,
           ...(masks ? { masks } : {}),
-          ...(additive ? { additive: true } : {}),
+          ...(additive ? { additive: true, ...additiveBaseOf(playback.clip.additive) } : {}),
         });
       };
       // The newest play first: render plays layers sharing a clip once, at the first one's time, so a replay restarts.

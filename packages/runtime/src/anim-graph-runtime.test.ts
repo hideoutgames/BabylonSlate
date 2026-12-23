@@ -5,6 +5,8 @@ import {
   ANIM_POSE_SEQUENCE_PLAYER_TYPE,
   createDefaultAnimGraph,
   createDefaultTransitionRuleGraph,
+  evaluateAnimGraph,
+  resolveAnimGraphClips,
   type AnimGraphDocument,
 } from "@haptic/anim-graph";
 import { ANIM_STATE_MACHINE_DEBUG_GRAPH_ID, type CommandMessage } from "@haptic/bridge";
@@ -297,6 +299,40 @@ describe("AnimGraphRuntime slots", () => {
     expect(applyRootMotion).not.toHaveBeenCalled();
     const state = [...emitted].reverse().find((command: CommandMessage) => command.type === "animState");
     expect(state?.type === "animState" ? state.layers?.find((layer) => layer.clipAssetGuid === "lunge")?.rootMotionBone : undefined).toBe("hips");
+  });
+
+  it.each([
+    ["restPose", undefined],
+    ["firstFrame", { clipAssetGuid: "flinch", clipName: "flinch-clip", normalisedTime: 0 }],
+    ["animation", { clipAssetGuid: "stance", clipName: "stance-clip", normalisedTime: 0.25 }],
+  ] as const)("adds an additive Animation a slot plays under Apply Additive from its own base (%s), as a clip node does", (base, additiveBase) => {
+    const flinch = {
+      guid: "flinch", type: "Animation", name: "Flinch", clipName: "flinch-clip", durationMs: 1000,
+      additive: { base, ...(base === "animation" ? { animationGuid: "stance", timeMs: 500 } : {}) },
+    };
+    const clips = [flinch, { guid: "stance", type: "Animation", name: "Stance", clipName: "stance-clip", durationMs: 2000 }];
+    /** The default player as the Base Pose, `node` on the Additive input. */
+    const applied = (node: { id: string; type: string; data: Record<string, unknown> }) => {
+      const document = createDefaultAnimGraph();
+      const graph = document.stateMachine.states[0]!.stateGraph;
+      graph.nodes.push({ ...node, position: { x: 0, y: 0 } }, { id: "apply", type: "anim.pose.applyAdditive", position: { x: 0, y: 0 }, data: {} });
+      graph.edges = ([["player", "apply", "base"], [node.id, "apply", "additive"], ["apply", ANIM_POSE_OUTPUT_NODE_ID, "pose"]] as const)
+        .map(([source, target, targetHandle]) => ({ id: `${source}->${target}`, source, sourceHandle: "pose", target, targetHandle }));
+      return document;
+    };
+    const flinchOf = (layers: ReadonlyArray<{ clipAssetGuid?: string }> | undefined) => {
+      const layer = layers?.find(({ clipAssetGuid }) => clipAssetGuid === "flinch") as Record<string, unknown> | undefined;
+      return { additive: layer?.additive, additiveBase: layer?.additiveBase, clipName: layer?.clipName, normalisedTime: layer?.normalisedTime, weight: layer?.weight };
+    };
+    const played = resolveAnimGraphClips(applied({ id: "flinch", type: ANIM_POSE_SEQUENCE_PLAYER_TYPE, data: { assetGuid: "flinch", loop: false } }), clips);
+    const node = flinchOf(evaluateAnimGraph(played, evaluateAnimGraph(played, null, 0, {}), 0.1, {}).layers);
+    const { actors, emitted, runtime } = setup(applied({ id: "slot", type: "anim.pose.slot", data: {} }));
+    runtime.replaceAnimClipCatalog(clips);
+    runtime.control(actors[0]!.components[0]!)!.playSlotAnimation({ ...request, animation: "flinch" });
+    runtime.tick(0.1);
+    const slot = flinchOf((emitted.at(-1) as Extract<CommandMessage, { type: "animState" }>).layers);
+    expect(slot).toEqual({ additive: true, additiveBase, clipName: "flinch-clip", normalisedTime: 0.1, weight: 1 });
+    expect(slot).toEqual(node);
   });
 
   it("answers false for a stopped play's completion, and for an Animation it cannot play", () => {
