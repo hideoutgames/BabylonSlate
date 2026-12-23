@@ -10,6 +10,7 @@ import { bundledAsciiTypeFace } from "@haptic/render/default-typeface";
 import { encodeRgbaPng } from "@haptic/render/png-encode";
 import { MANNEQUIN_ACTOR_ID, MANNEQUIN_ASSET_FOLDER, MANNEQUIN_CLASS_FILE, MANNEQUIN_CLASS_ID } from "../scaffold-empty-3d";
 import type { FeatureTestContext } from "./context";
+import { addDoorwayCollisions } from "./doorway-collisions";
 import {
   ARK_PIXEL_FONTS,
   FEATURE_TEST_HOLIDAY_MODELS,
@@ -75,7 +76,7 @@ const UI_ICON_STEMS = ["camera", "audio", "particles", "point_light", "spot_ligh
  * Import every source file FeatureTest needs: Textures (albedo + KTX2 encode,
  * pixel art, Kenney platformer tiles and robot frames, UI, skybox faces,
  * Skybox Creator net, optional LUT), Holiday Pack
- * Models (the door brings rigid node Animations), and Fonts
+ * Models (the door brings rigid node Animations, the doorway its own collisions), and Fonts
  * (bundled ASCII facetype + Onest). Also records the Basic 3D Mannequin.
  */
 export async function importFeatureTestContent(ctx: FeatureTestContext): Promise<void> {
@@ -141,7 +142,8 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
   // Holiday Pack GLBs reference Textures/colormap.png; embed it so materials keep their albedo.
   const sidecars = { "Textures/colormap.png": colormap, "colormap.png": colormap };
   for (const stem of FEATURE_TEST_HOLIDAY_MODELS) {
-    const created = await ctx.importFile(MODELS, `${stem}.glb`, await host.loadBytes(holidayModelPath(stem)), {
+    const source = await host.loadBytes(holidayModelPath(stem));
+    const created = await ctx.importFile(MODELS, `${stem}.glb`, stem === "cabin-doorway" ? addDoorwayCollisions(source) : source, {
       modelImportScale: host.modelImportScale,
       sidecars,
     });

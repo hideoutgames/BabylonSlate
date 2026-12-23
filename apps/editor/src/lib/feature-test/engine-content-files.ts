@@ -7,6 +7,7 @@
 /** Curated Kenney Holiday Pack models (CC0). Each one references `Textures/colormap.png`. */
 export const FEATURE_TEST_HOLIDAY_MODELS = [
   "cabin-door-rotate",
+  "cabin-doorway",
   "hanukkah-menorah-candles",
   "lantern",
   "present-a-cube",
