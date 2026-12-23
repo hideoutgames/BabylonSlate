@@ -1208,6 +1208,9 @@ export class RenderTargetCaptures {
     // A source replacement is uncommon; retiring all this target's wrappers also
     // handles mixed slots whose source-to-wrapper association just changed.
     const pending: Promise<void>[] = [];
+    // Every mesh's wrapper for the pass goes, and with the last one its program, which compiles again: the next draw
+    // asks every mesh, as nothing marks the Scene for a Material's last mesh leaving the capture's view.
+    forgetWholePass(target.texture);
     for (const mesh of this.scene.meshes) for (const subMesh of mesh.subMeshes ?? []) {
       const wrapper = subMesh._getDrawWrapper(target.texture.renderPassId);
       if (!wrapper) continue;

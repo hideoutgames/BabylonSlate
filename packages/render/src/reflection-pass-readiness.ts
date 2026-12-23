@@ -35,7 +35,10 @@ export function reflectionDrewWhole(texture: RenderTargetTexture, revision: numb
   return complete;
 }
 
-/** The pass draws a mesh with another Material of its own, which marks no Scene: its next draw asks every mesh. */
+/**
+ * The pass draws a mesh with another Material of its own, or dropped its meshes' programs for the pass, which marks no
+ * Scene: its next draw asks every mesh.
+ */
 export function forgetWholePass(texture: RenderTargetTexture): void {
   wholes.delete(texture);
 }
