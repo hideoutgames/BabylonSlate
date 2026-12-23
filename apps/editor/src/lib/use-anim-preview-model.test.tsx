@@ -1,5 +1,5 @@
-import { renderHook } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { cleanup, renderHook } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import { useAnimPreviewModel } from "./use-anim-preview-model";
 
 const animation = (guid: string, modelGuid: string, clipName: string, rest: object = {}) =>
@@ -13,6 +13,9 @@ const assets = [
 const registry = { list: () => assets, getByGuid: (guid: string) => assets.find((asset) => asset.header.guid === guid) };
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({ assetRegistry: registry })));
+
+// The hook reads the Model's file: unmounted, that read ends without rendering after the test.
+afterEach(cleanup);
 
 it("loads the base Animation an additive one is a change from, once, beside the ones it is asked for", () => {
   const clips = (animationGuids: string[]) =>
