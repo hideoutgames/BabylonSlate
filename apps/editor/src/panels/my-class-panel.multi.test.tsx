@@ -585,21 +585,59 @@ describe("Event Dispatcher menu", () => {
     expect(dispatcherNodes(next.functionGraphs!["fn-jump"]!.nodes)).toEqual([["flow.dispatcher.bind", "On Died", "Hero"]]);
   });
 
-  it("targets the declaring Class from an inherited dispatcher row", () => {
+});
+
+describe("Inherited member rows", () => {
+  /** Hero's parent Class, open with unsaved members. */
+  function renderHeroOfBase() {
     harness.assets = [
       { path: "assets/Hero.class.hasset", header: { type: "Class", name: "Hero", guid: "hero", parentClass: "Base" } },
       { path: "assets/Base.class.hasset", header: { type: "Class", name: "Base", guid: "base", parentClass: "Actor" } },
     ];
-    harness.others = [{
-      path: "assets/Base.class.hasset",
-      label: "Base",
-      graph: addClassMember({ nodes: [], edges: [] }, "dispatcher", "On Fire", () => "base-fire"),
-    }];
+    let base: SerializedGraph = { nodes: [], edges: [] };
+    base = addClassMember(base, "dispatcher", "On Fire", () => "base-fire", { pins: [{ name: "Shots", typeId: "int", direction: "in" }] });
+    base = addClassMember(base, "function", "Reload", () => "base-reload");
+    base = addClassMember(base, "variable", "Ammo", () => "base-ammo", {
+      typeId: "int",
+      container: "map",
+      keyTypeId: "enum",
+      keyTypeClassId: "enum-weapon",
+    });
+    harness.others = [{ path: "assets/Base.class.hasset", label: "Base", graph: base }];
     renderPanel();
+  }
+  const AMMO = { variableId: "base-ammo", classId: "Base", typeId: "int", container: "map", keyTypeId: "enum", keyTypeClassId: "enum-weapon" };
+  const added = () => applyGraphChange.mock.calls.at(-1)![1].nodes.slice(-1);
+
+  it("binds the menu's nodes to the parent's own member, with its container and key type", () => {
+    renderHeroOfBase();
     openMenu("native:dispatcher:Base:On Fire");
     expect(menuLabels().slice(0, 2)).toEqual(["Call Event", "Bind Event"]);
     fireEvent.click(screen.getByTestId("class-menu-call-event"));
-    expect(dispatcherNodes(applyGraphChange.mock.calls[0]![1].nodes)).toEqual([["flow.dispatcher.call", "On Fire", "Base"]]);
+    expect(added()).toMatchObject([
+      { type: "flow.dispatcher.call", data: { memberId: "base-fire", name: "On Fire", classId: "Base", pins: [{ name: "Shots" }] } },
+    ]);
+    openMenu("native:variable:Base:Ammo");
+    fireEvent.click(menuItem("Set"));
+    expect(added()).toMatchObject([{ type: "variables.set", data: AMMO }]);
+  });
+
+  it("binds dragged nodes to the parent's own members", () => {
+    renderHeroOfBase();
+    const drop = (id: string) => {
+      const row = screen.getByTestId(`tree-row-${id}`);
+      dispatchPointer(row, "pointerdown");
+      dispatchPointer(row, "pointermove", { clientX: 300, clientY: 120 });
+      dispatchPointer(row, "pointerup", { clientX: 300, clientY: 120 });
+    };
+    drop("native:function:Base:Reload");
+    expect(added()).toMatchObject([{ type: "functions.call", data: { memberId: "base-reload", classId: "Base" } }]);
+    drop("native:variable:Base:Ammo");
+    fireEvent.click(screen.getByTestId("member-access-get"));
+    expect(added()).toMatchObject([{ type: "variables.get", data: AMMO }]);
+    drop("native:dispatcher:Base:On Fire");
+    fireEvent.click(screen.getByTestId("dispatcher-action-bind"));
+    expect(added()).toMatchObject([{ type: "flow.dispatcher.bind", data: { memberId: "base-fire", classId: "Base" } }]);
   });
 });
 
