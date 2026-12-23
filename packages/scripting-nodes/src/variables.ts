@@ -185,6 +185,9 @@ export const variableNodes: NodeDefinition[] = [
       const forwarded = forwardedOwnerExpr(ctx, name);
       if (forwarded) {
         ctx.emit(`ctx.setVariableOn(${forwarded}, ${quoted}, ${out});`);
+      } else if (usesImplicitSelf(ctx) && ctx.node.properties.propertyKey) {
+        // An engine property takes effect as it is written (a Scene's Gravity), so Self is written as any object is.
+        ctx.emit(`ctx.setVariableOn(ctx.self, ${quoted}, ${out});`);
       } else if (usesImplicitSelf(ctx)) {
         ctx.emit(`ctx.setVariable(${quoted}, ${out});`);
       } else {

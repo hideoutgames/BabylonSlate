@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
+import { classMemberSymbolsFromGraphs, hydrateSerializedGraphForEditor, validateSerializedGraph } from "../services/graph-validation";
 import { addCallEventNode, addCallFunctionNode } from "./class-member-nodes";
 import {
   addClassMember,
@@ -1413,6 +1414,45 @@ describe("patchClassMember Pure", () => {
     expect(graph.members?.[0]).not.toHaveProperty("pure");
     expect(graph.nodes.find((entry) => entry.id === "call")?.data).not.toHaveProperty("pure");
     expect(graph.edges).toEqual(pure.edges);
+  });
+});
+
+describe("patchClassMember exec pins of a Pure function", () => {
+  it.each([[[]], [[{ id: "a", name: "A", typeId: "float", direction: "in" as const }]]])(
+    "removes the wires to the pins removed with the function's exec rows (inputs %j)", (inputs) => {
+      let graph = addClassMember(emptyGraph(), "function", "Pi", () => "fn");
+      const patchPins = (pins: NonNullable<SerializedGraph["members"]>[number]["pins"]) => {
+        graph = patchClassMember(graph, "fn", { pins }, "Hero");
+      };
+      patchPins([...graph.members![0]!.pins!, ...inputs, { id: "result", name: "Result", typeId: "float", direction: "out" }]);
+      const slice = graph.functionGraphs!.fn!;
+      const exec = slice.edges[0]!;
+      const wire = (sourceHandle: string) => ({ id: "value", source: exec.source, sourceHandle, target: exec.target, targetHandle: "result" });
+      if (inputs.length > 0) slice.edges.push(wire("a"));
+      graph = patchClassMember(graph, "fn", { pure: true }, "Hero");
+      expect(graph.functionGraphs!.fn!.edges).toContainEqual(exec);
+      patchPins(graph.members![0]!.pins!.filter((pin) => pin.typeId !== "exec"));
+
+      expect(graph.functionGraphs!.fn!.edges).toEqual(inputs.length > 0 ? [wire("a")] : []);
+      const input = hydrateSerializedGraphForEditor(graph.functionGraphs!.fn!).nodes.find((node) => node.id === exec.source)!;
+      expect((input.data.__pins as { name: string }[]).map((pin) => pin.name)).toEqual(inputs.map((pin) => pin.name));
+      expect(validateSerializedGraph(graph, {
+        assetGuid: "hero", graphId: "main", classId: "Hero", members: classMemberSymbolsFromGraphs({ Hero: graph }),
+      }).filter((entry) => entry.severity === "error")).toEqual([]);
+    });
+
+  it("removes a Call's wires to an input its function lost, and no other", () => {
+    let graph = addClassMember(emptyGraph(), "function", "Aim", () => "fn");
+    const pins = [...graph.members![0]!.pins!, { id: "x", name: "X", typeId: "float", direction: "in" as const },
+      { id: "y", name: "Y", typeId: "float", direction: "in" as const }];
+    graph = patchClassMember(graph, "fn", { pins }, "Hero");
+    graph = addCallFunctionNode(graph, graph.members![0]!, { idFactory: () => "call" });
+    const callPins = hydrateSerializedGraphForEditor(graph).nodes[0]!.data.__pins as { id: string; name: string }[];
+    const handle = (name: string) => callPins.find((pin) => pin.name === name)!.id;
+    graph.nodes.push({ id: "n", type: "literal.float", position: { x: 0, y: 0 }, data: {} });
+    graph.edges = ["X", "Y"].map((name) => ({ id: name, source: "n", sourceHandle: "out", target: "call", targetHandle: handle(name) }));
+    graph = patchClassMember(graph, "fn", { pins: pins.filter((pin) => pin.name !== "X") }, "Hero");
+    expect(graph.edges.map((edge) => edge.id)).toEqual(["Y"]);
   });
 });
 

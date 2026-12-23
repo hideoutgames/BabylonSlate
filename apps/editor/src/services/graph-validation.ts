@@ -60,7 +60,7 @@ import {
 } from "@haptic/object-model";
 import { mergedPrefabViewsForGraph } from "../lib/component-graph-members";
 import { collectImplementedInterfaceContexts, collectParentEventIds, collectParentFunctionSignatures } from "../lib/overridable-functions";
-import { classMemberSymbolsFromGraphs } from "./graph-class-symbols";
+import { classHierarchyFromParentOf, classMemberSymbolsFromGraphs } from "./graph-class-symbols";
 import { withEngineClassGraphs } from "../lib/logic-graph-document";
 import { stampMemberReferences } from "./member-reference-stamp";
 import { missingSaveFieldMessage, missingSaveFieldName } from "../lib/save-game-field-nodes";
@@ -723,7 +723,8 @@ export function validateSerializedGraph(
   const serialized = isLogicGraphPayload(content) ? undefined : content;
   const ctx = {
     assetGuid: options.assetGuid,
-    hierarchy: options.hierarchy,
+    // Without a hierarchy the Class's own lineage still judges Self's wires.
+    hierarchy: options.hierarchy ?? (options.parentOf ? classHierarchyFromParentOf(options.parentOf) : undefined),
     classId: options.classId,
     members: serialized ? withOwnStampedSymbols(options.members, serialized, options) : options.members,
     knownClassIds: options.knownClassIds,

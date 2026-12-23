@@ -20,7 +20,7 @@ A new script starts with [Event Begin Play](class/event-begin-play.md) and [Even
 - **Begin Play** runs when the Scene or layer has finished loading, so its actors exist. It runs before those actors' own Begin Play.
 - **Tick** runs every frame while the Scene or layer is running. It pauses with the game.
 - **Destroyed** runs when the Scene unloads (Change Scene, or a streamed Scene unloading) or when the layer is removed. A layer that belongs to a Scene is removed with it.
-- Self is the Scene, or the Scene Layer copy. A Scene Layer Script can pass itself to the Scene Layer camera nodes, and its physics queries see only its layer.
+- Self is the Scene, or the Scene Layer copy. [Get Self](class/get-self.md) returns it, so a Scene Layer Script can close its layer with [Remove Scene Layer](class/remove-scene-layer.md) or pass itself to the Scene Layer camera nodes, and its physics queries see only its layer.
 
 ## Reach your actors
 

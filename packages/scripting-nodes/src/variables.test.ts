@@ -319,6 +319,23 @@ describe("variables.get / variables.set", () => {
     expect(compiled.source).not.toContain("ctx.getVariableFrom");
   });
 
+  it("sets an engine property of Self through the object's own write path, which applies it", () => {
+    const registry = createDefaultNodeRegistry();
+    const compiled = compileGraph({
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "set", "variables.set", {
+          variableName: "Gravity", typeId: "vec3", implicitSelf: true, classId: "Scene", propertyKey: "gravity",
+        }),
+      ],
+      edges: [{ id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "set", targetPinId: "execIn" }],
+    }, { assetGuid: "a", registry });
+    // `ctx.setVariable` only stores the value: the world would keep its gravity.
+    expect(compiled.source).toContain('ctx.setVariableOn(ctx.self, "gravity", ');
+  });
+
   it("compiles engine property Get/Set with propertyKey, not the display name", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
