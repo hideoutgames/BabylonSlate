@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultAudioChannelPayload, createDefaultAudioMixerPayload } from "@haptic/assets";
-import { audioRoutingRows } from "./audio-routing-tree";
+import { audioParentChannelChoices, audioRoutingRows } from "./audio-routing-tree";
 import type { AudioRegistryEntry } from "./use-sound-attenuation";
 
 const channel = (guid: string, parentChannelGuid: string | null = null): AudioRegistryEntry =>
@@ -11,6 +11,18 @@ const sound = (guid: string, audioChannelGuid: string | null, soundAttenuationGu
 /** Each row indented by its depth, a sound marked. */
 const tree = (entries: readonly AudioRegistryEntry[], guid: string, parentChannelGuid: string | null) =>
   audioRoutingRows(entries, { guid, payload: { ...createDefaultAudioChannelPayload(), parentChannelGuid } }, null).map((row) => `${"  ".repeat(row.depth)}${row.name}${row.type === "Audio" ? " (sound)" : ""}`);
+
+describe("audioParentChannelChoices", () => {
+  it("offers no channel that already sits under the open one, at any depth, and not the open one", () => {
+    const entries = [channel("Master"), channel("World", "Master"), channel("Steps", "World"), channel("Boots", "Steps"), channel("Music", "Master"), sound("Wind", "World")];
+    const choices = (name: string) => audioParentChannelChoices(entries, `assets/${name}.channel.hasset`).map((entry) => entry.header.name);
+    expect(choices("World")).toEqual(["Master", "Music"]);
+    expect(choices("Boots")).toEqual(["Master", "World", "Steps", "Music"]);
+    // Channels already in a loop of their own do not hide the rest, nor trap the check.
+    const looped = [channel("A", "B"), channel("B", "A"), channel("C")];
+    expect(audioParentChannelChoices(looped, "assets/C.channel.hasset").map((entry) => entry.header.name)).toEqual(["A", "B"]);
+  });
+});
 
 describe("audioRoutingRows", () => {
   const entries = [

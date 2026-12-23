@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ClassRegistry } from "./class-registry";
+import { attachSerializedComponents } from "./instantiate-scene";
 import { Actor, EngineObject, GameInstance } from "./objects";
 import { World } from "./world";
 import {
@@ -106,6 +107,18 @@ describe("createDebugInspectSnapshot", () => {
       label: "Sword",
       parentId: "hero",
     });
+  });
+
+  it("lists a component by the name it was given in the editor, and by its class without one", () => {
+    const world = createInspectWorld();
+    const actor = world.createActor({ guid: "hero", classId: "Actor" });
+    attachSerializedComponents(world, actor, [
+      { id: "left", classId: "MeshComponent", name: "Left Hand", properties: {} },
+      { id: "right", classId: "MeshComponent", properties: {} },
+    ]);
+    world.spawnActorNow(actor);
+    expect(createDebugInspectSnapshot(world).nodes.filter((node) => node.kind === "component").map((node) => node.label))
+      .toEqual(["Left Hand", "MeshComponent"]);
   });
 
   it.each([

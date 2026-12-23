@@ -393,7 +393,8 @@ export function componentScriptName(
   return detail && !isRenamedComponent(component) ? `${name} ${detail}` : name;
 }
 
-function isRenamedComponent(component: { classId: string; name?: string }): boolean {
+/** Whether a component has a name of its own, not its class label. */
+export function isRenamedComponent(component: { classId: string; name?: string }): boolean {
   const custom = component.name?.trim();
   return !!custom && custom !== componentTypeLabel(component.classId);
 }

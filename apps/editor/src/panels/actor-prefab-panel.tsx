@@ -28,6 +28,7 @@ import {
   type PrefabComponentView,
 } from "../lib/prefab-preview";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
+import { uniquifyLabels } from "../lib/component-graph-members";
 import { applyPrefabTreeSelect } from "../lib/prefab-tree-select";
 import { PanelHeaderAction, PanelHeaderSearch } from "../components/panel-header-controls";
 import { AddComponentMenu } from "../components/add-component-menu";
@@ -36,6 +37,8 @@ import { useRangeAnchor } from "../lib/range-anchor";
 import { QUIET_ROW_ACTION } from "../lib/row-action-classes";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import {
+  componentScriptName,
+  isRenamedComponent,
   prefabComponentLabelParts,
   physicsWorldFromOpenDocuments,
   projectAddComponentItems,
@@ -83,6 +86,9 @@ export function flattenPrefabComponents(
     expanded: needle !== "" || !collapsed.has(PREFAB_ROOT_ID),
   });
   if (!needle && collapsed.has(PREFAB_ROOT_ID)) return rows;
+  // The number the Class window tells a repeated name apart by (`Mesh 2`), so a row and its variable read alike.
+  const scriptNames = components.map((component) => componentScriptName(component, assetLabel));
+  const numbers = new Map(uniquifyLabels(scriptNames).map((unique, index) => [components[index]!.id, unique.slice(scriptNames[index]!.length).trim()]));
 
   const walk = (parentId: string | null, depth: number) => {
     for (const component of childrenOf.get(parentId) ?? []) {
@@ -90,13 +96,16 @@ export function flattenPrefabComponents(
       const expanded = needle !== "" || !collapsed.has(component.id);
       const inherited = Boolean(component.inheritedFrom);
       const { name, detail } = prefabComponentLabelParts(component, assetLabel);
-      const label = detail ? `${name} ${detail}` : name;
+      const number = numbers.get(component.id);
+      // Where the number stands in the variable's name: after a given name, or after the asset of an unnamed one.
+      const suffix = (isRenamedComponent(component) ? [number, detail] : [detail, number]).filter(Boolean).join(" ") || undefined;
+      const label = suffix ? `${name} ${suffix}` : name;
       if (!needle || label.toLowerCase().includes(needle)) rows.push({
         id: component.id,
         label,
         renamable: true,
         renameValue: name,
-        renameSuffix: detail,
+        renameSuffix: suffix,
         depth: needle ? 1 : depth,
         hasChildren: !needle && kids.length > 0,
         expanded,

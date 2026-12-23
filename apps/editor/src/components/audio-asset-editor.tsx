@@ -20,6 +20,7 @@ import { Button } from "@haptic/ui/components/button";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { audioPickerAssets } from "../lib/audio-picker-assets";
+import { audioParentChannelChoices } from "../lib/audio-routing-tree";
 import { soundAttenuationDetailRows } from "../lib/sound-attenuation-rows";
 import { asRecord } from "../lib/as-record";
 import { useSoundAttenuation } from "../lib/use-sound-attenuation";
@@ -85,9 +86,7 @@ export function AudioChannelDetailsPanel(_props: IDockviewPanelProps) {
       <AssetPicker
         open={pickParent}
         onOpenChange={setPickParent}
-        assets={audioPickerAssets(channels, ["AudioChannel"]).filter(
-          (asset) => asset.path !== doc?.ref.path,
-        )}
+        assets={pickParent ? audioPickerAssets(audioParentChannelChoices(channels, doc?.ref.path), ["AudioChannel"]) : []}
         allowedTypes={["AudioChannel"]}
         title="Pick Parent Channel"
         allowNone

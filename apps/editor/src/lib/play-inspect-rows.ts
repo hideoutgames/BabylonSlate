@@ -1,4 +1,4 @@
-import { formatValue, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, parseMapDefaultEntries, quaternionToEulerDegrees } from "@haptic/core";
+import { assetTypeLabel, formatValue, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, parseMapDefaultEntries, quaternionToEulerDegrees } from "@haptic/core";
 import { normalizeRangeFieldValue } from "@haptic/editor-kit";
 import type {
   ColorValue,
@@ -104,7 +104,7 @@ function textFrom(value: unknown): string {
   return formatValue(value);
 }
 
-function toRow(source: PlayInspectRowSource): PropertyRow {
+function toRow(source: PlayInspectRowSource, assetOf?: (guid: string) => PlayInspectAsset | undefined): PropertyRow {
   const type = inferType(source.value, source.type);
   const base = {
     id: source.id,
@@ -112,6 +112,20 @@ function toRow(source: PlayInspectRowSource): PropertyRow {
     disabled: true as const,
     testId: source.testId,
   };
+  const asset = typeof source.value === "string" && (source.type === undefined || source.type === "asset" || source.type === "class")
+    ? assetOf?.(source.value) : undefined;
+  if (asset) {
+    return {
+      ...base,
+      kind: "asset",
+      value: source.value as string,
+      displayLabel: asset.name,
+      displayType: assetTypeLabel(asset.type),
+      visual: { assetType: asset.type },
+      onPick: noop,
+      onChange: noop,
+    };
+  }
   const rangeKind = type.startsWith("struct:") ? rangeKindForStruct(type.slice("struct:".length)) : undefined;
   if (rangeKind) {
     return {
@@ -230,6 +244,7 @@ function toRow(source: PlayInspectRowSource): PropertyRow {
 /** Disabled PropertyGrid rows for Play inspect (read-only; no setVariable). */
 export function playInspectPropertyRows(
   sources: readonly PlayInspectRowSource[],
+  assetOf?: (guid: string) => PlayInspectAsset | undefined,
 ): PropertyRow[] {
   return sources.flatMap((source) => {
     if (source.type?.startsWith("array:")) {
@@ -243,7 +258,7 @@ export function playInspectPropertyRows(
         type,
         value: entry,
         testId: source.testId ? `${source.testId}-${index}` : undefined,
-      })));
+      })), assetOf);
     }
     if (source.type?.startsWith("map:")) {
       const separator = source.type.indexOf("=>", "map:".length);
@@ -260,9 +275,9 @@ export function playInspectPropertyRows(
           testId: source.testId ? `${source.testId}-${index}-key` : undefined },
         { ...source, id: `${source.id}:${index}:value`, label: `${source.label} [${index}] Value`, type: valueType, value: entry.value,
           testId: source.testId ? `${source.testId}-${index}-value` : undefined },
-      ]));
+      ]), assetOf);
     }
-    return [toRow(source)];
+    return [toRow(source, assetOf)];
   });
 }
 
@@ -308,9 +323,17 @@ export function playInspectTransformRows(transform: {
   return rows.map((row) => (row.id === "rotation" && row.kind === "vector3" ? { ...row, unit: "°" } : row));
 }
 
+/** An asset as the Play Inspector names one. */
+export type PlayInspectAsset = { name: string; type: string };
+
+/**
+ * An object's variables. `assetOf` names the asset a value refers to: a value of a type that refers to assets, or of no
+ * declared type (an engine component's own properties), that is a known asset's guid reads as that asset.
+ */
 export function playInspectVariableRows(
   variables: Record<string, unknown>,
   variableTypes?: Record<string, string>,
+  assetOf: (guid: string) => PlayInspectAsset | undefined = () => undefined,
 ): PropertyRow[] {
   return playInspectPropertyRows(
     Object.entries(variables).map(([key, value]) => ({
@@ -320,5 +343,6 @@ export function playInspectVariableRows(
       type: variableTypes?.[key],
       testId: `debug-inspect-var-${key}`,
     })),
+    assetOf,
   );
 }
