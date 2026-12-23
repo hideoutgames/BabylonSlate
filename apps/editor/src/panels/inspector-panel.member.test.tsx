@@ -533,6 +533,14 @@ describe("Inspector class member details", () => {
     expect(screen.queryByTestId("property-default")).toBeNull();
   });
 
+  it("offers an asset variable the asset types nodes take", async () => {
+    renderMemberInspector("var-asset");
+    fireEvent.click(screen.getByTestId("inspector-member-asset-type"));
+    for (const type of ["Texture", "Scene", "SceneLayer", "Tileset", "GlobalParameterCollection"]) {
+      expect(await screen.findByTestId(`search-item-${type}`)).toBeTruthy();
+    }
+  });
+
   it("shows a Record Type AssetPicker for struct variables", () => {
     renderMemberInspector("var-struct");
     const typeAsset = screen.getByTestId("inspector-member-type-asset");
