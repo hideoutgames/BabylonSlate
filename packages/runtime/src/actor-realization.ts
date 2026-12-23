@@ -31,6 +31,7 @@ import { defaultActorRowOf, forwardedComponentOf } from "./default-actor-forward
 import { callerSceneLayerId } from "./runtime-host-physics";
 import type { RuntimeSubsystems } from "./runtime-subsystems";
 import type { SceneLayerOverlay } from "./scene-layer-overlay";
+import type { SceneRealizer } from "./scene-realizer";
 import type { SceneStreams } from "./scene-streams";
 import type { ScriptHost } from "./script-host";
 import type { ScriptRuntime } from "./script-runtime";
@@ -43,6 +44,7 @@ interface ActorRealizationHost {
   scripts(): ScriptHost;
   scriptRuntime(): Pick<ScriptRuntime, "canSpawnActorClass">;
   streams(): Pick<SceneStreams, "canSpawnFor" | "adoptSpawned" | "actorInstance">;
+  sceneRealizer(): Pick<SceneRealizer, "departing">;
   boundaries(): Pick<SessionBoundaries, "markSpawned" | "trackRealized">;
   /** The main Scene's physics world kind; Scene Layer actors always validate as 2D. */
   physicsKind(): PhysicsWorldKind;
@@ -87,6 +89,8 @@ export interface ScriptedActorSpawn {
  */
 export class ActorRealization {
   private readonly admission: OwnerAdmission;
+  /** The object that spawned each prepared actor, until it is realized. */
+  private readonly spawners = new WeakMap<Actor, EngineObject>();
   private readonly host: ActorRealizationHost;
   private readonly removingActors = new WeakSet<Actor>();
 
@@ -190,6 +194,11 @@ export class ActorRealization {
     return this.removingActors.has(actor);
   }
 
+  /** A spawn is refused, quietly, for an owner whose streamed Scene is not ready or that leaves with the main Scene. */
+  private canSpawnFor(owner: EngineObject | null | undefined): boolean {
+    return this.host.streams().canSpawnFor(owner) && !this.host.sceneRealizer().departing(owner);
+  }
+
   /**
    * An engine-internal actor of the base Actor class holding `components` (Spawn Particles
    * effects), realized at once so its handle is valid in the same frame. No script runs on it.
@@ -197,7 +206,7 @@ export class ActorRealization {
   spawnEngine(options: { transform: Transform; components: readonly SerializedComponent[]; streamOwner?: EngineObject | null }): Actor | null {
     if (this.host.stopped()) return null;
     const streams = this.host.streams();
-    if (!streams.canSpawnFor(options.streamOwner)) return null;
+    if (!this.canSpawnFor(options.streamOwner)) return null;
     const world = this.host.world();
     const actor = world.createActor({ classId: "Actor", transform: options.transform, hooks: {} });
     streams.adoptSpawned(options.streamOwner, actor);
@@ -221,7 +230,7 @@ export class ActorRealization {
   prepareScripted(options: ScriptedActorSpawn): Actor | null {
     if (this.host.stopped()) return null;
     const streams = this.host.streams();
-    if (!streams.canSpawnFor(options.streamOwner)) return null;
+    if (!this.canSpawnFor(options.streamOwner)) return null;
     const scripts = this.host.scripts();
     const world = this.host.world();
     let sceneLayerId: string | null = null;
@@ -275,18 +284,22 @@ export class ActorRealization {
       }]);
     }
     this.host.boundaries().markSpawned(actor);
+    if (options.streamOwner) this.spawners.set(actor, options.streamOwner);
     return actor;
   }
 
   /**
    * Realize a `prepareScripted` actor. Null when it was discarded meanwhile
    * (destroyed, or removed with the streamed Scene that adopted it), already
-   * realized, or the session stopped.
+   * realized, its spawner leaves with the main Scene, or the session stopped.
    */
   finishScripted(actor: Actor): Actor | null {
     if (actor.destroyed || actor.world || this.host.world().isSpawnQueued(actor) || this.host.stopped()) return null;
-    // A layer removed while its deferred actor waited takes the actor with it.
-    if (actor.sceneLayerId && !this.host.world().findSceneLayer(actor.sceneLayerId)) {
+    const spawner = this.spawners.get(actor);
+    this.spawners.delete(actor);
+    // A layer removed while its deferred actor waited takes the actor with it, as does its spawner's Scene.
+    if ((actor.sceneLayerId && !this.host.world().findSceneLayer(actor.sceneLayerId)) ||
+      this.host.sceneRealizer().departing(spawner)) {
       this.remove(actor);
       return null;
     }

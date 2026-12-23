@@ -230,6 +230,11 @@ export interface RuntimeDriver {
   readonly inputBindings: InputBindingControls;
   start(): void;
   stop(): void;
+  /**
+   * The host starts a task of its own (a worker message): what a breakpoint or a step let run on has finished, and a
+   * pause holds everything from here. A runtime nobody tells finds out in a timer.
+   */
+  nextTask(): void;
   /** Every save requested so far, Event On End's included, has been written, or has failed and was reported. */
   savesSettled(): Promise<void>;
   pause(reason?: SessionPauseReason): void;

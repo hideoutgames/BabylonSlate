@@ -421,6 +421,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     runForegroundRescanRef,
     resetExternalChanges,
     applyPulledChanges,
+    askAboutCodeSourceConflicts,
     actions: externalChangeActions,
   } = useExternalChanges({
     folderPresence,
@@ -455,9 +456,9 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     sourceControlSync.noteSaved();
   }, [captureMtimesAfterSave, sourceControlSync]);
   /** A save kept a Code document whose `.ts` changed on disk unsaved: the rescan offers Reload or Keep Edits. */
-  const onCodeSourceConflict = useCallback(() => {
-    void runForegroundRescanRef.current();
-  }, [runForegroundRescanRef]);
+  const onCodeSourceConflict = useCallback((paths: readonly string[]) => {
+    void askAboutCodeSourceConflicts(paths);
+  }, [askAboutCodeSourceConflicts]);
   // Effects after the own-write snapshot update, before the journal flush on hide.
   const { sourceControlState, syncInputFor, actions: sourceControlActions } = useSourceControlSync({
     sourceControlRef,
@@ -611,6 +612,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     sourceControlRef,
     bump,
     recoveryPendingRef,
+    externalChangePending: externalChangePrompt !== null,
     onCodeSourceConflict,
     folderPresence,
   });

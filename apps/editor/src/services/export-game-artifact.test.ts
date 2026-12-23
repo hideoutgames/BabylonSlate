@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, type ProjectSettings, type SerializedActor } from "@haptic/core";
 import { packBakedNavMesh } from "@haptic/navigation/chunk";
 import { createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
@@ -151,7 +151,7 @@ describe("exportProjectGameArtifact reachability-first loading", () => {
 describe("exportProjectGameArtifact content checks", () => {
   const team = { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] };
   /** Exports a startup Scene whose Intro clip has the given event tracks, beside the Team Enum. */
-  async function exportScene(eventTracks: unknown[], { navmesh = null, actors, defaultFontGuid, material }: { navmesh?: Uint8Array | null; actors?: SerializedActor[]; defaultFontGuid?: string; material?: unknown } = {}) {
+  async function exportScene(eventTracks: unknown[], { navmesh = null, actors, defaultFontGuid, fetchPlayer = false, material }: { navmesh?: Uint8Array | null; actors?: SerializedActor[]; defaultFontGuid?: string; fetchPlayer?: boolean; material?: unknown } = {}) {
     const project = createEmptyProject("Content Checks");
     project.settings.startupSceneGuid = "scene";
     if (defaultFontGuid !== undefined) project.settings.fonts.defaultFontGuid = defaultFontGuid;
@@ -175,9 +175,25 @@ describe("exportProjectGameArtifact content checks", () => {
     } as unknown as ProjectService;
     return exportProjectGameArtifact(projectService, project, {
       platform: "web", scalability: defaultScalabilitySettings(),
-      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+      ...(fetchPlayer ? {} : { playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]) }),
     });
   }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("fails and names a player file that does not download, instead of leaving it out of the game", async () => {
+    let broken = "";
+    vi.stubGlobal("fetch", async (input: unknown) => {
+      const url = String(input);
+      if (url.endsWith("player-files.json")) return new Response(JSON.stringify(["index.html", "player.js", "havok/HavokPhysics.wasm"]));
+      return broken && url.endsWith(broken) ? new Response("nope", { status: 500 }) : new Response("<html></html>");
+    });
+    const complete = await exportScene([], { fetchPlayer: true });
+    if (!complete.ok) throw new Error(complete.error);
+    expect([...complete.value.files.keys()]).toEqual(expect.arrayContaining(["player.js", "havok/HavokPhysics.wasm"]));
+    broken = "havok/HavokPhysics.wasm";
+    expect(await exportScene([], { fetchPlayer: true })).toEqual({ ok: false, error: expect.stringContaining(broken) });
+  });
 
   it("reports a dangling Enum value of a document the game includes with the export's warnings", async () => {
     const result = await exportScene([{ id: "e", name: "On Signal", inputs: [{ name: "To", typeId: "enum", typeClassId: "team", direction: "in" }],

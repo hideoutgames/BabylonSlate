@@ -217,6 +217,8 @@ describe("Revert Project Settings", () => {
       fireEvent.click(screen.getByTestId("source-control-revert-discard"));
     });
     expect(state.reloadProject).toHaveBeenCalled();
+    // The project reload keeps documents with unsaved edits, so Discard reloads those itself.
+    expect(state.reloadDocs).toHaveBeenCalledWith([PATH]);
     const confirm = await screen.findByTestId("source-control-revert-confirm");
     expect(confirm.textContent).toContain("Revert Project Settings?");
     expect(confirm.textContent).toContain(`Reverting replaces Project Settings with their version from main (${service.getSnapshot().head!.slice(0, 7)}), then the project reloads. It cannot be undone.`);

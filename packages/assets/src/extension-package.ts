@@ -226,6 +226,21 @@ async function writeExtensionFiles(storage: ProjectStorage, folderPath: string, 
   await writeProjectTree(storage, files.map((file) => ({ ...file, path: `${folderPath}/${file.path}` })));
 }
 
+/**
+ * Removes what an import into an installed extension's folder replaces: everything but its content folder, and there
+ * the files `incoming` has under another case. The assets added to it stay, and the import writes over the rest.
+ */
+async function clearReplacedFiles(storage: ProjectStorage, folderPath: string, installed: ProjectTreeFile[], incoming: ProjectTreeFile[]): Promise<void> {
+  for (const entry of await storage.readdir(folderPath)) {
+    if (entry.name !== "assets") await storage.remove(`${folderPath}/${entry.name}`);
+  }
+  const paths = new Map(incoming.map((file) => [`${folderPath}/${file.path}`.toLowerCase(), `${folderPath}/${file.path}`]));
+  for (const { path } of installed) {
+    if (path.startsWith(`${folderPath}/assets/`) && (paths.get(path.toLowerCase()) ?? path) !== path) await storage.remove(path);
+  }
+}
+
+/** Installs `incoming`, or replaces the extension the plan names: its code and settings, never the assets added to it. */
 export async function applyExtensionImport(
   storage: ProjectStorage,
   incoming: InspectedHextension,
@@ -250,8 +265,8 @@ export async function applyExtensionImport(
   const files = checked.files.map((file) => file.path === EXTENSION_MANIFEST_FILE
     ? { ...file, data: encodeExtensionSettings(settings) }
     : file);
-  if (exists) await storage.remove(folderPath);
   try {
+    if (exists) await clearReplacedFiles(storage, folderPath, backup, files);
     await writeExtensionFiles(storage, folderPath, files);
   } catch (error) {
     if (await storage.exists(folderPath)) await storage.remove(folderPath);

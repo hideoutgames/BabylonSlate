@@ -1,4 +1,4 @@
-import { installedAssetHeader, installedEnvironmentInfo, environmentTextureContainer, readEnvironmentTextureInfo, isKtx2Bytes, RAW_RGBA_TEXTURE_HEADER_BYTES, readRawRgbaTextureHeader, sniffImageSize, sniffKtx2Size } from "@haptic/assets";
+import { installedAssetHeader, installedEnvironmentInfo, environmentTextureContainer, readEnvironmentTextureInfo, isKtx2Bytes, RAW_RGBA_TEXTURE_HEADER_BYTES, readRawRgbaTextureHeader, sniffImageSize, sniffKtx2Size, textureSourceBytes } from "@haptic/assets";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { Scene } from "@babylonjs/core/scene";
@@ -152,10 +152,6 @@ export function createEngineTextureFromUrl(
   });
   texture.hasAlpha = true;
   return texture;
-}
-
-function asUint8Array(bytes: Uint8Array | Blob): Uint8Array | null {
-  return bytes instanceof Uint8Array ? bytes : null;
 }
 
 interface TextureSourceSize {
@@ -774,7 +770,7 @@ export class ResourceCache {
     const entry = this.referenceEntry(assetGuid, identity);
     const uploadKey = uploadSamplingKey(options);
     const ktx2 = ktx2LoaderHints(bytes);
-    const raw = asUint8Array(bytes);
+    const raw = textureSourceBytes(bytes);
     const rawRgba = !options.isCube && raw !== null ? readRawRgbaTextureHeader(raw) : null;
     // Babylon decodes a 2D KTX2 from the buffer it is given and never fetches its URL; raw RGBA uploads
     // directly through RawTexture without any Blob URL or PNG decode. Every other upload loads from Blob.
@@ -875,7 +871,7 @@ export class ResourceCache {
     this.textureKeys.set(texture, variantKey);
     this.textureSamplings.set(texture, key);
     try {
-      const measured = this.trackTextureBytes(entry, key, texture, bytes, options.noMipmap !== true, uploadKey);
+      const measured = this.trackTextureBytes(entry, key, texture, raw ?? bytes, options.noMipmap !== true, uploadKey);
       preparation.validate(() => admit(true), () => disposeTexture(texture), measured);
       admit(false);
       preparation.observe(texture);

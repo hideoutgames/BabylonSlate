@@ -55,6 +55,7 @@ import { useEditorAudioDebug } from "../lib/use-editor-audio-debug";
 import { useViewportFocus } from "../lib/use-viewport-focus";
 import {
   applyLiveGizmoToActor,
+  type LiveGizmoTransform,
   withGizmoDesignPoses,
   takeGizmoDragScene,
 } from "../lib/gizmo-drag-commit";
@@ -399,41 +400,47 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   timelineRef.current = timelineClip
     ? { clipId: timelineClip.id, playhead: timelinePlayhead, autoKey: timelineAutoKey, unkeyed: timelineUnkeyed, setUnkeyed: setTimelineUnkeyed }
     : null;
+  /**
+   * Commits moved actors while the viewport previews a clip, whose animated channels are never stored on them.
+   * False when no clip is previewed.
+   */
+  const commitPreviewedTransforms = useCallback((current: SerializedScene, lives: readonly LiveGizmoTransform[]) => {
+    const timeline = timelineRef.current;
+    const clip = timeline && current.timelineClips?.find((entry) => entry.id === timeline.clipId);
+    if (!timeline || !clip) return false;
+    // Tracked channels take keys (Auto Key) or unkeyed values; the rest edit the document.
+    const edit = timelineTransformEdit(current, clip, Math.min(clip.length, timeline.playhead.get()), lives, {
+      autoKey: timeline.autoKey,
+      unkeyed: timeline.unkeyed,
+      newId: () => crypto.randomUUID(),
+    });
+    if (edit.unkeyed.size) timeline.setUnkeyed(new Map([...timeline.unkeyed, ...edit.unkeyed]));
+    if (edit.scene !== current) void applySceneChange(documentId, edit.scene);
+    return true;
+  }, [applySceneChange, documentId]);
   /** Turn the mesh state a gizmo drag left behind into one scene command. */
   const commitGizmoTransform = useCallback(() => {
     const handle = engineRef.current;
     const current = takeGizmoDragScene(dragStartSceneRef);
     const lives = handle?.editor?.selectedActorTransforms() ?? [];
     if (!handle || !current || lives.length === 0) return;
-    const timeline = timelineRef.current;
-    const clip = timeline && current.timelineClips?.find((entry) => entry.id === timeline.clipId);
-    if (timeline && clip) {
-      // Tracked channels take keys (Auto Key) or unkeyed values; the rest edit the document.
-      const edit = timelineTransformEdit(current, clip, Math.min(clip.length, timeline.playhead.get()), lives, {
-        autoKey: timeline.autoKey,
-        unkeyed: timeline.unkeyed,
-        newId: () => crypto.randomUUID(),
-      });
-      if (edit.unkeyed.size) timeline.setUnkeyed(new Map([...timeline.unkeyed, ...edit.unkeyed]));
-      if (edit.scene !== current) void applySceneChange(documentId, edit.scene);
-      return;
-    }
+    if (commitPreviewedTransforms(current, lives)) return;
     // A top-level Scene Layer element's mesh is where layout drew it for the Preview Size's view, at its centre; its
     // stored pose is its design pose (Position at its Canvas Alignment point), so the drag is stored as the design pose
     // layout draws exactly there. The layout options are the viewport's own, its Preview Size included.
     const layoutOptions = current.overlayEditor ? handle.editor?.overlayLayoutOptions?.() ?? overlayLayoutOptions : null;
     const next: SerializedScene = { ...current, actors: withGizmoDesignPoses(current.actors, lives, layoutOptions) };
     void applySceneChange(documentId, next);
-  }, [applySceneChange, documentId, overlayLayoutOptions]);
+  }, [applySceneChange, commitPreviewedTransforms, documentId, overlayLayoutOptions]);
   /** A paused Game Camera pilot gesture becomes one undoable move of the camera actor. */
-  const commitPilotedActor = useCallback((live: Parameters<typeof applyLiveGizmoToActor>[1]) => {
+  const commitPilotedActor = useCallback((live: LiveGizmoTransform) => {
     const current = sceneRef.current;
-    if (!current) return;
+    if (!current || commitPreviewedTransforms(current, [live])) return;
     void applySceneChange(documentId, {
       ...current,
       actors: current.actors.map((entry) => entry.id === live.actorId ? applyLiveGizmoToActor(entry, live) : entry),
     });
-  }, [applySceneChange, documentId]);
+  }, [applySceneChange, commitPreviewedTransforms, documentId]);
   /** A released shape handle becomes one undoable component property change. */
   const commitComponentShape = useCallback((edit: { actorId: string; componentId: string; properties: Record<string, unknown> }) => {
     const current = sceneRef.current;
@@ -461,7 +468,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       .filter((actor) => !actor.locked && selectedActorIdSet.has(actor.id))
       .map((actor) => actor.id);
     const transforms = requestEditorDrop(dropViewportId, actorIds, dropDistance);
-    if (transforms.length === 0) return;
+    if (transforms.length === 0 || commitPreviewedTransforms(current, transforms)) return;
     const byId = new Map(transforms.map((transform) => [transform.actorId, transform]));
     void applySceneChange(documentId, {
       ...current,

@@ -99,7 +99,7 @@ describe("exportGame", () => {
     expect(byGuid.get("scene")?.assetPath).toBe("assets/Levels/Main.scene.hasset");
     expect(byGuid.get("hero")?.assetPath).toBe("plugins/Foo/assets/Hero.class.hasset");
     // The exported file path stays the file in the game, not the authored path.
-    expect(byGuid.get("scene")?.path).toMatch(/^assets\/data-\d+\.bin$/);
+    expect(byGuid.get("scene")?.path).toMatch(/^assets\/data-\d+-[0-9a-f]{12}\.bin$/);
     const generated = result.value.manifest.assets.filter(asset => !asset.assetPath);
     expect(generated.map(asset => asset.guid).sort()).toEqual(["area-emission:tex", "script:hero:Hero"]);
     expect(generated.find(asset => asset.guid === "script:hero:Hero")?.ownerGuid).toBe("hero");
@@ -400,8 +400,9 @@ describe("exportGame", () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.manifest.assets[0]?.path).toBe("assets/data-0.bin");
-    expect(result.value.files.get("assets/data-0.bin")).toEqual(new Uint8Array([1, 2, 3]));
+    // SHA-256 of 01 02 03 starts with 039058c6f2c0.
+    expect(result.value.manifest.assets[0]?.path).toBe("assets/data-0-039058c6f2c0.bin");
+    expect(result.value.files.get("assets/data-0-039058c6f2c0.bin")).toEqual(new Uint8Array([1, 2, 3]));
     expect(result.value.manifest.bundleDebugger).toBe(true);
   });
 

@@ -111,55 +111,76 @@ export class UIControls2DRuntime {
     if (!this.alive(component)) return;
     const before = this.previous.get(component) ?? this.read(component);
     const after = this.read(component);
-    const changes: Array<{ component: ActorComponent; before: UIControl2DProperties; after: UIControl2DProperties }> = [];
     // Update every member before dispatch so graph handlers observe one selection.
-    if (component.classId === "2DRadioButtonComponent" && after.checked) {
-      for (const actor of this.host.actors()) {
-        if (actor.sceneLayerId !== component.owner!.sceneLayerId || actor.destroyed) continue;
-        for (const peer of actor.components) {
-          if (peer === component || peer.destroyed || peer.classId !== "2DRadioButtonComponent") continue;
-          const current = this.read(peer);
-          if (!current.checked || current.group !== after.group) continue;
-          const next = { ...current, checked: false };
-          this.store(peer, next);
-          changes.push({ component: peer, before: current, after: next });
-        }
-      }
-    }
+    const changes = this.checkedPeers(component, after).map(({ peer, current }) => {
+      const next = { ...current, checked: false };
+      this.store(peer, next);
+      return { component: peer, before: current, after: next };
+    });
     this.store(component, after);
     for (const change of changes) this.notify(change.component, change.before, change.after);
     this.notify(component, before, after);
   }
 
-  private change(component: ActorComponent, values: Record<string, unknown>): boolean {
+  /** The other selected Radio Buttons of a selected one's group. */
+  private checkedPeers(component: ActorComponent, properties: UIControl2DProperties): Array<{ peer: ActorComponent; current: UIControl2DProperties }> {
+    const peers: Array<{ peer: ActorComponent; current: UIControl2DProperties }> = [];
+    if (component.classId !== "2DRadioButtonComponent" || !properties.checked) return peers;
+    for (const actor of this.host.actors()) {
+      if (actor.sceneLayerId !== component.owner!.sceneLayerId || actor.destroyed) continue;
+      for (const peer of actor.components) {
+        if (peer === component || peer.destroyed || peer.classId !== "2DRadioButtonComponent") continue;
+        const current = this.read(peer);
+        if (current.checked && current.group === properties.group) peers.push({ peer, current });
+      }
+    }
+    return peers;
+  }
+
+  /** Whether setting the normalized `values` leaves the control, whose state is `current`, as the view last got it. */
+  private unchanged(component: ActorComponent, current: UIControl2DProperties, values: Record<string, unknown>): boolean {
+    const sent = this.previous.get(component);
+    if (!sent) return false;
+    for (const key in values) if (component.getVariable(key) !== values[key]) return false;
+    for (const key in current) {
+      const a = sent[key as keyof UIControl2DProperties], b = current[key as keyof UIControl2DProperties];
+      if (a !== b && !(Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((entry, index) => entry === b[index]))) return false;
+    }
+    return this.checkedPeers(component, current).length === 0;
+  }
+
+  private change(component: ActorComponent, current: UIControl2DProperties, values: Record<string, unknown>, proposed: boolean): boolean {
     if (!this.alive(component)) return false;
+    // The view shows what it proposed before it was normalized, so it always gets an answer.
+    if (!proposed && this.unchanged(component, current, values)) return true;
     if (!this.previous.has(component)) this.payload(component);
     for (const [key, value] of Object.entries(values)) component.setVariable(key, value);
     this.refresh(component);
     return true;
   }
 
-  invoke(component: ActorComponent, name: string, args: Record<string, unknown>): boolean {
+  /** A control function. `proposed`: by input in the view, not by a graph. */
+  invoke(component: ActorComponent, name: string, args: Record<string, unknown>, proposed = false): boolean {
     if (!this.alive(component)) return false;
     const properties = this.read(component);
     if (name === "setUIControlValue" && numericClasses.has(component.classId) && finite(args.value)) {
-      return this.change(component, { value: clampUIControl2DValue(args.value, properties) });
+      return this.change(component, properties, { value: clampUIControl2DValue(args.value, properties) }, proposed);
     }
     if (name === "incrementUIControl" && numericClasses.has(component.classId) && finite(args.delta)) {
-      return this.change(component, { value: clampUIControl2DValue(properties.value + args.delta * (properties.step || 1), properties) });
+      return this.change(component, properties, { value: clampUIControl2DValue(properties.value + args.delta * (properties.step || 1), properties) }, proposed);
     }
     if (name === "setUIControlRange" && component.classId === "2DRangeSliderComponent" && finite(args.lowerValue) && finite(args.upperValue)) {
       const lower = clampUIControl2DValue(args.lowerValue, properties), upper = clampUIControl2DValue(args.upperValue, properties);
-      return this.change(component, { lowerValue: Math.min(lower, upper), upperValue: Math.max(lower, upper) });
+      return this.change(component, properties, { lowerValue: Math.min(lower, upper), upperValue: Math.max(lower, upper) }, proposed);
     }
     if (name === "setUIControlChecked" && checkedClasses.has(component.classId) && typeof args.checked === "boolean") {
-      return this.change(component, { checked: args.checked });
+      return this.change(component, properties, { checked: args.checked }, proposed);
     }
     if (name === "setUIControlText" && component.classId === "2DTextInputComponent" && typeof args.text === "string") {
-      return this.change(component, { text: normalizeUIControl2DText(args.text, properties) });
+      return this.change(component, properties, { text: normalizeUIControl2DText(args.text, properties) }, proposed);
     }
     if (name === "setUIControlSelectedIndex" && component.classId === "2DDropdownComponent" && finite(args.index)) {
-      return this.change(component, { selectedIndex: Math.max(-1, Math.min(properties.options.length - 1, Math.trunc(args.index))) });
+      return this.change(component, properties, { selectedIndex: Math.max(-1, Math.min(properties.options.length - 1, Math.trunc(args.index))) }, proposed);
     }
     return false;
   }
@@ -194,11 +215,11 @@ export class UIControls2DRuntime {
     if (!this.interactive(component)) return;
     if (message.action === "activate") { this.activate(component); return; }
     if (message.action !== "change" && message.action !== "commit") return;
-    if (numericClasses.has(component.classId)) this.invoke(component, "setUIControlValue", { value: message.value });
-    else if (component.classId === "2DRangeSliderComponent") this.invoke(component, "setUIControlRange", { lowerValue: message.value, upperValue: message.secondaryValue });
-    else if (checkedClasses.has(component.classId)) this.invoke(component, "setUIControlChecked", { checked: component.classId === "2DRadioButtonComponent" ? true : message.value });
-    else if (component.classId === "2DTextInputComponent") this.invoke(component, "setUIControlText", { text: message.value });
-    else if (component.classId === "2DDropdownComponent") this.invoke(component, "setUIControlSelectedIndex", { index: message.value });
+    if (numericClasses.has(component.classId)) this.invoke(component, "setUIControlValue", { value: message.value }, true);
+    else if (component.classId === "2DRangeSliderComponent") this.invoke(component, "setUIControlRange", { lowerValue: message.value, upperValue: message.secondaryValue }, true);
+    else if (checkedClasses.has(component.classId)) this.invoke(component, "setUIControlChecked", { checked: component.classId === "2DRadioButtonComponent" ? true : message.value }, true);
+    else if (component.classId === "2DTextInputComponent") this.invoke(component, "setUIControlText", { text: message.value }, true);
+    else if (component.classId === "2DDropdownComponent") this.invoke(component, "setUIControlSelectedIndex", { index: message.value }, true);
     if (message.action === "commit" && component.classId === "2DTextInputComponent" && this.interactive(component)) {
       this.host.event(component, "onUITextSubmitted", { text: this.read(component).text });
     }

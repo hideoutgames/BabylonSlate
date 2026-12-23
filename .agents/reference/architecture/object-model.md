@@ -66,7 +66,7 @@ Tick Interval (`ActorDefaults.tickInterval`, seconds of game time, `normalizeAct
 ## Guids and identity
 
 - Two live actors never share a guid. `spawnActor` throws `DuplicateActorGuidError` (queued destroys still hold their guid). Documents repeating an actor id are rejected at load (`normalizeScene`, `normalizeSceneLayer`, realization), never repaired.
-- Replacement commits the predecessor's destruction first (Change Scene, Save Game restore).
+- Replacement commits the predecessor's destruction first (Change Scene, Save Game restore). While Change Scene retires the Scene, a script spawn by one of its actors, components or layers is refused like one from an unloading stream (`SceneRealizer.departing`, in `ActorRealization`), so nothing spawned in On Destroyed reaches the next Scene; Game Instance, layers that stay and their actors still spawn.
 - Instanced ids are scoped: streamed actors `scene-stream:${JSON.stringify([instance, id])}`, SceneLayer actors `<layerGuid>:<id>`; scripted spawns get fresh guids.
 - Cleanup that may race a successor reusing a guid works by object identity: `destroyActorInstance`, script Destroy Actor (`runtime-host-actors.ts`: a destroyed or detached actor is a no-op; one still in the spawn queue keeps the guid route so it commits, then goes), render slots (owned by actor objects), physics body incarnations, inspector tokens, stale load cleanup.
 - Scripts treat an object with `destroyed === true` as not valid: subject guards skip it and log, and Is Valid, Validated Get, Assert Is Valid, Cast (`ctx.isA`) and breakpoint conditions report it as not valid. An actor queued for destruction stays valid until the commit, and during the commit until its own destruction hooks return.

@@ -1,4 +1,4 @@
-import { BREAKPOINT_PAUSE_CODE } from "@haptic/bridge";
+import { BREAKPOINT_PAUSE_CODE, type CommandMessage } from "@haptic/bridge";
 import { INFINITE_LOOP_DIAGNOSTIC_CODE, isInfiniteLoopError } from "@haptic/debugger";
 import { RuntimeAssetLoadError } from "./asset-preloads";
 import { diagnosticSourceKey, type RuntimeDiagnostic } from "./diagnostics";
@@ -98,21 +98,23 @@ export function recordDiagnostic(rt: RuntimeComposition, diagnostic: RuntimeDiag
   const source = diagnosticSourceKey(diagnostic);
   if (rt.pausedErrorSources.has(source)) return;
   rt.pausedErrorSources.add(source);
+  rt.waits.holdScripts();
   rt.pause();
   const { code, message, assetGuid, graphId, nodeId, btNodeId, bodyLine } = diagnostic;
   rt.emit({ type: "sessionPaused", paused: true, cause: { code, message, assetGuid, graphId, nodeId, btNodeId, bodyLine } });
 }
 
 /**
- * A node with a breakpoint ran: the session pauses (at the end of the tick when one is running) and
- * tells the editor where and on which object. Later hits in the same tick are not reported.
+ * A node with a breakpoint ran: the session pauses and tells the editor where and on which object. The scripts under
+ * way run to their end first, as they would without the breakpoint: the tick when one is running, and until the next
+ * task what they do after it or outside one. Later hits before the pause are not reported.
  */
 export function breakpointHit(rt: RuntimeComposition, { assetGuid, graphId, nodeId, entryNodeId, instance, owner, event }: BreakpointHit): void {
   if (rt.stopped || rt.breakpointReported) return;
   rt.breakpointReported = true;
   rt.scriptDebug.stoppedOn(instance);
-  rt.pause();
-  rt.emit({ type: "sessionPaused", paused: true, cause: {
+  rt.waits.admitScripts();
+  const report: CommandMessage = { type: "sessionPaused", paused: true, cause: {
     code: BREAKPOINT_PAUSE_CODE,
     message: "Breakpoint",
     assetGuid,
@@ -121,5 +123,12 @@ export function breakpointHit(rt: RuntimeComposition, { assetGuid, graphId, node
     ...(entryNodeId ? { entryNodeId } : {}),
     ...(instance ? { instanceId: instance.guid, instanceLabel: debugInstanceLabel(owner ?? instance) } : {}),
     ...(event ? { breakpointEvent: event } : {}),
-  } });
+  } };
+  if (rt.ticks.processing) {
+    rt.pause();
+    rt.emit(report);
+  } else {
+    rt.pendingPauseChanges.set("user", true);
+    rt.breakpointStop = report;
+  }
 }

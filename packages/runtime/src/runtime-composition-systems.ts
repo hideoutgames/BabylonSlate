@@ -351,6 +351,7 @@ export function createConsole(rt: RuntimeComposition, options: RuntimeDriverOpti
     possessCamera: (actor) => rt.camera.possess(actor),
     stop: () => rt.stop(),
     pause: () => rt.pause(),
+    holdScripts: () => rt.waits.holdScripts(),
     resume: () => rt.resume(),
     tick: () => rt.tick(),
     userPaused: () => rt.pendingPauseChanges.get("user") ?? rt.pauseReasons.has("user"),
