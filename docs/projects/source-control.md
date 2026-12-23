@@ -200,7 +200,7 @@ Haptic reads the base version from the project's history, so a diff needs no net
 - A line joins the commits. **Uncommitted Changes** comes first while there are any; choose it to list them, and an asset to see its diff.
 - Choose a commit to see its full message, author, time and short id (**Copy Commit Id** copies the full one), and the assets it changed, marked **+**, **M** or **−** as in **Changes**: choose one to see what that commit did to it.
 - With **This Asset**, **Compare With Working Copy** opens the asset's diff from that commit to your working copy, and **Revert to This Version** puts the asset back as that commit has it, as [Revert Asset](#revert-an-asset) does.
-- **Load Older History** reads more commits. A cloned project starts with only its latest commit, so older history is downloaded from the host the first time you ask for it.
+- **Load Older History** reads more commits. **This Asset** offers it also below the commit that added the asset, when there are many older ones: an asset deleted and made again has more of its history there. A cloned project starts with only its latest commit, so older history is downloaded from the host the first time you ask for it.
 
 ### Revert an asset
 
