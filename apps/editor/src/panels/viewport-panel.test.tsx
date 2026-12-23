@@ -7,9 +7,9 @@ import { ViewportPanel } from "./viewport-panel";
 import { KeybindProvider } from "../context/keybind-context";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
-import { SceneToolsProvider } from "../context/scene-tools-context";
+import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-context";
 import { syncEditorPlayState } from "@haptic/render";
-import { createActor, createDefaultScene, createEmptyProject, engineCommandBus, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, createEmptyProject, createTimelineClip, engineCommandBus, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedScene } from "@haptic/core";
 import { createAppSettingsStore } from "@haptic/vfs";
 import { useState } from "react";
 import { SettingsModal } from "../components/settings-modal";
@@ -951,6 +951,80 @@ describe("ViewportPanel engine", () => {
     } finally {
       stop();
     }
+  });
+
+  describe("a clip previewed in Timeline mode", () => {
+    const key = (id: string, Value: unknown) => ({ id, Time: 0, Value, Interpolation: "linear" as const, ArriveTangent: 0, LeaveTangent: 0 });
+    const half = Math.SQRT1_2;
+    // The clip shows "a" at x 500 turned 90 degrees; its authored pose is the origin. "b" is not animated.
+    const shown = { rotation: [0, half, 0, half] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] };
+    const animated = (): SerializedScene => ({
+      ...createDefaultScene(),
+      actors: [createActor("a", "Animated"), createActor("b", "Still")],
+      timelineClips: [{ ...createTimelineClip("clip", "Intro"), objects: [{ id: "o", actorId: "a", tracks: [
+        { id: "loc", target: { kind: "transform", property: "location" }, valueType: "vec3", keys: [key("l0", { x: 500, y: 1000, z: 0 })] },
+        { id: "rot", target: { kind: "transform", property: "rotation" }, valueType: "rotator", keys: [key("r0", { pitch: 0, yaw: 90, roll: 0 })] },
+      ] }] }],
+    });
+    let tools: ReturnType<typeof useSceneTools>;
+    const Tools = () => { tools = useSceneTools(); return null; };
+
+    async function previewClip(scene: SerializedScene, autoKey: boolean) {
+      documents.openDocuments = [{ id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" }, content: scene, layout: { sceneMode: "timeline" } }];
+      selection.actorIds = ["a", "b"];
+      render(<><Tools /><DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider></>, { wrapper: SceneToolsProvider });
+      act(() => { tools.setTimelineClipId("clip"); tools.setTimelineAutoKey(autoKey); });
+      await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+      await waitFor(() => expect((screen.getByRole("button", { name: "Drop" }) as HTMLButtonElement).disabled).toBe(false));
+    }
+
+    /** Drops both actors: the engine answers with the poses it draws. */
+    function drop() {
+      const stop = engineCommandBus.subscribe((command) => {
+        if (command.type !== "editor.drop") return;
+        engineCommandBus.dispatch({ type: "editor.drop.result", viewportId: command.viewportId, requestId: command.requestId, transforms: [
+          { actorId: "a", ...shown, position: [500, 2, 0] },
+          { actorId: "b", position: [0, -3, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        ] });
+      });
+      try { fireEvent.click(screen.getByRole("button", { name: "Drop" })); } finally { stop(); }
+    }
+
+    /** Ends a Game Camera pilot gesture that moved "a" along X only. */
+    function pilot() {
+      const options = createEngineMock.mock.calls.at(-1)![1] as import("@haptic/render").CreateEngineOptions;
+      act(() => options.onPilotedActorMoveEnd?.({ actorId: "a", ...shown, position: [600, 1000, 0] }));
+    }
+
+    it.each([
+      ["Drop", drop, { x: 500, y: 2, z: 0 }, [0, -3, 0]],
+      ["a piloted camera move", pilot, { x: 600, y: 1000, z: 0 }, [0, 0, 0]],
+    ] as const)("keys what %s changes with Auto Key and never stores the previewed pose", async (_name, move, value, still) => {
+      const scene = animated();
+      await previewClip(scene, true);
+      move();
+      expect(documents.applySceneChange).toHaveBeenCalledOnce();
+      const next = documents.applySceneChange.mock.calls[0]![1];
+      expect(next.actors[0]!.transform).toEqual(scene.actors[0]!.transform);
+      expect(next.actors[1]!.transform.position).toEqual(still);
+      const [location, rotation] = next.timelineClips![0]!.objects[0]!.tracks;
+      expect(location!.keys.map((entry) => [entry.Time, entry.Value])).toEqual([[0, value]]);
+      expect(rotation).toEqual(scene.timelineClips![0]!.objects[0]!.tracks[1]);
+    });
+
+    it.each([
+      ["Drop", drop, { x: 500, y: 2, z: 0 }],
+      ["a piloted camera move", pilot, { x: 600, y: 1000, z: 0 }],
+    ] as const)("only previews what %s changes on an animated channel without Auto Key", async (_name, move, value) => {
+      const scene = animated();
+      await previewClip(scene, false);
+      move();
+      for (const [, next] of documents.applySceneChange.mock.calls) {
+        expect(next.actors[0]!.transform).toEqual(scene.actors[0]!.transform);
+        expect(next.timelineClips).toEqual(scene.timelineClips);
+      }
+      expect([...tools.timelineUnkeyed]).toEqual([["loc", value]]);
+    });
   });
 
   it("does not dirty the scene when Drop has no surface or editing is unavailable", async () => {
