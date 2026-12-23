@@ -566,6 +566,21 @@ describe("Animations retargeted from another Model", () => {
     for (const clip of binding.slotPoseClips!.get(3)!) expect(clip.channels.length).toBeGreaterThan(0);
   });
 
+  it("retargets onto an instance whose nodes are not the ones the kept clips were made for", async () => {
+    const { scene, binding, retarget, spawn, channels } = host();
+    await spawn(1);
+    const lease = acquireGlbContainer(scene, "model", binding.modelSources!.get("model")!);
+    // Every later instance lists one node more, ahead of the others.
+    (await lease.load).transformNodes.unshift(new TransformNode("extra", scene));
+    lease.release();
+    await spawn(2);
+    expect(retarget).toHaveBeenCalledTimes(CLIPS.length * 2);
+    expect(channels(2)).toEqual(channels(1));
+    await spawn(3);
+    expect(retarget).toHaveBeenCalledTimes(CLIPS.length * 2);
+    expect(channels(3)).toEqual(channels(1));
+  });
+
   it("retargets again for another Import Scale, which positions are relative to", async () => {
     const shared = host();
     await shared.spawn(1);

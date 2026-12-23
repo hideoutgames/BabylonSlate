@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { beginSlotModelAnimLoad, createModelActorRoot, glbContainerLoadCount } from "./glb-anim";
 import * as modelContainer from "./model-container";
 import { encodeMorphTriangleGlb, encodeTriangleGlb } from "./glb-test-fixtures";
+import { warmSpawnables } from "./spawnable-warm";
 import { applyAssignMesh, createPlayMesh, createSnapshotSceneBinding, retirePlaySlot } from "./snapshot-apply";
 import { createText2DMesh } from "./text2d-mesh";
 import * as bitmap from "./text2d-bitmap";
@@ -200,6 +201,21 @@ describe("visual generation ownership", () => {
     kept.getTarget(1).influence = 0.5;
     expect(kept.numInfluencers).toBe(1);
     expect(morphsOf(await spawn(8)).numTargets).toBe(2);
+  });
+
+  it("leaves no morph targets behind when a spawn warm-up stages a Model, kept for its first draw or not", async () => {
+    const { scene } = host();
+    const container = await modelContainer.loadModelContainer(scene, encodeMorphTriangleGlb(), "morph.glb");
+    const sources = { materials: [], containers: [container] };
+    expect(await warmSpawnables(scene, sources)).toBeNull();
+    expect(scene.morphTargetManagers).toHaveLength(0);
+    const release = await warmSpawnables(scene, sources, undefined, { keepForFirstDraw: true });
+    expect(scene.morphTargetManagers).toHaveLength(1);
+    release!();
+    expect(scene.morphTargetManagers).toHaveLength(0);
+    // The loaded file's own targets are still its to instance.
+    expect(container.meshes.find((mesh) => mesh.morphTargetManager)!.morphTargetManager!.numTargets).toBe(2);
+    container.dispose();
   });
 
   it("preserves a usable Play primitive when model replacement loading fails", async () => {

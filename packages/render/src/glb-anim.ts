@@ -96,11 +96,15 @@ type SceneGlbCache = {
 };
 
 const glbCaches = new WeakMap<Scene, SceneGlbCache>();
-/** A retargeted clip as every instance of its Model binds it: keys, and each target's index in `retargetTargets`. */
+/**
+ * A retargeted clip as every instance of its Model binds it: keys, and each target's index and name in
+ * `retargetTargets`, which held `count` targets.
+ */
 type RetargetedClip = {
   from: number;
   to: number;
-  channels: ReadonlyArray<{ animation: Animation; target: number }>;
+  count: number;
+  channels: ReadonlyArray<{ animation: Animation; target: number; name: string }>;
 };
 /**
  * Per target file, then source file: its retargeted clips by Import Scale and name, null for one that binds nothing.
@@ -590,7 +594,7 @@ function prepareModelInstance(
 }
 
 /** What a retargeted channel can drive, in an order every fresh instance of one file shares. */
-function retargetTargets({ wrapper, instance }: PreparedModelInstance): unknown[] {
+function retargetTargets({ wrapper, instance }: PreparedModelInstance): Array<{ name: string }> {
   return [...wrapper.getChildTransformNodes(false), ...instance.skeletons.flatMap((skeleton) => skeleton.bones)];
 }
 
@@ -600,7 +604,7 @@ function retargetTargets({ wrapper, instance }: PreparedModelInstance): unknown[
  */
 function createInstanceRetargeter(prepared: PreparedModelInstance, importScale: number) {
   const { staging, wrapper, container } = prepared;
-  let targets: unknown[] | undefined;
+  let targets: Array<{ name: string }> | undefined;
   let retargetTarget: RetargetTarget | undefined;
   const bySource = retargetedClips.get(container) ?? new WeakMap<AssetContainer, Map<string, RetargetedClip | null>>();
   retargetedClips.set(container, bySource);
@@ -611,10 +615,11 @@ function createInstanceRetargeter(prepared: PreparedModelInstance, importScale: 
       const key = `${importScale}:${source.name}`;
       const known = clips.get(key);
       if (known === null) return null;
-      targets ??= retargetTargets(prepared);
-      if (known) {
+      const bound = targets ??= retargetTargets(prepared);
+      // An instance whose targets are not the ones recorded (another count or order) is retargeted itself.
+      if (known && known.count === bound.length && known.channels.every(({ target, name }) => bound[target]!.name === name)) {
         const group = new AnimationGroup(source.name, staging.getScene());
-        for (const { animation, target } of known.channels) group.addTargetedAnimation(animation, targets[target]);
+        for (const { animation, target } of known.channels) group.addTargetedAnimation(animation, bound[target]);
         group.from = known.from;
         group.to = known.to;
         return group;
@@ -624,10 +629,13 @@ function createInstanceRetargeter(prepared: PreparedModelInstance, importScale: 
         clips.set(key, null);
         return null;
       }
-      const indices = new Map(targets.map((target, index) => [target, index]));
-      const channels = group.targetedAnimations.map(({ animation, target }) => ({ animation, target: indices.get(target) ?? -1 }));
+      const indices = new Map<unknown, number>(bound.map((target, index) => [target, index]));
+      const channels = group.targetedAnimations.map(({ animation, target }) => {
+        const index = indices.get(target) ?? -1;
+        return { animation, target: index, name: bound[index]?.name ?? "" };
+      });
       // A channel that drives something outside the instance is not another instance's to share.
-      if (channels.every(({ target }) => target >= 0)) clips.set(key, { from: group.from, to: group.to, channels });
+      if (channels.every(({ target }) => target >= 0)) clips.set(key, { from: group.from, to: group.to, count: bound.length, channels });
       return group;
     },
     dispose(): void {
