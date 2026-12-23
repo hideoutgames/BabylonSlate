@@ -243,6 +243,51 @@ describe("Haptic project browser", () => {
     expect(screen.queryByTestId("homepage-error")).toBeNull();
   });
 
+  it.each([
+    ["another project was opened", async (homepage: { unmount: () => void }) => {
+      fireEvent.click(screen.getByRole("button", { name: "Open Project Other" }));
+      await waitFor(() => expect(screen.getByTestId("create-project")).toHaveProperty("disabled", false));
+      // The editor replaces the Homepage once a project is open.
+      homepage.unmount();
+    }, ["opfs:Other"]],
+    ["the Homepage was left", async (homepage: { unmount: () => void }) => homepage.unmount(), []],
+    ["the message was dismissed", async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss Error" }));
+    }, []],
+    ["New Project was started", async () => createDialog(), []],
+    ["Engine Settings is open", async () => {
+      fireEvent.click(screen.getByTestId("homepage-account"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: /Engine Settings/ }));
+      await screen.findByRole("dialog", { name: "Engine Settings" });
+    }, []],
+  ] as const)("does not open a project its other tab closes after %s", async (_what, moveOn, expected) => {
+    const opened: string[] = [];
+    let answer!: (outcome: AskToCloseOutcome) => void;
+    let asked!: () => void;
+    const homepage = renderHomepage({
+      projects: [listedProject("Game", "opfs"), listedProject("Other", "opfs")],
+      onOpenProject: async (handle: ProjectFolderHandle) => {
+        if (handle.name === "Game" && !opened.includes("free")) throw new ProjectOpenElsewhereError();
+        opened.push(handle.id);
+      },
+      onAskToClose: (_project, onAsked) => {
+        asked = onAsked;
+        return new Promise<AskToCloseOutcome>((resolve) => { answer = resolve; });
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open Project Game" }));
+    await screen.findByTestId("homepage-error");
+    fireEvent.click(screen.getByRole("button", { name: "Ask That Tab to Close It" }));
+
+    await moveOn(homepage);
+    opened.unshift("free");
+    await act(async () => { asked(); answer("released"); });
+    // Longer than the two frames an open waits before it starts.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+    expect(opened).toEqual(["free", ...expected]);
+    expect(screen.queryByTestId("homepage-error")).toBeNull();
+  });
+
   it("offers Open Here only after the holding tab did not answer, and opens the project here once taken", async () => {
     let holder: "silent" | "taken" = "silent";
     const opened: string[] = [];
