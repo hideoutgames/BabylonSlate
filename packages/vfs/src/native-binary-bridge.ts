@@ -19,6 +19,8 @@ import { encodeBase64, type BabylonSlateScopedStoragePlugin } from "./capacitor-
  *   preflight; a write is a `POST` with a raw body and no `Content-Type`, simple for the same reason.
  * - Answers carry the revision, total size and bytes read in headers; a failure has a status, the
  *   plugin's error code in `X-Haptic-Error` and its message as the body.
+ * - A header value is UTF-8 on the wire. `fetch` exposes each byte as one character, so the client
+ *   decodes the revision before it sends it back; Android keeps its revisions ASCII besides.
  */
 export const BINARY_BRIDGE_REVISION_HEADER = "X-Haptic-Revision";
 export const BINARY_BRIDGE_TOTAL_BYTES_HEADER = "X-Haptic-Total-Bytes";
@@ -28,6 +30,11 @@ export const BINARY_BRIDGE_ERROR_HEADER = "X-Haptic-Error";
 export const BINARY_BRIDGE_BODY_MISSING = "BODY_MISSING";
 /** Bytes per `appendWriteChunk` call on hosts that write in chunks (Android). */
 export const BINARY_BRIDGE_CHUNK_BYTES = 1 << 20;
+/**
+ * Chunked writes open at once. The Android plugin refuses a seventeenth open session instead of
+ * queueing it, and a Git checkout starts every file's write together.
+ */
+export const BINARY_BRIDGE_PARALLEL_CHUNKED_WRITES = 8;
 
 export interface NativeBinaryBridgeConfig {
   /** Scheme, host and path prefix, without a trailing slash (`haptic-storage://bridge`, `https://localhost/_haptic_storage`). */
@@ -82,6 +89,16 @@ function headerNumber(response: Response, name: string): number | null {
   return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
 
+/** A header value as the native side wrote it: `fetch` hands over its UTF-8 bytes as one character each. */
+function headerText(value: string): string {
+  if (!/[\x80-\xff]/.test(value) || /[^\x00-\xff]/.test(value)) return value;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(value, (char) => char.charCodeAt(0)));
+  } catch {
+    return value;
+  }
+}
+
 async function failure(response: Response): Promise<NativeBinaryBridgeError> {
   const code = response.headers.get(BINARY_BRIDGE_ERROR_HEADER) ?? undefined;
   let message = "";
@@ -106,6 +123,8 @@ export class NativeBinaryBridge {
   private readonly plugin: NativeBinaryBridgePlugin;
   private readonly fetchImpl: Fetch;
   private bodyWrites: boolean;
+  private chunkedWrites = 0;
+  private readonly waitingChunkedWrites: Array<() => void> = [];
 
   constructor(config: NativeBinaryBridgeConfig, plugin: NativeBinaryBridgePlugin, fetchImpl: Fetch = (input, init) => globalThis.fetch(input, init)) {
     this.config = config;
@@ -132,7 +151,7 @@ export class NativeBinaryBridge {
     return {
       bytes,
       totalSize: headerNumber(response, BINARY_BRIDGE_TOTAL_BYTES_HEADER) ?? -1,
-      revision: response.headers.get(BINARY_BRIDGE_REVISION_HEADER) ?? "",
+      revision: headerText(response.headers.get(BINARY_BRIDGE_REVISION_HEADER) ?? ""),
       actualBytesRead: headerNumber(response, BINARY_BRIDGE_ACTUAL_BYTES_HEADER) ?? bytes.byteLength,
     };
   }
@@ -144,7 +163,7 @@ export class NativeBinaryBridge {
    */
   async write(location: NativeFileLocation, data: Uint8Array): Promise<boolean> {
     if (this.config.writes === "chunks") {
-      await this.writeChunks(location, data);
+      await this.limitChunkedWrites(() => this.writeChunks(location, data));
       return true;
     }
     if (!this.bodyWrites) return false;
@@ -156,6 +175,20 @@ export class NativeBinaryBridge {
       return false;
     }
     throw error;
+  }
+
+  /** Runs at most `BINARY_BRIDGE_PARALLEL_CHUNKED_WRITES` writes at once; the rest wait in order. */
+  private async limitChunkedWrites(write: () => Promise<void>): Promise<void> {
+    if (this.chunkedWrites >= BINARY_BRIDGE_PARALLEL_CHUNKED_WRITES) await new Promise<void>((resolve) => this.waitingChunkedWrites.push(resolve));
+    else this.chunkedWrites++;
+    try {
+      await write();
+    } finally {
+      // A finished write hands its slot straight to the next one waiting.
+      const next = this.waitingChunkedWrites.shift();
+      if (next) next();
+      else this.chunkedWrites--;
+    }
   }
 
   /** The original file stays as it was until `commitWrite`; any failure aborts the staged session. */
