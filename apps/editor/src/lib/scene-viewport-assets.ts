@@ -36,6 +36,7 @@ export function sceneViewportAssetKey(roots: Iterable<string>, assets: readonly 
 /**
  * The Fonts `scene`'s texts and labelled controls draw with, each with the representation it is read as, as
  * `fontGuidsForSceneRepresentation` picks them: one Font can be read as several, so its guid alone does not say what to load.
+ * In a fixed order, whatever the actors' own is.
  */
 export function sceneViewportFonts(scene: SerializedScene | null, defaultFontGuid?: string | null): readonly (readonly [guid: string, representation: TextFontMode])[] {
   const fonts = new Map<string, readonly [string, TextFontMode]>();
@@ -44,7 +45,7 @@ export function sceneViewportFonts(scene: SerializedScene | null, defaultFontGui
     const guid = font && text2DEffectiveFontGuid(font[0], defaultFontGuid);
     if (font && guid) fonts.set(`${guid} ${font[1]}`, [guid, font[1]]);
   }
-  return [...fonts.values()];
+  return [...fonts].sort(([left], [right]) => (left < right ? -1 : 1)).map(([, font]) => font);
 }
 
 /** The assets a viewport showing `scene` reads directly; what they use in turn is their dependency closure. A 2D Text without a Font and a labelled control read `defaultFontGuid`. */
