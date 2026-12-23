@@ -11,8 +11,9 @@ const TONE_CLASS: Record<FpsTone, string> = {
 };
 
 /**
- * The View menu's **Show FPS** readout: frames the viewport rendered per second, as plain text right-aligned
- * under the toolbar's view island. Reads the view's render scheduler, so it counts this viewport's frames only.
+ * The View menu's **Show FPS** readout: frames the viewport showed per second, as plain text right-aligned
+ * under the toolbar's view island. Reads the view's render scheduler, so it counts this viewport's frames only. A frame
+ * an idle view answers with the picture it holds counts too: it would have drawn the same one.
  */
 export function ViewportFpsCounter({
   scheduler,
@@ -20,7 +21,7 @@ export function ViewportFpsCounter({
   testId = "viewport-fps",
 }: {
   /** The viewport's render scheduler, or null while its Engine is not running. */
-  scheduler: () => { stats(): { renderedFrames: number } } | null | undefined;
+  scheduler: () => { stats(): { renderedFrames: number; stillFrames: number } } | null | undefined;
   className?: string;
   testId?: string;
 }) {
@@ -43,10 +44,10 @@ export function ViewportFpsCounter({
         setFps(null);
         return;
       }
-      const at = performance.now();
+      const at = performance.now(), frames = stats.renderedFrames + stats.stillFrames;
       // A new Engine starts its count again; drop samples from the previous one.
-      if (samples.length > 0 && stats.renderedFrames < samples[samples.length - 1]!.frames) samples = [];
-      samples.push({ at, frames: stats.renderedFrames });
+      if (samples.length > 0 && frames < samples[samples.length - 1]!.frames) samples = [];
+      samples.push({ at, frames });
       while (samples.length > 2 && at - samples[1]!.at >= FPS_WINDOW_MS) samples.shift();
       setFps(framesPerSecond(samples));
     };
