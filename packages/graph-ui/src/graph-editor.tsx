@@ -1419,6 +1419,31 @@ function SelectedEdgeSync({ selectedEdgeId }: { selectedEdgeId?: string }) {
   return null;
 }
 
+/**
+ * Fits a graph that opened behind another tab once it first shows. React Flow spends its one mount fit when the
+ * nodes are measured, which there is before the pane has a size, and so fits the graph to nothing.
+ */
+function HiddenMountFit({ enabled, focusedNodeId, fit }: { enabled: boolean; focusedNodeId?: string; fit: () => void }) {
+  const storeApi = useStoreApi();
+  const pending = useRef(false);
+  const ready = useStore((state) => state.nodesInitialized && state.width > 0 && state.height > 0);
+
+  useEffect(() => {
+    // React Flow's own mount effect has already measured a pane that shows.
+    pending.current = enabled && storeApi.getState().width <= 0;
+    // Only the mount decides: the view saved from then on is this canvas's own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!ready || !pending.current) return;
+    pending.current = false;
+    // A focused node is framed instead.
+    if (!focusedNodeId || !storeApi.getState().nodeLookup.has(focusedNodeId)) fit();
+  }, [fit, focusedNodeId, ready, storeApi]);
+
+  return null;
+}
+
 /** Pans what is selected back into view when the graph gets smaller, as when Compiler Results opens under it. */
 function SelectionInViewSync() {
   const { setViewport } = useReactFlow();
@@ -5756,6 +5781,7 @@ function GraphEditorCanvas({
           <SelectedNodeSync selectedNodeId={selectedNodeId} />
           <SelectedEdgeSync selectedEdgeId={selectedEdgeId} />
           <SelectionInViewSync />
+          <HiddenMountFit enabled={mountViewport.fitView} focusedNodeId={focusedNodeId} fit={fitGraph} />
           <FocusedNodeSync
             focusedNodeId={focusedNodeId}
             focusRequest={focusRequest}
