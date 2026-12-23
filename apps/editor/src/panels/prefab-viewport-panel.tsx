@@ -27,7 +27,6 @@ import { isTestModeEnabled } from "@haptic/vfs";
 import { ViewportToolbar } from "../components/viewport-toolbar";
 import { ViewportFpsCounter } from "../components/viewport-fps-counter";
 import { ViewportJoystickOverlay } from "../components/viewport-joystick";
-import { layerFramePose } from "../lib/layer-frame-pose";
 import { useLayerComponentPreviews } from "../lib/use-layer-component-previews";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import { SceneLayerActorFrameControls } from "../components/scene-layer-actor-frame-controls";
@@ -387,8 +386,11 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     // A SceneLayerActor Prefab opened for the first time frames its frame: its units are design pixels.
     const savedPose = loadEditorCameraPose();
     const layerFrame = !savedPose && overlayPrefabRef.current && frameBoundsRef.current && "center" in frameBoundsRef.current
-      ? frameBoundsRef.current as { width: number; height: number; center: readonly [number, number] } : null;
-    handle.editor?.camera.importSessionState(savedPose ?? (layerFrame ? layerFramePose(layerFrame, canvas) : null));
+      ? frameBoundsRef.current as { height: number; center: readonly [number, number] } : null;
+    handle.editor?.camera.importSessionState(savedPose ?? (layerFrame ? {
+      pose3d: null,
+      pose2d: { target: { x: layerFrame.center[0], y: layerFrame.center[1], z: 0 }, orthoHalfHeight: layerFrame.height * 0.55, pixelZoom: 1 },
+    } : null));
     const unregisterLiveCamera = handle.editor ? registerLiveEditorCamera(handle.editor.camera) : () => {};
     handle.editor?.setPreviewCanvas(previewCanvasRef.current);
     const unregisterScheduler = registerScheduler({
