@@ -626,9 +626,10 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
     const x1 = Math.max(triangle.ax, triangle.bx, triangle.cx);
     const y1 = Math.max(triangle.ay, triangle.by, triangle.cy);
     const z1 = Math.max(triangle.az, triangle.bz, triangle.cz);
-    const ix0 = Math.max(0, Math.floor((x0 - grid.originX) / grid.voxelX));
-    const iy0 = Math.max(0, Math.floor((y0 - grid.originY) / grid.voxelY));
-    const iz0 = Math.max(0, Math.floor((z0 - grid.originZ) / grid.voxelZ));
+    // A face on the grid's far border belongs to the last cell.
+    const ix0 = Math.min(grid.sizeX - 1, Math.max(0, Math.floor((x0 - grid.originX) / grid.voxelX)));
+    const iy0 = Math.min(grid.sizeY - 1, Math.max(0, Math.floor((y0 - grid.originY) / grid.voxelY)));
+    const iz0 = Math.min(grid.sizeZ - 1, Math.max(0, Math.floor((z0 - grid.originZ) / grid.voxelZ)));
     const ix1 = Math.min(
       grid.sizeX - 1,
       Math.floor((x1 - grid.originX) / grid.voxelX),

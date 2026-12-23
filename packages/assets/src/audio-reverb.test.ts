@@ -215,6 +215,24 @@ describe("audio reverb bake", () => {
     expect(occupied).toBeLessThan(cells / 2);
   });
 
+  /** Six faces without thickness around (0, 0, 0) to (width, height, length), in centimetres. */
+  function shell(width: number, height: number, length: number) {
+    const corner = (index: number) => [index & 1 ? width : 0, index & 2 ? height : 0, index & 4 ? length : 0] as const;
+    const triangles = [[0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5], [0, 1, 3, 2], [4, 5, 7, 6]].flatMap((quad) =>
+      [[0, 1, 2], [0, 2, 3]].map((order) => {
+        const [a, b, c] = order.map((at) => corner(quad[at]!)) as [ReturnType<typeof corner>, ReturnType<typeof corner>, ReturnType<typeof corner>];
+        return { ax: a[0], ay: a[1], az: a[2], bx: b[0], by: b[1], bz: b[2], cx: c[0], cy: c[1], cz: c[2] };
+      }));
+    return { triangles };
+  }
+
+  it("closes a room whose far walls lie exactly on the border of its last cells", () => {
+    const openness = (width: number, height: number, length: number) =>
+      Math.min(...decodeAudioReverbChunk(bakeAudioReverb(shell(width, height, length)))!.probes.map((probe) => probe.openness));
+    expect(openness(2350, 1550, 2350)).toBeLessThan(0.7);
+    expect(openness(2400, 1600, 2400)).toBeLessThan(0.7);
+  });
+
   it("ignores dynamic rigid bodies when hashing geometry", async () => {
     const staticOnly = await collectStaticAudioGeometry({
       actors: [boxActor("wall", [0, 0, 0])],
