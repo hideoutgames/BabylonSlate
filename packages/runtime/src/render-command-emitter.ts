@@ -480,6 +480,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
               ...(primary.getVariable("visible") === false ? { hidden: true } : {}),
               castShadows: componentCastsShadows(primary.classId, primary.getVariable("castShadows")),
               receiveShadows: primary.getVariable("receiveShadows") !== false,
+              ...playOccluderOf(primary),
             }
           : {}),
         ...(supportsOverlayVisualStyle(primary.classId) ? { overlayStyle: parseOverlayVisualStyle(Object.fromEntries(primary.variables)) } : {}),
@@ -1060,6 +1061,12 @@ function lightAssignPayload(component: ActorComponent): NonNullable<Extract<Comm
   };
 }
 
+/** A Mesh component's Occluder, sent only when it is not Auto. */
+function playOccluderOf(component: ActorComponent): { occluder?: "always" | "never" } {
+  const occluder = component.classId === "MeshComponent" ? component.getVariable("occluder") : undefined;
+  return occluder === "always" || occluder === "never" ? { occluder } : {};
+}
+
 function playMeshPartOf(
   component: ActorComponent,
   parentId = component.parentId,
@@ -1075,8 +1082,7 @@ function playMeshPartOf(
     ...(component.classId === "FoliageComponent" ? { foliage: parseFoliageProperties({ groupId: component.getVariable("groupId"), batches: component.getVariable("batches") }) } : {}),
     castShadows: componentCastsShadows(component.classId, component.getVariable("castShadows")),
     receiveShadows: component.getVariable("receiveShadows") !== false,
-    ...(component.classId === "MeshComponent" && (component.getVariable("occluder") === "always" || component.getVariable("occluder") === "never")
-      ? { occluder: component.getVariable("occluder") as "always" | "never" } : {}),
+    ...playOccluderOf(component),
     meshKind: playMeshKindOf(component),
     meshAssetGuid: visualAssetGuid(component),
     parentId,

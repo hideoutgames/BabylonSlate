@@ -169,6 +169,21 @@ describe("p7-play-scene-load", () => {
     runtime.stop();
   });
 
+  it.each([["auto", undefined], ["always", "always"], ["never", "never"]])("sends a lone Mesh's Occluder set to %s", async (occluder, sent) => {
+    const commands: CommandMessage[] = [];
+    const mesh = createMeshComponent("component-1", "box");
+    mesh.properties.occluder = occluder;
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playSceneGuid: "main",
+      playScene: { ...createDefaultScene(), actors: [createActor("wall", "Wall", { components: [mesh] })] },
+      onCommand: (command) => commands.push(command) });
+    try {
+      runtime.realizePlayWorld();
+      const assigned = commands.find((command) => command.type === "assignMesh" && command.actorGuid === "wall") as Extract<CommandMessage, { type: "assignMesh" }>;
+      // An ordinary actor sends no parts: its setting goes with the actor mesh.
+      expect([assigned.parts, assigned.occluder]).toEqual([undefined, sent]);
+    } finally { runtime.stop(); }
+  });
+
   it("gives every mesh actor its own slot and snapshot row", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({

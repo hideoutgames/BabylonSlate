@@ -891,6 +891,8 @@ export type CommandMessage =
       /** The optimized actor mesh's shadow participation (no `parts`): its component's resolved Cast/Receive Shadows. */
       castShadows?: boolean;
       receiveShadows?: boolean;
+      /** The optimized actor mesh's Occluder (no `parts`), as a part's `occluder`. */
+      occluder?: "auto" | "always" | "never";
       light?: PlayLightProperties;
       camera?: PlayCameraProperties;
       /** Extra renderable components parented to the actor origin mesh. */
